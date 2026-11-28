@@ -725,9 +725,9 @@ class JavaSpecE2eTest {
 						+ "@ExtendWith(Extension.class) class T { @Test void t() { } }", "@ExtendWith",
 						"an @ExtendWith of Extension.class" },
 				{ "import org.assertj.core.api.junit.jupiter.*; import org.junit.jupiter.api.Test; import org.junit."
-						+ "jupiter.api.extension.*; class T { @ExtendWith(SoftAssertionsExtension.class) @Test void t() { } }",
-						"@ExtendWith",
-						"the annotation org.junit.jupiter.api.extension.ExtendWith on what is no class" },
+						+ "jupiter.api.extension.*; class T { @ExtendWith(SoftAssertionsExtension.class) @org.junit.jupiter.api."
+						+ "BeforeEach void b() { } @Test void t() { } }", "@ExtendWith",
+						"the annotation org.junit.jupiter.api.extension.ExtendWith on a method that is no test" },
 				{ "import org.assertj.core.api.*; import org.assertj.core.api.junit.jupiter.*; import org.junit.jupiter."
 						+ "api.*; import org.junit.jupiter.api.extension.*; @ExtendWith(SoftAssertionsExtension.class) "
 						+ "class T { @BeforeEach void b(SoftAssertions softly) { } @Test void t() { } }", "softly)",

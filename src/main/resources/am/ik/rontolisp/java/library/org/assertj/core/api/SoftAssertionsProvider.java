@@ -4,6 +4,8 @@
 // subset. Notice: THIRD-PARTY-NOTICES.txt, "AssertJ".
 package org.assertj.core.api;
 
+import java.util.function.Consumer;
+
 // What makes soft assertions: assertions whose failures it collects, thrown together
 // when asked.
 public interface SoftAssertionsProvider extends AssertionErrorCollector {
@@ -39,5 +41,35 @@ public interface SoftAssertionsProvider extends AssertionErrorCollector {
         catch (Exception thrown) {
             throw new RuntimeException(thrown);
         }
+    }
+
+    // Soft assertions of a class made by its constructor of no parameter, their failures
+    // thrown together after the code. The library's own classes are made by name: the
+    // program holds no constructors of a library's class to reflect on.
+    @SuppressWarnings("unchecked")
+    static <S extends SoftAssertionsProvider> void assertSoftly(Class<S> providerClass, Consumer<S> softly) {
+        S assertions;
+        if (providerClass == SoftAssertions.class) {
+            assertions = (S) new SoftAssertions();
+        }
+        else if (providerClass == AutoCloseableSoftAssertions.class) {
+            assertions = (S) new AutoCloseableSoftAssertions();
+        }
+        else if (providerClass == BDDSoftAssertions.class) {
+            assertions = (S) new BDDSoftAssertions();
+        }
+        else if (providerClass == AutoCloseableBDDSoftAssertions.class) {
+            assertions = (S) new AutoCloseableBDDSoftAssertions();
+        }
+        else {
+            try {
+                assertions = providerClass.getDeclaredConstructor().newInstance();
+            }
+            catch (ReflectiveOperationException refused) {
+                throw new RuntimeException(refused);
+            }
+        }
+        softly.accept(assertions);
+        assertions.assertAll();
     }
 }

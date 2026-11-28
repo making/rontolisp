@@ -269,6 +269,8 @@ final class JavaTests {
 		onAnnotationTypes(unit.tree().classes(), onAnnotationTypes);
 		Set<Integer> onClasses = new HashSet<>();
 		onClasses(unit.tree().classes(), onClasses);
+		Set<Integer> onMethods = new HashSet<>();
+		onMethods(unit.tree().classes(), unit.tree().declarationAnnotations(), onMethods);
 		for (Annotation written : unit.tree().annotations()) {
 			JavaClass type = type(written, null, unit);
 			if (type == null || !type.name.startsWith(JUNIT)) {
@@ -293,9 +295,9 @@ final class JavaTests {
 					throw JavaClasses.unsupported(unit.source(), written.pos(),
 							"an @ExtendWith of " + (value.isEmpty() ? "no extension" : String.join(", ", value)));
 				}
-				if (!onClasses.contains(written.pos())) {
+				if (!onClasses.contains(written.pos()) && !onMethods.contains(written.pos())) {
 					throw JavaClasses.unsupported(unit.source(), written.pos(),
-							"the annotation " + type.name + " on what is no class");
+							"the annotation " + type.name + " on what is no class or method");
 				}
 			}
 			for (JavaSyntax.ElementPair pair : written.pairs()) {
@@ -314,6 +316,22 @@ final class JavaTests {
 				into.add(each.pos());
 			}
 			onClasses(declaration.nested(), into);
+		}
+	}
+
+	/**
+	 * Where the annotations of the methods of some classes, and of the classes in them,
+	 * start.
+	 */
+	private static void onMethods(List<JavaSyntax.ClassDeclaration> declarations,
+			Map<Integer, List<Annotation>> annotated, Set<Integer> into) {
+		for (JavaSyntax.ClassDeclaration declaration : declarations) {
+			for (JavaSyntax.Method method : declaration.methods()) {
+				for (Annotation each : annotated.getOrDefault(method.pos(), List.of())) {
+					into.add(each.pos());
+				}
+			}
+			onMethods(declaration.nested(), annotated, into);
 		}
 	}
 
@@ -774,12 +792,16 @@ final class JavaTests {
 				"String", type);
 		constructor(suite);
 		List<JavaClass> levels = levels(type);
+		boolean softFields = suite.soft || levels.stream()
+			.anyMatch(level -> level.methods.stream()
+				.anyMatch(method -> method.owner == level && method.declaration != null
+						&& annotations(level, method.declaration.pos()).containsKey(EXTEND_WITH)));
 		for (int i = 0; i < levels.size(); i++) {
 			JavaClass declaring = levels.get(i);
 			check(this.classes.unit(declaring));
 			for (JavaClass.Field field : declaring.fields) {
 				JavaSyntax.Field declaration = field.declaration;
-				if (suite.soft && field.owner == declaring && declaration != null
+				if (softFields && field.owner == declaring && declaration != null
 						&& annotations(declaring, declaration.pos()).containsKey(INJECT_SOFT)) {
 					JavaClass.Source source = this.classes.unit(declaring).source();
 					if (field.isStatic || field.isFinal) {
@@ -812,6 +834,14 @@ final class JavaTests {
 				JavaClass.Source source = this.classes.unit(declaring).source();
 				boolean repeated = annotated.is(API + "RepeatedTest");
 				boolean factory = annotated.is(API + "TestFactory");
+				boolean isTest = annotated.is(API + "Test") || annotated.is(PARAMS + "ParameterizedTest") || repeated
+						|| factory;
+				if (annotated.is(EXTEND_WITH) && !isTest) {
+					throw JavaClasses.unsupported(source,
+							java.util.Objects.requireNonNull(annotated.annotations().get(EXTEND_WITH)).get(0).pos(),
+							"the annotation " + EXTEND_WITH + " on a method that is no test");
+				}
+				this.soft = suite.soft || annotated.is(EXTEND_WITH);
 				if (annotated.is(API + "Test") || annotated.is(PARAMS + "ParameterizedTest") || repeated || factory) {
 					if (method.isPrivate || method.isStatic || !factory && method.returnType != Primitive.VOID) {
 						throw JavaClasses.error(source, declaration.pos(),
@@ -835,6 +865,7 @@ final class JavaTests {
 					}
 					suite.tests.add(annotated);
 				}
+				this.soft = suite.soft;
 				for (String each : List.of("BeforeAll", "AfterAll", "BeforeEach", "AfterEach")) {
 					if (!annotated.is(API + each)) {
 						continue;
@@ -2060,7 +2091,8 @@ final class JavaTests {
 		Method method = test.method();
 		List<Suite> nest = suite.nest();
 		Slots slots = new Slots("directories");
-		this.soft = suite.soft;
+		boolean soft = suite.soft || test.is(EXTEND_WITH);
+		this.soft = soft;
 		StringBuilder body = new StringBuilder();
 		if (informed(suite, test)) {
 			body.append("        " + INFORMATION + " info = ").append(information(suite, test, display)).append(";\n");
@@ -2068,7 +2100,7 @@ final class JavaTests {
 		body.append(instances(suite, true, slots, "info", "        "));
 		List<String> before = new ArrayList<>();
 		List<String> after = new ArrayList<>();
-		if (suite.soft) {
+		if (soft) {
 			// the collector of the test's soft assertions: the ones its fields and its
 			// parameters are given hand their failures to it
 			body.append("        org.assertj.core.api.DefaultAssertionErrorCollector soft = "
@@ -2114,7 +2146,7 @@ final class JavaTests {
 					+ limit(timeout, method) + ", () -> " + called + ");\n            " + DYNAMIC + ".run(run, "
 					+ literal(method.name) + ", made)";
 		}
-		if (suite.soft) {
+		if (soft) {
 			// what the test's soft assertions collected is thrown where the test ends
 			// without throwing, before what runs after each test (measured)
 			call += ";\n            org.assertj.core.api.AbstractSoftAssertions.assertAll(soft)";
@@ -2143,7 +2175,7 @@ final class JavaTests {
 	 * constructor of a class whose instance is the run's own is given one.
 	 */
 	private boolean informed(Suite suite, Annotated test) {
-		this.soft = suite.soft;
+		this.soft = suite.soft || test.is(EXTEND_WITH);
 		boolean info = gives(test.method(), Given.INFO);
 		for (Suite level : suite.nest()) {
 			info |= level.constructor.contains(Given.INFO) && !level.perClass;

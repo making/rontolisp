@@ -157,7 +157,7 @@ $T -o cart-tests-comp.wasm --component && \
 | `@Disabled` | テストをスキップとして数えます。クラスなら、そのテストと `@Nested` クラスをそれぞれ数えます |
 | `@TempDir` | 型が `Path` か `File` のフィールドまたはパラメータ (コンストラクタのものも含む)。それぞれに専用のディレクトリを `/tmp` に作ります。static フィールドと共有インスタンスのものはそのクラスのテスト全体の前後、ほかは各テストの前後で、終わると中身ごと削除します。`cleanup = NEVER` なら削除せず、`ON_SUCCESS` ならそのテストやクラスで失敗も中断もなかったときだけ削除します。`factory` は JUnit の `TempDirFactory.Standard` です |
 | `@DisplayName` | テストに付けたものは、失敗したときにテスト名の後ろに書かれます。テストやクラスに付けたものは `TestInfo` の表示名になります。JUnit と同じく前後の空白を除き、改行は `<CR>` か `<LF>`、ほかの制御文字は U+FFFD と表示します |
-| `@ExtendWith` | クラスに付けた AssertJ の `SoftAssertionsExtension` だけを扱います。そのクラス、その下位クラス、その `@Nested` クラスの各テストに[ソフトアサーション](#soft-assertions)を与えます |
+| `@ExtendWith` | AssertJ の `SoftAssertionsExtension` だけを、クラスかテストメソッドに付けた場合に扱います。クラスに付けると、そのクラス、その下位クラス、その `@Nested` クラスの各テストに、テストメソッドに付けると、そのテストに[ソフトアサーション](#soft-assertions)を与えます |
 
 同じソースを複数回書いたときは、JUnit と同じ順で行を与えます。同じ種類のソースをまとめて、
 そのうち最初のものを書いた位置で使います。`Named` の引数は、その中身を渡します。
@@ -221,7 +221,9 @@ default メソッドと、static の `@BeforeAll`・`@AfterAll`)。アノテー�
 
 ## ソフトアサーション
 
-`SoftAssertions`、`AutoCloseableSoftAssertions`、`SoftAssertions.assertSoftly` は、
+`SoftAssertions`、`AutoCloseableSoftAssertions`、`SoftAssertions.assertSoftly`、これらの `then..` 版である
+`BDDSoftAssertions`、`AutoCloseableBDDSoftAssertions`、`BDDSoftAssertions.thenSoftly`、クラスを受け取る
+`SoftAssertionsProvider.assertSoftly(Class, ..)` は、
 `Assertions` なら最初の失敗で投げるところを、失敗を集めて先へ進みます。
 
 ```console
@@ -289,9 +291,11 @@ AssertJ の `AssertJMultipleFailuresError` (`MultipleFailuresError` の下位ク
 
 テストクラスに `@ExtendWith(SoftAssertionsExtension.class)` を付けると、各テストに
 ソフトアサーションを与えます。対象は、型がプロバイダのクラス (`SoftAssertions`、
-`AutoCloseableSoftAssertions`、それらの下位にあるプログラムのクラス) であるテストメソッドの
+`AutoCloseableSoftAssertions`、`BDDSoftAssertions`、`AutoCloseableBDDSoftAssertions`、それらの下位にある
+プログラムのクラス) であるテストメソッドの
 パラメータと、`@InjectSoftAssertions` を付けたインスタンスフィールドです。どれも失敗を
-そのテストの 1 つのコレクタに渡します。テストが例外を投げずに終わると、`@AfterEach` の前に、
+そのテストの 1 つのコレクタに渡します。テストメソッドに付けた場合は、そのテストだけに、パラメータと
+そのクラスのフィールドを与えます。テストが例外を投げずに終わると、`@AfterEach` の前に、
 集めた失敗をまとめて投げます。
 
 AssertJ との違いは次のとおりです。
@@ -319,7 +323,7 @@ error: src/test/java/shop/PrinterTest.java:13:5: the annotation org.junit.jupite
 ```
 
 ないものの例は次のとおりです。条件 (`@EnabledOnOs`、`@EnabledIf`)、`@TestTemplate`、
-AssertJ の `SoftAssertionsExtension` 以外のエクステンションとメソッドに付けた
+AssertJ の `SoftAssertionsExtension` 以外のエクステンションとテストでないメソッドに付けた
 `SoftAssertionsExtension`、テストの前後に実行するメソッドやコンストラクタに与える
 ソフトアサーション、`static` や `final` の `@InjectSoftAssertions` フィールド、
 別スレッドで実行する `@Timeout` (`threadMode = SEPARATE_THREAD`)、
@@ -329,8 +333,7 @@ AssertJ の `SoftAssertionsExtension` 以外のエクステンションとメソ
 `@TestFactory` メソッドのパラメータ、戻り値の型が
 `DynamicNode` を示さない `@TestFactory` メソッド (`Object`、型引数のない `Stream`)、型が JUnit のもの (`ArgumentsAccessor`) か、
 JUnit が与えるパラメータの後ろで行が与えるパラメータ化テストのパラメータ、繰り返しでないテストの
-前後で与える `RepetitionInfo`。AssertJ では、BDD のソフトアサーション (`BDDSoftAssertions`)、
-クラスを受け取る `SoftAssertionsProvider.assertSoftly`、上の表にない検査 (`Path` の
+前後で与える `RepetitionInfo`。AssertJ では、上の表にない検査 (`Path` の
 `hasParent`、再帰比較の独自のコンパレータとイントロスペクション戦略、`ZonedDateTime`・`URI`・
 `BigDecimal` に固有の検査。これらの値は `Comparable` として扱います)。テストクラスのコンストラクタは 1 つで、
 パラメータは `TestInfo` と `@TempDir` のディレクトリにできます。テストクラスの中の `static` クラスは、ファイル直下のクラスとして

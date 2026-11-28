@@ -2356,8 +2356,18 @@ JDK in the front end's semantics, the library and the host.
     **A compile error here, a `ParameterResolutionException` of every test under JUnit**:
     soft assertions given to what runs around tests ("Only test methods are supported").
     Refused: the extension on a method (JUnit: that test, fields too), any other
-    extension, a static or final field, `BDDSoftAssertions` and
-    `SoftAssertionsProvider.assertSoftly(Class, ..)` (`.todo/n09`).
+    extension, a static or final field, and `SoftAssertionsExtension.getSoftAssertionsProvider`
+    / `getAssertionErrorCollector` (they take an `ExtensionContext`, which a run has none of).
+  - **BDD and the extension on a method** (measured JUnit 6.0.3, AssertJ 3.27.7, 2026-11-28; in
+    the same case): `BDDSoftAssertions`, `AutoCloseableBDDSoftAssertions` and their providers
+    are the `then..` twins of the standard ones (`thenSoftly` too), a `BDDSoftAssertions`
+    parameter or field is given as a `SoftAssertions` one is. `@ExtendWith(SoftAssertionsExtension
+    .class)` on a test method applies to that test, and the `@InjectSoftAssertions` fields of
+    its class are given to it alone (`JavaTests`: `softFields` is read when any test of the
+    class names the extension, `soft` is per test); on a method that is no test it is
+    refused. `SoftAssertionsProvider.assertSoftly(Class, ..)` makes the library's four
+    provider classes by name (the program holds no constructors of a library's class to
+    reflect on: `Constructor.unknown`) and any other class of the program by reflection.
   - **Why a case of its own**: a program that makes a soft assertion lowers every check
     another way, so the main case keeps the plain lowering. (That case with these two
     files, 1,456 class objects, overflowed a 1 MiB stack in the wasm compile: `.todo/n11`.)

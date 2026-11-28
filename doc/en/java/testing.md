@@ -154,7 +154,7 @@ names, and fails the build with the name of a failed test.
 | `@Disabled` | A test counted as skipped, or a class: each of its tests and `@Nested` classes |
 | `@TempDir` | A field or a parameter of type `Path` or `File`, of a constructor too: a directory of its own in `/tmp` for each, a static field's and a shared instance's around the tests of its class, the others' around each test, deleted with what it holds after it; with `cleanup = NEVER` never, with `ON_SUCCESS` only where nothing of its test or class failed or was aborted. `factory`: JUnit's `TempDirFactory.Standard` |
 | `@DisplayName` | Of a test: written after the test's name where it fails; of a test or a class: the `TestInfo`'s display name. Stripped as JUnit strips it, a line break shown as `<CR>` or `<LF>` and any other control character as U+FFFD |
-| `@ExtendWith` | On a class, of AssertJ's `SoftAssertionsExtension` alone: [soft assertions](#soft-assertions) for each test of the class, of the classes under it and of its `@Nested` classes |
+| `@ExtendWith` | Of AssertJ's `SoftAssertionsExtension` alone, on a class or on a test method: [soft assertions](#soft-assertions) for each test of the class, of the classes under it and of its `@Nested` classes, or for that test |
 
 A source written more than once gives its rows as JUnit gives them: the sources of one kind
 together, where the first of them is written. A `Named` argument is its payload.
@@ -219,8 +219,9 @@ field by field.
 
 ## Soft assertions
 
-`SoftAssertions`, `AutoCloseableSoftAssertions` and `SoftAssertions.assertSoftly` collect
-the failures of their assertions where `Assertions` throws the first:
+`SoftAssertions`, `AutoCloseableSoftAssertions`, `SoftAssertions.assertSoftly`, their `then..`
+twins `BDDSoftAssertions`, `AutoCloseableBDDSoftAssertions` and `BDDSoftAssertions.thenSoftly`,
+and `SoftAssertionsProvider.assertSoftly(Class, ..)` collect the failures of their assertions where `Assertions` throws the first:
 
 ```console
 $ cat src/test/java/shop/TotalsTest.java
@@ -287,9 +288,11 @@ AssertJ:
 
 `@ExtendWith(SoftAssertionsExtension.class)` on a test class gives each of its tests its
 soft assertions: a parameter of a test method whose type is a provider's class
-(`SoftAssertions`, `AutoCloseableSoftAssertions`, a class of the program's under one) and
+(`SoftAssertions`, `AutoCloseableSoftAssertions`, `BDDSoftAssertions`,
+`AutoCloseableBDDSoftAssertions`, a class of the program's under one) and
 the instance fields of `@InjectSoftAssertions`, all handing their failures to one collector
-of the test. What was collected is thrown where the test ends without throwing, before
+of the test. On a test method it gives that test alone its parameters and the fields of its
+class. What was collected is thrown where the test ends without throwing, before
 `@AfterEach`.
 
 Where it differs from AssertJ:
@@ -317,8 +320,8 @@ error: src/test/java/shop/PrinterTest.java:13:5: the annotation org.junit.jupite
 ```
 
 Among them: the conditions (`@EnabledOnOs`, `@EnabledIf`), `@TestTemplate`, every extension
-but AssertJ's `SoftAssertionsExtension` and that one on a method, soft assertions given to
-what runs around tests or to a constructor, a
+but AssertJ's `SoftAssertionsExtension` and that one on a method that is no test, soft
+assertions given to what runs around tests or to a constructor, a
 `static` or `final` field of `@InjectSoftAssertions`, a
 `@Timeout` in a thread of its own (`threadMode = SEPARATE_THREAD`), an annotation of JUnit's
 on an annotation type (a composed annotation), `@ArgumentsSource`, a `TempDirFactory` of the
@@ -329,8 +332,7 @@ assertions of the extension's, a
 `Stream`), a parameter of a
 parameterized test whose type is JUnit's (`ArgumentsAccessor`) or that a row gives after one
 JUnit gives, a `RepetitionInfo` given around a test that is not repeated;
-of AssertJ, the BDD soft assertions (`BDDSoftAssertions`), `SoftAssertionsProvider.assertSoftly`
-of a class, and the checks the table above does not name (`hasParent` of a
+of AssertJ, the checks the table above does not name (`hasParent` of a
 `Path`, the recursive comparison's own comparators and introspection strategy, the checks
 of its own of a `ZonedDateTime`, a `URI` or a `BigDecimal`, which are a `Comparable`'s). A
 test class has one constructor, whose parameters may be the `TestInfo` and `@TempDir`

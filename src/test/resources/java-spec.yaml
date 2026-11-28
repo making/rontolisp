@@ -35065,6 +35065,7 @@ standalone:
         import java.util.stream.Stream;
 
         import org.assertj.core.api.AutoCloseableSoftAssertions;
+        import org.assertj.core.api.BDDSoftAssertions;
         import org.assertj.core.api.SoftAssertions;
         import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
         import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -35101,6 +35102,9 @@ standalone:
 
             @InjectSoftAssertions
             SoftAssertions second;
+
+            @InjectSoftAssertions
+            BDDSoftAssertions bdd;
 
             SoftAssertions plain;
 
@@ -35147,9 +35151,10 @@ standalone:
             }
 
             @Test
-            void a06twoParameters(SoftAssertions one, AutoCloseableSoftAssertions two) {
+            void a06twoParameters(SoftAssertions one, AutoCloseableSoftAssertions two, BDDSoftAssertions three) {
                 one.assertThat(1).isEqualTo(6);
                 two.assertThat(1).isEqualTo(66);
+                three.then(1).isEqualTo(666);
             }
 
             @ParameterizedTest
@@ -35196,6 +35201,7 @@ standalone:
                 @Test
                 void nested(SoftAssertions softly) {
                     System.out.println((inner == field) + " " + (inner == base) + " " + (inner == softly));
+                    bdd.then(1).isEqualTo(18);
                     inner.assertThat(1).isEqualTo(12);
                     softly.assertThat(1).isEqualTo(13);
                 }
@@ -35263,13 +35269,19 @@ standalone:
       import org.assertj.core.api.AbstractAssert;
       import org.assertj.core.api.AbstractSoftAssertions;
       import org.assertj.core.api.AbstractStringAssert;
+      import org.assertj.core.api.AutoCloseableBDDSoftAssertions;
       import org.assertj.core.api.AutoCloseableSoftAssertions;
+      import org.assertj.core.api.BDDSoftAssertions;
       import org.assertj.core.api.SoftAssertions;
+      import org.assertj.core.api.SoftAssertionsProvider;
       import org.assertj.core.api.StringAssert;
       import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+      import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
+      import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
       import org.junit.jupiter.api.MethodOrderer;
       import org.junit.jupiter.api.Test;
       import org.junit.jupiter.api.TestMethodOrder;
+      import org.junit.jupiter.api.extension.ExtendWith;
 
       import static org.assertj.core.api.Assertions.assertThat;
       import static org.assertj.core.api.Assertions.tuple;
@@ -35281,6 +35293,10 @@ standalone:
       // and line, which is left out of what is printed here.
       @TestMethodOrder(MethodOrderer.MethodName.class)
       class SoftTest {
+
+          // given to the test whose method names the extension, and to no other
+          @InjectSoftAssertions
+          SoftAssertions field;
 
           record Person(String name, int age) {
           }
@@ -35397,6 +35413,7 @@ standalone:
 
           @Test
           void bWhatIsCollected() {
+              System.out.println("no extension, no field: " + field);
               SoftAssertions softly = new SoftAssertions();
               System.out.println(softly.wasSuccess() + " " + softly.errorsCollected());
               softly.assertThat(1).isEqualTo(2);
@@ -35498,6 +35515,52 @@ standalone:
               catch (AssertionError all) {
                   System.out.println(said(all));
               }
+              try {
+                  BDDSoftAssertions.thenSoftly(softly -> {
+                      softly.then(1).isEqualTo(2);
+                      softly.then("a").isEqualTo("b").isEmpty();
+                      softly.thenObject("x").isNull();
+                      softly.thenThrownBy(() -> {
+                      }).isNull();
+                  });
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try (AutoCloseableBDDSoftAssertions softly = new AutoCloseableBDDSoftAssertions()) {
+                  softly.then(List.of(1)).isEmpty();
+                  softly.thenExceptionOfType(IllegalStateException.class).isThrownBy(() -> {
+                  }).withMessage("m");
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try {
+                  SoftAssertionsProvider.assertSoftly(SoftAssertions.class, softly -> softly.assertThat(1).isEqualTo(3));
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try {
+                  SoftAssertionsProvider.assertSoftly(BDDSoftAssertions.class, softly -> {
+                      softly.then(1).isEqualTo(4);
+                      softly.then("a").isEqualTo("c");
+                  });
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              SoftAssertionsProvider.assertSoftly(AutoCloseableBDDSoftAssertions.class, softly -> softly.then(1).isEqualTo(1));
+          }
+
+          // AssertJ's extension on a method: that test is given soft assertions, and the
+          // fields of its class, and its failures thrown together where it ends.
+          @Test
+          @ExtendWith(SoftAssertionsExtension.class)
+          void kTheExtensionOnAMethod(BDDSoftAssertions softly) {
+              System.out.println("on a method: " + (field != null));
+              softly.then(1).isEqualTo(5);
+              field.assertThat(1).isEqualTo(6);
           }
 
           @Test
@@ -35801,6 +35864,7 @@ standalone:
       == what is not an assertion's failure
       threw java.lang.IllegalStateException:thrown
       0 collected, the last check passed
+      no extension, no field: null
       true []
       org.opentest4j.AssertionFailedError
       org.opentest4j.AssertionFailedError
@@ -35898,6 +35962,42 @@ standalone:
        but was: 1
       -- failure 2 --
       expected: "b"
+       but was: "a"
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (5 failures)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      -- failure 2 --
+      expected: "b"
+       but was: "a"
+      -- failure 3 --
+      Expecting empty but was: "a"
+      -- failure 4 --
+      expected: null
+       but was: "x"
+      -- failure 5 --
+      Expecting code to raise a throwable.
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (3 failures)
+      -- failure 1 --
+      Expecting empty but was: [1]
+      -- failure 2 --
+      Expecting code to raise a throwable.
+      -- failure 3 --
+      Expecting actual not to be null
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: 3
+       but was: 1
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 4
+       but was: 1
+      -- failure 2 --
+      expected: "c"
        but was: "a"
       == thrown
       7 collected, the last check failed
@@ -36635,7 +36735,17 @@ standalone:
         <CompletableFuture[Incomplete]>
       to be done.
       Be aware that the state of the future in this message might not reflect the one at the time when the assertion was performed as it is evaluated later on
-      Tests run: 9, Failures: 0, Errors: 0, Skipped: 0 -- in q.SoftTest
+      on a method: true
+      Tests run: 10, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.SoftTest
+      q.SoftTest.kTheExtensionOnAMethod <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 5
+       but was: 1
+      -- failure 2 --
+      expected: 6
+       but was: 1
       Running q.SoftExtensionTest
       before: the fields are one true, the other field null, collected 0
       false
@@ -36649,7 +36759,7 @@ standalone:
       before: the fields are one true, the other field null, collected 0
       after: collected 2, the last check failed
       before: the fields are one true, the other field null, collected 0
-      after: collected 3, the last check failed
+      after: collected 4, the last check failed
       before: the fields are one true, the other field null, collected 0
       after: collected 1, the last check passed
       before: the fields are one true, the other field null, collected 0
@@ -36666,18 +36776,21 @@ standalone:
       Running q.SoftExtensionTest$AnInnerClass
       before: the fields are one true, the other field null, collected 0
       true true false
-      after: collected 3, the last check failed
+      after: collected 4, the last check failed
       Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.SoftExtensionTest$AnInnerClass
       q.SoftExtensionTest$AnInnerClass.nested <<< FAILURE!
 
-      Multiple Failures (3 failures)
+      Multiple Failures (4 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
       -- failure 2 --
-      expected: 12
+      expected: 18
        but was: 1
       -- failure 3 --
+      expected: 12
+       but was: 1
+      -- failure 4 --
       expected: 13
        but was: 1
       Running q.SoftExtensionTest$OneInstance
@@ -36756,15 +36869,15 @@ standalone:
        but was: "before"
       q.SoftExtensionTest.a04theTestThrows <<< ERROR!
       java.lang.IllegalStateException: thrown
-      	at q.SoftExtensionTest.a04theTestThrows(SoftExtensionTest.java:78)
+      	at q.SoftExtensionTest.a04theTestThrows(SoftExtensionTest.java:82)
       q.SoftExtensionTest.a05anAssertionFails <<< FAILURE!
 
       expected: 55
        but was: 1
-      	at q.SoftExtensionTest.a05anAssertionFails(SoftExtensionTest.java:84)
+      	at q.SoftExtensionTest.a05anAssertionFails(SoftExtensionTest.java:88)
       q.SoftExtensionTest.a06twoParameters <<< FAILURE!
 
-      Multiple Failures (3 failures)
+      Multiple Failures (4 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
@@ -36773,6 +36886,9 @@ standalone:
        but was: 1
       -- failure 3 --
       expected: 66
+       but was: 1
+      -- failure 4 --
+      expected: 666
        but was: 1
       q.SoftExtensionTest.a07rows[1] <<< FAILURE!
 
@@ -36831,7 +36947,7 @@ standalone:
 
       Results:
 
-      Tests run: 27, Failures: 16, Errors: 1, Skipped: 0
+      Tests run: 28, Failures: 17, Errors: 1, Skipped: 0
 refused:
   scaffold: |
     class Refused {
