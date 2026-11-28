@@ -114,11 +114,49 @@
   (rontolisp:await
    (rontolisp::%stdin-read-line-eof-or-raw-f s eof-error-p eof-value)))
 
+;; The character a read would take from CHUNK's octets at AT, which stay there:
+;; t when END comes before an octet that read looks at and MORE may come, MORE
+;; at the end of the chunk. sockets.lisp's and runner-sockets.lisp's, the one
+;; decoder stdin.lisp's peek looks with (StdinLibraryTest pins the three equal).
+(defun rontolisp::%sock-peek-octets (chunk at end more)
+  (declare (type (simple-array (unsigned-byte 8) (*)) chunk) (fixnum at end))
+  (if (< at end)
+      (let ((b0 (aref chunk at)))
+        (declare (fixnum b0))
+        (if (or (< b0 194) (> b0 244))
+            (code-char (if (< b0 128) b0 65533))
+            (let ((n (if (< b0 224) 1 (if (< b0 240) 2 3)))
+                  (cp (- b0 (if (< b0 224) 192 (if (< b0 240) 224 240))))
+                  (lo (if (= b0 224) 160 (if (= b0 240) 144 128)))
+                  (hi (if (= b0 244) 143 191)))
+              (declare (fixnum n cp lo hi))
+              (setq at (+ at 1))
+              (while (> n 0)
+                (if (< at end)
+                    (let ((b (aref chunk at)))
+                      (declare (fixnum b))
+                      (if (and (>= b lo) (<= b hi))
+                          (progn
+                            (setq cp (+ (* cp 64) (- b 128)))
+                            (setq n (- n 1))
+                            (setq at (+ at 1))
+                            (setq lo 128)
+                            (setq hi 191))
+                          (setq n -1)))
+                    (setq n (if more -2 -1))))
+              (if (= n -2)
+                  t
+                  (code-char
+                   (if (and (= n 0) (or (< cp 55296) (> cp 57343)))
+                       cp
+                       65533))))))
+      more))
+
 (defun rontolisp::%io-peek-char (s eof-error-p &optional eof-value)
-  (rontolisp::%peek-char-raw s eof-error-p eof-value))
+  (rontolisp::%stdin-peek-char-or-raw s eof-error-p eof-value t))
 
 (defun rontolisp::%peek-char-future (s eof-error-p &optional eof-value)
-  (rontolisp::%peek-char-raw s eof-error-p eof-value))
+  (rontolisp::%stdin-peek-char-or-raw s eof-error-p eof-value nil))
 
 ;; :end stays nil for the native built-in: it takes nil as "the whole buffer",
 ;; and a rank-2 packed float array has no length (.kb/binary-sequence-io.md).

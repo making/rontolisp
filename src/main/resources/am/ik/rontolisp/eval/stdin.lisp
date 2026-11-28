@@ -201,3 +201,62 @@
   ;; lines/characters holds two host stdin streams and their interleaving is
   ;; implementation-specific.
   (rontolisp::%read-byte-raw s))
+
+;;; peek-char on standard input: the character %stdin-read-char-f would read,
+;;; its octets left at the cursor for every read after it. The look is
+;;; %sock-peek-octets, the dispatch file's decoder; when the chunk ends before an
+;;; octet the read would look at, it is refilled, the unread octets kept in front
+;;; of the fresh chunk, until it holds them all. Only that wait is an async body.
+;;; WasmSocketsRewrite drops these defuns from a program that never peeks.
+
+;; A character, t when the chunk must hold more first, nil at the end of input.
+(defun rontolisp::%stdin-peek-decode ()
+  (let ((buf rontolisp::*stdin-buf*) (more (not rontolisp::*stdin-eof*)))
+    (if buf
+        (rontolisp::%sock-peek-octets buf rontolisp::*stdin-cursor* (length buf)
+                                      more)
+        more)))
+
+;; Puts the octets BUF held from CURSOR, which a refill dropped, in front of the
+;; chunk it brought (whose cursor the fill left at 0). One declared loop, not
+;; replace: replace cost a component reading stdin alone 4.6 KB, the loop 1.3.
+(defun rontolisp::%stdin-keep (buf cursor)
+  (if (and buf (< cursor (length buf)))
+      (let ((old buf) (chunk rontolisp::*stdin-buf*) (at cursor))
+        (declare (type (simple-array (unsigned-byte 8) (*)) old chunk)
+                 (fixnum at))
+        (let* ((kept (- (length old) at))
+               (n (+ kept (length chunk)))
+               (joined (make-array n :element-type '(unsigned-byte 8)))
+               (i 0))
+          (declare (fixnum kept n i)
+                   (type (simple-array (unsigned-byte 8) (*)) joined))
+          (while (< i n)
+            (setf (aref joined i)
+                  (if (< i kept) (aref old (+ at i)) (aref chunk (- i kept))))
+            (setq i (+ i 1)))
+          (setq rontolisp::*stdin-buf* joined)))))
+
+(rontolisp:async-defun rontolisp::%stdin-peek-wait-f (eof-error-p eof-value)
+  (let ((c t))
+    (while (eq c t)
+      (let ((buf rontolisp::*stdin-buf*) (cursor rontolisp::*stdin-cursor*))
+        (if (rontolisp:await (rontolisp::%stdin-fill))
+            (rontolisp::%stdin-keep buf cursor)))
+      (setq c (rontolisp::%stdin-peek-decode)))
+    (if c c (if eof-error-p (error 'end-of-file) eof-value))))
+
+;; The dispatchers' non-socket peek, every argument filled in by the rewrite: a
+;; handle is the native built-in, given the designator as the caller wrote it.
+;; A future only when the peek must wait, forced here when FORCE (the sync
+;; %io-peek-char); await passes a plain value through.
+(defun rontolisp::%stdin-peek-char-or-raw (s eof-error-p eof-value force)
+  (if (integerp (%stream-target (or s *standard-input*)))
+      (rontolisp::%peek-char-raw s eof-error-p eof-value)
+      (let ((c (rontolisp::%stdin-peek-decode)))
+        (if (eq c t)
+            (if force
+                (rontolisp::%future-force
+                 (rontolisp::%stdin-peek-wait-f eof-error-p eof-value))
+                (rontolisp::%stdin-peek-wait-f eof-error-p eof-value))
+            (if c c (if eof-error-p (error 'end-of-file) eof-value))))))

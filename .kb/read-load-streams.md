@@ -684,7 +684,8 @@ unchanged and no new `-S` flag exists. It is the preview1 adapter's stdin cache 
 **The eof-argument reads drain the same buffer**: reading fd 0 there would skip what the chunk
 buffer already holds.
 Pinned on the interpreter, JVM, Preview 1 and the component by `ReadLineValuesFixture.ASYNC_STDIN_EOF_*`
-(SBCL 2.2.9's answers). `read-byte` stays raw.
+(SBCL 2.2.9's answers). `read-byte` stays raw. `peek-char` looks at the same buffer
+([tcp-sockets.md](tcp-sockets.md), "peek-char on a socket").
 
 **A NON-async stdin program is deliberately NOT migrated**: it keeps the adapter's `fd_read` branch,
 byte-identical (`componentNonAsyncStdinKeepsTheAdapterPathAndItsFlags`). Under serve (no stdin in the

@@ -977,11 +977,12 @@
 
 ;;; peek-char's look at the next character, every argument filled in by the
 ;;; rewrite: a socket's octets stay at the cursor, so every read after the peek
-;;; takes them, a byte read included; anything else is the native built-in,
-;;; given the designator as the caller wrote it. When the chunk ends before an
-;;; octet the read would look at, it is refilled, keeping what it holds, until it
-;;; holds them all -- exactly the octets the read would wait for. Only that wait
-;;; is an async body: its state machine is what one costs the component.
+;;; takes them, a byte read included; anything else is stdin.lisp's peek
+;;; (standard input) or the native built-in (a handle). When the chunk ends
+;;; before an octet the read would look at, it is refilled, keeping what it
+;;; holds, until it holds them all -- exactly the octets the read would wait for.
+;;; Only that wait is an async body: its state machine is what one costs the
+;;; component.
 (rontolisp:async-defun rontolisp::%sock-peek-wait-f (e eof-error-p eof-value)
   (let ((c t))
     (while (eq c t)
@@ -1000,7 +1001,7 @@
           (if (eq c t)
               (rontolisp::%sock-peek-wait-f e eof-error-p eof-value)
               (if c c (if eof-error-p (error 'end-of-file) eof-value))))
-        (rontolisp::%peek-char-raw s eof-error-p eof-value))))
+        (rontolisp::%stdin-peek-char-or-raw s eof-error-p eof-value nil))))
 
 (defun rontolisp::%io-peek-char (s eof-error-p &optional eof-value)
   (let ((e (rontolisp::%sock-entry (or s *standard-input*))))
@@ -1010,7 +1011,7 @@
               (rontolisp::%future-force
                (rontolisp::%sock-peek-wait-f e eof-error-p eof-value))
               (if c c (if eof-error-p (error 'end-of-file) eof-value))))
-        (rontolisp::%peek-char-raw s eof-error-p eof-value))))
+        (rontolisp::%stdin-peek-char-or-raw s eof-error-p eof-value t))))
 
 ;;; read-char / read-line with the eof parameters, the %io-read-byte-eof shape: the
 ;;; socket reads answer nil at EOF, so the eof contract is one test on top of them.

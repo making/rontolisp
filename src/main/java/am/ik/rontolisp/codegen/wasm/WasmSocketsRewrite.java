@@ -221,7 +221,11 @@ final class WasmSocketsRewrite {
 			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%SOCK-PEEK-OCTETS"),
 			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%SOCK-PEEK-WAIT-F"),
 			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%SOCK-KEEP"),
-			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%SOCK-FILL-KEEPING"));
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%SOCK-FILL-KEEPING"),
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%STDIN-PEEK-CHAR-OR-RAW"),
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%STDIN-PEEK-DECODE"),
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%STDIN-PEEK-WAIT-F"),
+			PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%STDIN-KEEP"));
 
 	private static List<LispVal> withoutUnreachedPeek(List<LispVal> program) {
 		String io = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, IO_PEEK_CHAR);

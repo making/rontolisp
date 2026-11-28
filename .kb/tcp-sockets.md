@@ -418,9 +418,20 @@ so fetch+tcp and serve+tcp compose in one component.
     3,909,800; `RontoSocketInput.class`
     (travels with every socket program) 4,369 -> 4,707. A socket program without a peek identical on
     every output but that class; a program without sockets identical.
-  - Standard input where stdin.lisp is spliced (an async component, a component socket program)
-    still peeks through the native `_peek_char`, which reads the adapter's stdin, not stdin.lisp's
-    chunk: `(peek-char) (read-char)` on `abc` answers `#\a #\b` there.
+  - Standard input where stdin.lisp is spliced (an async component, a component socket program) peeks
+    stdin.lisp's chunk the same way (`%stdin-peek-char-or-raw`, its wait `%stdin-peek-wait-f`, the
+    unread octets kept by `%stdin-keep`), with the dispatch file's decoder: stdin-dispatch.lisp
+    carries its own copy of `%sock-peek-octets`, the text pinned equal to the two providers' by
+    `StdinLibraryTest#theThreeDispatchSplicesDefineTheSameNamesAndShapes`. Before, it reached the
+    native `_peek_char`, which reads the adapter's stdin: `(peek-char) (read-char)` on `abc` answered
+    `#\a #\b`. `%stdin-keep` copies with one declared loop: `replace` cost a stdin-only component
+    4.6 KB, the loop 1.3 (a socket program, which holds `replace` already, pays the loop's 1 KB
+    more). Sizes, B (2026-11-28, `(list (peek-char) (read-char) (peek-char nil nil nil :eof)
+    (read-line))`): async stdin component 50,325 -> 55,723 (the decoder ~2 KB of it), socket
+    program 215,494 -> 218,301; a program that never peeks identical on both shapes. Pins:
+    `WasmLispCompilerIntegrationTest#componentAsyncStdinBareReadCharSignalsTheEndOfFileClass`
+    (a forced peek's first fill, a peek of a lead left alone at a chunk's end),
+    `#componentTcpProgramReadsStdinThroughTheSameDispatch`.
   - Pins: `TcpOutputBufferFixture` (each of the twelve characters peeked first, the last across a
     fill; a `t` peek-type; a non-literal character one; a `read-byte` after a peek of `c3 a9` answers
     195), `WasmSocketsRewriteTest#writeCharBoundedWriteStringAndPeekCharLowerOntoTheDispatch`,

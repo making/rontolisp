@@ -98,6 +98,7 @@ class StdinLibraryTest {
 		List<LispVal> out = StdinLibrary.process(program, COMPONENT, true);
 		assertThat(definesInternal(out, "RONTOLISP::%STDIN-READ-LINE-OR-RAW-F")).isTrue();
 		assertThat(definesInternal(out, "RONTOLISP::%STDIN-READ-LINE-F")).isFalse();
+		assertThat(definesInternal(out, "RONTOLISP::%STDIN-PEEK-CHAR-OR-RAW")).isTrue();
 	}
 
 	@Test
@@ -113,17 +114,25 @@ class StdinLibraryTest {
 		// broke every async stdin component until stdin-dispatch.lisp caught up. Compare
 		// the name -> (required, optional) shape maps, not just the names.
 		List<LispVal> tcp = LispReader.readAllFromString("(close (rontolisp:tcp-listen 7777))");
-		Map<String, String> sockets = dispatchShapes(SocketsLibrary.process(tcp, COMPONENT));
-		Map<String, String> stdin = dispatchShapes(StdinLibrary.process(
+		List<LispVal> socketsForms = SocketsLibrary.process(tcp, COMPONENT);
+		List<LispVal> stdinForms = StdinLibrary.process(
 				LispReader.readAllFromString(
 						"(rontolisp:async-defun main () (print (read-line)))\n" + "(rontolisp:await (main))"),
-				COMPONENT, false));
-		Map<String, String> runner = dispatchShapes(
-				SocketsLibrary.process(tcp, WitExportDirective.Backend.WASM_GC, true));
+				COMPONENT, false);
+		List<LispVal> runnerForms = SocketsLibrary.process(tcp, WitExportDirective.Backend.WASM_GC, true);
+		Map<String, String> sockets = dispatchShapes(socketsForms);
+		Map<String, String> stdin = dispatchShapes(stdinForms);
+		Map<String, String> runner = dispatchShapes(runnerForms);
 		assertThat(stdin).isNotEmpty();
 		assertThat(stdin).containsAllEntriesOf(sockets);
 		assertThat(runner).containsAllEntriesOf(sockets);
 		assertThat(sockets).containsAllEntriesOf(runner);
+		// The peek decoder is each provider's own copy of one text: stdin.lisp's peek
+		// looks with whichever dispatch file was spliced beside it.
+		String decoder = "RONTOLISP::%SOCK-PEEK-OCTETS";
+		assertThat(defun(stdinForms, decoder)).isNotNull()
+			.hasToString(String.valueOf(defun(socketsForms, decoder)))
+			.hasToString(String.valueOf(defun(runnerForms, decoder)));
 		// The runner's splice is the --native module's alone: a plain Preview 1 .wasm
 		// and a component read with the runner flag keep their own answers.
 		assertThat(SocketsLibrary.process(tcp, WitExportDirective.Backend.WASM_GC, false)).isSameAs(tcp);
@@ -199,6 +208,17 @@ class StdinLibraryTest {
 			.readAllFromString("(rontolisp:async-defun main () (print (read-line)))\n(rontolisp:await (main))");
 		List<LispVal> once = StdinLibrary.process(program, COMPONENT, false);
 		assertThat(StdinLibrary.process(once, COMPONENT, false)).isSameAs(once);
+	}
+
+	private static @org.jspecify.annotations.Nullable LispVal defun(List<LispVal> forms, String name) {
+		for (LispVal form : forms) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && "DEFUN".equals(head.name())
+					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defunName
+					&& name.equals(defunName.name())) {
+				return form;
+			}
+		}
+		return null;
 	}
 
 	private static boolean definesInternal(List<LispVal> forms, String name) {

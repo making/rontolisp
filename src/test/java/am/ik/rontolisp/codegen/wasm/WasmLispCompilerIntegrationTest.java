@@ -17836,9 +17836,18 @@ class WasmLispCompilerIntegrationTest {
 		// catch what the interpreter and the JVM let it catch. Before it, a malformed
 		// sequence is one U+FFFD and the octet that cut it short starts the next
 		// character (c3 41), and so is a lead the end of input cuts short (e9).
+		//
+		// peek-char looks at stdin.lisp's chunk, leaving its octets for the read after
+		// it: from a plain defun (the forced %io-peek-char, its first fill) and in the
+		// async body across a fill -- the second chunk (a9 e9) is written only once the
+		// first line is out, so the peek finds the lead c3 alone at the chunk's end and
+		// must keep it in front of the next. Before, it read the adapter's own stdin.
 		String program = """
+				(defun pk () (peek-char))
 				(rontolisp:async-defun main ()
-				  (print (list (char-code (read-char)) (char-code (read-char)) (char-code (read-char))))
+				  (print (list (char-code (pk)) (char-code (read-char)) (char-code (read-char))))
+				  (print (list (char-code (peek-char)) (char-code (read-char)) (char-code (read-char))))
+				  (print (peek-char nil nil nil :eof))
 				  (print (handler-case (read-char)
 				           (end-of-file () :signalled)
 				           (error (e) :other))))
@@ -17846,10 +17855,32 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		byte[] componentBytes = compileFetchComponent(program);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("stdin-readchar-eof.component.wasm"));
-		ExecResult result = wasmtime.execInContainer("sh", "-c",
-				"printf '\\303A\\351' | wasmtime run " + path("stdin-readchar-eof.component.wasm"));
-		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("(65533 65 65533)\n:SIGNALLED");
+		ExecResult result = wasmtime.execInContainer("sh", "-c", """
+				cd %s || exit 1
+				rm -f stdin-readchar-eof.fifo stdin-readchar-eof.out
+				mkfifo stdin-readchar-eof.fifo && : > stdin-readchar-eof.out || exit 1
+				exec 3<> stdin-readchar-eof.fifo
+				wasmtime run stdin-readchar-eof.component.wasm < stdin-readchar-eof.fifo > stdin-readchar-eof.out 3>&- &
+				runner=$!
+				printf '\\303A\\303' >&3
+				polls=0
+				until grep -q '65533 65533 65' stdin-readchar-eof.out; do
+				  polls=$((polls + 1))
+				  if [ $polls -gt 300 ]; then
+				    echo 'TIMED OUT waiting for the first line'
+				    break
+				  fi
+				  sleep 0.1
+				done
+				printf '\\251\\351' >&3
+				exec 3>&-
+				wait $runner
+				status=$?
+				cat stdin-readchar-eof.out
+				exit $status
+				""".formatted(workDir()));
+		assertThat(result.getExitCode()).as("stdout: %s stderr: %s", result.getStdout(), result.getStderr()).isZero();
+		assertThat(result.getStdout().trim()).isEqualTo("(65533 65533 65)\n(233 233 65533)\n:EOF\n:SIGNALLED");
 	}
 
 	@Test
@@ -17880,7 +17911,7 @@ class WasmLispCompilerIntegrationTest {
 				    (write-line "from-socket" client)
 				    (close client)
 				    (print (read-line server))
-				    (print (read-line))
+				    (print (list (peek-char) (read-line)))
 				    (close server)
 				    (close listener)))
 				(rontolisp:await (main))
@@ -17890,7 +17921,7 @@ class WasmLispCompilerIntegrationTest {
 		ExecResult result = wasmtime.execInContainer("sh", "-c",
 				"echo from-stdin | wasmtime run " + "-S inherit-network=y " + path("tcp-stdin.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("\"from-socket\"\n\"from-stdin\"");
+		assertThat(result.getStdout().trim()).isEqualTo("\"from-socket\"\n(#\\f \"from-stdin\")");
 	}
 
 	@Test

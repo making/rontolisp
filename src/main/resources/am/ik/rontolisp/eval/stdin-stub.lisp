@@ -25,3 +25,7 @@
 (rontolisp:async-defun rontolisp::%stdin-read-char-eof-or-raw-f
     (s eof-error-p eof-value)
   (rontolisp::%read-char-raw s eof-error-p eof-value))
+
+(defun rontolisp::%stdin-peek-char-or-raw (s eof-error-p eof-value force)
+  (declare (ignore force))
+  (rontolisp::%peek-char-raw s eof-error-p eof-value))
