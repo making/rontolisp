@@ -1,0 +1,205 @@
+kept true
+finally
+[ERROR] Tests run: 20, Failures: 14, Errors: 5, Skipped: 0, Time elapsed: 0.007 s <<< FAILURE! -- in shop.LinesTest$Inner
+[ERROR] shop.LinesTest.bAnAssertionOfJUnit -- Time elapsed: 0.073 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <3> but was: <2>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:158)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:201)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:152)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:147)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:558)
+	at shop.LinesTest.bAnAssertionOfJUnit(LinesTest.java:27)
+
+[ERROR] shop.LinesTest.qAFailureCaughtAndThrownAgain -- Time elapsed: 0.087 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: 2
+ but was: 1
+	at shop.LinesTest.qAFailureCaughtAndThrownAgain(LinesTest.java:129)
+
+[ERROR] shop.LinesTest.hAChainOverLines -- Time elapsed: 0.008 s <<< FAILURE!
+java.lang.AssertionError: 
+
+Expecting actual:
+  "cup"
+to end with:
+  "t"
+
+	at shop.LinesTest.hAChainOverLines(LinesTest.java:64)
+
+[ERROR] shop.LinesTest.lACheckOfANestedHelperClass -- Time elapsed: 0.003 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: "cup"
+ but was: "tea"
+	at shop.LinesTest$Helper.check(LinesTest.java:95)
+	at shop.LinesTest.lACheckOfANestedHelperClass(LinesTest.java:89)
+
+[ERROR] shop.LinesTest.mAnExceptionOfTheJdk -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+	at java.base/java.util.ImmutableCollections$ListN.get(ImmutableCollections.java:725)
+	at shop.LinesTest.mAnExceptionOfTheJdk(LinesTest.java:102)
+
+[ERROR] shop.LinesTest.kAThrownByThatDidNotThrow -- Time elapsed: 0.006 s <<< FAILURE!
+java.lang.AssertionError: 
+
+Expecting code to raise a throwable.
+	at shop.LinesTest.kAThrownByThatDidNotThrow(LinesTest.java:84)
+
+[ERROR] shop.LinesTest.cFailOfJUnit -- Time elapsed: 0.002 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: failed here
+	at org.junit.jupiter.api.AssertionUtils.fail(AssertionUtils.java:42)
+	at org.junit.jupiter.api.Assertions.fail(Assertions.java:143)
+	at shop.LinesTest.cFailOfJUnit(LinesTest.java:32)
+
+[ERROR] shop.LinesTest.iAWrappedException -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.IllegalStateException: wrapped
+	at shop.LinesTest.iAWrappedException(LinesTest.java:73)
+Caused by: java.lang.IllegalArgumentException: no such item: spoon
+	at shop.Cart.add(Cart.java:15)
+	at shop.LinesTest.iAWrappedException(LinesTest.java:70)
+
+[ERROR] shop.LinesTest.pARunOfAParameterizedTest(int)[2] -- Time elapsed: 0.003 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: 1
+ but was: 2
+	at shop.LinesTest.pARunOfAParameterizedTest(LinesTest.java:122)
+
+[ERROR] shop.LinesTest.oSoftAssertions -- Time elapsed: 1.005 s <<< FAILURE!
+org.assertj.core.error.AssertJMultipleFailuresError: 
+
+Multiple Failures (2 failures)
+-- failure 1 --
+expected: 2
+ but was: 1
+at LinesTest.oSoftAssertions(LinesTest.java:114)
+-- failure 2 --
+expected: "b"
+ but was: "a"
+at LinesTest.oSoftAssertions(LinesTest.java:115)
+	at shop.LinesTest.oSoftAssertions(LinesTest.java:116)
+
+[ERROR] shop.LinesTest.nANullPointer -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "String.length()" because "text" is null
+	at shop.LinesTest.nANullPointer(LinesTest.java:108)
+
+[ERROR] shop.LinesTest.aCheckOfAssertJ -- Time elapsed: 0.002 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: 3
+ but was: 2
+	at shop.LinesTest.aCheckOfAssertJ(LinesTest.java:22)
+
+[ERROR] shop.LinesTest.gACheckInALambda -- Time elapsed: 0.004 s <<< FAILURE!
+java.lang.AssertionError: 
+
+Expecting actual:
+  2
+to be less than:
+  2 
+	at shop.LinesTest.lambda$gACheckInALambda$0(LinesTest.java:57)
+	at java.base/java.util.ImmutableCollections$List12.forEach(ImmutableCollections.java:683)
+	at shop.LinesTest.gACheckInALambda(LinesTest.java:57)
+
+[ERROR] shop.LinesTest.fACheckInAHelper -- Time elapsed: 0.002 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: 1000
+ but was: 900
+	at shop.LinesTest.checkTotal(LinesTest.java:52)
+	at shop.LinesTest.fACheckInAHelper(LinesTest.java:48)
+
+[ERROR] shop.LinesTest.rACheckInAFinallyAfterAnother -- Time elapsed: 0.003 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: 
+
+expected: 2
+ but was: 1
+	at shop.LinesTest.rACheckInAFinallyAfterAnother(LinesTest.java:141)
+
+[ERROR] shop.LinesTest.jACheckOfAClassAbove -- Time elapsed: 0.003 s <<< FAILURE!
+java.lang.AssertionError: 
+
+Expecting actual:
+  -1
+to be greater than:
+  0
+
+	at shop.Checks.checkPositive(Checks.java:8)
+	at shop.LinesTest.jACheckOfAClassAbove(LinesTest.java:79)
+
+[ERROR] shop.LinesTest.eAnExceptionOfTheTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.IllegalStateException: thrown here
+	at shop.LinesTest.eAnExceptionOfTheTest(LinesTest.java:42)
+
+[ERROR] shop.LinesTest.dAnExceptionOfTheCodeUnderTest -- Time elapsed: 0.001 s <<< ERROR!
+java.lang.IllegalArgumentException: no such item: spoon
+	at shop.Cart.add(Cart.java:15)
+	at shop.LinesTest.dAnExceptionOfTheCodeUnderTest(LinesTest.java:37)
+
+[ERROR] shop.LinesTest.sAFailureOfBeforeEach -- Time elapsed: 0.004 s <<< FAILURE!
+java.lang.AssertionError: 
+
+Expecting empty but was: "before"
+	at shop.LinesTest$Inner.before(LinesTest.java:153)
+
+[ERROR] Failures: 
+[ERROR]   LinesTest.aCheckOfAssertJ:22 
+expected: 3
+ but was: 2
+[ERROR]   LinesTest.bAnAssertionOfJUnit:27 expected: <3> but was: <2>
+[ERROR]   LinesTest.cFailOfJUnit:32 failed here
+[ERROR]   LinesTest.fACheckInAHelper:48->checkTotal:52 
+expected: 1000
+ but was: 900
+[ERROR]   LinesTest.gACheckInALambda:57->lambda$gACheckInALambda$0:57 
+Expecting actual:
+  2
+to be less than:
+  2 
+[ERROR]   LinesTest.hAChainOverLines:64 
+Expecting actual:
+  "cup"
+to end with:
+  "t"
+
+[ERROR]   LinesTest.jACheckOfAClassAbove:79->Checks.checkPositive:8 
+Expecting actual:
+  -1
+to be greater than:
+  0
+
+[ERROR]   LinesTest.kAThrownByThatDidNotThrow:84 
+Expecting code to raise a throwable.
+[ERROR]   LinesTest.lACheckOfANestedHelperClass:89 
+expected: "cup"
+ but was: "tea"
+[ERROR]   LinesTest.oSoftAssertions:116 
+Multiple Failures (2 failures)
+-- failure 1 --
+expected: 2
+ but was: 1
+at LinesTest.oSoftAssertions(LinesTest.java:114)
+-- failure 2 --
+expected: "b"
+ but was: "a"
+at LinesTest.oSoftAssertions(LinesTest.java:115)
+[ERROR]   LinesTest.pARunOfAParameterizedTest:122 
+expected: 1
+ but was: 2
+[ERROR]   LinesTest.qAFailureCaughtAndThrownAgain:129 
+expected: 2
+ but was: 1
+[ERROR]   LinesTest.rACheckInAFinallyAfterAnother:141 
+expected: 2
+ but was: 1
+[ERROR]   LinesTest.sAFailureOfBeforeEach 
+Expecting empty but was: "before"
+[ERROR] Errors: 
+[ERROR]   LinesTest.dAnExceptionOfTheCodeUnderTest:37 » IllegalArgument no such item: spoon
+[ERROR]   LinesTest.eAnExceptionOfTheTest:42 IllegalState thrown here
+[ERROR]   LinesTest.iAWrappedException:73 IllegalState wrapped
+[ERROR]   LinesTest.mAnExceptionOfTheJdk:102 » ArrayIndexOutOfBounds Index 0 out of bounds for length 0
+[ERROR]   LinesTest.nANullPointer:108 NullPointer Cannot invoke "String.length()" because "text" is null
+[ERROR] Tests run: 20, Failures: 14, Errors: 5, Skipped: 0

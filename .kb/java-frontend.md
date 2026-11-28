@@ -1941,7 +1941,8 @@ JDK in the front end's semantics, the library and the host.
   legs print the same bytes
   (`Tests run: n, Failures: f, Errors: e, Skipped: s[ <<< FAILURE!] -- in C`;
   `doc/en/java/testing.md`); a throwing `@BeforeAll` / `@AfterAll` is one error of the
-  class, a disabled class one skipped test.
+  class, a disabled class one skipped test. Of a problem's trace, one line ("A failure's
+  frame" below).
 - **Pinned against the frameworks themselves** (`testsupport/JavaTestOracle`,
   `JavaSpecE2eTest`'s `tests:` cases): the JDK leg compiles the file with javac against
   JUnit Jupiter 6 and AssertJ 3.27 and runs it on the JUnit Platform with a listener
@@ -2188,10 +2189,46 @@ JDK in the front end's semantics, the library and the host.
     byte-identical (a file of `@Order`, `@Nested` and `@CsvSource`: wasm, component, class).
   - **The oracle** sorts a class's problems by method, stably -- what a factory made in the
     order it ran -- and a class's own problem last, as it is known when its tests are over.
-- **A failure has no line** (`.todo/n04`). Measured 2026-11-27: the uncaught report's
-  location line is the program's line for a check of AssertJ and JUnit's own source for
-  an assertion of JUnit's (`AssertionFailureBuilder.java:139`), the innermost located form;
-  a caught exception has a position on no backend.
+- **A failure's frame: a mark the run's own files set, measured and decided** (2026-11-28;
+  pinned by the three `tests:` cases of `java-spec.yaml`, four backends against the oracle,
+  which writes the innermost frame of a class compiled from the run's files; numbers and
+  probes: `.todo/artefacts/n04-rontolisp-test-java-a-failed-tests-file-and-line/`):
+  - **What is written**: under a failure's message, and under an error's exception and each
+    cause, `\tat C.m(F.java:N)` -- surefire's trace cut to its first frame of the program's
+    source tree (the tests'; `Origin.PROGRAM`) where the throwable was MADE; none where no
+    function of the tree ran (what JUnit's engine makes: a conversion, a timeout). `C` the
+    binary name, `m` javac's (`lambda$m$0`, `<init>`, `<clinit>`: `CompilationUnit.lambdaNames`).
+  - **The mark** (`JavaLowering.TEST_MARK`, `frame << 16 | line`, a small integer on every
+    backend; frames `TEST_FRAME`'s table), set in the tree's functions only: at each
+    statement (its first token's line), at a call on another line or whose operands set
+    another (the line of its `(`, once its receiver and arguments are evaluated: the last
+    argument or the receiver as `(prog1 x mark)`), at each loop's next test. A function puts
+    back the mark it was called with when it returns (not when it throws), a `finally` of the
+    tree what it began with; a `catch` anywhere what its `try` was entered with, once the
+    object it takes is made. A throwable takes it as it is made: a slot `at%` of `Throwable`'s
+    structure whose initform is the mark (`THROWABLE_MARK`), only in a run, as `soft%`.
+  - **javac 25's line table, probed** (`probes/javac/Lines.java`, eighteen shapes): a
+    statement starts a line; a method invocation is the line of its argument list's `(` (a
+    name and a `(` on two lines: the `(`), again after its arguments; a creation, an
+    operator, an array or field access and a cast take the line set last; a lambda's frame
+    the line of its body. Of the probe's twenty failures (`probes/lines/`), every leg writes
+    surefire's first frame of the tests' tree.
+  - **Measured against frames read off the condition where the run catches it** (the other
+    design): the interpreter's `ConditionTrace` and the JVM's sites keep where it was
+    thrown, but a `.wasm` has frames only under `--report-locations` (the corpus case
+    5,915,466 -> 6,557,822 B, +10.9%, with `line` over every located file), each backend a
+    form to read a caught condition's, and a throwable thrown again names the second throw
+    (a JDK's trace, where it was made). The mark: the corpus case +1.2% wasm (+71,796 B),
+    +1.9% of its three JVM classes, `UrlCodecTest` +2,895 B wasm / +13,100 class, one test of
+    one check +1,972 / +9,365; `examples/java/shop` byte-identical; run time unchanged. The
+    JVM's share: every class of throwable gets an accessor of the slot.
+  - **Traps**: the mark is one for every thread -- the `@Timeout` watcher waits on its
+    monitor to be told the test ended rather than being interrupted, since a catch it ran
+    put back the line it read as it started, a passing timed test's, into every timeout after
+    (measured, four legs); a test whose own code runs on two threads at once may be told the
+    other's line. An enum's text is converted over `values()` (`TestSources.constant`), not
+    the enum's own `valueOf`: JUnit's conversion makes no frame of it (measured).
+  - Not made: AssertJ's line under each soft failure (`.todo/n28`).
 - **AssertJ's checks by reflection and of the other kinds: measured** (AssertJ 3.27.7, JDK
   25, 2026-11-26; pinned by the corpus case's `q/AssertjTest.java`, four backends against
   the oracle). Every message was asked of AssertJ under a JDK by probes; the signatures are
@@ -2299,11 +2336,11 @@ JDK in the front end's semantics, the library and the host.
   - **The text**: `\nMultiple Failures (N failure[s])`, then for each `\n-- failure i --`
     and the message, on a line of its own where it starts with `[` (a description).
     AssertJ ends each message with `at Class.method(File.java:N)` on a line of its own, in
-    place of a line break the message ends with, never twice; the runner has no line
-    (`.todo/n04`), so `AssertJMultipleFailuresError` drops that line break and writes no
-    line -- AssertJ's text minus those lines, which `JavaTestOracle.message` and
-    `SoftTest.said` take out. `errorsCollected()` answers the errors themselves (AssertJ:
-    copies, their messages with the line).
+    place of a line break the message ends with, never twice; the library's part writes no
+    such line (`.todo/n28`), so `AssertJMultipleFailuresError` drops that line break -- AssertJ's
+    text minus those lines, which `JavaTestOracle.message` and `SoftTest.said` take out.
+    `errorsCollected()` answers the errors themselves (AssertJ: copies, their messages with
+    the line).
   - **`proxy`** is reflection (`getDeclaredConstructor(actualClass)`, `setAccessible`:
     the assertion class may be package-private); a test of it 493,283 B wasm against
     429,259.

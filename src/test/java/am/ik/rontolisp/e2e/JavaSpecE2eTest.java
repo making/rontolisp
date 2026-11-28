@@ -1029,9 +1029,9 @@ class JavaSpecE2eTest {
 		javacCommand.addAll(s.testFiles(s.stem() + "-JDK"));
 		Ended javac = ended(new ProcessBuilder(javacCommand).start());
 		assertThat(javac.exit()).as("javac of the tests of '%s': %s", s.name(), javac.stderr()).isZero();
-		List<String> command = new ArrayList<>(
-				List.of(Path.of(javaHome, "bin", "java").toString(), "-Duser.language=en", "-Duser.country=US", "-cp",
-						compiled + java.io.File.pathSeparator + classPath, JavaTestOracle.class.getName()));
+		List<String> command = new ArrayList<>(List.of(Path.of(javaHome, "bin", "java").toString(),
+				"-Duser.language=en", "-Duser.country=US", "-D" + JavaTestOracle.TESTS + "=" + compiled, "-cp",
+				compiled + java.io.File.pathSeparator + classPath, JavaTestOracle.class.getName()));
 		command.addAll(java.util.Objects.requireNonNull(s.tests()));
 		return ended(new ProcessBuilder(command).start(), s.stdin());
 	}

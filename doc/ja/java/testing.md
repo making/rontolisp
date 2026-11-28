@@ -44,6 +44,7 @@ shop.CartTest.aLineCostsItsPriceTimesItsCount[2] <<< FAILURE!
 
 expected: 1200
  but was: 1000
+	at shop.CartTest.aLineCostsItsPriceTimesItsCount(CartTest.java:20)
 
 Results:
 
@@ -98,6 +99,15 @@ surefire の数え方と同じく、`AssertionError` を投げたテストは失
 アサンプションが成り立たないテスト (`assumeTrue`、`abort`) はスキップです。`@BeforeAll` で
 成り立たなければそのクラスのテストすべてをスキップし、surefire と同じく、テストと `@Nested`
 クラスをそれぞれ 1 つと数えます。
+
+失敗のメッセージの下には、その例外が作られた位置を 1 行で書きます。surefire のスタック
+トレースのうち、テスト自身のソースツリーに属する最初のフレームの行で、クラスはバイナリ名、
+メソッドは javac が付ける名前（ラムダは `lambda$aTest$0`、コンストラクタは `<init>`）、
+ファイルと行は失敗した呼び出しのものです。エラーでは、例外の下と各原因の下にそれぞれ書きます。
+実行そのものが作る例外（変換できない引数、時間を超えたテスト）には書きません。surefire の
+トレースでも、そこにテストのフレームはないためです。トレースのほかの行は書きません。テスト
+自身のコードが複数のスレッドで同時に動く場合は、別のスレッドが実行した行が書かれることが
+あります。
 
 ## 4 つのバックエンドで
 
@@ -249,6 +259,7 @@ to start with:
 -- failure 3 --
 Expected size: 4 but was: 3 in:
 "cup"
+	at shop.TotalsTest.everyCheckRuns(TotalsTest.java:13)
 
 Results:
 
@@ -286,8 +297,8 @@ AssertJ の `AssertJMultipleFailuresError` (`MultipleFailuresError` の下位ク
 AssertJ との違いは次のとおりです。
 
 - AssertJ は、集めた各失敗のメッセージの末尾にテストのファイルと行
-  (`at CartTest.aLine(CartTest.java:19)`) を足します。サブセットは失敗の行を持たないので、
-  メッセージにこの行はありません。
+  (`at CartTest.aLine(CartTest.java:19)`) を足します。サブセットのメッセージにこの行は
+  ありません。
 - 別のアサーションを返すメソッドが失敗すると (別の型の値への `asInstanceOf`、原因のない例外の
   `cause`、`null` への `extracting`)、失敗をそのまま投げます。AssertJ も多くの場合そうしますが、
   `extracting`、`map`、`Optional` の `get` では失敗を集めたうえで別の例外を投げます。`first`、

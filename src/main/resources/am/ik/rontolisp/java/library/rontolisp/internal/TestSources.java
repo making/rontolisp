@@ -796,6 +796,18 @@ public final class TestSources {
         throw unconvertible(index, value, type);
     }
 
+    // The constant of an enum a text names, as JUnit converts a text to one: not through
+    // the enum's own valueOf, which a JDK's trace would show a frame of (name: the enum's
+    // canonical name).
+    public static Object constant(Enum<?>[] constants, String text, String name) {
+        for (Enum<?> constant : constants) {
+            if (constant.name().equals(text)) {
+                return constant;
+            }
+        }
+        throw new IllegalArgumentException("No enum constant " + name + "." + text);
+    }
+
     public static String string(Object[] row, int index) {
         Object value = object(row, index);
         if (value == null || value instanceof String) {

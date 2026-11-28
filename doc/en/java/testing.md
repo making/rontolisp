@@ -44,6 +44,7 @@ shop.CartTest.aLineCostsItsPriceTimesItsCount[2] <<< FAILURE!
 
 expected: 1200
  but was: 1000
+	at shop.CartTest.aLineCostsItsPriceTimesItsCount(CartTest.java:20)
 
 Results:
 
@@ -95,6 +96,15 @@ a run of a parameterized test is a test, named by its place among the runs. A te
 assumption does not hold (`assumeTrue`, `abort`) is skipped; one in a `@BeforeAll` skips
 every test of the class, each test and each `@Nested` class counted one, as surefire
 counts them.
+
+Under a failure's message the report names where its exception was made: the line of
+surefire's trace that is the first of the test's own source tree, with the class by its
+binary name, the method as javac names it (a lambda `lambda$aTest$0`, a constructor
+`<init>`), and the file and line of the call that failed. An error names it under the
+exception and under each cause. An exception the run itself makes (an argument it cannot
+convert, a test over its time) gets none, as surefire's trace of it has no frame of the
+test's. The rest of the trace is not written. A test whose own code runs on several
+threads at once may be given a line another of them ran.
 
 ## On the four backends
 
@@ -247,6 +257,7 @@ to start with:
 -- failure 3 --
 Expected size: 4 but was: 3 in:
 "cup"
+	at shop.TotalsTest.everyCheckRuns(TotalsTest.java:13)
 
 Results:
 
@@ -284,8 +295,7 @@ of the test. What was collected is thrown where the test ends without throwing, 
 Where it differs from AssertJ:
 
 - AssertJ ends the message of each failure collected with the test's file and line
-  (`at CartTest.aLine(CartTest.java:19)`). The subset knows no line of a failure, and the
-  message has none.
+  (`at CartTest.aLine(CartTest.java:19)`). The subset's messages have none.
 - A method answering another assertion that fails (`asInstanceOf` of a value of another
   type, `cause` of a throwable with none, `extracting` of `null`) throws its failure. So
   does AssertJ's for most; its `extracting`, `map` and `Optional`'s `get` collect the

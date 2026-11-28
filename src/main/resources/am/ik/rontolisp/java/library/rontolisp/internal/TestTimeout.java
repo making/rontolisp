@@ -29,6 +29,9 @@ public final class TestTimeout {
     }
 
     // What interrupts the thread of the run when the time is over, unless the call ended.
+    // It waits to be told the call ended rather than being interrupted, so that it runs no
+    // catch while a test runs: a catch puts back the mark of where in the run's own files
+    // the code runs, which is one for every thread (JavaLowering.TEST_MARK).
     private static final class Watch implements Runnable {
 
         final Thread running;
@@ -45,23 +48,28 @@ public final class TestTimeout {
         }
 
         @Override
-        public void run() {
-            try {
-                Thread.sleep(nanos / 1000000, (int) (nanos % 1000000));
-            }
-            catch (InterruptedException called) {
-                return;
-            }
-            synchronized (this) {
-                if (!ended) {
-                    over = true;
-                    running.interrupt();
+        public synchronized void run() {
+            long deadline = System.nanoTime() + nanos;
+            long left = nanos;
+            while (!ended && left > 0) {
+                try {
+                    // a time below a millisecond is waited as one
+                    wait(Math.max(1, (left + 999999) / 1000000));
                 }
+                catch (InterruptedException interrupted) {
+                    return;
+                }
+                left = deadline - System.nanoTime();
+            }
+            if (!ended) {
+                over = true;
+                running.interrupt();
             }
         }
 
         synchronized boolean end() {
             ended = true;
+            notifyAll();
             return over;
         }
     }
@@ -101,7 +109,6 @@ public final class TestTimeout {
         if (over) {
             Thread.interrupted();
         }
-        watching.interrupt();
         watching.join();
         if (over) {
             String units = unit.name().toLowerCase();

@@ -1,0 +1,191 @@
+collected 9
+[
+expected: 2
+ but was: 1
+at SoftLinesTest.where(SoftLinesTest.java:16)]
+[
+expected: 4
+ but was: 3
+at SoftLinesTest.lambda$where$0(SoftLinesTest.java:17)]
+[
+expected: 6
+ but was: 5
+at SoftLinesTest$1.run(SoftLinesTest$1.java:21)]
+[
+expected: "class"
+ but was: "inner"
+at SoftLinesTest$Inner.check(SoftLinesTest$Inner.java:52)]
+[
+expected: "file"
+ but was: "helper"
+at Helpers.check(Helpers.java:8)]
+[
+expected: "code"
+ but was: "main"
+at MainChecks.check(MainChecks.java:8)]
+[
+Expecting actual:
+  "chain"
+to end with:
+  "x"
+at SoftLinesTest.where(SoftLinesTest.java:29)]
+[[named] 
+expected: "other"
+ but was: "described"
+at SoftLinesTest.where(SoftLinesTest.java:30)]
+[
+expected: 
+  "a
+  "
+ but was: 
+  "ends with a line break"
+at SoftLinesTest.where(SoftLinesTest.java:31)]
+[ERROR] Tests run: 4, Failures: 4, Errors: 0, Skipped: 0, Time elapsed: 0.008 s <<< FAILURE! -- in shop.SoftLinesTest$Deeper
+[ERROR] shop.SoftLinesTest.satisfied -- Time elapsed: 0.097 s <<< FAILURE!
+org.assertj.core.error.AssertJMultipleFailuresError: 
+
+Multiple Failures (2 failures)
+-- failure 1 --
+expected: "a"
+ but was: "text"
+at SoftLinesTest.lambda$satisfied$0(SoftLinesTest.java:46)
+-- failure 2 --
+Expecting empty but was: "text"
+at SoftLinesTest.lambda$satisfied$1(SoftLinesTest.java:46)
+	at shop.SoftLinesTest.satisfied(SoftLinesTest.java:46)
+
+[ERROR] shop.SoftLinesTest.where -- Time elapsed: 0.954 s <<< FAILURE!
+org.assertj.core.error.AssertJMultipleFailuresError: 
+
+Multiple Failures (9 failures)
+-- failure 1 --
+expected: 2
+ but was: 1
+at SoftLinesTest.where(SoftLinesTest.java:16)
+-- failure 2 --
+expected: 4
+ but was: 3
+at SoftLinesTest.lambda$where$0(SoftLinesTest.java:17)
+-- failure 3 --
+expected: 6
+ but was: 5
+at SoftLinesTest$1.run(SoftLinesTest$1.java:21)
+-- failure 4 --
+expected: "class"
+ but was: "inner"
+at SoftLinesTest$Inner.check(SoftLinesTest$Inner.java:52)
+-- failure 5 --
+expected: "file"
+ but was: "helper"
+at Helpers.check(Helpers.java:8)
+-- failure 6 --
+expected: "code"
+ but was: "main"
+at MainChecks.check(MainChecks.java:8)
+-- failure 7 --
+Expecting actual:
+  "chain"
+to end with:
+  "x"
+at SoftLinesTest.where(SoftLinesTest.java:29)
+-- failure 8 --
+[named] 
+expected: "other"
+ but was: "described"
+at SoftLinesTest.where(SoftLinesTest.java:30)
+-- failure 9 --
+expected: 
+  "a
+  "
+ but was: 
+  "ends with a line break"
+at SoftLinesTest.where(SoftLinesTest.java:31)
+	at shop.SoftLinesTest.where(SoftLinesTest.java:34)
+
+[ERROR] shop.SoftLinesTest.assertedSoftly -- Time elapsed: 0.004 s <<< FAILURE!
+org.assertj.core.error.AssertJMultipleFailuresError: 
+
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: 8
+ but was: 7
+at SoftLinesTest.lambda$assertedSoftly$0(SoftLinesTest.java:40)
+	at shop.SoftLinesTest.assertedSoftly(SoftLinesTest.java:39)
+
+[ERROR] shop.SoftLinesTest.inside -- Time elapsed: 0.002 s <<< FAILURE!
+org.assertj.core.error.AssertJMultipleFailuresError: 
+
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: 10
+ but was: 9
+at SoftLinesTest$Deeper.inside(SoftLinesTest$Deeper.java:63)
+	at shop.SoftLinesTest$Deeper.inside(SoftLinesTest.java:64)
+
+[ERROR] Failures: 
+[ERROR]   SoftLinesTest.assertedSoftly:39 
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: 8
+ but was: 7
+at SoftLinesTest.lambda$assertedSoftly$0(SoftLinesTest.java:40)
+[ERROR]   SoftLinesTest.inside 
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: 10
+ but was: 9
+at SoftLinesTest$Deeper.inside(SoftLinesTest$Deeper.java:63)
+[ERROR]   SoftLinesTest.satisfied:46 
+Multiple Failures (2 failures)
+-- failure 1 --
+expected: "a"
+ but was: "text"
+at SoftLinesTest.lambda$satisfied$0(SoftLinesTest.java:46)
+-- failure 2 --
+Expecting empty but was: "text"
+at SoftLinesTest.lambda$satisfied$1(SoftLinesTest.java:46)
+[ERROR]   SoftLinesTest.where:34 
+Multiple Failures (9 failures)
+-- failure 1 --
+expected: 2
+ but was: 1
+at SoftLinesTest.where(SoftLinesTest.java:16)
+-- failure 2 --
+expected: 4
+ but was: 3
+at SoftLinesTest.lambda$where$0(SoftLinesTest.java:17)
+-- failure 3 --
+expected: 6
+ but was: 5
+at SoftLinesTest$1.run(SoftLinesTest$1.java:21)
+-- failure 4 --
+expected: "class"
+ but was: "inner"
+at SoftLinesTest$Inner.check(SoftLinesTest$Inner.java:52)
+-- failure 5 --
+expected: "file"
+ but was: "helper"
+at Helpers.check(Helpers.java:8)
+-- failure 6 --
+expected: "code"
+ but was: "main"
+at MainChecks.check(MainChecks.java:8)
+-- failure 7 --
+Expecting actual:
+  "chain"
+to end with:
+  "x"
+at SoftLinesTest.where(SoftLinesTest.java:29)
+-- failure 8 --
+[named] 
+expected: "other"
+ but was: "described"
+at SoftLinesTest.where(SoftLinesTest.java:30)
+-- failure 9 --
+expected: 
+  "a
+  "
+ but was: 
+  "ends with a line break"
+at SoftLinesTest.where(SoftLinesTest.java:31)
+[ERROR] Tests run: 4, Failures: 4, Errors: 0, Skipped: 0

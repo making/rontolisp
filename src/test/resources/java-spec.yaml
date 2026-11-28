@@ -33476,11 +33476,13 @@ standalone:
         {"k"=1}
       to contain key:
         "x"
+      	at p.SampleTest$Inner.bNestedFailure(SampleTest.java:287)
       Tests run: 29, Failures: 7, Errors: 1, Skipped: 1 <<< FAILURE! -- in p.SampleTest
       p.SampleTest.bTestThatFails <<< FAILURE!
       [the first text] 
       expected: "ac"
        but was: "ab"
+      	at p.SampleTest.bTestThatFails(SampleTest.java:181)
       p.SampleTest.cTestThatFailsOnAList <<< FAILURE!
 
       Expecting actual:
@@ -33492,17 +33494,22 @@ standalone:
       and others were not expected:
         ["b"]
 
+      	at p.SampleTest.cTestThatFailsOnAList(SampleTest.java:186)
       p.SampleTest.dTestThatThrows <<< ERROR!
       java.lang.IllegalStateException: boom
+      	at p.SampleTest.dTestThatThrows(SampleTest.java:191)
       Caused by: java.lang.RuntimeException: why
+      	at p.SampleTest.dTestThatThrows(SampleTest.java:191)
       p.SampleTest.eTestWithAName -- a test of another name <<< FAILURE!
       the count ==> expected: <1> but was: <2>
+      	at p.SampleTest.eTestWithAName(SampleTest.java:197)
       p.SampleTest.gNumbers[3] <<< FAILURE!
 
       Expecting actual:
         3
       to be less than:
         3 
+      	at p.SampleTest.gNumbers(SampleTest.java:209)
       p.SampleTest.jColors[3] <<< FAILURE!
 
       Expecting actual:
@@ -33510,17 +33517,21 @@ standalone:
       not to be equal to:
         BLUE
 
+      	at p.SampleTest.jColors(SampleTest.java:234)
       p.SampleTest.lPairs[3] <<< FAILURE!
 
       Expected size: 2 but was: 3 in:
       "def"
+      	at p.SampleTest.lPairs(SampleTest.java:246)
       p.SampleTest.nBlank[4] <<< FAILURE!
 
       Expecting value to be true but was false
+      	at p.SampleTest.nBlank(SampleTest.java:267)
       Running p.SecondTest
       Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.SecondTest
       p.SecondTest <<< ERROR!
       java.lang.IllegalStateException: no setup
+      	at p.SecondTest.broken(SampleTest.java:298)
       Running p.ThirdTest
       Tests run: 2, Failures: 0, Errors: 0, Skipped: 2 -- in p.ThirdTest
       Running p.FourthTest
@@ -33528,21 +33539,25 @@ standalone:
       p.FourthTest.cSharedFailure <<< FAILURE!
 
       Expecting empty but was: "shared and own"
+      	at p.Shared.cSharedFailure(SampleTest.java:342)
       Running p.FifthTest
       assumed
       Tests run: 7, Failures: 2, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.FifthTest
       p.FifthTest.cRepeatedSourcesRunByKind[3] <<< FAILURE!
       expected: not equal but was: <b>
+      	at p.FifthTest.cRepeatedSourcesRunByKind(SampleTest.java:395)
       p.FifthTest.dJUnitsOwnAssertions <<< FAILURE!
       expected line #2 doesn't match actual line #2
       	expected: `x`
       	  actual: `b`
+      	at p.FifthTest.dJUnitsOwnAssertions(SampleTest.java:402)
       Running q.OtherTest
       Tests run: 5, Failures: 1, Errors: 0, Skipped: 2 <<< FAILURE! -- in q.OtherTest
       q.OtherTest.bItsFailureIsReported <<< FAILURE!
 
       expected: "another"
        but was: "other"
+      	at q.OtherTest.bItsFailureIsReported(OtherTest.java:36)
       Running q.DirectoryTest
       shared true, 5 made, deleted true
       Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in q.DirectoryTest
@@ -33555,6 +33570,7 @@ standalone:
       Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in q.AfterAnAbortTest
       q.AfterAnAbortTest.aborted <<< ERROR!
       java.lang.IllegalStateException: after
+      	at q.AfterAnAbortTest.after(OtherTest.java:185)
       Running q.LifecycleTest
       interface before all
       all: LifecycleTest [labelled, lifecycled, above, trimmed, lifecycle] q.LifecycleTest false
@@ -33616,8 +33632,10 @@ standalone:
       not to be equal to:
         2
 
+      	at q.LifecycleTest.aRepeatedTest(LifecycleTest.java:97)
       q.LifecycleTest.cAThreshold[1] <<< ERROR!
       java.lang.IllegalStateException: over
+      	at q.LifecycleTest.cAThreshold(LifecycleTest.java:110)
       q.LifecycleTest.dNoRun <<< ERROR!
       org.junit.platform.commons.PreconditionViolationException: Configuration error: @RepeatedTest on method [void q.LifecycleTest.dNoRun()] must be declared with a positive 'value'.
       Running q.SharedInstanceTest
@@ -33640,6 +33658,7 @@ standalone:
       Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 <<< FAILURE! -- in q.UnmadeTest
       q.UnmadeTest <<< ERROR!
       java.lang.IllegalStateException: not made
+      	at q.UnmadeTest.<init>(LifecycleTest.java:219)
       Running q.ConvertedTest
       a/b b z 123e4567-e89b-12d3-a456-426614174000 1000.50 0x10 UTF-8 US
       a/b h 123456 2017-03-14 2017-03-14T12:34:56.789 12:34:56.789 1970-01-01T00:00:00Z
@@ -33694,6 +33713,7 @@ standalone:
       Caused by: org.junit.jupiter.params.converter.ArgumentConversionException: Failed to convert String "x" to type q.ConvertedTest$Refused
       Caused by: org.junit.platform.commons.support.conversion.ConversionException: Failed to convert String "x" to type q.ConvertedTest$Refused
       Caused by: java.lang.IllegalStateException: no x
+      	at q.ConvertedTest$Refused.<init>(ConvertedTest.java:94)
       q.ConvertedTest.lNoConversion[1] <<< ERROR!
       org.junit.jupiter.api.extension.ParameterResolutionException: Error converting parameter at index 0: No built-in converter for source type java.lang.String and target type q.ConvertedTest$Plain
       Caused by: org.junit.jupiter.params.converter.ArgumentConversionException: No built-in converter for source type java.lang.String and target type q.ConvertedTest$Plain
@@ -34327,6 +34347,7 @@ standalone:
       - actual and expected objects and their fields were compared field by field recursively even if they were not of the same type, this allows for example to compare a Person to a PersonDto (call strictTypeChecking(true) to change that behavior).
       - the introspection strategy used was: DefaultRecursiveComparisonIntrospectionStrategy
 
+      	at q.AssertjTest.fARecursiveFailure(AssertjTest.java:288)
       Running q.FactoryTest
       before f01single() single after f01single()
       before f02stream() a b after f02stream()
@@ -34353,24 +34374,33 @@ standalone:
 
       expected: "a"
        but was: "b"
+      	at q.FactoryTest.lambda$f02stream$1(FactoryTest.java:67)
       q.FactoryTest.f03collection[1] -- c1 <<< ERROR!
       java.lang.IllegalStateException: c1 errors
+      	at q.FactoryTest.lambda$f03collection$0(FactoryTest.java:74)
       q.FactoryTest.f06array[2] -- ar2 <<< FAILURE!
       ar2 fails
+      	at q.FactoryTest.lambda$f06array$1(FactoryTest.java:91)
       q.FactoryTest.f07containers[1][1] -- o1 <<< FAILURE!
       o1 fails
+      	at q.FactoryTest.lambda$f07containers$0(FactoryTest.java:99)
       q.FactoryTest.f07containers[1][2][2] -- in2 <<< FAILURE!
       in2 fails
+      	at q.FactoryTest.lambda$f07containers$2(FactoryTest.java:102)
       q.FactoryTest.f07containers[2] -- top <<< FAILURE!
       top fails
+      	at q.FactoryTest.lambda$f07containers$3(FactoryTest.java:106)
       q.FactoryTest.f08throws <<< ERROR!
       java.lang.IllegalStateException: factory throws
+      	at q.FactoryTest.f08throws(FactoryTest.java:112)
       q.FactoryTest.f09lazyThrows <<< ERROR!
       java.lang.IllegalStateException: stream throws at 2
+      	at q.FactoryTest.lambda$f09lazyThrows$0(FactoryTest.java:119)
       q.FactoryTest.f10null <<< ERROR!
       org.junit.platform.commons.JUnitException: @TestFactory method must not return null
       q.FactoryTest.f13named[1] -- n1 <<< FAILURE!
       n1 fails
+      	at q.FactoryTest.lambda$f13named$0(FactoryTest.java:134)
       q.FactoryTest.f16generated[2] -- gen 2 <<< FAILURE!
 
       Expecting actual:
@@ -34378,18 +34408,23 @@ standalone:
       not to be equal to:
         2
 
+      	at q.FactoryTest.lambda$f16generated$1(FactoryTest.java:152)
       q.FactoryTest.f17named[2] -- second <<< FAILURE!
 
       expected: 1
        but was: 2
+      	at q.FactoryTest.lambda$f17named$0(FactoryTest.java:158)
       q.FactoryTest.f22containerLazy[1] -- lazy <<< ERROR!
       java.lang.IllegalStateException: container stream throws
+      	at q.FactoryTest.lambda$f22containerLazy$0(FactoryTest.java:183)
       q.FactoryTest.f23blank <<< ERROR!
       org.junit.platform.commons.PreconditionViolationException: displayName must not be null or blank
+      	at q.FactoryTest.f23blank(FactoryTest.java:194)
       q.FactoryTest.f24containers[1][1] -- held <<< FAILURE!
 
       expected: 2
        but was: 1
+      	at q.FactoryTest.lambda$f24containers$0(FactoryTest.java:200)
       Running q.OrderedTest
       e1
       d
@@ -34506,6 +34541,7 @@ standalone:
       Tests run: 4, Failures: 1, Errors: 0, Skipped: 1 <<< FAILURE! -- in q.CleanedTest
       q.CleanedTest.a2 <<< FAILURE!
       a failure keeps the directory
+      	at q.CleanedTest.a2(CleanedTest.java:49)
       Running q.CleanedAfterTest
       CleanedAfterTest the shared instance's directory is gone true
       Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in q.CleanedAfterTest
@@ -34514,6 +34550,7 @@ standalone:
       Tests run: 3, Failures: 1, Errors: 0, Skipped: 2 <<< FAILURE! -- in q.RepeatedDirectoryTest
       q.RepeatedDirectoryTest.repeated[1] <<< FAILURE!
       the first run fails
+      	at q.RepeatedDirectoryTest.repeated(CleanedTest.java:108)
       Running q.SourcedTest
       SourcedTest.block two
       lines 1
@@ -34974,6 +35011,7 @@ standalone:
       java.util.concurrent.TimeoutException: a04swallows() timed out after 20 milliseconds
       q.TimedTest.a06fastFails <<< ERROR!
       java.lang.IllegalStateException: fast
+      	at q.TimedTest.a06fastFails(TimedTest.java:85)
       q.TimedTest.a07zero <<< ERROR!
       org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
       q.TimedTest.a08one <<< ERROR!
@@ -36718,10 +36756,12 @@ standalone:
        but was: "before"
       q.SoftExtensionTest.a04theTestThrows <<< ERROR!
       java.lang.IllegalStateException: thrown
+      	at q.SoftExtensionTest.a04theTestThrows(SoftExtensionTest.java:78)
       q.SoftExtensionTest.a05anAssertionFails <<< FAILURE!
 
       expected: 55
        but was: 1
+      	at q.SoftExtensionTest.a05anAssertionFails(SoftExtensionTest.java:84)
       q.SoftExtensionTest.a06twoParameters <<< FAILURE!
 
       Multiple Failures (3 failures)

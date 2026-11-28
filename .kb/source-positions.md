@@ -141,6 +141,12 @@ instructions to site ids, which the uncaught report reads back off the stack tra
 with a FILE counts, so the forms located are exactly the interpreter's `LocatedCons` ones. A
 class in which nothing was located is byte-identical to one compiled without a recording scope.
 
+## Not these: where a run of Java tests says a failure was made
+`rontolisp test FILE.java` names a CAUGHT failure's line, which none of the above reaches on
+every backend: the Java lowering sets a mark of the run's own files as their code runs and a
+throwable takes it as it is made ([java-frontend.md](java-frontend.md), "Tests of a program",
+"A failure's frame").
+
 ## Tests
 `LispReaderTest` (opening-delimiter cases, `currentFileAndCurrentLineReadAsTheirOwnPosition`),
 `LoadInlinerTest#readerErrorIn*`,

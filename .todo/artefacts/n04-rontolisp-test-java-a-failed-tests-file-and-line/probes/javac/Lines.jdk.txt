@@ -1,0 +1,18 @@
+dotThenName: fails:12 dotThenName:40
+nameThenParenthesis: fails:12 nameThenParenthesis:45
+argumentsOverLines: given:20 argumentsOverLines:49
+argumentFailsOnItsLine: failing:28 argumentFailsOnItsLine:55
+creationOverLines: <init>:32 creationOverLines:61
+throwOverLines: throwOverLines:65
+staticCallOverLines: failing:28 staticCallOverLines:73
+division: division:78
+arrayIndex: arrayIndex:86
+nullReceiver: nullReceiver:93
+fieldOfNull: fieldOfNull:98
+lambdaOverLines: failing:28 lambda$lambdaOverLines$0:106 lambdaOverLines:107
+chainAfterReturn: fails:12 chainAfterReturn:114
+conditionOverLines: failing:28 conditionOverLines:120
+cast: cast:126
+listGet: listGet:132
+assignmentOverLines: failing:28 assignmentOverLines:138
+returnOverLines: failing:28 returned:147 returnOverLines:142

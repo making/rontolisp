@@ -20,6 +20,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
+import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
@@ -996,6 +997,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			SourceProvenance.record(cons, recorded, pos);
 			return form;
 		}
+		return new LocatedCons(cons.car(), cons.cdr(), file, lineOf(source, pos));
+	}
+
+	/** The line, from 1, a position of a file is on. */
+	private int lineOf(Source source, int pos) {
 		int[] starts = this.lineStarts.computeIfAbsent(source, read -> {
 			List<Integer> found = new ArrayList<>(List.of(0));
 			for (int i = 0; i < read.text().length(); i++) {
@@ -1006,7 +1012,169 @@ final class JavaLowering implements JavaEmitter.Context {
 			return found.stream().mapToInt(Integer::intValue).toArray();
 		});
 		int found = java.util.Arrays.binarySearch(starts, pos);
-		return new LocatedCons(cons.car(), cons.cdr(), file, found >= 0 ? found + 1 : -found - 1);
+		return found >= 0 ? found + 1 : -found - 1;
+	}
+
+	// ---- where a run of tests says a throwable was made
+
+	/**
+	 * The mark of the code running in a run of tests: where in the run's own files -- the
+	 * program's source tree, the tests' -- the innermost function of them that is running
+	 * stands, as {@code frame << 16 | line}, 0 outside them. A throwable takes it where
+	 * it is made ({@link #THROWABLE_MARK}), as a JDK fills in its trace; the report of a
+	 * test names its frame and line ({@code rontolisp.internal.TestRun}). Each statement
+	 * of a function of those files sets its line, as a compiler starts a line of its line
+	 * table there; a call written on another line sets the call's once its receiver and
+	 * arguments are evaluated ({@link #callMark}); a function puts back what it was
+	 * called with when it returns, a {@code finally} what it began with, and a
+	 * {@code catch} anywhere what its {@code try} was entered with (.kb/java-frontend.md,
+	 * "Tests of a program").
+	 */
+	static final LispSymbol TEST_MARK = JavaForms.runtime("test-at");
+
+	/**
+	 * The function answering the frame of a mark's index: {@code Class.method(File.java}
+	 * of each function of the run's own files, as a JDK's trace names it.
+	 */
+	static final LispSymbol TEST_FRAME = JavaForms.runtime("test-frame");
+
+	/**
+	 * The slot of a throwable holding the mark it was made at, in a run of tests only.
+	 */
+	static final String THROWABLE_MARK = "at%";
+
+	/** The accessor of that slot ({@code Throwable}'s accessors are named so). */
+	static final LispSymbol THROWN_MARK = new LispSymbol("Throwable." + THROWABLE_MARK);
+
+	/** The lines a mark has room for, below its frame. */
+	private static final int MARK_LINES = 1 << 16;
+
+	/** The frames a mark has room for, and a small integer of every backend still. */
+	private static final int MARK_FRAMES = 1 << 14;
+
+	/** The frames marked so far, by index; index 0 is none. */
+	private final List<String> markFrames = new ArrayList<>(List.of(""));
+
+	private final Map<String, Integer> markFrameIndex = new HashMap<>();
+
+	/** The frame the function being lowered marks its lines with, 0 for none. */
+	private int markFrame;
+
+	/** The line of the statement being lowered in a function that marks. */
+	private int markLine;
+
+	/**
+	 * How many marks were set so far, which tells a call whether its operands set one.
+	 */
+	private int marks;
+
+	/** Whether a run's own file, the tests', is being lowered: its functions mark. */
+	private boolean marking() {
+		return this.suite != null && this.unit.source().origin() == JavaClass.Origin.PROGRAM;
+	}
+
+	/**
+	 * What a function of the run's own files marks its lines with, the frame of the code
+	 * now being lowered -- its class's binary name and the name a compiler gives its
+	 * method ({@link #methodName}) --, or 0 where it marks none.
+	 */
+	private int frameMark() {
+		String file = this.unit.source().file();
+		if (!marking() || file == null || this.methodName == null) {
+			return 0;
+		}
+		String frame = this.currentClass.binaryName + "." + this.methodName + "("
+				+ file.substring(file.replace('\\', '/').lastIndexOf('/') + 1);
+		Integer index = this.markFrameIndex.get(frame);
+		if (index == null) {
+			if (this.markFrames.size() >= MARK_FRAMES) {
+				return 0;
+			}
+			index = this.markFrames.size();
+			this.markFrames.add(frame);
+			this.markFrameIndex.put(frame, index);
+		}
+		return index;
+	}
+
+	/**
+	 * The body of a function lowered with its own marks, those of the function around it
+	 * given back after -- a lambda is lowered inside the function it is written in. Where
+	 * it marks, the body puts back the mark it was called with when it returns, so a
+	 * statement of its caller after the call names its own line; one that throws leaves
+	 * its own, the line it threw at.
+	 */
+	private LispVal framed(Supplier<LispVal> lowering) {
+		int frame = this.markFrame;
+		int line = this.markLine;
+		int set = this.marks;
+		this.markFrame = frameMark();
+		this.markLine = 0;
+		boolean marked = this.markFrame != 0;
+		LispVal body;
+		try {
+			body = lowering.get();
+		}
+		finally {
+			this.markFrame = frame;
+			this.markLine = line;
+			this.marks = set;
+		}
+		if (!marked) {
+			return body;
+		}
+		LispSymbol entered = temporary();
+		return JavaForms.let(entered, TEST_MARK, List.of(call("prog1", body, call("setq", TEST_MARK, entered))));
+	}
+
+	/**
+	 * The mark of a line of the function being lowered, or {@code null} where it marks
+	 * none.
+	 */
+	private @Nullable LispVal mark(int line) {
+		if (this.markFrame == 0 || line >= MARK_LINES) {
+			return null;
+		}
+		this.marks++;
+		return call("setq", TEST_MARK, integer((long) this.markFrame * MARK_LINES + line));
+	}
+
+	/**
+	 * The mark a statement starts with, or {@code null}: the line its first token stands
+	 * on, which the calls of it are told apart from.
+	 */
+	private @Nullable LispVal statementMark(int pos) {
+		if (this.markFrame == 0) {
+			return null;
+		}
+		this.markLine = lineOf(this.unit.source(), pos);
+		return mark(this.markLine);
+	}
+
+	/**
+	 * The mark a call sets once its receiver and arguments are evaluated, or {@code null}
+	 * where the statement's holds then: a call is on the line its argument list opens on,
+	 * and one on the statement's line needs a mark of its own only where its operands set
+	 * another -- the text runs on, so whatever came before it on the statement's line set
+	 * none.
+	 * @param caret where the call's argument list opens
+	 * @param before how many marks were set when its operands began
+	 */
+	private @Nullable LispVal callMark(int caret, int before) {
+		if (this.markFrame == 0 || caret < 0) {
+			return null;
+		}
+		int line = lineOf(this.unit.source(), caret);
+		return line == this.markLine && this.marks == before ? null : mark(line);
+	}
+
+	/**
+	 * Forms after which a mark is set: the last of them made {@code (prog1 last mark)}.
+	 */
+	private static List<LispVal> markedLast(List<LispVal> forms, LispVal mark) {
+		List<LispVal> marked = new ArrayList<>(forms);
+		marked.set(marked.size() - 1, call("prog1", marked.get(marked.size() - 1), mark));
+		return marked;
 	}
 
 	@Override
@@ -1045,6 +1213,18 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& !this.classes.exports.entries && this.classes.reactor.entry == null;
 		LispVal entry = runs ? entry() : NIL;
 		List<LispVal> initialization = initialization();
+		if (this.suite != null) {
+			// a run of tests: the mark where its own files run, 0 outside them, and the
+			// frame each mark names
+			this.variables.add(0, list(cl("defvar"), TEST_MARK, integer(0)));
+			LispSymbol index = new LispSymbol("index");
+			this.functions
+				.add(list(cl("defun"), TEST_FRAME, list(index),
+						call("svref",
+								new LispArray(new int[] { this.markFrames.size() },
+										this.markFrames.stream().map(JavaForms::string).toArray(LispVal[]::new)),
+								index)));
+		}
 		if (runs && !initialization.isEmpty()) {
 			// the static initializers that run before main are a function of their own:
 			// a form is one method of a JVM class, and a form with an exit is not cut
@@ -1648,6 +1828,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			// makes none has a place for
 			structure.add(list(JavaNames.slot("soft%"), NIL));
 		}
+		if (this.suite != null && declaration.name.equals(THROWABLE)) {
+			// where in the run's own files a throwable was made, taken as it is made: the
+			// one frame of its trace a run of tests has
+			structure.add(list(JavaNames.slot(THROWABLE_MARK), TEST_MARK));
+		}
 		out.add(list(structure));
 	}
 
@@ -1803,11 +1988,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.constructing = declaration;
 				this.constructingStatic = true;
 				this.initializing = new Initializing(declaration, item.pos(), field);
-				if (field == null) {
-					return patterned(() -> scoped(Objects.requireNonNull(item.block()).body(), false));
-				}
-				this.makingConstant = field.isConstant;
-				return List.of(call("setq", JavaNames.global(field), initialValue(field)));
+				Supplier<List<LispVal>> lowering = () -> {
+					if (field == null) {
+						return patterned(() -> scoped(Objects.requireNonNull(item.block()).body(), false));
+					}
+					this.makingConstant = field.isConstant;
+					LispVal start = statementMark(field.pos);
+					LispVal set = call("setq", JavaNames.global(field), initialValue(field));
+					return start == null ? List.of(set) : List.of(start, set);
+				};
+				// in a run's own file, what initializes the class is a frame of its own
+				return marking() ? List.of(framed(() -> progn(lowering.get()))) : lowering.get();
 			}));
 		}
 		this.staticInits.put(declaration, forms);
@@ -2064,7 +2255,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Local> bound = bindParameters(method);
 		parameters.addAll(symbols(bound));
-		LispVal body = functionBody(Objects.requireNonNull(written.body()));
+		LispVal body = framed(() -> functionBody(Objects.requireNonNull(written.body())));
 		LispSymbol name = JavaNames.function(method);
 		// the check of an assertion that may be a soft one: its body is a function of its
 		// own, called by what hands a failure of it to the assertion's collector
@@ -2284,7 +2475,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (field == null) {
 					return patterned(() -> scoped(Objects.requireNonNull(item.block()).body(), false));
 				}
-				return List.of(call("setf", list(JavaNames.accessor(field), THIS), initialValue(field)));
+				LispVal start = statementMark(field.pos);
+				LispVal set = call("setf", list(JavaNames.accessor(field), THIS), initialValue(field));
+				return start == null ? List.of(set) : List.of(start, set);
 			}));
 		}
 		return forms;
@@ -2349,40 +2542,45 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.targets.clear();
 		this.constructing = owner;
 		this.constructingStatic = false;
+		ConstructorCall explicitlyCalled = explicit;
 		List<LispVal> forms = new ArrayList<>();
-		if (explicit == null) {
-			if (constructor.passesTo != null) {
-				// an anonymous class's constructor hands its arguments to its
-				// superclass's
-				called(constructor.passesTo);
-				if (!isTrivial(constructor.passesTo)) {
-					forms.add(form(JavaNames.function(constructor.passesTo), prepend(THIS, List.copyOf(parameters))));
-				}
-			}
-			else if (owner.superclass != null) {
-				List<Expression> arguments = new ArrayList<>();
-				if (owner.isEnum) {
-					for (String name : ENUM_PARAMETERS) {
-						arguments.add(new JavaSyntax.Name(pos, name));
+		LispVal body = framed(() -> {
+			if (explicitlyCalled == null) {
+				if (constructor.passesTo != null) {
+					// an anonymous class's constructor hands its arguments to its
+					// superclass's
+					called(constructor.passesTo);
+					if (!isTrivial(constructor.passesTo)) {
+						forms.add(
+								form(JavaNames.function(constructor.passesTo), prepend(THIS, List.copyOf(parameters))));
 					}
 				}
-				// a compiler speaks of a super() not written at the body's brace, of a
-				// default constructor's at its class
-				forms.add(constructorCall(owner.superclass, arguments, pos,
-						written != null ? written : Objects.requireNonNull(owner.declaration),
-						written != null ? Objects.requireNonNull(written.body()).pos() : keyword(owner)));
+				else if (owner.superclass != null) {
+					List<Expression> arguments = new ArrayList<>();
+					if (owner.isEnum) {
+						for (String name : ENUM_PARAMETERS) {
+							arguments.add(new JavaSyntax.Name(pos, name));
+						}
+					}
+					// a compiler speaks of a super() not written at the body's brace,
+					// of a default constructor's at its class
+					forms.add(constructorCall(owner.superclass, arguments, pos,
+							written != null ? written : Objects.requireNonNull(owner.declaration),
+							written != null ? Objects.requireNonNull(written.body()).pos() : keyword(owner)));
+				}
+				forms.removeIf(form -> form == NIL);
+				forms.addAll(instanceInitializers(owner));
+				forms.addAll(sequence(statements, 0, false));
 			}
-			forms.removeIf(form -> form == NIL);
-			forms.addAll(instanceInitializers(owner));
-			forms.addAll(sequence(statements, 0, false));
-		}
-		else {
-			this.early = true;
-			this.explicitCall = explicit;
-			forms.addAll(sequence(statements, 0, false));
-			this.explicitCall = null;
-			this.early = false;
-		}
+			else {
+				this.early = true;
+				this.explicitCall = explicitlyCalled;
+				forms.addAll(sequence(statements, 0, false));
+				this.explicitCall = null;
+				this.early = false;
+			}
+			return frame.exits ? form(cl("block"), prepend(FUNCTION_BLOCK, forms)) : progn(forms);
+		});
 		this.targets.addAll(savedTargets);
 		this.frames.pop();
 		this.scopes.pop();
@@ -2394,7 +2592,6 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> all = new ArrayList<>();
 			all.add(THIS);
 			all.addAll(parameters);
-			LispVal body = frame.exits ? form(cl("block"), prepend(FUNCTION_BLOCK, forms)) : progn(forms);
 			this.functions.add(form(cl("defun"),
 					prepend(JavaNames.function(constructor), prepend(list(all), declaring(bound, List.of(body))))));
 		}
@@ -7067,13 +7264,20 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& JavaFlow.completes(Objects.requireNonNull(lambda.block()), this.facts)) {
 			throw error(lambda.pos(), "incompatible types: bad return type in lambda expression");
 		}
-		if (written != null) {
+		body = framed(() -> {
+			if (written == null) {
+				return functionBody(Objects.requireNonNull(lambda.block()));
+			}
 			Deque<Target> savedTargets = new ArrayDeque<>(this.targets);
 			this.targets.clear();
 			Deque<Scope> around = this.scopes;
 			int depth = around.size();
+			LispVal lowered;
 			try {
-				body = progn(patterned(() -> {
+				// the expression of a lambda starts a line of its frame, as a statement
+				// does
+				LispVal start = statementMark(written.pos());
+				List<LispVal> forms = new ArrayList<>(patterned(() -> {
 					if (inferring) {
 						Typed value = expression(written, null);
 						if (value.type() == Primitive.VOID) {
@@ -7086,6 +7290,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					Typed value = expression(written, wanted, wanted == Primitive.VOID);
 					return List.of(wanted == Primitive.VOID ? value.form() : returned(value, wanted, written.pos()));
 				}));
+				if (start != null) {
+					forms.add(0, start);
+				}
+				lowered = progn(forms);
 			}
 			catch (LispReadException | JavaClass.Absent ex) {
 				// a library's lambda throws where it is called, as a statement would
@@ -7097,13 +7305,11 @@ final class JavaLowering implements JavaEmitter.Context {
 				while (this.scopes.size() > depth) {
 					this.scopes.pop();
 				}
-				body = located(thrown, written.pos());
+				lowered = located(thrown, written.pos());
 			}
 			this.targets.addAll(savedTargets);
-		}
-		else {
-			body = functionBody(Objects.requireNonNull(lambda.block()));
-		}
+			return lowered;
+		});
 		this.returnType = savedReturn;
 		this.returns = savedReturns;
 		this.lambdaBody = savedLambda;
@@ -14495,6 +14701,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private Typed invocation(Call call, @Nullable JavaType expected, boolean discard) {
 		int pos = call.pos();
+		int marked = this.marks;
 		boolean flexible = this.flexible;
 		this.flexible = false;
 		JavaType castTo = this.castOperand == call ? this.castType : null;
@@ -14651,16 +14858,27 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			receiver = path == THIS ? thisValue(pos) : new Typed(path, in.self());
 		}
+		// in a run's own file, the line the call is on once its operands are evaluated
+		LispVal mark = callMark(caret, marked);
 		if (method.emitter != null) {
 			if (VISIBLE.contains(method.owner.name)) {
 				this.effects.visible = true;
+			}
+			List<Typed> given = resolved.arguments();
+			if (mark != null && !given.isEmpty()) {
+				Typed last = given.get(given.size() - 1);
+				given = new ArrayList<>(given);
+				given.set(given.size() - 1, new Typed(call("prog1", last.form(), mark), last.type(), last.constant()));
+			}
+			else if (mark != null && receiver != null && !method.isStatic) {
+				receiver = new Typed(call("prog1", receiver.form(), mark), receiver.type(), receiver.constant());
 			}
 			if (receiver != null && call.target() != null) {
 				receiver = new Typed(dereferenced(receiver.form()), receiver.type());
 			}
 			this.classes.intrinsicsCalled.add(method);
 			LispVal form = intrinsicCall(method,
-					new Invocation(method.isStatic ? null : receiver, resolved.arguments(), discard, pos));
+					new Invocation(method.isStatic ? null : receiver, given, discard, pos));
 			if (resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType)
 					&& !method.answersNull) {
 				this.nonNull.add(form);
@@ -14677,6 +14895,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			passes(method, resolved.arguments());
 		}
 		List<LispVal> arguments = toldCaller(method, resolved.forms());
+		if (mark != null && !arguments.isEmpty()) {
+			arguments = markedLast(arguments, mark);
+			mark = null;
+		}
 		if (method.isStatic) {
 			called(method);
 			uses(method.owner);
@@ -14684,6 +14906,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		else {
 			LispVal object = toldReceiver(method, Objects.requireNonNull(receiver).form(), arguments);
+			if (mark != null) {
+				object = call("prog1", object, mark);
+				mark = null;
+			}
 			form = virtual(in, method, call.target() != null ? object : null, object, arguments);
 		}
 		this.passing = null;
@@ -14691,7 +14917,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!method.isStatic) {
 			acquires(method, call.target(), Objects.requireNonNull(receiver).type(), placed);
 		}
-		return new Typed(placed, resolved.returnType());
+		return new Typed(mark == null ? placed : call("progn", mark, placed), resolved.returnType());
 	}
 
 	/**
@@ -14875,6 +15101,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private Typed superCall(Call call, List<JavaType> explicit, @Nullable JavaType expected) {
 		int pos = call.pos();
+		int marked = this.marks;
 		JavaClass self = this.currentClass;
 		LispVal object = null;
 		JavaClass above;
@@ -14944,11 +15171,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		checkAccess(body.isPrivate, body.declaration, body.owner, body.signature(), pos);
 		called(body);
 		LispVal receiver = object != null ? object : thisValue(pos).form();
-		LispVal placed = located(
-				form(JavaNames.function(body), prepend(receiver, toldCaller(resolved.method(), resolved.forms()))),
-				pos);
+		List<LispVal> arguments = toldCaller(resolved.method(), resolved.forms());
+		LispVal mark = callMark(caret, marked);
+		if (mark != null && !arguments.isEmpty()) {
+			arguments = markedLast(arguments, mark);
+			mark = null;
+		}
+		LispVal placed = located(form(JavaNames.function(body), prepend(receiver, arguments)), pos);
 		acquires(body, null, self.self(), placed);
-		return new Typed(placed, resolved.returnType());
+		return new Typed(mark == null ? placed : call("progn", mark, placed), resolved.returnType());
 	}
 
 	/**
@@ -15540,6 +15771,32 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private List<LispVal> sequence(List<Statement> statements, int from, boolean tail,
 			@Nullable List<LispVal> hoisted) {
+		// a block of a statement is lowered inside the statement, and an arm of a switch
+		// expression inside an expression: the calls of the statement after it are told
+		// apart from that statement's line again
+		int line = this.markLine;
+		try {
+			return statements(statements, from, tail, hoisted);
+		}
+		finally {
+			this.markLine = line;
+		}
+	}
+
+	/**
+	 * Whether a statement starts a line of its own where its function marks its lines:
+	 * one that runs code, not a block, whose statements do, nor what runs nothing (an
+	 * empty statement, a local class, an {@code assert}, which is disabled) or cannot
+	 * fail (a {@code break}, a {@code continue}).
+	 */
+	private static boolean marksStart(Statement statement) {
+		return !(statement instanceof Block || statement instanceof Empty || statement instanceof JavaSyntax.LocalClass
+				|| statement instanceof JavaSyntax.Assert || statement instanceof Break
+				|| statement instanceof Continue);
+	}
+
+	private List<LispVal> statements(List<Statement> statements, int from, boolean tail,
+			@Nullable List<LispVal> hoisted) {
 		List<LispVal> forms = new ArrayList<>();
 		// the lock() of x.lock(); try { .. } finally { x.unlock(); }, while the try after
 		// it is lowered
@@ -15550,6 +15807,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal locked = locking;
 			locking = null;
 			if (statement instanceof LocalVariable variable) {
+				LispVal start = statementMark(variable.pos());
+				if (start != null) {
+					forms.add(start);
+				}
 				if (hoisted != null) {
 					for (Declarator declarator : variable.declarators()) {
 						Declared declared = declare(variable, declarator);
@@ -15603,6 +15864,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (untaken) {
 				continue;
+			}
+			LispVal start = marksStart(statement) ? statementMark(statement.pos()) : null;
+			if (start != null) {
+				forms.add(start);
 			}
 			List<Local> saved = this.patternVariables;
 			this.patternVariables = new ArrayList<>();
@@ -15927,7 +16192,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				Target target = loopTarget();
 				Flow flow = test(loop.condition());
 				LispVal form = loop(flow.value().form(),
-						() -> within(flow.whenTrue(), () -> scoped(loop.body(), false)), List::of, target);
+						() -> within(flow.whenTrue(), () -> scoped(loop.body(), false)), () -> again(loop.pos()),
+						target);
 				this.introduced = target.breaks ? Map.of() : flow.whenFalse();
 				return List.of(located(form, loop.pos()));
 			}
@@ -15938,6 +16204,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.targets.push(target);
 				List<LispVal> body = loopBody(scoped(loop.body(), false), target);
 				this.targets.pop();
+				LispVal tested = statementMark(loop.condition().pos());
+				if (tested != null) {
+					body.add(tested);
+				}
 				Flow flow = test(loop.condition());
 				body.add(call("setq", again, flow.value().form()));
 				LispVal form = JavaForms.let(again, T, List.of(form(cl("while"), prepend(again, body))));
@@ -15963,7 +16233,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						: test(loop.condition());
 				before.add(loop(flow.value().form(), () -> within(flow.whenTrue(), () -> scoped(loop.body(), false)),
 						() -> within(flow.whenTrue(), () -> {
-							List<LispVal> forms = new ArrayList<>();
+							List<LispVal> forms = again(loop.pos());
 							for (Expression update : loop.updates()) {
 								forms.add(expressionStatement(update));
 							}
@@ -16119,6 +16389,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		return runtimeCall("throw", thrown, function(target));
 	}
 
+	/**
+	 * What a loop runs before it tests again, where its function marks its lines: the
+	 * loop's line, which a compiler gives its test, its updates and an iterator's calls.
+	 */
+	private List<LispVal> again(int pos) {
+		List<LispVal> forms = new ArrayList<>();
+		LispVal mark = this.markFrame == 0 ? null : mark(lineOf(this.unit.source(), pos));
+		if (mark != null) {
+			forms.add(mark);
+		}
+		return forms;
+	}
+
 	private List<LispVal> loopBody(List<LispVal> body, Target target) {
 		List<LispVal> forms = new ArrayList<>();
 		if (target.continues) {
@@ -16177,6 +16460,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.scopes.pop();
 		List<LispVal> round = loopBody(List.of(JavaForms.let(variable, value, declaring(List.of(bound), body))),
 				target);
+		round.addAll(again(loop.pos()));
 		List<LispVal> bindings = new ArrayList<>();
 		LispVal test;
 		if (through == null) {
@@ -16266,6 +16550,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal body = progn(scoped(attempt.body(), false));
 		if (!attempt.catches().isEmpty()) {
 			LispSymbol condition = temporary();
+			// in a run of tests a clause puts back the mark the try was entered with
+			// once the object it takes is made: where what it caught was thrown is no
+			// longer where its function runs
+			LispSymbol entered = this.suite != null ? temporary() : null;
 			List<LispVal> clauses = new ArrayList<>();
 			for (Catch clause : attempt.catches()) {
 				List<JavaClass> taken = new ArrayList<>();
@@ -16297,16 +16585,30 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.scopes.push(new Scope(null));
 				Local bound = bind(clause.name(), Objects.requireNonNull(type), clause.pos(), clause);
 				List<LispVal> handler = sequence(clause.body().statements(), 0, false);
+				if (entered != null) {
+					handler = prepend(call("setq", TEST_MARK, entered), handler);
+				}
 				this.scopes.pop();
 				clauses.add(list(list(cl("satisfies"), catchTest(taken, takesLispErrors)), list(condition),
 						JavaForms.let(bound.symbol(), thrownObject(condition, takesLispErrors), handler)));
 			}
 			if (!clauses.isEmpty()) {
 				body = form(cl("handler-case"), prepend(body, clauses));
+				if (entered != null) {
+					body = JavaForms.let(entered, TEST_MARK, List.of(body));
+				}
 			}
 		}
 		if (attempt.finallyBlock() != null) {
 			List<LispVal> cleanup = scoped(attempt.finallyBlock(), false);
+			if (this.markFrame != 0) {
+				// what the cleanup marks is gone with it: a throw it runs after keeps its
+				// line
+				LispSymbol left = temporary();
+				List<LispVal> restored = new ArrayList<>(cleanup);
+				restored.add(call("setq", TEST_MARK, left));
+				cleanup = List.of(JavaForms.let(left, TEST_MARK, restored));
+			}
 			body = form(cl("unwind-protect"), prepend(body, cleanup));
 		}
 		return body;

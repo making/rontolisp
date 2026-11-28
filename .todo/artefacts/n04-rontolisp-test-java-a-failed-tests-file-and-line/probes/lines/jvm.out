@@ -1,0 +1,104 @@
+Running shop.LinesTest
+kept true
+finally
+Running shop.LinesTest$Inner
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.LinesTest$Inner
+shop.LinesTest$Inner.sAFailureOfBeforeEach <<< FAILURE!
+
+Expecting empty but was: "before"
+	at shop.LinesTest$Inner.before(LinesTest.java:153)
+Tests run: 19, Failures: 13, Errors: 5, Skipped: 0 <<< FAILURE! -- in shop.LinesTest
+shop.LinesTest.aCheckOfAssertJ <<< FAILURE!
+
+expected: 3
+ but was: 2
+	at shop.LinesTest.aCheckOfAssertJ(LinesTest.java:22)
+shop.LinesTest.bAnAssertionOfJUnit <<< FAILURE!
+expected: <3> but was: <2>
+	at shop.LinesTest.bAnAssertionOfJUnit(LinesTest.java:27)
+shop.LinesTest.cFailOfJUnit <<< FAILURE!
+failed here
+	at shop.LinesTest.cFailOfJUnit(LinesTest.java:32)
+shop.LinesTest.dAnExceptionOfTheCodeUnderTest <<< ERROR!
+java.lang.IllegalArgumentException: no such item: spoon
+	at shop.LinesTest.dAnExceptionOfTheCodeUnderTest(LinesTest.java:37)
+shop.LinesTest.eAnExceptionOfTheTest <<< ERROR!
+java.lang.IllegalStateException: thrown here
+	at shop.LinesTest.eAnExceptionOfTheTest(LinesTest.java:42)
+shop.LinesTest.fACheckInAHelper <<< FAILURE!
+
+expected: 1000
+ but was: 900
+	at shop.LinesTest.checkTotal(LinesTest.java:52)
+shop.LinesTest.gACheckInALambda <<< FAILURE!
+
+Expecting actual:
+  2
+to be less than:
+  2 
+	at shop.LinesTest.lambda$gACheckInALambda$0(LinesTest.java:57)
+shop.LinesTest.hAChainOverLines <<< FAILURE!
+
+Expecting actual:
+  "cup"
+to end with:
+  "t"
+
+	at shop.LinesTest.hAChainOverLines(LinesTest.java:64)
+shop.LinesTest.iAWrappedException <<< ERROR!
+java.lang.IllegalStateException: wrapped
+	at shop.LinesTest.iAWrappedException(LinesTest.java:73)
+Caused by: java.lang.IllegalArgumentException: no such item: spoon
+	at shop.LinesTest.iAWrappedException(LinesTest.java:70)
+shop.LinesTest.jACheckOfAClassAbove <<< FAILURE!
+
+Expecting actual:
+  -1
+to be greater than:
+  0
+
+	at shop.Checks.checkPositive(Checks.java:8)
+shop.LinesTest.kAThrownByThatDidNotThrow <<< FAILURE!
+
+Expecting code to raise a throwable.
+	at shop.LinesTest.kAThrownByThatDidNotThrow(LinesTest.java:84)
+shop.LinesTest.lACheckOfANestedHelperClass <<< FAILURE!
+
+expected: "cup"
+ but was: "tea"
+	at shop.LinesTest$Helper.check(LinesTest.java:95)
+shop.LinesTest.mAnExceptionOfTheJdk <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+	at shop.LinesTest.mAnExceptionOfTheJdk(LinesTest.java:102)
+shop.LinesTest.nANullPointer <<< ERROR!
+java.lang.NullPointerException
+	at shop.LinesTest.nANullPointer(LinesTest.java:108)
+shop.LinesTest.oSoftAssertions <<< FAILURE!
+
+Multiple Failures (2 failures)
+-- failure 1 --
+expected: 2
+ but was: 1
+-- failure 2 --
+expected: "b"
+ but was: "a"
+	at shop.LinesTest.oSoftAssertions(LinesTest.java:116)
+shop.LinesTest.pARunOfAParameterizedTest[2] <<< FAILURE!
+
+expected: 1
+ but was: 2
+	at shop.LinesTest.pARunOfAParameterizedTest(LinesTest.java:122)
+shop.LinesTest.qAFailureCaughtAndThrownAgain <<< FAILURE!
+
+expected: 2
+ but was: 1
+	at shop.LinesTest.qAFailureCaughtAndThrownAgain(LinesTest.java:129)
+shop.LinesTest.rACheckInAFinallyAfterAnother <<< FAILURE!
+
+expected: 2
+ but was: 1
+	at shop.LinesTest.rACheckInAFinallyAfterAnother(LinesTest.java:141)
+
+Results:
+
+Tests run: 20, Failures: 14, Errors: 5, Skipped: 0

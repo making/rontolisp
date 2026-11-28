@@ -1,0 +1,25 @@
+Bytes of a run's output before the mark (base: origin/integration e4265d7b6) and with it,
+2026-11-28, JDK 25.0.5.1, wasmtime 51.0.0. `tools/sizes.sh` for the first six rows; the
+corpus case and the `@Timeout` case of java-spec.yaml by `tools/run.sh` (their JVM output is
+three classes for the corpus: their sum).
+
+program                       Preview 1             component             JVM class
+examples/java/shop (no run)   321,439 = 321,439     329,412 = 329,412     437,141 = 437,141   (cmp: byte-identical)
+probes/small (one check)      190,967 -> 192,939    193,162 -> 195,180    288,803 -> 298,168
+probes/lines (20 tests)       748,625 -> 756,263    751,013 -> 758,386    970,835 -> 992,426
+UrlCodecTest                  251,551 -> 254,446    253,814 -> 256,743    394,613 -> 407,713
+SqlTest                       294,716 -> 297,043    296,949 -> 299,276    423,723 -> 433,618
+ScramTest                     368,869 -> 373,300    371,135 -> 375,492    568,002 -> 584,408
+corpus case (24 classes)      5,915,466 -> 5,987,262  5,928,046 -> 5,999,782  7,600,806 -> 7,744,977
+@Timeout case                 855,948 -> 878,726    866,602 -> 889,432    880,304 -> 909,269
+
+The other design, frames read off the condition where the run catches it: on a .wasm only
+`--report-locations` has frames. The corpus case with `--report-locations=line` (every
+located file, base): 5,915,466 -> 6,557,822 (+10.9%); probes/lines 748,522 -> 769,658.
+
+Run time of the corpus case's Preview 1 module, compiled: 0.33-0.35 s before and after
+(wasmtime's cached compile); the @Timeout case's 2.51 s both.
+
+The JVM class grows most on a small run: Throwable and every class under it get an
+accessor of the slot the mark is kept in (24 in probes/small, 58 B of code each, and their
+entries in the dispatch tables), as they have one of each of Throwable's fields.

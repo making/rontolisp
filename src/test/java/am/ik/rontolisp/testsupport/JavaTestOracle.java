@@ -1,5 +1,7 @@
 package am.ik.rontolisp.testsupport;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -238,11 +240,14 @@ public final class JavaTestOracle {
 		said.append(failure ? " <<< FAILURE!\n" : " <<< ERROR!\n");
 		if (failure) {
 			said.append(thrown.getMessage() == null ? thrown.getClass().getName() : message(thrown));
+			where(said, thrown);
 		}
 		else {
 			said.append(thrown);
+			where(said, thrown);
 			for (Throwable cause = thrown.getCause(); cause != null; cause = cause.getCause()) {
 				said.append("\nCaused by: ").append(cause);
+				where(said, cause);
 			}
 		}
 		// sorted by the method: the runs of a parameterized test and what a factory made
@@ -251,6 +256,35 @@ public final class JavaTestOracle {
 		String method = name == null ? "\uffff" : name.replaceFirst("\\[.*$", "");
 		counted.problems.add(new String[] { method, said.append('\n').toString() });
 	}
+
+	/**
+	 * The line of a throwable's trace the runner writes under what it says: the innermost
+	 * frame of a class compiled from the run's own files -- the classes in the directory
+	 * {@link #TESTS} names --, as surefire writes it.
+	 */
+	private static void where(StringBuilder said, Throwable thrown) {
+		Path tests = Path.of(System.getProperty(TESTS, "."));
+		for (StackTraceElement frame : thrown.getStackTrace()) {
+			if (Files.isRegularFile(tests.resolve(frame.getClassName().replace('.', '/') + ".class"))) {
+				said.append("\n\tat ")
+					.append(frame.getClassName())
+					.append('.')
+					.append(frame.getMethodName())
+					.append('(')
+					.append(frame.getFileName())
+					.append(':')
+					.append(frame.getLineNumber())
+					.append(')');
+				return;
+			}
+		}
+	}
+
+	/**
+	 * The system property naming the directory of the classes compiled from the run's own
+	 * files.
+	 */
+	public static final String TESTS = "rontolisp.oracle.tests";
 
 	/**
 	 * What a failure says. AssertJ ends the message of each failure that soft assertions

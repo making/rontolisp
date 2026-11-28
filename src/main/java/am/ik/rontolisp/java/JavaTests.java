@@ -2261,8 +2261,9 @@ final class JavaTests {
 		if (type instanceof ClassType named) {
 			JavaClass declaration = named.declaration();
 			String made = CONVERSIONS.get(declaration.name);
-			conversion = made != null ? made
-					: declaration.isEnum ? declaration.name + ".valueOf(text)" : factory(declaration);
+			conversion = made != null ? made : declaration.isEnum
+					? SOURCES + ".constant(" + declaration.name + ".values(), text, " + literal(declaration.name) + ")"
+					: factory(declaration);
 		}
 		return "((" + text + ") " + SOURCES + ".converted(row, " + index + ", " + SOURCES + ".object" + at
 				+ " instanceof " + erased + ", " + literal(typeName(type)) + ", "

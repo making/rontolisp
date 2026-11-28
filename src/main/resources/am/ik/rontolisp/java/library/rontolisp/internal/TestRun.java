@@ -226,8 +226,35 @@ public final class TestRun {
             problems.append(" -- ").append(displayName);
         }
         problems.append(failure ? " <<< FAILURE!\n" : " <<< ERROR!\n");
-        String said = failure ? thrown.getMessage() : Shown.thrown(thrown);
-        problems.append(said == null ? thrown.getClass().getName() : said).append('\n');
+        // a failure by its message, an error by the exception and what caused it, each
+        // with where it was made
+        String message = failure ? thrown.getMessage() : thrown.toString();
+        problems.append(message == null ? thrown.getClass().getName() : message);
+        where(problems, thrown);
+        Throwable cause = failure ? null : thrown.getCause();
+        for (int depth = 0; cause != null && depth < 16; depth++) {
+            problems.append("\nCaused by: ").append(cause);
+            where(problems, cause);
+            cause = cause.getCause();
+        }
+        problems.append('\n');
+    }
+
+    // Where in the run's own files a throwable was made, 0 for none: the frame of the
+    // innermost function of them that was running and the line it ran, frame << 16 |
+    // line (JavaLowering.TEST_MARK).
+    private static native int at(Throwable thrown);
+
+    // The frame a mark's index names: "Class.method(File.java".
+    private static native String frame(int index);
+
+    // The line of a throwable's trace a JDK names first among the frames of the run's
+    // own files, as surefire writes it under a problem.
+    private static void where(StringBuilder text, Throwable thrown) {
+        int mark = at(thrown);
+        if (mark != 0) {
+            text.append("\n\tat ").append(frame(mark >>> 16)).append(':').append(mark & 0xFFFF).append(')');
+        }
     }
 
     // Tests that do not run: a disabled test, or the tests of a disabled class, each

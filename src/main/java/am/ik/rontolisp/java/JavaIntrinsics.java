@@ -2399,6 +2399,12 @@ final class JavaIntrinsics {
 				(lowering, call) -> list(JavaLowering.COLLECTOR, call.argument(0)));
 		natives.put("rontolisp.internal.Soft.collect0(Object,Object)",
 				(lowering, call) -> call("setf", list(JavaLowering.COLLECTOR, call.argument(0)), call.argument(1)));
+		// where in a run's own files a throwable was made: a slot of Throwable only a run
+		// of tests has, and the frames its marks name
+		natives.put("rontolisp.internal.TestRun.at(Throwable)",
+				(lowering, call) -> list(JavaLowering.THROWN_MARK, call.argument(0)));
+		natives.put("rontolisp.internal.TestRun.frame(int)",
+				(lowering, call) -> list(JavaLowering.TEST_FRAME, call.argument(0)));
 		natives.put("rontolisp.internal.Support.copy(Object)",
 				(lowering, call) -> call("copy-structure", call.argument(0)));
 		natives.put("rontolisp.internal.Support.readDouble(String)", runtime("read-double"));
