@@ -50,6 +50,29 @@ class JavaLoweringTest {
 	}
 
 	@Test
+	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
+		// the compile passes recurse once per clause of a cond chain: the table of
+		// getDeclaredMethods is one function a few hundred clauses long, never one a
+		// class
+		StringBuilder source = new StringBuilder();
+		for (int i = 0; i < 600; i++) {
+			source.append("class C").append(i).append(" { void m() {} }\n");
+		}
+		source.append("Class<?>[] all = {");
+		for (int i = 0; i < 600; i++) {
+			source.append("C").append(i).append(".class,");
+		}
+		source.append("};\nvoid main() { IO.println(all[0].getDeclaredMethods().length); }");
+		List<String> forms = lower(source.toString(), "Main.java");
+		String table = forms.stream()
+			.filter(form -> form.toUpperCase().startsWith("(DEFUN |%DECLARED-METHODS| "))
+			.findFirst()
+			.orElseThrow();
+		assertThat(table.split("\\(EQ ", -1).length - 1).isLessThanOrEqualTo(257);
+		assertThat(forms).anyMatch(form -> form.toUpperCase().startsWith("(DEFUN |%DECLARED-METHODS%2| "));
+	}
+
+	@Test
 	void theSameSourceLoweredTwiceGivesTheSameForms() {
 		// classes that need no other are initialized before main in an order the language
 		// leaves open; the order is the declaration's, never an object's identity
@@ -1086,11 +1109,21 @@ class JavaLoweringTest {
 		String text = reflecting.stream()
 			.filter(form -> form.startsWith("(SETQ |%jdk-named-methods| \""))
 			.findFirst()
-			.orElseThrow();
+			.orElseThrow(() -> new AssertionError(forms.stream()
+				.map(f -> f.substring(0, Math.min(60, f.length())))
+				.filter(f -> f.contains("DEFUN"))
+				.limit(15)
+				.toList()
+				.toString()));
 		String types = reflecting.stream()
 			.filter(form -> form.startsWith("(SETQ |%jdk-types| (VECTOR "))
 			.findFirst()
-			.orElseThrow();
+			.orElseThrow(() -> new AssertionError(forms.stream()
+				.map(f -> f.substring(0, Math.min(60, f.length())))
+				.filter(f -> f.contains("DEFUN"))
+				.limit(15)
+				.toList()
+				.toString()));
 		List<String> placed = List.of(types.substring(types.indexOf("(VECTOR ") + 8, types.indexOf(")")).split(" "));
 		String line = text.split("\n")[placed.indexOf("|String%class|")];
 		assertThat(line).startsWith("+0|chars 1a 0 1;")
@@ -2153,7 +2186,12 @@ class JavaLoweringTest {
 			.map(LispVal::print)
 			.filter(form -> form.startsWith("(DEFUN |lib.Lists.today()|"))
 			.findFirst()
-			.orElseThrow();
+			.orElseThrow(() -> new AssertionError(forms.stream()
+				.map(f -> f.substring(0, Math.min(60, f.length())))
+				.filter(f -> f.contains("DEFUN"))
+				.limit(15)
+				.toList()
+				.toString()));
 		assertThat(today).isEqualTo("(DEFUN |lib.Lists.today()| NIL (RONTOLISP::%JAVA-THROW"
 				+ " (|NoClassDefFoundError.new(String)| \"the class java.util.Currency is not supported by the"
 				+ " experimental Java subset yet\") #'|Throwable.toString()|))");

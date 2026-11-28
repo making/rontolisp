@@ -1278,7 +1278,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private List<LispVal> resumed(List<LispVal> forms) {
 		if (!this.suspended || !scheduled()) {
-			return forms;
+			return segmented(forms);
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());
 		for (LispSymbol dispatching : List.of(OBJECT_STRING, OBJECT_EQUALS, OBJECT_HASH)) {
@@ -1289,8 +1289,60 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.resumable.library.add(declaration.lispName());
 			}
 		}
-		return JavaResumable.rewrite(jdkSuspending(forms), this.resumable,
+		return JavaResumable.rewrite(segmented(jdkSuspending(forms)), this.resumable,
 				what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
+	}
+
+	/**
+	 * The most arms of a table function's {@code cond} before the rest moves to a
+	 * function of its own.
+	 */
+	private static final int TABLE_SEGMENT = 256;
+
+	/**
+	 * The forms with each function whose body is one {@code cond} of more than
+	 * {@link #TABLE_SEGMENT} clauses cut into functions of that many, each ending in a
+	 * call of the next: the tables over the program's class objects are one clause a
+	 * class, and the compile passes recurse once per clause of a chain, so the depth of a
+	 * compile's stack would grow with the program.
+	 */
+	private static List<LispVal> segmented(List<LispVal> forms) {
+		List<LispVal> out = new ArrayList<>(forms.size());
+		for (LispVal form : forms) {
+			List<LispVal> defun = form instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			if (defun.size() != 4 || !defun.get(0).equals(cl("defun")) || !(defun.get(1) instanceof LispSymbol name)
+					|| !(defun.get(2) instanceof LispCons parameters) || !parameters.isProperList()
+					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList()
+					|| !body.car().equals(cl("cond")) || body.toList().size() - 1 <= TABLE_SEGMENT
+					|| !plain(parameters.toList())) {
+				out.add(form);
+				continue;
+			}
+			List<LispVal> clauses = body.toList().subList(1, body.toList().size());
+			List<LispVal> passed = parameters.toList();
+			int segments = (clauses.size() + TABLE_SEGMENT - 1) / TABLE_SEGMENT;
+			List<LispVal> made = new ArrayList<>();
+			for (int k = 0; k < segments; k++) {
+				List<LispVal> cond = new ArrayList<>(List.of(cl("cond")));
+				cond.addAll(clauses.subList(k * TABLE_SEGMENT, Math.min(clauses.size(), (k + 1) * TABLE_SEGMENT)));
+				if (k + 1 < segments) {
+					cond.add(list(T, form(new LispSymbol(name.name() + "%" + (k + 2)), passed)));
+				}
+				made.add(list(cl("defun"), k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)), parameters,
+						list(cond)));
+			}
+			out.addAll(made);
+		}
+		return out;
+	}
+
+	private static boolean plain(List<LispVal> parameters) {
+		for (LispVal parameter : parameters) {
+			if (!(parameter instanceof LispSymbol symbol) || symbol.name().startsWith("&")) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

@@ -1051,6 +1051,20 @@ Nobody read GraalVM's or OpenJDK's sources
   members", below); a configuration file of another name a library's `native-image.properties`
   names (`-H:ReflectionConfigurationResources`).
 
+## The tables over the class objects are segmented (2026-11-28)
+
+- The reflection tables (`%array-of`, `%class-members`, `%class-constructor`,
+  `%declared-methods`, `%jdk-methods`, ..) are one `cond` an arm a class object, and the compile
+  passes recurse once per arm: `settleTail`/`settleIf`, `collectAssignedValues`, `usesSymbol`,
+  `PackageResolver.resolveForm` and others. Measured: a 5,000-arm `if` chain overflows a 1 MiB
+  stack in `usesSymbol` before it reaches the two passes the first measurement named, so making
+  two of them loop would not bound the depth.
+- `JavaLowering.segmented` cuts every `defun` whose body is one `cond` of more than 256 clauses
+  into functions `name`, `name%2`, .. of 256 clauses, each ending in `(t (name%k+1 args))`; run
+  after `jdkSuspending` where threads are resumable, so that analysis still sees one
+  `%jdk-methods`. Only plain parameter lists are cut.
+- **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
+
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 
 **Invariant: a declaration answers the generic types it writes, a record its components, and
