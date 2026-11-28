@@ -1,0 +1,12 @@
+START JUnit Jupiter []
+START EncodedTest [c]
+START a01(int[], In$ner, E, List, String[][]) [m, c]
+  [engine:junit-jupiter]/[class:p.EncodedTest]/[test-template:a01(%5BI, p.EncodedTest$In$ner, p.EncodedTest$E, java.util.List, %5B%5BLjava.lang.String;)] tags=[m, c] parentTags=[c]
+END a01(int[], In$ner, E, List, String[][]) FAILED org.junit.jupiter.api.extension.TemplateInvocationValidationException: Configuration error: You must configure at least one set of arguments for this @ParameterizedTest
+START Fields [n, c]
+START f01() [n, c]
+END f01() FAILED org.junit.jupiter.api.extension.ExtensionConfigurationException: Failed to create default temp directory
+  caused by java.io.IOException: no directory
+END Fields SUCCESSFUL
+END EncodedTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

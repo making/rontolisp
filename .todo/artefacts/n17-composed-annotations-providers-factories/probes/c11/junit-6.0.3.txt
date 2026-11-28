@@ -1,0 +1,8 @@
+START JUnit Jupiter []
+START CtorTest []
+START a01() []
+END a01() FAILED org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.nio.file.Path arg0] in constructor [p.CtorTest(java.nio.file.Path)]: Failed to create default temp directory
+  caused by org.junit.jupiter.api.extension.ExtensionConfigurationException: Failed to create default temp directory
+  caused by java.io.IOException: no directory
+END CtorTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

@@ -1,0 +1,69 @@
+START JUnit Jupiter []
+START MoreTest []
+  factory#1 element=static java.nio.file.Path p.MoreTest.shared
+  factory#1 displayName=MoreTest uniqueId=[engine:junit-jupiter]/[class:p.MoreTest]
+  factory#1 instance=Optional[p.MoreTest] method=Optional.empty enclosing=[]
+  factory#1   parent JUnit Jupiter [engine:junit-jupiter] Optional.empty Optional.empty Optional.empty [] Optional.empty false
+START a01(String[], int, TestInfo) []
+  provider displayName=a01(String[], int, TestInfo) uniqueId=[engine:junit-jupiter]/[class:p.MoreTest]/[test-template:a01(%5BLjava.lang.String;, int, org.junit.jupiter.api.TestInfo)]
+  provider instance=Optional[p.MoreTest] method=Optional[void p.MoreTest.a01(java.lang.String[],int,org.junit.jupiter.api.TestInfo)] enclosing=[]
+  provider   parent MoreTest [engine:junit-jupiter]/[class:p.MoreTest] Optional[class p.MoreTest] Optional.empty Optional[class p.MoreTest] [] Optional[PER_CLASS] true
+  provider   parent JUnit Jupiter [engine:junit-jupiter] Optional.empty Optional.empty Optional.empty [] Optional.empty false
+  provider all=3
+  provider decl 0 class [Ljava.lang.String; java.lang.String[] arg0
+  provider decl 1 int int arg1
+  provider decl 2 interface org.junit.jupiter.api.TestInfo org.junit.jupiter.api.TestInfo arg2
+START [1] [x], 1 []
+  a01 1 1
+END [1] [x], 1 SUCCESSFUL
+END a01(String[], int, TestInfo) SUCCESSFUL
+START a02(Path) []
+END a02(Path) FAILED org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.nio.file.Path arg0] in method [void p.MoreTest.a02(java.nio.file.Path)]: Failed to create default temp directory
+  caused by org.junit.jupiter.api.extension.ExtensionConfigurationException: Failed to create default temp directory
+  caused by java.io.IOException: no directory
+START a03(Path) []
+END a03(Path) FAILED org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.nio.file.Path arg0] in method [void p.MoreTest.a03(java.nio.file.Path)]: Failed to create default temp directory
+  caused by org.junit.jupiter.api.extension.ExtensionConfigurationException: Failed to create default temp directory
+  caused by org.junit.platform.commons.PreconditionViolationException: temp directory must be a directory
+START a04(Path) []
+  a04 ran
+END a04(Path) FAILED org.junit.platform.commons.JUnitException: Failed to close extension context
+  caused by java.io.IOException: close failed
+START Inner []
+START i01(File) []
+  factory#2 element=java.io.File arg0
+  factory#2 displayName=i01(File) uniqueId=[engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner]/[method:i01(java.io.File)]
+  factory#2 instance=Optional[p.MoreTest$Inner] method=Optional[void p.MoreTest$Inner.i01(java.io.File)] enclosing=[class p.MoreTest]
+  factory#2   parent Inner [engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner] Optional[class p.MoreTest$Inner] Optional.empty Optional[class p.MoreTest$Inner] [] Optional[PER_METHOD] false
+  factory#2   parent MoreTest [engine:junit-jupiter]/[class:p.MoreTest] Optional[class p.MoreTest] Optional.empty Optional[class p.MoreTest] [] Optional[PER_CLASS] true
+  factory#2   parent JUnit Jupiter [engine:junit-jupiter] Optional.empty Optional.empty Optional.empty [] Optional.empty false
+  i01 true
+  close factory#2 exists=false
+END i01(File) SUCCESSFUL
+START i02(Path) []
+START repetition 1 of 1 []
+  factory#3 element=java.nio.file.Path arg0
+  factory#3 displayName=repetition 1 of 1 uniqueId=[engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner]/[test-template:i02(java.nio.file.Path)]/[test-template-invocation:#1]
+  factory#3 instance=Optional[p.MoreTest$Inner] method=Optional[void p.MoreTest$Inner.i02(java.nio.file.Path)] enclosing=[class p.MoreTest]
+  factory#3   parent i02(Path) [engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner]/[test-template:i02(java.nio.file.Path)] Optional[class p.MoreTest$Inner] Optional[void p.MoreTest$Inner.i02(java.nio.file.Path)] Optional[void p.MoreTest$Inner.i02(java.nio.file.Path)] [] Optional[PER_METHOD] false
+  factory#3   parent Inner [engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner] Optional[class p.MoreTest$Inner] Optional.empty Optional[class p.MoreTest$Inner] [] Optional[PER_METHOD] false
+  factory#3   parent MoreTest [engine:junit-jupiter]/[class:p.MoreTest] Optional[class p.MoreTest] Optional.empty Optional[class p.MoreTest] [] Optional[PER_CLASS] true
+  factory#3   parent JUnit Jupiter [engine:junit-jupiter] Optional.empty Optional.empty Optional.empty [] Optional.empty false
+  close factory#3 exists=false
+END repetition 1 of 1 SUCCESSFUL
+END i02(Path) SUCCESSFUL
+START i03(Path) []
+  factory#4 element=java.nio.file.Path arg0
+  factory#4 displayName=i03(Path) uniqueId=[engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner]/[test-factory:i03(java.nio.file.Path)]
+  factory#4 instance=Optional[p.MoreTest$Inner] method=Optional[java.util.stream.Stream p.MoreTest$Inner.i03(java.nio.file.Path)] enclosing=[class p.MoreTest]
+  factory#4   parent Inner [engine:junit-jupiter]/[class:p.MoreTest]/[nested-class:Inner] Optional[class p.MoreTest$Inner] Optional.empty Optional[class p.MoreTest$Inner] [] Optional[PER_METHOD] false
+  factory#4   parent MoreTest [engine:junit-jupiter]/[class:p.MoreTest] Optional[class p.MoreTest] Optional.empty Optional[class p.MoreTest] [] Optional[PER_CLASS] true
+  factory#4   parent JUnit Jupiter [engine:junit-jupiter] Optional.empty Optional.empty Optional.empty [] Optional.empty false
+START d []
+END d SUCCESSFUL
+  close factory#4 exists=false
+END i03(Path) SUCCESSFUL
+END Inner SUCCESSFUL
+  close factory#1 exists=false
+END MoreTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

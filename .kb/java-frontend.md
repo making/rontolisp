@@ -1920,11 +1920,12 @@ JDK in the front end's semantics, the library and the host.
   types there, it would compile and be skipped (measured: a `@TempDir` field stayed `null`,
   a `@RepeatedTest` never ran, green). Refused where written, in every file whose classes
   run: an annotation of a package under `org.junit.` that `JavaTests.RAN` does not hold
-  (JUnit 4's included), an element of one it holds that the run does not read, one on an
-  annotation type (a composed annotation, whose methods JUnit runs), a parameterized test's
-  parameter of JUnit's type (`ArgumentsAccessor`, `Named`), which JUnit makes, a
-  `@TempDir` factory but `TempDirFactory.Standard` and `@ArgumentsSource` (both need an
-  `ExtensionContext`: `.todo/n17`), a `@Timeout` whose `threadMode` is
+  (JUnit 4's included), an element of one it holds that the run does not read, an
+  `@ExtendWith` on an annotation type (JUnit would find it on a field or a parameter too), a
+  parameterized test's parameter of JUnit's type (`ArgumentsAccessor`, `Named`), which JUnit
+  makes, an `ArgumentsProvider` or `TempDirFactory` the run cannot `new` (`JavaTests.made`:
+  abstract, inner, no constructor of no parameter), an `AnnotationConsumer` whose annotation
+  type is not named, a `@Timeout` whose `threadMode` is
   `SEPARATE_THREAD`, a `RepetitionInfo` given around a test that
   is not repeated (JUnit: a `ParameterResolutionException` of that test), a text a
   `@ValueSource(strings)` or `@CsvSource` gives a `Class` parameter (JUnit's `Class.forName`
@@ -2115,6 +2116,60 @@ JDK in the front end's semantics, the library and the host.
     cost 12 KB: `Csv.hex` is by hand); `SqlTest` 294,333 -> 294,716, `ScramTest`
     368,549 -> 368,869, `TargetTest` 391,391 -> 391,751 (`unsuccessful`);
     `examples/java/shop` 321,439 byte-identical.
+- **Composed annotations, `@ArgumentsSource`, a program's `TempDirFactory`: measured**
+  (JUnit 6.0.3, 2026-11-28; probes: `.todo/artefacts/n17-composed-annotations-providers-factories/`;
+  pinned by the corpus case's
+  `q/ComposedTest.java`, `q/ProvidedTest.java`, `r/Shown.java` and the timed case's `@Quick`,
+  four backends against the oracle):
+  - **Meta-present** (`JavaTests.annotations`, `Written` = an annotation and the class it is
+    written in, whose file and scope its expressions are of): a type not repeatable is the
+    one written on the declaration, else the first found depth first through the annotations
+    written, in order (`@ViaNamed(@Named) @Shallow` -> `@Named`'s); a repeatable one's (tags,
+    sources, a consumer's annotation) all, depth first, a repeated one where the first stands.
+    An annotation type is looked through once per search (`@A(@B @VS(8)) @B` -> B's once); a
+    program's annotation written twice, in its container, hides from the first what is on it
+    (`@RT @RT`, `@RT` composing `@Test`: no test) but not from the repeatable search. Holds
+    for every annotation of `RAN` (classes too: `@Nested`, `@TestInstance`, the orderers,
+    `@Disabled`, `@Timeout`) and on a class above whatever `@Inherited` says. An annotation
+    type nested in a class reads its expressions in that class's scope (`inline`: `Elsewhere`),
+    and an annotation's instance is made once per run class (`valued`), as a meta-present one
+    serves several tests.
+  - **Sources kind by kind** (`Kind`): each built-in source type where first found, each
+    `@ArgumentsSource` provider once (equal ones dropped); a kind's annotations then all in the
+    repeatable order: `@CsvM @VS("v") @CsvSource("c")` -> m, c, v. A `@NullSource` found twice
+    gives one row.
+  - **Lazy rows** (`TestSources.Rows`, a sink running each row as added): a method's, a
+    field's or a provider's stream element runs before the next is asked for, the provider is
+    made when its turn comes, and a source that throws after some rows is the test's error once
+    they ran (JUnit: same). A CSV source is parsed whole first (measured: a bad record of three
+    runs none). Cost: `UrlCodecTest` 254,496 -> 258,620 B wasm; `SqlTest`, `ScramTest`,
+    `TargetTest`, `examples/java/shop` byte-identical.
+  - **A provider**: `new P()`, then `accept` for each annotation its `AnnotationConsumer<A>`
+    finds (the last wins in a plain one), none found `JUnitException: P must be used with an
+    annotation of type A`; `provideArguments(ParameterDeclarations, ExtensionContext)` where
+    the source path's `ArgumentsProvider` declares it (5.13+), else the context alone.
+    Declarations: every parameter (`TestInfo` too), `getParameterName` empty without
+    `-parameters`, `method [<Method.toString>]`.
+  - **A factory** (`rontolisp.internal.TestDirectory`): one instance per directory, told the
+    `Field`/`Parameter` and the context; the directory deleted by its cleanup mode, then the
+    factory closed (`NEVER` too), the last first; a close that throws is `Failed to close
+    extension context`. One that throws or makes no directory (`temp directory must be a
+    directory`) is `ExtensionConfigurationException: Failed to create default temp
+    directory`, for a parameter inside `ParameterResolutionException: Failed to resolve
+    parameter [T argN] in method [..]` (`constructor [p.T(..)]`), and is never closed.
+  - **The `ExtensionContext`**: a class generated from the interface the source path holds
+    (`JavaTests.implementation`, also `ParameterDeclarations`, `ParameterDeclaration`,
+    `AnnotatedElementContext`), answering from `rontolisp.internal.TestContext`, a chain
+    engine -> class (-> nested class) -> test, template (-> run). Unique IDs `[engine:junit-
+    jupiter]/[class:p.T]/[nested-class:Inner]/[method:m(java.nio.file.Path)]`,
+    `[test-template:..]/[test-template-invocation:#N]`, `[test-factory:..]`, a type by
+    `Class.getName` with `[` as `%5B`. A provider sees the template (no instance under
+    PER_METHOD), a factory the run (its instance; none for a constructor's parameter) or the
+    class (a static field, `@BeforeAll`'s parameter; the shared instance under PER_CLASS).
+    Tags: the method's then the class's; lifecycle on every level but the engine's;
+    `getExecutionMode` SAME_THREAD; no configuration parameter, no execution exception;
+    `getStore`, `publish*`, `getExecutableInvoker`, `getTestInstances` throw
+    `UnsupportedOperationException` naming the method (no oracle: JUnit answers them).
 - **Skips, `@TempDir`, closed arguments: measured** (JUnit 6.0.3, surefire 3.6.0, 2026-11-25).
   Surefire counts a skipped CLASS as its direct children (each test, a parameterized test
   one, each `@Nested` class one): `@Disabled` on a class of two tests is `Tests run: 2,
@@ -2130,8 +2185,8 @@ JDK in the front end's semantics, the library and the host.
   `ON_SUCCESS` deleted only where the test (with what runs around it) threw nothing, an
   abort too, or for a class's where nothing of the class or its `@Nested` classes failed
   or aborted, an abort of `@BeforeAll` too (`TestRun.unsuccessful`, ~300 B of wasm in
-  every run); JUnit's INFO log of a skipped cleanup is not written. `factory`:
-  `TempDirFactory.Standard` (or the interface, the default) only; a `final` field or one not `Path`/`File`
+  every run); JUnit's INFO log of a skipped cleanup is not written. A `factory` of the
+  program's: "Composed annotations, ..." above; a `final` field or one not `Path`/`File`
   is a compile error here, an `ExtensionConfigurationException` of the test under JUnit; a
   `@TempDir` parameter before a row's is refused (JUnit: competing `ParameterResolver`s). A `.wasm` reaches `/tmp` only preopened:
   java-spec's wasm legs and the plugin's run `--dir /tmp::/tmp`; without it the class errors

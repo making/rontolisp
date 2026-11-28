@@ -1,0 +1,246 @@
+START JUnit Jupiter []
+START ProvidedTest [cls]
+START a01(int, String) [m, cls]
+  new Provider
+  provider displayName=a01(int, String)
+  provider uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a01(int, java.lang.String)]
+  provider testClass=Optional[class p.ProvidedTest]
+  provider testMethod=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  provider element=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  provider tags=[m, cls]
+  provider instance=Optional.empty
+  provider lifecycle=Optional[PER_METHOD]
+  provider parent=Optional[ProvidedTest]
+  provider root=JUnit Jupiter
+  provider exception=Optional.empty
+  provider enclosing=[]
+  provider mode=SAME_THREAD
+  provider param=Optional.empty
+  provider all=2 desc=method [void p.ProvidedTest.a01(int,java.lang.String)] source=void p.ProvidedTest.a01(int,java.lang.String)
+  provider decl 0 int Optional.empty int arg0
+  provider decl 1 class java.lang.String Optional.empty java.lang.String arg1
+  provider first=Optional[0] get5=Optional.empty
+START [1] 1, "one" [m, cls]
+  factory#1 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#1 displayName=[1] 1, "one"
+  factory#1 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a01(int, java.lang.String)]/[test-template-invocation:#1]
+  factory#1 testClass=Optional[class p.ProvidedTest]
+  factory#1 testMethod=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  factory#1 element=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  factory#1 tags=[m, cls]
+  factory#1 instance=Optional[p.ProvidedTest]
+  factory#1 lifecycle=Optional[PER_METHOD]
+  factory#1 parent=Optional[a01(int, String)]
+  factory#1 root=JUnit Jupiter
+  factory#1 exception=Optional.empty
+  factory#1 enclosing=[]
+  factory#1 mode=SAME_THREAD
+  factory#1 param=Optional.empty
+  a01 1 one
+  after exists=true
+  close factory#1
+END [1] 1, "one" SUCCESSFUL
+START [2] 2, "two" [m, cls]
+  factory#2 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#2 displayName=[2] 2, "two"
+  factory#2 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a01(int, java.lang.String)]/[test-template-invocation:#2]
+  factory#2 testClass=Optional[class p.ProvidedTest]
+  factory#2 testMethod=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  factory#2 element=Optional[void p.ProvidedTest.a01(int,java.lang.String)]
+  factory#2 tags=[m, cls]
+  factory#2 instance=Optional[p.ProvidedTest]
+  factory#2 lifecycle=Optional[PER_METHOD]
+  factory#2 parent=Optional[a01(int, String)]
+  factory#2 root=JUnit Jupiter
+  factory#2 exception=Optional.empty
+  factory#2 enclosing=[]
+  factory#2 mode=SAME_THREAD
+  factory#2 param=Optional.empty
+  a01 2 two
+  after exists=true
+  close factory#2
+END [2] 2, "two" SUCCESSFUL
+END a01(int, String) SUCCESSFUL
+START a02(int) [cls]
+  old a02(int)
+START [1] 3 [cls]
+  factory#3 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#3 displayName=[1] 3
+  factory#3 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#1]
+  factory#3 testClass=Optional[class p.ProvidedTest]
+  factory#3 testMethod=Optional[void p.ProvidedTest.a02(int)]
+  factory#3 element=Optional[void p.ProvidedTest.a02(int)]
+  factory#3 tags=[cls]
+  factory#3 instance=Optional[p.ProvidedTest]
+  factory#3 lifecycle=Optional[PER_METHOD]
+  factory#3 parent=Optional[a02(int)]
+  factory#3 root=JUnit Jupiter
+  factory#3 exception=Optional.empty
+  factory#3 enclosing=[]
+  factory#3 mode=SAME_THREAD
+  factory#3 param=Optional.empty
+  a02 3
+  after exists=true
+  close factory#3
+END [1] 3 SUCCESSFUL
+  new Provider
+  provider displayName=a02(int)
+  provider uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a02(int)]
+  provider testClass=Optional[class p.ProvidedTest]
+  provider testMethod=Optional[void p.ProvidedTest.a02(int)]
+  provider element=Optional[void p.ProvidedTest.a02(int)]
+  provider tags=[cls]
+  provider instance=Optional.empty
+  provider lifecycle=Optional[PER_METHOD]
+  provider parent=Optional[ProvidedTest]
+  provider root=JUnit Jupiter
+  provider exception=Optional.empty
+  provider enclosing=[]
+  provider mode=SAME_THREAD
+  provider param=Optional.empty
+  provider all=1 desc=method [void p.ProvidedTest.a02(int)] source=void p.ProvidedTest.a02(int)
+  provider decl 0 int Optional.empty int arg0
+  provider first=Optional[0] get5=Optional.empty
+START [2] 1 [cls]
+  factory#4 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#4 displayName=[2] 1
+  factory#4 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#2]
+  factory#4 testClass=Optional[class p.ProvidedTest]
+  factory#4 testMethod=Optional[void p.ProvidedTest.a02(int)]
+  factory#4 element=Optional[void p.ProvidedTest.a02(int)]
+  factory#4 tags=[cls]
+  factory#4 instance=Optional[p.ProvidedTest]
+  factory#4 lifecycle=Optional[PER_METHOD]
+  factory#4 parent=Optional[a02(int)]
+  factory#4 root=JUnit Jupiter
+  factory#4 exception=Optional.empty
+  factory#4 enclosing=[]
+  factory#4 mode=SAME_THREAD
+  factory#4 param=Optional.empty
+  a02 1
+  after exists=true
+  close factory#4
+END [2] 1 SUCCESSFUL
+START [3] 2 [cls]
+  factory#5 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#5 displayName=[3] 2
+  factory#5 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#3]
+  factory#5 testClass=Optional[class p.ProvidedTest]
+  factory#5 testMethod=Optional[void p.ProvidedTest.a02(int)]
+  factory#5 element=Optional[void p.ProvidedTest.a02(int)]
+  factory#5 tags=[cls]
+  factory#5 instance=Optional[p.ProvidedTest]
+  factory#5 lifecycle=Optional[PER_METHOD]
+  factory#5 parent=Optional[a02(int)]
+  factory#5 root=JUnit Jupiter
+  factory#5 exception=Optional.empty
+  factory#5 enclosing=[]
+  factory#5 mode=SAME_THREAD
+  factory#5 param=Optional.empty
+  a02 2
+  after exists=true
+  close factory#5
+END [3] 2 SUCCESSFUL
+START [4] 9 [cls]
+  factory#6 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#6 displayName=[4] 9
+  factory#6 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#4]
+  factory#6 testClass=Optional[class p.ProvidedTest]
+  factory#6 testMethod=Optional[void p.ProvidedTest.a02(int)]
+  factory#6 element=Optional[void p.ProvidedTest.a02(int)]
+  factory#6 tags=[cls]
+  factory#6 instance=Optional[p.ProvidedTest]
+  factory#6 lifecycle=Optional[PER_METHOD]
+  factory#6 parent=Optional[a02(int)]
+  factory#6 root=JUnit Jupiter
+  factory#6 exception=Optional.empty
+  factory#6 enclosing=[]
+  factory#6 mode=SAME_THREAD
+  factory#6 param=Optional.empty
+  a02 9
+  after exists=true
+  close factory#6
+END [4] 9 SUCCESSFUL
+END a02(int) SUCCESSFUL
+START a03(int, String) [cls]
+  accept [a, bb]
+START [1] 1, "a" [cls]
+  factory#7 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#7 displayName=[1] 1, "a"
+  factory#7 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a03(int, java.lang.String)]/[test-template-invocation:#1]
+  factory#7 testClass=Optional[class p.ProvidedTest]
+  factory#7 testMethod=Optional[void p.ProvidedTest.a03(int,java.lang.String)]
+  factory#7 element=Optional[void p.ProvidedTest.a03(int,java.lang.String)]
+  factory#7 tags=[cls]
+  factory#7 instance=Optional[p.ProvidedTest]
+  factory#7 lifecycle=Optional[PER_METHOD]
+  factory#7 parent=Optional[a03(int, String)]
+  factory#7 root=JUnit Jupiter
+  factory#7 exception=Optional.empty
+  factory#7 enclosing=[]
+  factory#7 mode=SAME_THREAD
+  factory#7 param=Optional.empty
+  a03 1 a
+  after exists=true
+  close factory#7
+END [1] 1, "a" SUCCESSFUL
+START [2] 2, "bb" [cls]
+  factory#8 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#8 displayName=[2] 2, "bb"
+  factory#8 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[test-template:a03(int, java.lang.String)]/[test-template-invocation:#2]
+  factory#8 testClass=Optional[class p.ProvidedTest]
+  factory#8 testMethod=Optional[void p.ProvidedTest.a03(int,java.lang.String)]
+  factory#8 element=Optional[void p.ProvidedTest.a03(int,java.lang.String)]
+  factory#8 tags=[cls]
+  factory#8 instance=Optional[p.ProvidedTest]
+  factory#8 lifecycle=Optional[PER_METHOD]
+  factory#8 parent=Optional[a03(int, String)]
+  factory#8 root=JUnit Jupiter
+  factory#8 exception=Optional.empty
+  factory#8 enclosing=[]
+  factory#8 mode=SAME_THREAD
+  factory#8 param=Optional.empty
+  a03 2 bb
+  after exists=true
+  close factory#8
+END [2] 2, "bb" SUCCESSFUL
+END a03(int, String) SUCCESSFUL
+START a04(Path) [cls]
+  factory#9 element=java.nio.file.Path p.ProvidedTest.field Field annotated=true
+  factory#9 displayName=a04(Path)
+  factory#9 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[method:a04(java.nio.file.Path)]
+  factory#9 testClass=Optional[class p.ProvidedTest]
+  factory#9 testMethod=Optional[void p.ProvidedTest.a04(java.nio.file.Path)]
+  factory#9 element=Optional[void p.ProvidedTest.a04(java.nio.file.Path)]
+  factory#9 tags=[cls]
+  factory#9 instance=Optional[p.ProvidedTest]
+  factory#9 lifecycle=Optional[PER_METHOD]
+  factory#9 parent=Optional[ProvidedTest]
+  factory#9 root=JUnit Jupiter
+  factory#9 exception=Optional.empty
+  factory#9 enclosing=[]
+  factory#9 mode=SAME_THREAD
+  factory#9 param=Optional.empty
+  factory#10 element=java.nio.file.Path arg0 Parameter annotated=true
+  factory#10 displayName=a04(Path)
+  factory#10 uniqueId=[engine:junit-jupiter]/[class:p.ProvidedTest]/[method:a04(java.nio.file.Path)]
+  factory#10 testClass=Optional[class p.ProvidedTest]
+  factory#10 testMethod=Optional[void p.ProvidedTest.a04(java.nio.file.Path)]
+  factory#10 element=Optional[void p.ProvidedTest.a04(java.nio.file.Path)]
+  factory#10 tags=[cls]
+  factory#10 instance=Optional[p.ProvidedTest]
+  factory#10 lifecycle=Optional[PER_METHOD]
+  factory#10 parent=Optional[ProvidedTest]
+  factory#10 root=JUnit Jupiter
+  factory#10 exception=Optional.empty
+  factory#10 enclosing=[]
+  factory#10 mode=SAME_THREAD
+  factory#10 param=Optional.empty
+  a04 true
+  after exists=true
+  close factory#10
+  close factory#9
+END a04(Path) SUCCESSFUL
+  end exists=false
+END ProvidedTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

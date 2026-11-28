@@ -64,6 +64,12 @@ public final class TestInformation implements TestInfo {
     // Made where asked, so that a program asking for none holds no set.
     @Override
     public Set<String> getTags() {
+        return valid(tags);
+    }
+
+    // The tags of a test or a class, each trimmed, the first of equal ones kept, the
+    // invalid ones left out.
+    static Set<String> valid(String[] tags) {
         Set<String> valid = new LinkedHashSet<>();
         for (String tag : tags) {
             String trimmed = tag.strip();

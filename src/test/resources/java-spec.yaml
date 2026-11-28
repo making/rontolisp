@@ -30902,6 +30902,10 @@ standalone:
   # mode keeps, `q/SourcedTest.java` CSV files and resources, classes and the members of
   # another class as sources, and `q/InheritedTest.java` tests inherited from a class of
   # another file, whose annotations name what only that file imports.
+  # `q/ComposedTest.java` holds composed annotations, JUnit's annotations on annotation
+  # types of the program's (`r/Shown.java` one of another file), and `q/ProvidedTest.java`
+  # an `@ArgumentsSource` and a `TempDirFactory` of the program's and the context each is
+  # told.
   - name: a-file-of-tests-is-run-and-reported-as-junit-and-assertj-do
     file: p/SampleTest.java
     tests: [p.SampleTest, p.SecondTest, p.ThirdTest, p.FourthTest, p.FifthTest, q.OtherTest, q.DirectoryTest,
@@ -30909,7 +30913,7 @@ standalone:
             q.RepeatedOnlyTest, q.UnmadeTest, q.ConvertedTest, q.AssertjTest, q.FactoryTest,
             q.OrderedTest,
             q.NamedRunsTest, q.CleanedTest, q.CleanedAfterTest, q.RepeatedDirectoryTest, q.SourcedTest,
-            q.InheritedTest]
+            q.InheritedTest, q.ComposedTest, q.ProvidedTest]
     status: 1
     files:
       q/OtherTest.java: |
@@ -32830,6 +32834,566 @@ standalone:
                 System.out.println("InheritedTest.own");
             }
         }
+      q/ComposedTest.java: |
+        package q;
+
+        import java.lang.annotation.Repeatable;
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+        import java.nio.file.Files;
+        import java.nio.file.Path;
+        import java.util.stream.Stream;
+
+        import org.junit.jupiter.api.BeforeEach;
+        import org.junit.jupiter.api.ClassOrderer;
+        import org.junit.jupiter.api.Disabled;
+        import org.junit.jupiter.api.DisplayName;
+        import org.junit.jupiter.api.DynamicTest;
+        import org.junit.jupiter.api.MethodOrderer;
+        import org.junit.jupiter.api.Nested;
+        import org.junit.jupiter.api.Order;
+        import org.junit.jupiter.api.RepeatedTest;
+        import org.junit.jupiter.api.RepetitionInfo;
+        import org.junit.jupiter.api.Tag;
+        import org.junit.jupiter.api.Test;
+        import org.junit.jupiter.api.TestClassOrder;
+        import org.junit.jupiter.api.TestFactory;
+        import org.junit.jupiter.api.TestInfo;
+        import org.junit.jupiter.api.TestInstance;
+        import org.junit.jupiter.api.TestMethodOrder;
+        import org.junit.jupiter.api.io.TempDir;
+        import org.junit.jupiter.params.ParameterizedTest;
+        import org.junit.jupiter.params.provider.CsvSource;
+        import org.junit.jupiter.params.provider.MethodSource;
+        import org.junit.jupiter.params.provider.NullSource;
+        import org.junit.jupiter.params.provider.ValueSource;
+
+        import r.Shown;
+
+        // Composed annotations: JUnit's annotations written on annotation types of the program's,
+        // which JUnit finds on what those annotate, at any depth. One that is not repeatable is
+        // the one written on the declaration, else the first found through what is written on it
+        // in order; a repeatable one's are all, in that order. Sources are read kind by kind,
+        // each kind where it is first found. Through an annotation type found before nothing more
+        // is found, and a repeated annotation of the program's, in its container, hides from the
+        // first what is on it.
+        @Retention(RetentionPolicy.RUNTIME)
+        @Test
+        @Tag("fast")
+        @interface Fast {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Fast
+        @Tag("deep")
+        @interface Deeper {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @ParameterizedTest(name = "twenty {0}")
+        @ValueSource(ints = 20)
+        @interface Twenty {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @ValueSource(ints = { 10, 11 })
+        @interface Tens {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @CsvSource("m")
+        @interface CsvM {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @ValueSource(strings = "w")
+        @CsvSource("n")
+        @interface ValueThenCsv {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @NullSource
+        @interface Nulls {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @MethodSource("rows")
+        @interface FromRows {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Repeatable(Ones.class)
+        @ValueSource(ints = 1)
+        @interface One {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @interface Ones {
+
+            One[] value();
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Repeatable(Hidden.class)
+        @Test
+        @interface Hide {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @interface Hidden {
+
+            Hide[] value();
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @DisplayName("meta name")
+        @interface Named {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Named
+        @interface ViaNamed {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @DisplayName("shallow")
+        @interface Shallow {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Tag("t1")
+        @Tag("t2")
+        @interface TwoTags {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @BeforeEach
+        @interface Before {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @TempDir
+        @interface Temporary {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @RepeatedTest(2)
+        @interface Twice {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @TestFactory
+        @interface Factory {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        @TestClassOrder(ClassOrderer.ClassName.class)
+        @Tag("composed")
+        @interface ByName {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Nested
+        @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+        @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+        @interface SharedNest {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Order(1)
+        @interface First {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Nested
+        @Disabled("composed")
+        @interface Off {
+        }
+
+        // An annotation type inside a class, whose annotations name the class's private constant.
+        class Holder {
+
+            private static final String NAME = "held";
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @DisplayName(NAME)
+            @interface Held {
+            }
+        }
+
+        @ByName
+        class ComposedTest {
+
+            static Stream<String> rows() {
+                return Stream.of("r");
+            }
+
+            @Before
+            void before(TestInfo info) {
+                System.out.println("ComposedTest.before " + info.getDisplayName());
+            }
+
+            @Fast
+            void a01(TestInfo info) {
+                System.out.println("ComposedTest.a01 " + info.getTags());
+            }
+
+            @Deeper
+            @Tag("d1")
+            @TwoTags
+            @Tag("d2")
+            void a02(TestInfo info) {
+                System.out.println("ComposedTest.a02 " + info.getTags());
+            }
+
+            @Twenty
+            void a03(int x) {
+                System.out.println("ComposedTest.a03 " + x);
+            }
+
+            @ParameterizedTest
+            @ValueSource(ints = 1)
+            @Tens
+            @ValueSource(ints = 2)
+            void a04(int x) {
+                System.out.println("ComposedTest.a04 " + x);
+            }
+
+            @ParameterizedTest
+            @CsvM
+            @ValueSource(strings = "v")
+            @CsvSource("c")
+            @ValueThenCsv
+            void a05(String s) {
+                System.out.println("ComposedTest.a05 " + s);
+            }
+
+            @ParameterizedTest
+            @FromRows
+            @NullSource
+            @Nulls
+            void a06(String s) {
+                System.out.println("ComposedTest.a06 " + s);
+            }
+
+            @ParameterizedTest
+            @One
+            @ValueSource(ints = 2)
+            @One
+            void a07(int x) {
+                System.out.println("ComposedTest.a07 " + x);
+            }
+
+            @Hide
+            @Hide
+            void a08() {
+                System.out.println("ComposedTest.a08 is no test");
+            }
+
+            @Test
+            @Named
+            @DisplayName("direct name")
+            void a09(TestInfo info) {
+            }
+
+            @Test
+            @ViaNamed
+            @Shallow
+            void a10(TestInfo info) {
+            }
+
+            @Test
+            @Holder.Held
+            void a11(TestInfo info) {
+            }
+
+            @Test
+            void a12(@Temporary Path dir) {
+                System.out.println("ComposedTest.a12 " + Files.isDirectory(dir));
+            }
+
+            @Twice
+            void a13(RepetitionInfo info) {
+                System.out.println("ComposedTest.a13 " + info.getCurrentRepetition());
+            }
+
+            @Factory
+            Stream<DynamicTest> a14() {
+                return Stream.of(DynamicTest.dynamicTest("made", () -> System.out.println("ComposedTest.a14 made")));
+            }
+
+            @Shown
+            void a15(TestInfo info) {
+                System.out.println("ComposedTest.a15 " + info.getTags());
+            }
+
+            @SharedNest
+            class Shared {
+
+                int count;
+
+                @Test
+                void b() {
+                    System.out.println("ComposedTest.Shared.b " + (++count));
+                }
+
+                @Test
+                @First
+                void c() {
+                    System.out.println("ComposedTest.Shared.c " + (++count));
+                }
+            }
+
+            @Off
+            class Skipped {
+
+                @Test
+                void s() {
+                }
+            }
+        }
+      q/ProvidedTest.java: |
+        package q;
+
+        import java.io.File;
+        import java.io.IOException;
+        import java.lang.annotation.Repeatable;
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+        import java.nio.file.Files;
+        import java.nio.file.Path;
+        import java.util.stream.Stream;
+
+        import org.junit.jupiter.api.BeforeAll;
+        import org.junit.jupiter.api.MethodOrderer;
+        import org.junit.jupiter.api.Nested;
+        import org.junit.jupiter.api.RepeatedTest;
+        import org.junit.jupiter.api.Tag;
+        import org.junit.jupiter.api.Test;
+        import org.junit.jupiter.api.TestMethodOrder;
+        import org.junit.jupiter.api.extension.AnnotatedElementContext;
+        import org.junit.jupiter.api.extension.ExtensionContext;
+        import org.junit.jupiter.api.io.CleanupMode;
+        import org.junit.jupiter.api.io.TempDir;
+        import org.junit.jupiter.api.io.TempDirFactory;
+        import org.junit.jupiter.params.ParameterizedTest;
+        import org.junit.jupiter.params.provider.Arguments;
+        import org.junit.jupiter.params.provider.ArgumentsProvider;
+        import org.junit.jupiter.params.provider.ArgumentsSource;
+        import org.junit.jupiter.params.provider.ValueSource;
+        import org.junit.jupiter.params.support.AnnotationConsumer;
+        import org.junit.jupiter.params.support.ParameterDeclaration;
+        import org.junit.jupiter.params.support.ParameterDeclarations;
+
+        // Arguments a provider of the program's gives and temporary directories a factory of the
+        // program's makes: each made by the run when its turn comes, and told the context of
+        // where it is used. A provider's rows run as it gives them, and one that throws after
+        // some is the test's error once they ran.
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        @Tag("provided")
+        class ProvidedTest {
+
+            @TempDir(factory = Made.class)
+            static Path shared;
+
+            @TempDir(factory = Made.class)
+            Path field;
+
+            @BeforeAll
+            static void before() {
+                System.out.println("ProvidedTest.before " + Files.isDirectory(shared));
+            }
+
+            static void shown(String who, ExtensionContext context) {
+                System.out.println(who + " " + context.getDisplayName() + " " + context.getUniqueId());
+                System.out.println(who + " " + context.getTestClass() + " " + context.getTestMethod() + " "
+                        + context.getElement() + " " + context.getTags() + " " + context.getTestInstanceLifecycle() + " "
+                        + context.getTestInstance().isPresent() + " " + context.getEnclosingTestClasses() + " "
+                        + context.getExecutionException() + " " + context.getConfigurationParameter("any"));
+                for (ExtensionContext above = context.getParent().orElse(null); above != null;
+                        above = above.getParent().orElse(null)) {
+                    System.out.println(who + " above " + above.getDisplayName() + " " + above.getUniqueId() + " "
+                            + above.getTestMethod().isPresent() + " " + above.getTags());
+                }
+            }
+
+            @ParameterizedTest
+            @Tag("pairs")
+            @ArgumentsSource(Pairs.class)
+            void a01(int n, String s) {
+                System.out.println("ProvidedTest.a01 " + n + " " + s);
+            }
+
+            @ParameterizedTest
+            @ArgumentsSource(Printing.class)
+            @ValueSource(ints = 9)
+            @ArgumentsSource(Printing.class)
+            void a02(int n) {
+                System.out.println("ProvidedTest.a02 " + n);
+            }
+
+            @ParameterizedTest
+            @Words({ "a", "bb" })
+            @Words("ccc")
+            void a03(int n, String s) {
+                System.out.println("ProvidedTest.a03 " + n + " " + s);
+            }
+
+            @ParameterizedTest
+            @ValueSource(ints = 1)
+            @ArgumentsSource(Failing.class)
+            void a04(int n) {
+                System.out.println("ProvidedTest.a04 " + n);
+            }
+
+            @ParameterizedTest
+            @ArgumentsSource(Consuming.class)
+            void a05(int n, String s) {
+            }
+
+            @Test
+            void a06(@TempDir(factory = Made.class) Path dir) {
+                System.out.println("ProvidedTest.a06 " + Files.isDirectory(dir) + " " + Files.isDirectory(field));
+            }
+
+            @Test
+            void a07(@TempDir(factory = Refusing.class) Path dir) {
+                System.out.println("ProvidedTest.a07 runs not");
+            }
+
+            @Test
+            void a08(@TempDir(factory = Unclosed.class, cleanup = CleanupMode.NEVER) Path dir) {
+                System.out.println("ProvidedTest.a08 " + Files.isDirectory(dir));
+            }
+
+            @RepeatedTest(1)
+            void a09(@TempDir(factory = Made.class) Path dir) {
+            }
+
+            @Nested
+            class Inner {
+
+                @Test
+                void i01(@TempDir(factory = Made.class) File dir) {
+                    System.out.println("ProvidedTest.Inner.i01 " + dir.isDirectory());
+                }
+            }
+        }
+
+        // The provider of a test's rows, which shows what it is told.
+        class Pairs implements ArgumentsProvider {
+
+            @Override
+            public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
+                ProvidedTest.shown("Pairs", context);
+                System.out.println("Pairs " + parameters.getSourceElementDescription() + " " + parameters.getAll().size() + " "
+                        + parameters.getFirst().map(ParameterDeclaration::getParameterIndex) + " " + parameters.get(2));
+                for (ParameterDeclaration each : parameters.getAll()) {
+                    System.out.println("Pairs " + each.getParameterIndex() + " " + each.getParameterType() + " "
+                            + each.getAnnotatedElement() + " " + each.getParameterName());
+                }
+                return Stream.of(Arguments.of(1, "one"), Arguments.of(2, "two"));
+            }
+        }
+
+        // A provider asked for its rows only once, which prints each as it gives it.
+        class Printing implements ArgumentsProvider {
+
+            Printing() {
+                System.out.println("Printing made");
+            }
+
+            @Override
+            public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
+                return Stream.of(3, 4).peek(n -> System.out.println("Printing gives " + n)).map(Arguments::of);
+            }
+        }
+
+        class Failing implements ArgumentsProvider {
+
+            @Override
+            public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
+                throw new IllegalStateException("no rows");
+            }
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Repeatable(WordsList.class)
+        @ArgumentsSource(Consuming.class)
+        @interface Words {
+
+            String[] value();
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @interface WordsList {
+
+            Words[] value();
+        }
+
+        // A provider given each annotation it consumes before it is asked for its rows.
+        class Consuming implements ArgumentsProvider, AnnotationConsumer<Words> {
+
+            private String[] words = {};
+
+            @Override
+            public void accept(Words words) {
+                System.out.println("Consuming accepts " + String.join(" ", words.value()));
+                this.words = words.value();
+            }
+
+            @Override
+            public Stream<? extends Arguments> provideArguments(ParameterDeclarations parameters, ExtensionContext context) {
+                return Stream.of(this.words).map(word -> Arguments.of(word.length(), word));
+            }
+        }
+
+        // A factory that shows what it is told, and whether its directory is gone when it is
+        // closed.
+        class Made implements TempDirFactory {
+
+            private Path made;
+
+            @Override
+            public Path createTempDirectory(AnnotatedElementContext element, ExtensionContext context) throws IOException {
+                System.out.println("Made for " + element.getAnnotatedElement());
+                ProvidedTest.shown("Made", context);
+                this.made = Files.createTempDirectory("provided");
+                return this.made;
+            }
+
+            @Override
+            public void close() {
+                System.out.println("Made closed " + Files.exists(this.made));
+            }
+        }
+
+        class Refusing implements TempDirFactory {
+
+            @Override
+            public Path createTempDirectory(AnnotatedElementContext element, ExtensionContext context) throws IOException {
+                throw new IOException("no directory");
+            }
+        }
+
+        // A factory whose close throws, its directory kept.
+        class Unclosed implements TempDirFactory {
+
+            private Path made;
+
+            @Override
+            public Path createTempDirectory(AnnotatedElementContext element, ExtensionContext context) throws IOException {
+                this.made = Files.createTempDirectory("provided");
+                return this.made;
+            }
+
+            @Override
+            public void close() throws IOException {
+                Files.delete(this.made);
+                throw new IOException("not closed");
+            }
+        }
       r/Base.java: |
         package r;
 
@@ -32883,6 +33447,23 @@ standalone:
 
             private Limits() {
             }
+        }
+      r/Shown.java: |
+        package r;
+
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+
+        import org.junit.jupiter.api.Tag;
+        import org.junit.jupiter.api.Test;
+        import s.Limits;
+
+        // A composed annotation of another file, whose annotations name what only this file
+        // imports.
+        @Retention(RetentionPolicy.RUNTIME)
+        @Test
+        @Tag(Limits.SHOWN)
+        public @interface Shown {
         }
     source: |
       package p;
@@ -34581,15 +35162,218 @@ standalone:
       Base.units SECONDS
       Base.units DAYS
       Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 -- in q.InheritedTest
+      Running q.ComposedTest
+      ComposedTest.before a01(TestInfo)
+      ComposedTest.a01 [fast, composed]
+      ComposedTest.before a02(TestInfo)
+      ComposedTest.a02 [fast, deep, d1, d2, t1, t2, composed]
+      ComposedTest.before twenty 20
+      ComposedTest.a03 20
+      ComposedTest.before [1] 1
+      ComposedTest.a04 1
+      ComposedTest.before [2] 2
+      ComposedTest.a04 2
+      ComposedTest.before [3] 10
+      ComposedTest.a04 10
+      ComposedTest.before [4] 11
+      ComposedTest.a04 11
+      ComposedTest.before [1] "m"
+      ComposedTest.a05 m
+      ComposedTest.before [2] "c"
+      ComposedTest.a05 c
+      ComposedTest.before [3] "n"
+      ComposedTest.a05 n
+      ComposedTest.before [4] "v"
+      ComposedTest.a05 v
+      ComposedTest.before [5] "w"
+      ComposedTest.a05 w
+      ComposedTest.before [1] "r"
+      ComposedTest.a06 r
+      ComposedTest.before [2] null
+      ComposedTest.a06 null
+      ComposedTest.before [1] 1
+      ComposedTest.a07 1
+      ComposedTest.before [2] 2
+      ComposedTest.a07 2
+      ComposedTest.before direct name
+      ComposedTest.before meta name
+      ComposedTest.before held
+      ComposedTest.before a12(Path)
+      ComposedTest.a12 true
+      ComposedTest.before repetition 1 of 2
+      ComposedTest.a13 1
+      ComposedTest.before repetition 2 of 2
+      ComposedTest.a13 2
+      ComposedTest.before a14()
+      ComposedTest.a14 made
+      ComposedTest.before a15(TestInfo)
+      ComposedTest.a15 [limits, composed]
+      Running q.ComposedTest$Shared
+      ComposedTest.before c()
+      ComposedTest.Shared.c 1
+      ComposedTest.before b()
+      ComposedTest.Shared.b 2
+      Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in q.ComposedTest$Shared
+      Running q.ComposedTest$Skipped
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 1 -- in q.ComposedTest$Skipped
+      Tests run: 24, Failures: 0, Errors: 0, Skipped: 0 -- in q.ComposedTest
+      Running q.ProvidedTest
+      Made for static java.nio.file.Path q.ProvidedTest.shared
+      Made ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest]
+      Made Optional[class q.ProvidedTest] Optional.empty Optional[class q.ProvidedTest] [provided] Optional[PER_METHOD] false [] Optional.empty Optional.empty
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.before true
+      Pairs a01(int, String) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a01(int, java.lang.String)]
+      Pairs Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a01(int,java.lang.String)] Optional[void q.ProvidedTest.a01(int,java.lang.String)] [pairs, provided] Optional[PER_METHOD] false [] Optional.empty Optional.empty
+      Pairs above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Pairs above JUnit Jupiter [engine:junit-jupiter] false []
+      Pairs method [void q.ProvidedTest.a01(int,java.lang.String)] 2 Optional[0] Optional.empty
+      Pairs 0 int int arg0 Optional.empty
+      Pairs 1 class java.lang.String java.lang.String arg1 Optional.empty
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [1] 1, "one" [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a01(int, java.lang.String)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a01(int,java.lang.String)] Optional[void q.ProvidedTest.a01(int,java.lang.String)] [pairs, provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a01(int, String) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a01(int, java.lang.String)] true [pairs, provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a01 1 one
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [2] 2, "two" [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a01(int, java.lang.String)]/[test-template-invocation:#2]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a01(int,java.lang.String)] Optional[void q.ProvidedTest.a01(int,java.lang.String)] [pairs, provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a01(int, String) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a01(int, java.lang.String)] true [pairs, provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a01 2 two
+      Made closed false
+      Printing made
+      Printing gives 3
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [1] 3 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a02(int)] Optional[void q.ProvidedTest.a02(int)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a02(int) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a02 3
+      Made closed false
+      Printing gives 4
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [2] 4 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#2]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a02(int)] Optional[void q.ProvidedTest.a02(int)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a02(int) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a02 4
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [3] 9 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)]/[test-template-invocation:#3]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a02(int)] Optional[void q.ProvidedTest.a02(int)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a02(int) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a02(int)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a02 9
+      Made closed false
+      Consuming accepts a bb
+      Consuming accepts ccc
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [1] 3, "ccc" [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a03(int, java.lang.String)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a03(int,java.lang.String)] Optional[void q.ProvidedTest.a03(int,java.lang.String)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a03(int, String) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a03(int, java.lang.String)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a03 3 ccc
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made [1] 1 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a04(int)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a04(int)] Optional[void q.ProvidedTest.a04(int)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a04(int) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a04(int)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a04 1
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made a06(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[method:a06(java.nio.file.Path)]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a06(java.nio.file.Path)] Optional[void q.ProvidedTest.a06(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      Made for java.nio.file.Path arg0
+      Made a06(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[method:a06(java.nio.file.Path)]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a06(java.nio.file.Path)] Optional[void q.ProvidedTest.a06(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a06 true true
+      Made closed false
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made a07(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[method:a07(java.nio.file.Path)]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a07(java.nio.file.Path)] Optional[void q.ProvidedTest.a07(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made a08(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[method:a08(java.nio.file.Path)]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a08(java.nio.file.Path)] Optional[void q.ProvidedTest.a08(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.a08 true
+      Made closed false
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made repetition 1 of 1 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a09(java.nio.file.Path)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a09(java.nio.file.Path)] Optional[void q.ProvidedTest.a09(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a09(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a09(java.nio.file.Path)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      Made for java.nio.file.Path arg0
+      Made repetition 1 of 1 [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a09(java.nio.file.Path)]/[test-template-invocation:#1]
+      Made Optional[class q.ProvidedTest] Optional[void q.ProvidedTest.a09(java.nio.file.Path)] Optional[void q.ProvidedTest.a09(java.nio.file.Path)] [provided] Optional[PER_METHOD] true [] Optional.empty Optional.empty
+      Made above a09(Path) [engine:junit-jupiter]/[class:q.ProvidedTest]/[test-template:a09(java.nio.file.Path)] true [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      Made closed false
+      Made closed false
+      Running q.ProvidedTest$Inner
+      Made for java.nio.file.Path q.ProvidedTest.field
+      Made i01(File) [engine:junit-jupiter]/[class:q.ProvidedTest]/[nested-class:Inner]/[method:i01(java.io.File)]
+      Made Optional[class q.ProvidedTest$Inner] Optional[void q.ProvidedTest$Inner.i01(java.io.File)] Optional[void q.ProvidedTest$Inner.i01(java.io.File)] [provided] Optional[PER_METHOD] true [class q.ProvidedTest] Optional.empty Optional.empty
+      Made above Inner [engine:junit-jupiter]/[class:q.ProvidedTest]/[nested-class:Inner] false [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      Made for java.io.File arg0
+      Made i01(File) [engine:junit-jupiter]/[class:q.ProvidedTest]/[nested-class:Inner]/[method:i01(java.io.File)]
+      Made Optional[class q.ProvidedTest$Inner] Optional[void q.ProvidedTest$Inner.i01(java.io.File)] Optional[void q.ProvidedTest$Inner.i01(java.io.File)] [provided] Optional[PER_METHOD] true [class q.ProvidedTest] Optional.empty Optional.empty
+      Made above Inner [engine:junit-jupiter]/[class:q.ProvidedTest]/[nested-class:Inner] false [provided]
+      Made above ProvidedTest [engine:junit-jupiter]/[class:q.ProvidedTest] false [provided]
+      Made above JUnit Jupiter [engine:junit-jupiter] false []
+      ProvidedTest.Inner.i01 true
+      Made closed false
+      Made closed false
+      Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in q.ProvidedTest$Inner
+      Made closed false
+      Tests run: 13, Failures: 0, Errors: 4, Skipped: 0 <<< FAILURE! -- in q.ProvidedTest
+      q.ProvidedTest.a04 <<< ERROR!
+      java.lang.IllegalStateException: no rows
+      	at q.Failing.provideArguments(ProvidedTest.java:161)
+      q.ProvidedTest.a05 <<< ERROR!
+      org.junit.platform.commons.JUnitException: q.Consuming must be used with an annotation of type q.Words
+      q.ProvidedTest.a07 <<< ERROR!
+      org.junit.jupiter.api.extension.ParameterResolutionException: Failed to resolve parameter [java.nio.file.Path arg0] in method [void q.ProvidedTest.a07(java.nio.file.Path)]: Failed to create default temp directory
+      Caused by: org.junit.jupiter.api.extension.ExtensionConfigurationException: Failed to create default temp directory
+      Caused by: java.io.IOException: no directory
+      	at q.Refusing.createTempDirectory(ProvidedTest.java:220)
+      q.ProvidedTest.a08 <<< ERROR!
+      org.junit.platform.commons.JUnitException: Failed to close extension context
+      Caused by: java.io.IOException: not closed
+      	at q.Unclosed.close(ProvidedTest.java:238)
 
       Results:
 
-      Tests run: 226, Failures: 25, Errors: 34, Skipped: 15
+      Tests run: 267, Failures: 25, Errors: 38, Skipped: 16
   # A test given its time by `@Timeout`, in a program of its own: the thread that
   # interrupts the test when its time is over makes the run a program of threads, which
   # the tests above are not on a `.wasm`. The time a class gives its tests, inherited
   # from a class above, an interface and the class around; the time of a factory, which
-  # is not its tests'; that of what runs around tests; and a time that is none.
+  # is not its tests'; that of what runs around tests; a time that is none; and a time
+  # given through a composed annotation, of a test and of a class above.
   - name: a-test-is-given-its-time-and-interrupted-when-it-is-over
     file: q/TimedTest.java
     tests: [q.TimedTest]
@@ -34597,6 +35381,8 @@ standalone:
     source: |
       package q;
 
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
       import java.util.concurrent.TimeUnit;
       import java.util.stream.Stream;
 
@@ -34731,7 +35517,7 @@ standalone:
 
           @Test
           @DisplayName("shown")
-          @Timeout(value = 20, unit = TimeUnit.MILLISECONDS)
+          @Quick
           void a14named(TestInfo info) throws Exception {
               Thread.sleep(5000);
           }
@@ -34787,7 +35573,7 @@ standalone:
 
           }
 
-          @Timeout(value = 20, unit = TimeUnit.MILLISECONDS)
+          @Quick
           static class Base {
 
           }
@@ -34928,6 +35714,12 @@ standalone:
 
           }
 
+      }
+
+      // A time given through an annotation type of the program's, a composed annotation.
+      @Retention(RetentionPolicy.RUNTIME)
+      @Timeout(value = 20, unit = TimeUnit.MILLISECONDS)
+      @interface Quick {
       }
     stdout: |
       Running q.TimedTest

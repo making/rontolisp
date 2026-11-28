@@ -2,6 +2,7 @@ package am.ik.rontolisp.java;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -84,6 +85,10 @@ final class JavaTests {
 
 	private static final String SOFT = "rontolisp.internal.Soft";
 
+	private static final String CONTEXT = "rontolisp.internal.TestContext";
+
+	private static final String TEMPORARY = "rontolisp.internal.TestDirectory";
+
 	/**
 	 * The annotations of JUnit's that a run of tests runs, each with the elements of it
 	 * that the run reads; {@code name} of a parameterized test only names its runs. Any
@@ -117,12 +122,31 @@ final class JavaTests {
 			Map.entry(PROVIDER + "MethodSource", Set.of("value")), Map.entry(PROVIDER + "FieldSource", Set.of("value")),
 			Map.entry(PROVIDER + "EnumSource", Set.of("value", "names", "mode", "from", "to")),
 			Map.entry(PROVIDER + "NullSource", Set.of()), Map.entry(PROVIDER + "EmptySource", Set.of()),
-			Map.entry(PROVIDER + "NullAndEmptySource", Set.of()));
+			Map.entry(PROVIDER + "NullAndEmptySource", Set.of()),
+			Map.entry(PROVIDER + "ArgumentsSource", Set.of("value")));
 
 	/** The packages of JUnit's: JUnit Jupiter's, the JUnit Platform's, JUnit 4's. */
 	private static final String JUNIT = "org.junit.";
 
+	private static final String ARGUMENTS_SOURCE = PROVIDER + "ArgumentsSource";
+
+	/**
+	 * The repeatable annotations of JUnit's a run reads, each with the container a file
+	 * may write for it, of which a run reads {@code @Tags} (any other is refused).
+	 */
+	private static final Map<String, String> REPEATED = Map.of(API + "Tag", API + "Tags", PROVIDER + "ValueSource",
+			PROVIDER + "ValueSources", PROVIDER + "CsvSource", PROVIDER + "CsvSources", PROVIDER + "CsvFileSource",
+			PROVIDER + "CsvFileSources", PROVIDER + "MethodSource", PROVIDER + "MethodSources",
+			PROVIDER + "FieldSource", PROVIDER + "FieldSources", PROVIDER + "EnumSource", PROVIDER + "EnumSources",
+			ARGUMENTS_SOURCE, PROVIDER + "ArgumentsSources", EXTEND_WITH, API + "extension.Extensions");
+
+	/** The containers of {@link #REPEATED} a run reads, each with what it holds. */
+	private static final Map<String, String> CONTAINED = Map.of(API + "Tags", API + "Tag");
+
 	private final JavaClasses classes;
+
+	/** The classes of generated Java implementing an interface of JUnit's. */
+	private final Set<String> implemented = new HashSet<>();
 
 	/** The files whose annotations were checked against what a run runs. */
 	private final Set<Unit> checked = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -198,7 +222,7 @@ final class JavaTests {
 	 * the order written -- the order JUnit reads a repeated source in, which a compiler
 	 * puts in one container where the first of them stands.
 	 */
-	private record Annotated(Method method, Map<String, List<Annotation>> annotations) {
+	private record Annotated(Method method, Map<String, List<Written>> annotations, List<Group> groups) {
 
 		boolean is(String type) {
 			return this.annotations.containsKey(type);
@@ -206,8 +230,25 @@ final class JavaTests {
 
 	}
 
+	/**
+	 * An annotation as written and the class it is written in: the class of the
+	 * declaration it is written on, or for one meta-present on that declaration the
+	 * annotation type it is written on, whose file and scope its expressions are of.
+	 */
+	private record Written(Annotation annotation, JavaClass in) {
+
+	}
+
+	/**
+	 * The annotations of one type written on a declaration, in the order written, where
+	 * the first of them stands: where a compiler puts the container of a repeated one.
+	 */
+	private record Group(JavaClass type, List<Annotation> annotations, JavaClass in) {
+
+	}
+
 	/** An annotation a class inherits, and the class it is written on. */
-	private record Inherited(JavaClass type, Annotation annotation) {
+	private record Inherited(JavaClass type, Written annotation) {
 
 	}
 
@@ -258,8 +299,8 @@ final class JavaTests {
 	/**
 	 * Refuses, in a file of the program whose classes a run of tests runs, what the run
 	 * does not run, each where it is written: an annotation of a package of JUnit's that
-	 * it has not, an element of one it has that it does not read, and one written on an
-	 * annotation type, whose meaning JUnit finds on what that type annotates.
+	 * it has not, an element of one it has that it does not read, and an extension
+	 * written on an annotation type.
 	 */
 	private void check(Unit unit) {
 		if (!this.checked.add(unit)) {
@@ -280,7 +321,8 @@ final class JavaTests {
 			if (read == null) {
 				throw JavaClasses.unsupported(unit.source(), written.pos(), "the annotation " + type.name);
 			}
-			if (onAnnotationTypes.contains(written.pos())) {
+			if (type.name.equals(EXTEND_WITH) && onAnnotationTypes.contains(written.pos())) {
+				// which JUnit would find on a field or a parameter too
 				throw JavaClasses.unsupported(unit.source(), written.pos(),
 						"the annotation " + type.name + " on an annotation type");
 			}
@@ -478,6 +520,7 @@ final class JavaTests {
 		String simple = top.simpleName() + "$Tests";
 		String name = unit.packageName() == null ? simple : unit.packageName() + "." + simple;
 		this.members = new StringBuilder();
+		this.valued = new IdentityHashMap<>();
 		this.methods = 0;
 		List<String> scopes = new ArrayList<>();
 		scopes(suite, scopes);
@@ -547,7 +590,7 @@ final class JavaTests {
 	 * @param context the class the annotation is written in, or on
 	 */
 	private String written(String expression, String type, JavaClass context) {
-		if (this.classes.unit(context) == this.unit) {
+		if (inline(context)) {
 			return expression;
 		}
 		Elsewhere other = elsewhere(context);
@@ -565,12 +608,31 @@ final class JavaTests {
 		return other.name + "." + method + "()";
 	}
 
+	/**
+	 * Whether an expression written in an annotation of a class reads as it is in the
+	 * run's class: the class is of the run's file, and no annotation type inside another
+	 * class, whose scope the run's class has not.
+	 */
+	private boolean inline(JavaClass context) {
+		return this.classes.unit(context) == this.unit && !(context.isAnnotation && context.outer != null);
+	}
+
 	/** An annotation as an instance, made where it is written ({@link #written}). */
 	private String annotationValue(Annotation annotation, JavaClass type, JavaClass context) {
-		Unit unit = this.classes.unit(context);
-		StringBuilder members = unit == this.unit ? this.members : elsewhere(context).members;
-		return written(this.classes.annotationValue(annotation, type, unit, members), type.name, context);
+		String made = this.valued.get(annotation);
+		if (made == null) {
+			// once for each annotation written, which a run may read for several tests
+			// where it is meta-present on them
+			Unit unit = this.classes.unit(context);
+			StringBuilder members = inline(context) ? this.members : elsewhere(context).members;
+			made = written(this.classes.annotationValue(annotation, type, unit, members), type.name, context);
+			this.valued.put(annotation, made);
+		}
+		return made;
 	}
+
+	/** The annotations made as instances for the run being written, each made once. */
+	private Map<Annotation, String> valued = new IdentityHashMap<>();
 
 	/**
 	 * What a class runs with the {@code @Nested} classes it holds, or {@code null} for a
@@ -626,31 +688,183 @@ final class JavaTests {
 	}
 
 	/**
-	 * The annotations written, by the qualified names of the types the file sees: each
-	 * type where it is first written, with every annotation of it in the order written.
+	 * The annotations of JUnit's present on a declaration, by type, as JUnit finds them
+	 * (measured, JUnit Jupiter 6.0.3): written on it or meta-present, on an annotation
+	 * type of the program's written on it, at any depth. One of a type that is not
+	 * repeatable is the one written on the declaration, else the first found through the
+	 * annotations written on it in the order written, each annotation type's own before
+	 * the ones on them; a repeatable one's are all of them in that order, each repeated
+	 * one where the first of them stands. Through an annotation type it was found through
+	 * before nothing more is found, and a repeated annotation of the program's, which a
+	 * compiler puts in a container, hides from the first what is on it.
 	 */
-	private Map<String, List<Annotation>> annotations(JavaClass owner, List<Annotation> written,
+	private Map<String, List<Written>> annotations(JavaClass in, List<Annotation> written,
 			@Nullable JavaClass context) {
-		Unit unit = this.classes.unit(owner);
-		Map<String, List<Annotation>> found = new LinkedHashMap<>();
-		for (Annotation each : written) {
-			JavaClass type = type(each, context, unit);
-			if (type != null) {
-				found.computeIfAbsent(type.name, key -> new ArrayList<>()).add(each);
+		return annotations(groups(in, written, context));
+	}
+
+	private Map<String, List<Written>> annotations(List<Group> groups) {
+		// what is written on the declaration, of any library (AssertJ's), then what of
+		// JUnit's is meta-present
+		Set<String> types = new java.util.LinkedHashSet<>();
+		for (Group group : groups) {
+			types.add(CONTAINED.getOrDefault(group.type().name, group.type().name));
+		}
+		junitTypes(groups, types, Collections.newSetFromMap(new IdentityHashMap<>()));
+		Map<String, List<Written>> found = new LinkedHashMap<>();
+		for (String type : types) {
+			List<Written> each = new ArrayList<>();
+			if (REPEATED.containsKey(type)) {
+				repeated(groups, type, REPEATED.get(type), Collections.newSetFromMap(new IdentityHashMap<>()), each);
+			}
+			else {
+				Written first = first(groups, type, Collections.newSetFromMap(new IdentityHashMap<>()));
+				if (first != null) {
+					each.add(first);
+				}
+			}
+			if (!each.isEmpty()) {
+				found.put(type, each);
 			}
 		}
 		return found;
 	}
 
-	private Map<String, List<Annotation>> annotations(JavaClass owner, int pos) {
+	/** The annotations written on a declaration by type, in the order first written. */
+	private List<Group> groups(JavaClass in, List<Annotation> written, @Nullable JavaClass context) {
+		Unit unit = this.classes.unit(in);
+		Map<JavaClass, Group> found = new LinkedHashMap<>();
+		for (Annotation each : written) {
+			JavaClass type = type(each, context, unit);
+			if (type != null) {
+				found.computeIfAbsent(type, key -> new Group(key, new ArrayList<>(), in)).annotations().add(each);
+			}
+		}
+		return List.copyOf(found.values());
+	}
+
+	/** What is written on the declarations of the annotation types read, by type. */
+	private final Map<JavaClass, List<Group>> meta = new IdentityHashMap<>();
+
+	/**
+	 * The annotations written on an annotation type that JUnit looks through: one of the
+	 * program's or of a library's, not JUnit's own and not the JDK's. Its file's
+	 * annotations of JUnit's are checked as a file of the run's.
+	 */
+	private List<Group> meta(JavaClass type) {
+		List<Group> found = this.meta.get(type);
+		if (found == null) {
+			JavaSyntax.ClassDeclaration declaration = java.util.Objects.requireNonNull(type.declaration);
+			check(this.classes.unit(type));
+			found = groups(type, declaration.annotations(), type.outer == null ? type : type.outer);
+			this.meta.put(type, found);
+		}
+		return found;
+	}
+
+	/**
+	 * Whether JUnit finds what is written on an annotation type as on what it annotates.
+	 */
+	private static boolean composed(JavaClass type) {
+		return type.isAnnotation && type.declaration != null && !type.name.startsWith(JUNIT)
+				&& !type.name.startsWith("java.") && !type.name.startsWith("jdk.");
+	}
+
+	/** The types of JUnit's written on a declaration or meta-present on it. */
+	private void junitTypes(List<Group> groups, Set<String> into, Set<JavaClass> visited) {
+		for (Group group : groups) {
+			String name = group.type().name;
+			if (name.startsWith(JUNIT)) {
+				into.add(CONTAINED.getOrDefault(name, name));
+			}
+			else if (composed(group.type()) && visited.add(group.type())) {
+				junitTypes(meta(group.type()), into, visited);
+			}
+		}
+	}
+
+	/**
+	 * The annotation of a type that is not repeatable that JUnit finds, or {@code null}.
+	 */
+	private @Nullable Written first(List<Group> groups, String type, Set<JavaClass> visited) {
+		for (Group group : groups) {
+			if (group.type().name.equals(type)) {
+				return new Written(group.annotations().get(0), group.in());
+			}
+		}
+		for (Group group : groups) {
+			if (group.annotations().size() == 1 && composed(group.type()) && visited.add(group.type())) {
+				Written found = first(meta(group.type()), type, visited);
+				if (found != null) {
+					return found;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The annotations of a repeatable type that JUnit finds, in its order.
+	 * @param container its container's qualified name, which may be written for it
+	 */
+	private void repeated(List<Group> groups, String type, @Nullable String container, Set<JavaClass> visited,
+			List<Written> into) {
+		for (Group group : groups) {
+			String name = group.type().name;
+			if (name.equals(type)) {
+				for (Annotation each : group.annotations()) {
+					into.add(new Written(each, group.in()));
+				}
+			}
+			else if (name.equals(container)) {
+				for (Annotation each : group.annotations()) {
+					for (Annotation held : contained(each, group.type(), this.classes.unit(group.in()))) {
+						into.add(new Written(held, group.in()));
+					}
+				}
+			}
+			else if (composed(group.type()) && visited.add(group.type())) {
+				repeated(meta(group.type()), type, container, visited, into);
+			}
+		}
+	}
+
+	/** The annotations a container written holds, each written in it. */
+	private static List<Annotation> contained(Annotation container, JavaClass type, Unit unit) {
+		List<Annotation> held = new ArrayList<>();
+		for (JavaSyntax.ElementPair pair : container.pairs()) {
+			List<JavaSyntax.ElementValue> values = pair.value() instanceof JavaSyntax.ElementArray array
+					? array.values() : List.of(pair.value());
+			for (JavaSyntax.ElementValue value : values) {
+				if (!(value instanceof Annotation each)) {
+					throw JavaClasses.unsupported(unit.source(), container.pos(),
+							"a @" + type.simpleName() + " whose annotations are not written in it");
+				}
+				held.add(each);
+			}
+		}
+		return held;
+	}
+
+	private Map<String, List<Written>> annotations(JavaClass owner, int pos) {
 		return annotations(owner, this.classes.unit(owner).tree().declarationAnnotations().getOrDefault(pos, List.of()),
 				owner);
 	}
 
+	private List<Group> groups(JavaClass owner, int pos) {
+		return groups(owner, this.classes.unit(owner).tree().declarationAnnotations().getOrDefault(pos, List.of()),
+				owner);
+	}
+
 	/** The annotations written on a class, by type. */
-	private Map<String, List<Annotation>> annotations(JavaClass type) {
+	private Map<String, List<Written>> annotations(JavaClass type) {
 		return type.declaration == null ? Map.of()
 				: annotations(type, type.declaration.annotations(), type.outer == null ? type : type.outer);
+	}
+
+	/** An expression's text an annotation gives an element, as {@link #texts}. */
+	private List<String> texts(Written written, String element) {
+		return texts(written.annotation(), element, this.classes.unit(written.in()));
 	}
 
 	/** Whether a class is one of the program's, whose declarations the run reads. */
@@ -669,7 +883,7 @@ final class JavaTests {
 		if (type == null || !isProgram(type)) {
 			return null;
 		}
-		List<Annotation> own = annotations(type).get(annotation);
+		List<Written> own = annotations(type).get(annotation);
 		if (own != null) {
 			return new Inherited(type, own.get(0));
 		}
@@ -697,34 +911,17 @@ final class JavaTests {
 		for (JavaClass each : type.interfaces) {
 			tags(each, into);
 		}
-		tags(type, annotations(type), into);
+		tags(annotations(type), into);
 	}
 
-	/** The tags of {@code @Tag} and {@code @Tags} among annotations, as expressions. */
-	private void tags(JavaClass owner, Map<String, List<Annotation>> annotations, List<String> into) {
-		Unit unit = this.classes.unit(owner);
-		for (Map.Entry<String, List<Annotation>> each : annotations.entrySet()) {
-			for (Annotation written : each.getValue()) {
-				if (each.getKey().equals(API + "Tag")) {
-					for (String text : texts(written, "value", unit)) {
-						into.add(written("(" + text + ")", "String", owner));
-					}
-				}
-				else if (each.getKey().equals(API + "Tags")) {
-					for (JavaSyntax.ElementPair pair : written.pairs()) {
-						List<JavaSyntax.ElementValue> values = pair.value() instanceof JavaSyntax.ElementArray array
-								? array.values() : List.of(pair.value());
-						for (JavaSyntax.ElementValue value : values) {
-							if (!(value instanceof Annotation tag)) {
-								throw JavaClasses.unsupported(unit.source(), written.pos(),
-										"a @Tags whose tags are not written in it");
-							}
-							for (String text : texts(tag, "value", unit)) {
-								into.add(written("(" + text + ")", "String", owner));
-							}
-						}
-					}
-				}
+	/**
+	 * The tags of {@code @Tag} and {@code @Tags} among annotations, as expressions, in
+	 * the order JUnit finds them.
+	 */
+	private void tags(Map<String, List<Written>> annotations, List<String> into) {
+		for (Written written : annotations.getOrDefault(API + "Tag", List.of())) {
+			for (String text : texts(written, "value")) {
+				into.add(written("(" + text + ")", "String", written.in()));
 			}
 		}
 	}
@@ -765,11 +962,11 @@ final class JavaTests {
 	 */
 	private Suite collect(JavaClass type, @Nullable Suite around) {
 		Suite suite = new Suite(type, around);
-		Map<String, List<Annotation>> own = annotations(type);
+		Map<String, List<Written>> own = annotations(type);
 		suite.disabled = own.containsKey(API + "Disabled");
 		Inherited lifecycle = inherited(type, API + "TestInstance");
 		if (lifecycle != null) {
-			List<String> value = texts(lifecycle.annotation(), "value", this.classes.unit(lifecycle.type()));
+			List<String> value = texts(lifecycle.annotation(), "value");
 			suite.perClass = !value.isEmpty() && value.get(0).endsWith("PER_CLASS");
 		}
 		suite.orderer = orderer(type, API + "TestMethodOrder", API + "MethodOrderer.", "MethodName",
@@ -778,18 +975,17 @@ final class JavaTests {
 				around == null ? null : around.classOrderer);
 		Inherited timed = inherited(type, API + "Timeout");
 		suite.timeoutOwn = timed != null;
-		suite.timeout = timed != null ? timed(timed.annotation(), timed.type())
-				: around == null ? null : around.timeout;
+		suite.timeout = timed != null ? timed(timed.annotation()) : around == null ? null : around.timeout;
 		suite.soft = inherited(type, EXTEND_WITH) != null || around != null && around.soft;
 		this.soft = suite.soft;
 		tags(type, suite.tags);
 		if (around != null) {
 			suite.tags.addAll(around.tags);
 		}
-		List<Annotation> displayed = own.getOrDefault(API + "DisplayName", List.of());
-		suite.displayName = displayed.isEmpty() ? literal(type.simpleName()) : written(
-				kept(texts(displayed.get(0), "value", this.classes.unit(type)).get(0), literal(type.simpleName())),
-				"String", type);
+		List<Written> displayed = own.getOrDefault(API + "DisplayName", List.of());
+		suite.displayName = displayed.isEmpty() ? literal(type.simpleName())
+				: written(kept(texts(displayed.get(0), "value").get(0), literal(type.simpleName())), "String",
+						displayed.get(0).in());
 		constructor(suite);
 		List<JavaClass> levels = levels(type);
 		boolean softFields = suite.soft || levels.stream()
@@ -821,7 +1017,7 @@ final class JavaTests {
 							"the @TempDir field " + field.name + " must not be final");
 				}
 				directory(field.type, "field " + field.name, source, declaration.pos());
-				cleanup(declaring, declaration.pos());
+				temporary(declaring, declaration.pos());
 				(field.isStatic ? suite.staticDirectories : suite.directories).add(field);
 			}
 			for (Method method : declaring.methods) {
@@ -830,7 +1026,8 @@ final class JavaTests {
 						|| overridden(method, levels.subList(i + 1, levels.size()))) {
 					continue;
 				}
-				Annotated annotated = new Annotated(method, annotations(declaring, declaration.pos()));
+				List<Group> groups = groups(declaring, declaration.pos());
+				Annotated annotated = new Annotated(method, annotations(groups), groups);
 				JavaClass.Source source = this.classes.unit(declaring).source();
 				boolean repeated = annotated.is(API + "RepeatedTest");
 				boolean factory = annotated.is(API + "TestFactory");
@@ -838,7 +1035,10 @@ final class JavaTests {
 						|| factory;
 				if (annotated.is(EXTEND_WITH) && !isTest) {
 					throw JavaClasses.unsupported(source,
-							java.util.Objects.requireNonNull(annotated.annotations().get(EXTEND_WITH)).get(0).pos(),
+							java.util.Objects.requireNonNull(annotated.annotations().get(EXTEND_WITH))
+								.get(0)
+								.annotation()
+								.pos(),
 							"the annotation " + EXTEND_WITH + " on a method that is no test");
 				}
 				this.soft = suite.soft || annotated.is(EXTEND_WITH);
@@ -909,19 +1109,21 @@ final class JavaTests {
 		if (found == null) {
 			return around;
 		}
-		Unit unit = this.classes.unit(found.type());
-		List<String> value = texts(found.annotation(), "value", unit);
+		JavaClass in = found.annotation().in();
+		Unit unit = this.classes.unit(in);
+		List<String> value = texts(found.annotation(), "value");
 		String named = value.isEmpty() || !value.get(0).endsWith(".class") ? ""
 				: value.get(0).substring(0, value.get(0).length() - ".class".length()).strip();
 		JavaClass orderer;
 		try {
-			orderer = this.classes.find(named, found.type(), unit, found.annotation().pos());
+			orderer = this.classes.find(named, in, unit, found.annotation().annotation().pos());
 		}
 		catch (LispReadException | JavaClass.Absent ex) {
 			orderer = null;
 		}
 		if (orderer == null) {
-			throw JavaClasses.error(unit.source(), found.annotation().pos(), "cannot find symbol: class " + named);
+			throw JavaClasses.error(unit.source(), found.annotation().annotation().pos(),
+					"cannot find symbol: class " + named);
 		}
 		String name = orderer.name;
 		if (name.equals(orderers + "Default")) {
@@ -939,7 +1141,9 @@ final class JavaTests {
 	 * thread it leaves running when its time is over would run on where the target has
 	 * threads and never get a turn where it has one stack.
 	 */
-	private Timed timed(Annotation written, JavaClass context) {
+	private Timed timed(Written timeout) {
+		Annotation written = timeout.annotation();
+		JavaClass context = timeout.in();
 		Unit unit = this.classes.unit(context);
 		for (String mode : texts(written, "threadMode", unit)) {
 			if (!mode.endsWith("SAME_THREAD") && !mode.endsWith("INFERRED")) {
@@ -962,8 +1166,8 @@ final class JavaTests {
 	/** The {@code @Timeout} written on a method, or {@code null}. */
 	private @Nullable Timed timed(Method method) {
 		JavaSyntax.Method declaration = java.util.Objects.requireNonNull(method.declaration);
-		List<Annotation> written = annotations(method.owner, declaration.pos()).get(API + "Timeout");
-		return written == null ? null : timed(written.get(0), method.owner);
+		List<Written> written = annotations(method.owner, declaration.pos()).get(API + "Timeout");
+		return written == null ? null : timed(written.get(0));
 	}
 
 	/**
@@ -1078,7 +1282,7 @@ final class JavaTests {
 			Given kind = given(declaring, parameter, type);
 			if (kind == Given.DIRECTORY) {
 				directory(type, "parameter " + parameter.name(), source, parameter.pos());
-				cleanup(declaring, parameter.pos());
+				temporary(declaring, parameter.pos());
 			}
 			if (kind == Given.SOFT) {
 				provider(type, source, parameter.pos());
@@ -1147,32 +1351,306 @@ final class JavaTests {
 	}
 
 	/**
-	 * The cleanup mode of the {@code @TempDir} of a field or a parameter: {@code ALWAYS}
-	 * (also {@code DEFAULT}, where a run configures nothing), {@code ON_SUCCESS} or
-	 * {@code NEVER}. A factory is refused but JUnit's standard one: a program's own is
-	 * given an {@code ExtensionContext}, which a run has none of.
+	 * What a {@code @TempDir} of a field or a parameter says of its directory: the
+	 * cleanup mode and the factory of the program's that makes it, or {@code null} for
+	 * JUnit's standard one.
+	 *
+	 * @param cleanup {@code ALWAYS} (also {@code DEFAULT}, where a run configures
+	 * nothing), {@code ON_SUCCESS} or {@code NEVER}
 	 */
-	private String cleanup(JavaClass declaring, int pos) {
-		Unit unit = this.classes.unit(declaring);
-		Annotation written = java.util.Objects.requireNonNull(annotations(declaring, pos).get(TEMP_DIR)).get(0);
-		for (String factory : texts(written, "factory", unit)) {
-			String named = factory.endsWith(".class")
-					? factory.substring(0, factory.length() - ".class".length()).strip() : "";
-			JavaClass found = named.isEmpty() ? null
-					: type(new Annotation(written.pos(), named, List.of()), declaring, unit);
-			if (found == null || !found.name.equals(API + "io.TempDirFactory")
+	private record Temporary(String cleanup, @Nullable JavaClass factory) {
+
+	}
+
+	private Temporary temporary(JavaClass declaring, int pos) {
+		Written temporary = java.util.Objects.requireNonNull(annotations(declaring, pos).get(TEMP_DIR)).get(0);
+		Annotation written = temporary.annotation();
+		Unit unit = this.classes.unit(temporary.in());
+		JavaClass factory = null;
+		for (String text : texts(temporary, "factory")) {
+			JavaClass found = classLiteral(text, temporary);
+			if (found == null) {
+				throw JavaClasses.unsupported(unit.source(), written.pos(), "the factory " + text + " of @TempDir");
+			}
+			if (!found.name.equals(API + "io.TempDirFactory")
 					&& !found.name.equals(API + "io.TempDirFactory.Standard")) {
-				throw JavaClasses.unsupported(unit.source(), written.pos(), "the factory " + factory + " of @TempDir");
+				factory = made(found, "TempDirFactory", unit, written.pos());
 			}
 		}
-		List<String> modes = texts(written, "cleanup", unit);
+		List<String> modes = texts(temporary, "cleanup");
 		String mode = modes.isEmpty() ? "ALWAYS" : modes.get(0).substring(modes.get(0).lastIndexOf('.') + 1).strip();
-		return switch (mode) {
+		return new Temporary(switch (mode) {
 			case "ALWAYS", "DEFAULT" -> "ALWAYS";
 			case "ON_SUCCESS", "NEVER" -> mode;
 			default -> throw JavaClasses.unsupported(unit.source(), written.pos(),
 					"the cleanup mode " + modes.get(0) + " of @TempDir");
-		};
+		}, factory);
+	}
+
+	/** The class a class literal written in an annotation names, or {@code null}. */
+	private @Nullable JavaClass classLiteral(String text, Written written) {
+		String named = text.endsWith(".class") ? text.substring(0, text.length() - ".class".length()).strip() : "";
+		JavaClass in = written.in();
+		return named.isEmpty() ? null : type(new Annotation(written.annotation().pos(), named, List.of()),
+				in.isAnnotation && in.outer != null ? in.outer : in, this.classes.unit(in));
+	}
+
+	/**
+	 * A class of the program's that JUnit makes an instance of, as the run makes one: by
+	 * its constructor of no parameter, of a class that is no inner, local or abstract
+	 * one. Refused where the run would make none, which JUnit makes reflectively.
+	 * @param what what JUnit makes it as, the simple name of an interface of JUnit's
+	 */
+	private JavaClass made(JavaClass type, String what, Unit unit, int pos) {
+		boolean constructed = false;
+		boolean declared = false;
+		for (Method method : type.methods) {
+			if (method.owner == type && method.name.equals("<init>")) {
+				declared = true;
+				constructed |= method.parameters.isEmpty();
+			}
+		}
+		if (type.isAbstract || type.isInterface || type.outer != null && !type.isStatic || type.declaration == null
+				|| declared && !constructed) {
+			throw JavaClasses.unsupported(unit.source(), pos,
+					"a " + what + " " + type.name + " that the run makes no instance of");
+		}
+		return type;
+	}
+
+	/**
+	 * The class of generated Java implementing an interface of JUnit's that the run hands
+	 * to a class of the program's, declared in {@code rontolisp.internal} the first time
+	 * it is named: each abstract method of the interface as the source path holds it --
+	 * which differ between versions of JUnit -- answered by the body given for its name,
+	 * else throwing that the run has no answer for it.
+	 * @param state the fields its constructor is given, each a type and a name
+	 * @param answers the bodies, by the names of the methods
+	 */
+	private String implementation(String iface, String simple, List<String> state, Map<String, String> answers) {
+		String name = "rontolisp.internal." + simple;
+		if (!this.implemented.add(name)) {
+			return name;
+		}
+		JavaClass type = java.util.Objects.requireNonNull(this.classes.qualified(iface));
+		StringBuilder text = new StringBuilder("package rontolisp.internal;\n\npublic final class ").append(simple)
+			.append(" implements ")
+			.append(iface)
+			.append(" {\n");
+		StringBuilder parameters = new StringBuilder();
+		StringBuilder assigned = new StringBuilder();
+		for (String field : state) {
+			String fieldName = field.substring(field.lastIndexOf(' ') + 1);
+			text.append("    private final ").append(field).append(";\n");
+			parameters.append(parameters.isEmpty() ? "" : ", ").append(field);
+			assigned.append("        this.").append(fieldName).append(" = ").append(fieldName).append(";\n");
+		}
+		text.append("    public ")
+			.append(simple)
+			.append('(')
+			.append(parameters)
+			.append(") {\n")
+			.append(assigned)
+			.append("    }\n");
+		for (Method method : abstracts(type)) {
+			text.append("    public ");
+			for (int i = 0; i < method.typeParameters.size(); i++) {
+				JavaType.TypeParameter parameter = method.typeParameters.get(i);
+				text.append(i == 0 ? "<" : ", ").append(parameter.name);
+				for (int b = 0; b < parameter.bounds.size(); b++) {
+					text.append(b == 0 ? " extends " : " & ").append(JavaAnnotations.typeText(parameter.bounds.get(b)));
+				}
+			}
+			text.append(method.typeParameters.isEmpty() ? "" : "> ")
+				.append(JavaAnnotations.typeText(method.returnType))
+				.append(' ')
+				.append(method.name)
+				.append('(');
+			for (int p = 0; p < method.parameters.size(); p++) {
+				text.append(p == 0 ? "" : ", ")
+					.append(JavaAnnotations.typeText(method.parameters.get(p)))
+					.append(" p")
+					.append(p);
+			}
+			text.append(") {\n        ")
+				.append(answers.getOrDefault(method.name,
+						"throw " + CONTEXT + ".unsupported(" + literal(type.simpleName() + "." + method.name) + ");"))
+				.append("\n    }\n");
+		}
+		this.classes.declareGenerated(name, simple, text.append("}\n").toString());
+		return name;
+	}
+
+	/**
+	 * The abstract methods of an interface and of those it extends that a class
+	 * implementing it declares, once each.
+	 */
+	private static List<Method> abstracts(JavaClass iface) {
+		List<Method> found = new ArrayList<>();
+		Set<String> seen = new HashSet<>();
+		List<JavaClass> pending = new ArrayList<>(List.of(iface));
+		while (!pending.isEmpty()) {
+			JavaClass each = pending.remove(0);
+			for (Method method : each.methods) {
+				if (method.owner != each || method.isStatic || method.isPrivate || method.name.equals("<init>")) {
+					continue;
+				}
+				if (seen.add(method.name + method.parameters) && method.isAbstract) {
+					found.add(method);
+				}
+			}
+			pending.addAll(each.interfaces);
+		}
+		return found;
+	}
+
+	/** The class answering a run's {@code ExtensionContext}, given its context. */
+	private String extensionContext() {
+		String self = "TestExtensionContext";
+		Map<String, String> answers = new HashMap<>();
+		answers.put("getParent", "if (context.parent() == null) {\n            return java.util.Optional.empty();\n"
+				+ "        }\n        return java.util.Optional.of(new " + self + "(context.parent()));");
+		answers.put("getRoot", "return new " + self + "(context.root());");
+		for (String[] each : new String[][] { { "getUniqueId", "uniqueId" }, { "getDisplayName", "displayName" },
+				{ "getTags", "tags" }, { "getElement", "element" }, { "getTestClass", "testClass" },
+				{ "getEnclosingTestClasses", "enclosing" }, { "getTestInstanceLifecycle", "lifecycle" },
+				{ "getTestInstance", "instance" }, { "getTestMethod", "testMethod" } }) {
+			answers.put(each[0], "return context." + each[1] + "();");
+		}
+		// asked before a test runs, of a run that configures nothing (measured)
+		answers.put("getExecutionException", "return java.util.Optional.empty();");
+		answers.put("getConfigurationParameter", "return java.util.Optional.empty();");
+		answers.put("getExecutionMode", "return org.junit.jupiter.api.parallel.ExecutionMode.SAME_THREAD;");
+		return implementation(API + "extension.ExtensionContext", self, List.of(CONTEXT + " context"), answers);
+	}
+
+	/** The class answering a parameterized test's {@code ParameterDeclarations}. */
+	private String declarations() {
+		String declaration = implementation(PARAMS + "support.ParameterDeclaration", "TestParameterDeclaration",
+				List.of("java.lang.reflect.Method method", "int index"),
+				Map.of("getAnnotatedElement", "return method.getParameters()[index];", "getParameterType",
+						"return method.getParameterTypes()[index];", "getParameterIndex", "return index;",
+						"getParameterName",
+						"java.lang.reflect.Parameter parameter = method.getParameters()[index];\n"
+								+ "        if (!parameter.isNamePresent()) {\n"
+								+ "            return java.util.Optional.empty();\n        }\n"
+								+ "        return java.util.Optional.of(parameter.getName());"));
+		String all = "java.util.List<" + PARAMS + "support.ParameterDeclaration> all = new java.util.ArrayList<>();\n"
+				+ "        for (int i = 0; i < method.getParameterCount(); i++) {\n            all.add(new "
+				+ declaration + "(method, i));\n        }\n        return java.util.Collections.unmodifiableList(all);";
+		String one = "if (p0 < 0 || p0 >= method.getParameterCount()) {\n            return java.util.Optional.empty();\n"
+				+ "        }\n        return java.util.Optional.of(new " + declaration + "(method, p0));";
+		return implementation(PARAMS + "support.ParameterDeclarations", "TestParameterDeclarations",
+				List.of("java.lang.reflect.Method method"),
+				Map.of("getAll", all, "get", one, "getFirst", "return get(0);", "getSourceElement", "return method;",
+						"getSourceElementDescription", "return \"method [\" + method + \"]\";"));
+	}
+
+	/** The class answering a {@code TempDirFactory}'s {@code AnnotatedElementContext}. */
+	private String elementContext() {
+		return implementation(API + "extension.AnnotatedElementContext", "TestElementContext",
+				List.of("java.lang.reflect.AnnotatedElement element"),
+				Map.of("getAnnotatedElement", "return element;"));
+	}
+
+	/** The field a directory is given to, as an expression. */
+	private static String fieldElement(JavaClass.Field field) {
+		return TEMPORARY + ".field(" + field.owner.name + ".class, " + literal(field.name) + ")";
+	}
+
+	/** The parameter of a method or a constructor a directory is given to. */
+	private static String parameterElement(Method method, int index) {
+		if (!method.name.equals("<init>")) {
+			return TEMPORARY + ".parameter(" + reflected(method) + ", " + index + ")";
+		}
+		String reflected = reflected(method);
+		return TEMPORARY + ".constructorParameter(" + method.owner.name + ".class"
+				+ reflected.substring(reflected.indexOf(", new Class<?>[]")) + ", " + index + ")";
+	}
+
+	/**
+	 * A method as JUnit names it where it cannot give one of its parameters a directory
+	 * (measured): {@code method [}its generic text{@code ]}, a constructor
+	 * {@code constructor [}its modifiers, its class's name and its parameters' types
+	 * {@code ]}.
+	 */
+	private static String executableText(Method method) {
+		if (!method.name.equals("<init>")) {
+			return "method [" + methodText(method) + "]";
+		}
+		JavaSyntax.Method declaration = java.util.Objects.requireNonNull(method.declaration);
+		StringBuilder text = new StringBuilder("constructor [");
+		for (String modifier : List.of("public", "protected", "private")) {
+			if (declaration.modifiers().contains(modifier)) {
+				text.append(modifier).append(' ');
+			}
+		}
+		text.append(method.owner.binaryName).append('(');
+		for (int i = 0; i < method.parameters.size(); i++) {
+			text.append(i == 0 ? "" : ",").append(genericName(method.parameters.get(i)));
+		}
+		return text.append(")]").toString();
+	}
+
+	/**
+	 * The context of a class's run, as an expression: the engine's, then each class's
+	 * from the outermost in, each with the instance its tests share where they share one
+	 * ({@code shared$N}).
+	 * @param own the instance of the class's own level, as an expression
+	 */
+	private static String classContext(Suite suite, String own) {
+		StringBuilder made = new StringBuilder(CONTEXT + ".engine()");
+		List<Suite> nest = suite.nest();
+		for (int i = 0; i < nest.size(); i++) {
+			Suite level = nest.get(i);
+			made.append(".klass(")
+				.append(level.type.name)
+				.append(".class, ")
+				.append(level.displayName)
+				.append(", new String[] {")
+				.append(String.join(", ", level.tags))
+				.append("}, ")
+				.append(level.perClass)
+				.append(", ")
+				.append(i == nest.size() - 1 ? own : level.perClass ? "shared$" + i : "null")
+				.append(')');
+		}
+		return made.toString();
+	}
+
+	/**
+	 * The context of a test, or of a template of runs, as an expression, inside the
+	 * context of its class (measured): a parameterized or repeated test's is that of the
+	 * run, inside that of the template.
+	 * @param display the run's display name, as an expression
+	 * @param instance the test's instance, as an expression, or {@code null} for the
+	 * template's
+	 */
+	private String testContext(Suite suite, Annotated test, String display, @Nullable String instance) {
+		Method method = test.method();
+		boolean template = test.is(PARAMS + "ParameterizedTest") || test.is(API + "RepeatedTest");
+		String shared = suite.perClass ? "shared$" + suite.depth() : "null";
+		StringBuilder made = new StringBuilder(classContext(suite, shared)).append(".method(")
+			.append(literal(test.is(API + "TestFactory") ? "test-factory" : template ? "test-template" : "method"))
+			.append(", ")
+			.append(reflected(method))
+			.append(", ")
+			.append(template ? displayName(test) : display)
+			.append(", new String[] {")
+			.append(tags(suite, test))
+			.append("}, ")
+			.append(template || instance == null ? shared : instance)
+			.append(')');
+		if (template && instance != null) {
+			made.append(".invocation(")
+				.append(test.is(API + "RepeatedTest") ? "repetition.getCurrentRepetition()" : "index")
+				.append(", ")
+				.append(display)
+				.append(", ")
+				.append(instance)
+				.append(')');
+		}
+		return made.toString();
 	}
 
 	/** Refuses a temporary directory declared of a type JUnit gives none of. */
@@ -1187,14 +1665,36 @@ final class JavaTests {
 	/**
 	 * A new temporary directory, as the type it is given as, kept in a slot of an array
 	 * by its cleanup mode: one deleted when its run is over, one deleted where the run
-	 * succeeded, none for one never deleted.
+	 * succeeded, none for one never deleted. One a factory of the program's makes is kept
+	 * with its factory, which is closed when the run is over, and the factory is told the
+	 * element and the context of the directory (measured, JUnit Jupiter 6.0.3).
+	 * @param element the field or the parameter, as an expression
+	 * @param parameter the parameter as JUnit names it where it fails, or {@code null}
+	 * for a field
+	 * @param executable its method or constructor, as JUnit names it there
+	 * @param instance the test's instance, as an expression ({@code null} where none is
+	 * made yet)
 	 */
-	private static String directory(JavaType type, Slots slots, String cleanup) {
-		String made = switch (cleanup) {
-			case "NEVER" -> SOURCES + ".directory()";
-			case "ON_SUCCESS" -> "(" + slots.array + "Kept[" + (slots.kept++) + "] = " + SOURCES + ".directory())";
-			default -> "(" + slots.array + "[" + (slots.count++) + "] = " + SOURCES + ".directory())";
-		};
+	private String directory(JavaType type, Slots slots, Temporary temporary, String element,
+			@Nullable String parameter, @Nullable String executable, String instance) {
+		String cleanup = temporary.cleanup();
+		JavaClass factory = temporary.factory();
+		String made;
+		if (factory != null) {
+			slots.madeKept |= cleanup.equals("ON_SUCCESS");
+			made = TEMPORARY + ".made(" + slots.array + "Made, " + (slots.made++) + ", " + literal(cleanup) + ", new "
+					+ factory.name + "(), new " + elementContext() + "(" + element + "), new " + extensionContext()
+					+ "(" + java.util.Objects.requireNonNull(slots.context).apply(instance) + "), "
+					+ (parameter == null ? "null" : literal(parameter)) + ", "
+					+ (executable == null ? "null" : literal(executable)) + ")";
+		}
+		else {
+			made = switch (cleanup) {
+				case "NEVER" -> SOURCES + ".directory()";
+				case "ON_SUCCESS" -> "(" + slots.array + "Kept[" + (slots.kept++) + "] = " + SOURCES + ".directory())";
+				default -> "(" + slots.array + "[" + (slots.count++) + "] = " + SOURCES + ".directory())";
+			};
+		}
 		return type instanceof ClassType named && named.declaration().name.equals("java.io.File") ? made + ".toFile()"
 				: made;
 	}
@@ -1332,6 +1832,8 @@ final class JavaTests {
 					|| !suite.staticDirectories.isEmpty() || suite.perClass;
 			if (around) {
 				Slots statics = new Slots("statics");
+				statics.context = own -> classContext(suite, own);
+				statics.instance = suite.perClass ? "self[0]" : "null";
 				// one instance for all the tests, made before what runs before all:
 				// where it cannot be made, nothing of the class runs (measured)
 				String made = suite.perClass ? instances(suite, false, statics, "classInfo", "            ") : "";
@@ -1345,7 +1847,8 @@ final class JavaTests {
 						.append(field.name)
 						.append(" = ")
 						.append(directory(field.type, statics,
-								cleanup(field.owner, java.util.Objects.requireNonNull(field.declaration).pos())))
+								temporary(field.owner, java.util.Objects.requireNonNull(field.declaration).pos()),
+								fieldElement(field), null, null, suite.perClass ? "self[0]" : "null"))
 						.append(";\n");
 				}
 				for (Method method : suite.beforeAll) {
@@ -1365,7 +1868,7 @@ final class JavaTests {
 				after.append(statics.closed("            ", "null", "thrown != null || run.unsuccessful() != mark"))
 					.append("            if (thrown != null) {\n                throw thrown;\n            }\n");
 				body.append(statics.declared("        "));
-				if (statics.kept > 0) {
+				if (statics.asksSuccess()) {
 					body.append("        int mark = run.unsuccessful();\n");
 				}
 				if (suite.perClass) {
@@ -1444,11 +1947,9 @@ final class JavaTests {
 				keys = "0, \"\", \"\"";
 			}
 			else {
-				List<Annotation> ordered = annotations(nested.type).getOrDefault(API + "Order", List.of());
+				List<Written> ordered = annotations(nested.type).getOrDefault(API + "Order", List.of());
 				keys = (ordered.isEmpty() ? API + "Order.DEFAULT"
-						: written("(" + texts(ordered.get(0), "value", this.classes.unit(nested.type)).get(0) + ")",
-								"int", nested.type))
-						+ ", "
+						: written("(" + texts(ordered.get(0), "value").get(0) + ")", "int", ordered.get(0).in())) + ", "
 						+ (orderer.key().equals("DisplayName") ? nested.displayName : literal(nested.type.binaryName))
 						+ ", \"\"";
 			}
@@ -1501,11 +2002,10 @@ final class JavaTests {
 	 */
 	private String orderKeys(Suite suite, Annotated test) {
 		Method method = test.method();
-		Unit unit = this.classes.unit(method.owner);
 		String order = "org.junit.jupiter.api.Order.DEFAULT";
-		List<Annotation> ordered = test.annotations().getOrDefault(API + "Order", List.of());
+		List<Written> ordered = test.annotations().getOrDefault(API + "Order", List.of());
 		if (!ordered.isEmpty()) {
-			order = written("(" + texts(ordered.get(0), "value", unit).get(0) + ")", "int", method.owner);
+			order = written("(" + texts(ordered.get(0), "value").get(0) + ")", "int", ordered.get(0).in());
 		}
 		StringBuilder parameters = new StringBuilder();
 		for (JavaType each : method.parameters) {
@@ -1541,13 +2041,12 @@ final class JavaTests {
 
 	/** A test's {@code @DisplayName} as an expression, or {@code null}. */
 	private @Nullable String shown(Annotated test) {
-		List<Annotation> displayed = test.annotations().getOrDefault(API + "DisplayName", List.of());
-		if (!displayed.isEmpty() && !displayed.get(0).pairs().isEmpty()
-				&& displayed.get(0).pairs().get(0).value() instanceof JavaSyntax.ElementText text) {
-			return written(
-					kept(this.classes.unit(test.method().owner).source().text().substring(text.from(), text.to()),
-							literal(methodDisplayName(test.method()))),
-					"String", test.method().owner);
+		List<Written> displayed = test.annotations().getOrDefault(API + "DisplayName", List.of());
+		if (!displayed.isEmpty() && !displayed.get(0).annotation().pairs().isEmpty()
+				&& displayed.get(0).annotation().pairs().get(0).value() instanceof JavaSyntax.ElementText text) {
+			JavaClass in = displayed.get(0).in();
+			return written(kept(this.classes.unit(in).source().text().substring(text.from(), text.to()),
+					literal(methodDisplayName(test.method()))), "String", in);
 		}
 		return null;
 	}
@@ -1692,16 +2191,9 @@ final class JavaTests {
 	 * @param display the test's display name, as an expression
 	 */
 	private String information(Suite suite, @Nullable Annotated test, String display) {
-		StringBuilder tags = new StringBuilder();
-		if (test != null) {
-			List<String> own = new ArrayList<>();
-			tags(test.method().owner, test.annotations(), own);
-			own.forEach(each -> tags.append(tags.isEmpty() ? "" : ", ").append(each));
-		}
-		suite.tags.forEach(each -> tags.append(tags.isEmpty() ? "" : ", ").append(each));
 		StringBuilder made = new StringBuilder("new " + INFORMATION + "(").append(display)
 			.append(", new String[] {")
-			.append(tags)
+			.append(test == null ? String.join(", ", suite.tags) : tags(suite, test))
 			.append("}, ")
 			.append(suite.type.name)
 			.append(".class, ");
@@ -1713,6 +2205,14 @@ final class JavaTests {
 
 	private String information(Suite suite, @Nullable Annotated test) {
 		return information(suite, test, suite.displayName);
+	}
+
+	/** A test's tags, then its class's, as the expressions an array is made of. */
+	private String tags(Suite suite, Annotated test) {
+		List<String> tags = new ArrayList<>();
+		tags(test.annotations(), tags);
+		tags.addAll(suite.tags);
+		return String.join(", ", tags);
 	}
 
 	/**
@@ -1732,6 +2232,24 @@ final class JavaTests {
 		 */
 		int kept;
 
+		/**
+		 * How many directories factories of the program's make: in the array named with
+		 * {@code Made}, each with its factory and its cleanup mode.
+		 */
+		int made;
+
+		/** Whether one of {@link #made} is deleted only where the run succeeded. */
+		boolean madeKept;
+
+		/**
+		 * The context a factory of the program's is told of where it makes a directory,
+		 * as an expression of the instance's.
+		 */
+		java.util.function.@Nullable Function<String, String> context;
+
+		/** The instance of the test a directory is made for, as an expression. */
+		String instance = "null";
+
 		Slots(String array) {
 			this.array = array;
 		}
@@ -1741,8 +2259,16 @@ final class JavaTests {
 			return (this.count == 0 ? ""
 					: indent + "java.nio.file.Path[] " + this.array + " = new java.nio.file.Path[" + this.count
 							+ "];\n")
-					+ (this.kept == 0 ? "" : indent + "java.nio.file.Path[] " + this.array
-							+ "Kept = new java.nio.file.Path[" + this.kept + "];\n");
+					+ (this.kept == 0 ? ""
+							: indent + "java.nio.file.Path[] " + this.array + "Kept = new java.nio.file.Path["
+									+ this.kept + "];\n")
+					+ (this.made == 0 ? "" : indent + TEMPORARY + "[] " + this.array + "Made = new " + TEMPORARY + "["
+							+ this.made + "];\n");
+		}
+
+		/** Whether what is closed asks whether the run succeeded. */
+		boolean asksSuccess() {
+			return this.kept > 0 || this.madeKept;
 		}
 
 		/**
@@ -1752,18 +2278,22 @@ final class JavaTests {
 		 * @param failed whether the run did not succeed, as an expression
 		 */
 		String closed(String indent, String row, String failed) {
+			String made = this.made == 0 ? "" : indent + "thrown = " + TEMPORARY + ".closed(thrown, " + this.array
+					+ "Made, " + (this.madeKept ? failed : "false") + ");\n";
 			if (this.kept > 0) {
 				return indent + "thrown = " + SOURCES + ".closed(thrown, " + row + ", "
-						+ (this.count == 0 ? "null" : this.array) + ", " + this.array + "Kept, " + failed + ");\n";
+						+ (this.count == 0 ? "null" : this.array) + ", " + this.array + "Kept, " + failed + ");\n"
+						+ made;
 			}
 			if (this.count > 0) {
-				return indent + "thrown = " + SOURCES + ".closed(thrown, " + row + ", " + this.array + ");\n";
+				return indent + "thrown = " + SOURCES + ".closed(thrown, " + row + ", " + this.array + ");\n" + made;
 			}
-			return row.equals("null") ? "" : indent + "thrown = " + SOURCES + ".closed(thrown, " + row + ");\n";
+			return (row.equals("null") ? "" : indent + "thrown = " + SOURCES + ".closed(thrown, " + row + ");\n")
+					+ made;
 		}
 
 		boolean any() {
-			return this.count + this.kept > 0;
+			return this.count + this.kept + this.made > 0;
 		}
 
 	}
@@ -1790,7 +2320,9 @@ final class JavaTests {
 			JavaType type = method.parameters.get(p);
 			Given kind = given(method.owner, declaration.parameters().get(p), type);
 			String argument = switch (kind) {
-				case DIRECTORY -> directory(type, slots, cleanup(method.owner, declaration.parameters().get(p).pos()));
+				case DIRECTORY -> directory(type, slots, temporary(method.owner, declaration.parameters().get(p).pos()),
+						parameterElement(method, p), genericName(type) + " arg" + p, executableText(method),
+						method.name.equals("<init>") ? "null" : slots.instance);
 				case INFO -> info;
 				case REPETITION -> "repetition";
 				case ROW -> argument(type, p);
@@ -1837,10 +2369,10 @@ final class JavaTests {
 		boolean repeated = test.is(API + "RepeatedTest");
 		boolean factory = test.is(API + "TestFactory");
 		boolean closing = parameterized;
-		for (Annotation written : test.annotations().getOrDefault(PARAMS + "ParameterizedTest", List.of())) {
-			for (String text : texts(written, "autoCloseArguments", unit)) {
+		for (Written written : test.annotations().getOrDefault(PARAMS + "ParameterizedTest", List.of())) {
+			for (String text : texts(written, "autoCloseArguments")) {
 				if (!text.equals("true") && !text.equals("false")) {
-					throw JavaClasses.unsupported(unit.source(), written.pos(),
+					throw JavaClasses.unsupported(this.classes.unit(written.in()).source(), written.annotation().pos(),
 							"an autoCloseArguments of @ParameterizedTest that is no literal");
 				}
 				closing = text.equals("true");
@@ -1850,13 +2382,15 @@ final class JavaTests {
 		// own, which may be wrong, or where a TestInfo shows them
 		String runName = null;
 		String quoted = "true";
-		boolean informed = informed(suite, test);
-		for (Annotation written : test.annotations().getOrDefault(PARAMS + "ParameterizedTest", List.of())) {
-			for (String text : texts(written, "name", unit)) {
-				runName = written("(" + text + ")", "String", method.owner);
+		// a run's display name is shown by a TestInfo, or by the context a factory of
+		// the program's is told of
+		boolean informed = informed(suite, test) || contexted(suite, test);
+		for (Written written : test.annotations().getOrDefault(PARAMS + "ParameterizedTest", List.of())) {
+			for (String text : texts(written, "name")) {
+				runName = written("(" + text + ")", "String", written.in());
 			}
-			for (String text : texts(written, "quoteTextArguments", unit)) {
-				quoted = written("(" + text + ")", "boolean", method.owner);
+			for (String text : texts(written, "quoteTextArguments")) {
+				quoted = written("(" + text + ")", "boolean", written.in());
 			}
 		}
 		boolean names = parameterized && (runName != null || informed);
@@ -1868,7 +2402,8 @@ final class JavaTests {
 			.append(factory ? RUN + " run" + (shared.isEmpty() ? "" : ", ") : "")
 			.append(sharedParameters(suite, true).replaceFirst("^, ", ""))
 			.append(parameterized
-					? (shared.isEmpty() ? "" : ", ") + "Object[] row" + (informed ? ", String display" : "")
+					? (shared.isEmpty() ? "" : ", ") + "Object[] row"
+							+ (informed ? ", String display" + (contexted(suite, test) ? ", int index" : "") : "")
 					: repeated ? (shared.isEmpty() ? "" : ", ") + REPETITION + " repetition" : "")
 			.append(") throws Throwable {\n")
 			.append(invocation(suite, test, closing,
@@ -1880,10 +2415,11 @@ final class JavaTests {
 					+ shared + "));\n";
 		}
 		if (repeated) {
-			Annotation written = test.annotations().getOrDefault(API + "RepeatedTest", List.of()).get(0);
-			List<String> value = texts(written, "value", unit);
-			List<String> pattern = texts(written, "name", unit);
-			List<String> threshold = texts(written, "failureThreshold", unit);
+			Written written = test.annotations().getOrDefault(API + "RepeatedTest", List.of()).get(0);
+			JavaClass in = written.in();
+			List<String> value = texts(written, "value");
+			List<String> pattern = texts(written, "name");
+			List<String> threshold = texts(written, "failureThreshold");
 			String made = made(suite, test);
 			String repeat = "repeat$" + (this.methods++);
 			this.members.append("    private static void ")
@@ -1934,19 +2470,27 @@ final class JavaTests {
 			return "        run.test(" + named + ", " + shown + ", () -> " + invoked + "("
 					+ shared.replaceFirst("^, ", "") + "));\n";
 		}
-		StringBuilder sources = new StringBuilder();
-		for (Map.Entry<String, List<Annotation>> each : test.annotations().entrySet()) {
-			for (Annotation written : each.getValue()) {
-				sources.append(source(suite, method, each.getKey(), written, unit));
-			}
-		}
-		if (sources.isEmpty()) {
+		List<Kind> kinds = new ArrayList<>();
+		kinds(test.groups(), Collections.newSetFromMap(new IdentityHashMap<>()), kinds);
+		if (kinds.isEmpty()) {
 			throw JavaClasses.error(unit.source(), declaration.pos(), "the @ParameterizedTest method " + method.name
 					+ " names no source of arguments the experimental Java subset has");
 		}
+		StringBuilder sources = new StringBuilder();
+		for (Kind kind : kinds) {
+			String source = kind.source();
+			if (source != null) {
+				for (Written written : test.annotations().getOrDefault(source, List.of())) {
+					sources.append(source(suite, method, source, written));
+				}
+			}
+			else {
+				sources.append(provided(suite, test, kind));
+			}
+		}
 		boolean texts = test.is(PROVIDER + "CsvSource") || test.is(PROVIDER + "CsvFileSource");
-		for (Annotation written : test.annotations().getOrDefault(PROVIDER + "ValueSource", List.of())) {
-			texts |= !texts(written, "strings", unit).isEmpty();
+		for (Written written : test.annotations().getOrDefault(PROVIDER + "ValueSource", List.of())) {
+			texts |= !texts(written, "strings").isEmpty();
 		}
 		for (int p = 0; p < method.parameters.size() && texts; p++) {
 			if (method.parameters.get(p) instanceof ClassType parameter
@@ -1955,20 +2499,46 @@ final class JavaTests {
 						"the conversion of a text to a java.lang.Class");
 			}
 		}
+		// each row run as its source gives it (TestSources.Rows): the names checked
+		// before any source is read
 		String rows = "rows$" + (this.methods++);
+		String call = invoked + "(" + shared.replaceFirst("^, ", "") + (shared.isEmpty() ? "" : ", ")
+				+ (informed ? "row, display" + (contexted(suite, test) ? ", index" : "") : "row") + ")";
 		this.members.append("    private static void ")
 			.append(rows)
 			.append("(" + RUN + " run")
 			.append(sharedParameters(suite, true))
-			.append(names
-					? ") {\n        " + NAMES + ".Rows rows = new " + NAMES + ".Rows();\n        " + NAMES
-							+ " names = null;\n"
-					: ") {\n        java.util.List<Object[]> rows = new java.util.ArrayList<>();\n")
-			.append("        try {\n")
-			.append(names ? "            names = new " + NAMES + "("
-					+ (runName == null ? literal("[{index}] {argumentSetNameOrArgumentsWithNames}") : runName) + ", "
-					+ quoted + ", " + literal(methodText(method)) + ", " + displayName(test) + ", "
-					+ method.parameters.size() + ");\n" : "")
+			.append(") {\n");
+		if (names) {
+			this.members.append("        " + NAMES + " made;\n        try {\n            made = new " + NAMES + "(")
+				.append(runName == null ? literal("[{index}] {argumentSetNameOrArgumentsWithNames}") : runName)
+				.append(", ")
+				.append(quoted)
+				.append(", ")
+				.append(literal(methodText(method)))
+				.append(", ")
+				.append(displayName(test))
+				.append(", ")
+				.append(method.parameters.size())
+				.append(");\n        }\n        catch (Throwable thrown) {\n            run.broken(")
+				.append(named)
+				.append(", ")
+				.append(shown)
+				.append(", thrown);\n            return;\n        }\n        " + NAMES + " names = made;\n        "
+						+ NAMES + ".Rows rows = new " + NAMES + ".Rows((index, row, set) -> {\n"
+						+ "            String display = names.name(index, row, set);\n");
+		}
+		else {
+			this.members
+				.append("        " + SOURCES + ".Rows rows = new " + SOURCES + ".Rows((index, row, set) -> {\n");
+		}
+		this.members.append("            run.test(")
+			.append(named)
+			.append(" + \"[\" + index + \"]\", ")
+			.append(shown)
+			.append(", () -> ")
+			.append(call)
+			.append(");\n        });\n        try {\n")
 			.append(sources)
 			.append("            if (rows.isEmpty()) {\n                throw new IllegalStateException(\"Configuration")
 			.append(" error: You must configure at least one set of arguments for this @ParameterizedTest\");\n")
@@ -1976,23 +2546,154 @@ final class JavaTests {
 			.append(named)
 			.append(", ")
 			.append(shown)
-			.append(", thrown);\n            return;\n        }\n")
-			.append("        for (int i = 0; i < rows.size(); i++) {\n            Object[] row = rows.get(i);\n")
-			.append(!names ? "" : "            String display = null;\n            try {\n"
-					+ "                display = names.name(i + 1, row, rows.set(i));\n            }\n"
-					+ "            catch (Throwable thrown) {\n                run.broken(" + named + ", " + shown
-					+ ", thrown);\n                return;\n            }\n" + "            String given = display;\n")
-			.append("            run.test(")
-			.append(named)
-			.append(" + \"[\" + (i + 1) + \"]\", ")
-			.append(shown)
-			.append(", () -> ")
-			.append(invoked)
-			.append("(")
-			.append(shared.replaceFirst("^, ", ""))
-			.append(shared.isEmpty() ? "" : ", ")
-			.append(informed ? "row, given));\n        }\n    }\n" : "row));\n        }\n    }\n");
+			.append(", thrown);\n        }\n    }\n");
 		return "        " + rows + "(run" + shared + ");\n";
+	}
+
+	/**
+	 * A source of a parameterized test's arguments, of the kinds in the order JUnit reads
+	 * them (measured, JUnit Jupiter 6.0.3): each kind once, where it is first found
+	 * through the annotations written on the method in the order written; then all of
+	 * that kind's annotations in the order JUnit finds them.
+	 *
+	 * @param source the source annotation of JUnit's, or {@code null} for a provider
+	 * @param provider an {@code ArgumentsProvider} of the program's, or {@code null}
+	 * @param written its {@code @ArgumentsSource}, or {@code null}
+	 */
+	private record Kind(@Nullable String source, @Nullable JavaClass provider, @Nullable Written written) {
+
+	}
+
+	/** The sources of JUnit's that a run reads. */
+	private static final Set<String> SOURCE_TYPES = Set.of(PROVIDER + "ValueSource", PROVIDER + "CsvSource",
+			PROVIDER + "CsvFileSource", PROVIDER + "MethodSource", PROVIDER + "FieldSource", PROVIDER + "EnumSource",
+			PROVIDER + "NullSource", PROVIDER + "EmptySource", PROVIDER + "NullAndEmptySource");
+
+	/**
+	 * The kinds of the sources of a parameterized test: a source of JUnit's the first
+	 * time it is found; an {@code @ArgumentsSource} of a provider no kind before has;
+	 * nothing more through an annotation type it was found through before.
+	 */
+	private void kinds(List<Group> groups, Set<JavaClass> visited, List<Kind> into) {
+		for (Group group : groups) {
+			String name = group.type().name;
+			if (SOURCE_TYPES.contains(name)) {
+				if (visited.add(group.type())) {
+					into.add(new Kind(name, null, null));
+				}
+			}
+			else if (name.equals(ARGUMENTS_SOURCE)) {
+				for (Annotation each : group.annotations()) {
+					Written written = new Written(each, group.in());
+					List<String> value = texts(written, "value");
+					JavaClass provider = value.size() == 1 ? classLiteral(value.get(0), written) : null;
+					Unit unit = this.classes.unit(group.in());
+					if (provider == null) {
+						throw JavaClasses.error(unit.source(), each.pos(),
+								"an @ArgumentsSource names no class the file sees");
+					}
+					made(provider, "ArgumentsProvider", unit, each.pos());
+					if (into.stream().noneMatch(kind -> kind.provider() == provider)) {
+						into.add(new Kind(null, provider, written));
+					}
+				}
+			}
+			else if (composed(group.type()) && visited.add(group.type())) {
+				kinds(meta(group.type()), visited, into);
+			}
+		}
+	}
+
+	/**
+	 * The statements adding the rows an {@code ArgumentsProvider} of the program's gives,
+	 * as JUnit has them made (measured, JUnit Jupiter 6.0.3): an instance of it made when
+	 * its turn comes, given each annotation it consumes ({@code AnnotationConsumer}) in
+	 * the order JUnit finds them, then asked for its arguments -- with the declarations
+	 * of the method's parameters where the {@code ArgumentsProvider} of the source path
+	 * has the method asking for them (JUnit 5.13 and later), else with the context alone.
+	 */
+	private String provided(Suite suite, Annotated test, Kind kind) {
+		JavaClass provider = java.util.Objects.requireNonNull(kind.provider());
+		Written written = java.util.Objects.requireNonNull(kind.written());
+		Unit unit = this.classes.unit(written.in());
+		String indent = "            ";
+		StringBuilder made = new StringBuilder(indent).append("{\n")
+			.append(indent)
+			.append("    ")
+			.append(provider.name)
+			.append(" provider = new ")
+			.append(provider.name)
+			.append("();\n");
+		JavaClass consumer = this.classes.qualified(PARAMS + "support.AnnotationConsumer");
+		ClassType consumed = consumer == null ? null
+				: this.classes.types().asSuper(new ClassType(provider, List.of()), consumer);
+		if (consumed != null) {
+			if (consumed.arguments().size() != 1 || !(consumed.arguments().get(0) instanceof ClassType annotation)
+					|| !annotation.declaration().isAnnotation) {
+				throw JavaClasses.unsupported(unit.source(), written.annotation().pos(),
+						"an AnnotationConsumer " + provider.name + " whose annotation type is not named");
+			}
+			JavaClass type = annotation.declaration();
+			List<Written> found = new ArrayList<>();
+			String container = container(type);
+			if (container != null) {
+				repeated(test.groups(), type.name, container, Collections.newSetFromMap(new IdentityHashMap<>()),
+						found);
+			}
+			else {
+				Written first = first(test.groups(), type.name, Collections.newSetFromMap(new IdentityHashMap<>()));
+				if (first != null) {
+					found.add(first);
+				}
+			}
+			if (found.isEmpty()) {
+				// as JUnit refuses it when its turn comes (measured)
+				made.append(indent)
+					.append("    throw new org.junit.platform.commons.JUnitException(")
+					.append(literal(
+							provider.binaryName + " must be used with an annotation of type " + type.binaryName))
+					.append(");\n")
+					.append(indent)
+					.append("}\n");
+				return made.toString();
+			}
+			for (Written each : found) {
+				made.append(indent)
+					.append("    provider.accept(")
+					.append(annotationValue(each.annotation(), type, each.in()))
+					.append(");\n");
+			}
+		}
+		JavaClass providers = java.util.Objects.requireNonNull(this.classes.qualified(PROVIDER + "ArgumentsProvider"));
+		boolean declared = providers.methods.stream()
+			.anyMatch(each -> each.name.equals("provideArguments") && each.parameters.size() == 2);
+		String context = "new " + extensionContext() + "(" + testContext(suite, test, "null", null) + ")";
+		made.append(indent)
+			.append("    " + SOURCES + ".rows(rows, provider.provideArguments(")
+			.append(declared ? "new " + declarations() + "(" + CONTEXT + ".method(" + reflected(test.method()) + ")), "
+					: "")
+			.append(context)
+			.append("));\n")
+			.append(indent)
+			.append("}\n");
+		return made.toString();
+	}
+
+	/**
+	 * The container of a repeatable annotation type: the class its {@code @Repeatable}
+	 * names, by its qualified name, or {@code null}.
+	 */
+	private @Nullable String container(JavaClass type) {
+		for (Group group : groups(type, java.util.Objects.requireNonNull(type.declaration).annotations(),
+				type.outer == null ? type : type.outer)) {
+			if (group.type().name.equals("java.lang.annotation.Repeatable")) {
+				Written written = new Written(group.annotations().get(0), group.in());
+				List<String> value = texts(written, "value");
+				JavaClass found = value.isEmpty() ? null : classLiteral(value.get(0), written);
+				return found == null ? null : found.name;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -2021,6 +2722,8 @@ final class JavaTests {
 		// the constructors' directories are made and deleted, a skipped run counting as
 		// one that succeeded (measured)
 		Slots slots = new Slots("directories");
+		slots.context = instance -> testContext(suite, test, "repetition.displayName()", instance);
+		slots.instance = "instance";
 		String made = instances(suite, true, slots, "info", "            ");
 		if (!slots.any()) {
 			this.members.append(instances(suite, true, slots, "info", "        ")).append("    }\n");
@@ -2091,6 +2794,8 @@ final class JavaTests {
 		Method method = test.method();
 		List<Suite> nest = suite.nest();
 		Slots slots = new Slots("directories");
+		slots.context = instance -> testContext(suite, test, display, instance);
+		slots.instance = "instance";
 		boolean soft = suite.soft || test.is(EXTEND_WITH);
 		this.soft = soft;
 		StringBuilder body = new StringBuilder();
@@ -2113,8 +2818,10 @@ final class JavaTests {
 			for (JavaClass.Field field : own.directories) {
 				// a field of a class above, which one of the level's may hide
 				String target = field.owner == own.type ? variable : "((" + field.owner.name + ") " + variable + ")";
-				before.add(target + "." + field.name + " = " + directory(field.type, slots,
-						cleanup(field.owner, java.util.Objects.requireNonNull(field.declaration).pos())));
+				before.add(target + "." + field.name + " = "
+						+ directory(field.type, slots,
+								temporary(field.owner, java.util.Objects.requireNonNull(field.declaration).pos()),
+								fieldElement(field), null, null, "instance"));
 			}
 			for (Method each : own.beforeEach) {
 				before.add(call(variable, each, slots, "info"));
@@ -2168,6 +2875,44 @@ final class JavaTests {
 		}
 		body.append(slots.closed("        ", closing ? "row" : "null", "thrown != null"));
 		return body.append("        if (thrown != null) {\n            throw thrown;\n        }\n").toString();
+	}
+
+	/**
+	 * Whether a run of a test makes a directory with a factory of the program's, which is
+	 * told the run's context: for a field of the test's instances, for a parameter of the
+	 * test, of what runs around it or of a constructor of a class whose instance is the
+	 * run's own.
+	 */
+	private boolean contexted(Suite suite, Annotated test) {
+		boolean made = factories(test.method());
+		for (Suite level : suite.nest()) {
+			for (JavaClass.Field field : level.directories) {
+				made |= temporary(field.owner, java.util.Objects.requireNonNull(field.declaration).pos())
+					.factory() != null;
+			}
+			for (Method each : level.beforeEach) {
+				made |= factories(each);
+			}
+			for (Method each : level.afterEach) {
+				made |= factories(each);
+			}
+			for (Method each : level.type.methods) {
+				made |= !level.perClass && each.owner == level.type && each.name.equals("<init>")
+						&& each.declaration != null && factories(each);
+			}
+		}
+		return made;
+	}
+
+	/** Whether a factory of the program's makes a directory for a method's parameter. */
+	private boolean factories(Method method) {
+		JavaSyntax.Method declaration = java.util.Objects.requireNonNull(method.declaration);
+		for (JavaSyntax.Parameter parameter : declaration.parameters()) {
+			if (isDirectory(method.owner, parameter) && temporary(method.owner, parameter.pos()).factory() != null) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -2379,7 +3124,10 @@ final class JavaTests {
 	 * nothing for an annotation that is no source of arguments.
 	 * @param unit the file the annotation is written in
 	 */
-	private String source(Suite suite, Method method, String type, Annotation written, Unit unit) {
+	private String source(Suite suite, Method method, String type, Written source) {
+		Annotation written = source.annotation();
+		JavaClass in = source.in();
+		Unit unit = this.classes.unit(in);
 		String indent = "            ";
 		if (!type.startsWith(PROVIDER)) {
 			return "";
@@ -2390,10 +3138,10 @@ final class JavaTests {
 				// a class literal's array read only where one is written
 				return indent + SOURCES
 						+ (texts(written, "classes", unit).isEmpty() ? ".values(rows, " : ".classes(rows, ")
-						+ annotationValue(written, annotation, method.owner) + ");\n";
+						+ annotationValue(written, annotation, in) + ");\n";
 			case "CsvSource":
 				return indent + SOURCES + (headed(written, unit) ? ".headed(rows, " : ".csv(rows, ")
-						+ annotationValue(written, annotation, method.owner) + ");\n";
+						+ annotationValue(written, annotation, in) + ");\n";
 			case "CsvFileSource": {
 				// each resource found where the program is lowered, by the test's class
 				// as
@@ -2403,11 +3151,11 @@ final class JavaTests {
 					streams.append(streams.isEmpty() ? "" : ", ")
 						.append(suite.type.name)
 						.append(".class.getResourceAsStream(")
-						.append(written("(" + resource + ")", "String", method.owner))
+						.append(written("(" + resource + ")", "String", in))
 						.append(')');
 				}
 				return indent + SOURCES + (headed(written, unit) ? ".headedFiles(rows, " : ".files(rows, ")
-						+ annotationValue(written, annotation, method.owner) + ", new java.io.InputStream[] {" + streams
+						+ annotationValue(written, annotation, in) + ", new java.io.InputStream[] {" + streams
 						+ "});\n";
 			}
 			case "NullSource":
@@ -2464,7 +3212,8 @@ final class JavaTests {
 				List<String> to = texts(written, "to", unit);
 				JavaClass enumeration;
 				try {
-					enumeration = this.classes.find(constants, method.owner, unit, written.pos());
+					enumeration = this.classes.find(constants, in.isAnnotation && in.outer != null ? in.outer : in,
+							unit, written.pos());
 				}
 				catch (LispReadException | JavaClass.Absent ex) {
 					enumeration = null;
@@ -2472,14 +3221,14 @@ final class JavaTests {
 				String canonical = literal(enumeration == null ? constants : enumeration.name);
 				List<String> names = new ArrayList<>();
 				for (String name : texts(written, "names", unit)) {
-					names.add(written(name, "String", method.owner));
+					names.add(written(name, "String", in));
 				}
 				return indent + SOURCES + ".constants(rows, " + (enumeration == null ? constants : enumeration.name)
 						+ ".values(), new String[] {" + String.join(", ", names) + "}, "
 						+ (modes.isEmpty() ? PROVIDER + "EnumSource.Mode.INCLUDE"
-								: written("(" + modes.get(0) + ")", PROVIDER + "EnumSource.Mode", method.owner))
-						+ ", " + (from.isEmpty() ? "\"\"" : written("(" + from.get(0) + ")", "String", method.owner))
-						+ ", " + (to.isEmpty() ? "\"\"" : written("(" + to.get(0) + ")", "String", method.owner)) + ", "
+								: written("(" + modes.get(0) + ")", PROVIDER + "EnumSource.Mode", in))
+						+ ", " + (from.isEmpty() ? "\"\"" : written("(" + from.get(0) + ")", "String", in)) + ", "
+						+ (to.isEmpty() ? "\"\"" : written("(" + to.get(0) + ")", "String", in)) + ", "
 						+ (named.isEmpty() ? literal(PROVIDER + "NullEnum") : canonical) + ", " + canonical + ");\n";
 			}
 			case "FieldSource": {

@@ -261,26 +261,17 @@ public final class TestNames {
         return given;
     }
 
-    // The rows of a parameterized test's sources, with the name of each that is an
-    // argument set: what a run needs where its runs are named.
-    public static final class Rows extends ArrayList<Object[]> {
+    // The rows of a parameterized test's sources, each run with the name of the
+    // argument set it is: what a run needs where its runs are named.
+    public static final class Rows extends TestSources.Rows {
 
-        private final List<String> sets = new ArrayList<>();
+        public Rows(TestSources.Rows.Each each) {
+            super(each);
+        }
 
         @Override
-        public boolean add(Object[] row) {
-            this.sets.add(null);
-            return super.add(row);
-        }
-
-        // A row a method or a field gave.
         void add(Arguments arguments) {
-            super.add(arguments.get());
-            this.sets.add(arguments instanceof Arguments.ArgumentSet set ? set.getName() : null);
-        }
-
-        public String set(int index) {
-            return this.sets.get(index);
+            added(arguments.get(), arguments instanceof Arguments.ArgumentSet set ? set.getName() : null);
         }
     }
 }

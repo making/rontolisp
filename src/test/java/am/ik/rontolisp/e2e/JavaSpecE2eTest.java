@@ -672,9 +672,9 @@ class JavaSpecE2eTest {
 	 * What a run of tests does not run is refused by name where the file is compiled,
 	 * never skipped, with JUnit Jupiter itself on the source path: an annotation of
 	 * JUnit's the runner has not, wherever it is written; an element of one it has that
-	 * it does not read; one written on an annotation type, whose methods JUnit would run;
-	 * a test given its time in a thread of its own; a RepetitionInfo given around a test
-	 * that is not repeated; a temporary directory a factory of the program's makes; a
+	 * it does not read; an extension written on an annotation type; a test given its time
+	 * in a thread of its own; a RepetitionInfo given around a test that is not repeated;
+	 * a temporary directory a factory makes that the run makes no instance of; a
 	 * parameter of a parameterized test that JUnit would make of its own, or that a row
 	 * gives after one JUnit gives; a text a parameterized test's source gives to a class
 	 * parameter; an extension that is not AssertJ's of soft assertions, that one where
@@ -688,9 +688,8 @@ class JavaSpecE2eTest {
 		String[][] refusals = {
 				{ "import java.nio.file.Path; import org.junit.jupiter.api.Test; import org.junit.jupiter.api.io.*; "
 						+ "class T { @TempDir(factory = F.class) Path dir; @Test void t() { } } "
-						+ "class F implements TempDirFactory { public Path createTempDirectory(org.junit.jupiter.api."
-						+ "extension.AnnotatedElementContext e, org.junit.jupiter.api.extension.ExtensionContext c) { "
-						+ "return null; } }", "@TempDir", "the factory F.class of @TempDir" },
+						+ "abstract class F implements TempDirFactory { }", "@TempDir",
+						"a TempDirFactory F that the run makes no instance of" },
 				{ "import org.junit.jupiter.api.*; class T { @Test @Timeout(value = 1, threadMode = "
 						+ "Timeout.ThreadMode.SEPARATE_THREAD) void t() { } }", "@Timeout",
 						"the thread mode SEPARATE_THREAD of @Timeout" },
@@ -715,8 +714,10 @@ class JavaSpecE2eTest {
 				{ "import org.junit.jupiter.params.ParameterizedTest; import org.junit.jupiter.params.provider.ValueSource; "
 						+ "class T { @ParameterizedTest @ValueSource(strings = \"java.lang.String\") void t(Class<?> c) { } }",
 						"c)", "the conversion of a text to a java.lang.Class" },
-				{ "import org.junit.jupiter.api.Test; @Test @interface Fast { } class T { @Fast void t() { } }",
-						"@Test", "the annotation org.junit.jupiter.api.Test on an annotation type" },
+				{ "import org.junit.jupiter.api.Test; import org.junit.jupiter.api.extension.*; "
+						+ "@ExtendWith(Extension.class) @interface E { } class T { @E @Test void t() { } }",
+						"@ExtendWith",
+						"the annotation org.junit.jupiter.api.extension.ExtendWith on an annotation type" },
 				{ "import org.junit.jupiter.params.ParameterizedTest; import org.junit.jupiter.params.aggregator."
 						+ "ArgumentsAccessor; import org.junit.jupiter.params.provider.CsvSource; class T { "
 						+ "@ParameterizedTest @CsvSource(\"a, 1\") void t(ArgumentsAccessor row) { } }", "row)",

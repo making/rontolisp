@@ -1,0 +1,36 @@
+START JUnit Jupiter []
+START ModesTest []
+  new factory#1
+  create factory#1 java.nio.file.Path arg0 in ModesTest instance=false method=false
+  before all
+  new factory#2
+  create factory#2 java.nio.file.Path arg0 in a01(Path) instance=false method=true
+  constructor
+START a01(Path) []
+  new factory#3
+  create factory#3 java.nio.file.Path arg0 in a01(Path) instance=true method=true
+  before each
+  new factory#4
+  create factory#4 java.nio.file.Path arg0 in a01(Path) instance=true method=true
+  a01
+  close factory#4 exists=true
+  close factory#3 exists=false
+  close factory#2 exists=false
+END a01(Path) SUCCESSFUL
+  new factory#5
+  create factory#5 java.nio.file.Path arg0 in a02(Path) instance=false method=true
+  constructor
+START a02(Path) []
+  new factory#6
+  create factory#6 java.nio.file.Path arg0 in a02(Path) instance=true method=true
+  before each
+  new factory#7
+  create factory#7 java.nio.file.Path arg0 in a02(Path) instance=true method=true
+  a02
+  close factory#7 exists=true
+  close factory#6 exists=false
+  close factory#5 exists=false
+END a02(Path) FAILED java.lang.AssertionError: failed
+  close factory#1 exists=false
+END ModesTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

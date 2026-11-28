@@ -1,0 +1,60 @@
+START JUnit Jupiter []
+START class meta []
+  start
+START deep []
+  a01 deep
+  after true
+END deep SUCCESSFUL
+START a02() []
+START dyn []
+  dyn
+END dyn SUCCESSFUL
+  after true
+END a02() SUCCESSFUL
+START a03(TestInfo) [r]
+  a03 [r]
+  after true
+END a03(TestInfo) SUCCESSFUL
+START Shared []
+START s01() []
+  s01 1
+  after true
+END s01() SUCCESSFUL
+START s02() []
+  s02 2
+  after true
+END s02() SUCCESSFUL
+END Shared SUCCESSFUL
+START Timed []
+START q01() []
+  after true
+END q01() FAILED java.util.concurrent.TimeoutException: q01() timed out after 10 milliseconds
+END Timed SUCCESSFUL
+START Ordered []
+START o02() []
+  o02
+  after true
+END o02() SUCCESSFUL
+START o01() []
+  o01
+  after true
+END o01() SUCCESSFUL
+END Ordered SUCCESSFUL
+START InnerTest []
+START i01() []
+  i01
+  after true
+END i01() SUCCESSFUL
+END InnerTest SUCCESSFUL
+SKIP Disabled1: class off
+  end
+END class meta SUCCESSFUL
+START BelowTest [sup, inh]
+START b01(TestInfo) [sup, inh]
+  b01 [sup, inh] 1
+END b01(TestInfo) FAILED java.util.concurrent.TimeoutException: b01(org.junit.jupiter.api.TestInfo) timed out after 10 milliseconds
+START b02(TestInfo) [sup, inh]
+  b02 [sup, inh] 2
+END b02(TestInfo) SUCCESSFUL
+END BelowTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

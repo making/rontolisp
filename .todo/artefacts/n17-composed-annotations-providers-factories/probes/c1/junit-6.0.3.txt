@@ -1,0 +1,152 @@
+START JUnit Jupiter []
+START ComposedTest [classy, own]
+START a01(TestInfo) [fast, classy, own]
+  before a01(TestInfo)
+  a01 a01(TestInfo) [fast, classy, own]
+END a01(TestInfo) SUCCESSFUL
+START a02(TestInfo) [fast, deep, classy, own]
+  before a02(TestInfo)
+  a02 [fast, deep, classy, own]
+END a02(TestInfo) SUCCESSFUL
+START a03(int) [classy, own]
+START [1] 10 [classy, own]
+  before [1] 10
+  a03 10
+END [1] 10 SUCCESSFUL
+START [2] 11 [classy, own]
+  before [2] 11
+  a03 11
+END [2] 11 SUCCESSFUL
+END a03(int) SUCCESSFUL
+START a04(int, TestInfo) [classy, own]
+START p 20 [classy, own]
+  before p 20
+  a04 20 p 20
+END p 20 SUCCESSFUL
+END a04(int, TestInfo) SUCCESSFUL
+START a05(int) [classy, own]
+START [1] 1 [classy, own]
+  before [1] 1
+  a05 1
+END [1] 1 SUCCESSFUL
+START [2] 2 [classy, own]
+  before [2] 2
+  a05 2
+END [2] 2 SUCCESSFUL
+START [3] 10 [classy, own]
+  before [3] 10
+  a05 10
+END [3] 10 SUCCESSFUL
+START [4] 11 [classy, own]
+  before [4] 11
+  a05 11
+END [4] 11 SUCCESSFUL
+END a05(int) SUCCESSFUL
+START a06(int) [classy, own]
+START [1] 10 [classy, own]
+  before [1] 10
+  a06 10
+END [1] 10 SUCCESSFUL
+START [2] 11 [classy, own]
+  before [2] 11
+  a06 11
+END [2] 11 SUCCESSFUL
+START [3] 1 [classy, own]
+  before [3] 1
+  a06 1
+END [3] 1 SUCCESSFUL
+END a06(int) SUCCESSFUL
+START a07(String) [classy, own]
+START [1] "a" [classy, own]
+  before [1] "a"
+  a07 a
+END [1] "a" SUCCESSFUL
+START [2] "c" [classy, own]
+  before [2] "c"
+  a07 c
+END [2] "c" SUCCESSFUL
+START [3] "m" [classy, own]
+  before [3] "m"
+  a07 m
+END [3] "m" SUCCESSFUL
+END a07(String) SUCCESSFUL
+START direct name [classy, own]
+  before direct name
+  a08 direct name
+END direct name SUCCESSFUL
+START meta name [classy, own]
+  before meta name
+  a09 meta name
+END meta name SUCCESSFUL
+START a10(TestInfo) [d1, d2, t1, t2, x1, classy, own]
+  before a10(TestInfo)
+  a10 [d1, d2, t1, t2, x1, classy, own]
+END a10(TestInfo) SUCCESSFUL
+START a11() [fast, classy, own]
+  before a11()
+  a11
+END a11() SUCCESSFUL
+SKIP a12(): meta disabled
+START a13() [classy, own]
+  before a13()
+END a13() FAILED java.util.concurrent.TimeoutException: a13() timed out after 10 milliseconds
+START a14(Path) [classy, own]
+  before a14(Path)
+  a14 true
+END a14(Path) SUCCESSFUL
+START a15(RepetitionInfo) [classy, own]
+START repetition 1 of 2 [classy, own]
+  before repetition 1 of 2
+  a15 1
+END repetition 1 of 2 SUCCESSFUL
+START repetition 2 of 2 [classy, own]
+  before repetition 2 of 2
+  a15 2
+END repetition 2 of 2 SUCCESSFUL
+END a15(RepetitionInfo) SUCCESSFUL
+START a16(String) [classy, own]
+START [1] "m" [classy, own]
+  before [1] "m"
+  a16 m
+END [1] "m" SUCCESSFUL
+START [2] "a" [classy, own]
+  before [2] "a"
+  a16 a
+END [2] "a" SUCCESSFUL
+START [3] "c" [classy, own]
+  before [3] "c"
+  a16 c
+END [3] "c" SUCCESSFUL
+START [4] "m1" [classy, own]
+  before [4] "m1"
+  a16 m1
+END [4] "m1" SUCCESSFUL
+START [5] "m2" [classy, own]
+  before [5] "m2"
+  a16 m2
+END [5] "m2" SUCCESSFUL
+START [6] "v" [classy, own]
+  before [6] "v"
+  a16 v
+END [6] "v" SUCCESSFUL
+END a16(String) SUCCESSFUL
+START a17(String) [classy, own]
+START [1] "r1" [classy, own]
+  before [1] "r1"
+  a17 r1
+END [1] "r1" SUCCESSFUL
+START [2] null [classy, own]
+  before [2] null
+  a17 null
+END [2] null SUCCESSFUL
+END a17(String) SUCCESSFUL
+START a18(TestInfo) [deepest, mid, m0, classy, own]
+  before a18(TestInfo)
+  a18 [deepest, mid, m0, classy, own]
+END a18(TestInfo) SUCCESSFUL
+START a19(TestInfo) [dup, x1, classy, own]
+  before a19(TestInfo)
+  a19 [dup, x1, classy, own]
+END a19(TestInfo) SUCCESSFUL
+END ComposedTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

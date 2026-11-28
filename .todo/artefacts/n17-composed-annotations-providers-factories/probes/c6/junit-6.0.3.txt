@@ -1,0 +1,57 @@
+START JUnit Jupiter []
+START LazyTest []
+START a01(int) []
+START [1] 1 []
+  a01 1
+END [1] 1 SUCCESSFUL
+  boom method called
+END a01(int) FAILED java.lang.IllegalStateException: boom method
+START a02(int) []
+  printing called
+  printing 3
+START [1] 3 []
+  a02 3
+END [1] 3 SUCCESSFUL
+  printing 4
+START [2] 4 []
+  a02 4
+END [2] 4 SUCCESSFUL
+START [3] 2 []
+  a02 2
+END [3] 2 SUCCESSFUL
+END a02(int) SUCCESSFUL
+START a03(int) []
+  peek called
+  peek 5
+START [1] 5 []
+  a03 5
+END [1] 5 SUCCESSFUL
+  peek 6
+START [2] 6 []
+  a03 6
+END [2] 6 SUCCESSFUL
+  boom called
+END a03(int) FAILED java.lang.IllegalStateException: boom
+START a04(String) []
+  new Consuming
+  accept [x]
+  accept [y]
+START [1] "y" []
+  a04 y
+END [1] "y" SUCCESSFUL
+END a04(String) SUCCESSFUL
+START a05(String) []
+  new Consuming
+  accept [meta]
+  accept [direct]
+START [1] "direct" []
+  a05 direct
+END [1] "direct" SUCCESSFUL
+END a05(String) SUCCESSFUL
+START a06(String) []
+END a06(String) FAILED org.junit.platform.commons.JUnitException: p.Based must be used with an annotation of type p.Words
+START a07(String) []
+  boom called
+END a07(String) FAILED java.lang.IllegalStateException: boom
+END LazyTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

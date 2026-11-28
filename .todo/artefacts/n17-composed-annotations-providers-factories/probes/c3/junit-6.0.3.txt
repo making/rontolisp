@@ -1,0 +1,25 @@
+START JUnit Jupiter []
+START RepeatTest []
+START a01(int) []
+START [1] 1 []
+  a01 1
+END [1] 1 SUCCESSFUL
+END a01(int) SUCCESSFUL
+START a03(int) []
+START [1] 1 []
+  a03 1
+END [1] 1 SUCCESSFUL
+START [2] 2 []
+  a03 2
+END [2] 2 SUCCESSFUL
+END a03(int) SUCCESSFUL
+START a04(int) []
+START [1] 7 []
+  a04 7
+END [1] 7 SUCCESSFUL
+START [2] 8 []
+  a04 8
+END [2] 8 SUCCESSFUL
+END a04(int) SUCCESSFUL
+END RepeatTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL

@@ -49,19 +49,63 @@ public final class TestSources {
 
     // ---- the sources
 
+    // The rows of a parameterized test, each run as its source gives it: a source is
+    // read when the rows of the sources before it have run, and a row of a stream, an
+    // Iterable or an array a method, a field or a provider gives runs before the next is
+    // asked for, as JUnit runs them (measured: what such a source prints, or throws
+    // after some rows, comes between their runs).
+    public static class Rows {
+
+        // What runs a row: its place among the test's rows from 1, the row, and the name
+        // of the argument set it is, or null.
+        @FunctionalInterface
+        public interface Each {
+
+            void run(int index, Object[] row, String set);
+        }
+
+        private final Each each;
+
+        private int count;
+
+        public Rows(Each each) {
+            this.each = each;
+        }
+
+        public void add(Object[] row) {
+            added(row, null);
+        }
+
+        // A row a method, a field or a provider gave: its arguments, a set's name read
+        // only where the runs are named (TestNames.Rows), as a run naming none reaches no
+        // class of argument sets.
+        void add(Arguments arguments) {
+            added(arguments.get(), null);
+        }
+
+        final void added(Object[] row, String set) {
+            this.count++;
+            this.each.run(this.count, row, set);
+        }
+
+        public boolean isEmpty() {
+            return this.count == 0;
+        }
+    }
+
     // The values of a source: those of the one element written, as JUnit takes no other
     // (measured: none, or two, is an error).
-    public static void values(List<Object[]> rows, ValueSource source) {
+    public static void values(Rows rows, ValueSource source) {
         values(rows, source, new Class<?>[0]);
     }
 
     // The same of a source that may give classes: a method of its own, so that a run
     // with no class literal in a source reads no array of them.
-    public static void classes(List<Object[]> rows, ValueSource source) {
+    public static void classes(Rows rows, ValueSource source) {
         values(rows, source, source.classes());
     }
 
-    private static void values(List<Object[]> rows, ValueSource source, Class<?>[] classes) {
+    private static void values(Rows rows, ValueSource source, Class<?>[] classes) {
         short[] shorts = source.shorts();
         byte[] bytes = source.bytes();
         int[] ints = source.ints();
@@ -114,17 +158,21 @@ public final class TestSources {
 
     // The records of a CSV source: those of each of its values, or of its text block,
     // where a line starting with its comment character is a comment.
-    public static void csv(List<Object[]> rows, CsvSource source) {
-        read(rows, source);
+    public static void csv(Rows rows, CsvSource source) {
+        List<Object[]> records = new ArrayList<>();
+        read(records, source);
+        for (Object[] record : records) {
+            rows.add(record);
+        }
     }
 
     // The same, the first record the headers each argument is named by, as a run's
     // display name shows it. A method of its own, so that a run naming none holds none
     // of it.
-    public static void headed(List<Object[]> rows, CsvSource source) {
+    public static void headed(Rows rows, CsvSource source) {
         List<Object[]> records = new ArrayList<>();
         read(records, source);
-        named(rows, records);
+        added(rows, named(records));
     }
 
     private static void read(List<Object[]> into, CsvSource source) {
@@ -149,17 +197,24 @@ public final class TestSources {
 
     // The records of the files and the resources of a @CsvFileSource, the resources
     // first: found where the program was lowered, each in streams, null where none is.
-    public static void files(List<Object[]> rows, CsvFileSource source, java.io.InputStream[] streams) {
-        files(rows, source, streams, null);
+    public static void files(Rows rows, CsvFileSource source, java.io.InputStream[] streams) {
+        added(rows, files(source, streams, false));
     }
 
     // The same, named by their headers (headed).
-    public static void headedFiles(List<Object[]> rows, CsvFileSource source, java.io.InputStream[] streams) {
-        files(rows, source, streams, new ArrayList<>());
+    public static void headedFiles(Rows rows, CsvFileSource source, java.io.InputStream[] streams) {
+        added(rows, files(source, streams, true));
     }
 
-    private static void files(List<Object[]> rows, CsvFileSource source, java.io.InputStream[] streams,
-            List<Object[]> headed) {
+    // A CSV source's records, all read before the first runs: JUnit parses a
+    // @CsvSource before it runs a record of it (measured).
+    private static void added(Rows rows, List<Object[]> records) {
+        for (Object[] record : records) {
+            rows.add(record);
+        }
+    }
+
+    private static List<Object[]> files(CsvFileSource source, java.io.InputStream[] streams, boolean headed) {
         String[] resources = source.resources();
         String[] files = source.files();
         if (resources.length == 0 && files.length == 0) {
@@ -175,7 +230,6 @@ public final class TestSources {
         Csv csv = new Csv(source.delimiter(), source.delimiterString(), source.quoteCharacter(), source.emptyValue(),
                 source.nullValues(), source.ignoreLeadingAndTrailingWhitespace(), source.maxCharsPerColumn(),
                 source.commentCharacter());
-        List<Object[]> read = headed != null ? headed : rows;
         List<String> texts = new ArrayList<>();
         for (int i = 0; i < resources.length; i++) {
             if (streams[i] == null) {
@@ -197,6 +251,7 @@ public final class TestSources {
                 throw new JUnitException("File [" + file + "] could not be read", ex);
             }
         }
+        List<Object[]> read = new ArrayList<>();
         for (String text : texts) {
             List<Object[]> records = new ArrayList<>();
             try {
@@ -205,15 +260,9 @@ public final class TestSources {
             catch (Csv.CsvParseException wrong) {
                 throw new CsvParsingException("Failed to parse CSV input configured via " + shown(source), wrong);
             }
-            if (headed != null) {
-                named(rows, records);
-            }
-            else {
-                for (Object[] record : records) {
-                    read.add(record);
-                }
-            }
+            read.addAll(headed ? named(records) : records);
         }
+        return read;
     }
 
     // A text past its first lines.
@@ -228,9 +277,10 @@ public final class TestSources {
 
     // Records of which the first holds the headers: each argument of the others named by
     // the header of its column.
-    private static void named(List<Object[]> rows, List<Object[]> records) {
+    private static List<Object[]> named(List<Object[]> records) {
+        List<Object[]> rows = new ArrayList<>();
         if (records.isEmpty()) {
-            return;
+            return rows;
         }
         Object[] headers = records.get(0);
         for (int r = 1; r < records.size(); r++) {
@@ -246,6 +296,7 @@ public final class TestSources {
             }
             rows.add(row);
         }
+        return rows;
     }
 
     // An argument of a CSV record named by its column's header: a run's display name
@@ -474,7 +525,7 @@ public final class TestSources {
     // The constants of an enum an @EnumSource gives: those from `from` to `to` (each the
     // first or the last where empty), then those its names pick by its mode. value: the
     // canonical name of the class its value names; canonical: the enum's.
-    public static <E extends Enum<E>> void constants(List<Object[]> rows, E[] all, String[] names, EnumSource.Mode mode,
+    public static <E extends Enum<E>> void constants(Rows rows, E[] all, String[] names, EnumSource.Mode mode,
             String from, String to, String value, String canonical) {
         StringBuilder written = new StringBuilder();
         for (String name : names) {
@@ -569,14 +620,9 @@ public final class TestSources {
 
     // ---- what a method gives
 
-    private static void row(List<Object[]> rows, Object provided) {
+    private static void row(Rows rows, Object provided) {
         if (provided instanceof Arguments arguments) {
-            if (rows instanceof TestNames.Rows named) {
-                named.add(arguments);
-            }
-            else {
-                rows.add(arguments.get());
-            }
+            rows.add(arguments);
         }
         else if (provided instanceof Object[] array) {
             rows.add(array);
@@ -586,38 +632,38 @@ public final class TestSources {
         }
     }
 
-    public static void rows(List<Object[]> rows, Stream<?> provided) {
+    public static void rows(Rows rows, Stream<?> provided) {
         Iterator<?> each = provided.iterator();
         while (each.hasNext()) {
             row(rows, each.next());
         }
     }
 
-    public static void rows(List<Object[]> rows, Iterable<?> provided) {
+    public static void rows(Rows rows, Iterable<?> provided) {
         for (Object each : provided) {
             row(rows, each);
         }
     }
 
-    public static void rows(List<Object[]> rows, Object[] provided) {
+    public static void rows(Rows rows, Object[] provided) {
         for (Object each : provided) {
             row(rows, each);
         }
     }
 
-    public static void rows(List<Object[]> rows, IntStream provided) {
+    public static void rows(Rows rows, IntStream provided) {
         for (int each : provided.toArray()) {
             rows.add(new Object[] { each });
         }
     }
 
-    public static void rows(List<Object[]> rows, LongStream provided) {
+    public static void rows(Rows rows, LongStream provided) {
         for (long each : provided.toArray()) {
             rows.add(new Object[] { each });
         }
     }
 
-    public static void rows(List<Object[]> rows, DoubleStream provided) {
+    public static void rows(Rows rows, DoubleStream provided) {
         for (double each : provided.toArray()) {
             rows.add(new Object[] { each });
         }
@@ -630,15 +676,15 @@ public final class TestSources {
     // stream, each element a row. A stream or an iterator, which a run would use up, is
     // refused, as JUnit refuses it. An overload for each type a field is declared of,
     // so that a program reaches only what its fields' types need.
-    public static void field(List<Object[]> rows, Iterable<?> value, String field, String type) {
+    public static void field(Rows rows, Iterable<?> value, String field, String type) {
         rows(rows, (Iterable<?>) present(value, field, type));
     }
 
-    public static void field(List<Object[]> rows, Object[] value, String field, String type) {
+    public static void field(Rows rows, Object[] value, String field, String type) {
         rows(rows, (Object[]) present(value, field, type));
     }
 
-    public static void field(List<Object[]> rows, Supplier<?> value, String field, String type) {
+    public static void field(Rows rows, Supplier<?> value, String field, String type) {
         Object supplied = ((Supplier<?>) present(value, field, type)).get();
         if (supplied == null) {
             throw new PreconditionViolationException("Object must not be null");
@@ -661,7 +707,7 @@ public final class TestSources {
     }
 
     // A field of any other type: what its value is decides.
-    public static void field(List<Object[]> rows, Object value, String field, String type) {
+    public static void field(Rows rows, Object value, String field, String type) {
         if (present(value, field, type) instanceof Supplier<?> supplier) {
             field(rows, supplier, field, type);
             return;
@@ -676,7 +722,7 @@ public final class TestSources {
         elements(rows, value, field, type);
     }
 
-    private static void elements(List<Object[]> rows, Object value, String field, String type) {
+    private static void elements(Rows rows, Object value, String field, String type) {
         if (value instanceof Iterable<?> iterable) {
             rows(rows, iterable);
         }
@@ -1149,7 +1195,7 @@ public final class TestSources {
         return failed(thrown, closing);
     }
 
-    private static Throwable deleted(Throwable closing, Path[] directories) {
+    static Throwable deleted(Throwable closing, Path[] directories) {
         for (int i = directories.length - 1; i >= 0; i--) {
             if (directories[i] != null) {
                 try {
@@ -1178,7 +1224,7 @@ public final class TestSources {
         return closing;
     }
 
-    private static Throwable failed(Throwable thrown, Throwable closing) {
+    static Throwable failed(Throwable thrown, Throwable closing) {
         return closing == null ? thrown
                 : TestRun.then(thrown, new JUnitException("Failed to close extension context", closing));
     }

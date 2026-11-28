@@ -1,0 +1,30 @@
+START JUnit Jupiter []
+START CsvLazyTest []
+START a01(String) []
+START [1] "a" []
+  a01 a
+END [1] "a" SUCCESSFUL
+START [2] "\"b\" x" []
+  a01 "b" x
+END [2] "\"b\" x" SUCCESSFUL
+START [3] "c" []
+  a01 c
+END [3] "c" SUCCESSFUL
+END a01(String) SUCCESSFUL
+START a02(String) []
+START [1] "a" []
+  a02 a
+END [1] "a" SUCCESSFUL
+START [2] "\"b\" x" []
+  a02 "b" x
+END [2] "\"b\" x" SUCCESSFUL
+START [3] "c" []
+  a02 c
+END [3] "c" SUCCESSFUL
+END a02(String) SUCCESSFUL
+START a03(String) []
+END a03(String) FAILED org.junit.jupiter.params.provider.CsvParsingException: Failed to parse CSV input configured via @org.junit.jupiter.params.provider.CsvSource(emptyValue="", delimiter='\u0000', useHeadersInDisplayName=false, nullValues={}, ignoreLeadingAndTrailingWhitespace=true, quoteCharacter='\'', delimiterString="", textBlock="", maxCharsPerColumn=10, value={"a", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, commentCharacter='#')
+  caused by org.junit.jupiter.params.shadow.de.siegmar.fastcsv.reader.CsvParseException: Exception when reading record that started in line 2
+  caused by org.junit.jupiter.params.shadow.de.siegmar.fastcsv.reader.CsvParseException: Field at index 0 in record starting at line 2 exceeds the max field size of 10 characters
+END CsvLazyTest SUCCESSFUL
+END JUnit Jupiter SUCCESSFUL
