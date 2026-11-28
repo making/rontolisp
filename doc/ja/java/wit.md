@@ -197,7 +197,7 @@ world なら、world 自身の型は `@WitExport` のクラス、エクスポー
 | 値の `stream<T>`、リソースの `stream<T>` | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-api` |
 | `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`。`future<result<T, E>>` は `WitFuture<T>`（ok の値がなければ `Void`）で、`get()` がエラー側を投げる | `rontolisp-java-api` |
 | `async func` | 値を返すメソッド。インポートではホストの応答を待ち、エクスポートではブロックしてよい。結果の `WitFuture<T>` を返すインポートのメソッドは[呼び出しを始めるだけ](#a-call-started)ですぐに返り、`get()` が応答を待つ | |
-| `error-context` | なし。これを使う WIT は拒否される | |
+| `error-context` | なし。コンポーネントモデルはこの型を、ホストがフラグで有効にする機能（`wasmtime run -W component-model-error-context=y`）の後ろに置いており、既定のホストはこの型を名前に含むコンポーネントを拒否する。インタフェースのほかの関数は束縛される | |
 
 どの型をどこに置けるかは[型を置ける位置](#where-each-type-crosses)、どの出力で使えるかは
 [出力ごとに使えるもの](#what-each-output-takes)、符号なし整数、`Long.MAX_VALUE` を超える
@@ -808,7 +808,7 @@ WIT のメンバーの行を示します。
 | `stream<u8>` | 可（`Consumer<OutputStream>`）。`async func` に渡せるのは[待たずに始める呼び出し](#a-call-started)だけ（待つ呼び出しでは、呼び出しが待つ間に、ホストはプログラムが後で書くものを読むため） | 可（`InputStream`） | 拒否（エクスポートは stream を受け渡さない） | 拒否 | インポートの戻り値では可。引数では、それ自身の `option` の中だけ |
 | 値の `stream<T>`、リソースの `stream<T>` | 拒否（ゲストは書けない） | 可（`WitStream<T>`） | 拒否 | 拒否 | インポートの戻り値では可 |
 | `future<T>` | 可（プログラムが作った `WitFuture<T>`） | 可。ただし `bool`、`list`、`flags`、`option` の future は不可（その値を、書き手が捨てた future と見分けられない） | 拒否（エクスポートは future を受け渡さない） | 拒否 | インポートの戻り値では可。引数では拒否 |
-| `error-context` | 拒否（WIT が定義しない型を使うとして、WIT ごと拒否される） | | | | |
+| `error-context` | 拒否（対応する Java の型がない） | 拒否 | 拒否 | 拒否 | 拒否 |
 
 エクスポートするインタフェースの `use` 句がハンドルを含む型を取り込む場合は、関数がその型を
 使うかどうかにかかわらず、world の `export` の行で拒否されます。world 自身が宣言するリソースを
@@ -858,6 +858,10 @@ JDK 以外のすべてのターゲットで、宣言は WIT と照合されま�
   など）と、WASI 0.3.0 にない関数を挙げたメソッドは、プログラムのコンパイル時に拒否されます。
   サーブするコンポーネント（`rontolisp:http-handler`）はファイルシステムをインポートしないので、
   そこでは WIT が宣言するとおりにインタフェースをインポートします。
+- `error-context` に対応する Java の型はないので、これを受け取るか返すメソッドは、プログラムの
+  コンパイル時に拒否されます。インタフェースのほかの関数は束縛されます。これを運ぶ
+  コンポーネントを動かすには、`wasmtime run -W component-model-error-context=y` で起動した
+  ホストが必要になります。
 - プログラムが書く stream をホストがいつ読むかは、ホストが決めます。ホストが後の呼び出しの中で
   しか読まない場合、その読み取りを待つ書き込みは戻りません。そのため `client.send` の前に書いた
   `wasi:http` のリクエストのボディは送られません。呼び出しを[始めた](#a-call-started)後に書いた

@@ -691,9 +691,14 @@ class WitImportDirectiveTest {
 				find: func(key: string) -> option<point>;
 				fetch: func(url: string) -> result<string, string>;
 				save: func(p: point) -> result<_, string>;
-				now: func() -> u64;""";
+				now: func() -> u64;
+				explain: func(e: error-context) -> result<u32, error-context>;""";
 		assertThat(printed(lowerApi(body, Backend.OTHER))).isEqualTo(
-				"(DEFUN FIND (|key|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"find\" |key|))\n(DEFUN FETCH (|url|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"fetch\" |url|))\n(DEFUN SAVE (|p|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"save\" |p|))\n(DEFUN NOW NIL (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"now\"))");
+				"(DEFUN FIND (|key|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"find\" |key|))\n(DEFUN FETCH (|url|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"fetch\" |url|))\n(DEFUN SAVE (|p|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"save\" |p|))\n(DEFUN NOW NIL (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"now\"))\n(DEFUN EXPLAIN (|e|) (RONTOLISP::%WIT-CALL \"example:app/api@0.1.0\" \"explain\" |e|))");
+		// An error-context is a handle the provider's on the interpreter and the JVM, an
+		// integer on a Preview 1 module, like a resource's.
+		assertThat(printed(lowerApi("  explain: func(e: error-context) -> error-context;", Backend.WASM_GC)))
+			.isEqualTo(printed(lowerApi("  explain: func(e: u32) -> u32;", Backend.WASM_GC)));
 	}
 
 	@Test
@@ -785,6 +790,24 @@ class WitImportDirectiveTest {
 				send: func(body: stream<u8>) -> future<result<_, error-code>>;""";
 		List<LispVal> forms = lowerApi(body, Backend.WASM_COMPONENT);
 		assertThat(printed(forms)).contains("RONTOLISP::%COMPONENT-IMPORT").contains("send");
+		// error-context is behind a feature gate of the component model, which a host
+		// enables by a flag: a member taking it is refused where the program names it,
+		// and the interface binds the members it does not name, the WIT as published.
+		String explained = iface(body + "\n  explain: func(e: error-context) -> result<_, error-context>;");
+		Directive directive = new Directive(WIT, API, null, null, FieldStyle.CAMEL);
+		assertThat(printed(WitImportDirective.lower(directive, explained, WIT, Backend.WASM_COMPONENT, Set.of("send"),
+				Set.of("send"))))
+			.contains("explain: func(e: error-context)")
+			.endsWith(" (\"send\" \"SEND\"))");
+		for (Backend backend : new Backend[] { Backend.WASM_COMPONENT, Backend.WASM_NO_GC_COMPONENT }) {
+			assertThatThrownBy(() -> WitImportDirective.lower(directive, explained, WIT, backend, Set.of("explain"),
+					Set.of("explain")))
+				.as("%s", backend)
+				.hasMessage("kv.wit:6: 'explain': the WIT type of parameter 'e' names error-context, which the "
+						+ "component model gates behind a feature a host enables by a flag (wasmtime run -W "
+						+ "component-model-error-context=y): a component naming it is refused by default, so no "
+						+ "component rontolisp makes carries one");
+		}
 	}
 
 	@Test

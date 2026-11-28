@@ -245,6 +245,10 @@ final class WitComponentTypeEncoder {
 				// a primitive payload is inlined, as a stream's element is
 				return ComponentWriter.definedFutureOf(valType(abi, payload));
 			});
+			// refused by the binders before any type is encoded: the feature gate
+			// (WitTypeMapper.ERROR_CONTEXT_GATED)
+			case WitType.ErrorContext ignored ->
+				throw new IllegalStateException("an error-context reached the component type encoder");
 			case WitType.BorrowOf borrow -> borrowIndex(abi, borrow.resource());
 			case WitType.OwnOf own -> ownIndex(abi, own.resource());
 			case WitType.Named named -> {

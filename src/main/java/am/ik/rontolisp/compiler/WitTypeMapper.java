@@ -121,6 +121,18 @@ public final class WitTypeMapper {
 		FUTURE_HANDLE,
 
 		/**
+		 * {@code error-context}: an opaque handle, as a stream's end is -- the provider's
+		 * value on the interpreter and the JVM, an integer on a Preview 1 module, as a
+		 * resource's handle is. A component would read it with the binding's
+		 * {@code error-context-debug-message} and release it with its
+		 * {@code error-context-drop} (the canonical {@code error-context.debug-message}
+		 * and {@code error-context.drop}); the component model gates the type behind a
+		 * feature a host enables by a flag, so no component carries one yet
+		 * ({@link #ERROR_CONTEXT_GATED}).
+		 */
+		ERROR_CONTEXT_HANDLE,
+
+		/**
 		 * A {@code record} definition: keyword plist ({@code rontolisp:http-handler}
 		 * precedent).
 		 */
@@ -149,6 +161,15 @@ public final class WitTypeMapper {
 		UNSUPPORTED
 
 	}
+
+	/**
+	 * Why no component carries an {@code error-context}, after the words naming it:
+	 * measured with wasmtime 51 and wasm-tools 1.263, a component whose types name it is
+	 * refused unless the error-context feature is enabled.
+	 */
+	public static final String ERROR_CONTEXT_GATED = "which the component model gates behind a feature a host "
+			+ "enables by a flag (wasmtime run -W component-model-error-context=y): a component naming it is refused by "
+			+ "default";
 
 	/**
 	 * A WIT type use resolved to its house representation, for a front end that binds a
@@ -270,6 +291,7 @@ public final class WitTypeMapper {
 			case WitType.OwnOf ignored -> Rep.HANDLE;
 			case WitType.StreamOf ignored -> Rep.STREAM_HANDLE;
 			case WitType.FutureOf ignored -> Rep.FUTURE_HANDLE;
+			case WitType.ErrorContext ignored -> Rep.ERROR_CONTEXT_HANDLE;
 			case WitType.Named named -> throw new IllegalArgumentException(
 					"Named type '" + named.name() + "' must be resolved to its definition first");
 		};

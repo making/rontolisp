@@ -903,7 +903,8 @@ public final class WitImportDirective {
 	/** The representations a Preview 1 import carries ({@link #designatorOf}). */
 	private static final Set<WitTypeMapper.Rep> FLAT = Set.of(WitTypeMapper.Rep.INT, WitTypeMapper.Rep.HANDLE,
 			WitTypeMapper.Rep.FLOAT, WitTypeMapper.Rep.BOOLEAN, WitTypeMapper.Rep.STRING, WitTypeMapper.Rep.BYTE_STRING,
-			WitTypeMapper.Rep.STREAM_HANDLE, WitTypeMapper.Rep.FUTURE_HANDLE, WitTypeMapper.Rep.UNSUPPORTED);
+			WitTypeMapper.Rep.STREAM_HANDLE, WitTypeMapper.Rep.FUTURE_HANDLE, WitTypeMapper.Rep.ERROR_CONTEXT_HANDLE,
+			WitTypeMapper.Rep.UNSUPPORTED);
 
 	// The representation of a type as designatorOf judges it, an undefined name counted
 	// as flat so the lowering names it.
@@ -1304,6 +1305,9 @@ public final class WitImportDirective {
 		WitType resolved = resolveAliases(type, resolver, iface).type();
 		if (resolved instanceof WitType.Prim prim && BoundaryType.forWitName(prim.name()) != null) {
 			return;
+		}
+		if (resolved instanceof WitType.ErrorContext) {
+			throw errorContextGated(witPath, locations, func.def(), member, what);
 		}
 		throw new UnsupportedOperationException(WitSource.at(witPath, locations, func.def()) + ": '" + member
 				+ "': the WIT type of " + what + " is not one --no-gc --component can carry (a fixed-width integer,"
@@ -1776,6 +1780,7 @@ public final class WitImportDirective {
 				validateAsyncElement(t, witPath, locations, resolver, in, anchor, member, what);
 			case WitType.FutureOf ignored ->
 				validateAsyncElement(t, witPath, locations, resolver, in, anchor, member, what);
+			case WitType.ErrorContext ignored -> throw errorContextGated(witPath, locations, anchor, member, what);
 			case WitType.ListOf list ->
 				validateComponentParam(list.element(), witPath, locations, resolver, in, anchor, member, what, true);
 			case WitType.OptionOf opt -> {
@@ -1902,6 +1907,14 @@ public final class WitImportDirective {
 		}
 	}
 
+	// What a component cannot carry: an error-context, wherever it nests.
+	private static UnsupportedOperationException errorContextGated(String witPath, WitLocations locations,
+			WitItem anchor, String member, String what) {
+		return new UnsupportedOperationException(WitSource.at(witPath, locations, anchor) + ": '" + member
+				+ "': the WIT type of " + what + " names error-context, " + WitTypeMapper.ERROR_CONTEXT_GATED
+				+ ", so no component rontolisp makes carries one");
+	}
+
 	private static UnsupportedOperationException undefinedType(String witPath, WitLocations locations, WitItem anchor,
 			String member, String what, WitType.Named named) {
 		return new UnsupportedOperationException(
@@ -1919,6 +1932,7 @@ public final class WitImportDirective {
 				validateAsyncElement(t, witPath, locations, resolver, in, anchor, member, what);
 			case WitType.FutureOf ignored ->
 				validateAsyncElement(t, witPath, locations, resolver, in, anchor, member, what);
+			case WitType.ErrorContext ignored -> throw errorContextGated(witPath, locations, anchor, member, what);
 			case WitType.ListOf list ->
 				validateComponentResult(list.element(), witPath, locations, resolver, in, anchor, member, what);
 			case WitType.OptionOf opt ->
@@ -2107,7 +2121,7 @@ public final class WitImportDirective {
 			return ":VOID";
 		}
 		return switch (rep) {
-			case INT, HANDLE -> ":INT";
+			case INT, HANDLE, ERROR_CONTEXT_HANDLE -> ":INT";
 			case FLOAT -> ":FLOAT";
 			case BOOLEAN -> ":BOOL";
 			case STRING -> ":STRING";

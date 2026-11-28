@@ -352,9 +352,15 @@ unsupported is a compile error naming the WIT file and line.
 | `flags` | a list of the keywords of the labels that are set; an argument naming no label traps | no | yes |
 | `resource`, `borrow<R>`, `own<R>` | an opaque integer handle | `:int` | yes |
 | `stream<T>`, `future<T>` | an opaque integer handle, read through an alias's built-ins | no | yes |
+| `error-context` | an opaque handle: the provider's value on the interpreter and the JVM | `:int` | no |
 
 A `stream` or a `future` needs the component model's async canonical ABI, so it
-crosses `--component` alone; the other backends refuse it.
+crosses `--component` alone; the other backends refuse it. An `error-context` is
+the reverse: the component model puts it behind a feature that a host must enable
+with a flag (`wasmtime run -W component-model-error-context=y`), and by default a host
+refuses any component whose types name it. `--component` therefore refuses a function
+that takes or answers one, at the point where the program calls it. The other functions
+of the interface bind as usual.
 
 ## Streams and futures
 

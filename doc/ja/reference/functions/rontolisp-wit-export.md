@@ -207,7 +207,8 @@ world の型はコンポーネントのインポートになるので、world �
 `use` 句の行でエラーになるので、句の中で名前を変えます (`point as corner`)。
 
 次のものは受け渡せず、エクスポートの WIT の行を示すコンパイルエラーになります。
-`stream`、`future`、world が宣言するリソースのハンドル
+`stream`、`future`、`error-context` (コンポーネントモデルが、ホストがフラグで有効にする
+機能の後ろに置いている型)、world が宣言するリソースのハンドル
 ([リソース](#resources)) です。`async func` が
 受け渡せる型は、ほかの関数と同じです。WASI モジュール
 (`-o out.wasm` だけ) と `--no-gc` はフラットな型だけをエクスポートでき、
@@ -448,7 +449,8 @@ world provider {
   `&key` は拒否されます)
 - エクスポートで受け渡せない WIT 型。WASI モジュールと `--no-gc` ではフラットな型以外
   (`--no-gc --component` では、world がエクスポートするリソースのハンドルそのものも
-  受け渡せます)、それ以外の出力でも `stream`、`future`、world が宣言するリソースのハンドル
+  受け渡せます)、それ以外の出力でも `stream`、`future`、`error-context`、world が宣言する
+  リソースのハンドル
 - リソースの関数に対応する `defun` (`counter-new`、`counter-add`) がない、または引数の数が
   合わない場合。値 1 つを取らない `counter-drop`。コンポーネント以外の出力で `resource` を
   宣言するインタフェースを、既定のバックエンドのコンポーネント以外の出力でコンポーネントが

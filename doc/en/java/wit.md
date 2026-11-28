@@ -199,7 +199,7 @@ exported interface's. Each is checked against its definition, once.
 | `stream<T>` of values or of resources | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-api` |
 | `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`; a `future<result<T, E>>` is a `WitFuture<T>` (`Void` for no ok value) whose `get()` throws the error arm | `rontolisp-java-api` |
 | an `async func` | a method answering its value: an import's waits for the host's answer, an export's may block. An import's method answering `WitFuture<T>` of its result is [started](#a-call-started): it answers at once, and `get()` waits | |
-| `error-context` | none: a WIT naming it is refused | |
+| `error-context` | none: the component model puts it behind a feature a host enables with a flag (`wasmtime run -W component-model-error-context=y`), and by default a host refuses a component naming it. The interface's other functions bind | |
 
 Where each type may stand is [Where each type crosses](#where-each-type-crosses), which
 output carries it [What each output takes](#what-each-output-takes), and what an unsigned
@@ -813,7 +813,7 @@ compiles, on every target, at the Java declaration, naming the WIT member's line
 | `stream<u8>` | yes, `Consumer<OutputStream>`; to an `async func` only one [started](#a-call-started): a call that waits waits while the host reads what the program writes after it | yes, `InputStream` | refused: an export carries no stream | refused | in an import result; in a parameter only as an `option` of its own |
 | `stream<T>` of values or of resources | refused: the guest cannot write one | yes, `WitStream<T>` | refused | refused | in an import result |
 | `future<T>` | yes, a `WitFuture<T>` the program made | yes, but not of a `bool`, a `list`, `flags` or an `option`: its value is a future its writer dropped too | refused: an export carries no future | refused | in an import result; in a parameter refused |
-| `error-context` | refused: the WIT is refused as naming a type it does not define | | | | |
+| `error-context` | refused: no Java type stands for it | refused | refused | refused | refused |
 
 An exported interface whose `use` clause names a type holding a handle is refused at the
 world's `export` line whether or not a function takes it, and so is a function of the
@@ -863,6 +863,10 @@ refuses it. A [call started](#a-call-started) is a `--component`'s alone.
   naming one WASI 0.3.0 does not have, is refused when the program compiles. A served
   component (`rontolisp:http-handler`) imports no filesystem, and there the interface is
   imported as the WIT declares it.
+- An `error-context` has no Java type, so a method that takes or answers one is refused
+  when the program compiles. The interface's other functions bind. A component that
+  carried one would need a host started with
+  `wasmtime run -W component-model-error-context=y`.
 - A stream the program writes is read by the host when the host chooses: a write that
   waits for a read the host makes only within a later call never returns. So a
   `wasi:http` request body written before `client.send` is never sent; one written once

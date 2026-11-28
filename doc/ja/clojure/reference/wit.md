@@ -153,7 +153,8 @@ err("empty text")
 文字列はその UTF-8 符号化として届き、Clojure のプロバイダを呼ぶ Common Lisp の側はオクテットを
 `(unsigned-byte 8)` ベクタとして受け取ります。
 
-型がストリームかフューチャーに届くメンバーは束縛しません。`async func` も同様です。
+型がストリーム、フューチャー、`error-context` のいずれかに届くメンバーは束縛しません。
+`async func` も同様です。
 それを参照すると、コンパイル時に WIT の行を名指して拒否します。
 
 ```console

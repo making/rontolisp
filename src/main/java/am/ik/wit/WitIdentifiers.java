@@ -21,8 +21,8 @@ final class WitIdentifiers {
 	// source text; anything else is written bare.
 	private static final Set<String> KEYWORDS = Set.of("use", "type", "func", "u8", "u16", "u32", "u64", "s8", "s16",
 			"s32", "s64", "f32", "f64", "char", "resource", "own", "borrow", "record", "flags", "variant", "enum",
-			"bool", "string", "option", "result", "future", "stream", "list", "tuple", "as", "from", "static",
-			"interface", "world", "import", "export", "package", "constructor", "include", "with", "async");
+			"bool", "string", "option", "result", "future", "stream", "error-context", "list", "tuple", "as", "from",
+			"static", "interface", "world", "import", "export", "package", "constructor", "include", "with", "async");
 
 	private WitIdentifiers() {
 	}

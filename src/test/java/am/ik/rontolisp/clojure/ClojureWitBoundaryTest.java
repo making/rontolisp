@@ -728,6 +728,7 @@ class ClojureWitBoundaryTest {
 			  later: async func(n: u32) -> u32;
 			  distance: func(a: s32, b: s32) -> s32;
 			  feed: func(body: option<stream<u8>>);
+			  explain: func(e: error-context) -> string;
 			}
 			""";
 
@@ -744,6 +745,10 @@ class ClojureWitBoundaryTest {
 		assertRefused(imported + "(geo/feed nil)",
 				"feed of example:geo/api@0.1.0 takes option<stream<u8>> (parameter 'body'), an option carrying a "
 						+ "stream, which the Clojure tier does not carry yet (geo.wit:8)");
+		assertRefused(imported + "(geo/explain 0)",
+				"explain of example:geo/api@0.1.0 takes error-context (parameter 'e'), the async ABI's error value, "
+						+ "gated behind a feature of the component model, which the Clojure tier does not carry yet "
+						+ "(geo.wit:9)");
 		assertRefused(imported + "(map geo/later [1])", "later of example:geo/api@0.1.0 is an async func: the future "
 				+ "it answers does not map onto a Clojure future yet (geo.wit:6)");
 		assertRefused(head + "(wit/import \"geo.wit\" {:interface \"example:geo/api\" :refer [feed]})",

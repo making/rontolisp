@@ -337,7 +337,10 @@ class WitExportDirectiveTest {
 		for (var refusal : Map
 			.of("func() -> list<stream<u8>>", "the WIT type of the result holds a stream", "func(d: option<alarm>)",
 					"the WIT type of d holds 'alarm', a type of another interface that holds a handle (name the "
-							+ "resource in the use clause and define the type here)")
+							+ "resource in the use clause and define the type here)",
+					"func(e: error-context)",
+					"the WIT type of e holds error-context, a type the component model gates behind a feature a "
+							+ "host enables by a flag")
 			.entrySet()) {
 			assertThatThrownBy(() -> lower(clock.formatted("duration, alarm", refusal.getKey()), Backend.WASM_COMPONENT,
 					Map.of("count-vowels", refusal.getKey().contains("()") ? List.of() : List.of("p"))))

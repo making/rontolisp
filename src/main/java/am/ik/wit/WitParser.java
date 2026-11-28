@@ -686,6 +686,8 @@ public final class WitParser {
 				expectPunct(">");
 				return new WitType.FutureOf(element);
 			}
+			case "error-context":
+				return new WitType.ErrorContext();
 			case "borrow": {
 				expectPunct("<");
 				String resource = expectWordText();

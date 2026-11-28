@@ -266,6 +266,7 @@ public final class WasiWitDefinitionsGenerator {
 				stream.element() == null ? "stream()" : "stream(" + typeExpr(stream.element()) + ")";
 			case WitType.FutureOf future ->
 				future.element() == null ? "future()" : "future(" + typeExpr(future.element()) + ")";
+			case WitType.ErrorContext ignored -> "errorContext()";
 			case WitType.BorrowOf borrow -> "borrow(" + quote(borrow.resource()) + ")";
 			case WitType.OwnOf own -> "own(" + quote(own.resource()) + ")";
 		};

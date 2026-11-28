@@ -362,9 +362,15 @@ cons `(:ok . V)` / `(:error . E)` — これは戻り値の `result` が ok
 | `flags` | 立っているラベルのキーワードのリスト。どのラベルでもないキーワードを渡すとトラップする | no | yes |
 | `resource`, `borrow<R>`, `own<R>` | an opaque integer handle | `:int` | yes |
 | `stream<T>`, `future<T>` | an opaque integer handle, read through an alias's built-ins | no | yes |
+| `error-context` | an opaque handle: the provider's value on the interpreter and the JVM | `:int` | no |
 
 `stream` と `future` にはコンポーネントモデルの async canonical ABI が必要なので、
-渡れるのは `--component` だけです。ほかのバックエンドは拒否します。
+渡れるのは `--component` だけです。ほかのバックエンドは拒否します。`error-context`
+は逆です。コンポーネントモデルはこの型を、ホストがフラグで有効にする機能
+(`wasmtime run -W component-model-error-context=y`) の後ろに置いており、既定のホストは
+この型を名前に含むコンポーネントを拒否します。そのため `--component` は、これを受け取るか
+返す関数を、プログラムが呼ぶ箇所で拒否します。インターフェースのほかの関数は通常どおり
+束縛します。
 
 ## stream と future
 

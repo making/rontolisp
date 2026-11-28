@@ -565,6 +565,14 @@ public final class Wit {
 	}
 
 	/**
+	 * The {@code error-context} type.
+	 * @return the type
+	 */
+	public static WitType errorContext() {
+		return new WitType.ErrorContext();
+	}
+
+	/**
 	 * {@code borrow<R>}.
 	 * @param resource the resource type name
 	 * @return the type

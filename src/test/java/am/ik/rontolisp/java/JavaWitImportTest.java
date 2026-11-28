@@ -754,6 +754,11 @@ class JavaWitImportTest {
 		refusals.put("void pending(List<WitFuture<Integer>> all);",
 				"pending (pending of test:rows/rows@0.1.0, rows.wit:24): its parameter all is list<future<u32>>, "
 						+ "carrying future<u32>, which the binding hands the host only as a parameter of its own");
+		refusals.put("String explain(Object e);",
+				"explain (explain of test:rows/rows@0.1.0, rows.wit:26): its parameter e is error-context, which the "
+						+ "component model gates behind a feature a host enables by a flag (wasmtime run -W "
+						+ "component-model-error-context=y): a component naming it is refused by default, so no "
+						+ "Java type stands for it");
 		refusals.put("WitFuture<Long> load(InputStream data);",
 				"load (load of test:rows/rows@0.1.0, rows.wit:21): its parameter data is stream<u8>, which the "
 						+ "program writes: Consumer<OutputStream> in Java, handed the writable end, not InputStream");
@@ -796,6 +801,7 @@ class JavaWitImportTest {
 			  flag: func(v: option<bool>);
 			  pending: func(all: list<future<u32>>);
 			  total-wait: func();
+			  explain: func(e: error-context) -> string;
 			}
 			""";
 

@@ -82,6 +82,13 @@ public sealed interface WitType {
 	}
 
 	/**
+	 * {@code error-context} — the component model's error value of the async ABI, a
+	 * handle in the canonical ABI like a stream's or a future's end.
+	 */
+	record ErrorContext() implements WitType {
+	}
+
+	/**
 	 * {@code borrow<R>} — a borrowed resource handle.
 	 *
 	 * @param resource the resource type name

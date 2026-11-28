@@ -271,6 +271,7 @@ final class WitScaffolder {
 				stream.element() == null ? "stream" : "stream<" + typeName(stream.element()) + ">";
 			case WitType.FutureOf future ->
 				future.element() == null ? "future" : "future<" + typeName(future.element()) + ">";
+			case WitType.ErrorContext ignored -> "error-context";
 		};
 	}
 

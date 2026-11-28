@@ -299,6 +299,7 @@ public final class WitPrinter {
 				stream.element() == null ? "stream" : "stream<" + type(stream.element()) + ">";
 			case WitType.FutureOf future ->
 				future.element() == null ? "future" : "future<" + type(future.element()) + ">";
+			case WitType.ErrorContext ignored -> "error-context";
 			case WitType.BorrowOf borrow -> "borrow<" + id(borrow.resource()) + ">";
 			case WitType.OwnOf own -> "own<" + id(own.resource()) + ">";
 		};

@@ -215,7 +215,8 @@ gives another type is refused at the clause; rename it there
 (`point as corner`).
 
 Not carried, each a compile error at the export's WIT line: a `stream`, a
-`future` and a handle of a resource the world declares
+`future`, an `error-context` (which the component model puts behind a feature
+that a host enables with a flag) and a handle of a resource the world declares
 ([Resources](#resources)). An
 `async func` carries the same types as any other. A WASI
 module (`-o out.wasm` alone) and `--no-gc` export the flat types alone and
@@ -459,8 +460,8 @@ offending export:
   `&key` are rejected)
 - a WIT type the export does not carry: beyond the flat types on a WASI module
   or under `--no-gc` (and a handle of a resource the world exports, alone, on
-  `--no-gc --component`), and a `stream`, a `future` or a handle of a resource
-  the world declares anywhere
+  `--no-gc --component`), and a `stream`, a `future`, an `error-context` or a
+  handle of a resource the world declares anywhere
 - a resource's function with no matching `defun` (`counter-new`, `counter-add`)
   or another arity, a `counter-drop` that does not take the one value, an
   exported interface that declares a `resource` where the output is no

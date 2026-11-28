@@ -9,6 +9,7 @@ import static am.ik.wit.Wit.bool;
 import static am.ik.wit.Wit.borrow;
 import static am.ik.wit.Wit.charType;
 import static am.ik.wit.Wit.enumDef;
+import static am.ik.wit.Wit.errorContext;
 import static am.ik.wit.Wit.f32;
 import static am.ik.wit.Wit.f64;
 import static am.ik.wit.Wit.field;
@@ -99,6 +100,8 @@ class WitTypeMapperTest {
 		assertThat(WitTypeMapper.rep(future(result(null, named("error-code")))))
 			.isEqualTo(WitTypeMapper.Rep.FUTURE_HANDLE);
 		assertThat(WitTypeMapper.rep(future())).isEqualTo(WitTypeMapper.Rep.FUTURE_HANDLE);
+		// error-context, the async ABI's error value: an opaque handle of its own rep
+		assertThat(WitTypeMapper.rep(errorContext())).isEqualTo(WitTypeMapper.Rep.ERROR_CONTEXT_HANDLE);
 	}
 
 	@Test

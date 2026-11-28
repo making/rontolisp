@@ -71,6 +71,23 @@ boundary").
   `list<u8>` parameter ENCODES and every byte >= 0x80 doubles. A `list<u8>` / `stream<u8>`
   PARAMETER therefore also takes a packed `(unsigned-byte 8)` vector, staged raw
   (`WasmComponentImportCompiler.emitStageBytesParam`).
+- **`error-context` = an opaque handle** (`WitType.ErrorContext`, `Rep.ERROR_CONTEXT_HANDLE`; a
+  keyword, so a user type of the name is `%error-context`): the provider's value on the
+  interpreter and the JVM, `:int` on Preview 1, as a resource's handle. No component carries it:
+  measured 2026-11-28, wasmtime 51 refuses a component whose types name it unless run with
+  `-W component-model-error-context=y`, and `wasm-tools validate` 1.263 without
+  `--features all` (the type alone, no built-in, is enough). So a component binding refuses a
+  member reaching it where the program names it (`errorContextGated`), an export refuses it at
+  its line, Java refuses it at the member, Clojure where the program reaches it; the members
+  that do not reach it bind. Decided, not built: a component would read it with the binding's
+  `error-context-debug-message` and release it with `error-context-drop` (the canonical
+  `error-context.debug-message` / `.drop`). WASI 0.3.0 names it in `wasi:filesystem` docs only.
+  Pins: `WitImportDirectiveTest.acceptsAStreamAndAFutureAcrossTheComponentBoundary`,
+  `.bindsTheRichTypesOnTheInterpreterAndJvm`, `JavaWitImportTest
+  .aStreamAndAFutureTheHostAnswersAreReadInPieces`, `ClojureWitBoundaryTest
+  .aMemberOutsideTheClojureTierIsRefusedWhereTheProgramReachesIt`,
+  `WitExportDirectiveTest.lowersATypeBeyondTheFlatSetIntoTheCanonicalFormOrRefusesItAgainstTheWitLine`,
+  `WitRoundTripTest.printsAsyncFuncAndStreamFutureCanonically`.
 - **A `stream<u8>` READ answers a packed byte vector** (raw octets, no decode) in both places a
   completion is lifted; `WasmLispCompiler.streamReadsBytes` gates the helper.
 - **A stream alias binds `-cancel-read` too, a future alias does not** (`WitImportDirective

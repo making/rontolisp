@@ -53,6 +53,7 @@ final class WitStructure {
 				"tuple<" + String.join(", ", tuple.elements().stream().map(e -> of(abi, e)).toList()) + ">";
 			case WitType.StreamOf stream -> "stream<" + of(abi, stream.element()) + ">";
 			case WitType.FutureOf future -> "future<" + of(abi, future.element()) + ">";
+			case WitType.ErrorContext ignored -> "error-context";
 			case WitType.BorrowOf borrow -> "borrow<" + resource(abi, borrow.resource()) + ">";
 			case WitType.OwnOf own -> "own<" + resource(abi, own.resource()) + ">";
 			case WitType.Named named -> {

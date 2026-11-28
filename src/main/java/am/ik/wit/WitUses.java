@@ -229,6 +229,8 @@ public final class WitUses {
 					tuple.elements().stream().allMatch(element -> carried(element, owner, walking));
 				case WitType.StreamOf stream -> carried(stream.element(), owner, walking);
 				case WitType.FutureOf future -> carried(future.element(), owner, walking);
+				// a handle, but of no resource: nothing nominal to name
+				case WitType.ErrorContext ignored -> true;
 				case WitType.BorrowOf ignored -> false;
 				case WitType.OwnOf ignored -> false;
 			};

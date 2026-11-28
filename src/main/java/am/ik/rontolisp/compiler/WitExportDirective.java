@@ -568,6 +568,8 @@ public final class WitExportDirective {
 			case WitType.FutureOf future -> reach(future.element(), resolver, scope, reached);
 			case WitType.Prim ignored -> {
 			}
+			case WitType.ErrorContext ignored -> {
+			}
 		}
 	}
 
@@ -1960,6 +1962,8 @@ public final class WitExportDirective {
 			}
 			case WitType.StreamOf ignored -> "a stream";
 			case WitType.FutureOf ignored -> "a future";
+			case WitType.ErrorContext ignored ->
+				"error-context, a type the component model gates behind a feature a host enables by a flag";
 			case WitType.BorrowOf borrow ->
 				walk.answered() ? "a borrowed handle of the resource '" + borrow.resource() + "' in a result"
 						: refusedHandle(borrow.resource(), scope, walk);

@@ -69,20 +69,34 @@ class WitRoundTripTest {
 
 	@Test
 	void printsAsyncFuncAndStreamFutureCanonically() {
-		// The wasi:http@0.3 surface leans on these three shapes; pin their canonical
-		// print directly (the fixture regen alone would let a printer regression slip
-		// through as a matching fixture).
+		// The wasi:http@0.3 surface leans on these shapes; pin their canonical print
+		// directly (the fixture regen alone would let a printer regression slip through
+		// as a matching fixture). error-context is a built-in type and a keyword: a
+		// type of that name is written %error-context, as wasm-tools writes it.
 		String source = """
 				package demo:async@0.3.0;
 				interface body {
+				  type %error-context = u32;
 				  read: func(contents: option<stream<u8>>) -> tuple<stream<u8>, future<result<option<string>, u32>>>;
 				  send: async func(data: stream<u8>) -> future<string>;
+				  explain: func(e: error-context, code: %error-context) -> result<_, error-context>;
 				}
 				""";
-		String canonical = WitPrinter.print(WitParser.parse(source));
+		WitDocument model = WitParser.parse(source);
+		String canonical = WitPrinter.print(model);
 		assertThat(canonical).contains(
 				"  read: func(contents: option<stream<u8>>) -> tuple<stream<u8>, future<result<option<string>, u32>>>;");
 		assertThat(canonical).contains("  send: async func(data: stream<u8>) -> future<string>;");
+		assertThat(canonical).contains("  type %error-context = u32;")
+			.contains("  explain: func(e: error-context, code: %error-context) -> result<_, error-context>;");
+		WitItem.InterfaceDef body = (WitItem.InterfaceDef) model.items()
+			.stream()
+			.filter(WitItem.InterfaceDef.class::isInstance)
+			.findFirst()
+			.orElseThrow();
+		WitFunc explain = ((WitItem.FuncDef) body.items().get(3)).func();
+		assertThat(explain.params().get(0).type()).isEqualTo(Wit.errorContext());
+		assertThat(explain.params().get(1).type()).isEqualTo(Wit.named("error-context"));
 		assertThat(WitPrinter.print(WitParser.parse(canonical))).isEqualTo(canonical);
 	}
 

@@ -930,6 +930,9 @@ final class JavaWitTypes {
 				};
 			}
 			case UNSUPPORTED -> "a type with no rontolisp value";
+			case ERROR_CONTEXT_HANDLE -> "which the component model gates behind a feature a host enables by a flag "
+					+ "(wasmtime run -W component-model-error-context=y): a component naming it is refused by default, "
+					+ "so no Java type stands for it";
 			case TUPLE_LIST -> arm ? TUPLE_ARM : null;
 			// the boundary spells none as nil, so an element whose value can be nil
 			// cannot be told from it

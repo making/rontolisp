@@ -151,8 +151,8 @@ WASM core module, whose glue (`--emit-js-glue`) hands the host a `Uint8Array` an
 provider's string arrives as its UTF-8 encoding, and a Common Lisp caller of a Clojure provider
 gets the octets as an `(unsigned-byte 8)` vector.
 
-A member whose types reach a stream or a future is not bound, and an `async func` is not
-either. A reference to one is refused when the program compiles, naming the WIT line:
+A member whose types reach a stream, a future or an `error-context` is not bound, and an
+`async func` is not either. A reference to one is refused when the program compiles, naming the WIT line:
 
 ```console
 $ rontolisp app.clj

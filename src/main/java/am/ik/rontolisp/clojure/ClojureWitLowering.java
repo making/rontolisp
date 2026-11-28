@@ -483,6 +483,9 @@ final class ClojureWitLowering {
 			case FUTURE_HANDLE -> {
 				return "a future";
 			}
+			case ERROR_CONTEXT_HANDLE -> {
+				return "the async ABI's error value, gated behind a feature of the component model";
+			}
 			case UNSUPPORTED -> {
 				return "a type with no rontolisp value";
 			}
