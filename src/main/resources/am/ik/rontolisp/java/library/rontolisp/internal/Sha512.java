@@ -82,9 +82,16 @@ public final class Sha512 extends BlockDigest {
         int[] k = K;
         for (int t = 0; t < 16; t++) {
             int j = base + 8 * t;
-            w[t] = ((long) data[j] << 56) | ((long) (data[j + 1] & 0xff) << 48) | ((long) (data[j + 2] & 0xff) << 40)
-                    | ((long) (data[j + 3] & 0xff) << 32) | ((long) (data[j + 4] & 0xff) << 24)
-                    | ((data[j + 5] & 0xff) << 16) | ((data[j + 6] & 0xff) << 8) | (data[j + 7] & 0xff);
+            // A statement a byte: one expression of the eight reads compiles to a
+            // method past what C2 inlines, a call a word.
+            long v = data[j] & 0xff;
+            v = (v << 8) | (data[j + 1] & 0xff);
+            v = (v << 8) | (data[j + 2] & 0xff);
+            v = (v << 8) | (data[j + 3] & 0xff);
+            v = (v << 8) | (data[j + 4] & 0xff);
+            v = (v << 8) | (data[j + 5] & 0xff);
+            v = (v << 8) | (data[j + 6] & 0xff);
+            w[t] = (v << 8) | (data[j + 7] & 0xff);
         }
         for (int t = 16; t < 80; t++) {
             long x = w[t - 15];

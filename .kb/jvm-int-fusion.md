@@ -381,8 +381,21 @@ the fused method's own arguments; a fast path none of whose operations throws
   compiled first. With every access asking the list, SHA-512's round (298 bytecodes) was
   2,840-2,992 B and inlined only when the block's compile won the race (93-95 ms; 107-110
   when it lost; 83 with `-XX:InlineSmallCode=6000`); with its storage resolved it is under
-  the limit ("Storage resolved once"). The block's load is 726 bytecodes of fast path, past
-  `FreqInlineSize` (325) whatever its reads cost.
+  the limit ("Storage resolved once").
+- **A fused tree of several reads stays past `FreqInlineSize` (325 bytecodes)**: a pinned
+  `(unsigned-byte 8)` read is some 60 bytecodes (the subscript wrapped and compared back, the
+  cast, the bound, the read), so a Java byte-assembly expression is a call per word under C2:
+  SHA-512's eight-byte load 713, MD5's, SHA-1's and SHA-256's four-byte loads 400, SHA-3's
+  eight-byte 654. **Decided: the library writes such a load a statement a byte where that
+  measured faster** (SHA-512, SHA-1: [java-frontend.md](java-frontend.md), "Shapes the numbers
+  chose"), each statement a small method C2 inlines. **Rejected: shrinking the method**
+  (priced 2026-11-28 on SHA-512's `_fx$`): one cast for the leaves naming one variable and the
+  subscripts `j .. j + 7` checked as one range leave some 380 bytecodes, still past 325; under it
+  needs also dropping the index's 32-bit wrap before `l2i`, `(logand (%mask-signed-field 8 x)
+  255)` -> `x` for a byte read and the identity masks over known-narrow values -- five
+  mechanisms for what the per-byte source got (forced inline by `CompileCommand`, C2, 4 MiB:
+  42-47 -> 39-43 ms alone, 43-44.5 -> 37-38 in the five digests' JVM, where the per-byte
+  source ran 32-33 and 34-39).
 
 ## When fusion does NOT trigger (and must keep not triggering)
 - `--optimize=size` (`Ctx.intFusion`, the `!prefersSizeOverSpeed()` gate) and `--dynamic`;
@@ -441,8 +454,6 @@ of the `_gr$` field too), `.theSizeLevelChangesNothingWithoutASpeedForSizeTrade`
 declared array's reports: `ArefRankAndSubscriptChecksFixture.ORDER_SOURCE`'s last rows.
 
 ## Unfinished
-- SHA-512's eight-byte load stays a call under C2:
-  `.todo/n06-jvm-the-eight-byte-load-is-a-fused-method-past-freqinlinesize.md`.
 - An array a field or a `(the spec form)` names resolves no storage: only a variable does.
 - An UNDECLARED dual local's store re-boxes its fast-path value at every assignment (a declared
   one's method answers `J`, "Exact locals"); its `(...)J` variant needs a bail protocol for a

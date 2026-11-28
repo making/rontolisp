@@ -41,8 +41,11 @@ public final class Sha1 extends BlockDigest {
             int base = offset + 64 * n;
             for (int t = 0; t < 16; t++) {
                 int j = base + 4 * t;
-                s[t] = (data[j] << 24) | ((data[j + 1] & 0xff) << 16) | ((data[j + 2] & 0xff) << 8)
-                        | (data[j + 3] & 0xff);
+                // A statement a byte, as Sha512's load.
+                int v = data[j] & 0xff;
+                v = (v << 8) | (data[j + 1] & 0xff);
+                v = (v << 8) | (data[j + 2] & 0xff);
+                s[t] = (v << 8) | (data[j + 3] & 0xff);
             }
             for (int t = 16; t < 80; t++) {
                 int v = s[t - 3] ^ s[t - 8] ^ s[t - 14] ^ s[t - 16];

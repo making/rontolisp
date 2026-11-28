@@ -5332,7 +5332,18 @@ names throw). Written from the standards and JDK 25's answers to probes.
   k99's: MD5's rounds four steps at a time, each rotation a constant (wasm 306 -> 125 ms);
   SHA-512's block a static method of its own (the JVM 405 -> 225-240 ms), where SHA-1's and
   SHA-256's measured better in their caller's loop; SHA-512's 64-bit constants 32-bit halves
-  in packed arrays (a `long[]` literal cost some 170 B of wasm an element). MD2, RFC 1319's
+  in packed arrays (a `long[]` literal cost some 170 B of wasm an element). SHA-512's and
+  SHA-1's big-endian load a statement a byte, `v = (v << 8) | (data[j + i] & 0xff)`: one
+  expression is a fused method past C2's `FreqInlineSize`, a call a word
+  ([jvm-int-fusion.md](jvm-int-fusion.md), "What C2 still leaves"); a loop over the bytes ran
+  slower on Graal. Measured 2026-11-28 (Xeon E5-2697A v4, Oracle GraalVM 25.0.5.1, 4 MiB in
+  64 KiB pieces, median of rounds 6-11, alternated launches at load 3-6, ms): SHA-512 alone C2
+  40-47 -> 32-33, a digest reused for 20,000 63/64-byte messages 52-61 -> 45.5-52.5; in the five
+  digests' JVM C2 SHA-512 43.5-50 -> 34-39, SHA-1 79-86 -> 73.5-80; Graal, Preview 1 and a
+  component within noise; MD5's, SHA-256's and SHA-3's loads so written within noise on both
+  JITs, left as they were. Classes: SHA-512's program 145,020 -> 145,623 B (107,066 -> 107,111
+  on Preview 1), the five digests' 308,267 -> 310,033; a program naming neither digest
+  byte-identical. MD2, RFC 1319's
   byte-at-a-time table walk, is not worked (3,261-3,301 ms on Preview 1, a JDK's 452-462).
 - **On the JVM** SHA-512 alone in a program steadies at 86-126 ms, at 231-239 after four
   other digests, whose profiles the shared helpers (`_ivAref1`, `_aref1`, the fused methods
