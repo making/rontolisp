@@ -172,6 +172,9 @@ class ClojureNativeLoweringE2eTest {
 				(println (try (throw (java.lang.Exception. "boom")) (catch Exception e (str e))))
 				(println (.isEnum String) (.isInterface String) (.isAnnotation String))
 				(println (.getComponentType (class (byte-array 1))) (.asSubclass Integer Number))
+				(doseq [s ["https://u@h:8443/a/b?q=1#f" "http://h/" "jar:file:/x.jar!/a.txt"]]
+				  (let [u (java.net.URL. s)]
+				    (println (.getProtocol u) (.getHost u) (.getPort u) (.getPath u) (.getQuery u) (.getRef u) (str u))))
 				""";
 		Path file = workDir.resolve("host-class-walk.clj");
 		Files.writeString(file, program);

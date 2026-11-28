@@ -600,6 +600,10 @@ gitBranch=${git.branch}
 									 which the JLine FFM terminal provider needs; JLineRepl pins
 									 the JNI provider in the image instead (no shared arena). -->
 								<buildArg>-H:+VectorAPISupport</buildArg>
+								<!-- A java.net.URL of these protocols is built by the program, not
+									 fetched through this flag: without it the image refuses the
+									 construction. The web profile's Web Image takes none. -->
+								<buildArg>--enable-url-protocols=http,https,jar</buildArg>
 							</buildArgs>
 						</configuration>
 					</plugin>

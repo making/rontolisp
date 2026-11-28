@@ -1504,6 +1504,15 @@ new, and the five fetch has (the JDK's on the interpreter and the JVM, `wasi:htt
   `ServeRingComponentE2eTest#wasmtimeServeRelaysAFetchedReplyByteForByte` (opt-in), the
   `http-client.md` examples (`DocExamplesTest`, against its local origin).
 
+## Native URL protocols
+
+The native profile builds with `--enable-url-protocols=http,https,jar`, so a `java.net.URL` of
+those protocols constructs and answers its parts as the JVM does (pinned in
+`ClojureNativeLoweringE2eTest#theBinaryWalksAHostClassAsTheJvmInterpreterDoes`); without it the
+image refuses the construction. Cost, measured 2026-11-28 (GraalVM 25, linux x86_64):
+`target/rontolisp` 185,010,440 -> 185,862,408 bytes (+851,968, +0.46%). The web profile
+(`svm-wasm`) takes none of it.
+
 ## Host boundary
 
 **`rontolisp.wasm` and `rontolisp.wit` LOWER to the Common Lisp directives
