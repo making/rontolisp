@@ -19,13 +19,13 @@ public final class DeclaredIntegerProgram {
 	 * each over MIN_VALUE / -1, and a zero divisor; qf's undeclared dividend takes the
 	 * generic quotient. Rho's locals are a Keccak step's: c and d bound once, a, b and i
 	 * reassigned, every tree over them alone. Sched is a message schedule over the arrays
-	 * Java declares, its long[] read and stored as an int[] and a byte[] are; put64's
-	 * last store finds the array widened by the one before (Long.MIN_VALUE is its packed
-	 * shape's nil). Walk's loop reads and stores an array a callee widens under it, then
-	 * one holding the packed shape's nil; swap's exchanges its two arrays each round, and
-	 * twice's first subscript assigns the variable its second read names. The values are
-	 * the interpreter's, and a JDK's for the hash, the shifts, the masked quotients, rho
-	 * and sched.
+	 * Java declares, its long[] read and stored as an int[] and a byte[] are; put64
+	 * stores and reads Long.MIN_VALUE, nil's word in a packed array made of nil, as the
+	 * word of one made of integers. Walk's loop reads and stores an array a callee widens
+	 * under it, then one made of that integer; swap's exchanges its two arrays each
+	 * round, and twice's first subscript assigns the variable its second read names. The
+	 * values are the interpreter's, and a JDK's for the hash, the shifts, the masked
+	 * quotients, rho and sched.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))

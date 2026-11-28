@@ -265,7 +265,9 @@ class JvmJavaInteropCompilerTest {
 	// A rank-1 vector (the runtime ArrayList representation) marshals like a list;
 	// string elements select the CharSequence[] varargs parameter of String.join. A
 	// packed vector's most-negative long is the integer a store put there, beside its
-	// nil (.kb/adjustable-arrays.md).
+	// nil in a vector made of nil, and the integer itself in one made of integers
+	// (.kb/adjustable-arrays.md) -- at a direct site and through the bridge (a class
+	// named at run time) alike.
 	@Test
 	void vectorMarshalsToArrayParameter() throws Exception {
 		assertThat(compileAndRun("""
@@ -273,10 +275,17 @@ class JvmJavaInteropCompilerTest {
 				(setf (aref v 0) "a")
 				(setf (aref v 1) "b")
 				(print (java:static "java.lang.String" "join" "-" v))
+				(defvar *c* "java.util.Arrays")
 				(setq w (make-array 3))
 				(setf (aref w 1) -9223372036854775808)
-				(print (java:static "java.util.Arrays" "toString" w))
-				""")).isEqualTo("\"a-b\"\n\"[null, -9223372036854775808, null]\"");
+				(print (list (java:static "java.util.Arrays" "toString" w) (java:static *c* "toString" w)))
+				(setq u (make-array 2 :initial-element 0))
+				(setf (aref u 0) -9223372036854775808)
+				(print (list (java:static "java.util.Arrays" "toString" u) (java:static *c* "toString" u)))
+				""")).isEqualTo("""
+				"a-b"
+				("[null, -9223372036854775808, null]" "[null, -9223372036854775808, null]")
+				("[-9223372036854775808, 0]" "[-9223372036854775808, 0]")""");
 	}
 
 	@Test

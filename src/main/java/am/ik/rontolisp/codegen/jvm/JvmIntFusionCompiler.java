@@ -876,6 +876,18 @@ final class JvmIntFusionCompiler {
 		/** Set when a fused method takes a storage: {@code _fxFresh} is emitted. */
 		boolean usesFresh;
 
+		/**
+		 * Set when a read or store of an array declared to hold the integer
+		 * {@code Long.MIN_VALUE} takes a general array: {@code _fxWords} is emitted.
+		 */
+		boolean usesWords;
+
+		/**
+		 * Set when a fused method takes the storage of such an array:
+		 * {@code _fxFreshWords} is emitted.
+		 */
+		boolean usesFreshWords;
+
 		/** Set when a pinned store takes a general array: {@code _fxPut} is emitted. */
 		boolean usesPut;
 
@@ -2640,8 +2652,9 @@ final class JvmIntFusionCompiler {
 				sb.append(leaf.store ? leaf.checkWaits ? 'w' : 's' : 'a').append(leafIndex(leaf, leaves));
 				if (leaf.pin != null) {
 					// One representation's arm is another method than every arm, and
-					// one whose elements may be the integer Long.MIN_VALUE (its twin's)
-					// than one whose may not.
+					// one whose elements may be the integer Long.MIN_VALUE (which takes
+					// the packed shape of an array holding no nil alone) than one whose
+					// may not.
 					sb.append(':').append(leaf.pin.kind().name());
 					if (holdsSentinelInteger(leaf.pin)) {
 						sb.append('+');
@@ -3324,15 +3337,11 @@ final class JvmIntFusionCompiler {
 	 * {@link #FALLBACK_INLINE_LIMIT} is the method {@code _fxb$N} the bail calls with the
 	 * fused method's own arguments: the fused method is then the fast path alone, and a
 	 * bail the JIT has seen once compiles as that one call
-	 * ({@code .kb/jvm-int-fusion.md}, "The fallback is a method of its own"). A method
-	 * with a twin ({@link #answersSentinel}) bails into {@code _fxs$N}, the fast path
-	 * again telling the integer {@code Long.MIN_VALUE} from the packed shape's nil, whose
-	 * own bail runs the fallback.
+	 * ({@code .kb/jvm-int-fusion.md}, "The fallback is a method of its own").
 	 * @param pending the method to emit
 	 * @param fresh makes the context of one method
 	 * @param className the class being generated
-	 * @return the fused method, then its fallback when it has one of its own, then its
-	 * twin when it has one
+	 * @return the fused method, then its fallback when it has one of its own
 	 */
 	static List<Emitted> emitMethods(Pending pending, java.util.function.Supplier<JvmLispCompiler.Ctx> fresh,
 			String className) {
@@ -3343,7 +3352,7 @@ final class JvmIntFusionCompiler {
 			return List.of(fused);
 		}
 		if (!canBail(pending)) {
-			emitMethodBody(pending, ctx, className, null, false, false);
+			emitMethodBody(pending, ctx, className, null);
 			return List.of(fused);
 		}
 		// The fallback first, as the method it would be: its size decides where it goes.
@@ -3379,50 +3388,11 @@ final class JvmIntFusionCompiler {
 			fallbackRef = ctx.cp.methodRef(ctx.cp.classEntry(className), nameUtf8, descUtf8);
 			emitted.add(new Emitted(fallback, nameUtf8, descUtf8));
 		}
-		if (answersSentinel(pending, ctx)) {
-			// The twin, the fast path again answering the integer Long.MIN_VALUE where a
-			// general array holds it, is what the fused method's bail calls; its own
-			// bail runs the fallback.
-			JvmLispCompiler.Ctx twin = fresh.get();
-			if (inPlace) {
-				forgetFallback(pending.root());
-			}
-			emitMethodBody(pending, twin, className, fallbackRef, true, false);
-			Utf8Entry nameUtf8 = ctx.cp.utf8Entry("_fxs$" + number);
-			emitted.add(new Emitted(twin, nameUtf8, pending.descUtf8()));
-			forgetFallback(pending.root());
-			emitMethodBody(pending, ctx, className,
-					ctx.cp.methodRef(ctx.cp.classEntry(className), nameUtf8, pending.descUtf8()), false, true);
-			return emitted;
-		}
 		if (inPlace) {
 			forgetFallback(pending.root());
 		}
-		emitMethodBody(pending, ctx, className, fallbackRef, false, false);
+		emitMethodBody(pending, ctx, className, fallbackRef);
 		return emitted;
-	}
-
-	/**
-	 * Whether {@code pending} has a twin ({@link #emitMethods}): a read or store of a
-	 * general array declared to hold the integer {@code Long.MIN_VALUE}
-	 * ({@link #holdsSentinelInteger}), the packed shape's nil sentinel
-	 * ({@code .kb/adjustable-arrays.md}, "Representation"), and no draw (the twin's
-	 * prologue would draw again). Telling that integer from nil is in the twin alone: in
-	 * the fused method the question, though never asked, made the method one C2 would not
-	 * inline -- SHA-512's round went from 298 bytecodes to 358, past
-	 * {@code FreqInlineSize} (325).
-	 */
-	private static boolean answersSentinel(Pending pending, JvmLispCompiler.Ctx ctx) {
-		boolean integer = false;
-		for (Node leaf : pending.leaves()) {
-			if (leaf instanceof RandomLeaf) {
-				return false;
-			}
-			if (leaf instanceof ArefLeaf l && holdsSentinelInteger(l.pin) && !(l.store && ctx.threadScopedSpecials)) {
-				integer = true;
-			}
-		}
-		return integer;
 	}
 
 	/**
@@ -3451,12 +3421,10 @@ final class JvmIntFusionCompiler {
 
 	/**
 	 * The fused method's body; its bail runs the fallback in place, or calls
-	 * {@code outlined} when the fallback (or the twin, {@code outlinedTwin}) is that
-	 * method. The twin's ({@code answersSentinel}) has no double path: the fused method
-	 * tried it before.
+	 * {@code outlined} when the fallback is that method.
 	 */
 	private static void emitMethodBody(Pending pending, JvmLispCompiler.Ctx ctx, String className,
-			@Nullable MethodRefEntry outlined, boolean answersSentinel, boolean outlinedTwin) {
+			@Nullable MethodRefEntry outlined) {
 		State state = java.util.Objects.requireNonNull(ctx.fusedState);
 		int slot = assignParameters(pending.leaves());
 		List<Storage> storages = storagesOf(pending.leaves());
@@ -3478,7 +3446,9 @@ final class JvmIntFusionCompiler {
 				}
 			}
 			ctx.body.aload(array).aload(longs + 1).aload(longs);
-			ctx.body.invokestatic(freshRef(ctx, state)).astore(longs);
+			ctx.body.invokestatic(takesWords(pinOf(storages.get(i), pending.leaves()), ctx) ? freshWordsRef(ctx, state)
+					: freshRef(ctx, state))
+				.astore(longs);
 		}
 		MethodCode.Label bails = ctx.body.newLabel();
 		ClassEntry longArrayClass = ctx.cp.classEntry("[J");
@@ -3602,7 +3572,7 @@ final class JvmIntFusionCompiler {
 					if (pending.leaves().stream().anyMatch(JvmIntFusionCompiler::computesIndex)) {
 						tryStart = ctx.body.newBoundLabel();
 					}
-					arefScratch = new ArefScratch(ctx.allocTemp(), ctx.allocTemp(), ctx.allocTemp(), answersSentinel);
+					arefScratch = new ArefScratch(ctx.allocTemp(), ctx.allocTemp(), ctx.allocTemp());
 				}
 				emitArefReads(l, read, ctx, state, bails, longArrayClass, arefScratch);
 			}
@@ -3636,9 +3606,6 @@ final class JvmIntFusionCompiler {
 			}
 		}
 		MethodCode.Label tryEnd = ctx.body.newBoundLabel();
-		if (arefScratch != null) {
-			arefScratch.stubs().forEach(Runnable::run);
-		}
 		if (!canBail(pending)) {
 			// Nothing above can leave the fast path but a trusted leaf's failed cast,
 			// which is an error, not a bail: no fallback, no handler.
@@ -3650,8 +3617,7 @@ final class JvmIntFusionCompiler {
 		// not the doubles. A method answering a declared local's raw long has none: a
 		// Double is the false declaration the fallback's cast reports.
 		MethodCode.Label fallbackBails = bails;
-		if (!answersSentinel && !pending.rawReturn() && !pending.isStore()
-				&& doubleEligible(pending.root(), pending.leaves())
+		if (!pending.rawReturn() && !pending.isStore() && doubleEligible(pending.root(), pending.leaves())
 				&& ctx.nextLocal + 2 * pending.leaves().size() <= 250) {
 			ctx.body.labelBinding(bails);
 			MethodCode.Label doubleBails = ctx.body.newLabel();
@@ -3679,8 +3645,7 @@ final class JvmIntFusionCompiler {
 			}
 			fallbackBails = doubleBails;
 		}
-		emitBailAndFallback(pending, ctx, fallbackBails, tryStart, tryEnd, className, outlined,
-				outlinedTwin ? storageBase : -1);
+		emitBailAndFallback(pending, ctx, fallbackBails, tryStart, tryEnd, className, outlined);
 	}
 
 	/**
@@ -3935,7 +3900,7 @@ final class JvmIntFusionCompiler {
 			ctx.body.checkcast(longArrayClass).astore(dataSlot).iload(idxSlot).iflt(bails);
 			ctx.body.iload(idxSlot).aload(dataSlot).arraylength().if_icmpge(bails);
 			ctx.body.aload(dataSlot).iload(idxSlot).laload().lstore(leaf.longSlot);
-			// The nil sentinel is not an integer: the fallback reads it back as nil.
+			// Long.MIN_VALUE may be nil's word: the fallback reads what it stands for.
 			ctx.body.lload(leaf.longSlot);
 			JvmEmitHelper.emitRawLong(JvmArrayRuntimeBuilder.NIL_SENTINEL, ctx);
 			ctx.body.lcmp().ifeq(bails);
@@ -3971,83 +3936,80 @@ final class JvmIntFusionCompiler {
 			default -> {
 				// The packed shape inline, its element read raw; any other shape through
 				// _fxElt, out of line so that its profile is the other shapes' alone.
-				// Long.MIN_VALUE is the packed shape's sentinel and the helper's "no
-				// integer here": in the twin the list tells the integer from nil.
+				// Long.MIN_VALUE is the helper's "no integer here" and the packed shape's
+				// nil where its list holds more than its header, so a read of it bails.
+				// An array declared to hold that integer takes the packed shape only of a
+				// list holding nothing but its header (_fxWords), which holds no nil:
+				// each word is then the integer it is, and nothing is asked of it.
 				MethodCode.Label boxed = ctx.body.newLabel();
 				MethodCode.Label read = ctx.body.newLabel();
+				boolean words = takesWords(leaf.pin, ctx);
 				int data = leaf.storage != null ? leaf.storageParam : scratch.dataSlot();
 				if (leaf.storage == null) {
-					ctx.body.aload(leaf.arrParam).invokestatic(longsRef(ctx, state)).astore(data);
+					ctx.body.aload(leaf.arrParam);
+					ctx.body.invokestatic(words ? wordsRef(ctx, state) : longsRef(ctx, state)).astore(data);
 				}
 				ctx.body.aload(data).ifnull(boxed);
 				emitBound(idxSlot, data, 0, ctx, bails);
-				ctx.body.aload(data).iload(idxSlot).laload().goto_(read);
+				ctx.body.aload(data).iload(idxSlot).laload();
+				if (words) {
+					ctx.body.lstore(leaf.longSlot).goto_(read);
+				}
+				else {
+					ctx.body.goto_(read);
+				}
 				ctx.body.labelBinding(boxed);
 				ctx.body.aload(leaf.arrParam).iload(idxSlot).invokestatic(elementRef(ctx, state));
-				ctx.body.labelBinding(read);
-				ctx.body.lstore(leaf.longSlot);
-				emitSentinelCheck(leaf, idxSlot, data, ctx, bails, scratch);
+				if (words) {
+					ctx.body.lstore(leaf.longSlot);
+					emitNilBail(leaf.longSlot, ctx, bails);
+					ctx.body.labelBinding(read);
+				}
+				else {
+					ctx.body.labelBinding(read);
+					ctx.body.lstore(leaf.longSlot);
+					emitNilBail(leaf.longSlot, ctx, bails);
+				}
 			}
 		}
 	}
 
 	/**
-	 * Bails where a general array's read raw in {@code leaf.longSlot} is
-	 * {@code Long.MIN_VALUE}: the packed shape's nil sentinel, or {@code _fxElt}'s "no
-	 * integer here". In the twin ({@link #answersSentinel}) the read asks first whether
-	 * the element is that integer -- the {@code Long} the packed shape's list holds at
-	 * the element's own slot, else nil ({@code .kb/adjustable-arrays.md},
-	 * "Representation") -- and bails only where it is not: nil, no slot, a {@code Long}
-	 * of another value (the box another thread's racing store left, which the fallback
-	 * answers as {@code _rmGet} does), or a read {@code _fxElt} answered
-	 * ({@code dataSlot} then null). Asked only of an array declared to hold the integer
-	 * ({@link #holdsSentinelInteger}), past the fast path's return
-	 * ({@link ArefScratch#stubs}).
+	 * Bails where a general array's read raw in {@code slot} is {@code Long.MIN_VALUE}:
+	 * {@code _fxElt}'s "no integer here", or the packed shape's nil where its list holds
+	 * more than its header ({@code .kb/adjustable-arrays.md}, "Representation"), which
+	 * the fallback tells from the integer.
 	 */
-	private static void emitSentinelCheck(ArefLeaf leaf, int idxSlot, int dataSlot, JvmLispCompiler.Ctx ctx,
-			MethodCode.Label bails, ArefScratch scratch) {
-		ctx.body.lload(leaf.longSlot);
+	private static void emitNilBail(int slot, JvmLispCompiler.Ctx ctx, MethodCode.Label bails) {
+		ctx.body.lload(slot);
 		JvmEmitHelper.emitRawLong(JvmArrayRuntimeBuilder.NIL_SENTINEL, ctx);
-		ctx.body.lcmp();
-		if (!scratch.answersSentinel() || !holdsSentinelInteger(leaf.pin)) {
-			ctx.body.ifeq(bails);
-			return;
-		}
-		MethodCode.Label sentinel = ctx.body.newLabel();
-		MethodCode.Label integer = ctx.body.newLabel();
-		ctx.body.ifeq(sentinel);
-		ctx.body.labelBinding(integer);
-		int arr = leaf.arrParam;
-		scratch.stubs().add(() -> {
-			ClassEntry arrayListClass = ctx.cp.classEntry("java/util/ArrayList");
-			MethodRefEntry alSize = ctx.cp.methodRef(arrayListClass, "size", "()I");
-			MethodRefEntry alGet = ctx.cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;");
-			int element = scratch.headerSlot();
-			ctx.body.labelBinding(sentinel);
-			ctx.body.aload(dataSlot).ifnull(bails);
-			ctx.body.aload(arr).checkcast(arrayListClass).invokevirtual(alSize);
-			ctx.body.iload(idxSlot).iconst_1().iadd().if_icmple(bails);
-			ctx.body.aload(arr).checkcast(arrayListClass).iload(idxSlot).iconst_1().iadd();
-			ctx.body.invokevirtual(alGet).astore(element).aload(element).instanceOf(ctx.longClass).ifeq(bails);
-			ctx.body.aload(element);
-			JvmEmitHelper.unboxLong(ctx);
-			JvmEmitHelper.emitRawLong(JvmArrayRuntimeBuilder.NIL_SENTINEL, ctx);
-			ctx.body.lcmp().ifne(bails).goto_(integer);
-		});
+		ctx.body.lcmp().ifeq(bails);
 	}
 
 	/**
 	 * Whether {@code pin} declares a general array of integers the least of which is
 	 * {@code Long.MIN_VALUE}: a {@code (signed-byte 64)} array, the Java front end's
 	 * {@code long[]}, whose words hold that integer (SHA-512's padding word of a message
-	 * a multiple of 8 bytes long, a {@code BitSet} word of bit 63). Any other array --
-	 * unpinned, a {@code simple-vector}, narrower elements -- keeps bailing on the
-	 * sentinel and has no twin.
+	 * a multiple of 8 bytes long, a {@code BitSet} word of bit 63).
 	 */
 	private static boolean holdsSentinelInteger(DeclaredArrayTypes.@Nullable Pin pin) {
 		DeclaredIntegerTypes.Interval elements = pin == null ? null : pin.elements();
 		return pin != null && pin.kind() == DeclaredArrayTypes.Kind.GENERAL && elements != null
 				&& elements.lo() == JvmArrayRuntimeBuilder.NIL_SENTINEL;
+	}
+
+	/**
+	 * Whether a read or store of the array {@code pin} declares takes the packed shape
+	 * only of an array that holds no nil ({@code _fxWords}), whose words it reads and
+	 * writes as they are: an array declared to hold the integer {@code Long.MIN_VALUE}
+	 * ({@link #holdsSentinelInteger}) where no other thread runs Lisp. Where one can, a
+	 * packed list holds every element boxed from the start, so no list tells by its size
+	 * that its array holds no nil ({@code .kb/adjustable-arrays.md}, "Representation"),
+	 * and such an access takes every packed shape, as any other does, and bails on that
+	 * integer.
+	 */
+	private static boolean takesWords(DeclaredArrayTypes.@Nullable Pin pin, JvmLispCompiler.Ctx ctx) {
+		return holdsSentinelInteger(pin) && !ctx.threadScopedSpecials;
 	}
 
 	/**
@@ -4098,6 +4060,28 @@ final class JvmIntFusionCompiler {
 		state.usesFresh = true;
 		state.usesLongs = true;
 		return JvmEmitHelper.selfMethod(ctx, state.className, FRESH, FRESH_DESC);
+	}
+
+	private static MethodRefEntry wordsRef(JvmLispCompiler.Ctx ctx, State state) {
+		state.usesWords = true;
+		return JvmEmitHelper.selfMethod(ctx, state.className, WORDS, LONGS_DESC);
+	}
+
+	private static MethodRefEntry freshWordsRef(JvmLispCompiler.Ctx ctx, State state) {
+		// _fxFreshWords asks _fxWords where the storage is not the array's own.
+		state.usesFreshWords = true;
+		state.usesWords = true;
+		return JvmEmitHelper.selfMethod(ctx, state.className, FRESH_WORDS, FRESH_DESC);
+	}
+
+	/** The pin of the leaves that take {@code storage}: one variable's declaration. */
+	private static DeclaredArrayTypes.@Nullable Pin pinOf(Storage storage, List<Node> leaves) {
+		for (Node leaf : leaves) {
+			if (leaf instanceof ArefLeaf l && storage.equals(l.storage)) {
+				return l.pin;
+			}
+		}
+		return null;
 	}
 
 	/** {@code _fxHeader}: what an array's list holds first ({@link #buildHeader}). */
@@ -4183,6 +4167,65 @@ final class JvmIntFusionCompiler {
 
 	static final String LONGS_DESC = "(Ljava/lang/Object;)[J";
 
+	/**
+	 * {@code _fxWords}: the packed storage of a general array that holds no nil
+	 * ({@link #buildWords}).
+	 */
+	static final String WORDS = "_fxWords";
+
+	/**
+	 * {@code _fxFreshWords}: a resolved storage, asked again of an array that holds no
+	 * nil ({@link #buildFreshWords}).
+	 */
+	static final String FRESH_WORDS = "_fxFreshWords";
+
+	/**
+	 * {@code _fxWords(Object a)}: what {@link #buildLongs} answers where the list
+	 * {@code a} holds nothing but its header -- an array made of integers, which holds no
+	 * nil, each word the integer it is ({@code .kb/adjustable-arrays.md},
+	 * "Representation") -- else {@code null}. What a read or store of an array declared
+	 * to hold the integer {@code Long.MIN_VALUE} takes the packed shape through
+	 * ({@link #takesWords}), so that it asks nothing of a word: an array holding more
+	 * than its header takes {@code _fxElt} and {@code _fxPut}, which tell that integer
+	 * from nil by bailing.
+	 */
+	static JvmNumericRuntimeBuilder.NumericMethod buildWords(ConstantPool cp) {
+		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
+		MethodCode a = new MethodCode();
+		MethodCode.Label none = a.newLabel();
+		// locals: 0 = a, 1 = the list, 2 = its header
+		emitRank1Shape(a, cp, 1, 2, none, none);
+		a.aload(1).invokevirtual(cp.methodRef(arrayListClass, "size", "()I")).loadConstant(1).if_icmpne(none);
+		a.aload(2).loadConstant(5).aaload().checkcast(cp.classEntry("[J")).areturn();
+		a.labelBinding(none);
+		a.aconst_null().areturn();
+		return new JvmNumericRuntimeBuilder.NumericMethod(cp.utf8Entry(WORDS), cp.utf8Entry(LONGS_DESC), a);
+	}
+
+	/**
+	 * {@code _fxFreshWords(Object a, Object header, long[] longs)}: {@code longs} where
+	 * the list {@code a} still holds {@code header} and nothing more -- the storage its
+	 * scope resolved ({@link Storage}) of an array holding no nil, which stays so while
+	 * its header does: such a list never grows behind it -- else what {@link #buildWords}
+	 * answers of {@code a} now. What a fused method asks once of each storage it takes of
+	 * an array declared to hold the integer {@code Long.MIN_VALUE}.
+	 */
+	static JvmNumericRuntimeBuilder.NumericMethod buildFreshWords(ConstantPool cp, ClassEntry thisClass) {
+		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
+		MethodCode a = new MethodCode();
+		MethodCode.Label stale = a.newLabel();
+		// locals: 0 = a, 1 = the header, 2 = its long[], 3 = the list
+		a.aload(0).instanceOf(arrayListClass).ifeq(stale);
+		a.aload(0).checkcast(arrayListClass).astore(3);
+		a.aload(3).invokevirtual(cp.methodRef(arrayListClass, "size", "()I")).loadConstant(1).if_icmpne(stale);
+		a.aload(3).loadConstant(0).invokevirtual(cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;"));
+		a.aload(1).if_acmpne(stale);
+		a.aload(2).areturn();
+		a.labelBinding(stale);
+		a.aload(0).invokestatic(cp.methodRef(thisClass, WORDS, LONGS_DESC)).areturn();
+		return new JvmNumericRuntimeBuilder.NumericMethod(cp.utf8Entry(FRESH_WORDS), cp.utf8Entry(FRESH_DESC), a);
+	}
+
 	/** {@code _fxElt}: a general array's integer element ({@link #buildElement}). */
 	static final String ELEMENT = "_fxElt";
 
@@ -4217,7 +4260,7 @@ final class JvmIntFusionCompiler {
 	 * "Representation") -- the packed one's {@code long[]}, or the boxed one's
 	 * {@code Long} past the header (a length-3 header, or a length-5 one remembering an
 	 * element type, its slot 3 null) -- and {@code Long.MIN_VALUE} for anything else: an
-	 * index out of range, the packed shape's sentinel, an element no {@code Long},
+	 * index out of range, the packed shape's word for nil, an element no {@code Long},
 	 * another rank, a character vector, a view, no general array. That value is the fused
 	 * read's bail ({@link #emitPinnedRead}): the fallback reads the element as the
 	 * unfused {@code aref} does, that integer itself included. The shape test is the one
@@ -4250,8 +4293,8 @@ final class JvmIntFusionCompiler {
 	/**
 	 * {@code _fxPut(Object a, int i, long v)}: {@code v} stored as element {@code i} of a
 	 * rank-1 general array, answering whether it was: raw into the packed shape's
-	 * {@code long[]} (but {@code Long.MIN_VALUE}, its sentinel, whose store is the
-	 * generic one), boxed into the boxed shape's slot; nothing for every value
+	 * {@code long[]} (but {@code Long.MIN_VALUE}, nil's word, whose store is the generic
+	 * one), boxed into the boxed shape's slot; nothing for every value
 	 * {@link #buildElement} answers nothing for. Where Lisp code can run on another
 	 * thread ({@code concurrent}) the packed shape's list holds every element boxed as
 	 * well, and the store stores the box too, as {@code _rmSet} does
@@ -4335,17 +4378,9 @@ final class JvmIntFusionCompiler {
 	 * dead the instant the read that filled it is done, and every read stores the same
 	 * type into it, so one triple serves the whole method -- keeping a leaf-heavy method
 	 * away from the slot number past which every load and store costs a {@code wide}
-	 * prefix ({@code .kb/jvm-method-size-limits.md}). {@code answersSentinel}: the method
-	 * is a twin ({@link #answersSentinel}); {@code stubs}: the code its sentinel
-	 * questions jump to, emitted past the fast path's return.
+	 * prefix ({@code .kb/jvm-method-size-limits.md}).
 	 */
-	private record ArefScratch(int idxSlot, int headerSlot, int dataSlot, boolean answersSentinel,
-			List<Runnable> stubs) {
-
-		ArefScratch(int idxSlot, int headerSlot, int dataSlot, boolean answersSentinel) {
-			this(idxSlot, headerSlot, dataSlot, answersSentinel, new java.util.ArrayList<>());
-		}
-
+	private record ArefScratch(int idxSlot, int headerSlot, int dataSlot) {
 	}
 
 	/** The raw {@code long} slot a resolved aref index reads back from. */
@@ -4539,8 +4574,7 @@ final class JvmIntFusionCompiler {
 	 * method's arguments and what the prologue drew.
 	 */
 	private static void emitBailAndFallback(Pending pending, JvmLispCompiler.Ctx ctx, MethodCode.Label bails,
-			MethodCode.Label tryStart, MethodCode.Label tryEnd, String className, @Nullable MethodRefEntry outlined,
-			int twinStorageBase) {
+			MethodCode.Label tryStart, MethodCode.Label tryEnd, String className, @Nullable MethodRefEntry outlined) {
 		if (!throwsArithmetic(pending)) {
 			ctx.body.labelBinding(bails);
 		}
@@ -4581,13 +4615,6 @@ final class JvmIntFusionCompiler {
 				if (l.limitExpr != null) {
 					ctx.body.iload(l.flagSlot).aload(l.boxSlot);
 				}
-			}
-		}
-		if (twinStorageBase >= 0) {
-			// The twin is the fast path again and takes the storages as this method
-			// holds them; the fallback takes none.
-			for (int i = 0; i < storagesOf(pending.leaves()).size(); i++) {
-				ctx.body.aload(twinStorageBase + 2 * i).aload(twinStorageBase + 2 * i + 1);
 			}
 		}
 		ctx.body.invokestatic(outlined);
@@ -4714,46 +4741,26 @@ final class JvmIntFusionCompiler {
 			default -> {
 				// The packed shape inline where no other thread stores into it, any
 				// other shape and every one where one can through _fxPut. Long.MIN_VALUE
-				// is the packed shape's sentinel, which _fxPut declines: it bails, and
-				// in the twin the integer's store into the packed shape is _rmSet's,
-				// which puts it in the list as well, past the fast path's return (it
-				// ends the method). Where threads run it bails there too.
+				// is the packed shape's nil where the list holds more than its header,
+				// whose store _fxPut declines: it bails, and the fallback's _rmSet puts
+				// the integer in the list as well. An array declared to hold that
+				// integer takes the packed shape only of a list holding nothing but its
+				// header (_fxWords), whose word it is.
 				MethodCode.Label stored = ctx.body.newLabel();
 				boolean inline = !ctx.threadScopedSpecials;
-				boolean integer = inline && scratch.answersSentinel() && holdsSentinelInteger(target.pin);
-				if (!integer) {
-					ctx.body.lload(value);
-					JvmEmitHelper.emitRawLong(JvmArrayRuntimeBuilder.NIL_SENTINEL, ctx);
-					ctx.body.lcmp().ifeq(bails);
+				boolean words = takesWords(target.pin, ctx);
+				if (!words) {
+					emitNilBail(value, ctx, bails);
 				}
 				if (inline) {
 					MethodCode.Label boxed = ctx.body.newLabel();
 					int data = target.storage != null ? target.storageParam : scratch.dataSlot();
 					if (target.storage == null) {
-						ctx.body.aload(target.arrParam).invokestatic(longsRef(ctx, state)).astore(data);
+						ctx.body.aload(target.arrParam);
+						ctx.body.invokestatic(words ? wordsRef(ctx, state) : longsRef(ctx, state)).astore(data);
 					}
 					ctx.body.aload(data).ifnull(boxed);
 					emitBound(idxSlot, data, 0, ctx, bails);
-					if (integer) {
-						MethodCode.Label sentinel = ctx.body.newLabel();
-						ctx.body.lload(value);
-						JvmEmitHelper.emitRawLong(JvmArrayRuntimeBuilder.NIL_SENTINEL, ctx);
-						ctx.body.lcmp().ifeq(sentinel);
-						boolean effect = pending.cmpMask() == STORE_EFFECT;
-						scratch.stubs().add(() -> {
-							ctx.body.labelBinding(sentinel);
-							ctx.body.aload(target.arrParam).iload(idxSlot).iconst_1().iadd().lload(value);
-							JvmEmitHelper.boxLong(ctx);
-							ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, state.className,
-									JvmArrayRuntimeBuilder.RM_SET, JvmArrayRuntimeBuilder.RM_SET_DESC));
-							if (effect) {
-								ctx.body.pop().return_();
-							}
-							else {
-								ctx.body.areturn();
-							}
-						});
-					}
 					ctx.body.aload(data).iload(idxSlot).lload(value).lastore().goto_(stored);
 					ctx.body.labelBinding(boxed);
 				}

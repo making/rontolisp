@@ -114,8 +114,8 @@ programs: 159,287 fused sites, 4,737 with an application pending before an obser
   general array's length-6 header over a flat `long[]` (elements from slot 0,
   `.kb/adjustable-arrays.md`). Discriminator: `instanceof ArrayList`, `size() != 0`,
   `get(0) instanceof Object[]`, `length == 6` -- **4 is a character vector, 5 a displacement, 3
-  the boxed general array** -- and dims of length 1 (the packed shape holds every rank). The nil
-  sentinel (`Long.MIN_VALUE`), an out-of-range index (incl. a long past int range: no truncation
+  the boxed general array** -- and dims of length 1 (the packed shape holds every rank).
+  `Long.MIN_VALUE` (nil's word, or the integer), an out-of-range index (incl. a long past int range: no truncation
   may turn it into a read), another rank and every other shape bail into the fallback: the
   ordinary rank-1 aref with its rank and subscript checks (`JvmArrayCompiler.emitArefArrayCheck`),
   not the read helper alone (which reads rank-2 storage as rank 1). The rank guard is one
@@ -212,8 +212,8 @@ other array form ([java-frontend.md](java-frontend.md), "Numbers").
 - **The pin** (`arrayPinOfExpr`): a variable whose declaration is its binding's own
   (`Ctx.declaredArrays`, `declaredLong`'s rule) or a `(the spec form)`. No packed float kind,
   and no packed integer kind without `Ctx.usesIntArray`.
-- **Reads** (`emitPinnedRead`): the arm alone; nil, an index out of range and the sentinel bail
-  as unpinned. A pinned `(the <integer range> (aref a i))` is the leaf, so the order plan no
+- **Reads** (`emitPinnedRead`): the arm alone; nil, an index out of range and `Long.MIN_VALUE`
+  (but where the array holds no nil, below) bail as unpinned. A pinned `(the <integer range> (aref a i))` is the leaf, so the order plan no
   longer makes the tree's other reads opaque.
 - **Stores** (`tryCompileStore`): a rank-1 `%aset` of a pinned array is a fused method rooted at
   the store -- index and value raw, the arm's checks, one write, `V` in statement position
@@ -235,31 +235,45 @@ other array form ([java-frontend.md](java-frontend.md), "Numbers").
   C2 424-653 -> 223-241; SHA3-256 Graal 102-208 -> 40-73, C2 172-202 -> 83-124; the others within
   noise. Classes shrink: the `java-spec.yaml` corpus 8,258,946 -> 8,230,665 B, the SHA-512
   program 310,720 -> 297,337.
-- **The sentinel integer: the twin `_fxs$N` (2026-11-27).** `Long.MIN_VALUE` held packed
-  ([adjustable-arrays.md](adjustable-arrays.md)) is SHA-512's padding word of a message a
-  multiple of 8 bytes long; a read of it bailed the whole tree into the fallback, which wraps
-  each `long` through the 2^64 - 1 bignum (64-byte messages: ~45% of JFR samples in `BigInteger`,
-  and the store of the padding word bailed too). **Invariant: the fused method is unchanged --
-  its sentinel read and store bail -- and where a pin declares a general array whose least
-  element is `Long.MIN_VALUE` (`holdsSentinelInteger`: `(signed-byte 64)`, the Java front end's
-  `long[]`), its bail calls the twin `_fxs$N` (`answersSentinel`): the same fast path, no double
-  path, whose read asks the list's own slot inline (a `Long` equal to the integer, else bail:
-  nil, no slot, a racing box, `_fxElt`'s answer) and whose store of the integer is `_rmSet`'s,
-  ending the method; its bail runs the fallback.** No twin for a tree with a draw (the twin
-  would draw again), an unpinned read, a `simple-vector` or a narrower element type, which bail
-  as before: a program declaring no such array is byte-identical (the ten `bench-report`
-  programs). The method key carries `+` for such a pin.
-  - Why a twin, measured (Xeon E5-2697A v4, Oracle GraalVM 25.0.5.1, a digest reused for 20,000
-    messages / a fresh one over 4 MiB in 64 KiB pieces, median of rounds 6-11 of a launch, ms).
-    The question in the fused method itself, inline (56 bytes a read): Graal 64-byte 136-205 ->
-    50-60, 63-byte 69-70 -> 52-56, 4 MiB 82-84 -> 56-70, but C2 4 MiB 74-94 -> 99-117: the
-    round went 298 -> 358 bytecodes, past `FreqInlineSize` (325, "hot method too big"). As a
-    helper's call (11 bytes): Graal 63-byte 68-69 -> 74-77 though never taken, 4 MiB no gain.
-    The twin: Graal 64-byte 106-170 -> 59-61, 63-byte 60-62 -> 57-68, 4 MiB 72-85 -> 72-79; C2
-    64-byte 203-282 -> 83-95, 63-byte 82-92 -> 82-95, 4 MiB 73-111 -> 81-115; SHA3-256 4 MiB
-    within noise on both. 64-byte messages now cost what 63-byte ones do.
-  - Cost: classes. SHA-512's program 77,231 -> 83,909 B (23 twins, 4,770 bytecodes), the five
-    digests' 192,089 -> 206,313.
+- **The integer `Long.MIN_VALUE`: an array that holds no nil (2026-11-28).** It is SHA-512's
+  padding word of a message a multiple of 8 bytes long and nil's word in a packed array made of
+  nil ([adjustable-arrays.md](adjustable-arrays.md), "Representation"). **Invariant: a read or
+  store of an array a pin declares with `Long.MIN_VALUE` its least element
+  (`holdsSentinelInteger`: `(signed-byte 64)`, the Java front end's `long[]`) takes the packed
+  shape only of a list holding nothing but its header -- an array made of integers, which holds
+  no nil (`_fxWords`; a resolved storage asked again through `_fxFreshWords`, "Storage resolved
+  once") -- and reads and writes its words as they are, asking nothing of one; any other shape
+  takes `_fxElt` / `_fxPut`, which bail on that integer as every other read and store of it does
+  (an unpinned read, a `simple-vector`, a narrower element type), and the fallback answers it.**
+  Where threads run (`takesWords`) every list is born full, none says it holds no nil, and such
+  an access is any other pin's. The method key carries `+` for such a pin. What a Java `long[]`
+  is made of: `new long[n]` is `(make-array n :initial-element 0)`, an initializer a `vector` of
+  integers, `clone()` a `copy-seq` whose whole copy leaves no nil.
+  - Trap: a per-word question on the rare path, `v == MIN && list.size() != 1 -> bail`, left C2
+    at 70-73 ms on 4 MiB against 49 on 4 MiB + 1 (single launches). The first such read
+    deoptimizes (`unstable_if`), and the recompile compiles the bail's `_fxb$N` call into the
+    loop (`-XX:+LogCompilation`: `_fxb$68`, `_fxb$69`, `_fxb$70`, `_fxb$79` "too big" in
+    `block`'s final compile; none with the size test dropped, which ran at 47-50), so the loop
+    asks its storage's question every round again -- most likely because the profiling after
+    the deoptimization never ran the rare path, leaving its branch to the bail without a count.
+    A test C2 folds (a null test of a storage already tested) costs nothing. The bail of the
+    twin `_fxs$N` this replaces compiled as a call the same way: C2 68-72 on 4 MiB.
+    SHA-512's round is 303 bytecodes, under `FreqInlineSize` (325); the twin's predecessor, the
+    list's slot asked inline (56 bytes a read), put it at 358 and C2 stopped inlining it.
+  - Measured (Xeon E5-2697A v4, Oracle GraalVM 25.0.5.1, C2 by `-XX:-UseJVMCICompiler`; median
+    of rounds 6-11 of a launch, alternated pairs at load 3-5, both arms built from `e42000ee9`;
+    ms). SHA-512 of 4 MiB in 64 KiB pieces, a fresh digest each round (five pairs): C2 68-72 ->
+    44-46.5, Graal 51.5-54 -> 44-44.5; of 4 MiB plus one byte, which never holds the integer: C2
+    49-52 -> 43.5-46, Graal 42.5-45 -> 42-44, faster than the twin's ceiling since no read asks
+    anything. A digest reused for 20,000 messages (three pairs): 63-byte C2 58-62.5 -> 56-60,
+    Graal 45-52 -> 43-44.5; 64-byte C2 69.5-72.5 -> 59.5-60, Graal 45.5-48 -> 41.5-52 (one launch
+    still compiling at round 9). The five digests in one JVM (eight pairs under C2, three under
+    Graal): SHA-512 C2 63-68.5 -> 44-49, Graal 53-54 -> 42.5-43; MD5, SHA-1, SHA-256 and SHA3-256
+    within noise. A launch's second round: C2 118-157 -> 47-57 (no recompile after the padding
+    word). `bench-report` sieve (fifteen runs a side) and sort (five): within noise.
+  - Classes: SHA-512's program 151,596 -> 145,119 B, the reused digest's 205,440 -> 198,946, the
+    five digests' 322,839 -> 308,366; `bench-report`: the six programs holding no array
+    byte-identical, matmul +113, sieve +121, sort +507, string +21 (the runtime's readers).
 - **A declared variable's storage is resolved where it is bound**: "Storage resolved once".
 - **What C2 leaves**: "The fallback is a method of its own", "What C2 still leaves".
 
@@ -271,7 +285,10 @@ header (`_fxFresh`). Invariant: that question alone decides. A packed header's d
 `long[]` are written only where it is made and a header a list dropped is never put back
 ([adjustable-arrays.md](adjustable-arrays.md), "Representation"), so the same header means
 the same storage; any other answer -- the array widened, written back from Java, the pair
-another array's -- resolves there (`_fxLongs`), which is what every access did before.**
+another array's -- resolves there (`_fxLongs`), which is what every access did before.** A
+storage of an array declared to hold `Long.MIN_VALUE` is asked through `_fxFreshWords`: the
+same question and whether the list holds nothing but the header, else `_fxWords` ("Declared
+arrays"); a list holding only its header never grows while it holds it.
 
 - **Where** (`bindArrayStorage`): a defun's or lambda's declared parameters, behind the entry
   label (a self tail call and a tail group's jump resolve the new arguments), and a `let`'s
@@ -281,8 +298,8 @@ another array's -- resolves there (`_fxLongs`), which is what every access did b
   access, a packed vector (its arm is one `instanceof`), a store where threads run
   (`_fxPut`) and a `JvmBodyOutliner` continuation take none.
 - **The method**: after its leaves' parameters, `[J` and `Object` per variable; leaves naming
-  one variable share them and one question, the key carrying each leaf's ordinal. The twin
-  takes them, the fallback does not.
+  one variable share them and one question, the key carrying each leaf's ordinal. The
+  fallback takes none.
 - **Trap: leaves sharing a pair are not one array by construction.** A subscript may assign
   the variable between two reads of it: the method bails unless their arrays are identical
   (`if_acmpne`); without the guard `twice` of the fixture answered 22 for 31.
@@ -314,7 +331,8 @@ another array's -- resolves there (`_fxLongs`), which is what every access did b
 - **The ceiling** (the baseline's class rewritten to hand the `long[]` over with no question,
   which is unsound): C2 56-61, Graal 46-49 on 4 MiB. The question is free where no bail has
   compiled as a call -- the JIT lifts it out of the loop -- and five loads a call where one
-  has (SHA-512's padding word): C2's 72-74 against 52-54.
+  has (SHA-512's padding word): C2's 72-74 against 52-54, until such a read stopped bailing
+  ("Declared arrays", 2026-11-28: C2 44-46.5).
 - **Cost**: classes. SHA-512's program 83,909 -> 85,505 B, the five digests' 207,241 ->
   208,966, sieve 29,011 -> 29,493; a program declaring no general array is byte-identical
   (eight of the ten `bench-report` programs).
@@ -400,13 +418,15 @@ the handler too: `wide` and its siblings bail into `_fxb$N` from every kind of f
 `.aDeclaredIntegerLeafIsCastAndAMethodWithNothingElseToBailOnHasNoFallback` (exact locals too:
 `DeclaredIntegerProgram`'s `rho` calls no `_fx$` method and no `_ubRead`, `lanes`' first fused
 method answers `J`; declared arrays: `sched` calls its stores' `V` methods and one comparison,
-nothing else but its storage's resolution, each method asking `_fxFresh` once; the fixture's
+nothing else but its storage's resolution, each method asking `_fxFreshWords` once; the fixture's
 `walk` reads and stores an array a callee widens under it, `swap` exchanges two, `twice`
 assigns between two reads; the program on both wasm backends in
 `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`),
-`.fusedArefLeavesReadTheGeneralArraysPackedShapeAndBailForEveryOther` (the twin too: its
-reads and stores of the integer, and none for an unpinned or `simple-vector` read; a resolved
-storage over every other shape and value: `h-sum`),
+`.fusedArefLeavesReadTheGeneralArraysPackedShapeAndBailForEveryOther` (an array declared
+`(signed-byte 64)` read and stored through `_fxWords` -- `_fxFreshWords` where its storage is
+resolved -- of one that holds no nil and through `_fxElt` / `_fxPut` of one made of nil, with no
+twin; an unpinned or `simple-vector` read bailing on the integer; a resolved storage over every
+other shape and value: `h-sum`),
 `.anArithmeticArefIndexIsComputedInsideTheFusedTree` (one `_fx$` call and no probe per site),
 `.compileAndRunArefChecksItsArraysRankAndItsSubscriptsType` (`ArefRankAndSubscriptChecksFixture`,
 both levels),
@@ -421,8 +441,6 @@ of the `_gr$` field too), `.theSizeLevelChangesNothingWithoutASpeedForSizeTrade`
 declared array's reports: `ArefRankAndSubscriptChecksFixture.ORDER_SOURCE`'s last rows.
 
 ## Unfinished
-- A Java `long[]` reads `Long.MIN_VALUE` through a bail, which compiles as a call in its loop
-  for good: `.todo/n05-jvm-a-java-long-array-reads-long-min-value-through-a-bail.md`.
 - SHA-512's eight-byte load stays a call under C2:
   `.todo/n06-jvm-the-eight-byte-load-is-a-fused-method-past-freqinlinesize.md`.
 - An array a field or a `(the spec form)` names resolves no storage: only a variable does.

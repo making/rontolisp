@@ -32,8 +32,9 @@ import am.ik.jvm.MethodCode;
  * 1)} in UTF-16 units; a vector is a {@code java.util.ArrayList} whose slot 0 is its
  * header {@code Object[]{dims, fillPointer, adjustable}} with the elements boxed behind
  * it, or -- a header of length 6 -- unboxed in the {@code long[]} of its last slot,
- * {@code Long.MIN_VALUE} standing for nil ({@link JvmArrayRuntimeBuilder}). A view, a
- * character vector and any other rank decline.
+ * {@code Long.MIN_VALUE} the integer itself where the list holds nothing but the header
+ * and nil's word otherwise ({@link JvmArrayRuntimeBuilder}). A view, a character vector
+ * and any other rank decline.
  *
  * <p>
  * A needle is searched for as UTF-16 units ({@code String.indexOf} for its first unit,
@@ -807,11 +808,16 @@ final class JvmBulkRuntimeBuilder {
 		a.aload(4).arraylength().loadConstant(6).if_icmpne(boxedKeys);
 		a.aload(4).loadConstant(5).aaload().checkcast(this.longArrayClass).astore(25);
 		{
+			// Long.MIN_VALUE is the integer where the keys' list holds nothing but its
+			// header; elsewhere it may be nil, and the sort declines
 			MethodCode.Label loop = a.newLabel();
+			MethodCode.Label integer = a.newLabel();
 			a.labelBinding(loop);
 			a.iload(11).iload(7).if_icmpge(read);
 			a.aload(25).iload(11).laload().lstore(12);
-			a.lload(12).ldc(this.nilSentinel).lcmp().ifeq(nil);
+			a.lload(12).ldc(this.nilSentinel).lcmp().ifne(integer);
+			a.aload(8).invokevirtual(this.listSize).loadConstant(1).if_icmpne(nil);
+			a.labelBinding(integer);
 			a.aload(9).iload(11).lload(12).ldc(signBit).lxor().lload(14).lxor().lastore();
 			a.iinc(11, 1);
 			a.goto_(loop);
@@ -987,7 +993,7 @@ final class JvmBulkRuntimeBuilder {
 			a.goto_(put);
 			a.labelBinding(isNil);
 			a.aload(16).iload(11).iaload().loadConstant(1).iadd().istore(39);
-			JvmArrayRuntimeBuilder.emitSentinelElement(a, this.listClass, this.listGet, this.listSize, 37, 39);
+			JvmArrayRuntimeBuilder.emitSentinelElement(a, this.cp, 37, 39);
 			a.labelBinding(put);
 			a.invokevirtual(this.listSet).pop();
 			a.iinc(11, 1);
@@ -1011,6 +1017,61 @@ final class JvmBulkRuntimeBuilder {
 		return a;
 	}
 
+	// The packed-to-packed copy's question where no other thread runs Lisp: whether
+	// each word Long.MIN_VALUE of src's range means in dst what it means in src
+	// (JvmArrayRuntimeBuilder.emitSentinelElement) -- the integer where neither list
+	// holds more than its header; nil where each holds its first slot alone, nil -- or
+	// the range holds none. Falls through to the copy, or branches to nil. A copy over
+	// the whole of dst holding no nil copies and leaves dst's list holding nothing but
+	// its header, so dst holds no nil either (a fresh vector a subseq fills), then
+	// branches to done.
+	private void emitWordMeanings(MethodCode a, MethodCode.Label nil, MethodCode.Label done) {
+		MethodCode.Label copy = a.newLabel();
+		MethodCode.Label slots = a.newLabel();
+		MethodCode.Label scan = a.newLabel();
+		MethodCode.Label scanned = a.newLabel();
+		MethodCode.Label whole = a.newLabel();
+		a.aload(8).invokevirtual(this.listSize).istore(17);
+		a.aload(7).invokevirtual(this.listSize).istore(18);
+		a.iload(17).loadConstant(1).if_icmpne(slots);
+		a.iload(18).loadConstant(1).if_icmpeq(copy);
+		emitWholeTest(a, scan, whole);
+		a.labelBinding(slots);
+		a.iload(17).loadConstant(2).if_icmpne(scan);
+		a.iload(18).loadConstant(2).if_icmpne(scan);
+		a.aload(8).loadConstant(1).invokevirtual(this.listGet).ifnonnull(scan);
+		a.aload(7).loadConstant(1).invokevirtual(this.listGet).ifnull(copy);
+		a.labelBinding(scan);
+		a.iload(10).istore(12);
+		a.iload(10).iload(11).iadd().istore(19);
+		MethodCode.Label loop = a.newLabel();
+		a.labelBinding(loop);
+		a.iload(12).iload(19).if_icmpge(scanned);
+		a.aload(13).iload(12).laload().ldc(this.nilSentinel).lcmp().ifeq(nil);
+		a.iinc(12, 1);
+		a.goto_(loop);
+		a.labelBinding(scanned);
+		emitWholeTest(a, copy, whole);
+		a.labelBinding(whole);
+		a.aload(13).iload(10).aload(5).loadConstant(5).aaload().iload(9).iload(11).invokestatic(this.arraycopy);
+		MethodCode.Label shrink = a.newLabel();
+		a.labelBinding(shrink);
+		a.aload(7).invokevirtual(this.listSize).loadConstant(1).if_icmple(done);
+		a.aload(7).aload(7).invokevirtual(this.listSize).loadConstant(1).isub();
+		a.invokevirtual(this.cp.methodRef(this.listClass, "remove", "(I)" + OBJECT)).pop();
+		a.goto_(shrink);
+		a.labelBinding(copy);
+	}
+
+	// Branches to whole where the copy covers dst from its first element to its last,
+	// else to partial.
+	private void emitWholeTest(MethodCode a, MethodCode.Label partial, MethodCode.Label whole) {
+		a.iload(9).ifne(partial);
+		a.iload(11).aload(5).loadConstant(5).aaload().checkcast(this.longArrayClass).arraylength();
+		a.if_icmpne(partial);
+		a.goto_(whole);
+	}
+
 	// _bulkCopy(dst, src, start1, start2, n): "T" once the n elements of src from
 	// start2 are those of dst from start1; null, nothing copied, unless the two are
 	// distinct vectors with storage of their own, dst a plain one of boxed elements
@@ -1019,7 +1080,8 @@ final class JvmBulkRuntimeBuilder {
 	private MethodCode buildCopy() {
 		// Slots: 0..4 = the arguments, 5 = dst's header, 6 = src's, 7 = dst's list,
 		// 8 = src's, 9 = start1, 10 = start2, 11 = n, 12 = i, 13 = src's long[],
-		// 14-15 = an unboxed element, 16 = its slot in src's list.
+		// 14-15 = an unboxed element, 16 = its slot in src's list, 17 = src's list's
+		// size, 18 = dst's, 19 = the end of src's range.
 		MethodCode a = new MethodCode();
 		MethodCode.Label nil = a.newLabel();
 		MethodCode.Label boxedDst = a.newLabel();
@@ -1038,18 +1100,15 @@ final class JvmBulkRuntimeBuilder {
 		a.aload(0).checkcast(this.listClass).astore(7);
 		a.aload(1).checkcast(this.listClass).astore(8);
 		a.aload(5).arraylength().loadConstant(6).if_icmpne(boxedDst);
-		// both unboxed: one copy of the longs, nil's stand-in among them, where no list
-		// holds the integer a sentinel stands for (emitSentinelElement), which the copy
-		// would lose or a stale one replace
+		// both unboxed: one copy of the longs
 		a.aload(6).arraylength().loadConstant(6).if_icmpne(nil);
-		if (!this.concurrent) {
-			a.aload(7).invokevirtual(this.listSize).loadConstant(1).if_icmpne(nil);
-			a.aload(8).invokevirtual(this.listSize).loadConstant(1).if_icmpne(nil);
-		}
 		a.aload(6).loadConstant(5).aaload().checkcast(this.longArrayClass).astore(13);
 		a.iload(10).i2l().iload(11).i2l().ladd().aload(13).arraylength().i2l().lcmp().ifgt(nil);
 		a.iload(9).i2l().iload(11).i2l().ladd();
 		a.aload(5).loadConstant(5).aaload().checkcast(this.longArrayClass).arraylength().i2l().lcmp().ifgt(nil);
+		if (!this.concurrent) {
+			emitWordMeanings(a, nil, done);
+		}
 		a.aload(13).iload(10).aload(5).loadConstant(5).aaload().iload(9).iload(11).invokestatic(this.arraycopy);
 		if (this.concurrent) {
 			// where another thread can store into dst, its list holds the elements boxed
@@ -1088,7 +1147,7 @@ final class JvmBulkRuntimeBuilder {
 			a.goto_(put);
 			a.labelBinding(isNil);
 			a.iload(10).iload(12).iadd().loadConstant(1).iadd().istore(16);
-			JvmArrayRuntimeBuilder.emitSentinelElement(a, this.listClass, this.listGet, this.listSize, 8, 16);
+			JvmArrayRuntimeBuilder.emitSentinelElement(a, this.cp, 8, 16);
 			a.labelBinding(put);
 			a.invokevirtual(this.listSet).pop();
 			a.iinc(12, 1);

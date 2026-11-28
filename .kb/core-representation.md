@@ -21,7 +21,8 @@ Encoding and pipeline invariants shared by the interpreter and both compilers.
   on the JVM").
 - General arrays on the JVM start PACKED: plain `(make-array n)` (no fill pointer /
   adjustability / displacement, initial element nil or integer) is an `ArrayList` holding a
-  length-6 header whose last slot is a flat `long[]`, `Long.MIN_VALUE` the nil sentinel; the
+  length-6 header whose last slot is a flat `long[]`, `Long.MIN_VALUE` nil's word in one made
+  of nil and the integer itself in one made of integers; the
   first non-packable store widens in place (`_rmGet`/`_rmSet`, `_arrayWiden`;
   [adjustable-arrays.md](adjustable-arrays.md)). Where another thread can run the program's
   Lisp the list holds the elements boxed as well, every store keeps both, and widening is the

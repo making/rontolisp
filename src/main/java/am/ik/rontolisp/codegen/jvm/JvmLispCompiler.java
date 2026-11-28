@@ -5005,8 +5005,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The fusion helpers, built HERE (before assembly) because their bodies mint
 		// constant-pool entries: _ubRead whenever a raw local exists, _fxAsh whenever a
 		// fused fast path shifts, _fxLongs, _fxElt and _fxPut whenever a pinned access
-		// takes a general array, _fxHeader, _fxStorage and _fxFresh whenever a scope
-		// resolves one's storage.
+		// takes a general array (_fxWords where it is declared to hold Long.MIN_VALUE),
+		// _fxHeader, _fxStorage and _fxFresh (_fxFreshWords) whenever a scope resolves
+		// one's storage.
 		final List<JvmNumericRuntimeBuilder.NumericMethod> fusedHelperMethods = new ArrayList<>();
 		if (fusedState.usesUbRead) {
 			fusedHelperMethods.add(JvmIntFusionCompiler.buildUbRead(cp, longValueOf));
@@ -5023,6 +5024,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		if (fusedState.usesFresh) {
 			fusedHelperMethods.add(JvmIntFusionCompiler.buildFresh(cp, thisClass));
+		}
+		if (fusedState.usesWords) {
+			fusedHelperMethods.add(JvmIntFusionCompiler.buildWords(cp));
+		}
+		if (fusedState.usesFreshWords) {
+			fusedHelperMethods.add(JvmIntFusionCompiler.buildFreshWords(cp, thisClass));
 		}
 		if (fusedState.usesElement) {
 			fusedHelperMethods.add(JvmIntFusionCompiler.buildElement(cp));

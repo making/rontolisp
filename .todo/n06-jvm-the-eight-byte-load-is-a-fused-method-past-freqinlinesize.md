@@ -11,6 +11,11 @@ rounds 6-11, four launches, ms) with `-XX:FreqInlineSize=1000 -XX:InlineSmallCod
 SHA-512 of 4 MiB plus one byte 47-53 -> 47-48, of 4 MiB 70-72 -> 62-66. Graal's inlining of
 it was not measured.
 
+Re-taken 2026-11-28, once a declared `long[]` holding `Long.MIN_VALUE` stopped bailing
+(`.kb/jvm-int-fusion.md`, "Declared arrays"; same flags, three launches, load 3-4): 4 MiB plus
+one byte 41-47 -> 43-44, 4 MiB 41-45 -> 38-43. What is left is a few milliseconds at most;
+re-take it before building anything.
+
 - Each of the eight reads computes and checks its own subscript (`j + k` wrapped to 32 bits,
   narrowed, compared back) and casts the vector again. Price one cast for the leaves naming
   one variable (as a general array's storage is one pair) and the subscripts `j .. j + 7`

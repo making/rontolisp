@@ -13130,43 +13130,57 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compilePackedGeneralArrayNilAndSentinelInteger() throws Exception {
-		// A fresh element reads nil (the packed sentinel), an explicit nil store
-		// reads back nil, and the sentinel integer itself (most-negative long) is held
-		// by the list at its slot, the array packed: every reader of the packed shape
-		// tells it from nil -- the copies the bulk runtime makes or declines, a sort's
-		// elements, a widening that comes later, a view and a rank-2 array -- and a
-		// later store over it is the integer stored (.kb/adjustable-arrays.md).
-		assertThat(compileAndRun("""
-				(defparameter *a* (make-array 3 :initial-element 1))
-				(setf (aref *a* 0) nil)
-				(setf (aref *a* 1) -9223372036854775808)
-				(print (list (aref *a* 0) (aref *a* 1) (aref *a* 2) (array-element-type *a*)))
-				(defparameter *p* (make-array 4))
-				(setf (aref *p* 1) -9223372036854775808)
-				(setf (aref *p* 2) 5)
-				(print (list *p* (copy-seq *p*) (subseq *p* 1 3) (reverse *p*) (position -9223372036854775808 *p*)))
-				(print (list (let ((q (make-array 4 :initial-element 0))) (replace q *p*))
-				             (let ((q (vector 9 9 9 9))) (replace q *p*))
-				             (sort (vector 3 1 -9223372036854775808) #'<)
-				             (let ((k (vector 2 1)) (e (make-array 2 :initial-element 0))
-				                   (out (make-array 2 :adjustable t :fill-pointer 2)))
-				               (setf (aref e 0) -9223372036854775808)
-				               (%sort-by-keys k e out nil)
-				               out)))
-				(setf (aref *p* 1) 7)
-				(setf (aref *p* 3) -9223372036854775808)
-				(setf (aref *p* 0) 'x)
-				(defparameter *m* (make-array '(2 2) :initial-element 0))
-				(setf (aref *m* 1 1) -9223372036854775808)
-				(defparameter *v* (make-array 2 :displaced-to *m* :displaced-index-offset 2))
-				(setf (aref *v* 0) -9223372036854775808)
-				(print (list *p* *m* (aref *v* 1) (row-major-aref *m* 2)))
-				""")).isEqualTo(
+		// Long.MIN_VALUE is nil's word in a packed array made of nil (*p*), whose list
+		// holds the integer at its slot where one is stored; in one made of integers
+		// (*q*, *m*, the vectors), which holds no nil, it is the integer itself. Every
+		// reader of the packed shape tells the two apart -- the copies the bulk runtime
+		// makes or declines (between the two kinds, over the whole of a vector made of
+		// nil, or over part of it), a sort's keys and elements, a widening that comes
+		// later, a view and a rank-2 array -- and a later store over it is the integer
+		// stored (.kb/adjustable-arrays.md).
+		assertThat(compileAndRun(
 				"""
-						(NIL -9223372036854775808 1 T)
-						(#(NIL -9223372036854775808 5 NIL) #(NIL -9223372036854775808 5 NIL) #(-9223372036854775808 5) #(NIL 5 -9223372036854775808 NIL) 1)
-						(#(NIL -9223372036854775808 5 NIL) #(NIL -9223372036854775808 5 NIL) #(-9223372036854775808 1 3) #(0 -9223372036854775808))
-						(#(X 7 5 -9223372036854775808) #2A((0 0) (-9223372036854775808 -9223372036854775808)) -9223372036854775808 -9223372036854775808)""");
+						(defparameter *a* (make-array 3 :initial-element 1))
+						(setf (aref *a* 0) nil)
+						(setf (aref *a* 1) -9223372036854775808)
+						(print (list (aref *a* 0) (aref *a* 1) (aref *a* 2) (array-element-type *a*)))
+						(defparameter *p* (make-array 4))
+						(setf (aref *p* 1) -9223372036854775808)
+						(setf (aref *p* 2) 5)
+						(defparameter *q* (make-array 4 :initial-element 0))
+						(setf (aref *q* 1) -9223372036854775808)
+						(setf (aref *q* 2) 5)
+						(print (list *p* (copy-seq *p*) (subseq *p* 1 3) (reverse *p*) (position -9223372036854775808 *p*)))
+						(print (list *q* (copy-seq *q*) (subseq *q* 1 3) (reverse *q*) (position -9223372036854775808 *q*)))
+						(print (list (let ((q (make-array 4 :initial-element 0))) (replace q *p*))
+						             (let ((q (vector 9 9 9 9))) (replace q *p*))
+						             (let ((r (make-array 6))) (replace r *q* :start1 1))
+						             (let ((r (make-array 4))) (replace r *q* :start1 2 :start2 2))
+						             (let ((r (make-array 4))) (replace r *q*) (setf (aref r 3) -9223372036854775808) r)
+						             (let ((r (make-array 3))) (replace r (make-array 3)) (setf (aref r 1) -9223372036854775808) r)
+						             (sort (vector 3 1 -9223372036854775808) #'<)
+						             (let ((k (vector 2 1)) (e (make-array 2 :initial-element 0))
+						                   (out (make-array 2 :adjustable t :fill-pointer 2)))
+						               (setf (aref e 0) -9223372036854775808)
+						               (%sort-by-keys k e out nil)
+						               out)))
+						(setf (aref *p* 1) 7)
+						(setf (aref *p* 3) -9223372036854775808)
+						(setf (aref *p* 0) 'x)
+						(setf (aref *q* 0) 'y)
+						(defparameter *m* (make-array '(2 2) :initial-element 0))
+						(setf (aref *m* 1 1) -9223372036854775808)
+						(defparameter *v* (make-array 2 :displaced-to *m* :displaced-index-offset 2))
+						(setf (aref *v* 0) -9223372036854775808)
+						(print (list *p* *q* *m* (aref *v* 1) (row-major-aref *m* 2)))
+						"""))
+			.isEqualTo(
+					"""
+							(NIL -9223372036854775808 1 T)
+							(#(NIL -9223372036854775808 5 NIL) #(NIL -9223372036854775808 5 NIL) #(-9223372036854775808 5) #(NIL 5 -9223372036854775808 NIL) 1)
+							(#(0 -9223372036854775808 5 0) #(0 -9223372036854775808 5 0) #(-9223372036854775808 5) #(0 5 -9223372036854775808 0) 1)
+							(#(NIL -9223372036854775808 5 NIL) #(NIL -9223372036854775808 5 NIL) #(NIL 0 -9223372036854775808 5 0 NIL) #(NIL NIL 5 0) #(0 -9223372036854775808 5 -9223372036854775808) #(NIL -9223372036854775808 NIL) #(-9223372036854775808 1 3) #(0 -9223372036854775808))
+							(#(X 7 5 -9223372036854775808) #(Y -9223372036854775808 5 0) #2A((0 0) (-9223372036854775808 -9223372036854775808)) -9223372036854775808 -9223372036854775808)""");
 	}
 
 	@Test
@@ -17986,18 +18000,19 @@ class JvmLispCompilerTest {
 		// .kb/jvm-int-fusion.md, "The fallback is a method of its own": wide's fused
 		// method calls the method holding its fifteen generic operations and none of
 		// them itself, under the handler its checked operations need; wide-store's
-		// stores of wrapped operations into (signed-byte 64) words call their twin
-		// instead (which calls the fallback), and have a handler only where the
-		// subscript is a checked sum; mod32+'s two operations stay in its fused method.
+		// stores of wrapped operations into (signed-byte 64) words call theirs too,
+		// taking the packed shape only of an array that holds no nil (_fxWords), and
+		// have a handler only where the subscript is a checked sum; mod32+'s two
+		// operations stay in its fused method.
 		assertThat(fusedMethodsOf(fast, "WIDE")).singleElement().satisfies(wide -> {
 			assertThat(wide.calls()).filteredOn(name -> name.startsWith("_fxb$")).hasSize(1);
 			assertThat(wide.calls()).noneMatch(name -> name.startsWith("_add") || name.startsWith("_mul"));
 			assertThat(wide.handlers()).isOne();
 		});
-		assertThat(fusedMethodsOf(fast, "WIDE-STORE")).hasSize(2)
-			.allSatisfy(store -> assertThat(store.calls()).filteredOn(name -> name.startsWith("_fxs$")).hasSize(1))
-			.extracting(FusedMethod::handlers)
-			.containsExactly(0, 1);
+		assertThat(fusedMethodsOf(fast, "WIDE-STORE")).hasSize(2).allSatisfy(store -> {
+			assertThat(store.calls()).filteredOn(name -> name.startsWith("_fxb$")).hasSize(1);
+			assertThat(store.calls()).contains("_fxWords");
+		}).extracting(FusedMethod::handlers).containsExactly(0, 1);
 		assertThat(fusedMethodsOf(fast, "MOD32+")).singleElement().satisfies(mod -> {
 			assertThat(mod.calls()).noneMatch(name -> name.startsWith("_fxb$"));
 			assertThat(mod.calls()).anyMatch(name -> name.startsWith("_add"));
@@ -18122,8 +18137,8 @@ class JvmLispCompilerTest {
 		// .kb/jvm-int-fusion.md, "Storage resolved once": the storage of sched's long[]
 		// is resolved where the parameter is bound, and each method reading or storing
 		// it takes the pair after its leaves and asks once whether it is still the
-		// array's -- three reads of the array, one question. Swap's exchange resolves
-		// both arrays' again.
+		// array's, holding no nil -- three reads of the array, one question. Swap's
+		// exchange resolves both arrays' again.
 		assertThat(schedCalls).filteredOn(call -> !call.startsWith("_fx$"))
 			.containsExactly("_fxHeader(Ljava/lang/Object;)Ljava/lang/Object;", "_fxStorage(Ljava/lang/Object;)[J");
 		List<String> schedStored = schedCalls.stream()
@@ -18131,8 +18146,8 @@ class JvmLispCompilerTest {
 			.map(call -> call.substring(0, call.indexOf('(')))
 			.toList();
 		assertThat(schedStored).hasSize(3).allSatisfy(name -> {
-			assertThat(invokedMethodNames(fast, name)).filteredOn("_fxFresh"::equals).hasSize(1);
-			assertThat(invokedMethodNames(fast, name)).doesNotContain("_fxLongs");
+			assertThat(invokedMethodNames(fast, name)).filteredOn("_fxFreshWords"::equals).hasSize(1);
+			assertThat(invokedMethodNames(fast, name)).doesNotContain("_fxLongs", "_fxWords");
 		});
 		assertThat(invokedMethodNames(fast, "SWAP")).filteredOn("_fxHeader"::equals).hasSize(4);
 		assertThat(runClass(fast)).isEqualTo(expected);
@@ -18224,6 +18239,13 @@ class JvmLispCompilerTest {
 			             (h-sum (make-array 2 :adjustable t :initial-element 4) 2)))
 			(print (list (s-report #'h-sum nil 1) (s-report #'h-sum "abc" 1) (s-report #'h-sum *s* 4)
 			             (s-report #'h-sum (make-array 2) 1)))
+			(defparameter *n* (make-array 3 :initial-element 1))
+			(setf (aref *n* 1) -9223372036854775808)
+			(defparameter *m* (make-array 3))
+			(setf (aref *m* 0) 2)
+			(setf (aref *m* 1) -9223372036854775808)
+			(print (list (s-pinned *n* 1) (h-sum *n* 3) (s-pinned *m* 1) (s-report #'s-pinned *m* 2)
+			             (s-read *n* 1) (s-put *n* 2 -9223372036854775807) (s-put *m* 2 -9223372036854775807) *n* *m*))
 			""";
 
 	private static final String GENERAL_ARRAY_LEAF_EXPECTED = """
@@ -18236,7 +18258,8 @@ class JvmLispCompilerTest {
 			("LOGXOR: The value NIL is not of type INTEGER" "LOGXOR: The value NIL is not of type INTEGER" 0 0)
 			(-9223372036854775808 #(1 -9223372036854775808 -9223372036854775808) -9223372036854775807 #(-9223372036854775808 -9223372036854775808) #(-9223372036854775808 -9223372036854775808))
 			(-18446744073709551615 -9223372036854775807 6 8)
-			("AREF: The value NIL is not of type ARRAY" "+: The value #\\\\a is not of type NUMBER" "AREF: The value 3 is not of type (INTEGER 0 (3))" "+: The value NIL is not of type NUMBER")""";
+			("AREF: The value NIL is not of type ARRAY" "+: The value #\\\\a is not of type NUMBER" "AREF: The value 3 is not of type (INTEGER 0 (3))" "+: The value NIL is not of type NUMBER")
+			(-9223372036854775807 -9223372036854775806 -9223372036854775807 "LOGXOR: The value NIL is not of type INTEGER" -9223372036854775807 -9223372036854775808 -9223372036854775808 #(1 -9223372036854775808 -9223372036854775808) #(2 -9223372036854775808 -9223372036854775808))""";
 
 	@Test
 	void fusedArefLeavesReadTheGeneralArraysPackedShapeAndBailForEveryOther() throws Exception {
@@ -18246,11 +18269,12 @@ class JvmLispCompilerTest {
 		// dispatch. A fill-pointered, an adjustable and a non-packed array all take the
 		// bail into the same _aref1 the unfused emission would have called, and answer
 		// what the size level (which emits no fused site) answers. The integer
-		// Long.MIN_VALUE, which the packed shape holds as its nil sentinel, is read and
-		// stored by a fused method's twin where the array is declared to hold it, from
-		// either shape (nil there bails); elsewhere its read bails. H-sum's declared
-		// variable has its storage resolved once: the read asks whether it is still the
-		// array's, and every other shape and value answers as before.
+		// Long.MIN_VALUE, nil's word in a packed array made of nil, is read and stored
+		// as its word where the array is declared to hold it and holds no nil (*n*);
+		// in one made of nil (*m*) or boxed it bails, as every other read of it does.
+		// H-sum's declared variable has its storage resolved once: the read asks
+		// whether it is still the array's, and every other shape and value answers as
+		// before.
 		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(GENERAL_ARRAY_LEAF_PROGRAM));
 		byte[] fast = JvmLispCompiler.builder()
@@ -18265,25 +18289,23 @@ class JvmLispCompilerTest {
 			.compile(program);
 		assertThat(declaredMethodNames(fast)).anyMatch(name -> name.startsWith("_fx$"));
 		assertThat(declaredMethodNames(small)).noneMatch(name -> name.startsWith("_fx$"));
-		// Of an array declared to hold (signed-byte 64) words, the bail calls the twin,
-		// which tells the integer from nil -- the list's get -- and stores it through
-		// _rmSet; any other read bails to the fallback.
-		java.util.function.Function<String, List<String>> twinCalls = function -> invokedMethodNames(fast, function)
+		// Of an array declared to hold (signed-byte 64) words the packed shape is taken
+		// only where the array holds no nil (_fxWords, _fxFreshWords where the storage
+		// is resolved), any other shape through _fxElt and _fxPut; any other declared
+		// read takes every packed shape (_fxLongs). No method is a fused method's twin.
+		java.util.function.Function<String, List<String>> fusedCalls = function -> invokedMethodNames(fast, function)
 			.stream()
 			.filter(name -> name.startsWith("_fx$"))
 			.flatMap(name -> invokedMethodNames(fast, name).stream())
-			.filter(name -> name.startsWith("_fxs$"))
-			.flatMap(name -> invokedMethodNames(fast, name).stream())
 			.toList();
-		assertThat(twinCalls.apply("S-PINNED")).filteredOn("get"::equals).hasSize(1);
-		assertThat(twinCalls.apply("S-READ")).isEmpty();
-		assertThat(twinCalls.apply("S-NARROW")).isEmpty();
-		assertThat(twinCalls.apply("S-PUT")).contains("_rmSet");
-		assertThat(twinCalls.apply("S-FILL")).contains("_rmSet");
+		assertThat(declaredMethodNames(fast)).noneMatch(name -> name.startsWith("_fxs$"));
+		assertThat(fusedCalls.apply("S-PINNED")).contains("_fxWords", "_fxElt").doesNotContain("_fxLongs");
+		assertThat(fusedCalls.apply("S-NARROW")).contains("_fxLongs").doesNotContain("_fxWords");
+		assertThat(fusedCalls.apply("S-PUT")).contains("_fxWords", "_fxPut");
+		assertThat(fusedCalls.apply("S-FILL")).contains("_fxWords", "_fxPut");
 		assertThat(invokedMethodNames(fast, "H-SUM")).containsSubsequence("_fxHeader", "_fxStorage");
-		assertThat(invokedMethodNames(fast, "H-SUM").stream()
-			.filter(name -> name.startsWith("_fx$"))
-			.flatMap(name -> invokedMethodNames(fast, name).stream())).contains("_fxFresh").doesNotContain("_fxLongs");
+		assertThat(fusedCalls.apply("H-SUM")).contains("_fxFreshWords")
+			.doesNotContain("_fxFresh", "_fxLongs", "_fxWords");
 		assertThat(runClass(fast)).isEqualTo(GENERAL_ARRAY_LEAF_EXPECTED);
 		assertThat(runClass(small)).isEqualTo(GENERAL_ARRAY_LEAF_EXPECTED);
 	}

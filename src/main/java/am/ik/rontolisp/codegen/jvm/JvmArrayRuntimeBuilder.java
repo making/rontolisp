@@ -33,15 +33,18 @@ import am.ik.rontolisp.compiler.OperandTypes;
  * <p>
  * A PLAIN general array (no fill pointer, not adjustable, not displaced, not a character
  * vector) whose {@code :initial-element} is nil or an integer starts PACKED: the
- * ArrayList holds ONLY a length-6 header {@code Object[]{dims, null, null, null, null,
- * long[] data}} and the row-major elements live unboxed in the {@code long[]}, with
- * {@code Long.MIN_VALUE} as the nil sentinel. A random {@code aref} is then one probe
- * into one flat primitive array instead of a dependent pointer chase through boxed
- * {@code Long}s -- the representation SBCL's simple-vector of immediate fixnums has. The
- * first store that cannot be packed (a non-integer, or the sentinel value itself) widens
- * the array IN PLACE to the boxed shape above ({@code _arrayWiden}); the ArrayList is the
+ * ArrayList holds a length-6 header {@code Object[]{dims, null, null, null, null, long[]
+ * data}} and the row-major elements live unboxed in the {@code long[]}. A random
+ * {@code aref} is then one probe into one flat primitive array instead of a dependent
+ * pointer chase through boxed {@code Long}s -- the representation SBCL's simple-vector of
+ * immediate fixnums has. The first store that cannot be packed (a non-integer) widens the
+ * array IN PLACE to the boxed shape above ({@code _arrayWiden}); the ArrayList is the
  * identity, so every alias sees the widened array. The length-6 header never reads as a
  * displacement ({@code header[3]} is null) nor as a character vector (length != 4).
+ * {@code Long.MIN_VALUE} is nil's word: an array made of integers holds no nil, its list
+ * holds nothing but its header, and each word is the integer it is; one made of nil holds
+ * one slot more, and that word reads as what the list holds at its slot, the integer a
+ * store left there, or nil ({@code emitSentinelElement}).
  *
  * <p>
  * Where the program's Lisp code can run on more than one thread, a packed array's list
@@ -351,8 +354,8 @@ final class JvmArrayRuntimeBuilder {
 	static final String WIDEN_DESC = "(Ljava/lang/Object;)V";
 
 	/**
-	 * The packed general array's nil sentinel: the one {@code long} value a packed
-	 * element cannot hold (storing the integer itself widens the array), so a
+	 * The packed general array's word for nil, which is the integer itself where the
+	 * array's list holds nothing but its header ({@link #emitSentinelElement}), so a
 	 * {@code long[]} slot can represent "nil" without a box.
 	 */
 	static final long NIL_SENTINEL = Long.MIN_VALUE;
@@ -518,9 +521,11 @@ final class JvmArrayRuntimeBuilder {
 		emitParseDims(m, objectClass, objectArrayClass, dimsTotal, dims, dimsArr, total, cur, n, idx);
 		emitResolveFillPointer(m, longClass, longIntValue, rtExClass, rtExInit, cp, fp, dimsArr, total, fpVal, v);
 		// PACKED fast path: no fill pointer, not adjustable, and the initial element is
-		// nil or an integer (excluding the sentinel value, which must stay
-		// representable): the data is a flat long[] behind a length-6 header
-		// {dims, null, null, null, null, data} and the list holds ONLY the header.
+		// nil or an integer: the data is a flat long[] behind a length-6 header {dims,
+		// null, null, null, null, data}. The list holds ONLY the header where the
+		// array is made of an integer: it holds no nil, every word the integer it is.
+		// Made of nil, every word Long.MIN_VALUE, the list holds one slot more, the
+		// first element's (nil), so that its words read as nil (sentinelElement).
 		MethodCode.Label generalPath = m.newLabel();
 		MethodCode.Label packedNilFill = m.newLabel();
 		MethodCode.Label packedGo = m.newLabel();
@@ -538,10 +543,6 @@ final class JvmArrayRuntimeBuilder {
 		m.checkcast(longClass);
 		m.invokevirtual(longLongValue);
 		m.lstore(fillVal);
-		m.lload(fillVal);
-		m.ldc(nilSentinel);
-		m.lcmp();
-		m.ifeq(generalPath);
 		m.goto_(packedGo);
 		m.labelBinding(packedNilFill);
 		m.ldc(nilSentinel);
@@ -581,6 +582,14 @@ final class JvmArrayRuntimeBuilder {
 			m.goto_(fillBoxed);
 		}
 		else {
+			MethodCode.Label noNil = m.newLabel();
+			m.aload(init);
+			m.ifnonnull(noNil);
+			m.aload(list);
+			m.aconst_null();
+			m.invokevirtual(alAdd);
+			m.pop();
+			m.labelBinding(noNil);
 			m.aload(list);
 			m.areturn();
 		}
@@ -624,8 +633,7 @@ final class JvmArrayRuntimeBuilder {
 		m.aload(list);
 		m.areturn();
 		methods.add(new ArrayMethod(cp.utf8Entry(MAKE), cp.utf8Entry(MAKE_DESC), m));
-		methods.add(buildVectorOf(cp, objectClass, arrayListClass, longClass, longLongValue, longValueOf, nilSentinel,
-				concurrent));
+		methods.add(buildVectorOf(cp, objectClass, arrayListClass, longClass, longLongValue, longValueOf, concurrent));
 
 		// _aref1(arr, i): return _rmGet(arr, 1 + ((Long) i).intValue()) -- _rmGet
 		// follows the displacement chain, so every accessor goes through it. A string
@@ -1178,8 +1186,8 @@ final class JvmArrayRuntimeBuilder {
 		// index). Follows the displacement chain: while the header is a 5-element
 		// {dims, fp, adj, target, offset} with a non-null target, add the offset and
 		// hop to the target list. A length-6 header is the PACKED shape: the element is
-		// read from the long[] in header[5], the sentinel as what the list holds at idx
-		// -- the integer itself where one was stored, else nil (sentinelElement).
+		// read from the long[] in header[5], Long.MIN_VALUE as what it stands for -- the
+		// integer itself, or nil (sentinelElement).
 		// Locals: 0 = list, 1 = idx, 2 = header, 3/4 = v (long), 5 = the string, 6 = a
 		// code point, 7 = the target (the walk's own copy where threads can run).
 		MethodCode rg = new MethodCode();
@@ -1209,7 +1217,7 @@ final class JvmArrayRuntimeBuilder {
 		rg.ldc(nilSentinel);
 		rg.lcmp();
 		rg.ifne(rgBox);
-		emitSentinelElement(rg, arrayListClass, alGet, alSize, 0, 1);
+		emitSentinelElement(rg, cp, 0, 1);
 		rg.areturn();
 		rg.labelBinding(rgBox);
 		rg.lload(3);
@@ -1261,10 +1269,11 @@ final class JvmArrayRuntimeBuilder {
 		methods.add(new ArrayMethod(cp.utf8Entry(RM_GET), cp.utf8Entry(RM_GET_DESC), rg));
 
 		// _rmSet(list, idx, val): the single data-write primitive; returns val. A
-		// PACKED array (length-6 header) stores a Long unboxed -- the sentinel integer
-		// itself as the sentinel, with the Long in the list's own slot, which grows to
-		// one slot per element the first time (sentinelElement); any other value widens
-		// the array in place first and falls through to the boxed store. Where another
+		// PACKED array (length-6 header) stores a Long unboxed -- the integer
+		// Long.MIN_VALUE, where the list holds more than its header, with the Long in
+		// the list's own slot as well, the list growing to one slot per element the
+		// first time (sentinelElement); any other value widens the array in place first
+		// and falls through to the boxed store. Where another
 		// thread can store into the array the packed store also stores val into the
 		// list's own slot, which _arrayMake made: the boxed elements are the array the
 		// moment a widening's header lands, whichever thread stored them.
@@ -1292,10 +1301,10 @@ final class JvmArrayRuntimeBuilder {
 		rs.invokevirtual(longLongValue);
 		rs.lstore(4);
 		if (!concurrent) {
-			// Where the list holds no element of its own, the integer the sentinel
-			// stands for is held by the list at idx: it grows to one slot per element,
-			// nil for the rest, the first time. Where threads can run every store
-			// stores the box there already (below).
+			// The integer Long.MIN_VALUE is its own word where the list holds nothing
+			// but its header (no nil there); elsewhere the list holds it at idx, growing
+			// to one slot per element, nil for the rest, the first time. Where threads
+			// can run every store stores the box there already (below).
 			MethodCode.Label rsRaw = rs.newLabel();
 			MethodCode.Label rsGrow = rs.newLabel();
 			MethodCode.Label rsGrown = rs.newLabel();
@@ -1303,6 +1312,11 @@ final class JvmArrayRuntimeBuilder {
 			rs.ldc(nilSentinel);
 			rs.lcmp();
 			rs.ifne(rsRaw);
+			rs.aload(0);
+			rs.checkcast(arrayListClass);
+			rs.invokevirtual(alSize);
+			rs.loadConstant(1);
+			rs.if_icmpeq(rsRaw);
 			rs.labelBinding(rsGrow);
 			rs.aload(0);
 			rs.checkcast(arrayListClass);
@@ -1513,12 +1527,13 @@ final class JvmArrayRuntimeBuilder {
 
 		// _arrayWiden(list): converts a PACKED array (length-6 header, long[] data) to
 		// the boxed shape IN PLACE -- header replaced by {dims, null, null, null, et},
-		// each long[] element stored boxed (the sentinel as what the list holds at its
-		// slot, sentinelElement, in place where the list has one), or where another
-		// thread can store into the array the header alone (below). A non-packed array
-		// passes through untouched; the ArrayList object is the array's identity, so
-		// every alias sees the widened shape.
-		// Locals: 0 = list, 1 = header, 2 = data, 3 = i, 4/5 = v (long), 6 = i + 1.
+		// each long[] element stored boxed (Long.MIN_VALUE as what it stands for,
+		// sentinelElement, asked before the list grows, in place where the list has a
+		// slot), or where another thread can store into the array the header alone
+		// (below). A non-packed array passes through untouched; the ArrayList object is
+		// the array's identity, so every alias sees the widened shape.
+		// Locals: 0 = list, 1 = header, 2 = data, 3 = i, 4/5 = v (long), 6 = i + 1,
+		// 7 = whether the list held nothing but its header (no nil then).
 		MethodCode wd = new MethodCode();
 		MethodCode.Label wdDone = wd.newLabel();
 		MethodCode.Label wdLoop = wd.newLabel();
@@ -1564,6 +1579,19 @@ final class JvmArrayRuntimeBuilder {
 			wd.aaload();
 			wd.checkcast(longArrayClass);
 			wd.astore(2);
+			MethodCode.Label wdSlots = wd.newLabel();
+			MethodCode.Label wdNoNil = wd.newLabel();
+			wd.aload(0);
+			wd.checkcast(arrayListClass);
+			wd.invokevirtual(alSize);
+			wd.loadConstant(1);
+			wd.if_icmpne(wdSlots);
+			wd.loadConstant(1);
+			wd.goto_(wdNoNil);
+			wd.labelBinding(wdSlots);
+			wd.loadConstant(0);
+			wd.labelBinding(wdNoNil);
+			wd.istore(7);
 			// list.set(0, new Object[]{header[0], null, null, null, header[4]}) -- the
 			// REMEMBERED element type (slot 4) survives the widening, so an array that
 			// was asked for (unsigned-byte 8) still answers it after a store widened it.
@@ -1609,7 +1637,9 @@ final class JvmArrayRuntimeBuilder {
 			wd.ldc(nilSentinel);
 			wd.lcmp();
 			wd.ifne(wdBox);
-			emitSentinelElement(wd, arrayListClass, alGet, alSize, 0, 6);
+			wd.iload(7);
+			wd.ifne(wdBox);
+			emitSentinelElement(wd, cp, 0, 6);
 			wd.goto_(wdAdd);
 			wd.labelBinding(wdBox);
 			wd.lload(4);
@@ -3292,26 +3322,42 @@ final class JvmArrayRuntimeBuilder {
 	}
 
 	/**
-	 * Pushes what a packed general array's sentinel slot holds: the list's own slot
-	 * {@code idx} (1-based) where the list has one -- the integer {@code Long.MIN_VALUE}
-	 * a store left there, or nil -- else nil. The packed shape keeps no element in its
-	 * list but that one (where Lisp code can run on another thread, every element:
-	 * {@link #build}'s {@code concurrent}), so a sentinel is the integer exactly where a
-	 * store of it put it there.
+	 * Pushes what a packed general array's word {@code Long.MIN_VALUE} at the 1-based
+	 * {@code idx} stands for: the list's own slot {@code idx} where the list has one --
+	 * the integer a store left there, or nil -- else the integer itself where the list
+	 * holds nothing but its header, nil otherwise. A list holding nothing but its header
+	 * holds no nil: such an array was made of integers, and a store of nil widens it. A
+	 * list made of nil holds one more slot from the start, its first element's ({@code
+	 * _arrayMake}); a store of that integer gives each element one (where Lisp code can
+	 * run on another thread every element has one from the start: {@link #build}'s
+	 * {@code concurrent}). A list growing while its words are read through this answers
+	 * otherwise once it holds more than its header, so a reader that grows it
+	 * ({@code _arrayWiden}) asks its size first.
 	 */
-	static void emitSentinelElement(MethodCode a, ClassEntry arrayListClass, MethodRefEntry alGet,
-			MethodRefEntry alSize, int listSlot, int idxSlot) {
+	static void emitSentinelElement(MethodCode a, ConstantPool cp, int listSlot, int idxSlot) {
+		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
+		MethodRefEntry alSize = cp.methodRef(arrayListClass, "size", "()I");
+		MethodCode.Label noSlot = a.newLabel();
 		MethodCode.Label nil = a.newLabel();
 		MethodCode.Label done = a.newLabel();
 		a.aload(listSlot);
 		a.checkcast(arrayListClass);
 		a.invokevirtual(alSize);
 		a.iload(idxSlot);
-		a.if_icmple(nil);
+		a.if_icmple(noSlot);
 		a.aload(listSlot);
 		a.checkcast(arrayListClass);
 		a.iload(idxSlot);
-		a.invokevirtual(alGet);
+		a.invokevirtual(cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;"));
+		a.goto_(done);
+		a.labelBinding(noSlot);
+		a.aload(listSlot);
+		a.checkcast(arrayListClass);
+		a.invokevirtual(alSize);
+		a.loadConstant(1);
+		a.if_icmpne(nil);
+		a.ldc(cp.entries().longEntry(NIL_SENTINEL));
+		a.invokestatic(cp.methodRef(cp.classEntry("java/lang/Long"), "valueOf", "(J)Ljava/lang/Long;"));
 		a.goto_(done);
 		a.labelBinding(nil);
 		a.aconst_null();
@@ -3782,31 +3828,30 @@ final class JvmArrayRuntimeBuilder {
 	/**
 	 * Builds {@code _vectorOf(Object[] elements) -> Object} ({@link #VECTOR_OF}). The
 	 * shapes are {@code _arrayMake}'s two: a {@code long[]} behind the length-6 header
-	 * while every element is a {@code Long}, the length-3 header and the elements boxed
-	 * otherwise. A packed array's list also holds every element boxed where another
-	 * thread can store into it, as {@code _arrayMake} makes it, and where an element is
-	 * the sentinel integer, whose reader asks the list's slot.
+	 * while every element is a {@code Long} -- the list holding nothing but the header,
+	 * so every word is the integer it is, {@code Long.MIN_VALUE} too -- the length-3
+	 * header and the elements boxed otherwise. A packed array's list also holds every
+	 * element boxed where another thread can store into it, as {@code _arrayMake} makes
+	 * it.
 	 * @param cp the constant pool
 	 * @param objectClass {@code java/lang/Object}
 	 * @param arrayListClass {@code java/util/ArrayList}
 	 * @param longClass {@code java/lang/Long}
 	 * @param longLongValue {@code Long.longValue}
 	 * @param longValueOf {@code Long.valueOf(long)}
-	 * @param nilSentinel the packed array's nil
 	 * @param concurrent whether another thread can run the program's Lisp
 	 * @return the method
 	 */
 	private static ArrayMethod buildVectorOf(ConstantPool cp, ClassEntry objectClass, ClassEntry arrayListClass,
-			ClassEntry longClass, MethodRefEntry longLongValue, MethodRefEntry longValueOf, LongEntry nilSentinel,
-			boolean concurrent) {
+			ClassEntry longClass, MethodRefEntry longLongValue, MethodRefEntry longValueOf, boolean concurrent) {
 		MethodRefEntry alInitSized = cp.methodRef(arrayListClass, "<init>", "(I)V");
 		MethodRefEntry alAdd = cp.methodRef(arrayListClass, "add", "(Ljava/lang/Object;)Z");
 		MethodRefEntry alAddAll = cp.methodRef(arrayListClass, "addAll", "(Ljava/util/Collection;)Z");
 		MethodRefEntry asList = cp.methodRef(cp.classEntry("java/util/Arrays"), "asList",
 				"([Ljava/lang/Object;)Ljava/util/List;");
 		// Locals: 0 = elements, 1 = n, 2 = list, 3 = dims, 4 = data, 5 = i, 6 = the
-		// element, 7/8 = its value, 9 = whether one is the sentinel.
-		int elements = 0, n = 1, list = 2, dims = 3, data = 4, i = 5, element = 6, value = 7, sentinel = 9;
+		// element, 7/8 = its value.
+		int elements = 0, n = 1, list = 2, dims = 3, data = 4, i = 5, element = 6, value = 7;
 		MethodCode m = new MethodCode();
 		m.aload(elements);
 		m.arraylength();
@@ -3831,11 +3876,8 @@ final class JvmArrayRuntimeBuilder {
 		m.newarray(TypeKind.LONG);
 		m.astore(data);
 		m.loadConstant(0);
-		m.istore(sentinel);
-		m.loadConstant(0);
 		m.istore(i);
 		MethodCode.Label loop = m.newLabel();
-		MethodCode.Label next = m.newLabel();
 		MethodCode.Label packed = m.newLabel();
 		MethodCode.Label general = m.newLabel();
 		MethodCode.Label fillBoxed = m.newLabel();
@@ -3858,13 +3900,6 @@ final class JvmArrayRuntimeBuilder {
 		m.iload(i);
 		m.lload(value);
 		m.lastore();
-		m.lload(value);
-		m.ldc(nilSentinel);
-		m.lcmp();
-		m.ifne(next);
-		m.loadConstant(1);
-		m.istore(sentinel);
-		m.labelBinding(next);
 		m.iinc(i, 1);
 		m.goto_(loop);
 		// list.add(new Object[]{dims, null, null, null, null, data})
@@ -3883,8 +3918,6 @@ final class JvmArrayRuntimeBuilder {
 		m.invokevirtual(alAdd);
 		m.pop();
 		if (!concurrent) {
-			m.iload(sentinel);
-			m.ifne(fillBoxed);
 			m.aload(list);
 			m.areturn();
 		}
