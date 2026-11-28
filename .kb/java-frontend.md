@@ -820,7 +820,11 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   them -- their members' calls reach every implementation's body -- cost the shiori 77 KB, mustache
   2.5 KB; what is lost is a default method a template names on an interface (`{{stream}}`). The full
   tables (`getMethods` ..) still answer `held`. A class object only a member's type gives answers names and kind, no
-  members: else the classes its members name would answer theirs, through the whole JDK. `Class`
+  members: else the classes its members name would answer theirs, through the whole JDK. Its
+  class (a stand-in, `JavaClasses.isStandIn`) has no structure and no instance: `instanceTest`
+  answers `NIL`, as for a class nobody has (else `isInstance` called an undefined predicate:
+  `ThreadGroup?` in the shiori, 2026-11-28, -439 B; pin: `warnings: ""` of java-spec
+  `soft-assertions-collect-what-fails-and-the-chain-goes-on`). `Class`
   and `java.lang.reflect`'s classes answer none (`isReflection`): their members' types are the
   annotations and generic types the subset lacks, and describing them (some 120 methods of no
   parameter, a fifth of those described) cost mustache 16 KB. Refused: the library's own classes

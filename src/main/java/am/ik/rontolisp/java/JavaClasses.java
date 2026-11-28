@@ -499,6 +499,14 @@ final class JavaClasses {
 	}
 
 	/**
+	 * Whether a class stands for a type of the JDK the library does not have
+	 * ({@link #standIn}): no value is an instance of it.
+	 */
+	boolean isStandIn(JavaClass declaration) {
+		return this.standIns.get(declaration.binaryName) == declaration;
+	}
+
+	/**
 	 * The library's class of a JDK's binary name, or {@code null} where the library lacks
 	 * it: read as a library's declaration reads a class, so that naming an intrinsic
 	 * class here holds no value of it ({@link #held}).

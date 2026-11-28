@@ -35058,6 +35058,7 @@ standalone:
     file: q/SoftTest.java
     tests: [q.SoftTest, q.SoftExtensionTest]
     status: 1
+    warnings: ""
     files:
       q/SoftExtensionTest.java: |
         package q;

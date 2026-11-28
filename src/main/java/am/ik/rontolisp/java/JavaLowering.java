@@ -7131,6 +7131,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			return cast ? NIL : call("progn", value, NIL);
 		}
 		JavaClass declaration = target.declaration().present();
+		if (this.classes.isStandIn(declaration)) {
+			// nor has a type of the JDK the library lacks, whose class object alone a
+			// member's signature makes: it has no structure
+			return cast ? NIL : call("progn", value, NIL);
+		}
 		if (!target.arguments().isEmpty() && !cast && !isSubtype(this.types.refine(declaration, from), target)) {
 			throw error(pos, from + " cannot be safely cast to " + to);
 		}
