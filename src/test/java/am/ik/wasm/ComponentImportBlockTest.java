@@ -67,11 +67,12 @@ class ComponentImportBlockTest {
 				"wasi:cli/terminal-input@0.3.0", "wasi:cli/terminal-output@0.3.0", "wasi:cli/terminal-stdin@0.3.0",
 				"wasi:cli/terminal-stdout@0.3.0", "wasi:cli/terminal-stderr@0.3.0");
 		assertThat(block.instanceOf()).containsEntry(CLI_TYPES, 0).containsEntry(STDERR, 10);
-		assertThat(block.typeCount()).isEqualTo(25);
-		// types and functions alike, in declaration order
-		assertThat(block.members().get(SYSTEM_CLOCK)).containsExactly("instant", "now");
+		assertThat(block.typeCount()).isEqualTo(26);
+		// types and functions alike, in declaration order: every function WASI 0.3.0
+		// declares, those no adapter member binds included
+		assertThat(block.members().get(SYSTEM_CLOCK)).containsExactly("instant", "duration", "now", "get-resolution");
 		assertThat(block.members().get(FS_TYPES)).startsWith("descriptor", "filesize", "error-code")
-			.contains("new-timestamp", method("set-times-at"))
+			.contains("new-timestamp", "advice", method("set-times-at"), method("get-type"), method("sync"))
 			.endsWith(method("metadata-hash-at"));
 	}
 
@@ -120,18 +121,19 @@ class ComponentImportBlockTest {
 			assertThat(pruned.typeCount()).isEqualTo(3);
 		}
 		// The same inside one interface. import-block-no-stat.bin is what the tool emits
-		// for the base block's stub core without its three functions over
+		// for the base block's stub core without its four functions over
 		// `descriptor-stat` and `new-timestamp` (regen.sh makes both): the functions
 		// leave with the four named types and the anonymous ones only they reached,
 		// wasi:filesystem/types no longer projects wasi:clocks/system-clock's `instant`,
 		// and every index after each hole moves down.
 		ComponentImportBlock base = ComponentImportBlock.parse(embedded("import-block.bin"));
 		Map<String, Set<String>> keep = new LinkedHashMap<>(base.members());
+		Set<String> overStat = Set.of(method("stat"), method("stat-at"), method("set-times-at"), method("set-times"));
 		keep.put(FS_TYPES,
-				Set.of(method("read-via-stream"), method("append-via-stream"), method("write-via-stream"),
-						method("open-at"), method("read-directory"), method("create-directory-at"),
-						method("unlink-file-at"), method("remove-directory-at"), method("readlink-at"),
-						method("rename-at"), method("symlink-at"), method("link-at"), method("metadata-hash-at")));
+				java.util.Objects.requireNonNull(base.members().get(FS_TYPES))
+					.stream()
+					.filter(name -> name.startsWith("[method]") && !overStat.contains(name))
+					.collect(java.util.stream.Collectors.toSet()));
 
 		ComponentImportBlock.Pruned pruned = base.prune(keep);
 
@@ -178,17 +180,32 @@ class ComponentImportBlockTest {
 	void everyCombinationOfAnInterfacesFunctionsStaysWellFormed() {
 		// The renumbering has to hold for every combination, not just the ones a program
 		// happens to produce. wasi:filesystem/types is the interface with the most
-		// members and the only one projecting another's type for some of them: each of
-		// the 65,535 non-empty sets of its sixteen functions, with the interfaces around
-		// it kept whole, must come back as a block whose every index lands inside it.
+		// members and the only one projecting another's type for some of them: a set of
+		// its twenty-five functions, with the interfaces around it kept whole, must come
+		// back as a block whose every index lands inside it. The 33,554,431 sets are too
+		// many for a test: each function alone, each pair, each set but one, and 65,535
+		// more drawn with a fixed seed.
 		ComponentImportBlock block = ComponentImportBlock.parse(embedded("import-block.bin"));
 		List<String> functions = java.util.Objects.requireNonNull(block.members().get(FS_TYPES))
 			.stream()
 			.filter(name -> name.startsWith("[method]"))
 			.toList();
-		assertThat(functions).hasSize(16);
+		assertThat(functions).hasSize(25);
+		int all = (1 << functions.size()) - 1;
+		java.util.SortedSet<Integer> masks = new java.util.TreeSet<>();
+		for (int i = 0; i < functions.size(); i++) {
+			masks.add(1 << i);
+			masks.add(all & ~(1 << i));
+			for (int j = i + 1; j < functions.size(); j++) {
+				masks.add((1 << i) | (1 << j));
+			}
+		}
+		java.util.Random random = new java.util.Random(25);
+		while (masks.size() < 65_535 + 2 * functions.size() + 300) {
+			masks.add(1 + random.nextInt(all));
+		}
 
-		for (int mask = 1; mask < (1 << functions.size()); mask++) {
+		for (int mask : masks) {
 			Map<String, Set<String>> keep = new LinkedHashMap<>(block.members());
 			LinkedHashSet<String> kept = new LinkedHashSet<>();
 			for (int i = 0; i < functions.size(); i++) {
@@ -218,9 +235,9 @@ class ComponentImportBlockTest {
 		assertThatThrownBy(() -> block.prune(Map.of("wasi:sockets/types@0.3.0", Set.of())))
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("does not import 'wasi:sockets/types@0.3.0'");
-		assertThatThrownBy(() -> block.prune(Map.of(FS_TYPES, Set.of(method("sync")))))
+		assertThatThrownBy(() -> block.prune(Map.of(FS_TYPES, Set.of(method("chmod")))))
 			.isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("does not export '[method]descriptor.sync'");
+			.hasMessageContaining("does not export '[method]descriptor.chmod'");
 	}
 
 	@Test

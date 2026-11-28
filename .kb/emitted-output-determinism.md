@@ -32,10 +32,10 @@ neither walk found a third emission-reaching site. A third came later:
 when two builds of one clack Worker differed in five ASDF bodies, and is now a `SequencedMap`,
 pinned by `LispMacroExpanderTest#classOfTestsTheValueLayoutsInDeclarationOrder`. After the fix the
 concatenated `ci-spec` corpus (Preview 1, component, JVM) and every size-report and Worker row
-compile byte-identically twice. `am.ik.wasm` holds no hash collection at all. Five
+compile byte-identically twice. `am.ik.wasm` holds no hash collection at all. Four
 are one careless refactor from the same bug: `BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS`,
-`WasmComponentBuilder.FIXED_BLOCK_IFACES`, `WasmSocketsRewrite.SYNC_DISPATCH`,
-`UiopLibrary.RESOURCES`, and the `LinkedHashSet` chains in `FreeVarAnalyzer`/`GlobalVarCollector`.
+`WasmSocketsRewrite.SYNC_DISPATCH`, `UiopLibrary.RESOURCES`, and the `LinkedHashSet` chains in
+`FreeVarAnalyzer`/`GlobalVarCollector`.
 A sixth was closed: `LibraryDefunPruner`/`ConstantCaseArmPruner.spellingsOf` now share
 `PackageRegistry.spellings`, a fixed-order `List.of` (external `pkg:member` first, then internal
 `pkg::member`); pinned by

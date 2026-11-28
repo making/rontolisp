@@ -556,8 +556,8 @@ the contract and export nothing.
   which `wit-import` does not bind); a world's clause naming a resource of an interface the
   world exports (the clause imports that interface: no program means the imported one);
   `--component --no-wasi` (it imports nothing: `WasmLispCompiler`, at the export's WIT line);
-  a resource of an interface on the component's own WASI surface
-  (`rejectAdapterImportCollisions`, the variant's whole world, as for a binding); a core module
+  a resource of an interface on the component's own WASI surface (`validateFixedMembers`: an
+  export takes no type of the surface; serve refuses any export resource); a core module
   and `--no-gc` (at the WIT line). A front end takes it by the handle's `home`: Java as the
   object of its `@WitImport` member interface, Clojure as the integer.
 - Hosts measured (2026-11-28, wasmtime 51.0.0, wasm-tools 1.263.0, wac 0.12.0):
@@ -907,13 +907,12 @@ payload-less arm may be the bare keyword (`consp` ? `car`/`cdr` : the value).
 
 **Verified against real hosts** (wasmtime's `wasi:http/types`, `wasi:sockets/types`,
 `wasi:cli/exit`, E2Es in `WasmLispCompilerIntegrationTest`). **Trap: trimmed WIT in a test must
-match the host's real interface EXACTLY** (the subtype check is structural). **A user import must
-not collide with the WASI surface** -- `WasmComponentBuilder.rejectAdapterImportCollisions`, in
-`build` where the blob variant is known. It reads the variant's whole world, not the pruned one:
-measured 2026-11-27, a run-mode component's import of `wasi:filesystem/types@0.3.0` is refused
-with `--optimize` too, so a program cannot call the host's filesystem itself (a serve
-component's surface has none, and there it can). `wasi:sockets` is no interface of the base
-world: a Java program's `@WitImport` of it runs (`examples/wit/sockets/Echo.java`).
+match the host's real interface EXACTLY** (the subtype check is structural). **A user import of
+an interface of the WASI surface is bound from it** on the base variant (one import, checked
+against the template as the host would check it: `.kb/wasi-component.md`, "A user import of an
+interface of the fixed surface"); the serve variant still refuses its surface's interfaces but
+monotonic-clock (`rejectAdapterImportCollisions`). `wasi:sockets` is no interface of the base
+world: a Java program's `@WitImport` of it is a user import (`examples/wit/sockets/Echo.java`).
 
 **The alignment trap**: `HEAP_PTR` is not always 8-aligned (`_intern` advances by a symbol's exact
 byte length), so using it as a canonical-ABI return area traps with `pointer not aligned` only after

@@ -13,8 +13,6 @@ import am.ik.rontolisp.reader.LispReader;
 import am.ik.wit.WitItem;
 import am.ik.wit.WitParser;
 import am.ik.wit.WitResolver;
-import am.ik.wit.WitType;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -116,8 +114,13 @@ class WitOracleE2eTest {
 		// The other end of the same pruning: a program reaching files, the clock, the
 		// environment, stdin, random and the terminal keeps every interface -- each cut
 		// to the members it binds -- and the emitted world still byte-matches the tool.
+		// Its own binding of wasi:filesystem joins the members the runtime binds, in the
+		// one import.
 		WasmLispCompiler compiler = WasmLispCompiler.builder().component(true).optimize(OptimizeLevel.DEFAULT).build();
-		List<am.ik.rontolisp.LispVal> program = LispReader.readAllFromString("""
+		List<am.ik.rontolisp.LispVal> program = new java.util.ArrayList<>(
+				WasmComponentImportCompilerTest.filesystemBinding(WasmComponentImportCompilerTest.WASI_FS_WIT,
+						"descriptor-create-directory-at", "(fs:descriptor-create-directory-at dir \"notes\")"));
+		program.addAll(LispReader.readAllFromString("""
 				(with-open-file (s "x.txt" :direction :output) (format s "hi~%"))
 				(print (directory "*.txt"))
 				(print (get-universal-time))
@@ -126,7 +129,7 @@ class WitOracleE2eTest {
 				(print (read-line))
 				(print (interactive-stream-p *standard-input*))
 				(print (%file-set-times "x.txt" t nil 0))
-				""");
+				"""));
 		program = am.ik.rontolisp.eval.StdinLibrary.process(program,
 				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, false);
 		// The prelude splice defines uiop:getenv over the %host-getenv primitive, which
@@ -140,7 +143,8 @@ class WitOracleE2eTest {
 		assertThat(compiler.componentWit())
 			.contains("wasi:filesystem/types@0.3.0", "wasi:filesystem/preopens@0.3.0", "wasi:clocks/system-clock@0.3.0",
 					"wasi:random/random@0.3.0", "wasi:cli/environment@0.3.0", "wasi:cli/stdin@0.3.0",
-					"wasi:cli/terminal-stdin@0.3.0", "set-times-at: async func(", "variant new-timestamp {")
+					"wasi:cli/terminal-stdin@0.3.0", "set-times-at: async func(", "variant new-timestamp {",
+					"create-directory-at: async func(", "get-directories: func(")
 			// members of those interfaces the program does not bind
 			.doesNotContain("rename-at", "get-arguments", "wait-for");
 	}
@@ -976,58 +980,12 @@ class WitOracleE2eTest {
 			WitCanonicalAbi abi = new WitCanonicalAbi(resolver, iface);
 			Map<String, String> funcs = new TreeMap<>();
 			for (WitResolver.Func func : WitResolver.functions(iface)) {
-				StringBuilder sig = new StringBuilder(func.def().func().async() ? "async (" : "(");
-				for (var param : func.def().func().params()) {
-					sig.append(param.name()).append(": ").append(expand(abi, param.type())).append(", ");
-				}
-				sig.append(") -> ").append(expand(abi, abi.resultType(func)));
-				funcs.put(func.def().kind() + " " + func.resource() + "." + func.def().name(), sig.toString());
+				funcs.put(func.def().kind() + " " + func.resource() + "." + func.def().name(),
+						WitStructure.of(abi, func));
 			}
 			surface.put(id, funcs);
 		}
 		return surface;
-	}
-
-	private static String expand(WitCanonicalAbi abi, @Nullable WitType type) {
-		return switch (type) {
-			case null -> "_";
-			case WitType.Prim prim -> prim.name();
-			case WitType.ListOf list -> "list<" + expand(abi, list.element()) + ">";
-			case WitType.OptionOf opt -> "option<" + expand(abi, opt.element()) + ">";
-			case WitType.ResultOf res -> "result<" + expand(abi, res.ok()) + ", " + expand(abi, res.err()) + ">";
-			case WitType.TupleOf tuple ->
-				"tuple<" + String.join(", ", tuple.elements().stream().map(e -> expand(abi, e)).toList()) + ">";
-			case WitType.StreamOf stream -> "stream<" + expand(abi, stream.element()) + ">";
-			case WitType.FutureOf future -> "future<" + expand(abi, future.element()) + ">";
-			case WitType.BorrowOf borrow -> "borrow<" + resource(abi, borrow.resource()) + ">";
-			case WitType.OwnOf own -> "own<" + resource(abi, own.resource()) + ">";
-			case WitType.Named named -> {
-				WitResolver.Owned owned = abi.resolveOwned(named);
-				WitCanonicalAbi in = abi.scopedTo(owned.owner());
-				yield switch (owned.item()) {
-					case WitItem.TypeAlias alias -> expand(in, alias.target());
-					case WitItem.ResourceDef ignored -> "own<" + resource(abi, named.name()) + ">";
-					case WitItem.RecordDef record -> "record{"
-							+ String.join(", ",
-									record.fields().stream().map(f -> f.name() + ": " + expand(in, f.type())).toList())
-							+ "}";
-					case WitItem.VariantDef variant -> "variant{" + String.join(", ",
-							variant.cases().stream().map(c -> c.name() + "(" + expand(in, c.payload()) + ")").toList())
-							+ "}";
-					case WitItem.EnumDef en ->
-						"enum{" + String.join(", ", en.cases().stream().map(WitItem.Case::name).toList()) + "}";
-					case WitItem.FlagsDef flags ->
-						"flags{" + String.join(", ", flags.cases().stream().map(WitItem.Case::name).toList()) + "}";
-					default -> throw new IllegalStateException("not a type: " + owned.item());
-				};
-			}
-		};
-	}
-
-	private static String resource(WitCanonicalAbi abi, String name) {
-		WitResolver.Owned owned = abi.resolveOwned(new WitType.Named(name));
-		return Objects.requireNonNull(abi.resolver().canonicalId(owned.owner())) + "#"
-				+ WitComponentTypeEncoder.definedNameOf(owned.item());
 	}
 
 	@Test

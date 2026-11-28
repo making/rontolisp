@@ -42,6 +42,8 @@ package wasi:cli@0.3.0 {
     get-environment: func() -> list<tuple<string, string>>;
 
     get-arguments: func() -> list<string>;
+
+    get-initial-cwd: func() -> option<string>;
   }
   interface stderr {
     use types.{error-code};
@@ -80,12 +82,16 @@ package wasi:clocks@0.3.0 {
     type duration = u64;
   }
   interface system-clock {
+    use types.{duration};
+
     record instant {
       seconds: s64,
       nanoseconds: u32,
     }
 
     now: func() -> instant;
+
+    get-resolution: func() -> duration;
   }
   interface monotonic-clock {
     use types.{duration};
@@ -93,6 +99,10 @@ package wasi:clocks@0.3.0 {
     type mark = u64;
 
     now: func() -> mark;
+
+    get-resolution: func() -> duration;
+
+    wait-until: async func(when: mark);
 
     wait-for: async func(how-long: duration);
   }
@@ -107,7 +117,14 @@ package wasi:filesystem@0.3.0 {
       read-via-stream: func(offset: filesize) -> tuple<stream<u8>, future<result<_, error-code>>>;
       write-via-stream: func(data: stream<u8>, offset: filesize) -> future<result<_, error-code>>;
       append-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+      advise: async func(offset: filesize, length: filesize, advice: advice) -> result<_, error-code>;
+      sync-data: async func() -> result<_, error-code>;
+      get-flags: async func() -> result<descriptor-flags, error-code>;
+      get-type: async func() -> result<descriptor-type, error-code>;
+      set-size: async func(size: filesize) -> result<_, error-code>;
+      set-times: async func(data-access-timestamp: new-timestamp, data-modification-timestamp: new-timestamp) -> result<_, error-code>;
       read-directory: func() -> tuple<stream<directory-entry>, future<result<_, error-code>>>;
+      sync: async func() -> result<_, error-code>;
       create-directory-at: async func(path: string) -> result<_, error-code>;
       stat: async func() -> result<descriptor-stat, error-code>;
       stat-at: async func(path-flags: path-flags, path: string) -> result<descriptor-stat, error-code>;
@@ -119,6 +136,8 @@ package wasi:filesystem@0.3.0 {
       rename-at: async func(old-path: string, new-descriptor: borrow<descriptor>, new-path: string) -> result<_, error-code>;
       symlink-at: async func(old-path: string, new-path: string) -> result<_, error-code>;
       unlink-file-at: async func(path: string) -> result<_, error-code>;
+      is-same-object: async func(other: borrow<descriptor>) -> bool;
+      metadata-hash: async func() -> result<metadata-hash-value, error-code>;
       metadata-hash-at: async func(path-flags: path-flags, path: string) -> result<metadata-hash-value, error-code>;
     }
 
@@ -221,6 +240,15 @@ package wasi:filesystem@0.3.0 {
       lower: u64,
       upper: u64,
     }
+
+    enum advice {
+      normal,
+      sequential,
+      random,
+      will-need,
+      dont-need,
+      no-reuse,
+    }
   }
   interface preopens {
     use types.{descriptor};
@@ -232,6 +260,8 @@ package wasi:filesystem@0.3.0 {
 
 package wasi:random@0.3.0 {
   interface random {
+    get-random-bytes: func(max-len: u64) -> list<u8>;
+
     get-random-u64: func() -> u64;
   }
 }

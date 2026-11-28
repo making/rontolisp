@@ -206,7 +206,7 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
 Interpreter and JVM: `completeOnTimeout(nil, ms, MILLISECONDS)` (JDK shared delayer, no new thread
 site). `--component`: the `wait.lisp` shim over wit-imported `wasi:clocks/monotonic-clock@0.3.0`
 `wait-for`, an async import call, so timers overlap in delay order; the interface is in the fixed
-import block (`FIXED_BLOCK_IFACES`). Preview 1 keeps the compile error; `--no-gc` the rejection.
+import block (`BLOCK_INTERFACES`). Preview 1 keeps the compile error; `--no-gc` the rejection.
 
 `then` / `then*` / `catch` / `finally` are prelude `defun`s, one definition for every backend, each
 `funcall`ing an `async-lambda` over `await` + `handler-case`/`unwind-protect`, so the WASM EH-mode

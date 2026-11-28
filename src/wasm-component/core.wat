@@ -1,6 +1,10 @@
 ;; Stub core whose only purpose is to make `wasm-tools component new` emit the WASI 0.3
-;; imports for import-block.bin. Imports every lowered 0.3 function rontolisp's component
-;; uses (the adapter binds these names), exports a memory + cabi_realloc + run.
+;; imports for import-block.bin. Imports every function of each interface the block
+;; imports: those the adapter binds, and the rest, which a program's own binding of the
+;; interface takes from the block (WasmComponentBuilder.BLOCK_INTERFACES) -- a second import
+;; of it being invalid. A function nothing binds is pruned out of every --optimize build,
+;; so the rest are declared after the adapter's in each interface, where they leave its
+;; members' order as it was. Exports a memory + cabi_realloc + run.
 (module
   (import "wasi:cli/stdout@0.3.0" "write-via-stream" (func (param i32) (result i32)))
   (import "wasi:cli/stderr@0.3.0" "write-via-stream" (func (param i32) (result i32)))
@@ -10,9 +14,13 @@
   ;; the block declares it so a program that reads its command line can bind it FROM
   ;; the block, a second import of this interface being invalid.
   (import "wasi:cli/environment@0.3.0" "get-arguments" (func (param i32)))
+  (import "wasi:cli/environment@0.3.0" "get-initial-cwd" (func (param i32)))
   (import "wasi:clocks/system-clock@0.3.0" "now" (func (param i32)))
+  (import "wasi:clocks/system-clock@0.3.0" "get-resolution" (func (result i64)))
   (import "wasi:clocks/monotonic-clock@0.3.0" "now" (func (result i64)))
   (import "wasi:clocks/monotonic-clock@0.3.0" "[async-lower]wait-for" (func (param i64) (result i32)))
+  (import "wasi:clocks/monotonic-clock@0.3.0" "get-resolution" (func (result i64)))
+  (import "wasi:clocks/monotonic-clock@0.3.0" "[async-lower]wait-until" (func (param i64) (result i32)))
   (import "wasi:filesystem/types@0.3.0" "[method]descriptor.read-via-stream" (func (param i32 i64 i32)))
   (import "wasi:filesystem/types@0.3.0" "[method]descriptor.append-via-stream" (func (param i32 i32) (result i32)))
   ;; write-via-stream is what an :io / :if-exists :overwrite stream writes through:
@@ -57,8 +65,20 @@
   ;; flattens to (self, path_flags, path_ptr, path_len, retptr), the result<
   ;; metadata-hash-value, error-code> landing in the retptr (lower @8, upper @16).
   (import "wasi:filesystem/types@0.3.0" "[method]descriptor.metadata-hash-at" (func (param i32 i32 i32 i32 i32)))
+  ;; The descriptor's functions no adapter member binds, each lowered SYNCHRONOUSLY
+  ;; where it is an async func: (self, its parameters flat, retptr).
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.advise" (func (param i32 i64 i64 i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.sync-data" (func (param i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.get-flags" (func (param i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.get-type" (func (param i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.set-size" (func (param i32 i64 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.set-times" (func (param i32 i32 i64 i32 i32 i64 i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.sync" (func (param i32 i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.is-same-object" (func (param i32 i32) (result i32)))
+  (import "wasi:filesystem/types@0.3.0" "[method]descriptor.metadata-hash" (func (param i32 i32)))
   (import "wasi:filesystem/preopens@0.3.0" "get-directories" (func (param i32)))
   (import "wasi:random/random@0.3.0" "get-random-u64" (func (result i64)))
+  (import "wasi:random/random@0.3.0" "get-random-bytes" (func (param i64 i32)))
   ;; get-terminal-* answer option<terminal-*>, two flat values, so the lowering returns
   ;; through a retptr; the handle is dropped through its resource's own drop.
   (import "wasi:cli/terminal-stdin@0.3.0" "get-terminal-stdin" (func (param i32)))

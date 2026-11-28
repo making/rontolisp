@@ -115,6 +115,13 @@ import wasi:random/random@0.3.0;       // get-random-u64
 import wasi:cli/stderr@0.3.0;          // write-via-stream (fd 2, for warn); appended last
 ```
 
+Those are what the adapter binds. `core.wat` imports every other function of each
+interface too (`descriptor.get-type`, `sync`, `wait-until`, `get-random-bytes`, ...): a
+program's own `rontolisp:wit-import` of the interface binds it FROM this block, a second
+import of it being invalid, and the prune cuts each function nothing binds out of every
+`--optimize` build (`../../.kb/wasi-component.md`, "A user import of an interface of the
+fixed surface").
+
 `uni.wit` declares **imports only**. The `wasi:cli/run@0.3.0` export is an `async func`,
 which `wasm-tools component new` cannot wire from a core module, so the export (the
 async-typed lift of the rontolisp core's `run`) is emitted programmatically by
@@ -143,7 +150,7 @@ async-typed lift of the rontolisp core's `run`) is emitted programmatically by
 ## The unified import block (`import-block.bin`)
 
 `import-block.bin` is the raw component-model **type + import section bytes** for the 16
-imported WASI 0.3 interfaces (component import instances 0-15, component types 0-24, before any
+imported WASI 0.3 interfaces (component import instances 0-15, component types 0-25, before any
 pruning). It is
 written verbatim by `ComponentWriter.writeRaw`, after which `WasmComponentBuilder.build`
 does all remaining wiring programmatically (alias the cli/fs error-code + descriptor types
@@ -158,8 +165,9 @@ and export `wasi:cli/run@0.3.0`).
 - `uni.wit` — the imports-only WIT world (order is significant; append new interfaces LAST).
 - `deps/` — the vendored official WASI 0.3.0 WIT (cli / clocks / filesystem / random /
   sockets) so regeneration is fully offline.
-- `core.wat` — a stub core module importing every lowered 0.3 function (this is what makes
-  `wasm-tools component new` emit the imports) plus a `memory` + `cabi_realloc` + `run`.
+- `core.wat` — a stub core module importing every function of those interfaces (this is
+  what makes `wasm-tools component new` emit the imports) plus a `memory` + `cabi_realloc` +
+  `run`.
 
 `regen.sh` runs `wasm-tools component embed . core.wasm --world uni` + `component new`, then
 slices out the component's type/import/alias sections (everything between the 8-byte
@@ -167,7 +175,7 @@ preamble and the first core-module section) as `import-block.bin`. One block ser
 program: `WasmComponentBuilder` cuts it to the members the program binds (see "Pruning"),
 so a function added to `core.wat` costs only the components that use it. `regen.sh` also
 makes the pruner's oracle, the test resource `import-block-no-stat.bin`: the same world
-from `core.wat` without its `stat`, `stat-at` and `set-times-at` imports, which
+from `core.wat` without its `stat`, `stat-at`, `set-times-at` and `set-times` imports, which
 `ComponentImportBlockTest` requires a prune of `import-block.bin` to reproduce.
 
 The BASE block's instance / type indices are no longer constants anywhere: `WasmComponentBuilder`

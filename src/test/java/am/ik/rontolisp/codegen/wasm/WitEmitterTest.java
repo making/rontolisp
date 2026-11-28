@@ -298,9 +298,9 @@ class WitEmitterTest {
 			.contains("    resource descriptor;\n")
 			.doesNotContain("use ");
 		assertThatThrownBy(() -> WitEmitter.emit(WitEmitter.VARIANT_BASE, List.of(), List.of(),
-				Map.of("wasi:filesystem/types@0.3.0", Set.of("descriptor", "[method]descriptor.sync"))))
+				Map.of("wasi:filesystem/types@0.3.0", Set.of("descriptor", "[method]descriptor.chmod"))))
 			.isInstanceOf(IllegalStateException.class)
-			.hasMessageContaining("[[method]descriptor.sync] of 'wasi:filesystem/types@0.3.0'");
+			.hasMessageContaining("[[method]descriptor.chmod] of 'wasi:filesystem/types@0.3.0'");
 	}
 
 	@Test

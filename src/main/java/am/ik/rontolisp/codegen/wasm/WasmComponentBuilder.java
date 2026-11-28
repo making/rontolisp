@@ -516,17 +516,16 @@ public final class WasmComponentBuilder {
 	}
 
 	/**
-	 * The interfaces of the base/sockets blocks a {@code %component-import} may bind FROM
-	 * THE BLOCK (the wait.lisp shim's wasi:clocks/monotonic-clock, environment.lisp's
-	 * wasi:cli/environment): they are part of the fixed WASI surface, so importing them
-	 * again as user instances would be invalid. Maps each interface to the member fields
-	 * the block actually declares -- binding anything else would only fail component
-	 * validation with a byte offset.
+	 * The interfaces the base block imports, each declaring every function WASI 0.3.0
+	 * gives it: the component's own WASI surface. A {@code %component-import} of one --
+	 * wait.lisp's wasi:clocks/monotonic-clock, environment.lisp's wasi:cli/environment, a
+	 * program's own wasi:filesystem -- is bound FROM the block's import instance, never
+	 * imported a second time, which a component cannot do. One instance then serves the
+	 * adapter and the program, and so does one resource type: a {@code descriptor} the
+	 * program opens and one the adapter's {@code open} opened are two handles of the
+	 * host's one type.
 	 */
-	private static final java.util.Map<String, java.util.Set<String>> FIXED_BLOCK_IFACES = java.util.Map.of(
-			"wasi:clocks/monotonic-clock@0.3.0", java.util.Set.of("now", "wait-for"), "wasi:cli/stdin@0.3.0",
-			java.util.Set.of("read-via-stream"), "wasi:cli/environment@0.3.0",
-			java.util.Set.of("get-environment", "get-arguments"));
+	private static final java.util.Set<String> BLOCK_INTERFACES = IMPORT_BLOCK.interfaceIds();
 
 	private WasmComponentBuilder() {
 	}
@@ -701,16 +700,12 @@ public final class WasmComponentBuilder {
 		// wasi:http@0.3 user imports (the base variant); a serving program goes through
 		// buildServe instead.
 		// An import of an interface the block itself declares (wait.lisp's
-		// wasi:clocks/monotonic-clock) is bound FROM the block, never re-imported.
-		final List<WasmComponentImportCompiler.Import> fixed = new java.util.ArrayList<>();
-		final List<WasmComponentImportCompiler.Import> user = new java.util.ArrayList<>();
-		for (WasmComponentImportCompiler.Import imported : imports) {
-			(FIXED_BLOCK_IFACES.containsKey(imported.ifaceId()) ? fixed : user).add(imported);
-		}
-		validateFixedMembers(fixed);
-		rejectAdapterImportCollisions(user, WitEmitter.VARIANT_BASE);
+		// wasi:clocks/monotonic-clock, a program's wasi:filesystem) is bound FROM the
+		// block, never re-imported, so no user import can collide with the surface.
+		final List<WasmComponentImportCompiler.Import> user = additionalImports(imports);
 		rejectDuplicateUserImports(user);
-		return buildBase(coreModule, funcExports, fixed, importedBy(coreModule, user), narrowing, run);
+		return buildBase(coreModule, funcExports, boundFromBlock(imports), importedBy(coreModule, user), narrowing,
+				run);
 	}
 
 	/**
@@ -730,14 +725,26 @@ public final class WasmComponentBuilder {
 	 */
 	static java.util.Map<String, ? extends java.util.Set<String>> wasiMembers(byte[] coreModule,
 			List<WasmComponentImportCompiler.Import> imports, Narrowing narrowing) {
+		final FixedSurface surface = fixedSurface(coreModule, boundFromBlock(imports), narrowing, true);
+		return IMPORT_BLOCK.prune(surface.bound()).members();
+	}
+
+	/**
+	 * The imports bound from the base block's own WASI surface, each checked
+	 * ({@link #validateFixedMembers}) before anything prunes the block to what it binds.
+	 * @param imports the full import list
+	 * @return the imports of an interface the block declares, in their order
+	 */
+	private static List<WasmComponentImportCompiler.Import> boundFromBlock(
+			List<WasmComponentImportCompiler.Import> imports) {
 		final List<WasmComponentImportCompiler.Import> fixed = new java.util.ArrayList<>();
 		for (WasmComponentImportCompiler.Import imported : imports) {
-			if (FIXED_BLOCK_IFACES.containsKey(imported.ifaceId())) {
+			if (BLOCK_INTERFACES.contains(imported.ifaceId())) {
 				fixed.add(imported);
 			}
 		}
-		final FixedSurface surface = fixedSurface(coreModule, fixed, narrowing, true);
-		return IMPORT_BLOCK.prune(surface.bound()).members();
+		validateFixedMembers(fixed);
+		return fixed;
 	}
 
 	// Two user imports of ONE interface id (a program's own wit-import of
@@ -757,9 +764,9 @@ public final class WasmComponentBuilder {
 	}
 
 	/**
-	 * The imports that are NOT bound from the base/sockets blocks' own fixed WASI surface
-	 * -- the genuine user instance imports, which are the only ones the emitted WIT
-	 * describes on top of the fixed world (the counterpart of
+	 * The imports that are NOT bound from the base block's own fixed WASI surface -- the
+	 * genuine user instance imports, which are the only ones the emitted WIT describes on
+	 * top of the fixed world (the counterpart of
 	 * {@link WasmServeComponentBuilder#additionalImports}).
 	 * @param imports the full import list
 	 * @return the additional user imports
@@ -768,7 +775,7 @@ public final class WasmComponentBuilder {
 			List<WasmComponentImportCompiler.Import> imports) {
 		final List<WasmComponentImportCompiler.Import> out = new java.util.ArrayList<>();
 		for (WasmComponentImportCompiler.Import imported : imports) {
-			if (!FIXED_BLOCK_IFACES.containsKey(imported.ifaceId())) {
+			if (!BLOCK_INTERFACES.contains(imported.ifaceId())) {
 				out.add(imported);
 			}
 		}
@@ -849,45 +856,37 @@ public final class WasmComponentBuilder {
 		return reached;
 	}
 
-	// A block-bound interface can only alias the member fields its instance type
-	// actually declares; anything else would only fail component validation downstream
-	// with a byte offset, so say it in words here.
-	static void validateFixedMembers(List<WasmComponentImportCompiler.Import> fixed) {
+	// What a block-bound interface cannot bind is refused in words: anything else would
+	// fail component validation downstream with a byte offset -- or validate, and read
+	// the host's values by a type the host did not write them by (WasiSurfaceBindings).
+	// The async ALIAS built-ins (stdin.lisp's stdin-stream-read &c) and the drops are
+	// fine: each is typed by a component-level type derived from the WIT, and a
+	// resource it names is projected out of the block instance, whose type the host's
+	// functions answer.
+	private static void validateFixedMembers(List<WasmComponentImportCompiler.Import> fixed) {
 		for (WasmComponentImportCompiler.Import imported : fixed) {
-			java.util.Set<String> allowed = FIXED_BLOCK_IFACES.get(imported.ifaceId());
-			if (allowed == null) {
-				continue;
+			if (!imported.exportUses().types().isEmpty()) {
+				throw new UnsupportedOperationException("the world's exports name the resource '"
+						+ imported.exportUses().types().get(0) + "' of '" + imported.ifaceId()
+						+ "', an interface the component imports as part of its own WASI surface, whose types an "
+						+ "export does not take");
 			}
-			final List<String> bound = new java.util.ArrayList<>();
-			imported.decls().forEach(d -> bound.add(d.field()));
-			imported.calls().forEach(call -> bound.add(call.field()));
-			// Async ALIAS built-ins (stdin.lisp's stdin-stream-read &c) are fine on a
-			// block-bound interface: each is typed by a component-level stream/future
-			// type derived from the WIT and aliases nothing out of the block instance.
-			// Drops and task-returns would project the block instance's own types, so
-			// they stay rejected.
-			if (!imported.drops().isEmpty() || !imported.taskReturns().isEmpty()) {
+			// A task-return delivers the result of an export's task (a served handler's),
+			// which a component of this variant lifts without the async option.
+			if (!imported.taskReturns().isEmpty()) {
 				throw new UnsupportedOperationException("rontolisp:wit-import of '" + imported.ifaceId()
-						+ "': this interface is part of the component's fixed WASI surface and only its functions "
-						+ allowed + " (and async type-alias built-ins) can be bound from it");
+						+ "' cannot bind '" + imported.taskReturns().get(0).lispName()
+						+ "': a task-return delivers a served handler's result, and this component serves none");
 			}
-			for (String field : bound) {
-				if (!allowed.contains(field)) {
-					throw new UnsupportedOperationException("rontolisp:wit-import of '" + imported.ifaceId()
-							+ "' cannot bind '" + field + "': this interface is part of the component's fixed WASI "
-							+ "surface, which declares only " + allowed);
-				}
-			}
+			WasiSurfaceBindings.check(imported, WitEmitter.VARIANT_BASE);
 		}
 	}
 
 	// A user import must not name an interface the component's own WASI surface already
 	// imports: the component would carry that instance import name TWICE, which is
-	// invalid
-	// -- and nothing downstream says so in words (wasmtime and wasm-tools reject the
-	// module
-	// at load time with a byte offset). Which interfaces those are depends on what the
-	// program uses, so the check is here, where the blob variant is finally known.
+	// invalid -- and nothing downstream says so in words (wasmtime and wasm-tools reject
+	// the module at load time with a byte offset). The serve variant's alone: the base
+	// variant binds such an import from its block instead (BLOCK_INTERFACES).
 	private static void rejectAdapterImportCollisions(List<WasmComponentImportCompiler.Import> imports,
 			String variant) {
 		if (imports.isEmpty()) {
@@ -901,15 +900,6 @@ public final class WasmComponentBuilder {
 		}
 		for (WasmComponentImportCompiler.Import imported : imports) {
 			if (wasiSurface.contains(imported.ifaceId())) {
-				// an interface imported for the world's exports alone, which no binding
-				// names
-				if (imported.decls().isEmpty() && imported.calls().isEmpty() && imported.drops().isEmpty()
-						&& !imported.exportUses().types().isEmpty()) {
-					throw new UnsupportedOperationException("the world's exports name the resource '"
-							+ imported.exportUses().types().get(0) + "' of '" + imported.ifaceId()
-							+ "', an interface the component imports as part of its own WASI surface, whose types an "
-							+ "export does not take");
-				}
 				throw new UnsupportedOperationException("rontolisp:wit-import cannot bind '" + imported.ifaceId()
 						+ "': this component already imports that interface as part of its own WASI surface, and a "
 						+ "component cannot import the same interface twice. Either drop the built-in that carries it "
@@ -1686,6 +1676,14 @@ public final class WasmComponentBuilder {
 			java.util.LinkedHashSet<String> names = of.apply(imported.ifaceId());
 			imported.decls().forEach(decl -> names.add(decl.field()));
 			imported.calls().forEach(call -> names.add(call.field()));
+			// A drop and an async type project a resource out of the instance defining
+			// it, which must still export it.
+			imported.drops().forEach(drop -> names.add(drop.resource()));
+			final List<WitComponentTypeEncoder.ForeignResource> reached = new java.util.ArrayList<>();
+			for (WasmComponentImportCompiler.Async async : distinctAsyncTypes(imported)) {
+				WitComponentLevelTypes.collectResources(imported.resolver(), async.abi(), async.type(), reached);
+			}
+			reached.forEach(resource -> of.apply(resource.ownerIfaceId()).add(resource.resource()));
 		}
 		return new FixedSurface(adapter, members, funcs, types, boundMembers);
 	}
@@ -1811,18 +1809,20 @@ public final class WasmComponentBuilder {
 				ComponentWriter.vec(List.of(ComponentWriter.coreInstanceFromFuncs(wNames, wCoreFuncs),
 						ComponentWriter.coreInstanceInstantiate(1, List.of("mem", "w"), List.of(0, 1)))));
 		// Block-declared interfaces the program binds (wait.lisp's monotonic-clock,
-		// stdin.lisp's wasi:cli/stdin, environment.lisp's wasi:cli/environment): lowered
-		// FROM the block's own import instances, continuing every index space. Emits
-		// nothing when there are none.
-		final java.util.Map<String, Integer> blockBound = new java.util.LinkedHashMap<>();
-		FIXED_BLOCK_IFACES.keySet().forEach(iface -> {
-			Integer instance = instanceOf.get(iface);
-			if (instance != null) {
-				blockBound.put(iface, instance);
+		// stdin.lisp's wasi:cli/stdin, environment.lisp's wasi:cli/environment, a
+		// program's own wasi:filesystem): lowered FROM the block's own import instances,
+		// continuing every index space. Emits nothing when there are none. A resource the
+		// wiring above projected (the adapter's descriptor) is the one a drop or an async
+		// type names, so it is projected once.
+		final java.util.Map<String, Integer> projected = new java.util.LinkedHashMap<>();
+		for (java.util.Map.Entry<String, BlockFunc> projection : PROJECTED_TYPES.entrySet()) {
+			Integer type = typeIndex.get(projection.getKey());
+			if (type != null) {
+				projected.put(projection.getValue().iface() + "#" + projection.getValue().member(), type);
 			}
-		});
-		final FixedIo io = lowerFixedFromBlock(c, fixed, blockBound, new java.util.LinkedHashMap<>(), nextComponentFunc,
-				nextCoreFunc, nextType, 3);
+		}
+		final FixedIo io = lowerFixedFromBlock(c, fixed, instanceOf, projected, nextComponentFunc, nextCoreFunc,
+				nextType, 3);
 		// User WIT-interface imports (rontolisp:wit-import): instance types, import
 		// instances (right after the block's own), function aliases and lowered core
 		// funcs

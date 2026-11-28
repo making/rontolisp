@@ -485,27 +485,83 @@ class WasmComponentImportCompilerTest {
 			.anyMatch(form -> form.contains("WASM-IMPORT") && form.contains("send") && form.contains(":INT"));
 	}
 
-	@Test
-	void rejectsAUserImportTheWasiSurfaceAlreadyCarries() {
-		// The component would then carry the same instance import name twice -- invalid,
-		// and
-		// nothing downstream says so in words.
-		String fsWit = """
-				package wasi:filesystem@0.3.0;
+	// wasi:filesystem@0.3.0 as wasmtime serves it, trimmed: every case of the host's
+	// error-code, a function the runtime binds (create-directory-at), one only a program
+	// does (sync) -- and one WASI 0.3.0 does not have (chmod).
+	static final String WASI_FS_WIT = """
+			package wasi:filesystem@0.3.0;
 
-				interface types {
-				    resource descriptor {
-				        sync: func();
-				    }
-				}
-				""";
-		String witLiteral = "\"" + fsWit.replace("\n", "\\n").replace("\"", "\\\"") + "\"";
-		assertThatThrownBy(() -> compileComponent("(defpackage fs (:use cl) (:export \"DESCRIPTOR-SYNC\"))\n"
-				+ "(rontolisp::%component-import \"wasi:filesystem/types@0.3.0\" " + witLiteral
-				+ " (\"descriptor-sync\" \"FS:DESCRIPTOR-SYNC\"))\n" + "(fs:descriptor-sync 1)\n"))
+			interface types {
+			    variant error-code {
+			        access, already, bad-descriptor, busy, deadlock, quota, exist, file-too-large,
+			        illegal-byte-sequence, in-progress, interrupted, invalid, io, is-directory, loop,
+			        too-many-links, message-size, name-too-long, no-device, no-entry, no-lock,
+			        insufficient-memory, insufficient-space, not-directory, not-empty, not-recoverable,
+			        unsupported, no-tty, no-such-device, overflow, not-permitted, pipe, read-only,
+			        invalid-seek, text-file-busy, cross-device, other(option<string>),
+			    }
+			    resource descriptor {
+			        create-directory-at: async func(path: string) -> result<_, error-code>;
+			        sync: async func() -> result<_, error-code>;
+			        chmod: async func(mode: u32) -> result<_, error-code>;
+			    }
+			}
+
+			interface preopens {
+			    use types.{descriptor};
+			    get-directories: func() -> list<tuple<descriptor, string>>;
+			}
+			""";
+
+	@Test
+	void anInterfaceOfTheWasiSurfaceIsBoundFromItAsItDeclaresIt() {
+		// The base component imports wasi:filesystem for its own file I/O, and a
+		// component cannot import an interface twice: a program's binding of it is
+		// lowered from that import, which declares every function of the interface
+		// (`sync` too, which no runtime path binds). So one instance serves the
+		// runtime's `open` and the program, and a descriptor is the host's one type.
+		byte[] component = compileForms(filesystemBinding(WASI_FS_WIT, "descriptor-sync", "(fs:descriptor-sync dir)"));
+		for (String iface : List.of("wasi:filesystem/types@0.3.0", "wasi:filesystem/preopens@0.3.0")) {
+			assertThat(sections(component).stream()
+				.filter(section -> section.id() == ComponentWriter.SEC_IMPORT
+						&& containsAscii(section.payload(), iface)))
+				.as(iface)
+				.hasSize(1);
+		}
+		// What that import does not declare, or declares otherwise, the host would not
+		// answer as the binding reads it: refused in words.
+		assertThatThrownBy(
+				() -> compileForms(filesystemBinding(WASI_FS_WIT, "descriptor-chmod", "(fs:descriptor-chmod dir 420)")))
 			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("wasi:filesystem/types@0.3.0")
-			.hasMessageContaining("already imports that interface as part of its own WASI surface");
+			.hasMessageContaining("cannot bind '[method]descriptor.chmod'")
+			.hasMessageContaining("own WASI surface, and that import declares only [");
+		assertThatThrownBy(() -> compileForms(filesystemBinding(WASI_FS_WIT.replace("cross-device, ", ""),
+				"descriptor-create-directory-at", "(fs:descriptor-create-directory-at dir \"notes\")")))
+			.isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("cannot bind '[method]descriptor.create-directory-at'")
+			.hasMessageContaining("where its result is ...cross-device(_), other(option<string>)}>, not the WIT's "
+					+ "...other(option<string>)}>");
+	}
+
+	// A program binding one member of wasi:filesystem/types (blocking, as the Java front
+	// end's bindings do) on the preopened directory, and releasing it, beside a file the
+	// runtime's own `open` writes.
+	static List<LispVal> filesystemBinding(String wit, String member, String call) {
+		List<LispVal> forms = new ArrayList<>();
+		forms.addAll(WitImportDirective.lower(
+				new WitImportDirective.Directive("fs.wit", "wasi:filesystem/types@0.3.0", "FS", null,
+						WitImportDirective.FieldStyle.CAMEL, null, false, false, true, List.of()),
+				wit, "fs.wit", WitExportDirective.Backend.WASM_COMPONENT, java.util.Set.of(member),
+				java.util.Set.of("descriptor-drop")));
+		forms.addAll(WitImportDirective.lower(
+				new WitImportDirective.Directive("fs.wit", "wasi:filesystem/preopens@0.3.0", "PRE", null,
+						WitImportDirective.FieldStyle.CAMEL, null, false, false, true, List.of()),
+				wit, "fs.wit", WitExportDirective.Backend.WASM_COMPONENT, java.util.Set.of("get-directories"),
+				java.util.Set.of()));
+		forms.addAll(LispReader.readAllFromString("(let ((dir (first (first (pre:get-directories)))))\n  (print " + call
+				+ ")\n  (fs:descriptor-drop dir))\n"
+				+ "(with-open-file (out \"notes/a.txt\" :direction :output) (write-string \"a\" out))\n"));
+		return forms;
 	}
 
 	@Test

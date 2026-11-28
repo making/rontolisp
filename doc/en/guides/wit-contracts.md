@@ -587,13 +587,17 @@ canonical array: `wasi:keyvalue/batch`'s `get-many` takes `'("a" "b")`, its
 signals `type-error` before the call, on every backend. `flags` is a list of
 keywords, one per label that is set.
 
-One interface a component **cannot** bind is one it already imports for its
-own WASI surface — and that surface grows with what the program uses
-(`rontolisp:fetch` pulls in `wasi:http/types` and `wasi:http/client`, the
-`rontolisp:tcp-*` built-ins pull in `wasi:sockets/types`). A component
-cannot import the same interface twice, so that is a compile error too:
-drive the interface through the WIT binding *instead of* the built-in, not
-alongside it.
+An interface the component already imports for its own I/O — `wasi:filesystem`,
+and the `wasi:cli`, `wasi:clocks` and `wasi:random` interfaces its standard
+streams, environment, clocks and random numbers go through — is bound from that
+import, since a component cannot import an interface twice: a program on the
+host's own filesystem may still `open` a file, and one instance answers both.
+That import declares every function of those interfaces as WASI 0.3.0 declares it,
+and a function the WIT declares otherwise is a compile error
+([Limitations](../reference/functions/rontolisp-wit-import.md#limitations)). Two
+directives of one interface, a built-in library's among them (`rontolisp:fetch`
+binds `wasi:http`, the `rontolisp:tcp-*` built-ins `wasi:sockets/types`), are
+one import.
 
 A `.wit` file rontolisp accepts is one every other tool accepts too: an
 interface that defines one name twice — a type and a function sharing a name,

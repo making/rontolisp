@@ -6,7 +6,7 @@
 #   <resources>/.../component/mem.wasm          <- mem.wat
 #   <resources>/.../component/adapter.wasm      <- adapter.wat
 #   <resources>/.../component/import-block.bin  <- uni.wit (world uni) + deps/ + core.wat
-#   <test resources>/am/ik/wasm/import-block-no-stat.bin  <- the same, three imports fewer
+#   <test resources>/am/ik/wasm/import-block-no-stat.bin  <- the same, four imports fewer
 #
 # After editing the sources, run this, then re-derive the wiring constants in
 # WasmComponentBuilder.build from `wasm-tools dump` of a generated component (the component
@@ -76,11 +76,12 @@ wasm-tools validate -f component-model -f cm-async uni.wasm
 slice_import_block uni.wasm "$OUT/import-block.bin"
 
 echo "== the pruner's oracle: the base block of a core that reads no file's stat =="
-# What wasm-tools itself declares for core.wat without the three functions over
+# What wasm-tools itself declares for core.wat without the four functions over
 # descriptor-stat and new-timestamp: am.ik.wasm.ComponentImportBlock pruning
 # import-block.bin to the members left must land on these bytes (ComponentImportBlockTest).
-grep -v -e 'descriptor\.stat"' -e 'descriptor\.stat-at"' -e 'descriptor\.set-times-at"' core.wat > core-no-stat.wat
-[ "$(grep -c '(import ' core.wat)" -eq "$(( $(grep -c '(import ' core-no-stat.wat) + 3 ))" ]
+grep -v -e 'descriptor\.stat"' -e 'descriptor\.stat-at"' -e 'descriptor\.set-times-at"' \
+  -e 'descriptor\.set-times"' core.wat > core-no-stat.wat
+[ "$(grep -c '(import ' core.wat)" -eq "$(( $(grep -c '(import ' core-no-stat.wat) + 4 ))" ]
 wasm-tools parse core-no-stat.wat -o core-no-stat.wasm
 wasm-tools component embed . core-no-stat.wasm -o embedded-no-stat.wasm --world uni
 wasm-tools component new embedded-no-stat.wasm -o uni-no-stat.wasm

@@ -1366,6 +1366,32 @@ examples:
         bound again:  InvalidState[]
         the server:   hello, sockets
         the client:   HELLO, SOCKETS
+  # --- wit/filesystem: a Java program on the host's own wasi:filesystem ---------
+  - path: wit/filesystem/Notebook.java
+    backends: [interpreter, jvm, wasm-component-run]
+    javaSourcePath: rontolisp-java-api/src/main/java
+    note: >-
+      a notebook through Filesystem.java and Preopens.java, wasi:filesystem/types and
+      wasi:filesystem/preopens@0.3.0 annotated @WitImport (see wit/filesystem/README.md):
+      create-directory-at as a WitResult, open-at and get-type as their ok arm with a
+      WitException,
+      read-directory's entries as a WitStream, a stream<u8> the host answers as an
+      InputStream and one the program hands as a Consumer<OutputStream>, beside a note
+      read through java.nio.file -- in the component the runtime's own file I/O, over the
+      one wasi:filesystem import the binding shares. The interpreter and jvm legs run
+      against LocalPreopens.java (java.nio.file), which META-INF/services/Preopens
+      names; wasm-component-run against wasmtime's own filesystem, with the same output
+    expect:
+      equals: |
+        opened:      . Directory[]
+        notebook/:   created
+        again:       Exist[]
+        listed:      monday.txt RegularFile[], tuesday.txt RegularFile[]
+        monday.txt:  bought milk
+        tuesday.txt: drank it
+        sunday.txt:  NoEntry[]
+        not empty:   NotEmpty[]
+        removed:     notebook/
   # --- wit/resource: a resource a world exports, Lisp calling Lisp --------------
   - path: wit/resource/counters.lisp
     backends: [jvm-compile, wasm-component]

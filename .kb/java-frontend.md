@@ -1518,6 +1518,15 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   Pins: `JavaWitImportTest.aFlatInterfaceIsACoreModulesImportFromItsHost` (the `--no-gc`
   module, a static field and `.get()`), `.aClassImplementsTheWorldAComponentExports` (the clock
   wait, the program's own provider beside it).
+- **An interface of the component's own WASI surface** (`wasi:filesystem`, the base world's
+  `wasi:cli` / `wasi:clocks` / `wasi:random`; 2026-11-28): its binding is lowered from the
+  import block like any `wit-import` of it (`.kb/wasi-component.md`, "A user import of an
+  interface of the fixed surface"), so a program on the host's filesystem may use
+  `java.nio.file` beside its `@WitImport` -- one import, one `descriptor` type. A WIT declaring
+  a member otherwise than WASI 0.3.0 is refused by the component build, naming the WIT member,
+  not the Java line: the template is the backend's, which the front end does not see.
+  `examples/wit/filesystem/Notebook.java` (wasmtime 51): 337,148 B, its `java.nio.file` read
+  49,565 B of it; the four outputs alike.
 - **The user-facing reference is `doc/*/java/wit.md`'s four tables** (each WIT type's Java
   type and where it is declared; each type by direction and position; each output; the
   boundary rules), every cell read off `JavaWitTypes` / `JavaWitImports` / `JavaWitExports`

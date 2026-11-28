@@ -490,12 +490,23 @@ decides what to make of it.
   even though `--component`, the interpreter and the JVM all bind it. The
   `wasi:keyvalue` example above is therefore a component (or an interpreter/JVM)
   program, not a Preview 1 one: its `result` arms keep it off that boundary.
-- Under `--component` the interface must not be one the component **already
-  imports for its own WASI surface** (which grows with what the program uses:
-  `rontolisp:fetch` adds `wasi:http/types` and `wasi:http/client`, the
-  `rontolisp:tcp-*` built-ins add `wasi:sockets/types`). A component cannot import the same
-  interface twice, so this is a compile error naming it — drive the interface
-  through the WIT binding *instead of* the built-in, not alongside it.
+- Under `--component` an interface the component **already imports for its own
+  I/O** — `wasi:filesystem/types` and `wasi:filesystem/preopens`, and the
+  interfaces of `wasi:cli`, `wasi:clocks` and `wasi:random` its standard streams,
+  environment, clocks and random numbers go through — is bound from that import,
+  since a component cannot import an interface twice: one instance answers the
+  program's calls and the runtime's own `open`, and a `descriptor` the program
+  opens is a handle of the resource type the runtime's are. That import declares
+  every function of those interfaces as WASI 0.3.0 declares it: a function the WIT
+  declares otherwise (an `error-code` with a case missing) is a compile error naming
+  where the two part, and so is one WASI 0.3.0 does not have, naming the ones it
+  has. A served component
+  ([`rontolisp:http-handler`](rontolisp-http-handler.md)) imports no filesystem,
+  and there the interface is imported as the WIT declares it.
+- Two directives of one interface — two of the program's, or the program's and a
+  built-in library's (`rontolisp:fetch` binds `wasi:http/types` and
+  `wasi:http/client`, the `rontolisp:tcp-*` built-ins `wasi:sockets/types`) — are
+  one import of the component, each function declared once.
 - The directive must appear at **top level, before the code that calls the
   interface** (the opposite of [`wit-export`](rontolisp-wit-export.md), which
   must come last): it is what defines the package and the bindings. A directive

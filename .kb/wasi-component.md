@@ -53,18 +53,24 @@ declarators those reach. A surviving `alias outer` keeps its projection and the 
 the export it names, so an interface nobody asked for stays for the one type another borrows
 (`wasi:clocks/system-clock` for `instant`, only where `stat`, `stat-at` or `set-times-at`
 is bound). Survivors keep their order; every index, count and size is encoded again. One
-blob, `import-block.bin`, serves every program: a member a later primitive needs is one
-import in `core.wat` (with `adapter.wat`, `W_MEMBERS`, `BLOCK_FUNCS`) and costs the
-components that bind it. Without `--optimize` nothing is cut: the block is embedded whole
-(`fixedSurface` hands `prune` every member), so `--optimize=off` is also the way around
-the pruner.
+blob, `import-block.bin`, serves every program, and it declares every function WASI 0.3.0
+gives its sixteen interfaces (2026-11-28): the adapter's, and the rest, which a program's
+own binding takes ("A user import of an interface of the fixed surface"). A primitive
+needing one of those binds it through `adapter.wat`, `W_MEMBERS` and `BLOCK_FUNCS`; a
+function nothing binds is cut. Without `--optimize` nothing is cut: the block is embedded
+whole (`fixedSurface` hands `prune` every member), so `--optimize=off` is also the way
+around the pruner.
 
 - **Order is the block's, which is `wasm-tools`' only sometimes.** Measured: the tool declares
   an interface's named types in the order the stub core's imports first reach them, and an
   anonymous type at its first use. A cut that removes the first user of an anonymous type
   another function shares is valid and not the tool's bytes. `import-block-no-stat.bin`
-  (test resource, `regen.sh`) is the tool's block for `core.wat` without `stat`, `stat-at`
-  and `set-times-at`, where the two agree: `ComponentImportBlockTest` pins the prune to it.
+  (test resource, `regen.sh`) is the tool's block for `core.wat` without `stat`, `stat-at`,
+  `set-times-at` and `set-times`, where the two agree: `ComponentImportBlockTest` pins the
+  prune to it. A function `core.wat` gains goes after the adapter's of its interface, where
+  the tool keeps their order: the block grown by the 15 the adapter does not bind
+  (3,770 -> 4,498 B) pruned to the old block's members is the old block byte for byte, and so
+  are 2,000 sets (each member alone, then random).
   730 other cuts (each member alone, each pair of `wasi:filesystem/types` functions, 600
   random sets) passed `wasm-tools validate` and pruned again to themselves.
 - **`--emit-wit` is cut by the same map** (`WasmComponentBuilder.wasiMembers` is
@@ -375,6 +381,49 @@ response is delivered mid-task via `canon task.return`. Serve+fetch selects the 
 (bindings merged by `WasmComponentImportCompiler.mergeByIface`, shared preview1 bridge
 `adapter-http-server-p1.wat`). The serve core has no `cabi_realloc` of its own
 (`componentStringAbi` is `component && !serve`) and needs none.
+
+### A user import of an interface of the fixed surface
+**Invariant (2026-11-28): on the base variant a `%component-import` of an interface the import
+block declares (`BLOCK_INTERFACES`, the block's own: the sixteen of `wasi:cli`,
+`wasi:clocks`, `wasi:filesystem`, `wasi:random`) is lowered FROM the block's instance
+(`lowerFixedFromBlock`), never imported again: one instance import serves the adapter and the
+program, one `descriptor` type both.**
+
+- **What it binds is checked first** (`validateFixedMembers` -> `WasiSurfaceBindings`, in
+  `build` and `wasiMembers` alike, ahead of any prune): each function is one the template
+  declares (pinned equal to the block) and declared alike, `WitStructure` of both (async,
+  parameter names and types, result, every type's structure, case for case). The host checks
+  the block's type, never the program's, so this is the host's check made by the compiler: a
+  trimmed `error-code` would read another case's discriminant. A drop names a resource the
+  interface has; a task-return and an `exportUses` stay refused.
+- A drop's resource and the resources an async type reaches join `FixedSurface.bound` (the
+  pruned block must still export what they project), and the resources the base wiring
+  projected (`descriptor` for `drop-desc`) are handed to `lowerFixedFromBlock`, so one is
+  projected once.
+- **Decided by measurement** (wasmtime 51.0.0, wasm-tools 1.263.0) against importing the
+  program's WIT where the pruned surface lacks the interface: that premise fails for a program
+  opening no file through the runtime -- `fd_close` keeps `wasi:filesystem/types` (`resource
+  descriptor;`) in the pruned block, so a `create-directory-at` + `read-directory` + `stat`
+  probe failed validation (`import name wasi:filesystem/types@0.3.0 conflicts`, 62,712 B),
+  and `--optimize=off` keeps the whole block anyway. Bound from the block the probe is
+  62,766 B and runs; beside `with-open-file` and `delete-file` 474,376 B, one import, runs;
+  `--optimize=off` runs; `--emit-wit` is the tool's reading byte for byte.
+- **The block declares every function** (`core.wat`), so a program may bind `get-type`,
+  `sync`, `wait-until`, `get-random-bytes` ... too. Cost: every `--optimize=off` component
+  +728 B (`(print "Hello World!")` 302,160 -> 302,888); a pruned one nothing: 23 components
+  and their WIT byte-identical (hello, wait-for, getenv, async stdin, files, quit, a served
+  wait-for, the sockets merge, `Hello.java`, the shop, `PageHits` in Java, Lisp and Clojure,
+  page-hits-server, `Echo.java`, the Java HTTP server, Clojure demo and serve-html, Scheme
+  queens, Starlark targets, safetensors-check, mnist-show, the resource app). The serve variant is
+  unchanged: its monotonic-clock binding is checked against the serve template, its other
+  surface interfaces still refused (`rejectAdapterImportCollisions`), and a served component
+  has no filesystem, so there a program's `wasi:filesystem` is a user import as its WIT
+  writes it (`httpHandlerReadsADirectoryAsAStreamOfValuesUnderWasmtimeServe`).
+- Pins: `WasmComponentImportCompilerTest#anInterfaceOfTheWasiSurfaceIsBoundFromItAsItDeclaresIt`
+  (one import; the refusals), `WitOracleE2eTest#anOptimizedComponentThatUsesEveryWasiInterfaceKeepsThemAll`
+  (a binding beside the runtime's files, the world the tool's), `ComponentImportBlockTest`,
+  `examples.yaml`'s `wit/filesystem/Notebook.java` (`get-type` and `java.nio.file` beside the
+  binding; the interpreter, the JVM and `wasmtime run --dir .` alike).
 
 Guest-side marshalling, the settled type tiers, the `result`-as-envelope design, the member
 pruning that replaces the tree shaker on this path, and the `pointer not aligned` trap:

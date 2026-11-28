@@ -675,7 +675,7 @@ Pinned by `LispEvaluatorTest#wideAndNarrowElementTypesRoundTripTheWaySbclStoresT
 ## Component stdin (stdin.lisp over wit-imported `wasi:cli/stdin@0.3.0`)
 On `--component`, an ASYNC program that reads stdin (not serve) gets `stdin.lisp` +
 `stdin-dispatch.lisp` spliced by `eval/StdinLibrary`. The interface is bound FROM the fixed import
-block (`WasmComponentBuilder.FIXED_BLOCK_IFACES`; `validateFixedMembers`), so the WIT world is
+block (`WasmComponentBuilder.BLOCK_INTERFACES`; `validateFixedMembers`), so the WIT world is
 unchanged and no new `-S` flag exists. It is the preview1 adapter's stdin cache in Lisp: ONE
 `read-via-stream` stream, a chunk buffer, and async-defuns so a pending stdin read SUSPENDS the task
 (`WasmSocketsRewrite`). EOF: `read-line` -> nil; `read-char` signals the CLASS `end-of-file`

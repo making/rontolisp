@@ -147,6 +147,22 @@ it: Spin opens the connections to PostgreSQL, pools them and, with `sslmode=requ
 speaks TLS ([JDBC, under Spin](jdbc.md#under-spin)). Nothing implements the interface on a
 JDK, where the driver leaves the URL to another one.
 
+An interface a component already imports for its own I/O is bound from that import, since
+a component cannot import an interface twice: `wasi:filesystem/types@0.3.0` and
+`wasi:filesystem/preopens@0.3.0`, which its files go through, and the interfaces of
+`wasi:cli`, `wasi:clocks` and `wasi:random` its standard streams, environment, clocks and
+random numbers go through. So a program on the host's own filesystem may open a file
+through `java.nio.file` too: the component imports `wasi:filesystem` once, for both, and a
+`Descriptor` the program opens is a handle of the resource type the runtime's handles are.
+That import declares every function of those interfaces as WASI 0.3.0 declares it, and each
+method's WIT is checked against it when the program compiles, as a host checks an interface
+it is asked for: the same parameters, result and types, case for case
+([Limitations](#limitations)).
+[`examples/wit/filesystem/Notebook.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/filesystem)
+is a notebook over it: against wasmtime's own filesystem in a component
+(`wasmtime run --dir .`), against a provider of its own over `java.nio.file` under a JDK,
+on the interpreter and on the JVM, with the same output.
+
 ## The types
 
 One mapping serves both annotations. A named type is a member type of the class standing
@@ -810,7 +826,7 @@ boundary: [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.m
 
 | Output | `@WitImport` | `@WitExport` (a program with no `main`) | An `async func` export | An exception an export leaves uncaught |
 | --- | --- | --- | --- | --- |
-| `--component` | every type of [Where each type crosses](#where-each-type-crosses) | a reactor component exporting the worlds | lifted async: the call may wait where the method blocks | written to standard error as a JDK writes it, then the call traps |
+| `--component` | every type of [Where each type crosses](#where-each-type-crosses); of an interface the component imports for its own I/O, each function as WASI 0.3.0 declares it ([The implementation](#the-implementation)) | a reactor component exporting the worlds | lifted async: the call may wait where the method blocks | written to standard error as a JDK writes it, then the call traps |
 | `--component --no-wasi` | refused: such a component imports nothing | as `--component`, but no handle of a resource the component imports, which it would import | lifted async, but the component imports no clock: a method that sleeps traps | the call traps, writing nothing |
 | `--no-wasi` module, its host the `--emit-js-glue` glue | through the canonical ABI, every type but a `stream` and a `future`; no `async func`. Not reached from `main`: a JavaScript host may answer with a promise | refused: a world is exported by a component | | |
 | Preview 1 module (`-o out.wasm`) | the flat set: the integers up to 32 bits, the floats, `bool`, `string`, `list<u8>`, handles; an `async func` of those a call | refused | | |
@@ -842,6 +858,11 @@ refuses it. A [call started](#a-call-started) is a `--component`'s alone.
 
 ## Limitations
 
+- Of an interface a component imports for its own I/O, a function is bound as WASI 0.3.0
+  declares it: a method declaring it otherwise (an `error-code` with a case missing), or
+  naming one WASI 0.3.0 does not have, is refused when the program compiles. A served
+  component (`rontolisp:http-handler`) imports no filesystem, and there the interface is
+  imported as the WIT declares it.
 - A stream the program writes is read by the host when the host chooses: a write that
   waits for a read the host makes only within a later call never returns. So a
   `wasi:http` request body written before `client.send` is never sent; one written once

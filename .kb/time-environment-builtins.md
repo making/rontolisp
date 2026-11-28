@@ -45,7 +45,7 @@
   (`eval/EnvironmentLibrary`). `WasmExprCompiler` does NOT dispatch the name in component
   mode, so a skipped splice is a COMPILE error, not a runtime undefined function. The WASI 0.3
   **service** world carries no `wasi:cli/environment`, so `WasmComponentBuilder` binds
-  `get-environment` from `FIXED_BLOCK_IFACES` for base/sockets and as an appended
+  `get-environment` from the base block (`BLOCK_INTERFACES`) and as an appended
   `appendUserImports` instance for serve; the import is conditional on a `uiop:getenv` call.
 - `%host-environ` (Scheme's `get-environment-variables`) lists the whole environment as
   "NAME=value" strings, the one shape every backend can answer. Interpreter: `LispEvaluator`

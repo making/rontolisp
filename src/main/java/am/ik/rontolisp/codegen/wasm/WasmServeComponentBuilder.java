@@ -144,9 +144,14 @@ final class WasmServeComponentBuilder {
 		for (WasmComponentImportCompiler.Import imported : imports) {
 			(SERVE_FIXED_IFACES.contains(imported.ifaceId()) ? serveFixed : userImports).add(imported);
 		}
-		// The monotonic-clock binding (wait.lisp) may only alias what the block
-		// declares; the http.lisp surface carries no allow-list (it owns the block).
-		WasmComponentBuilder.validateFixedMembers(serveFixed);
+		// The monotonic-clock binding (wait.lisp) may only bind what the block declares,
+		// as the block declares it; the http.lisp surface carries no such check (it owns
+		// the block).
+		for (WasmComponentImportCompiler.Import imported : serveFixed) {
+			if (!imported.ifaceId().startsWith("wasi:http/")) {
+				WasiSurfaceBindings.check(imported, WitEmitter.VARIANT_HTTP_SERVER);
+			}
+		}
 		final int userIfaces = userImports.size();
 		final ComponentWriter c = new ComponentWriter();
 		c.writeRaw(IMPORT_BLOCK_HTTP_SERVER);
