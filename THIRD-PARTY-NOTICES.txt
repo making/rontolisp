@@ -654,8 +654,11 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertFactory.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertionErrorCollector.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/Assertions.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AutoCloseableSoftAssertions.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AutoCloseableSoftAssertionsProvider.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/BDDSoftAssertions.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/BDDSoftAssertionsProvider.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/BooleanAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/ByteArrayAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/CharArrayAssert.java
@@ -676,6 +679,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/IntArrayAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/IntegerAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/IterableAssert.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/Java6BDDSoftAssertionsProvider.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/Java6StandardSoftAssertionsProvider.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/ListAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/LocalDateAssert.java
