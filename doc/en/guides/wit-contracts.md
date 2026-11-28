@@ -316,8 +316,14 @@ the `.wit` declares several worlds.
 An output ending in `.java` (or `--source-language java` when printing) writes the Java
 subset's form instead: a `@WitExport` class whose static methods throw until filled in, a
 `@WitImport` member interface for each interface the world imports, and the types they
-reach ([Generating the skeleton](../java/wit.md#generating-the-skeleton)). Any other
-language is refused.
+reach ([Generating the skeleton](../java/wit.md#generating-the-skeleton)). An output
+ending in `.clj` (or `--source-language clojure`) writes a Clojure namespace: one `defn`
+per export that throws until filled in, the `///` docs as its docstring, the WIT signature
+in a comment, and the [`rontolisp.wit/export`](../clojure/reference/wit.md) form last, with
+`{:reactor true}`. Each imported interface is a commented `rontolisp.wit/import` form,
+since an import nothing calls is refused. An `async func` export is left out, named on
+stderr: the Clojure tier does not implement one, so the world needs it written in another
+language. Any other language is refused.
 
 ## Emitting the WIT World (`--emit-wit`)
 

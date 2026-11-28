@@ -192,7 +192,7 @@ rontolisp --scaffold-wit wit/greeter.wit -o greet.lisp   # no -o: print to stdou
 
 引数は WIT の名前のまま命名され、各エクスポートの WIT シグネチャは満たすべき契約としてスタブの上に書き出され、`///` ドキュメントコメントは `;;;` コメントになります。スタブはコンパイル時ではなく**実行**時にシグナルするため、生成されたファイルはそのままコンパイルでき、エクスポートを 1 つずつ埋めていけます。インターフェースをエクスポートする world は、インターフェース関数ごとに 1 つのスタブを生成するので、上記の分離形も同じスケルトンになります。インターフェースが宣言するリソースの関数にも 1 つずつスタブを生成し、名前は [`rontolisp:wit-import`](../reference/functions/rontolisp-wit-import.md) が付けるものと同じです(`counter-new`、最初の引数にリソースを取る `counter-add`)。`.wit` が複数の world を宣言している場合は `--world NAME` を追加してください。
 
-出力が `.java` で終わるとき（標準出力に書くときは `--source-language java`）は、代わりに Java サブセットの形を生成します: 中身を書くまで例外を投げる static メソッドを持つ `@WitExport` クラス、world がインポートする各インタフェースの `@WitImport` メンバインタフェース、それらが使う型です（[スケルトンの生成](../java/wit.md#generating-the-skeleton)）。ほかの言語は拒否されます。
+出力が `.java` で終わるとき（標準出力に書くときは `--source-language java`）は、代わりに Java サブセットの形を生成します: 中身を書くまで例外を投げる static メソッドを持つ `@WitExport` クラス、world がインポートする各インタフェースの `@WitImport` メンバインタフェース、それらが使う型です（[スケルトンの生成](../java/wit.md#generating-the-skeleton)）。出力が `.clj` で終わるとき(`--source-language clojure` でも同じ)は Clojure の名前空間を生成します: エクスポートごとに、中身を書くまで例外を投げる `defn`(`///` ドキュメントは docstring、WIT のシグネチャはコメント)と、最後に `{:reactor true}` を付けた [`rontolisp.wit/export`](../clojure/reference/wit.md) フォームです。インポートするインタフェースは、どの関数も呼ばない `import` が拒否されるため、コメントアウトした `rontolisp.wit/import` フォームとして出ます。`async func` のエクスポートは Clojure 層が未実装なので生成から外され、標準エラーに名前が出ます。ほかの言語は拒否されます。
 
 ## WIT ワールドの出力(`--emit-wit`)
 

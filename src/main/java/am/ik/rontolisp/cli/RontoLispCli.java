@@ -1533,9 +1533,14 @@ public final class RontoLispCli {
 		else if (language == SourceLanguage.COMMON_LISP) {
 			lisp = WitScaffolder.scaffold(witSource, directivePath, world);
 		}
+		else if (language == SourceLanguage.CLOJURE) {
+			lisp = WitScaffolder.scaffoldClojure(witSource, directivePath, world,
+					scaffoldNamespace(outputFile, witSource, world, directivePath),
+					refusal -> warn("--scaffold-wit left out " + refusal));
+		}
 		else {
-			throw new UnsupportedOperationException(
-					"--scaffold-wit writes Common Lisp or Java, not " + language.name().toLowerCase(Locale.ROOT));
+			throw new UnsupportedOperationException("--scaffold-wit writes Common Lisp, Clojure or Java, not "
+					+ language.name().toLowerCase(Locale.ROOT));
 		}
 		if (outputFile == null) {
 			this.out.print(lisp);
@@ -1547,6 +1552,22 @@ public final class RontoLispCli {
 		catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
+	}
+
+	// The namespace a Clojure skeleton declares: the output file's name, else the
+	// world's.
+	private static String scaffoldNamespace(@Nullable String outputFile, String witSource, @Nullable String world,
+			String witPath) {
+		String name;
+		if (outputFile != null) {
+			String file = Path.of(outputFile).getFileName().toString();
+			int dot = file.lastIndexOf('.');
+			name = dot < 0 ? file : file.substring(0, dot);
+		}
+		else {
+			name = WitScaffolder.worldName(witSource, world, witPath);
+		}
+		return name.replace('_', '-');
 	}
 
 	// The class a Java skeleton declares: the output file's name, else the world's in

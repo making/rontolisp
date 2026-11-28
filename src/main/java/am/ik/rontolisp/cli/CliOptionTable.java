@@ -494,7 +494,9 @@ final class CliOptionTable {
 				per export (with -o FILE; prints to stdout otherwise). With
 				-o Name.java or --source-language java: the @WitExport class,
 				a @WitImport interface per import and the types they reach,
-				naming on stderr what the check would refuse. Pick the
+				naming on stderr what the check would refuse. With -o NAME.clj
+				or --source-language clojure: a namespace with a defn per
+				export and the rontolisp.wit/export form. Pick the
 				world with --world NAME when the file declares several.
 				The program then IMPLEMENTS the .wit: the compiler checks every
 				stub against it, so no :params/:returns list is written by hand"""),

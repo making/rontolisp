@@ -646,7 +646,7 @@ instance and *validates* -- only the WIT diff catches it. `--no-gc`'s base is `F
   `<r>-drop`, which is optional); **the `wit-export` directive comes LAST** so the interpreter's
   check passes.
   `-o X.java` / `--source-language java`: the Java subset's `@WitExport` class
-  (`.kb/java-frontend.md`, "WIT exports"); another language is refused.
+  (`.kb/java-frontend.md`, "WIT exports"); `-o X.clj`: a Clojure namespace (`.kb/clojure-frontend.md`); another language is refused.
 - **`WitExportDirective.outline`** is `describe` that leaves out what it refuses (a function
   of a type the boundary does not carry; a world item refused whole -- an interface declaring a
   resource, an inline import -- with every export it held) and lists the refusals in

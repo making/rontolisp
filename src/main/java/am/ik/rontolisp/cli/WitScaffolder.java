@@ -2,10 +2,14 @@ package am.ik.rontolisp.cli;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
+import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.compiler.WitSource;
 import am.ik.rontolisp.eval.JavaHostBoundary;
 import am.ik.rontolisp.reader.LispReadException;
 
@@ -25,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  * {@code rontolisp:wit-export} directive plus one {@code defun} stub per export, with the
  * WIT parameter names and {@code ///} doc comments carried over -- or, for
  * {@code -o Greeter.java}, the {@code @WitExport} class of the Java subset
- * ({@link #scaffoldJava}). The answer to "someone handed me a {@code .wit}, now what".
+ * ({@link #scaffoldJava}), or for {@code -o greeter.clj} the Clojure namespace
+ * ({@link #scaffoldClojure}). The answer to "someone handed me a {@code .wit}, now what".
  *
  * <p>
  * The result compiles unchanged -- the stubs signal at run time, not at compile time, so
@@ -58,34 +63,9 @@ final class WitScaffolder {
 		out.append(";;;; it, so a renamed export, a changed arity or a changed type is a compile\n");
 		out.append(";;;; error rather than a runtime surprise. Fill in the bodies; each one signals\n");
 		out.append(";;;; until you do.\n");
-		WitResolver resolver = new WitResolver(document);
-		for (WitItem item : target.items()) {
-			switch (item) {
-				case WitItem.ExportNamed export -> {
-					switch (export.extern()) {
-						case WitItem.Extern.ExternFunc extern -> {
-							out.append('\n');
-							appendStub(out, export.name(), export.meta(), extern.func());
-						}
-						// An inline interface export: stub each of its functions.
-						case WitItem.Extern.ExternInterface inline -> appendInterfaceStubs(out, inline.items());
-					}
-				}
-				// `export add;` -- an interface defined in this file: stub the functions
-				// of
-				// the interface it resolves to. A reference to an interface the file does
-				// not define (the fixed wasi:cli/run entry point, or an external
-				// interface)
-				// resolves to nothing and has no functions the user implements.
-				case WitItem.ExportRef ref -> {
-					WitItem.InterfaceDef iface = resolver.findInterface(ref.target().toString());
-					if (iface != null) {
-						appendInterfaceStubs(out, iface.items());
-					}
-				}
-				default -> {
-				}
-			}
+		for (Stub stub : stubs(document, target)) {
+			out.append('\n');
+			appendStub(out, stub);
 		}
 		out.append("\n(rontolisp:wit-export \"")
 			.append(witPath)
@@ -93,6 +73,109 @@ final class WitScaffolder {
 			.append(target.name())
 			.append(")\n");
 		return out.toString();
+	}
+
+	/**
+	 * Renders the Clojure skeleton implementing a WIT world: a {@code defn} per export
+	 * the check carries, the {@code rontolisp.wit/import} of each interface the world
+	 * imports, and the {@code rontolisp.wit/export} form last.
+	 * @param witSource the WIT text
+	 * @param witPath the WIT path the forms name (relative to the generated file)
+	 * @param world the world to implement, or {@code null} to use the file's only world
+	 * @param namespace the namespace the file declares
+	 * @param skipped told the refusal of each item left out
+	 * @return the Clojure source text (ends with a newline)
+	 */
+	static String scaffoldClojure(String witSource, String witPath, @Nullable String world, String namespace,
+			Consumer<String> skipped) {
+		WitDocument document = WitParser.parse(witSource);
+		WitItem.World target = selectWorld(document, world, witPath);
+		WitExportDirective.WorldDescription outline;
+		try {
+			outline = WitExportDirective.outline(new WitExportDirective.Directive(witPath, target.name()),
+					WitSource.file(witPath, witSource));
+		}
+		catch (UnsupportedOperationException ex) {
+			throw new UnsupportedOperationException("--scaffold-wit: " + ex.getMessage(), ex);
+		}
+		outline.refused().forEach(skipped);
+		Set<String> carried = new HashSet<>();
+		for (WitExportDirective.Export export : outline.exports()) {
+			if (export.async()) {
+				// the check rejects the whole export form, as it words it
+				skipped.accept(export.name() + " is an async func export, which the Clojure tier does not "
+						+ "implement yet (" + export.at() + ")");
+			}
+			else {
+				carried.add(export.member());
+			}
+		}
+		StringBuilder out = new StringBuilder();
+		out.append(";;;; Implementation of the WIT world '")
+			.append(target.name())
+			.append("' (")
+			.append(witPath)
+			.append(").\n");
+		out.append(";;;;\n");
+		out.append(";;;; The world is the contract: the compiler checks every defn below against\n");
+		out.append(";;;; it, so a renamed export, a changed arity or a changed type is a compile\n");
+		out.append(";;;; error rather than a runtime surprise. Fill in the bodies; each one throws\n");
+		out.append(";;;; until you do.\n");
+		out.append("(ns ").append(namespace).append("\n  (:require [rontolisp.wit :as wit]))\n");
+		WitResolver resolver = new WitResolver(document);
+		Set<String> aliases = new HashSet<>();
+		boolean noted = false;
+		for (WitItem item : target.items()) {
+			if (item instanceof WitItem.ImportRef ref) {
+				WitItem.InterfaceDef iface = resolver.findInterface(ref.target().toString());
+				String id = iface == null ? null : resolver.canonicalId(iface);
+				if (id == null) {
+					skipped.accept("import " + ref.target() + ": the file does not define it");
+					continue;
+				}
+				String alias = id.substring(id.lastIndexOf('/') + 1);
+				int version = alias.indexOf('@');
+				alias = version < 0 ? alias : alias.substring(0, version);
+				for (int n = 2; !aliases.add(alias); n++) {
+					alias = alias.replaceFirst("-\\d+$", "") + "-" + n;
+				}
+				if (!noted) {
+					out.append("\n;; An imported interface binds its functions as vars under its alias. Uncomment\n");
+					out.append(";; the form where a function calls it: an import nothing calls is refused.\n");
+					noted = true;
+				}
+				out.append(";; (wit/import \"")
+					.append(witPath)
+					.append("\" {:interface \"")
+					.append(id)
+					.append("\" :as ")
+					.append(alias)
+					.append("})\n");
+			}
+		}
+		for (Stub stub : stubs(document, target)) {
+			if (carried.contains(stub.name())) {
+				out.append('\n');
+				appendClojureStub(out, stub);
+			}
+		}
+		out.append("\n(wit/export \"")
+			.append(witPath)
+			.append("\" {:world \"")
+			.append(target.name())
+			.append("\" :reactor true})\n");
+		return out.toString();
+	}
+
+	private static void appendClojureStub(StringBuilder out, Stub stub) {
+		out.append(";; WIT: ").append(stub.written()).append('\n');
+		out.append("(defn ").append(stub.name()).append('\n');
+		if (!stub.docs().isEmpty()) {
+			String doc = String.join("\n", stub.docs().stream().map(String::strip).toList());
+			out.append("  \"").append(doc.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"\n");
+		}
+		out.append("  [").append(String.join(" ", stub.parameters())).append("]\n");
+		out.append("  (throw (ex-info \"").append(stub.name()).append(" is not implemented yet\" {})))\n");
 	}
 
 	/**
@@ -192,16 +275,64 @@ final class WitScaffolder {
 		}
 	}
 
+	// One function the implementation defines: `written` is its WIT signature as the
+	// stub's comment carries it, `self` whether a method takes its resource first.
+	private record Stub(String name, List<String> docs, String written, boolean self, WitFunc func) {
+
+		List<String> parameters() {
+			List<String> names = new ArrayList<>();
+			if (this.self) {
+				names.add("self");
+			}
+			for (WitFunc.Param param : this.func.params()) {
+				names.add(param.name());
+			}
+			return names;
+		}
+
+	}
+
+	// The stub of each export of the world, in world order.
+	private static List<Stub> stubs(WitDocument document, WitItem.World target) {
+		WitResolver resolver = new WitResolver(document);
+		List<Stub> stubs = new ArrayList<>();
+		for (WitItem item : target.items()) {
+			switch (item) {
+				case WitItem.ExportNamed export -> {
+					switch (export.extern()) {
+						case WitItem.Extern.ExternFunc extern -> stubs.add(new Stub(export.name(), export.meta().docs(),
+								export.name() + ": " + signature(extern.func()), false, extern.func()));
+						// An inline interface export: stub each of its functions.
+						case WitItem.Extern.ExternInterface inline -> interfaceStubs(stubs, inline.items());
+					}
+				}
+				// `export add;` -- an interface defined in this file: stub the functions
+				// of the interface it resolves to. A reference to an interface the file
+				// does not define (the fixed wasi:cli/run entry point, or an external
+				// interface) resolves to nothing and has no functions the user
+				// implements.
+				case WitItem.ExportRef ref -> {
+					WitItem.InterfaceDef iface = resolver.findInterface(ref.target().toString());
+					if (iface != null) {
+						interfaceStubs(stubs, iface.items());
+					}
+				}
+				default -> {
+				}
+			}
+		}
+		return stubs;
+	}
+
 	// An interface's functions, and a resource's: its constructor, methods and static
 	// functions, named as an import of the interface binds them (counter-new,
 	// counter-add, a method taking the resource first). A <resource>-drop is optional,
 	// so none is stubbed.
-	private static void appendInterfaceStubs(StringBuilder out, List<WitItem> members) {
+	private static void interfaceStubs(List<Stub> stubs, List<WitItem> members) {
 		for (WitItem member : members) {
 			if (member instanceof WitItem.ResourceDef resource) {
 				for (WitItem inner : resource.body() == null ? List.<WitItem>of() : resource.body()) {
 					if (inner instanceof WitItem.FuncDef func) {
-						out.append('\n');
 						String name = switch (func.kind()) {
 							case CONSTRUCTOR -> resource.name() + "-new";
 							case PLAIN, STATIC -> resource.name() + "-" + func.name();
@@ -211,38 +342,26 @@ final class WitScaffolder {
 							case STATIC -> func.name() + ": static " + signature(func.func());
 							case PLAIN -> func.name() + ": " + signature(func.func());
 						};
-						appendStub(out, name, func.meta(), written, func.kind() == WitItem.FuncKind.PLAIN, func.func());
+						stubs.add(new Stub(name, func.meta().docs(), written, func.kind() == WitItem.FuncKind.PLAIN,
+								func.func()));
 					}
 				}
 			}
 			if (member instanceof WitItem.FuncDef func && func.kind() == WitItem.FuncKind.PLAIN) {
-				out.append('\n');
-				appendStub(out, func.name(), func.meta(), func.func());
+				stubs.add(new Stub(func.name(), func.meta().docs(), func.name() + ": " + signature(func.func()), false,
+						func.func()));
 			}
 		}
 	}
 
-	private static void appendStub(StringBuilder out, String name, WitMeta meta, WitFunc func) {
-		appendStub(out, name, meta, name + ": " + signature(func), false, func);
-	}
-
-	// `self`: a method's, which takes the resource first.
-	private static void appendStub(StringBuilder out, String name, WitMeta meta, String written, boolean self,
-			WitFunc func) {
-		for (String doc : meta.docs()) {
+	private static void appendStub(StringBuilder out, Stub stub) {
+		for (String doc : stub.docs()) {
 			out.append(";;;").append(doc).append('\n');
 		}
-		out.append(";;; WIT: ").append(written).append('\n');
-		out.append("(defun ").append(name).append(" (");
-		List<String> names = new ArrayList<>();
-		if (self) {
-			names.add("self");
-		}
-		for (WitFunc.Param param : func.params()) {
-			names.add(param.name());
-		}
-		out.append(String.join(" ", names)).append(")\n");
-		out.append("  (error \"").append(name).append(" is not implemented yet\"))\n");
+		out.append(";;; WIT: ").append(stub.written()).append('\n');
+		out.append("(defun ").append(stub.name()).append(" (");
+		out.append(String.join(" ", stub.parameters())).append(")\n");
+		out.append("  (error \"").append(stub.name()).append(" is not implemented yet\"))\n");
 	}
 
 	// The WIT signature, rendered back into WIT so the stub carries the contract it must

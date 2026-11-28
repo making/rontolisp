@@ -318,8 +318,53 @@ class WitScaffolderTest {
 		assertThat(runCli("--scaffold-wit", wit.toString(), "--source-language", "java"))
 			.startsWith("// The skeleton of a class implementing the WIT world 'shapes' (" + wit + ").")
 			.contains("public class Shapes {");
-		assertThatThrownBy(() -> runCli("--scaffold-wit", wit.toString(), "-o", "shapes.clj"))
-			.hasMessage("--scaffold-wit writes Common Lisp or Java, not clojure");
+		assertThatThrownBy(() -> runCli("--scaffold-wit", wit.toString(), "-o", "shapes.scm"))
+			.hasMessage("--scaffold-wit writes Common Lisp, Clojure or Java, not scheme");
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|',
+			textBlock = """
+					examples/wit/keyvalue/wit/keyvalue.wit | page-hits | world page-hits { import store; export hits: func(page: string) -> u32; } | ;; (wit/import "wit/keyvalue.wit" {:interface "wasi:keyvalue/store@0.2.0-draft" :as store})
+					examples/wit/resource/wit/counters.wit | counters | counters                                                                  | (defn counter-add
+					examples/wit/resource/wit/counters.wit | reporter | reporter                                                                  | (defn summary
+					""")
+	void aClojureSkeletonPassesTheCheckAndCompilesToTheWorld(String example, String name, String world, String declared)
+			throws Exception {
+		// The same worlds as the Java skeleton: the generated namespace compiles
+		// unchanged, to a component exporting what the world exports; a resource's
+		// functions are the vars an import of the interface names, a method taking the
+		// resource first.
+		Path wit = this.tempDir.resolve("wit").resolve(Path.of(example).getFileName());
+		Files.createDirectories(wit.getParent());
+		boolean written = world != null && world.contains(" ");
+		Files.writeString(wit, Files.readString(Path.of(example)) + (written ? "\n" + world + "\n" : ""));
+		String worldName = world == null ? WitScaffolder.worldName(Files.readString(wit), null, wit.toString())
+				: world.split(" ")[written ? 1 : 0];
+		Path clj = this.tempDir.resolve(name + ".clj");
+		runCli("--scaffold-wit", wit.toString(), "--world", worldName, "-o", clj.toString());
+		assertThat(Files.readString(clj)).startsWith(";;;; Implementation of the WIT world '" + worldName + "'")
+			.contains("(ns " + name + "\n  (:require [rontolisp.wit :as wit]))")
+			.contains(declared)
+			.contains("(wit/export \"wit/" + wit.getFileName() + "\" {:world \"" + worldName + "\" :reactor true})");
+		Path wasm = this.tempDir.resolve(name + ".wasm");
+		runCli(clj.toString(), "-o", wasm.toString(), "--component", "--emit-wit");
+		assertThat(exportsOf(Files.readString(this.tempDir.resolve(name + ".wit")), "root"))
+			.isEqualTo(exportsOf(Files.readString(wit), worldName));
+	}
+
+	@Test
+	void aClojureSkeletonCarriesTheDocsAndTheSignatures() throws Exception {
+		Path wit = this.tempDir.resolve("wit").resolve("shapes.wit");
+		Files.createDirectories(wit.getParent());
+		Files.copy(Path.of("examples/wit/shapes/wit/shapes.wit"), wit);
+		// printed, by --source-language clojure, the namespace named after the world
+		// an async export is left out, which the check refuses as a whole
+		assertThat(runCli("--scaffold-wit", wit.toString(), "--source-language", "clojure")).contains("(ns shapes\n")
+			.doesNotContain("total-area")
+			.contains(";; WIT: summarize: func(areas: list<f64>) -> summary\n(defn summarize\n"
+					+ "  \"How many areas, and their sum.\"\n  [areas]\n"
+					+ "  (throw (ex-info \"summarize is not implemented yet\" {})))");
 	}
 
 	@Test

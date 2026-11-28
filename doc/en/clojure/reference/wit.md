@@ -52,6 +52,10 @@ $ wasmtime run --invoke 'parse("42")' num.wasm
 42
 ```
 
+`rontolisp --scaffold-wit world.wit -o impl.clj` writes the namespace of a world, a `defn` per
+export that throws until filled in ([Scaffolding an
+Implementation](../../guides/wit-contracts.md#scaffolding-an-implementation---scaffold-wit)).
+
 ## Where it runs
 
 | Target | `import` | `export` |

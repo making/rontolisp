@@ -1616,7 +1616,11 @@ Clojure cannot name a CL function and a directive must be a top-level form. User
 - WIT paths resolve against the naming file (`ClojureFiles`); the entry file's directive keeps
   the path as written, so the CL inliner, resolving against the entry's directory, reads the
   same file; a dependency jar's namespace names `<jar>!/<entry>` (`WitFiles.read`).
-  `--scaffold-wit` writes Common Lisp or Java; a `.clj` output is refused (`.todo/n16`).
+  `--scaffold-wit -o X.clj` writes a namespace (`WitScaffolder.scaffoldClojure`): a `defn` per
+  export of `WitExportDirective.outline`, named by its `member`; an `async func` export is left
+  out with the lowering's own wording (the lowering refuses the whole form); the imports are
+  COMMENTED `wit/import` forms (an import nothing calls is refused); `:reactor true`.
+  Pin: `WitScaffolderTest.aClojureSkeletonPassesTheCheckAndCompilesToTheWorld`.
 - Pins: `ClojureWasmBoundaryTest`, `ClojureWitBoundaryTest` (interpreter, JVM, P1 under node,
   `--component` under wasmtime with its real `wasi:keyvalue`, `wasi:sockets/types`,
   `wasi:http/types`; `everyRichValueCrossesInClojuresSpellingOnTheInterpreterAndTheJvm`,
