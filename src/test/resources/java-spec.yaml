@@ -35903,10 +35903,9 @@ standalone:
   # holds a chain going on past a failure, a check called by a check, what is collected
   # and what `assertAll` says, an assertion another one answers, an assertion class of
   # the program's made soft by `proxy`, requirements, and every kind of value;
-  # `q/SoftExtensionTest.java` what AssertJ's extension gives a test. AssertJ ends each
-  # collected failure's message with the test's file and line, which the runner has not:
-  # `SoftTest` prints its messages without those lines and the oracle leaves them out of
-  # a failed test's.
+  # `q/SoftExtensionTest.java` what AssertJ's extension gives a test. Each failure's
+  # message ends with the line naming where it was made, a check of the program's
+  # failing of its own the code that called it, here and in surefire's frame.
   - name: soft-assertions-collect-what-fails-and-the-chain-goes-on
     file: q/SoftTest.java
     tests: [q.SoftTest, q.SoftExtensionTest]
@@ -36143,8 +36142,7 @@ standalone:
 
       // AssertJ's soft assertions: a check that fails hands its failure to the collector and
       // the chain goes on, a check called by a check is part of it, and assertAll throws what
-      // was collected. AssertJ ends each failure's message with a line naming the test's file
-      // and line, which is left out of what is printed here.
+      // was collected, each failure's message ended with where it was made.
       @TestMethodOrder(MethodOrderer.MethodName.class)
       class SoftTest {
 
@@ -36216,9 +36214,24 @@ standalone:
 
           }
 
+          // A failure of a check of its own names the code that called the check, past the
+          // frames of the classes the assertion is one of.
+          static class AdultAssert extends PersonAssert {
+
+              AdultAssert(Person actual) {
+                  super(actual);
+              }
+
+              AdultAssert isAdult() {
+                  Runnable named = () -> hasName("adult");
+                  named.run();
+                  return this;
+              }
+
+          }
+
           static String said(Throwable thrown) {
-              return thrown.getClass().getName() + ":"
-                      + String.valueOf(thrown.getMessage()).replaceAll("\nat [^\n]*\\.java:[0-9]+\\)", "");
+              return thrown.getClass().getName() + ":" + thrown.getMessage();
           }
 
           // What a piece of code collects: each failure on a line of its own, then what the code
@@ -36300,7 +36313,11 @@ standalone:
               });
               shown("collected by hand", s -> {
                   s.collectAssertionError(new AssertionError("mine"));
+                  s.collectAssertionError(new AssertionError("of a class of its own\n") {
+                  });
                   s.succeeded();
+                  System.out.println((s.errorsCollected().get(0) == s.errorsCollected().get(0)) + " "
+                          + (s.errorsCollected().get(1) == s.errorsCollected().get(1)));
               });
               shown("a piece of code checked", s -> {
                   s.check(() -> assertThat(1).isEqualTo(2));
@@ -36415,6 +36432,11 @@ standalone:
               System.out.println("on a method: " + (field != null));
               softly.then(1).isEqualTo(5);
               field.assertThat(1).isEqualTo(6);
+          }
+
+          @Test
+          void lAFailureOfACheckOfTheProgram() {
+              new AdultAssert(new Person("ann", 3)).isAdult();
           }
 
           @Test
@@ -36662,6 +36684,7 @@ standalone:
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$aChainGoesOnPastAFailure$1(SoftTest.java:151)
       == a chain
       3 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36669,21 +36692,26 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$2(SoftTest.java:152)
       -- failure 2 --
       Expecting actual:
         "abc"
       to start with:
         "b"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$2(SoftTest.java:152)
       -- failure 3 --
       Expecting empty but was: "abc"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$2(SoftTest.java:152)
       == a check called by a check
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --
       Expecting actual not to be null
+      at SoftTest.lambda$aChainGoesOnPastAFailure$3(SoftTest.java:153)
       -- failure 2 --
       Expecting actual not to be null
+      at SoftTest.lambda$aChainGoesOnPastAFailure$3(SoftTest.java:153)
       == described
       3 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36692,12 +36720,15 @@ standalone:
       [first x] 
       expected: 2
        but was: 1
+      at SoftTest.lambda$aChainGoesOnPastAFailure$4(SoftTest.java:155)
       -- failure 2 --
       [second] 
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$4(SoftTest.java:156)
       -- failure 3 --
       [second] own 3
+      at SoftTest.lambda$aChainGoesOnPastAFailure$4(SoftTest.java:156)
       == a check that returns nothing
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36705,9 +36736,11 @@ standalone:
       -- failure 1 --
       expected: null
        but was: "a"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$5(SoftTest.java:159)
       -- failure 2 --
       expected: null
        but was: "a"
+      at SoftTest.lambda$aChainGoesOnPastAFailure$5(SoftTest.java:160)
       == the last check
       1 collected, the last check passed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36715,6 +36748,7 @@ standalone:
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$aChainGoesOnPastAFailure$6(SoftTest.java:163)
       == what is not an assertion's failure
       threw java.lang.IllegalStateException:thrown
       0 collected, the last check passed
@@ -36735,17 +36769,28 @@ standalone:
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (7 failures)
       -- failure 1 --failed x
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:195)
       -- failure 2 --plain
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:196)
       -- failure 3 --with a cause
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:197)
       -- failure 4 --
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:198)
       -- failure 5 --
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:199)
       -- failure 6 --IllegalStateException should have been thrown
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:200)
       -- failure 7 --IllegalArgumentException should have been thrown
+      at SoftTest.lambda$bWhatIsCollected$0(SoftTest.java:201)
       == collected by hand
-      1 collected, the last check passed
+      false true
+      2 collected, the last check passed
       org.assertj.core.error.AssertJMultipleFailuresError:
-      Multiple Failures (1 failure)
+      Multiple Failures (2 failures)
       -- failure 1 --mine
+      at SoftTest.lambda$bWhatIsCollected$1(SoftTest.java:205)
+      -- failure 2 --of a class of its own
+
       == a piece of code checked
       threw java.lang.RuntimeException:java.io.IOException: io
       1 collected, the last check passed
@@ -36754,6 +36799,7 @@ standalone:
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$bWhatIsCollected$3(SoftTest.java:213)
       == another collector's too
       2
       3 collected, the last check failed
@@ -36762,12 +36808,15 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$bWhatIsCollected$6(SoftTest.java:224)
       -- failure 2 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$bWhatIsCollected$6(SoftTest.java:222)
       -- failure 3 --
       expected: 3
        but was: 1
+      at SoftTest.lambda$bWhatIsCollected$6(SoftTest.java:223)
       == told of each failure
       told org.opentest4j.AssertionFailedError:
       expected: 2
@@ -36781,8 +36830,11 @@ standalone:
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$bWhatIsCollected$7(SoftTest.java:230)
       -- failure 2 --f
+      at SoftTest.lambda$bWhatIsCollected$7(SoftTest.java:232)
       -- failure 3 --g
+      at SoftTest.lambda$bWhatIsCollected$7(SoftTest.java:234)
       == handed to another collector
       Optional.empty
       1 1 true true
@@ -36792,67 +36844,85 @@ standalone:
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$bWhatIsCollected$11(SoftTest.java:240)
       == thrown together by a collector
       threw org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (1 failure)
       -- failure 1 --x
+      at SoftTest.lambda$bWhatIsCollected$12(SoftTest.java:246)
       1 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (1 failure)
       -- failure 1 --x
+      at SoftTest.lambda$bWhatIsCollected$12(SoftTest.java:246)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$0(SoftTest.java:255)
       -- failure 2 --
       expected: 3
        but was: 2
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$0(SoftTest.java:256)
       java.lang.IllegalStateException:thrown
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.cAssertedWhereTheCodeEnds(SoftTest.java:273)
       -- failure 2 --
       expected: "b"
        but was: "a"
+      at SoftTest.cAssertedWhereTheCodeEnds(SoftTest.java:274)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (5 failures)
       -- failure 1 --
       expected: 2
        but was: 1
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$3(SoftTest.java:281)
       -- failure 2 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$3(SoftTest.java:282)
       -- failure 3 --
       Expecting empty but was: "a"
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$3(SoftTest.java:282)
       -- failure 4 --
       expected: null
        but was: "x"
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$3(SoftTest.java:283)
       -- failure 5 --
       Expecting code to raise a throwable.
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$3(SoftTest.java:284)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (3 failures)
       -- failure 1 --
       Expecting empty but was: [1]
+      at SoftTest.cAssertedWhereTheCodeEnds(SoftTest.java:292)
       -- failure 2 --
       Expecting code to raise a throwable.
+      at SoftTest.cAssertedWhereTheCodeEnds(SoftTest.java:293)
       -- failure 3 --
       Expecting actual not to be null
+      at SoftTest.cAssertedWhereTheCodeEnds(SoftTest.java:294)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (1 failure)
       -- failure 1 --
       expected: 3
        but was: 1
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$6(SoftTest.java:300)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: 4
        but was: 1
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$7(SoftTest.java:307)
       -- failure 2 --
       expected: "c"
        but was: "a"
+      at SoftTest.lambda$cAssertedWhereTheCodeEnds$7(SoftTest.java:308)
       == thrown
       7 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36862,51 +36932,63 @@ standalone:
         "abc"
       to start with:
         "x"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:337)
       -- failure 2 --
       Expecting actual:
         "abc"
       to end with:
         "y"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:337)
       -- failure 3 --
       Expecting code to raise a throwable.
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:338)
       -- failure 4 --
       Expecting actual not to be null
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:339)
       -- failure 5 --
       [described 1] 
       Expecting code to raise a throwable.
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:340)
       -- failure 6 --
       [described 1] 
       Expecting actual not to be null
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:341)
       -- failure 7 --
       Expecting actual:
         "abc"
       to end with:
         "q"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$0(SoftTest.java:346)
       == of a type
       5 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (5 failures)
       -- failure 1 --
       Expecting code to raise a throwable.
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$6(SoftTest.java:349)
       -- failure 2 --
       Expecting actual not to be null
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$6(SoftTest.java:350)
       -- failure 3 --
       [why] 
       Expecting actual:
         "abc"
       to end with:
         "x"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$6(SoftTest.java:353)
       -- failure 4 --
       [why] 
       Expecting actual:
         "abc"
       to start with:
         "y"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$6(SoftTest.java:353)
       -- failure 5 --
       Expecting actual:
         "io"
       to start with:
         "q"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$6(SoftTest.java:356)
       == a check of the alternative's own throws
       java.lang.AssertionError
       1 collected, the last check failed
@@ -36917,6 +36999,7 @@ standalone:
         "abc"
       to end with:
         "x"
+      at SoftTest.lambda$dWhatAPieceOfCodeThrows$10(SoftTest.java:362)
       == a property
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36924,9 +37007,11 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "ann"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$0(SoftTest.java:374)
       -- failure 2 --
       expected: "y"
        but was: "ann"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$0(SoftTest.java:374)
       == a function
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36935,10 +37020,12 @@ standalone:
       [d] 
       expected: 4
        but was: 3
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$1(SoftTest.java:375)
       -- failure 2 --
       [d] 
       expected: 5
        but was: 3
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$1(SoftTest.java:375)
       == several properties
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36952,9 +37039,11 @@ standalone:
         ["x"]
       and others were not expected:
         ["ann"]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$2(SoftTest.java:377)
       -- failure 2 --
       Expected size: 3 but was: 2 in:
       ["ann", 3]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$2(SoftTest.java:377)
       == as an instance
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36964,11 +37053,13 @@ standalone:
         "abc"
       to start with:
         "x"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$3(SoftTest.java:379)
       -- failure 2 --
       Expecting actual:
         "abc"
       to end with:
         "y"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$3(SoftTest.java:379)
       == an element
       4 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36976,15 +37067,19 @@ standalone:
       -- failure 1 --
       expected: 1
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$4(SoftTest.java:381)
       -- failure 2 --
       expected: 2
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$4(SoftTest.java:381)
       -- failure 3 --
       expected: 1
        but was: Person[name=bob, age=5]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$4(SoftTest.java:382)
       -- failure 4 --
       expected: 1
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$4(SoftTest.java:383)
       == the elements' properties
       12 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -36998,9 +37093,11 @@ standalone:
         ["x"]
       and others were not expected:
         ["ann", "bob"]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:386)
       -- failure 2 --
       Expected size: 1 but was: 2 in:
       ["ann", "bob"]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:386)
       -- failure 3 --
       Expecting actual:
         [3, 5]
@@ -37010,9 +37107,11 @@ standalone:
         [1]
       and others were not expected:
         [3, 5]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:387)
       -- failure 4 --
       Expected size: 1 but was: 2 in:
       [3, 5]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:387)
       -- failure 5 --
       Expecting actual:
         [("ann", 3), ("bob", 5)]
@@ -37022,9 +37121,11 @@ standalone:
         [("x", 1)]
       and others were not expected:
         [("ann", 3), ("bob", 5)]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:388)
       -- failure 6 --
       Expected size: 1 but was: 2 in:
       [("ann", 3), ("bob", 5)]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:388)
       -- failure 7 --
       Expecting actual:
         [3, 5]
@@ -37034,21 +37135,27 @@ standalone:
         [1]
       and others were not expected:
         [3, 5]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:389)
       -- failure 8 --
       Expected size: 1 but was: 2 in:
       [3, 5]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:389)
       -- failure 9 --
       Expected size: 3 but was: 1 in:
       [Person[name=bob, age=5]]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:390)
       -- failure 10 --
       Expected size: 4 but was: 1 in:
       [Person[name=bob, age=5]]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:390)
       -- failure 11 --
       Expected size: 3 but was: 1 in:
       [Person[name=ann, age=3]]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:391)
       -- failure 12 --
       Expected size: 4 but was: 1 in:
       [Person[name=ann, age=3]]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$5(SoftTest.java:391)
       == an optional's value
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37056,9 +37163,11 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$7(SoftTest.java:393)
       -- failure 2 --
       expected: "c"
        but was: "a"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$7(SoftTest.java:393)
       == a cause
       3 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37068,16 +37177,19 @@ standalone:
         "b"
       to start with:
         "c"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$8(SoftTest.java:397)
       -- failure 2 --
       Expecting actual:
         "b"
       to end with:
         "d"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$8(SoftTest.java:398)
       -- failure 3 --
       Expecting actual:
         "b"
       to start with:
         "c"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$8(SoftTest.java:401)
       == a future's result
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37085,9 +37197,11 @@ standalone:
       -- failure 1 --
       expected: "w"
        but was: "v"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$9(SoftTest.java:406)
       -- failure 2 --
       expected: "u"
        but was: "v"
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$9(SoftTest.java:407)
       == no element to answer
       null
       null
@@ -37097,11 +37211,14 @@ standalone:
       Multiple Failures (3 failures)
       -- failure 1 --
       Expecting actual not to be empty
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$10(SoftTest.java:409)
       -- failure 2 --
       Expected size: 1 but was: 2 in:
       [Person[name=ann, age=3], Person[name=bob, age=5]]
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$10(SoftTest.java:411)
       -- failure 3 --
       Expecting actual not to be empty
+      at SoftTest.lambda$eAnotherAssertionOfASoftOne$10(SoftTest.java:413)
       == no instance
       threw java.lang.AssertionError:
       Expecting actual:
@@ -37122,13 +37239,17 @@ standalone:
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --name bob but ann
+      at SoftTest.lambda$fAnAssertionClassOfTheProgram$0(SoftTest.java:424)
       -- failure 2 --name carl but ann
+      at SoftTest.lambda$fAnAssertionClassOfTheProgram$0(SoftTest.java:424)
       == checks called by a check
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --name x but ann
+      at SoftTest.lambda$fAnAssertionClassOfTheProgram$1(SoftTest.java:426)
       -- failure 2 --name z but ann
+      at SoftTest.lambda$fAnAssertionClassOfTheProgram$1(SoftTest.java:426)
       == an assertion in a check
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37136,9 +37257,11 @@ standalone:
       -- failure 1 --
       expected: -1
        but was: 3
+      at SoftTest$PersonAssert.isOld(SoftTest$PersonAssert.java:68)
       -- failure 2 --
       expected: -1
        but was: 3
+      at SoftTest$PersonAssert.isOld(SoftTest$PersonAssert.java:68)
       == another exception
       threw java.lang.IllegalStateException:other
       0 collected, the last check passed
@@ -37153,17 +37276,24 @@ standalone:
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (5 failures)
       -- failure 1 --count failed
+      at SoftTest$PersonAssert.count(SoftTest$PersonAssert.java:82)
       -- failure 2 --flag failed
+      at SoftTest$PersonAssert.flag(SoftTest$PersonAssert.java:86)
       -- failure 3 --text failed
+      at SoftTest$PersonAssert.text(SoftTest$PersonAssert.java:90)
       -- failure 4 --object failed
+      at SoftTest$PersonAssert.object(SoftTest$PersonAssert.java:94)
       -- failure 5 --
       Expecting actual not to be null
+      at SoftTest$PersonAssert.name(SoftTest$PersonAssert.java:77)
       == a protected check
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --guarded failed
+      at SoftTest$PersonAssert.guarded(SoftTest$PersonAssert.java:98)
       -- failure 2 --name 1 but ann
+      at SoftTest.lambda$fAnAssertionClassOfTheProgram$6(SoftTest.java:438)
       == a final method is no check
       threw java.lang.AssertionError:final failed
       0 collected, the last check passed
@@ -37176,9 +37306,11 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$1(SoftTest.java:446)
       -- failure 2 --
       expected: "z"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$0(SoftTest.java:448)
       == soft assertions in requirements
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37188,9 +37320,11 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$3(SoftTest.java:450)
       -- failure 2 --
       expected: "z"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$2(SoftTest.java:452)
       == another provider's in requirements
       0
       2 collected, the last check failed
@@ -37201,9 +37335,11 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$5(SoftTest.java:455)
       -- failure 2 --
       expected: "z"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$4(SoftTest.java:455)
       == a soft assertion in an assertion's requirements
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37211,9 +37347,11 @@ standalone:
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$7(SoftTest.java:459)
       -- failure 2 --
       expected: "y"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$7(SoftTest.java:459)
       == of a class
       3 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37221,6 +37359,7 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$gRequirements$9(SoftTest.java:461)
       -- failure 2 --
       Expecting actual:
         "a"
@@ -37228,9 +37367,11 @@ standalone:
         java.lang.Integer
       but was instance of:
         java.lang.String
+      at SoftTest.lambda$gRequirements$8(SoftTest.java:462)
       -- failure 3 --
       expected: "c"
        but was: "a"
+      at SoftTest.lambda$gRequirements$8(SoftTest.java:464)
       == of an optional's value
       2 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37238,22 +37379,26 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$gRequirements$12(SoftTest.java:466)
       -- failure 2 --
       Expecting actual:
         Optional[a]
       to contain:
         "c"
       but did not.
+      at SoftTest.lambda$gRequirements$11(SoftTest.java:466)
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "x"
        but was: "abc"
+      at SoftTest.lambda$gRequirements$13(SoftTest.java:468)
       -- failure 2 --
       Expecting actual:
         "abc"
       to start with:
         "y"
+      at SoftTest.lambda$gRequirements$14(SoftTest.java:468)
       org.opentest4j.AssertionFailedError:[List check first element] 
       expected: 1
        but was: Person[name=ann, age=3]
@@ -37282,85 +37427,109 @@ standalone:
       -- failure 1 --
       expected: 1
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:494)
       -- failure 2 --
       [d] 
       expected: 1
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:495)
       -- failure 3 --
       [d] 
       Expected size: 3 but was: 1 in:
       [3]
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:496)
       -- failure 4 --
       [d] 
       Expected size: 3 but was: 1 in:
       [Person[name=ann, age=3]]
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:497)
       -- failure 5 --
       [d] 
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:498)
       -- failure 6 --
       [d] 
       Expecting actual:
         "b"
       to start with:
         "c"
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:499)
       -- failure 7 --
       Expected size: 3 but was: 1 in:
       ["ann"]
+      at SoftTest.lambda$hWhatAnAnswerIsDescribedAs$7(SoftTest.java:500)
       == numbers and texts
       17 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
       Multiple Failures (17 failures)
       -- failure 1 --
       Expecting value to be false but was true
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:507)
       -- failure 2 --
       Expecting value to be false but was true
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:508)
       -- failure 3 --
       expected: 'b'
        but was: 'a'
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:509)
       -- failure 4 --
       expected: 'b'
        but was: 'a'
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:510)
       -- failure 5 --
       expected: 0
        but was: 1
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:511)
       -- failure 6 --
       expected: 0
        but was: 1
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:512)
       -- failure 7 --
       expected: 0L
        but was: 1L
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:513)
       -- failure 8 --
       expected: 0L
        but was: 1L
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:514)
       -- failure 9 --
       expected: 0.0f
        but was: 1.5f
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:515)
       -- failure 10 --
       expected: 0.0f
        but was: 1.5f
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:516)
       -- failure 11 --
       expected: 0.0
        but was: 1.5
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:517)
       -- failure 12 --
       expected: 0.0
        but was: 1.5
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:518)
       -- failure 13 --
       Expecting empty but was: "a"
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:519)
       -- failure 14 --
       Expecting actual:
         Version[major=1]
       to be greater than:
         Version[major=2]
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:520)
       -- failure 15 --
       expected: L
        but was: S
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:521)
       -- failure 16 --
       expected: "ann"
        but was: Person[name=ann, age=3]
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:522)
       -- failure 17 --
       expected: "b"
        but was: "a"
+      at SoftTest.lambda$iEveryKindOfValue$0(SoftTest.java:523)
       == arrays and collections
       27 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37368,8 +37537,10 @@ standalone:
       -- failure 1 --
       Expected size: 2 but was: 1 in:
       [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:526)
       -- failure 2 --
       Expecting empty but was: [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:526)
       -- failure 3 --
       Expecting char[]:
         ['a']
@@ -37377,9 +37548,11 @@ standalone:
         ['b']
       but could not find the following char(s):
         ['b']
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:527)
       -- failure 4 --
       Expected size: 2 but was: 1 in:
       ['a']
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:527)
       -- failure 5 --
       Expecting int[]:
         [1]
@@ -37387,9 +37560,11 @@ standalone:
         [2]
       but could not find the following int(s):
         [2]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:528)
       -- failure 6 --
       Expected size: 2 but was: 1 in:
       [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:528)
       -- failure 7 --
       Expecting actual:
         [1]
@@ -37399,6 +37574,7 @@ standalone:
         [3]
       and others were not expected:
         [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:528)
       -- failure 8 --
       Expecting long[]:
         [1L]
@@ -37406,14 +37582,18 @@ standalone:
         [2L]
       but could not find the following long(s):
         [2L]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:529)
       -- failure 9 --
       Expected size: 2 but was: 1 in:
       [1L]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:529)
       -- failure 10 --
       Expected size: 2 but was: 1 in:
       [1.5]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:530)
       -- failure 11 --
       Expecting empty but was: [1.5]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:530)
       -- failure 12 --
       Expecting String[]:
         ["a"]
@@ -37421,9 +37601,11 @@ standalone:
         ["b"]
       but could not find the following string(s):
         ["b"]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:531)
       -- failure 13 --
       Expected size: 2 but was: 1 in:
       ["a"]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:531)
       -- failure 14 --
       Expecting actual:
         ["a"]
@@ -37433,6 +37615,7 @@ standalone:
         ["c"]
       and others were not expected:
         ["a"]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:531)
       -- failure 15 --
       Expecting
         ["a"]
@@ -37440,6 +37623,7 @@ standalone:
         ["a"]
       but found
         ["a"]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:531)
       -- failure 16 --
       Expecting ArrayList:
         [1]
@@ -37447,6 +37631,7 @@ standalone:
         [2]
       but could not find the following element(s):
         [2]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:532)
       -- failure 17 --
       Expecting
         [1]
@@ -37454,11 +37639,13 @@ standalone:
         [1]
       but found
         [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:532)
       -- failure 18 --
       Expecting actual:
         [1]
       to contain sequence:
         [3]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:532)
       -- failure 19 --
       Expecting ArrayList:
         [1]
@@ -37468,6 +37655,7 @@ standalone:
         [4]
       and element(s) not expected:
         [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:532)
       -- failure 20 --
       Expecting TreeSet:
         [1]
@@ -37475,14 +37663,17 @@ standalone:
         [2]
       but could not find the following element(s):
         [2]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:533)
       -- failure 21 --
       Expected size: 2 but was: 1 in:
       [1]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:533)
       -- failure 22 --
       Expecting actual:
         {"a"=1}
       to contain key:
         "b"
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:534)
       -- failure 23 --
       Expecting actual:
         {"a"=1}
@@ -37492,6 +37683,7 @@ standalone:
         ["z"]
       and keys not expected:
         ["a"]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:534)
       -- failure 24 --
       Expecting map:
         {"a"=1}
@@ -37499,17 +37691,21 @@ standalone:
         ["a"=2]
       but the following map entries had different values:
         ["a"=1 (expected: 2)]
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:534)
       -- failure 25 --
       Expected size: 3 but was: 1 in:
       {"a"=1}
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:534)
       -- failure 26 --
       Expecting an empty Optional but was containing value: "a"
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:535)
       -- failure 27 --
       Expecting actual:
         Optional[a]
       to contain:
         "b"
       but did not.
+      at SoftTest.lambda$iEveryKindOfValue$1(SoftTest.java:535)
       == the others
       15 collected, the last check failed
       org.assertj.core.error.AssertJMultipleFailuresError:
@@ -37518,10 +37714,12 @@ standalone:
       Expecting
         java.lang.String
       to be an interface
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:538)
       -- failure 2 --
       Expecting path:
         /nonexistent-soft
       to exist (symbolic links were followed).
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:539)
       -- failure 3 --
       Expecting
         /nonexistent-soft
@@ -37529,10 +37727,12 @@ standalone:
         "x"
       but had:
         nonexistent-soft
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:539)
       -- failure 4 --
       Expecting file:
         /nonexistent-soft
       to exist.
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:540)
       -- failure 5 --
       Expecting
         /nonexistent-soft
@@ -37540,66 +37740,82 @@ standalone:
         "x"
       but had:
         "nonexistent-soft"
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:540)
       -- failure 6 --
       Expecting actual:
         2020-01-02 (java.time.LocalDate)
       to be strictly after:
         2020-01-03 (java.time.LocalDate)
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:541)
       -- failure 7 --
       Expecting actual:
         2020-01-02 (java.time.LocalDate)
       to be on "year" 2021
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:541)
       -- failure 8 --
       Expecting actual:
         2020-01-02T03:04 (java.time.LocalDateTime)
       to be strictly before:
         2020-01-01T03:04 (java.time.LocalDateTime)
       when comparing values using 'ChronoLocalDateTime.timeLineOrder()'
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:542)
       -- failure 9 --
       Expecting actual:
         03:04
       to be strictly after:
         03:05
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:543)
       -- failure 10 --
       Expecting actual:
         1970-01-01T00:00:01Z
       to be strictly after:
         1970-01-01T00:00:02Z
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:544)
       -- failure 11 --
       Expecting actual:
         1M30S
       to be less than:
         0S 
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:545)
       -- failure 12 --
       Expecting Duration:
         1M30S
       to have 5L seconds but had 90L
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:545)
       -- failure 13 --
       Expecting
         <CompletableFuture[Incomplete]>
       to be done.
       Be aware that the state of the future in this message might not reflect the one at the time when the assertion was performed as it is evaluated later on
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:546)
       -- failure 14 --
       Expecting
         <CompletableFuture[Incomplete]>
       to be cancelled.
       Be aware that the state of the future in this message might not reflect the one at the time when the assertion was performed as it is evaluated later on
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:546)
       -- failure 15 --
       Expecting
         <CompletableFuture[Incomplete]>
       to be done.
       Be aware that the state of the future in this message might not reflect the one at the time when the assertion was performed as it is evaluated later on
+      at SoftTest.lambda$iEveryKindOfValue$2(SoftTest.java:547)
       on a method: true
-      Tests run: 10, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.SoftTest
+      Tests run: 11, Failures: 2, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.SoftTest
       q.SoftTest.kTheExtensionOnAMethod <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: 5
        but was: 1
+      at SoftTest.kTheExtensionOnAMethod(SoftTest.java:323)
       -- failure 2 --
       expected: 6
        but was: 1
+      at SoftTest.kTheExtensionOnAMethod(SoftTest.java:324)
+      q.SoftTest.lAFailureOfACheckOfTheProgram <<< FAILURE!
+      name adult but ann
+      	at q.SoftTest.lAFailureOfACheckOfTheProgram(SoftTest.java:329)
       Running q.SoftExtensionTest
       before: the fields are one true, the other field null, collected 0
       false
@@ -37638,15 +37854,19 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 18
        but was: 1
+      at SoftExtensionTest$AnInnerClass.nested(SoftExtensionTest$AnInnerClass.java:142)
       -- failure 3 --
       expected: 12
        but was: 1
+      at SoftExtensionTest$AnInnerClass.nested(SoftExtensionTest$AnInnerClass.java:143)
       -- failure 4 --
       expected: 13
        but was: 1
+      at SoftExtensionTest$AnInnerClass.nested(SoftExtensionTest$AnInnerClass.java:144)
       Running q.SoftExtensionTest$OneInstance
       before: the fields are one true, the other field null, collected 0
       after: collected 2, the last check failed
@@ -37660,18 +37880,22 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 14
        but was: 1
+      at SoftExtensionTest$OneInstance.a(SoftExtensionTest$OneInstance.java:162)
       q.SoftExtensionTest$OneInstance.b <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 15
        but was: 1
+      at SoftExtensionTest$OneInstance.b(SoftExtensionTest$OneInstance.java:168)
       Running q.SoftExtensionTest$WhatRunsAfter
       before: the fields are one true, the other field null, collected 0
       after: collected 3, the last check failed
@@ -37684,15 +37908,18 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 17
        but was: 1
+      at SoftExtensionTest$WhatRunsAfter.a(SoftExtensionTest$WhatRunsAfter.java:185)
       q.SoftExtensionTest$WhatRunsAfter.b <<< FAILURE!
 
       Multiple Failures (1 failure)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       Tests run: 13, Failures: 11, Errors: 1, Skipped: 0 <<< FAILURE! -- in q.SoftExtensionTest
       q.SoftExtensionTest.a01aParameter <<< FAILURE!
 
@@ -37700,27 +37927,33 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 2
        but was: 1
+      at SoftExtensionTest.a01aParameter(SoftExtensionTest.java:65)
       -- failure 3 --
       expected: "b"
        but was: "a"
+      at SoftExtensionTest.a01aParameter(SoftExtensionTest.java:66)
       q.SoftExtensionTest.a02aField <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 3
        but was: 1
+      at SoftExtensionTest.a02aField(SoftExtensionTest.java:71)
       q.SoftExtensionTest.a03nothingMore <<< FAILURE!
 
       Multiple Failures (1 failure)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       q.SoftExtensionTest.a04theTestThrows <<< ERROR!
       java.lang.IllegalStateException: thrown
       	at q.SoftExtensionTest.a04theTestThrows(SoftExtensionTest.java:82)
@@ -37735,73 +37968,143 @@ standalone:
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 6
        but was: 1
+      at SoftExtensionTest.a06twoParameters(SoftExtensionTest.java:93)
       -- failure 3 --
       expected: 66
        but was: 1
+      at SoftExtensionTest.a06twoParameters(SoftExtensionTest.java:94)
       -- failure 4 --
       expected: 666
        but was: 1
+      at SoftExtensionTest.a06twoParameters(SoftExtensionTest.java:95)
       q.SoftExtensionTest.a07rows[1] <<< FAILURE!
 
       Multiple Failures (1 failure)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       q.SoftExtensionTest.a07rows[2] <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 1
        but was: 2
+      at SoftExtensionTest.a07rows(SoftExtensionTest.java:101)
       q.SoftExtensionTest.a08assertedInTheTest <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 8
        but was: 1
+      at SoftExtensionTest.a08assertedInTheTest(SoftExtensionTest.java:106)
       q.SoftExtensionTest.a09repeated[1] <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 3
        but was: 1
+      at SoftExtensionTest.a09repeated(SoftExtensionTest.java:117)
       q.SoftExtensionTest.a09repeated[2] <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 3
        but was: 2
+      at SoftExtensionTest.a09repeated(SoftExtensionTest.java:117)
       q.SoftExtensionTest.a10aFactory <<< FAILURE!
 
       Multiple Failures (3 failures)
       -- failure 1 --
       expected: "b"
        but was: "before"
+      at SoftExtensionTest.before(SoftExtensionTest.java:53)
       -- failure 2 --
       expected: 10
        but was: 1
+      at SoftExtensionTest.a10aFactory(SoftExtensionTest.java:122)
       -- failure 3 --
       expected: 11
        but was: 1
+      at SoftExtensionTest.lambda$a10aFactory$0(SoftExtensionTest.java:123)
 
       Results:
 
-      Tests run: 28, Failures: 17, Errors: 1, Skipped: 0
+      Tests run: 29, Failures: 18, Errors: 1, Skipped: 0
+  # AssertJ in a program that is no run of tests: a failure of a group of requirements, a
+  # soft assertion's and a failure of a check of the program's own. What AssertJ writes
+  # of where each was made the subset knows in a run of tests alone, and none of it is
+  # printed here.
+  - name: assertj-in-a-program-that-is-no-run-of-tests
+    file: Unrun.java
+    source: |
+      import org.assertj.core.api.AbstractAssert;
+      import org.assertj.core.api.SoftAssertions;
+      import org.opentest4j.MultipleFailuresError;
+
+      import static org.assertj.core.api.Assertions.assertThat;
+
+      public class Unrun {
+
+          static class NameAssert extends AbstractAssert<NameAssert, String> {
+
+              NameAssert(String actual) {
+                  super(actual, NameAssert.class);
+              }
+
+              NameAssert isBob() {
+                  failWithMessage("not bob: %s", actual);
+                  return this;
+              }
+
+          }
+
+          public static void main(String[] args) {
+              try {
+                  assertThat("a").satisfies(value -> assertThat(value).isEqualTo("b"));
+              }
+              catch (MultipleFailuresError all) {
+                  System.out.println(all.getFailures().size() + " [" + all.getFailures().get(0).getMessage() + "]");
+              }
+              SoftAssertions softly = new SoftAssertions();
+              softly.assertThat(1).isEqualTo(2);
+              softly.fail("own");
+              System.out.println(softly.errorsCollected().size() + " " + softly.wasSuccess());
+              try {
+                  new NameAssert("ann").isBob();
+              }
+              catch (AssertionError failed) {
+                  System.out.println(failed.getMessage());
+              }
+          }
+
+      }
+    stdout: |
+      1 [
+      expected: "b"
+       but was: "a"]
+      2 false
+      not bob: ann
 refused:
   scaffold: |
     class Refused {

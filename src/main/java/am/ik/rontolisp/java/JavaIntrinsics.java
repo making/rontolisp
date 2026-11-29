@@ -2400,11 +2400,21 @@ final class JavaIntrinsics {
 		natives.put("rontolisp.internal.Soft.collect0(Object,Object)",
 				(lowering, call) -> call("setf", list(JavaLowering.COLLECTOR, call.argument(0)), call.argument(1)));
 		// where in a run's own files a throwable was made: a slot of Throwable only a run
-		// of tests has, and the frames its marks name
-		natives.put("rontolisp.internal.TestRun.at(Throwable)",
-				(lowering, call) -> list(JavaLowering.THROWN_MARK, call.argument(0)));
-		natives.put("rontolisp.internal.TestRun.frame(int)",
-				(lowering, call) -> list(JavaLowering.TEST_FRAME, call.argument(0)));
+		// of tests has, the frames its marks name, and the functions of the program's
+		// assertion classes running; outside a run, no mark
+		String where = "rontolisp.internal.Where.";
+		natives.put(where + "at(Throwable)", (lowering, call) -> lowering.testRun()
+				? list(JavaLowering.THROWN_MARK, call.argument(0)) : call("progn", call.argument(0), integer(0)));
+		natives.put(where + "frame(int)", (lowering, call) -> lowering.testRun()
+				? list(JavaLowering.TEST_FRAME, call.argument(0)) : call("progn", call.argument(0), JavaForms.NIL));
+		natives.put(where + "mark(Throwable,int)",
+				(lowering, call) -> lowering.testRun()
+						? call("setf", list(JavaLowering.THROWN_MARK, call.argument(0)), call.argument(1))
+						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
+		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
+		natives.put(where + "checkFrame(Object)", (lowering, call) -> call("car", call.argument(0)));
+		natives.put(where + "checkCalled(Object)", (lowering, call) -> call("cadr", call.argument(0)));
+		natives.put(where + "outerChecks(Object)", (lowering, call) -> call("cddr", call.argument(0)));
 		// a Lisp list, vector and hash table as the views of them a program Common Lisp
 		// calls is handed, and what Java hands Common Lisp
 		String lisp = "rontolisp.internal.LispValues.";

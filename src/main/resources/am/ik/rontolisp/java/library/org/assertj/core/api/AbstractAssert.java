@@ -13,6 +13,7 @@ import org.assertj.core.error.AssertJMultipleFailuresError;
 import org.opentest4j.AssertionFailedError;
 import rontolisp.internal.Shown;
 import rontolisp.internal.Uncollected;
+import rontolisp.internal.Where;
 
 // What every assertion has: the value, what the assertion is described as, and the
 // checks any value takes.
@@ -57,8 +58,11 @@ public abstract class AbstractAssert<SELF extends AbstractAssert<SELF, ACTUAL>, 
         return new AssertionFailedError(said(message), expected, value);
     }
 
+    // A failure of the check's own, which names the code that called the check.
     protected void failWithMessage(String errorMessage, Object... arguments) {
-        throw failure(arguments.length == 0 ? errorMessage : String.format(errorMessage, arguments));
+        AssertionError failure = failure(arguments.length == 0 ? errorMessage : String.format(errorMessage, arguments));
+        Where.calledBy(failure, this);
+        throw failure;
     }
 
     public String descriptionText() {

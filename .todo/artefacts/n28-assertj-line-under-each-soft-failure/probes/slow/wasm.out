@@ -1,0 +1,12 @@
+Running q.SlowTest
+Tests run: 2, Failures: 2, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.SlowTest
+q.SlowTest.aSlowCheck <<< FAILURE!
+slow x
+	at q.SlowTest.aSlowCheck(SlowTest.java:32)
+q.SlowTest.bAnotherCheck <<< FAILURE!
+slow y
+	at q.SlowTest.bAnotherCheck(SlowTest.java:37)
+
+Results:
+
+Tests run: 2, Failures: 2, Errors: 0, Skipped: 0

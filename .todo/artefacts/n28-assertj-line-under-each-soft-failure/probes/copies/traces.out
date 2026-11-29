@@ -1,0 +1,144 @@
+hard isEqualTo org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1]
+  shop.TracesTest.aHard(TracesTest.java:161)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage java.lang.AssertionError [name bob but ann]
+  shop.TracesTest.aHard(TracesTest.java:167)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage in a helper java.lang.AssertionError [helper bob]
+  shop.TracesTest.aHard(TracesTest.java:173)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage of main code java.lang.AssertionError [not y: x]
+  shop.TracesTest.aHard(TracesTest.java:179)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard isNotNull in a check java.lang.AssertionError [
+Expecting actual not to be null]
+  shop.TracesTest$PersonAssert.nullChecked(TracesTest.java:51)
+  shop.TracesTest.aHard(TracesTest.java:185)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage of another assertion in a check java.lang.AssertionError [other w]
+  shop.TracesTest$PersonAssert.other(TracesTest.java:56)
+  shop.TracesTest.aHard(TracesTest.java:191)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage called by a helper java.lang.AssertionError [name z but ann]
+  shop.TracesTest$Helper.check(TracesTest.java:119)
+  shop.TracesTest.aHard(TracesTest.java:197)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage of a class above java.lang.AssertionError [base]
+  shop.TracesTest.aHard(TracesTest.java:203)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage of a class above called by the class java.lang.AssertionError [base]
+  shop.TracesTest.aHard(TracesTest.java:209)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage in a lambda java.lang.AssertionError [lambda]
+  shop.TracesTest.aHard(TracesTest.java:215)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+hard failWithMessage of a check a helper of a check called java.lang.AssertionError [name z but ann]
+  shop.TracesTest$Helper.check(TracesTest.java:119)
+  shop.TracesTest$DerivedAssert.callsHelper(TracesTest.java:110)
+  shop.TracesTest.aHard(TracesTest.java:221)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+junit org.opentest4j.AssertionFailedError [expected: <1> but was: <2>]
+  shop.TracesTest.aHard(TracesTest.java:227)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+handed java.lang.AssertionError [name bob but ann]
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$nkGlgMYn.call(Unknown Source)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$Il9x7lE5.call(Unknown Source)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$DrJATWaz.call(Unknown Source)
+  shop.TracesTest.bSoft(TracesTest.java:237)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+handed java.lang.AssertionError [helper bob]
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$nkGlgMYn.call(Unknown Source)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$Il9x7lE5.call(Unknown Source)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$I9Kp3VHd.call(Unknown Source)
+  shop.TracesTest.bSoft(TracesTest.java:238)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+handed java.lang.AssertionError [thrown by hand]
+  shop.TracesTest$PersonAssert.thrown(TracesTest.java:61)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC.thrown$accessor$0RKREJZp(Unknown Source)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC$AssertJ$SoftProxies$nVowEpAQ.call(Unknown Source)
+  org.assertj.core.api.ErrorCollector.intercept(ErrorCollector.java:59)
+  shop.TracesTest$PersonAssert$ByteBuddy$vLe9rbuC.thrown(Unknown Source)
+  shop.TracesTest.bSoft(TracesTest.java:239)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+handed org.opentest4j.AssertionFailedError [expected: <1> but was: <2>]
+  shop.TracesTest.lambda$bSoft$0(TracesTest.java:240)
+  org.assertj.core.api.SoftAssertionsProvider.check(SoftAssertionsProvider.java:79)
+  shop.TracesTest.bSoft(TracesTest.java:240)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+  java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+collected [name bob but ann
+at TracesTest.bSoft(TracesTest.java:237)]
+collected [helper bob
+at TracesTest.bSoft(TracesTest.java:238)]
+collected [thrown by hand
+at TracesTest$PersonAssert.thrown(TracesTest$PersonAssert.java:61)]
+collected [expected: <1> but was: <2>
+at TracesTest.lambda$bSoft$0(TracesTest.java:240)]
+made [
+Multiple Failures (1 failure)
+-- failure 1 --m
+at TracesTest.cMultipleFailures(TracesTest.java:248)]
+lined [
+Multiple Failures (1 failure)
+-- failure 1 --n
+at TracesTest.cMultipleFailures(TracesTest.java:191)
+at TracesTest.cMultipleFailures(TracesTest.java:252)]
+other [
+Multiple Failures (1 failure)
+-- failure 1 --o
+at Other.y(Other.java:1)
+at TracesTest.cMultipleFailures(TracesTest.java:254)]
+subclass [
+Multiple Failures (1 failure)
+-- failure 1 --p]
+error [
+Multiple Failures (1 failure)
+-- failure 1 --q
+at TracesTest.cMultipleFailures(TracesTest.java:258)]
+collected lined [r
+at TracesTest.cMultipleFailures(TracesTest.java:200)
+at TracesTest.cMultipleFailures(TracesTest.java:261)]
+collected again [s
+at TracesTest.cMultipleFailures(TracesTest.java:262)]
+all [
+Multiple Failures (2 failures)
+-- failure 1 --r
+at TracesTest.cMultipleFailures(TracesTest.java:200)
+at TracesTest.cMultipleFailures(TracesTest.java:261)
+-- failure 2 --s
+at TracesTest.cMultipleFailures(TracesTest.java:262)]
+class shop.TracesTest$PublicString [prefixed public]
+class shop.TracesTest$PublicStringCause [public with a cause
+at TracesTest.cMultipleFailures(TracesTest.java:273)]
+class shop.TracesTest$PackageString [package]
+text [
+Multiple Failures (6 failures)
+-- failure 1 --prefixed a
+-- failure 2 --b
+at TracesTest.cMultipleFailures(TracesTest.java:278)
+-- failure 3 --c
+-- failure 4 --d
+at TracesTest.cMultipleFailures(TracesTest.java:278)
+-- failure 5 --e
+at TracesTest.cMultipleFailures(TracesTest.java:278)
+-- failure 6 --f
+at TracesTest.cMultipleFailures(TracesTest.java:278)]
+also [public with a cause
+at TracesTest.cMultipleFailures(TracesTest.java:273)]

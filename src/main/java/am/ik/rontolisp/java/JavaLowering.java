@@ -1046,6 +1046,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** The accessor of that slot ({@code Throwable}'s accessors are named so). */
 	static final LispSymbol THROWN_MARK = new LispSymbol("Throwable." + THROWABLE_MARK);
 
+	/**
+	 * The functions of the program's assertion classes running in a run of tests, the
+	 * innermost first: a list of the frame of each and the mark it was called at, which
+	 * each sets as it starts and puts back as it ends ({@link #framed}). What a check of
+	 * such a class fails with of its own names the code that called the check, past those
+	 * functions ({@code rontolisp.internal.Where.calledBy}).
+	 */
+	static final LispSymbol TEST_CHECKS = JavaForms.runtime("test-checks");
+
+	/** Whether the program binds or reads {@link #TEST_CHECKS}: it is defined then. */
+	private boolean testChecked;
+
 	/** The lines a mark has room for, below its frame. */
 	private static final int MARK_LINES = 1 << 16;
 
@@ -1108,9 +1120,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		int frame = this.markFrame;
 		int line = this.markLine;
 		int set = this.marks;
-		this.markFrame = frameMark();
+		int own = frameMark();
+		this.markFrame = own;
 		this.markLine = 0;
-		boolean marked = this.markFrame != 0;
 		LispVal body;
 		try {
 			body = lowering.get();
@@ -1120,11 +1132,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.markLine = line;
 			this.marks = set;
 		}
-		if (!marked) {
+		if (own == 0) {
 			return body;
 		}
 		LispSymbol entered = temporary();
-		return JavaForms.let(entered, TEST_MARK, List.of(call("prog1", body, call("setq", TEST_MARK, entered))));
+		LispVal returned = call("prog1", body, call("setq", TEST_MARK, entered));
+		if (isAssertion(this.currentClass) && !this.currentClass.name.equals("java.lang.Object")) {
+			// a function of an assertion class of the program's: one of the checks
+			// running until it returns or throws -- a global set and put back, not a
+			// binding, which a suspension could not carry
+			this.testChecked = true;
+			LispSymbol outer = temporary();
+			returned = JavaForms.let(outer, TEST_CHECKS,
+					List.of(call("setq", TEST_CHECKS, call("list*", integer(own), entered, outer)),
+							form(cl("unwind-protect"), List.of(returned, call("setq", TEST_CHECKS, outer)))));
+		}
+		return JavaForms.let(entered, TEST_MARK, List.of(returned));
 	}
 
 	/**
@@ -1223,6 +1246,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			// a run of tests: the mark where its own files run, 0 outside them, and the
 			// frame each mark names
 			this.variables.add(0, list(cl("defvar"), TEST_MARK, integer(0)));
+			if (this.testChecked) {
+				this.variables.add(1, list(cl("defvar"), TEST_CHECKS, NIL));
+			}
 			LispSymbol index = new LispSymbol("index");
 			this.functions
 				.add(list(cl("defun"), TEST_FRAME, list(index),
@@ -5223,6 +5249,20 @@ final class JavaLowering implements JavaEmitter.Context {
 			type = field.type;
 		}
 		return type instanceof ClassType loader && loader.declaration().name.equals(CLASS_LOADER);
+	}
+
+	@Override
+	public boolean testRun() {
+		return this.suite != null;
+	}
+
+	@Override
+	public LispVal testChecks() {
+		if (this.suite == null) {
+			return NIL;
+		}
+		this.testChecked = true;
+		return TEST_CHECKS;
 	}
 
 	@Override

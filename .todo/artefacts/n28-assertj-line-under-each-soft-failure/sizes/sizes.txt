@@ -1,0 +1,17 @@
+Bytes before (base: origin/integration 6d01c7dd4) and after, 2026-11-29, JDK 25.0.5.1,
+wasmtime 51.0.0. The first six rows by n04's `tools/sizes.sh` (PROBES its probes).
+
+program                        Preview 1            component            JVM class
+examples/java/shop (no run)    321,439 = 321,439    329,412 = 329,412    437,109 = 437,109
+n04 probes/small (one check)   192,968 -> 193,000   195,209 -> 195,241   298,604 -> 298,746
+n04 probes/lines (20 tests)    761,207 -> 768,520   763,266 -> 770,580   997,917 -> 1,004,110
+UrlCodecTest                   258,578 -> 258,611   260,874 -> 260,907   411,906 -> 412,046
+SqlTest                        297,043 -> 297,075   299,276 -> 299,308   433,996 -> 434,138
+ScramTest                      373,300 -> 373,333   375,492 -> 375,525   584,786 -> 584,928
+n04 probes/soft (soft run)     286,165 -> 299,224
+the no-run case (Unrun.java)   256,231 -> 269,040
+
+Of the soft run's +13,059 B: parsing the frame into AssertJ's form 2,702, the copies
+`errorsCollected` answers 4,221, the class tests about 100. Of the no-run program's
++12,809 B, the walk of `failWithMessage` (`Where.of`: `getClass`, `getSuperclass`,
+`getName`) 3,477.

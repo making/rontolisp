@@ -103,7 +103,9 @@ surefire の数え方と同じく、`AssertionError` を投げたテストは失
 失敗のメッセージの下には、その例外が作られた位置を 1 行で書きます。surefire のスタック
 トレースのうち、テスト自身のソースツリーに属する最初のフレームの行で、クラスはバイナリ名、
 メソッドは javac が付ける名前（ラムダは `lambda$aTest$0`、コンストラクタは `<init>`）、
-ファイルと行は失敗した呼び出しのものです。エラーでは、例外の下と各原因の下にそれぞれ書きます。
+ファイルと行は失敗した呼び出しのものです。プログラムのアサーションクラスが `failWithMessage` で
+作る失敗には、その検査を呼んだコードの位置を書きます。AssertJ が、アサーション自身のクラスの
+フレームをトレースから除くためです。エラーでは、例外の下と各原因の下にそれぞれ書きます。
 実行そのものが作る例外（変換できない引数、時間を超えたテスト）には書きません。surefire の
 トレースでも、そこにテストのフレームはないためです。トレースのほかの行は書きません。テスト
 自身のコードが複数のスレッドで同時に動く場合は、別のスレッドが実行した行が書かれることが
@@ -269,14 +271,17 @@ Multiple Failures (3 failures)
 -- failure 1 --
 expected: 2000
  but was: 2100
+at TotalsTest.everyCheckRuns(TotalsTest.java:11)
 -- failure 2 --
 Expecting actual:
   "cup"
 to start with:
   "t"
+at TotalsTest.everyCheckRuns(TotalsTest.java:12)
 -- failure 3 --
 Expected size: 4 but was: 3 in:
 "cup"
+at TotalsTest.everyCheckRuns(TotalsTest.java:12)
 	at shop.TotalsTest.everyCheckRuns(TotalsTest.java:13)
 
 Results:
@@ -304,6 +309,13 @@ AssertJ の `AssertJMultipleFailuresError` (`MultipleFailuresError` の下位ク
   `usingRecursiveComparison` など) もソフトで、説明は元のアサーションのものを引き継ぎます。
   プログラムのアサーションクラスのメソッドが返すアサーションはソフトになりません。
 - `AssertionError` でない例外はそのまま投げます。
+- 集めた各失敗のメッセージは、その失敗が作られた位置を示す行で終わります
+  (`at TotalsTest.everyCheckRuns(TotalsTest.java:11)`。クラスはパッケージを除いたバイナリ名で、
+  ファイル名はクラス名から作ります)。メッセージが改行で終わる場合は、その改行の代わりに
+  この行が入ります。`errorsCollected` は、この行を足した各失敗のコピーを原因付きで返し、
+  呼ぶたびに新しいコピーを作ります。`setAfterAssertionErrorCollected` に渡される失敗には
+  この行がありません。要件のグループ (`satisfies`) の失敗も、そのメッセージの中で同じく
+  この行で終わります。
 
 テストクラスに `@ExtendWith(SoftAssertionsExtension.class)` を付けると、各テストに
 ソフトアサーションを与えます。対象は、型がプロバイダのクラス (`SoftAssertions`、
@@ -316,9 +328,13 @@ AssertJ の `AssertJMultipleFailuresError` (`MultipleFailuresError` の下位ク
 
 AssertJ との違いは次のとおりです。
 
-- AssertJ は、集めた各失敗のメッセージの末尾にテストのファイルと行
-  (`at CartTest.aLine(CartTest.java:19)`) を足します。サブセットのメッセージにこの行は
-  ありません。
+- この行が示すのは、テスト自身のソースツリーのうち最も内側のフレームです。AssertJ は、
+  AssertJ と JDK の外にある最初のフレームを示すので、検査をメインコードが呼んだ場合は
+  メインコードの位置になります。行が付くのは `AssertionError` と `AssertionFailedError`
+  だけです。AssertJ は、メッセージと原因を受け取る public コンストラクタを持つプログラムの
+  クラスにも、コピーを作って行を付けます。メッセージのない失敗には行を付けません。AssertJ の
+  `errorsCollected` はこの場合 `NullPointerException` を投げます。`rontolisp test` の外で
+  実行するプログラムは行を書きません。
 - 別のアサーションを返すメソッドが失敗すると (別の型の値への `asInstanceOf`、原因のない例外の
   `cause`、`null` への `extracting`)、失敗をそのまま投げます。AssertJ も多くの場合そうしますが、
   `extracting`、`map`、`Optional` の `get` では失敗を集めたうえで別の例外を投げます。`first`、

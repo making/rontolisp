@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import rontolisp.internal.Where;
+
 // The failures in the order they came, or those of the collector this one hands them to.
 public class DefaultAssertionErrorCollector implements AssertionErrorCollector {
 
@@ -75,8 +77,13 @@ public class DefaultAssertionErrorCollector implements AssertionErrorCollector {
         return delegate != null ? delegate.wasSuccess() : wasSuccess;
     }
 
-    // The failures as a list of the caller's own.
+    // The failures as a list of the caller's own, each a copy whose message ends with
+    // where it was made, as AssertJ's are (Where.copy).
     protected <T extends Throwable> List<T> decorateErrorsCollected(List<? extends T> errors) {
-        return new ArrayList<>(errors);
+        List<T> decorated = new ArrayList<>();
+        for (T each : errors) {
+            decorated.add(Where.copy(each));
+        }
+        return decorated;
     }
 }

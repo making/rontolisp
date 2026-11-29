@@ -121,6 +121,18 @@ interface JavaEmitter {
 		LispVal library(String className, String name, List<LispVal> arguments);
 
 		/**
+		 * Whether the program is a run of tests: only a throwable of one has the mark of
+		 * where it was made ({@code rontolisp.internal.Where}).
+		 */
+		boolean testRun();
+
+		/**
+		 * The functions of the program's assertion classes that are running, in a run of
+		 * tests: the variable holding them, {@code NIL} outside a run.
+		 */
+		LispVal testChecks();
+
+		/**
 		 * A value Common Lisp hands the program where it takes a value of a type: a Lisp
 		 * list or hash table as a view of it where the type takes one, the value as it is
 		 * elsewhere.

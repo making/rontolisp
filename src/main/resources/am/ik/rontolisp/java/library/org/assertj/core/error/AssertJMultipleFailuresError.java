@@ -7,12 +7,12 @@ package org.assertj.core.error;
 import java.util.List;
 
 import org.opentest4j.MultipleFailuresError;
+import rontolisp.internal.Where;
 
 // The failures soft assertions collected, or those of a group of requirements, each
 // under its number. Measured of AssertJ 3.27 under a JDK: each failure's message is
-// followed by a line naming the test's file and line, which takes the place of a line
-// break the message ends with; here no line is known, and the line break is left out so
-// that the text is AssertJ's without those lines. A message that starts with a
+// followed by a line naming where in the program it was made, which takes the place of a
+// line break the message ends with (Where.said); a message that starts with a
 // description starts on a line of its own.
 public class AssertJMultipleFailuresError extends MultipleFailuresError {
 
@@ -35,11 +35,8 @@ public class AssertJMultipleFailuresError extends MultipleFailuresError {
             .append(count)
             .append(count == 1 ? " failure)" : " failures)");
         for (int i = 0; i < count; i++) {
-            String message = String.valueOf(failures.get(i).getMessage());
-            text.append("\n-- failure ")
-                .append(i + 1)
-                .append(message.startsWith("[") ? " --\n" : " --")
-                .append(message.endsWith("\n") ? message.substring(0, message.length() - 1) : message);
+            String message = Where.said(failures.get(i));
+            text.append("\n-- failure ").append(i + 1).append(message.startsWith("[") ? " --\n" : " --").append(message);
         }
         return text.toString();
     }

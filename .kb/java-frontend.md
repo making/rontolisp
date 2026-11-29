@@ -2363,7 +2363,17 @@ JDK in the front end's semantics, the library and the host.
     (measured, four legs); a test whose own code runs on two threads at once may be told the
     other's line. An enum's text is converted over `values()` (`TestSources.constant`), not
     the enum's own `valueOf`: JUnit's conversion makes no frame of it (measured).
-  - Not made: AssertJ's line under each soft failure (`.todo/n28`).
+  - **A check's own failure names its caller** (measured, `probes/copies/TracesTest.java` of
+    the n28 artefacts): a JDK's trace of what `failWithMessage` throws starts past the frames
+    of AssertJ and of each class the assertion is an instance of (a class above, a lambda of
+    one; a helper of another class between stops it), from the innermost on; a built-in
+    check a check calls keeps the check's frame. In a run each function of a program class
+    under `AbstractAssert` pushes itself on `TEST_CHECKS` (`(list* frame called checks)`, a
+    global defined only where used) and puts it back in an `unwind-protect` -- not a `let`
+    of a special variable, which the component backend refuses around a suspension
+    (measured: a check that sleeps in an `@Timeout` test) -- and `Where.calledBy` walks it while the
+    mark's frame is the innermost entry's and the assertion is of that frame's class. The
+    soft case's `lAFailureOfACheckOfTheProgram` pins surefire's frame of it.
 - **AssertJ's checks by reflection and of the other kinds: measured** (AssertJ 3.27.7, JDK
   25, 2026-11-26; pinned by the corpus case's `q/AssertjTest.java`, four backends against
   the oracle). Every message was asked of AssertJ under a JDK by probes; the signatures are
@@ -2469,13 +2479,38 @@ JDK in the front end's semantics, the library and the host.
     `wasSuccess` after an `@Uncollected` method is left as it was (AssertJ sets it after
     `extracting`, `first`, `cause`; not after `as`, `asInstanceOf`, `isThrownBy`).
   - **The text**: `\nMultiple Failures (N failure[s])`, then for each `\n-- failure i --`
-    and the message, on a line of its own where it starts with `[` (a description).
-    AssertJ ends each message with `at Class.method(File.java:N)` on a line of its own, in
-    place of a line break the message ends with, never twice; the library's part writes no
-    such line (`.todo/n28`), so `AssertJMultipleFailuresError` drops that line break -- AssertJ's
-    text minus those lines, which `JavaTestOracle.message` and `SoftTest.said` take out.
-    `errorsCollected()` answers the errors themselves (AssertJ: copies, their messages with
-    the line).
+    and the message (`Where.said`), on a line of its own where it starts with `[`.
+  - **The line under each failure, measured** (AssertJ 3.27.7, JDK 25, 2026-11-29; pinned
+    by the soft case, four backends against the oracle, which no longer strips it; probes:
+    `.todo/artefacts/n28-assertj-line-under-each-soft-failure/`): `at C.m(C.java:N)`, `C` the
+    binary name without its package and the file named after it, of the frame where the
+    failure was MADE (one made in a helper and collected later names the helper) -- a run's
+    mark (`Where.line`). It takes the place of ONE final `\n` (`x\n\n` -> `x\n\nat ..`,
+    `\r\n` keeps the `\r`), is not added where the message already ends with it (a copy
+    collected again: `assertAlso`), and is added under another such line. Which classes:
+    `AssertionError`, `AssertionFailedError` and any class with a public `(String,
+    Throwable)` constructor; none for one with only `(String)`, an anonymous one,
+    `MultipleFailuresError`, `AssertJMultipleFailuresError` (whose own text carries its
+    failures' lines). `AssertJMultipleFailuresError`'s text writes it of each failure
+    (`satisfies`' `getFailures()` are the originals); `errorsCollected()` /
+    `assertionErrorsCollected()` answer `decorateErrorsCollected`'s list, a NEW copy of each
+    such failure every call (cause, suppressed, trace and compared values kept), any other
+    the object itself; what `setAfterAssertionErrorCollected` is told is the original; a
+    program overriding `decorateErrorsCollected` gets no copies but `assertAll`'s text keeps
+    the lines. A `null` message: AssertJ's `errorsCollected` and `assertAll` throw a
+    `NullPointerException`.
+  - **Differences kept**: only `AssertionError` and `AssertionFailedError` get the line (a
+    class of the program's would take reflection on constructors in every soft program,
+    `proxy` measured +64 KB); a copy's compared values are not kept (the subset has no getter
+    of them); a `null` message gets no line; the frame is the tests' tree's innermost, where
+    AssertJ names the first outside AssertJ and the JDK (`MainChecks.check` of the main
+    code); outside a run, none (no throwable has a mark: `Where`'s natives answer 0, the
+    case `assertj-in-a-program-that-is-no-run-of-tests`).
+  - **Sizes** (`sizes/sizes.txt` of the n28 artefacts): a run of no soft assertion and no
+    requirements +33 B wasm, +142 B class (`UrlCodecTest`, `SqlTest`); n04's soft probe
+    286,165 -> 299,224 B (parsing the frame 2.7 KB, the copies 4.2 KB); a program that is no
+    run and names AssertJ +12.8 KB (`Where.of`'s reflection 3.5 KB); `examples/java/shop`
+    byte-identical.
   - **`proxy`** is reflection (`getDeclaredConstructor(actualClass)`, `setAccessible`:
     the assertion class may be package-private); a test of it 493,283 B wasm against
     429,259.

@@ -1,0 +1,9 @@
+[
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: "b"
+ but was: "a"]
+[
+expected: 2
+ but was: 1]
+[not bob: ann]

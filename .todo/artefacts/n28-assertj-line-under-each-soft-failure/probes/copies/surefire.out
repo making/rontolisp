@@ -1,0 +1,178 @@
+handed org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1]
+told org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1]
+handed shop.CopiesTest$MyError [mine]
+told shop.CopiesTest$MyError [mine]
+collected org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1
+at CopiesTest.aCopies(CopiesTest.java:56)]
+same as handed false, same twice false, same as assertionErrorsCollected false
+cause null, cause is handed false
+handed now org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1]
+trace 82 82 shop.CopiesTest.aCopies(CopiesTest.java:56)
+suppressed 0
+collected shop.CopiesTest$MyError [mine]
+same as handed true, same twice true, same as assertionErrorsCollected true
+cause null, cause is handed false
+handed now shop.CopiesTest$MyError [mine]
+trace 82 82 shop.CopiesTest.aCopies(CopiesTest.java:57)
+suppressed 0
+class java.lang.AssertionError [plain
+at CopiesTest.hClasses(CopiesTest.java:142)] cause null suppressed 0
+class org.opentest4j.AssertionFailedError [failed
+at CopiesTest.hClasses(CopiesTest.java:143)] cause null suppressed 0
+  values true e (java.lang.String@26e412ef) a (java.lang.String@4ae263bf)
+class org.opentest4j.AssertionFailedError [failed with a cause
+at CopiesTest.hClasses(CopiesTest.java:144)] cause java.lang.IllegalStateException: c suppressed 0
+  values false null null
+class org.opentest4j.AssertionFailedError [failed no values
+at CopiesTest.hClasses(CopiesTest.java:145)] cause null suppressed 0
+  values false null null
+class org.opentest4j.MultipleFailuresError [heading (1 failure)
+	java.lang.AssertionError: x] cause null suppressed 0
+class org.assertj.core.error.AssertJMultipleFailuresError [
+heading (1 failure)
+-- failure 1 --y
+at CopiesTest.hClasses(CopiesTest.java:147)] cause null suppressed 0
+class java.lang.AssertionError [with a cause
+at CopiesTest.hClasses(CopiesTest.java:148)] cause java.lang.IllegalStateException: d suppressed 0
+class shop.CopiesTest$MyError [subclass] cause null suppressed 0
+class shop.CopiesTest$1 [failed
+] cause null suppressed 0
+  values true e (java.lang.String@26e412ef) a (java.lang.String@4ae263bf)
+class java.lang.AssertionError [suppressing
+at CopiesTest.hClasses(CopiesTest.java:152)] cause null suppressed 1
+all org.assertj.core.error.AssertJMultipleFailuresError [
+Multiple Failures (10 failures)
+-- failure 1 --plain
+at CopiesTest.hClasses(CopiesTest.java:142)
+-- failure 2 --failed
+at CopiesTest.hClasses(CopiesTest.java:143)
+-- failure 3 --failed with a cause
+at CopiesTest.hClasses(CopiesTest.java:144)
+-- failure 4 --failed no values
+at CopiesTest.hClasses(CopiesTest.java:145)
+-- failure 5 --heading (1 failure)
+	java.lang.AssertionError: x
+-- failure 6 --
+heading (1 failure)
+-- failure 1 --y
+at CopiesTest.hClasses(CopiesTest.java:147)
+-- failure 7 --with a cause
+at CopiesTest.hClasses(CopiesTest.java:148)
+-- failure 8 --subclass
+-- failure 9 --failed
+
+-- failure 10 --suppressing
+at CopiesTest.hClasses(CopiesTest.java:152)]
+all's java.lang.AssertionError [plain
+at CopiesTest.hClasses(CopiesTest.java:142)] same as errorsCollected false
+all's org.opentest4j.AssertionFailedError [failed
+at CopiesTest.hClasses(CopiesTest.java:143)] same as errorsCollected false
+all's org.opentest4j.AssertionFailedError [failed with a cause
+at CopiesTest.hClasses(CopiesTest.java:144)] same as errorsCollected false
+all's org.opentest4j.AssertionFailedError [failed no values
+at CopiesTest.hClasses(CopiesTest.java:145)] same as errorsCollected false
+all's org.opentest4j.MultipleFailuresError [heading (1 failure)
+	java.lang.AssertionError: x] same as errorsCollected true
+all's org.assertj.core.error.AssertJMultipleFailuresError [
+heading (1 failure)
+-- failure 1 --y
+at CopiesTest.hClasses(CopiesTest.java:147)] same as errorsCollected true
+all's java.lang.AssertionError [with a cause
+at CopiesTest.hClasses(CopiesTest.java:148)] same as errorsCollected false
+all's shop.CopiesTest$MyError [subclass] same as errorsCollected true
+all's shop.CopiesTest$1 [failed
+] same as errorsCollected true
+all's java.lang.AssertionError [suppressing
+at CopiesTest.hClasses(CopiesTest.java:152)] same as errorsCollected false
+elsewhere java.lang.AssertionError [made here
+at CopiesTest.made(CopiesTest.java:49)]
+elsewhere java.lang.AssertionError [
+at CopiesTest.cMadeElsewhere(CopiesTest.java:94)]
+elsewhere java.lang.AssertionError [two line breaks
+
+at CopiesTest.cMadeElsewhere(CopiesTest.java:95)]
+elsewhere java.lang.AssertionError [ends with a line
+at X.y(X.java:1)
+at CopiesTest.cMadeElsewhere(CopiesTest.java:96)]
+elsewhere java.lang.AssertionError [crlf
+at CopiesTest.cMadeElsewhere(CopiesTest.java:97)]
+elsewhere java.lang.AssertionError [failed
+at CopiesTest.cMadeElsewhere(CopiesTest.java:98)]
+elsewhere java.lang.AssertionError [
+at CopiesTest.cMadeElsewhere(CopiesTest.java:99)]
+elsewhere org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1
+at CopiesTest.lambda$cMadeElsewhere$0(CopiesTest.java:102)]
+elsewhere org.opentest4j.AssertionFailedError [
+expected: 4
+ but was: 3
+at CopiesTest.cMadeElsewhere(CopiesTest.java:104)]
+elsewhere org.opentest4j.AssertionFailedError [
+expected: 6
+ but was: 5
+at CopiesTest.lambda$cMadeElsewhere$1(CopiesTest.java:107)]
+elsewhere org.opentest4j.AssertionFailedError [
+expected: 7
+ but was: 8
+at CopiesTest.cMadeElsewhere(CopiesTest.java:115)]
+requirements org.assertj.core.error.AssertJMultipleFailuresError [
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: "b"
+ but was: "a"
+at CopiesTest.lambda$dRequirements$0(CopiesTest.java:179)]
+requirement org.opentest4j.AssertionFailedError [
+expected: "b"
+ but was: "a"]
+soft requirements org.assertj.core.error.AssertJMultipleFailuresError [
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: "d"
+ but was: "c"
+at CopiesTest.lambda$dRequirements$1(CopiesTest.java:190)]
+soft requirements org.assertj.core.error.AssertJMultipleFailuresError [
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: "f"
+ but was: "e"
+at CopiesTest.lambda$dRequirements$2(CopiesTest.java:191)]
+initializer org.opentest4j.AssertionFailedError [
+expected: 10
+ but was: 9
+at CopiesTest.<init>(CopiesTest.java:233)]
+static initializer org.opentest4j.AssertionFailedError [
+expected: 12
+ but was: 11
+at CopiesTest.<clinit>(CopiesTest.java:239)]
+nested lambda org.opentest4j.AssertionFailedError [
+expected: 14
+ but was: 13
+at CopiesTest.lambda$fInitializers$1(CopiesTest.java:247)]
+no message threw java.lang.NullPointerException
+no message assertAll java.lang.NullPointerException [Cannot invoke "String.contains(java.lang.CharSequence)" because "originalErrorMessage" is null]
+proxied java.lang.AssertionError [name bob but ann
+at CopiesTest.eProxied(CopiesTest.java:223)]
+proxied org.opentest4j.AssertionFailedError [
+expected: "old"
+ but was: "ann"
+at CopiesTest$PersonAssert.isOld(CopiesTest$PersonAssert.java:214)]
+proxied java.lang.AssertionError [not y: x
+at CopiesTest.eProxied(CopiesTest.java:224)]
+undecorated org.opentest4j.AssertionFailedError [
+expected: 2
+ but was: 1]
+undecorated all org.assertj.core.error.AssertJMultipleFailuresError [
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: 2
+ but was: 1
+at CopiesTest.bUndecorated(CopiesTest.java:78)]

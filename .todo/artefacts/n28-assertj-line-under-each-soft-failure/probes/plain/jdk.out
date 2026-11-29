@@ -1,0 +1,11 @@
+[
+Multiple Failures (1 failure)
+-- failure 1 --
+expected: "b"
+ but was: "a"
+at Main.lambda$main$0(Main.java:23)]
+[
+expected: 2
+ but was: 1
+at Main.main(Main.java:29)]
+[not bob: ann]

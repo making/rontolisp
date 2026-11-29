@@ -100,7 +100,9 @@ counts them.
 Under a failure's message the report names where its exception was made: the line of
 surefire's trace that is the first of the test's own source tree, with the class by its
 binary name, the method as javac names it (a lambda `lambda$aTest$0`, a constructor
-`<init>`), and the file and line of the call that failed. An error names it under the
+`<init>`), and the file and line of the call that failed. A failure that an assertion class
+of the program's makes with `failWithMessage` names the code that called the check, as
+AssertJ leaves the frames of the assertion's own classes out of the trace. An error names it under the
 exception and under each cause. An exception the run itself makes (an argument it cannot
 convert, a test over its time) gets none, as surefire's trace of it has no frame of the
 test's. The rest of the trace is not written. A test whose own code runs on several
@@ -266,14 +268,17 @@ Multiple Failures (3 failures)
 -- failure 1 --
 expected: 2000
  but was: 2100
+at TotalsTest.everyCheckRuns(TotalsTest.java:11)
 -- failure 2 --
 Expecting actual:
   "cup"
 to start with:
   "t"
+at TotalsTest.everyCheckRuns(TotalsTest.java:12)
 -- failure 3 --
 Expected size: 4 but was: 3 in:
 "cup"
+at TotalsTest.everyCheckRuns(TotalsTest.java:12)
 	at shop.TotalsTest.everyCheckRuns(TotalsTest.java:13)
 
 Results:
@@ -301,6 +306,12 @@ AssertJ:
   `usingRecursiveComparison`, ..) is soft too and described as the first is. One that a
   method of the program's assertion class answers is not.
 - An exception that is no `AssertionError` is thrown as it is.
+- The message of each failure collected ends with a line naming where it was made
+  (`at TotalsTest.everyCheckRuns(TotalsTest.java:11)`: the class by its binary name without
+  its package, the file named after the class), in place of a line break the message ends
+  with. `errorsCollected` answers a copy of each failure with that line, a new one each
+  time, with its cause; what `setAfterAssertionErrorCollected` is told has none. The
+  failures of a group of requirements (`satisfies`) end so in its message too.
 
 `@ExtendWith(SoftAssertionsExtension.class)` on a test class gives each of its tests its
 soft assertions: a parameter of a test method whose type is a provider's class
@@ -313,8 +324,13 @@ class. What was collected is thrown where the test ends without throwing, before
 
 Where it differs from AssertJ:
 
-- AssertJ ends the message of each failure collected with the test's file and line
-  (`at CartTest.aLine(CartTest.java:19)`). The subset's messages have none.
+- That line names the innermost frame of the test's own source tree; AssertJ's names the
+  first frame outside AssertJ and the JDK, which is the main code's where the main code
+  called the check. Only an `AssertionError` and an `AssertionFailedError` get the line;
+  AssertJ gives it, by a copy, to a class of the program's with a public constructor of a
+  message and a cause too. A failure with no message gets none, where AssertJ's
+  `errorsCollected` throws a `NullPointerException`. A program run outside `rontolisp test`
+  writes no line.
 - A method answering another assertion that fails (`asInstanceOf` of a value of another
   type, `cause` of a throwable with none, `extracting` of `null`) throws its failure. So
   does AssertJ's for most; its `extracting`, `map` and `Optional`'s `get` collect the
