@@ -325,12 +325,28 @@ JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()
 `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
 （[それ以外のロケール](#a-locale-of-any-language)）。
 
-**`MessageFormat` には書式型がありません。** 書式型を指定したパターン（`{0,number}`、
-`{0,date}`、`{0,choice,...}`）は、読んだ時点で名前を示す `UnsupportedOperationException`
-になります。2^63 以上の `Double` は、読み戻すと同じ値になる最短の桁で書きます。JDK は
-別の桁を書くことがあり、`1e23` はここでは `100,000,000,000,000,000,000,000`、JDK では
-`99,999,999,999,999,990,000,000` です。`applyPattern` が拒否したパターンは書式を変えません。
-JDK では前後 2 つのパターンが混ざった状態が残ります。
+**`MessageFormat` の書式型は `number` と `choice` だけです。** ほかの型（`{0,date}`、
+`{0,time}`、`{0,list}`、`{0,dtf_date}` と `java.time` の形式）とスタイル `compact_short`、
+`compact_long` を指定したパターンは、読んだ時点で名前を示す
+`UnsupportedOperationException` になります。`parse` と `parseObject` も同じです。`number`
+か `choice` のパターンを読めるのは、プログラムが渡せる場合です。プログラムの呼び出しが
+`MessageFormat` に渡すパターン、`Logger.log` か `logp` にパラメータとともに渡すメッセージ、
+そしてプログラムが `LogRecord` にパラメータを渡すなら、すべてのメッセージです。そうした
+呼び出しが渡さないパターン（JUnit のテストの名前）は同じように拒否します。`applyPattern` が拒否したパターンは
+書式を変えません。JDK では前後 2 つのパターンが混ざった状態が残ります。
+
+**2^63 以上の `Double` は、読み戻すと同じ値になる最短の桁で書きます。** `DecimalFormat`、
+`NumberFormat`、`MessageFormat` に共通です。JDK は別の桁を書くことがあり、`1e23` はここでは
+`100,000,000,000,000,000,000,000`、JDK では `99,999,999,999,999,990,000,000` です。
+
+**`DecimalFormat` は寛容な読み取りだけを持ちます。** `setStrict(true)` は設定として残り、
+厳密な書式の `parse` は名前を示して拒否します。`getCurrency`、`setCurrency`、
+`java.util.Currency`、`NumberFormat.getCompactNumberInstance`、`formatToCharacterIterator` は
+ありません。`DecimalFormatSymbols.setInternationalCurrencySymbol` に `USD`、`GBP`、`CAD`、
+`XXX` 以外の大文字 3 文字のコードを渡すと名前を示して拒否します。JDK はそのコードの通貨を
+設定します。`getAvailableLocales` はライブラリが書く 5 つのロケールを返します。
+`DecimalFormatSymbols.hashCode` は rontolisp 独自の値です。JDK の値は記号が持つ `Currency`
+の同一性に従い、実行のたびに変わります。
 
 **`BigInteger` の素数判定は 1 つの判定法で決まります。** `isProbablePrime` と
 `nextProbablePrime` は Baillie-PSW 判定法を使います。この判定法を通る合成数は知られて
@@ -670,7 +686,8 @@ JDK のクラスは、JDK 自身のものも含めてリソースを見つけま
 `Locale.forLanguageTag`、`Locale.of`、コンストラクター、ビルダーは、JDK と同じく任意の言語、
 文字体系、国、バリアント、拡張のロケールを作ります。ロケールが書くもの（`String.format`、`printf`、
 `Formatter` の数値と語、`java.time` のフォーマッターの語とパターン、`DecimalStyle.of`、
-フィールドや暦の名前、`Scanner` が読み `MessageFormat` が書く数値）は、`ROOT` と、JDK がデータを
+フィールドや暦の名前、`Scanner` が読み `MessageFormat` が書く数値、`NumberFormat` の記号と
+パターン）は、`ROOT` と、JDK がデータを
 持たない言語（`xx`、`tlh`）ではルートのもの、`ENGLISH`、`US`、`UK`、`CANADA` では英語のものです。
 それ以外のロケール（`fr`、`en-AU`、文字体系、バリアント、`-u-nu-arab` のような Unicode
 キーワードを持つもの）は、プログラムがそのロケール自身のデータを必要とする位置で、名前を示す
@@ -1284,9 +1301,9 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 `Logger` のサブクラスは `UnsupportedOperationException` を投げます）、
 `readConfiguration(InputStream)`、`updateConfiguration`、`FileHandler`、`SocketHandler`、
 `MemoryHandler`、`XMLFormatter`、`LoggingPermission` です。書式の型を持つメッセージの
-パラメータ（`{0,number}`）は `MessageFormat` が書きますが、`MessageFormat` にはまだ型が
-ありません。`UnsupportedOperationException` を投げ、ハンドラーはそれを `ErrorManager` で
-報告します。
+パラメータは `MessageFormat` が書きます。`{0,number}` と `{0,choice,...}` は JDK と同じに
+書き、`MessageFormat` にまだない型（`{0,date}`）は `UnsupportedOperationException` を投げ、
+ハンドラーはそれを `ErrorManager` で報告します。
 
 **Commons Logging が `Jdk14Logger` を見つけるのは、到達可能性メタデータが宣言している
 場合だけです**（[ログ](logging.md#commons-logging)）。宣言がなく、SLF4J もなければ、

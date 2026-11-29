@@ -31118,6 +31118,293 @@ standalone:
       posix name refused: "java.lang.UnsupportedOperationException: View 'posix' not available"
       owner name refused: "java.lang.UnsupportedOperationException: View 'owner' not available"
       unix set refused: "java.lang.UnsupportedOperationException: View 'unix' not available"
+  # java.text's numbers (.kb/java-frontend.md, "java.text: DecimalFormat, NumberFormat,
+  # ChoiceFormat and a message's number and choice types"): a pattern's parts and its
+  # refusals, the shortest digits of a double rounded in each mode (a tie in them decided
+  # by the double, a whole number's away from zero, a number two places past the last
+  # digit kept zero in every mode), the settings, the fields, a text read back leniently,
+  # as a whole number and as a BigDecimal, the formats and symbols of the five locales, a
+  # ChoiceFormat, and MessageFormat's number and choice types. A file of its own: a
+  # program naming none of it holds none of it.
+  - name: numbers-are-written-read-and-chosen-by-the-formats-of-java-text
+    file: Numbered.java
+    source: |
+      import java.math.*;
+      import java.text.*;
+      import java.util.*;
+
+      public class Numbered {
+          static final DecimalFormatSymbols US = DecimalFormatSymbols.getInstance(Locale.US);
+
+          interface Step {
+              Object run() throws Exception;
+          }
+
+          static void attempt(String what, Step step) {
+              try {
+                  System.out.println(what + ": " + step.run());
+              } catch (Exception e) {
+                  System.out.println(what + ": " + e.getClass().getName() + ": " + e.getMessage());
+              }
+          }
+
+          static String written(DecimalFormat d, Object... values) {
+              StringBuilder line = new StringBuilder(d.toPattern() + " =");
+              for (Object v : values) {
+                  line.append(' ').append(d.format(v));
+              }
+              return line.toString();
+          }
+
+          static String read(NumberFormat f, String text) {
+              ParsePosition pos = new ParsePosition(0);
+              Number n = f.parse(text, pos);
+              return text + "=" + (n == null ? "null" : n.getClass().getSimpleName() + ":" + n) + "@" + pos.getIndex() + "/"
+                      + pos.getErrorIndex();
+          }
+
+          public static void main(String[] args) {
+              // a pattern's parts, written back and writing numbers of each kind
+              Object[] values = {0L, -1234567L, 0.5, -12.345, 1234.5678, 0.000123, 1.0E10, Double.NaN,
+                  Double.NEGATIVE_INFINITY, new BigDecimal("-0.0050"), new BigInteger("12345678901234567890")};
+              for (String p : new String[] {"#,##0.###", "0.00", "#.##", "000", "#,#00.0#;(#,##0.00)", "'#'0'%'", "0%",
+                  "‰#", "¤#,##0.00", "¤¤0", "0.###E0", "00.###E0", "##0.#####E0", "#E0", "x", "0 0", ".#",
+                  "#,##,###", "0,,0", "0E0E0", "''#"}) {
+                  DecimalFormat d = new DecimalFormat(p, US);
+                  System.out.println(written(d, values) + " | +" + d.getPositivePrefix() + "/" + d.getPositiveSuffix() + " -"
+                          + d.getNegativePrefix() + "/" + d.getNegativeSuffix() + " i" + d.getMinimumIntegerDigits() + ".."
+                          + d.getMaximumIntegerDigits() + " f" + d.getMinimumFractionDigits() + ".."
+                          + d.getMaximumFractionDigits() + " x" + d.getMultiplier() + " g" + d.getGroupingSize()
+                          + d.isGroupingUsed());
+              }
+              for (String p : new String[] {"#,", "0.0,0", "0#", "0.#0", "0.0.0", "0E", "0.0E+0", ";0", "0;0;0", "0%%", "'", "#,##0,"}) {
+                  attempt(p, () -> new DecimalFormat(p, US));
+              }
+              // rounding: the shortest digits, a tie decided by the double, a whole number's
+              // tie away from zero, a number two places past the last kept zero in every mode
+              for (String p : new String[] {"0.00", "0.0E0", "0"}) {
+                  for (double x : new double[] {0.125, 0.135, 2.675, 1.005, 0.3, 125.0, 0.0125, 0.0049, -0.5}) {
+                      StringBuilder line = new StringBuilder(p + " " + x + ":");
+                      for (RoundingMode m : RoundingMode.values()) {
+                          DecimalFormat d = new DecimalFormat(p, US);
+                          d.setRoundingMode(m);
+                          try {
+                              line.append(' ').append(d.format(x));
+                          } catch (ArithmeticException e) {
+                              line.append(" !").append(e.getMessage());
+                          }
+                      }
+                      System.out.println(line);
+                  }
+              }
+              DecimalFormat big = new DecimalFormat("#,##0.##", US);
+              big.setRoundingMode(RoundingMode.HALF_UP);
+              System.out.println(written(big, new BigDecimal("2.345"), new BigDecimal("2.355"), 9.995, Long.MAX_VALUE,
+                      new BigInteger("-98765432109876543210"), 7, (short) 8, new java.util.concurrent.atomic.AtomicLong(9), 1.5f));
+              // the settings
+              DecimalFormat s = new DecimalFormat("#,##0.###", US);
+              s.setMinimumIntegerDigits(5);
+              s.setMaximumFractionDigits(1);
+              s.setGroupingSize(2);
+              s.setMultiplier(-3);
+              s.setDecimalSeparatorAlwaysShown(true);
+              s.setPositivePrefix("<");
+              s.setNegativeSuffix(" CR");
+              System.out.println(written(s, 1.25, -7L, 123456.789) + " " + s.toLocalizedPattern());
+              s.setMaximumIntegerDigits(3);
+              s.setMinimumFractionDigits(2);
+              System.out.println(written(s, 1.25, -7L, 123456.789) + " i" + s.getMinimumIntegerDigits() + ".."
+                      + s.getMaximumIntegerDigits());
+              attempt("grouping 128", () -> {
+                  s.setGroupingSize(128);
+                  return s;
+              });
+              attempt("null prefix", () -> {
+                  s.setNegativePrefix(null);
+                  return s;
+              });
+              DecimalFormatSymbols odd = DecimalFormatSymbols.getInstance(Locale.US);
+              odd.setDecimalSeparator(',');
+              odd.setGroupingSeparator('.');
+              odd.setMinusSign('~');
+              odd.setZeroDigit('٠');
+              odd.setExponentSeparator("x10^");
+              DecimalFormat o = new DecimalFormat("#,##0.00;-#", odd);
+              System.out.println(written(o, -1234.5, 0.25) + " " + o.toLocalizedPattern() + " "
+                      + new DecimalFormat("0.0E0", odd).format(-0.00012));
+              o.applyLocalizedPattern("#.##٠,٠٠");
+              System.out.println(o.toPattern() + " " + o.format(1234.5));
+              // where each field stands
+              FieldPosition integer = new FieldPosition(NumberFormat.INTEGER_FIELD);
+              FieldPosition fraction = new FieldPosition(NumberFormat.Field.FRACTION);
+              FieldPosition sign = new FieldPosition(NumberFormat.Field.EXPONENT_SIGN);
+              StringBuffer buffer = new StringBuffer("ab");
+              new DecimalFormat("#,##0.00", US).format(-1234.5, buffer, integer);
+              new DecimalFormat("#,##0.00", US).format(-1234.5, buffer, fraction);
+              new DecimalFormat("0.0E0", US).format(0.012, buffer, sign);
+              System.out.println(buffer + " " + integer.getBeginIndex() + "-" + integer.getEndIndex() + " "
+                      + fraction.getBeginIndex() + "-" + fraction.getEndIndex() + " " + sign.getBeginIndex() + "-"
+                      + sign.getEndIndex() + " " + NumberFormat.Field.GROUPING_SEPARATOR);
+              // reading a text back
+              DecimalFormat r = new DecimalFormat("#,##0.##;(#,##0.##)", US);
+              DecimalFormat whole = (DecimalFormat) r.clone();
+              whole.setParseIntegerOnly(true);
+              DecimalFormat exact = (DecimalFormat) r.clone();
+              exact.setParseBigDecimal(true);
+              DecimalFormat percent = new DecimalFormat("0%", US);
+              for (String t : new String[] {"1,234.50", "(1.5)", "(1.5", "-1", "1E3", "1E-3x", "1,E3", "1.,5", ",123",
+                  "∞", "(∞)", "NaN", "-0", "92233720368547758070", "١٢", "abc", ""}) {
+                  System.out.println(read(r, t) + " " + read(whole, t) + " " + read(exact, t) + " " + read(percent, t));
+              }
+              attempt("parse", () -> r.parse("x1"));
+              attempt("parse 1x", () -> r.parse("1x"));
+              DecimalFormat third = new DecimalFormat("0.#", US);
+              third.setMultiplier(3);
+              System.out.println(read(third, "10") + " " + read(third, "9") + " " + read(third, "-0"));
+              // the formats of a locale, its symbols
+              for (Locale l : new Locale[] {Locale.ROOT, Locale.ENGLISH, Locale.US, Locale.UK, Locale.CANADA}) {
+                  DecimalFormatSymbols y = DecimalFormatSymbols.getInstance(l);
+                  System.out.println(l.toLanguageTag() + " " + ((DecimalFormat) NumberFormat.getInstance(l)).toPattern() + " "
+                          + ((DecimalFormat) NumberFormat.getCurrencyInstance(l)).toPattern() + " "
+                          + NumberFormat.getCurrencyInstance(l).format(-1234.565) + " "
+                          + NumberFormat.getPercentInstance(l).format(0.125) + " "
+                          + NumberFormat.getIntegerInstance(l).format(2.5) + " " + y.getCurrencySymbol() + " "
+                          + y.getInternationalCurrencySymbol() + " " + y.getInfinity() + " " + y.getPerMill() + " "
+                          + y.getExponentSeparator() + " " + NumberFormat.getInstance(l).hashCode() + " "
+                          + NumberFormat.getInstance(l).toString().trim());
+              }
+              System.out.println(NumberFormat.getInstance().equals(new DecimalFormat()) + " "
+                      + new DecimalFormat("0", US).equals(new DecimalFormat("#0", US)) + " "
+                      + new DecimalFormat("0", US).equals(new DecimalFormat("0", DecimalFormatSymbols.getInstance(Locale.UK))));
+              // a choice of texts
+              ChoiceFormat c = new ChoiceFormat("-1#negative|0#zero|0<a little|1#one|1<many");
+              StringBuilder chosen = new StringBuilder(c.toPattern() + " =");
+              for (double x : new double[] {Double.NEGATIVE_INFINITY, -1, -0.0, 0.5, 1, 1.5, Double.NaN}) {
+                  chosen.append(' ').append(c.format(x));
+              }
+              System.out.println(chosen + " " + c.format(2L) + " " + read(c, "many more") + " " + read(c, "none") + " "
+                      + c.hashCode() + " " + Arrays.toString(c.getLimits()));
+              System.out.println(new ChoiceFormat(new double[] {0.5, 1e16, Double.POSITIVE_INFINITY},
+                      new String[] {"#", "a'b", "|"}).toPattern() + " " + ChoiceFormat.nextDouble(1.0) + " "
+                      + ChoiceFormat.previousDouble(0.0) + " " + ChoiceFormat.nextDouble(1.0, false));
+              attempt("choice order", () -> new ChoiceFormat("1#a|0#b"));
+              attempt("choice number", () -> new ChoiceFormat("x#a"));
+              attempt("choice strict", () -> c.isStrict());
+              // a message's number and choice types
+              MessageFormat m = new MessageFormat("{0,number,#.##} of {1,number,percent}; {2,choice,0#no files|1#one file"
+                      + "|1<{2,number,integer} files}; {3,number,currency}; {3}", Locale.US);
+              System.out.println(m.toPattern() + " = " + m.format(new Object[] {3.14159, 0.25, 1234.5, -9.995}));
+              m.setFormatByArgumentIndex(3, NumberFormat.getIntegerInstance(Locale.US));
+              System.out.println(m.toPattern() + " = " + m.format(new Object[] {1, 1, 1, 1}) + " "
+                      + m.getFormatsByArgumentIndex().length + " " + MessageFormat.format("{0,CHOICE,0#a|1#b}{1, Number }", 1, 2));
+              attempt("a number type of text", () -> MessageFormat.format("{0,number}", "x"));
+              attempt("an unknown type", () -> new MessageFormat("{0,numbers}"));
+          }
+      }
+    stdout: |
+      #,##0.### = 0 -1,234,567 0.5 -12.345 1,234.568 0 10,000,000,000 NaN -∞ -0.005 12,345,678,901,234,567,890 | +/ --/ i1..2147483647 f0..3 x1 g3true
+      #0.00 = 0.00 -1234567.00 0.50 -12.35 1234.57 0.00 10000000000.00 NaN -∞ -0.00 12345678901234567890.00 | +/ --/ i1..2147483647 f2..2 x1 g0false
+      #0.## = 0 -1234567 0.5 -12.35 1234.57 0 10000000000 NaN -∞ -0 12345678901234567890 | +/ --/ i1..2147483647 f0..2 x1 g0false
+      #000 = 000 -1234567 000 -012 1235 000 10000000000 NaN -∞ -000 12345678901234567890 | +/ --/ i3..2147483647 f0..0 x1 g0false
+      #,#00.0#;(#,#00.0#) = 00.0 (1,234,567.0) 00.5 (12.35) 1,234.57 00.0 10,000,000,000.0 NaN (∞) (00.0) 12,345,678,901,234,567,890.0 | +/ -(/) i2..2147483647 f1..2 x1 g3true
+      '#'#0'%' = #0% -#1234567% #0% -#12% #1235% #0% #10000000000% NaN -#∞% -#0% #12345678901234567890% | +#/% --#/% i1..2147483647 f0..0 x1 g0false
+      #0% = 0% -123456700% 50% -1234% 123457% 0% 1000000000000% NaN -∞% -0% 1234567890123456789000% | +/% --/% i1..2147483647 f0..0 x100 g0false
+      ‰# = ‰0 -‰1234567000 ‰500 -‰12345 ‰1234568 ‰0 ‰10000000000000 NaN -‰∞ -‰5 ‰12345678901234567890000 | +‰/ --‰/ i0..2147483647 f0..0 x1000 g0false
+      ¤#,##0.00 = $0.00 -$1,234,567.00 $0.50 -$12.35 $1,234.57 $0.00 $10,000,000,000.00 NaN -$∞ -$0.00 $12,345,678,901,234,567,890.00 | +$/ --$/ i1..2147483647 f2..2 x1 g3true
+      ¤¤#0 = USD0 -USD1234567 USD0 -USD12 USD1235 USD0 USD10000000000 NaN -USD∞ -USD0 USD12345678901234567890 | +USD/ --USD/ i1..2147483647 f0..0 x1 g0false
+      0.###E0 = 0E0 -1.235E6 5E-1 -1.235E1 1.235E3 1.23E-4 1E10 NaN -∞ -5E-3 1.235E19 | +/ --/ i1..1 f0..3 x1 g0false
+      00.###E0 = 00E0 -12.346E5 50E-2 -12.345E0 12.346E2 12.3E-5 10E9 NaN -∞ -50E-4 12.346E18 | +/ --/ i2..2 f0..3 x1 g0false
+      ##0.#####E0 = 0E0 -1.234567E6 500E-3 -12.345E0 1.2345678E3 123E-6 10E9 NaN -∞ -5E-3 12.345679E18 | +/ --/ i1..3 f0..5 x1 g0false
+      #E0 = E0 -.1E7 .5E0 -.1E2 .1E4 .1E-3 .1E11 NaN -∞ -.5E-2 .1E20 | +/ --/ i0..1 f0..0 x1 g0false
+      x# = x0 -x1234567 x0 -x12 x1235 x0 x10000000000 NaN -x∞ -x0 x12345678901234567890 | +x/ --x/ i0..2147483647 f0..0 x1 g0false
+      #00  = 00  -1234567  00  -12  1235  00  10000000000  NaN -∞  -00  12345678901234567890  | +/  --/  i2..2147483647 f0..0 x1 g0false
+      #.0 = .0 -1234567.0 .5 -12.3 1234.6 .0 10000000000.0 NaN -∞ -.0 12345678901234567890.0 | +/ --/ i0..2147483647 f1..1 x1 g0false
+      #,### = 0 -1,234,567 0 -12 1,235 0 10,000,000,000 NaN -∞ -0 12,345,678,901,234,567,890 | +/ --/ i0..2147483647 f0..0 x1 g3true
+      #,0,0 = 0,0 -1,2,3,4,5,6,7 0,0 -1,2 1,2,3,5 0,0 1,0,0,0,0,0,0,0,0,0,0 NaN -∞ -0,0 1,2,3,4,5,6,7,8,9,0,1,2,3,4,5,6,7,8,9,0 | +/ --/ i2..2147483647 f0..0 x1 g1true
+      00E0E;00E0 = 00E0E 12E5 50E-2E 12E0 12E2E 12E-5E 10E9E NaN ∞ 50E-4 12E18E | +/E -/ i2..2 f0..0 x1 g0false
+      ''# = '0 -'1234567 '0 -'12 '1235 '0 '10000000000 NaN -'∞ -'0 '12345678901234567890 | +'/ --'/ i0..2147483647 f0..0 x1 g0false
+      #,: java.lang.IllegalArgumentException: Malformed pattern "#,"
+      0.0,0: java.lang.IllegalArgumentException: Malformed pattern "0.0,0"
+      0#: java.lang.IllegalArgumentException: Malformed pattern "0#"
+      0.#0: java.lang.IllegalArgumentException: Unexpected '0' in pattern "0.#0"
+      0.0.0: java.lang.IllegalArgumentException: Multiple decimal separators in pattern "0.0.0"
+      0E: java.lang.IllegalArgumentException: Malformed exponential pattern "0E"
+      0.0E+0: java.lang.IllegalArgumentException: Malformed exponential pattern "0.0E+0"
+      ;0: java.lang.IllegalArgumentException: Unquoted special character ';' in pattern ";0"
+      0;0;0: java.lang.IllegalArgumentException: Unquoted special character ';' in pattern "0;0;0"
+      0%%: java.lang.IllegalArgumentException: Too many percent/per mille characters in pattern "0%%"
+      ': java.lang.IllegalArgumentException: Malformed pattern "'"
+      #,##0,: java.lang.IllegalArgumentException: Malformed pattern "#,##0,"
+      0.00 0.125: 0.13 0.12 0.13 0.12 0.13 0.12 0.12  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 0.135: 0.14 0.13 0.14 0.13 0.14 0.14 0.14  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 2.675: 2.68 2.67 2.68 2.67 2.67 2.67 2.67  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 1.005: 1.01 1.00 1.01 1.00 1.00 1.00 1.00  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 0.3: 0.30 0.30 0.30 0.30 0.30 0.30 0.30 0.30
+      0.00 125.0: 125.00 125.00 125.00 125.00 125.00 125.00 125.00 125.00
+      0.00 0.0125: 0.02 0.01 0.02 0.01 0.01 0.01 0.01  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 0.0049: 0.01 0.00 0.01 0.00 0.00 0.00 0.00  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.00 -0.5: -0.50 -0.50 -0.50 -0.50 -0.50 -0.50 -0.50 -0.50
+      0.0E0 0.125: 1.3E-1 1.2E-1 1.3E-1 1.2E-1 1.3E-1 1.2E-1 1.2E-1  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 0.135: 1.4E-1 1.3E-1 1.4E-1 1.3E-1 1.4E-1 1.4E-1 1.4E-1  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 2.675: 2.7E0 2.6E0 2.7E0 2.6E0 2.7E0 2.7E0 2.7E0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 1.005: 1.1E0 1.0E0 1.1E0 1.0E0 1.0E0 1.0E0 1.0E0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 0.3: 3.0E-1 3.0E-1 3.0E-1 3.0E-1 3.0E-1 3.0E-1 3.0E-1 3.0E-1
+      0.0E0 125.0: 1.3E2 1.2E2 1.3E2 1.2E2 1.3E2 1.3E2 1.3E2  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 0.0125: 1.3E-2 1.2E-2 1.3E-2 1.2E-2 1.3E-2 1.3E-2 1.3E-2  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0.0E0 0.0049: 4.9E-3 4.9E-3 4.9E-3 4.9E-3 4.9E-3 4.9E-3 4.9E-3 4.9E-3
+      0.0E0 -0.5: -5.0E-1 -5.0E-1 -5.0E-1 -5.0E-1 -5.0E-1 -5.0E-1 -5.0E-1 -5.0E-1
+      0 0.125: 1 0 1 0 0 0 0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0 0.135: 1 0 1 0 0 0 0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0 2.675: 3 2 3 2 3 3 3  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0 1.005: 2 1 2 1 1 1 1  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0 0.3: 1 0 1 0 0 0 0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      0 125.0: 125 125 125 125 125 125 125 125
+      0 0.0125: 0 0 0 0 0 0 0 0
+      0 0.0049: 0 0 0 0 0 0 0 0
+      0 -0.5: -1 -0 -0 -1 -1 -0 -0  !Rounding needed with the rounding mode being set to RoundingMode.UNNECESSARY
+      #,##0.## = 2.35 2.36 9.99 9,223,372,036,854,775,807 -98,765,432,109,876,543,210 7 8 9 1.5
+      <#0,00,00.#;-#0,00,00.# CR = -0,00,03.8 CR <0,00,21. -37,03,70.4 CR <#0,00,00.#;-#0,00,00.# CR
+      <#0,00.00;-#0,00.00 CR = -0,03.75 CR <0,21.00 -3,70.37 CR i3..3
+      grouping 128: java.lang.IllegalArgumentException: newValue is out of valid range. value: 128
+      null prefix: java.lang.NullPointerException: prefix must not be null
+      #,##0.00 = ~١.٢٣٤,٥٠ ٠,٢٥ #.##٠,٠٠ ~١,٢x10^~٤
+      #,##0.00 ١.٢٣٤,٥٠
+      ab-1,234.50-1,234.501.2E-2 3-8 18-20 24-25 java.text.NumberFormat$Field(grouping separator)
+      1,234.50=Double:1234.5@8/-1 1,234.50=Long:1234@5/-1 1,234.50=BigDecimal:1234.50@8/-1 1,234.50=null@0/1
+      (1.5)=Double:-1.5@5/-1 (1.5)=Long:-1@2/-1 (1.5)=BigDecimal:-1.5@5/-1 (1.5)=null@0/0
+      (1.5=null@0/4 (1.5=null@0/4 (1.5=null@0/4 (1.5=null@0/0
+      -1=null@0/0 -1=null@0/0 -1=null@0/0 -1=null@0/2
+      1E3=Long:1000@3/-1 1E3=Long:1000@3/-1 1E3=BigDecimal:1E+3@3/-1 1E3=null@0/3
+      1E-3x=Double:0.001@4/-1 1E-3x=Double:0.001@4/-1 1E-3x=BigDecimal:0.001@4/-1 1E-3x=null@0/4
+      1,E3=Long:1000@1/-1 1,E3=Long:1000@1/-1 1,E3=BigDecimal:1E+3@1/-1 1,E3=null@0/1
+      1.,5=Long:1@2/-1 1.,5=Long:1@1/-1 1.,5=BigDecimal:1@2/-1 1.,5=null@0/2
+      ,123=Long:123@4/-1 ,123=Long:123@4/-1 ,123=BigDecimal:123@4/-1 ,123=null@0/0
+      ∞=Double:Infinity@1/-1 ∞=Double:Infinity@1/-1 ∞=Double:Infinity@1/-1 ∞=null@0/1
+      (∞)=Double:-Infinity@3/-1 (∞)=Double:-Infinity@3/-1 (∞)=Double:-Infinity@3/-1 (∞)=null@0/0
+      NaN=Double:NaN@3/-1 NaN=Double:NaN@3/-1 NaN=Double:NaN@3/-1 NaN=Double:NaN@3/-1
+      -0=null@0/0 -0=null@0/0 -0=null@0/0 -0=null@0/2
+      92233720368547758070=Double:9.223372036854776E19@20/-1 92233720368547758070=Double:9.223372036854776E19@20/-1 92233720368547758070=BigDecimal:92233720368547758070@20/-1 92233720368547758070=null@0/20
+      ١٢=Long:12@2/-1 ١٢=Long:12@2/-1 ١٢=BigDecimal:12@2/-1 ١٢=null@0/2
+      abc=null@0/0 abc=null@0/0 abc=null@0/0 abc=null@0/0
+      =null@0/0 =null@0/0 =null@0/0 =null@0/0
+      parse: java.text.ParseException: Unparseable number: "x1"
+      parse 1x: 1
+      10=Double:3.3333333333333335@2/-1 9=Long:3@1/-1 -0=Double:-0.0@2/-1
+      und #,##0.### ¤ #,##0.00 -¤ 1,234.57 12% 2 ¤ XXX ∞ ‰ E 423132 DecimalFormat [locale: "", pattern: "#,##0.###"]
+      en #,##0.### ¤#,##0.00 -¤1,234.57 12% 2 ¤ XXX ∞ ‰ E 423132 DecimalFormat [locale: "English", pattern: "#,##0.###"]
+      en-US #,##0.### ¤#,##0.00 -$1,234.57 12% 2 $ USD ∞ ‰ E 423132 DecimalFormat [locale: "English (United States)", pattern: "#,##0.###"]
+      en-GB #,##0.### ¤#,##0.00 -£1,234.57 12% 2 £ GBP ∞ ‰ E 423132 DecimalFormat [locale: "English (United Kingdom)", pattern: "#,##0.###"]
+      en-CA #,##0.### ¤#,##0.00 -$1,234.57 12% 2 $ CAD ∞ ‰ E 423132 DecimalFormat [locale: "English (Canada)", pattern: "#,##0.###"]
+      true true false
+      -1.0#negative|0.0#zero|0.0<a little|1.0#one|1.0<many = negative negative zero a little one many negative many many more=Double:1.0000000000000002@4/-1 none=Double:NaN@0/0 3343962 [-1.0, 0.0, 4.9E-324, 1.0, 1.0000000000000002]
+      0.49999999999999994<'#'|9.999999999999998E15<a''b|∞<'|' 1.0000000000000002 -4.9E-324 0.9999999999999999
+      choice order: java.lang.IllegalArgumentException: Incorrect order of intervals, must be in ascending order
+      choice number: java.lang.NumberFormatException: For input string: "x"
+      choice strict: java.lang.UnsupportedOperationException: ChoiceFormat does not utilize leniency when parsing
+      {0,number,#0.##} of {1,number,percent}; {2,choice,0.0#no files|1.0#one file|1.0<'{'2,number,integer'}' files}; {3,number,currency}; {3} = 3.14 of 25%; 1,234 files; -$9.99; -9.995
+      {0,number,#0.##} of {1,number,percent}; {2,choice,0.0#no files|1.0#one file|1.0<'{'2,number,integer'}' files}; {3,number,integer}; {3,number,integer} = 1 of 100%; one file; 1; 1 4 b2
+      a number type of text: java.lang.IllegalArgumentException: Cannot format given Object as a Number
+      an unknown type: java.lang.IllegalArgumentException: unknown format type: numbers
   # A locale of any language (.kb/java-frontend.md, "A locale of any language"): a tag
   # read as far as it is well-formed, the grandfathered tags and the old codes, the
   # parts made into a locale, the builder's refusals, which makings answer one object;

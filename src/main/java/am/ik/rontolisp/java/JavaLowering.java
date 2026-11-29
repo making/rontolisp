@@ -5119,6 +5119,106 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public void namesMessage(@Nullable String pattern) {
+		if (this.unit.source().library() || this.classes.messageTyped) {
+			// the library's own calls pass on a pattern a call of the program's named
+			return;
+		}
+		if (pattern == null || namesMessageType(pattern)) {
+			this.classes.messageTyped = true;
+			// what was lowered for patterns naming no type is lowered again
+			this.classes.changed();
+		}
+	}
+
+	/**
+	 * Whether a pattern of {@code MessageFormat} holds an argument of the format type
+	 * {@code number} or {@code choice} (of either case, spaces around it): the text after
+	 * the first comma outside quotes of a closed argument. An unclosed one is refused.
+	 */
+	private static boolean namesMessageType(String pattern) {
+		boolean quoted = false;
+		for (int i = 0; i < pattern.length(); i++) {
+			char c = pattern.charAt(i);
+			if (c == '\'') {
+				quoted = !quoted;
+			}
+			else if (c == '{' && !quoted) {
+				StringBuilder type = null;
+				int depth = 0;
+				boolean held = false;
+				int end = i + 1;
+				for (; end < pattern.length(); end++) {
+					char d = pattern.charAt(end);
+					if (d == '\'') {
+						held = !held;
+					}
+					else if (held) {
+						// as it is
+					}
+					else if (d == '}' && depth == 0) {
+						break;
+					}
+					else if (d == '{') {
+						depth++;
+					}
+					else if (d == '}') {
+						depth--;
+					}
+					else if (d == ',' && depth == 0) {
+						if (type != null) {
+							break;
+						}
+						type = new StringBuilder();
+						continue;
+					}
+					if (type != null) {
+						type.append(d);
+					}
+				}
+				if (end >= pattern.length()) {
+					return false;
+				}
+				String name = type == null ? "" : type.toString().trim().toLowerCase(java.util.Locale.ROOT);
+				if (name.equals("number") || name.equals("choice")) {
+					return true;
+				}
+				// past the argument
+				while (end < pattern.length() && !(pattern.charAt(end) == '}' && !held)) {
+					if (pattern.charAt(end) == '\'') {
+						held = !held;
+					}
+					end++;
+				}
+				i = end;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Notes the pattern a call of a member taking one of {@code MessageFormat} gives, or
+	 * every type past a member after which a message may be formatted.
+	 */
+	private void namesMessagePattern(Method method, List<Typed> arguments) {
+		Integer index = JavaIntrinsics.messagePattern(method.owner.name + "." + method.signature());
+		if (index == null) {
+			return;
+		}
+		if (index < 0) {
+			namesMessage(null);
+		}
+		else {
+			names(arguments.get(index), JavaIntrinsics.MESSAGE_NAMING);
+		}
+	}
+
+	@Override
+	public boolean messageTyped() {
+		return this.classes.session || this.classes.messageTyped;
+	}
+
+	@Override
 	public boolean namesLetter(String letters) {
 		if (this.classes.session || this.classes.everyLetter) {
 			return true;
@@ -15280,6 +15380,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
 			formatsArguments(resolved.arguments().get(control + 1));
 		}
+		namesMessagePattern(method, resolved.arguments());
 		if (method.isStatic || method.isPrivate) {
 			passes(method, resolved.arguments());
 		}
@@ -16012,6 +16113,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		raises(creation, pos, resolved.thrown(), null);
 		enumUniverse(resolved.method(), type);
+		namesMessagePattern(resolved.method(), resolved.arguments());
 		if (resolved.method().emitter != null) {
 			this.classes.intrinsicsCalled.add(resolved.method());
 			return new Typed(

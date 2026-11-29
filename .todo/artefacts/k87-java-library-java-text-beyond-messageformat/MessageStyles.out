@@ -1,0 +1,19 @@
+{0,number, #.##} -> {0,number, #0.##} | D( #0.##) |  1.5
+{0,number,#.## } -> {0,number,#0.## } | D(#0.## ) | 1.5 
+{0,choice, 0#a| 1#b } -> {0,choice,0.0#a|1.0#b } | C(0.0#a|1.0#b ) | b 
+{0,number,integer } -> {0,number,integer} | D(#,##0) | 2
+{0,date} -> {0,date} | SimpleDateFormat | Jan 1, 1970
+{0,time,short} -> {0,time,short} | SimpleDateFormat | 12:00 AM
+{0,list} ! java.lang.IllegalArgumentException: The object to format should be a List<Object> or an Object[]
+{0,dtf_date} ! java.lang.IllegalArgumentException: Format target must implement TemporalAccessor
+{0,iso_date} ! java.lang.IllegalArgumentException: Format target must implement TemporalAccessor
+{0,Date} -> {0,date} | SimpleDateFormat | Jan 1, 1970
+{0,choice,0#a}{1,number} -> {0,choice,0.0#a}{1,number} | C(0.0#a) D(#,##0.###) | a2
+{0,number,¤#} -> {0,number,¤#} | D(¤#) | $2
+{0,number,'}'0} -> {0,number,'}'#0} | D(}#0) | }2
+{0,number,''0} -> {0,number,''#0} | D(''#0) | '2
+{0,choice,0#a''b} -> {0,choice,0.0#a''b} | C(0.0#a''b) | a'b
+{0,number,a''b0} -> {0,number,a''b#0} | D(a''b#0) | a'b2
+null locale ! Cannot invoke "Object.hashCode()" because "key" is null
+apply null locale ! java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+choice of arguments past {1} / null

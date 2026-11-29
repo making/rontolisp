@@ -359,6 +359,12 @@ final class JavaClasses {
 	boolean everyFormat;
 
 	/**
+	 * Whether a pattern of {@code MessageFormat} the program gives can name a format
+	 * type: a constant one holding one, or one computed where it runs.
+	 */
+	boolean messageTyped;
+
+	/**
 	 * Whether a format of the program can be given a {@code long} or a {@code Date},
 	 * which {@code %t} reads in the host's zone: an argument of a type that can hold one,
 	 * or an array of arguments given as it is.

@@ -832,9 +832,9 @@ class RontoLispCliStreamsTest {
 			.isEqualTo("3\n");
 		// a refusal the library can only make where the program runs, by name: a format
 		// type of a MessageFormat's pattern
-		assertThat(runReporting("-e", "void main() { new java.text.MessageFormat(\"{0, Number,#}\"); }",
+		assertThat(runReporting("-e", "void main() { new java.text.MessageFormat(\"{0, Date,short}\"); }",
 				"--source-language", "java")[2])
-			.contains("UnsupportedOperationException: the format type Number of MessageFormat is not supported by the"
+			.contains("UnsupportedOperationException: the format type Date of MessageFormat is not supported by the"
 					+ " experimental Java subset yet");
 		// a locale's own data the program does not carry: its digits and separators
 		assertThat(runReporting("-e",

@@ -25,4 +25,9 @@ public interface Exact {
         return value instanceof Exact exact ? exact.digits() : null;
     }
 
+    /** Every digit of such a number, with no exponent; null of any other value. */
+    static String plain(Object value) {
+        return value instanceof Exact exact ? exact.written(Integer.MAX_VALUE) : null;
+    }
+
 }

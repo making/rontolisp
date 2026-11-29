@@ -1,0 +1,28 @@
+0#a|b|1#c ! java.lang.NumberFormatException: For input string: "b1"
+0#a|b -> 0.0#a [0.0,] ["a",] parse a 0.0@1
+b|0#a ! java.lang.NumberFormatException: For input string: "b0"
+0#a|NaN#b -> 0.0#a|NaN<b [0.0,NaN,] ["a","b",] parse a 0.0@1
+NaN#a|0#b -> NaN<a|0.0#b [NaN,0.0,] ["a","b",] parse a NaN@1
+0#a|∞#b|∞#c ! java.lang.IllegalArgumentException: Incorrect order of intervals, must be in ascending order
+0≤a|0<b -> 0.0#a|0.0<b [0.0,4.9E-324,] ["a","b",] parse a 0.0@1
+0<a|0≤b ! java.lang.IllegalArgumentException: Incorrect order of intervals, must be in ascending order
+0#a|0<b|1#c -> 0.0#a|0.0<b|1.0#c [0.0,4.9E-324,1.0,] ["a","b","c",] parse a 0.0@1
+'1'#a -> 1.0#a [1.0,] ["a",] parse a 1.0@1
+'#'#a ! java.lang.NumberFormatException: For input string: "#"
+1'#'#a ! java.lang.NumberFormatException: For input string: "1#"
+1#'a'|2#b -> 1.0#a|2.0#b [1.0,2.0,] ["a","b",] parse a 1.0@1
+1#a'b|2#c -> 1.0#'ab|2#c' [1.0,] ["ab|2#c",] parse a NaN@0
+-∞#a -> -∞<a [-Infinity,] ["a",] parse a -Infinity@1
+- ∞#a ! java.lang.NumberFormatException: For input string: "- ∞"
++∞#a ! java.lang.NumberFormatException: For input string: "+∞"
+∞ #a ! java.lang.NumberFormatException: For input string: "∞ "
+1 2#a ! java.lang.NumberFormatException: For input string: "1 2"
+1_0#a ! java.lang.NumberFormatException: For input string: "1_0"
+1d#a -> 1.0#a [1.0,] ["a",] parse a 1.0@1
+1f#a -> 1.0#a [1.0,] ["a",] parse a 1.0@1
+0x1p3#a -> 8.0#a [8.0,] ["a",] parse a 8.0@1
+Infinity#a -> ∞<a [Infinity,] ["a",] parse a Infinity@1
+-Infinity#a -> -∞<a [-Infinity,] ["a",] parse a -Infinity@1
+  #a ! java.lang.NumberFormatException: empty String
+1.5E#a ! java.lang.NumberFormatException: For input string: "1.5E"
+0#a|1#a -> 0.0#a|1.0#a [0.0,1.0,] ["a","a",] parse a 0.0@1

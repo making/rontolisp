@@ -425,6 +425,13 @@ own" is a number of our own, not a JDK's.
   read) and writes them in an encoding made here. Entry "tz database"; the version is the
   file's `tzdb` line; [java-frontend.md](java-frontend.md), "java.time: the regions", says
   how a newer one is taken.
+- **k87 `DecimalFormat`, `NumberFormat`, `DecimalFormatSymbols`, `ChoiceFormat`, a message's
+  number and choice types**: no rule from the documentation's prose either; the grammar, the
+  digits, the rounding, the reading, the symbols and the texts are a JDK 25's answers to
+  probes written for them (`Grammar.java` reads every short pattern), each probe's verdict in
+  the artefacts' `README.md`; the hash codes of `NumberFormat`, `DecimalFormat` and
+  `ChoiceFormat` read off them, `DecimalFormatSymbols`' our own. The symbols, patterns,
+  currencies and locale names CLDR's.
 - **k43 the formatter of `java.time`**: `Parsed` has the
   name a JDK's refusals show; the words of months, days, eras and half days are CLDR's.
 - **k52 what the formatter left** (weeks, quarters, Julian days, `java.time.chrono`): the quarters' words and field names

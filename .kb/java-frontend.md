@@ -3090,8 +3090,10 @@ measured programs.
   `dividedBy` (`.todo/k95`). The rest of `java.time` costs a program of a `Duration` nothing
   (155,029 B of wasm). `Thread.sleep` of a negative `Duration` is no sleep, of zero one an
   interrupt ends (measured).
-- **`java.text.MessageFormat`**, Java source with no `Format` above it, takes argument indexes
-  with no format type; a type is refused by name when the pattern is read (`deviations.md`).
+- **`java.text.MessageFormat`** (a `Format` since k87: "java.text: DecimalFormat, NumberFormat,
+  ChoiceFormat and a message's number and choice types") takes argument indexes with or
+  without a format type; date, time, list and the `java.time` types are refused by name when
+  the pattern is read (`deviations.md`).
   What the specification leaves open -- the refusals' words (`negative argument number: `), the
   largest index (10,000), the quotes `toPattern` writes, how a number with no type prints -- is
   a JDK 25's answers to a grid (printed by the four backends but for the refused types and `1e23` / `2e23`). A number with no
@@ -3747,6 +3749,90 @@ four backends print, all of it.
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (a format's third
   function `NIL` with no such number); `valueOf(int)` of an enum in
   `an-enum-is-a-class-whose-constants-are-made-once`.
+
+## java.text: DecimalFormat, NumberFormat, ChoiceFormat and a message's number and choice types (2026-11-30, k87)
+
+**Invariant: `DecimalFormat`, `NumberFormat`, `DecimalFormatSymbols` and `ChoiceFormat` read a
+pattern, write a number and read a text back as JDK 25 answers, on the four backends; a
+`MessageFormat` makes a format of the type `number` or `choice` only in a program whose
+patterns can name one. A program naming none of it holds none of it.** Provenance: every rule
+is a JDK 25's answer to a probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/`
+(its `README.md` maps each probe to what it settled); nothing of OpenJDK's source or Javadoc
+prose.
+
+- **The grammar is a counting of the pattern's characters wherever they stand**
+  (`DecimalFormat.part`): `#`, `0`, `,` and `.` count even after the suffix began (`0x0` is
+  `#00x`); a `#` after a `0` counts on the right and is refused at the end unless a point
+  precedes it; a `0` after such a `#` is refused at once (`Unexpected '0'`); a pattern of no
+  `0` and a point has its last `#` before the point, or its first after it, made a `0`; an
+  empty negative part is none, one whose affixes are the positive's is the default; a
+  negative part's number is read and not checked. `Grammar.java` (every pattern of up to four
+  of ten characters and of five of six: 18,887 lines, 14,438 refusals in seven wordings):
+  identical on the four backends. Kept as a JDK's quirk: an unquoted exponent letter in the
+  suffix after the exponent (`0E0E`) makes the negative prefix the positive's with no suffix
+  (52 of the probe's patterns).
+- **A double is written by the shortest digits**, a whole number from 2^53 to 2^63 by its own
+  digits with the last 0, 1 or 2 rounded half up as the exponent grows (`MessageFormat`'s rule,
+  now shared): of 2,000,000 doubles (`Digits.java`) the digits differ only at 2^63..2^65 (5)
+  and at 2^84 (32 of 961), a JDK's older digits (`deviations.md`, as `MessageFormat`'s).
+  Rounding is of those digits in the mode: a tie in them is decided by the double's own value
+  (the native `DecimalFormat.side`, `(rational x)` against the digits), but **a whole number
+  below 2^63 rounds a tie away from zero in every half mode** (`125.0` at two digits is
+  `1.3E2`, `125L` `1.2E2`: `WholeTies.java`), and **a number whose first digit stands two or
+  more places past the last kept is zero in every mode, UNNECESSARY too** (`0.05` at `0` is
+  `0` under UP). A long, a `BigDecimal` and a `BigInteger` (their plain digits through
+  `rontolisp.internal.Exact.plain`) are exact; a multiplier multiplies a double as a double
+  and the others exactly.
+- **Scientific notation** keeps `maxInt + maxFrac` significant digits and at least
+  `minInt + minFrac`; where `maxInt > minInt` and `maxInt > 1` the exponent is a multiple of
+  `maxInt` and the integer digits are 1 to `maxInt`, else exactly `minInt` (`#E0` writes
+  `.1E1`, and nothing but `E0` for zero).
+- **Reading** (`Parse`, `ParseEdges`, `ParseWhole`): NaN only at the start; the longer prefix,
+  and of equal ones the longer suffix; grouping separators skipped before the point and given
+  back where no digit follows (`1,E3` is 1000 at index 1); the exponent's sign is the minus
+  symbol alone; reading integers only, the whole number is read and the index left at its
+  point; a multiplier divides (a Long where the quotient is whole, a BigDecimal at its own
+  scale in the rounding mode where it has no end). Strict reading (JDK 23's `setStrict`) is
+  refused by name at the parse: its rules (`Strict.java`) are not worked out.
+- **The locales** (`DecimalFormatSymbols`, `NumberFormat`): the root, an unknown language and
+  the English ones have the same symbols and patterns but the currency pattern (the root's
+  `¤` and a no-break space) and the currency, the region's: US `$` or `US$`, GB `£`, CA `$` or
+  `CA$`, none `¤` `XXX` (`Regions.java`); any other region's currency is refused where it is
+  asked for. `java.util.Currency` is not there (`getCurrency`). The symbols' hash code is our
+  own: a JDK's follows its `Currency`'s identity and changes from run to run (`Hashes.java`).
+  `NumberFormat.hashCode` is `37 * maxInt + 3` (the maximum capped at 309 in a
+  `DecimalFormat`), `DecimalFormat`'s 37 times that plus the positive prefix's,
+  `ChoiceFormat`'s the count of the limits xor the last text's: read off the probes.
+- **Who pays** (wasm Preview 1 / component, 2026-11-30): a program naming no `java.text` class
+  is byte-identical (`Hello` 21,848 / 24,036 B). A message of an untyped pattern
+  (`MessageFormat.format("{0} items cost {1} at {2}", ..)`) 165,030 -> 170,866 B: `Format`
+  above `MessageFormat`, its `toString` (JDK 23's) through `toPattern` in the string
+  dispatcher, a `FieldPosition`; a log record with parameters 356,714 -> 366,964. **Without the
+  question below they were 291,156 and 489,500** (every NumberFormat and ChoiceFormat in every
+  message). A `DecimalFormat` writing is 182,567 B, reading too 247,233, as a BigDecimal
+  284,272; a message of `{0,number,#.##}` and a choice 287,445.
+- **The questions** (`JavaIntrinsics`): `MessageFormat.typed()` is answered by whether a
+  pattern of the program can name `number` or `choice`: a constant given to a member of
+  `MESSAGE_PATTERNS` (MessageFormat's constructors, `applyPattern`, `format`; `Logger.log` and
+  `logp` with parameters) names its types (`JavaLowering.namesMessageType`, a closed argument's
+  type of either case), a computed one or a call of `LogRecord.setParameters` all of them; the
+  library's own calls pass on what a call of the program named. A type no call gives (a JUnit
+  test's name) is refused as the other types are. `MessageFormat.decimals()` and `choices()`
+  (MADE) keep `toPattern` and the choice's recursion out of a program making neither;
+  `DecimalFormat.bigDecimals()` (REACHES `setParseBigDecimal`) keeps BigDecimal out of a
+  reading. **Trap: a question folds only as a bare `if` condition** -- `q() && x` lowers both
+  branches (the IR showed `(IF (IF NIL ..) ..)`), so each guard is an `if` of its own.
+- **A JDK as the harness of the library**: the item compiled the library's `java.text` files
+  as a patch of `java.base` (`javac --patch-module`), the natives stubbed, so that every probe
+  ran against them in seconds; the four backends were checked after.
+- Not there (the item's rest, `.todo/k87`): `DateFormat`, `SimpleDateFormat`,
+  `DateFormatSymbols` and MessageFormat's date and time types, `MessageFormat.parse`,
+  `CompactNumberFormat`, `Currency`, strict reading, `BreakIterator`, `Collator`, the character
+  iterators, `AttributedString`, `formatToCharacterIterator`.
+- Pins: java-spec `standalone:` `numbers-are-written-read-and-chosen-by-the-formats-of-java-text`;
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the three
+  questions); `RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot` (a date
+  type refused by name).
 
 ## java.time (2026-11-20, k35)
 

@@ -611,6 +611,40 @@ class JavaLoweringTest {
 				}
 				""", "L5.java")).anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.Accessor.get("))
 			.noneMatch(form -> form.contains("rontolisp.internal.Dates.fields("));
+		// A MessageFormat makes a NumberFormat or a ChoiceFormat only in a program whose
+		// patterns can name the type: a constant pattern given to a member taking one
+		// (MessageFormat's, Logger's with parameters) names its types, a computed one or
+		// a LogRecord given parameters all of them; and a DecimalFormat reads a
+		// BigDecimal only in a program that can ask it to.
+		String messaged = """
+				import java.util.logging.*;
+				class L20 {
+				    public static void main(String[] args) {
+				        System.out.println(java.text.MessageFormat.format(%s, 1.5));
+				        Logger.getLogger("x").log(Level.INFO, %s, 2.5);%s
+				    }
+				}
+				""";
+		assertThat(lower(messaged.formatted("\"{0} '{1,number}'\"", "\"{0, date}\"", ""), "L20.java"))
+			.noneMatch(form -> form.contains("java.text.DecimalFormat") || form.contains("java.text.ChoiceFormat"));
+		for (String[] typed : new String[][] { { "\"{0, Number,#.#}\"", "\"{0}\"", "" },
+				{ "\"{0}\"", "\"{1}{0,choice,0#a}\"", "" }, { "args[0]", "\"{0}\"", "" },
+				{ "\"{0}\"", "\"{0}\"", " new LogRecord(Level.INFO, \"x\").setParameters(args);" } }) {
+			assertThat(lower(messaged.formatted((Object[]) typed), "L20.java"))
+				.anyMatch(form -> form.startsWith("(DEFUN |java.text.MessageFormat.made(String,String)| ")
+						&& form.contains("java.text.DecimalFormat.new(String,java.text.DecimalFormatSymbols)"));
+		}
+		String parsed = """
+				class L21 {
+				    public static void main(String[] args) throws Exception {
+				        java.text.DecimalFormat d = new java.text.DecimalFormat("0.#");%s
+				        System.out.println(d.parse(args[0]));
+				    }
+				}
+				""";
+		assertThat(lower(parsed.formatted(""), "L21.java")).noneMatch(form -> form.contains("java.math.BigDecimal"));
+		assertThat(lower(parsed.formatted(" d.setParseBigDecimal(true);"), "L21.java"))
+			.anyMatch(form -> form.contains("java.math.BigDecimal"));
 		// A charset named by a constant is the charset: the member taking a Charset is
 		// called, so a program naming UTF-8 holds no other charset's codec. A name
 		// computed where the program runs is looked up among all of them.

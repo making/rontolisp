@@ -1,0 +1,44 @@
+getInstance(und): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=
+new(und): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=
+getInstance(en): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en
+new(en): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en
+getInstance(en-US): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="USD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_US
+new(en-US): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="USD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_US
+getInstance(en-GB): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A3" intlCurrency="GBP" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_GB
+new(en-GB): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A3" intlCurrency="GBP" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_GB
+getInstance(en-CA): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="CAD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_CA
+new(en-CA): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="CAD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_CA
+getInstance(xx): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=xx
+new(xx): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=xx
+getInstance(tlh): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=tlh
+new(tlh): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=tlh
+other en-AU: zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="AUD" monetaryDecimal='.' monetaryGrouping=',' exponent="e" locale=en_AU
+other en-IN: zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u20B9" intlCurrency="INR" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_IN
+other fr-FR: zero='0' grouping=U+202F decimal=',' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u20AC" intlCurrency="EUR" monetaryDecimal=',' monetaryGrouping=U+202F exponent="E" locale=fr_FR
+other de-DE: zero='0' grouping='.' decimal=',' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u20AC" intlCurrency="EUR" monetaryDecimal=',' monetaryGrouping='.' exponent="E" locale=de_DE
+other ja-JP: zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\uFFE5" intlCurrency="JPY" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=ja_JP
+other fr-CA: zero='0' grouping=U+00A0 decimal=',' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="CAD" monetaryDecimal=',' monetaryGrouping=U+00A0 exponent="E" locale=fr_CA
+other en-US-u-nu-arab: zero=U+0660 grouping=U+066C decimal=U+066B perMill=U+0609 percent=U+066A digit='#' patternSeparator=U+061B infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="USD" monetaryDecimal=U+066B monetaryGrouping=U+066C exponent="\u0627\u0633" locale=en_US_#u-nu-arab
+other en-ZZ: zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="\u00A4" intlCurrency="XXX" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_ZZ
+getInstance(): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="USD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_US
+new(): zero='0' grouping=',' decimal='.' perMill=U+2030 percent='%' digit='#' patternSeparator=';' infinity="\u221E" NaN="NaN" minus='-' currency="$" intlCurrency="USD" monetaryDecimal='.' monetaryGrouping=',' exponent="E" locale=en_US
+same=false equals=true US.equals(ENGLISH)=false US.equals(ROOT)=false US.equals(UK)=false
+clone equals=true same=false
+after setZeroDigit same: true
+grouping '.': false monetaryGrouping ','
+decimal ',': monetary '.'
+zero 'a': equals false
+minus '~': eq false
+infinity: eq false
+exponent: eq false x10^
+currencySymbol: "USD$" intl "USD" eq false
+intl GBP: "\u00A3" intl "GBP"
+intl XYZ1: "\u00A3" intl "XYZ1"
+null exponent: java.lang.NullPointerException
+null infinity: java.lang.NullPointerException
+null NaN: java.lang.NullPointerException
+null currency symbol: java.lang.NullPointerException
+getInstance(null): java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+new(null): java.lang.NullPointerException: Cannot invoke "java.util.Locale.getUnicodeLocaleType(String)" because "locale" is null
+available: 1158
+toString has class: true

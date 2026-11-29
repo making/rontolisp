@@ -270,6 +270,19 @@ interface JavaEmitter {
 		boolean namesLetter(String letters);
 
 		/**
+		 * Notes the pattern of a {@code MessageFormat} the program gives where this is
+		 * called: a constant one names a format type where it holds one, and one computed
+		 * where it runs ({@code null} here) can name them all.
+		 */
+		void namesMessage(@Nullable String pattern);
+
+		/**
+		 * Whether a pattern of the program can name a format type of
+		 * {@code MessageFormat}.
+		 */
+		boolean messageTyped();
+
+		/**
 		 * Notes the control of a format the program writes where this is called: the
 		 * conversions a constant one holds are ones its controls can name, and one
 		 * computed where it runs ({@code null} here) can name them all.

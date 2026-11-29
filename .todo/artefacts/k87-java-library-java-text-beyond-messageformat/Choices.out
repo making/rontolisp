@@ -1,0 +1,96 @@
+"0#none|1#one|1<many" -> "0.0#none|1.0#one|1.0<many" [0.0,1.0,1.0000000000000002] ["none","one","many"] = "none" "none" "none" "none" "none" "one" "many" "many" "many" "none" "many"
+"0#a|1#b|2#c" -> "0.0#a|1.0#b|2.0#c" [0.0,1.0,2.0] ["a","b","c"] = "a" "a" "a" "a" "a" "b" "b" "c" "c" "a" "c"
+"-1#neg|0#zero|0<pos" -> "-1.0#neg|0.0#zero|0.0<pos" [-1.0,0.0,4.9E-324] ["neg","zero","pos"] = "neg" "neg" "zero" "zero" "pos" "pos" "pos" "pos" "pos" "neg" "pos"
+"0#a" -> "0.0#a" [0.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"" ! java.lang.ArrayIndexOutOfBoundsException: "Index 0 out of bounds for length 0"
+"a" ! java.lang.ArrayIndexOutOfBoundsException: "Index 0 out of bounds for length 0"
+"#a" ! java.lang.IllegalArgumentException: "Each interval must contain a number before a format"
+"0#" -> "0.0#" [0.0] [""] = "" "" "" "" "" "" "" "" "" "" ""
+"0#|1#" -> "0.0#|1.0#" [0.0,1.0] ["",""] = "" "" "" "" "" "" "" "" "" "" ""
+"1#a|0#b" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"0#a|0#b" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"0#a|0<b|0#c" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"0#a|" -> "0.0#a" [0.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"|0#a" -> "0.0#a" [0.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"0#a||1#b" -> "0.0#a|1.0#b" [0.0,1.0] ["a","b"] = "a" "a" "a" "a" "a" "b" "b" "b" "b" "a" "b"
+"0 # a | 1 # b" -> "0.0# a |1.0# b" [0.0,1.0] [" a "," b"] = " a " " a " " a " " a " " a " " b" " b" " b" " b" " a " " b"
+"0#a'|'b|1#c" -> "0.0#'a|b'|1.0#c" [0.0,1.0] ["a|b","c"] = "a|b" "a|b" "a|b" "a|b" "a|b" "c" "c" "c" "c" "a|b" "c"
+"0#a''b|1#c" -> "0.0#a''b|1.0#c" [0.0,1.0] ["a'b","c"] = "a'b" "a'b" "a'b" "a'b" "a'b" "c" "c" "c" "c" "a'b" "c"
+"0#'a|1#b" -> "0.0#'a|1#b'" [0.0] ["a|1#b"] = "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b" "a|1#b"
+"\u221E#inf|-\u221E#ninf" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"-\u221E#ninf|\u221E#inf" -> "-\u221E<ninf|\u221E<inf" [-Infinity,Infinity] ["ninf","inf"] = "ninf" "ninf" "ninf" "ninf" "ninf" "ninf" "ninf" "ninf" "ninf" "ninf" "inf"
+"0\u2264a|1#b" -> "0.0#a|1.0#b" [0.0,1.0] ["a","b"] = "a" "a" "a" "a" "a" "b" "b" "b" "b" "a" "b"
+"1.5#x|2.5#y" -> "1.4999999999999998<x|2.4999999999999996<y" [1.5,2.5] ["x","y"] = "x" "x" "x" "x" "x" "x" "x" "x" "y" "x" "y"
+"1e3#k" -> "1000.0#k" [1000.0] ["k"] = "k" "k" "k" "k" "k" "k" "k" "k" "k" "k" "k"
+"1E3#k" -> "1000.0#k" [1000.0] ["k"] = "k" "k" "k" "k" "k" "k" "k" "k" "k" "k" "k"
+"0x10#h" ! java.lang.NumberFormatException: "For input string: "0x10""
+"NaN#n" -> "NaN<n" [NaN] ["n"] = "n" "n" "n" "n" "n" "n" "n" "n" "n" "n" "n"
+"abc#x" ! java.lang.NumberFormatException: "For input string: "abc""
+"0#a#b" -> "0.0#'a#b'" [0.0] ["a#b"] = "a#b" "a#b" "a#b" "a#b" "a#b" "a#b" "a#b" "a#b" "a#b" "a#b" "a#b"
+"0<a<b" -> "0.0<'a<b'" [4.9E-324] ["a<b"] = "a<b" "a<b" "a<b" "a<b" "a<b" "a<b" "a<b" "a<b" "a<b" "a<b" "a<b"
+"0#{0}|1#{1,number}" -> "0.0#{0}|1.0#{1,number}" [0.0,1.0] ["{0}","{1,number}"] = "{0}" "{0}" "{0}" "{0}" "{0}" "{1,number}" "{1,number}" "{1,number}" "{1,number}" "{0}" "{1,number}"
+"1#\u221E" -> "1.0#\u221E" [1.0] ["\u221E"] = "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E" "\u221E"
+" 1#a" -> "1.0#a" [1.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"1 #a" -> "1.0#a" [1.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"1# a " -> "1.0# a " [1.0] [" a "] = " a " " a " " a " " a " " a " " a " " a " " a " " a " " a " " a "
+"+1#a" -> "1.0#a" [1.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"01#a" -> "1.0#a" [1.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"1.#a" -> "1.0#a" [1.0] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+".5#a" -> "0.49999999999999994<a" [0.5] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"-0#a|0#b" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"0#a|-0#b" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"1#a|1.0#b" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+"4.9E-324#a" -> "0.0<a" [4.9E-324] ["a"] = "a" "a" "a" "a" "a" "a" "a" "a" "a" "a" "a"
+"1#a\u2264" -> "1.0#'a\u2264'" [1.0] ["a\u2264"] = "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264" "a\u2264"
+"2#a|1<b|3#c" ! java.lang.IllegalArgumentException: "Incorrect order of intervals, must be in ascending order"
+long: none none none one many many lots lots lots
+object: one many lots
+appended abmany 0-0
+parse "none" 0.0 Double @4/-1
+parse "one" 1.0 Double @3/-1
+parse "many" 1.0000000000000002 Double @4/-1
+parse "lots" 10.0 Double @4/-1
+parse "manyx" 1.0000000000000002 Double @4/-1
+parse "xnone" NaN Double @0/0
+parse "" NaN Double @0/0
+parse "on" NaN Double @0/0
+parse "lot" NaN Double @0/0
+parse "n" NaN Double @0/0
+longest "abc" 2.0 @3/-1
+longest "ab" 1.0 @2/-1
+longest "abx" 1.0 @2/-1
+longest "b" 3.0 @1/-1
+longest "xabc" NaN @0/0
+from 2: 1.0 @4
+parse(String) ! Unparseable number: "zz" at 0
+next 0.0 4.9E-324 -4.9E-324 4.9E-324 -4.9E-324
+next -0.0 4.9E-324 -4.9E-324 4.9E-324 -4.9E-324
+next 1.0 1.0000000000000002 0.9999999999999999 1.0000000000000002 0.9999999999999999
+next -1.0 -0.9999999999999999 -1.0000000000000002 -0.9999999999999999 -1.0000000000000002
+next 1.5 1.5000000000000002 1.4999999999999998 1.5000000000000002 1.4999999999999998
+next 4.9E-324 9.9E-324 0.0 9.9E-324 0.0
+next -4.9E-324 -0.0 -9.9E-324 -0.0 -9.9E-324
+next 1.7976931348623157E308 Infinity 1.7976931348623155E308 Infinity 1.7976931348623155E308
+next Infinity Infinity 1.7976931348623157E308 Infinity 1.7976931348623157E308
+next -Infinity -1.7976931348623157E308 -Infinity -1.7976931348623157E308 -Infinity
+next NaN NaN NaN NaN NaN
+arrays 1.0#x|2.0#y|3.0#z y x hash 121
+getLimits copy? 1.0#x|2.0#y|3.0#z
+getFormats copy? 1.0#x|2.0#y|3.0#z
+bad ! java.lang.IllegalArgumentException: "Input arrays must be of the same length."
+bad -> "2.0#x|1.0#y" "x"
+bad ! java.lang.ArrayIndexOutOfBoundsException: "Index 0 out of bounds for length 0"
+bad ! java.lang.NullPointerException: "Cannot read the array length because "limits" is null"
+bad ! java.lang.NullPointerException: "Cannot read the array length because "formats" is null"
+bad -> "NaN<x" "x"
+empty format ! java.lang.ArrayIndexOutOfBoundsException: "Index 0 out of bounds for length 0"
+equals true true true hash 96 96 99 0 96
+clone independent 0.0#a|1.0#b 5.0#q
+strict ! ChoiceFormat does not utilize leniency when parsing
+setStrict ! ChoiceFormat does not utilize leniency when parsing
+toString ChoiceFormat [pattern: "0.0#a|1.0#b"]
+ | ChoiceFormat [pattern: "1.4999999999999998<a|2.0#{0}"]
+
+settings 3 1 true false
+written: 0.0#x 0.0<x 1.0#x 1.0<x -1.0#x -1.0<x 2.0#x 2.0<x 3.0#x 3.0<x 10.0#x 10.0<x 100.0#x 100.0<x 1.0E15#x 1.0E15<x 9.999999999999998E15<x 1.0E16<x 9.999999999999998E16<x 1.0E17<x 9.999999999999998E21<x 1.0E22<x 9.999999999999997E22<x 1.0E23<x 9.999999999999999E299<x 1.0E300<x 0.49999999999999994<x 0.5000000000000001#x 1.4999999999999998<x 1.5000000000000002#x 2.4999999999999996<x 2.5000000000000004#x -0.5000000000000001<x -0.49999999999999994#x -1.5000000000000002<x -1.4999999999999998#x 0.24999999999999997<x 0.25<x 0.75#x 0.7500000000000001#x 0.09999999999999999<x 0.1<x 0.19999999999999998<x 0.2<x 0.29999999999999993<x 0.3<x 0.9#x 0.9000000000000001#x 1.0999999999999999<x 1.1<x 1.2499999999999998<x 1.25<x 1.75#x 1.7500000000000002#x 2.3999999999999995<x 2.4<x 2.6#x 2.6000000000000005#x 0.009999999999999998<x 0.01<x 9.999999999999999E-6<x 1.0E-5<x 9.999999999999999E-301<x 1.0E-300<x 0.0<x 4.9E-324<x 9.995E-321<x 1.0E-320<x 2.5E15#x 2.5E15<x 4.5E15#x 4.5E15<x 1.4999999999999998E16<x 1.5E16<x 1.7976931348623155E308<x ∞<x ∞<x ∞<x -∞<x -Infinity<x NaN<x NaN<x -0.0#x 0.0<x 4.503599627370496E15#x 4.503599627370496E15<x 9.00719925474099E15<x 9.007199254740991E15<x 9.007199254740991E15<x 9.007199254740992E15<x 1.0E16<x 1.0000000000000002E16<x -2.5000000000000004<x -2.4999999999999996#x 123.45599999999999<x 123.456<x 1.0<x 1.0000000000000002<x 0.9999999999999999#x 1.0#x 1.9999999999999998#x 2.0#x 2.0<x 2.0000000000000004<x
+toPattern -0.0#d|1.0#a|2.4999999999999996<b|100.0#c | 0.09999999999999999<'#'|1.0E10#'|'|9.999999999999999E-11<'<'|1234567.0#a''b | -∞<x|∞<y|NaN<z | 1.0#a|1.0<b|2.0<c | 1.0#'≤<#|'''

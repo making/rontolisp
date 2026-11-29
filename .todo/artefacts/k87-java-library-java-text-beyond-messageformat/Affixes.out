@@ -1,0 +1,74 @@
+"'#%'0" -> "'#%'#0" localized "'#%'#0" odd "'#%'#0" / "#%ba" = "~#%bcde" "#%a" ["#%""""-#%"""]
+"'#''%'0" -> "'#''''%'#0" localized "'#''''%'#0" odd "'#''''%'#0" / "#''%ba" = "~#'%bcde" "#'%a" ["#'%""""-#'%"""]
+"'ab'0" -> "ab#0" localized "ab#0" odd "ab#0" / "'ab'ba" = "~abbcde" "aba" ["ab""""-ab"""]
+"'a''b'0" -> "a''b#0" localized "a''b#0" odd "a''b#0" / "'a''''b'ba" = "~a'bbcde" "a'ba" ["a'b""""-a'b"""]
+"'#'x'#'0" -> "'#x#'#0" localized "'#x#'#0" odd "'#x#'#0" / "#x#ba" = "~#x#bcde" "#x#a" ["#x#""""-#x#"""]
+"x'''y0" ! Malformed pattern "x'''y0"
+"0'#%'" -> "#0'#%'" localized "#0'#%'" odd "#0'#%'" / "ba#%" = "~bcde#%" "a#%" ["""#%""-""#%"]
+"0'-'" -> "#0'-'" localized "#0'-'" odd "#0'-'" / "ba-" = "~bcde-" "a-" ["""-""-""-"]
+"-0-" -> "-#0-" localized "-#0-" odd "-#0-" / "~ba~" = "~~bcde~" "~a~" ["-""-""--""-"]
+"'-'0" -> "'-'#0" localized "'-'#0" odd "'-'#0" / "-ba" = "~-bcde" "-a" ["-""""--"""]
+"%0'%'" -> "%#0'%'" localized "%#0'%'" odd "%#0'%'" / "pba%" = "~pbcdefa%" "pcf%" ["%""%""-%""%"]
+"\u00A40'\u00A4'" -> "\u00A4#0'\u00A4'" localized "\u00A4#0'\u00A4'" odd "\u00A4#0'\u00A4'" / "\u00A4ba'\u00A4'" = "~$bcde\u00A4" "$a\u00A4" ["$""\u00A4""-$""\u00A4"]
+"'\u00A4\u00A4'0" -> "'\u00A4\u00A4'#0" localized "'\u00A4\u00A4'#0" odd "'\u00A4\u00A4'#0" / "'\u00A4\u00A4'ba" = "~\u00A4\u00A4bcde" "\u00A4\u00A4a" ["\u00A4\u00A4""""-\u00A4\u00A4"""]
+"\u00A4\u00A4\u00A40" -> "\u00A4\u00A4\u00A4#0" localized "\u00A4\u00A4\u00A4#0" odd "\u00A4\u00A4\u00A4#0" / "\u00A4\u00A4\u00A4ba" = "~USD$bcde" "USD$a" ["USD$""""-USD$"""]
+"\u00A4\u00A4\u00A4\u00A40" -> "\u00A4\u00A4\u00A4\u00A4#0" localized "\u00A4\u00A4\u00A4\u00A4#0" odd "\u00A4\u00A4\u00A4\u00A4#0" / "\u00A4\u00A4\u00A4\u00A4ba" = "~USDUSDbcde" "USDUSDa" ["USDUSD""""-USDUSD"""]
+"'E'0" -> "E#0" localized "E#0" odd "E#0" / "Eba" = "~Ebcde" "Ea" ["E""""-E"""]
+"0'E'" -> "#0E" localized "#0E" odd "#0E" / "baE" = "~bcdeE" "aE" ["""E""-""E"]
+"0E0'E'" -> "0E0E" localized "0E0E" odd "0E0E" / "aXPaE" = "~bXPdE" "cXP~bE" ["""E""-""E"]
+"';'0" -> "';'#0" localized "';'#0" odd "';'#0" / ";ba" = "~;bcde" ";a" [";""""-;"""]
+"0';'" -> "#0';'" localized "#0';'" odd "#0';'" / "ba;" = "~bcde;" "a;" [""";""-"";"]
+"0;'-'0" -> "#0;'-'#0" localized "#0;'-'#0" odd "#0;'-'#0" / "ba|-ba" = "-bcde" "a" ["""""-"""]
+"0;-0;" ! Unquoted special character ';' in pattern "0;-0;"
+"'0;0'0" -> "'0;0'#0" localized "'0;0'#0" odd "'0;0'#0" / "0;0ba" = "~0;0bcde" "0;0a" ["0;0""""-0;0"""]
+"'.'0" -> "'.'#0" localized "'.'#0" odd "'.'#0" / ".ba" = "~.bcde" ".a" [".""""-."""]
+"','0" -> "','#0" localized "','#0" odd "','#0" / ",ba" = "~,bcde" ",a" [",""""-,"""]
+"0' '" -> "#0 " localized "#0 " odd "#0 " / "ba " = "~bcde " "a " [""" ""-"" "]
+"\u2030'\u2030'0" -> "\u2030'\u2030'#0" localized "\u2030'\u2030'#0" odd "\u2030'\u2030'#0" / "m\u2030ba" = "~m\u2030bcdefaa" "m\u2030cfa" ["\u2030\u2030""""-\u2030\u2030"""]
+"0'x'" -> "#0x" localized "#0x" odd "#0x" / "bax" = "~bcdex" "ax" ["""x""-""x"]
+"a0b;c0d" -> "a#0b;c#0d" localized "a#0b;c#0d" odd "a#0b;c#0d" / "'a'ba'b'|'c'ba'd'" = "cbcded" "aab" ["a""b""c""d"]
+"a0b;-a0b" -> "a#0b" localized "a#0b" odd "a#0b" / "'a'ba'b'" = "~abcdeb" "aab" ["a""b""-a""b"]
+"a0b;'-'a0b" -> "a#0b;'-a'#0b" localized "a#0b;'-a'#0b" odd "a#0b;'-a'#0b" / "'a'ba'b'|'-a'ba'b'" = "-abcdeb" "aab" ["a""b""-a""b"]
+"a0b;-'a'0b" -> "a#0b" localized "a#0b" odd "a#0b" / "'a'ba'b'" = "~abcdeb" "aab" ["a""b""-a""b"]
+"0;'x'0" -> "#0;x#0" localized "#0;x#0" odd "#0;x#0" / "ba|xba" = "xbcde" "a" ["""""x"""]
+"0;(0)" -> "#0;(#0)" localized "#0;(#0)" odd "#0;(#0)" / "ba|(ba)" = "(bcde)" "a" ["""""("")"]
+"0;0x" -> "#0;#0x" localized "#0;#0x" odd "#0;#0x" / "ba|bax" = "bcdex" "a" ["""""""x"]
+"#,##0.00;(#,##0.00)" -> "#,##0.00;(#,##0.00)" localized "#,##0.00;(#,##0.00)" odd "#,##0.00;(#,##0.00)" / "bcbbadaa|(bcbbadaa)" = "(bccdedfa)" "adcf" ["""""("")"]
+"\u00A4#,##0.00;(\u00A4#,##0.00)" -> "\u00A4#,##0.00;(\u00A4#,##0.00)" localized "\u00A4#,##0.00;(\u00A4#,##0.00)" odd "\u00A4#,##0.00;(\u00A4#,##0.00)" / "\u00A4b,bba/aa|(\u00A4b,bba/aa)" = "($b,cde/fa)" "$a/cf" ["$""""($"")"]
+"0;-'x'0" -> "#0;-x#0" localized "#0;-x#0" odd "#0;-x#0" / "ba|~xba" = "~xbcde" "a" ["""""-x"""]
+"abc" -> "abc#" localized "abc#" odd "abc#" / "'abc'b" = "~abcbcde" "abca" ["abc""""-abc"""]
+"'abc'" -> "abc#" localized "abc#" odd "abc#" / "'abc'b" = "~abcbcde" "abca" ["abc""""-abc"""]
+"'a'b'c'" -> "abc#" localized "abc#" odd "abc#" / "'abc'b" = "~abcbcde" "abca" ["abc""""-abc"""]
+"0.0;0.0x" -> "#0.0;#0.0x" localized "#0.0;#0.0x" odd "#0.0;#0.0x" / "bada|badax" = "bcdedfx" "adc" ["""""""x"]
+""0"" -> ""#0"" localized ""#0"" odd ""#0"" / ""ba"" = "~"bcde"" ""a"" ["""""""-"""""]
+"\0" -> "\#0" localized "\#0" odd "\#0" / "\ba" = "~\bcde" "\a" ["\""""-\"""]
+"0\u0000" -> "#0\u0000" localized "#0\u0000" odd "#0\u0000" / "ba\u0000" = "~bcde\u0000" "a\u0000" ["""\u0000""-""\u0000"]
+set "a" "b" "c" "d" -> "a#0.0b;c#0.0d" localized "a#0.0b;c#0.0d" odd "a#0.0b;c#0.0d" / "'a'bada'b'|'c'bada'd'"
+set "#" "%" "-" "\u00A4" -> "'#'#0.0'%';'-'#0.0'\u00A4'" localized "'#'#0.0'%';'-'#0.0'\u00A4'" odd "'#'#0.0'%';'-'#0.0'\u00A4'" / "#bada%|-bada'\u00A4'"
+set "'" "''" "a'b" "'a" -> "''#0.0'''';a''b#0.0''a" localized "''#0.0'''';a''b#0.0''a" odd "''#0.0'''';a''b#0.0''a" / "''bada''''|'a''b'bada'''a'"
+set "" "" "" "" -> "#0.0;#0.0" localized "#0.0;#0.0" odd "#0.0;#0.0" / "bada|bada"
+set "-" "" "-" "" -> "'-'#0.0;'-'#0.0" localized "'-'#0.0;'-'#0.0" odd "'-'#0.0;'-'#0.0" / "-bada|-bada"
+set "" "" "-" "" -> "#0.0" localized "#0.0" odd "#0.0;'-'#0.0" / "bada|-bada"
+set "x" "" "-x" "" -> "x#0.0" localized "x#0.0" odd "x#0.0;'-x'#0.0" / "xbada|-xbada"
+set "E" ";" "." "," -> "E#0.0';';'.'#0.0','" localized "E#0.0';';'.'#0.0','" odd "E#0.0';';'.'#0.0','" / "Ebada;|.bada,"
+set "0" "1" "\u2030" "\u00A4\u00A4" -> "'0'#0.01;'\u2030'#0.0'\u00A4\u00A4'" localized "'0'#0.01;'\u2030'#0.0'\u00A4\u00A4'" odd "'0'#0.01;'\u2030'#0.0'\u00A4\u00A4'" / "0bada1|\u2030bada'\u00A4\u00A4'"
+set "a b" " " "\u0009" "\u00A0" -> "a b#0.0 ;\u0009#0.0\u00A0" localized "a b#0.0 ;\u0009#0.0\u00A0" odd "a b#0.0 ;\u0009#0.0\u00A0" / "'a b'bada |\u0009bada\u00A0"
+set "ab'cd" "#x#" "x-" "-x-" -> "ab''cd#0.0'#x#';'x-'#0.0'-x-'" localized "ab''cd#0.0'#x#';'x-'#0.0'-x-'" odd "ab''cd#0.0'#x#';'x-'#0.0'-x-'" / "'ab''cd'bada#x#|x-bada-x-"
+after symbols: "~$pbfa" "$pbfa" "$p" "\u00A4%#0" / "$%c" "'$%'#0;-#0"
+localized "bcbbad" -> "#,##0." / "bcbbad" = "~bccded" x1
+localized "acaadab" -> "#0,00.0#" / "bacaadab" = "~bccdedf" x1
+localized "abc|~b" ! Malformed pattern "abc|~b"
+localized "pab" ! Malformed pattern "pab"
+localized "aXPa" -> "0E0" / "aXPa" = "~bXPd" x1
+localized "a'd'b" ! Malformed pattern "a'd'b"
+localized "CURa" -> "CUR#0" / "CURba" = "~CURbcde" x1
+localized "\u00A4a" -> "\u00A4#0" / "\u00A4ba" = "~$bcde" x1
+localized "a/a" -> "#00/" / "baa/" = "~bcde/" x1
+localized "b,bba.bb" ! Malformed pattern "b,bba.bb"
+localized "~a" -> "-#0" / "~ba" = "~~bcde" x1
+localized "-a" -> "'-'#0" / "-ba" = "~-bcde" x1
+localized "a;a" -> "#00';'" / "baa;" = "~bcde;" x1
+localized "a|(a)" -> "#0;(#0)" / "ba|(ba)" = "(bcde)" x1
+localized "amq" -> "#0\u2030q" / "bamq" = "~bcdefaamq" x1000
+localized "a%" -> "#0'%'" / "ba%" = "~bcde%" x1
+localized "'p'a" -> "p#0" / "'p'ba" = "~pbcde" x1

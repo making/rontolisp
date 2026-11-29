@@ -2,13 +2,15 @@
 // and behaviour; nothing here is copied or translated from a JDK
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 //
-// A pattern of text and arguments {n}. What the specification leaves to the
+// A pattern of text and arguments {n}, an argument of the format type number or choice
+// written by a NumberFormat or a ChoiceFormat. What the specification leaves to the
 // implementation -- the refusals' words, the largest index, the quotes toPattern writes,
-// how a number with no format type prints -- is a JDK 25's answers to a grid of patterns
-// and arguments (.kb/java-frontend.md, "The library").
+// how a number with no format type prints, which style a format is written back as, which
+// styles are trimmed, the hash code (the text's) -- is a JDK 25's answers to a grid of
+// patterns and arguments (.kb/java-frontend.md, "The library"; .todo/artefacts of k87,
+// Messages.java, MessageStyles.java).
 package java.text;
 
-import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,13 +18,17 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import rontolisp.internal.Exact;
 
-public class MessageFormat implements Cloneable, Serializable {
+public class MessageFormat extends Format {
 
-    /** The format types a JDK knows, by their lower-case names: each refused by name. */
-    private static final String[] TYPES = {"number", "date", "time", "choice", "list", "dtf_date", "dtf_time",
-        "dtf_datetime", "basic_iso_date", "iso_date", "iso_date_time", "iso_instant", "iso_local_date",
-        "iso_local_date_time", "iso_local_time", "iso_offset_date", "iso_offset_date_time", "iso_offset_time",
-        "iso_ordinal_date", "iso_time", "iso_week_date", "iso_zoned_date_time", "rfc_1123_date_time"};
+    /**
+     * The format types a JDK knows, by their lower-case names: each but number and choice
+     * refused by name, and those two in a program whose patterns cannot name them.
+     */
+    private static final String[] TYPES = {"number", "choice", "date", "time", "list", "dtf_date", "dtf_time",
+        "dtf_datetime",
+        "basic_iso_date", "iso_date", "iso_date_time", "iso_instant", "iso_local_date", "iso_local_date_time",
+        "iso_local_time", "iso_offset_date", "iso_offset_date_time", "iso_offset_time", "iso_ordinal_date",
+        "iso_time", "iso_week_date", "iso_zoned_date_time", "rfc_1123_date_time"};
 
     /** One more than the largest argument index a pattern may name. */
     private static final int INDEXES = 10000;
@@ -35,6 +41,9 @@ public class MessageFormat implements Cloneable, Serializable {
     /** The index of each argument, in the pattern's order. */
     private int[] indexes;
 
+    /** The format of each argument, in the pattern's order; null for none. */
+    private Format[] formats;
+
     public MessageFormat(String pattern) {
         this(pattern, Locale.getDefault());
     }
@@ -44,9 +53,14 @@ public class MessageFormat implements Cloneable, Serializable {
         applyPattern(pattern);
     }
 
-    // what a format holds is replaced, never changed, by applyPattern
+    // what a format holds is replaced, never changed, by applyPattern; its formats are copied
     public Object clone() {
-        return rontolisp.internal.Support.copy(this);
+        MessageFormat copy = (MessageFormat) super.clone();
+        copy.formats = new Format[formats.length];
+        for (int i = 0; i < formats.length; i++) {
+            copy.formats[i] = formats[i] == null ? null : (Format) formats[i].clone();
+        }
+        return copy;
     }
 
     public Locale getLocale() {
@@ -67,6 +81,7 @@ public class MessageFormat implements Cloneable, Serializable {
     public void applyPattern(String pattern) {
         ArrayList<String> texts = new ArrayList<>();
         ArrayList<Integer> indexes = new ArrayList<>();
+        ArrayList<Format> formats = new ArrayList<>();
         StringBuilder text = new StringBuilder();
         boolean quoted = false;
         int i = 0;
@@ -118,17 +133,7 @@ public class MessageFormat implements Cloneable, Serializable {
                     parts[part].append(d);
                 }
                 indexes.add(index(parts[0].toString()));
-                String type = parts[1].toString();
-                if (!type.trim().isEmpty()) {
-                    String name = type.trim().toLowerCase(Locale.ROOT);
-                    for (String known : TYPES) {
-                        if (known.equals(name)) {
-                            throw new UnsupportedOperationException("the format type " + type.trim()
-                                    + " of MessageFormat is not supported by the experimental Java subset yet");
-                        }
-                    }
-                    throw new IllegalArgumentException("unknown format type: " + type);
-                }
+                formats.add(made(parts[1].toString(), parts[2].toString()));
                 texts.add(text.toString());
                 text.setLength(0);
             }
@@ -142,6 +147,64 @@ public class MessageFormat implements Cloneable, Serializable {
         for (int k = 0; k < this.indexes.length; k++) {
             this.indexes[k] = indexes.get(k);
         }
+        this.formats = formats.toArray(new Format[0]);
+    }
+
+    /**
+     * The format of a type and a style: none for no type, a NumberFormat of the locale for
+     * number with no style or a keyword (trimmed, of either case), else a DecimalFormat of
+     * the style as written; a ChoiceFormat of the style for choice. Any other type a JDK
+     * knows is refused by name.
+     */
+    private Format made(String type, String style) {
+        String name = type.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty()) {
+            return null;
+        }
+        // the question alone is a condition the lowering folds; where no pattern of the
+        // program can name number or choice, one no call of it gives (a JUnit test's
+        // name) is refused as the other types are
+        if (typed()) {
+            Format format = subformat(name, style);
+            if (format != null) {
+                return format;
+            }
+        }
+        for (String known : TYPES) {
+            if (known.equals(name)) {
+                throw new UnsupportedOperationException("the format type " + type.trim()
+                        + " of MessageFormat is not supported by the experimental Java subset yet");
+            }
+        }
+        throw new IllegalArgumentException("unknown format type: " + type);
+    }
+
+    /** The format of the type number or choice and a style; null for another type. */
+    private Format subformat(String name, String style) {
+        if (name.equals("number")) {
+            String keyword = style.trim().toLowerCase(Locale.ROOT);
+            if (keyword.isEmpty()) {
+                return NumberFormat.getInstance(this.locale);
+            }
+            if (keyword.equals("integer")) {
+                return NumberFormat.getIntegerInstance(this.locale);
+            }
+            if (keyword.equals("currency")) {
+                return NumberFormat.getCurrencyInstance(this.locale);
+            }
+            if (keyword.equals("percent")) {
+                return NumberFormat.getPercentInstance(this.locale);
+            }
+            if (keyword.equals("compact_short") || keyword.equals("compact_long")) {
+                throw new UnsupportedOperationException("the number style " + keyword
+                        + " of MessageFormat is not supported by the experimental Java subset yet");
+            }
+            return new DecimalFormat(style, DecimalFormatSymbols.getInstance(this.locale));
+        }
+        if (name.equals("choice")) {
+            return new ChoiceFormat(style);
+        }
+        return null;
     }
 
     private static int index(String digits) {
@@ -194,31 +257,210 @@ public class MessageFormat implements Cloneable, Serializable {
                 pattern.append('\'');
             }
             if (i < this.indexes.length) {
-                pattern.append('{').append(this.indexes[i]).append('}');
+                pattern.append('{').append(this.indexes[i]);
+                Format format = this.formats[i];
+                if (format != null) {
+                    written(pattern, format);
+                }
+                pattern.append('}');
             }
         }
         return pattern.toString();
     }
 
     /**
-     * The text of the pattern with each argument's in its place; an index past the
-     * arguments is left as it was written.
+     * The type and style of a format written back: number and a keyword where the format
+     * equals the locale's NumberFormat of it, else number or choice and its pattern with
+     * its braces quoted; nothing for a format of another kind.
      */
-    public final String format(Object arguments) {
-        Object[] values = (Object[]) arguments;
-        StringBuilder text = new StringBuilder(this.texts[0]);
-        for (int i = 0; i < this.indexes.length; i++) {
-            int index = this.indexes[i];
-            if (values == null || index >= values.length) {
-                text.append('{').append(index).append('}');
+    private void written(StringBuilder pattern, Format format) {
+        // the questions alone are conditions the lowering folds
+        if (decimals()) {
+            if (format instanceof DecimalFormat decimal) {
+                decimal(pattern, decimal);
+                return;
+            }
+        }
+        if (choices()) {
+            if (format instanceof ChoiceFormat choice) {
+                pattern.append(",choice");
+                styled(pattern, choice.toPattern());
+            }
+        }
+    }
+
+    private void decimal(StringBuilder pattern, DecimalFormat decimal) {
+        pattern.append(",number");
+        if (this.locale != null) {
+            if (decimal.equals(NumberFormat.getInstance(this.locale))) {
+                return;
+            }
+            String keyword = decimal.equals(NumberFormat.getIntegerInstance(this.locale)) ? "integer"
+                    : decimal.equals(NumberFormat.getCurrencyInstance(this.locale)) ? "currency"
+                            : decimal.equals(NumberFormat.getPercentInstance(this.locale)) ? "percent" : null;
+            if (keyword != null) {
+                pattern.append(',').append(keyword);
+                return;
+            }
+        }
+        styled(pattern, decimal.toPattern());
+    }
+
+    /** A style written after a comma: its unquoted braces quoted, each by itself. */
+    private static void styled(StringBuilder pattern, String style) {
+        pattern.append(',');
+        boolean quoted = false;
+        for (int i = 0; i < style.length(); i++) {
+            char c = style.charAt(i);
+            if (c == '\'') {
+                quoted = !quoted;
+                pattern.append(c);
+            }
+            else if (!quoted && (c == '{' || c == '}')) {
+                pattern.append('\'').append(c).append('\'');
             }
             else {
-                Object value = values[index];
-                text.append(value instanceof Number number ? number(number) : String.valueOf(value));
+                pattern.append(c);
             }
-            text.append(this.texts[i + 1]);
         }
-        return text.toString();
+    }
+
+    public void setFormatsByArgumentIndex(Format[] newFormats) {
+        for (int i = 0; i < this.indexes.length; i++) {
+            int index = this.indexes[i];
+            if (index < newFormats.length) {
+                this.formats[i] = newFormats[index];
+            }
+        }
+    }
+
+    public void setFormats(Format[] newFormats) {
+        int count = Math.min(newFormats.length, this.formats.length);
+        for (int i = 0; i < count; i++) {
+            this.formats[i] = newFormats[i];
+        }
+    }
+
+    public void setFormatByArgumentIndex(int argumentIndex, Format newFormat) {
+        for (int i = 0; i < this.indexes.length; i++) {
+            if (this.indexes[i] == argumentIndex) {
+                this.formats[i] = newFormat;
+            }
+        }
+    }
+
+    public void setFormat(int formatElementIndex, Format newFormat) {
+        if (formatElementIndex < 0 || formatElementIndex >= this.formats.length) {
+            throw new ArrayIndexOutOfBoundsException(formatElementIndex);
+        }
+        this.formats[formatElementIndex] = newFormat;
+    }
+
+    /** The formats by argument index, the last of an index's: up to the largest index. */
+    public Format[] getFormatsByArgumentIndex() {
+        int largest = -1;
+        for (int index : this.indexes) {
+            largest = Math.max(largest, index);
+        }
+        Format[] byIndex = new Format[largest + 1];
+        for (int i = 0; i < this.indexes.length; i++) {
+            byIndex[this.indexes[i]] = this.formats[i];
+        }
+        return byIndex;
+    }
+
+    public Format[] getFormats() {
+        Format[] copy = new Format[this.formats.length];
+        System.arraycopy(this.formats, 0, copy, 0, copy.length);
+        return copy;
+    }
+
+    public final StringBuffer format(Object arguments, StringBuffer result, FieldPosition pos) {
+        return format((Object[]) arguments, result, pos);
+    }
+
+    /**
+     * The text of the pattern with each argument's in its place; an index past the
+     * arguments is left as it was written. A choice's text holding a brace is a pattern
+     * of the same arguments.
+     */
+    public final StringBuffer format(Object[] arguments, StringBuffer result, FieldPosition pos) {
+        result.append(this.texts[0]);
+        for (int i = 0; i < this.indexes.length; i++) {
+            int index = this.indexes[i];
+            if (arguments == null || index >= arguments.length) {
+                result.append('{').append(index).append('}');
+            }
+            else {
+                Object value = arguments[index];
+                Format format = this.formats[i];
+                if (value == null) {
+                    result.append("null");
+                }
+                else if (format != null) {
+                    String written = format.format(value);
+                    if (choices()) {
+                        // a chosen text holding a brace is a pattern of the same arguments
+                        if (format instanceof ChoiceFormat && written.indexOf('{') >= 0) {
+                            written = new MessageFormat(written, this.locale).format(arguments);
+                        }
+                    }
+                    result.append(written);
+                }
+                else {
+                    result.append(value instanceof Number number ? number(number) : String.valueOf(value));
+                }
+            }
+            result.append(this.texts[i + 1]);
+        }
+        return result;
+    }
+
+    /**
+     * Whether a pattern of the program can name a format type: a constant one given to a
+     * member taking one holds one, or one is computed where it runs (answered while
+     * lowering). A program whose patterns name none holds nothing of NumberFormat.
+     */
+    private static native boolean typed();
+
+    /** Whether the program makes a DecimalFormat (answered while lowering). */
+    private static native boolean decimals();
+
+    /** Whether the program makes a ChoiceFormat (answered while lowering). */
+    private static native boolean choices();
+
+    /** Reading a message back is not here yet: refused by name. */
+    public Object parseObject(String source, ParsePosition pos) {
+        throw new UnsupportedOperationException(
+                "parseObject of MessageFormat is not supported by the experimental Java subset yet");
+    }
+
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (obj == null || getClass() != obj.getClass()) {
+            return false;
+        }
+        MessageFormat other = (MessageFormat) obj;
+        return java.util.Arrays.equals(this.texts, other.texts) && java.util.Arrays.equals(this.indexes, other.indexes)
+                && java.util.Objects.equals(this.locale, other.locale)
+                && java.util.Arrays.equals(this.formats, other.formats);
+    }
+
+    /** The hash code of the pattern's text, its arguments taken out. */
+    public int hashCode() {
+        StringBuilder text = new StringBuilder();
+        for (String piece : this.texts) {
+            text.append(piece);
+        }
+        return text.toString().hashCode();
+    }
+
+    /** The class, the locale in English words and the pattern; a line break after it. */
+    public String toString() {
+        return "MessageFormat [locale: \"" + (this.locale == null ? "null" : DecimalFormat.displayName(this.locale))
+                + "\", pattern: \"" + toPattern() + "\"]\n";
     }
 
     /** A number as the root and English locales write one: grouped by three. */

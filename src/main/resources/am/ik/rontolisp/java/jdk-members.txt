@@ -7063,6 +7063,118 @@ f 25 INPUT_METHOD_SEGMENT java.text.AttributedCharacterIterator$Attribute
 f 25 LANGUAGE java.text.AttributedCharacterIterator$Attribute
 f 25 READING java.text.AttributedCharacterIterator$Attribute
 k 4 java.lang.String -
+C java.text.ChoiceFormat 1 java.base java.text.NumberFormat -
+m 1 applyPattern void java.lang.String -
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 1 format java.lang.StringBuffer double,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 format java.lang.StringBuffer long,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 getFormats [Ljava.lang.Object; - -
+m 1 getLimits [D - -
+m 1 hashCode int - -
+m 1 isStrict boolean - -
+m 25 nextDouble double double -
+m 9 nextDouble double double,boolean -
+m 1 parse java.lang.Number java.lang.String,java.text.ParsePosition -
+m 25 previousDouble double double -
+m 1 setChoices void [D,[Ljava.lang.String; -
+m 1 setStrict void boolean -
+m 1 toPattern java.lang.String - -
+m 1 toString java.lang.String - -
+k 1 [D,[Ljava.lang.String; -
+k 1 java.lang.String -
+C java.text.DecimalFormat 1 java.base java.text.NumberFormat -
+m 1 applyLocalizedPattern void java.lang.String -
+m 1 applyPattern void java.lang.String -
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 1 format java.lang.StringBuffer double,java.lang.StringBuffer,java.text.FieldPosition -
+m 17 format java.lang.StringBuffer java.lang.Object,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 format java.lang.StringBuffer long,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 formatToCharacterIterator java.text.AttributedCharacterIterator java.lang.Object -
+m 1 getCurrency java.util.Currency - -
+m 1 getDecimalFormatSymbols java.text.DecimalFormatSymbols - -
+m 1 getGroupingSize int - -
+m 1 getMaximumFractionDigits int - -
+m 1 getMaximumIntegerDigits int - -
+m 1 getMinimumFractionDigits int - -
+m 1 getMinimumIntegerDigits int - -
+m 1 getMultiplier int - -
+m 1 getNegativePrefix java.lang.String - -
+m 1 getNegativeSuffix java.lang.String - -
+m 1 getPositivePrefix java.lang.String - -
+m 1 getPositiveSuffix java.lang.String - -
+m 1 getRoundingMode java.math.RoundingMode - -
+m 1 hashCode int - -
+m 1 isDecimalSeparatorAlwaysShown boolean - -
+m 1 isParseBigDecimal boolean - -
+m 1 isStrict boolean - -
+m 1 parse java.lang.Number java.lang.String,java.text.ParsePosition -
+m 1 setCurrency void java.util.Currency -
+m 1 setDecimalFormatSymbols void java.text.DecimalFormatSymbols -
+m 1 setDecimalSeparatorAlwaysShown void boolean -
+m 1 setGroupingSize void int -
+m 1 setGroupingUsed void boolean -
+m 1 setMaximumFractionDigits void int -
+m 1 setMaximumIntegerDigits void int -
+m 1 setMinimumFractionDigits void int -
+m 1 setMinimumIntegerDigits void int -
+m 1 setMultiplier void int -
+m 1 setNegativePrefix void java.lang.String -
+m 1 setNegativeSuffix void java.lang.String -
+m 1 setParseBigDecimal void boolean -
+m 1 setPositivePrefix void java.lang.String -
+m 1 setPositiveSuffix void java.lang.String -
+m 1 setRoundingMode void java.math.RoundingMode -
+m 1 setStrict void boolean -
+m 1 toLocalizedPattern java.lang.String - -
+m 1 toPattern java.lang.String - -
+m 1 toString java.lang.String - -
+k 1 - -
+k 1 java.lang.String -
+k 1 java.lang.String,java.text.DecimalFormatSymbols -
+C java.text.DecimalFormatSymbols 1 java.base java.lang.Object java.lang.Cloneable,java.io.Serializable
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 9 getAvailableLocales [Ljava.util.Locale; - -
+m 1 getCurrency java.util.Currency - -
+m 1 getCurrencySymbol java.lang.String - -
+m 1 getDecimalSeparator char - -
+m 1 getDigit char - -
+m 1 getExponentSeparator java.lang.String - -
+m 1 getGroupingSeparator char - -
+m 1 getInfinity java.lang.String - -
+m 25 getInstance java.text.DecimalFormatSymbols - -
+m 25 getInstance java.text.DecimalFormatSymbols java.util.Locale -
+m 1 getInternationalCurrencySymbol java.lang.String - -
+m 1 getLocale java.util.Locale - -
+m 1 getMinusSign char - -
+m 1 getMonetaryDecimalSeparator char - -
+m 1 getMonetaryGroupingSeparator char - -
+m 1 getNaN java.lang.String - -
+m 1 getPatternSeparator char - -
+m 1 getPerMill char - -
+m 1 getPercent char - -
+m 1 getZeroDigit char - -
+m 1 hashCode int - -
+m 1 setCurrency void java.util.Currency -
+m 1 setCurrencySymbol void java.lang.String -
+m 1 setDecimalSeparator void char -
+m 1 setDigit void char -
+m 1 setExponentSeparator void java.lang.String -
+m 1 setGroupingSeparator void char -
+m 1 setInfinity void java.lang.String -
+m 1 setInternationalCurrencySymbol void java.lang.String -
+m 1 setMinusSign void char -
+m 1 setMonetaryDecimalSeparator void char -
+m 1 setMonetaryGroupingSeparator void char -
+m 1 setNaN void java.lang.String -
+m 1 setPatternSeparator void char -
+m 1 setPerMill void char -
+m 1 setPercent void char -
+m 1 setZeroDigit void char -
+k 1 - -
+k 1 java.util.Locale -
 C java.text.FieldPosition 1 java.base java.lang.Object -
 m 1 equals boolean java.lang.Object -
 m 1 getBeginIndex int - -
@@ -7121,6 +7233,68 @@ f 16409 NFC java.text.Normalizer$Form
 f 16409 NFD java.text.Normalizer$Form
 f 16409 NFKC java.text.Normalizer$Form
 f 16409 NFKD java.text.Normalizer$Form
+C java.text.NumberFormat 1025 java.base java.text.Format -
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 17 format java.lang.String double -
+m 1025 format java.lang.StringBuffer double,java.lang.StringBuffer,java.text.FieldPosition -
+m 1 format java.lang.StringBuffer java.lang.Object,java.lang.StringBuffer,java.text.FieldPosition -
+m 17 format java.lang.String long -
+m 1025 format java.lang.StringBuffer long,java.lang.StringBuffer,java.text.FieldPosition -
+m 9 getAvailableLocales [Ljava.util.Locale; - -
+m 9 getCompactNumberInstance java.text.NumberFormat - -
+m 9 getCompactNumberInstance java.text.NumberFormat java.util.Locale,java.text.NumberFormat$Style -
+m 1 getCurrency java.util.Currency - -
+m 25 getCurrencyInstance java.text.NumberFormat - -
+m 9 getCurrencyInstance java.text.NumberFormat java.util.Locale -
+m 25 getInstance java.text.NumberFormat - -
+m 9 getInstance java.text.NumberFormat java.util.Locale -
+m 25 getIntegerInstance java.text.NumberFormat - -
+m 9 getIntegerInstance java.text.NumberFormat java.util.Locale -
+m 1 getMaximumFractionDigits int - -
+m 1 getMaximumIntegerDigits int - -
+m 1 getMinimumFractionDigits int - -
+m 1 getMinimumIntegerDigits int - -
+m 25 getNumberInstance java.text.NumberFormat - -
+m 9 getNumberInstance java.text.NumberFormat java.util.Locale -
+m 25 getPercentInstance java.text.NumberFormat - -
+m 9 getPercentInstance java.text.NumberFormat java.util.Locale -
+m 1 getRoundingMode java.math.RoundingMode - -
+m 1 hashCode int - -
+m 1 isGroupingUsed boolean - -
+m 1 isParseIntegerOnly boolean - -
+m 1 isStrict boolean - -
+m 1 parse java.lang.Number java.lang.String java.text.ParseException
+m 1025 parse java.lang.Number java.lang.String,java.text.ParsePosition -
+m 17 parseObject java.lang.Object java.lang.String,java.text.ParsePosition -
+m 1 setCurrency void java.util.Currency -
+m 1 setGroupingUsed void boolean -
+m 1 setMaximumFractionDigits void int -
+m 1 setMaximumIntegerDigits void int -
+m 1 setMinimumFractionDigits void int -
+m 1 setMinimumIntegerDigits void int -
+m 1 setParseIntegerOnly void boolean -
+m 1 setRoundingMode void java.math.RoundingMode -
+m 1 setStrict void boolean -
+f 25 FRACTION_FIELD int
+f 25 INTEGER_FIELD int
+k 4 - -
+C java.text.NumberFormat$Field 9 java.base java.text.Format$Field -
+m 4 readResolve java.lang.Object - java.io.InvalidObjectException
+f 25 CURRENCY java.text.NumberFormat$Field
+f 25 DECIMAL_SEPARATOR java.text.NumberFormat$Field
+f 25 EXPONENT java.text.NumberFormat$Field
+f 25 EXPONENT_SIGN java.text.NumberFormat$Field
+f 25 EXPONENT_SYMBOL java.text.NumberFormat$Field
+f 25 FRACTION java.text.NumberFormat$Field
+f 25 GROUPING_SEPARATOR java.text.NumberFormat$Field
+f 25 INTEGER java.text.NumberFormat$Field
+f 25 PERCENT java.text.NumberFormat$Field
+f 25 PERMILLE java.text.NumberFormat$Field
+f 25 PREFIX java.text.NumberFormat$Field
+f 25 SIGN java.text.NumberFormat$Field
+f 25 SUFFIX java.text.NumberFormat$Field
+k 4 java.lang.String -
 C java.text.ParseException 1 java.base java.lang.Exception -
 m 1 getErrorOffset int - -
 k 1 java.lang.String,int -
@@ -15992,6 +16166,8 @@ N java.security.AccessControlException 1 java.base
 N java.security.ProtectionDomain 1 java.base
 N java.security.SecureRandomSpi 1025 java.base
 N java.text.AttributedCharacterIterator 1537 java.base
+N java.text.NumberFormat$Style 16409 java.base
+N java.util.Currency 17 java.base
 N java.util.Locale$FilteringMode 16409 java.base
 N java.util.Locale$IsoCountryCode 17417 java.base
 N java.util.Locale$LanguageRange 25 java.base

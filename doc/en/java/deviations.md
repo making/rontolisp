@@ -334,12 +334,28 @@ name the zone as `Date.toString()` does. The default locale is `Locale.US`, and 
 locale of the `Formatter` a `Formattable` given to `String.format` without a locale writes
 itself into ([any other locale](#a-locale-of-any-language)).
 
-**A `MessageFormat` has no format types.** A pattern naming one (`{0,number}`, `{0,date}`,
-`{0,choice,...}`) is refused by name when it is read, with an
-`UnsupportedOperationException`. A `Double` of 2^63 or more prints the shortest digits
-that read back as it, where a JDK sometimes prints others: `1e23` prints
-`100,000,000,000,000,000,000,000`, a JDK `99,999,999,999,999,990,000,000`. A pattern
-`applyPattern` refuses leaves the format as it was; a JDK's keeps a mix of the two.
+**A `MessageFormat` has the format types `number` and `choice` alone.** A pattern naming
+another (`{0,date}`, `{0,time}`, `{0,list}`, `{0,dtf_date}` and the `java.time` forms) or
+the styles `compact_short` and `compact_long` is refused by name when it is read, with an
+`UnsupportedOperationException`, and so are `parse` and `parseObject`. A pattern of
+`number` or `choice` is read where the program can give one: a pattern a call of the
+program gives `MessageFormat`, or `Logger.log` or `logp` with parameters, and any message
+once the program gives a `LogRecord` parameters; one no such call gives (a JUnit test's
+name) is refused the same way. A pattern `applyPattern` refuses leaves the format as it
+was; a JDK's keeps a mix of the two.
+
+**A `Double` of 2^63 or more is written by the shortest digits that read back as it**, by
+`DecimalFormat`, `NumberFormat` and a `MessageFormat`, where a JDK sometimes writes others:
+`1e23` is `100,000,000,000,000,000,000,000`, a JDK's `99,999,999,999,999,990,000,000`.
+
+**A `DecimalFormat` reads leniently only.** `setStrict(true)` is kept, and a `parse` of a
+strict format is refused by name. `getCurrency`, `setCurrency`, `java.util.Currency`,
+`NumberFormat.getCompactNumberInstance` and `formatToCharacterIterator` are not there.
+`DecimalFormatSymbols.setInternationalCurrencySymbol` of a code of three capital letters
+other than `USD`, `GBP`, `CAD` and `XXX` is refused by name, where a JDK sets the
+currency it names. `getAvailableLocales` answers the five locales the library writes.
+`DecimalFormatSymbols.hashCode` is a number of rontolisp's own: a JDK's follows the
+identity of the `Currency` the symbols hold, and changes from run to run.
 
 **A `BigInteger`'s primes are decided by one test.** `isProbablePrime` and
 `nextProbablePrime` use the Baillie-PSW test, which no composite number is known to pass,
@@ -681,7 +697,8 @@ is refused.** `Locale.forLanguageTag`, `Locale.of`, the constructors and the bui
 locale of any language, script, country, variant and extensions, as a JDK does. What a
 locale writes -- the numbers and words of `String.format`, `printf` and `Formatter`, a
 `java.time` formatter's words and patterns, `DecimalStyle.of`, a field's or a calendar's
-name, the numbers a `Scanner` reads and a `MessageFormat` writes -- is the root's for
+name, the numbers a `Scanner` reads and a `MessageFormat` writes, the symbols and patterns
+of a `NumberFormat` -- is the root's for
 `ROOT` and for a language a JDK has no data of (`xx`, `tlh`), the English ones' for
 `ENGLISH`, `US`, `UK` and `CANADA`. Any other locale (`fr`, `en-AU`, one with a script, a
 variant or a Unicode keyword such as `-u-nu-arab`) is refused by name, with an
@@ -1268,9 +1285,10 @@ thread's `threadId()`, a number of rontolisp's own ([Threads](#threads)).
 `logrb`, `setResourceBundle`; a `Logger` subclass given a bundle's name throws
 `UnsupportedOperationException`), `readConfiguration(InputStream)`, `updateConfiguration`,
 `FileHandler`, `SocketHandler`, `MemoryHandler`, `XMLFormatter`, `LoggingPermission`. A
-message parameter with a format type (`{0,number}`) is formatted by `MessageFormat`, which
-does not have the types yet: it throws `UnsupportedOperationException`, which a handler
-reports through its `ErrorManager`.
+message parameter with a format type is formatted by `MessageFormat`: `{0,number}` and
+`{0,choice,...}` as a JDK formats them, a type `MessageFormat` does not have yet
+(`{0,date}`) with an `UnsupportedOperationException`, which a handler reports through its
+`ErrorManager`.
 
 **Commons Logging finds `Jdk14Logger` only where reachability metadata declares it**
 ([Logging](logging.md#commons-logging)): without it, and without SLF4J beside it,

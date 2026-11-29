@@ -153,6 +153,37 @@ final class JavaIntrinsics {
 	/** A format's control names the conversions it holds. */
 	static final JavaEmitter.Naming FORMAT_NAMING = (lowering, text) -> lowering.namesFormat(text);
 
+	/**
+	 * The members taking a pattern of {@code MessageFormat}, by the index of the pattern:
+	 * a call of one names the format types its pattern holds. {@code -1}: a member past
+	 * which any message may be formatted with parameters ({@code LogRecord}'s), naming
+	 * every type. The library's own calls pass on a pattern a call of the program's
+	 * named.
+	 */
+	private static final Map<String, Integer> MESSAGE_PATTERNS = Map.of("java.text.MessageFormat.<init>(String)", 0,
+			"java.text.MessageFormat.<init>(String,java.util.Locale)", 0,
+			"java.text.MessageFormat.applyPattern(String)", 0, "java.text.MessageFormat.format(String,Object[])", 0,
+			"java.util.logging.Logger.log(java.util.logging.Level,String,Object)", 1,
+			"java.util.logging.Logger.log(java.util.logging.Level,String,Object[])", 1,
+			"java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object)", 3,
+			"java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object[])", 3,
+			"java.util.logging.LogRecord.setParameters(Object[])", -1);
+
+	/** A message's pattern names the format types it holds. */
+	static final JavaEmitter.Naming MESSAGE_NAMING = (lowering, text) -> lowering.namesMessage(text);
+
+	/**
+	 * The index of the pattern of a member taking one of {@code MessageFormat}, or null.
+	 */
+	static @Nullable Integer messagePattern(String member) {
+		return MESSAGE_PATTERNS.get(member);
+	}
+
+	/**
+	 * Whether a pattern of the program can name a format type of {@code MessageFormat}.
+	 */
+	private static final String MESSAGE_TYPED = "java.text.MessageFormat.typed()";
+
 	/** The index of the control of a member of the library writing a format, or null. */
 	static @Nullable Integer formatControl(String member) {
 		return FORMAT_CONTROLS.get(member);
@@ -548,14 +579,17 @@ final class JavaIntrinsics {
 	 * resolving of a day's period where it makes the part that reads one, the reading of
 	 * a zone's name in words where it makes the part that writes and reads one, the
 	 * formatter's locale handed to its parts where it makes the part of a requested
-	 * template, the calendar a text names kept where it makes the part that reads one.
+	 * template, the calendar a text names kept where it makes the part that reads one, a
+	 * MessageFormat's DecimalFormat or ChoiceFormat written back or chosen through where
+	 * it makes one.
 	 */
 	private static final Map<String, String> MADE = Map.of("java.time.format.Texts.quarters()",
 			"java.time.temporal.IsoFields.Field", "java.time.format.Parsed.periods()",
 			"java.time.format.Step.DayPeriod", "java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
 			"java.time.format.Step.zoneTexts()", "java.time.format.Step.ZoneText", "java.time.format.Step.templated()",
 			"java.time.format.Step.Templated", "java.time.format.Parsed.calendarsRead()",
-			"java.time.format.Step.CalendarName");
+			"java.time.format.Step.CalendarName", "java.text.MessageFormat.decimals()", "java.text.DecimalFormat",
+			"java.text.MessageFormat.choices()", "java.text.ChoiceFormat");
 
 	/** A calendar of the program's own: a class under {@code Chronology} but ISO's. */
 	private static final List<String> OWN_CALENDAR = List.of("java.time.chrono.Chronology",
@@ -580,13 +614,15 @@ final class JavaIntrinsics {
 	 * resolving where it can give a resolver style that is no read of STRICT or SMART, a
 	 * zoned date-time of a calendar of its own written where it can give a formatter a
 	 * zone, a method's text where it makes a method in full, a thread's own context
-	 * loader where it can set one.
+	 * loader where it can set one, a DecimalFormat's reading as a BigDecimal where it can
+	 * ask for one.
 	 */
 	private static final Map<String, String> REACHES = Map.of("java.time.format.DateTimeFormatter.decimals()",
 			FORMATTER + ".withDecimalStyle", "java.time.format.Parsed.filtered()", FORMATTER + ".withResolverFields",
 			"java.time.format.Parsed.lenients()", FORMATTER + ".anyStyle", "java.time.format.DateTimeFormatter.zones()",
 			FORMATTER + ".withZone", "java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found",
-			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader");
+			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader",
+			"java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal");
 
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";
@@ -657,6 +693,7 @@ final class JavaIntrinsics {
 			case WANTED, ZONE_WANTED, LOCALE_WANTED -> lowering.wantedField();
 			case LOCALES_FOREIGN -> foreignLocales(lowering);
 			case TO_HOST -> lowering.hostLogs();
+			case MESSAGE_TYPED -> lowering.messageTyped();
 			default -> OTHERS.containsKey(member)
 					? Boolean.valueOf(lowering.makesOther(OTHERS.get(member).get(0), OTHERS.get(member).get(1)))
 					: CALENDARS.contains(member) ? Boolean.valueOf(lowering.asksCalendars())
@@ -2965,6 +3002,12 @@ final class JavaIntrinsics {
 		// (eval/unicode-normalization.lisp)
 		natives.put("java.text.Normalizer.normalize0(String,boolean,boolean)",
 				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%UNORM-NORMALIZE"), operands(call)));
+		// a double against a decimal, exactly: whether the double's own value stands
+		// above,
+		// at or below digits times ten to a power (a DecimalFormat's tie)
+		natives.put("java.text.DecimalFormat.side(double,long,int)",
+				(lowering, call) -> call("signum", call("-", call("rational", call.argument(0)),
+						call("*", call.argument(1), call("expt", integer(10), call.argument(2))))));
 		// java.math.BigInteger over the host's integers, which have no bound: the field
 		// of a BigInteger holds one, so the arithmetic is the host's
 		String big = "java.math.BigInteger.";
@@ -3154,6 +3197,10 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.reaches(member) ? JavaForms.T : JavaForms.NIL));
 		natives.put("java.time.format.Step.region0(String)", library(ZONE_ID, "region"));
 		natives.put(TO_HOST, (lowering, call) -> lowering.hostLogs() ? JavaForms.T : JavaForms.NIL);
+		// a MessageFormat makes a format of a type only where a pattern of the program
+		// can
+		// name one
+		natives.put(MESSAGE_TYPED, (lowering, call) -> lowering.messageTyped() ? JavaForms.T : JavaForms.NIL);
 		// a record to the host's log: its level by its place, its context, its text
 		natives.put("java.util.logging.HostHandler.log0(int,String,String)", host("%host-log"));
 		natives.put("java.time.format.Step.held0()", library(ZONE_CHANGES, "held"));

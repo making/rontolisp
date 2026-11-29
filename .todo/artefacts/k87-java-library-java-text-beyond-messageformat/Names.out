@@ -1,0 +1,11 @@
+DecimalFormat [locale: "", pattern: "#,##0.###"]\n |  | 
+DecimalFormat [locale: "English", pattern: "#,##0.###"]\n | English | en
+DecimalFormat [locale: "English (United States)", pattern: "#,##0.###"]\n | English (United States) | en_US
+DecimalFormat [locale: "English (United Kingdom)", pattern: "#,##0.###"]\n | English (United Kingdom) | en_GB
+DecimalFormat [locale: "English (Canada)", pattern: "#,##0.###"]\n | English (Canada) | en_CA
+DecimalFormat [locale: "xx", pattern: "#,##0.###"]\n | xx | xx
+DecimalFormat [locale: "xx (United States)", pattern: "#,##0.###"]\n | xx (United States) | xx_US
+DecimalFormat [locale: "English (United Kingdom)", pattern: "#0.0x"]\n
+DecimalFormat [locale: "", pattern: "#0.0x"]\n
+DecimalFormat [locale: "English (United Kingdom)", pattern: "#,##0%"]\n
+DecimalFormat [locale: "English (Canada)", pattern: "#,##0"]\n

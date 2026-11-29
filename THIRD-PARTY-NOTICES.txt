@@ -362,6 +362,9 @@ Files:
   src/main/resources/am/ik/rontolisp/eval/java.lisp
   src/main/resources/am/ik/rontolisp/eval/regex-unicode.lisp
   src/main/resources/am/ik/rontolisp/eval/unicode-normalization-tables.lisp
+  src/main/resources/am/ik/rontolisp/java/library/java/text/DecimalFormat.java
+  src/main/resources/am/ik/rontolisp/java/library/java/text/DecimalFormatSymbols.java
+  src/main/resources/am/ik/rontolisp/java/library/java/text/NumberFormat.java
   src/main/resources/am/ik/rontolisp/java/library/java/time/format/Texts.java
   src/main/resources/am/ik/rontolisp/java/library/java/time/format/ZoneNames.java
   src/main/resources/am/ik/rontolisp/java/library/java/time/temporal/ChronoField.java
@@ -372,8 +375,9 @@ Files:
 Use: The case-mapping, character-property, grapheme and normalization tables compiled programs
   carry are UCD data; the words of months, days, eras, quarters, half days and periods of
   the day a java.time formatter writes, its localized patterns, the names of zones in words,
-  the names of fields, the weeks of a locale and of a region and the languages a JDK has
-  data of are CLDR data, as a JDK writes them.
+  the names of fields, the weeks of a locale and of a region, the languages a JDK has
+  data of, the symbols, patterns and currencies of a java.text NumberFormat and the names
+  of its locales are CLDR data, as a JDK writes them.
 --------------------------------------------------------------------------------
 UNICODE LICENSE V3
 

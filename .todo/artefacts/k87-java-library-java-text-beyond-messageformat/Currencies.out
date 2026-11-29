@@ -1,0 +1,59 @@
+und: USD=US$/USD/USD GBP=£/GBP/GBP CAD=CA$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=JP¥/JPY/JPY XYZ=¤/XYZ/XXX usd=¤/usd/XXX =¤//XXX US=¤/US/XXX
+en: USD=$/USD/USD GBP=£/GBP/GBP CAD=CA$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=¥/JPY/JPY XYZ=¤/XYZ/XXX usd=¤/usd/XXX =¤//XXX US=¤/US/XXX
+en-US: USD=$/USD/USD GBP=£/GBP/GBP CAD=CA$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=¥/JPY/JPY XYZ=$/XYZ/USD usd=$/usd/USD =$//USD US=$/US/USD
+en-GB: USD=US$/USD/USD GBP=£/GBP/GBP CAD=CA$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=JP¥/JPY/JPY XYZ=£/XYZ/GBP usd=£/usd/GBP =£//GBP US=£/US/GBP
+en-CA: USD=US$/USD/USD GBP=£/GBP/GBP CAD=$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=JP¥/JPY/JPY XYZ=$/XYZ/CAD usd=$/usd/CAD =$//CAD US=$/US/CAD
+xx: USD=US$/USD/USD GBP=£/GBP/GBP CAD=CA$/CAD/CAD XXX=¤/XXX/XXX EUR=€/EUR/EUR JPY=JP¥/JPY/JPY XYZ=¤/XYZ/XXX usd=¤/usd/XXX =¤//XXX US=¤/US/XXX
+root -151827421
+zero: 0 -408824225 -817648450 1442449455 1033625230 962489296
+grouping: 917079812 72607941 -771863930 -1807336203 1643159222 -991534796
+decimal: -1994144706 1303750237 306677884 688917549 -308154804 -808786930
+perMill: -645660672 356332512 1358325696 1207365088 -2085609024 1668610560
+percent: 680596128 1523371648 -1928820128 -973076352 -130300832 -97809248
+digit: 480728205 187325198 -106077809 -1011117250 -1304520257 -413166915
+patternSeparator: -2133318741 1965135050 1768621545 1122421402 925907897 121901947
+minus: -708638624 1918460032 250591392 -829823360 1797275296 -1207677344
+monetaryDecimal: 59582 89373 119164 1519341 1549132 47248526
+monetaryGrouping: 3844 4805 5766 50933 51894 1526068
+text '': infinity -1992500254 NaN -1122644677 exponent -2139 currency 478284380
+text 'a': infinity -1221924029 NaN 426233274 exponent 868 currency 666795517
+text 'b': infinity 1265588804 NaN -2125923687 exponent 899 currency 1554299198
+text 'ab': infinity -616351997 NaN -1355347462 exponent 94116 currency -1191790147
+text 'E': infinity 2142160679 NaN -1127815850 exponent 0 currency 1586496225
+text 'x10^': infinity -483487863 NaN 1004243124 exponent 112329182 currency -422937661
+und -151827421 locale hash 0 text hash 0 equals root true
+en -151824180 locale hash 3241 text hash 3241 equals root false
+en-US -1814536964 locale hash 3118343 text hash 96646644 equals root false
+en-GB 69308856 locale hash 3117892 text hash 96646193 equals root false
+en-CA -1745342960 locale hash 3117767 text hash 96646068 equals root false
+xx -151823581 locale hash 3840 text hash 3840 equals root false
+ab -151824316 locale hash 3105 text hash 3105 equals root false
+xx-US 2090569013 locale hash 3693982 text hash 114491453 equals root false
+format 0 423132
+format maxInt 5 6956 delta -416176
+format minInt 3 423132 delta 0
+format maxFrac 4 423132 delta 0
+format minFrac 2 423132 delta 0
+format prefix a 423229 delta 97
+format prefix b 423230 delta 98
+format suffix a 423132 delta 0
+format negPrefix a 423132 delta 0
+format negSuffix a 423132 delta 0
+format multiplier 3 423132 delta 0
+format grouping 3 423132 delta 0
+format grouping off 423132 delta 0
+format point 423132 delta 0
+format symbols UK 423132 delta 0
+format parseBig 423132 delta 0
+format rounding UP 423132 delta 0
+format integerOnly 423132 delta 0
+format maxInt 1 1480 delta -421652
+format maxInt 2 2849 delta -420283
+format maxInt 1000 423132 delta 0
+format maxFrac 1000 423132 delta 0
+custom 1483 int 1..40 frac 0..3 grouping true equals true
+custom maxFrac 7 1483
+custom maxInt 7 262
+custom rounding: java.lang.UnsupportedOperationException
+custom strict: java.lang.UnsupportedOperationException: Subclasses should override this method when implementing strict parsing
+custom currency: java.lang.UnsupportedOperationException
