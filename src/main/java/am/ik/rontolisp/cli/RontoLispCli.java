@@ -25,6 +25,7 @@ import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
 import am.ik.rontolisp.compiler.HostBoundary;
@@ -1070,7 +1071,9 @@ public final class RontoLispCli {
 
 	// The IR a compile's front end handed its backend, one top-level form per line.
 	// Printed with LispVal.print, whose output the reader reads back (the round trip:
-	// rontolisp prog.lisp --dump-ir > ir.lisp; rontolisp ir.lisp runs the same program).
+	// rontolisp prog.lisp --dump-ir > ir.lisp; rontolisp ir.lisp runs the same program),
+	// with no depth cap: a form nested deeper than a printed value is cut at would read
+	// back with a variable named # in it.
 	private void printIr(List<LispVal> program) {
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
@@ -1084,9 +1087,9 @@ public final class RontoLispCli {
 			// interpreter knows only the defstruct itself, whose generated defuns
 			// already ride the stream. The dump carries the payload, so the output runs
 			// as it stands.
-			this.out.println(BuiltinMacroLowering
-				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form)
-				.print());
+			LispVal lowered = BuiltinMacroLowering
+				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form);
+			this.out.println(RenderCycleGuard.unbounded(lowered::print));
 		}
 		this.out.flush();
 	}

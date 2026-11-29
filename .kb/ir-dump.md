@@ -34,6 +34,12 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
 - **Compiles unchanged** (2026-11-24, byte-compared against the base jar): `Calc.java
   --no-wasi` 1,307 B, `Server.java --no-wasi --host-output` 585,788 B, the `@WitExport`
   `Counter` component 8,164 B, `Server.java -o X.class` 389,570 B.
+- **Printed with no depth cap** (`RenderCycleGuard.unbounded`): a form nested deeper than
+  the renderers' 256 frames printed `#`, which reads back as a variable (`The variable # is
+  unbound`); java-spec's 83 cases as one program dumped `Object%class-of`'s chain of `IF`s
+  so (2026-11-29). A value already on the path still prints `#`. The round trip of that
+  program then prints what its direct compile prints, but for one charset case.
 - **Pinned by** `RontoLispCliTest.dumpIrPrintsTheIrOfTheCompileItsFlagsName` (the four
   features across no flag, `-o .wasm` not written, `-o .war`, `--no-wasi`; a compile's
-  refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip).
+  refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip;
+  `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep).

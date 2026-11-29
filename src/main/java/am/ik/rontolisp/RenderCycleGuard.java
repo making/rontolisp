@@ -1,5 +1,8 @@
 package am.ik.rontolisp;
 
+import java.util.Arrays;
+import java.util.function.Supplier;
+
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,9 +35,15 @@ public final class RenderCycleGuard {
 
 	private static final class RenderPath {
 
-		private final @Nullable Object[] path = new @Nullable Object[MAX_RENDER_DEPTH];
+		private @Nullable Object[] path = new @Nullable Object[MAX_RENDER_DEPTH];
 
 		private int depth;
+
+		/**
+		 * The depth no frame opens past: {@link #MAX_RENDER_DEPTH} outside
+		 * {@link #unbounded}.
+		 */
+		private int cap = MAX_RENDER_DEPTH;
 
 	}
 
@@ -55,8 +64,11 @@ public final class RenderCycleGuard {
 				return false;
 			}
 		}
-		if (rp.depth == MAX_RENDER_DEPTH) {
+		if (rp.depth == rp.cap) {
 			return false;
+		}
+		if (rp.depth == rp.path.length) {
+			rp.path = Arrays.copyOf(rp.path, rp.depth * 2);
 		}
 		rp.path[rp.depth++] = value;
 		return true;
@@ -66,6 +78,27 @@ public final class RenderCycleGuard {
 	public static void exit() {
 		RenderPath rp = RENDER_PATH.get();
 		rp.path[--rp.depth] = null;
+	}
+
+	/**
+	 * Renders on the current thread with no depth cap: a finite nest of any depth prints
+	 * whole, a value already on the path still as {@code "#"}. For a text the reader must
+	 * read back -- the IR {@code --dump-ir} prints, where a nest cut at the cap is no
+	 * Lisp -- never for a program's output, which the four backends render alike.
+	 * @param <T> what the rendering answers
+	 * @param render the rendering
+	 * @return what it answered
+	 */
+	public static <T> T unbounded(Supplier<T> render) {
+		RenderPath rp = RENDER_PATH.get();
+		int cap = rp.cap;
+		rp.cap = Integer.MAX_VALUE;
+		try {
+			return render.get();
+		}
+		finally {
+			rp.cap = cap;
+		}
 	}
 
 }

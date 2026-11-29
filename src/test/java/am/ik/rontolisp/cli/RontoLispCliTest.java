@@ -2258,7 +2258,8 @@ class RontoLispCliTest {
 	void dumpIrShowsTheExpandedCoreFormsAndRoundTrips() {
 		// A user macro is expanded by the front end: the dump must show the expansion's
 		// output, not the call site -- and feeding the dump back in must run the same
-		// program to the same output.
+		// program to the same output, a form nested past the depth a printed value is
+		// cut at (RenderCycleGuard.MAX_RENDER_DEPTH) printed whole.
 		String program = """
 				(defmacro inc (v) `(+ ,v 1))
 				(defun classify (n)
@@ -2267,13 +2268,15 @@ class RontoLispCliTest {
 				        (t 'positive)))
 				(print (inc 41))
 				(print (classify 5))
-				""";
+				(defun deep (n) %s)
+				(print (deep 0))
+				""".formatted("(+ 1 ".repeat(300) + "n" + ")".repeat(300));
 		String ran = runCli("", "-e", program);
 		String dump = runCli("", "-e", program, "--dump-ir");
 		// One top-level form per line, in source order.
-		assertThat(dump.lines().count()).isEqualTo(3);
+		assertThat(dump.lines().count()).isEqualTo(5);
 		// The macro call site is gone, expanded to the core-form call.
-		assertThat(dump).contains("(PRINT (+ 41 1))").doesNotContain("INC");
+		assertThat(dump).contains("(PRINT (+ 41 1))").doesNotContain("INC").doesNotContain("#");
 		// The dump is Common Lisp the CLI reads back: same output as running the source.
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran);
 	}
