@@ -1,0 +1,66 @@
+STRICT h B H '11 in the evening 12': Text '11 in the evening 12' could not be parsed: Conflict found: HourOfDay 12 differs from HourOfDay 11 while resolving  HourOfAmPm
+STRICT h B H '11 in the evening 11': {},ISO resolved to 11:00
+STRICT h B '11 in the evening': {},ISO resolved to 11:00
+STRICT h B '8 in the evening': {},ISO resolved to 20:00
+STRICT h B a '11 in the evening PM': Text '11 in the evening PM' could not be parsed: Conflict found: Resolved time 23:00 conflicts with DayPeriod(18:00-21:00)
+STRICT h B a '8 in the evening AM': Text '8 in the evening AM' could not be parsed: Conflict found: Resolved time 08:00 conflicts with DayPeriod(18:00-21:00)
+STRICT h B k '8 in the evening 21': Text '8 in the evening 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  HourOfAmPm
+STRICT h B k '8 in the evening 20': {},ISO resolved to 20:00
+STRICT h B K a '8 in the evening 8 AM': Text '8 in the evening 8 AM' could not be parsed: Conflict found: Resolved time 08:00 conflicts with DayPeriod(18:00-21:00)
+STRICT h B MOD '8 in the evening 1395': Text '8 in the evening 1395' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+STRICT h B SOD '8 in the evening 83730': Text '8 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+STRICT h B MillisOD '8 in the evening 83730000': Text '8 in the evening 83730000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+STRICT h B NOD '8 in the evening 83730000000000': Text '8 in the evening 83730000000000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+STRICT h B H SOD '8 in the evening 21 83730': Text '8 in the evening 21 83730' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 23 while resolving  SecondOfDay
+STRICT h B H SOD '8 in the evening 20 83730': Text '8 in the evening 20 83730' could not be parsed: Conflict found: HourOfDay 20 differs from HourOfDay 23 while resolving  SecondOfDay
+STRICT B H SOD 'in the evening 23 83730': Text 'in the evening 23 83730' could not be parsed: Conflict found: Resolved time 23:15 conflicts with DayPeriod(18:00-21:00)
+STRICT B SOD 'in the evening 83730': Text 'in the evening 83730' could not be parsed: Conflict found: Resolved time 23:15 conflicts with DayPeriod(18:00-21:00)
+STRICT h B 13 '13 in the evening': Text '13 in the evening' could not be parsed: Invalid value for ClockHourOfAmPm (valid values 1 - 12): 13
+STRICT h:mm B '9:30 at night': {},ISO resolved to 21:30
+STRICT h:mm B '5:30 at night': {},ISO resolved to 05:30
+STRICT h B MOD '5 at night 330': {},ISO resolved to 05:30
+STRICT h B a H '8 in the evening PM 21': Text '8 in the evening PM 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  AmPmOfDay
+SMART h B H '11 in the evening 12': Text '11 in the evening 12' could not be parsed: Conflict found: HourOfDay 12 differs from HourOfDay 11 while resolving  HourOfAmPm
+SMART h B H '11 in the evening 11': {},ISO resolved to 11:00
+SMART h B '11 in the evening': {},ISO resolved to 11:00
+SMART h B '8 in the evening': {},ISO resolved to 20:00
+SMART h B a '11 in the evening PM': Text '11 in the evening PM' could not be parsed: Conflict found: Resolved time 23:00 conflicts with DayPeriod(18:00-21:00)
+SMART h B a '8 in the evening AM': Text '8 in the evening AM' could not be parsed: Conflict found: Resolved time 08:00 conflicts with DayPeriod(18:00-21:00)
+SMART h B k '8 in the evening 21': Text '8 in the evening 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  HourOfAmPm
+SMART h B k '8 in the evening 20': {},ISO resolved to 20:00
+SMART h B K a '8 in the evening 8 AM': Text '8 in the evening 8 AM' could not be parsed: Conflict found: Resolved time 08:00 conflicts with DayPeriod(18:00-21:00)
+SMART h B MOD '8 in the evening 1395': Text '8 in the evening 1395' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+SMART h B SOD '8 in the evening 83730': Text '8 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+SMART h B MillisOD '8 in the evening 83730000': Text '8 in the evening 83730000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+SMART h B NOD '8 in the evening 83730000000000': Text '8 in the evening 83730000000000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+SMART h B H SOD '8 in the evening 21 83730': Text '8 in the evening 21 83730' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 23 while resolving  SecondOfDay
+SMART h B H SOD '8 in the evening 20 83730': Text '8 in the evening 20 83730' could not be parsed: Conflict found: HourOfDay 20 differs from HourOfDay 23 while resolving  SecondOfDay
+SMART B H SOD 'in the evening 23 83730': Text 'in the evening 23 83730' could not be parsed: Conflict found: Resolved time 23:15 conflicts with DayPeriod(18:00-21:00)
+SMART B SOD 'in the evening 83730': Text 'in the evening 83730' could not be parsed: Conflict found: Resolved time 23:15 conflicts with DayPeriod(18:00-21:00)
+SMART h B 13 '13 in the evening': Text '13 in the evening' could not be parsed: Invalid value for ClockHourOfAmPm (valid values 1 - 12): 13
+SMART h:mm B '9:30 at night': {},ISO resolved to 21:30
+SMART h:mm B '5:30 at night': {},ISO resolved to 05:30
+SMART h B MOD '5 at night 330': {},ISO resolved to 05:30
+SMART h B a H '8 in the evening PM 21': Text '8 in the evening PM 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  AmPmOfDay
+LENIENT h B H '11 in the evening 12': Text '11 in the evening 12' could not be parsed: Conflict found: HourOfDay 12 differs from HourOfDay 11 while resolving  HourOfAmPm
+LENIENT h B H '11 in the evening 11': {},ISO resolved to 11:00
+LENIENT h B '11 in the evening': {},ISO resolved to 11:00
+LENIENT h B '8 in the evening': {},ISO resolved to 20:00
+LENIENT h B a '11 in the evening PM': {},ISO resolved to 23:00
+LENIENT h B a '8 in the evening AM': {},ISO resolved to 08:00
+LENIENT h B k '8 in the evening 21': Text '8 in the evening 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  HourOfAmPm
+LENIENT h B k '8 in the evening 20': {},ISO resolved to 20:00
+LENIENT h B K a '8 in the evening 8 AM': {},ISO resolved to 08:00
+LENIENT h B MOD '8 in the evening 1395': Text '8 in the evening 1395' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+LENIENT h B SOD '8 in the evening 83730': Text '8 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+LENIENT h B MillisOD '8 in the evening 83730000': Text '8 in the evening 83730000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+LENIENT h B NOD '8 in the evening 83730000000000': Text '8 in the evening 83730000000000' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm
+LENIENT h B H SOD '8 in the evening 21 83730': Text '8 in the evening 21 83730' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 23 while resolving  SecondOfDay
+LENIENT h B H SOD '8 in the evening 20 83730': Text '8 in the evening 20 83730' could not be parsed: Conflict found: HourOfDay 20 differs from HourOfDay 23 while resolving  SecondOfDay
+LENIENT B H SOD 'in the evening 23 83730': {},ISO resolved to 23:15:30
+LENIENT B SOD 'in the evening 83730': {},ISO resolved to 23:15:30
+LENIENT h B 13 '13 in the evening': {},ISO resolved to 13:00
+LENIENT h:mm B '9:30 at night': {},ISO resolved to 21:30
+LENIENT h:mm B '5:30 at night': {},ISO resolved to 05:30
+LENIENT h B MOD '5 at night 330': {},ISO resolved to 05:30
+LENIENT h B a H '8 in the evening PM 21': Text '8 in the evening PM 21' could not be parsed: Conflict found: HourOfDay 21 differs from HourOfDay 20 while resolving  AmPmOfDay

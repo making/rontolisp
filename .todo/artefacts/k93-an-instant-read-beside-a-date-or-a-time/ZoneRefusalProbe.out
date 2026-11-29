@@ -1,0 +1,76 @@
+VV YearMonth: Unable to extract ZoneId from temporal 2026-03
+VV ISO YearMonth: Unable to extract ZoneId from temporal 2026-03
+VV Year: Unable to extract ZoneId from temporal 2026
+VV ISO Year: Unable to extract ZoneId from temporal 2026
+VV MonthDay: Unable to extract ZoneId from temporal --03-07
+VV ISO MonthDay: Unable to extract ZoneId from temporal --03-07
+VV LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+VV ISO LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+VV LocalTime: Unable to extract ZoneId from temporal 10:15
+VV ISO LocalTime: Unable to extract ZoneId from temporal 10:15 with chronology ISO
+VV LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+VV ISO LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+VV OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00
+VV ISO OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00 with chronology ISO
+VV DayOfWeek: Unable to extract ZoneId from temporal SATURDAY
+VV ISO DayOfWeek: Unable to extract ZoneId from temporal SATURDAY with chronology ISO
+VV Month: Unable to extract ZoneId from temporal MARCH
+VV ISO Month: Unable to extract ZoneId from temporal MARCH
+VV ZoneOffset: Unable to extract ZoneId from temporal +01:00
+VV ISO ZoneOffset: Unable to extract ZoneId from temporal +01:00 with chronology ISO
+VV Bare: Unable to extract ZoneId from temporal Bare
+VV ISO Bare: Unable to extract ZoneId from temporal Bare with chronology ISO
+VV IsoBare: Unable to extract ZoneId from temporal IsoBare
+VV ISO IsoBare: Unable to extract ZoneId from temporal IsoBare
+zzzz YearMonth: Unable to extract ZoneId from temporal 2026-03
+zzzz ISO YearMonth: Unable to extract ZoneId from temporal 2026-03
+zzzz Year: Unable to extract ZoneId from temporal 2026
+zzzz ISO Year: Unable to extract ZoneId from temporal 2026
+zzzz MonthDay: Unable to extract ZoneId from temporal --03-07
+zzzz ISO MonthDay: Unable to extract ZoneId from temporal --03-07
+zzzz LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+zzzz ISO LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+zzzz LocalTime: Unable to extract ZoneId from temporal 10:15
+zzzz ISO LocalTime: Unable to extract ZoneId from temporal 10:15 with chronology ISO
+zzzz LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+zzzz ISO LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+zzzz OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00
+zzzz ISO OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00 with chronology ISO
+zzzz DayOfWeek: Unable to extract ZoneId from temporal SATURDAY
+zzzz ISO DayOfWeek: Unable to extract ZoneId from temporal SATURDAY with chronology ISO
+zzzz Month: Unable to extract ZoneId from temporal MARCH
+zzzz ISO Month: Unable to extract ZoneId from temporal MARCH
+zzzz ZoneOffset: Unable to extract ZoneId from temporal +01:00
+zzzz ISO ZoneOffset: Unable to extract ZoneId from temporal +01:00 with chronology ISO
+zzzz Bare: Unable to extract ZoneId from temporal Bare
+zzzz ISO Bare: Unable to extract ZoneId from temporal Bare with chronology ISO
+zzzz IsoBare: Unable to extract ZoneId from temporal IsoBare
+zzzz ISO IsoBare: Unable to extract ZoneId from temporal IsoBare
+z YearMonth: Unable to extract ZoneId from temporal 2026-03
+z ISO YearMonth: Unable to extract ZoneId from temporal 2026-03
+z Year: Unable to extract ZoneId from temporal 2026
+z ISO Year: Unable to extract ZoneId from temporal 2026
+z MonthDay: Unable to extract ZoneId from temporal --03-07
+z ISO MonthDay: Unable to extract ZoneId from temporal --03-07
+z LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+z ISO LocalDate: Unable to extract ZoneId from temporal 2026-03-07
+z LocalTime: Unable to extract ZoneId from temporal 10:15
+z ISO LocalTime: Unable to extract ZoneId from temporal 10:15 with chronology ISO
+z LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+z ISO LocalDateTime: Unable to extract ZoneId from temporal 2026-03-07T10:15
+z OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00
+z ISO OffsetTime: Unable to extract ZoneId from temporal 10:15+01:00 with chronology ISO
+z DayOfWeek: Unable to extract ZoneId from temporal SATURDAY
+z ISO DayOfWeek: Unable to extract ZoneId from temporal SATURDAY with chronology ISO
+z Month: Unable to extract ZoneId from temporal MARCH
+z ISO Month: Unable to extract ZoneId from temporal MARCH
+z ZoneOffset: Unable to extract ZoneId from temporal +01:00
+z ISO ZoneOffset: Unable to extract ZoneId from temporal +01:00 with chronology ISO
+z Bare: Unable to extract ZoneId from temporal Bare
+z ISO Bare: Unable to extract ZoneId from temporal Bare with chronology ISO
+z IsoBare: Unable to extract ZoneId from temporal IsoBare
+z ISO IsoBare: Unable to extract ZoneId from temporal IsoBare
+ISO_ZONED_DATE_TIME LocalDateTime: Unsupported field: OffsetSeconds
+ISO_ZONED_DATE_TIME OffsetDateTime: 2026-03-07T10:15:00+01:00
+RFC_1123 LocalDateTime: Unsupported field: OffsetSeconds
+ISO null

@@ -51,17 +51,28 @@ final class Writing {
     }
 
     /**
-     * The value as a refusal shows it: a value with no date, written by a formatter of a
-     * calendar, with the calendar after it. In a program with a calendar of its own the
-     * value is the one the formatter's calendar made (DateTimeFormatter.calendared), which
-     * shows the calendar where it is not the value's own.
+     * The value as a refusal shows it: written by a formatter of a calendar that is not the
+     * value's own, with the calendar after it (a JDK 25's answers). In a program with a
+     * calendar of its own the value is the one the formatter's calendar made
+     * (DateTimeFormatter.calendared), which shows the calendar where it is not the value's
+     * own. In one with none the formatter's calendar is ISO's: a program that asks for a
+     * calendar has the value's answer. In one that does not the classes answer none, and the
+     * classes that would answer ISO's are those with a year or a month (a month-day and
+     * Month too, a day of the week not); asking instead would cost every program writing a
+     * zone 1.6 to 1.9 KB of wasm, naming the classes 1 KB.
      */
     String shown() {
-        if (Texts.ownCalendars()) {
+        if (Texts.ownCalendars() || chronology == null) {
             return temporal.toString();
         }
-        return chronology == null || temporal.isSupported(ChronoField.EPOCH_DAY) ? temporal.toString()
-                : temporal.toString() + " with chronology " + chronology.toString();
+        boolean own;
+        if (Parsed.calendars()) {
+            own = chronology.equals(temporal.query(TemporalQueries.chronology()));
+        }
+        else {
+            own = temporal.isSupported(ChronoField.YEAR) || temporal.isSupported(ChronoField.MONTH_OF_YEAR);
+        }
+        return own ? temporal.toString() : temporal.toString() + " with chronology " + chronology.toString();
     }
 
     /** Whether a field can be written: false only inside an optional part. */

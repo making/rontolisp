@@ -1,0 +1,36 @@
+STRICT B own 'in the evening 675': {},ISO resolved to 11:15
+STRICT B H own 'in the evening 11 675': {},ISO resolved to 11:15
+STRICT h B own '11 in the evening 675': {},ISO resolved to 11:15
+STRICT a own 'PM 675': Text 'PM 675' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 11:15
+STRICT h B own '8 in the evening 675': Text '8 in the evening 675' could not be parsed: Conflict found: Field HourOfDay 11 differs from HourOfDay 20 derived from 11:15
+STRICT AMPM weeks '5 2026 99 1': Text '5 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+STRICT HourOfAmPm weeks '13 2026 99 1': Text '13 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+STRICT MinuteOfHour weeks '75 2026 99 1': Text '75 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+STRICT B H weeks 'in the evening 11 2026 99 1': Text 'in the evening 11 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+STRICT K B '13 in the evening': Text '13 in the evening' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): 13
+STRICT K B '0 at night': {},ISO resolved to 00:00
+STRICT K B '-1 at night': Text '-1 at night' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): -1
+SMART B own 'in the evening 675': {},ISO resolved to 11:15
+SMART B H own 'in the evening 11 675': {},ISO resolved to 11:15
+SMART h B own '11 in the evening 675': {},ISO resolved to 11:15
+SMART a own 'PM 675': Text 'PM 675' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 11:15
+SMART h B own '8 in the evening 675': Text '8 in the evening 675' could not be parsed: Conflict found: Field HourOfDay 11 differs from HourOfDay 20 derived from 11:15
+SMART AMPM weeks '5 2026 99 1': Text '5 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+SMART HourOfAmPm weeks '13 2026 99 1': Text '13 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+SMART MinuteOfHour weeks '75 2026 99 1': Text '75 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+SMART B H weeks 'in the evening 11 2026 99 1': Text 'in the evening 11 2026 99 1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 99
+SMART K B '13 in the evening': Text '13 in the evening' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): 13
+SMART K B '0 at night': {},ISO resolved to 00:00
+SMART K B '-1 at night': Text '-1 at night' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): -1
+LENIENT B own 'in the evening 675': {},ISO resolved to 11:15
+LENIENT B H own 'in the evening 11 675': {},ISO resolved to 11:15
+LENIENT h B own '11 in the evening 675': {},ISO resolved to 11:15
+LENIENT a own 'PM 675': Text 'PM 675' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 11:15
+LENIENT h B own '8 in the evening 675': Text '8 in the evening 675' could not be parsed: Conflict found: Field HourOfDay 11 differs from HourOfDay 20 derived from 11:15
+LENIENT AMPM weeks '5 2026 99 1': {},ISO resolved to 2027-11-16T18:00
+LENIENT HourOfAmPm weeks '13 2026 99 1': {HourOfAmPm=13},ISO resolved to 2027-11-14
+LENIENT MinuteOfHour weeks '75 2026 99 1': {MinuteOfHour=75},ISO resolved to 2027-11-14
+LENIENT B H weeks 'in the evening 11 2026 99 1': {},ISO resolved to 2027-11-14T11:00
+LENIENT K B '13 in the evening': {},ISO resolved to 13:00
+LENIENT K B '0 at night': {},ISO resolved to 00:00
+LENIENT K B '-1 at night': {},ISO resolved to 11:00

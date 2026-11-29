@@ -1,0 +1,36 @@
+STRICT into ClockHourOfDay '24': {},ISO resolved to 00:00
+STRICT a into ClockHourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+STRICT into MinuteOfDay '24': {},ISO resolved to 00:24
+STRICT a into MinuteOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:01
+STRICT into HourOfDay '24': Text '24' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 24
+STRICT a into HourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+STRICT into SecondOfDay '24': {},ISO resolved to 00:00:24
+STRICT a into SecondOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:00:01
+STRICT into HourOfAmPm '24': Text '24' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): 24
+STRICT a into HourOfAmPm 'PM 1': {},ISO resolved to 13:00
+STRICT into AmPmOfDay '24': Text '24' could not be parsed: Invalid value for AmPmOfDay (valid values 0 - 1): 24
+STRICT a into AmPmOfDay 'PM 1': {AmPmOfDay=1},ISO
+SMART into ClockHourOfDay '24': {},ISO resolved to 00:00
+SMART a into ClockHourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+SMART into MinuteOfDay '24': {},ISO resolved to 00:24
+SMART a into MinuteOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:01
+SMART into HourOfDay '24': {},ISO resolved to 00:00
+SMART a into HourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+SMART into SecondOfDay '24': {},ISO resolved to 00:00:24
+SMART a into SecondOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:00:01
+SMART into HourOfAmPm '24': Text '24' could not be parsed: Invalid value for HourOfAmPm (valid values 0 - 11): 24
+SMART a into HourOfAmPm 'PM 1': {},ISO resolved to 13:00
+SMART into AmPmOfDay '24': Text '24' could not be parsed: Invalid value for AmPmOfDay (valid values 0 - 1): 24
+SMART a into AmPmOfDay 'PM 1': {},ISO resolved to 18:00
+LENIENT into ClockHourOfDay '24': {},ISO resolved to 00:00
+LENIENT a into ClockHourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+LENIENT into MinuteOfDay '24': {},ISO resolved to 00:24
+LENIENT a into MinuteOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:01
+LENIENT into HourOfDay '24': {},ISO resolved to 00:00
+LENIENT a into HourOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 01:00
+LENIENT into SecondOfDay '24': {},ISO resolved to 00:00:24
+LENIENT a into SecondOfDay 'PM 1': Text 'PM 1' could not be parsed: Conflict found: Field AmPmOfDay 0 differs from AmPmOfDay 1 derived from 00:00:01
+LENIENT into HourOfAmPm '24': {HourOfAmPm=24},ISO
+LENIENT a into HourOfAmPm 'PM 1': {},ISO resolved to 13:00
+LENIENT into AmPmOfDay '24': {},ISO resolved to 06:00
+LENIENT a into AmPmOfDay 'PM 1': {},ISO resolved to 18:00

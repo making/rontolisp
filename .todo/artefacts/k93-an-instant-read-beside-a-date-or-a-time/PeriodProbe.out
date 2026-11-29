@@ -1,0 +1,39 @@
+STRICT HH:mm B '11:15 in the evening': Text '11:15 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+STRICT SOD B '40530 in the evening': Text '40530 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+STRICT h B SOD '11 in the evening 40530': {},ISO resolved to 11:15:30
+STRICT h B SOD '11 in the evening 83730': Text '11 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+STRICT k B '11 in the evening': Text '11 in the evening' could not be parsed: Conflict found: Resolved time 11:00 conflicts with DayPeriod(18:00-21:00)
+STRICT A B '40530000 in the evening': Text '40530000 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+STRICT instant HH:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+STRICT instant h:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+STRICT instant h:mm B '2026-03-07T10:15:30Z 11:15 in the morning': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+STRICT instant h:mm B late '2026-03-07T22:15:30Z 11:15 in the evening': Text '2026-03-07T22:15:30Z 11:15 in the evening' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+STRICT instant h:mm B late '2026-03-07T22:15:30Z 11:15 at night': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30
+STRICT instant h:mm B late '2026-03-07T22:15:30Z 10:15 at night': Text '2026-03-07T22:15:30Z 10:15 at night' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 22 while resolving  HourOfAmPm
+STRICT instant B late '2026-03-07T22:15:30Z in the morning': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30
+SMART HH:mm B '11:15 in the evening': Text '11:15 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+SMART SOD B '40530 in the evening': Text '40530 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+SMART h B SOD '11 in the evening 40530': {},ISO resolved to 11:15:30
+SMART h B SOD '11 in the evening 83730': Text '11 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+SMART k B '11 in the evening': Text '11 in the evening' could not be parsed: Conflict found: Resolved time 11:00 conflicts with DayPeriod(18:00-21:00)
+SMART A B '40530000 in the evening': Text '40530000 in the evening' could not be parsed: Conflict found: Resolved time 11:15 conflicts with DayPeriod(18:00-21:00)
+SMART instant HH:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+SMART instant h:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+SMART instant h:mm B '2026-03-07T10:15:30Z 11:15 in the morning': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+SMART instant h:mm B late '2026-03-07T22:15:30Z 11:15 in the evening': Text '2026-03-07T22:15:30Z 11:15 in the evening' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+SMART instant h:mm B late '2026-03-07T22:15:30Z 11:15 at night': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30
+SMART instant h:mm B late '2026-03-07T22:15:30Z 10:15 at night': Text '2026-03-07T22:15:30Z 10:15 at night' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 22 while resolving  HourOfAmPm
+SMART instant B late '2026-03-07T22:15:30Z in the morning': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30
+LENIENT HH:mm B '11:15 in the evening': {},ISO resolved to 11:15
+LENIENT SOD B '40530 in the evening': {},ISO resolved to 11:15:30
+LENIENT h B SOD '11 in the evening 40530': {},ISO resolved to 11:15:30
+LENIENT h B SOD '11 in the evening 83730': Text '11 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+LENIENT k B '11 in the evening': {},ISO resolved to 11:00
+LENIENT A B '40530000 in the evening': {},ISO resolved to 11:15:30
+LENIENT instant HH:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+LENIENT instant h:mm B '2026-03-07T10:15:30Z 11:15 in the evening': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+LENIENT instant h:mm B '2026-03-07T10:15:30Z 11:15 in the morning': {OffsetSeconds=3600, InstantSeconds=1772878530},ISO,Europe/Paris,-1 resolved to 2026-03-07T11:15:30
+LENIENT instant h:mm B late '2026-03-07T22:15:30Z 11:15 in the evening': Text '2026-03-07T22:15:30Z 11:15 in the evening' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 11 while resolving  HourOfAmPm
+LENIENT instant h:mm B late '2026-03-07T22:15:30Z 11:15 at night': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30
+LENIENT instant h:mm B late '2026-03-07T22:15:30Z 10:15 at night': Text '2026-03-07T22:15:30Z 10:15 at night' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 22 while resolving  HourOfAmPm
+LENIENT instant B late '2026-03-07T22:15:30Z in the morning': {OffsetSeconds=3600, InstantSeconds=1772921730},ISO,Europe/Paris,-1 resolved to 2026-03-07T23:15:30

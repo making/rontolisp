@@ -409,7 +409,11 @@ of a formatter, `parseDefaulting` shows as `Default(field,value)`, where a JDK s
 identity of an object. The fields that are no `ChronoField` -- of weeks, quarters, Julian days or
 the program's own -- are resolved in the order they were read, where a JDK's order changes
 from run to run: it shows only where a text gives a day of the week twice (by its name and
-by its number in the locale's week), or two such fields make two dates or two times.
+by its number in the locale's week), or two such fields make two dates or two times. A
+formatter of ISO's calendar that finds no zone in a value names the calendar where it is not
+the value's own; in a program that never asks a value for its calendar
+(`TemporalQueries.chronology()`), a value of the program's own counts as ISO's where it has a
+year or a month, where a JDK asks it.
 
 **`java.time` has the ISO calendar alone.** `Chronology.of` knows no other calendar and
 `getAvailableChronologies()` holds ISO's alone; `Duration.dividedBy` is refused by name. A

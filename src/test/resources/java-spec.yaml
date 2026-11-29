@@ -28180,6 +28180,31 @@ standalone:
               attempt("instant", () -> DateTimeFormatter.ISO_INSTANT.parse("2026-03-07T23:59:60Z", Instant::from));
               attempt("leap", () -> DateTimeFormatter.ISO_INSTANT.parse("2026-03-07T23:59:60Z")
                   .query(DateTimeFormatter.parsedLeapSecond()));
+              // an instant read beside a date, a time or an offset where a zone is known: placed
+              // first, what else was read is checked against it
+              ZoneId paris = ZoneId.of("Europe/Paris");
+              String[][] beside = {{"uuuu-MM-dd HH:mm", "2026-03-07T23:15:30Z 2026-03-08 00:15"},
+                  {"uuuu-MM-dd HH:mm", "2026-03-07T23:15:30Z 2026-03-07 10:15"}, {"HH:mm", "2026-03-07T10:15:30Z 10:15"},
+                  {"xxx uuuu-MM-dd", "2026-03-07T10:15:30Z +02:00 2026-13-07"}, {"E a", "2026-03-07T10:15:30Z Sun PM"},
+                  {"uuuu", "2026-03-07T10:15:30Z 2025"}, {"h:mm B", "2026-03-07T22:15:30Z 10:15 at night"},
+                  {"B", "2026-03-07T22:15:30Z in the morning"}};
+              for (String[] read : beside) {
+                  DateTimeFormatter formatter = new DateTimeFormatterBuilder().appendInstant().appendLiteral(' ')
+                      .appendPattern(read[0]).toFormatter(Locale.US).withZone(paris);
+                  attempt(read[1], () -> formatter.parse(read[1], ZonedDateTime::from));
+              }
+              attempt("its second of the day first", () -> new DateTimeFormatterBuilder().appendInstant().appendLiteral(' ')
+                  .appendValue(ChronoField.SECOND_OF_DAY).appendPattern(" xxx").toFormatter().withZone(paris)
+                  .parse("2026-03-07T10:15:30Z 40531 +02:00"));
+              TemporalAccessor unplaced = new DateTimeFormatterBuilder().appendInstant().appendPattern(" uuuu-MM-dd").toFormatter()
+                  .parse("2026-03-07T10:15:30Z 2026-03-08");
+              System.out.println(LocalDate.from(unplaced) + " " + Instant.from(unplaced));
+              // a zone a formatter of ISO's calendar finds no zone for: the calendar named where
+              // it is not the value's own
+              for (TemporalAccessor value : List.<TemporalAccessor>of(YearMonth.of(2026, 3), Month.MARCH, LocalTime.NOON)) {
+                  attempt("no zone", () -> DateTimeFormatter.ofPattern("VV").withChronology(java.time.chrono.IsoChronology.INSTANCE)
+                      .format(value));
+              }
               TemporalAccessor parsed = DateTimeFormatter.ISO_DATE_TIME.parse("2026-03-07T09:05:04.5+01:00");
               System.out.println(parsed.query(TemporalQueries.localDate()) + " " + parsed.query(TemporalQueries.localTime())
                       + " " + parsed.query(TemporalQueries.offset()) + " " + parsed.query(TemporalQueries.zoneId()) + " "
@@ -28268,6 +28293,19 @@ standalone:
       offset: 2026-03-07T09:05+05:30
       instant: 2026-03-07T23:59:59Z
       leap: true
+      2026-03-07T23:15:30Z 2026-03-08 00:15: 2026-03-08T00:15:30+01:00[Europe/Paris]
+      2026-03-07T23:15:30Z 2026-03-07 10:15: Text '2026-03-07T23:15:30Z 2026-03-07 10:15' could not be parsed: Conflict found: Fields resolved to two different dates: 2026-03-08 2026-03-07 @0
+      2026-03-07T10:15:30Z 10:15: Text '2026-03-07T10:15:30Z 10:15' could not be parsed: Conflict found: HourOfDay 10 differs from HourOfDay 11 while resolving  SecondOfDay @0
+      2026-03-07T10:15:30Z +02:00 2026-13-07: Text '2026-03-07T10:15:30Z +02:00 2026-13-07' could not be parsed: Conflict found: OffsetSeconds 7200 differs from OffsetSeconds 3600 while resolving  InstantSeconds @0
+      2026-03-07T10:15:30Z Sun PM: Text '2026-03-07T10:15:30Z Sun PM' could not be parsed: Conflict found: Field DayOfWeek 6 differs from DayOfWeek 7 derived from 2026-03-07 @0
+      2026-03-07T10:15:30Z 2025: Text '2026-03-07T10:15:30Z 2025' could not be parsed: Conflict found: Field Year 2026 differs from Year 2025 derived from 2026-03-07 @0
+      2026-03-07T22:15:30Z 10:15 at night: Text '2026-03-07T22:15:30Z 10:15 at night' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 22 while resolving  HourOfAmPm @0
+      2026-03-07T22:15:30Z in the morning: 2026-03-07T23:15:30+01:00[Europe/Paris]
+      its second of the day first: Text '2026-03-07T10:15:30Z 40531 +02:00' could not be parsed: Conflict found: SecondOfDay 40531 differs from SecondOfDay 40530 while resolving  InstantSeconds @0
+      2026-03-08 2026-03-07T10:15:30Z
+      no zone: java.time.DateTimeException: Unable to extract ZoneId from temporal 2026-03
+      no zone: java.time.DateTimeException: Unable to extract ZoneId from temporal MARCH
+      no zone: java.time.DateTimeException: Unable to extract ZoneId from temporal 12:00 with chronology ISO
       2026-03-07 09:05:04.500 +01:00 null 2026-03-07T09:05:04.500 2026-03-07T08:05:04.500Z 2026-03
       not a date: java.time.DateTimeException: Unable to obtain LocalDate from TemporalAccessor: {},ISO resolved to 09:05 of type java.time.format.Parsed
       built JAN 5: 2026-01-05
@@ -28318,6 +28356,29 @@ standalone:
               }
               public String toString() { return "Days2000"; }
           };
+
+          // a field of the program's own: minutes of the day, resolved into a time, or put into
+          // the field it is given
+          record Minutes(TemporalField into) implements TemporalField {
+              public TemporalUnit getBaseUnit() { return ChronoUnit.MINUTES; }
+              public TemporalUnit getRangeUnit() { return ChronoUnit.DAYS; }
+              public ValueRange range() { return ValueRange.of(0, 1439); }
+              public boolean isDateBased() { return false; }
+              public boolean isTimeBased() { return false; }
+              public boolean isSupportedBy(TemporalAccessor t) { return false; }
+              public ValueRange rangeRefinedBy(TemporalAccessor t) { return range(); }
+              public long getFrom(TemporalAccessor t) { throw new UnsupportedTemporalTypeException("Minutes"); }
+              public <R extends Temporal> R adjustInto(R t, long value) { throw new UnsupportedTemporalTypeException("Minutes"); }
+              public TemporalAccessor resolve(Map<TemporalField, Long> fields, TemporalAccessor partial, ResolverStyle style) {
+                  long minutes = fields.remove(this);
+                  if (into == null) {
+                      return LocalTime.of((int) (minutes / 60), (int) (minutes % 60));
+                  }
+                  fields.put(into, minutes);
+                  return null;
+              }
+              public String toString() { return "Minutes"; }
+          }
 
           public static void main(String[] args) {
               // the ISO calendar and its eras
@@ -28442,6 +28503,18 @@ standalone:
               DateTimeFormatter days = new DateTimeFormatterBuilder().appendValue(DAYS_2000).appendLiteral(' ').appendPattern("HH:mm").toFormatter();
               attempt("a field of the program's own", () -> LocalDateTime.parse("9562 10:30", days));
               attempt("its value written", () -> days.format(LocalDateTime.of(2026, 3, 7, 10, 30)));
+              // the fields of a time made hours before the fields of the program's own resolve, and
+              // again after one puts one; a time one made is no hour a period of the day checks
+              attempt("clock hours first", () -> DateTimeFormatter.ofPattern("YYYY ww e k H", Locale.US).parse("2026 99 1 10 11"));
+              attempt("into the hour of a half", () -> new DateTimeFormatterBuilder().appendPattern("a ")
+                  .appendValue(new Minutes(ChronoField.HOUR_OF_AMPM)).toFormatter(Locale.US).parse("PM 1", LocalTime::from));
+              attempt("a time of its own in the evening", () -> new DateTimeFormatterBuilder().appendPattern("B H ")
+                  .appendValue(new Minutes(null)).toFormatter(Locale.US).parse("in the evening 11 675", LocalTime::from));
+              // a zone a formatter of ISO's calendar finds no zone for, in a program asking for a
+              // calendar: the calendar named where it is not the value's own
+              for (TemporalAccessor value : List.<TemporalAccessor>of(YearMonth.of(2026, 3), DayOfWeek.MONDAY)) {
+                  attempt("no zone", () -> DateTimeFormatter.ofPattern("VV").withChronology(iso).format(value));
+              }
               // a run of numbers: a fraction of fixed width is one of it; leniently a number of
               // no fixed width reads at most nine digits and the ones the numbers after it keep
               System.out.println(LocalDateTime.parse("20260307123456789", DateTimeFormatter.ofPattern("uuuuMMddHHmmssSSS")));
@@ -28539,6 +28612,11 @@ standalone:
       LENIENT day 91 of the first quarter: 2026-04-01
       a field of the program's own: 2026-03-07T10:30
       its value written: 9562 10:30
+      clock hours first: Text '2026 99 1 10 11' could not be parsed: Conflict found: HourOfDay 11 differs from HourOfDay 10 while resolving  ClockHourOfDay @0
+      into the hour of a half: 13:00
+      a time of its own in the evening: 11:15
+      no zone: java.time.DateTimeException: Unable to extract ZoneId from temporal 2026-03
+      no zone: java.time.DateTimeException: Unable to extract ZoneId from temporal MONDAY with chronology ISO
       2026-03-07T12:34:56.789
       lenient uuuu 123456789012: Text '123456789012' could not be parsed, unparsed text found at index 9 @9
       lenient uuuu 12345: 12345
@@ -28655,6 +28733,9 @@ standalone:
               }
               attempt("in the evening", () -> LocalTime.parse("in the evening", DateTimeFormatter.ofPattern("B", Locale.US)));
               attempt("15 in the morning", () -> LocalTime.parse("15 in the morning", DateTimeFormatter.ofPattern("H B", Locale.US)));
+              attempt("8 in the evening, its second", () -> LocalTime.parse("8 in the evening 83730",
+                  new DateTimeFormatterBuilder().appendPattern("h B ").appendValue(ChronoField.SECOND_OF_DAY).toFormatter(Locale.US)));
+              attempt("11 in the evening, 12", () -> LocalTime.parse("11 in the evening 12", DateTimeFormatter.ofPattern("h B H", Locale.US)));
               attempt("strictly", () -> DateTimeFormatter.ofPattern("B", Locale.US).withResolverStyle(ResolverStyle.STRICT)
                   .parse("at night"));
               // the localized pattern of a requested template: the skeleton of its letters
@@ -28759,6 +28840,8 @@ standalone:
       12 midnight: 00:00
       in the evening: 19:30
       15 in the morning: Text '15 in the morning' could not be parsed: Conflict found: Resolved time 15:00 conflicts with DayPeriod(00:00-12:00) @0
+      8 in the evening, its second: Text '8 in the evening 83730' could not be parsed: Conflict found: HourOfDay 23 differs from HourOfDay 20 while resolving  HourOfAmPm @0
+      11 in the evening, 12: Text '11 in the evening 12' could not be parsed: Conflict found: HourOfDay 12 differs from HourOfDay 11 while resolving  HourOfAmPm @0
       strictly: {},ISO
       und: yMMMMEEEEd=y MMM d, E MMMMMd=MMMM d MMEd=MM-dd, E yyyy=G y GyM=G y MMM Mdd=- jm=HH:mm EEEEHm=E HH:mm yMdjms=y-MM-dd HH:mm:ss dBj=- MEdBj=- yw='week' w 'of' Y yQQQ=y QQQ Hmv=HH:mm v jmz=- dd=- #1560888139
       en-US: yMMMMEEEEd=E, MMM d, y MMMMMd=MMMM d MMEd=E, M/d yyyy=y G GyM=MMM y G Mdd=- jm=h:mm_a EEEEHm=E HH:mm yMdjms=M/d/y, h:mm:ss_a dBj=d, h B MEdBj=E, M/d, h B yw='week' w 'of' Y yQQQ=QQQ y Hmv=HH:mm v jmz=- dd=- #1739299883
@@ -29082,6 +29165,11 @@ standalone:
               attempt("read in thin's", () -> DateTimeFormatter.ofPattern("uuuu-MM-dd").withChronology(thin).parse("2026-03-07"));
               attempt("read zoned", () -> DateTimeFormatter.ISO_ZONED_DATE_TIME.withChronology(shifted).parse("2126-03-07T10:15:30+01:00[Europe/Paris]",
                   ChronoZonedDateTime::from));
+              DateTimeFormatter instants = new DateTimeFormatterBuilder().appendInstant().appendPattern(" uuuu-MM-dd").toFormatter()
+                  .withChronology(shifted).withZone(paris);
+              attempt("an instant beside a date", () -> instants.parse("2026-03-07T23:15:30Z 2126-03-08"));
+              attempt("an instant beside another", () -> instants.parse("2026-03-07T10:15:30Z 2126-03-08"));
+              attempt("read an instant in thin's", () -> instants.withChronology(thin).parse("2026-03-07T10:15:30Z 2026-03-07"));
           }
       }
     stdout: |
@@ -29162,6 +29250,9 @@ standalone:
       read the end of a day: Text '1 2126-03-07 24:00' could not be parsed: Chronology mismatch, expected: ISO, actual: Shifted @0
       read in thin's: Text '2026-03-07' could not be parsed: ChronoLocalDate must use the effective parsed chronology: Thin @0
       read zoned: Shifted 2126-3-7T10:15:30+01:00[Europe/Paris]
+      an instant beside a date: {InstantSeconds=1772925330, OffsetSeconds=3600},Shifted,Europe/Paris,-1 resolved to Shifted 2126-3-8T00:15:30
+      an instant beside another: Text '2026-03-07T10:15:30Z 2126-03-08' could not be parsed: Conflict found: Fields resolved to two different dates: Shifted 2126-3-7 Shifted 2126-3-8 @0
+      read an instant in thin's: Text '2026-03-07T10:15:30Z 2026-03-07' could not be parsed: class java.time.LocalDateTime cannot be cast to class java.time.chrono.ChronoLocalDateTimeImpl (java.time.LocalDateTime and java.time.chrono.ChronoLocalDateTimeImpl are in module java.base of loader 'bootstrap') @0
   # A pattern and a zone's id a static or a private method is given name what every
   # call passes it: the parts of a week, a quarter, a year of two digits and a month in
   # words, and the regions of Paris and Tokyo, made in a program that names them

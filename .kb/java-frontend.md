@@ -3962,7 +3962,8 @@ a JDK's lines on the four backends) and the sizes were measured.
   locale is `en`, whose weeks start on Sunday with one day, as under `en_US.UTF-8`; only
   `en_GB` differs.
 - **Resolving a field that is no `ChronoField`** (`Parsed.resolveOthers`, only where the
-  program makes such a field): each, in the order read, is asked `resolve(map, parsed, style)`,
+  program makes such a field; after the time's fields are made hours, "java.time: an instant
+  read beside a date or a time"): each, in the order read, is asked `resolve(map, parsed, style)`,
   a change asking the first again; fifty changes are `One of the parsed fields has an
   incorrectly implemented resolve method`; two dates are `two different dates`, two times
   `different times`; the week fields' rules are read off the grid. **Not copied**: a JDK
@@ -4179,14 +4180,53 @@ and the sizes were measured.
   `ChronoField.values()` (3 KB of constants), the zoned date-time and the refusals' class
   objects in every program writing in its own calendar (30 KB).
 - Not there: the weeks, the Julian days, `appendChronologyId` / `appendChronologyText` and the
-  other types' words (`.todo/k92`); an instant read beside a date or a time (`.todo/k93`, in
-  ISO's calendar too). The README's other differences: helpful null messages, identity hashes,
-  a map's order.
+  other types' words (`.todo/k92`). The README's other differences: helpful null messages,
+  identity hashes, a map's order.
 - Pins: java-spec `a-formatters-decimal-style-a-reading-from-a-position-the-fields-it-resolves-and-a-calendars-map`
   (`calendarsOwn`, with ISO's half days past the end);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`, `L18`: the
   calendar's writing and reading where a program makes one, its zoned date-time where it can
   give a zone).
+
+## java.time: an instant read beside a date or a time, and the order of resolving (2026-11-30, k93)
+
+**Invariant: `Parsed.resolve` resolves in a JDK 25's order, measured by probes
+(`.todo/artefacts/k93-an-instant-read-beside-a-date-or-a-time/`: every line on the interpreter
+as the JDK's, the java-spec lines on the four backends).** Provenance:
+[java-frontend-provenance.md](java-frontend-provenance.md).
+
+- **The order**: an instant with a zone or an offset is placed first (`placeInstant`): its
+  date set, its second of the day then its offset put "while resolving InstantSeconds", its
+  time set; then the date's `ChronoField`s, then the time's made hours (clock hours, a half
+  and its hour, the fields of a whole day, then a period's half of `h B`: "while resolving
+  HourOfAmPm"), then the fields that are no `ChronoField` (a time field one puts made hours
+  again), then a period or half a day read alone and the halves' checks, then the time, then
+  the fields left checked. Every resolver style alike.
+- **Read off the probes**: a date the fields make is checked against the instant's (`Fields
+  resolved to two different dates: <instant's> <fields'>`, an offset conflict before an
+  invalid month); a time read conflicts while its second of the day is made hours, so excess
+  days never meet an instant; a period of the day checks no hour where an instant or a field
+  that is no `ChronoField` made the time (`B` alone or `B H` then pass); the resolved map
+  keeps `InstantSeconds` and `OffsetSeconds`; with neither zone nor offset nothing is placed.
+  In a calendar of the program's own the instant is the calendar's `zonedDateTime` (Thin's
+  `ClassCastException` as a JDK's).
+- **A zone a formatter of ISO's calendar finds no zone for** (`Writing.shown`) names the
+  calendar where it is not the value's own (`2026-03` and `MARCH` no, `12:00` and `MONDAY`
+  yes). A program asking for a calendar has the value's answer; one that does not counts a
+  value with a year or a month as ISO's (user docs: a value of the program's own differs).
+  Measured (wasm, a zone written): asking in every such program 1.6 to 1.9 KB, naming the
+  eight classes 1 KB, the two fields 92 B (taken). **Not copied**: an unresolved `Parsed`
+  with a year counts as ISO's.
+- **What a program pays** (wasm): a date read by a pattern 294,744 -> 291,895 B, an
+  `ISO_ZONED_DATE_TIME` and `ISO_INSTANT` read 354,380 -> 351,236 (one way to place an
+  instant); a zone written +92 B; a program writing no zone and reading no text, and one
+  writing a date by a pattern, the same bytes.
+- Pins: java-spec `a-formatter-writes-and-reads-a-date-by-a-pattern` (ISO's instant, the zone
+  refusal of a program not asking), `weeks-quarters-a-month-day-an-offset-time-and-the-iso-calendar`
+  (the hours before the fields of its own, the zone refusal of a program asking),
+  `localized-forms-a-zones-name-in-words-and-a-days-period` (`HourOfAmPm`),
+  `a-formatters-decimal-style-a-reading-from-a-position-the-fields-it-resolves-and-a-calendars-map`
+  (`Shifted`'s and Thin's instant).
 
 ## java.time: what a formatter costs (2026-11-21, k79)
 

@@ -261,16 +261,18 @@ final class Parsed implements TemporalAccessor {
                 }
             }
         }
+        placeInstant();
         if (Texts.ownCalendars()) {
             dates();
         }
         else {
             resolveDate();
         }
+        resolveTimeFields();
         if (others()) {
             resolveOthers();
         }
-        resolveTimeFields();
+        resolveHalves();
         resolveTime();
         check();
         if (date != null && excessDays != 0) {
@@ -289,6 +291,40 @@ final class Parsed implements TemporalAccessor {
 
     private boolean lenient() {
         return style == ResolverStyle.LENIENT;
+    }
+
+    /**
+     * An instant read where a zone or an offset is known is the date and the time it is
+     * there, made before any field read is resolved: its second of the day and its offset
+     * are put as fields (a time or an offset read otherwise is a conflict while resolving
+     * the instant), and a date the fields make or a field left is checked against it.
+     */
+    private void placeInstant() {
+        if (!has(ChronoField.INSTANT_SECONDS) || (zone == null && !has(ChronoField.OFFSET_SECONDS))) {
+            return;
+        }
+        java.time.Instant instant = java.time.Instant.ofEpochSecond(valueOf(ChronoField.INSTANT_SECONDS),
+                has(ChronoField.NANO_OF_SECOND) ? valueOf(ChronoField.NANO_OF_SECOND) : 0);
+        ZoneId place = zone != null ? zone
+                : ZoneOffset.ofTotalSeconds(Math.toIntExact(valueOf(ChronoField.OFFSET_SECONDS)));
+        if (Texts.ownCalendars()) {
+            if (otherCalendar()) {
+                // the calendar's zoned date-time of the instant
+                ChronoZonedDateTime<?> zoned = chronology.zonedDateTime(instant, place);
+                dated(zoned.toLocalDate());
+                placed(zoned.toLocalTime(), zoned.getOffset());
+                return;
+            }
+        }
+        java.time.ZonedDateTime zoned = java.time.ZonedDateTime.ofInstant(instant, place);
+        date(zoned.toLocalDate());
+        placed(zoned.toLocalTime(), zoned.getOffset());
+    }
+
+    private void placed(LocalTime local, ZoneOffset offset) {
+        put(ChronoField.SECOND_OF_DAY, local.toSecondOfDay(), ChronoField.INSTANT_SECONDS);
+        put(ChronoField.OFFSET_SECONDS, offset.getTotalSeconds(), ChronoField.INSTANT_SECONDS);
+        time = local;
     }
 
     private long checked(ChronoField field, long value) {
@@ -383,6 +419,10 @@ final class Parsed implements TemporalAccessor {
                 else {
                     resolveDate();
                 }
+            }
+            if (view.timed) {
+                view.timed = false;
+                resolveTimeFields();
             }
         }
     }
@@ -542,9 +582,6 @@ final class Parsed implements TemporalAccessor {
             }
             put(ChronoField.HOUR_OF_AMPM, hour == 12 ? 0 : hour, ChronoField.CLOCK_HOUR_OF_AMPM);
         }
-        if (periods()) {
-            halfOfPeriod();
-        }
         if (has(ChronoField.AMPM_OF_DAY) && has(ChronoField.HOUR_OF_AMPM)) {
             long half = remove(ChronoField.AMPM_OF_DAY);
             long hour = remove(ChronoField.HOUR_OF_AMPM);
@@ -585,6 +622,9 @@ final class Parsed implements TemporalAccessor {
             put(ChronoField.HOUR_OF_DAY, minutes / 60, ChronoField.MINUTE_OF_DAY);
             put(ChronoField.MINUTE_OF_HOUR, minutes % 60, ChronoField.MINUTE_OF_DAY);
         }
+        if (periods()) {
+            halfOfPeriod();
+        }
         // a fraction of a second in thousandths or millionths joins the finer one; it is
         // checked where that one was read too
         if (has(ChronoField.MILLI_OF_SECOND)) {
@@ -613,6 +653,14 @@ final class Parsed implements TemporalAccessor {
                 put(ChronoField.NANO_OF_SECOND, micros * 1000, ChronoField.MICRO_OF_SECOND);
             }
         }
+    }
+
+    /**
+     * What is left of a time's fields once the fields that are no ChronoField have been
+     * resolved: a period of the day or half a day read with no hour, and the hour of a half
+     * of the day and the half checked.
+     */
+    private void resolveHalves() {
         if (periods()) {
             middleOfPeriod();
         }
@@ -634,16 +682,24 @@ final class Parsed implements TemporalAccessor {
         }
     }
 
-    /** A time of the hour, the minute, the second and the nanosecond, each where the one before is. */
     /**
-     * A period of the day read with the hour of a half of the day and no half: the half
-     * in which the hour lies in the period; the first where it lies in neither.
+     * A period of the day read with the hour of a half of the day and no half: the hour of
+     * the day in the half in which it lies in the period, the first where it lies in
+     * neither; after the fields of a whole day are made hours (a JDK 25's order).
      */
     private void halfOfPeriod() {
         if (period != null && has(ChronoField.HOUR_OF_AMPM) && !has(ChronoField.AMPM_OF_DAY)) {
-            long minute = Math.floorMod(valueOf(ChronoField.HOUR_OF_AMPM), 12L) * 60 + 720
+            long hour = remove(ChronoField.HOUR_OF_AMPM);
+            long minute = Math.floorMod(hour, 12L) * 60 + 720
                     + (has(ChronoField.MINUTE_OF_HOUR) ? valueOf(ChronoField.MINUTE_OF_HOUR) : 0);
-            append(ChronoField.AMPM_OF_DAY, Step.DayPeriod.contains(period[0], period[1], minute) ? 1 : 0);
+            long half = Step.DayPeriod.contains(period[0], period[1], minute) ? 1 : 0;
+            if (lenients() && lenient()) {
+                put(ChronoField.HOUR_OF_DAY, Math.addExact(half * 12, hour), ChronoField.HOUR_OF_AMPM);
+            }
+            else {
+                ChronoField.HOUR_OF_AMPM.checkValidValue(hour);
+                put(ChronoField.HOUR_OF_DAY, half * 12 + hour, ChronoField.HOUR_OF_AMPM);
+            }
             period = null;
         }
     }
@@ -664,10 +720,11 @@ final class Parsed implements TemporalAccessor {
 
     /**
      * An hour read with the period of the day it must lie in, checked before the hour
-     * itself; leniently not.
+     * itself; leniently not, nor where an instant or a field that is no ChronoField made
+     * the time.
      */
     private void hourInPeriod() {
-        if (period != null && has(ChronoField.HOUR_OF_DAY)) {
+        if (period != null && time == null && has(ChronoField.HOUR_OF_DAY)) {
             if (!(lenients() && lenient())) {
                 long hour = valueOf(ChronoField.HOUR_OF_DAY);
                 long minute = has(ChronoField.MINUTE_OF_HOUR) ? valueOf(ChronoField.MINUTE_OF_HOUR) : 0;
@@ -767,42 +824,8 @@ final class Parsed implements TemporalAccessor {
         }
     }
 
-    /**
-     * The instant a date and a time are at their offset or zone; or, where an instant was
-     * read and a zone or an offset is known, the date and the time it is there.
-     */
+    /** The instant a date and a time are at their offset or zone. */
     private void instant() {
-        if (has(ChronoField.INSTANT_SECONDS) && (zone != null || has(ChronoField.OFFSET_SECONDS))) {
-            long second = valueOf(ChronoField.INSTANT_SECONDS);
-            int nano = has(ChronoField.NANO_OF_SECOND) ? (int) remove(ChronoField.NANO_OF_SECOND) : 0;
-            if (has(ChronoField.MICRO_OF_SECOND)) {
-                remove(ChronoField.MICRO_OF_SECOND);
-            }
-            if (has(ChronoField.MILLI_OF_SECOND)) {
-                remove(ChronoField.MILLI_OF_SECOND);
-            }
-            if (Texts.ownCalendars()) {
-                if (otherCalendar()) {
-                    // the calendar's zoned date-time of the instant
-                    ChronoZonedDateTime<?> zoned = chronology.zonedDateTime(java.time.Instant.ofEpochSecond(second, nano),
-                            zone != null ? zone
-                                    : ZoneOffset.ofTotalSeconds(Math.toIntExact(valueOf(ChronoField.OFFSET_SECONDS))));
-                    calendarDate = zoned.toLocalDate();
-                    time = zoned.toLocalTime();
-                    put(ChronoField.OFFSET_SECONDS, zoned.getOffset().getTotalSeconds(), null);
-                    return;
-                }
-            }
-            java.time.OffsetDateTime local = zone != null
-                    ? java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(second, nano), zone)
-                        .toOffsetDateTime()
-                    : java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochSecond(second, nano),
-                            ZoneOffset.ofTotalSeconds(Math.toIntExact(valueOf(ChronoField.OFFSET_SECONDS))));
-            date = local.toLocalDate();
-            time = local.toLocalTime();
-            put(ChronoField.OFFSET_SECONDS, local.getOffset().getTotalSeconds(), null);
-            return;
-        }
         LocalDate day = date;
         if (Texts.ownCalendars()) {
             if (calendarDate != null) {
@@ -910,6 +933,9 @@ final class Parsed implements TemporalAccessor {
         /** Whether a field of a date was put since the last look. */
         boolean dated;
 
+        /** Whether a field of a time was put since the last look. */
+        boolean timed;
+
         public boolean containsKey(Object key) {
             return key instanceof TemporalField field && has(field);
         }
@@ -921,8 +947,9 @@ final class Parsed implements TemporalAccessor {
         public Long put(TemporalField key, Long value) {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(value, "value");
-            if (key instanceof ChronoField && key.isDateBased()) {
-                dated = true;
+            if (key instanceof ChronoField) {
+                dated |= key.isDateBased();
+                timed |= key.isTimeBased();
             }
             int index = index(key);
             if (index >= 0) {
