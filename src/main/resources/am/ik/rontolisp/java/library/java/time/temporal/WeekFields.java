@@ -9,7 +9,10 @@
 // Sunday and 1 in the others and in a locale of no country. One object per pair, so a
 // field of it is one object too. How a formatter's fields of weeks are resolved in each
 // style is a JDK 25's answers to a grid (.kb/java-frontend.md, "java.time: the
-// formatter").
+// formatter"). In a calendar of the program's own the weeks are counted over that
+// calendar's years -- the first day and the length of each -- and a date the fields make
+// is the calendar's, as a JDK 25 answers (.kb/java-frontend.md, "java.time: the weeks of
+// a calendar of the program's own").
 // Third-party: the weeks of the locales and the name of a week are Unicode CLDR data
 // (Unicode-3.0), as a running JDK answers them, Copyright (c) 1991-2026 Unicode, Inc.
 // Notice: THIRD-PARTY-NOTICES.txt, "Unicode".
@@ -20,6 +23,9 @@ import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.Year;
+import java.time.chrono.ChronoLocalDate;
+import java.time.chrono.Chronology;
+import java.time.chrono.IsoChronology;
 import java.time.format.ResolverStyle;
 import java.util.Locale;
 import java.util.Map;
@@ -186,6 +192,71 @@ public final class WeekFields implements Serializable {
                 Math.subtractExact(localizedDay, 1));
     }
 
+    /**
+     * The calendar of a value where it is one of the program's own, else null: asked only
+     * in a program that makes one, so that a program whose dates are all ISO's never asks.
+     */
+    static Chronology own(TemporalAccessor temporal) {
+        if (IsoFields.ownCalendars()) {
+            Chronology calendar = Chronology.from(temporal);
+            if (!calendar.equals(IsoChronology.INSTANCE)) {
+                return calendar;
+            }
+        }
+        return null;
+    }
+
+    /** How many days the calendar's year a date is in has. */
+    private static int length(ChronoLocalDate date) {
+        return (int) date.range(ChronoField.DAY_OF_YEAR).getMaximum();
+    }
+
+    /**
+     * weekBased over a calendar's own dates, the year read checked and its length the
+     * date's range: a day before week 1 is a week after the day a week before the year's
+     * last, whose week is its own; a day of the next year's week 1 has that year's weeks
+     * of a day half a year on. No length of another year is read, so a date that leaves
+     * its range to the interface counts as a JDK counts (a JDK 25's answers).
+     */
+    long[] weekBased(ChronoLocalDate date, int localizedDay) {
+        long year = date.get(ChronoField.YEAR);
+        int dayOfYear = date.get(ChronoField.DAY_OF_YEAR);
+        long index = dayOfYear - 1;
+        int length = length(date);
+        long one = weekOne(index, localizedDay);
+        long next = length + weekOne(index - length, localizedDay);
+        if (index < one) {
+            ChronoLocalDate before = date.plus(-(dayOfYear + 7L), ChronoUnit.DAYS);
+            long week = weekIn(before.get(ChronoField.DAY_OF_YEAR) - 1, localized(before.get(ChronoField.DAY_OF_WEEK))) + 1;
+            return new long[] {year - 1, week, week};
+        }
+        if (index >= next) {
+            return new long[] {year + 1, Math.floorDiv(index - next, 7L) + 1,
+                    weekBased(date.plus(182, ChronoUnit.DAYS), localizedDay)[2]};
+        }
+        return new long[] {year, Math.floorDiv(index - one, 7L) + 1, (next - one) / 7};
+    }
+
+    /**
+     * Where week 1 of a calendar's year starts, in days from its first day (index 0), and
+     * where the next year's does (index 1).
+     */
+    private long[] weekOnes(ChronoLocalDate first) {
+        int day = localized(first.get(ChronoField.DAY_OF_WEEK));
+        int length = first.lengthOfYear();
+        return new long[] {weekOne(0, day), length + weekOne(-length, day)};
+    }
+
+    /**
+     * The date of a week of a calendar's year and a day of these weeks, from the year's
+     * first day: a week past the year's last is its last.
+     */
+    ChronoLocalDate weekDate(ChronoLocalDate first, long week, int localizedDay) {
+        long[] ones = weekOnes(first);
+        long last = (ones[1] - ones[0]) / 7;
+        return first.plus(ones[0] + (Math.min(week, last) - 1) * 7 + localizedDay - 1, ChronoUnit.DAYS);
+    }
+
     /** A field of these weeks: 0 the day of the week, then the weeks of a month and of a year, then of a week-based year, and that year. */
     private static final class Computed implements TemporalField {
 
@@ -243,6 +314,12 @@ public final class WeekFields implements Serializable {
             int day = day(temporal);
             if (kind == 3) {
                 int dayOfYear = temporal.get(ChronoField.DAY_OF_YEAR);
+                if (IsoFields.ownCalendars()) {
+                    Chronology calendar = own(temporal);
+                    if (calendar != null) {
+                        return ValueRange.of(1, weeks.weekBased(calendar.date(temporal), day)[2]);
+                    }
+                }
                 return ValueRange.of(1, weeks.weekBased(temporal.getLong(ChronoField.YEAR), dayOfYear, day)[2]);
             }
             ChronoField within = kind == 1 ? ChronoField.DAY_OF_MONTH : ChronoField.DAY_OF_YEAR;
@@ -263,9 +340,21 @@ public final class WeekFields implements Serializable {
                     return weeks.weekIn(temporal.get(ChronoField.DAY_OF_YEAR) - 1, day);
                 case 3: {
                     int dayOfYear = temporal.get(ChronoField.DAY_OF_YEAR);
+                    if (IsoFields.ownCalendars()) {
+                        Chronology calendar = own(temporal);
+                        if (calendar != null) {
+                            return weeks.weekBased(calendar.date(temporal), day)[1];
+                        }
+                    }
                     return weeks.weekBased(temporal.getLong(ChronoField.YEAR), dayOfYear, day)[1];
                 }
                 default: {
+                    if (IsoFields.ownCalendars()) {
+                        Chronology calendar = own(temporal);
+                        if (calendar != null) {
+                            return weeks.weekBased(calendar.date(temporal), day)[0];
+                        }
+                    }
                     long year = temporal.getLong(ChronoField.YEAR);
                     return weeks.weekBased(year, temporal.get(ChronoField.DAY_OF_YEAR), day)[0];
                 }
@@ -274,13 +363,22 @@ public final class WeekFields implements Serializable {
 
         /**
          * A day of the week moved by days, a week by weeks; a week-based year keeps the
-         * week (the year's last where it has fewer) and the day of the week.
+         * week (the year's last where it has fewer) and the day of the week. In a calendar
+         * of the program's own that is the calendar's date whatever the value was (a JDK's
+         * answer: a date-time refuses it).
          */
         @SuppressWarnings("unchecked")
         public <R extends Temporal> R adjustInto(R temporal, long newValue) {
             if (kind == 4) {
                 int year = range().checkValidIntValue(newValue, this);
                 int day = day(temporal);
+                if (IsoFields.ownCalendars()) {
+                    Chronology calendar = own(temporal);
+                    if (calendar != null) {
+                        long week = weeks.weekBased(calendar.date(temporal), day)[1];
+                        return (R) weeks.weekDate(calendar.date(year, 1, 1), week, day);
+                    }
+                }
                 long[] now = weeks.weekBased(temporal.getLong(ChronoField.YEAR), temporal.get(ChronoField.DAY_OF_YEAR), day);
                 long week = Math.min(now[1], weeks.weeksOf(year));
                 return (R) temporal.with(LocalDate.ofEpochDay(weeks.weekDate(year, week, day)));
@@ -320,6 +418,29 @@ public final class WeekFields implements Serializable {
                 }
                 int y = weeks.weekBasedYear.range().checkValidIntValue(year, weeks.weekBasedYear);
                 int day = weeks.localized(ChronoField.DAY_OF_WEEK.checkValidIntValue(iso));
+                if (IsoFields.ownCalendars()) {
+                    Chronology calendar = own(partialTemporal);
+                    if (calendar != null) {
+                        // checked against ISO's year's weeks, made from the calendar's own (a JDK's answers)
+                        ChronoLocalDate first = calendar.date(y, 1, 1);
+                        ChronoLocalDate date;
+                        if (lenient) {
+                            date = weeks.weekDate(first, 1, day).plus(Math.subtractExact(week, 1), ChronoUnit.WEEKS);
+                        }
+                        else {
+                            ValueRange.of(1, weeks.weeksOf(y)).checkValidValue(week, weeks.weekOfWeekBasedYear);
+                            date = weeks.weekDate(first, week, day);
+                            if (strict) {
+                                // a year past the range refused as a JDK refuses it
+                                date.get(ChronoField.YEAR);
+                            }
+                        }
+                        fieldValues.remove(weeks.weekBasedYear);
+                        fieldValues.remove(weeks.weekOfWeekBasedYear);
+                        fieldValues.remove(ChronoField.DAY_OF_WEEK);
+                        return date;
+                    }
+                }
                 if (!lenient) {
                     ValueRange.of(1, weeks.weeksOf(y)).checkValidValue(week, weeks.weekOfWeekBasedYear);
                 }
@@ -337,6 +458,12 @@ public final class WeekFields implements Serializable {
             int y = ChronoField.YEAR.checkValidIntValue(year);
             long week = fieldValues.get(this);
             int day = weeks.localized(ChronoField.DAY_OF_WEEK.checkValidIntValue(iso));
+            if (IsoFields.ownCalendars()) {
+                Chronology calendar = own(partialTemporal);
+                if (calendar != null) {
+                    return calendared(calendar, fieldValues, y, month, week, day, resolverStyle);
+                }
+            }
             LocalDate start;
             if (lenient) {
                 start = LocalDate.of(y, 1, 1).plusMonths(Math.subtractExact(month, 1));
@@ -350,6 +477,43 @@ public final class WeekFields implements Serializable {
             LocalDate date = LocalDate.ofEpochDay(Math.addExact(Math.addExact(first + weeks.weekOne(0, startDay),
                     Math.multiplyExact(Math.subtractExact(week, 1), 7L)), day - 1));
             if (strict && (kind == 1 ? date.getMonthValue() != start.getMonthValue() : date.getYear() != y)) {
+                throw new DateTimeException("Strict mode rejected resolved date as it is in a different "
+                        + (kind == 1 ? "month" : "year"));
+            }
+            fieldValues.remove(this);
+            fieldValues.remove(ChronoField.YEAR);
+            if (kind == 1) {
+                fieldValues.remove(ChronoField.MONTH_OF_YEAR);
+            }
+            fieldValues.remove(ChronoField.DAY_OF_WEEK);
+            return date;
+        }
+
+        /**
+         * A year (and a month) with a week and a day of these weeks, in a calendar of the
+         * program's own: its month is checked against ISO's months, leniently added to its
+         * year's first month (a JDK's answers).
+         */
+        private ChronoLocalDate calendared(Chronology calendar, Map<TemporalField, Long> fieldValues, int year,
+                long month, long week, int day, ResolverStyle resolverStyle) {
+            ChronoLocalDate start;
+            if (kind == 2) {
+                start = calendar.date(year, 1, 1);
+            }
+            else if (resolverStyle == ResolverStyle.LENIENT) {
+                start = calendar.date(year, 1, 1).plus(Math.subtractExact(month, 1), ChronoUnit.MONTHS);
+            }
+            else {
+                start = calendar.date(year, ChronoField.MONTH_OF_YEAR.checkValidIntValue(month), 1);
+            }
+            if (resolverStyle != ResolverStyle.LENIENT) {
+                range().checkValidValue(week, this);
+            }
+            int startDay = weeks.localized(start.get(ChronoField.DAY_OF_WEEK));
+            ChronoLocalDate date = start.plus(Math.addExact(Math.addExact(weeks.weekOne(0, startDay),
+                    Math.multiplyExact(Math.subtractExact(week, 1), 7L)), day - 1), ChronoUnit.DAYS);
+            if (resolverStyle == ResolverStyle.STRICT
+                    && date.getLong(kind == 1 ? ChronoField.MONTH_OF_YEAR : ChronoField.YEAR) != (kind == 1 ? month : year)) {
                 throw new DateTimeException("Strict mode rejected resolved date as it is in a different "
                         + (kind == 1 ? "month" : "year"));
             }

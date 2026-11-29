@@ -18,6 +18,8 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.chrono.Chronology;
+import java.time.chrono.IsoChronology;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalField;
 import java.time.temporal.TemporalQueries;
@@ -1694,6 +1696,48 @@ abstract class Step {
 
         public String toString() {
             return "ZoneText(" + style.name() + ")";
+        }
+    }
+
+    /**
+     * A value's calendar by its id, or by its name in a style: the name of every calendar
+     * the library has is its id -- ISO's in every locale a JDK 25 has, a program's own
+     * whatever name it gives itself (a JDK's answers). Read, it is the one calendar the
+     * library has, ISO's, which then is the calendar the text is resolved in.
+     */
+    static final class CalendarName extends Step {
+
+        /** The style of the name, null for the id. */
+        final TextStyle style;
+
+        CalendarName(TextStyle style) {
+            this.style = style;
+        }
+
+        boolean print(Writing out) {
+            Chronology calendar = out.calendar();
+            if (calendar == null) {
+                if (out.optional > 0) {
+                    return false;
+                }
+                throw new DateTimeException("Unable to extract Chronology from temporal " + out.shown());
+            }
+            out.text.append(calendar.getId());
+            return true;
+        }
+
+        int parse(Reading in, int at) {
+            if (!in.matches(at, "ISO")) {
+                return ~at;
+            }
+            // the calendar the rest of the text is read in and resolved in
+            in.chronology = IsoChronology.INSTANCE;
+            return at + 3;
+        }
+
+        public String toString() {
+            // a JDK shows the identity of an object here, which no program can rely on
+            return style == null ? "ChronologyId" : "ChronologyText(" + style.name() + ")";
         }
     }
 

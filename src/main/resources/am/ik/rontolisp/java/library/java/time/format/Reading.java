@@ -33,8 +33,9 @@ final class Reading {
     Locale locale;
 
     /**
-     * The formatter's calendar a locale's patterns are looked up by, or null: set only in
-     * a program with a calendar of its own (Texts.ownCalendars()).
+     * The calendar the text is read in, which a locale's patterns and words are looked up
+     * by, or null for ISO's: the formatter's, set only in a program with a calendar of its
+     * own (Texts.ownCalendars()), until the text names one (Step.CalendarName).
      */
     Chronology chronology;
 
@@ -80,6 +81,9 @@ final class Reading {
         copy.zoneTime = zoneTime;
         copy.period = period;
         copy.leapSecond = leapSecond;
+        if (Parsed.calendarsRead()) {
+            copy.chronology = chronology;
+        }
         if (rontolisp.internal.Locales.foreign()) {
             copy.locale = locale;
         }
@@ -95,6 +99,10 @@ final class Reading {
         zoneTime = saved.zoneTime;
         period = saved.period;
         leapSecond = saved.leapSecond;
+        if (Parsed.calendarsRead()) {
+            // a calendar an optional part read is undone with it (a JDK's answer)
+            chronology = saved.chronology;
+        }
     }
 
     int indexOf(TemporalField field) {

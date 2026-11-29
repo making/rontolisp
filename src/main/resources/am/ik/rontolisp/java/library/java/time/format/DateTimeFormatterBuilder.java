@@ -285,6 +285,15 @@ public final class DateTimeFormatterBuilder {
         return add(new Step.GmtOffset(style == TextStyle.FULL));
     }
 
+    public DateTimeFormatterBuilder appendChronologyId() {
+        return add(new Step.CalendarName(null));
+    }
+
+    public DateTimeFormatterBuilder appendChronologyText(TextStyle textStyle) {
+        Objects.requireNonNull(textStyle, "textStyle");
+        return add(new Step.CalendarName(textStyle));
+    }
+
     public DateTimeFormatterBuilder appendZoneId() {
         return add(new Step.ZoneName(0));
     }

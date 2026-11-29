@@ -669,6 +669,12 @@ public final class DateTimeFormatter {
         }
         if (Texts.ownCalendars()) {
             in.chronology = chronology;
+            if (Parsed.calendarsRead()) {
+                // ISO's is none: a text naming ISO's is then told from one that names none
+                if (IsoChronology.INSTANCE.equals(chronology)) {
+                    in.chronology = null;
+                }
+            }
         }
         if (decimals()) {
             in.decimals = decimals;

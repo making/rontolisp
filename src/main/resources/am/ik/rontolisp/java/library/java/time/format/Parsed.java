@@ -72,7 +72,10 @@ final class Parsed implements TemporalAccessor {
 
     /**
      * The formatter's calendar, in a program with a calendar of its own (Texts.ownCalendars());
-     * null for none.
+     * null for none or ISO's. In a program that reads a calendar's id or name (calendarsRead())
+     * the calendar read where the text named one: ISO's, the only one that can be read, so
+     * that before the fields are resolved ISO's is the calendar read and another the
+     * formatter's.
      */
     private Chronology chronology;
 
@@ -90,6 +93,12 @@ final class Parsed implements TemporalAccessor {
     /** Whether the program can ask for a calendar: answered by the compiler, as Iso's. */
     static native boolean calendars();
 
+    /**
+     * Whether the program makes the part that reads a calendar's id or name
+     * (Step.CalendarName): answered by the compiler, so that no other program keeps one.
+     */
+    static native boolean calendarsRead();
+
     /** Whether the program makes the part that reads a day's period: answered by the compiler. */
     static native boolean periods();
 
@@ -105,6 +114,10 @@ final class Parsed implements TemporalAccessor {
         this.period = in.period;
         this.leapSecond = in.leapSecond;
         if (Texts.ownCalendars()) {
+            this.chronology = in.chronology;
+        }
+        if (calendarsRead()) {
+            // the calendar the text named, which is the one it is resolved in
             this.chronology = in.chronology;
         }
     }
@@ -828,8 +841,9 @@ final class Parsed implements TemporalAccessor {
     private void instant() {
         LocalDate day = date;
         if (Texts.ownCalendars()) {
-            if (calendarDate != null) {
-                // the calendar's date-time is at the instant ISO's of the same day and time is
+            if (calendarDate != null && time != null) {
+                // the calendar's date-time is at the instant ISO's of the same day and time is;
+                // a date alone is no instant, whatever day it is
                 day = LocalDate.ofEpochDay(calendarDate.toEpochDay());
             }
         }
@@ -920,7 +934,12 @@ final class Parsed implements TemporalAccessor {
                         return (R) chronology;
                     }
                 }
-                // none before the fields are resolved
+                if (calendarsRead()) {
+                    if (style == null && chronology == IsoChronology.INSTANCE) {
+                        return (R) chronology;
+                    }
+                }
+                // none before the fields are resolved but one the text named
                 return (R) (style == null ? null : IsoChronology.INSTANCE);
             }
         }
@@ -992,6 +1011,11 @@ final class Parsed implements TemporalAccessor {
         }
         // the calendar, which fields not yet resolved have none of
         String calendar = style == null ? "},null" : "},ISO";
+        if (calendarsRead()) {
+            if (style == null && chronology == IsoChronology.INSTANCE) {
+                calendar = "},ISO";
+            }
+        }
         String day = date == null ? null : date.toString();
         if (Texts.ownCalendars()) {
             if (style != null && chronology != null) {

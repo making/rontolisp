@@ -548,13 +548,14 @@ final class JavaIntrinsics {
 	 * resolving of a day's period where it makes the part that reads one, the reading of
 	 * a zone's name in words where it makes the part that writes and reads one, the
 	 * formatter's locale handed to its parts where it makes the part of a requested
-	 * template.
+	 * template, the calendar a text names kept where it makes the part that reads one.
 	 */
 	private static final Map<String, String> MADE = Map.of("java.time.format.Texts.quarters()",
 			"java.time.temporal.IsoFields.Field", "java.time.format.Parsed.periods()",
 			"java.time.format.Step.DayPeriod", "java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
 			"java.time.format.Step.zoneTexts()", "java.time.format.Step.ZoneText", "java.time.format.Step.templated()",
-			"java.time.format.Step.Templated");
+			"java.time.format.Step.Templated", "java.time.format.Parsed.calendarsRead()",
+			"java.time.format.Step.CalendarName");
 
 	/** A calendar of the program's own: a class under {@code Chronology} but ISO's. */
 	private static final List<String> OWN_CALENDAR = List.of("java.time.chrono.Chronology",

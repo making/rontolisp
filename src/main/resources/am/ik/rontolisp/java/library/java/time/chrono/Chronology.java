@@ -152,13 +152,13 @@ public interface Chronology extends Comparable<Chronology> {
     /** The date the fields of a map make, or null: what is used is taken out of the map. */
     ChronoLocalDate resolveDate(Map<TemporalField, Long> fieldValues, ResolverStyle resolverStyle);
 
-    /** The calendar's name: its id in each locale the library has. */
+    /**
+     * The calendar's name: its id, ISO's in every locale a JDK 25 has and a program's own
+     * alike (a JDK's answers).
+     */
     default String getDisplayName(TextStyle style, Locale locale) {
         Objects.requireNonNull(style, "textStyle");
         Objects.requireNonNull(locale, "locale");
-        if (rontolisp.internal.Locales.foreign()) {
-            rontolisp.internal.Locales.words("the name of a calendar", locale);
-        }
         return getId();
     }
 

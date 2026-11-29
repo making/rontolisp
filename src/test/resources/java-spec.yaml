@@ -29170,6 +29170,61 @@ standalone:
               attempt("an instant beside a date", () -> instants.parse("2026-03-07T23:15:30Z 2126-03-08"));
               attempt("an instant beside another", () -> instants.parse("2026-03-07T10:15:30Z 2126-03-08"));
               attempt("read an instant in thin's", () -> instants.withChronology(thin).parse("2026-03-07T10:15:30Z 2026-03-07"));
+              weeksOwn(thin);
+          }
+
+          // the weeks and the Julian days of a calendar of the program's own, its id and name
+          static void weeksOwn(Thin thin) {
+              Shifted shifted = Shifted.INSTANCE;
+              for (WeekFields weeks : new WeekFields[] {WeekFields.ISO, WeekFields.SUNDAY_START}) {
+                  StringBuilder line = new StringBuilder(weeks.toString());
+                  for (ChronoLocalDate day : new ChronoLocalDate[] {shifted.date(2100, 1, 1), shifted.date(2104, 12, 31), shifted.date(2105, 1, 2)}) {
+                      line.append(" | ").append(day).append(' ').append(day.get(weeks.weekBasedYear())).append('/')
+                          .append(day.get(weeks.weekOfWeekBasedYear())).append(' ').append(day.range(weeks.weekOfWeekBasedYear())).append(' ')
+                          .append(day.with(weeks.weekBasedYear(), 2101)).append(' ').append(day.with(weeks.weekOfYear(), 1));
+                  }
+                  System.out.println(line);
+                  DateTimeFormatter based = new DateTimeFormatterBuilder().appendValue(weeks.weekBasedYear()).appendLiteral('/')
+                      .appendValue(weeks.weekOfWeekBasedYear()).appendLiteral('/').appendValue(weeks.dayOfWeek()).toFormatter()
+                      .withChronology(shifted);
+                  for (ResolverStyle style : ResolverStyle.values()) {
+                      for (String text : new String[] {"2104/52/7", "2104/53/1", "2120/53/7", "2105/0/1"}) {
+                          attempt(style + " " + text, () -> based.withResolverStyle(style).parse(text));
+                      }
+                  }
+                  attempt("a year's week", () -> new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR).appendLiteral('/').appendValue(weeks.weekOfYear())
+                      .appendLiteral('/').appendValue(weeks.dayOfWeek()).toFormatter().withChronology(shifted).parse("2100/1/1")
+                      + " " + based.format(shifted.date(2100, 1, 1)));
+              }
+              attempt("a date-time's week-based year", () -> {
+                  try {
+                      return shifted.date(2100, 1, 1).atTime(LocalTime.NOON).with(WeekFields.ISO.weekBasedYear(), 2101);
+                  }
+                  catch (ClassCastException e) {
+                      // the loader of the program's class is the launcher's on the JDK leg
+                      return e.getMessage().substring(0, e.getMessage().indexOf(" ("));
+                  }
+              });
+              DateTimeFormatter julian = new DateTimeFormatterBuilder().appendValue(JulianFields.JULIAN_DAY).toFormatter().withChronology(shifted);
+              attempt("a Julian day", () -> julian.parse("2461107") + " " + julian.format(shifted.date(2126, 3, 7)) + " "
+                  + shifted.date(2126, 3, 7).with(JulianFields.MODIFIED_JULIAN_DAY, 0));
+              // a calendar's id and name, written and read
+              DateTimeFormatter id = new DateTimeFormatterBuilder().appendChronologyId().appendLiteral(' ').appendChronologyText(TextStyle.SHORT)
+                  .toFormatter(Locale.UK);
+              System.out.println(id.format(LocalDate.of(2026, 3, 7)) + " " + id.format(shifted.date(2126, 3, 7)) + " "
+                  + id.withChronology(thin).format(LocalTime.NOON) + " " + id.withChronology(IsoChronology.INSTANCE).format(Instant.EPOCH) + " "
+                  + id.parse("ISO ISO") + " " + id.parseUnresolved("ISO ISO", new ParsePosition(0)) + " "
+                  + id.parseUnresolved("ISO ISO", new ParsePosition(0)).query(TemporalQueries.chronology()) + " " + thin.getDisplayName(TextStyle.FULL, Locale.UK));
+              attempt("no calendar", () -> id.format(LocalTime.NOON));
+              attempt("another calendar's", () -> id.parse("Thin Thin"));
+              DateTimeFormatter dated = new DateTimeFormatterBuilder().optionalStart().appendChronologyId().appendLiteral('X').optionalEnd()
+                  .appendPattern("'ISO 'G uuuu-MM-dd").toFormatter(Locale.US).withChronology(thin);
+              for (String text : new String[] {"ISO 1 2026-03-07", "ISOXISO AD 2026-03-07", "ISOXISO 1 2026-03-07"}) {
+                  attempt(text, () -> dated.parseUnresolved(text, new ParsePosition(0)));
+                  attempt(text + " resolved", () -> dated.parse(text));
+              }
+              attempt("an ISO date in shifted's", () -> new DateTimeFormatterBuilder().appendChronologyId().appendLiteral(' ').append(DateTimeFormatter.ISO_LOCAL_DATE)
+                  .toFormatter().withChronology(shifted).parse("ISO 2026-03-07", LocalDate::from));
           }
       }
     stdout: |
@@ -29253,6 +29308,46 @@ standalone:
       an instant beside a date: {InstantSeconds=1772925330, OffsetSeconds=3600},Shifted,Europe/Paris,-1 resolved to Shifted 2126-3-8T00:15:30
       an instant beside another: Text '2026-03-07T10:15:30Z 2126-03-08' could not be parsed: Conflict found: Fields resolved to two different dates: Shifted 2126-3-7 Shifted 2126-3-8 @0
       read an instant in thin's: Text '2026-03-07T10:15:30Z 2026-03-07' could not be parsed: class java.time.LocalDateTime cannot be cast to class java.time.chrono.ChronoLocalDateTimeImpl (java.time.LocalDateTime and java.time.chrono.ChronoLocalDateTimeImpl are in module java.base of loader 'bootstrap') @0
+      WeekFields[MONDAY,4] | Shifted 2100-1-1 2099/52 1 - 52 Shifted 2101-12-29 Shifted 2100-1-8 | Shifted 2104-12-31 2104/53 1 - 53 Shifted 2101-12-28 Shifted 2104-1-2 | Shifted 2105-1-2 2104/53 1 - 53 Shifted 2101-12-30 Shifted 2105-1-9
+      STRICT 2104/52/7: {},Shifted resolved to Shifted 2104-12-26
+      STRICT 2104/53/1: Text '2104/53/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 52): 53 @0
+      STRICT 2120/53/7: Text '2120/53/7' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 52): 53 @0
+      STRICT 2105/0/1: Text '2105/0/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 53): 0 @0
+      SMART 2104/52/7: {},Shifted resolved to Shifted 2104-12-26
+      SMART 2104/53/1: Text '2104/53/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 52): 53 @0
+      SMART 2120/53/7: Text '2120/53/7' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 52): 53 @0
+      SMART 2105/0/1: Text '2105/0/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[MONDAY,4]] (valid values 1 - 53): 0 @0
+      LENIENT 2104/52/7: {},Shifted resolved to Shifted 2104-12-26
+      LENIENT 2104/53/1: {},Shifted resolved to Shifted 2104-12-27
+      LENIENT 2120/53/7: {},Shifted resolved to Shifted 2121-1-3
+      LENIENT 2105/0/1: {},Shifted resolved to Shifted 2104-12-27
+      a year's week: {},Shifted resolved to Shifted 2100-1-3 2099/52/6
+      WeekFields[SUNDAY,1] | Shifted 2100-1-1 2100/1 1 - 53 Shifted 2101-1-6 Shifted 2100-1-1 | Shifted 2104-12-31 2105/1 1 - 53 Shifted 2101-1-5 Shifted 2104-1-2 | Shifted 2105-1-2 2105/2 1 - 53 Shifted 2101-1-7 Shifted 2104-12-26
+      STRICT 2104/52/7: {},Shifted resolved to Shifted 2104-12-25
+      STRICT 2104/53/1: Text '2104/53/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 53 @0
+      STRICT 2120/53/7: Text '2120/53/7' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 53 @0
+      STRICT 2105/0/1: Text '2105/0/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 0 @0
+      SMART 2104/52/7: {},Shifted resolved to Shifted 2104-12-25
+      SMART 2104/53/1: Text '2104/53/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 53 @0
+      SMART 2120/53/7: Text '2120/53/7' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 53 @0
+      SMART 2105/0/1: Text '2105/0/1' could not be parsed: Invalid value for WeekOfWeekBasedYear[WeekFields[SUNDAY,1]] (valid values 1 - 52): 0 @0
+      LENIENT 2104/52/7: {},Shifted resolved to Shifted 2104-12-25
+      LENIENT 2104/53/1: {},Shifted resolved to Shifted 2104-12-26
+      LENIENT 2120/53/7: {},Shifted resolved to Shifted 2121-1-2
+      LENIENT 2105/0/1: {},Shifted resolved to Shifted 2104-12-19
+      a year's week: {},Shifted resolved to Shifted 2099-12-26 2100/1/7
+      a date-time's week-based year: class Decimals$ShiftedDate cannot be cast to class java.time.chrono.ChronoLocalDateTimeImpl
+      a Julian day: {},Shifted resolved to Shifted 2126-3-7 2461107 Shifted 1958-11-17
+      ISO ISO Shifted Shifted Thin Thin ISO ISO {},ISO {},ISO ISO Thin
+      no calendar: java.time.DateTimeException: Unable to extract Chronology from temporal 12:00
+      another calendar's: Text 'Thin Thin' could not be parsed at index 0 @0
+      ISO 1 2026-03-07: {DayOfMonth=7, Era=1, MonthOfYear=3, Year=2026},null
+      ISO 1 2026-03-07 resolved: Text 'ISO 1 2026-03-07' could not be parsed: ChronoLocalDate must use the effective parsed chronology: Thin @0
+      ISOXISO AD 2026-03-07: {DayOfMonth=7, Era=1, MonthOfYear=3, Year=2026},ISO
+      ISOXISO AD 2026-03-07 resolved: {},ISO resolved to 2026-03-07
+      ISOXISO 1 2026-03-07: null
+      ISOXISO 1 2026-03-07 resolved: Text 'ISOXISO 1 2026-03-07' could not be parsed at index 8 @8
+      an ISO date in shifted's: 2026-03-07
   # A pattern and a zone's id a static or a private method is given name what every
   # call passes it: the parts of a week, a quarter, a year of two digits and a month in
   # words, and the regions of Paris and Tokyo, made in a program that names them
@@ -31082,7 +31177,8 @@ standalone:
                       + " " + ChronoField.DAY_OF_MONTH.getDisplayName(fr) + " " + DateTimeFormatter.ISO_DATE.localizedBy(fr).format(d)
                       + " " + "TITLEİ".toLowerCase(tr) + " " + "titleı".toUpperCase(Locale.forLanguageTag("az")) + " "
                       + "İi".toLowerCase(tr) + " " + "ÌÍĨx".toLowerCase(Locale.forLanguageTag("lt")).length() + " "
-                      + String.format(tr, "%s %x", "i", 255) + " " + Chronology.ofLocale(Locale.forLanguageTag("en-u-ca-iso8601")));
+                      + String.format(tr, "%s %x", "i", 255) + " " + Chronology.ofLocale(Locale.forLanguageTag("en-u-ca-iso8601")) + " "
+                      + Chronology.ofLocale(fr).getDisplayName(TextStyle.FULL, Locale.forLanguageTag("ja")));
               try {
                   Chronology.ofLocale(Locale.forLanguageTag("en-u-ca-xyz"));
               } catch (java.time.DateTimeException e) {
@@ -31151,7 +31247,7 @@ standalone:
       fr m [at index 3] -1
       -1,234,567 3.14 TITLE Sep Thu PM Sep Thu CE PM 2026-36-4 WeekFields[MONDAY,4] DecimalStyle[0+-.] title Year 2026 Sep 3 May y-MM-dd 1234 1,234
       pt-PT=74 ar-EG=61 dv-MV=51 en-u-fw-sat=61 en-US-u-rg-gbzzzz=14 en-GB-u-fw-sun=74 ja-JP=71 de-DE=14 en-GB=14 und=71 en-001=11 en-u-rg-gbxxxx=71 fr=71
-      s|ff|true|c|68|% 2026-09-03 09:05 TITLE DayOfMonth 2026-09-03 tıtlei TİTLEI ii 10 i ff ISO
+      s|ff|true|c|68|% 2026-09-03 09:05 TITLE DayOfMonth 2026-09-03 tıtlei TİTLEI ii 10 i ff ISO ISO
       Unknown calendar system: xyz
       fr_FR [fr_FR, fr, ] b_fr_FR en_US
       sr_RS_#Latn [sr_RS_#Latn, sr__#Latn, sr_RS, sr, ] b_sr_Latn_RS en_US

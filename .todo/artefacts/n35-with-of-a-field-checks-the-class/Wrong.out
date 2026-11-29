@@ -1,0 +1,3 @@
+java.lang.ClassCastException: class java.time.LocalDate cannot be cast to class java.time.LocalDateTime (java.time.LocalDate and java.time.LocalDateTime are in module java.base of loader 'bootstrap')
+java.lang.ClassCastException: class java.time.LocalDate cannot be cast to class java.time.ZonedDateTime (java.time.LocalDate and java.time.ZonedDateTime are in module java.base of loader 'bootstrap')
+java.lang.ClassCastException: class java.time.LocalDate cannot be cast to class java.time.LocalDateTime (java.time.LocalDate and java.time.LocalDateTime are in module java.base of loader 'bootstrap')

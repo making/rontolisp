@@ -759,6 +759,7 @@ class JavaLoweringTest {
 		}
 		assertThat(lower(patterned.formatted("args[0]", ".query(TemporalQueries.chronology())"), "L15.java"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.temporal.WeekFields.of(java.time.DayOfWeek,int)| "))
+			.noneMatch(form -> form.startsWith("(DEFUN |java.time.temporal.WeekFields.own("))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Parsed.resolveOthers()| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Parsed.query(")
 					&& form.contains("java.time.chrono.IsoChronology.INSTANCE"))
@@ -884,7 +885,18 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.DateTimeFormatter.calendared(")
 					&& form.contains("zonedDateTime"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.chrono.ChronoZonedDateTimeImpl.ofInstant("))
-			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Parsed.dates()| "));
+			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Parsed.dates()| "))
+			.noneMatch(form -> form.startsWith("(DEFUN |java.time.format.DateTimeFormatter.reading(")
+					&& form.contains("IsoChronology"));
+		// Its weeks are counted over its own years, and a text naming a calendar is told
+		// from one naming none, only where it makes the part that reads one.
+		assertThat(lower(calendared
+			.formatted("", " + written.parse(\"2026 1\") + LocalDate.MIN.get(WeekFields.ISO.weekBasedYear())"
+					+ " + new java.time.format.DateTimeFormatterBuilder().appendChronologyId().toFormatter().parse(\"ISO\")"),
+				"L18.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |java.time.temporal.WeekFields.own("))
+			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.DateTimeFormatter.reading(")
+					&& form.contains("IsoChronology"));
 		assertThat(lower(templated.formatted("args[0]"), "L17.java"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.temporal.WeekFields.of(java.time.DayOfWeek,int)| "))
 			.anyMatch(form -> form.contains("IsoFields.QUARTER_OF_YEAR"))

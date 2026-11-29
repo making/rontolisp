@@ -1,0 +1,15 @@
+Thin
+Thin
+Thin
+Thin
+{},ISO
+java.time.format.DateTimeParseException: Text 'ISO' could not be parsed: Unable to obtain LocalDate from TemporalAccessor: {},ISO of type java.time.format.Parsed
+ISO
+{},ISO resolved to 2026-03-07
+2026-03-07
+java.time.format.DateTimeParseException: Text 'ISO 2026-13-07' could not be parsed: Invalid value for MonthOfYear (valid values 1 - 12): 13
+{Year=2026},ISO {Year=2026},ISO
+ja ISO ISO ISO
+fr ISO ISO ISO
+de ISO ISO ISO
+ja_JP ISO ISO ISO

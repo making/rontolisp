@@ -439,6 +439,8 @@ own" is a number of our own, not a JDK's.
   CLDR's.
 - **k78 a calendar of the program's own**: which members are
   defaults was read by reflection off a running JDK.
+- **k92 the weeks of a calendar of the program's own, its id and name**: what a JDK asks of
+  the calendar was read off a calendar noting each call (`Trace.java`).
 - **k37 `java.util.Date` and `java.sql`'s dates**: the calendar is our own day count per
   calendar (`rontolisp.internal.Dates`). `Timestamp`'s split of an instant is floor
   division, checked against the grid.

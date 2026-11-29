@@ -392,7 +392,9 @@ JDK がオフセットとして書く名前（`GMT-05:00`）は、JDK が動い�
 ビルドのあとに来るゾーンのオフセットの変更は、あとのビルドで名前に届きます。
 これらのロケールの `DecimalStyle` はどれも標準のもので、`DecimalStyle.getAvailableLocales()`
 はこの 5 つを返します。フォーマッターの文字列表現では、
-`parseDefaulting` は `Default(field,value)` と表示されます。JDK はオブジェクトの識別子を表示します。
+`parseDefaulting` は `Default(field,value)`、`appendChronologyId` は `ChronologyId`、
+`appendChronologyText` は `ChronologyText(style)` と表示されます。JDK はオブジェクトの識別子を
+表示します。
 `ChronoField` でないフィールド（週、四半期、ユリウス日、プログラムが書いたもの）は
 読んだ順に解決します。JDK の順序は実行のたびに変わります。違いが現れるのは、文字列が曜日を
 2 度（名前とロケールの週の中の番号で）与える場合と、そうしたフィールドが 2 つの日付または
@@ -405,8 +407,9 @@ JDK がオフセットとして書く名前（`GMT-05:00`）は、JDK が動い�
 `getAvailableChronologies()` は ISO だけを返します。`Duration.dividedBy` は、名前を示して
 拒否されます。プログラム独自の暦は `AbstractChronology` を継承でき、日付、日時、ゾーン付き
 日時、期間を JDK と同じく持ちます。`withChronology` で指定したフォーマッターは、その暦で読み書き
-します。ただし、`WeekFields` の週基準年とユリウス日は ISO の年で読み書きします。
-`appendChronologyId` と `appendChronologyText` は名前を示して拒否します。JDK が語を持つほかの
+します。週とユリウス日もその暦で数えます。`appendChronologyId` と `appendChronologyText` は
+暦の ID を書きます。JDK も ISO の暦とプログラム独自の暦についてはどのロケールでも ID を書きます。
+読むのは ISO の暦だけです。JDK は持っているどの暦も読みます。JDK が語を持つほかの
 5 つの暦の型（`buddhist`、`japanese`、`roc`、`islamic-umalqura` とその仲間）の暦は、紀元を数で
 読み書きします。瞬間とゾーンを日付や時刻と一緒に与える文字列は瞬間の日付と時刻として読みます。
 JDK はそれと異なる日付や時刻を拒否します。

@@ -405,7 +405,8 @@ runs; here it is the one the tz database rontolisp was built with gives, as the 
 change of a zone's offsets that comes after the build reaches the names with a later build.
 The `DecimalStyle` of each of these locales is the standard one, and
 `DecimalStyle.getAvailableLocales()` holds the five. In the text
-of a formatter, `parseDefaulting` shows as `Default(field,value)`, where a JDK shows the
+of a formatter, `parseDefaulting` shows as `Default(field,value)`, `appendChronologyId` as
+`ChronologyId` and `appendChronologyText` as `ChronologyText(style)`, where a JDK shows the
 identity of an object. The fields that are no `ChronoField` -- of weeks, quarters, Julian days or
 the program's own -- are resolved in the order they were read, where a JDK's order changes
 from run to run: it shows only where a text gives a day of the week twice (by its name and
@@ -419,8 +420,9 @@ year or a month, where a JDK asks it.
 `getAvailableChronologies()` holds ISO's alone; `Duration.dividedBy` is refused by name. A
 calendar of the program's own extends `AbstractChronology` and has its dates, date-times,
 zoned date-times and periods as a JDK's does, and a formatter of `withChronology` writes and
-reads in it. But the week-based years of `WeekFields` and the Julian days are read and set in
-ISO's years, `appendChronologyId` and `appendChronologyText` are refused by name, and a
+reads in it, its weeks and Julian days included. `appendChronologyId` and
+`appendChronologyText` write a calendar's id, as a JDK writes those of ISO's and of a
+program's own in every locale, and read ISO's alone, where a JDK reads each calendar it has. A
 calendar whose type is one of the five others a JDK has words for (`buddhist`, `japanese`,
 `roc`, `islamic-umalqura` and its kin) writes and reads its eras as numbers. A text giving an
 instant and a zone beside a date or a time is read as the instant's date and time, where a JDK

@@ -4179,14 +4179,49 @@ and the sizes were measured.
   static list of the date's fields (1.7 KB in every program with a formatter), a loop over
   `ChronoField.values()` (3 KB of constants), the zoned date-time and the refusals' class
   objects in every program writing in its own calendar (30 KB).
-- Not there: the weeks, the Julian days, `appendChronologyId` / `appendChronologyText` and the
-  other types' words (`.todo/k92`). The README's other differences: helpful null messages,
+- Not there: the other types' words (`.todo/k92`). Other differences: helpful null messages,
   identity hashes, a map's order.
 - Pins: java-spec `a-formatters-decimal-style-a-reading-from-a-position-the-fields-it-resolves-and-a-calendars-map`
   (`calendarsOwn`, with ISO's half days past the end);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`, `L18`: the
   calendar's writing and reading where a program makes one, its zoned date-time where it can
   give a zone).
+
+## java.time: the weeks of a calendar of the program's own (2026-11-30, k92)
+
+**Invariant: `WeekFields`' fields read, set and resolve over the calendar's own dates, the
+Julian days resolve to its dates, and `appendChronologyId` / `appendChronologyText` write
+and read as a JDK 25 answers; a program pays only where it makes a `Chronology` that is not
+ISO's (`IsoFields.ownCalendars()`, asked by `WeekFields.own`) or the part that reads a
+calendar (`Parsed.calendarsRead()`, `Step.CalendarName`).** Provenance:
+[java-frontend-provenance.md](java-frontend-provenance.md). Probes:
+`.todo/artefacts/k92-weeks-julian-days-chronology-id/` (README: what each shows).
+
+- **Read off the probes** (a calendar of 13 months, years from ISO's March, a leap year in
+  three; java-spec's `Shifted`, whose dates leave `range` to the interface): a year's length is
+  the date's `range(DAY_OF_YEAR)`; a day before week 1 is a week after the day a week before the
+  year's last (no length of the year before is read: `Shifted`'s default range would make it
+  366); the next year's weeks are those of a day half a year on. A week-based year set, or read
+  with a week and a day, is `date(y, 1, 1)` plus days, a week past the year's last its last;
+  that week is checked against **ISO's** year's weeks (`2120/53/7` in `Shifted` refused, though
+  its 2120 has 53). Leniently the week is added in weeks. A year's or a month's week checks the
+  month against ISO's twelve. `with` of a week-based year answers the calendar's date whatever
+  the value (a date-time refuses it: `ClassCastException`, as ISO's `LocalDateTime` does in a
+  JDK -- the library's ISO `with` checks no class a field answers: `.todo/n35`). Strictly the date's year is
+  read checked (`-1000000000` refused).
+- **A calendar's id and name**: every name is the id (`ISO` in each of a JDK's 1,158 locales, a
+  program's own its id whatever `getDisplayName` it declares); no calendar refused as `Unable
+  to extract Chronology from temporal 12:00`, an override written for any value. Read, `ISO` is
+  the calendar the rest of the text is read and resolved in, undone with a failed optional
+  part. `Reading.chronology` holds it, or the formatter's other one (an ISO override kept as
+  none there, so an unresolved reading shows `ISO` only where read).
+- **Who pays** (wasm, measured): programs of ISO's weeks, a date read by a pattern and
+  `ISO_ZONED_DATE_TIME` the same bytes. Rejected, measured: a field of its own in `Reading`
+  (93 B in every program copying one). A calendar of the program's own reading no calendar
+  +35 B (an instant made only where a time was read: a date past ISO's range is no instant).
+- Pins: java-spec `a-formatters-decimal-style-a-reading-from-a-position-the-fields-it-resolves-and-a-calendars-map`
+  (`weeksOwn`), `a-locale-of-any-language` (a name in `ja`);
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L15`, `L18`).
 
 ## java.time: an instant read beside a date or a time, and the order of resolving (2026-11-30, k93)
 
