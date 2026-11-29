@@ -53,7 +53,7 @@ $ wasmtime run --invoke 'parse("42")' num.wasm
 42
 ```
 
-`rontolisp --scaffold-wit world.wit -o impl.clj` は world の名前空間を生成します。エクスポートごとに、中身を書くまで例外を投げる `defn` が出ます([実装のスケルトン生成](../../guides/wit-contracts.md#実装のスケルトン生成scaffold-wit))。
+`rontolisp --scaffold-wit world.wit -o impl.clj` は world の名前空間を生成します。エクスポートごとに、中身を書くまで例外を投げる `defn` が出ます([実装のスケルトン生成](../../guides/wit-contracts.md#scaffolding-an-implementation---scaffold-wit))。
 
 ## 動くターゲット
 
