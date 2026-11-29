@@ -271,7 +271,17 @@ class JavaSpecE2eTest {
 
 		SourceStandards standards(String leg) throws IOException {
 			SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(sourcePath(leg));
-			return this.tests == null ? standards : standards.withJavaTests(this.file, testFiles(leg));
+			return this.tests == null ? standards
+					: standards.withJavaTests(this.file, testFiles(leg)).withJavaOwnAssertj(ownAssertj());
+		}
+
+		/**
+		 * Whether the run of tests takes AssertJ from its dependencies, as
+		 * {@code rontolisp test --assertj-from-source-path} does: where they name it.
+		 */
+		boolean ownAssertj() {
+			return this.tests != null && this.dependencies != null
+					&& this.dependencies.stream().anyMatch(each -> each.startsWith("org.assertj:assertj-core:"));
 		}
 
 		/**
@@ -1198,7 +1208,8 @@ class JavaSpecE2eTest {
 		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
 			JvmSourceCompiler compiler = new JvmSourceCompiler(s.stem())
 				.baseDir(java.util.Objects.requireNonNull(file.getParent()).toString())
-				.javaSourcePath(s.sourcePath(s.stem() + "-JVM"));
+				.javaSourcePath(s.sourcePath(s.stem() + "-JVM"))
+				.javaOwnAssertj(s.ownAssertj());
 			compiled = (s.tests() == null ? compiler : compiler.javaTests(s.file(), s.testFiles(s.stem() + "-JVM")))
 				.compile(s.source(), file.toString());
 		}

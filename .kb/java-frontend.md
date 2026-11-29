@@ -1953,16 +1953,55 @@ JDK in the front end's semantics, the library and the host.
   `org.opentest4j.AssertionFailedError`, 8 `NoSuchMethodError` (`Thread.getStackTrace()` in the
   text of a group's check), 29 another text (a stack trace's frames, the opentest4j classes).
   **Decided**: the library's part answers `org.assertj` in a run of tests and a project's
-  AssertJ on the source path is not read for it (`JavaClasses.TEST_PACKAGES`): 14x the module
-  and 5x the compile for ten checks, and fewer messages AssertJ's own. The sources jar as a
-  project's choice: `.todo/m43`.
+  AssertJ on the source path is not read for it (`JavaClasses.isPlatform`): 14x the module
+  and 5x the compile for ten checks, and fewer messages AssertJ's own.
+- **A project's own AssertJ, as its choice: measured** (AssertJ 3.27.7, JUnit 6.0.3, JDK 25,
+  2026-11-29; pinned by the `tests:` case
+  `a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk`, four backends
+  against the oracle; probes: `.todo/artefacts/m43-project-assertj-from-its-sources-jar/`).
+  `rontolisp test --assertj-from-source-path` / the plugin's `assertjFromSourcePath`
+  (`SourceStandards.javaOwnAssertj`, `JavaFiles.ownAssertj`): `JavaClasses.isPlatform` leaves
+  `org.assertj.core.` AND `org.opentest4j.` to the source path and the library's resources of
+  both are not read -- opentest4j too, since AssertJ reflects on its classes and a class of
+  the library's part keeps no members for reflection (`declaredMethods` answers none of a
+  library-origin class). Not "AssertJ on the source path": the plugin puts every test
+  dependency's sources jar there. A case naming `org.assertj:assertj-core` in
+  `dependencies:` runs so (`Standalone.ownAssertj`).
+  - **What decides a failure's class, asked of AssertJ under a JDK** (`probes/jdk/`: a
+    loader printing what `Class.forName` asks, AssertJ's public `ConstructorInvoker` and
+    `AssertionErrorCreator` given a logging invoker and a watched `MultipleFailuresError`):
+    AssertJ finds `org.opentest4j.AssertionFailedError`, `org.opentest4j.MultipleFailuresError`
+    and its own `AssertJMultipleFailuresError` by name, makes them by reflection and calls
+    `getFailures` by reflection; a group's line under each failure comes from the failure's
+    `getStackTrace()`, made again through `AssertionError(String, Throwable)` by reflection
+    (also `org.junit.ComparisonFailure`, absent here as on JUnit 5's class path). So where
+    the program's AssertJ is its own the front end declares those three classes' public
+    constructors and methods and that constructor as reachability metadata
+    (`JavaClasses.ASSERTJ_BY_NAME`), and in a run `getStackTrace()` answers the mark's frame.
+    Before, every failure was `java.lang.AssertionError` and a group
+    `MultipleAssertionsError` (AssertJ's words without opentest4j); after, the oracle's
+    class and text for every check the case holds, five legs byte-identical.
+  - **Sizes and times** (`sizes.txt`; ten passing checks, cold CLI): part / own: wasm
+    328,813 / 3,038,294 B (9.2x), component 331,263 / 3,045,664, class 495,345 /
+    3,108,216; compile 7.9 / 43.0 s (wasm), 6.8 / 39.2 (class); the interpreter 3.2 / 26.3
+    s. IR 264,751 / 2,780,497 B, of it `%class-generic` 453,792 and `%class-members` 296,618
+    (`.todo/n30`). `examples/java/shop`, `UrlCodecTest`, `SqlTest` byte-identical.
+  - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
+    `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
+    assertions: `SoftProxies` (Byte Buddy) is refused at compile time (`incompatible types:
+    inferred type does not conform to upper bound(s)`), and Byte Buddy could not make a class
+    where the program runs anyway; a `Date` written reaches `java.text.DateFormat`
+    (`.todo/k87`). `JavaTests`' code for the soft extension and `JavaLowering.softCheck` are
+    written for the library's part (the extension with the program's own AssertJ: not
+    measured).
 - **Where the API is.** JUnit Jupiter (l93; the user's decision on the licences:
   [java-frontend-provenance.md](java-frontend-provenance.md), "A test API under its own
   names") is read from the source path as any library ("A library from the source path"):
   `--java-source-dep org.junit.jupiter:junit-jupiter-params:V` brings `junit-jupiter-params`,
   `-api`, `junit-platform-commons`, `apiguardian-api`, `opentest4j`, `jspecify`, of which a
   run reads the first four. AssertJ and opentest4j are the library's, found before any
-  source path as a JDK's packages are (`JavaClasses.TEST_PACKAGES`): a class of them it
+  source path as a JDK's packages are (`JavaClasses.isPlatform`; the source path's under
+  `--assertj-from-source-path`, below): a class of them it
   lacks is refused by name, and JUnit's own code throws the library's
   `AssertionFailedError`. A JUnit Jupiter class whose artifact no root has is `the class
   org.junit.jupiter.api.Test is not on the source path: JUnit Jupiter is a dependency of the
@@ -1974,7 +2013,7 @@ JDK in the front end's semantics, the library and the host.
   JUnit, the corpus case also with 5.10.5, 5.11.4, 5.14.4, 6.1.3 (interpreter; 5.8.2 has
   two messages of its own). Called alone, of 6.0.3's 312 public static methods of
   `Assertions`, `Assumptions`, `Arguments`, `Named`, `assertTimeoutPreemptively`
-  (`Thread.getStackTrace()`) refuses; the `assume*` and `abort` throw the library's
+  (`Thread.getStackTrace()`, measured before the library had it) refused; the `assume*` and `abort` throw the library's
   `TestAbortedException`, a skip ("Skips, `@TempDir`" below). Against l81's part: the corpus case +17% on
   wasm, +24% as a class, a suite calling no assertion of JUnit's the same bytes, the jar 21
   files (26,468 B of source) lighter.
@@ -6134,7 +6173,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **Measured** (2026-11-17/18): a handler holding its condition makes every signal site build
   one (`.kb/error-handling.md`, "The routing gate"): `Fib` 41,656 B of wasm with it, 2,868
   without; a `try` in a loop 183,852 B against 64,019.
-- **`getStackTrace()` answers an empty array, after `setStackTrace` too** (`deviations.md`).
+- **`getStackTrace()` answers an empty array, after `setStackTrace` too** (`deviations.md`),
+  `Thread.getStackTrace()` too (what the specification allows a machine with no trace of the
+  thread). In a run of tests a throwable's answers its mark's frame (`Where.frames`, through
+  the native `Throwable.frames0`, which outside a run is `null`: a program that is no run is
+  byte-identical).
   Rejected (j98): keeping what a program set, 275 B of wasm in every program that throws, for a
   set-then-get no program here writes. `AssertionError`, `ArrayStoreException`,
   `StackOverflowError`, `OutOfMemoryError`, `SecurityException`, `FileNotFoundException`,

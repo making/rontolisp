@@ -261,10 +261,20 @@ public final class JvmSourceCompiler {
 		return this;
 	}
 
+	/**
+	 * @param own whether a Java program's AssertJ is its own, read from the source path
+	 * as any library ({@code rontolisp test --assertj-from-source-path})
+	 */
+	public JvmSourceCompiler javaOwnAssertj(boolean own) {
+		this.standards = this.standards.withJavaOwnAssertj(own);
+		return this;
+	}
+
 	/** Standards parsed again, with what the Java settings said before. */
 	private SourceStandards kept(SourceStandards parsed) {
 		SourceStandards kept = parsed.withJavaSourcePath(this.standards.javaSourcePath())
-			.withJavaMetadataRepository(this.standards.javaMetadataRepository(), this.standards.javaDependencies());
+			.withJavaMetadataRepository(this.standards.javaMetadataRepository(), this.standards.javaDependencies())
+			.withJavaOwnAssertj(this.standards.javaOwnAssertj());
 		String tests = this.standards.javaTests();
 		return tests == null ? kept : kept.withJavaTests(tests, this.standards.javaTestFiles());
 	}

@@ -1,0 +1,5 @@
+[null] Multiple Failures (1 failure)\n	java.lang.AssertionError: x | 1 true
+[] Multiple Failures (1 failure)\n	java.lang.AssertionError: x | 1 true
+[  ] Multiple Failures (1 failure)\n	java.lang.AssertionError: x | 1 true
+[h] h (1 failure)\n	java.lang.AssertionError: x | 1 true
+h

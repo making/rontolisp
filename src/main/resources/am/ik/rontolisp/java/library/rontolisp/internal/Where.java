@@ -39,6 +39,20 @@ public final class Where {
         return mark == 0 ? "" : "\n\tat " + frame(mark >>> 16) + ':' + (mark & 0xFFFF) + ')';
     }
 
+    // The frames Throwable.getStackTrace() answers in a run: the one of its mark, none
+    // where it has no mark.
+    public static StackTraceElement[] frames(Throwable thrown) {
+        int mark = at(thrown);
+        if (mark == 0) {
+            return new StackTraceElement[0];
+        }
+        String frame = frame(mark >>> 16);
+        int open = frame.indexOf('(');
+        int dot = frame.lastIndexOf('.', open);
+        return new StackTraceElement[] { new StackTraceElement(frame.substring(0, dot),
+                frame.substring(dot + 1, open), frame.substring(open + 1), mark & 0xFFFF) };
+    }
+
     // The line AssertJ ends a failure's message with, "at Class.method(Class.java:12)" --
     // the class by its binary name in its package and the file named after it, as
     // measured --, or null where none is written: a failure with no message, with no

@@ -87,7 +87,25 @@ error: src/test/java/shop/CartTest.java:12:5: the class org.junit.jupiter.api.Te
 ```
 
 AssertJ is not read from the source path, even where its sources jar is there (as a Maven
-project's test dependencies put it): the subset has a part of it of its own, under its names.
+project's test dependencies put it): the subset has a part of it of its own, under its names
+([What there is of AssertJ](#what-there-is-of-assertj)).
+
+`--assertj-from-source-path` reads the project's own AssertJ from the source path instead,
+as JUnit Jupiter is read, and opentest4j with it: every check is AssertJ's, and so is every
+message and the class each failure throws. A run is then several times larger and slower
+to compile (ten checks: a `.wasm` of 3.0 MB against 0.33 MB, a compile of 43 s against 8 s):
+
+```bash
+rontolisp test --assertj-from-source-path --java-source-path src/main/java \
+  --java-source-dep org.junit.jupiter:junit-jupiter-params:6.0.3 \
+  --java-source-dep org.assertj:assertj-core:3.27.7 src/test/java/shop/CartTest.java
+```
+
+What differs from AssertJ on a JDK there: a throwable's `getStackTrace()` answers one
+frame, the test's own where it was made, so the trace a message prints (that of the
+exception `hasMessage` checks) has no frame; soft assertions, which AssertJ makes with Byte
+Buddy proxies where they run, are refused where the file is compiled; a check that writes a
+`Date` throws `NoClassDefFoundError` (`java.text.DateFormat`).
 
 The status is **0** when every test passed, **1** when one failed, when what is compiled
 is refused or when no test ran, and **2** for a wrong command line. A test that throws an

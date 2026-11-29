@@ -175,6 +175,12 @@ public class Thread implements Runnable {
         return currentThread().getName();
     }
 
+    // no frames are known of a thread: the zero-length array the specification allows a
+    // machine that has no stack trace information concerning the thread
+    public StackTraceElement[] getStackTrace() {
+        return new StackTraceElement[0];
+    }
+
     public static Thread startVirtualThread(Runnable task) {
         return ofVirtual().start(task);
     }

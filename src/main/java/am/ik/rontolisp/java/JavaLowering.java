@@ -10448,7 +10448,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.changed();
 		}
 		for (Map.Entry<String, JavaReachabilityMetadata.Declared> entry : entries.entrySet()) {
-			JavaClass type = found || JavaClasses.isPlatform(entry.getKey())
+			JavaClass type = found || this.classes.isPlatform(entry.getKey())
 					? this.classes.metadataClass(entry.getKey()) : null;
 			if (type == null || type.absent != null) {
 				continue;

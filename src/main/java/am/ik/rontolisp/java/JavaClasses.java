@@ -76,18 +76,37 @@ final class JavaClasses {
 	 * Whether a qualified name is one of a JDK's packages: a class of it that the library
 	 * does not have is refused by name, and no file of the program is looked for.
 	 */
-	static boolean isPlatform(String name) {
+	boolean isPlatform(String name) {
 		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith(SERVER_PACKAGE + ".")
-				|| TEST_PACKAGES.stream().anyMatch(name::startsWith);
+				|| (testLibrary(name) && !this.files.ownAssertj());
 	}
 
 	/**
-	 * The packages of the test libraries the library has a part of, for a run of a file's
-	 * tests: as with a JDK's, a class of them the library lacks is refused by name and
-	 * looked for on no source path. JUnit Jupiter is not one of them: it is the program's
-	 * own dependency, read from its source path ({@link #junitMissing}).
+	 * Whether a qualified name is of the test libraries the library has a part of, for a
+	 * run of a file's tests: as with a JDK's, a class of them the library lacks is
+	 * refused by name and looked for on no source path -- unless the program's AssertJ is
+	 * its own ({@link JavaFiles#ownAssertj}), when both are read from the source path,
+	 * opentest4j as the class path of a run on a JDK has it. JUnit Jupiter is not one of
+	 * them: it is the program's own dependency, read from its source path
+	 * ({@link #junitMissing}).
 	 */
-	private static final List<String> TEST_PACKAGES = List.of("org.assertj.core.", "org.opentest4j.");
+	private static boolean testLibrary(String name) {
+		return name.startsWith(ASSERTJ) || name.startsWith(OPENTEST4J);
+	}
+
+	private static final String ASSERTJ = "org.assertj.core.";
+
+	private static final String OPENTEST4J = "org.opentest4j.";
+
+	/**
+	 * The classes a program's own AssertJ finds by name and makes and calls by
+	 * reflection, where opentest4j is on the class path as in every run of tests: what
+	 * AssertJ 3.27 asks {@code Class.forName} for under a JDK (measured:
+	 * {@code .kb/java-frontend.md}, "Tests of a program"), their public constructors and
+	 * methods declared as a library's reachability metadata would.
+	 */
+	private static final List<String> ASSERTJ_BY_NAME = List.of(OPENTEST4J + "AssertionFailedError",
+			OPENTEST4J + "MultipleFailuresError", ASSERTJ + "error.AssertJMultipleFailuresError");
 
 	private static final String JUNIT_JUPITER = "org.junit.jupiter.";
 
@@ -2328,7 +2347,8 @@ final class JavaClasses {
 		}
 		String path = JavaParser.LIBRARY + name.replace('.', '/') + ".java";
 		String text;
-		try (InputStream in = JavaClasses.class.getResourceAsStream(path)) {
+		try (InputStream in = testLibrary(name) && this.files.ownAssertj() ? null
+				: JavaClasses.class.getResourceAsStream(path)) {
 			if (in == null) {
 				JavaClass found = programClass(name);
 				if (found == null) {
@@ -3440,6 +3460,17 @@ final class JavaClasses {
 			int root = i;
 			metadataFiles(path -> this.files.libraryListing(root, path), path -> this.files.libraryResource(root, path),
 					path -> this.files.libraryPath(root, path), entries);
+		}
+		if (this.files.ownAssertj()) {
+			for (String name : ASSERTJ_BY_NAME) {
+				entries.add(new JavaReachabilityMetadata.Entry(name, null,
+						JavaReachabilityMetadata.PUBLIC_CONSTRUCTORS | JavaReachabilityMetadata.PUBLIC_METHODS,
+						List.of(), List.of()));
+			}
+			// and the copy of a failure it ends with the line of the frame it was made at
+			entries.add(new JavaReachabilityMetadata.Entry("java.lang.AssertionError", null, 0, List
+				.of(JavaReachabilityMetadata.member("<init>", List.of("java.lang.String", "java.lang.Throwable"))),
+					List.of()));
 		}
 		for (String coordinate : this.files.dependencies()) {
 			String[] parts = coordinate.split(":");

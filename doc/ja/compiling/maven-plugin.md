@@ -459,6 +459,7 @@ $ mvn test
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `systemPath` | | | `--system-path`: Lisp のテストのシステムを探す追加のディレクトリ |
 | `dists` | | | `--dist`: `ql:quickload` がダウンロードしてよい dist |
+| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: Java のテストの AssertJ を、サブセットの一部ではなくプロジェクトの依存の sources jar から読む（[Java のプログラムをテストする](../java/testing.md)） |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 | `skipTests` | `skipTests` | `false` | surefire と同じくゴールを飛ばす |
 | `mavenTestSkip` | `maven.test.skip` | `false` | ゴールを飛ばす |

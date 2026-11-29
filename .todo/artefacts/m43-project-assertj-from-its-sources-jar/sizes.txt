@@ -1,0 +1,26 @@
+part wasm 328813 7.904275778s
+part class 495345 6.802556986s
+part component 331263 8.269397520s
+part interpreter 3.228157986s Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+own wasm 3038294 43.049541502s
+own class 3108216 39.182056141s
+own component 3045664 41.578993021s
+own interpreter 26.313129031s Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+own.ir forms 5013 bytes 2780497 generic 0 members 296618 assertj-named 699991 bytebuddy-named 7242
+part.ir forms 760 bytes 264751 generic 0 members 0 assertj-named 40093 bytebuddy-named 0
+largest forms of own.ir (name, bytes):
+  DEFUN |%class-generic| 453792
+  DEFUN |%class-members| 296618
+  DEFUN |org.assertj.core.presentation.StandardRepresentation.toStringOf(Object)| 56451
+  DEFUN |%jdk-methods| 40091
+  DEFUN |%class-constructor| 36241
+  DEFUN |org.assertj.core.internal.StandardComparisonStrategy.areEqual(Object,Object)| 27736
+  DEFUN |Object%class-of| 20147
+  DEFUN |%jdk-methods%2| 19311
+  DEFUN |%class-name| 18551
+  DEFUN |org.assertj.core.util.introspection.FieldSupport.readSimpleField(String,Class,Objec 15494
+  DEFUN |%simple-name| 14141
+  DEFUN |%class-modifiers| 12935
+     of combos." (LET ((|__cond| RONTOLISP 11646
+  DEFUN |%jdk-fields| 10211
+  DEFUN |java.util.Conversions.Moment.print(StringBuilder,char)| 9277

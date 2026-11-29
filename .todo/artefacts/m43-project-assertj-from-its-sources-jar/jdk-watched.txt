@@ -1,0 +1,6 @@
+asked org.opentest4j.MultipleFailuresError
+called getFailures
+called getFailures
+asked org.assertj.core.error.AssertJMultipleFailuresError
+answered org.assertj.core.error.AssertJMultipleFailuresError
+group org.assertj.core.error.AssertJMultipleFailuresError

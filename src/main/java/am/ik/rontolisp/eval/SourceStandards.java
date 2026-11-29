@@ -48,18 +48,21 @@ import am.ik.rontolisp.starlark.StarlarkStandard;
  * ({@code --java-metadata-repository}), or {@code null} for none
  * @param javaDependencies the Maven coordinates ({@code group:artifact:version}) of the
  * libraries on the source path the repository is asked for; none when it is not
+ * @param javaOwnAssertj whether a Java program's AssertJ is its own, read from the source
+ * path as any library ({@code rontolisp test --assertj-from-source-path}), rather than
+ * the library's part of it
  */
 public record SourceStandards(SchemeStandard scheme, @Nullable String clojureConfigDir, List<String> clojureAliases,
 		@Nullable ClojureRepositories clojureRepositories, StarlarkStandard starlark, List<String> javaSourcePath,
 		@Nullable String javaSourceTree, @Nullable String javaTests, List<String> javaTestFiles,
-		@Nullable String javaMetadataRepository, List<String> javaDependencies) {
+		@Nullable String javaMetadataRepository, List<String> javaDependencies, boolean javaOwnAssertj) {
 
 	/**
 	 * Every language's default: {@code --scheme-standard rontolisp},
 	 * {@code --starlark-standard rontolisp}, no user config.
 	 */
 	public static final SourceStandards DEFAULT = new SourceStandards(SchemeStandard.RONTOLISP, null, List.of(), null,
-			StarlarkStandard.RONTOLISP, List.of(), null, null, List.of(), null, List.of());
+			StarlarkStandard.RONTOLISP, List.of(), null, null, List.of(), null, List.of(), false);
 
 	/**
 	 * The standards.
@@ -77,6 +80,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	 * {@code null}
 	 * @param javaDependencies the coordinates of the libraries the repository is asked
 	 * for
+	 * @param javaOwnAssertj whether a Java program's AssertJ is read from the source path
 	 */
 	public SourceStandards {
 		clojureAliases = List.copyOf(clojureAliases);
@@ -106,7 +110,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public static SourceStandards parse(@Nullable String scheme, @Nullable String starlark) {
 		return new SourceStandards(scheme == null ? SchemeStandard.RONTOLISP : SchemeStandard.parse(scheme), null,
 				List.of(), null, starlark == null ? StarlarkStandard.RONTOLISP : StarlarkStandard.parse(starlark),
-				List.of(), null, null, List.of(), null, List.of());
+				List.of(), null, null, List.of(), null, List.of(), false);
 	}
 
 	/**
@@ -117,7 +121,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureConfigDir(@Nullable String dir) {
 		return new SourceStandards(this.scheme, dir, this.clojureAliases, this.clojureRepositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj);
 	}
 
 	/**
@@ -128,7 +132,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureAliases(List<String> aliases) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, aliases, this.clojureRepositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj);
 	}
 
 	/**
@@ -140,7 +144,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureRepositories(@Nullable ClojureRepositories repositories) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, repositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj);
 	}
 
 	/**
@@ -152,7 +156,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaSourcePath(List<String> roots) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, roots, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj);
 	}
 
 	/**
@@ -163,7 +167,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaSourceTree(String tree) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, tree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj);
 	}
 
 	/**
@@ -185,7 +189,19 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaTests(String target, List<String> files) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, target, files, this.javaMetadataRepository,
-				this.javaDependencies);
+				this.javaDependencies, this.javaOwnAssertj);
+	}
+
+	/**
+	 * These standards with a Java program's AssertJ read from the source path as any
+	 * library, or answered by the library's part of it.
+	 * @param own whether it is read from the source path
+	 * @return the standards
+	 */
+	public SourceStandards withJavaOwnAssertj(boolean own) {
+		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
+				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
+				this.javaMetadataRepository, this.javaDependencies, own);
 	}
 
 	/**
@@ -200,7 +216,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaMetadataRepository(@Nullable String repository, List<String> dependencies) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles, repository,
-				repository == null ? List.of() : dependencies);
+				repository == null ? List.of() : dependencies, this.javaOwnAssertj);
 	}
 
 	/**

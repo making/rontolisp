@@ -1,0 +1,5 @@
+      1 load org.assertj.core.error.AssertJMultipleFailuresError
+      1 load org.junit.ComparisonFailure
+      1 load org.opentest4j.AssertionFailedError
+      1 load org.opentest4j.AssertionFailedError$1
+      1 load org.opentest4j.MultipleFailuresError

@@ -39,6 +39,7 @@ the command line itself was wrong.
 | `--system-path DIRS` | Directories searched for `NAME.asd` (like `PATH`) |
 | `--dist DISTS` | Dists `ql:quickload` may download from beside quicklisp, e.g. `ultralisp` (see the [Systems guide](asdf-systems.md#adding-a-dist-ultralisp)) |
 | `-o FILE` | Compile the run instead of performing it (see below) |
+| `--assertj-from-source-path` | A Java run's AssertJ is the project's own, read from the source path ([Testing a Java program](../java/testing.md)) |
 
 A `.java` target is the tests of a Java file, run against JUnit Jupiter compiled from its
 sources and a part of AssertJ: [Testing a Java program](../java/testing.md).

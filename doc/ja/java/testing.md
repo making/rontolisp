@@ -90,7 +90,25 @@ error: src/test/java/shop/CartTest.java:12:5: the class org.junit.jupiter.api.Te
 ```
 
 AssertJ は、ソース jar がソースパスにあっても（Maven プロジェクトではテスト依存がそこに
-置かれます）ソースパスからは読みません。サブセットがその一部を、同じ名前で自前で持っています。
+置かれます）ソースパスからは読みません。サブセットがその一部を、同じ名前で自前で持っています
+（[AssertJ のうちあるもの](#what-there-is-of-assertj)）。
+
+`--assertj-from-source-path` を付けると、代わりにプロジェクト自身の AssertJ を JUnit Jupiter と
+同じくソースパスから読み、opentest4j も一緒に読みます。検査はすべて AssertJ のもので、文言も、
+失敗が投げるクラスも AssertJ のものです。その分、実行は数倍大きく、コンパイルも数倍遅くなります
+（10 個の検査で、`.wasm` は 0.33 MB に対して 3.0 MB、コンパイルは 8 秒に対して 43 秒）。
+
+```bash
+rontolisp test --assertj-from-source-path --java-source-path src/main/java \
+  --java-source-dep org.junit.jupiter:junit-jupiter-params:6.0.3 \
+  --java-source-dep org.assertj:assertj-core:3.27.7 src/test/java/shop/CartTest.java
+```
+
+このとき JDK 上の AssertJ と違う点: 例外の `getStackTrace()` はフレームを 1 つ、その例外を
+作ったテスト自身のフレームだけを返すので、メッセージに出るトレース (`hasMessage` が検査する
+例外のもの) にはフレームがありません。AssertJ が実行時に Byte Buddy のプロキシで作る
+ソフトアサーションは、ファイルのコンパイル時に拒否します。`Date` を書く検査は
+`NoClassDefFoundError` (`java.text.DateFormat`) を投げます。
 
 終了ステータスは、全テストが通れば **0**、1 つでも失敗したとき・コンパイルが拒否されたとき・
 テストが 1 つも実行されなかったときは **1**、コマンドラインが誤っていれば **2** です。

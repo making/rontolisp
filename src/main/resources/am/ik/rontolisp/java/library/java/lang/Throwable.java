@@ -95,10 +95,16 @@ public class Throwable implements Serializable {
     }
 
     // No frame is kept, and none a program sets: a slot for them would be in every
-    // program that throws (.kb/java-frontend.md, "Exceptions").
+    // program that throws (.kb/java-frontend.md, "Exceptions"). In a run of tests the
+    // one frame known is the run's own file's where the throwable was made, its mark
+    // (rontolisp.internal.Where); outside a run there is none.
     public StackTraceElement[] getStackTrace() {
-        return new StackTraceElement[0];
+        StackTraceElement[] frames = frames0(this);
+        return frames == null ? new StackTraceElement[0] : frames;
     }
+
+    // The frames a run of tests knows of a throwable; null outside a run.
+    private static native StackTraceElement[] frames0(Throwable thrown);
 
     public void setStackTrace(StackTraceElement[] stackTrace) {
         for (int i = 0; i < stackTrace.length; i++) {

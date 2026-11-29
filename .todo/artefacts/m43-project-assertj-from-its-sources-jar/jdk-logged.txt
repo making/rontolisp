@@ -1,0 +1,5 @@
+asked org.opentest4j.MultipleFailuresError [class java.lang.String, interface java.util.List] [null, [java.lang.AssertionError: x]]
+answered org.opentest4j.MultipleFailuresError
+asked org.assertj.core.error.AssertJMultipleFailuresError [class java.lang.String, interface java.util.List] [null, [java.lang.AssertionError: x]]
+answered org.assertj.core.error.AssertJMultipleFailuresError
+group org.assertj.core.error.AssertJMultipleFailuresError

@@ -515,7 +515,8 @@ final class CliOptionTable {
 				x86-64-v2, x86-64-v3, x86-64-v4 on x86_64"""),
 		testOnly(value("-r, --reporter", "S", List.of(), "rove reporter style: spec (default), dot or none")),
 		testOnly(flag("--color", List.of(), "Force the ANSI colors on")),
-		testOnly(flag("--disable-colors, --no-color", List.of(), "Force them off"))
+		testOnly(flag("--disable-colors, --no-color", List.of(), "Force them off")),
+		testOnly(flag("--assertj-from-source-path", List.of(), "A Java run's AssertJ is read from the source path"))
 	// @formatter:on
 	);
 

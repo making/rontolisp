@@ -451,6 +451,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `systemPath` | | | `--system-path`: more directories a Lisp test's systems are found in |
 | `dists` | | | `--dist`: the dists `ql:quickload` may download from |
+| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency instead of the subset's part of it ([Testing a Java program](../java/testing.md)) |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 | `skipTests` | `skipTests` | `false` | Skips the goal, as it skips surefire |
 | `mavenTestSkip` | `maven.test.skip` | `false` | Skips the goal |

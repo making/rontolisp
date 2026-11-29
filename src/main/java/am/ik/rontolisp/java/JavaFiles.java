@@ -269,6 +269,16 @@ public interface JavaFiles {
 	}
 
 	/**
+	 * Whether the program's AssertJ is its own: read from the source path as any library
+	 * ({@code rontolisp test --assertj-from-source-path}), where else the library's part
+	 * of it answers {@code org.assertj.core}.
+	 * @return {@code true} where the host was told so
+	 */
+	default boolean ownAssertj() {
+		return false;
+	}
+
+	/**
 	 * A path made absolute, so that the directories above a file can be compared with its
 	 * package; a host with no working directory keeps the spelling.
 	 * @param path a path

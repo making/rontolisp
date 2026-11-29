@@ -187,7 +187,8 @@ JDK は最初の読み出しで `java.lang.ExceptionInInitializerError` を表�
 を付けてコンパイルしたときに書きます。`printStackTrace()` は、この 1 行を除いた同じ行を、標準エラー出力か、
 渡された `PrintStream` または `PrintWriter` に書きます。
 例外はフレームを保持しません。`getStackTrace()` は、`setStackTrace` のあとも空の配列を
-返します。
+返し、スレッドのものも同じです。テストの実行（[Java のプログラムをテストする](testing.md)）
+では、その例外を作ったテスト自身のフレームを 1 つ返します。
 
 ```java
 public class Uncaught {

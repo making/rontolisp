@@ -2412,6 +2412,10 @@ final class JavaIntrinsics {
 						? call("setf", list(JavaLowering.THROWN_MARK, call.argument(0)), call.argument(1))
 						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
 		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
+		natives.put("java.lang.Throwable.frames0(Throwable)",
+				(lowering, call) -> lowering.testRun()
+						? lowering.library("rontolisp.internal.Where", "frames", List.of(call.argument(0)))
+						: call("progn", call.argument(0), JavaForms.NIL));
 		natives.put(where + "checkFrame(Object)", (lowering, call) -> call("car", call.argument(0)));
 		natives.put(where + "checkCalled(Object)", (lowering, call) -> call("cadr", call.argument(0)));
 		natives.put(where + "outerChecks(Object)", (lowering, call) -> call("cddr", call.argument(0)));

@@ -1,0 +1,8 @@
+int[] contains: java.lang.AssertionError | \nExpecting int[]:\n  [1]\nto contain:\n  [2]\nbut could not find the following int(s):\n  [2]\n
+int[] containsOnly: java.lang.AssertionError | \nExpecting int[]:\n  [1]\nto contain only:\n  [2]\nint(s) not found:\n  [2]\nand int(s) not expected:\n  [1]\n
+String[] contains: java.lang.AssertionError | \nExpecting String[]:\n  ["a"]\nto contain:\n  ["b"]\nbut could not find the following string(s):\n  ["b"]\n
+List contains: java.lang.AssertionError | \nExpecting List12:\n  [1]\nto contain:\n  [2]\nbut could not find the following element(s):\n  [2]\n
+Map containsKey: java.lang.AssertionError | \nExpecting actual:\n  {1=2}\nto contain key:\n  3
+String contains: java.lang.AssertionError | \nExpecting actual:\n  "abc"\nto contain:\n  "x" 
+char[] contains: java.lang.AssertionError | \nExpecting char[]:\n  ['a']\nto contain:\n  ['b']\nbut could not find the following char(s):\n  ['b']\n
+int[] doesNotContain: java.lang.AssertionError | \nExpecting\n  [1]\nnot to contain\n  [1]\nbut found\n  [1]\n

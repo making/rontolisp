@@ -39,6 +39,7 @@ rontolisp test my-app/tests        # an ASDF system designator
 | `--system-path DIRS` | `NAME.asd` を探すディレクトリ (`PATH` と同じ形式) |
 | `--dist DISTS` | quicklisp に加えて `ql:quickload` がダウンロードできる dist (例: `ultralisp`。[システムガイド](asdf-systems.md#adding-a-dist-ultralisp)を参照) |
 | `-o FILE` | 実行する代わりにコンパイルします (後述) |
+| `--assertj-from-source-path` | Java の実行の AssertJ を、ソースパスから読むプロジェクト自身のものにします（[Java のプログラムをテストする](../java/testing.md)） |
 
 `.java` のターゲットは Java ファイルのテストで、ソースからコンパイルした JUnit Jupiter と
 AssertJ の一部に対して実行します（[Java のプログラムをテストする](../java/testing.md)）。

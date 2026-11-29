@@ -1013,6 +1013,12 @@ class RontoLispCliStreamsTest {
 		String[] reporter = runReporting("test", "-r", "dot", tests.toString());
 		assertThat(reporter[2]).contains("--reporter picks a rove reporter");
 		assertThat(reporter[0]).isEqualTo("2");
+		// a run's own AssertJ is a choice of a run of Java tests (a run with it:
+		// JavaSpecE2eTest)
+		String[] assertj = runReporting("test", "--assertj-from-source-path", "suite.lisp");
+		assertThat(assertj[2]).contains("--assertj-from-source-path picks the AssertJ of a run of Java tests;"
+				+ " suite.lisp is no .java file and no directory of them");
+		assertThat(assertj[0]).isEqualTo("2");
 		// a Java file holds no S-expression to re-indent
 		assertThat(runReporting("format", program.toString())[2]).contains("is Java source, which has no S-expression");
 		// the scalar backend makes a reactor, and a program with a main is a command

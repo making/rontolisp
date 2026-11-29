@@ -270,6 +270,9 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
   path is surefire's class path order: `target/test-classes`, `target/classes` (resources),
   the compile and test source roots but the tree, `<javaSourcePath>`, then the sources jar
   of each `compile`/`provided`/`system`/`test` artifact (a warning where there is none).
+  AssertJ there is not read but under `<assertjFromSourcePath>`
+  (`--assertj-from-source-path`; [java-frontend.md](java-frontend.md), "Tests of a
+  program"): having its sources jar is no choice, since every test dependency's is there.
 - **The default backend is the interpreter: measured** (2026-11-24, cold CLI, wall time of
   compile + run): `CounterTest` of `examples/java/rust-calls-java` 2.0 s / 4.5 / 5.5 / 5.7
   (interpreter / JVM / P1 / component), `UrlCodecTest` 2.5 / 5.3 / 6.3 / 6.6, `ScramTest`

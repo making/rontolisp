@@ -26607,7 +26607,7 @@ standalone:
 
             public static String traced(boolean asked) {
                 if (asked) {
-                    return Thread.currentThread().getStackTrace()[0].getMethodName();
+                    return "memory " + Runtime.getRuntime().totalMemory();
                 }
                 return "untraced";
             }
@@ -38051,6 +38051,268 @@ standalone:
       Results:
 
       Tests run: 29, Failures: 18, Errors: 1, Skipped: 0
+  # A project's own AssertJ, read from its sources jar as any library on the source path
+  # (`rontolisp test --assertj-from-source-path`; the Maven plugin's `assertjFromSourcePath`),
+  # where every other run of tests has the subset's part of it: a run naming
+  # `org.assertj:assertj-core` among its dependencies takes it from there, and opentest4j
+  # from JUnit's. What passes, what each failing check says -- a group's failures each with
+  # the line naming where it was made -- and the class of what each throws:
+  # opentest4j's AssertionFailedError where AssertJ finds it by name, AssertJ's own
+  # multiple failures where it finds opentest4j's.
+  - name: a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk
+    file: p/OwnTest.java
+    tests: [p.OwnTest]
+    status: 1
+    dependencies:
+      - org.assertj:assertj-core:3.27.7
+    source: |
+      package p;
+
+      import static org.assertj.core.api.Assertions.assertThat;
+      import static org.assertj.core.api.Assertions.assertThatThrownBy;
+      import static org.assertj.core.api.Assertions.entry;
+      import static org.assertj.core.api.Assertions.within;
+
+      import java.util.List;
+      import java.util.Map;
+      import java.util.Optional;
+
+      import org.junit.jupiter.api.Test;
+      import org.junit.jupiter.api.function.Executable;
+
+      // A run of the project's own AssertJ, read from its sources jar: what passes, what each
+      // failing check says and the class of what it throws.
+      class OwnTest {
+
+          @Test
+          void passes() {
+              assertThat(1 + 1).isEqualTo(2);
+              assertThat("abc").startsWith("a").contains("b").hasSize(3);
+              assertThat(List.of(1, 2, 3)).containsExactly(1, 2, 3).doesNotContain(4);
+              assertThat(Map.of("k", 1)).containsEntry("k", 1);
+              assertThat(Optional.of("v")).contains("v");
+              assertThat(0.1 + 0.2).isCloseTo(0.3, within(1e-9));
+              assertThat(new int[] { 1, 2 }).contains(2);
+              assertThat((Object) "s").isInstanceOf(String.class);
+              assertThatThrownBy(() -> Integer.parseInt("x")).isInstanceOf(NumberFormatException.class)
+                  .hasMessageContaining("x");
+              assertThat(List.of("a", "bb")).extracting(String::length).containsExactly(1, 2);
+          }
+
+          @Test
+          void a1isEqualTo() {
+              assertThat(1).isEqualTo(2);
+          }
+
+          @Test
+          void a2isEqualToText() {
+              assertThat("a").as("the text").isEqualTo("b");
+          }
+
+          @Test
+          void a3contains() {
+              assertThat("abc").contains("x");
+          }
+
+          @Test
+          void a4containsExactly() {
+              assertThat(List.of(1)).containsExactly(2);
+          }
+
+          @Test
+          void a5isNull() {
+              assertThat("a").isNull();
+          }
+
+          @Test
+          void a6hasSize() {
+              assertThat(List.of(1)).hasSize(2);
+          }
+
+          @Test
+          void a7containsEntry() {
+              assertThat(Map.of("k", 1)).containsEntry("k", 2);
+          }
+
+          @Test
+          void a8isCloseTo() {
+              assertThat(1.0).isCloseTo(2.0, within(0.5));
+          }
+
+          @Test
+          void a9isInstanceOf() {
+              assertThat((Object) "s").isInstanceOf(Integer.class);
+          }
+
+          @Test
+          void b1thrownBy() {
+              assertThatThrownBy(() -> {
+              }).isInstanceOf(IllegalStateException.class);
+          }
+
+          @Test
+          void b4isEmpty() {
+              assertThat(Optional.of(1)).isEmpty();
+          }
+
+          @Test
+          void b5isTrue() {
+              assertThat(false).isTrue();
+          }
+
+          @Test
+          void b6satisfies() {
+              assertThat("abc").satisfies(s -> assertThat(s).hasSize(1), s -> assertThat(s).startsWith("x"));
+          }
+
+          @Test
+          void b7containsEntries() {
+              assertThat(Map.of("k", 1)).containsExactly(entry("j", 1));
+          }
+
+          @Test
+          void z0classes() throws Throwable {
+              OwnTest t = new OwnTest();
+              Executable[] checks = { t::a1isEqualTo, t::a2isEqualToText, t::a3contains, t::a4containsExactly, t::a5isNull,
+                      t::a6hasSize, t::a7containsEntry, t::a8isCloseTo, t::a9isInstanceOf, t::b1thrownBy, t::b4isEmpty,
+                      t::b5isTrue, t::b6satisfies, t::b7containsEntries };
+              for (int i = 0; i < checks.length; i++) {
+                  try {
+                      checks[i].execute();
+                      System.out.println(i + " passed");
+                  }
+                  catch (Throwable thrown) {
+                      System.out.println(i + " " + thrown.getClass().getName());
+                  }
+              }
+          }
+
+      }
+    stdout: |
+      Running p.OwnTest
+      0 org.opentest4j.AssertionFailedError
+      1 org.opentest4j.AssertionFailedError
+      2 java.lang.AssertionError
+      3 org.opentest4j.AssertionFailedError
+      4 org.opentest4j.AssertionFailedError
+      5 java.lang.AssertionError
+      6 java.lang.AssertionError
+      7 java.lang.AssertionError
+      8 java.lang.AssertionError
+      9 java.lang.AssertionError
+      10 java.lang.AssertionError
+      11 org.opentest4j.AssertionFailedError
+      12 org.assertj.core.error.AssertJMultipleFailuresError
+      13 java.lang.AssertionError
+      Tests run: 16, Failures: 14, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.OwnTest
+      p.OwnTest.a1isEqualTo <<< FAILURE!
+
+      expected: 2
+       but was: 1
+      	at p.OwnTest.a1isEqualTo(OwnTest.java:36)
+      p.OwnTest.a2isEqualToText <<< FAILURE!
+      [the text] 
+      expected: "b"
+       but was: "a"
+      	at p.OwnTest.a2isEqualToText(OwnTest.java:41)
+      p.OwnTest.a3contains <<< FAILURE!
+
+      Expecting actual:
+        "abc"
+      to contain:
+        "x" 
+      	at p.OwnTest.a3contains(OwnTest.java:46)
+      p.OwnTest.a4containsExactly <<< FAILURE!
+
+      Expecting actual:
+        [1]
+      to contain exactly (and in same order):
+        [2]
+      but some elements were not found:
+        [2]
+      and others were not expected:
+        [1]
+
+      	at p.OwnTest.a4containsExactly(OwnTest.java:51)
+      p.OwnTest.a5isNull <<< FAILURE!
+
+      expected: null
+       but was: "a"
+      	at p.OwnTest.a5isNull(OwnTest.java:56)
+      p.OwnTest.a6hasSize <<< FAILURE!
+
+      Expected size: 2 but was: 1 in:
+      [1]
+      	at p.OwnTest.a6hasSize(OwnTest.java:61)
+      p.OwnTest.a7containsEntry <<< FAILURE!
+
+      Expecting map:
+        {"k"=1}
+      to contain entries:
+        ["k"=2]
+      but the following map entries had different values:
+        ["k"=1 (expected: 2)]
+      	at p.OwnTest.a7containsEntry(OwnTest.java:66)
+      p.OwnTest.a8isCloseTo <<< FAILURE!
+
+      Expecting actual:
+        1.0
+      to be close to:
+        2.0
+      by less than 0.5 but difference was 1.0.
+      (a difference of exactly 0.5 being considered valid)
+      	at p.OwnTest.a8isCloseTo(OwnTest.java:71)
+      p.OwnTest.a9isInstanceOf <<< FAILURE!
+
+      Expecting actual:
+        "s"
+      to be an instance of:
+        java.lang.Integer
+      but was instance of:
+        java.lang.String
+      	at p.OwnTest.a9isInstanceOf(OwnTest.java:76)
+      p.OwnTest.b1thrownBy <<< FAILURE!
+
+      Expecting code to raise a throwable.
+      	at p.OwnTest.b1thrownBy(OwnTest.java:81)
+      p.OwnTest.b4isEmpty <<< FAILURE!
+
+      Expecting an empty Optional but was containing value: 1
+      	at p.OwnTest.b4isEmpty(OwnTest.java:87)
+      p.OwnTest.b5isTrue <<< FAILURE!
+
+      Expecting value to be true but was false
+      	at p.OwnTest.b5isTrue(OwnTest.java:92)
+      p.OwnTest.b6satisfies <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      Expected size: 1 but was: 3 in:
+      "abc"
+      at OwnTest.lambda$b6satisfies$0(OwnTest.java:97)
+      -- failure 2 --
+      Expecting actual:
+        "abc"
+      to start with:
+        "x"
+      at OwnTest.lambda$b6satisfies$1(OwnTest.java:97)
+      	at p.OwnTest.b6satisfies(OwnTest.java:97)
+      p.OwnTest.b7containsEntries <<< FAILURE!
+
+      Expecting actual:
+        {"k"=1}
+      to contain exactly (and in same order):
+        ["j"=1]
+      but some elements were not found:
+        ["j"=1]
+      and others were not expected:
+        ["k"=1]
+
+      	at p.OwnTest.b7containsEntries(OwnTest.java:102)
+
+      Results:
+
+      Tests run: 16, Failures: 14, Errors: 0, Skipped: 0
 refused:
   scaffold: |
     class Refused {

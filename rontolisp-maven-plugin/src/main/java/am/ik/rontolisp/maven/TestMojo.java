@@ -105,6 +105,15 @@ public class TestMojo extends AbstractMojo {
 	@Parameter
 	private List<File> javaSourcePath = new ArrayList<>();
 
+	/**
+	 * {@code --assertj-from-source-path}: the Java tests' AssertJ is the project's own,
+	 * compiled from the sources jar of its dependency as JUnit Jupiter is, instead of the
+	 * Java subset's part of it -- every check and every message AssertJ's own, at the
+	 * cost of a run several times larger and slower to compile.
+	 */
+	@Parameter(property = "rontolisp.assertjFromSourcePath", defaultValue = "false")
+	private boolean assertjFromSourcePath;
+
 	/** {@code --system-path}: further directories a Lisp test's systems are found in. */
 	@Parameter
 	private List<String> systemPath = new ArrayList<>();
@@ -189,7 +198,7 @@ public class TestMojo extends AbstractMojo {
 			getLog()
 				.info("rontolisp test on " + backend + ": " + files.size() + " file" + (files.size() == 1 ? "" : "s")
 						+ " of " + required(this.project, "project").getBasedir().toPath().relativize(tree));
-			String failure = runs.java(files, sourcePath, backend);
+			String failure = runs.java(files, sourcePath, backend, this.assertjFromSourcePath);
 			if (failure != null) {
 				failures.add(failure);
 			}

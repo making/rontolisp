@@ -103,6 +103,12 @@ final class TestCommand {
 	 * @return the program, or {@code null} when the command line was wrong -- the message
 	 * is already on standard error and the caller exits 2
 	 */
+	/**
+	 * The option that makes a run of Java tests read AssertJ from the source path as any
+	 * library, the project's own, instead of the Java subset's part of it.
+	 */
+	static final String OWN_ASSERTJ = "--assertj-from-source-path";
+
 	@Nullable static Program build(CliOptions options, List<String> systemPath, SourceStandards standards) {
 		String target = options.getNokey();
 		List<String> targets = options.inputs();
@@ -117,6 +123,10 @@ final class TestCommand {
 		}
 		if (options.contains("-e")) {
 			return fail("-e/--eval names a program, not a test target, so it cannot be combined with 'test'");
+		}
+		if (options.contains(OWN_ASSERTJ) && (target == null || !isJava(target))) {
+			return fail(OWN_ASSERTJ + " picks the AssertJ of a run of Java tests; "
+					+ (target == null ? "no target" : target) + " is no .java file and no directory of them");
 		}
 		if (target != null ? target.endsWith(".clj") || target.endsWith(".cljc")
 				: options.contains("-A") || Files.isRegularFile(Path.of("deps.edn"))) {
@@ -235,7 +245,9 @@ final class TestCommand {
 			return fail(path + ": " + ex.getMessage());
 		}
 		return new Program(source, SourceLoader.parentDir(target), "java",
-				standards.withJavaTests(String.join(" ", targets), files.subList(1, files.size())), target);
+				standards.withJavaTests(String.join(" ", targets), files.subList(1, files.size()))
+					.withJavaOwnAssertj(options.contains(OWN_ASSERTJ)),
+				target);
 	}
 
 	/**
@@ -472,7 +484,8 @@ final class TestCommand {
 		out.println("                     the code under test (--java-source-dep");
 		out.println("                     org.junit.jupiter:junit-jupiter-params:VERSION,");
 		out.println("                     --java-source-path); AssertJ is the Java");
-		out.println("                     subset's own part of it");
+		out.println("                     subset's own part of it, unless");
+		out.println("                     --assertj-from-source-path");
 		out.println();
 		out.println("Options:");
 		out.println("  -r, --reporter S   rove reporter style: spec (default), dot or none");
@@ -487,6 +500,10 @@ final class TestCommand {
 		out.println("                     contract. Every compiler flag applies (--component,");
 		out.println("                     --optimize=off, ...); a .wasm compiles in EH mode,");
 		out.println("                     since rove's handler-bind puts it there");
+		out.println("  --assertj-from-source-path");
+		out.println("                     A Java run's AssertJ is the project's own, read");
+		out.println("                     from the source path like JUnit Jupiter");
+		out.println("                     (--java-source-dep org.assertj:assertj-core:V)");
 		out.println("  --system-path DIRS Directories searched for NAME.asd (like PATH)");
 		out.println("  --dist DISTS       Dists ql:quickload may download from, beside");
 		out.println("                     quicklisp: a name (ultralisp) or a distinfo URL");
