@@ -14202,7 +14202,8 @@ cases:
                   throw new UncheckedIOException("wrapped", new IOException("inner"));
               }
               catch (UncheckedIOException e) {
-                  System.out.println(e.getMessage() + " " + e.getCause());
+                  IOException inner = e.getCause();
+                  System.out.println(e.getMessage() + " " + inner);
               }
               try {
                   throw new CharConversionException("not a character");

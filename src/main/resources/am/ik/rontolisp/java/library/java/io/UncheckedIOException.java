@@ -14,4 +14,9 @@ public class UncheckedIOException extends RuntimeException {
     public UncheckedIOException(IOException cause) {
         super(Objects.requireNonNull(cause));
     }
+
+    @Override
+    public IOException getCause() {
+        return (IOException) super.getCause();
+    }
 }
