@@ -611,23 +611,36 @@ class WitExportDirectiveTest {
 								+ " :INTERFACE \"root:component/files\")",
 						"(RONTOLISP:WASM-EXPORT '|keep| :AS \"keep\"" + at.formatted(16, "|s|") + ")");
 		}
-		// Elsewhere the use clause is refused whether or not a function names the
+		// The scalar backend's component takes the handle as the integer it is, and
+		// releases a borrowed one once the function has answered, by the drop a
+		// binding's <resource>-drop is too.
+		String scalar = importing.replace("pick: func(b: borrow<blob>, more: list<blob>) -> option<blob>;",
+				"pick: func(b: borrow<blob>, more: blob) -> blob;");
+		assertThat(lower(scalar, Backend.WASM_NO_GC_COMPONENT, keeping).stream()
+			.map(form -> form.print().replaceAll(":WIT \"[^\"]*\"", ":WIT \"...\"")))
+			.containsExactly(
+					"(RONTOLISP:WASM-IMPORT '|blob%wit-release| :FROM \"root:component/store\" :AS"
+							+ " \"[resource-drop]blob\" :PARAMS '(:U32) :PARAM-NAMES '(\"self\") :RETURNS :VOID)",
+					"(DEFUN |pick%wit-export| (P0 P1) (LET ((VALUE (|pick| P0 P1))) (|blob%wit-release| P0) VALUE))",
+					"(RONTOLISP:WASM-EXPORT '|pick%wit-export| :AS \"pick\" :PARAMS '(:U32 :U32)"
+							+ at.formatted(15, "|b| |more|") + " :RETURNS :U32 :INTERFACE \"root:component/files\")",
+					"(DEFUN |keep%wit-export| (P0) (LET ((VALUE (|keep| P0))) (|blob%wit-release| P0) VALUE))",
+					"(RONTOLISP:WASM-EXPORT '|keep%wit-export| :AS \"keep\" :PARAMS '(:U32)" + at.formatted(16, "|s|")
+							+ " :RETURNS :U32)");
+		// A core module refuses the use clause whether or not a function names the
 		// resource, and a function of the world naming one where it is reached; a front
 		// end binding its own names takes no handle.
-		for (Backend backend : List.of(Backend.WASM_GC, Backend.WASM_NO_GC, Backend.WASM_NO_GC_COMPONENT)) {
+		for (Backend backend : List.of(Backend.WASM_GC, Backend.WASM_NO_GC)) {
 			assertThatThrownBy(() -> lower(importing, backend, keeping)).as(backend.name())
 				.hasMessage("world.wit:15: interface 'root:component/files' uses the resource 'blob' of "
-						+ "root:component/store, an interface the world imports, which only a component of the default "
-						+ "backend imports for an export (--component without --no-gc): "
-						+ (backend.isNoGc() ? "the scalar backend exports the flat types alone"
-								: "a core module imports no resource type"));
+						+ "root:component/store, an interface the world imports, which only a component imports for an "
+						+ "export (--component): a core module imports no resource type");
 		}
 		String worldOnly = importing.replace("  export files;\n", "");
 		assertThatThrownBy(() -> lower(worldOnly, Backend.WASM_GC, keeping))
 			.hasMessage("world.wit:15: export 'keep': the WIT type of s holds a handle of the resource 'stored' of "
-					+ "root:component/store, an interface the world imports, which only a component of the default "
-					+ "backend imports for an export (--component without --no-gc): a core module imports no "
-					+ "resource type");
+					+ "root:component/store, an interface the world imports, which only a component imports for an "
+					+ "export (--component): a core module imports no resource type");
 		// A front end is told such a handle by the interface its resource is of, which
 		// the world does not export, whether a use clause names it as it is or not.
 		WitExportDirective.WorldDescription taking = WitExportDirective.describe(new Directive(WIT, null), importing,

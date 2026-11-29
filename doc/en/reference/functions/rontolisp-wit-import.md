@@ -268,6 +268,7 @@ whose bytes have to stay the same.
 | Preview 1 WASM (`-o prog.wasm`) | a **no-op**. A handle there is an opaque integer the host handed over and the guest holds nothing; importing a release function the WIT never declared would be inventing one |
 | `--component` | `canon resource.drop` — the handle goes back to the host's own table |
 | `--no-gc` | a **no-op**, for the same reason as Preview 1 above |
+| `--no-gc --component` | `canon resource.drop`, as `--component` |
 
 Two things follow, and both matter more than tidiness:
 
@@ -489,7 +490,11 @@ decides what to make of it.
   `u32` keeps its own width instead of collapsing onto `s32`). An `async func`
   binds there under `:blocking t` only
   ([a call that waits](../../guides/wasm-nogc.md#calls-that-wait-async-func)):
-  the future its binding answers elsewhere has no value in that model.
+  the future its binding answers elsewhere has no value in that model. Under
+  `--no-gc --component` a resource of the interface binds too, its handle the
+  `u32` the canonical ABI passes; a function taking or answering anything but
+  `bool`, the integers, `f64`, `string` and the handles of the interface's own
+  resources is refused at its WIT line.
 - On the default (wasm-GC) Preview 1 boundary only the flat set above crosses; a
   `record`, `option`, `result` or `s64` is a compile error naming the WIT file and line —
   `wit/store.wit:12: 'bucket-get': the WIT type of the result does not cross the Preview 1 WASM import boundary, which carries the flat set (...)` —

@@ -374,11 +374,10 @@ public final class WitExportDirective {
 
 			@Override
 			public void imported(String use, WitItem item) {
-				if (backend != Backend.WASM_COMPONENT && backend != Backend.OTHER) {
+				if (backend != Backend.WASM_COMPONENT && backend != Backend.WASM_NO_GC_COMPONENT
+						&& backend != Backend.OTHER) {
 					throw error(witPath, locations, item,
-							use + IMPORTED_BY_A_COMPONENT + ": "
-									+ (backend.isNoGc() ? "the scalar backend exports the flat types alone"
-											: "a core module imports no resource type"));
+							use + IMPORTED_BY_A_COMPONENT + ": " + "a core module imports no resource type");
 				}
 			}
 		});
@@ -1359,13 +1358,19 @@ public final class WitExportDirective {
 		List<LispVal> paramNames = new ArrayList<>();
 		// On the scalar backend's component, a handle of a resource the world exports
 		// is the integer the resource is: what each argument is taken in by (null for
-		// the argument itself), and what the result is answered by.
+		// the argument itself), and what the result is answered by. A handle of a
+		// resource the component imports is the integer a wit-import binding takes, and
+		// a borrowed one is released once the function has answered (wasmtime traps a
+		// call that returns holding one): what by.
 		List<@Nullable String> takes = new ArrayList<>();
+		List<@Nullable String> releases = new ArrayList<>();
 		String answers = null;
 		boolean flat = true;
 		for (WitFunc.Param param : func.params()) {
 			ScalarHandles.Handle handle = handles == null ? null : handles.of(param.type(), scope, ifaceId);
-			takes.add(handle != null && handle.owned() ? handle.take() : null);
+			boolean imported = handle != null && handle.resource().imported;
+			takes.add(handle != null && handle.owned() && !imported ? handle.take() : null);
+			releases.add(handle != null && !handle.owned() && imported ? handle.release() : null);
 			BoundaryType boundary = handle != null ? ScalarHandles.CARRIER
 					: flatDesignator(param.type(), resolver, scope);
 			if (boundary == null) {
@@ -1396,16 +1401,17 @@ public final class WitExportDirective {
 			else {
 				returns = boundary.designator();
 			}
-			if (handle != null) {
+			if (handle != null && !handle.resource().imported) {
 				answers = handle.answer();
 			}
 		}
 
 		List<LispVal> forms = new ArrayList<>();
 		String exported = defunName;
-		if (answers != null || takes.stream().anyMatch(java.util.Objects::nonNull)) {
+		if (answers != null || takes.stream().anyMatch(java.util.Objects::nonNull)
+				|| releases.stream().anyMatch(java.util.Objects::nonNull)) {
 			exported = java.util.Objects.requireNonNull(handles).unique(defunName + "%wit-export");
-			forms.add(handleDefun(exported, defunName, takes, answers));
+			forms.add(handleDefun(exported, defunName, takes, answers, releases, result != null));
 		}
 		// A result at the top of a canonical export's answer is the settled mapping's:
 		// the function answers the ok arm and signals rontolisp:wit-error for the error
@@ -1571,22 +1577,51 @@ public final class WitExportDirective {
 	public static final String RESOURCE_DROP_PREFIX = "[resource-drop]";
 
 	// The export of a function that takes or answers handles on the scalar backend's
-	// component: each owned argument taken in, the owned result answered.
+	// component: each owned argument taken in, each borrowed one of an imported resource
+	// released once the function has answered, the owned result answered.
 	//
 	// (defun counter-merge%wit-export (p0 p1)
 	// (counter%wit-new (counter-merge (counter%wit-take p0) p1)))
+	// (defun twice%wit-export (p0)
+	// (let ((value (twice p0))) (cell%wit-release p0) value))
 	private static LispVal handleDefun(String name, String target, List<@Nullable String> takes,
-			@Nullable String answers) {
+			@Nullable String answers, List<@Nullable String> releases, boolean answering) {
 		List<LispVal> parameters = new ArrayList<>();
 		List<LispVal> call = new ArrayList<>();
+		List<LispVal> released = new ArrayList<>();
 		call.add(new LispSymbol(target));
 		for (int i = 0; i < takes.size(); i++) {
 			LispSymbol parameter = new LispSymbol("P" + i);
 			parameters.add(parameter);
 			String take = takes.get(i);
 			call.add(take == null ? parameter : list(List.of(new LispSymbol(take), parameter)));
+			String release = releases.get(i);
+			if (release != null) {
+				released.add(list(List.of(new LispSymbol(release), parameter)));
+			}
 		}
-		LispVal body = answers == null ? list(call) : list(List.of(new LispSymbol(answers), list(call)));
+		LispVal body = list(call);
+		if (!released.isEmpty()) {
+			// a function that answers nothing answers nothing after the releases either
+			LispSymbol value = new LispSymbol("VALUE");
+			List<LispVal> after = new ArrayList<>();
+			if (answering) {
+				after.add(new LispSymbol(LispNames.LET));
+				after.add(list(List.of(list(List.of(value, body)))));
+			}
+			else {
+				after.add(new LispSymbol(LispNames.PROGN));
+				after.add(body);
+			}
+			after.addAll(released);
+			if (answering) {
+				after.add(value);
+			}
+			body = list(after);
+		}
+		if (answers != null) {
+			body = list(List.of(new LispSymbol(answers), body));
+		}
 		return list(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name), list(parameters), body));
 	}
 
@@ -1602,6 +1637,13 @@ public final class WitExportDirective {
 	 * ABI's names, which the component defines over its resource type; the destructor is
 	 * the program's {@code <resource>-drop}, and a resource the program defines none for
 	 * has none.
+	 *
+	 * <p>
+	 * A handle of a resource the component imports is the index in this instance's handle
+	 * table that a {@code rontolisp:wit-import} binding takes and answers: it crosses as
+	 * it is, and a borrowed one is released once the function has answered, by the drop
+	 * of the instance the resource is imported from -- the import a binding's
+	 * {@code <resource>-drop} is, which the two share.
 	 */
 	private static final class ScalarHandles {
 
@@ -1634,6 +1676,12 @@ public final class WitExportDirective {
 				return this.resource.base + "%wit-new";
 			}
 
+			// What a borrowed handle of an imported resource is released by.
+			String release() {
+				this.resource.released = true;
+				return this.resource.base + "%wit-release";
+			}
+
 		}
 
 		// An exported resource: its interface, its name there, the name its helpers are
@@ -1653,17 +1701,28 @@ public final class WitExportDirective {
 
 			boolean answered;
 
-			Resource(String ifaceId, String name, String base) {
+			// a resource of an interface the component imports, and whether an export
+			// releases a borrowed handle of it
+			final boolean imported;
+
+			boolean released;
+
+			Resource(String ifaceId, String name, String base, boolean imported) {
 				this.ifaceId = ifaceId;
 				this.name = name;
 				this.base = base;
+				this.imported = imported;
 			}
 
 		}
 
 		Resource resource(String ifaceId, String name) {
+			return resource(ifaceId, name, false);
+		}
+
+		private Resource resource(String ifaceId, String name, boolean imported) {
 			return this.resources.computeIfAbsent(ifaceId + "#" + name,
-					key -> new Resource(ifaceId, name, unique(name)));
+					key -> new Resource(ifaceId, name, unique(name), imported));
 		}
 
 		// A name no other helper has: two interfaces' resources of one name are two.
@@ -1675,12 +1734,12 @@ public final class WitExportDirective {
 			return made;
 		}
 
-		// The handle a type of an exported interface's function is, or null: a type
-		// that is none, or a handle of a resource the component imports.
+		// The handle a type of an export's function is, or null: a type that is none,
+		// or a handle the export does not carry (refusedHandle words why). One of a
+		// resource the world exports belongs to a function of an exported interface;
+		// one of a resource the component imports, of an interface the world does not
+		// export, to that or to a function of the world.
 		@Nullable Handle of(WitType type, WitItem.InterfaceDef scope, @Nullable String ifaceId) {
-			if (ifaceId == null) {
-				return null;
-			}
 			WitResolver resolver = this.implemented.resolver();
 			Scoped scoped = resolveAliases(type, resolver, scope);
 			String written;
@@ -1706,8 +1765,16 @@ public final class WitExportDirective {
 			if (found == null || !(found.item() instanceof WitItem.ResourceDef def)) {
 				return null;
 			}
-			String id = found.owner() == scope ? ifaceId : this.implemented.exportedId(found.owner());
-			return id == null ? null : new Handle(resource(id, def.name()), written, owned);
+			if (found.owner() == scope) {
+				// the exported interface's own; the world's own, which no export takes
+				return ifaceId == null ? null : new Handle(resource(ifaceId, def.name()), written, owned);
+			}
+			String exported = this.implemented.exportedId(found.owner());
+			if (exported != null) {
+				return ifaceId == null ? null : new Handle(resource(exported, def.name()), written, owned);
+			}
+			String imported = resolver.canonicalId(found.owner());
+			return imported == null ? null : new Handle(resource(imported, def.name(), true), written, owned);
 		}
 
 		// The built-ins the exports call, the functions over them and the destructors:
@@ -1732,6 +1799,14 @@ public final class WitExportDirective {
 			LispSymbol handle = new LispSymbol("HANDLE");
 			LispSymbol rep = new LispSymbol("REP");
 			for (Resource resource : this.resources.values()) {
+				if (resource.imported) {
+					// the drop of the instance the component imports the resource from
+					if (resource.released) {
+						forms.add(WitImportDirective.noGcDrop(resource.base + "%wit-release", resource.ifaceId,
+								resource.name));
+					}
+					continue;
+				}
 				String module = EXPORTED_MODULE_PREFIX + resource.ifaceId;
 				if (resource.answered) {
 					forms.add(builtin(resource.base + "%wit-new", module, RESOURCE_NEW_PREFIX + resource.name, true));
@@ -1902,8 +1977,9 @@ public final class WitExportDirective {
 	// canonical export: the scalar backend holds no value a record, a list or a variant
 	// could be. What is carried is everything but a stream and a future, wherever it
 	// nests; a handle of a resource the component imports only where the component can
-	// import it (a component of the default backend; the interpreter and the JVM, which
-	// export nothing, check the contract alone, and so does a front end's describe).
+	// import it (a component of the default backend -- the scalar one's handles are
+	// ScalarHandles' --; the interpreter and the JVM, which export nothing, check the
+	// contract alone, and so does a front end's describe).
 	private static void requireCanonical(WitType type, String exportName, String what, String witPath,
 			WitLocations locations, WitItem item, Backend backend, Implemented implemented,
 			WitItem.InterfaceDef scope) {
@@ -1931,8 +2007,8 @@ public final class WitExportDirective {
 	}
 
 	/** Where a handle of a resource the component imports crosses an export. */
-	private static final String IMPORTED_BY_A_COMPONENT = "which only a component of the default backend imports "
-			+ "for an export (--component without --no-gc)";
+	private static final String IMPORTED_BY_A_COMPONENT = "which only a component imports for an export "
+			+ "(--component)";
 
 	// What a walk of refusedCanonical carries: the world, whether the type is a
 	// function's result (where no handle is borrowed), whether a handle of a resource

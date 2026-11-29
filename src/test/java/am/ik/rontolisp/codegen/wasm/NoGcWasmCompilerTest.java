@@ -3695,14 +3695,30 @@ class NoGcWasmCompilerTest {
 						"""))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining(":param-names entry 'bad_name' is not a valid component-model parameter name");
-		// Two bindings of one (module, field) cannot both appear in the instance type.
-		assertThatThrownBy(() -> compileComponent("""
+		// Two bindings of one (module, field) are one import when they import it the
+		// same way, and cannot both appear in the instance type when they do not.
+		String twice = """
 				(rontolisp:wasm-import 'one :from "env" :as "add" :params '(:int :int) :returns :int)
 				(rontolisp:wasm-import 'two :from "env" :as "add" :params '(:int :int) :returns :int)
 				(defun run (n) (+ (one n n) (two n n)))
 				(rontolisp:wasm-export 'run :as "run" :params '(:int) :returns :int)
+				""";
+		assertThat(am.ik.wasm.WasmImports.of(sectionPayloads(compileComponent(twice), 1).get(0)))
+			.extracting(entry -> entry.module() + "." + entry.field())
+			.containsExactly("env.add");
+		assertThatThrownBy(() -> compileComponent(twice.replace("'two :from \"env\" :as \"add\" :params '(:int :int)",
+				"'two :from \"env\" :as \"add\" :params '(:int :s64)")))
+			.isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("both bind \"env\".\"add\" two ways, which --no-gc --component cannot import");
+		// A resource's function is typed by its name, which the handles must agree with.
+		assertThatThrownBy(() -> compileComponent("""
+				(rontolisp:wasm-import 'made :from "docs:x/y" :as "[constructor]r" :params '(:u32) :returns :u32)
+				(defun run (n) (made n))
+				(rontolisp:wasm-export 'run :as "run" :params '(:u32) :returns :u32)
 				""")).isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("both bind \"env\".\"add\", which --no-gc --component cannot import twice");
+			.hasMessageContaining(":as \"[constructor]r\" names a function of the resource 'r', which the component "
+					+ "model types by the name: a constructor answers an owned handle (:returns :u32 :returns-handle "
+					+ "\"r\")");
 		// A resource's built-in is the component's own, of a resource the world exports.
 		assertThatThrownBy(() -> compileComponent(
 				"""

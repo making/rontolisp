@@ -390,8 +390,7 @@ runs one program both ways.
 
 A core module (`-o out.wasm` alone, `--no-wasi` or `--no-gc` without
 `--component`) refuses an interface that declares a resource or uses one the
-component imports. `--no-gc --component` refuses one that uses a resource the
-component imports, since its `wit-import` binds no resource. The Java front end
+component imports. The Java front end
 exports a resource as a class
 ([Resources of an export](../../java/wit.md#resources-of-an-export)), the Clojure
 one as vars named like these `defun`s
@@ -447,6 +446,41 @@ world provider {
   --component` is an `async func`, which a constructor cannot be. Under
   `--no-wasi` printing writes nothing, and the world compiles.
 
+A resource the component imports is taken the same way as on the default
+backend: the handle is the integer the `wit-import` binding takes, a borrowed
+one released once the function has answered. The binding's constructor,
+methods, static functions and `cell-drop` take and answer the flat types and
+the handles of the interface's own resources.
+
+```console
+// wit/cells.wit, beside the interface above
+interface keep {
+  use cells.{cell};
+  twice: func(c: borrow<cell>) -> u32;
+  spend: func(c: cell) -> u32;
+}
+
+world keeper {
+  import cells;
+  export keep;
+}
+```
+
+```console
+(rontolisp:wit-import "wit/cells.wit" :interface "example:cells/cells" :package c)
+
+(defun twice (c) (* 2 (c:cell-get c)))
+(defun spend (c)
+  (let ((v (c:cell-get c)))
+    (c:cell-drop c)
+    v))
+
+(rontolisp:wit-export "wit/cells.wit" :world keeper)
+```
+
+Composed with the provider above, `twice` reads a cell it is lent, and `spend`
+reads and releases one it is handed.
+
 ## What it checks
 
 Every violation is a compile error naming the WIT file and the line of the
@@ -459,15 +493,14 @@ offending export:
   (an exported function takes required parameters only: `&optional` / `&rest` /
   `&key` are rejected)
 - a WIT type the export does not carry: beyond the flat types on a WASI module
-  or under `--no-gc` (and a handle of a resource the world exports, alone, on
-  `--no-gc --component`), and a `stream`, a `future`, an `error-context` or a
+  or under `--no-gc` (and a handle, alone, on `--no-gc --component`), and a
+  `stream`, a `future`, an `error-context` or a
   handle of a resource the world declares anywhere
 - a resource's function with no matching `defun` (`counter-new`, `counter-add`)
   or another arity, a `counter-drop` that does not take the one value, an
   exported interface that declares a `resource` where the output is no
-  component, or that names one the component imports where it is no component
-  of the default backend, and a printing `--no-gc --component` program whose
-  world exports a resource
+  component, or that names one the component imports where it is no component,
+  and a printing `--no-gc --component` program whose world exports a resource
 - a `use` clause of an exported interface that names a type that holds a
   handle; one whose type the scope has no name for (a world's) or whose name the
   scope gives another type; and one of the world naming a resource of an

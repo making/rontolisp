@@ -1,6 +1,6 @@
 # rontolisp:wasm-import
 
-`(rontolisp:wasm-import 'name :from "module" :as "field" :params '(type...) [:param-names '(name...)] :returns type [:async t | :blocking t])`
+`(rontolisp:wasm-import 'name :from "module" :as "field" :params '(type...) [:param-names '(name...)] :returns type [:param-handles '(handle...)] [:returns-handle "resource"] [:async t | :blocking t])`
 
 Declares a function the WASM host provides (JavaScript in a browser, or another
 module preloaded into wasmtime) and makes it callable from Lisp under `name`
@@ -37,6 +37,12 @@ for a complete browser program.
   parameter names.
 - `:returns` — the result boundary type designator. Omitted, `nil`, `'()` or
   `:void` declares a void result (Lisp receives `nil`).
+- `:param-handles` — which parameters are handles of a resource of the
+  imported instance, one entry per `:params` entry: `nil`, `(:own "r")` or
+  `(:borrow "r")`, the parameter's designator `:u32`. `:returns-handle "r"`
+  declares the result an owned handle of `r` (`:returns :u32`). Read only by
+  `--no-gc --component`, whose imported instance type then declares the
+  resource; the handle is the index the canonical ABI passes.
 
 The type designators are shared with
 [`rontolisp:wasm-export`](rontolisp-wasm-export.md):
@@ -204,7 +210,13 @@ builds a complete SDK on this.
   [`--no-gc --component`](../../guides/wasm-nogc.md#host-imports-in-a-component)
   the reached imports become the component's imports, so `:from` must be a
   lower-kebab-case label or a WIT interface id, and `:as` and every
-  `:param-names` entry a lower-kebab-case label.
+  `:param-names` entry a lower-kebab-case label. `:as` may also name a
+  resource's function as the canonical ABI does: `[constructor]r` (answering
+  `:returns-handle "r"`), `[method]r.m` (its first parameter `self`, `(:borrow
+  "r")`), `[static]r.f`, and `[resource-drop]r`, one `:u32` handle in and
+  nothing out, which is no function of the instance but its `canon
+  resource.drop`. Two directives of one `:from` and `:as` that declare it the
+  same way are one import; declared two ways, a compile error.
 - The directive must appear at top level, before use like a `defun`.
 - Instantiating the compiled module requires the host to provide every declared
   import; `wasmtime run` needs a `--preload <module>=<file>.wasm` for each

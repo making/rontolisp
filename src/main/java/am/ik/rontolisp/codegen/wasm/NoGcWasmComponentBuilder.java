@@ -15,6 +15,7 @@
 package am.ik.rontolisp.codegen.wasm;
 
 import am.ik.rontolisp.compiler.BoundaryType;
+import am.ik.rontolisp.compiler.WasmImportDirective;
 import am.ik.wasm.ComponentWriter;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmShimModules;
@@ -27,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Assembles the compact {@code --no-gc --component} output: the single MVP core module
@@ -65,7 +68,12 @@ import java.util.regex.Pattern;
  * {@code :string} RESULT crosses the canonical way, a trailing return pointer the host
  * fills, so the core's import signature differs from the Preview 1 module's two-value one
  * -- the one place the core inside the component is not byte-identical to the plain
- * output.
+ * output. An instance type also declares the resources its functions' handles name
+ * ({@code :param-handles}, {@code :returns-handle}, a resource function's field), those
+ * its drops ({@code [resource-drop]r}, {@code canon resource.drop} of the type aliased
+ * out of the instance) release, and those the world's exports name, which the exports
+ * take aliased out of it -- an interface imported for those alone is imported all the
+ * same.
  *
  * <p>
  * A <strong>printing</strong> program additionally gets the print micro-adapter: the core
@@ -130,6 +138,22 @@ final class NoGcWasmComponentBuilder {
 	static final Pattern INTERFACE_ID = Pattern.compile(
 			"[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*" + "(:[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*)+/[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*"
 					+ "(@[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?)?");
+
+	// A component-model label, with no capturing group.
+	private static final String LABEL = "[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*";
+
+	/**
+	 * The name of a function of a resource an imported instance declares, as an import
+	 * field: {@code [constructor]r} and {@code [resource-drop]r} (groups 1 and 2: the
+	 * kind and the resource), {@code [method]r.m} and {@code [static]r.f} (groups 3, 4
+	 * and 5: the kind, the resource and the function). A drop is no function of the
+	 * instance but {@code canon resource.drop} of its resource type.
+	 */
+	static final Pattern RESOURCE_IMPORT_NAME = Pattern.compile(
+			"\\[(constructor|resource-drop)\\](" + LABEL + ")|\\[(method|static)\\](" + LABEL + ")\\.(" + LABEL + ")");
+
+	/** The field of a drop, before the resource's name. */
+	static final String DROP_PREFIX = "[resource-drop]";
 
 	/** Classpath location of the embedded component blobs, relative to this class. */
 	private static final String RES = "component/";
@@ -254,6 +278,11 @@ final class NoGcWasmComponentBuilder {
 		for (WasmImportCompiler.Decl decl : imports) {
 			groups.computeIfAbsent(decl.module(), k -> new ArrayList<>()).add(decl);
 		}
+		// The resources of the interfaces the component imports that the exports name:
+		// the instance type declares them whatever the program binds of the interface,
+		// and the exports take them aliased out of it.
+		final Map<String, List<String>> exportUses = exportUses(decls);
+		exportUses.keySet().forEach(module -> groups.computeIfAbsent(module, k -> new ArrayList<>()));
 		final List<WasmImportCompiler.Decl> viaShim = new ArrayList<>();
 		for (WasmImportCompiler.Decl decl : imports) {
 			if (touchesMemory(decl)) {
@@ -280,7 +309,8 @@ final class NoGcWasmComponentBuilder {
 			final List<byte[]> instanceTypes = new ArrayList<>();
 			final List<byte[]> instanceImports = new ArrayList<>();
 			for (Map.Entry<String, List<WasmImportCompiler.Decl>> group : groups.entrySet()) {
-				instanceTypes.add(instanceType(group.getValue()));
+				instanceTypes.add(instanceType(group.getValue(),
+						resourcesOf(group.getValue(), exportUses.getOrDefault(group.getKey(), List.of()))));
 				instanceImports.add(ComponentWriter.importInstance(group.getKey(), nextType++));
 				instanceOf.put(group.getKey(), nextComponentInstance++);
 			}
@@ -289,7 +319,10 @@ final class NoGcWasmComponentBuilder {
 		}
 		// Scalar imports: alias the instance's function and canon-lower it with no
 		// options, ahead of the core's instantiation.
+		// A drop is `canon resource.drop` of the resource's type, aliased out of the
+		// instance, as is each resource an export names (by <module>#<resource>).
 		final Map<WasmImportCompiler.Decl, Integer> coreFuncOf = new LinkedHashMap<>();
+		final Map<String, Integer> importedTypes = new LinkedHashMap<>();
 		{
 			final List<byte[]> funcAliases = new ArrayList<>();
 			final List<byte[]> lowers = new ArrayList<>();
@@ -297,13 +330,37 @@ final class NoGcWasmComponentBuilder {
 				if (touchesMemory(decl)) {
 					continue;
 				}
-				funcAliases.add(ComponentWriter.aliasInstanceFunc(Objects.requireNonNull(instanceOf.get(decl.module())),
-						decl.field()));
-				lowers.add(ComponentWriter.canonLower(nextComponentFunc++));
+				String dropped = dropOf(decl);
+				if (dropped != null) {
+					String key = decl.module() + "#" + dropped;
+					if (!importedTypes.containsKey(key)) {
+						funcAliases.add(ComponentWriter
+							.aliasInstanceType(Objects.requireNonNull(instanceOf.get(decl.module())), dropped));
+						importedTypes.put(key, nextType++);
+					}
+					lowers.add(ComponentWriter.canonResourceDrop(Objects.requireNonNull(importedTypes.get(key))));
+				}
+				else {
+					funcAliases.add(ComponentWriter
+						.aliasInstanceFunc(Objects.requireNonNull(instanceOf.get(decl.module())), decl.field()));
+					lowers.add(ComponentWriter.canonLower(nextComponentFunc++));
+				}
 				coreFuncOf.put(decl, nextCoreFunc++);
+			}
+			for (Map.Entry<String, List<String>> uses : exportUses.entrySet()) {
+				for (String resource : uses.getValue()) {
+					String key = uses.getKey() + "#" + resource;
+					if (!importedTypes.containsKey(key)) {
+						funcAliases.add(ComponentWriter
+							.aliasInstanceType(Objects.requireNonNull(instanceOf.get(uses.getKey())), resource));
+						importedTypes.put(key, nextType++);
+					}
+				}
 			}
 			if (!funcAliases.isEmpty()) {
 				c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(funcAliases));
+			}
+			if (!lowers.isEmpty()) {
 				c.rawSection(ComponentWriter.SEC_CANON, ComponentWriter.vec(lowers));
 			}
 		}
@@ -334,6 +391,11 @@ final class NoGcWasmComponentBuilder {
 			c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(trampolines));
 		}
 		for (Map.Entry<String, List<WasmImportCompiler.Decl>> group : groups.entrySet()) {
+			if (group.getValue().isEmpty()) {
+				// an interface imported for the types the exports name: the core imports
+				// nothing of it
+				continue;
+			}
 			final List<String> fields = new ArrayList<>();
 			final List<Integer> funcs = new ArrayList<>();
 			for (WasmImportCompiler.Decl decl : group.getValue()) {
@@ -528,8 +590,10 @@ final class NoGcWasmComponentBuilder {
 						? Objects.requireNonNull(postFuncs.get(postReturnKind(decl))) : -1));
 			}
 			c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(aliases));
+			final Map<String, Integer> resourceTypes = new LinkedHashMap<>(importedTypes);
+			resourceTypes.putAll(resources.typeOf());
 			ComponentExportWiring.append(c, exported, coreMemory, realloc, nextType, nextComponentFunc,
-					nextComponentInstance, printUsed, resources.typeOf());
+					nextComponentInstance, printUsed, resourceTypes);
 			return c.toByteArray();
 		}
 		// Per export i: alias the core wrapper, declare its function type, lift it and
@@ -589,28 +653,132 @@ final class NoGcWasmComponentBuilder {
 	}
 
 	/**
-	 * The imported instance type of one import module: one function type declaration per
-	 * bound function, each exported under the import field. Function types are
-	 * scalar/string component function types over the import's parameter names, async for
-	 * a function the call waits for ({@code :blocking t}).
+	 * The imported instance type of one import module: the resources it declares, then
+	 * one function type declaration per bound function, each exported under the import
+	 * field. Function types are scalar/string component function types over the import's
+	 * parameter names, a handle an {@code own} or {@code borrow} of a declared resource
+	 * (each declared ahead of the first function naming it), async for a function the
+	 * call waits for ({@code :blocking t}). A drop declares no function.
 	 * @param decls the module's imports, in core import order
+	 * @param resources the resources the instance declares ({@link #resourcesOf})
 	 * @return the encoded instance type
 	 */
-	private static byte[] instanceType(List<WasmImportCompiler.Decl> decls) {
+	private static byte[] instanceType(List<WasmImportCompiler.Decl> decls, List<String> resources) {
 		final List<byte[]> items = new ArrayList<>();
 		int localType = 0;
+		final Map<String, Integer> resourceType = new LinkedHashMap<>();
+		for (String resource : resources) {
+			items.add(ComponentWriter.instanceDeclExportResource(resource));
+			resourceType.put(resource, localType++);
+		}
+		// own<r> / borrow<r>, by "own r" / "borrow r"
+		final Map<String, Integer> handleType = new LinkedHashMap<>();
 		for (WasmImportCompiler.Decl decl : decls) {
-			List<Integer> params = new ArrayList<>();
-			for (BoundaryType t : decl.paramTypes()) {
-				params.add(WasmExportCompiler.componentValType(t));
+			if (dropOf(decl) != null) {
+				continue;
 			}
-			Integer result = WasmExportCompiler.componentValType(decl.returnType());
-			items.add(ComponentWriter.instanceDeclType(
-					decl.blocking() ? ComponentWriter.asyncFuncTypeScalars(decl.paramNames(), params, result)
-							: ComponentWriter.funcTypeScalars(decl.paramNames(), params, result)));
+			if (decl.paramHandles().stream().allMatch(Objects::isNull) && decl.returnsHandle() == null) {
+				List<Integer> params = new ArrayList<>();
+				for (BoundaryType t : decl.paramTypes()) {
+					params.add(WasmExportCompiler.componentValType(t));
+				}
+				Integer result = WasmExportCompiler.componentValType(decl.returnType());
+				items.add(ComponentWriter.instanceDeclType(
+						decl.blocking() ? ComponentWriter.asyncFuncTypeScalars(decl.paramNames(), params, result)
+								: ComponentWriter.funcTypeScalars(decl.paramNames(), params, result)));
+				items.add(ComponentWriter.instanceDeclExportFunc(decl.field(), localType++));
+				continue;
+			}
+			final List<byte[]> params = new ArrayList<>();
+			for (int i = 0; i < decl.paramTypes().size(); i++) {
+				WasmImportDirective.Handle handle = decl.paramHandle(i);
+				if (handle == null) {
+					params.add(ComponentWriter.valTypePrim(
+							Objects.requireNonNull(WasmExportCompiler.componentValType(decl.paramTypes().get(i)))));
+					continue;
+				}
+				String key = (handle.borrowed() ? "borrow " : "own ") + handle.resource();
+				if (!handleType.containsKey(key)) {
+					int of = Objects.requireNonNull(resourceType.get(handle.resource()));
+					items.add(ComponentWriter.instanceDeclType(
+							handle.borrowed() ? ComponentWriter.definedBorrow(of) : ComponentWriter.definedOwn(of)));
+					handleType.put(key, localType++);
+				}
+				params.add(ComponentWriter.valTypeIndex(Objects.requireNonNull(handleType.get(key))));
+			}
+			byte @Nullable [] result;
+			String answered = decl.returnsHandle();
+			if (answered != null) {
+				String key = "own " + answered;
+				if (!handleType.containsKey(key)) {
+					items.add(ComponentWriter.instanceDeclType(
+							ComponentWriter.definedOwn(Objects.requireNonNull(resourceType.get(answered)))));
+					handleType.put(key, localType++);
+				}
+				result = ComponentWriter.valTypeIndex(Objects.requireNonNull(handleType.get(key)));
+			}
+			else {
+				Integer prim = WasmExportCompiler.componentValType(decl.returnType());
+				result = prim == null ? null : ComponentWriter.valTypePrim(prim);
+			}
+			items.add(ComponentWriter
+				.instanceDeclType(decl.blocking() ? ComponentWriter.asyncFuncTypeOf(decl.paramNames(), params, result)
+						: ComponentWriter.funcTypeOf(decl.paramNames(), params, result)));
 			items.add(ComponentWriter.instanceDeclExportFunc(decl.field(), localType++));
 		}
 		return ComponentWriter.instanceTypeOf(items);
+	}
+
+	/**
+	 * The resources an imported instance declares, in the order they are first named: by
+	 * the module's imports (a resource function's field, a handle, a drop), then by the
+	 * world's exports.
+	 * @param decls the module's imports, in core import order
+	 * @param exportUses the resources of the module the exports name
+	 * @return the resources' names
+	 */
+	static List<String> resourcesOf(List<WasmImportCompiler.Decl> decls, List<String> exportUses) {
+		final java.util.SequencedSet<String> resources = new java.util.LinkedHashSet<>();
+		for (WasmImportCompiler.Decl decl : decls) {
+			java.util.regex.Matcher named = RESOURCE_IMPORT_NAME.matcher(decl.field());
+			if (named.matches()) {
+				resources.add(named.group(2) != null ? named.group(2) : named.group(4));
+			}
+			for (WasmImportDirective.Handle handle : decl.paramHandles()) {
+				if (handle != null) {
+					resources.add(handle.resource());
+				}
+			}
+			if (decl.returnsHandle() != null) {
+				resources.add(decl.returnsHandle());
+			}
+		}
+		resources.addAll(exportUses);
+		return List.copyOf(resources);
+	}
+
+	/**
+	 * The resource a drop releases a handle of ({@code [resource-drop]r}).
+	 * @param decl the import
+	 * @return the resource, or {@code null} for an import that is no drop
+	 */
+	static @Nullable String dropOf(WasmImportCompiler.Decl decl) {
+		return decl.field().startsWith(DROP_PREFIX) ? decl.field().substring(DROP_PREFIX.length()) : null;
+	}
+
+	/**
+	 * The resources of each interface the component imports that the world's exports name
+	 * ({@link WitExportSignature#importedResources}), by the interface's id: the module a
+	 * {@code rontolisp:wit-import} of it imports from.
+	 * @param decls the export directives
+	 * @return the resources' names, by interface
+	 */
+	static Map<String, List<String>> exportUses(List<WasmExportCompiler.Decl> decls) {
+		final Map<String, List<String>> uses = new LinkedHashMap<>();
+		for (WitExportSignature.Imported imported : WitExportSignature.importedResources(decls)) {
+			uses.put(imported.ifaceId(), imported.types());
+		}
+		return uses;
 	}
 
 	/**

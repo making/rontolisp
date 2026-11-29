@@ -458,8 +458,9 @@ byte-identical): per-export alias/type/sync `canonLift`/export, no import block,
   - Names checked by `validateComponentImport` (`:from` a label or WIT interface id,
     `INTERFACE_ID`; `:as` and params labels; one binding per `(module, field)`).
     `WitImportDirective` under `Backend.WASM_NO_GC_COMPONENT` lowers with the CANONICAL id, the
-    WIT label verbatim and WIT parameter names, refusing resources and non-scalars; Preview 1
-    keeps bare-name / camelCase. `--emit-wit` (`WitEmitter.emitNoGc`) is byte-identical to
+    WIT label verbatim and WIT parameter names, refusing non-scalars; a resource of the
+    interface binds (`.kb/wit.md`, "A resource the component imports"); Preview 1 keeps
+    bare-name / camelCase. `--emit-wit` (`WitEmitter.emitNoGc`) is byte-identical to
     `wasm-tools component wit`.
   - Every builder index is a CURSOR, so with no imports every older output is byte-identical.
     Print composes: two shim tables, two fixups.

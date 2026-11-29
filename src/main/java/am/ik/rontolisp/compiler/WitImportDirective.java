@@ -600,9 +600,8 @@ public final class WitImportDirective {
 						+ "' is an async func, which --no-gc binds under :blocking t only, as a call that waits and"
 						+ " answers its value (the scalar backend has no future value)");
 			}
-			if (noGcComponent) {
-				validateNoGcComponentFunc(func, witPath, locations, resolver, iface, member);
-			}
+			List<WasmImportDirective.@Nullable Handle> handles = noGcComponent
+					? validateNoGcComponentFunc(func, witPath, locations, resolver, iface, member) : List.of();
 			// :octets t on a wasm-GC core module: a list<u8> crosses as :octets, a byte
 			// vector both ways, instead of :string text.
 			boolean octets = wasm && !noGc && directive.octets();
@@ -627,9 +626,20 @@ public final class WitImportDirective {
 			}
 			if (noGcComponent) {
 				// an async func is the type of the imported function, which the wrap
-				// lowers synchronously (:blocking t)
-				bindings.add(wasmImportForm(name, ifaceId, func.def().name(), params, returns,
-						func.def().func().async() ? ":BLOCKING" : null, true));
+				// lowers synchronously (:blocking t); a handle is the u32 the canonical
+				// ABI passes, of a resource the instance type declares, and a resource's
+				// function is named as the canonical ABI names it
+				List<Param> typed = new ArrayList<>();
+				for (int i = 0; i < params.size(); i++) {
+					typed.add(handles.get(i) == null ? params.get(i) : new Param(params.get(i).name(), ":U32"));
+				}
+				WasmImportDirective.Handle result = handles.getLast();
+				String answered = result == null ? null : result.resource();
+				String field = func.resource() == null ? func.def().name()
+						: WitExportDirective.resourceLabel(func.resource(), func.def());
+				bindings.add(wasmImportForm(name, ifaceId, field, typed, answered == null ? returns : ":U32",
+						func.def().func().async() ? ":BLOCKING" : null, true, handles.subList(0, params.size()),
+						answered));
 				continue;
 			}
 			bindings.add(wasm
@@ -670,9 +680,9 @@ public final class WitImportDirective {
 				componentMembers.add(dropBinding(resource.name(), name));
 			}
 			else if (noGcComponent) {
-				throw new UnsupportedOperationException(WitSource.at(witPath, locations, item) + ": '" + member
-						+ "' releases the resource '" + resource.name() + "', which --no-gc --component cannot bind"
-						+ NO_GC_COMPONENT_RESOURCE_REASON);
+				// canon resource.drop of the resource the instance type declares, the
+				// import a wit-export releases a borrowed handle by too
+				bindings.add(noGcDropForm(name, ifaceId, resource.name()));
 			}
 			else if (wasm) {
 				// Preview 1: a handle is an opaque integer the host handed over -- there
@@ -1273,32 +1283,101 @@ public final class WitImportDirective {
 		return WitTypeMapper.shape(type, resolver, iface);
 	}
 
-	private static final String NO_GC_COMPONENT_RESOURCE_REASON = " (a resource handle has no scalar component"
-			+ " type; the scalar component binds freestanding functions over the fixed-width integers, float64, bool"
-			+ " and string). Bind the interface on the default backend's --component, which carries handles";
-
-	// What the --no-gc component wrap can type its import instance with: freestanding
-	// functions whose every parameter and result is a WIT primitive with a boundary
-	// designator. The Preview 1 --no-gc lowering is more permissive (a handle crosses as
-	// an opaque :int), but a component's import instance type must name the real WIT
-	// type, and a resource has no scalar spelling -- so the refusal happens here,
-	// against the WIT line, before a mis-typed instance import could reach a host.
-	private static void validateNoGcComponentFunc(WitResolver.Func func, String witPath, WitLocations locations,
-			WitResolver resolver, WitItem.InterfaceDef iface, String member) {
-		if (func.resource() != null) {
-			throw new UnsupportedOperationException(WitSource.at(witPath, locations, func.def()) + ": '" + member
-					+ "' belongs to the resource '" + func.resource() + "', which --no-gc --component cannot bind"
-					+ NO_GC_COMPONENT_RESOURCE_REASON);
+	// What the --no-gc component wrap can type its import instance with: functions --
+	// freestanding, or a resource's -- whose every parameter and result is a WIT
+	// primitive with a boundary designator or a handle of a resource the interface
+	// declares, which the instance type then declares. A component's import instance
+	// type must name the real WIT type, so the refusal of the rest happens here, against
+	// the WIT line, before a mis-typed instance import could reach a host. Answers the
+	// handle each parameter of the binding is (a method's self first) and, last, the
+	// result's (a constructor's resource), null where it is none.
+	private static List<WasmImportDirective.@Nullable Handle> validateNoGcComponentFunc(WitResolver.Func func,
+			String witPath, WitLocations locations, WitResolver resolver, WitItem.InterfaceDef iface, String member) {
+		List<WasmImportDirective.@Nullable Handle> handles = new ArrayList<>();
+		String resource = func.resource();
+		if (resource != null && func.def().kind() == WitItem.FuncKind.PLAIN) {
+			handles.add(new WasmImportDirective.Handle(resource, true));
 		}
 		for (var param : func.def().func().params()) {
-			requireScalarWitType(param.type(), "parameter '" + param.name() + "'", func, witPath, locations, resolver,
-					iface, member);
+			handles.add(noGcHandleOrScalar(param.type(), "parameter '" + param.name() + "'", func, witPath, locations,
+					resolver, iface, member));
 		}
 		WitType result = func.def().func().result();
-		if (result != null) {
-			requireScalarWitType(result, "the result", func, witPath, locations, resolver, iface, member);
+		if (func.def().kind() == WitItem.FuncKind.CONSTRUCTOR) {
+			handles.add(new WasmImportDirective.Handle(Objects.requireNonNull(resource), false));
 		}
+		else {
+			handles.add(result == null ? null
+					: noGcHandleOrScalar(result, "the result", func, witPath, locations, resolver, iface, member));
+		}
+		return handles;
 	}
+
+	// The handle a type is, of a resource the interface declares, or null for a scalar
+	// one; any other type is refused.
+	private static WasmImportDirective.@Nullable Handle noGcHandleOrScalar(WitType type, String what,
+			WitResolver.Func func, String witPath, WitLocations locations, WitResolver resolver,
+			WitItem.InterfaceDef iface, String member) {
+		Scoped scoped = resolveAliases(type, resolver, iface);
+		String written;
+		boolean borrowed;
+		switch (scoped.type()) {
+			case WitType.OwnOf own -> {
+				written = own.resource();
+				borrowed = false;
+			}
+			case WitType.BorrowOf borrow -> {
+				written = borrow.resource();
+				borrowed = true;
+			}
+			case WitType.Named named -> {
+				written = named.name();
+				borrowed = false;
+			}
+			default -> {
+				requireScalarWitType(type, what, func, witPath, locations, resolver, iface, member);
+				return null;
+			}
+		}
+		WitResolver.Owned owned = resolver.resolveOwned(scoped.iface(), written);
+		if (owned == null || !(owned.item() instanceof WitItem.ResourceDef def)) {
+			requireScalarWitType(type, what, func, witPath, locations, resolver, iface, member);
+			return null;
+		}
+		if (owned.owner() != iface) {
+			throw new UnsupportedOperationException(WitSource.at(witPath, locations, func.def()) + ": '" + member
+					+ "': the WIT type of " + what + " is a handle of the resource '" + written + "' of "
+					+ resolver.canonicalId(owned.owner()) + ", which --no-gc --component cannot bind (the scalar "
+					+ "component binds the handles of the resources the interface itself declares); compile the "
+					+ "interface on the default backend's --component, which imports the other interface for it");
+		}
+		return new WasmImportDirective.Handle(def.name(), borrowed);
+	}
+
+	// (rontolisp:wasm-import 'name :from "iface" :as "[resource-drop]r" :params '(:U32)
+	// :param-names '("self") :returns :void)
+	private static LispVal noGcDropForm(String name, String ifaceId, String resource) {
+		return wasmImportForm(name, ifaceId, RESOURCE_DROP_FIELD + resource, List.of(new Param("self", ":U32")),
+				":VOID", null, true, List.of(), null);
+	}
+
+	/**
+	 * The drop of a resource of an imported interface on the scalar backend's component,
+	 * as a wasm-import: {@code (rontolisp:wasm-import 'name :from "iface" :as
+	 * "[resource-drop]r" :params '(:U32) :param-names '("self") :returns :void)} -- the
+	 * form a {@code <resource>-drop} binding lowers to, so the drop a
+	 * {@code rontolisp:wit-export} releases a borrowed handle by is the same import.
+	 * @param name the Lisp name
+	 * @param ifaceId the interface's canonical id
+	 * @param resource the resource's name
+	 * @return the form
+	 */
+	static LispVal noGcDrop(String name, String ifaceId, String resource) {
+		return noGcDropForm(name, ifaceId, resource);
+	}
+
+	/** The field of a drop, before the resource's name. */
+	private static final String RESOURCE_DROP_FIELD = "[resource-drop]";
 
 	private static void requireScalarWitType(WitType type, String what, WitResolver.Func func, String witPath,
 			WitLocations locations, WitResolver resolver, WitItem.InterfaceDef iface, String member) {
@@ -2176,6 +2255,14 @@ public final class WitImportDirective {
 	// reads them, so the Preview 1 block stays the hand-written one).
 	private static LispVal wasmImportForm(String name, String module, String field, List<Param> params, String returns,
 			@Nullable String waits, boolean namedParams) {
+		return wasmImportForm(name, module, field, params, returns, waits, namedParams, List.of(), null);
+	}
+
+	// ... and, where a handle crosses, :param-handles '(nil (:borrow "r") ...) and
+	// :returns-handle "r" after :returns.
+	private static LispVal wasmImportForm(String name, String module, String field, List<Param> params, String returns,
+			@Nullable String waits, boolean namedParams, List<WasmImportDirective.@Nullable Handle> handles,
+			@Nullable String answered) {
 		List<LispVal> designators = new ArrayList<>();
 		List<LispVal> paramNames = new ArrayList<>();
 		for (Param param : params) {
@@ -2197,6 +2284,19 @@ public final class WitImportDirective {
 		}
 		out.add(new LispSymbol(":RETURNS"));
 		out.add(new LispSymbol(returns));
+		if (handles.stream().anyMatch(Objects::nonNull)) {
+			List<LispVal> entries = new ArrayList<>();
+			for (WasmImportDirective.Handle handle : handles) {
+				entries.add(handle == null ? LispNil.INSTANCE : list(List
+					.of(new LispSymbol(handle.borrowed() ? ":BORROW" : ":OWN"), new LispString(handle.resource()))));
+			}
+			out.add(new LispSymbol(":PARAM-HANDLES"));
+			out.add(quote(list(entries)));
+		}
+		if (answered != null) {
+			out.add(new LispSymbol(":RETURNS-HANDLE"));
+			out.add(new LispString(answered));
+		}
 		if (waits != null) {
 			out.add(new LispSymbol(waits));
 			out.add(new LispSymbol("T"));

@@ -621,6 +621,11 @@ this, with the interface's id as the import name and the WIT's function and
 parameter names, so a component built from a `.wit` composes with any
 provider of that interface. Only the imports the exports reach are
 declared, and a printing program keeps its print micro-adapter beside them.
+A resource of the interface binds too: its functions are imported under the
+canonical ABI's names, a handle as the `u32` the ABI passes
+([`:param-handles`](../reference/functions/rontolisp-wasm-import.md#arguments)),
+and an export may take a handle of it
+([`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#on-the-scalar-backend)).
 
 ### Calls that wait (`async func`)
 

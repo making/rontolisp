@@ -380,9 +380,7 @@ world auditor {
 
 コアモジュール (`-o out.wasm` だけ、`--component` なしの `--no-wasi` または `--no-gc`) は、
 リソースを宣言するインタフェースと、コンポーネントがインポートするリソースを取り込む
-インタフェースを拒否します。`--no-gc --component` は、コンポーネントがインポートする
-リソースを取り込むインタフェースを拒否します。この出力の `wit-import` はリソースを
-束縛しないからです。Java のフロントエンドはリソースをクラスとして
+インタフェースを拒否します。Java のフロントエンドはリソースをクラスとして
 （[エクスポートのリソース](../../java/wit.md#resources-of-an-export)）、Clojure の
 フロントエンドはこれらの `defun` と同じ名前の var として
 （[リソース](../../clojure/reference/wit.md#resources)）エクスポートします。
@@ -436,6 +434,40 @@ world provider {
   エクスポートはすべて `async func` で、コンストラクタは `async` にできないからです。
   `--no-wasi` では標準出力に何も書かないので、この world もコンパイルできます。
 
+コンポーネントがインポートするリソースは、既定のバックエンドと同じ形で受け取ります。
+ハンドルは `wit-import` のバインディングが受け取る整数で、借用したハンドルは関数が
+答えたあとで解放されます。バインディングのコンストラクタ、メソッド、静的関数と
+`cell-drop` は、フラットな型と、そのインタフェース自身のリソースのハンドルを受け渡します。
+
+```console
+// wit/cells.wit, beside the interface above
+interface keep {
+  use cells.{cell};
+  twice: func(c: borrow<cell>) -> u32;
+  spend: func(c: cell) -> u32;
+}
+
+world keeper {
+  import cells;
+  export keep;
+}
+```
+
+```console
+(rontolisp:wit-import "wit/cells.wit" :interface "example:cells/cells" :package c)
+
+(defun twice (c) (* 2 (c:cell-get c)))
+(defun spend (c)
+  (let ((v (c:cell-get c)))
+    (c:cell-drop c)
+    v))
+
+(rontolisp:wit-export "wit/cells.wit" :world keeper)
+```
+
+上のプロバイダと合成すると、`twice` は貸し出されたセルを読み、`spend` は渡されたセルを
+読んで解放します。
+
 ## チェックされる内容
 
 すべての違反は、WIT ファイル名と該当エクスポートの行番号を示すコンパイルエラーに
@@ -448,13 +480,13 @@ world provider {
   (エクスポートされる関数は必須引数のみを取ります。`&optional` / `&rest` /
   `&key` は拒否されます)
 - エクスポートで受け渡せない WIT 型。WASI モジュールと `--no-gc` ではフラットな型以外
-  (`--no-gc --component` では、world がエクスポートするリソースのハンドルそのものも
-  受け渡せます)、それ以外の出力でも `stream`、`future`、`error-context`、world が宣言する
+  (`--no-gc --component` では、ハンドルそのものも受け渡せます)、それ以外の出力でも
+  `stream`、`future`、`error-context`、world が宣言する
   リソースのハンドル
 - リソースの関数に対応する `defun` (`counter-new`、`counter-add`) がない、または引数の数が
   合わない場合。値 1 つを取らない `counter-drop`。コンポーネント以外の出力で `resource` を
-  宣言するインタフェースを、既定のバックエンドのコンポーネント以外の出力でコンポーネントが
-  インポートするリソースを取り込むインタフェースをエクスポートする場合。world がリソースを
+  宣言するインタフェースを、コンポーネント以外の出力でコンポーネントがインポートする
+  リソースを取り込むインタフェースをエクスポートする場合。world がリソースを
   エクスポートし、標準出力に書く `--no-gc --component` のプログラム
 - エクスポートするインタフェースの `use` 句が、ハンドルを含む型を取り込む場合。また、
   取り込んだ型が含む型にスコープ (world) が名前を与えていない `use` 句と、スコープが別の

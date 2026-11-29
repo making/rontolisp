@@ -1,6 +1,6 @@
 # rontolisp:wasm-import
 
-`(rontolisp:wasm-import 'name :from "module" :as "field" :params '(type...) [:param-names '(name...)] :returns type [:async t | :blocking t])`
+`(rontolisp:wasm-import 'name :from "module" :as "field" :params '(type...) [:param-names '(name...)] :returns type [:param-handles '(handle...)] [:returns-handle "resource"] [:async t | :blocking t])`
 
 WASM ホスト (ブラウザの JavaScript、または wasmtime にプリロードされた別の
 モジュール) が提供する関数を宣言し、`name` という名前でトップレベルの `defun`
@@ -38,6 +38,12 @@ WASM ホスト (ブラウザの JavaScript、または wasmtime にプリロー�
   ありません。
 - `:returns` — 戻り値の境界型指定子。省略、`nil`、`'()`、`:void` の場合は void の
   戻り値 (Lisp は `nil` を受け取る) を宣言します。
+- `:param-handles` — どの引数がインポートするインスタンスのリソースのハンドルかを、
+  `:params` の各項目に 1 つずつ `nil`、`(:own "r")`、`(:borrow "r")` で指定します。
+  その引数の型指定子は `:u32` です。`:returns-handle "r"` は、戻り値が `r` の所有
+  ハンドルであることを宣言します (`:returns :u32`)。読むのは `--no-gc --component`
+  だけで、インポートするインスタンスの型がそのリソースを宣言します。ハンドルは正準 ABI
+  が渡すインデックスです。
 
 型指定子は [`rontolisp:wasm-export`](rontolisp-wasm-export.md) と共通です。
 
@@ -184,7 +190,13 @@ Lisp 側の名前は自由に選べますが、フィールド名とシグネチ
   [`--no-gc --component`](../../guides/wasm-nogc.md#host-imports-in-a-component)
   では到達するインポートがコンポーネントのインポートになるため、`:from` は
   lower-kebab-case のラベルか WIT インターフェース id、`:as` と `:param-names`
-  の各項目は lower-kebab-case のラベルでなければなりません。
+  の各項目は lower-kebab-case のラベルでなければなりません。`:as` には、正準 ABI
+  と同じ名前でリソースの関数も指定できます: `[constructor]r` (`:returns-handle "r"`
+  を返す)、`[method]r.m` (最初の引数は `self` で `(:borrow "r")`)、`[static]r.f`、
+  そして `[resource-drop]r`。最後のものは `:u32` のハンドルを 1 つ受け取って何も
+  返さず、インスタンスの関数ではなくその `canon resource.drop` になります。同じ
+  `:from` と `:as` を同じ形で宣言する 2 つのディレクティブは 1 つのインポートになり、
+  異なる形で宣言するとコンパイルエラーです。
 - ディレクティブは `defun` と同様、使用前にトップレベルに置く必要があります。
 - コンパイルしたモジュールのインスタンス化には、ホストが宣言済みのすべての
   インポートを提供する必要があります。`wasmtime run` ではインポートモジュール名

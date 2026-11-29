@@ -503,8 +503,8 @@ Interpreter / JVM: the directive checks the functions and exports nothing; bound
   `NoGcWasmComponentBuilder` defines them ahead of the core instance and fixes them after the
   user fixups. A handle inside a compound type is refused with it. A printing program is
   refused: its exports lift async, and wasm-tools: "constructor function cannot be async";
-  `--no-wasi` sinks the print and compiles. A handle of an imported resource stays refused
-  (the backend's `wit-import` binds no resource).
+  `--no-wasi` sinks the print and compiles. A handle of an imported resource: "A resource
+  the component imports".
 - Measured 2026-11-28 (wasmtime 51, wasm-tools 1.263.0), raw / gzip: the E2E's
   `CELLS_PROVIDER` 2,028 / 796 B (`--component` 11,325 / 4,926), without `cell-drop` 1,744 /
   667; `resource cell { constructor(v: u32); get: func() -> u32; }` 760 / 380 (GC 9,006 /
@@ -540,7 +540,7 @@ Interpreter / JVM: the directive checks the functions and exports nothing; bound
 interface's `use` clause or by one of the world's own, is an IMPORT of the component: the
 interface is an instance import, the resource type is aliased out of it for the exports, and a
 handle crosses as the integer a `wit-import` binding takes -- the program calls the resource
-through such a binding.** A component of the default backend; the interpreter and the JVM check
+through such a binding.** A component of either backend; the interpreter and the JVM check
 the contract and export nothing.
 
 - **Shape** (the tool's, read off `wasm-tools component new` 1.263.0 probes): the instance type
@@ -575,7 +575,7 @@ the contract and export nothing.
   `--component --no-wasi` (it imports nothing: `WasmLispCompiler`, at the export's WIT line);
   a resource of an interface on the component's own WASI surface (`validateFixedMembers`: an
   export takes no type of the surface; serve refuses any export resource); a core module
-  and `--no-gc` (at the WIT line). A front end takes it by the handle's `home`: Java as the
+  (at the WIT line). A front end takes it by the handle's `home`: Java as the
   object of its `@WitImport` member interface, Clojure as the integer.
 - Hosts measured (2026-11-28, wasmtime 51.0.0, wasm-tools 1.263.0, wac 0.12.0):
   `examples/wit/resource`'s app <- reporter <- counters, through `wasm-tools compose -c` (its
@@ -597,11 +597,36 @@ the contract and export nothing.
   lisp-calls-rust and the Java shapes as the first and the last; count-vowels on `--no-gc
   --component`, the Java sockets echo), a Preview 1, a `--no-gc` and a `--no-wasi` module and
   its glue.
+- **`--no-gc --component`** (`ScalarHandles`, `Resource.imported`): the handle is the
+  `:u32` it is, a borrowed one released in the `<defun>%wit-export` around the function
+  (`(let ((value (f p0))) (<r>%wit-release p0) value)`; `progn` for a void one).
+  `<r>%wit-release` is `WitImportDirective.noGcDrop`, the very form a binding's `<r>-drop`
+  lowers to, so the two are one core import (`NoGcWasmCompiler`: two `wasm-import`s of one
+  `(module, field)` declared the same way share an ordinal; two ways is refused). The wrap
+  (`NoGcWasmComponentBuilder`): the instance type declares `resourcesOf` (a resource
+  function's field, `:param-handles`, `:returns-handle`, a drop, then
+  `exportUses` = `WitExportSignature.importedResources`), a module of export uses alone gets
+  an instance import but no core instance; a drop is `canon resource.drop` of the type
+  aliased out of the instance; the export uses are aliased likewise and handed to
+  `ComponentExportWiring` beside the exported resources' types. A printing program's
+  exports lift async, so its world is not the one a sync importer composes with.
+  Measured 2026-11-29 (wasmtime 51, wasm-tools 1.263.0): `WitOracleE2eTest`'s `KEEPER`
+  (`twice` borrows, `fresh` makes through the constructor and the static `plus` and drops,
+  `spend` takes over and drops) composed between a GC caller and the scalar provider runs,
+  `live` back at 0; raw / gzip 1,420 / 579 (GC `--component` 3,636 / 1,858; `twice` over an
+  owned handle 1,420 / 583); a world's clause bound by nothing (`holder`) 315 / 231.
+  `--emit-wit` = the tool's and `targets` holds, both. Byte-identical before and after: 102
+  outputs (every `examples/` and `size-report/` source that compiles on `--no-gc`,
+  `--no-gc --component`, `--no-gc --component --no-wasi`, the `examples/wit` sources and
+  `Counters.java` on `--component` and `--component --no-wasi`, the scalar provider), with
+  their WIT. The Java front end's object of a handle is refused where the scalar backend
+  reads it (no longer at the WIT line).
 - Pins: `WitExportDirectiveTest.lowersATypeBeyondTheFlatSet...`,
   `WitExportInlinerTest.aWorldIsRefusedAnOutputThatCannotExportIt`,
   `WitOracleE2eTest.gcMixedFlatAndInterfaceExports...` (reporter, `peeking`, `untouched`;
-  `targets`) / `.aComponentCallsWhatAnotherExportsOverCompoundTypes` (the reporter and the
-  relay composed), `examples.yaml`'s `wit/resource/reporter.lisp`.
+  `targets`; the scalar `keeper`, `holder`) / `.aComponentCallsWhatAnotherExportsOverCompoundTypes`
+  (the reporter and the relay composed; the scalar keeper), `examples.yaml`'s
+  `wit/resource/reporter.lisp`, `NoGcWasmCompilerTest.componentImportNamesFollowTheComponentModelGrammar`.
 
 ### The integer boundary — the exact-or-trap rule (`compiler/BoundaryType`)
 **The vocabulary IS the WIT spelling**: `:s8`..`:u64`, plus `:float` (f64 -- no internal f32,
@@ -702,7 +727,9 @@ through the canonical ABI though every bound member is flat.
 - **`--no-gc --component`**: the same block, named as the wrap's canon-lowered instance import is
   typed -- the CANONICAL id as `:from`, the WIT label verbatim as `:as`, the WIT parameter names --
   so a composed provider type-checks down to the names, an `async func` as `:blocking t`.
-  Resources, non-primitive types and drops
+  A resource's function is `:as` its canonical name (`[method]r.m`), a handle `:u32` with
+  `:param-handles` / `:returns-handle` (read by the wrap alone, as `:param-names`), a drop
+  `[resource-drop]r`; a handle of another interface's resource and every non-primitive type
   are refused at the WIT line (`validateNoGcComponentFunc`). Pins:
   `WitImportDirectiveTest.theNoGcComponentLowersToTheCanonicalImportNames` /
   `.theNoGcComponentRefusesWhatItsInstanceTypeCannotName`,

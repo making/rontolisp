@@ -732,14 +732,19 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// Two declarations of one (module, field) would put one function name twice
 			// into the imported instance's type, which a component cannot express; on the
 			// core module they are two import entries the host satisfies from one slot.
-			Map<String, String> fieldOwner = new HashMap<>();
+			// Two that import it the same way are one import (importOrdinals): a
+			// wit-import's <resource>-drop and the drop a wit-export releases a borrowed
+			// handle by.
+			Map<String, WasmImportCompiler.Decl> fieldOwner = new HashMap<>();
 			for (WasmImportCompiler.Decl decl : importDecls.values()) {
-				String previous = fieldOwner.put(decl.module() + "\u0000" + decl.field(), decl.name());
-				if (previous != null) {
+				WasmImportCompiler.Decl previous = fieldOwner.putIfAbsent(decl.module() + "\u0000" + decl.field(),
+						decl);
+				// two bindings of one function, the same way, share the one import
+				if (previous != null && !previous.sameImport(decl)) {
 					throw new UnsupportedOperationException("rontolisp:wasm-import '" + decl.name() + "' and '"
-							+ previous + "' both bind \"" + decl.module() + "\".\"" + decl.field()
-							+ "\", which --no-gc --component cannot import twice (the imported instance declares"
-							+ " each function once); call the one binding from both places");
+							+ previous.name() + "' both bind \"" + decl.module() + "\".\"" + decl.field()
+							+ "\" two ways, which --no-gc --component cannot import (the imported instance declares"
+							+ " each function once, of one type); call the one binding from both places");
 				}
 			}
 		}
@@ -859,9 +864,18 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		// never enqueued, so it costs the module neither an import entry nor a byte --
 		// the same "only what the exports reach" rule every other function here follows.
 		LinkedHashMap<String, Integer> importOrdinals = new LinkedHashMap<>();
+		// a component's bindings of one function share its import (validated above)
+		Map<String, Integer> fieldOrdinals = new HashMap<>();
+		int distinctImports = 0;
 		for (Map.Entry<String, WasmImportCompiler.Decl> entry : importDecls.entrySet()) {
 			if (index.containsKey(entry.getKey()) && !WasmMemoryIntrinsic.isIntrinsic(entry.getValue())) {
-				importOrdinals.put(entry.getKey(), importOrdinals.size());
+				WasmImportCompiler.Decl decl = entry.getValue();
+				Integer shared = this.component ? fieldOrdinals.get(decl.module() + "\u0000" + decl.field()) : null;
+				if (shared == null) {
+					shared = distinctImports++;
+					fieldOrdinals.put(decl.module() + "\u0000" + decl.field(), shared);
+				}
+				importOrdinals.put(entry.getKey(), shared);
 			}
 		}
 
@@ -1001,8 +1015,11 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		// entries after every other type and resolves the placeholder call indices
 		// (WasmImportInjector), so the module handed to the tree shaker below is valid.
 		List<WasmImportCompiler.Decl> hostImports = new ArrayList<>();
-		for (String name : importOrdinals.keySet()) {
-			hostImports.add(Objects.requireNonNull(importDecls.get(name)));
+		for (Map.Entry<String, Integer> ordinal : importOrdinals.entrySet()) {
+			// one entry per import, two bindings of which share it
+			if (ordinal.getValue() == hostImports.size()) {
+				hostImports.add(Objects.requireNonNull(importDecls.get(ordinal.getKey())));
+			}
 		}
 		byte[] module = assemble(emitted, internalBodies, exportDecls, wrapperBodies, wrapperOrdinals, exportOrdinals,
 				internalCount, types, mem, hostImports);
@@ -1235,17 +1252,68 @@ public final class NoGcWasmCompiler implements LispCompiler {
 					+ " the module becomes an imported instance, named either by a lower-kebab-case label (e.g."
 					+ " \"env\") or by a WIT interface id (e.g. \"docs:host/env@0.1.0\")");
 		}
-		if (!WasmExportCompiler.COMPONENT_EXPORT_NAME.matcher(decl.field()).matches()) {
+		java.util.regex.Matcher resource = NoGcWasmComponentBuilder.RESOURCE_IMPORT_NAME.matcher(decl.field());
+		if (!WasmExportCompiler.COMPONENT_EXPORT_NAME.matcher(decl.field()).matches() && !resource.matches()) {
 			throw new UnsupportedOperationException("rontolisp:wasm-import '" + decl.name() + "' :as \"" + decl.field()
 					+ "\" is not a valid component-model function name under --no-gc --component"
 					+ " (lower-kebab-case words, e.g. \"host-log\"); rename it with :as \"kebab-name\"");
 		}
+		validateHandles(decl, resource.matches() ? resource : null);
 		for (String paramName : decl.paramNames()) {
 			if (!WasmExportCompiler.COMPONENT_EXPORT_NAME.matcher(paramName).matches()) {
 				throw new UnsupportedOperationException(
 						"rontolisp:wasm-import '" + decl.name() + "' :param-names entry '" + paramName
 								+ "' is not a valid component-model parameter name (lower-kebab-case words)");
 			}
+		}
+	}
+
+	/**
+	 * Validates the resource handles an import names against the component model's rules
+	 * for an imported instance, which would otherwise fail validation with a byte offset:
+	 * a handle crosses as {@code :u32}; {@code [resource-drop]r} releases one handle and
+	 * answers nothing; {@code [constructor]r} answers an owned handle of {@code r};
+	 * {@code [method]r.m} is called on a borrowed one named {@code self}.
+	 * @param decl the parsed declaration
+	 * @param resource the field's resource-function name matched
+	 * ({@link NoGcWasmComponentBuilder#RESOURCE_IMPORT_NAME}), or {@code null}
+	 */
+	private static void validateHandles(WasmImportCompiler.Decl decl, java.util.regex.@Nullable Matcher resource) {
+		String prefix = "rontolisp:wasm-import '" + decl.name() + "' ";
+		for (int i = 0; i < decl.paramTypes().size(); i++) {
+			if (decl.paramHandle(i) != null && decl.paramTypes().get(i) != BoundaryType.U32) {
+				throw new UnsupportedOperationException(prefix + "declares parameter '" + decl.paramNames().get(i)
+						+ "' a handle, which crosses as :u32, but :params says "
+						+ decl.paramTypes().get(i).designator());
+			}
+		}
+		if (decl.returnsHandle() != null && decl.returnType() != BoundaryType.U32) {
+			throw new UnsupportedOperationException(prefix + "answers a handle (:returns-handle), which crosses as"
+					+ " :u32, but :returns says " + decl.returnType().designator());
+		}
+		if (resource == null) {
+			return;
+		}
+		String kind = resource.group(1) != null ? resource.group(1) : resource.group(3);
+		String name = resource.group(2) != null ? resource.group(2) : resource.group(4);
+		boolean valid = switch (kind) {
+			case "resource-drop" -> decl.paramTypes().equals(List.of(BoundaryType.U32))
+					&& decl.returnType() == BoundaryType.VOID && decl.paramHandle(0) == null && !decl.blocking();
+			case "constructor" -> name.equals(decl.returnsHandle());
+			case "method" -> !decl.paramTypes().isEmpty() && "self".equals(decl.paramNames().get(0))
+					&& new am.ik.rontolisp.compiler.WasmImportDirective.Handle(name, true).equals(decl.paramHandle(0));
+			default -> true;
+		};
+		if (!valid) {
+			throw new UnsupportedOperationException(prefix + ":as \"" + decl.field() + "\" names a function of the "
+					+ "resource '" + name + "', which the component model types by the name: " + switch (kind) {
+						case "resource-drop" -> "a drop takes one :u32 handle (no :param-handles) and answers nothing";
+						case "constructor" ->
+							"a constructor answers an owned handle (:returns :u32 :returns-handle \"" + name + "\")";
+						default ->
+							"a method takes the handle it is called on first, named self (:param-names '(\"self\""
+									+ " ...) :param-handles '((:borrow \"" + name + "\") ...))";
+					});
 		}
 	}
 

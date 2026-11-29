@@ -351,7 +351,7 @@ world root {
 }
 ```
 
-`:string` は双方向ともコンポーネントモデルの `string` として越えます — ホストは引数をモジュールのメモリから読み出し、結果は正準の `cabi_realloc` を通じて書き込みます — ので、JavaScript ホストには素の文字列が見えます: `setText(id, text)` と `measure(n)` をエクスポートする `env.js` に対して `jco transpile badge.wasm --map env=./env.js` とするだけで、`(ptr,len)` のグルーも JSPI も不要です。`wasmtime run --invoke` はユーザーインポートを単独では満たせません。そのインターフェースをエクスポートするコンポーネントと合成してください(`wac plug`、または `wasm-tools compose main.wasm -d provider.wasm`)— プロバイダは同じインターフェースを `wit-export` する別の rontolisp プログラムでも構いません。[`rontolisp:wit-import`](wit-contracts.md) はまさにこれへ展開され、インターフェース id をインポート名に、WIT の関数名とパラメータ名をそのまま使うため、`.wit` から作ったコンポーネントはそのインターフェースの任意のプロバイダと合成できます。宣言されるのはエクスポートから到達するインポートだけで、印字するプログラムはその横に print マイクロアダプタを保ちます。
+`:string` は双方向ともコンポーネントモデルの `string` として越えます — ホストは引数をモジュールのメモリから読み出し、結果は正準の `cabi_realloc` を通じて書き込みます — ので、JavaScript ホストには素の文字列が見えます: `setText(id, text)` と `measure(n)` をエクスポートする `env.js` に対して `jco transpile badge.wasm --map env=./env.js` とするだけで、`(ptr,len)` のグルーも JSPI も不要です。`wasmtime run --invoke` はユーザーインポートを単独では満たせません。そのインターフェースをエクスポートするコンポーネントと合成してください(`wac plug`、または `wasm-tools compose main.wasm -d provider.wasm`)— プロバイダは同じインターフェースを `wit-export` する別の rontolisp プログラムでも構いません。[`rontolisp:wit-import`](wit-contracts.md) はまさにこれへ展開され、インターフェース id をインポート名に、WIT の関数名とパラメータ名をそのまま使うため、`.wit` から作ったコンポーネントはそのインターフェースの任意のプロバイダと合成できます。宣言されるのはエクスポートから到達するインポートだけで、印字するプログラムはその横に print マイクロアダプタを保ちます。インターフェースのリソースも束縛されます。その関数は正準 ABI の名前でインポートされ、ハンドルは ABI が渡す `u32` です([`:param-handles`](../reference/functions/rontolisp-wasm-import.md#arguments))。エクスポートはそのハンドルを受け取れます([`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#on-the-scalar-backend))。
 
 ### 待つ呼び出し(`async func`)
 

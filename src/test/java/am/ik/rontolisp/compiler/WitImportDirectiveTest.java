@@ -1024,18 +1024,44 @@ class WitImportDirectiveTest {
 			.isEqualTo("(DEFPACKAGE |host| (:USE CL) (:EXPORT |set-text|))\n(RONTOLISP:WASM-IMPORT 'host:|set-text|"
 					+ " :FROM \"example:app/api@0.1.0\" :AS \"set-text\" :PARAMS '(:STRING :STRING) :PARAM-NAMES"
 					+ " '(\"id\" \"text\") :RETURNS :VOID)");
+		// A resource's functions are named as the canonical ABI names them, a handle is
+		// the u32 it passes, typed for the wrap (a method's self borrowed, a
+		// constructor's result owned), and the drop is the resource's built-in.
+		assertThat(printed(lowerKeyvalue(Backend.WASM_NO_GC_COMPONENT, Set.of("bucket-drop"))).lines()
+			.map(line -> line.replace(" :FROM \"" + STORE + "\"", ""))
+			.toList())
+			.containsExactly(
+					"(DEFPACKAGE |kv| (:USE CL) (:EXPORT |open| |bucket-new| |bucket-get| |bucket-set| |bucket-count|"
+							+ " |bucket-drop|))",
+					"(RONTOLISP:WASM-IMPORT 'kv:|open| :AS \"open\" :PARAMS '(:STRING) :PARAM-NAMES"
+							+ " '(\"identifier\") :RETURNS :U32)",
+					"(RONTOLISP:WASM-IMPORT 'kv:|bucket-new| :AS \"[constructor]bucket\" :PARAMS '(:STRING)"
+							+ " :PARAM-NAMES '(\"name\") :RETURNS :U32 :RETURNS-HANDLE \"bucket\")",
+					"(RONTOLISP:WASM-IMPORT 'kv:|bucket-get| :AS \"[method]bucket.get\" :PARAMS '(:U32 :STRING)"
+							+ " :PARAM-NAMES '(\"self\" \"key\") :RETURNS :STRING :PARAM-HANDLES '((:BORROW"
+							+ " \"bucket\") NIL))",
+					"(RONTOLISP:WASM-IMPORT 'kv:|bucket-set| :AS \"[method]bucket.set\" :PARAMS '(:U32 :STRING"
+							+ " :STRING) :PARAM-NAMES '(\"self\" \"key\" \"value\") :RETURNS :VOID :PARAM-HANDLES"
+							+ " '((:BORROW \"bucket\") NIL NIL))",
+					"(RONTOLISP:WASM-IMPORT 'kv:|bucket-count| :AS \"[static]bucket.count\" :PARAMS '(:STRING)"
+							+ " :PARAM-NAMES '(\"prefix\") :RETURNS :U32)",
+					"(RONTOLISP:WASM-IMPORT 'kv:|bucket-drop| :AS \"[resource-drop]bucket\" :PARAMS '(:U32)"
+							+ " :PARAM-NAMES '(\"self\") :RETURNS :VOID)");
 	}
 
 	@Test
 	void theNoGcComponentRefusesWhatItsInstanceTypeCannotName() {
 		// A component's import instance type names the REAL WIT types, and the scalar
-		// wrap can spell only the flat primitives: a resource (whose handle Preview 1
-		// --no-gc passes as an opaque :int), a method on one, and a list all stop at the
+		// wrap can spell only the flat primitives and the handles of the interface's own
+		// resources: a handle of another interface's resource and a list stop at the
 		// WIT line, pointing at the default backend's --component.
-		assertThatThrownBy(() -> lowerKeyvalue(Backend.WASM_NO_GC_COMPONENT, null))
+		assertThatThrownBy(() -> WitImportDirective.lower(
+				new Directive(WIT, "wasi:http/outgoing-handler@0.2.0", null, null, FieldStyle.CAMEL), HTTP, WIT,
+				Backend.WASM_NO_GC_COMPONENT))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageStartingWith("kv.wit:")
-			.hasMessageContaining("belongs to the resource 'bucket', which --no-gc --component cannot bind");
+			.hasMessageContaining("'handle': the WIT type of parameter 'request' is a handle of the resource "
+					+ "'outgoing-request' of wasi:http/types@0.2.0, which --no-gc --component cannot bind");
 		assertThatThrownBy(() -> lowerApi("  tags: func(all: list<string>) -> u32;", Backend.WASM_NO_GC_COMPONENT))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageStartingWith(

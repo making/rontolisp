@@ -137,13 +137,52 @@ final class WitEmitter {
 	 */
 	static String emitNoGc(String variant, List<WasmExportCompiler.Decl> exportDecls,
 			List<WasmImportCompiler.Decl> imports) {
-		// One imported instance per module, in first-appearance order; the functions of
-		// one module in core import order.
-		LinkedHashMap<String, List<WitItem>> byModule = new LinkedHashMap<>();
+		// One imported instance per module, in first-appearance order (those imported for
+		// the resources the exports name alone last, as NoGcWasmComponentBuilder imports
+		// them): the resources it declares, each with its functions, then the
+		// freestanding functions, in core import order. A drop is no function.
+		LinkedHashMap<String, List<WasmImportCompiler.Decl>> groups = new LinkedHashMap<>();
 		for (WasmImportCompiler.Decl decl : imports) {
-			byModule.computeIfAbsent(decl.module(), k -> new ArrayList<>())
-				.add(new WitItem.FuncDef(WitMeta.none(), decl.field(), WitItem.FuncKind.PLAIN, witFunc(decl)));
+			groups.computeIfAbsent(decl.module(), k -> new ArrayList<>()).add(decl);
 		}
+		Map<String, List<String>> exportUses = NoGcWasmComponentBuilder.exportUses(exportDecls);
+		exportUses.keySet().forEach(module -> groups.computeIfAbsent(module, k -> new ArrayList<>()));
+		LinkedHashMap<String, List<WitItem>> byModule = new LinkedHashMap<>();
+		groups.forEach((module, decls) -> {
+			LinkedHashMap<String, List<WitItem>> members = new LinkedHashMap<>();
+			for (String resource : NoGcWasmComponentBuilder.resourcesOf(decls,
+					exportUses.getOrDefault(module, List.of()))) {
+				members.put(resource, new ArrayList<>());
+			}
+			List<WitItem> freestanding = new ArrayList<>();
+			for (WasmImportCompiler.Decl decl : decls) {
+				java.util.regex.Matcher named = NoGcWasmComponentBuilder.RESOURCE_IMPORT_NAME.matcher(decl.field());
+				if (!named.matches()) {
+					freestanding
+						.add(new WitItem.FuncDef(WitMeta.none(), decl.field(), WitItem.FuncKind.PLAIN, witFunc(decl)));
+					continue;
+				}
+				String kind = named.group(1) != null ? named.group(1) : named.group(3);
+				String resource = named.group(2) != null ? named.group(2) : named.group(4);
+				WitFunc func = witFunc(decl);
+				@Nullable WitItem member = switch (kind) {
+					case "constructor" -> new WitItem.FuncDef(WitMeta.none(), "constructor",
+							WitItem.FuncKind.CONSTRUCTOR, new WitFunc(func.async(), func.params(), null));
+					case "method" -> new WitItem.FuncDef(WitMeta.none(), named.group(5), WitItem.FuncKind.PLAIN,
+							new WitFunc(func.async(), func.params().subList(1, func.params().size()), func.result()));
+					case "static" -> new WitItem.FuncDef(WitMeta.none(), named.group(5), WitItem.FuncKind.STATIC, func);
+					default -> null;
+				};
+				if (member != null) {
+					java.util.Objects.requireNonNull(members.get(resource)).add(member);
+				}
+			}
+			List<WitItem> items = new ArrayList<>();
+			members.forEach((resource, functions) -> items.add(new WitItem.ResourceDef(WitMeta.none(), resource,
+					functions.isEmpty() ? null : List.copyOf(functions))));
+			items.addAll(freestanding);
+			byModule.put(module, items);
+		});
 		List<WitItem> importItems = new ArrayList<>();
 		LinkedHashMap<WitPackageName, List<WitItem>> byPackage = new LinkedHashMap<>();
 		byModule.forEach((module, funcs) -> {
@@ -548,7 +587,13 @@ final class WitEmitter {
 		List<WitFunc.Param> params = new ArrayList<>();
 		List<am.ik.rontolisp.compiler.BoundaryType> paramTypes = decl.paramTypes();
 		for (int i = 0; i < paramTypes.size(); i++) {
-			params.add(new WitFunc.Param(decl.paramNames().get(i), witType(paramTypes.get(i))));
+			am.ik.rontolisp.compiler.WasmImportDirective.Handle handle = decl.paramHandle(i);
+			params.add(new WitFunc.Param(decl.paramNames().get(i),
+					handle == null ? witType(paramTypes.get(i)) : handle.borrowed()
+							? new WitType.BorrowOf(handle.resource()) : new WitType.Named(handle.resource())));
+		}
+		if (decl.returnsHandle() != null) {
+			return new WitFunc(decl.blocking(), List.copyOf(params), new WitType.Named(decl.returnsHandle()));
 		}
 		Integer result = WasmExportCompiler.componentValType(decl.returnType());
 		return new WitFunc(decl.blocking(), List.copyOf(params), result == null ? null : witTypeOf(result));

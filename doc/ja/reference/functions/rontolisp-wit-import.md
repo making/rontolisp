@@ -273,6 +273,7 @@ drop します:
 | Preview 1 WASM (`-o prog.wasm`) | a **no-op**. A handle there is an opaque integer the host handed over and the guest holds nothing; importing a release function the WIT never declared would be inventing one |
 | `--component` | `canon resource.drop` — the handle goes back to the host's own table |
 | `--no-gc` | a **no-op**, for the same reason as Preview 1 above |
+| `--no-gc --component` | `canon resource.drop`, as `--component` |
 
 ここから 2 つのことが導かれます。どちらも「行儀の良さ」以上の話です。
 
@@ -496,7 +497,10 @@ variant のどの case でもないキーワードを渡すのは**型エラー*
   `s32` に潰れず自分の幅を保ちます)。`async func` は `:blocking t` を付けたとき
   だけ、[待つ呼び出し](../../guides/wasm-nogc.md#calls-that-wait-async-func)として
   束縛されます。ほかのバックエンドでその束縛が返す future を表す値が、
-  この値モデルにはないためです。
+  この値モデルにはないためです。`--no-gc --component` ではインタフェースの
+  リソースも束縛され、ハンドルは正準 ABI が渡す `u32` です。`bool`、整数、`f64`、
+  `string` とインタフェース自身のリソースのハンドル以外を受け渡す関数は、WIT の行で
+  拒否されます。
 - デフォルト (wasm-GC) の Preview 1 境界を渡れるのは上表のフラットな集合だけです。
   `record`、`option`、`result`、`s64` は WIT ファイル名と行番号を示すコンパイル
   エラーになります —

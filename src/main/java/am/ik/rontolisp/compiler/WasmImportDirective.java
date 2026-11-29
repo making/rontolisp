@@ -44,9 +44,35 @@ import org.jspecify.annotations.Nullable;
  * the imported function when the module is wrapped as a component
  * ({@code --no-gc --component}), which lowers it synchronously. A core module's import is
  * a plain function either way, so the option changes nothing there
+ * @param paramHandles the resource handle each parameter is ({@code :param-handles}, one
+ * entry per parameter, {@code null} for a parameter that is none): the type the imported
+ * function's parameter has when the module is wrapped as a component
+ * ({@code --no-gc --component}), whose instance type then declares the resource. Empty
+ * when the option is omitted; read by that wrap alone, as {@code paramNames} is
+ * @param returnsHandle the resource whose owned handle the function answers
+ * ({@code :returns-handle}), or {@code null}; read by the same wrap alone
  */
 public record WasmImportDirective(String name, String module, String field, List<String> paramTypes,
-		List<String> paramNames, @Nullable String returnType, boolean async, boolean blocking) {
+		List<String> paramNames, @Nullable String returnType, boolean async, boolean blocking,
+		List<@Nullable Handle> paramHandles, @Nullable String returnsHandle) {
+
+	/**
+	 * A handle of a resource of the imported instance, as a parameter's type: owned
+	 * ({@code (:own "r")}) or borrowed ({@code (:borrow "r")}).
+	 *
+	 * @param resource the resource's name in the instance
+	 * @param borrowed whether the handle is borrowed
+	 */
+	public record Handle(String resource, boolean borrowed) {
+
+		/**
+		 * {@return the form the option spells it by}
+		 */
+		public String spelling() {
+			return "(" + (this.borrowed ? ":BORROW" : ":OWN") + " \"" + this.resource + "\")";
+		}
+
+	}
 
 	/** The default import module name when {@code :from} is omitted. */
 	public static final String DEFAULT_MODULE = "env";
@@ -98,6 +124,8 @@ public record WasmImportDirective(String name, String module, String field, List
 		@Nullable String returns = null;
 		boolean async = false;
 		boolean blocking = false;
+		@Nullable List<@Nullable Handle> handles = null;
+		@Nullable String returnsHandle = null;
 		int i = 2;
 		while (i < items.size()) {
 			String keyword = keywordName(items.get(i), form);
@@ -113,6 +141,8 @@ public record WasmImportDirective(String name, String module, String field, List
 				case ":RETURNS" -> returns = returnKeyword(value, form);
 				case ":ASYNC" -> async = booleanValue(value, keyword, form);
 				case ":BLOCKING" -> blocking = booleanValue(value, keyword, form);
+				case ":PARAM-HANDLES" -> handles = quotedHandleList(value, form);
+				case ":RETURNS-HANDLE" -> returnsHandle = stringValue(value, keyword, form);
 				default -> throw new UnsupportedOperationException(
 						"Unknown rontolisp:wasm-import option " + keyword + " in " + form.print());
 			}
@@ -123,12 +153,48 @@ public record WasmImportDirective(String name, String module, String field, List
 			throw new UnsupportedOperationException("rontolisp:wasm-import :param-names has " + paramNames.size()
 					+ " name(s) but :params declares " + types.size() + " parameter(s) in " + form.print());
 		}
+		if (handles != null && handles.size() != types.size()) {
+			throw new UnsupportedOperationException("rontolisp:wasm-import :param-handles has " + handles.size()
+					+ " entr(ies) but :params declares " + types.size() + " parameter(s) in " + form.print());
+		}
 		if (async && blocking) {
 			throw new UnsupportedOperationException("rontolisp:wasm-import :async t answers a future and :blocking t"
 					+ " the value itself, so a function is declared one or the other in " + form.print());
 		}
 		return new WasmImportDirective(name, module, field == null ? unqualifiedMember(name) : field, types,
-				paramNames == null ? defaultParamNames(types.size()) : paramNames, returns, async, blocking);
+				paramNames == null ? defaultParamNames(types.size()) : paramNames, returns, async, blocking,
+				handles == null ? List.of() : java.util.Collections.unmodifiableList(handles), returnsHandle);
+	}
+
+	// A :param-handles value: a quoted list of one entry per parameter, nil or
+	// (:own "r") / (:borrow "r").
+	private static List<@Nullable Handle> quotedHandleList(LispVal value, LispCons form) {
+		if (value instanceof LispNil) {
+			return new ArrayList<>();
+		}
+		if (value instanceof LispCons cons && cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
+				&& cons.cdr() instanceof LispCons rest
+				&& (rest.car() instanceof LispCons || rest.car() instanceof LispNil)) {
+			List<@Nullable Handle> result = new ArrayList<>();
+			if (rest.car() instanceof LispCons list) {
+				for (LispVal element : list.toList()) {
+					result.add(switch (element) {
+						case LispNil ignored -> null;
+						case LispCons entry when entry.car() instanceof LispSymbol kind
+								&& (":OWN".equals(kind.name()) || ":BORROW".equals(kind.name()))
+								&& entry.cdr() instanceof LispCons tail && tail.car() instanceof LispString resource
+								&& tail.cdr() instanceof LispNil ->
+							new Handle(resource.value(), ":BORROW".equals(kind.name()));
+						default -> throw new UnsupportedOperationException("rontolisp:wasm-import :param-handles "
+								+ "expects nil, (:own \"resource\") or (:borrow \"resource\") per parameter in "
+								+ form.print() + ", got: " + element.print());
+					});
+				}
+			}
+			return result;
+		}
+		throw new UnsupportedOperationException(
+				"rontolisp:wasm-import :param-handles expects a quoted list in " + form.print());
 	}
 
 	// p0, p1, ... -- the same default labels the export side gives a component function

@@ -12,6 +12,7 @@ import am.ik.rontolisp.compiler.WasmImportDirective;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Parses and compiles {@code (rontolisp:wasm-import 'name :from "module" :as "field"
@@ -134,9 +135,38 @@ final class WasmImportCompiler {
 	 * for ({@code :blocking t}): read only by the {@code --no-gc --component} wrap, whose
 	 * imported instance type declares it {@code async} and whose lowering is the
 	 * synchronous one
+	 * @param paramHandles the resource handle each parameter is ({@code :param-handles},
+	 * empty when omitted): read only by the {@code --no-gc --component} wrap, whose
+	 * imported instance type declares the resource
+	 * @param returnsHandle the resource whose owned handle the function answers
+	 * ({@code :returns-handle}), or {@code null}: read only by the same wrap
 	 */
 	record Decl(String name, String module, String field, List<BoundaryType> paramTypes, List<String> paramNames,
-			BoundaryType returnType, boolean async, boolean blocking) {
+			BoundaryType returnType, boolean async, boolean blocking,
+			List<WasmImportDirective.@Nullable Handle> paramHandles, @Nullable String returnsHandle) {
+
+		/**
+		 * The handle a parameter is.
+		 * @param i the parameter's position
+		 * @return the handle, or {@code null} for a parameter that is none
+		 */
+		WasmImportDirective.@Nullable Handle paramHandle(int i) {
+			return this.paramHandles.isEmpty() ? null : this.paramHandles.get(i);
+		}
+
+		/**
+		 * {@return whether two declarations import one function the same way}: all but
+		 * the Lisp name agree, so the two may share the one import.
+		 * @param other the other declaration
+		 */
+		boolean sameImport(Decl other) {
+			return this.module.equals(other.module) && this.field.equals(other.field)
+					&& this.paramTypes.equals(other.paramTypes) && this.paramNames.equals(other.paramNames)
+					&& this.returnType == other.returnType && this.async == other.async
+					&& this.blocking == other.blocking && this.paramHandles.equals(other.paramHandles)
+					&& java.util.Objects.equals(this.returnsHandle, other.returnsHandle);
+		}
+
 	}
 
 	/**
@@ -180,7 +210,8 @@ final class WasmImportCompiler {
 		BoundaryType returns = directive.returnType() == null ? BoundaryType.VOID
 				: knownType(directive.returnType(), form, true, accepted, backend);
 		Decl decl = new Decl(directive.name(), directive.module(), directive.field(), List.copyOf(params),
-				directive.paramNames(), returns, directive.async(), directive.blocking());
+				directive.paramNames(), returns, directive.async(), directive.blocking(), directive.paramHandles(),
+				directive.returnsHandle());
 		if (WasmMemoryIntrinsic.isIntrinsic(decl)) {
 			WasmMemoryIntrinsic.of(decl);
 		}

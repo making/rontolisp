@@ -405,6 +405,27 @@ class WitOracleE2eTest {
 				assertTargets(this.tempDir.resolve("cells.wit"), "provider", this.tempDir.resolve("scalar.wasm"));
 			}
 		}
+		// It imports a resource as the default backend does: the interface an instance
+		// import of what the program binds -- a resource's functions under the canonical
+		// names, its drop -- and of what the exports name, which a world's clause no
+		// binding reaches imports alone.
+		Path keeper = Files.writeString(this.tempDir.resolve("keeper.lisp"), KEEPER);
+		Path holder = Files.writeString(this.tempDir.resolve("holder.lisp"),
+				"(defun hold (c) 7)\n(rontolisp:wit-export \"cells.wit\" :world holder)\n");
+		for (Map.Entry<Path, String> world : List.of(
+				Map.entry(keeper, "    resource cell {\n      constructor(v: u32);\n      get: func() -> u32;\n"
+						+ "      plus: static func(a: cell, b: borrow<cell>) -> cell;\n    }\n  }\n  interface keep {"),
+				Map.entry(holder,
+						"  use example:cells/cells@0.1.0.{cell as held};\n\n  export hold: func(c: "
+								+ "borrow<held>) -> u32;\n}\npackage example:cells@0.1.0 {\n  interface cells {\n"
+								+ "    resource cell;\n  }\n}\n"))) {
+			String name = world.getKey().getFileName().toString().replace(".lisp", "");
+			byte[] importing = compileFileViaCli(world.getKey(), name, List.of("--component", "--no-gc"));
+			assertThat(Files.readString(this.tempDir.resolve(name + ".wit"))).as(name)
+				.isEqualTo(oracle(importing))
+				.contains(world.getValue());
+			assertTargets(this.tempDir.resolve("cells.wit"), name, this.tempDir.resolve(name + ".wasm"));
+		}
 	}
 
 	// A world of a resource and the flat types alone, which the scalar backend exports.
@@ -425,10 +446,57 @@ class WitOracleE2eTest {
 			  twice: func(c: borrow<cell>) -> u32;
 			}
 
+			interface keep {
+			  use cells.{cell};
+			  twice: func(c: borrow<cell>) -> u32;
+			  fresh: func(v: u32) -> cell;
+			  spend: func(c: cell) -> u32;
+			}
+
 			world provider {
 			  export cells;
 			  export peek;
 			}
+
+			world keeper {
+			  import cells;
+			  export keep;
+			}
+
+			world holder {
+			  use cells.{cell as held};
+			  export hold: func(c: borrow<held>) -> u32;
+			}
+			""";
+
+	// The world keeper on the scalar backend: the cells another component keeps,
+	// through the bindings of their interface.
+	private static final String KEEPER = """
+			(rontolisp:wit-import "cells.wit" :interface "example:cells/cells" :package c)
+			(defun twice (c) (* 2 (c:cell-get c)))
+			(defun fresh (v)
+			  (let ((zero (c:cell-new 0)))
+			    (let ((made (c:cell-plus (c:cell-new v) zero)))
+			      (c:cell-drop zero)
+			      made)))
+			(defun spend (c)
+			  (let ((v (c:cell-get c)))
+			    (c:cell-drop c)
+			    v))
+			(rontolisp:wit-export "cells.wit" :world keeper)
+			""";
+
+	// KEEPER's caller: a cell lent, one answered and handed back, and none left.
+	private static final String KEEP_CALLER = """
+			(rontolisp:wit-import "cells.wit" :interface "example:cells/cells" :package c)
+			(rontolisp:wit-import "cells.wit" :interface "example:cells/keep" :package k)
+			(let ((a (c:cell-new 20)))
+			  (format t "twice ~s~%" (k:twice a))
+			  (let ((f (k:fresh 5)))
+			    (format t "fresh ~s~%" (c:cell-get f))
+			    (format t "spend ~s~%" (k:spend f)))
+			  (c:cell-drop a)
+			  (format t "live  ~s~%" (c:live)))
 			""";
 
 	// CELLS implemented over integers: a cell is its value.
@@ -828,6 +896,17 @@ class WitOracleE2eTest {
 		assertThat(runCells.waitFor()).as(printedCells).isZero();
 		assertThat(printedCells.lines()).containsExactly("get   3", "twice 80", "live  2", "plus  43", "live  2",
 				"live  1", "live  0");
+		// The scalar backend's component calls them through its bindings -- a
+		// constructor, a method, a static function and a drop --, releasing a lent
+		// handle once it has answered and dropping one handed over.
+		compileFileViaCli(Files.writeString(this.tempDir.resolve("keeper.lisp"), KEEPER), "keeper",
+				List.of("--component", "--no-gc"));
+		compileFileViaCli(Files.writeString(this.tempDir.resolve("keep-caller.lisp"), KEEP_CALLER), "keep-caller",
+				List.of("--component"));
+		assertThat(
+				composedRun("keep-caller", "scalar", "example:cells/cells@0.1.0", "keeper", "example:cells/keep@0.1.0")
+					.lines())
+			.containsExactly("twice 40", "fresh 5", "spend 5", "live  0");
 		// A call made while another waits: an async func's call is a task that waits
 		// inside the component, and the host runs a plain func of the same instance
 		// meanwhile. What the waiting call holds in memory -- here the place its own
