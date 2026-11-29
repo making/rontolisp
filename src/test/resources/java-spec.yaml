@@ -38051,60 +38051,6 @@ standalone:
       Results:
 
       Tests run: 29, Failures: 18, Errors: 1, Skipped: 0
-  # AssertJ in a program that is no run of tests: a failure of a group of requirements, a
-  # soft assertion's and a failure of a check of the program's own. What AssertJ writes
-  # of where each was made the subset knows in a run of tests alone, and none of it is
-  # printed here.
-  - name: assertj-in-a-program-that-is-no-run-of-tests
-    file: Unrun.java
-    source: |
-      import org.assertj.core.api.AbstractAssert;
-      import org.assertj.core.api.SoftAssertions;
-      import org.opentest4j.MultipleFailuresError;
-
-      import static org.assertj.core.api.Assertions.assertThat;
-
-      public class Unrun {
-
-          static class NameAssert extends AbstractAssert<NameAssert, String> {
-
-              NameAssert(String actual) {
-                  super(actual, NameAssert.class);
-              }
-
-              NameAssert isBob() {
-                  failWithMessage("not bob: %s", actual);
-                  return this;
-              }
-
-          }
-
-          public static void main(String[] args) {
-              try {
-                  assertThat("a").satisfies(value -> assertThat(value).isEqualTo("b"));
-              }
-              catch (MultipleFailuresError all) {
-                  System.out.println(all.getFailures().size() + " [" + all.getFailures().get(0).getMessage() + "]");
-              }
-              SoftAssertions softly = new SoftAssertions();
-              softly.assertThat(1).isEqualTo(2);
-              softly.fail("own");
-              System.out.println(softly.errorsCollected().size() + " " + softly.wasSuccess());
-              try {
-                  new NameAssert("ann").isBob();
-              }
-              catch (AssertionError failed) {
-                  System.out.println(failed.getMessage());
-              }
-          }
-
-      }
-    stdout: |
-      1 [
-      expected: "b"
-       but was: "a"]
-      2 false
-      not bob: ann
 refused:
   scaffold: |
     class Refused {

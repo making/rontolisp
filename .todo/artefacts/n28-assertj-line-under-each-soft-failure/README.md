@@ -14,8 +14,9 @@ a JDK, of JUnit or of AssertJ is here: programs written here and what running th
   throws from a class, a class above, a lambda, a helper, another assertion class, the main
   code; `AssertJMultipleFailuresError`'s text of each kind of failure, and a line already
   there.
-- `probes/plain/`: a program that is no run of tests (`jdk.out`: `javac` and `java` with
-  AssertJ on the class path; `interp.out`: `rontolisp Main.java`).
+- `probes/plain/`: programs that are no run of tests (`jdk.out`, `Unrun.jdk.out`: `javac`
+  and `java` with AssertJ on the class path; `interp.out`: `rontolisp Main.java`). `Unrun.java`
+  printed the same on the four legs as on the JDK.
 - `probes/slow/`: a check of the program's that sleeps in an `@Timeout` test, and one that
   does not (`jdk.out`: n04's `tools/oracle.sh`; the four legs by `tools/run.sh`). A `let`
   of a special variable around the check was refused by the component backend here.

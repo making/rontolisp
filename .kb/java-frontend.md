@@ -2504,8 +2504,10 @@ JDK in the front end's semantics, the library and the host.
     `proxy` measured +64 KB); a copy's compared values are not kept (the subset has no getter
     of them); a `null` message gets no line; the frame is the tests' tree's innermost, where
     AssertJ names the first outside AssertJ and the JDK (`MainChecks.check` of the main
-    code); outside a run, none (no throwable has a mark: `Where`'s natives answer 0, the
-    case `assertj-in-a-program-that-is-no-run-of-tests`).
+    code); outside a run, none (no throwable has a mark: `Where`'s natives answer 0,
+    `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`; a
+    `standalone:` case of it cannot be had: its JDK leg has no AssertJ on the class path
+    without `dependencies:`, whose sources the other legs then resolve).
   - **Sizes** (`sizes/sizes.txt` of the n28 artefacts): a run of no soft assertion and no
     requirements +33 B wasm, +142 B class (`UrlCodecTest`, `SqlTest`); n04's soft probe
     286,165 -> 299,224 B (parsing the frame 2.7 KB, the copies 4.2 KB); a program that is no

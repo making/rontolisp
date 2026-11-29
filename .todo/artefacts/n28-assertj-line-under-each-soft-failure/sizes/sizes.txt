@@ -9,7 +9,7 @@ UrlCodecTest                   258,578 -> 258,611   260,874 -> 260,907   411,906
 SqlTest                        297,043 -> 297,075   299,276 -> 299,308   433,996 -> 434,138
 ScramTest                      373,300 -> 373,333   375,492 -> 375,525   584,786 -> 584,928
 n04 probes/soft (soft run)     286,165 -> 299,224
-the no-run case (Unrun.java)   256,231 -> 269,040
+a program that is no run      256,231 -> 269,040
 
 Of the soft run's +13,059 B: parsing the frame into AssertJ's form 2,702, the copies
 `errorsCollected` answers 4,221, the class tests about 100. Of the no-run program's

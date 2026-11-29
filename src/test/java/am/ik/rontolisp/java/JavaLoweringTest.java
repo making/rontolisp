@@ -543,6 +543,23 @@ class JavaLoweringTest {
 		// PrintStream, made by the static method the field is read through, and a printf
 		// whose value is used is that object's.
 		assertThat(forms).noneMatch(form -> form.contains("java.io."));
+		// AssertJ's line under a failure is known in a run of tests alone: elsewhere no
+		// throwable has a mark and no function of an assertion class keeps one
+		assertThat(lower("""
+				import org.assertj.core.api.AbstractAssert;
+				import org.assertj.core.api.SoftAssertions;
+				import static org.assertj.core.api.Assertions.assertThat;
+				class L6 extends AbstractAssert<L6, String> {
+				    L6(String actual) { super(actual, L6.class); }
+				    L6 isBob() { failWithMessage("not bob"); return this; }
+				    public static void main(String[] args) {
+				        new SoftAssertions().errorsCollected();
+				        assertThat("a").satisfies(value -> new L6(value).isBob());
+				    }
+				}
+				""", "L6.java")).anyMatch(form -> form.startsWith("(DEFUN |rontolisp.internal.Where.calledBy("))
+			.anyMatch(form -> form.startsWith("(DEFUN |rontolisp.internal.Where.copy("))
+			.noneMatch(form -> form.contains("|Throwable.at%|") || form.contains("%JAVA-TEST-"));
 		assertThat(lower("""
 				import java.io.PrintStream;
 				class L5 {
