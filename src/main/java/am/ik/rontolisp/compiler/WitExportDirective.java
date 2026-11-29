@@ -1802,7 +1802,7 @@ public final class WitExportDirective {
 				if (resource.imported) {
 					// the drop of the instance the component imports the resource from
 					if (resource.released) {
-						forms.add(WitImportDirective.noGcDrop(resource.base + "%wit-release", resource.ifaceId,
+						forms.add(WasmImportDirective.resourceDropForm(resource.base + "%wit-release", resource.ifaceId,
 								resource.name));
 					}
 					continue;
