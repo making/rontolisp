@@ -226,8 +226,24 @@ the program's own files refused where written.** Asked for YAVI
 - **Declared whole, lowered as reached**: a class named is parsed and its members' types resolved,
   reading the files they name: the classic YAVI program declares 171 of 380 files (24,858 of
   183,636 lines), the schema one 327 (175,141 lines) in 1.7 s, all 380 parse in 0.76 s, so
-  resolving a member's types only at its lookup was not needed. The classic program lowers 713
-  forms, 575,271 B of wasm, in 7.9 s.
+  resolving a member's types only at its lookup was not needed.
+- **No cache of a library's lowering: the backend dominates** (2026-11-29, one `-o X.wasm`
+  compile, wall clock, 64 cores; phase times by `System.nanoTime` exclusive of nested phases):
+
+  | | wall | wasm backend | `expand` | Java read | of it DEPENDENCY: parse / declare / lower+clinit | LIBRARY (the jar's Java): parse / declare / lower |
+  |---|---|---|---|---|---|---|
+  | `Member` (classic, 616,930 B) | 9.9 s | 4.9 | 2.1 | 2.3 | 0.16 / 0.17 / 0.38 | 0.41 / 0.17 / 0.37 |
+  | `Booking` (schema, 951,791 B) | 16.8 | 6.5 | 2.65 | 7.0 | 0.63 / 0.38 / 1.69 | 0.46 / 0.22 / 1.14 |
+  | `examples/java/shop` | 7.0 | 3.4 | 1.6 | 1.4 | -- | 0.36 / 0.16 / 0.25 |
+
+  `generated` (dispatchers, interface tests) 0.14 / 1.35 s, program-wide. A cache of a
+  member's lowered form would save at most its lower+clinit, 4 % / 10 %; parse and declare stay
+  (the program is typed against the library's declarations) and so do `expand` and the
+  backend, which take YAVI's forms with the rest. And a member's form is not a function of its
+  source: it reads program-wide facts that grow as the program is reached (`isLive` under
+  `makesUnder`, `formatConversions`, `held` intrinsics, `arrayTypes`, the session), so a key
+  would have to record each fact a lowering read, and a missed one gives wrong bytes silently.
+  Compile time is the wasm backend's and `expand`'s (70 % / 55 %).
 - **Annotations** ("Annotations" below): a dependency's annotation whose type is on no root is
   dropped, as
   javac silently reads a class file whose annotation type is off the class path (jspecify is
