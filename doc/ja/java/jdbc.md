@@ -56,7 +56,7 @@ JDK では、同じプログラムが、このドライバーの jar をクラ�
 クラスとして読みます。トランザクションとセーブポイントを扱い、サーバーが拒否した内容は、その
 SQLSTATE に対応する `SQLException` のクラスで返します。`DatabaseMetaData` のテーブル、列、キー、
 インデックスについての問い合わせに答え、クラス名を渡されたプールのための `DataSource`
-（`PostgresDataSource`）にもなります。持っている機能と拒否する機能（TLS、`CallableStatement`、
+（`PostgresDataSource`）にもなります。持っている機能と拒否する機能（`CallableStatement`、
 COPY、配列、更新可能な結果セット）は
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md) にあります。
 
@@ -68,11 +68,18 @@ COPY、配列、更新可能な結果セット）は
 は Web アプリケーションで、リクエストが使った接続をプールのように次のリクエストのために
 残しておきます（[Servlet アプリケーション](servlet.md)）。
 
-TLS を求めるサーバーには、接続を持つホストを通して、もう 1 つのドライバでつなぎます
-（[Spin の上で](#under-spin)）。
+コンパイルしたドライバーは TLS を持ちません（下記）。TLS を求めるサーバーには、接続を持つホストを
+通して、もう 1 つのドライバでつなぎます（[Spin の上で](#under-spin)）。
 
 ## 異なる点
 
+- **TLS がありません。** Java のサブセットにはまだ `javax.net.ssl` がないので、コンパイルした
+  ドライバーは `sslmode=prefer`（既定）と `allow` では平文で接続し、`require`、`verify-ca`、
+  `verify-full`、`ssl=true` は `SQLFeatureNotSupportedException` で拒否します。JDK の下では同じ
+  ドライバーが TLS で接続します。コンパイルは、TLS を用意する 1 つの文について警告します
+  （`Tls.java:..: the class javax.net.ssl.SSLContext is not supported by the experimental Java
+  subset yet; where it runs, it throws java.lang.NoClassDefFoundError`）。ドライバーはこれを
+  TLS のない実行環境と受け取ります。
 - **コンポーネントにはホストのネットワークが必要です。** `-S inherit-network=y` を付け、
   URL がサーバーを名前で指すときは `-S allow-ip-name-lookup=y` も付けます。
 - **JDK の外では、大きな結果をたどるのに時間がかかります。** 1 メガバイト（10,000 行）の
@@ -115,8 +122,8 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
 `wrangler dev` の下でループバックの PostgreSQL に対して測ると、接続してステートメントを
 2 つ実行して閉じるリクエストは、`trust` のログインで約 20 ms、SCRAM-SHA-256 で約 210 ms
 かかりました。差は SCRAM の鍵導出で、接続のたびにかかります。デプロイした Worker では
-測っていません。このドライバーは TLS を話さないので、Worker に TLS を要求するサーバーには
-接続できません。
+測っていません。コンパイルしたドライバーは TLS を話さないので、Worker に TLS を要求する
+サーバーには接続できません。
 
 ## Spin の上で
 

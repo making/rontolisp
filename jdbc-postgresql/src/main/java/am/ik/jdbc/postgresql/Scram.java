@@ -15,8 +15,9 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The client's side of one SCRAM-SHA-256 exchange (RFC 5802, RFC 7677), without channel
- * binding: the three messages a client sends and checks.
+ * The client's side of one SCRAM-SHA-256 exchange (RFC 5802, RFC 7677): the three
+ * messages a client sends and checks, with the channel binding
+ * {@code tls-server-end-point} (RFC 5929) or without one.
  *
  * <p>
  * The server takes the user from the start-up message and ignores the one of the exchange
@@ -24,8 +25,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class Scram {
 
-	// "n,," in base64: no channel binding, no authorization identity.
-	private static final String BINDING = "biws";
+	private final String header;
+
+	// The header and the binding's data in base64, the c attribute of the final message.
+	private final String binding;
 
 	private final String name;
 
@@ -36,6 +39,22 @@ final class Scram {
 	private byte @Nullable [] serverSignature;
 
 	Scram(String name, String password, String nonce) {
+		this(name, password, nonce, "n,,", new byte[0]);
+	}
+
+	/**
+	 * An exchange of a header other than "n,,".
+	 * @param header the GS2 header: "n,," no binding, "y,," a binding the server did not
+	 * offer, "p=tls-server-end-point,," the binding of the TLS of the connection
+	 * @param data the data of the binding, empty for none
+	 */
+	Scram(String name, String password, String nonce, String header, byte[] data) {
+		this.header = header;
+		byte[] start = header.getBytes(StandardCharsets.US_ASCII);
+		byte[] bound = new byte[start.length + data.length];
+		System.arraycopy(start, 0, bound, 0, start.length);
+		System.arraycopy(data, 0, bound, start.length, data.length);
+		this.binding = Base64.getEncoder().encodeToString(bound);
 		this.name = name;
 		this.password = SaslPrep.prepare(password);
 		this.nonce = nonce;
@@ -49,7 +68,7 @@ final class Scram {
 	}
 
 	String clientFirst() {
-		return "n,," + clientFirstBare();
+		return this.header + clientFirstBare();
 	}
 
 	private String clientFirstBare() {
@@ -96,7 +115,7 @@ final class Scram {
 				.getEncoded();
 			byte[] clientKey = hmac(salted, "Client Key");
 			byte[] storedKey = MessageDigest.getInstance("SHA-256").digest(clientKey);
-			String withoutProof = "c=" + BINDING + ",r=" + serverNonce;
+			String withoutProof = "c=" + this.binding + ",r=" + serverNonce;
 			String authMessage = clientFirstBare() + "," + serverFirst + "," + withoutProof;
 			byte[] proof = hmac(storedKey, authMessage);
 			for (int i = 0; i < proof.length; i++) {

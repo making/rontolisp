@@ -23,6 +23,11 @@ class ScramTest {
 			.isEqualTo("c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
 					+ "p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=");
 		scram.verify("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=");
+		// A binding: the header leads the first message, and the final one's c is the
+		// header and the binding's data in base64 (RFC 5802, 7).
+		Scram bound = new Scram("user", "pencil", NONCE, "p=tls-server-end-point,,", new byte[] { 1, 2, 3 });
+		assertThat(bound.clientFirst()).isEqualTo("p=tls-server-end-point,,n=user,r=rOprNGfwEbeRWgbNEkqO");
+		assertThat(bound.clientFinal(SERVER_FIRST)).startsWith("c=cD10bHMtc2VydmVyLWVuZC1wb2ludCwsAQID,r=");
 	}
 
 	@Test

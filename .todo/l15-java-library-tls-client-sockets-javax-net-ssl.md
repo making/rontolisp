@@ -10,7 +10,14 @@ TLS"), so a served program -- the Servlet and PostgreSQL application of `.todo/l
 route, measured on Spin (`.kb/jdbc-postgresql.md`, "Through the host's connection").
 
 **Read `.kb/java-frontend-provenance.md` before writing anything.** Theme: JDBC for
-PostgreSQL (`.kb/jdbc-postgresql.md`; `jdbc-postgresql/` refuses `sslmode=require` until this is made: `.todo/l23`). pgjdbc's `sslmode` (`prefer` by default) sends an `SSLRequest` on
+PostgreSQL (`.kb/jdbc-postgresql.md`; `jdbc-postgresql/` speaks TLS through `javax.net.ssl` under a JDK; compiled, its `Tls.of`
+throws `NoClassDefFoundError`, so `prefer` connects in the clear and `require` is refused until
+this is made, with no change to the driver: `.kb/jdbc-postgresql.md`, "Decisions", TLS. What
+it calls: `SSLContext.getInstance("TLS")` and `init` with an `X509TrustManager` of its own or
+a `TrustManagerFactory`'s over a `KeyStore` of `CertificateFactory` X.509 roots,
+`getSocketFactory().createSocket(socket, host, port, true)`, `SSLParameters`'
+`setEndpointIdentificationAlgorithm("HTTPS")`, `startHandshake`,
+`getSession().getPeerCertificates()`, `X509Certificate.getSigAlgName` / `getEncoded`). pgjdbc's `sslmode` (`prefer` by default) sends an `SSLRequest` on
 its plain socket and, when the server answers `S`, turns the socket into a TLS one
 (`org.postgresql.ssl.MakeSSL.convert`): `SSLSocketFactory.createSocket(socket, host, port,
 true)`, `SSLSocket.getSSLParameters` / `setSSLParameters` with

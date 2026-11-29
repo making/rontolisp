@@ -20,11 +20,11 @@ import java.nio.charset.StandardCharsets;
  */
 final class Wire {
 
-	private final Socket socket;
+	private Socket socket;
 
-	private final InputStream in;
+	private InputStream in;
 
-	private final OutputStream out;
+	private OutputStream out;
 
 	private byte[] output = new byte[1024];
 
@@ -60,6 +60,28 @@ final class Wire {
 			}
 			throw ex;
 		}
+	}
+
+	/**
+	 * Goes on over TLS: the octets from now on are the TLS socket's.
+	 * @param tls the context of the connection
+	 * @param host the server's name, which a certificate checked for the host names
+	 */
+	void secure(Tls tls, String host, int port) throws IOException {
+		// The server answers an SSLRequest with one octet and waits for the handshake:
+		// an octet more came from someone else (PostgreSQL documentation, "SSL Session
+		// Encryption", on buffer stuffing).
+		if (this.limit != this.position) {
+			throw new IOException("Octets came after the server's answer to the request for TLS");
+		}
+		Socket secured = tls.wrap(this.socket, host, port);
+		this.socket = secured;
+		this.in = secured.getInputStream();
+		this.out = secured.getOutputStream();
+	}
+
+	Socket socket() {
+		return this.socket;
 	}
 
 	void timeout(int millis) throws IOException {
@@ -181,6 +203,14 @@ final class Wire {
 		fill(length - 4);
 		this.end = this.position + length - 4;
 		return kind;
+	}
+
+	/** Reads one octet that is not a message: the answer to an SSLRequest. */
+	int answer() throws IOException {
+		this.position = this.end;
+		fill(1);
+		this.end = this.position + 1;
+		return this.input[this.position++] & 0xff;
 	}
 
 	/** The octets of the message not read yet. */

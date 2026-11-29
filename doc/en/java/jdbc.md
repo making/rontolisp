@@ -57,7 +57,7 @@ prepared statements and batches; reads values as the `java.lang`, `java.math`, `
 and `java.time` classes; keeps transactions and savepoints; answers what the server
 refuses as the `SQLException` class of its SQLSTATE; answers `DatabaseMetaData`'s questions
 of the tables, columns, keys and indexes; and is a `DataSource` (`PostgresDataSource`) for a
-pool given a class name. What it has and what it refuses (TLS, `CallableStatement`, COPY,
+pool given a class name. What it has and what it refuses (`CallableStatement`, COPY,
 arrays, updatable result sets) is in its
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md).
 
@@ -69,11 +69,18 @@ targets and on a JDK.
 is a web application whose requests keep their connections for the next ones, as a pool
 does ([A Servlet application](servlet.md)).
 
-A server that requires TLS is reached through a host that owns the connection, with a
-second driver: [Under Spin](#under-spin).
+Compiled, the driver has no TLS (see below). A server that requires TLS is reached
+through a host that owns the connection, with a second driver: [Under Spin](#under-spin).
 
 ## What differs
 
+- **No TLS.** The Java subset has no `javax.net.ssl` yet, so the compiled driver connects
+  in the clear under `sslmode=prefer` (the default) and `allow`, and refuses `require`,
+  `verify-ca`, `verify-full` and `ssl=true` with a `SQLFeatureNotSupportedException`; under a
+  JDK the same driver connects over TLS. The compilation warns of the one statement that
+  sets TLS up: `Tls.java:..: the class javax.net.ssl.SSLContext is not supported by the
+  experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError`,
+  which the driver takes for a run time without TLS.
 - **A component needs the network of its host**: `-S inherit-network=y`, and
   `-S allow-ip-name-lookup=y` when the URL names the server by name.
 - **A large result is slower to walk outside a JDK.** A megabyte of rows (10,000) is read
@@ -116,8 +123,8 @@ program:
 is such a Worker, a visit counter of about 1.0 MB (270 KB gzipped). Under `wrangler dev`
 with PostgreSQL on the loopback, a request that connects, runs two statements and closes
 takes about 20 ms with a `trust` login and about 210 ms with SCRAM-SHA-256, whose key
-derivation every connection pays. A deployed Worker was not measured. The driver speaks no
-TLS, so a server that requires it of the Worker cannot be reached.
+derivation every connection pays. A deployed Worker was not measured. The compiled driver
+speaks no TLS, so a server that requires it of the Worker cannot be reached.
 
 ## Under Spin
 

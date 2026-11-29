@@ -11,14 +11,15 @@ Each is refused by name today.
 Done on 2026-11-24: every fact of `DatabaseMetaData`, the catalog's tables, columns, keys,
 indexes, schemas and catalogs, `ResultSetMetaData`'s table, schema, nullability and
 numbering, `PostgresDataSource` (`.kb/jdbc-postgresql.md`, "Decisions" and the table beside
-pgjdbc). Left, in the order programs are likely to meet them:
+pgjdbc). Done on 2026-11-29: TLS through `javax.net.ssl` for every `sslmode`, `sslrootcert`,
+channel binding (SCRAM-SHA-256-PLUS); on the subset `prefer` / `allow` in the clear and
+`require` on refused until `.todo/l15` (`.kb/jdbc-postgresql.md`, "Decisions", TLS). Left,
+in the order programs are likely to meet them:
 
-- **TLS** (`sslmode=require`, `verify-ca`, `verify-full`; SSLRequest, then the socket
-  wrapped): the JDK has `javax.net.ssl`, the subset does not (`.todo/l15`, which waits until a
-  web application can use TLS). Decide how one
-  source serves both -- a class the subset's program never reaches, or the factory handed
-  in. `prefer` connects in the clear today where pgjdbc would use TLS when the server has
-  it: say so wherever it is decided. Channel binding (SCRAM-SHA-256-PLUS) after it.
+- **A client certificate** (`sslcert`, `sslkey`, `sslpassword`: PEM / DER PKCS-8 and
+  PKCS-12 by the file's extension, pgjdbc's documentation; a `KeyManager` in `Tls`), refused
+  by name today, as are `sslfactory` and `sslhostnameverifier`. On the subset it waits with
+  the rest of TLS on `.todo/l15`.
 - **A cursor that fetches in pieces** (`setFetchSize` inside a transaction: Execute with a
   row limit and PortalSuspended), so a large result is not held whole. Measure with
   `driver/Bulk.java` first: since l13 the read of its 1.2 MB is 15-115 ms on rontolisp's

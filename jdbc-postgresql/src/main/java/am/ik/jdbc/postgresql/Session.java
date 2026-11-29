@@ -6,6 +6,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.SQLInvalidAuthorizationSpecException;
+import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLWarning;
 import java.util.HashMap;
 import java.util.List;
@@ -30,9 +32,19 @@ final class Session {
 
 	private static final int CANCEL = (1234 << 16) | 5678;
 
+	private static final int SSL_REQUEST = (1234 << 16) | 5679;
+
 	private final Target target;
 
-	private final Wire wire;
+	private Wire wire;
+
+	// What TLS the connection uses where it can, null for none.
+	private final @Nullable Tls tls;
+
+	// Whether the connection is over TLS.
+	private boolean secured;
+
+	private final String binding;
 
 	private final Map<String, String> parameters = new HashMap<>();
 
@@ -64,18 +76,25 @@ final class Session {
 		// The limit DriverManager keeps is the one of a connection that names none.
 		int login = target.setting("loginTimeout") != null ? target.millis("loginTimeout")
 				: DriverManager.getLoginTimeout() * 1000;
+		int connect = target.setting("connectTimeout") != null ? target.millis("connectTimeout") : login;
+		Tls.Mode mode = Tls.Mode.of(target);
+		this.binding = binding(target);
+		this.tls = mode == Tls.Mode.DISABLE ? null : Tls.of(target, mode);
+		this.wire = start(connect, login, mode != Tls.Mode.ALLOW ? mode : Tls.Mode.DISABLE);
 		try {
-			this.wire = new Wire(target.host, target.port,
-					target.setting("connectTimeout") != null ? target.millis("connectTimeout") : login);
-		}
-		catch (IOException ex) {
-			throw new SQLException(
-					"The connection to " + target.host + ":" + target.port + " failed: " + ex.getMessage(), "08001",
-					ex);
-		}
-		try {
-			this.wire.timeout(login);
-			login();
+			try {
+				login();
+			}
+			catch (SQLInvalidAuthorizationSpecException ex) {
+				// allow: a server refusing the clear may take the same over TLS.
+				if (mode != Tls.Mode.ALLOW || this.tls == null) {
+					throw ex;
+				}
+				abort();
+				this.closed = false;
+				this.wire = start(connect, login, Tls.Mode.REQUIRE);
+				login();
+			}
 			this.wire.timeout(target.millis("socketTimeout"));
 		}
 		catch (IOException ex) {
@@ -86,6 +105,85 @@ final class Session {
 			abort();
 			throw ex;
 		}
+	}
+
+	// A connection, over TLS as the mode asks: SSLRequest, then the handshake on 'S'
+	// (PostgreSQL documentation, "SSL Session Encryption").
+	private Wire start(int connect, int login, Tls.Mode mode) throws SQLException {
+		Wire opened = open(this.target, connect);
+		try {
+			opened.timeout(login);
+			this.secured = false;
+			if (this.tls == null || mode == Tls.Mode.DISABLE) {
+				return opened;
+			}
+			opened.begin(0).int32(SSL_REQUEST).end().flush();
+			int answer = opened.answer();
+			if (answer == 'S') {
+				opened.secure(this.tls, this.target.host, this.target.port);
+				this.secured = true;
+				return opened;
+			}
+			if (mode.required()) {
+				throw new SQLNonTransientConnectionException(
+						"The server does not take TLS, which sslmode=" + mode.text() + " asks for", "08001");
+			}
+			if (answer == 'N') {
+				return opened;
+			}
+			if (answer != 'E') {
+				throw Failures.protocol("The server answered the request for TLS with " + answer);
+			}
+			// A server that does not know the request: its error is not shown (no one
+			// checked the server yet), and the clear needs a new connection.
+			opened.close();
+			opened = open(this.target, connect);
+			opened.timeout(login);
+			return opened;
+		}
+		catch (IOException ex) {
+			close(opened);
+			throw new SQLNonTransientConnectionException(
+					"TLS with " + this.target.host + ":" + this.target.port + " failed: " + ex.getMessage(), "08001",
+					ex);
+		}
+		catch (SQLException | RuntimeException ex) {
+			close(opened);
+			throw ex;
+		}
+	}
+
+	private static Wire open(Target target, int connect) throws SQLException {
+		try {
+			return new Wire(target.host, target.port, connect);
+		}
+		catch (IOException ex) {
+			throw new SQLException(
+					"The connection to " + target.host + ":" + target.port + " failed: " + ex.getMessage(), "08001",
+					ex);
+		}
+	}
+
+	private static void close(Wire wire) {
+		try {
+			wire.close();
+		}
+		catch (IOException ignored) {
+			// What failed before is the one to report.
+		}
+	}
+
+	// channelBinding: prefer (the binding when the server offers it over TLS), require,
+	// disable.
+	private static String binding(Target target) throws SQLException {
+		String binding = target.setting("channelBinding");
+		if (binding == null) {
+			return "prefer";
+		}
+		if (binding.equals("prefer") || binding.equals("require") || binding.equals("disable")) {
+			return binding;
+		}
+		throw new SQLException("The channelBinding " + binding + " is none of prefer, require and disable", "08001");
 	}
 
 	// The start-up.
@@ -122,17 +220,36 @@ final class Session {
 								.flush();
 						}
 						case 10 -> {
-							boolean offered = false;
+							boolean plain = false;
+							boolean bound = false;
 							for (String mechanism = this.wire.text(); !mechanism.isEmpty(); mechanism = this.wire
 								.text()) {
-								offered |= mechanism.equals("SCRAM-SHA-256");
+								plain |= mechanism.equals("SCRAM-SHA-256");
+								bound |= mechanism.equals("SCRAM-SHA-256-PLUS");
 							}
-							if (!offered) {
+							// "y": the client binds and saw no offer (RFC 5802, 6), so
+							// a server whose offer was taken away finds out.
+							Tls tls = this.tls;
+							byte[] endPoint = tls != null && this.secured && bound && !this.binding.equals("disable")
+									? tls.endPoint(this.wire.socket()) : null;
+							if (endPoint == null && this.binding.equals("require")) {
+								throw Failures.login("The server offers no channel binding the connection can make, "
+										+ "which channelBinding=require asks for");
+							}
+							if (endPoint == null && !plain) {
 								throw Failures.unsupported("A SASL mechanism other than SCRAM-SHA-256");
 							}
-							scram = new Scram("", password("a SCRAM-SHA-256 password"), Scram.nonce());
+							String header = endPoint != null ? "p=tls-server-end-point,,"
+									: this.secured && !bound && this.binding.equals("prefer") ? "y,," : "n,,";
+							scram = new Scram("", password("a SCRAM-SHA-256 password"), Scram.nonce(), header,
+									endPoint != null ? endPoint : new byte[0]);
 							byte[] first = scram.clientFirst().getBytes(StandardCharsets.UTF_8);
-							this.wire.begin('p').text("SCRAM-SHA-256").int32(first.length).octets(first).end().flush();
+							this.wire.begin('p')
+								.text(endPoint != null ? "SCRAM-SHA-256-PLUS" : "SCRAM-SHA-256")
+								.int32(first.length)
+								.octets(first)
+								.end()
+								.flush();
 						}
 						case 11 -> {
 							if (scram == null) {
@@ -509,6 +626,14 @@ final class Session {
 		try {
 			Wire request = new Wire(this.target.host, this.target.port, this.target.millis("connectTimeout"));
 			try {
+				// Over TLS when the session is, so the key travels as the session does.
+				if (this.secured && this.tls != null) {
+					request.begin(0).int32(SSL_REQUEST).end().flush();
+					if (request.answer() != 'S') {
+						throw new IOException("The server took no TLS for the request to cancel");
+					}
+					request.secure(this.tls, this.target.host, this.target.port);
+				}
 				request.begin(0).int32(CANCEL).int32(this.processId).int32(this.secretKey).end().flush();
 			}
 			finally {

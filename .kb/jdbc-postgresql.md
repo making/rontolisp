@@ -39,7 +39,9 @@ Java library: `.kb/java-frontend-provenance.md`).
   percent-encoded (a `+` of the query is a space); a setting of the URL wins over the
   properties. Read: `user` (else `user.name`), `password`, `ApplicationName`, `options`,
   `connectTimeout`, `loginTimeout` (else `DriverManager.getLoginTimeout()`), `socketTimeout`
-  (seconds), `sslmode` / `ssl`. Any other name is ignored. More than one host is refused.
+  (seconds), `sslmode` / `ssl`, `sslrootcert`, `channelBinding`. Any other name is ignored
+  (`sslNegotiation=direct` too: the SSLRequest is always sent); `sslcert`, `sslkey`,
+  `sslfactory`, `sslhostnameverifier` are refused. More than one host is refused.
 - **`Wire`**: the socket and the framing. Messages are written into one array and sent by
   one `write`, so a round trip is one segment each way; a message read is whole in the
   input array (8 KiB, grown to the largest message) before a field is asked for, and one
@@ -48,7 +50,10 @@ Java library: `.kb/java-frontend-provenance.md`).
   (`client_encoding=UTF8`, `DateStyle=ISO`), the four logins, the simple query, the
   extended query, cancel. An exchange is written whole, then read a GROUP at a time (what
   the server answers up to a ReadyForQuery). **Every value travels as text.**
-- **`Scram` / `SaslPrep`**: SCRAM-SHA-256 without channel binding, the server's signature
+- **`Tls` / `AnyCertificate`**: the only classes naming `javax.net.ssl` ("TLS" below).
+- **`Scram` / `SaslPrep`**: SCRAM-SHA-256, with the binding `tls-server-end-point` (RFC 5929
+  4.1: the certificate's signature hash, SHA-256 for MD5 / SHA-1; none for a name without
+  `WITH`, RSASSA-PSS or EdDSA, which sends `n`) or without, the server's signature
   checked; PBKDF2 through `SecretKeyFactory` (which is where the interpreter has a kernel:
   `.kb/java-frontend.md`, "java.security and javax.crypto").
 - **`PostgresConnection`, `PostgresStatement`, `PostgresPreparedStatement`,
@@ -125,9 +130,36 @@ Java library: `.kb/java-frontend-provenance.md`).
   list being the SQL:2003 column of PostgreSQL 8.4's "SQL Key Words" (521 words, 4.6 KB of
   text sent as a parameter). pgjdbc's list has 22 more (`connection`, `restrict`,
   `version`, `xml*`, ..): those are SQL:2003's in that table.
-- **TLS is refused, never skipped**: `sslmode=require` / `verify-*` and `ssl=true` are a
-  `SQLFeatureNotSupportedException`; `prefer`, `allow` and `disable` connect in the clear
-  (`.todo/l23`; the subset has no `javax.net.ssl`: `.todo/l15`).
+- **TLS is `javax.net.ssl`, one source for the JDK and the subset** (2026-11-29). The modes
+  are libpq's table ("SSL Support"), checked beside pgjdbc: `allow` in the clear, then over
+  TLS when the login is refused (class 28); `prefer` (the default) the SSLRequest, TLS on `S`;
+  below `verify-ca` the certificate is not checked (both drivers' documentation; libpq's
+  "`require` is `verify-ca` when a root file exists" is not followed); `verify-ca` the
+  chain to `sslrootcert` (PEM, default `~/.postgresql/root.crt`, `system` the run time's
+  trust store); `verify-full` adds the JDK's `HTTPS` endpoint identification; `ssl=true` is
+  `verify-full` (pgjdbc's documentation). An octet after `S` is a protocol violation (buffer
+  stuffing, CVE-2021-23222); an `E` answer is not shown and `prefer` reconnects in the clear.
+  A cancel request goes over TLS when its session does. **On the subset** (no
+  `javax.net.ssl`, `.todo/l15`) the one statement of `Tls.of` naming it throws
+  `NoClassDefFoundError` ([java-frontend.md](java-frontend.md), "What a library's body names
+  that the subset lacks"), caught: `prefer` / `allow` connect in the clear and send no
+  SSLRequest, `require` on is `SQLFeatureNotSupportedException` (0A000). When l15 gives the
+  subset `javax.net.ssl`, TLS works there with no change here. Rejected: a class reached by
+  name (reflection needs reachability metadata on both the subset and GraalVM) and a factory
+  the program hands in (a program moving from pgjdbc sets `sslmode` and nothing else).
+  Measured (Hello probe: six modes against an `ssl=on` server, interpreter, JVM, `--native`,
+  component, each printing the subset's lines; the JDK `prefer` / `require` true):
+  - **One warning a compile** (`Tls.java:..: the class javax.net.ssl.SSLContext is not
+    supported ..; where it runs, it throws java.lang.NoClassDefFoundError` and its five
+    `reached through` lines). Ten while `Tls` held the `SSLContext` built in `of` and its
+    instance methods were lowered: a class is made only by a `new` the lowering keeps, so
+    `new Tls(SSLContext.getInstance("TLS"), ..)` in one deferred statement leaves `wrap`,
+    `endPoint` and `AnyCertificate` unlowered.
+  - **Trap: a nested class implementing an absent interface withdraws its top-level class**
+    (`Tls` with `X509TrustManager` inside it: every statement naming `Tls` threw, `disable`
+    too, 416,137 B of component); hence `AnyCertificate` in a file of its own.
+  - Component 745,421 -> 758,863 B (+13.4 KB: the modes, the start, the binding's choice),
+    reached by every program that connects.
 - **One thread at a time, by a monitor on the session** around each exchange; `cancel()`
   and `abort()` do not take it. The regions cost 66 B of a component.
 
@@ -168,11 +200,12 @@ sequence). They agree but (l23, 2026-11-24, pgjdbc 42.7.14 against PostgreSQL 17
 
 Not in the tables because they are no reading of a value: an exception is of the class of
 its SQLSTATE (`SQLSyntaxErrorException`, `SQLIntegrityConstraintViolationException`, ..)
-where pgjdbc throws its `PSQLException`; a prepared statement is never server-side.
+where pgjdbc throws its `PSQLException` (a refused certificate: 08001 here, 08006 there); a
+prepared statement is never server-side.
 
 ## Not there (each refused where it is asked for)
 
-TLS, GSS and SSPI logins, channel binding, more than one host, `CallableStatement`, COPY
+A client certificate, `sslfactory`, GSS and SSPI logins, more than one host, `CallableStatement`, COPY
 (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused after its rows are
 dropped), LISTEN / NOTIFY, arrays, large objects, `SQLXML`, updatable result sets, a cursor
 that fetches in pieces, binary transfer, the catalog's `getTypeInfo`, `getProcedures`,
@@ -516,7 +549,9 @@ it. jspecify is `provided`: the driver still needs nothing but the JDK where it 
 ## Tests
 
 `jdbc-postgresql/src/test/java/am/ik/jdbc/postgresql/`: `PostgresDriverTest` (a PostgreSQL
-17 in Docker, a role a login method; ten families -- the logins, passwords outside ASCII,
+17 in Docker with `ssl=on`, so every test but the TLS cases goes over TLS (`prefer`), a
+self-signed certificate made by the JDK's `keytool`; a role a login method, `tlsuser` by
+`hostssl` alone; ten families -- the logins and each `sslmode` beside pgjdbc, passwords outside ASCII,
 every type written and read, the table beside pgjdbc, what a statement answers, a result
 set walked both ways, transactions, refusals, a statement out of time and one cancelled,
 the metadata and the catalog beside pgjdbc), `ScramTest` (RFC 7677's exchange, RFC 4013's examples), `SqlTest` (the

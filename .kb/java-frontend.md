@@ -307,6 +307,11 @@ the program's own files refused where written.** Asked for YAVI
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another).
+- **Trap: a NESTED class whose supertype is absent withdraws its top-level class**
+  (2026-11-29): a nested `implements javax.net.ssl.X509TrustManager` made every statement
+  naming the outer class throw, where a JVM loads the outer one alone (`.todo/n33`). A
+  library works around it with the class in a file of its own (`jdbc-postgresql`'s
+  `AnyCertificate`).
 - **Rules of the language a library showed missing**, pinned by the fixture: an **exact method
   reference** naming a class counts in applicability by what its method returns (JLS 15.12.2.2,
   `JavaLowering.gives`: `Book::title` picks `constraint(ToCharSequence, ..)` among fifty overloads

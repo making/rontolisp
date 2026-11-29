@@ -43,12 +43,6 @@ public final class PostgresDriver implements Driver {
 		if (target == null) {
 			return null;
 		}
-		String mode = target.setting("sslmode");
-		boolean encrypted = mode != null ? mode.equals("require") || mode.startsWith("verify-")
-				: target.setting("ssl") != null && !target.setting("ssl").equals("false");
-		if (encrypted) {
-			throw Failures.unsupported("A connection over TLS (sslmode=" + (mode != null ? mode : "require") + ")");
-		}
 		return new PostgresConnection(new Session(target));
 	}
 

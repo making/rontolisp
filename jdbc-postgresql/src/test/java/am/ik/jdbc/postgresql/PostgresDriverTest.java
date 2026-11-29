@@ -1,8 +1,13 @@
 package am.ik.jdbc.postgresql;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -34,6 +39,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Properties;
@@ -57,16 +63,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The driver against a PostgreSQL 17 in Docker, with a role for each authentication
- * method the server has without TLS. Where the JDBC specification leaves an answer open,
- * the same statements are asked through pgjdbc beside it, and each difference is a line
- * of {@link #whatAValueOfEachTypeReadsAsBesidePgjdbc()}.
+ * method the server has, and one it takes over TLS alone. Where the JDBC specification
+ * leaves an answer open, the same statements are asked through pgjdbc beside it, and each
+ * difference is a line of {@link #whatAValueOfEachTypeReadsAsBesidePgjdbc()}.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class PostgresDriverTest {
 
 	// One rule a role, so a login succeeds only through the method under test.
 	private static final String HBA_CONF = """
-			local   all all       trust
+			local     all all       trust
+			hostssl   all tlsuser   all scram-sha-256
+			hostnossl all tlsuser   all reject
 			host    all trustuser all trust
 			host    all passuser  all password
 			host    all md5user   all md5
@@ -80,8 +88,15 @@ class PostgresDriverTest {
 			CREATE USER trustuser PASSWORD 'trustpw';
 			CREATE USER passuser  PASSWORD 'passpw';
 			CREATE USER scramuser PASSWORD 'scrampw';
+			CREATE USER tlsuser   PASSWORD 'tlspw';
 			GRANT CREATE ON SCHEMA public TO PUBLIC;
 			""";
+
+	// The server's certificate, for localhost, and one of nobody's; each a PEM text of
+	// the certificate and one of its key.
+	private static final String[] SERVER = certificate("server");
+
+	private static final String[] OTHER = certificate("other");
 
 	@Container
 	private static final GenericContainer<?> POSTGRES = new GenericContainer<>(
@@ -90,7 +105,14 @@ class PostgresDriverTest {
 		.withEnv("POSTGRES_PASSWORD", "postgres")
 		.withCopyToContainer(Transferable.of(HBA_CONF), "/etc/postgresql/pg_hba.conf")
 		.withCopyToContainer(Transferable.of(INIT_SQL), "/docker-entrypoint-initdb.d/10-roles.sql")
-		.withCommand("postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf")
+		.withCopyToContainer(Transferable.of(SERVER[0]), "/etc/postgresql/server.crt")
+		.withCopyToContainer(Transferable.of(SERVER[1]), "/etc/postgresql/server.key")
+		// The server takes a key its own user alone may read.
+		.withCommand("sh", "-c",
+				"install -o postgres -m 600 /etc/postgresql/server.key /var/lib/postgresql/server.key"
+						+ " && exec docker-entrypoint.sh postgres -c hba_file=/etc/postgresql/pg_hba.conf"
+						+ " -c ssl=on -c ssl_cert_file=/etc/postgresql/server.crt"
+						+ " -c ssl_key_file=/var/lib/postgresql/server.key")
 		// Twice: once for the server that runs the init script, once for the one that
 		// stays.
 		.waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\s", 2));
@@ -112,6 +134,48 @@ class PostgresDriverTest {
 
 	private static String url() {
 		return "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getMappedPort(5432) + "/postgres";
+	}
+
+	// A self-signed certificate for localhost (RSA, SHA256withRSA) made by the JDK's
+	// keytool, and its key: PEM texts.
+	private static String[] certificate(String alias) {
+		try {
+			Path store = Files.createTempDirectory("tls").resolve(alias + ".p12");
+			Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+					"-genkeypair", "-alias", alias, "-keyalg", "RSA", "-keysize", "2048", "-sigalg", "SHA256withRSA",
+					"-dname", "CN=localhost", "-ext", "SAN=dns:localhost", "-validity", "7", "-storetype", "PKCS12",
+					"-keystore", store.toString(), "-storepass", "secret", "-keypass", "secret")
+				.redirectErrorStream(true)
+				.start();
+			String said = new String(keytool.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			assertThat(keytool.waitFor()).as(said).isZero();
+			KeyStore keys = KeyStore.getInstance("PKCS12");
+			try (InputStream in = Files.newInputStream(store)) {
+				keys.load(in, "secret".toCharArray());
+			}
+			Base64.Encoder pem = Base64.getMimeEncoder(64, new byte[] { '\n' });
+			return new String[] {
+					"-----BEGIN CERTIFICATE-----\n" + pem.encodeToString(keys.getCertificate(alias).getEncoded())
+							+ "\n-----END CERTIFICATE-----\n",
+					"-----BEGIN PRIVATE KEY-----\n"
+							+ pem.encodeToString(keys.getKey(alias, "secret".toCharArray()).getEncoded())
+							+ "\n-----END PRIVATE KEY-----\n" };
+		}
+		catch (Exception ex) {
+			throw new IllegalStateException(ex);
+		}
+	}
+
+	// A file of a certificate, for sslrootcert.
+	private static String root(String[] certificate) throws Exception {
+		Path file = Files.createTempFile("root", ".crt");
+		Files.writeString(file, certificate[0]);
+		return file.toString();
+	}
+
+	// Whether the connection is over TLS, as the server says.
+	private static boolean secured(Connection connection) throws SQLException {
+		return one(connection, "select ssl from pg_stat_ssl where pid = pg_backend_pid()").equals("t");
 	}
 
 	private static Connection connect(Driver driver, String user, String password) throws SQLException {
@@ -150,6 +214,64 @@ class PostgresDriverTest {
 				assertThat(connection.isValid(5)).isTrue();
 			}
 		}
+		// Each sslmode as the table of the modes has it, beside pgjdbc: tlsuser is taken
+		// over
+		// TLS alone, trustuser either way; neither driver checks the certificate below
+		// verify-ca.
+		String port = ":" + POSTGRES.getMappedPort(5432) + "/postgres?";
+		String[][] modes = { { "disable", "false", "refused" }, { "allow", "false", "true" },
+				{ "prefer", "true", "true" }, { "require", "true", "true" } };
+		for (Driver driver : new Driver[] { new PostgresDriver(), new org.postgresql.Driver() }) {
+			for (String[] mode : modes) {
+				String url = "jdbc:postgresql://localhost" + port + "sslmode=" + mode[0];
+				try (Connection either = driver.connect(url + "&user=trustuser", new Properties())) {
+					assertThat(secured(either)).as(driver + " " + mode[0]).isEqualTo(Boolean.parseBoolean(mode[1]));
+				}
+				if (mode[2].equals("refused")) {
+					assertThatThrownBy(() -> driver.connect(url + "&user=tlsuser&password=tlspw", new Properties()))
+						.as(mode[0])
+						.isInstanceOf(SQLException.class)
+						.hasMessageContaining("no encryption");
+				}
+				else {
+					try (Connection tls = driver.connect(url + "&user=tlsuser&password=tlspw", new Properties())) {
+						assertThat(secured(tls)).as(driver + " " + mode[0]).isTrue();
+					}
+				}
+			}
+			// The chain checked up to the root named, and the name of the host; ssl=true
+			// is verify-full.
+			String server = root(SERVER);
+			for (String url : new String[] { "localhost" + port + "sslmode=verify-ca",
+					"127.0.0.1" + port + "sslmode=verify-ca", "localhost" + port + "sslmode=verify-full",
+					"localhost" + port + "ssl=true", "localhost" + port + "sslmode=require&channelBinding=require" }) {
+				try (Connection tls = driver.connect(
+						"jdbc:postgresql://" + url + "&user=tlsuser&password=tlspw&sslrootcert=" + server,
+						new Properties())) {
+					assertThat(secured(tls)).as(url).isTrue();
+				}
+			}
+			for (String url : new String[] { "localhost" + port + "sslmode=verify-ca&sslrootcert=" + root(OTHER),
+					"127.0.0.1" + port + "sslmode=verify-full&sslrootcert=" + server }) {
+				assertThatThrownBy(() -> driver.connect("jdbc:postgresql://" + url + "&user=tlsuser&password=tlspw",
+						new Properties()))
+					.as(url)
+					.isInstanceOf(SQLException.class)
+					.hasFieldOrPropertyWithValue("SQLState", driver instanceof PostgresDriver ? "08001" : "08006");
+			}
+		}
+		// What only this driver says: a root file that is not there, a mode nobody has,
+		// a client's certificate, a binding asked of a connection in the clear.
+		for (String query : new String[] { "sslmode=verify-ca&sslrootcert=/nowhere/root.crt", "sslmode=sure",
+				"sslmode=require&sslcert=/nowhere/client.crt", "ssl=yes" }) {
+			assertThatThrownBy(() -> new PostgresDriver().connect(url() + "?user=tlsuser&" + query, null)).as(query)
+				.isInstanceOf(SQLException.class)
+				.hasFieldOrPropertyWithValue("SQLState", query.contains("sslcert") ? "0A000" : "08001");
+		}
+		assertThatThrownBy(() -> new PostgresDriver()
+			.connect(url() + "?user=scramuser&password=scrampw&sslmode=disable&channelBinding=require", null))
+			.isInstanceOf(SQLInvalidAuthorizationSpecException.class)
+			.hasMessageContaining("channelBinding=require");
 		for (String user : new String[] { "passuser", "md5user", "scramuser" }) {
 			assertThatThrownBy(() -> connect(user, "wrong")).as(user)
 				.isInstanceOf(SQLInvalidAuthorizationSpecException.class)
@@ -174,8 +296,6 @@ class PostgresDriverTest {
 		// The driver is found through its services file, and takes its URLs alone.
 		assertThat(DriverManager.drivers()).anyMatch(driver -> driver instanceof PostgresDriver);
 		assertThat(new PostgresDriver().connect("jdbc:other://localhost/db", new Properties())).isNull();
-		assertThatThrownBy(() -> new PostgresDriver().connect(url() + "?sslmode=require&user=trustuser", null))
-			.isInstanceOf(SQLFeatureNotSupportedException.class);
 		try (Connection named = new PostgresDriver()
 			.connect(url() + "?user=trustuser&ApplicationName=the%20test&sslmode=prefer", null)) {
 			assertThat(one(named, "show application_name")).isEqualTo("the test");

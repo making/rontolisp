@@ -27,7 +27,16 @@ dependency and keeps its URL. The package is `@NullMarked` (JSpecify): what may 
   address in brackets, `?name=value&name=value` after it (percent-encoded UTF-8). A setting
   of the URL wins over the same one of the properties. The settings read: `user`,
   `password`, `ApplicationName`, `options`, `connectTimeout`, `loginTimeout`,
-  `socketTimeout` (seconds), `sslmode`.
+  `socketTimeout` (seconds), `sslmode`, `ssl`, `sslrootcert`, `channelBinding`.
+- **TLS** (`javax.net.ssl`), as `sslmode` asks: `disable`; `allow` (in the clear, over TLS
+  when the server refuses that); `prefer`, the default (over TLS when the server takes it);
+  `require`; `verify-ca` (the chain checked up to the roots of `sslrootcert`, a file of PEM
+  certificates, by default `~/.postgresql/root.crt`, or `system` for the run time's own);
+  `verify-full` (and the certificate names the host). `ssl=true` is `verify-full`. Below
+  `verify-ca` the certificate is not checked. A SCRAM-SHA-256 login over TLS binds the channel
+  (SCRAM-SHA-256-PLUS, `tls-server-end-point`) when the server offers it; `channelBinding`
+  is `prefer`, `require` or `disable`. On a run time without `javax.net.ssl`, `prefer` and
+  `allow` connect in the clear and the modes from `require` on are refused.
 - **Logins**: `trust`, `password`, `md5`, SCRAM-SHA-256.
 - **Statements**: a `Statement` runs its text as it is and may hold several commands; a
   `PreparedStatement` sends its parameters apart from the text, typed by their setters;
@@ -51,8 +60,8 @@ dependency and keeps its URL. The package is `@NullMarked` (JSpecify): what may 
 - **`PostgresDataSource`**: a `javax.sql.DataSource` with the bean properties `url`,
   `user` and `password`, for a pool or a container that is given a class name.
 
-Not there yet: TLS (`sslmode=require` and `verify-*` are refused; `prefer`, `allow` and
-`disable` connect in the clear), `CallableStatement`, COPY, LISTEN / NOTIFY, arrays, large
+Not there yet: a client certificate (`sslcert`, `sslkey`), `sslfactory`,
+`sslhostnameverifier`, `CallableStatement`, COPY, LISTEN / NOTIFY, arrays, large
 objects, updatable result sets, a cursor that fetches in pieces, the catalog's
 `getTypeInfo`, `getProcedures`, `getFunctions`, their columns, the privileges, the UDTs
 and the row identifiers, JDBC escapes. Each is refused where it is asked for
