@@ -38,7 +38,8 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   the renderers' 256 frames printed `#`, which reads back as a variable (`The variable # is
   unbound`); java-spec's 83 cases as one program dumped `Object%class-of`'s chain of `IF`s
   so (2026-11-29). A value already on the path still prints `#`. The round trip of that
-  program then prints what its direct compile prints, but for one charset case.
+  program then prints what its direct compile prints, but for the one case whose string holds
+  a lone surrogate, which the UTF-8 standard output writes as `?` (`.todo/n29`).
 - **Pinned by** `RontoLispCliTest.dumpIrPrintsTheIrOfTheCompileItsFlagsName` (the four
   features across no flag, `-o .wasm` not written, `-o .war`, `--no-wasi`; a compile's
   refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip;
