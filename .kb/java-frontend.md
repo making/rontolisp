@@ -2989,9 +2989,12 @@ measured programs.
   encodings, `null` for any other key; one processor; `gc` is nothing; `totalMemory` and its
   kind refused. `System.getenv` is `%host-getenv`: the host's variable on every backend, a
   `.wasm`'s those its host hands it. `System.getenv()` is `rontolisp.internal.Environment`
-  over `%host-environ`, read once: `Collections.unmodifiableMap` of a `HashMap` whose
-  `get` / `containsKey` / `containsValue` throw NPE for null and CCE for a non-`String`
-  (the API documentation's words). Measured against JDK 25 on the four backends
+  over `%host-environ`, read once: an `AbstractMap` whose `get` / `containsKey` /
+  `containsValue` throw NPE for null and CCE for a non-`String` (the API documentation's
+  words) and whose every mutator throws UOE, even one that would change nothing (as
+  JDK 25's does). Not `Collections.unmodifiableMap` over a checking map: the subset's
+  wrapper answers `containsValue` without the inner map's, so `containsValue(null)` was
+  `false`. Measured against JDK 25 on the four backends
   (2026-11-29): the same answers and exception classes; the class name
   (`Collections$UnmodifiableMap` there) and the NPE / UOE messages differ. Pinned by
   java-spec `a-deque-an-optional-the-utilities-and-the-older-classes`.
