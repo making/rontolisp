@@ -5896,6 +5896,32 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - Not the language's: a run-time error inside an eager initialization surfaces before `main`,
   and one inside any initialization is neither wrapped in `ExceptionInInitializerError` nor
   remembered by the class (`deviations.md`, `.todo/k17`).
+- **An eager initialization is not evaluated at compile time: it is too small to pay**
+  (2026-11-29; wasmtime 51, GraalVM JDK 25.0.5, 64 cores at load 3-5, median of 11 runs).
+  Time: the `--dump-ir` output compiled back with `(%initialization)` timed by `%nano-time`;
+  start-up is the launch to its first form (`%unix-nano-time`). Bytes: `%initialization` and
+  every function only it reaches (a name in a form counting as a call), summed from the direct
+  compile's `-Drontolisp.wasm.debug-func-sizes` -- a ceiling, the values coming back as data.
+
+  | | eager init, ms: wasm / precompiled / component / JVM | start-up to it, ms | code only it reaches, B of wasm code |
+  |---|---|---|---|
+  | `examples/java/shop` | 0.011 / 0.022 / 0.018 / 0.75 | 35 / 22 / 33 / 96 | 174 of 265,277 (0.07 %) |
+  | YAVI `Member` | 0.017 / 0.045 / 0.027 / 1.02 | 40 / 23 / 40 / 109 | 946 of 462,111 (0.20 %) |
+  | YAVI `Booking` | 0.034 / 0.086 / 0.044 / 1.00 | 61 / 36 / 62 / 135 | 2,174 of 728,141 (0.30 %) |
+  | java-spec `a-digest-is-the-standards-function-of-its-message` | 0.015 / 0.028 / 0.022 / 1.26 | 31 / 24 / 32 / 95 | 968 of 208,714 (0.46 %) |
+  | java-spec's 83 cases as one program | | | 9,966 of 4,268,052 (0.23 %) |
+
+  A 3 KB module starts in 22 ms, a class in 79. What is eager: enum constants, `Locale`s,
+  `BigInteger`s, vectors of strings, the digests' tables -- an array initializer of constants
+  already lowers to `:initial-contents` data, so only `Sha3.constants()` computes a table. The
+  JVM's millisecond is a first execution: 1,000 runs in one process take 24 ms (`Member`) and
+  37 (the digests). The heavy ones are LAZY (YAVI's `ViolationMessage.Default`,
+  `CharSequenceConstraint`'s patterns, a compiled pattern being closures). The interpreter,
+  which would run it anyway, spends 11-34 ms of 1.0-1.5 s. **Trap**: the output with the
+  initialization emptied is no baseline -- a static never set is `nil` to the compiler, which
+  folds its uses away (`Booking` -28,816 B, the digests -20,798). A Lisp program's top-level
+  `defparameter` of a pure form is the same work and is not filed: a program whose start-up such
+  forms dominate, measured this way, comes first.
 
 ## Exceptions (2026-11-17, j73; the entry and the catch: j82)
 
