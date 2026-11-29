@@ -1072,8 +1072,8 @@ public final class RontoLispCli {
 	// The IR a compile's front end handed its backend, one top-level form per line.
 	// Printed with LispVal.print, whose output the reader reads back (the round trip:
 	// rontolisp prog.lisp --dump-ir > ir.lisp; rontolisp ir.lisp runs the same program),
-	// with no depth cap: a form nested deeper than a printed value is cut at would read
-	// back with a variable named # in it.
+	// with no depth cap and a lone surrogate spelled so it reads back
+	// (RenderCycleGuard.readBack).
 	private void printIr(List<LispVal> program) {
 		// The load-context brackets are lowered as every backend lowers them first:
 		// to the assignments a program reading the variables needs, and to nothing
@@ -1089,7 +1089,7 @@ public final class RontoLispCli {
 			// as it stands.
 			LispVal lowered = BuiltinMacroLowering
 				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form);
-			this.out.println(RenderCycleGuard.unbounded(lowered::print));
+			this.out.println(RenderCycleGuard.readBack(lowered::print));
 		}
 		this.out.flush();
 	}

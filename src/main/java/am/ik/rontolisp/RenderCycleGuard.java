@@ -41,9 +41,12 @@ public final class RenderCycleGuard {
 
 		/**
 		 * The depth no frame opens past: {@link #MAX_RENDER_DEPTH} outside
-		 * {@link #unbounded}.
+		 * {@link RenderCycleGuard#readBack(Supplier)}.
 		 */
 		private int cap = MAX_RENDER_DEPTH;
+
+		/** Whether {@link RenderCycleGuard#readBack(Supplier)} is rendering. */
+		private boolean readBack;
 
 	}
 
@@ -81,24 +84,37 @@ public final class RenderCycleGuard {
 	}
 
 	/**
-	 * Renders on the current thread with no depth cap: a finite nest of any depth prints
-	 * whole, a value already on the path still as {@code "#"}. For a text the reader must
-	 * read back -- the IR {@code --dump-ir} prints, where a nest cut at the cap is no
-	 * Lisp -- never for a program's output, which the four backends render alike.
+	 * Renders on the current thread a text the reader must read back -- the IR
+	 * {@code --dump-ir} prints, never a program's output, which the four backends render
+	 * alike. There is no depth cap: a finite nest of any depth prints whole, where a nest
+	 * cut at the cap is no Lisp; a value already on the path still prints as {@code "#"}.
+	 * And a code point the UTF-8 output cannot carry, a lone surrogate, is spelled so it
+	 * reads back ({@link #readingBack()}), where the encoder would write {@code ?}.
 	 * @param <T> what the rendering answers
 	 * @param render the rendering
 	 * @return what it answered
 	 */
-	public static <T> T unbounded(Supplier<T> render) {
+	public static <T> T readBack(Supplier<T> render) {
 		RenderPath rp = RENDER_PATH.get();
 		int cap = rp.cap;
+		boolean readBack = rp.readBack;
 		rp.cap = Integer.MAX_VALUE;
+		rp.readBack = true;
 		try {
 			return render.get();
 		}
 		finally {
 			rp.cap = cap;
+			rp.readBack = readBack;
 		}
+	}
+
+	/**
+	 * Whether the current thread renders inside {@link #readBack}.
+	 * @return whether a lone surrogate is to be spelled so it reads back
+	 */
+	public static boolean readingBack() {
+		return RENDER_PATH.get().readBack;
 	}
 
 }

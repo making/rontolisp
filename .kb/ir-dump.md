@@ -34,13 +34,22 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
 - **Compiles unchanged** (2026-11-24, byte-compared against the base jar): `Calc.java
   --no-wasi` 1,307 B, `Server.java --no-wasi --host-output` 585,788 B, the `@WitExport`
   `Counter` component 8,164 B, `Server.java -o X.class` 389,570 B.
-- **Printed with no depth cap** (`RenderCycleGuard.unbounded`): a form nested deeper than
-  the renderers' 256 frames printed `#`, which reads back as a variable (`The variable # is
-  unbound`); java-spec's 83 cases as one program dumped `Object%class-of`'s chain of `IF`s
-  so (2026-11-29). A value already on the path still prints `#`. The round trip of that
-  program then prints what its direct compile prints, but for the one case whose string holds
-  a lone surrogate, which the UTF-8 standard output writes as `?` (`.todo/n29`).
+- **Printed to read back** (`RenderCycleGuard.readBack`), with no depth cap: a form nested
+  deeper than the renderers' 256 frames printed `#`, which reads back as a variable (`The
+  variable # is unbound`); java-spec's 83 cases as one program dumped `Object%class-of`'s
+  chain of `IF`s so (2026-11-29). A value already on the path still prints `#`.
+- **A lone surrogate is spelled, not written**: the UTF-8 standard output writes one as `?`
+  (`String s = "x\uD800y"` read back 63 for 55296). Inside `readBack` a `LispChar` prints
+  `#\U+D800` (`char-name`'s name, which the lexer reads) and a `LispString` holding one
+  `#.(CL:CONCATENATE 'CL:STRING "x" (CL:STRING #\U+D800) "y")` -- a string has no escape in
+  CL, `#.` reads on every path (`.kb/reader-features.md`) and evaluates in Java, so the pieces
+  rejoin as the UTF-16 string they were. A text encoding (the three bytes wasm writes) was
+  rejected: every source decoder would take a non-UTF-8 file, and a character stream reads
+  those bytes as U+FFFD. Not covered: a symbol name holding one. Measured 2026-11-29: java-spec's
+  `the-buffers-are-arrays-read-in-an-order` round-trips to its direct output; a dump with no
+  lone surrogate is unchanged by construction.
 - **Pinned by** `RontoLispCliTest.dumpIrPrintsTheIrOfTheCompileItsFlagsName` (the four
   features across no flag, `-o .wasm` not written, `-o .war`, `--no-wasi`; a compile's
   refusal; the Java reactor and its refusal) and the other `dumpIr*` tests (the round trip;
-  `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep).
+  `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep and a lone surrogate in a
+  string and a character).

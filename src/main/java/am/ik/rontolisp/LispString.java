@@ -675,7 +675,56 @@ public final class LispString implements LispVal {
 
 	@Override
 	public String print() {
-		return "\"" + escape(this.value()) + "\"";
+		String value = this.value();
+		if (RenderCycleGuard.readingBack() && hasLoneSurrogate(value)) {
+			return readBackSpelling(value);
+		}
+		return "\"" + escape(value) + "\"";
+	}
+
+	private static boolean hasLoneSurrogate(String value) {
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (Character.isHighSurrogate(c) && i + 1 < value.length()
+					&& Character.isLowSurrogate(value.charAt(i + 1))) {
+				i++;
+			}
+			else if (Character.isSurrogate(c)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// A string has no escape that names a character, so a text read back spells one
+	// holding a lone surrogate, which the UTF-8 output writes as ?, as the read-time
+	// concatenation of its runs and each such surrogate's character.
+	private static String readBackSpelling(String value) {
+		StringBuilder sb = new StringBuilder("#.(CL:CONCATENATE 'CL:STRING");
+		int run = 0;
+		for (int i = 0; i <= value.length(); i++) {
+			boolean lone = false;
+			if (i < value.length()) {
+				char c = value.charAt(i);
+				if (Character.isHighSurrogate(c) && i + 1 < value.length()
+						&& Character.isLowSurrogate(value.charAt(i + 1))) {
+					i++;
+					continue;
+				}
+				lone = Character.isSurrogate(c);
+				if (!lone) {
+					continue;
+				}
+			}
+			if (i > run) {
+				sb.append(" \"").append(escape(value.substring(run, i))).append('"');
+			}
+			if (lone) {
+				sb.append(" (CL:STRING ").append(new LispChar(value.charAt(i)).print()).append(')');
+			}
+			run = i + 1;
+		}
+		return sb.append(')').toString();
 	}
 
 	@Override

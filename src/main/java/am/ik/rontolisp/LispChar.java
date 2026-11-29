@@ -16,6 +16,12 @@ public record LispChar(int codePoint) implements LispVal {
 
 	@Override
 	public String print() {
+		// A lone surrogate is written as ? by the UTF-8 output; a text read back spells
+		// it by the name char-name answers, which the reader takes.
+		if (this.codePoint >= Character.MIN_SURROGATE && this.codePoint <= Character.MAX_SURROGATE
+				&& RenderCycleGuard.readingBack()) {
+			return "#\\U+" + Integer.toHexString(this.codePoint).toUpperCase(java.util.Locale.ROOT);
+		}
 		return "#\\" + name(this.codePoint);
 	}
 

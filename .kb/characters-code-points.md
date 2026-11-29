@@ -176,8 +176,10 @@ other side of that line: they DO map as `String` does, in a library helper of th
   `Bell`/`Bel`, `Nul`/`Null`, `Rubout`/`Delete`/`Del`, `Escape`/`Altmode`/`Esc`.
 - **Unicode names** (`LispLexer.unicodeCharByName` ONLY): the UCD name with spaces as
   underscores, matched case-insensitively through `Character.codePointOf`. Read by the frontend
-  lexer on EVERY backend, and none of the JDK's table travels into a compiled program. The long
-  spelling is deliberately NOT in the two runtime readers -- a run-time
+  lexer on EVERY backend, and none of the JDK's table travels into a compiled program.
+  `U+` with ASCII hex digits (case-insensitive `U`) is read there too, the name `char-name`
+  answers and `name-char` takes, a lone surrogate included -- what `--dump-ir` spells one with
+  (`.kb/ir-dump.md`). The long spellings are deliberately NOT in the two runtime readers -- a run-time
   `(read-from-string "#\\IDEOGRAPHIC_SPACE")` would need the name table inside the artifact.
 - **The first character after `#\` is read as a CODE POINT, not a UTF-16 `char`**
   (`LispLexer.readChar`; `FormatReader.readCharLiteral` for the formatter's CST front end

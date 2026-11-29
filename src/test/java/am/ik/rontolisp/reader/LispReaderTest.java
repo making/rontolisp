@@ -154,6 +154,10 @@ class LispReaderTest {
 		assertThat(LispReader.readFromString("#\\No-break_space")).isEqualTo(new LispChar(0x00A0));
 		assertThat(LispReader.readFromString("#\\Ideographic_space")).isEqualTo(new LispChar(0x3000));
 		assertThat(LispReader.readFromString("#\\GREEK_SMALL_LETTER_ALPHA")).isEqualTo(new LispChar(0x03B1));
+		// And the name char-name answers for a character with no other, which name-char
+		// takes back: U+ and hex digits, a lone surrogate included.
+		assertThat(LispReader.readFromString("#\\U+D800")).isEqualTo(new LispChar(0xD800));
+		assertThat(LispReader.readFromString("#\\u+41")).isEqualTo(new LispChar('A'));
 		// A name that is neither still names itself in the error.
 		assertThatThrownBy(() -> LispReader.readFromString("#\\Nope")).isInstanceOf(LispReadException.class)
 			.hasMessageContaining("Unknown character name: #\\Nope");

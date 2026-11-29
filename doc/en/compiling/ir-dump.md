@@ -19,6 +19,12 @@ That makes the flag a diff tool for the front end -- what a macro expansion or t
 lowering really produced is one `diff` away, without reading bytecode or adding temporary
 prints.
 
+The dump is UTF-8, which cannot carry a lone surrogate (a code point U+D800..U+DFFF not
+paired), so the dump spells one so it reads back: a character as `#\U+D800`, the name
+`char-name` answers, and a string holding one as a read-time concatenation of its pieces --
+a Java program's `"x\uD800y"` dumps as
+`#.(CL:CONCATENATE 'CL:STRING "x" (CL:STRING #\U+D800) "y")`.
+
 The last expansion happens in the dump itself: a built-in macro call (`cond`, `setf`,
 `unless`, ...) is lowered to the core forms beneath it, the same expansion the interpreter
 performs at eval time and the compilers at codegen -- so what a built-in macro did is one

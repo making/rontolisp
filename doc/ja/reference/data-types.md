@@ -6,7 +6,7 @@
 | Ratio | `1/3`, `-2/5` | 正確な有理数(Common Lispのratio)。常に正規化され、3つのバックエンドすべてでサポートされます |
 | Double | `3.14`, `-0.5`, `3,000.50`, `1d0`, `6.02e23` | 64ビット浮動小数点数 |
 | String | `"hello"` | 文字列リテラル |
-| Character | `#\a`, `#\Space`, `#\Newline` | 文字リテラル(`#\` の後ろに字形または標準名: `Space`, `Newline`, `Tab`, `Return`, `Page`, `Backspace`, `Nul`, `Rubout`)。WASMバックエンドは文字列をバイト単位でインデックスするため、非ASCII文字は対象外です |
+| Character | `#\a`, `#\Space`, `#\Newline` | 文字リテラル(`#\` の後ろに字形、標準名: `Space`, `Newline`, `Tab`, `Return`, `Page`, `Backspace`, `Nul`, `Rubout`、空白を下線にした Unicode 名 (`#\No-break_space`)、または [`char-name`](functions/char-name.md) が返す `U+` の名前 (`#\U+D800`))。どのバックエンドでも文字は Unicode のコードポイントです |
 | Symbol | `x`, `foo` | 識別子 |
 | Keyword | `:foo`, `:bar` | `:` で始まる自己評価シンボル |
 | Nil | `nil` | 偽 / 空リスト |
