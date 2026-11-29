@@ -1,0 +1,11 @@
+java version "25.0.5.1" 2026-11-17 LTS
+hello outer 42
+trusting: java.lang.NoClassDefFoundError: org/marks/Trust
+trusting again: java.lang.NoClassDefFoundError: org/marks/Trust
+based: java.lang.NoClassDefFoundError: org/marks/Base
+test: java.lang.NoClassDefFoundError: org/marks/Trust
+deeper: deeper
+other: java.lang.NoClassDefFoundError: org/marks/Base
+other hello: hello from other
+sibling: fine
+p.Outer

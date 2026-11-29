@@ -22,6 +22,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 import org.jspecify.annotations.Nullable;
 
@@ -31,10 +32,9 @@ import org.jspecify.annotations.Nullable;
  * Support", the table of the modes).
  *
  * <p>
- * Only this class and {@link AnyCertificate} name {@code javax.net.ssl}. Where the
- * program runs without it, the statement of {@link #of} naming it throws
- * {@link NoClassDefFoundError}, taken for a run time that has no TLS, and no instance is
- * made.
+ * Only this class names {@code javax.net.ssl}. Where the program runs without it, the
+ * statement of {@link #of} naming it throws {@link NoClassDefFoundError}, taken for a run
+ * time that has no TLS, and no instance is made.
  */
 final class Tls {
 
@@ -225,6 +225,28 @@ final class Tls {
 			return Path.of(appData, "postgresql", "root.crt");
 		}
 		return Path.of(System.getProperty("user.home", ""), ".postgresql", "root.crt");
+	}
+
+	/**
+	 * The trust of {@code sslmode} require, prefer and allow: a server's certificate is
+	 * taken as it is (PostgreSQL documentation, "SSL Support", the table of the modes: no
+	 * protection from a man in the middle).
+	 */
+	private static final class AnyCertificate implements X509TrustManager {
+
+		@Override
+		public void checkClientTrusted(X509Certificate[] chain, String authType) {
+		}
+
+		@Override
+		public void checkServerTrusted(X509Certificate[] chain, String authType) {
+		}
+
+		@Override
+		public X509Certificate[] getAcceptedIssuers() {
+			return new X509Certificate[0];
+		}
+
 	}
 
 }

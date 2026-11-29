@@ -26632,8 +26632,10 @@ standalone:
   # has no instance: a type test of it is false, a cast lets null through, a catch clause
   # of it takes nothing. A statement making a class the library was compiled against and
   # the program does not have where it runs throws NoClassDefFoundError there, as under a
-  # JDK; one calling a method the subset lacks is lowered and never run. Where the program
-  # is compiled each such statement is a warning (its words: JavaLoweringTest).
+  # JDK; one calling a method the subset lacks is lowered and never run. A nested class
+  # under such a class goes alone, with the classes under it, as a JVM loads each class
+  # apart: the class around it stays. Where the program is compiled each such statement
+  # is a warning (its words: JavaLoweringTest).
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |
@@ -26644,12 +26646,18 @@ standalone:
       public class Main {
           public static void main(String[] args) {
               System.out.println(Linked.test("x") + " | " + Linked.caught() + " | " + Linked.gone(false) + " | "
-                      + Linked.traced(false));
+                      + Linked.traced(false) + " | " + Linked.under(false));
               try {
                   Linked.gone(true);
               }
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName());
+              }
+              try {
+                  Linked.under(true);
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " under");
               }
           }
       }
@@ -26700,6 +26708,19 @@ standalone:
                 }
                 return "untraced";
             }
+
+            public static Object under(boolean made) {
+                if (made) {
+                    return new Under();
+                }
+                return "not under";
+            }
+
+            static final class Under extends Kept {
+            }
+
+            static class Kept extends Gone {
+            }
         }
     provided:
       org/marks/Gone.java: |
@@ -26708,8 +26729,9 @@ standalone:
         public class Gone {
         }
     stdout: |
-      no point true | illegal thrown | not made | untraced
+      no point true | illegal thrown | not made | untraced | not under
       java.lang.NoClassDefFoundError
+      java.lang.NoClassDefFoundError under
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

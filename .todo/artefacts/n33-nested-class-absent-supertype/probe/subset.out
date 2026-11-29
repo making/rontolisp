@@ -1,0 +1,13 @@
+warning: lib/p/Outer.java:18:10: the class p.Outer.Any cannot be read: lib/p/Outer.java:37:44: cannot find symbol: class org.marks.Trust; where it runs, it throws java.lang.NoClassDefFoundError
+warning: lib/p/Outer.java:22:10: the class p.Outer.Derived cannot be read: lib/p/Outer.java:54:27: cannot find symbol: class org.marks.Base; where it runs, it throws java.lang.NoClassDefFoundError
+warning: lib/p/Other.java:6:10: the class p.Outer.Sub cannot be read: lib/p/Outer.java:54:27: cannot find symbol: class org.marks.Base; where it runs, it throws java.lang.NoClassDefFoundError
+hello outer 42
+trusting: java.lang.NoClassDefFoundError: the class p.Outer.Any cannot be read: lib/p/Outer.java:37:44: cannot find symbol: class org.marks.Trust
+trusting again: java.lang.NoClassDefFoundError: the class p.Outer.Any cannot be read: lib/p/Outer.java:37:44: cannot find symbol: class org.marks.Trust
+based: java.lang.NoClassDefFoundError: the class p.Outer.Derived cannot be read: lib/p/Outer.java:54:27: cannot find symbol: class org.marks.Base
+test: not any
+deeper: deeper
+other: java.lang.NoClassDefFoundError: the class p.Outer.Sub cannot be read: lib/p/Outer.java:54:27: cannot find symbol: class org.marks.Base
+other hello: hello from other
+sibling: fine
+p.Outer

@@ -270,8 +270,10 @@ warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.Currency is 
 ```
 
 No value is of such a class: a type test of it is `false`, a cast to it lets `null` alone
-through, and a `catch` clause of it takes nothing. In the program's own files, what the
-subset lacks is an error where it is written.
+through, and a `catch` clause of it takes nothing. A library's class whose superclass or
+interface is such a class is one too, and so is a class under it; the class it is nested
+in and the classes nested in it are not, as a JVM loads each class apart. In the
+program's own files, what the subset lacks is an error where it is written.
 
 A class a library names only in a declaration, such as a parameter's type of a method the
 program never calls, is passed by. Reflection over a member whose types name one -- the

@@ -1526,8 +1526,20 @@ final class JavaClasses {
 			bounds(made.typeParameters, declaration(made).typeParameters(), made, unit);
 		}
 		for (JavaClass made : all) {
-			supertypes(made, unit);
+			try {
+				supertypes(made, unit);
+			}
+			catch (LispReadException | JavaClass.Absent ex) {
+				if (made.outer == null || !source.dependency()) {
+					throw ex;
+				}
+				// a JVM loads a nested class apart from the class around it: a library's
+				// nested class whose supertype nobody has goes alone
+				withdrawn(made, withdrawal(ex, made.name));
+			}
 		}
+		withdrawUnder();
+		all.removeIf(made -> made.absent != null);
 		for (JavaClass made : all) {
 			for (JavaClass up = made.superclass; up != null; up = up.superclass) {
 				if (up == made) {
@@ -2460,10 +2472,7 @@ final class JavaClasses {
 			if (!dependency) {
 				throw ex;
 			}
-			LispReadException refusal = ex instanceof JavaClass.Absent absent
-					? java.util.Objects.requireNonNull(absent.named.absent) : (LispReadException) ex;
-			// what a library's body naming the class throws where it runs
-			Missing reason = new Missing(refusal.reason(), refusal.location(), NO_CLASS, name);
+			Missing reason = withdrawal(ex, name);
 			withdraw(source, name, reason);
 			throw reason;
 		}
@@ -4362,8 +4371,25 @@ final class JavaClasses {
 				withdrawn(declared, reason);
 			}
 		}
-		// and a class read meanwhile under one of them, as a JVM loads no class whose
-		// superclass or interface it cannot load
+		withdrawUnder();
+		this.refused.put(name, reason);
+		this.refusedNames.put(reason, name);
+	}
+
+	/**
+	 * What a library's code naming a class taken out for a refusal throws where it runs.
+	 */
+	private static Missing withdrawal(RuntimeException refused, String name) {
+		LispReadException refusal = refused instanceof JavaClass.Absent absent
+				? java.util.Objects.requireNonNull(absent.named.absent) : (LispReadException) refused;
+		return new Missing(refusal.reason(), refusal.location(), NO_CLASS, name);
+	}
+
+	/**
+	 * Takes out each class under one taken out, as a JVM loads no class whose superclass
+	 * or interface it cannot load.
+	 */
+	private void withdrawUnder() {
 		boolean more = true;
 		while (more) {
 			more = false;
@@ -4377,9 +4403,6 @@ final class JavaClasses {
 				}
 			}
 		}
-		this.refused.put(name, reason);
-		this.refusedNames.put(reason, name);
-		this.version++;
 	}
 
 	/**
@@ -4401,6 +4424,7 @@ final class JavaClasses {
 		this.taggedLambdas.remove(declared);
 		this.made.remove(declared);
 		this.used.remove(declared);
+		this.version++;
 	}
 
 	/** The name a class nobody has stands for in a library's file. */

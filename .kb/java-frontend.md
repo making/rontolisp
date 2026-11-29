@@ -307,11 +307,17 @@ the program's own files refused where written.** Asked for YAVI
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another).
-- **Trap: a NESTED class whose supertype is absent withdraws its top-level class**
-  (2026-11-29): a nested `implements javax.net.ssl.X509TrustManager` made every statement
-  naming the outer class throw, where a JVM loads the outer one alone (`.todo/n33`). A
-  library works around it with the class in a file of its own (`jdbc-postgresql`'s
-  `AnyCertificate`).
+- **A NESTED class of a dependency whose supertype is absent goes alone** (2026-11-29,
+  `JavaClasses.declareMembers`): the class around it, its siblings and the classes nested
+  in it stay; the classes under it go with it (`withdrawUnder`), as a JVM loads each class
+  apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`). Before, the refusal
+  escaped `declare` and withdrew the file: every statement naming the top-level class
+  threw. In the program's own files the refusal stands where written. Not done: a
+  TOP-LEVEL class whose supertype is absent still takes its file (its nested classes, a
+  second top-level class) -- reaching `Outer.Nested` of an absent `Outer` would need
+  resolution through an absent class. Pinned: java-spec
+  `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs` (`Under extends
+  Kept`, written before `Kept extends Gone`).
 - **Rules of the language a library showed missing**, pinned by the fixture: an **exact method
   reference** naming a class counts in applicability by what its method returns (JLS 15.12.2.2,
   `JavaLowering.gives`: `Book::title` picks `constraint(ToCharSequence, ..)` among fifty overloads
