@@ -5023,8 +5023,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					while (end < pattern.length() && pattern.charAt(end) == c) {
 						end++;
 					}
-					named |= this.classes.patternLetters.add(c);
-					if (end - i >= 3 && "MLec".indexOf(c) >= 0) {
+					boolean words = end - i >= 3 && "MLec".indexOf(c) >= 0;
+					if (!words || (c != 'e' && c != 'c')) {
+						// three or more of e and c are a day of the week in words alone
+						named |= this.classes.patternLetters.add(c);
+					}
+					if (words) {
 						named |= this.classes.patternLetters.add(JavaIntrinsics.WORDS);
 					}
 					if (end - i == 2 && (c == 'u' || c == 'y')) {
@@ -5041,6 +5045,37 @@ final class JavaLowering implements JavaEmitter.Context {
 			// what was lowered for patterns naming none of these letters is lowered again
 			this.classes.changed();
 		}
+	}
+
+	@Override
+	public String libraryText(String className, String field) {
+		// a nested class is known once the class it is declared in is read
+		for (int dot = className.indexOf('.'); dot >= 0; dot = className.indexOf('.', dot + 1)) {
+			if (Character.isUpperCase(className.charAt(className.lastIndexOf('.', dot - 1) + 1))) {
+				this.classes.library(className.substring(0, dot));
+				break;
+			}
+		}
+		Field declared = Objects.requireNonNull(field(this.classes.library(className), field),
+				() -> className + "." + field + " is missing from the library");
+		return Objects.requireNonNull(joinedLiterals(declared.initializer),
+				() -> className + "." + field + " is no text of literals");
+	}
+
+	/**
+	 * The text of string literals joined by {@code +}; {@code null} for any other
+	 * expression.
+	 */
+	private static @Nullable String joinedLiterals(@Nullable Expression expression) {
+		if (expression instanceof StringLiteral literal) {
+			return literal.value();
+		}
+		if (expression instanceof Binary binary && binary.operator().equals("+")) {
+			String left = joinedLiterals(binary.left());
+			String right = joinedLiterals(binary.right());
+			return left == null || right == null ? null : left + right;
+		}
+		return null;
 	}
 
 	@Override

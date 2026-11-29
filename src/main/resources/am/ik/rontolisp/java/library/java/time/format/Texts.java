@@ -75,16 +75,58 @@ final class Texts {
     }
 
     /**
-     * The patterns of the localized forms (ofLocalizedDate and its kind) of a kind of
-     * locale: the dates in full, long, medium and short, then the times, each ended by
-     * '|'. A date and a time stand side by side with a space between in the root's,
-     * with a comma and a space in English.
+     * The patterns of the localized forms and of the skeletons, constants the methods
+     * read and the compiler reads to note the letters a localized form's styles and a
+     * requested template name; a class of their own, which no program initializes.
      */
-    private static String styles(int kind) {
-        return kind == 0 ? "y MMMM d, EEEE|y MMMM d|y MMM d|y-MM-dd|HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|"
-                : kind == 2 ? "EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|"
-                        : "EEEE, MMMM d, y|MMMM d, y|MMM d, y|" + (kind == 1 ? "M/d/yy" : "y-MM-dd")
-                                + "|h:mm:ss\u202fa zzzz|h:mm:ss\u202fa z|h:mm:ss\u202fa|h:mm\u202fa|";
+    private static final class Forms {
+
+        /**
+         * The patterns of the localized forms (ofLocalizedDate and its kind), eight for
+         * each kind of locale (kind) from the root's: the dates in full, long, medium and
+         * short, then the times, each ended by '|'.
+         */
+        static final String STYLES =
+                "y MMMM d, EEEE|y MMMM d|y MMM d|y-MM-dd|HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|"
+                + "EEEE, MMMM d, y|MMMM d, y|MMM d, y|M/d/yy|h:mm:ss\u202fa zzzz|h:mm:ss\u202fa z|h:mm:ss\u202fa|h:mm\u202fa|"
+                + "EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|"
+                + "EEEE, MMMM d, y|MMMM d, y|MMM d, y|y-MM-dd|h:mm:ss\u202fa zzzz|h:mm:ss\u202fa z|h:mm:ss\u202fa|h:mm\u202fa|";
+
+        /** The skeletons of each set (skeletons). */
+        static final String ROOT_SKELETONS =
+                "Gy=G y|GyMd=GGGGG y-MM-dd|GyMMM=G y MMM|GyMMMEd=G y MMM d, E|GyMMMd=G y MMM d|y=y|"
+                + "yQQQ=y QQQ|yQQQQ=y QQQQ|yM=y-MM|yMEd=y-MM-dd, E|yMd=y-MM-dd|yMMM=y MMM|"
+                + "yMMMEd=y MMM d, E|yMMMd=y MMM d|yMMMM=y MMMM|yw='week' w 'of' Y|yyyy=G y|"
+                + "yyyyQQQ=G y QQQ|yyyyQQQQ=G y QQQQ|yyyyM=GGGGG y-MM|yyyyMEd=GGGGG y-MM-dd, E|"
+                + "yyyyMd=GGGGG y-MM-dd|yyyyMMM=G y MMM|yyyyMMMEd=G y MMM d, E|yyyyMMMd=G y MMM d|"
+                + "yyyyMMMM=G y MMMM|M=L|MEd=MM-dd, E|Md=MM-dd|MMM=LLL|MMMEd=MMM d, E|MMMd=MMM d|"
+                + "MMMMd=MMMM d|E=ccc|Ed=d, E|EBhm=E h:mm B|EBhms=E h:mm:ss B|Ehm=E h:mm a|"
+                + "Ehms=E h:mm:ss a|EHm=E HH:mm|EHms=E HH:mm:ss|d=d|Bh=h B|Bhm=h:mm B|Bhms=h:mm:ss B|"
+                + "h=h\u202fa|hm=h:mm a|hms=h:mm:ss a|hmsv=h:mm:ss a v|hmv=h:mm a v|H=HH|Hm=HH:mm|"
+                + "Hms=HH:mm:ss|Hmsv=HH:mm:ss v|Hmv=HH:mm v|ms=mm:ss|";
+
+        static final String ENGLISH_SKELETONS =
+                "Gy=y G|GyMd=M/d/y G|GyMMM=MMM y G|GyMMMEd=E, MMM d, y G|GyMMMd=MMM d, y G|yQQQ=QQQ y|"
+                + "yQQQQ=QQQQ y|yM=M/y|yMEd=E, M/d/y|yMd=M/d/y|yMMM=MMM y|yMMMEd=E, MMM d, y|"
+                + "yMMMd=MMM d, y|yMMMM=MMMM y|yyyy=y G|yyyyQQQ=QQQ y G|yyyyQQQQ=QQQQ y G|yyyyM=M/y GGGGG|"
+                + "yyyyMEd=E, M/d/y GGGGG|yyyyMd=M/d/y GGGGG|yyyyMMM=MMM y G|yyyyMMMEd=E, MMM d, y G|"
+                + "yyyyMMMd=MMM d, y G|yyyyMMMM=MMMM y G|MEd=E, M/d|Md=M/d|MMMEd=E, MMM d|Ed=d E|"
+                + "Ehm=E h:mm\u202fa|Ehms=E h:mm:ss\u202fa|hm=h:mm\u202fa|hms=h:mm:ss\u202fa|"
+                + "hmsv=h:mm:ss\u202fa v|hmv=h:mm\u202fa v|";
+
+        static final String BRITISH_SKELETONS =
+                "GyMd=dd/MM/y G|GyMMMEEEEd=EEEE, d MMM y G|yMMMEEEEd=EEEE, d MMM y|"
+                + "yMMMMEEEEd=EEEE, d MMMM y|yyyyMMMEEEEd=EEEE, d MMM y G|yyyyMMMMEEEEd=EEEE, d MMMM y G|"
+                + "MEd=E dd/MM|MMMEd=E d MMM|MMMEEEEd=EEEE d MMM|MMMMEEEEd=EEEE d MMMM|";
+
+        static final String CANADIAN_SKELETONS =
+                "yM=y-MM|yMEd=E, y-MM-dd|yMd=y-MM-dd|MEd=E, MM-dd|Md=MM-dd|Mdd=MM-dd|Ed=E d|";
+
+        static final String INTERNATIONAL_SKELETONS =
+                "GyMd=d/M/y G|GyMMMEd=E, d MMM y G|GyMMMd=d MMM y G|yM=MM/y|yMEd=E, dd/MM/y|yMd=dd/MM/y|"
+                + "yMMMEd=E, d MMM y|yMMMd=d MMM y|yyyyM=MM/y GGGGG|yyyyMEd=E, dd/MM/y GGGGG|"
+                + "yyyyMd=dd/MM/y GGGGG|yyyyMMMEd=E, d MMM y G|yyyyMMMd=d MMM y G|M=LL|MEd=E, dd/MM|"
+                + "Md=dd/MM|Mdd=dd/MM|MMMEd=E, d MMM|MMMd=d MMM|MMMMd=d MMMM|Ed=E d|";
     }
 
     /**
@@ -94,39 +136,10 @@ final class Texts {
      * (parent): 0 the root's, 1 English, 2 British, 3 Canadian, 4 international English.
      */
     static String skeletons(int set) {
-        if (set == 0) {
-            return "Gy=G y|GyMd=GGGGG y-MM-dd|GyMMM=G y MMM|GyMMMEd=G y MMM d, E|GyMMMd=G y MMM d|y=y|"
-                    + "yQQQ=y QQQ|yQQQQ=y QQQQ|yM=y-MM|yMEd=y-MM-dd, E|yMd=y-MM-dd|yMMM=y MMM|"
-                    + "yMMMEd=y MMM d, E|yMMMd=y MMM d|yMMMM=y MMMM|yw='week' w 'of' Y|yyyy=G y|"
-                    + "yyyyQQQ=G y QQQ|yyyyQQQQ=G y QQQQ|yyyyM=GGGGG y-MM|yyyyMEd=GGGGG y-MM-dd, E|"
-                    + "yyyyMd=GGGGG y-MM-dd|yyyyMMM=G y MMM|yyyyMMMEd=G y MMM d, E|yyyyMMMd=G y MMM d|"
-                    + "yyyyMMMM=G y MMMM|M=L|MEd=MM-dd, E|Md=MM-dd|MMM=LLL|MMMEd=MMM d, E|MMMd=MMM d|"
-                    + "MMMMd=MMMM d|E=ccc|Ed=d, E|EBhm=E h:mm B|EBhms=E h:mm:ss B|Ehm=E h:mm a|"
-                    + "Ehms=E h:mm:ss a|EHm=E HH:mm|EHms=E HH:mm:ss|d=d|Bh=h B|Bhm=h:mm B|Bhms=h:mm:ss B|"
-                    + "h=h\u202fa|hm=h:mm a|hms=h:mm:ss a|hmsv=h:mm:ss a v|hmv=h:mm a v|H=HH|Hm=HH:mm|"
-                    + "Hms=HH:mm:ss|Hmsv=HH:mm:ss v|Hmv=HH:mm v|ms=mm:ss|";
-        }
-        if (set == 1) {
-            return "Gy=y G|GyMd=M/d/y G|GyMMM=MMM y G|GyMMMEd=E, MMM d, y G|GyMMMd=MMM d, y G|yQQQ=QQQ y|"
-                    + "yQQQQ=QQQQ y|yM=M/y|yMEd=E, M/d/y|yMd=M/d/y|yMMM=MMM y|yMMMEd=E, MMM d, y|"
-                    + "yMMMd=MMM d, y|yMMMM=MMMM y|yyyy=y G|yyyyQQQ=QQQ y G|yyyyQQQQ=QQQQ y G|yyyyM=M/y GGGGG|"
-                    + "yyyyMEd=E, M/d/y GGGGG|yyyyMd=M/d/y GGGGG|yyyyMMM=MMM y G|yyyyMMMEd=E, MMM d, y G|"
-                    + "yyyyMMMd=MMM d, y G|yyyyMMMM=MMMM y G|MEd=E, M/d|Md=M/d|MMMEd=E, MMM d|Ed=d E|"
-                    + "Ehm=E h:mm\u202fa|Ehms=E h:mm:ss\u202fa|hm=h:mm\u202fa|hms=h:mm:ss\u202fa|"
-                    + "hmsv=h:mm:ss\u202fa v|hmv=h:mm\u202fa v|";
-        }
-        if (set == 2) {
-            return "GyMd=dd/MM/y G|GyMMMEEEEd=EEEE, d MMM y G|yMMMEEEEd=EEEE, d MMM y|"
-                    + "yMMMMEEEEd=EEEE, d MMMM y|yyyyMMMEEEEd=EEEE, d MMM y G|yyyyMMMMEEEEd=EEEE, d MMMM y G|"
-                    + "MEd=E dd/MM|MMMEd=E d MMM|MMMEEEEd=EEEE d MMM|MMMMEEEEd=EEEE d MMMM|";
-        }
-        if (set == 3) {
-            return "yM=y-MM|yMEd=E, y-MM-dd|yMd=y-MM-dd|MEd=E, MM-dd|Md=MM-dd|Mdd=MM-dd|Ed=E d|";
-        }
-        return "GyMd=d/M/y G|GyMMMEd=E, d MMM y G|GyMMMd=d MMM y G|yM=MM/y|yMEd=E, dd/MM/y|yMd=dd/MM/y|"
-                + "yMMMEd=E, d MMM y|yMMMd=d MMM y|yyyyM=MM/y GGGGG|yyyyMEd=E, dd/MM/y GGGGG|"
-                + "yyyyMd=dd/MM/y GGGGG|yyyyMMMEd=E, d MMM y G|yyyyMMMd=d MMM y G|M=LL|MEd=E, dd/MM|"
-                + "Md=dd/MM|Mdd=dd/MM|MMMEd=E, d MMM|MMMd=d MMM|MMMMd=d MMMM|Ed=E d|";
+        return set == 0 ? Forms.ROOT_SKELETONS
+                : set == 1 ? Forms.ENGLISH_SKELETONS
+                        : set == 2 ? Forms.BRITISH_SKELETONS
+                                : set == 3 ? Forms.CANADIAN_SKELETONS : Forms.INTERNATIONAL_SKELETONS;
     }
 
     /** The set a set of skeletons adds to; -1 for the root's. */
@@ -190,12 +203,14 @@ final class Texts {
 
     /** The pattern of a localized form in a kind of locale; a style may be null, not both. */
     static String pattern(int kind, FormatStyle date, FormatStyle time) {
-        String styles = styles(kind);
         if (time == null) {
-            return piece(styles, date.ordinal());
+            return piece(Forms.STYLES, 8 * kind + date.ordinal());
         }
-        String written = piece(styles, 4 + time.ordinal());
-        return date == null ? written : piece(styles, date.ordinal()) + (kind == 0 ? " " : ", ") + written;
+        String written = piece(Forms.STYLES, 8 * kind + 4 + time.ordinal());
+        // a date and a time stand side by side with a space between in the root's, with
+        // a comma and a space in English
+        return date == null ? written
+                : piece(Forms.STYLES, 8 * kind + date.ordinal()) + (kind == 0 ? " " : ", ") + written;
     }
 
     /**

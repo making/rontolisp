@@ -253,6 +253,13 @@ interface JavaEmitter {
 		void namesPattern(@Nullable String pattern);
 
 		/**
+		 * The text of a static field of the library's Java source whose initializer is
+		 * string literals joined by {@code +}: data the library holds that the lowering
+		 * reads to note what a constant given to a member of the library names.
+		 */
+		String libraryText(String className, String field);
+
+		/**
 		 * Notes what a text given where this is called names: a constant's by itself;
 		 * where it is a parameter of a static or private method that no body assigns,
 		 * what every call of the method passes; otherwise a computed one's.

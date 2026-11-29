@@ -8,11 +8,11 @@
 // modified Julian day, a zone's name in words, a day's period and an offset as GMT and its
 // hours make their parts only in a program whose patterns can name them: the compiler
 // notes the letters of each pattern it sees, all of them for one computed where the
-// program runs, and z for a localized form whose time can be full or long (weeks(),
-// quarters(), julian(), zones(), periods(), localizedOffsets()). So do words, a year of
-// two digits, a fraction, a zone's id, an offset, a pad and an optional section, which a
-// localized form's patterns may hold too (words(), reduced(), fractions(), zoneIds(),
-// offsets(), pads(), optionals(), localizes()).
+// program runs, those of the patterns a localized form's styles or a requested template
+// can find in the library's locales (Texts) (weeks(), quarters(), julian(), zones(),
+// periods(), localizedOffsets()). So do words, a year of two digits, a fraction, a zone's
+// id, an offset, a pad and an optional section (words(), reduced(), fractions(),
+// zoneIds(), offsets(), pads(), optionals()).
 package java.time.format;
 
 import java.time.LocalDate;
@@ -30,7 +30,7 @@ final class Patterns {
     private Patterns() {
     }
 
-    /** Whether a pattern of the program can name a letter of a locale's weeks: Y, w, W, e, c. */
+    /** Whether a pattern of the program can name a letter of a locale's weeks: Y, w, W, one or two of e, c. */
     static native boolean weeks();
 
     /** Whether one can name a quarter: Q, q. */
@@ -69,12 +69,6 @@ final class Patterns {
     /** Whether one can open an optional section: [. */
     static native boolean optionals();
 
-    /**
-     * Whether the program makes a localized form or a formatter of a requested template,
-     * whose patterns, read where it runs, may hold any of the letters above.
-     */
-    static native boolean localizes();
-
     static void read(DateTimeFormatterBuilder builder, String pattern) {
         for (int at = 0; at < pattern.length(); at++) {
             char c = pattern.charAt(at);
@@ -89,7 +83,7 @@ final class Patterns {
                         throw new IllegalArgumentException(
                                 "Pad letter 'p' must be followed by valid pad pattern: " + pattern);
                     }
-                    if (pads() || localizes()) {
+                    if (pads()) {
                         builder.padNext(count);
                     }
                     else {
@@ -131,7 +125,7 @@ final class Patterns {
                 }
             }
             else if (c == '[') {
-                if (optionals() || localizes()) {
+                if (optionals()) {
                     builder.optionalStart();
                 }
                 else {
@@ -139,7 +133,7 @@ final class Patterns {
                 }
             }
             else if (c == ']') {
-                if (optionals() || localizes()) {
+                if (optionals()) {
                     try {
                         builder.optionalEnd();
                     }
@@ -181,7 +175,7 @@ final class Patterns {
 
     /** A field in words, in a program whose patterns can name words. */
     private static void words(DateTimeFormatterBuilder builder, char c, TemporalField field, TextStyle style) {
-        if (words() || localizes()) {
+        if (words()) {
             builder.appendText(field, style);
             return;
         }
@@ -190,7 +184,7 @@ final class Patterns {
 
     /** An offset, in a program whose patterns can name one. */
     private static void offset(DateTimeFormatterBuilder builder, char c, String pattern, String none) {
-        if (offsets() || localizes()) {
+        if (offsets()) {
             builder.appendOffset(pattern, none);
             return;
         }
@@ -212,7 +206,7 @@ final class Patterns {
 
     private static void year(DateTimeFormatterBuilder builder, int count, TemporalField field) {
         if (count == 2) {
-            if (reduced() || localizes()) {
+            if (reduced()) {
                 builder.appendValueReduced(field, 2, 2, LocalDate.of(2000, 1, 1));
             }
             else {
@@ -324,7 +318,7 @@ final class Patterns {
                 small(builder, c, count, ChronoField.SECOND_OF_MINUTE);
                 return;
             case 'S':
-                if (fractions() || localizes()) {
+                if (fractions()) {
                     builder.appendFraction(ChronoField.NANO_OF_SECOND, count, count, false);
                     return;
                 }
@@ -342,7 +336,7 @@ final class Patterns {
                 if (count != 2) {
                     throw new IllegalArgumentException("Pattern letter count must be 2: " + c);
                 }
-                if (zoneIds() || localizes()) {
+                if (zoneIds()) {
                     builder.appendZoneId();
                     return;
                 }

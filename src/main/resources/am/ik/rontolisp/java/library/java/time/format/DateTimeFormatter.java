@@ -260,20 +260,23 @@ public final class DateTimeFormatter {
         return DateTimeFormatterBuilder.appended(new DateTimeFormatterBuilder(), pattern).toFormatter(locale);
     }
 
-    public static DateTimeFormatter ofLocalizedDate(FormatStyle dateStyle) {
-        Objects.requireNonNull(dateStyle, "dateStyle");
-        return localized(dateStyle, null);
-    }
-
     /**
-     * A localized form of a time: the compiler notes a zone's name in words where the
-     * style can be full or long, then calls localizedTime.
+     * The localized forms: the compiler notes the letters of the patterns the library's
+     * locales have for the styles (Texts), every style's where one is no constant, then
+     * calls localizedDate and its kind.
      */
+    public static native DateTimeFormatter ofLocalizedDate(FormatStyle dateStyle);
+
     public static native DateTimeFormatter ofLocalizedTime(FormatStyle timeStyle);
 
     public static native DateTimeFormatter ofLocalizedDateTime(FormatStyle dateTimeStyle);
 
     public static native DateTimeFormatter ofLocalizedDateTime(FormatStyle dateStyle, FormatStyle timeStyle);
+
+    static DateTimeFormatter localizedDate(FormatStyle dateStyle) {
+        Objects.requireNonNull(dateStyle, "dateStyle");
+        return localized(dateStyle, null);
+    }
 
     static DateTimeFormatter localizedTime(FormatStyle timeStyle) {
         Objects.requireNonNull(timeStyle, "timeStyle");

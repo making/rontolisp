@@ -319,8 +319,8 @@ public final class DateTimeFormatterBuilder {
 
     /**
      * A localized form, the pattern of its styles in the formatter's locale: the compiler
-     * notes a zone's name in words where the time's style can be full or long, then
-     * calls localized.
+     * notes the letters of the patterns the library's locales have for them, then calls
+     * localized.
      */
     public native DateTimeFormatterBuilder appendLocalized(FormatStyle dateStyle, FormatStyle timeStyle);
 

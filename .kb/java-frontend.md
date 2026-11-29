@@ -4219,19 +4219,34 @@ Four leads, each measured first (wasm):
 - **The parts of letters no pattern names** (taken, the largest): a date written by
   `uuuu-MM-dd` was 39.5 KB over one by the builder's numbers, read 55 KB. Words, a reduced
   year, a fraction, a zone's id, offsets, a pad and an optional section are behind questions
-  of the letters noted (`Patterns.words()` and its kind), each `|| localizes()`: a localized
-  form's or a template's patterns are read where the program runs, so a program reaching
-  `DateTimeFormatterBuilder.parts` keeps every part. A gate not taken throws the subset's
-  refusal, which no pattern of the program reaches. Left: a localized form naming what its
-  styles hold, `ofLocalizedDate(MEDIUM)` written and read 381,815 B against
-  `ofPattern("MMM d, y")`'s 337,012 (`.todo/k94`).
+  of the letters noted (`Patterns.words()` and its kind). A gate not taken throws the
+  subset's refusal, which no pattern of the program reaches. Three or more of `e`/`c` note
+  words, not the letter: only one or two read a locale's weeks.
+- **A localized form names the letters its styles hold** (taken, 2026-11-29): the natives of
+  `ofLocalizedDate` and its kind note the patterns `Texts.Forms.STYLES` has for a constant
+  style in the four kinds of locale (a style that is no read of a constant: every style's);
+  a constant template those of every skeleton of `Texts.Forms` whose letters it can match
+  (`JavaIntrinsics.within`: each letter at most as many, a run of `M`/`E` any width, `j`/`C`
+  either hour), a computed one every skeleton's. The front end reads the library's
+  constants from their initializers' literals (`Context.libraryText`), so there is no copy.
+  **Trap**: a `static final String` of a class the program uses is a global of every program
+  using it (2.3 KB for these); the data lives in the nested `Texts.Forms`, which constant
+  reads never initialize. Measured (wasm, a date written and read): before, of the 41.9 KB
+  `ofLocalizedDate(MEDIUM)` (356,813 B) paid over `ofPattern("MMM d, y")` (314,898), the
+  parts behind the old `localizes()` were 36.6 KB, `Step.Styled` and the styles 5.3 KB.
+  After: `MEDIUM` 320,242 B; `ofLocalizedPattern("yMMMd")` 363,209 -> 327,127, `"yMd"`
+  363,199 -> 327,117; a program of no localized form the same bytes. Not taken: finding the
+  skeleton nearest a template in the front end (`Skeletons.nearest` restated) -- it would
+  save only the words (8.2 KB: `"M/d/y"` 306,685 against `"MMM d, y"`) for a template of a
+  numeric month, which the alike skeletons of a month in words name now.
 - **What a program pays**: a date written by `uuuu-MM-dd` 281,671 -> 254,076 B, read 358,978
   -> 315,477; `Event.java` -> 799,945; a program of no pattern the same bytes. The floor, a
   date by the builder's numbers: 242,116 written, 303,530 read.
 - Pins: java-spec `a-pattern-and-a-zone-a-method-is-given` (standalone: no other case's
   pattern names its letters);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L15` the parts
-  and the lenient branches, `STRICT` too; `L16` a localized form keeps them; `L19` a pattern
+  and the lenient branches, `STRICT` too; `L16` a localized form's constant styles, `L17` a
+  template, name only their patterns' parts; `L19` a pattern
   through two methods, a reference, an assignment);
   `JavaZoneRulesTest#aProgramsTableHoldsTheRegionsItNames` (a zone through a static method,
   the groups).

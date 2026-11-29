@@ -578,16 +578,14 @@ final class JavaIntrinsics {
 	 * cutting of the fields read where it can name the fields to resolve, a lenient
 	 * resolving where it can give a resolver style that is no read of STRICT or SMART, a
 	 * zoned date-time of a calendar of its own written where it can give a formatter a
-	 * zone, every part a pattern can make where it makes the parts of a localized form's
-	 * or a requested template's pattern, a method's text where it makes a method in full,
-	 * a thread's own context loader where it can set one.
+	 * zone, a method's text where it makes a method in full, a thread's own context
+	 * loader where it can set one.
 	 */
 	private static final Map<String, String> REACHES = Map.of("java.time.format.DateTimeFormatter.decimals()",
 			FORMATTER + ".withDecimalStyle", "java.time.format.Parsed.filtered()", FORMATTER + ".withResolverFields",
 			"java.time.format.Parsed.lenients()", FORMATTER + ".anyStyle", "java.time.format.DateTimeFormatter.zones()",
-			FORMATTER + ".withZone", "java.time.format.Patterns.localizes()", FORMATTER_BUILDER + ".parts",
-			"java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found", "java.lang.Thread.contextSet()",
-			"java.lang.Thread.setContextClassLoader");
+			FORMATTER + ".withZone", "java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found",
+			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader");
 
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";
@@ -1063,13 +1061,45 @@ final class JavaIntrinsics {
 		return value instanceof LispSymbol symbol && symbol.name().equals(field);
 	}
 
+	private static final String FORMS = "java.time.format.Texts.Forms";
+
+	/** The constants of {@code FormatStyle} in their order. */
+	private static final List<String> FORMAT_STYLES = List.of("FULL", "LONG", "MEDIUM", "SHORT");
+
 	/**
-	 * Whether the style of a localized form's time is short, medium or none, so that its
-	 * pattern names no zone in words: a read of one of those constants or a null.
+	 * Notes the letters of the patterns a localized form's styles have in the library's
+	 * kinds of locale ({@code Texts.Forms.STYLES}: eight a kind, the dates' before the
+	 * times').
 	 */
-	private static boolean briefTime(LispVal form) {
-		return form.equals(JavaForms.NIL) || reads(form, "java.time.format.FormatStyle.SHORT")
-				|| reads(form, "java.time.format.FormatStyle.MEDIUM");
+	private static void namesStyles(JavaEmitter.Context lowering, LispVal date, LispVal time) {
+		String[] pieces = lowering.libraryText(FORMS, "STYLES").split("\\|");
+		StringBuilder named = new StringBuilder();
+		for (int first = 0; first < pieces.length; first += 8) {
+			styled(named, pieces, first, date);
+			styled(named, pieces, first + 4, time);
+		}
+		lowering.namesPattern(named.toString());
+	}
+
+	/**
+	 * The patterns of a kind of locale for the style a form gives, from the first of its
+	 * four: a read of a constant its own, a null none, any other form every style's.
+	 */
+	private static void styled(StringBuilder named, String[] pieces, int first, LispVal form) {
+		if (form.equals(JavaForms.NIL)) {
+			return;
+		}
+		int read = -1;
+		for (int style = 0; style < FORMAT_STYLES.size(); style++) {
+			if (reads(form, "java.time.format.FormatStyle." + FORMAT_STYLES.get(style))) {
+				read = style;
+			}
+		}
+		for (int style = 0; style < FORMAT_STYLES.size(); style++) {
+			if (read < 0 || read == style) {
+				named.append(pieces[first + style]).append('|');
+			}
+		}
 	}
 
 	/** A formatter's pattern names its letters. */
@@ -1077,7 +1107,7 @@ final class JavaIntrinsics {
 
 	/** A requested template names the letters its patterns can hold. */
 	private static final JavaEmitter.Naming TEMPLATE_NAMING = (lowering, text) -> lowering
-		.namesPattern(templateLetters(text));
+		.namesPattern(templatePatterns(lowering, text));
 
 	/** A zone's id names its region. */
 	private static final JavaEmitter.Naming ZONE_NAMING = (lowering, text) -> lowering.namesZone(text);
@@ -1086,28 +1116,57 @@ final class JavaIntrinsics {
 	private static final JavaEmitter.Naming TIME_ZONE_NAMING = (lowering, text) -> lowering
 		.namesZone(text == null ? null : JavaZones.shipped().shortIds().getOrDefault(text, text));
 
+	/** The sets of skeletons of the library's locales ({@code Texts.Forms}). */
+	private static final List<String> SKELETON_SETS = List.of("ROOT_SKELETONS", "ENGLISH_SKELETONS",
+			"BRITISH_SKELETONS", "CANADIAN_SKELETONS", "INTERNATIONAL_SKELETONS");
+
 	/**
-	 * The letters of a pattern that a requested template's patterns can hold and that a
-	 * formatter makes only where a pattern names them: a week's and its year's of w, a
-	 * quarter's of Q, a period's of the day of B, a zone's of v; all of them for a
-	 * template computed where the program runs. A template's other letters find patterns
-	 * of letters every formatter of a template has (Patterns.localizes()), and z finds
-	 * none.
+	 * The patterns a requested template can find in the library's locales, each ended by
+	 * '|': of every skeleton whose letters can be the template's or its date's or time's
+	 * ({@link #within}); every skeleton's for a template computed where the program runs.
+	 * The skeleton nearest the template by the widths of its month and day of the week is
+	 * not looked for: a template of a month as a number names words too, which a skeleton
+	 * of its letters with the month in words holds.
 	 */
-	static String templateLetters(@Nullable String template) {
-		if (template == null) {
-			return "wYQBv";
-		}
-		StringBuilder letters = new StringBuilder();
-		if (template.indexOf('w') >= 0) {
-			letters.append("wY");
-		}
-		for (char letter : new char[] { 'Q', 'B', 'v' }) {
-			if (template.indexOf(letter) >= 0) {
-				letters.append(letter);
+	private static String templatePatterns(JavaEmitter.Context lowering, @Nullable String template) {
+		StringBuilder patterns = new StringBuilder();
+		for (String set : SKELETON_SETS) {
+			for (String skeleton : lowering.libraryText(FORMS, set).split("\\|")) {
+				int is = skeleton.indexOf('=');
+				if (template == null || within(skeleton.substring(0, is), template)) {
+					patterns.append(skeleton, is + 1, skeleton.length()).append('|');
+				}
 			}
 		}
-		return letters.toString();
+		return patterns.toString();
+	}
+
+	/**
+	 * Whether a skeleton's letters can be those of a template or of a run of it: each at
+	 * most as many as the template has, a run of M or of E of any width where it has one,
+	 * an hour of either kind where it has j or C, which stand for the locale's.
+	 */
+	private static boolean within(String skeleton, String template) {
+		int[] has = new int[128];
+		for (int i = 0; i < template.length(); i++) {
+			char c = template.charAt(i);
+			if (c < has.length) {
+				has[c]++;
+			}
+		}
+		int hours = has['j'] + has['C'];
+		has['h'] += hours;
+		has['H'] += hours;
+		int[] wants = new int[128];
+		for (int i = 0; i < skeleton.length(); i++) {
+			wants[skeleton.charAt(i)]++;
+		}
+		for (int c = 0; c < wants.length; c++) {
+			if (wants[c] > 0 && (c == 'M' || c == 'E' ? has[c] == 0 : wants[c] > has[c])) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static List<LispVal> operands(Invocation call) {
@@ -3043,24 +3102,28 @@ final class JavaIntrinsics {
 			lowering.names(call.arguments().get(0), PATTERN_NAMING);
 			return lowering.library(FORMATTER_BUILDER, "appended", operands(call));
 		});
-		// a localized form's time in full or long names its zone in words, the letter z
-		// of its pattern: noted unless the time's style is short, medium or none
+		// a localized form names the letters of the patterns its styles have in the
+		// library's locales
+		natives.put(FORMATTER + ".ofLocalizedDate(java.time.format.FormatStyle)", (lowering, call) -> {
+			namesStyles(lowering, call.argument(0), JavaForms.NIL);
+			return lowering.library(FORMATTER, "localizedDate", operands(call));
+		});
 		natives.put(FORMATTER + ".ofLocalizedTime(java.time.format.FormatStyle)", (lowering, call) -> {
-			lowering.namesPattern(briefTime(call.argument(0)) ? "" : "z");
+			namesStyles(lowering, JavaForms.NIL, call.argument(0));
 			return lowering.library(FORMATTER, "localizedTime", operands(call));
 		});
 		natives.put(FORMATTER + ".ofLocalizedDateTime(java.time.format.FormatStyle)", (lowering, call) -> {
-			lowering.namesPattern(briefTime(call.argument(0)) ? "" : "z");
+			namesStyles(lowering, call.argument(0), call.argument(0));
 			return lowering.library(FORMATTER, "localizedDateTime", operands(call));
 		});
 		natives.put(FORMATTER + ".ofLocalizedDateTime(java.time.format.FormatStyle,java.time.format.FormatStyle)",
 				(lowering, call) -> {
-					lowering.namesPattern(briefTime(call.argument(1)) ? "" : "z");
+					namesStyles(lowering, call.argument(0), call.argument(1));
 					return lowering.library(FORMATTER, "localizedDateTime", operands(call));
 				});
 		natives.put(FORMATTER_BUILDER + ".appendLocalized(java.time.format.FormatStyle,java.time.format.FormatStyle)",
 				(lowering, call) -> {
-					lowering.namesPattern(briefTime(call.argument(1)) ? "" : "z");
+					namesStyles(lowering, call.argument(0), call.argument(1));
 					return lowering.library(FORMATTER_BUILDER, "localized", operands(call));
 				});
 		// a formatter resolves leniently only where it can be given a style that is no

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -800,21 +801,31 @@ class JavaLoweringTest {
 			assertThat(lower(passed.formatted(otherwise.get(0), otherwise.get(1)), "L19.java")).anyMatch(
 					form -> form.startsWith("(DEFUN |java.time.temporal.WeekFields.of(java.time.DayOfWeek,int)| "));
 		}
+		// A localized form of constant styles names the letters of the patterns the
+		// kinds of locale have for them: a medium time a half of the day in words, no
+		// zone, nothing a pattern of its letters lacks; a long one a zone's name; a short
+		// date a year of two digits and no words.
 		String localized = """
-				import java.time.LocalTime;
+				import java.time.*;
 				import java.time.format.*;
 				class L16 {
 				    public static void main(String[] args) {
-				        System.out.println(DateTimeFormatter.ofLocalizedTime(FormatStyle.%s).format(LocalTime.NOON));
+				        System.out.println(DateTimeFormatter.%s.format(LocalDateTime.MIN));
 				    }
 				}
 				""";
-		assertThat(lower(localized.formatted("MEDIUM"), "L16.java"))
+		Predicate<String> unnamed = form -> form.contains("Step.Fraction") || form.contains("Step.ZoneName")
+				|| form.contains("Step.Offset") || form.contains("padNext")
+				|| form.startsWith("(DEFUN |java.time.format.DateTimeFormatterBuilder.optionalStart()| ");
+		assertThat(lower(localized.formatted("ofLocalizedTime(FormatStyle.MEDIUM)"), "L16.java"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Step.Styled.parts(int)| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.Step.Words.print("))
-			.noneMatch(form -> form.contains("ZoneNames"));
-		assertThat(lower(localized.formatted("LONG"), "L16.java"))
+			.noneMatch(form -> form.contains("ZoneNames") || form.contains("Step.Reduced") || unnamed.test(form));
+		assertThat(lower(localized.formatted("ofLocalizedTime(FormatStyle.LONG)"), "L16.java"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.ZoneNames.name("));
+		assertThat(lower(localized.formatted("ofLocalizedDate(FormatStyle.SHORT)"), "L16.java"))
+			.anyMatch(form -> form.contains("Step.Reduced"))
+			.noneMatch(form -> form.contains("Step.Words") || unnamed.test(form));
 		// A requested template names the letters its patterns can hold, a computed one
 		// all of them; a calendar of no type is refused only in a program with one of its
 		// own.
@@ -832,7 +843,7 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("WeekFields") || form.contains("IsoFields") || form.contains("ZoneNames")
 					|| form.contains("Step.DayPeriod") || form.contains("Texts.typed")
 					|| form.contains("DateTimeFormatter.calendared") || form.contains("Parsed.dates()")
-					|| form.contains("Texts.eraWords"));
+					|| form.contains("Texts.eraWords") || form.contains("Step.Reduced") || unnamed.test(form));
 		// A value is written in the formatter's calendar, and a text read in
 		// it, only in a program with a calendar of its own; the calendar's
 		// zoned date-time is made where it writes only in one that can give a
