@@ -140,7 +140,8 @@ The glue answers `wasi:keyvalue/store@0.2.0-draft2` over Workers KV itself, so a
 keeping its state there is a Cloudflare Worker as it stands; a call the program makes while
 the module loads (from `main`) is refused, since such a host may answer with a promise. It
 answers `wasi:config/store@0.2.0-rc.1` too, synchronously, so `main` may read a setting
-([A program's settings](#a-programs-settings)).
+([A program's settings](#a-programs-settings)), and `wasi:blobstore@0.2.0-draft` over a
+Worker's R2 buckets ([A program's files](#a-programs-files)).
 
 A host's own interface is imported the same way.
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
@@ -167,8 +168,9 @@ on the interpreter and on the JVM, with the same output.
 
 ### A program's settings
 
-`rontolisp-java-api` declares one WIT interface itself:
-`am.ik.rontolisp.wasi.config.Config`, `wasi:config/store@0.2.0-rc.1`, the settings the host
+`rontolisp-java-api` declares WIT interfaces itself: `wasi:config`'s here and
+`wasi:blobstore`'s ([A program's files](#a-programs-files)).
+`am.ik.rontolisp.wasi.config.Config`, `wasi:config/store@0.2.0-rc.1`, is the settings the host
 keeps for the program by name (a database's address, a password). `get` answers a
 setting's value, empty where there is none, and `getAll` every setting as a
 `Config.Setting(key, value)`; a host that cannot answer throws a `WitException` carrying a
@@ -192,6 +194,48 @@ component has only from `wasmtime run --env`: a setting kept by the host is `Con
 [`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config)
 reads a variable and a secret under a JDK, on the interpreter, under `wasmtime serve` and
 on a Worker.
+
+### A program's files
+
+`wasi:blobstore@0.2.0-draft` is the files a program keeps by name in containers the host
+holds: an upload, a report it made. `am.ik.rontolisp.wasi.blobstore.Blobstore` opens a
+container, a `Containers.Container`, which reads, writes, lists and deletes its objects;
+`Types` makes and consumes the values an object's bytes cross as. A value's body is a
+stream of `wasi:io/streams@0.2.2`, `am.ik.rontolisp.wasi.io.Streams`, whose
+`Streams.outputStream` and `Streams.inputStream` make a `java.io` stream of one. A host
+that cannot answer throws a `WitException` carrying its message, a `String`. The WIT and
+the provider a JDK finds are resources of the library, as `Config`'s are.
+
+```console
+Blobstore blobstore = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
+Types types = ServiceLoader.load(Types.class).findFirst().orElseThrow();
+try (Containers.Container uploads = blobstore.getContainer("uploads")) {
+    Types.OutgoingValue value = types.outgoingValueNewOutgoingValue();
+    try (OutputStream body = Streams.outputStream(value.outgoingValueWriteBody())) {
+        body.write(report);
+    }
+    uploads.writeData("report.txt", value);       // where it goes
+    types.outgoingValueFinish(value);             // its end: the object is written
+    byte[] back = types.incomingValueIncomingValueConsumeSync(
+            uploads.getData("report.txt", 0, Long.MAX_VALUE));
+}
+```
+
+| Where it runs | Its files |
+| --- | --- |
+| a JDK, the interpreter, the JVM | a directory: the library's provider `FileBlobstore`, a container a directory of the one `BLOBSTORE_DIR` names (else `blobstore` in the working directory), an object a file in it, its name percent-encoded |
+| a component | the host's: wasmCloud's (`wash dev`, 2.12.3); wasmtime 51 has none |
+| a `--no-wasi` module | the glue's: a Worker's R2 buckets ([`wasi:blobstore` over R2](../guides/wasm-host-boundary.md#wasiblobstore-over-r2)) |
+| Preview 1, `--native` | refused at the WIT line: its results do not cross a core import |
+
+`getData`'s end is the offset of the last byte read, past the object its end
+(`Long.MAX_VALUE` for the whole object). Two of wasmCloud's stores differ: the one
+`wash dev` keeps in memory leaves out the byte at the end, and finishes with no error a
+value no `writeData` named an object for; the one on its filesystem
+(`dev.wasi_blobstore_path`) fails to read an empty object.
+[`examples/cloudflare-workers/hello-blobstore`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-blobstore)
+keeps uploads and a report under a JDK, on the interpreter, under `wash dev` and on a
+Worker.
 
 ## The types
 
@@ -862,7 +906,7 @@ boundary: [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.m
 | --- | --- | --- | --- | --- |
 | `--component` | every type of [Where each type crosses](#where-each-type-crosses); of an interface the component imports for its own I/O, each function as WASI 0.3.0 declares it ([The implementation](#the-implementation)) | a reactor component exporting the worlds | lifted async: the call may wait where the method blocks | written to standard error as a JDK writes it, then the call traps |
 | `--component --no-wasi` | refused: such a component imports nothing | as `--component`, but no handle of a resource the component imports, which it would import | lifted async, but the component imports no clock: a method that sleeps traps | the call traps, writing nothing |
-| `--no-wasi` module, its host the `--emit-js-glue` glue | through the canonical ABI, every type but a `stream` and a `future`; no `async func`. Not reached from `main`: a JavaScript host may answer with a promise | refused: a world is exported by a component | | |
+| `--no-wasi` module, its host the `--emit-js-glue` glue | through the canonical ABI, every type but a `stream` and a `future` (the streams of `wasi:io` 0.2 are resources and cross); no `async func`. Not reached from `main`, but for what the glue answers with no promise (a setting of `Config`, a container `Blobstore` opens): a JavaScript host may answer with one | refused: a world is exported by a component | | |
 | Preview 1 module (`-o out.wasm`) | the flat set: the integers up to 32 bits, the floats, `bool`, `string`, `list<u8>`, handles; an `async func` of those a call | refused | | |
 | `--no-gc` module | of `bool`, the integers, `f64` and `string` (an `f32` or a `char` refused at its WIT line), imported as a Preview 1 module imports them, through the lookup of [The implementation](#the-implementation); an `async func` of those a call | refused | | |
 | `--no-gc --component` | of `bool`, the integers, `f64` and `string`, through that lookup; a resource's object is one the scalar backend cannot read, refused where it reads one; anything else refused at its WIT line. An `async func` is a call that waits, refused where an export that is no `async func` reaches it | of those types alone; anything else refused at its WIT line. No resource: its object is one the scalar backend cannot read, refused where it reads one | lifted async, of those types: the call may wait where an import does | the call traps, writing nothing |

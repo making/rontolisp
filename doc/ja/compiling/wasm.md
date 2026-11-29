@@ -44,7 +44,7 @@ wasm-GC の出力では、末尾位置の呼び出しは WebAssembly の末尾�
 モジュールとホストの境界を渡るものは、2 つの補完的なディレクティブで宣言します:
 
 - [**`rontolisp:wasm-export` / `rontolisp:wasm-import`**](../guides/wasm-host-boundary.md) は境界を、rontolisp 自身の型指定子(`:int`、`:float`、`:string`、`:s-expr`、...)で手書きで綴ります。同じディレクティブは出力形状に応じて 4 つの異なるホスト契約にコンパイルされます(生のコア関数、型付きコンポーネントモデルエクスポートなど)。`--no-wasi` では [`--emit-js-glue`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue) が同じ宣言からその境界の JavaScript 側を書き出し、`--emit-worker-entry` がその上に Cloudflare Worker の `index.js` を書き出します。
-- [**WIT 契約(`wit-export` / `wit-import`)**](../guides/wit-contracts.md) は `.wit` ファイルから境界を駆動します — 1 つの契約がすべてのバックエンドで検査され、実装はバックエンドごとに異なります(`--component` では型付きコンポーネントモデルエクスポート、インタプリタと JVM ではプロバイダコールバック、`--no-wasi` では[グルーが答える canonical ABI のインポート](../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)で、Workers KV で答える `wasi:keyvalue` と Worker の env で答える `wasi:config` を含みます)。[`--emit-wit`](../guides/wit-contracts.md#emitting-the-wit-world---emit-wit) と [`--scaffold-wit`](../guides/wit-contracts.md#scaffolding-an-implementation---scaffold-wit) も同ガイドで扱います。
+- [**WIT 契約(`wit-export` / `wit-import`)**](../guides/wit-contracts.md) は `.wit` ファイルから境界を駆動します — 1 つの契約がすべてのバックエンドで検査され、実装はバックエンドごとに異なります(`--component` では型付きコンポーネントモデルエクスポート、インタプリタと JVM ではプロバイダコールバック、`--no-wasi` では[グルーが答える canonical ABI のインポート](../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)で、Workers KV で答える `wasi:keyvalue`、Worker の env で答える `wasi:config`、R2 バケットで答える `wasi:blobstore` を含みます)。[`--emit-wit`](../guides/wit-contracts.md#emitting-the-wit-world---emit-wit) と [`--scaffold-wit`](../guides/wit-contracts.md#scaffolding-an-implementation---scaffold-wit) も同ガイドで扱います。
 
 ## ブラウザでコンポーネントを実行する
 

@@ -140,6 +140,7 @@ Java のキーワードになる名前の末尾には `_` が付きます（`def
 プログラムは、そのまま Cloudflare Worker になります。このホストは promise で答えることがあるため、
 モジュールのロード中に（`main` から）呼ぶプログラムは拒否されます。`wasi:config/store@0.2.0-rc.1`
 にもグルーが同期的に答えるので、`main` で設定を読めます（[プログラムの設定](#a-programs-settings)）。
+`wasi:blobstore@0.2.0-draft` には Worker の R2 バケットの上で答えます（[プログラムのファイル](#a-programs-files)）。
 
 ホストが独自に持つインタフェースも同じようにインポートします。
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
@@ -164,7 +165,8 @@ JDK、インタプリタ、JVM では `java.nio.file` の上のプログラム�
 
 ### プログラムの設定
 
-`rontolisp-java-api` は WIT インタフェースを 1 つ自分で宣言しています。
+`rontolisp-java-api` は WIT インタフェースを自分でも宣言しています。ここで述べる `wasi:config` と、
+`wasi:blobstore`（[プログラムのファイル](#a-programs-files)）です。
 `am.ik.rontolisp.wasi.config.Config` が `wasi:config/store@0.2.0-rc.1` で、ホストがプログラムのために
 名前で持つ設定（データベースのアドレス、パスワード）です。`get` は設定の値を返し、なければ空です。
 `getAll` はすべての設定を `Config.Setting(key, value)` で返します。ホストが答えられないときは、
@@ -187,6 +189,46 @@ String url = config.get("DATABASE_URL").orElseThrow();
 `wasmtime run --env` で渡したものだけです。ホストが持つ設定は `Config` で読みます。
 [`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config)
 は、JDK、インタプリタ、`wasmtime serve`、Worker で変数とシークレットを読みます。
+
+### プログラムのファイル
+
+`wasi:blobstore@0.2.0-draft` は、ホストが持つコンテナに、プログラムが名前で置くファイルです
+（アップロードされたファイル、プログラムが作ったレポート）。`am.ik.rontolisp.wasi.blobstore.Blobstore`
+がコンテナ `Containers.Container` を開き、コンテナがオブジェクトを読み、書き、一覧し、消します。
+`Types` は、オブジェクトのバイト列を運ぶ値を作り、消費します。値の本体は `wasi:io/streams@0.2.2` の
+ストリーム `am.ik.rontolisp.wasi.io.Streams` で、`Streams.outputStream` と `Streams.inputStream` が
+そこから `java.io` のストリームを作ります。ホストが答えられないときは、そのメッセージ（`String`）を
+持つ `WitException` を投げます。WIT と JDK が見つけるプロバイダは、`Config` と同じくライブラリの
+リソースです。
+
+```console
+Blobstore blobstore = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
+Types types = ServiceLoader.load(Types.class).findFirst().orElseThrow();
+try (Containers.Container uploads = blobstore.getContainer("uploads")) {
+    Types.OutgoingValue value = types.outgoingValueNewOutgoingValue();
+    try (OutputStream body = Streams.outputStream(value.outgoingValueWriteBody())) {
+        body.write(report);
+    }
+    uploads.writeData("report.txt", value);       // where it goes
+    types.outgoingValueFinish(value);             // its end: the object is written
+    byte[] back = types.incomingValueIncomingValueConsumeSync(
+            uploads.getData("report.txt", 0, Long.MAX_VALUE));
+}
+```
+
+| 動く場所 | ファイル |
+| --- | --- |
+| JDK、インタプリタ、JVM | ディレクトリ。ライブラリのプロバイダ `FileBlobstore` で、コンテナは `BLOBSTORE_DIR` が指すディレクトリ（なければ作業ディレクトリの `blobstore`）の中のディレクトリ、オブジェクトはその中のファイル（名前はパーセントエンコード） |
+| コンポーネント | ホストのもの。wasmCloud（`wash dev`、2.12.3）。wasmtime 51 にはない |
+| `--no-wasi` のモジュール | グルーのもの。Worker の R2 バケット（[R2 で答える `wasi:blobstore`](../guides/wasm-host-boundary.md#wasiblobstore-over-r2)） |
+| Preview 1、`--native` | WIT の行で拒否。結果がコアのインポートを越えられない |
+
+`getData` の終わりは読む最後のバイトの位置で、オブジェクトの外なら終端です（オブジェクト全体は
+`Long.MAX_VALUE`）。wasmCloud のストアのうち 2 つは違います。`wash dev` がメモリに持つストアは終わりの
+バイトを含めず、`writeData` がオブジェクトを指定しなかった値もエラーなしで終えます。ファイルシステム
+上のストア（`dev.wasi_blobstore_path`）は空のオブジェクトを読めません。
+[`examples/cloudflare-workers/hello-blobstore`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-blobstore)
+は、JDK、インタプリタ、`wash dev`、Worker でアップロードとレポートを保持します。
 
 ## 型
 
@@ -854,7 +896,7 @@ WIT のメンバーの行を示します。
 | --- | --- | --- | --- | --- |
 | `--component` | [型を置ける位置](#where-each-type-crosses)のすべての型。コンポーネントが自分の入出力のためにインポートするインタフェースでは、WASI 0.3.0 の宣言のとおりの関数（[実装](#the-implementation)） | world をエクスポートするリアクタのコンポーネント | async で lift する。メソッドがブロックする箇所で呼び出しは待てる | JDK と同じ行を標準エラー出力に書いてから、呼び出しがトラップになる |
 | `--component --no-wasi` | 拒否（このコンポーネントは何もインポートしない） | `--component` と同じ。ただし、コンポーネントがインポートするリソースのハンドルは不可（そのインタフェースをインポートすることになるため） | async で lift するが、時計をインポートしないので、sleep するメソッドはトラップになる | 何も書かずにトラップになる |
-| `--no-wasi` のモジュール（ホストは `--emit-js-glue` のグルー） | canonical ABI を通して、`stream` と `future` 以外のすべての型。`async func` は不可。`main` からは呼べない（JavaScript のホストが promise で応答しうるため） | 拒否（world をエクスポートするのはコンポーネント） | | |
+| `--no-wasi` のモジュール（ホストは `--emit-js-glue` のグルー） | canonical ABI を通して、`stream` と `future` 以外のすべての型（`wasi:io` 0.2 のストリームはリソースなので通る）。`async func` は不可。グルーが promise なしで答えるもの（`Config` の設定、`Blobstore` が開くコンテナ）を除き、`main` からは呼べない（JavaScript のホストが promise で応答しうるため） | 拒否（world をエクスポートするのはコンポーネント） | | |
 | Preview 1 のモジュール（`-o out.wasm`） | 平坦な型（32 ビットまでの整数、浮動小数点数、`bool`、`string`、`list<u8>`、ハンドル）。それらの型の `async func` は普通の呼び出し | 拒否 | | |
 | `--no-gc` のモジュール | `bool`、整数、`f64`、`string`（`f32` と `char` は WIT の行で拒否）。Preview 1 のモジュールと同じくインポートし、[実装](#the-implementation)の取得で得る。それらの型の `async func` は呼び出し | 拒否 | | |
 | `--no-gc --component` | `bool`、整数、`f64`、`string`。同じ取得で得る。リソースのオブジェクトはスカラーのバックエンドが読めず、読む箇所で拒否。ほかの型は WIT の行で拒否。`async func` は待つ呼び出しで、`async func` でないエクスポートから届くと拒否 | それらの型だけ。ほかの型は WIT の行で拒否。リソースは不可（そのオブジェクトをスカラーのバックエンドは読めず、読む箇所で拒否される） | それらの型で async で lift する。インポートが待つところで呼び出しが待てる | 何も書かずにトラップになる |

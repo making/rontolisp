@@ -55,8 +55,10 @@ import org.jspecify.annotations.Nullable;
  * {@code defaultHost()} answers it over Workers KV, and {@code worker()} hands it the
  * Worker's namespaces and puts a call's writes after its answer, one at a time a second
  * apart per key -- Workers KV takes one write a second to a key. {@code wasi:logging}'s
- * {@code log} is one too, answered on the console method of its level, and
- * {@code wasi:config}'s store, answered from the Worker's variables and secrets.
+ * {@code log} is one too, answered on the console method of its level;
+ * {@code wasi:config}'s store, answered from the Worker's variables and secrets; and
+ * {@code wasi:blobstore}, answered over the Worker's R2 buckets, with the streams of
+ * {@code wasi:io} its values are written and read through.
  *
  * <p>
  * <strong>Whether an import really suspends is the HOST's decision, not the
@@ -622,6 +624,7 @@ public final class HostGlueEmitter {
 			out.append(answered == null ? "\n" : "   // or leave it to " + answered + "\n");
 		}
 		// A resource's release is this file's alone, so it is no entry a host writes.
+		List<WitImport> answeredImports = answered(surface);
 		for (List<WitImport> group : witByModule(surface).values()) {
 			for (WitImport imp : group) {
 				if (imp.drop()) {
@@ -635,7 +638,7 @@ public final class HostGlueEmitter {
 					out.append("//     ").append(quoted(module)).append(": {\n");
 				}
 				out.append("//       ").append(jsKey(imp.field())).append(": ").append(sketch(imp)).append(",");
-				String answered = answeredBy(imp);
+				String answered = answeredBy(answeredImports, imp);
 				out.append(answered == null ? "\n" : "   // or leave it to " + answered + "\n");
 			}
 		}
@@ -760,7 +763,7 @@ public final class HostGlueEmitter {
 	private static String sketch(WitImport imp) {
 		List<String> params = new ArrayList<>();
 		for (String name : imp.paramNames()) {
-			params.add(jsName(name));
+			params.add(jsParam(name));
 		}
 		boolean answers = imp.result() != null && !(imp.raises() && imp.result() instanceof CanonicalLayout.Cases cases
 				&& cases.payloads().get(0) == null);
@@ -797,7 +800,7 @@ public final class HostGlueEmitter {
 	private static String callSketch(Export export) {
 		List<String> params = new ArrayList<>();
 		if (export.wit() != null) {
-			export.wit().paramNames().forEach(name -> params.add(jsName(name)));
+			export.wit().paramNames().forEach(name -> params.add(jsParam(name)));
 			return String.join(", ", params);
 		}
 		for (int i = 0; i < export.paramTypes().size(); i++) {
@@ -858,6 +861,7 @@ public final class HostGlueEmitter {
 		List<WitImport> answered = answered(surface);
 		List<WitImport> keyvalue = answered.stream().filter(HostGlueEmitter::keyvalue).toList();
 		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
+		boolean blobstore = answered.stream().anyMatch(HostGlueEmitter::blobstore);
 		boolean sockets = writesSockets(surface);
 		if (!fetch && answered.isEmpty() && !sockets) {
 			return;
@@ -901,6 +905,13 @@ public final class HostGlueEmitter {
 					 *   a property whose value is not a string -- a binding -- is no setting
 					""");
 		}
+		if (blobstore) {
+			out.append("""
+					 * @param {Function} buckets (name) => the R2 bucket the container of wasi:blobstore
+					 *   of that name is: a Worker's R2 bucket binding, or anything shaped like one
+					 *   (get, put, head, list, delete); anything else is no container
+					""");
+		}
 		if (sockets) {
 			out.append("""
 					 * @param {object} [sockets] what hostSockets() answers: the module's sockets,
@@ -918,12 +929,18 @@ public final class HostGlueEmitter {
 		if (config) {
 			parameters.add("settings");
 		}
+		if (blobstore) {
+			parameters.add("buckets");
+		}
 		if (sockets) {
 			parameters.add("sockets = hostSockets()");
 		}
 		out.append("export function defaultHost(").append(String.join(", ", parameters)).append(") {\n");
 		if (!keyvalue.isEmpty()) {
 			keyvalueHelpers(out);
+		}
+		if (blobstore) {
+			blobstoreHelpers(out);
 		}
 		if (perReply) {
 			out.append("""
@@ -1422,11 +1439,14 @@ public final class HostGlueEmitter {
 
 	/**
 	 * A member of a WIT interface {@code defaultHost()} answers: {@code wasi:keyvalue}'s
-	 * over Workers KV, {@code wasi:logging}'s on the console.
+	 * over Workers KV, {@code wasi:logging}'s on the console, {@code wasi:config}'s from
+	 * the Worker's env, {@code wasi:blobstore}'s over R2; a resource's release among them
+	 * is a hook the release this file implements calls.
 	 *
 	 * @param signature the WIT function it answers: one the WIT spells otherwise is left
 	 * to the host
-	 * @param suspends whether its answer is a promise (Workers KV's are)
+	 * @param suspends whether its answer may be a promise (Workers KV's are), so the
+	 * module may not call it while it loads
 	 * @param entry the entry's JavaScript value
 	 */
 	private record Member(String signature, boolean suspends, String entry) {
@@ -1485,6 +1505,393 @@ public final class HostGlueEmitter {
 					}"""), CONFIG_STORE + " get-all",
 			new Member("func() -> result<list<tuple<string, string>>, error>", false, """
 					() => Object.entries(settings() ?? {}).filter(([, value]) => typeof value === "string")"""));
+
+	/** What a resource's release is declared as ({@link WitImport#signature()}). */
+	private static final String RESOURCE_DROP_SIGNATURE = "resource-drop";
+
+	/** {@code worker()}'s option of the containers, in its documentation. */
+	private static final String BLOBSTORE_OPTION = "`blobstore` -- { container: a binding's name, or an\n"
+			+ " *   R2 bucket }, the containers of wasi:blobstore, each the R2 bucket binding of\n"
+			+ " *   its own name unless named here;\n *   ";
+
+	/** The interfaces of {@code wasi:blobstore} {@code defaultHost()} answers over R2. */
+	private static final String BLOBSTORE = "wasi:blobstore/blobstore@0.2.0-draft";
+
+	private static final String BLOB_CONTAINER = "wasi:blobstore/container@0.2.0-draft";
+
+	private static final String BLOB_TYPES = "wasi:blobstore/types@0.2.0-draft";
+
+	/**
+	 * The streams its values are written and read through, and their error, answered
+	 * where a member of {@code wasi:blobstore} is: the streams are its values' bodies.
+	 */
+	private static final String IO_STREAMS = "wasi:io/streams@0.2.2";
+
+	private static final String IO_ERROR = "wasi:io/error@0.2.2";
+
+	/**
+	 * The members, over the R2 buckets {@code buckets} answers -- a Worker's bindings. A
+	 * container is held by its name and its bucket looked up at each call, so a program
+	 * may open one while it loads and use it in every request. A value written is held
+	 * until it is finished and put whole: R2 takes a stream only of a length known
+	 * beforehand. The streams are a value's chunks to write and an R2 body to read; a
+	 * write answers at once, within what {@code check-write} permits, and
+	 * {@code blocking-write-and-flush} takes at most 4096 bytes, as {@code wasi:io} says.
+	 * What a call answers synchronously is no I/O; the rest are R2's promises.
+	 * {@code subscribe} and {@code wasi:io/poll} are none of them: nothing here is to
+	 * wait for but what a call waits for itself.
+	 */
+	private static final Map<String, Member> BLOBSTORE_MEMBERS = Map.ofEntries(
+			Map.entry(BLOBSTORE + " create-container",
+					new Member("func(name: container-name) -> result<container, error>", false,
+							"""
+									(name) => {
+									  // a Worker makes no bucket: a container is a binding of its own
+									  throw new WitError(
+									    bucketOf(name) === undefined
+									      ? `container '${name}' cannot be made: a container is an R2 bucket binding of the Worker`
+									      : `container '${name}' already exists`,
+									  );
+									}""")),
+			Map.entry(BLOBSTORE + " get-container",
+					new Member("func(name: container-name) -> result<container, error>", false, """
+							(name) => {
+							  opened(name);
+							  return { name };
+							}""")),
+			Map.entry(BLOBSTORE + " delete-container",
+					new Member("func(name: container-name) -> result<_, error>", false,
+							"""
+									(name) => {
+									  if (bucketOf(name) !== undefined) {
+									    throw new WitError(`container '${name}' cannot be deleted: an R2 bucket outlives the Worker`);
+									  }
+									}""")),
+			Map.entry(BLOBSTORE + " container-exists",
+					new Member("func(name: container-name) -> result<bool, error>", false,
+							"(name) => bucketOf(name) !== undefined")),
+			Map.entry(BLOBSTORE + " copy-object",
+					new Member("func(src: object-id, dest: object-id) -> result<_, error>", true, """
+							suspending(
+							  r2(async (src, dest) => {
+							    await copied(src, dest);
+							  }),
+							)""")),
+			Map.entry(BLOBSTORE + " move-object",
+					new Member("func(src: object-id, dest: object-id) -> result<_, error>", true, """
+							suspending(
+							  r2(async (src, dest) => {
+							    const [from, to] = await copied(src, dest);
+							    if (from !== to || src.object !== dest.object) await from.delete(src.object);
+							  }),
+							)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.name",
+					new Member("func() -> result<string, error>", false, "(container) => container.name")),
+			Map.entry(BLOB_CONTAINER + " [method]container.info",
+					new Member("func() -> result<container-metadata, error>", false, """
+							(container) => {
+							  opened(container.name);
+							  // a binding says nothing of when its bucket was made
+							  return { name: container.name, createdAt: 0 };
+							}""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.get-data",
+					new Member("func(name: object-name, start: u64, end: u64) -> result<incoming-value, error>", true,
+							"""
+									suspending(
+									  r2(async (container, name, start, end) => {
+									    const bucket = opened(container.name);
+									    // The end is inclusive. R2 reads a range by its offset and length and
+									    // refuses one holding no byte of the object, whose value is empty.
+									    const length = end < start ? 0n : end - start + 1n;
+									    let object = null;
+									    if (length > 0n) {
+									      try {
+									        object = await (start === 0n && length > MOST
+									          ? bucket.get(name)
+									          : bucket.get(name, { range: { offset: counted(start), length: counted(length) } }));
+									      } catch (error) {
+									        const head = await bucket.head(name);
+									        if (head === null) throw missing(name);
+									        if (start < BigInt(head.size)) throw error;
+									        return { object: null, size: 0 };
+									      }
+									      if (object === null) throw missing(name);
+									    } else if ((await bucket.head(name)) === null) {
+									      throw missing(name);
+									    }
+									    if (object === null) return { object: null, size: 0 };
+									    const from = Math.min(object.size, counted(start));
+									    return { object, size: Math.max(0, Math.min(object.size, counted(end) + 1) - from) };
+									  }),
+									)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.write-data",
+					new Member("func(name: object-name, data: borrow<outgoing-value>) -> result<_, error>", false, """
+							(container, name, value) => {
+							  opened(container.name);
+							  value.target = { container: container.name, name };
+							}""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.list-objects",
+					new Member("func() -> result<stream-object-names, error>", false, """
+							(container) => {
+							  opened(container.name);
+							  return { container: container.name, names: [], cursor: undefined, done: false };
+							}""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.delete-object",
+					new Member("func(name: object-name) -> result<_, error>", true, """
+							suspending(
+							  r2(async (container, name) => {
+							    await opened(container.name).delete(name);
+							  }),
+							)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.delete-objects",
+					new Member("func(names: list<object-name>) -> result<_, error>", true,
+							"""
+									suspending(
+									  r2(async (container, names) => {
+									    const bucket = opened(container.name);
+									    // R2 deletes 1000 keys a call
+									    for (let at = 0; at < names.length; at += 1000) await bucket.delete(names.slice(at, at + 1000));
+									  }),
+									)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.has-object",
+					new Member("func(name: object-name) -> result<bool, error>", true, """
+							suspending(
+							  r2(async (container, name) => (await opened(container.name).head(name)) !== null),
+							)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.object-info",
+					new Member("func(name: object-name) -> result<object-metadata, error>", true, """
+							suspending(
+							  r2(async (container, name) => {
+							    const object = await opened(container.name).head(name);
+							    if (object === null) throw missing(name);
+							    // created when it was last put, in seconds since the epoch
+							    const createdAt = Math.floor(object.uploaded.getTime() / 1000);
+							    return { name, container: container.name, createdAt, size: object.size };
+							  }),
+							)""")),
+			Map.entry(BLOB_CONTAINER + " [method]container.clear", new Member("func() -> result<_, error>", true, """
+					suspending(
+					  r2(async (container) => {
+					    const bucket = opened(container.name);
+					    // a page at a time from the first key, until none is left
+					    for (;;) {
+					      const page = await bucket.list();
+					      if (page.objects.length > 0) await bucket.delete(page.objects.map((object) => object.key));
+					      if (!page.truncated || page.objects.length === 0) return;
+					    }
+					  }),
+					)""")),
+			Map.entry(BLOB_CONTAINER + " [method]stream-object-names.read-stream-object-names",
+					new Member("func(len: u64) -> result<tuple<list<object-name>, bool>, error>", true, """
+							suspending(
+							  r2(async (names, len) => {
+							    const read = await listed(names, counted(len));
+							    return [read, names.done && names.names.length === 0];
+							  }),
+							)""")),
+			Map.entry(BLOB_CONTAINER + " [method]stream-object-names.skip-stream-object-names",
+					new Member("func(num: u64) -> result<tuple<u64, bool>, error>", true, """
+							suspending(
+							  r2(async (names, num) => {
+							    const skipped = await listed(names, counted(num));
+							    return [skipped.length, names.done && names.names.length === 0];
+							  }),
+							)""")),
+			Map.entry(BLOB_TYPES + " [static]outgoing-value.new-outgoing-value",
+					new Member("func() -> outgoing-value", false, "() => ({ chunks: [], body: null, target: null })")),
+			Map.entry(BLOB_TYPES + " [method]outgoing-value.outgoing-value-write-body",
+					new Member("func() -> result<output-stream>", false, """
+							(value) => {
+							  // one body a value
+							  if (value.body !== null) throw new WitError(undefined);
+							  return (value.body = { chunks: value.chunks, open: true });
+							}""")),
+			Map.entry(BLOB_TYPES + " [static]outgoing-value.finish",
+					new Member("func(this: outgoing-value) -> result<_, error>", true,
+							"""
+									suspending((value) => {
+									  // as a host of wasi:io traps a value finished with its body still open
+									  if (value.body?.open) throw new TypeError("finish: the outgoing-value's body is open; drop it first");
+									  return r2(async () => {
+									    if (value.target === null) throw new WitError("write-data named no object for this outgoing-value");
+									    await opened(value.target.container).put(value.target.name, joined(value.chunks));
+									  })();
+									})""")),
+			Map.entry(BLOB_TYPES + " [static]incoming-value.incoming-value-consume-sync",
+					new Member("func(this: incoming-value) -> result<incoming-value-sync-body, error>", true,
+							"""
+									suspending(
+									  r2(async (value) =>
+									    value.object === null ? new Uint8Array(0) : new Uint8Array(await value.object.arrayBuffer()),
+									  ),
+									)""")),
+			Map.entry(BLOB_TYPES + " [static]incoming-value.incoming-value-consume-async", new Member(
+					"func(this: incoming-value) -> result<incoming-value-async-body, error>", false,
+					"(value) => ({ reader: value.object?.body.getReader() ?? null, held: new Uint8Array(0) })")),
+			Map.entry(BLOB_TYPES + " [method]incoming-value.size",
+					new Member("func() -> u64", false, "(value) => value.size")),
+			Map.entry(BLOB_TYPES + " [resource-drop]incoming-value", new Member(RESOURCE_DROP_SIGNATURE, false, """
+					(value) => {
+					  // unread: R2's body is given back
+					  value.object?.body.cancel().catch(() => {});
+					}""")),
+			Map.entry(IO_STREAMS + " [method]input-stream.read",
+					new Member("func(len: u64) -> result<list<u8>, stream-error>", true,
+							"suspending((stream, len) => pull(stream, len))")),
+			Map.entry(IO_STREAMS + " [method]input-stream.blocking-read",
+					new Member("func(len: u64) -> result<list<u8>, stream-error>", true,
+							"suspending((stream, len) => pull(stream, len))")),
+			Map.entry(IO_STREAMS + " [method]input-stream.skip",
+					new Member("func(len: u64) -> result<u64, stream-error>", true,
+							"suspending(async (stream, len) => (await pull(stream, len)).length)")),
+			Map.entry(IO_STREAMS + " [method]input-stream.blocking-skip",
+					new Member("func(len: u64) -> result<u64, stream-error>", true,
+							"suspending(async (stream, len) => (await pull(stream, len)).length)")),
+			Map.entry(IO_STREAMS + " [resource-drop]input-stream", new Member(RESOURCE_DROP_SIGNATURE, false, """
+					(stream) => {
+					  stream.reader?.cancel().catch(() => {});
+					}""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.check-write",
+					new Member("func() -> result<u64, stream-error>", true, "() => PERMIT")),
+			Map.entry(IO_STREAMS + " [method]output-stream.write",
+					new Member("func(contents: list<u8>) -> result<_, stream-error>", true, """
+							(stream, contents) => {
+							  within(contents.length, PERMIT, "write");
+							  stream.chunks.push(contents);
+							}""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.blocking-write-and-flush",
+					new Member("func(contents: list<u8>) -> result<_, stream-error>", true, """
+							(stream, contents) => {
+							  within(contents.length, 4096, "blocking-write-and-flush");
+							  stream.chunks.push(contents);
+							}""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.flush",
+					new Member("func() -> result<_, stream-error>", true, "() => {}")),
+			Map.entry(IO_STREAMS + " [method]output-stream.blocking-flush",
+					new Member("func() -> result<_, stream-error>", true, "() => {}")),
+			Map.entry(IO_STREAMS + " [method]output-stream.write-zeroes",
+					new Member("func(len: u64) -> result<_, stream-error>", true, """
+							(stream, len) => {
+							  within(len, PERMIT, "write-zeroes");
+							  stream.chunks.push(new Uint8Array(Number(len)));
+							}""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.blocking-write-zeroes-and-flush",
+					new Member("func(len: u64) -> result<_, stream-error>", true, """
+							(stream, len) => {
+							  within(len, 4096, "blocking-write-zeroes-and-flush");
+							  stream.chunks.push(new Uint8Array(Number(len)));
+							}""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.splice",
+					new Member("func(src: borrow<input-stream>, len: u64) -> result<u64, stream-error>", true, """
+							suspending(async (stream, src, len) => {
+							  const octets = await pull(src, len);
+							  stream.chunks.push(octets);
+							  return octets.length;
+							})""")),
+			Map.entry(IO_STREAMS + " [method]output-stream.blocking-splice",
+					new Member("func(src: borrow<input-stream>, len: u64) -> result<u64, stream-error>", true, """
+							suspending(async (stream, src, len) => {
+							  const octets = await pull(src, len);
+							  stream.chunks.push(octets);
+							  return octets.length;
+							})""")),
+			Map.entry(IO_STREAMS + " [resource-drop]output-stream", new Member(RESOURCE_DROP_SIGNATURE, false, """
+					(stream) => {
+					  stream.open = false;
+					}""")), Map.entry(IO_ERROR + " [method]error.to-debug-string",
+					new Member("func() -> string", true, "(error) => String(error?.message ?? error)")));
+
+	// What every wasi:blobstore entry shares: the bucket of a container's name, a call R2
+	// refuses as the error arm, the reading of a list in pages, and the streams.
+	private static void blobstoreHelpers(StringBuilder out) {
+		out.append(
+				"""
+						  // wasi:blobstore over R2. A container is the R2 bucket `buckets` answers for
+						  // its name, looked up at each call; an object is an R2 object. A call R2
+						  // refuses is the error arm, R2's message.
+						  const bucketOf = (name) => {
+						    const bucket = buckets(name);
+						    // a binding that is no bucket -- a variable, a KV namespace -- is no container
+						    return typeof bucket?.head === "function" && typeof bucket.list === "function" ? bucket : undefined;
+						  };
+						  const opened = (name) => {
+						    const bucket = bucketOf(name);
+						    if (bucket === undefined) throw new WitError(`container '${name}' does not exist`);
+						    return bucket;
+						  };
+						  const r2 =
+						    (call) =>
+						    async (...args) => {
+						      try {
+						        return await call(...args);
+						      } catch (error) {
+						        throw error instanceof WitError ? error : new WitError(String(error?.message ?? error));
+						      }
+						    };
+						  const missing = (name) => new WitError(`object '${name}' does not exist`);
+						  // An offset or a count is a u64, a BigInt; R2 and a Uint8Array count in numbers.
+						  const MOST = BigInt(Number.MAX_SAFE_INTEGER);
+						  const counted = (value) => Number(BigInt(value) > MOST ? MOST : BigInt(value));
+						  const copied = async (src, dest) => {
+						    const from = opened(src.container);
+						    const to = opened(dest.container);
+						    const object = await from.get(src.object);
+						    if (object === null) throw missing(src.object);
+						    await to.put(dest.object, object.body, {
+						      httpMetadata: object.httpMetadata,
+						      customMetadata: object.customMetadata,
+						    });
+						    return [from, to];
+						  };
+						  // The next names of a listing, at most `most`, read a page of R2's at a time.
+						  const listed = async (names, most) => {
+						    const bucket = opened(names.container);
+						    while (names.names.length < most && !names.done) {
+						      const limit = Math.min(1000, most - names.names.length);
+						      const page = await bucket.list(names.cursor === undefined ? { limit } : { limit, cursor: names.cursor });
+						      names.names.push(...page.objects.map((object) => object.key));
+						      names.done = !page.truncated;
+						      names.cursor = page.cursor;
+						    }
+						    return names.names.splice(0, most);
+						  };
+						  const joined = (chunks) => {
+						    const all = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+						    let at = 0;
+						    for (const chunk of chunks) {
+						      all.set(chunk, at);
+						      at += chunk.length;
+						    }
+						    return all;
+						  };
+						  // A value's body takes a write at once; a write past what a call takes traps,
+						  // as a host of wasi:io traps it.
+						  const PERMIT = 65536;
+						  const within = (length, most, what) => {
+						    if (Number(length) > most) throw new RangeError(`${what}: ${length} bytes, past the ${most} it takes`);
+						  };
+						  // The next bytes of an input stream, at most len: what the last read left,
+						  // else the body's next chunk. Its end is the error arm's `closed`; a read
+						  // that failed is its `last-operation-failed`, the error saying why.
+						  const pull = async (stream, len) => {
+						    while (stream.held.length === 0) {
+						      if (stream.reader === null) throw new WitError({ tag: "closed" });
+						      let read;
+						      try {
+						        read = await stream.reader.read();
+						      } catch (error) {
+						        stream.reader = null;
+						        throw new WitError({ tag: "last-operation-failed", val: error });
+						      }
+						      if (read.done) stream.reader = null;
+						      else stream.held = read.value;
+						    }
+						    const octets = stream.held.subarray(0, counted(len));
+						    stream.held = stream.held.subarray(octets.length);
+						    return octets;
+						  };
+						""");
+	}
 
 	/**
 	 * The members, by import module and field. Only {@code 0.2.0-draft2}'s, which
@@ -1589,12 +1996,18 @@ public final class HostGlueEmitter {
 		if (LOGGING.equals(module) && "log".equals(field)) {
 			return LOGGING_LOG;
 		}
-		Member member = KEYVALUE.get(module + " " + field);
-		return member != null ? member : CONFIG.get(module + " " + field);
+		String key = module + " " + field;
+		Member member = KEYVALUE.get(key);
+		if (member == null) {
+			member = CONFIG.get(key);
+		}
+		return member != null ? member : BLOBSTORE_MEMBERS.get(key);
 	}
 
-	// The canonical-ABI imports defaultHost() answers: wasi:keyvalue's, wasi:logging's
-	// and wasi:config's members, where the WIT is the interface's own.
+	// The canonical-ABI imports defaultHost() answers: wasi:keyvalue's, wasi:logging's,
+	// wasi:config's and wasi:blobstore's members, where the WIT is the interface's own --
+	// and the streams of wasi:io a value of wasi:blobstore is read and written through,
+	// where one is, a release of theirs included.
 	private static List<WitImport> answered(Surface surface) {
 		List<WitImport> answered = new ArrayList<>();
 		for (List<WitImport> group : witByModule(surface).values()) {
@@ -1604,12 +2017,22 @@ public final class HostGlueEmitter {
 				}
 			}
 		}
+		if (answered.stream().noneMatch(HostGlueEmitter::blobstore)) {
+			answered.removeIf(imp -> BLOBSTORE_MEMBERS.containsKey(imp.module() + " " + imp.field()));
+		}
 		return answered;
 	}
 
 	private static boolean answers(WitImport imp) {
 		Member member = member(imp.module(), imp.field());
 		return member != null && member.signature().equals(imp.signature());
+	}
+
+	// Whether an import is one of wasi:blobstore's own, whose answers need the Worker's
+	// buckets.
+	private static boolean blobstore(WitImport imp) {
+		return imp.module().startsWith("wasi:blobstore/")
+				&& BLOBSTORE_MEMBERS.containsKey(imp.module() + " " + imp.field());
 	}
 
 	// Whether an import is one of wasi:keyvalue's, whose answers need the Worker's
@@ -1730,18 +2153,20 @@ public final class HostGlueEmitter {
 	// promising -- so no host half is written for it, and a caller taking the three-line
 	// sketch at its word would get a 500 on every request from an import nobody supplied.
 	private static boolean selfContained(Surface surface) {
+		List<WitImport> answered = answered(surface);
 		return surface.imports().stream().allMatch(imp -> answeredBy(surface, imp) != null)
-				&& surface.witImports().stream().allMatch(imp -> answeredBy(imp) != null);
+				&& surface.witImports().stream().allMatch(imp -> answeredBy(answered, imp) != null);
 	}
 
 	// Which half answers a canonical-ABI import: this file a resource's release,
 	// defaultHost() the members it implements (wasi:keyvalue over Workers KV,
-	// wasi:logging on the console, wasi:config from the Worker's env).
-	private static @Nullable String answeredBy(WitImport imp) {
+	// wasi:logging on the console, wasi:config from the Worker's env, wasi:blobstore
+	// over R2).
+	private static @Nullable String answeredBy(List<WitImport> answered, WitImport imp) {
 		if (imp.drop()) {
 			return "this file";
 		}
-		return answers(imp) ? "defaultHost()" : null;
+		return answered.contains(imp) ? "defaultHost()" : null;
 	}
 
 	/**
@@ -1767,9 +2192,10 @@ public final class HostGlueEmitter {
 			.map(imp -> imp.module() + "." + imp.field())
 			.distinct()
 			.toList());
+		List<WitImport> answered = answered(surface);
 		surface.witImports()
 			.stream()
-			.filter(imp -> answeredBy(imp) == null)
+			.filter(imp -> answeredBy(answered, imp) == null)
 			.map(imp -> imp.module() + "." + imp.field())
 			.distinct()
 			.forEach(leftOver::add);
@@ -1807,6 +2233,7 @@ public final class HostGlueEmitter {
 		List<WitImport> answered = answered(surface);
 		boolean keyvalue = answered.stream().anyMatch(HostGlueEmitter::keyvalue);
 		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
+		boolean blobstore = answered.stream().anyMatch(HostGlueEmitter::blobstore);
 		boolean sockets = writesSockets(surface);
 		out.append("\n/**\n * This module as a fetch handler")
 			.append(whole ? " -- the whole Worker, with nothing left over" : "")
@@ -1839,12 +2266,18 @@ public final class HostGlueEmitter {
 			if (config) {
 				out.append(CONFIG_OPTION);
 			}
+			if (blobstore) {
+				out.append(BLOBSTORE_OPTION);
+			}
 			out.append("`remoteAddr` -- ");
 		}
 		else if (writesFetch(surface) || !answered.isEmpty() || sockets) {
 			out.append("`host` -- import entries, laid over defaultHost()'s\n *   one at a time; ");
 			if (config) {
 				out.append(CONFIG_OPTION);
+			}
+			if (blobstore) {
+				out.append(BLOBSTORE_OPTION);
 			}
 			if (sockets) {
 				out.append("`connect` -- what the module's sockets are made with, in\n"
@@ -1947,6 +2380,10 @@ public final class HostGlueEmitter {
 		if (config) {
 			// Before the instance is made: its main may read a setting.
 			out.append("        settings = options.config ? options.config(env) : env;\n");
+		}
+		if (blobstore) {
+			// Before the instance is made too: its main may open a container.
+			out.append("        bucketBindings = env;\n");
 		}
 		out.append("""
 				        const remoteAddr = await options.remoteAddr?.(request, env, ctx);
@@ -2202,6 +2639,7 @@ public final class HostGlueEmitter {
 		List<WitImport> answered = answered(surface);
 		boolean keyvalue = answered.stream().anyMatch(HostGlueEmitter::keyvalue);
 		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
+		boolean blobstore = answered.stream().anyMatch(HostGlueEmitter::blobstore);
 		boolean sockets = writesSockets(surface);
 		if (!fetch && !bodies && answered.isEmpty() && !sockets) {
 			out.append("  const host = options.host ?? {};\n");
@@ -2215,6 +2653,20 @@ public final class HostGlueEmitter {
 					  // wasi:config's settings are the request's env -- the Worker's variables and
 					  // secrets -- or what options.config makes of it, set as each request comes in.
 					  let settings = {};
+					""");
+		}
+		if (blobstore) {
+			out.append("""
+					  // wasi:blobstore's containers are this Worker's R2 bucket bindings, of the
+					  // request's env, set as each request comes in: a container is the binding of
+					  // its own name, unless options.blobstore maps the name to another binding's
+					  // name, or to a bucket itself.
+					  let bucketBindings = {};
+					  const buckets = (name) => {
+					    const named = Object.hasOwn(options.blobstore ?? {}, name) ? options.blobstore[name] : name;
+					    if (typeof named !== "string") return named;
+					    return Object.hasOwn(bucketBindings, named) ? bucketBindings[named] : undefined;
+					  };
 					""");
 		}
 		if (sockets) {
@@ -2244,6 +2696,9 @@ public final class HostGlueEmitter {
 		}
 		if (config) {
 			arguments.add("() => settings");
+		}
+		if (blobstore) {
+			arguments.add("buckets");
 		}
 		if (sockets) {
 			arguments.add("sockets");
@@ -4643,6 +5098,13 @@ public final class HostGlueEmitter {
 
 	private static boolean isText(BoundaryType type) {
 		return type == BoundaryType.STRING || type == BoundaryType.S_EXPR;
+	}
+
+	// A WIT parameter as a sketch names it: camel-cased, and a reserved word of
+	// JavaScript (finish's `this`) with a `_`, as no parameter may be one.
+	private static String jsParam(String name) {
+		String js = jsName(name);
+		return RESERVED.contains(js) ? js + "_" : js;
 	}
 
 	// handle-request -> handleRequest: the same spelling the WIT lowering gives a host

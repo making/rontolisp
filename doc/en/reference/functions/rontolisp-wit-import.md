@@ -132,7 +132,10 @@ host that has never heard of the program. The output is identical all three ways
 - `:canonical` — `t` imports the interface through the canonical ABI on a
   `--no-wasi` module even where every function bound crosses the flat set, so its
   import names and values are a component's whichever functions the program calls
-  (the Java front end's bindings ask for it there). Ignored on the other backends.
+  (the Java front end's bindings ask for it there). An interface sharing a resource
+  with one imported that way is imported that way without it: `wasi:io/error`
+  beside `wasi:io/streams`, whose `stream-error` holds an `error`. Ignored on the
+  other backends.
 - `:blocking` — `t` binds every `async func` as a function that waits for the
   call to return and answers its value, as a `func` is bound, instead of a
   future: a component lowers it synchronously, a Preview 1 module imports it

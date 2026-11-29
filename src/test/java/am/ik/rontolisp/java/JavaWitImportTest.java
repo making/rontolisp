@@ -193,6 +193,213 @@ class JavaWitImportTest {
 	}
 
 	/**
+	 * A program keeps its files through {@code wasi:blobstore} with the {@code Blobstore}
+	 * of {@code rontolisp-java-api} and prints the same everywhere: under a JDK, on the
+	 * interpreter and on the JVM its provider's, the directory {@code BLOBSTORE_DIR}
+	 * names; in a {@code --no-wasi} module the glue's, over the R2 bucket its
+	 * {@code defaultHost()} is handed -- a stand-in answering as {@code wrangler dev}'s
+	 * binding answers (a range holding no byte refused, a page of at most 1000 keys) --
+	 * every value's body through the streams of {@code wasi:io}. wasmtime has no host of
+	 * it; wasmCloud's answers the component, measured by hand.
+	 */
+	@Test
+	void aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget() throws Exception {
+		write("Files.java",
+				"""
+						import java.io.IOException;
+						import java.io.InputStream;
+						import java.io.OutputStream;
+						import java.nio.charset.StandardCharsets;
+						import java.util.ArrayList;
+						import java.util.List;
+						import java.util.ServiceLoader;
+
+						import am.ik.rontolisp.wasi.blobstore.Blobstore;
+						import am.ik.rontolisp.wasi.blobstore.Containers;
+						import am.ik.rontolisp.wasi.blobstore.Types;
+						import am.ik.rontolisp.wasi.io.Streams;
+						import am.ik.rontolisp.wit.WitException;
+
+						public class Files {
+
+						    static final Blobstore BLOBSTORE = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
+
+						    static final Types TYPES = ServiceLoader.load(Types.class).findFirst().orElseThrow();
+
+						    static void put(Containers.Container files, String name, String text) throws IOException {
+						        Types.OutgoingValue value = TYPES.outgoingValueNewOutgoingValue();
+						        try (OutputStream body = Streams.outputStream(value.outgoingValueWriteBody())) {
+						            body.write(text.getBytes(StandardCharsets.UTF_8));
+						        }
+						        files.writeData(name, value);
+						        TYPES.outgoingValueFinish(value);
+						    }
+
+						    static String text(Containers.Container files, String name, long start, long end) {
+						        return new String(TYPES.incomingValueIncomingValueConsumeSync(files.getData(name, start, end)),
+						            StandardCharsets.UTF_8);
+						    }
+
+						    // two names a read, so the listing takes several
+						    static List<String> names(Containers.Container files) {
+						        List<String> names = new ArrayList<>();
+						        try (Containers.StreamObjectNames listed = files.listObjects()) {
+						            for (Containers.NamesRead read = listed.readStreamObjectNames(2);; read = listed.readStreamObjectNames(2)) {
+						                names.addAll(read.names());
+						                if (read.end()) {
+						                    return names;
+						                }
+						            }
+						        }
+						    }
+
+						    public static String report() throws IOException {
+						        StringBuilder out = new StringBuilder();
+						        if (!BLOBSTORE.containerExists("files")) {
+						            BLOBSTORE.createContainer("files").close();
+						        }
+						        try (Containers.Container files = BLOBSTORE.getContainer("files")) {
+						            put(files, "a.txt", "hello, blobstore");
+						            put(files, "reports/2026.txt", "a report");
+						            put(files, "empty", "");
+						            // the end is inclusive, and past the object its end
+						            out.append(text(files, "a.txt", 0, Long.MAX_VALUE)).append('|').append(text(files, "a.txt", 7, 15))
+						                .append('|').append(text(files, "a.txt", 7, 1000)).append('|').append(text(files, "a.txt", 16, 20))
+						                .append('|').append(text(files, "a.txt", 3, 2)).append('|').append(text(files, "empty", 0, 5))
+						                .append('\\n');
+						            Types.IncomingValue part = files.getData("a.txt", 0, 4);
+						            out.append(part.size()).append(' ');
+						            try (InputStream in = Streams.inputStream(TYPES.incomingValueIncomingValueConsumeAsync(part))) {
+						                out.append(new String(in.readAllBytes(), StandardCharsets.UTF_8)).append('\\n');
+						            }
+						            out.append(names(files)).append(' ').append(files.hasObject("a.txt")).append(files.hasObject("b.txt"))
+						                .append(' ').append(files.objectInfo("reports/2026.txt").size()).append(' ')
+						                .append(files.objectInfo("a.txt").createdAt() > 0).append(' ').append(files.name()).append('\\n');
+						            BLOBSTORE.copyObject(new Types.ObjectId("files", "a.txt"), new Types.ObjectId("files", "b.txt"));
+						            BLOBSTORE.moveObject(new Types.ObjectId("files", "reports/2026.txt"), new Types.ObjectId("files", "c.txt"));
+						            try (Containers.StreamObjectNames listed = files.listObjects()) {
+						                Containers.NamesSkipped skipped = listed.skipStreamObjectNames(3);
+						                Containers.NamesRead rest = listed.readStreamObjectNames(10);
+						                out.append(skipped.count()).append(skipped.end()).append(' ').append(rest.names()).append(rest.end())
+						                    .append(' ').append(text(files, "b.txt", 0, Long.MAX_VALUE)).append('\\n');
+						            }
+						            files.deleteObjects(List.of("b.txt", "c.txt", "none"));
+						            files.deleteObject("empty");
+						            out.append(names(files)).append('\\n');
+						            try {
+						                files.getData("missing.txt", 0, 1);
+						            } catch (WitException e) {
+						                out.append(e.error()).append('\\n');
+						            }
+						            try {
+						                BLOBSTORE.getContainer("nowhere");
+						            } catch (WitException e) {
+						                out.append(e.error()).append('\\n');
+						            }
+						            Types.OutgoingValue unnamed = TYPES.outgoingValueNewOutgoingValue();
+						            unnamed.outgoingValueWriteBody().close();
+						            try {
+						                TYPES.outgoingValueFinish(unnamed);
+						            } catch (WitException e) {
+						                out.append(e.error()).append('\\n');
+						            }
+						            files.clear();
+						            out.append(names(files)).append('\\n');
+						        }
+						        return out.toString();
+						    }
+						}
+						""");
+		Path program = write("Main.java", """
+				public class Main {
+
+				    public static void main(String[] args) throws Exception {
+				        System.out.print(Files.report());
+				    }
+				}
+				""");
+		String expected = """
+				hello, blobstore|blobstore|blobstore|||
+				5 hello
+				[a.txt, empty, reports/2026.txt] truefalse 8 true files
+				3false [empty]true hello, blobstore
+				[a.txt]
+				object 'missing.txt' does not exist
+				container 'nowhere' does not exist
+				write-data named no object for this outgoing-value
+				[]
+				""";
+		String resources = Path.of("rontolisp-java-api/src/main/resources").toAbsolutePath().toString();
+		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), resources);
+		String jdkPath = String.join(File.pathSeparator, apiClasses().toString(), resources);
+		assertThat(run(this.dir, Map.of("BLOBSTORE_DIR", this.dir.resolve("jdk").toString()), java(), "-cp", jdkPath,
+				program.toString()))
+			.isEqualTo(expected);
+		assertThat(run(this.dir, Map.of("BLOBSTORE_DIR", this.dir.resolve("interpreter").toString()), java(), "-cp",
+				System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli", "--java-source-path", api,
+				program.toString()))
+			.isEqualTo(expected);
+		Path jvm = Files.createDirectories(this.dir.resolve("jvm"));
+		HostBoundaryRuns.cli("--java-source-path", api, program.toString(), "-o", jvm.resolve("Main.class").toString());
+		assertThat(run(jvm, Map.of("BLOBSTORE_DIR", jvm.resolve("blobstore").toString()), java(), "-cp", jvm.toString(),
+				"Main"))
+			.isEqualTo(expected);
+		assumeTrue(HostBoundaryRuns.nodeAvailable(), "no node on PATH");
+		// the class with no main, a reactor: report() is its export, R2's calls suspend
+		HostBoundaryRuns.cli("--java-source-path", api, this.dir.resolve("Files.java").toString(), "-o",
+				this.dir.resolve("files.wasm").toString(), "--no-wasi", "--host-output", "--emit-js-glue");
+		write("package.json", "{ \"type\": \"module\" }\n");
+		write("host.js",
+				"""
+						import { readFile } from "node:fs/promises";
+						import { defaultHost, instantiate } from "./files.js";
+
+						// A Worker's R2 binding as wrangler dev's answers: null for no object, a range
+						// holding no byte refused, a list of at most 1000 keys a page.
+						class Bucket {
+						  objects = new Map();
+						  async put(key, value) {
+						    const octets = new Uint8Array(await new Response(value).arrayBuffer());
+						    this.objects.set(key, { size: octets.length, uploaded: new Date(), octets });
+						  }
+						  async head(key) {
+						    return this.objects.get(key) ?? null;
+						  }
+						  async get(key, options = {}) {
+						    const object = this.objects.get(key);
+						    if (object === undefined) return null;
+						    const { offset = 0, length = object.size } = options.range ?? {};
+						    if (options.range && (offset >= object.size || length === 0)) {
+						      throw new Error("get: The requested range is not satisfiable (10039)");
+						    }
+						    const octets = object.octets.slice(offset, offset + length);
+						    return { ...object, body: new Response(octets).body, arrayBuffer: async () => octets.buffer };
+						  }
+						  async list({ limit = 1000, cursor } = {}) {
+						    if (!(limit > 0 && limit <= 1000)) throw new Error("list: MaxKeys params must be positive integer <= 1000.");
+						    const keys = [...this.objects.keys()].sort();
+						    const from = cursor === undefined ? 0 : Number(cursor);
+						    const truncated = from + limit < keys.length;
+						    return {
+						      objects: keys.slice(from, from + limit).map((key) => ({ key })),
+						      truncated,
+						      cursor: truncated ? String(from + limit) : undefined,
+						    };
+						  }
+						  async delete(keys) {
+						    for (const key of [keys].flat()) this.objects.delete(key);
+						  }
+						}
+
+						// a binding that is no bucket is no container
+						const env = { files: new Bucket(), nowhere: "a variable" };
+						const lisp = instantiate(new WebAssembly.Module(await readFile("files.wasm")), defaultHost((name) => env[name]));
+						process.stdout.write(await lisp.report());
+						""");
+		assertThat(HostBoundaryRuns.node(this.dir, "host.js")).isEqualTo(expected);
+	}
+
+	/**
 	 * Every kind of value crosses wasmtime's own interfaces both ways: a static function,
 	 * an enum, a variant whose case holds a record holding a tuple (a record of the
 	 * program's), the unsigned integers as Java holds them (a {@code u8} of 200 is the

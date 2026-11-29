@@ -43,8 +43,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * output and error are the host's ({@code --host-output}); and the Java Worker whose
  * sessions are in {@code wasi:keyvalue}, {@code hello-session-one-source}: the store's
  * members imported through the canonical ABI, which the glue lifts and lowers and its
- * {@code defaultHost()} answers over Workers KV; and the one whose settings are in
- * {@code wasi:config}, {@code hello-config}, answered from the Worker's env.
+ * {@code defaultHost()} answers over Workers KV; the one whose settings are in
+ * {@code wasi:config}, {@code hello-config}, answered from the Worker's env; and the one
+ * whose files are in {@code wasi:blobstore}, {@code hello-blobstore}, answered over R2
+ * buckets with the streams of {@code wasi:io} the values cross through.
  *
  * <p>
  * The glue is derived from the DECLARATIONS alone, which is why the programs compiled
@@ -103,6 +105,9 @@ class HostGlueEmitterTest {
 
 	// The Java Worker whose settings are in wasi:config, answered from the Worker's env.
 	private static final List<Path> CONFIG_GLUE = glueIn("hello-config");
+
+	// The Java Worker whose files are in wasi:blobstore, answered over its R2 buckets.
+	private static final List<Path> BLOBSTORE_GLUE = glueIn("hello-blobstore");
 
 	private static final String FIX = "./mvnw -Drontolisp.glue.fix=true -Dtest=HostGlueEmitterTest#fixWorkerGlue test";
 
@@ -198,6 +203,19 @@ class HostGlueEmitterTest {
 			.contains("settings = options.config ? options.config(env) : env;\n        const remoteAddr");
 		assertThat(HostGlueEmitter.answersSynchronously("wasi:config/store@0.2.0-rc.1", "get")).isTrue();
 		assertThat(HostGlueEmitter.answersSynchronously("wasi:config/store@0.2.0-rc.1", "get-all")).isTrue();
+		String blobstore = blobstoreReactorGlue(BLOBSTORE_REACTOR);
+		assertPinned(BLOBSTORE_GLUE, blobstore);
+		// a container is opened with no promise, from the env the first request brings,
+		// so main may open one; R2's calls suspend
+		assertThat(blobstore).contains("bucketBindings = env;\n        const remoteAddr");
+		assertThat(HostGlueEmitter.answersSynchronously("wasi:blobstore/blobstore@0.2.0-draft", "get-container"))
+			.isTrue();
+		assertThat(HostGlueEmitter.answersSynchronously("wasi:blobstore/container@0.2.0-draft",
+				"[method]container.get-data"))
+			.isFalse();
+		// the streams of wasi:io are answered where they are a blobstore value's alone
+		assertThat(blobstoreReactorGlue(STREAMS_REACTOR)).doesNotContain("export function defaultHost")
+			.doesNotContain("leave it to defaultHost()");
 	}
 
 	@Test
@@ -237,6 +255,7 @@ class HostGlueEmitterTest {
 		write(JAVA_GLUE, shakenAnsweringEnvelopeGlue(true));
 		write(KEYVALUE_GLUE, keyvalueReactorGlue());
 		write(CONFIG_GLUE, configReactorGlue());
+		write(BLOBSTORE_GLUE, blobstoreReactorGlue(BLOBSTORE_REACTOR));
 	}
 
 	private static void write(List<Path> paths, String glue) throws IOException {
@@ -642,6 +661,69 @@ class HostGlueEmitterTest {
 			.toString();
 		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
 			.wasmReactor(CONFIG_REACTOR.formatted(wit + "/config.wit"), wit, false);
+		WasmLispCompiler compiler = WasmLispCompiler.builder()
+			.noWasi(true)
+			.optimize(OptimizeLevel.SIZE)
+			.hostOutput(true)
+			.build();
+		compiler.compile(program);
+		return glue(compiler, "worker.js");
+	}
+
+	// The declarations of examples/cloudflare-workers/hello-blobstore: a reactor on the
+	// streaming boundary reaching the members Uploads.java reaches of wasi:blobstore and
+	// the wasi:io streams of its values, interface by interface in the order the Java
+	// binding imports them, through the WIT rontolisp-java-api carries, with that
+	// Worker's opt-ins and shake. wasi:io/error is bound as written: its one function
+	// is flat, and it takes the canonical ABI for the error the streams' result holds.
+	private static final String BLOBSTORE_REACTOR = """
+			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
+			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/types@0.2.0-draft" :package bs-types)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/container@0.2.0-draft" :package bs-container)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/blobstore@0.2.0-draft" :package bs-store)
+			(defun app (env)
+			  (let* ((c (if (bs-store:container-exists "uploads")
+			                (bs-store:get-container "uploads")
+			                (bs-store:create-container "uploads")))
+			         (v (bs-types:outgoing-value-new-outgoing-value))
+			         (out (bs-types:outgoing-value-outgoing-value-write-body v)))
+			    (bs-io:output-stream-blocking-write-and-flush out (getf env :path-info))
+			    (bs-io:output-stream-drop out)
+			    (bs-container:container-write-data c "k" v)
+			    (bs-types:outgoing-value-finish v)
+			    (let ((names (bs-container:container-list-objects c)))
+			      (bs-container:stream-object-names-read-stream-object-names names 100)
+			      (bs-container:stream-object-names-drop names))
+			    (bs-container:container-object-info c "k")
+			    (bs-container:container-delete-object c "k")
+			    (let ((text (bs-types:incoming-value-incoming-value-consume-sync
+			                 (bs-container:container-get-data c "k" 0 9))))
+			      (bs-container:container-drop c)
+			      (when (equal text "x")
+			        (let ((e (getf env :headers)))
+			          (bs-error:error-to-debug-string e)
+			          (bs-error:error-drop e)))
+			      (list 200 (list :content-type "text/plain") (list text)))))
+			(rontolisp:http-handler 'app)
+			""";
+
+	// A reactor binding the streams of wasi:io alone, which another host's interface
+	// would hand it: no member of wasi:blobstore, so none of the glue's.
+	private static final String STREAMS_REACTOR = """
+			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
+			(defun app (env)
+			  (bs-io:output-stream-blocking-write-and-flush 1 (getf env :path-info))
+			  (list 200 (list :content-type "text/plain") (list "ok")))
+			(rontolisp:http-handler 'app)
+			""";
+
+	private static String blobstoreReactorGlue(String reactor) {
+		String wit = Path.of("rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit")
+			.toAbsolutePath()
+			.toString();
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactor(reactor.formatted(wit), wit,
+				false, HostBoundary.STREAMING);
 		WasmLispCompiler compiler = WasmLispCompiler.builder()
 			.noWasi(true)
 			.optimize(OptimizeLevel.SIZE)

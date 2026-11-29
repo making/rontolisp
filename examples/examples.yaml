@@ -1625,6 +1625,16 @@ examples:
       ClPostgresE2eTest#aJdbcProgramAHostCallsReachesTheServerThroughItsHostsConnect,
       a handler's sockets on every transport FetchSpecE2eTest#javaHttpServer
       (java-http-server-spec.yaml, its `peers`); under `wrangler dev` it is run by hand.
+  - path: cloudflare-workers/hello-blobstore/Uploads.java
+    backends: [jvm-compile, wasm-component, wasm-reactor]
+    javaSourcePath: [rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
+    note: >-
+      a server whose files are kept through wasi:blobstore (Blobstore of
+      rontolisp-java-api): a directory under a JDK, on the interpreter and on the JVM,
+      wasmCloud's store in a component (wash dev, by hand: wasmtime has none), the
+      Worker's R2 buckets through the glue of the --no-wasi reactor (src/worker.js,
+      pinned by HostGlueEmitterTest). Compile legs: a server does not end. What each
+      target answers is JavaWitImportTest#aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget.
   - path: cloudflare-workers/hello-config/Greeting.java
     backends: [jvm-compile, wasm-component, wasm-reactor]
     javaSourcePath: [rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]

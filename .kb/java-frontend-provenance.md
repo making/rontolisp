@@ -89,7 +89,14 @@ text. The test host's trimmed `wasi:io` and `wasi:cli` 0.2.0 members are written
 `wasi:config` (`github.com/WebAssembly/wasi-config`) likewise carries no licence file and
 GitHub detects none (checked 2026-11-29): `rontolisp-java-api`'s `config.wit` holds the
 `store` interface's names and types, written here, and `Config.java`'s documentation is
-this project's.
+this project's. `wasi:blobstore` (`github.com/WebAssembly/wasi-blobstore`, main 824aa76)
+neither (checked 2026-11-29): `blobstore/wit/blobstore.wit` holds its three interfaces'
+names and types, written here, and the Java documentation is this project's. Its
+`deps/io` is `wasi:io` 0.2.2 copied whole, which carries the W3C CLA (`LICENSE.md` of
+`github.com/WebAssembly/wasi-io`): the files cite "wasi-io" of `THIRD-PARTY-NOTICES.txt`.
+wasmCloud's (Apache-2.0) p3 blobstore fixture and its stores were read to learn the order a
+guest calls `write-data` and `finish` in and what `created-at` counts; nothing of theirs is
+copied, and the glue's answers are the WIT's and R2's, measured.
 
 ### GraalVM's reachability metadata (m03, 2026-11-25)
 

@@ -12,6 +12,7 @@ package-lock.json
 btc-ticker/src/index.js
 dog-fetcher/src/index.js
 dog-relay/src/index.js
+hello-blobstore/src/index.js
 hello-clack/src/index.js
 hello-clack-one-source/src/index.js
 hello-config/src/index.js

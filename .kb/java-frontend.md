@@ -1459,6 +1459,35 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   `0.2.0-rc.1` alone (`0.2.0-draft`: "instance export `get` has the wrong type").
   Pinned by `JavaWitImportTest.aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget`
   (a JDK, the interpreter and the JVM in processes given the variables, wasmtime, node).
+- **A program's files: `wasi:blobstore@0.2.0-draft` of `rontolisp-java-api`**
+  (`am.ik.rontolisp.wasi.blobstore`: `Blobstore`, `Containers`, `Types`; the value bodies'
+  `am.ik.rontolisp.wasi.io.Streams` and `Errors`, `wasi:io@0.2.2`; one WIT package directory,
+  `blobstore/wit` with `deps/io`, which the io interfaces name from the top). Decided: the
+  draft wasmCloud answers, its bodies `wasi:io` resources a core module carries
+  ([wasm-import.md](wasm-import.md), "`wasi:blobstore` over R2"), not
+  `wasmcloud:blobstore@0.1.0` (async funcs and `stream<u8>`: a component's alone). The
+  annotated interfaces of `container` and `error` are `Containers` and `Errors`: a member
+  type may not have its enclosing class's name (JLS 8.1), and the resources are `Container`
+  and `Error`. `Streams.inputStream` / `outputStream` (static, plain Java: the checker binds
+  the abstract methods alone) are the `java.io` faces: writes in pieces of 4,096
+  (`blocking-write-and-flush`'s limit), `closed` the end, `last-operation-failed` an
+  `IOException` of its debug string. The JDK provider `FileBlobstore` (both services, one
+  class): containers the directories of `BLOBSTORE_DIR` (else `./blobstore`), an object a
+  file whose name is the name's UTF-8 percent-encoded but `[A-Za-z0-9_~-]` and a `.` not
+  first (so `a` and `a/b` are two files, no name a path); a value read held whole;
+  `created-at` the file's modification second (R2's `uploaded` is the last put too); error
+  texts wasmCloud's (`object 'x' does not exist`). Rejected: a facade of byte arrays in the
+  library (the WIT's own shape is what every host shares; `Streams`' two adapters cover the
+  bytes). Measured 2026-11-29: the test program the same on the JDK, the interpreter, the
+  JVM, node over the glue and wasmCloud's filesystem store bar an empty object; `Uploads.java`
+  as a component 574,906 B / gzip 175,847. Pinned by
+  `JavaWitImportTest.aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget`.
+- **`Part.write` of a servlet over blobstore**: today `FormPart.write` writes a file of
+  `location` ([servlet-httpserver.md](servlet-httpserver.md), "Multipart bodies"), which a
+  component has through `wasi:filesystem` and a Worker not at all. The mapping it could take
+  is a container named by the multipart configuration's `location`, `write(name)` the
+  object `name` (a value finished at once): a module of its own beside
+  `servlet-httpserver-keyvalue`, as the container's core depends on nothing of rontolisp.
 - **A library's interface**: `servlet-httpserver-keyvalue/`
   ([servlet-httpserver.md](servlet-httpserver.md), "Sessions in `wasi:keyvalue`"); a host's own,
   no JDK provider: `jdbc-spin-postgres/` ([jdbc-spin-postgres.md](jdbc-spin-postgres.md)).

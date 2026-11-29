@@ -490,11 +490,17 @@ throws or the `WitResult.Err` it answers, as the method declares it. Anything el
 stays on this side, in a table of the glue's; the module holds an index, which the
 resource's release (`[resource-drop]bucket`, implemented by the glue) takes out,
 calling a host entry of that name with the value if the host has one. A
-`stream`, a `future` and an `async func` are refused, and so is `--reentrant`.
+`stream`, a `future` and an `async func` are refused, and so is `--reentrant`; the
+streams of `wasi:io` 0.2 are resources, and cross as one. An interface whose
+functions are all of the flat set is imported this way too where one imported this
+way uses a resource of it, since a handle is the glue's on this side and the host's
+own on the other: `wasi:io/error`, whose one function is flat, beside
+`wasi:io/streams`, whose `stream-error` holds an `error`.
 
 Such a host may answer with a promise, so each of these imports but what the glue
 answers synchronously (a release, `wasi:keyvalue`'s `open`, `wasi:config`'s
-members, `wasi:logging`'s `log`) is one that may suspend: the module refuses an
+members, `wasi:logging`'s `log`, `wasi:blobstore`'s containers opened and values
+made) is one that may suspend: the module refuses an
 interleaved call, every export is entered through `promising` once the host marks
 an entry, and a call reachable from the module's load path is a compile error, as
 an `:async t` import's is.
@@ -594,6 +600,51 @@ function answering the object: `instantiate(module, defaultHost(() => process.en
 is a Java server reading a variable and a secret this way, and
 [`hello-jdbc`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
 one reading its database's address.
+
+#### `wasi:blobstore` over R2
+
+The glue answers `wasi:blobstore@0.2.0-draft` (`blobstore`, `container`, `types`)
+itself, with the members of `wasi:io/streams@0.2.2` its values' bodies are written
+and read through and `wasi:io/error@0.2.2`'s `to-debug-string`. A container is an R2
+bucket binding of the Worker, the one of the container's name;
+`worker(module, { blobstore: { uploads: "UPLOADS" } })` maps a name to another
+binding, or to a bucket itself. A name no R2 bucket is bound to is no container, and
+an R2 call that fails is the error arm, its message.
+
+```jsonc
+// wrangler.jsonc: the container "uploads"
+"r2_buckets": [{ "binding": "uploads", "bucket_name": "my-uploads" }]
+```
+
+What R2 is decides what the store is:
+
+- **A Worker makes and deletes no bucket.** `create-container` answers its error
+  arm, and so does `delete-container` of a bound name; `info`'s `created-at` is 0,
+  as a binding says nothing of when its bucket was made.
+- **A value is put whole when it is finished.** What its body is written is held,
+  and `finish` puts it, since R2 takes a stream only of a length known beforehand;
+  `write-data` names where it goes. A body still open at `finish` traps, as a host
+  of `wasi:io` traps it. A `write` takes what `check-write` permits (65,536 bytes),
+  `blocking-write-and-flush` at most 4,096 bytes, as `wasi:io` says.
+- **A value read is R2's body.** `get-data`'s end is inclusive, past the object its
+  end; `incoming-value-consume-sync` reads it whole, and `consume-async` answers an
+  `input-stream` over R2's body whose reads wait for its chunks: `read` waits as
+  `blocking-read` does, and `subscribe` (`wasi:io/poll`) is not answered.
+- **An object's `created-at` is when it was last put**, in seconds since the Unix
+  epoch (the draft leaves the unit open; wasmCloud answers seconds too).
+- `list-objects` reads R2's pages of at most 1,000 keys as the names are read,
+  `delete-objects` deletes 1,000 keys a call, `clear` deletes a page at a time, and
+  `copy-object` and `move-object` read the object and put it again.
+
+Every member but R2's calls answers synchronously, so a program may open a
+container while it loads: `worker()` takes the bindings from each request's `env`
+before it makes the instance. A host of its own hands `defaultHost()` a function
+answering a name's bucket: `instantiate(module, defaultHost((name) => buckets[name]))`.
+The members of `wasi:io` are answered where a member of `wasi:blobstore` is: their
+streams are its values' bodies.
+
+[`examples/cloudflare-workers/hello-blobstore`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-blobstore)
+is a Java server keeping uploads this way.
 
 ## Overlapping Calls (--reentrant)
 

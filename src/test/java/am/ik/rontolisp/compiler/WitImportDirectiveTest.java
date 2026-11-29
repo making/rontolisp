@@ -751,6 +751,31 @@ class WitImportDirectiveTest {
 		assertThat(printed(WitImportDirective.lower(canonical, WitSource.file(WIT, flat), Backend.WASM_GC, null,
 				Set.of(), new WitImportDirective.CanonicalCore(Set.of("add")))))
 			.startsWith("(RONTOLISP::%COMPONENT-IMPORT \"example:app/api@0.1.0\"");
+		// One lowering per resource: a flat interface takes the canonical ABI too where
+		// one that takes it uses a resource of it -- a handle is the glue's index on one
+		// side and the host's own on the other (wasi:io/error beside wasi:io/streams).
+		String shared = """
+				package example:app@0.1.0;
+				interface faults {
+				  resource fault {
+				    text: func() -> string;
+				  }
+				}
+				interface api {
+				  use faults.{fault};
+				  find: func(key: string) -> result<string, fault>;
+				}
+				interface plain {
+				  add: func(a: s32, b: s32) -> s32;
+				}
+				""";
+		List<Directive> decided = WitImportDirective.canonicalBySharing(
+				List.of(new Directive(WIT, "example:app/faults", null, null, FieldStyle.CAMEL),
+						new Directive(WIT, API, null, null, FieldStyle.CAMEL),
+						new Directive(WIT, "example:app/plain", null, null, FieldStyle.CAMEL)),
+				java.util.Collections.nCopies(3, WitSource.file(WIT, shared)),
+				java.util.Collections.nCopies(3, (Set<String>) null));
+		assertThat(decided).extracting(Directive::canonical).containsExactly(true, false, false);
 		// What only a component's host runs stays a component's: an async func.
 		assertThatThrownBy(() -> WitImportDirective.lower(plain,
 				WitSource.file(WIT, iface("  find: async func(key: string) -> option<string>;")), Backend.WASM_GC, null,

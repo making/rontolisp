@@ -101,10 +101,29 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms
 	 */
 	public static List<LispVal> wasmReactor(String source, String baseDir, boolean noGc) {
+		return wasmReactor(source, baseDir, noGc, null);
+	}
+
+	/**
+	 * Like {@link #wasmReactor(String, String, boolean)}, on a body boundary of its own.
+	 * @param source the program text
+	 * @param baseDir the directory relative paths resolve against
+	 * @param noGc {@code --no-gc}
+	 * @param boundary {@code --host-boundary}, or {@code null} for the default
+	 * @return the expanded, spliced and pruned top-level forms
+	 */
+	public static List<LispVal> wasmReactor(String source, String baseDir, boolean noGc,
+			am.ik.rontolisp.compiler.@Nullable HostBoundary boundary) {
 		return CompileFrontend
 			.run(CompileFrontend.Request.builder()
 				.source(source)
-				.options(CompileFrontend.Options.builder().baseDir(baseDir).wasm(true).noWasi(true).noGc(noGc).build())
+				.options(CompileFrontend.Options.builder()
+					.baseDir(baseDir)
+					.wasm(true)
+					.noWasi(true)
+					.noGc(noGc)
+					.hostBoundary(boundary)
+					.build())
 				.build())
 			.program();
 	}

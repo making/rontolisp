@@ -256,7 +256,14 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   `--native` refuse: their host answers no canonical import.
 - Refused on a core module where a component carries it: `async func`, stream/future
   (`refuseAsyncOnCore`) and `--reentrant` (absolute-pop staging). A canonical form binding
-  nothing is dropped.
+  nothing is dropped. `wasi:io` 0.2's streams are RESOURCES, no `stream<T>`, so they cross.
+- **One lowering per resource** (`WitImportDirective.canonicalBySharing`, before
+  `WitImportInliner` lowers any directive): a flat interface is taken canonical where an
+  interface taken canonical shares a resource with it (a `use` of a resource or of a type
+  holding a handle, either direction, transitively). A handle is the glue's table index on
+  one side and the host's own on the other, so `wasi:io/error` (its one function flat)
+  bound flat beside `wasi:io/streams` (its `stream-error` holds an `error`) was an import
+  `error.errorToDebugString` naming nothing. Twelve outputs byte-identical (2026-11-29).
 - **May suspend**: every canonical import except what the glue answers synchronously
   (`HostGlueEmitter.answersSynchronously`: a drop, the store's `open`). Hence the load-path guard
   `onLoadPathOfCanonical`, and EVERY export promising: the call walk does not follow a Java program's
@@ -319,6 +326,46 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   `hello-jdbc` its Hyperdrive string through `options.config`. Consumer:
   `rontolisp-java-api`'s `Config` ([java-frontend.md](java-frontend.md), "A program's
   settings").
+- **`wasi:blobstore` over R2** (`HostGlueEmitter.BLOBSTORE_MEMBERS`, `0.2.0-draft`'s three
+  interfaces, and `wasi:io/streams@0.2.2` / `wasi:io/error@0.2.2` only where a blobstore member
+  is answered: their streams are its values' bodies, another host's are its own):
+  `defaultHost(buckets)`, `buckets` a name's R2 bucket; `worker()` takes `bucketBindings = env`
+  at the TOP of `fetch` (as `settings`), a container the binding of its name,
+  `options.blobstore` overriding. A container value is its NAME, the bucket looked up at each
+  call, so one opened in `main` serves every request. Synchronous (no I/O, allowed while
+  loading): `get-container`, `container-exists`, `create-container` / `delete-container`
+  (always the error arm for a bound name: a Worker makes and deletes no bucket), `name`,
+  `info` (`created-at` 0), `write-data`, `list-objects`, `new-outgoing-value`,
+  `outgoing-value-write-body`, `consume-async`, `size`; the `wasi:io` members are DECLARED
+  suspending though written synchronous (answered only beside blobstore, so the static answer
+  stays conservative). Decided: a value is held and put whole at `finish` (R2 takes a stream
+  only of a known length: a `ReadableStream` of none is a `TypeError`, `must have a known
+  length`, and the length is known at `finish` alone), `write-data`
+  only names the object (the order wasmCloud's fixture and stores take: body written,
+  stream dropped, `write-data`, `finish`); a body open at `finish` traps, a write past
+  `check-write`'s 65,536 or `blocking-write-and-flush`'s 4,096 traps (a `wasi:io` host's
+  rule); `read` waits as `blocking-read` (no pollable); `created-at` seconds of `uploaded`.
+- Measured, `wrangler dev` 4.168.0 local R2 (2026-11-29): `get`/`head` of no object `null`;
+  a range past the end clamped, `{offset}` alone to the end, an offset at or past the size or
+  a `length` 0 THROWS `range is not satisfiable (10039)` (an empty object's whole range too:
+  the glue reads a whole object unranged, and on a throw `head`s it -- empty value, or the
+  error); `list` limit must be 1..1000 (10022), lexicographic, `cursor` a string; `delete`
+  of 1001 keys passed (R2's documented limit is 1000: chunked); a key of 1025 bytes refused
+  (10020), `""` accepted; `put(dest, (await get(src)).body)` copies. `hello-blobstore`
+  (Java, streaming boundary): a 300 KB binary round trip, an empty object, a UTF-8 name with
+  `/`; requests 10-26 ms, a 300 KB PUT 131 ms. Module 514,460 B / gzip 145,059, glue 55,877 /
+  15,585 (`--optimize=size`). On the envelope boundary a binary body is mangled (300,000 B
+  stored as 543,333): uploads need `--host-boundary=streaming`.
+- **wasmCloud answers it on a component** (wash 2.12.3, wasmtime 48.0.10, `wash dev`,
+  `dev.wasm_proposals: [gc, exception-handling, component-model-async]`, 2026-11-29): a WASI
+  0.3 component importing `wasi:blobstore@0.2.0-draft` + `wasi:io@0.2.2` (the host lists
+  `wasi:io@0.2.0`; semver-compatible) runs as an HTTP component and as a service; the Java
+  test program prints what the JDK prints but where its stores deviate: the in-memory
+  default reads `get-data` with the end EXCLUSIVE and finishes a value no `write-data` named
+  with no error; the filesystem store (`wasi_blobstore_path`) fails an empty object
+  (`early eof`). `created-at` seconds there too. wasmCloud also ships
+  `wasmcloud:blobstore@0.1.0` (async funcs, `stream<u8>` bodies, a variant error): a
+  component's alone, refused on a core module (`refuseAsyncOnCore`).
 - Every program without such an import, and its glue, is byte-identical. **Trap**: a Java
   text block strips a line's trailing spaces, so an emitter fragment ending ` *   ` loses
   them (the JSDoc's `--(request`): append such a tail as a plain string.
@@ -326,7 +373,8 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   `WasmHostGlueE2eTest.anInterfaceTheFlatSetDoesNotCarryCrossesThroughTheCanonicalAbi`,
   `WitImportDirectiveTest.refusesATypeThePreview1BoundaryCannotMarshalNamingItsSettledRepresentation`,
   `JavaWitImportTest.theKeyvalueCounterPrintsTheLispCountersReportOnTheJdkAndEveryTarget`,
-  `RontoLispCliTest` (an unanswered canonical import refuses `--emit-worker-entry`), and
+  `.aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget` (the glue over a stand-in R2
+  under node), `RontoLispCliTest` (an unanswered canonical import refuses `--emit-worker-entry`), and
   `FetchSpecE2eTest#javaHttpServer`'s `keyvalue-sessions` reactor leg (node JSPI; skipped without
   `WebAssembly.Suspending`).
 

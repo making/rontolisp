@@ -456,6 +456,29 @@ by the [WebAssembly Community Group][cg] under the
 [summary]: https://www.w3.org/community/about/agreements/cla-deed/
 
 ================================================================================
+wasi-io
+Version: 0.2.2
+Origin: https://github.com/WebAssembly/wasi-io
+License: W3C Community Contributor License Agreement
+Ships: output
+Files:
+  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/error.wit
+  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/poll.wit
+  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/streams.wit
+Use: The streams of wasi:io 0.2, which the values of wasi:blobstore are written and read
+  through: the WIT rontolisp-java-api's Streams and Errors are checked against, which a
+  component importing them declares.
+--------------------------------------------------------------------------------
+Copyright © 2019-2023 the Contributors to the WASI Specification, published
+by the [WebAssembly Community Group][cg] under the
+[W3C Community Contributor License Agreement (CLA)][cla]. A human-readable
+[summary][summary] is available.
+
+[cg]: https://www.w3.org/community/webassembly/
+[cla]: https://www.w3.org/community/about/agreements/cla/
+[summary]: https://www.w3.org/community/about/agreements/cla-deed/
+
+================================================================================
 wasmtime
 Version: v47.0.2 (tls.wit), v51.0.0
 Origin: https://github.com/bytecodealliance/wasmtime

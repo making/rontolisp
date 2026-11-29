@@ -490,8 +490,8 @@ On a `--no-wasi` module, whose host is the
 an interface that binds a function outside the flat set below is imported the way
 a component imports it instead, only the functions the program calls, and the glue
 lifts and lowers the canonical ABI: a `wasi:keyvalue` program runs on a Cloudflare
-Worker over Workers KV, and a `wasi:config` program reads the Worker's variables and
-secrets.
+Worker over Workers KV, a `wasi:config` program reads the Worker's variables and
+secrets, and a `wasi:blobstore` program keeps its files in the Worker's R2 buckets.
 
 ### Providers: the same source on the interpreter and the JVM
 

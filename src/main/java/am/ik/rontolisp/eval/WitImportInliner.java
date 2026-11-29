@@ -136,20 +136,34 @@ public final class WitImportInliner {
 		Set<String> dropFilter = pruneMembers ? referenced : null;
 		WitImportDirective.CanonicalCore canonical = canonicalCore
 				? new WitImportDirective.CanonicalCore(pruneMembers ? referenced : null) : null;
-		List<LispVal> result = new ArrayList<>(program.size());
+		List<WitImportDirective.Directive> directives = new ArrayList<>();
+		List<WitSource> sources = new ArrayList<>();
+		List<Set<String>> memberFilters = new ArrayList<>();
 		for (LispVal form : program) {
 			if (WitImportDirective.isDirective(form)) {
 				WitImportDirective.Directive directive = WitImportDirective.parse((LispCons) form);
-				String path = SourceLoader.resolve(baseDir, directive.path());
+				directives.add(directive);
+				sources.add(read(loader, SourceLoader.resolve(baseDir, directive.path())));
 				// A front end's :names table lists its whole tier, so a core
 				// module binds the members the program names, like a component:
 				// one its import cannot carry fails the build only where it is
 				// called. A Common Lisp directive still binds every function (the
 				// hand-written block's bytes).
-				Set<String> memberFilter = directive.names() != null && wasm && pruneMembers ? referenced
-						: componentFilter;
-				result.addAll(WitImportDirective.lower(directive, read(loader, path), backend, memberFilter, dropFilter,
-						canonical));
+				memberFilters.add(directive.names() != null && wasm && pruneMembers ? referenced : componentFilter);
+			}
+		}
+		if (canonical != null && backend == WitExportDirective.Backend.WASM_GC) {
+			// One lowering per resource: an interface sharing one with an interface the
+			// canonical ABI takes is taken too.
+			directives = WitImportDirective.canonicalBySharing(directives, sources, memberFilters);
+		}
+		List<LispVal> result = new ArrayList<>(program.size());
+		int at = 0;
+		for (LispVal form : program) {
+			if (WitImportDirective.isDirective(form)) {
+				result.addAll(WitImportDirective.lower(directives.get(at), sources.get(at), backend,
+						memberFilters.get(at), dropFilter, canonical));
+				at++;
 			}
 			else if (wasm && isProviderBinding(form)) {
 				// The host is the provider on the WASM backends; a binding is inert

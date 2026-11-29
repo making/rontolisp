@@ -1,0 +1,2 @@
+# Where a JDK, the interpreter and the JVM keep the files (FileBlobstore).
+blobstore/

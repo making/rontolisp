@@ -1,0 +1,20 @@
+{
+  // https://developers.cloudflare.com/workers/wrangler/configuration/
+  "name": "rontolisp-hello-blobstore",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+
+  // The program's container "uploads" (wasi:blobstore) is the R2 bucket bound under
+  // that name. `wrangler dev` keeps it locally, in .wrangler/; a deploy needs the
+  // bucket made first: `npx wrangler r2 bucket create rontolisp-hello-blobstore`.
+  "r2_buckets": [
+    {
+      "binding": "uploads",
+      "bucket_name": "rontolisp-hello-blobstore"
+    }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,14 @@
+version: 2.0.0
+
+# wasmCloud: `wash dev` compiles Uploads.java to a component with the rontolisp binary
+# (expected on the PATH) and serves it on http://localhost:8000, its wasi:blobstore the
+# host's own store, kept in memory.
+build:
+  command: rontolisp Uploads.java --java-source-path ../../../rontolisp-java-api/src/main/java:../../../rontolisp-java-api/src/main/resources -o uploads.wasm --component
+  component_path: uploads.wasm
+
+dev:
+  wasm_proposals:
+    - gc
+    - exception-handling
+    - component-model-async

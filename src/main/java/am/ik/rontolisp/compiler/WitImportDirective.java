@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -236,6 +237,14 @@ public final class WitImportDirective {
 		public Directive(String path, String iface, @Nullable String pkg, @Nullable String module,
 				FieldStyle fieldStyle) {
 			this(path, iface, pkg, module, fieldStyle, null, false, false);
+		}
+
+		/**
+		 * {@return this directive with {@code :canonical t}}
+		 */
+		public Directive canonicalized() {
+			return new Directive(this.path, this.iface, this.pkg, this.module, this.fieldStyle, this.names, this.octets,
+					true, this.blocking, this.aliases);
 		}
 
 	}
@@ -908,6 +917,119 @@ public final class WitImportDirective {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The interfaces a {@code --no-wasi} core module imports through the canonical ABI
+	 * though every member they bind is flat, because they share a resource with one it
+	 * imports so: a handle is an index of the glue's table on the canonical side and the
+	 * host's own on the flat one, so a handle handed from one lowering to the other names
+	 * nothing there ({@code wasi:io/streams}' error arm holds a {@code wasi:io/error}
+	 * handle, and that interface's one function is flat). Two interfaces share a resource
+	 * where the {@code use} clauses of one take a type of the other that is a resource or
+	 * holds a handle; whatever is reached that way from an interface the canonical ABI
+	 * takes is taken too.
+	 * @param directives the program's directives, in order
+	 * @param sources their WIT, in the same order
+	 * @param memberFilters the functions each binds on the flat lowering, in the same
+	 * order ({@code null} for all of them)
+	 * @return the directives in order, each of an interface taken for that alone with
+	 * {@code :canonical t}
+	 */
+	public static List<Directive> canonicalBySharing(List<Directive> directives, List<WitSource> sources,
+			List<Set<String>> memberFilters) {
+		Set<String> canonical = new LinkedHashSet<>();
+		Set<String> flat = new LinkedHashSet<>();
+		Map<String, Set<String>> shared = new java.util.HashMap<>();
+		List<String> ids = new ArrayList<>();
+		for (int i = 0; i < directives.size(); i++) {
+			Directive directive = directives.get(i);
+			Target named = target(directive, sources.get(i));
+			String id = Objects.requireNonNullElse(named.resolver().canonicalId(named.iface()), directive.iface());
+			ids.add(id);
+			if (directive.canonical() || bindsBeyondFlat(directive, named.funcs(), memberFilters.get(i),
+					named.resolver(), named.iface())) {
+				canonical.add(id);
+			}
+			else {
+				flat.add(id);
+			}
+			for (String other : sharesWith(named.resolver(), named.iface())) {
+				shared.computeIfAbsent(id, key -> new LinkedHashSet<>()).add(other);
+				shared.computeIfAbsent(other, key -> new LinkedHashSet<>()).add(id);
+			}
+		}
+		java.util.ArrayDeque<String> walk = new java.util.ArrayDeque<>(canonical);
+		Set<String> reached = new LinkedHashSet<>(canonical);
+		while (!walk.isEmpty()) {
+			for (String next : shared.getOrDefault(walk.pop(), Set.of())) {
+				if (reached.add(next)) {
+					walk.add(next);
+				}
+			}
+		}
+		reached.retainAll(flat);
+		List<Directive> decided = new ArrayList<>();
+		for (int i = 0; i < directives.size(); i++) {
+			decided.add(reached.contains(ids.get(i)) ? directives.get(i).canonicalized() : directives.get(i));
+		}
+		return decided;
+	}
+
+	// The interfaces whose resources an interface's use clauses take: a resource itself,
+	// or a type of the other interface holding a handle.
+	private static Set<String> sharesWith(WitResolver resolver, WitItem.InterfaceDef iface) {
+		Set<String> owners = new LinkedHashSet<>();
+		for (WitItem item : iface.items()) {
+			if (!(item instanceof WitItem.Use use)) {
+				continue;
+			}
+			for (WitItem.UseName imported : use.names()) {
+				WitResolver.Owned owned = resolver.resolveOwned(iface,
+						imported.alias() == null ? imported.name() : imported.alias());
+				if (owned != null && owned.owner() != iface && holdsHandle(owned, resolver, new HashSet<>())) {
+					owners.add(Objects.requireNonNullElse(resolver.canonicalId(owned.owner()), owned.owner().name()));
+				}
+			}
+		}
+		return owners;
+	}
+
+	private static boolean holdsHandle(WitResolver.Owned owned, WitResolver resolver, Set<WitItem> walking) {
+		if (owned.item() instanceof WitItem.ResourceDef) {
+			return true;
+		}
+		if (!walking.add(owned.item())) {
+			return false;
+		}
+		return switch (owned.item()) {
+			case WitItem.TypeAlias alias -> holdsHandle(alias.target(), owned.owner(), resolver, walking);
+			case WitItem.RecordDef record ->
+				record.fields().stream().anyMatch(field -> holdsHandle(field.type(), owned.owner(), resolver, walking));
+			case WitItem.VariantDef variant -> variant.cases()
+				.stream()
+				.anyMatch(c -> c.payload() != null && holdsHandle(c.payload(), owned.owner(), resolver, walking));
+			default -> false;
+		};
+	}
+
+	private static boolean holdsHandle(WitType type, WitItem.InterfaceDef owner, WitResolver resolver,
+			Set<WitItem> walking) {
+		return switch (type) {
+			case WitType.Named named -> {
+				WitResolver.Owned owned = resolver.resolveOwned(owner, named.name());
+				yield owned != null && holdsHandle(owned, resolver, walking);
+			}
+			case WitType.OwnOf ignored -> true;
+			case WitType.BorrowOf ignored -> true;
+			case WitType.ListOf list -> holdsHandle(list.element(), owner, resolver, walking);
+			case WitType.OptionOf option -> holdsHandle(option.element(), owner, resolver, walking);
+			case WitType.ResultOf res -> res.ok() != null && holdsHandle(res.ok(), owner, resolver, walking)
+					|| res.err() != null && holdsHandle(res.err(), owner, resolver, walking);
+			case WitType.TupleOf tuple ->
+				tuple.elements().stream().anyMatch(element -> holdsHandle(element, owner, resolver, walking));
+			default -> false;
+		};
 	}
 
 	/** The representations a Preview 1 import carries ({@link #designatorOf}). */

@@ -275,9 +275,9 @@ canonical ABI での値の持ち上げと引き下げはグルー自身が行う
 | `flags` | ラベル名を camelCase にしたキーを持つ真偽値のオブジェクト。渡す値にはすべてのラベルがあり、答えで省いたラベルは `false` |
 | リソース | ホスト自身の値 |
 
-結果が `result` の関数は、ok の値で答え、エラー側は、エラーの値を持つグルーの `WitError` を投げて答えます(`throw new WitError({ tag: "other", val: "..." })`)。プログラムからは `rontolisp:wit-error` コンディションとして、Java のプログラムからはバインディングが投げる `WitException`、またはメソッドの宣言に従って返す `WitResult.Err` として見えます。ホスト関数がそれ以外を投げると、その呼び出しはトラップします。リソースの値は JavaScript 側にあるグルーの表に置かれ、モジュールはその添字を持ちます。添字はリソースの解放(`[resource-drop]bucket`、グルーが実装します)で表から外れ、ホストに同名のエントリがあれば、その値を渡して呼びます。`stream`、`future`、`async func` は拒否され、`--reentrant` も使えません。
+結果が `result` の関数は、ok の値で答え、エラー側は、エラーの値を持つグルーの `WitError` を投げて答えます(`throw new WitError({ tag: "other", val: "..." })`)。プログラムからは `rontolisp:wit-error` コンディションとして、Java のプログラムからはバインディングが投げる `WitException`、またはメソッドの宣言に従って返す `WitResult.Err` として見えます。ホスト関数がそれ以外を投げると、その呼び出しはトラップします。リソースの値は JavaScript 側にあるグルーの表に置かれ、モジュールはその添字を持ちます。添字はリソースの解放(`[resource-drop]bucket`、グルーが実装します)で表から外れ、ホストに同名のエントリがあれば、その値を渡して呼びます。`stream`、`future`、`async func` は拒否され、`--reentrant` も使えません。`wasi:io` 0.2 のストリームはリソースなので、リソースとして渡せます。関数がすべてフラットな型の集合に収まるインターフェースも、この形でインポートされるインターフェースがそのリソースを使うなら、この形でインポートされます。ハンドルはこちら側ではグルーのもの、反対側ではホストのものだからです。関数が 1 つだけでフラットな `wasi:io/error` は、`stream-error` が `error` を持つ `wasi:io/streams` と並ぶとこの形になります。
 
-ホストは promise で答えてよいので、グルーが同期的に答えるもの(解放、`wasi:keyvalue` の `open`、`wasi:config` のメンバー、`wasi:logging` の `log`)を除くこれらのインポートは、サスペンドしうるインポートとして扱います。モジュールは重なった呼び出しを拒否し、ホストがエントリを 1 つでもマークするとすべてのエクスポートが `promising` 経由になり、モジュールのロード経路から到達できる呼び出しは、`:async t` のインポートと同じくコンパイルエラーです。
+ホストは promise で答えてよいので、グルーが同期的に答えるもの(解放、`wasi:keyvalue` の `open`、`wasi:config` のメンバー、`wasi:logging` の `log`、`wasi:blobstore` のコンテナを開くことと値を作ること)を除くこれらのインポートは、サスペンドしうるインポートとして扱います。モジュールは重なった呼び出しを拒否し、ホストがエントリを 1 つでもマークするとすべてのエクスポートが `promising` 経由になり、モジュールのロード経路から到達できる呼び出しは、`:async t` のインポートと同じくコンパイルエラーです。
 
 逆向きも同じです。このような型を持つ関数の world を [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#compound-types) でエクスポートすると、canonical ABI のコアの値を受け取るコアのエクスポートになります。グルーはそのエントリポイントをラベルの camelCase の名前で用意し、上の JavaScript の値で呼ぶと JavaScript の値で答えます。引数の配置と答えの読み出しは、呼び出しの割り当ての括弧の中で行います。結果が `result` なら ok の値を返し、エラー側は `WitError` として投げます。world がエクスポートするリソースはクラスになり、そのハンドルはホストが破棄するオブジェクトです([リソース](../reference/functions/rontolisp-wit-export.md#on-a---no-wasi-module))。
 
@@ -326,6 +326,27 @@ export default worker(module, {
 どちらのメンバーも同期的に答えるので、プログラムはロード中(`main` の中)に設定を読めます。`worker()` はリクエストごとの `env` から設定を作り、それから最初のリクエストでインスタンスを作ります。独自のホストでは、そのオブジェクトを返す関数を `defaultHost()` に渡します(`instantiate(module, defaultHost(() => process.env))`)。
 
 [`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config) は変数とシークレットをこの方法で読む Java のサーバー、[`hello-jdbc`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc) はデータベースのアドレスを読むサーバーです。
+
+#### R2 で答える `wasi:blobstore`
+
+`wasi:blobstore@0.2.0-draft`(`blobstore`、`container`、`types`)には、グルー自身が答えます。値の本体を書き込み、読み出す `wasi:io/streams@0.2.2` のメンバーと、`wasi:io/error@0.2.2` の `to-debug-string` にも答えます。コンテナは Worker の R2 バケットのバインディングで、コンテナと同じ名前のものです。`worker(module, { blobstore: { uploads: "UPLOADS" } })` のように、名前を別のバインディング名にも、バケットそのものにも対応づけられます。R2 バケットがバインドされていない名前はコンテナではなく、失敗した R2 の呼び出しは、そのメッセージを持つエラー側になります。
+
+```jsonc
+// wrangler.jsonc: the container "uploads"
+"r2_buckets": [{ "binding": "uploads", "bucket_name": "my-uploads" }]
+```
+
+ストアの性質は R2 の性質で決まります。
+
+- **Worker はバケットを作りも消しもしません。** `create-container` はエラー側で答え、バインドされた名前の `delete-container` も同じです。バインディングはバケットがいつ作られたかを教えないので、`info` の `created-at` は 0 です。
+- **値は終えたときにまとめて書きます。** 本体に書かれたものは手元に置き、`finish` でまとめて書きます。R2 が受け取るストリームは、長さが先にわかっているものだけだからです。`write-data` は書く先を指定します。`finish` の時点で本体が開いたままならトラップします。`wasi:io` のホストと同じです。`write` は `check-write` が許す分(65,536 バイト)、`blocking-write-and-flush` は `wasi:io` の定めどおり 4,096 バイトまで受け付けます。
+- **読んだ値は R2 のボディです。** `get-data` の終わりはそのバイトを含み、オブジェクトの外なら終端です。`incoming-value-consume-sync` はまとめて読み、`consume-async` は R2 のボディの上の `input-stream` を返します。その読み出しはボディのチャンクを待ちます。`read` も `blocking-read` と同じく待ち、`subscribe`(`wasi:io/poll`)には答えません。
+- **オブジェクトの `created-at` は最後に書いた時刻**で、Unix エポックからの秒です(ドラフトは単位を定めていません。wasmCloud も秒で答えます)。
+- `list-objects` は、名前が読まれるにつれて R2 のページ(1 ページ 1,000 キーまで)を読みます。`delete-objects` は 1 回の呼び出しで 1,000 キーずつ消し、`clear` は 1 ページずつ消します。`copy-object` と `move-object` は、オブジェクトを読んで書き直します。
+
+R2 を呼ぶもの以外のメンバーは同期的に答えるので、プログラムはロード中にコンテナを開けます。`worker()` はリクエストごとの `env` からバインディングを取り、それからインスタンスを作ります。独自のホストでは、名前のバケットを返す関数を `defaultHost()` に渡します(`instantiate(module, defaultHost((name) => buckets[name]))`)。`wasi:io` のメンバーには、`wasi:blobstore` のメンバーに答えるときだけ答えます。そのストリームは値の本体だからです。
+
+[`examples/cloudflare-workers/hello-blobstore`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-blobstore) は、アップロードをこの方法で保持する Java のサーバーです。
 
 ## 呼び出しのオーバーラップ (--reentrant)
 

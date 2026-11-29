@@ -22,6 +22,10 @@ of rontolisp.
   name, a `@WitImport` interface of the library's own: its WIT and the provider a JDK finds,
   `EnvironmentConfig` over the environment variables, are in `src/main/resources`, which
   goes on the source path beside `src/main/java`.
+- `am.ik.rontolisp.wasi.blobstore` is `wasi:blobstore@0.2.0-draft`, the program's files
+  in containers by name: `Blobstore`, `Containers` and `Types`, their values' bodies the
+  streams of `wasi:io` 0.2 (`am.ik.rontolisp.wasi.io.Streams`, `Errors`), and the provider
+  a JDK finds, `FileBlobstore` over a directory, its WIT in `src/main/resources` too.
 - `am.ik.rontolisp.wit.WitExport` declares that a class implements a WIT world the program
   exports: each function of the world is a static method, an interface of it a static
   member class, checked against the WIT when rontolisp compiles the program. Under a JDK and
