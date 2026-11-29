@@ -36,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  * the host C library ({@code localtime_r}). The runner preopens {@code /}, but a
  * {@code /etc/localtime} that is a symbolic link to an absolute path -- macOS's and most
  * Linux distributions' -- cannot be followed inside the sandbox, so the module cannot
- * read the zone itself there.</li>
+ * read the zone itself there. A browser page running the module it compiled answers the
+ * same import from the browser's {@code Date}, as its interpreter answers the zone.</li>
  * <li>{@code --no-wasi}: UTC. The module owns no environment and no file system; the host
  * writes its clock (.kb/wasm-export-no-wasi.md).</li>
  * </ul>
@@ -84,7 +85,8 @@ public final class LocalTimeLibrary {
 	 * @param program the top-level forms
 	 * @param backend the backend being compiled for
 	 * @param noWasi whether the module owns no WASI world ({@code --no-wasi})
-	 * @param runnerHosted whether the module runs under the {@code --native} runner
+	 * @param runnerHosted whether the module's host answers the runner's {@code rltime}
+	 * import: the {@code --native} runner, or the page running the module
 	 * @return the program, spliced when applicable
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean noWasi,

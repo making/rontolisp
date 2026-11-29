@@ -287,13 +287,16 @@ final class CompileFrontend {
 	 * {@code null} for every other output: the wasm-GC module is the payload of a native
 	 * executable, whose runner answers the {@code rlhttp} imports of a fetch on every
 	 * platform and the {@code rlobjc} imports on {@link NativeTarget#OBJC_PLATFORM}
+	 * @param pageHosted whether the module is run by the browser page that compiled it
+	 * (the playground's {@code BrowserModule}), which answers two kinds of the runner's
+	 * imports, a fetch's and the local time zone's, and no other
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, SourceLoader loader) {
+			@Nullable String nativePlatform, boolean pageHosted, SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -302,7 +305,27 @@ final class CompileFrontend {
 		 * @return whether the runner's imports are answered
 		 */
 		boolean runnerHosted() {
-			return this.nativePlatform != null && this.wasm && !this.noGc && !this.component && !this.noWasi;
+			return this.nativePlatform != null && commandModule();
+		}
+
+		/**
+		 * Whether a fetch and the local time zone are asked of the runner's imports
+		 * ({@code rlhttp.start}, {@code head} and {@code readResponseBody};
+		 * {@code rltime.local_offset}): a native executable's runner answers them, and so
+		 * does a page running the module. A page has no sockets and serves nothing, so
+		 * the rest of what {@link #runnerHosted()} selects -- the {@code rlhttp} server,
+		 * {@code rltcp}, the {@code rontolisp-native} feature -- stays a native
+		 * executable's, and a page's module is Preview 1's there.
+		 * @return whether fetch and the local zone are the runner's imports
+		 */
+		boolean runnerFetchAndZone() {
+			return (this.nativePlatform != null || this.pageHosted) && commandModule();
+		}
+
+		// The WASI command module of the wasm-GC backend: no reactor, no component, no
+		// scalar backend.
+		private boolean commandModule() {
+			return this.wasm && !this.noGc && !this.component && !this.noWasi;
 		}
 
 		static Builder builder() {
@@ -340,6 +363,8 @@ final class CompileFrontend {
 			private boolean noPrune;
 
 			private @Nullable String nativePlatform;
+
+			private boolean pageHosted;
 
 			private @Nullable SourceLoader loader;
 
@@ -432,6 +457,11 @@ final class CompileFrontend {
 				return this;
 			}
 
+			Builder pageHosted(boolean pageHosted) {
+				this.pageHosted = pageHosted;
+				return this;
+			}
+
 			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
@@ -446,7 +476,7 @@ final class CompileFrontend {
 				return new Options(this.baseDir, this.wasm, this.servlet, this.dynamic, this.component, this.noWasi,
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
-						this.noPrune, this.nativePlatform,
+						this.noPrune, this.nativePlatform, this.pageHosted,
 						this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
@@ -787,7 +817,8 @@ final class CompileFrontend {
 		// The third fetch transport, in the same position for the same reason: a
 		// --native output keeps WASI Preview 1, and its runner -- not a host, not
 		// wasi:http -- answers fetch's rlhttp imports (HostFetchLibrary's runner shape).
-		if (options.runnerHosted()) {
+		// A browser page running the module it compiled answers the same imports.
+		if (options.runnerFetchAndZone()) {
 			loaded = HostFetchLibrary.processForRunner(loaded);
 		}
 		// Both rontolisp:fetch AND rontolisp:http-handler on the --component path are ONE
@@ -986,7 +1017,7 @@ final class CompileFrontend {
 		// codec's surface names, and the prelude then supplies what the zone reader is
 		// written over.
 		List<LispVal> zoned = LocalTimeLibrary.process(UrlLibrary.process(ObjcNativeLibrary.process(macos, objcHost)),
-				spliceBackend, noWasi, options.runnerHosted());
+				spliceBackend, noWasi, options.runnerFetchAndZone());
 		List<LispVal> program = UnreadCharLibrary.process(
 				WitLibrary.process(UsocketLibrary
 					.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(zoned, features), input.linked()))),

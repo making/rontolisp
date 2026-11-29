@@ -6590,9 +6590,10 @@ all wait is refused by name with the status 1, never gone on from.**
 
 **Invariant: the browser's interpreter starts no Java thread. A whole program that can
 start one is handed by `PlaygroundRepl.run` to its `OneStack` -- the page compiles it as
-`rontolisp Main.java -o main.wasm` does and runs the module in the engine the image itself
-runs on, where its threads take turns ("Resumable bodies" below) -- and a buffer of the
-Java session refuses `start()` in words.**
+`rontolisp Main.java -o main.wasm` does, but for a fetch and the local zone, which it asks of
+the `--native` runner's imports, and runs the module in the engine the image itself runs on,
+where its threads take turns ("Resumable bodies" below) -- and a buffer of the Java session
+refuses `start()` in words.**
 
 - **The cause.** Web Image has one thread and no stack to switch to: a body runs to its end
   inside `make-thread` (`Target_AsyncRuntime.spawnThread`, [threads.md](threads.md)), so a
@@ -6608,7 +6609,28 @@ Java session refuses `start()` in words.**
   a session only DECLARES a `main`.
 - **The module's host** is `BrowserModule`, in the image's JavaScript so that every host of
   the image has it, refusing an import it has not by name before anything runs; standard
-  error is on the page (`PlaygroundRepl.page()`).
+  error is on the page (`PlaygroundRepl.page()`). No file, link or preopened directory
+  (`path_open`/`path_readlink` ENOENT, `fd_prestat_get` EBADF: `wasmtime run` with no
+  `--dir`), so `ZoneId.systemDefault()`'s look at `/etc/localtime` answers nothing where it
+  was refused by name.
+- **The page's shape** (2026-11-30, k22): `CompileFrontend.Options.pageHosted`, read through
+  `runnerFetchAndZone()`: `HostFetchLibrary.processForRunner` and `LocalTimeLibrary`'s runner
+  arm, nothing else of `runnerHosted()`; the backend's `runnerFetch`. The compile buttons keep
+  the CLI's `-o x.wasm` (byte-identical, a fetch refused). The transport: `.kb/fetch-http.md`,
+  "Browser playground". Measured first, the `.wasm` against the `--native` module of the doc's
+  programs: the counter (113,459 B) and the pool (375,984 B) byte-identical; the client, a
+  `send` alone and two threads sending refused as `.wasm`, the three `rlhttp` fetch imports
+  native (734,213 B for the client); a thread asking the zone 311,138 B -> 258,236 B with
+  `rltime.local_offset` (the guest reader out); the echo example 333,530 B -> 358,037 B with 18
+  `rltcp` imports; a server and its client 9 `rlhttp` server imports beside the fetch's. Not
+  the whole runner shape: a page has no socket and cannot listen, and `BrowserModule` refuses
+  by name before anything runs, so a program whose socket Preview 1 lets it catch (its
+  `SocketException` at the first socket) would be refused whole; the `rontolisp-native`
+  feature stays a native executable's.
+- **An exit** throws out of `proc_exit`, and wasm exception handling's `catch_all` catches a
+  JavaScript exception: the entry's landing ended in `unreachable`, which a threaded program's
+  `System.exit` or uncaught exception added to the cell. Once exited, every import throws again
+  and the trap is the exit; a cleanup the throw passes through writes nothing.
 - **Weighed and not taken**: the interpreter lowering as the wasm backends do -- its
   `async-defun` is a virtual thread a body, so on one thread an `await` of a future nothing
   settled cannot return to the scheduler without a second, resumable evaluator or a
@@ -6620,15 +6642,23 @@ Java session refuses `start()` in words.**
   the output in node, 3.4 to 6.1 s in Chrome, nearly all the compile, against 0.25 s for an
   interpreted hello; a program that starts no thread pays one walk of its forms; the image
   +0.6 to 1.2%.
-- **What does not run there**, and says why: a program that starts threads and sends an HTTP
-  request (no transport in a Preview 1 module: the compile's refusal, under a line saying why
-  the program was compiled; the doc's client example is one, `sendAsync` reaching a pool:
-  `.todo/k22`), a server (the interpreter's `IOException`).
+- **Measured** (2026-11-30, k22): the client example's cell prints `200 application/json` and
+  `404` in Chrome in 9.5 to 10.9 s from its first Run (the runtime's start in it), en and ja;
+  the image's JavaScript 103,572 -> 108,667 B, its wasm within the spread of three builds
+  (56,905,987 to 57,147,801 B, +5 compilation units). Every Java cell of `doc/en` and `doc/ja`
+  in node: the client cell (node has no XHR: `fetch: XMLHttpRequest is not defined`) and the
+  echo cell (no `unreachable` after its report) differ, no other.
+- **What does not run there**, and says why: a server (the interpreter's `IOException`, or
+  compiled Preview 1's), sockets (Preview 1's `SocketException`).
 - **Pinned by** `PlaygroundReplTest#theJavaPickKeepsItsDeclarationsAcrossBuffersAndRunsAProgram`
   (the hand-off, the session's refusal, the other picks' threads; a JVM cannot run the
-  image's route) and `web/playground-check.js` (the image from node: the pool example, a sleep
-  and a join with standard input, an uncaught exception, the refusals, a compiled macro;
-  `pages.yaml` runs it before publishing, `./mvnw test` does not).
+  image's route), `NativeFetchTest` (the page's module: the runner's fetch and zone imports, a
+  program that never fetches and a listener as the `.wasm`) and `web/playground-check.js`
+  (the image from node: the pool example, a sleep and a join with standard input, an uncaught
+  exception, an exit in a `finally`, the client example through a stand-in synchronous request
+  -- its output, its fields, no user-agent, `arraybuffer` --, the zone under `TZ=Asia/Tokyo`,
+  the refusals, a compiled macro; `pages.yaml` runs it before publishing, `./mvnw test` does
+  not).
 
 ## java.util.concurrent (2026-11-17, j83)
 

@@ -838,8 +838,9 @@ has:
 | Native executable | `--native` | the executable's own client |
 
 A plain Preview 1 module has no transport: the compile refuses the program, naming the
-flags that give it one. `java.net` is part of `java.base`; a compact source file imports
-the client with `import module java.net.http;`.
+flags that give it one. **Run** on these pages and the playground send the requests
+through the browser ([Deviations](deviations.md#the-http-client)). `java.net` is part of
+`java.base`; a compact source file imports the client with `import module java.net.http;`.
 
 ```java
 import module java.net.http;

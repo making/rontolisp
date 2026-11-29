@@ -176,7 +176,7 @@ public final class RontoPlayground {
 	 */
 	static String compileJvm(String source, String className) {
 		try {
-			List<LispVal> program = frontend(source, Features.JVM, false);
+			List<LispVal> program = frontend(source, Features.JVM, false, false);
 			String name = (className == null || className.isBlank()) ? "Main" : className;
 			JvmLispCompiler compiler = new JvmLispCompiler(name);
 			byte[] bytes = compiler.compile(program);
@@ -204,7 +204,7 @@ public final class RontoPlayground {
 		try {
 			// The playground emits a Preview 1 core module (no --component), so a world
 			// is checked against the wasm-GC backend's rules.
-			return Base64.getEncoder().encodeToString(wasmModule(source));
+			return Base64.getEncoder().encodeToString(wasmModule(source, false));
 		}
 		catch (RuntimeException ex) {
 			return ERROR_PREFIX + ex.getMessage();
@@ -215,7 +215,9 @@ public final class RontoPlayground {
 	// the compile path's one pass pipeline (cli/CompileFrontend.expand, through
 	// PlaygroundFrontend), reading a WIT world from the uploaded files. It has no
 	// LoadInliner: the browser resolves (load ...) at run time, against the same files.
-	private static List<LispVal> frontend(String source, Features features, boolean wasm) {
+	// pageHosted: the page runs the module itself (BrowserModule) and answers the
+	// runner's imports of a fetch and of the local time zone.
+	private static List<LispVal> frontend(String source, Features features, boolean wasm, boolean pageHosted) {
 		// The strict (error-mode) read is deliberate here, not a leftover: a #. is a read
 		// error on this page. A Scheme source is read with the uploaded files its include
 		// / define-library name, a Starlark one with the modules its load statements
@@ -232,15 +234,18 @@ public final class RontoPlayground {
 					+ " -- the objc:, appkit:, metal: and scene: packages are not available in the browser "
 					+ "playground");
 		}
-		return PlaygroundFrontend.expand(read, features, wasm, uploads);
+		return PlaygroundFrontend.expand(read, features, wasm, pageHosted, uploads);
 	}
 
-	// A Preview 1 module of the program, as `rontolisp program -o program.wasm` writes it.
-	private static byte[] wasmModule(String source) {
+	// A Preview 1 module of the program: as `rontolisp program -o program.wasm` writes
+	// it, or, for the page to run, with a fetch and the local time zone asked of the
+	// runner's imports, which BrowserModule answers.
+	private static byte[] wasmModule(String source, boolean pageHosted) {
 		return WasmLispCompiler.builder()
+			.runnerFetch(pageHosted)
 			.runtimeFeatures(Features.WASM.names())
 			.build()
-			.compile(frontend(source, Features.WASM, true));
+			.compile(frontend(source, Features.WASM, true, pageHosted));
 	}
 
 	// A Java program that starts threads: the interpreter cannot suspend a thread on the
@@ -250,7 +255,7 @@ public final class RontoPlayground {
 	private static String runCompiled(String source, String stdin) {
 		byte[] module;
 		try {
-			module = wasmModule(source);
+			module = wasmModule(source, true);
 		}
 		catch (RuntimeException ex) {
 			throw new IllegalStateException("A program that starts threads runs in the browser compiled to a "

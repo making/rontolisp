@@ -181,7 +181,8 @@ node web/playground-check.js        # the image in web/dist
 
 Runs the image's exports from node, the way a page's worker does, and compares
 what they answer: a Java program on the interpreter, one that starts threads on
-the compiled route, the compile buttons. The JVM test suite cannot reach the
+the compiled route (its HTTP requests through a stand-in for the browser's
+synchronous request, which node lacks), the compile buttons. The JVM test suite cannot reach the
 image, so this is its check; the Pages workflow runs it before publishing.
 
 ## Run

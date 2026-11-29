@@ -845,10 +845,10 @@ thread a turn. Four kinds of program show it.
 and the playground run a program on the interpreter, which in a browser has one stack and
 cannot leave a thread waiting on it. A whole program that can start a thread is therefore
 compiled in the page to a Preview 1 `.wasm` and run by the browser: its threads take turns
-as above, and it has what a Preview 1 module has. One that also sends an HTTP request is
-refused with that reason, where a program that starts no thread sends it. A buffer at the
-playground's REPL stays on the interpreter and starts no thread: `start()` is refused there
-with a message, and the playground's **Run source** runs the program whole.
+as above, and it has what a Preview 1 module has; its HTTP requests
+([The HTTP client](#the-http-client)) and its local time zone are the browser's. A buffer at
+the playground's REPL stays on the interpreter and starts no thread: `start()` is refused
+there with a message, and the playground's **Run source** runs the program whole.
 
 **What is shared without a monitor or `volatile` is the host's.** On the interpreter and
 the JVM a field two threads read and write with neither may be read stale, as the language
@@ -941,6 +941,14 @@ waiting for a reply leaves the others their turns, as one waiting in `sleep` doe
 `--native` executable it lets the threads that can go on take a turn first, and then no
 other thread goes on until the reply is in -- a thread asleep included, and a request of
 the program's own server: a `main` asking its own server waits for ever there.
+
+**In a browser a request is the browser's.** **Run** on these pages and the playground send
+it as the page would: a site answers only what it lets the page ask (CORS), and the browser
+follows every redirect whatever `followRedirects` says, undoes a `Content-Encoding` it knows
+(gzip and the like) and sends a `User-Agent` of its own. A failure, a refused connection
+included, is an `IOException` with the browser's words, and so is a request with a time
+limit. A program that starts threads sends a request when it is made and waits there until
+the whole reply is in: no other thread goes on meanwhile.
 
 **Cookies** are the client's own: one given a cookie handler asks it before each request
 it sends, a redirect's too, and hands it each reply, as a JDK's does. The store of a

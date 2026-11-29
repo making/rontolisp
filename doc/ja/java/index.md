@@ -833,8 +833,10 @@ void main() {
 | ネイティブ実行ファイル | `--native` | 実行ファイル自身のクライアント |
 
 素の Preview 1 モジュールにはトランスポートがありません。コンパイルはそのプログラムを拒否し、
-トランスポートを与えるフラグを示します。`java.net` は `java.base` に含まれます。コンパクト
-ソースファイルでは、`import module java.net.http;` でクライアントをインポートします。
+トランスポートを与えるフラグを示します。このサイトの **Run** とプレイグラウンドでは、
+リクエストをブラウザが送ります（[言語との差異](deviations.md#the-http-client)）。`java.net` は
+`java.base` に含まれます。コンパクトソースファイルでは、`import module java.net.http;` で
+クライアントをインポートします。
 
 ```java
 import module java.net.http;

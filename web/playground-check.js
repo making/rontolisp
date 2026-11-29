@@ -40,6 +40,53 @@ const PLACED = `void main() throws Exception {
 
 const NEVER_ENDS = (answer) => answer.startsWith("ERROR:") && answer.includes("this wait would never end");
 
+// The client example of doc/*/java/index.md: sendAsync reaches a pool, so it runs compiled.
+const CLIENT = `import module java.net.http;
+
+void main() throws IOException, InterruptedException {
+    HttpClient client = HttpClient.newHttpClient();
+    HttpRequest request = HttpRequest.newBuilder(URI.create("https://httpbin.ik.am/get"))
+        .header("Accept", "application/json")
+        .build();
+    HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+    IO.println(response.statusCode() + " " + response.headers().firstValue("content-type").orElse("none"));
+    HttpRequest missing = HttpRequest.newBuilder(URI.create("https://httpbin.ik.am/status/404")).build();
+    IO.println(client.sendAsync(missing, HttpResponse.BodyHandlers.discarding())
+        .thenApply(HttpResponse::statusCode)
+        .join());
+}
+`;
+
+// node has no XMLHttpRequest: a synchronous one answering the two addresses of CLIENT
+// stands in for a worker's, its fields in no order and of either case, and keeps what
+// it was asked.
+const SENT = [];
+const REPLIES = {
+	"https://httpbin.ik.am/get": [200, { "Date": "Sun, 29 Nov 2026 00:00:00 GMT", "Content-Type": "application/json",
+		"access-control-allow-origin": "*" }, "{\"url\": \"https://httpbin.ik.am/get\"}\n"],
+	"https://httpbin.ik.am/status/404": [404, { "access-control-allow-origin": "*" }, ""],
+};
+globalThis.XMLHttpRequest = class {
+	open(method, url, asynchronous) { this.request = { method, url, asynchronous, fields: [] }; }
+	set responseType(type) { this.request.responseType = type; }
+	overrideMimeType(type) { this.request.mime = type; }
+	setRequestHeader(name, value) { this.request.fields.push([name.toLowerCase(), value]); }
+	send(body) {
+		SENT.push(this.request);
+		const reply = REPLIES[this.request.url];
+		if (this.request.asynchronous !== false || !reply) throw new Error("NetworkError: " + this.request.url);
+		[this.status, this.fields] = reply;
+		this.response = new TextEncoder().encode(reply[2]).buffer;
+	}
+	getResponseHeader(name) {
+		const found = Object.keys(this.fields).find((field) => field.toLowerCase() === name.toLowerCase());
+		return found === undefined ? null : this.fields[found];
+	}
+	getAllResponseHeaders() {
+		return Object.entries(this.fields).map(([name, value]) => name + ": " + value + "\r\n").join("");
+	}
+};
+
 // [what is checked, language, export, arguments, what it answers (a string or a test)]
 const CHECKS = [
 	["a Java program runs on the interpreter", "java", "rontoRunProgram",
@@ -61,6 +108,35 @@ const CHECKS = [
 	["what a Java program leaves uncaught is shown, not sent to the console", "java", "rontoRunProgram",
 		["void main() { throw new IllegalStateException(\"no\"); }", ""],
 		(answer) => answer.includes("Exception in thread \"main\" java.lang.IllegalStateException: no")],
+	["a program that starts threads ends where it exits: no finally runs, no trap follows", "java", "rontoRunProgram",
+		[`void main() throws InterruptedException {
+    Thread worker = new Thread(() -> IO.println("worked"));
+    worker.start();
+    worker.join();
+    try {
+        System.exit(3);
+    }
+    finally {
+        IO.println("not after the exit");
+    }
+}
+`, ""], "worked\n"],
+	["and sends its requests through the page: the client example prints what it prints on the CLI", "java",
+		"rontoRunProgram", [CLIENT, ""], (answer) => {
+			const sent = SENT.splice(0);
+			return answer === "200 application/json\n404\n" && sent.length === 2
+				&& sent.every((r) => r.method === "GET" && r.asynchronous === false && r.responseType === "arraybuffer"
+					&& !r.fields.some(([name]) => name === "user-agent"))
+				&& sent[0].fields.some(([name, value]) => name === "accept" && value === "application/json");
+		}],
+	["and it asks the page for the local time zone, as the interpreter does", "java", "rontoRunProgram",
+		[`void main() throws InterruptedException {
+    Thread zone = new Thread(() -> IO.println(ZoneId.systemDefault() + " "
+        + LocalDateTime.ofInstant(Instant.ofEpochSecond(0), ZoneId.systemDefault())));
+    zone.start();
+    zone.join();
+}
+`, ""], "+09:00 1970-01-01T09:00\n"],
 	["a buffer of the Java session starts no thread, and says so", "java", "rontoEval",
 		["new Thread(() -> IO.println(\"task\")).start()"],
 		(answer) => answer.includes("a thread is started only by a whole program in the browser")],
@@ -120,8 +196,9 @@ function printed(base64) {
 }
 
 if (process.argv[3] !== "--child") {
+	// the zone the page's Date answers, with no summer time
 	const child = spawnSync(process.execPath, ["--stack-size=4000", __filename, dist, "--child"],
-		{ stdio: "inherit", timeout: LIMIT_MILLIS });
+		{ stdio: "inherit", timeout: LIMIT_MILLIS, env: { ...process.env, TZ: "Asia/Tokyo" } });
 	if (child.error) {
 		console.error("FAILED: the checks did not end in " + LIMIT_MILLIS + " ms (" + child.error.message + ")");
 		process.exit(1);

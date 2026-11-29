@@ -7,11 +7,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.eval.HostFetchLibrary;
+import am.ik.rontolisp.eval.LocalTimeLibrary;
 import am.ik.wasm.WasmImports;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * a native output carries fetches over the runner's {@code rlhttp} imports
  * ({@code HostFetchLibrary}'s runner shape), a program that never fetches carries the
  * module it always did, and the output starts with the runner its imports need. What the
- * fetch then DOES is the cross-backend corpus's ({@code FetchSpecE2eTest}).
+ * fetch then DOES is the cross-backend corpus's ({@code FetchSpecE2eTest}). A browser
+ * page running the module it compiled answers the runner's fetch and local time zone and
+ * nothing else of it, which the image's check runs ({@code web/playground-check.js}).
  */
 class NativeFetchTest {
 
@@ -35,12 +39,20 @@ class NativeFetchTest {
 
 	/** The module the command line builds for a {@code .wasm} or a native output. */
 	private static byte[] module(String source, @Nullable String nativePlatform) {
-		CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
-			.source(source)
-			.options(CompileFrontend.Options.builder().wasm(true).nativePlatform(nativePlatform).build())
-			.build());
+		return compiled(source, CompileFrontend.Options.builder().nativePlatform(nativePlatform));
+	}
+
+	/** The module a browser page builds to run it itself. */
+	private static byte[] pageModule(String source) {
+		return compiled(source, CompileFrontend.Options.builder().pageHosted(true));
+	}
+
+	private static byte[] compiled(String source, CompileFrontend.Options.Builder target) {
+		CompileFrontend.Options options = target.wasm(true).build();
+		CompileFrontend.Result frontend = CompileFrontend
+			.run(CompileFrontend.Request.builder().source(source).options(options).build());
 		return WasmLispCompiler.builder()
-			.runnerFetch(nativePlatform != null)
+			.runnerFetch(options.runnerFetchAndZone())
 			.runtimeFeatures(frontend.features().names())
 			.build()
 			.compile(frontend.program());
@@ -59,6 +71,11 @@ class NativeFetchTest {
 		for (String platform : NativeTarget.PLATFORMS) {
 			assertThat(module(source, platform)).as("the %s module", platform).isEqualTo(wasm);
 		}
+		assertThat(pageModule(source)).as("the page's module").isEqualTo(wasm);
+		// A page has no sockets: its module keeps Preview 1's, where a native
+		// executable's asks the runner (NativeTcpTest).
+		String listens = "(print (rontolisp:tcp-local-port (rontolisp:tcp-listen 0)))";
+		assertThat(pageModule(listens)).isEqualTo(module(listens, null));
 	}
 
 	@Test
@@ -84,6 +101,17 @@ class NativeFetchTest {
 		assertThat(WasmImports.functionFields(suspending, FetchResponseShape.RUNNER_IMPORT_MODULE)).containsExactly(
 				FetchResponseShape.RUNNER_START_FIELD, FetchResponseShape.RUNNER_HEAD_FIELD,
 				HostFetchLibrary.BODY_IMPORT_FIELD);
+		// A page running the module answers the same imports, and the local zone's, which
+		// a program asking it asks of the runner on both.
+		String zoned = "(print (list (get-decoded-time)"
+				+ " (getf (rontolisp:await (rontolisp:fetch \"http://127.0.0.1:1/\")) :status)))";
+		for (byte[] asking : List.of(module(zoned, "linux-x86_64"), pageModule(zoned))) {
+			assertThat(WasmImports.functionFields(asking, FetchResponseShape.RUNNER_IMPORT_MODULE)).containsExactly(
+					FetchResponseShape.RUNNER_START_FIELD, FetchResponseShape.RUNNER_HEAD_FIELD,
+					HostFetchLibrary.BODY_IMPORT_FIELD);
+			assertThat(WasmImports.functionFields(asking, LocalTimeLibrary.RUNNER_IMPORT_MODULE))
+				.containsExactly(LocalTimeLibrary.RUNNER_IMPORT_FIELD);
+		}
 	}
 
 	@Test

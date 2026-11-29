@@ -24,13 +24,17 @@ public final class PlaygroundFrontend {
 	 * @param forms the top-level forms the page's language read
 	 * @param features the feature set they were read with
 	 * @param wasm whether the target is a {@code .wasm} output (a Preview 1 module)
+	 * @param pageHosted whether the page runs the module itself, answering the runner's
+	 * imports of a fetch and of the local time zone ({@code BrowserModule}); a module the
+	 * page hands out is the command line's {@code -o program.wasm}
 	 * @param loader the page's uploaded files
 	 * @return the expanded, spliced and pruned program
 	 */
-	public static List<LispVal> expand(List<LispVal> forms, Features features, boolean wasm, SourceLoader loader) {
+	public static List<LispVal> expand(List<LispVal> forms, Features features, boolean wasm, boolean pageHosted,
+			SourceLoader loader) {
 		return CompileFrontend
 			.expand(new CompileFrontend.Loaded(forms, features),
-					CompileFrontend.Options.builder().wasm(wasm).loader(loader).build())
+					CompileFrontend.Options.builder().wasm(wasm).pageHosted(pageHosted).loader(loader).build())
 			.program();
 	}
 

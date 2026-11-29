@@ -5,6 +5,8 @@ import java.util.Base64;
 import org.graalvm.webimage.api.JS;
 import org.graalvm.webimage.api.JSString;
 
+import am.ik.rontolisp.compiler.FetchResponseShape;
+
 /**
  * Runs a compiled Preview 1 module in the engine the page itself runs on: how the
  * playground runs a Java program that starts threads, whose threads take turns on the
@@ -15,9 +17,25 @@ import org.graalvm.webimage.api.JSString;
  * <p>
  * The imports are {@code wasi_snapshot_preview1}'s, over what a page has: standard output
  * and error are collected in the order they were written, standard input is the text
- * handed over, there is no file, and a sleep ({@code poll_oneoff} of a clock) blocks the
+ * handed over, there is no file, link or preopened directory (what {@code wasmtime run}
+ * answers with no {@code --dir}), and a sleep ({@code poll_oneoff} of a clock) blocks the
  * calling thread -- by {@code Atomics.wait} where the page may, by watching the clock
- * otherwise. A module importing anything else is refused by the import's name.
+ * otherwise. Beside them come two kinds of the {@code --native} runner's, which a module
+ * compiled for the page asks for ({@code CompileFrontend.Options.runnerFetchAndZone}): a
+ * fetch ({@code rlhttp}), sent by a synchronous {@code XMLHttpRequest} when the module
+ * makes it -- so requests do not overlap, the browser's own user-agent goes in place of
+ * the default one, a time limit is refused in the words of the page's interpreter, and
+ * the reply's octets are read as they came where the image runs in a worker -- and the
+ * local time zone ({@code rltime}), the browser's, in the encoding {@code BrowserTimeZone}
+ * answers the interpreter with. A module importing anything else is refused by the
+ * import's name.
+ *
+ * <p>
+ * {@code proc_exit} ends a run by throwing, and the module catches what an import throws
+ * -- the landing of its entry does, and an {@code unwind-protect} on the way runs its
+ * cleanup -- so from then on every import throws again, and the trap the landing ends
+ * in is the exit: nothing the cleanups do reaches the page, as nothing of them runs
+ * where the host ends the instance at the call.
  */
 final class BrowserModule {
 
@@ -37,7 +55,9 @@ final class BrowserModule {
 	 * why
 	 */
 	static Run run(byte[] module, String stdin) {
-		String answer = run(JSString.of(Base64.getEncoder().encodeToString(module)), JSString.of(stdin)).asString();
+		String answer = run(JSString.of(Base64.getEncoder().encodeToString(module)), JSString.of(stdin),
+				JSString.of(FetchResponseShape.defaultUserAgent()))
+			.asString();
 		int end = answer.indexOf('\n');
 		String head = answer.substring(0, end);
 		String output = answer.substring(end + 1);
@@ -50,8 +70,9 @@ final class BrowserModule {
 		return new Run(output, Integer.parseInt(head.substring("exit ".length())), "");
 	}
 
-	// Answers "exit N", "trap TEXT" or "refused TEXT", a newline, then the output.
-	@JS(args = { "module", "stdin" },
+	// Answers "exit N", "trap TEXT" or "refused TEXT", a newline, then the output. agent:
+	// the user-agent the module sends where the program set none.
+	@JS(args = { "module", "stdin", "agent" },
 			value = """
 					var chunks = [];
 					var size = 0;
@@ -68,8 +89,9 @@ final class BrowserModule {
 					  var input = new TextEncoder().encode(stdin);
 					  var read = 0;
 					  var memory = null;
+					  var instance = null;
 					  var view = function () { return new DataView(memory.buffer); };
-					  var exit = { status: 0 };
+					  var exit = { status: 0, done: false };
 					  var sleep = function (millis) {
 					    if (millis <= 0) { return; }
 					    try {
@@ -139,30 +161,131 @@ final class BrowserModule {
 					    args_sizes_get: sizes,
 					    args_get: function () { return 0; },
 					    path_open: function () { return 44; },
+					    path_readlink: function () { return 44; },
+					    // no directory is preopened, as under wasmtime run with no --dir
+					    fd_prestat_get: function () { return 8; },
+					    fd_prestat_dir_name: function () { return 8; },
 					    fd_close: function () { return 0; },
 					    fd_readdir: function () { return 52; },
-					    proc_exit: function (status) { exit.status = status; throw exit; }
+					    proc_exit: function (status) { exit.status = status; exit.done = true; throw exit; }
+					  };
+					  // One octet a character, each below 256, and back.
+					  var octets = function (chars) {
+					    var out = new Uint8Array(chars.length);
+					    for (var i = 0; i < chars.length; i++) { out[i] = chars.charCodeAt(i) & 0xff; }
+					    return out;
+					  };
+					  // The request the module made (FetchResponseShape's request record), sent at
+					  // once; the reply is the handle the module holds, its head the JSON the
+					  // runner answers, the fields lowercased and in order of name.
+					  var send = function (request) {
+					    if (request['connect-timeout'] !== undefined || request['first-byte-timeout'] !== undefined) {
+					      throw new Error(':connect-timeout and :first-byte-timeout are not supported in the browser playground');
+					    }
+					    var xhr = new XMLHttpRequest();
+					    xhr.open(request.method, request.url, false);
+					    // The reply's octets: a worker reads a synchronous request's as they
+					    // came; a page's own thread may not, and reads them as characters of no
+					    // charset, which a byte order mark at the start of the body still
+					    // decodes.
+					    var whole = true;
+					    try {
+					      xhr.responseType = 'arraybuffer';
+					    } catch (e) {
+					      whole = false;
+					      xhr.overrideMimeType('text/plain; charset=x-user-defined');
+					    }
+					    var fields = request.headers || [];
+					    for (var i = 0; i < fields.length; i++) {
+					      // the browser owns the field: the module's default stays out
+					      if (String(fields[i][0]).toLowerCase() === 'user-agent' && fields[i][1] === agent) { continue; }
+					      try { xhr.setRequestHeader(fields[i][0], fields[i][1]); } catch (e) { }
+					    }
+					    xhr.send(request.body !== undefined ? request.body
+					      : request.octets !== undefined ? octets(request.octets) : null);
+					    // The browser decodes a content coding it knows: the octets are the decoded
+					    // ones, so the head drops the field naming the coding and the length.
+					    var coding = xhr.getResponseHeader('content-encoding');
+					    var decoded = coding !== null && coding.split(',').every(function (c) {
+					      return /^\\s*(x-gzip|gzip|deflate|br)\\s*$/i.test(c);
+					    });
+					    var pairs = [];
+					    xhr.getAllResponseHeaders().split('\\r\\n').forEach(function (line) {
+					      var colon = line.indexOf(':');
+					      var name = line.substring(0, colon).trim().toLowerCase();
+					      if (colon > 0 && !(decoded && (name === 'content-encoding' || name === 'content-length'))) {
+					        pairs.push([name, line.substring(colon + 1).trim()]);
+					      }
+					    });
+					    pairs.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+					    var body = whole ? new Uint8Array(xhr.response || new ArrayBuffer(0)) : octets(xhr.responseText);
+					    return { head: JSON.stringify({ status: xhr.status, headers: pairs }), body: body, at: 0 };
+					  };
+					  var rlhttp = {
+					    start: function (at, length) {
+					      try {
+					        return send(JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, at, length))));
+					      } catch (e) {
+					        var failure = String(e && e.message ? e.message : e).split('\\n')[0];
+					        return { head: JSON.stringify({ error: failure }), body: new Uint8Array(0), at: 0 };
+					      }
+					    },
+					    // a :string result: written where the module's allocator says
+					    head: function (reply) {
+					      var head = new TextEncoder().encode(reply.head);
+					      var at = instance.exports.__ronto_alloc(head.length);
+					      new Uint8Array(memory.buffer, at, head.length).set(head);
+					      return [at, head.length];
+					    },
+					    readResponseBody: function (reply, at, cap) {
+					      var n = Math.min(cap, reply.body.length - reply.at);
+					      new Uint8Array(memory.buffer, at, n).set(reply.body.subarray(reply.at, reply.at + n));
+					      reply.at += n;
+					      return n;
+					    }
+					  };
+					  var rltime = {
+					    local_offset: function (seconds) {
+					      var d = new Date(Number(seconds) * 1000);
+					      var east = -d.getTimezoneOffset();
+					      var year = d.getFullYear();
+					      var standard = Math.min(-new Date(year, 0, 1).getTimezoneOffset(),
+					                              -new Date(year, 6, 1).getTimezoneOffset());
+					      return BigInt(east * 120 + (east > standard ? 1 : 0));
+					    }
+					  };
+					  var hosts = { wasi_snapshot_preview1: wasi, rlhttp: rlhttp, rltime: rltime };
+					  // once the program exited, an import ends the run again
+					  var ended = function (f) {
+					    return function () {
+					      if (exit.done) { throw exit; }
+					      return f.apply(null, arguments);
+					    };
 					  };
 					  var compiled = new WebAssembly.Module(bytes);
 					  var needed = WebAssembly.Module.imports(compiled);
+					  var imports = {};
 					  for (var i = 0; i < needed.length; i++) {
-					    if (needed[i].module !== 'wasi_snapshot_preview1' || !(needed[i].name in wasi)) {
+					    var host = hosts[needed[i].module];
+					    if (host === undefined || !Object.prototype.hasOwnProperty.call(host, needed[i].name)) {
 					      return 'refused the program needs ' + needed[i].module + ' ' + needed[i].name
 					        + ', which a page does not have\\n';
 					    }
+					    imports[needed[i].module] = imports[needed[i].module] || {};
+					    imports[needed[i].module][needed[i].name] = ended(host[needed[i].name]);
 					  }
-					  var instance = new WebAssembly.Instance(compiled, { wasi_snapshot_preview1: wasi });
+					  instance = new WebAssembly.Instance(compiled, imports);
 					  memory = instance.exports.memory;
 					  try {
 					    instance.exports._start();
 					  } catch (e) {
-					    if (e !== exit) { return 'trap ' + String(e && e.message ? e.message : e).split('\\n')[0] + '\\n' + output(); }
+					    if (e !== exit && !exit.done) { return 'trap ' + String(e && e.message ? e.message : e).split('\\n')[0] + '\\n' + output(); }
 					  }
 					  return 'exit ' + exit.status + '\\n' + output();
 					} catch (e) {
 					  return 'refused ' + String(e && e.message ? e.message : e).split('\\n')[0] + '\\n';
 					}
 					""")
-	private static native JSString run(JSString module, JSString stdin);
+	private static native JSString run(JSString module, JSString stdin, JSString agent);
 
 }

@@ -93,6 +93,9 @@ clamps the argument to +-8.64e12 s (a JS `Date`'s range) so every host can answe
   unset -> `/etc/localtime`, nothing readable -> UTC; read once per run. `--native` = a
   `rontolisp:wasm-import` of the runner's `rltime.local_offset` (`(i64) -> i64`, the host C
   library's `localtime_r`; `rontolisp-native/runner/src/localtime.rs`). `--no-wasi` = UTC.
+  A module the playground runs takes the `--native` arm (`CompileFrontend.Options.pageHosted`),
+  answered by `web/BrowserModule` in `BrowserTimeZone`'s encoding, so both routes of the page
+  answer one zone (`web/playground-check.js`, under `TZ=Asia/Tokyo`).
 - **Why the runner and not the guest reader under `--native`**: the stub preopens `/`, but
   `/etc/localtime` is an ABSOLUTE symlink on macOS (`/var/db/timezone/...`, and
   `/usr/share/zoneinfo` itself is one) and on Debian/Ubuntu; cap-std refuses to follow it and

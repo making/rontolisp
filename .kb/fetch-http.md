@@ -88,6 +88,10 @@ rlhttp.head(reply) -> head-json               ; blocks until the head (or its "e
 rlhttp.readResponseBody(reply, ptr, cap) -> i32  ; 0 = end, -1 = failed mid-body
 ```
 
+**A second host answers the same three**: a browser page running a module it compiled
+(`web/BrowserModule`, "Browser playground" below). Changing this ABI changes that JavaScript too;
+`web/playground-check.js` runs it (`./mvnw test` does not).
+
 - **The request is in flight when `fetch` returns, and the future settles at its first await** (the
   JDK backends' timing). The future is a DEFERRED `TYPE_P1_FUTURE` (`rontolisp::%future-deferred`,
   kind 3): a thunk `_p1_future_await` calls on every await, which keeps the parsed plist (`eq` on a
@@ -370,6 +374,27 @@ Isolation alone is not consent: the service worker's scope covers every page und
 result. The docs' Run cells (`doc/assets/docs.js`) use the worker without the query (XHR path). A
 host that sets the flag carries its own broker copy (`brokerFetch`; `broker` in
 `lispresen/src/player.lisp`): a rendered deck is one self-contained file.
+
+**The compiled route** (a Java program that starts threads, `.kb/java-frontend.md`, "In the
+browser") is a module compiled with `CompileFrontend.Options.pageHosted`: Preview 1 plus the
+runner's fetch ("--native" above) and local zone, which `BrowserModule` answers in the image's
+JavaScript.
+- **A synchronous `XMLHttpRequest` in `start`**: the request is done when `fetch` returns (one
+  never awaited is still sent), so requests do not overlap. Not the broker: it delivers the body
+  as text (`resp.text()`), and a thread waiting for a reply holds the others anyway (`.todo/k18`).
+- **The octets**: `responseType = 'arraybuffer'`, which a worker allows on a synchronous request and
+  a page's own thread refuses; there the fallback is `x-user-defined` characters. **Trap**: that
+  decode still sniffs a byte order mark, so a body opening `FF FE` came back as one octet in Chrome
+  (2026-11-30, `FF FE 41 00 80`).
+- **The head**: fields lowercased and sorted in JavaScript (the module's `%host-fetch-alist` keeps
+  the order it gets); a decoded content coding drops `content-encoding` and `content-length`, as
+  `BrowserHttp.request` does.
+- **The default user-agent stays out** (its value is passed in from
+  `FetchResponseShape.defaultUserAgent()`): Chrome refuses the field and Firefox would make it a
+  preflight. A timeout is the error arm in the words of `Target_HttpSupport`.
+- Measured in Chrome (2026-11-30, a local origin): octets and a gzip body exact, a POST's body and
+  field sent, a redirect followed whatever `followRedirects` says, a refused connection an
+  `IOException` with the browser's words (on the interpreter route too).
 
 Fetch tests: the corpus above; interpreter/JVM local `HttpServer` cases (awaited twice, two in flight
 out of order); `WasmLispCompilerIntegrationTest.promiseOpsWorkInPreview1Mode`; component error-path
