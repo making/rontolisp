@@ -218,6 +218,21 @@
 ;; program's immutable string.
 (defun rontolisp::%java-lisp-string (s) (if (null s) nil (%normalize-string s)))
 
+;; A cell of a Lisp list Common Lisp hands the program: a cons no box is, a box's cdr
+;; being its tag.
+(defun rontolisp::%java-cell-p (x) (and (consp x) (not (keywordp (cdr x)))))
+
+;; A vector Common Lisp hands where the program takes a list: one that is no string.
+(defun rontolisp::%java-vector-p (x) (and (vectorp x) (not (stringp x))))
+
+;; The keys a hash table holds, as a vector: what a walk of its entries goes over.
+(defun rontolisp::%java-table-keys (table)
+  (let ((keys nil))
+    (maphash (lambda (key value)
+               (declare (ignore value))
+               (push key keys)) table)
+    (coerce (nreverse keys) 'simple-vector)))
+
 ;; A session shows a string and a char as their literals.
 (defun rontolisp::%java-echo-string (s)
   (if (null s)

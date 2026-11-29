@@ -121,6 +121,19 @@ interface JavaEmitter {
 		LispVal library(String className, String name, List<LispVal> arguments);
 
 		/**
+		 * A value Common Lisp hands the program where it takes a value of a type: a Lisp
+		 * list or hash table as a view of it where the type takes one, the value as it is
+		 * elsewhere.
+		 */
+		LispVal fromLisp(LispVal value, JavaType type);
+
+		/**
+		 * A value of a type the program hands Common Lisp: a collection a list, a map a
+		 * hash table, a view the Lisp value it shows, where the value can be one.
+		 */
+		LispVal toLisp(LispVal value, JavaType type);
+
+		/**
 		 * Whether a class under a class of the library's Java source declares an instance
 		 * method of one of these names: what a member of that class asks before it pays
 		 * for calling them. The program is closed, so the answer is the program's.

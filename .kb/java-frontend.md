@@ -1256,16 +1256,50 @@ error at its own position), `WitImportInlinerTest` (the page's loader) and
 
 ## Across languages (2026-11-17, j74)
 
-**Nothing is converted but a `char` and a `boolean`; the door is a call, both ways**, as
+**Nothing is converted but a `char`, a `boolean` and a collection (below); the door is a call,
+both ways**, as
 [starlark-frontend.md](starlark-frontend.md)'s. `(load "Geometry.java")` runs a file's `main`,
 or with none defines its classes (the CLI entry refuses no `main` but where it is a reactor:
 "WIT exports", "A reactor of public static methods"); a static method is
 `|Class.name(erased,params)|`. A program's `native` static method is the Lisp function its name
 spells (`JavaForms.lispName`: `toJSON` -> `TO-JSON`), a `char` `code-char`ed and `char-code`d, a
 `boolean` result `(if r t nil)`, a `String` result `%java-lisp-string`; an instance one is
-refused. A Lisp list is no `List` (its dispatch has no arm for a cons): a vector crosses. Pinned
-by java-spec `common-lisp-and-java-call-each-other` (a `.lisp` standalone, no JDK leg; four
-backends).
+refused. Pinned by java-spec `common-lisp-and-java-call-each-other` (a `.lisp` standalone, no
+JDK leg; four backends).
+
+**Collections cross at the boundary, never in a dispatcher** (2026-11-29). Where the program
+takes an `Iterable` / `Collection` / `SequencedCollection` / `List`, a Lisp list or vector is a
+view (`NIL` the empty list), where it takes a `Map` a hash table; a value of an `Iterable`, a
+`Collection` or a `Map` type crossing back is copied into a list / an `EQUAL` hash table, a view
+unwrapped (`rontolisp.internal.LispValues`, its natives in `JavaIntrinsics`). The boundary is
+(1) a `native` method's arguments and value (`JavaForms.lispFunction` -> `Context.toLisp` /
+`fromLisp`) and (2) in a program Common Lisp loads only, a method or constructor of the
+program whose signature names such a type: `Method.lispEntry`, its function renamed `..)%java`
+(`JavaNames.function` / `creator`) and the Lisp name a wrapper converting arguments and value
+(`JavaLowering.lispEntries`), so the program's own calls convert nothing.
+`UncaughtReport.functionName` strips `%java` (`java` cannot import `compiler`: the suffix is
+spelled in both).
+
+- **Rejected: a cons arm in the dispatchers of `List`'s members**, measured 2026-11-29 with a
+  minimal arm `((consp r) (car r))` before the structure arms: `examples/java/shop` 321,439 ->
+  322,682 B of wasm (a real arm per member far more), and every call where `ArrayList` is the
+  one class made loses its direct call -- a `get(i)`/`size()` loop over a 1,000-element
+  `ArrayList` 24 -> 29.5 ns an element on wasm, 6.4 -> ~10 on the JVM; the enhanced `for` +2%
+  (`iterator()` once, `Iterator`'s members untouched). A view also gets every member of
+  `AbstractSequentialList` / `AbstractMap` for free.
+- **`Object` positions do not cross**: with them every loaded program converting at its
+  records' `equals(Object)`, the case above went 100,879 -> 147,411 B of wasm; without, it and
+  `shop` are byte-identical, and a program loading `List` alone is 4,431 B.
+- **A list's first cell is the Lisp value**: `add(0, x)` moves the first element into a new
+  second cell, `remove(0)` the second into the first; adding to `NIL` or removing the one
+  element is `UnsupportedOperationException`. A vector is fixed-size (`set` only); a hash
+  table's entry walk goes over a vector of its keys taken at the start.
+- **A cons with a keyword cdr is a box** (`(n . :long)`, java.lisp's header), so a view is made
+  only of `%java-cell-p`; crossing back, a boxed long/short/byte/float is its number, `false`
+  `NIL`, a string the program's own (`%java-lisp-string`).
+- Measured (wasm, 2026-11-29): the enhanced `for` over a view of a 1,000-element list ~75 ns
+  an element, over an `ArrayList` copy of it ~58; a returned 1,000-element `List` copied
+  ~0.17 us an element.
 
 ## Annotations (2026-11-17, j74)
 

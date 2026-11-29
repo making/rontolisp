@@ -509,10 +509,9 @@ $ rontolisp main.lisp
 "HI!"
 ```
 
-Nothing is converted but this: a `char` crosses as a character, a `boolean` comes back as `T`
-or `NIL`. A number is a number, a string a string, `null` is `NIL`, an object of the program a
-structure, an `Object[]` a vector. A Common Lisp list is no `List`: hand a Java method a vector.
-An integer handed to an `int`, `long`, `short`, `byte` or `char` parameter must be one of the
+Nothing is converted but this and the collections below: a `char` crosses as a character, a
+`boolean` comes back as `T` or `NIL`. A number is a number, a string a string, `null` is `NIL`,
+an object of the program a structure, an `Object[]` a vector. An integer handed to an `int`, `long`, `short`, `byte` or `char` parameter must be one of the
 type's values: the compiled program takes it as that type declares (on wasm an integer past the
 type's range traps; on the JVM a value that is no integer is an error). So must an array
 handed to a parameter of an array type be the vector its type makes, holding values of its
@@ -522,6 +521,16 @@ element type: `(make-array n :element-type '(unsigned-byte 32))` for an `int[]`,
 no element type any other (on wasm another traps where it is read). An integer a `native`
 method answers for an `int`, `long`, `short` or
 `byte` is cut to the type's width, its low bits, as a value of the type is.
+
+A Common Lisp list or vector handed where a method takes an `Iterable`, a `Collection` or a
+`List`, and a hash table where it takes a `Map`, is a view of it, not a copy: `NIL` is the
+empty list there, an element that is a list or a hash table is a view too, and what the method
+changes the Lisp value shows. A list keeps its first cell, so a change that would leave it none
+or needs one `NIL` lacks throws `UnsupportedOperationException`; a vector's elements can be
+set, its length cannot change; a hash table finds a key by its own test. A collection a method
+returns comes back as a list and a map as an `equal` hash table, their elements converted the
+same way, a view as the Lisp value it shows. A `native` method's arguments and value cross the
+same way. Where a method takes an `Object`, a Lisp value is as it is.
 
 A WIT interface the program imports is a Java interface annotated `@WitImport`, and a WIT
 world it exports a class annotated `@WitExport`, the same source on a JDK and on every

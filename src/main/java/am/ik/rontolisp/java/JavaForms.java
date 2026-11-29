@@ -309,7 +309,10 @@ final class JavaForms {
 	 * names. A {@code char} crosses as a character, a {@code boolean} back as {@code T}
 	 * or {@code NIL}, a string back as the program's immutable string, an integer back as
 	 * a value of the integral type returned -- its low bits, which the type declares
-	 * ({@link #integerType}); every other value as it is.
+	 * ({@link #integerType}); a collection or a map as Common Lisp's, a Lisp list, vector
+	 * or hash table as a view of it, where the type is one
+	 * ({@link JavaEmitter.Context#toLisp}, {@link JavaEmitter.Context#fromLisp}); every
+	 * other value as it is.
 	 */
 	static JavaEmitter lispFunction(String method, List<JavaType> parameters, JavaType returnType) {
 		LispSymbol function = new LispSymbol(lispName(method));
@@ -317,7 +320,8 @@ final class JavaForms {
 			List<LispVal> arguments = new ArrayList<>();
 			for (int i = 0; i < parameters.size(); i++) {
 				LispVal argument = call.argument(i);
-				arguments.add(parameters.get(i) == JavaType.Primitive.CHAR ? call("code-char", argument) : argument);
+				arguments.add(parameters.get(i) == JavaType.Primitive.CHAR ? call("code-char", argument)
+						: context.toLisp(argument, parameters.get(i)));
 			}
 			LispVal result = form(function, arguments);
 			if (returnType == JavaType.Primitive.CHAR) {
@@ -336,7 +340,7 @@ final class JavaForms {
 			if (returnType instanceof JavaType.ClassType type && type.declaration().name.equals("java.lang.String")) {
 				return runtimeCall("lisp-string", result);
 			}
-			return result;
+			return context.fromLisp(result, returnType);
 		};
 	}
 

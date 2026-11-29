@@ -2405,6 +2405,39 @@ final class JavaIntrinsics {
 				(lowering, call) -> list(JavaLowering.THROWN_MARK, call.argument(0)));
 		natives.put("rontolisp.internal.TestRun.frame(int)",
 				(lowering, call) -> list(JavaLowering.TEST_FRAME, call.argument(0)));
+		// a Lisp list, vector and hash table as the views of them a program Common Lisp
+		// calls is handed, and what Java hands Common Lisp
+		String lisp = "rontolisp.internal.LispValues.";
+		natives.put(lisp + "cell(Object)", runtime("cell-p"));
+		natives.put(lisp + "first(Object)", (lowering, call) -> call("car", call.argument(0)));
+		natives.put(lisp + "number(Object)", (lowering, call) -> call("car", call.argument(0)));
+		natives.put(lisp + "rest(Object)", (lowering, call) -> call("cdr", call.argument(0)));
+		natives.put(lisp + "setFirst(Object,Object)",
+				(lowering, call) -> call("rplaca", call.argument(0), call.argument(1)));
+		natives.put(lisp + "setRest(Object,Object)",
+				(lowering, call) -> call("rplacd", call.argument(0), call.argument(1)));
+		natives.put(lisp + "cons(Object,Object)", (lowering, call) -> call("cons", call.argument(0), call.argument(1)));
+		natives.put(lisp + "table(Object)", (lowering, call) -> call("hash-table-p", call.argument(0)));
+		natives.put(lisp + "newTable()",
+				(lowering, call) -> call("make-hash-table", new LispSymbol(":TEST"), quote(new LispSymbol("EQUAL"))));
+		natives.put(lisp + "count(Object)", (lowering, call) -> call("hash-table-count", call.argument(0)));
+		natives.put(lisp + "has(Object,Object)",
+				(lowering, call) -> call("nth-value", integer(1), call("gethash", call.argument(1), call.argument(0))));
+		natives.put(lisp + "lookup(Object,Object)",
+				(lowering, call) -> call("values", call("gethash", call.argument(1), call.argument(0))));
+		natives.put(lisp + "store(Object,Object,Object)", (lowering, call) -> call("setf",
+				call("gethash", call.argument(1), call.argument(0)), call.argument(2)));
+		natives.put(lisp + "drop(Object,Object)",
+				(lowering, call) -> call("remhash", call.argument(1), call.argument(0)));
+		natives.put(lisp + "empty(Object)", (lowering, call) -> call("clrhash", call.argument(0)));
+		natives.put(lisp + "keys(Object)", runtime("table-keys"));
+		natives.put(lisp + "text(Object)", (lowering, call) -> call("stringp", call.argument(0)));
+		natives.put(lisp + "vector(Object)", runtime("vector-p"));
+		natives.put(lisp + "length(Object)", (lowering, call) -> call("length", call.argument(0)));
+		natives.put(lisp + "at(Object,int)", (lowering, call) -> call("aref", call.argument(0), call.argument(1)));
+		natives.put(lisp + "setAt(Object,int,Object)",
+				(lowering, call) -> call("setf", call("aref", call.argument(0), call.argument(1)), call.argument(2)));
+		natives.put(lisp + "string(Object)", runtime("lisp-string"));
 		natives.put("rontolisp.internal.Support.copy(Object)",
 				(lowering, call) -> call("copy-structure", call.argument(0)));
 		natives.put("rontolisp.internal.Support.readDouble(String)", runtime("read-double"));

@@ -18671,7 +18671,11 @@ standalone:
   # its name spells (stringUpcase is STRING-UPCASE): a char crosses as a character, a
   # boolean comes back T or NIL, a string the program's own. A failure of the host is one
   # exception whichever way the run time reads it: off the condition, as a catch does,
-  # and off the condition's report, as the line of what nothing caught does.
+  # and off the condition's report, as the line of what nothing caught does. A Lisp list,
+  # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
+  # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
+  # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
+  # Lisp value it shows -- a native method's arguments and value included.
   - name: common-lisp-and-java-call-each-other
     file: main.lisp
     source: |
@@ -18693,6 +18697,18 @@ standalone:
       (both (lambda () (at (vector 1 2) 3)))
       (both (lambda () (truncate (square 3) (at (vector 0) 0))))
       (both (lambda () (cell-value (at (vector nil) 0))))
+      (format t "~a ~a ~a~%" (|Geometry.sum(Iterable)| (list 1 2 3))
+              (|Geometry.sum(Iterable)| (vector 4 5)) (|Geometry.sum(Iterable)| nil))
+      (let ((xs (list 1 2 3)))
+        (format t "~a " (eq xs (|Geometry.edit(java.util.List)| xs)))
+        (format t "~s~%" xs))
+      (let ((v (vector 1 2)))
+        (handler-case (|Geometry.edit(java.util.List)| v)
+          (error (c) (format t "~a ~s~%" c v))))
+      (let ((tally (make-hash-table :test 'equal)))
+        (format t "~a~%" (|Geometry.count(java.util.Map,java.util.List)| tally (list "a" "b" "c" "a")))
+        (format t "~a ~a~%" (gethash "a" tally) (gethash "c" tally)))
+      (format t "~s~%" (gethash "squares" (|Geometry.squares(int)| 3)))
     stdout: |
       12
       HI! 49 true Q
@@ -18704,8 +18720,19 @@ standalone:
       Exception in thread "main" java.lang.ArithmeticException: / by zero
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
+      6 9 0
+      T ("first" "zero" 2)
+      java.lang.UnsupportedOperationException #("zero" 2)
+      3 [a, c, b, a]
+      2 1
+      (1 4 9)
     files:
       Geometry.java: |
+        import java.util.ArrayList;
+        import java.util.HashMap;
+        import java.util.List;
+        import java.util.Map;
+
         record Point(int x, int y) { }
 
         class Geometry {
@@ -18713,6 +18740,7 @@ standalone:
             static native String stringUpcase(String s);
             static native boolean evenp(int n);
             static native char charUpcase(char c);
+            static native List<String> reverse(List<String> xs);
 
             static int area(int r) {
                 return 3 * square(r);
@@ -18732,6 +18760,38 @@ standalone:
                     joined.append(part);
                 }
                 return joined.toString();
+            }
+
+            static int sum(Iterable<Integer> xs) {
+                int sum = 0;
+                for (int x : xs) {
+                    sum += x;
+                }
+                return sum;
+            }
+
+            static List<Object> edit(List<Object> xs) {
+                xs.set(0, "zero");
+                xs.add(0, "first");
+                xs.remove(xs.size() - 1);
+                return xs;
+            }
+
+            static String count(Map<String, Integer> tally, List<String> words) {
+                for (String word : words) {
+                    tally.merge(word, 1, Integer::sum);
+                }
+                return tally.size() + " " + reverse(words);
+            }
+
+            static Map<String, List<Integer>> squares(int n) {
+                List<Integer> squares = new ArrayList<>();
+                for (int i = 1; i <= n; i++) {
+                    squares.add(square(i));
+                }
+                Map<String, List<Integer>> made = new HashMap<>();
+                made.put("squares", squares);
+                return made;
             }
         }
   # Number's values are Lisp values, and a class of Java source stands under it: the

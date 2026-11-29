@@ -82,7 +82,24 @@ final class JavaNames {
 	 * A method's function; a constructor's is the one run on an instance made already.
 	 */
 	static LispSymbol function(JavaClass.Method method) {
-		return symbol(method.owner.lispName() + "." + method.signature());
+		String name = method.owner.lispName() + "." + method.signature();
+		return symbol(method.lispEntry && !method.isConstructor() ? name + JAVA_SIDE : name);
+	}
+
+	/**
+	 * What the function a program calls a method by ends in where Common Lisp calls it by
+	 * another ({@link JavaClass.Method#lispEntry}), which the report of where a condition
+	 * passed reads as the method's own name ({@code UncaughtReport.JAVA_SIDE}).
+	 */
+	static final String JAVA_SIDE = "%java";
+
+	/**
+	 * The function Common Lisp calls a method or a constructor by, converting what
+	 * crosses ({@link JavaClass.Method#lispEntry}).
+	 */
+	static LispSymbol lispEntry(JavaClass.Method method) {
+		return symbol(method.owner.lispName() + "."
+				+ (method.isConstructor() ? "new" + method.parameterList() : method.signature()));
 	}
 
 	/** The function running a class's static initialization at its first use. */
@@ -97,7 +114,8 @@ final class JavaNames {
 
 	/** The function making an instance and running a constructor on it. */
 	static LispSymbol creator(JavaClass.Method constructor) {
-		return symbol(constructor.owner.lispName() + ".new" + constructor.parameterList());
+		String name = constructor.owner.lispName() + ".new" + constructor.parameterList();
+		return symbol(constructor.lispEntry ? name + JAVA_SIDE : name);
 	}
 
 	/** The function choosing a method's implementation by the receiver's class. */

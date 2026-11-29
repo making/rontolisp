@@ -117,10 +117,11 @@ class UncaughtReportParityTest {
 	}
 
 	@Test
-	void aSetfFunctionIsReportedByTheNameTheProgramWrote() throws Exception {
+	void aRenamedFunctionIsReportedByTheNameTheProgramWrote() throws Exception {
 		// The location line named the internal name the writer is stored under,
 		// %setf-RPT-W, where SBCL's backtrace names (SETF RPT-W); a method of a setf
-		// generic names the generic the same way.
+		// generic names the generic the same way. A loaded Java method whose Lisp
+		// callers convert a list it takes is the method, not the function under it.
 		Path program = write("setf-function.lisp", """
 				(defun (setf rpt-w) (v x)
 				  (declare (ignore x))
@@ -138,6 +139,21 @@ class UncaughtReportParityTest {
 				(setf (rpt-g (list 1)) 2)
 				""");
 		assertSameReport(method, "Unhandled condition: no slot 2", "  at " + method + ":3 in (SETF RPT-G)");
+		Path java = write("Rpt.java", """
+				import java.util.List;
+
+				class Rpt {
+				    static int first(List<Integer> xs) {
+				        if (xs.isEmpty()) {
+				            throw new IllegalStateException("empty");
+				        }
+				        return xs.get(0);
+				    }
+				}
+				""");
+		Path loads = write("loads-java.lisp", "(load \"" + java + "\")\n(|Rpt.first(java.util.List)| nil)\n");
+		assertSameReport(loads, "Unhandled condition: java.lang.IllegalStateException: empty",
+				"  at " + java + ":6 in Rpt.first(java.util.List)");
 	}
 
 	@Test

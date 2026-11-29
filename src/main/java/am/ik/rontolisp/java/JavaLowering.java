@@ -1191,11 +1191,17 @@ final class JavaLowering implements JavaEmitter.Context {
 			// generated source is lowered as far as it is reached: from its entry
 			reach(Objects.requireNonNull(mainOf(this.suite)));
 		}
+		if (this.loaded) {
+			markLispEntries();
+		}
 		for (JavaClass declaration : List.copyOf(this.classes.all())) {
 			if (lowered(declaration) && (declaration.outer == null || !lowered(declaration.outer))) {
 				lowerTree(declaration);
 				flow(declaration);
 			}
+		}
+		if (this.loaded) {
+			lispEntries();
 		}
 		// the library's Java source: what the program reaches of it, and what that
 		// reaches
@@ -1969,6 +1975,142 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean lowered(JavaClass declaration) {
 		return !declaration.intrinsic && !declaration.isLocal && !isPartial(declaration);
+	}
+
+	/**
+	 * The class of the library's source a value crossing between Common Lisp and the
+	 * program goes through ({@code .kb/java-frontend.md}, "Across languages").
+	 */
+	private static final String LISP_VALUES = "rontolisp.internal.LispValues";
+
+	/**
+	 * Marks the methods and constructors of a program Common Lisp loads that Common Lisp
+	 * calls through a function converting what crosses: those with a parameter or a value
+	 * of a type a Lisp list or hash table crosses as. The program's own calls go to the
+	 * function under it, so a value the program hands itself is never converted.
+	 */
+	private void markLispEntries() {
+		for (JavaClass declaration : List.copyOf(this.classes.all())) {
+			if (!lowered(declaration) || declaration.simpleName().isEmpty()) {
+				continue;
+			}
+			for (Method method : declaration.methods) {
+				if (method.emitter != null || method.isAbstract
+						|| method.isConstructor()
+								&& (declaration.isAbstract || declaration.isEnum || declaration.hasOuterInstance()
+										|| declaration.superOuterGiven || !declaration.captures.isEmpty())) {
+					continue;
+				}
+				boolean crosses = !method.isConstructor() && crossesToLisp(method.returnType);
+				for (JavaType parameter : method.parameters) {
+					crosses |= fromLisp(parameter) != null;
+				}
+				method.lispEntry = crosses;
+			}
+		}
+	}
+
+	/**
+	 * The functions Common Lisp calls the methods {@link #markLispEntries} marked by:
+	 * each argument converted as its parameter takes it, the value as Common Lisp takes
+	 * it.
+	 */
+	private void lispEntries() {
+		Set<String> defined = new HashSet<>();
+		for (LispVal form : this.functions) {
+			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons named
+					&& named.car() instanceof LispSymbol name) {
+				defined.add(name.name());
+			}
+		}
+		for (JavaClass declaration : List.copyOf(this.classes.all())) {
+			if (!lowered(declaration)) {
+				continue;
+			}
+			for (Method method : declaration.methods) {
+				LispSymbol inner = method.isConstructor() ? JavaNames.creator(method) : JavaNames.function(method);
+				if (!method.lispEntry || !defined.contains(inner.name())) {
+					continue;
+				}
+				List<LispVal> parameters = new ArrayList<>();
+				List<LispVal> arguments = new ArrayList<>();
+				if (!method.isStatic && !method.isConstructor()) {
+					parameters.add(THIS);
+					arguments.add(THIS);
+				}
+				for (int i = 0; i < method.parameters.size(); i++) {
+					LispSymbol parameter = new LispSymbol("%a" + i);
+					parameters.add(parameter);
+					arguments.add(fromLisp(parameter, method.parameters.get(i)));
+				}
+				LispVal called = form(inner, arguments);
+				this.functions.add(list(cl("defun"), JavaNames.lispEntry(method), list(parameters),
+						method.isConstructor() ? called : toLisp(called, method.returnType)));
+			}
+		}
+	}
+
+	/**
+	 * How a Lisp value crosses where the program takes a value of a type: {@code list}
+	 * where a Lisp list is one ({@code Iterable}, {@code Collection},
+	 * {@code SequencedCollection}, {@code List}), {@code NIL} the empty one; {@code in}
+	 * where a hash table is ({@code Map}); {@code null} elsewhere, {@code Object}
+	 * included: a signature naming no collection costs a program nothing (measured,
+	 * {@code .kb/java-frontend.md}, "Across languages").
+	 */
+	private @Nullable String fromLisp(JavaType type) {
+		if (!(this.types.erased(type) instanceof JavaType.ClassType erased)) {
+			return null;
+		}
+		return switch (erased.declaration().name) {
+			case "java.lang.Iterable", "java.util.Collection", "java.util.SequencedCollection", "java.util.List" ->
+				"list";
+			case "java.util.Map" -> "in";
+			default -> null;
+		};
+	}
+
+	/**
+	 * Whether a value of a type crosses to Common Lisp converted: an {@code Iterable}, a
+	 * collection or a map ({@link #fromLisp(JavaType)}).
+	 */
+	private boolean crossesToLisp(JavaType type) {
+		if (!(this.types.erased(type) instanceof JavaType.ClassType erased)) {
+			return false;
+		}
+		JavaClass declaration = erased.declaration();
+		return declaration.name.equals("java.lang.Iterable") || isNamed(declaration, "java.util.Collection")
+				|| isNamed(declaration, "java.util.Map");
+	}
+
+	/** Whether a class is or stands under the class of a name. */
+	private static boolean isNamed(JavaClass declaration, String name) {
+		if (declaration.name.equals(name)) {
+			return true;
+		}
+		if (declaration.absent != null) {
+			return false;
+		}
+		if (declaration.superclass != null && isNamed(declaration.superclass, name)) {
+			return true;
+		}
+		for (JavaClass implemented : declaration.interfaces) {
+			if (isNamed(implemented, name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public LispVal fromLisp(LispVal value, JavaType type) {
+		String kind = fromLisp(type);
+		return kind == null ? value : library(LISP_VALUES, kind, List.of(value));
+	}
+
+	@Override
+	public LispVal toLisp(LispVal value, JavaType type) {
+		return crossesToLisp(type) ? library(LISP_VALUES, "out", List.of(value)) : value;
 	}
 
 	/** A class and its member classes, each typed before the flow of any is asked. */

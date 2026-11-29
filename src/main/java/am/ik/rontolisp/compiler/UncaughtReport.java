@@ -130,17 +130,28 @@ public final class UncaughtReport {
 	}
 
 	/**
+	 * How the function of a Java method ends whose Common Lisp callers call another,
+	 * which converts what crosses ({@code java/JavaNames.JAVA_SIDE}, the signature's
+	 * closing parenthesis ahead of it): the method's own name less the suffix.
+	 */
+	static final String JAVA_SIDE = ")%java";
+
+	/**
 	 * The name a location line calls a function by, given the name it was defined under:
 	 * the program's own spelling where a lowering renamed it -- a method body is its
 	 * generic function ({@code %AREA--m0} is {@code AREA}), a top-level defun a nested
 	 * one redefines keeps its name ({@link NestedDefunRedefinition}), and a
 	 * {@code (setf name)} function is that list, not the internal name it is stored under
-	 * ({@link ClosRegistry#functionNameForReport}). One mapping for every backend, so
-	 * their lines stay identical.
+	 * ({@link ClosRegistry#functionNameForReport}), and the Java method whose function a
+	 * Common Lisp caller reaches through another is that method ({@link #JAVA_SIDE}). One
+	 * mapping for every backend, so their lines stay identical.
 	 * @param defined the name the function was defined under
 	 * @return the name to report
 	 */
 	public static String functionName(String defined) {
+		if (defined.endsWith(JAVA_SIDE)) {
+			return defined.substring(0, defined.length() - JAVA_SIDE.length() + 1);
+		}
 		String generic = LispMacroExpander.genericOfMethodFunction(defined);
 		return ClosRegistry
 			.functionNameForReport(generic != null ? generic : NestedDefunRedefinition.originalName(defined));

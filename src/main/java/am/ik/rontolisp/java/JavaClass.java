@@ -256,6 +256,15 @@ final class JavaClass {
 		/** The type parameters it declares: found at every call. */
 		List<TypeParameter> typeParameters = List.of();
 
+		/**
+		 * Whether Common Lisp calls it through a function of its own that converts what
+		 * crosses: a method or constructor of a program Common Lisp loads with a
+		 * parameter or a value a Lisp list or hash table crosses as, the program's own
+		 * calls going to the function under it ({@link JavaNames#function},
+		 * {@link JavaNames#creator}).
+		 */
+		boolean lispEntry;
+
 		/** The types of its {@code throws} clause: classes and type variables. */
 		List<JavaType> thrown = List.of();
 
