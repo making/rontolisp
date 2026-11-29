@@ -35803,7 +35803,7 @@ standalone:
       java.util.concurrent.TimeoutException: a04swallows() timed out after 20 milliseconds
       q.TimedTest.a06fastFails <<< ERROR!
       java.lang.IllegalStateException: fast
-      	at q.TimedTest.a06fastFails(TimedTest.java:85)
+      	at q.TimedTest.a06fastFails(TimedTest.java:87)
       q.TimedTest.a07zero <<< ERROR!
       org.junit.platform.commons.PreconditionViolationException: timeout duration must be a positive number: 0
       q.TimedTest.a08one <<< ERROR!
