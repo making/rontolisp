@@ -45,7 +45,8 @@ Tier-1 shim (`ShimLibraries` + `BuiltinSystems` + a `PackageRegistry` package): 
   signals, notify/broadcast are no-ops. The browser playground's interpreter has one thread,
   so nothing can notify a waiter: `Target_RontoConditionVariable` (`src/web/java`) makes a
   wait with a limit its time (answering nil) and refuses one with none in words (`this wait
-  would never end`), where it spun for ever until 2026-11-19 (`web/playground-check.js`).
+  would never end`, no operator named: a Clojure promise's `deref` waits here too), where it
+  spun for ever until 2026-11-19 (`web/playground-check.js`).
 - Semaphores are upstream's portable ones in Lisp (count + lock + condition variable), so they
   count on WASM too and only a wait that would block signals there.
 - `interrupt-thread`, `with-timeout` signal everywhere (upstream's behaviour without them).

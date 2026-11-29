@@ -1426,13 +1426,22 @@ final class JavaBridgeTemplate {
 	// that
 	// sees every one of them (mirrors eval/JavaInterop.proxyLoader).
 	private static @Nullable ClassLoader proxyLoader(Class<?>[] interfaces) {
+		// The bootstrap loader (null) only when every interface is the JDK's: a native
+		// image finds every class it holds by name through any loader, the bootstrap's
+		// too, and then refuses a proxy defined there over an interface of the
+		// program. Where no loader passes the test (an image answers by name only what
+		// it registers), the first of the program's, whose parents load the JDK's.
+		ClassLoader program = null;
 		for (Class<?> candidate : interfaces) {
 			ClassLoader loader = candidate.getClassLoader();
-			if (seesAll(loader, interfaces)) {
-				return loader;
+			if (loader != null) {
+				if (seesAll(loader, interfaces)) {
+					return loader;
+				}
+				program = (program != null) ? program : loader;
 			}
 		}
-		return interfaces[0].getClassLoader();
+		return program;
 	}
 
 	private static boolean seesAll(@Nullable ClassLoader loader, Class<?>[] interfaces) {

@@ -22,7 +22,7 @@ final class Target_RontoConditionVariable {
 			throw new IllegalStateException("CONDITION-WAIT: the lock is not held by this thread");
 		}
 		if (timeoutNanos < 0) {
-			throw new IllegalStateException("CONDITION-WAIT: this wait would never end -- the browser playground "
+			throw new IllegalStateException("this wait would never end -- the browser playground "
 					+ "runs one thread, so nothing runs while it waits and nothing can notify it");
 		}
 		long deadline = System.nanoTime() + timeoutNanos;

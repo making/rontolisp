@@ -17,7 +17,11 @@ round-trip are portable.
   run so cannot wait for another thread: a `condition-wait` with no limit is refused there
   ([mutexes.md](mutexes.md)), a Java program that starts threads is run compiled instead and
   its session starts none (`LispEvaluator.refuseThreads`; `.kb/java-frontend.md`, "In the
-  browser").
+  browser"). Every join of a future -- an await of one not known settled, `%future-force`,
+  `join-thread` -- goes through `AsyncRuntime.join`, which the browser substitutes: a future
+  not settled when it is waited for, and not a fetch's (`BrowserFuture`, whose join waits for
+  the reply), is refused in words (`this wait would never end`), where `cf.join()` ended in
+  `ERROR:Unsafe.park` (`(join-thread (current-thread))`; `web/playground-check.js`).
 - JVM: `{TMARKER, Thread, FutureTask, name}` marker-headed `Object[]`; `JvmThreadRuntimeBuilder`'s
   class `implements Callable`, `_thread_spawn` builds the handle on an UNSTARTED virtual thread,
   stores it in the runner's `_threadHandle`, then starts it. Threads storing into one general

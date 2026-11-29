@@ -22,6 +22,7 @@ import com.oracle.svm.core.annotate.TargetClass;
 @TargetClass(AsyncRuntime.class)
 final class Target_AsyncRuntime {
 
+
 	@Substitute
 	static LispFuture run(Function<LispFuture, LispVal> body, Consumer<Thread> starting) {
 		java.util.concurrent.CompletableFuture<LispVal> result = new java.util.concurrent.CompletableFuture<>();
@@ -57,6 +58,17 @@ final class Target_AsyncRuntime {
 			result.completeExceptionally(ex);
 		}
 		return new LispThread(Thread.currentThread(), result, name);
+	}
+
+	@Substitute
+	static <T> T join(java.util.concurrent.CompletableFuture<T> future) {
+		// One thread: a future not settled now never will be, but a fetch's, which
+		// waits for the browser's reply inside its own join (BrowserFuture).
+		if (!future.isDone() && !(future instanceof BrowserFuture)) {
+			throw new LispEvalException("this wait would never end -- the browser playground runs one thread, "
+					+ "so nothing runs while it waits and nothing can settle what it waits for");
+		}
+		return future.join();
 	}
 
 	@Substitute

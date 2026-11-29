@@ -1,45 +1,37 @@
-# k23. Playground: the waits nothing ends, and the Run cells the image cannot run
+# k23. Playground: the file cells the page cannot write
 
 Difficulty: Medium
 
-Found while k10 ran every Run cell of `doc/en` on the browser image (2026-11-19, 2,051
-pages in node). None
-of this freezes a page any more -- the documentation site's cells run in a worker with a
-Stop button since k10 -- but each is a cell that says nothing useful.
+What is left of this item after the waits, the Clojure futures and the image's `Error`s were
+done (`.kb/documentation-site.md`, the 2026-11-30 measurement; `.kb/java-interop.md`,
+"Browser playground"; `.kb/threads.md`).
 
-## What was measured
+## What was measured (2026-11-30, every Run cell of `doc/en` in node)
 
-- **A wait nothing can end still spins or fails by a host name.** The image has one thread
-  (`.kb/threads.md`). k10 made a `condition-wait` with no limit refuse in words
-  (`Target_RontoConditionVariable`). Left: a Clojure program derefing a promise nothing
-  delivered -- `(def p (promise)) (println (deref p 100 :timeout)) (println @p)` did not
-  answer in 20 s (which of the two derefs spins was not told apart);
-  `(rontolisp:join-thread (rontolisp:current-thread))` answers `ERROR:Unsafe.park`. The
-  common point is `LispEvaluator.joinFuture`'s `cf.join()` and whatever else parks: on
-  one thread a future that is not done never will be, unless it is a fetch's
-  (`BrowserFuture`, which blocks in `Atomics.wait`). A seam in `AsyncRuntime` the image
-  substitutes could refuse by name; make sure a fetch's future still waits.
-- **Clojure `future`, `pmap`, `pvalues`, `future-call`** fail with `No such class:
-  java.util.concurrent.FutureTask`, and `future-done?` and its neighbours with `No matching
-  method completedFuture`: 9 reference pages whose cells are Run cells.
-- **Java interop by reflection**: about 40 cells of `doc/en/guides/java-interop.md`,
-  `doc/en/reference/functions/java-*.md` and `doc/en/clojure/reference/` (`dot.md`,
-  `class-member.md`, ..) fail with `No matching ctor found`, `No such class: java.lang.Math`
-  and the like, and 12 pages end the whole call with
-  `MissingReflectionRegistrationError` / `UnsupportedFeatureError` -- an `Error`, which
-  `RontoPlayground.shown` does not catch, so the page shows the JavaScript exception.
-- Sockets, files and `ffi:` cells say so in words already (`tcp-listen: TCP sockets are not
-  supported in the browser playground`); the Scheme file cells say `FileChannelImpl.open`.
+- 9 Scheme reference cells end with `with-output-to-file: cannot open file: "hello.txt"` (or
+  `open-output-file`, `call-with-output-file`): `call-with-input-file`, `call-with-output-file`,
+  `delete-file`, `load`, `open-binary-input-file`, `open-input-file`, `open-output-file`,
+  `with-input-from-file`, `with-output-to-file`. Each writes a file first and the page has no
+  file system: the image's `FileChannelImpl.open` throws `UnsupportedOperationException`.
+  Lisp's `open` now says so (`OPEN: cannot open file x.txt: this host has no file system to
+  write to`, a `file-error`), but the Scheme opener answers a failed open with its own words
+  (`%scheme-file-port`, `scheme.lisp`), which say nothing of why.
 
-## Leads
+## Plan
 
-1. Decide per group: register what reflection needs in the image (its size is the
-   price: measure), or make the fence one that is not a Run cell on those pages
-   (`.kb/documentation-site.md`, the fence conventions), or refuse in words.
-2. `shown` catching `Error`s of the image by a message of the page's own.
-3. Run the pages again after each step: `pages.sh web/dist 90 <pages>`.
+1. The essential answer: the uploads map (`RontoPlayground.uploadedFiles`, the `SourceLoader`
+   the page's `load`, `include`, `probe-file` and `directory` already read) as a file system
+   the page can write: an output open stores into it, an input open, `delete-file` and
+   `probe-file` read and change it. Then those cells run, and so do the Lisp cells that write
+   a file. Where the open's streams are made (`Environment`'s `open`: `RontoCharFileWriter`,
+   `RontoCharFileReader`, `RontoIoFileStream`, `Files.newOutputStream`) is the seam to look for;
+   the compile paths share those runtime classes, so the seam must stay the interpreter's.
+2. If that is not worth its blast radius, the Scheme opener carries the host's reason, on
+   every backend alike (`scheme-spec.yaml`).
+3. Run the pages again: `pages.sh web/dist 90 doc/en/scheme/reference/*file*.md` (the k10
+   driver in the k10 artefacts).
 
 ## Done when
 
-- No Run cell of `doc/` ends with a host class name or a JavaScript exception: it runs, or
-  the page does not offer to run it, or it says in words what the browser has not.
+- No Run cell of `doc/` that touches a file ends without saying what the browser has not, or
+  it runs.

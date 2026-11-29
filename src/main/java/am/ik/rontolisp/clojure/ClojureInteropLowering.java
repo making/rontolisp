@@ -3307,17 +3307,18 @@ final class ClojureInteropLowering {
 	static final List<String> HOST_CALLABLE_CLASSES = List.of("java.io.File", "java.io.FileInputStream",
 			"java.io.PrintStream", "java.io.PrintWriter", "java.lang.Boolean", "java.lang.Byte", "java.lang.Character",
 			"java.lang.Double", "java.lang.Float", "java.lang.Integer", "java.lang.Long", "java.lang.Math",
-			"java.lang.Short", "java.lang.String", "java.lang.StringBuffer", "java.lang.StringBuilder",
-			"java.lang.Thread", "java.net.URI", "java.net.URL", "java.sql.Timestamp", "java.time.Duration",
-			"java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime", "java.time.LocalTime",
-			"java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.Period", "java.time.ZoneId",
-			"java.time.ZoneOffset", "java.time.ZonedDateTime", "java.time.format.DateTimeFormatter",
+			"java.lang.Short", "java.lang.StackTraceElement", "java.lang.String", "java.lang.StringBuffer",
+			"java.lang.StringBuilder", "java.lang.Thread", "java.net.URI", "java.net.URL", "java.sql.Timestamp",
+			"java.time.Duration", "java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime",
+			"java.time.LocalTime", "java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.Period",
+			"java.time.ZoneId", "java.time.ZoneOffset", "java.time.ZonedDateTime", "java.time.format.DateTimeFormatter",
 			"java.time.temporal.ChronoUnit", "java.util.ArrayDeque", "java.util.ArrayList", "java.util.Arrays",
 			"java.util.Calendar", "java.util.Collections", "java.util.Date", "java.util.GregorianCalendar",
 			"java.util.HashMap", "java.util.HashSet", "java.util.IdentityHashMap", "java.util.LinkedHashMap",
 			"java.util.LinkedHashSet", "java.util.LinkedList", "java.util.Locale", "java.util.Objects",
 			"java.util.PriorityQueue", "java.util.Random", "java.util.StringJoiner", "java.util.TimeZone",
 			"java.util.TreeMap", "java.util.TreeSet", "java.util.UUID", "java.util.WeakHashMap",
+			"java.util.concurrent.CompletableFuture", "java.util.concurrent.FutureTask",
 			"java.util.concurrent.atomic.AtomicReference");
 
 	/**

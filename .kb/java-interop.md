@@ -21,6 +21,17 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
   agent config, which covers only traced overloads (an untraced `Math.max(double,double)` is
   `MissingReflectionRegistrationError`). `ShippedBridgeNativeImageE2eTest`, opt-in
   `-Drontolisp.native-image.e2e=true`.
+- Browser playground (the web image, 2026-11-30): what reflection reaches beyond the image's
+  metadata is said in words, never thrown at the page -- `RontoPlayground.shown` catches a
+  `MissingReflectionRegistrationError` (naming the member, or the proxy's interfaces) and any
+  other `Error`; `JavaInterop.heldNote` adds to `No such class` and the no-match refusals that
+  the image holds only what it was built with; `JavaInterop.proxyClassNeeded` refuses a
+  `java:proxy`/`java:reify` (an image defines no proxy class while it runs, and answered "has no
+  method apply" of a JDK interface it holds no method data for) and `Target_ClassProxyMaker` a
+  `java:subclass` (which takes the classfile builder out of the wasm). The one proxy registered
+  is a function's own object (`ClojureHostImageTypesTest`). `proxyLoader` takes the bootstrap
+  loader only when every interface is the JDK's: an image finds a program's class by name
+  through it too, then refuses a proxy defined there.
 - WASM: rejected; no `BuiltinFunctionWrappers` entry, so `#'java:call` is a compile error while
   the interpreter allows it.
 - No host value is a Lisp hash table: a table is the travelling `runtime/RontoHashTable` (a

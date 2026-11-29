@@ -4540,7 +4540,7 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(joinThreadName, new LispFunction(joinThreadName, args -> {
 			LispThread thread = requireThread(LispNames.JOIN_THREAD, args);
 			try {
-				LispVal value = thread.result().join();
+				LispVal value = AsyncRuntime.join(thread.result());
 				// Also wait for the thread itself to die, so thread-alive-p answers nil
 				// deterministically after a join (the result settles inside the body,
 				// a beat before the thread's teardown). The playground ran the body on
@@ -4553,7 +4553,7 @@ public final class LispEvaluator {
 			}
 			catch (InterruptedException ex) {
 				if (resumeAfterInterrupt()) {
-					return thread.result().join();
+					return AsyncRuntime.join(thread.result());
 				}
 				Thread.currentThread().interrupt();
 				throw new LispEvalException(LispNames.JOIN_THREAD + ": interrupted while joining the thread");
@@ -20277,7 +20277,7 @@ public final class LispEvaluator {
 			AsyncRuntime.releaseHandoffIfPending();
 		}
 		try {
-			return cf.join();
+			return AsyncRuntime.join(cf);
 		}
 		catch (java.util.concurrent.CompletionException ex) {
 			Throwable cause = java.util.Objects.requireNonNullElse(ex.getCause(), ex);

@@ -64,6 +64,16 @@ final class ClojureFutureLowering {
 	static final String PROMISE_P = "RONTOLISP::%CLOJURE-PROMISE-P";
 
 	/**
+	 * The JDK members a future's runtime reaches through the host beside its task's own
+	 * ({@code FutureTask}, one of {@link ClojureInteropLowering#HOST_CALLABLE_CLASSES}):
+	 * {@code pmap}'s lookahead and the timed deref's unit, mapped to the methods it
+	 * invokes (none for a field read). A native image without a JDK's class files, and
+	 * the browser playground's image, register them.
+	 */
+	static final Map<String, List<String>> HOST_MEMBERS = Map.of("java.lang.Runtime",
+			List.of("getRuntime", "availableProcessors"), "java.util.concurrent.TimeUnit", List.of());
+
+	/**
 	 * {@code (future body...)}: the body behind {@code (future-call (fn [] body...))}, so
 	 * the body's own {@code recur} still targets the function, like the oracle's macro.
 	 * Where no thread exists the call refuses.

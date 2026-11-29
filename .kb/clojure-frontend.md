@@ -4706,8 +4706,11 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   the host call, and `deref` wraps it in the oracle's `ExecutionException`; a cancelled task stays
   cancelled whatever the runner stored while the interrupt arrived. The arms
   (`ClojureArms.Family#FUTURE`) are made by the runner and the promise constructor; on wasm the
-  calls refuse at call time like every refusal of a construct the oracle accepts. Pins (like the
-  oracle): clojure-spec
+  calls refuse at call time like every refusal of a construct the oracle accepts. A promise waits
+  on a condition variable its delivery notifies (`%condition-wait` with no limit, or with the
+  time left for a timed `deref`), not by polling: in the browser playground's one thread that
+  wait is refused in words (`Target_RontoConditionVariable`) where the poll spun for ever. Pins
+  (like the oracle): clojure-spec
   `futures-deliver-their-value-and-the-predicates-read-them`,
   `promises-block-until-delivered-and-deref-takes-defaults`,
   `cancelled-and-failed-futures-answer-like-the-oracle` (the WASM legs skip);
@@ -4715,6 +4718,15 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `ClojureLoweringTest#futuresAndPromisesLowerToHostThreadsAndRefuseOnlyWithoutThem`
   (+ `hostOnlyVarsAreRefusedWhenCalled`),
   `ClojureWasmInteropRefusalTest#futuresAndPromisesRefuseAtCallTimeOnBothBackends`.
+- **Futures in the browser playground** (2026-11-30): the image's reflection holds `FutureTask`
+  and `CompletableFuture` (`HOST_CALLABLE_CLASSES`), `ClojureFutureLowering.HOST_MEMBERS`
+  (`pmap`'s `Runtime.availableProcessors`, the timed deref's `TimeUnit.MILLISECONDS`; `TimeUnit`'s
+  methods would fail the web build on the thread parker), and the one proxy class a function is
+  where Java expects a `Runnable`/`Callable`/`Comparator` (`JavaImplementation.FUNCTION_INTERFACES`
+  plus `RontoJavaValue`), which the task takes its body as. The spawn runs the body at once, so
+  every future verb answers. Cost: +212,460 bytes of the 56,907,109-byte wasm with
+  `StackTraceElement` (`StackTraceElement->vec`, `ns-map`); with the class-defining code out of
+  the image (`Target_ClassProxyMaker`) and the interop refusals' words, 56,955,474 (+48,365).
 - **Ref histories** (`clojure.lisp` "Ref histories"). Refs track a history only where the program
   names a history verb (the pre-scan's `usedRefHistory`; always in a session; the `REF_HISTORY`
   family). A commit bumps each tracked ref it wrote once, to `min(commits, min-history)`, the

@@ -74,8 +74,13 @@ playground's WebAssembly runtime, so `lisp` and `scheme` examples run in-page.
   `rontolisp:fetch` is the worker's synchronous request. A cell shows standard error too,
   in the order written. Every Run cell of `doc/en` (2,051 pages) was run in node on the
   image before and after: three Java cells differ (the warning shown, the two HTTP
-  examples saying why not) and none hangs; some 100 cells fail on both for what the image
-  has not (Java interop by reflection, sockets, files: `.todo/k23`).
+  examples saying why not) and none hangs. Measured again 2026-11-30 (2,361 pages, node, the
+  k10 driver: `page.js`/`pages.sh` of the k10 artefacts): no cell hangs and none ends with a
+  JavaScript exception (9 pages did, an `Error` of the image escaping `RontoPlayground.shown`).
+  What still does not run says why in words: 42 Java interop cells (`.kb/java-interop.md`,
+  "Browser playground"), 17 sockets and serving, 13 `ffi:`. Node has no synchronous XHR, so its
+  14 fetch cells fail there only; in Chrome a fetch's await answers. 9 Scheme file cells say
+  only `cannot open file` (`.todo/k23`). The Clojure future pages run.
 - ` ```starlark ` = a whole Starlark program on a fresh evaluator, stdout asserted by a
   following plain block (`DocExamplesTest`, through `PlaygroundRepl.run`), and a Run cell
   doing the same (`rontoRunProgram`; the stdin block rule as scheme). No annotation: its

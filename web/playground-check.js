@@ -38,6 +38,8 @@ const PLACED = `void main() throws Exception {
 }
 `;
 
+const NEVER_ENDS = (answer) => answer.startsWith("ERROR:") && answer.includes("this wait would never end");
+
 // [what is checked, language, export, arguments, what it answers (a string or a test)]
 const CHECKS = [
 	["a Java program runs on the interpreter", "java", "rontoRunProgram",
@@ -64,8 +66,16 @@ const CHECKS = [
 		(answer) => answer.includes("a thread is started only by a whole program in the browser")],
 	["a wait nothing can end is refused in words, not waited for", "lisp", "rontoEval",
 		["(let ((m (rontolisp:make-mutex)) (cv (rontolisp::%condition-variable-new)))"
-			+ " (rontolisp:mutex-acquire m) (rontolisp::%condition-wait cv m nil))"],
-		(answer) => answer.startsWith("ERROR:") && answer.includes("this wait would never end")],
+			+ " (rontolisp:mutex-acquire m) (rontolisp::%condition-wait cv m nil))"], NEVER_ENDS],
+	["and so is a join of the thread that joins", "lisp", "rontoEval",
+		["(rontolisp:join-thread (rontolisp:current-thread))"], NEVER_ENDS],
+	["and a Clojure promise nothing delivers, after one deref that gave up in time", "clojure",
+		"rontoRunProgram", ["(def p (promise)) (println (deref p 10 :timeout)) @p", ""], NEVER_ENDS],
+	["a Clojure future runs its body, on the one thread", "clojure", "rontoRunProgram",
+		["(println @(future (+ 1 2)) (pmap inc [1 2]))", ""], "3 (2 3)\n"],
+	["what the image holds no reflection for is said in words, not thrown at the page", "clojure",
+		"rontoRunProgram", ["(.get (proxy [java.util.function.Supplier] [] (get [] 1)))", ""],
+		(answer) => answer.startsWith("ERROR:") && answer.includes("the browser playground")],
 	["the compile buttons run the command line's pipeline: a macro is expanded", "lisp", "rontoCompileWasm",
 		["(defmacro twice (x) `(* 2 ,x)) (print (twice 21))"], (answer) => printed(answer).includes("42")],
 	["a file is uploaded", "java", "rontoPutFile",

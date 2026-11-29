@@ -7295,6 +7295,14 @@ public final class Environment implements Scope {
 				throw new LispEvalException(message,
 						ClosRegistry.newFileErrorCondition(args.get(0), new LispString(message)));
 			}
+			catch (UnsupportedOperationException ex) {
+				// A host with no file system to write to (the browser playground's image,
+				// which names its own missing method): a file-error that says so.
+				String message = LispNames.OPEN + ": cannot open file " + path.value()
+						+ ": this host has no file system to write to";
+				throw new LispEvalException(message,
+						ClosRegistry.newFileErrorCondition(args.get(0), new LispString(message)));
+			}
 		}));
 		// %make-directories: the ONE directory-CREATING primitive, the write-side sibling
 		// of %list-directory. Uses Files directly, like open -- the SourceLoader seam is

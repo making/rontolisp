@@ -1018,6 +1018,7 @@ final class JavaInterop {
 			types.add(type);
 			classes.add(type.type());
 		}
+		proxyClassNeeded(classes);
 		List<Object> key = List.of(classes, PROXY_KEY);
 		Dispatch dispatch = IMPLEMENTATIONS.get(key);
 		if (dispatch == null) {
@@ -1275,7 +1276,7 @@ final class JavaInterop {
 				return Class.forName(type.name(), false, JavaInterop.class.getClassLoader());
 			}
 			catch (ClassNotFoundException ex) {
-				throw new LispEvalException("No such class: " + type.name());
+				throw new LispEvalException("No such class: " + type.name() + heldNote());
 			}
 		}
 
@@ -1330,6 +1331,7 @@ final class JavaInterop {
 			types.add(type);
 			classes.add(type.type());
 		}
+		proxyClassNeeded(classes);
 		List<Object> key = List.of(classes, designators);
 		Dispatch dispatch = IMPLEMENTATIONS.get(key);
 		if (dispatch == null) {
@@ -1414,6 +1416,12 @@ final class JavaInterop {
 		return implement(dispatch, List.of(function), caller, new StandIn(function, JavaImplementation.FUNCTION_CLASS));
 	}
 
+	// A java:proxy or java:reify is about to need a proxy class over the interfaces: a
+	// seam the browser playground's image refuses in words (Target_JavaInterop in
+	// src/web/java), as it defines no proxy class while it runs.
+	private static void proxyClassNeeded(List<Class<?>> interfaces) {
+	}
+
 	// The designators-list stand-in of a java:proxy's key.
 	private static final String PROXY_KEY = "proxy";
 
@@ -1452,13 +1460,22 @@ final class JavaInterop {
 	// that
 	// sees every one of them.
 	private static @Nullable ClassLoader proxyLoader(Class<?>[] interfaces) {
+		// The bootstrap loader (null) only when every interface is the JDK's: a native
+		// image finds every class it holds by name through any loader, the bootstrap's
+		// too, and then refuses a proxy defined there over an interface of the
+		// program. Where no loader passes the test (an image answers by name only what
+		// it registers), the first of the program's, whose parents load the JDK's.
+		ClassLoader program = null;
 		for (Class<?> candidate : interfaces) {
 			ClassLoader loader = candidate.getClassLoader();
-			if (seesAll(loader, interfaces)) {
-				return loader;
+			if (loader != null) {
+				if (seesAll(loader, interfaces)) {
+					return loader;
+				}
+				program = (program != null) ? program : loader;
 			}
 		}
-		return interfaces[0].getClassLoader();
+		return program;
 	}
 
 	private static boolean seesAll(@Nullable ClassLoader loader, Class<?>[] interfaces) {
@@ -1821,7 +1838,14 @@ final class JavaInterop {
 	// IllegalArgumentException in its words -- carried by a java:java-exception,
 	// as what a member threw is. A Clojure catch binds the exception by its class.
 	private static LispEvalException noMatch(String what, String oracleWords) {
-		return fail(what, new IllegalArgumentException(oracleWords));
+		return fail(what, new IllegalArgumentException(oracleWords + heldNote()));
+	}
+
+	// What a refusal over a class or member reflection did not find adds: nothing here;
+	// in the browser playground's image (Target_JavaInterop in src/web/java), that it
+	// holds only the classes and members it was built with.
+	private static String heldNote() {
+		return "";
 	}
 
 	// What a failed Java call throws when the failure is already a throwable (a
@@ -2586,7 +2610,7 @@ final class JavaInterop {
 			}
 		}
 		if (type == null || type.isPrimitive() || type.isArray()) {
-			throw new LispEvalException("No such class: " + name);
+			throw new LispEvalException("No such class: " + name + heldNote());
 		}
 		return type;
 	}

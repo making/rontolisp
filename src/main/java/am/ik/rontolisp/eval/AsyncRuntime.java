@@ -169,6 +169,22 @@ final class AsyncRuntime {
 	}
 
 	/**
+	 * Waits for a future to settle and answers its value
+	 * ({@link CompletableFuture#join}): an await of a future the program does not know
+	 * settled, a {@code join-thread}. Kept HERE so the browser playground's substitution
+	 * of this class covers the wait too: with one thread, a future that is not settled
+	 * when it is waited for never will be unless the browser settles it (a fetch's), and
+	 * the wait is refused there instead of spinning.
+	 * @param future the future
+	 * @param <T> the value's type
+	 * @return its value
+	 * @throws java.util.concurrent.CompletionException what it settled exceptionally with
+	 */
+	static <T> T join(CompletableFuture<T> future) {
+		return future.join();
+	}
+
+	/**
 	 * Releases the caller of the asynchronous body running on this thread, if it is still
 	 * waiting for the eager-start handoff. Called by {@code rontolisp:await} before
 	 * joining a future the program does not know settled (the body's first suspension

@@ -823,6 +823,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   the oracle's `ExecutionException` (the sequential legs throw the raw condition).
   `take-nth` with a zero step signals, and its seq arity steps by the
   magnitude of a negative one, where the oracle's repeats the first member forever.
+- In the browser playground the interpreter has one thread: a `future`'s body (each of
+  `pmap`'s and `pvalues`' too) runs to its end where it is made, and a `deref` with no
+  timeout of a promise nothing delivered, which could never end there, signals with a
+  message instead of waiting.
 - Transducers are the oracle's functions over reducing functions, but an `eduction` is
   the `sequence` of its input through them, computed once (strictly over a strict input,
   lazily over a lazy one), where the oracle re-runs the transformation every time it is

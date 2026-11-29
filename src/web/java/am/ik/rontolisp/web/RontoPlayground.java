@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import org.graalvm.nativeimage.MissingReflectionRegistrationError;
 import org.graalvm.webimage.api.JS;
 import org.graalvm.webimage.api.JSString;
 
@@ -121,7 +122,8 @@ public final class RontoPlayground {
 	// What a run shows. Standard error is the page's while it runs, in the order things
 	// were written: a warning about the program, the report of what a Java program left
 	// uncaught -- which would otherwise go to the browser's console and leave the page
-	// with nothing.
+	// with nothing. An Error of the image (reflection it holds no data for) is said in
+	// words too: uncaught, it ended the call with a JavaScript exception.
 	private static String shown(PlaygroundRepl interpreter, Function<PlaygroundRepl, String> run) {
 		PrintStream processErr = System.err;
 		System.setErr(interpreter.page());
@@ -131,9 +133,39 @@ public final class RontoPlayground {
 		catch (RuntimeException ex) {
 			return ERROR_PREFIX + ex.getMessage();
 		}
+		catch (MissingReflectionRegistrationError ex) {
+			return ERROR_PREFIX + "Java interop by reflection reached " + reached(ex)
+					+ ", which the browser playground's image does not hold: the rontolisp command runs this";
+		}
+		catch (Error ex) {
+			// what else the image ends a call with (an UnsupportedFeatureError: a
+			// dynamic proxy's class, which it cannot define while it runs)
+			return ERROR_PREFIX + "the browser playground's image cannot do this: " + ex.getMessage();
+		}
 		finally {
 			System.setErr(processErr);
 		}
+	}
+
+	// What a reflective access the image holds no data for reached, in the program's
+	// terms: a member of a class, a proxy of interfaces, a class.
+	private static String reached(MissingReflectionRegistrationError ex) {
+		Class<?> declaring = ex.getDeclaringClass();
+		String name = ex.getElementName();
+		Class<?>[] parameters = ex.getParameterTypes();
+		if (java.lang.reflect.Proxy.class.equals(ex.getElementType()) && parameters != null) {
+			return "a proxy of " + typeNames(parameters);
+		}
+		String member = name == null ? "" : "." + name + (parameters == null ? "" : "(" + typeNames(parameters) + ")");
+		return (declaring == null ? "a class" : declaring.getTypeName()) + member;
+	}
+
+	private static String typeNames(Class<?>[] types) {
+		StringBuilder names = new StringBuilder();
+		for (Class<?> type : types) {
+			names.append(names.isEmpty() ? "" : ", ").append(type.getTypeName());
+		}
+		return names.toString();
 	}
 
 	/**

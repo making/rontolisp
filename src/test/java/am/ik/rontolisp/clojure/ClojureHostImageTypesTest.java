@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
+import am.ik.rontolisp.compiler.JavaImplementation;
+import am.ik.rontolisp.runtime.RontoJavaValue;
 import org.junit.jupiter.api.Test;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -24,7 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * registered too, so macro-time evaluation runs them),
  * {@code ClojureValueMethodLowering}'s host kinds, {@code ClojureTimeValueLowering}'s
  * kinds, the decimal's {@code BigDecimal}, {@code ClojureIoLowering}'s API types,
- * {@code Object} and {@code Throwable} -- is registered as a type in
+ * {@code Object} and {@code Throwable}, the members a future's runtime reaches
+ * ({@code ClojureFutureLowering.HOST_MEMBERS}) -- is registered as a type in
  * {@code reachability-metadata.json}, so the image answers every member query of it as a
  * JVM does. A class a program names outside them stays partial without a JDK.
  * <p>
@@ -34,6 +37,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * of a type registered without them ({@code java.util.HashMap}), refused one it answered
  * ({@code java.util.GregorianCalendar}), and refused the call of a member it resolved
  * ({@code Integer.parseInt}, {@code HashMap.put}, measured 2026-11-28).
+ * <p>
+ * The one proxy registered is the object a function is where Java expects a
+ * {@code Runnable}, a {@code Callable} or a {@code Comparator}: an image defines no proxy
+ * class while it runs, and a future's {@code FutureTask} takes its body as one.
  */
 class ClojureHostImageTypesTest {
 
@@ -51,6 +58,7 @@ class ClojureHostImageTypesTest {
 	@Test
 	void theImageRegistersEveryJdkClassTheFrontendNames() throws Exception {
 		List<JsonNode> entries = new ArrayList<>();
+		List<List<String>> proxies = new ArrayList<>();
 		for (Path file : METADATA) {
 			JsonNode reflection = JsonMapper.builder()
 				.build()
@@ -59,6 +67,13 @@ class ClojureHostImageTypesTest {
 			assertThat(reflection.isMissingNode()).as("reflection in %s", file).isFalse();
 			List<String> types = new ArrayList<>();
 			for (JsonNode entry : reflection) {
+				JsonNode proxy = entry.path("type").path("proxy");
+				if (!proxy.isMissingNode()) {
+					List<String> interfaces = new ArrayList<>();
+					proxy.forEach(name -> interfaces.add(name.asString()));
+					proxies.add(interfaces);
+					continue;
+				}
 				entries.add(entry);
 				types.add(entry.path("type").asString(""));
 			}
@@ -77,7 +92,8 @@ class ClojureHostImageTypesTest {
 			if (entry.path("allPublicMethods").asBoolean(false)) {
 				callable.add(type);
 			}
-			List<String> members = ClojureInteropLowering.HOST_STATIC_CLASSES.get(type);
+			List<String> members = ClojureInteropLowering.HOST_STATIC_CLASSES.getOrDefault(type,
+					ClojureFutureLowering.HOST_MEMBERS.get(type));
 			if (members == null || members.isEmpty()) {
 				assertThat(entry.path("methods").isMissingNode()).as("methods of %s", entry).isTrue();
 			}
@@ -97,6 +113,10 @@ class ClojureHostImageTypesTest {
 		for (String type : registered) {
 			assertThat(jdkClass(type)).as(type).isNotNull();
 		}
+		List<String> functionObject = new ArrayList<>(JavaImplementation.FUNCTION_INTERFACES);
+		functionObject.add(RontoJavaValue.class.getName());
+		assertThat(proxies).as("the proxies in %s: the object a function is, in its interfaces' order", METADATA)
+			.containsExactly(functionObject);
 	}
 
 	/**
@@ -118,6 +138,7 @@ class ClojureHostImageTypesTest {
 		expected.addAll(ClojureInteropLowering.HOSTLESS_RECEIVERS);
 		expected.addAll(ClojureInteropLowering.HOST_STATIC_CLASSES.keySet());
 		expected.addAll(ClojureInteropLowering.HOST_CALLABLE_CLASSES);
+		expected.addAll(ClojureFutureLowering.HOST_MEMBERS.keySet());
 		expected.addAll(ClojureValueMethodLowering.hostKindTypes());
 		expected.addAll(ClojureTimeValueLowering.kindHosts());
 		expected.add(ClojureDecimalLowering.HOST);

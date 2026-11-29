@@ -17354,9 +17354,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 ;; the verbs answer what they answer there, while deref wraps the stored
 ;; condition in the oracle's ExecutionException. A promise is
 ;; (:C%PROMISE cell), CELL #(value delivered lock): deliver stores once (a
-;; second delivery keeps the first value, like the oracle's) and deref waits,
-;; polling between sleeps of a millisecond like the timed deref above, so it
-;; runs on the interpreter and the JVM. Neither answers future? (the oracle's
+;; second delivery keeps the first value, like the oracle's) and deref waits
+;; on its condition variable, which the delivery notifies, so it runs on the
+;; interpreter and the JVM -- and the browser playground's one thread refuses
+;; a wait with no limit in words, as it refuses condition-wait's. Neither answers future? (the oracle's
 ;; false), but both answer realized? and deref, with or without a timeout.
 ;; Every test of one is an arm of the FUTURE family
 ;; (clojure/ClojureArms): a program making neither compiles as before.
@@ -17428,8 +17429,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   (and (consp x) (eq (car x) :C%PROMISE)))
 
 (defun rontolisp::%clojure-promise ()
-  "A promise: an undelivered (:C%PROMISE #(value delivered lock)) cell."
-  (list :C%PROMISE (vector nil nil (rontolisp:make-mutex))))
+  "A promise: an undelivered (:C%PROMISE #(value delivered lock waiters)) cell,
+   WAITERS the condition variable a delivery notifies."
+  (list :C%PROMISE (vector nil nil (rontolisp:make-mutex)
+                           (rontolisp::%condition-variable-new))))
 
 (defun rontolisp::%clojure-deliver (p v)
   "Deliver V to the promise P, answering P; a second delivery keeps the first
@@ -17438,35 +17441,37 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
     (rontolisp:with-mutex ((aref cell 2))
       (unless (aref cell 1)
         (setf (aref cell 0) v)
-        (setf (aref cell 1) t))))
+        (setf (aref cell 1) t)
+        (rontolisp::%condition-notify (aref cell 3) t))))
   p)
 
 (defun rontolisp::%clojure-promise-get (p)
-  "deref of the promise P: its value once delivered, waiting if it must."
-  (loop
-    (let ((value nil) (done nil))
-      (rontolisp:with-mutex ((aref (car (cdr p)) 2))
-        (setq value (aref (car (cdr p)) 0))
-        (setq done (aref (car (cdr p)) 1)))
-      (if done (return value) (sleep 0.001)))))
+  "deref of the promise P: its value once delivered, waiting for the delivery
+   if it must."
+  (let ((cell (car (cdr p))))
+    (rontolisp:with-mutex ((aref cell 2))
+      (loop
+        (if (aref cell 1) (return (aref cell 0)))
+        (rontolisp::%condition-wait (aref cell 3) (aref cell 2) nil)))))
 
 (defun rontolisp::%clojure-promise-get-within (p ms default)
   "deref of the promise P within MS milliseconds, truncated like the oracle's
    long coercion: its value once delivered, DEFAULT when MS pass first; a
    timeout that is no number the oracle's cast failure."
   (if (realp ms)
-      (let ((deadline
+      (let ((cell (car (cdr p)))
+            (deadline
              (+ (get-internal-real-time)
                 (truncate (* (truncate ms) internal-time-units-per-second)
                           1000))))
-        (loop
-          (let ((value nil) (done nil))
-            (rontolisp:with-mutex ((aref (car (cdr p)) 2))
-              (setq value (aref (car (cdr p)) 0))
-              (setq done (aref (car (cdr p)) 1)))
-            (if done (return value)))
-          (if (>= (get-internal-real-time) deadline) (return default))
-          (sleep 0.001)))
+        (rontolisp:with-mutex ((aref cell 2))
+          (loop
+            (if (aref cell 1) (return (aref cell 0)))
+            (let ((left (- deadline (get-internal-real-time))))
+              (if (<= left 0) (return default))
+              (rontolisp::%condition-wait (aref cell 3) (aref cell 2)
+                                          (truncate (* left 1000000000)
+                                           internal-time-units-per-second))))))
       (rontolisp::%clojure-class-cast-exception-of
        "deref needs a number as its timeout" ms)))
 

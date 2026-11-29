@@ -123,7 +123,18 @@
     "program names outside them stays partial without a JDK, and the binary warns it",
     "found none. ClojureHostImageTypesTest pins the list to those constants. Each",
     "entry costs image size the browser playground downloads too, so the list stays",
-    "at what the front end names and what a program makes or calls, and nothing more."
+    "at what the front end names and what a program makes or calls, and nothing more.",
+    "",
+    "The one proxy is the object a function is where Java expects a Runnable, a Callable or",
+    "a Comparator (JavaImplementation.FUNCTION_INTERFACES, and the RontoJavaValue it stands",
+    "for the function by): Clojure's fn handed to Java, the FutureTask a future runs. An image",
+    "defines no proxy class while it runs, so any other proxy (java:proxy, java:reify, Clojure's",
+    "proxy and reify of a host interface) is refused there. ClojureHostImageTypesTest pins it.",
+    "",
+    "ClojureFutureLowering.HOST_MEMBERS are what a future's runtime reaches beside the task:",
+    "pmap's lookahead (Runtime.getRuntime().availableProcessors()) and the timed deref's",
+    "TimeUnit.MILLISECONDS. TimeUnit's methods stay out: they reach the thread parker svm-wasm",
+    "lacks, and the playground image fails to build (as Thread's would)."
   ],
   "reflection": [
     { "type": "java.io.BufferedInputStream", "allPublicConstructors": true, "allPublicFields": true },
@@ -214,10 +225,17 @@
     { "type": "java.lang.OutOfMemoryError", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.lang.ReflectiveOperationException", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.lang.Runnable", "allPublicConstructors": true, "allPublicFields": true },
+    {
+      "type": "java.lang.Runtime",
+      "methods": [{ "name": "getRuntime" }, { "name": "availableProcessors" }],
+      "allPublicConstructors": true,
+      "allPublicFields": true
+    },
     { "type": "java.lang.RuntimeException", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.lang.SecurityException", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.lang.Short", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.lang.StackOverflowError", "allPublicConstructors": true, "allPublicFields": true },
+    { "type": "java.lang.StackTraceElement", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.lang.String", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.lang.StringBuffer", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.lang.StringBuilder", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
@@ -301,14 +319,18 @@
     { "type": "java.util.UUID", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.util.WeakHashMap", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.util.concurrent.Callable", "allPublicConstructors": true, "allPublicFields": true },
+    { "type": "java.util.concurrent.CompletableFuture", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.util.concurrent.CompletionException", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.util.concurrent.ExecutionException", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.util.concurrent.Flow$Subscriber", "allPublicConstructors": true, "allPublicFields": true },
+    { "type": "java.util.concurrent.FutureTask", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
+    { "type": "java.util.concurrent.TimeUnit", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.util.concurrent.atomic.AtomicReference", "allPublicConstructors": true, "allPublicMethods": true, "allPublicFields": true },
     { "type": "java.util.regex.Pattern", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.util.zip.GZIPInputStream", "allPublicConstructors": true, "allPublicFields": true },
     { "type": "java.util.zip.InflaterInputStream", "allPublicConstructors": true, "allPublicFields": true },
-    { "type": "java.util.zip.ZipException", "allPublicConstructors": true, "allPublicFields": true }
+    { "type": "java.util.zip.ZipException", "allPublicConstructors": true, "allPublicFields": true },
+    { "type": { "proxy": ["java.lang.Runnable", "java.util.concurrent.Callable", "java.util.Comparator", "am.ik.rontolisp.runtime.RontoJavaValue"] } }
   ],
   "foreign": {
     "downcalls": [
