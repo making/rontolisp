@@ -17,8 +17,8 @@ import am.ik.wasm.Type;
  * {@code TYPE_F64ARR} data array, or under {@code --simd} the {@code TYPE_VBLOCK} lane
  * groups through {@code _v_set}) or a packed {@code (unsigned-byte 8|16|32)} vector (the
  * bare {@code TYPE_I8ARR} / {@code TYPE_I16ARR} / {@code TYPE_I32ARR}) with raw
- * little-endian elements read off a WASI fd through {@code fd_read} in chunks of up to 64
- * KiB staged at {@code HEAP_PTR} (reserved for the call and popped after it, the
+ * little-endian elements read off a WASI fd through {@code _fd_read} in chunks of up to
+ * 64 KiB staged at {@code HEAP_PTR} (reserved for the call and popped after it, the
  * {@code _open} discipline), and answers the fill position as an i31. A short read is
  * refilled until the chunk is full or the fd is at EOF; a trailing partial element at EOF
  * is dropped. {@code _write_packed} is the mirror: elements are staged into the same
@@ -256,7 +256,7 @@ final class WasmPackedIoRuntimeBuilder {
 			i32(w, 1);
 			i32(w, NWRITTEN);
 			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ_BUFFERED);
 			w.write(Instruction.DROP);
 			loadMem32(w, NWRITTEN);
 			setLocal(w, GOT);

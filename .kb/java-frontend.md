@@ -3403,8 +3403,10 @@ and JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-prov
   of its own (+5,169 B of wasm), over `(expt base power)` (+13,247 B: the generic `expt` brings
   the complex numbers).
 - **A million ints from `System.in`** (10 MB, `bench/` of the artefacts): a JDK 2.16 s, the JVM
-  class 2.35 s, wasm 7.84 s, 5.63 s of it reading through an `InputStreamReader` (a character a
-  host call: `.todo/k91`); `BufferedReader` and `StringTokenizer` 0.95 / 2.81 / 13.62 s.
+  class 2.35 s, wasm 7.84 s, 5.63 s of it reading through an `InputStreamReader` (a byte a host
+  call); `BufferedReader` and `StringTokenizer` 0.95 / 2.81 / 13.62 s. With the runtime's
+  standard-input buffer (2026-11-30, `.kb/character-sequence-io.md`): wasm 8.15 -> 3.61 s (the
+  component 3.77, the JVM class 2.25).
 - **Left**: `java.text` `.todo/k87`; `BigInteger`'s primes `.todo/k90`; the concurrent queues on
   `PriorityQueue` `.todo/k21`. A `Scanner` of a file: "Files" below.
 - Pins: java-spec `a-scanner-reads-tokens-numbers-and-lines-of-a-text` (every kind and radix,

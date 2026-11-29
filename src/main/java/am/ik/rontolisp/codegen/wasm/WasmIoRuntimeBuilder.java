@@ -3456,7 +3456,7 @@ final class WasmIoRuntimeBuilder {
 
 	/**
 	 * Builds the _read_byte(stream, eof-error-p, eof-value) function body. Reads one raw
-	 * byte from the stream's file descriptor via fd_read into the BYTE_SCRATCH_ADDR
+	 * byte from the stream's file descriptor via _fd_read into the BYTE_SCRATCH_ADDR
 	 * scratch cell -- no quote framing, no newline scan -- and returns it as an i31
 	 * integer. On EOF returns eof-value when eof-error-p is nil, otherwise traps.
 	 *
@@ -3500,13 +3500,13 @@ final class WasmIoRuntimeBuilder {
 		i32(w, IOV + 4);
 		i32(w, 1);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// fd_read(fd, IOV, 1, NWRITTEN) ; drop errno
+		// _fd_read(fd, IOV, 1, NWRITTEN) ; drop errno
 		getLocal(w, FD);
 		i32(w, IOV);
 		i32(w, 1);
 		i32(w, NWRITTEN);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ_BUFFERED);
 		w.write(Instruction.DROP);
 		// if (mem[NWRITTEN] == 0): EOF -- return eof-value when eof-error-p is nil,
 		// trap otherwise

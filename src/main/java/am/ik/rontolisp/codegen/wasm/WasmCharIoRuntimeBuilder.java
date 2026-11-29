@@ -14,7 +14,7 @@ import am.ik.wasm.WasmWriter;
  * <p>
  * {@code _read_seq_chars(seq, stream, start, end) -> value} fills code points
  * {@code [start, end)} of a mutable character vector off a WASI fd and answers the fill
- * position as an i31. Each round asks {@code fd_read} for exactly as many BYTES as there
+ * position as an i31. Each round asks {@code _fd_read} for exactly as many BYTES as there
  * are code points still wanted, staged in up to 64 KiB at {@code HEAP_PTR} (reserved for
  * the call and popped after it, the {@code _open} discipline). That can never overshoot
  * by more than one byte: a character is one to four bytes, so N bytes hold at most N of
@@ -231,14 +231,14 @@ final class WasmCharIoRuntimeBuilder {
 		i32(w, CHUNK_BYTES);
 		setLocal(w, WANT);
 		w.write(Instruction.END);
-		// got = fd_read(fd, buf, want)
+		// got = _fd_read(fd, buf, want)
 		iovec(w, IOV, BUF, WANT);
 		getLocal(w, FD);
 		i32(w, IOV);
 		i32(w, 1);
 		i32(w, NWRITTEN);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ_BUFFERED);
 		// got = errno == 0 ? nread : 0 -- a failed read ends the transfer like end of
 		// file
 		setLocal(w, GOT);
@@ -382,7 +382,7 @@ final class WasmCharIoRuntimeBuilder {
 		i32(w, 1);
 		i32(w, WasmLispCompiler.NWRITTEN_OFFSET);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ_BUFFERED);
 		// b = errno == 0 && nread != 0 ? mem_u8[buf + got] : -1
 		w.write(Instruction.I32_EQZ);
 		loadMem32(w, WasmLispCompiler.NWRITTEN_OFFSET);

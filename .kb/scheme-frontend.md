@@ -489,8 +489,9 @@ Refusals match the front end; an incomplete datum raises a read error (`read-err
 - **`char-ready?` answers `#t` everywhere**: WASM has no non-blocking probe (`listen` is a
   call-time error there), so a probe would split the backends; stated deviation on a terminal
   with nothing typed.
-- Stdin is one `read-char` per character (a WASI `fd_read` byte on Preview 1, UTF-8 assembled
-  byte-wise). A non-async `--component` program keeps the adapter's blocking stdin path.
+- Stdin is one `read-char` per character, UTF-8 assembled byte-wise out of the runtime's
+  standard-input buffer (`.kb/character-sequence-io.md`). A non-async `--component` program keeps
+  the adapter's blocking stdin path.
 - **REPL shares one `BufferedReader`** (`Environment.replInputReader` via
   `LispEvaluator.readReplLine`, read by `RontoLispCli.replWithBufferedReader`): a piped
   session holds no second look-ahead, so a `(read)` inside it sees what was typed next.

@@ -95,6 +95,38 @@ and JVM) took continuation bytes unchecked like wasm. Both now decode by the rul
   replaces the bytes, the trade the code-point slot already made (interleaved reads of two
   malformed streams can lose one byte there).
 
+## The standard input's buffer (wasm)
+**Invariant: every runtime reader of a WASI descriptor reaches `fd_read` through ONE function,
+`_fd_read` (`WasmStdinBufferRuntimeBuilder`, `FUNC_FD_READ_BUFFERED`), which serves fd 0 out of
+one 8 KiB buffer and passes every other descriptor through. A refill is ONE host read asking for
+the whole buffer and taking what the host has, so a program reading a line from a terminal or a
+pipe waits for that line and no more.** Readers: `emitNextByte` (`_read_char`, `_peek_char`,
+`_read_line`), `_read_seq_chars`, `read-byte`, the packed `read-sequence`; since they share it,
+mixing them on stdin keeps the input's order. A read of 8 KiB or more finding the buffer empty
+goes to the host directly. `load`'s whole-file read keeps the raw import (never fd 0).
+- **The buffer is a region the layout reserves** (`stdinBufferBase`, above the literal staging
+  block: position and end cells, then the bytes), only for a program naming a reader
+  (`STANDARD_INPUT_READERS`) or resolving names at run time; otherwise `_fd_read` is `fd_read`
+  itself and no address moves. The gate decides speed only: every reader takes the same
+  `_fd_read` either way. A program reading nothing shakes `_fd_read` out and is byte-identical
+  (measured: `(print (+ 1 2))`, a `format` / hash-table program, a Java hello, both targets).
+  A reading program grows by ~225 B.
+- **Trap: not the bump heap.** A refill staged at `HEAP_PTR` (reserve, read, pop) writes over the
+  line `_read_line` builds above `HEAP_PTR` WITHOUT reserving it (`LENGTH: ... is not of type
+  SEQUENCE`).
+- Files stay one byte a host call: their descriptor offset is `file-position`'s answer and a file
+  read costs ~0.25 us a byte on both targets (1 MB of `read-line`: 0.29 s P1, 0.30 s component),
+  where the component's standard input cost 20 us a byte.
+- Numbers (2026-11-30, wasmtime 51, 10 MB of lines, s, before -> after; JVM class for scale):
+  `read-char` loop P1 4.34 -> 0.40, component ~204 (20.4 s a MB) -> 0.62; `read-line` loop P1 4.54
+  -> 0.54, component ~232 -> 0.93; Java `InputStreamReader.read()` P1 5.68 -> 0.93, component ->
+  1.09 (JVM 0.43); Java `BufferedReader.readLine` P1 5.73 -> 1.29, component -> 1.52 (JVM 1.09);
+  `read-sequence` into a 64 KiB string unchanged 0.67. Before, a P1 `read-line` of 6 bytes made 7
+  `fd_read` calls (`WASMTIME_LOG=wasmtime_wasi=trace`).
+- Pinned by `WasmLispCompilerIntegrationTest#theStandardInputIsReadABlockAtATimeAndALineNoFurther`
+  (the readers mixed in order, a line answered through a FIFO before the next is written on both
+  targets, and 20,000 bytes in at most 8 traced host reads on P1).
+
 ## The numbers
 Checked 2026-09-12 (JDK 25, wasmtime 47, Linux x64) on a large UTF-8 file: the block-decoding
 rewrite took the character read from microseconds per character to tens of nanoseconds on the

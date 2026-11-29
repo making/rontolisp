@@ -183,7 +183,9 @@ final class WasmUtf8StreamDecoder {
 	/**
 	 * Emits {@code target = } the next byte of the descriptor in {@code fdLocal}, or -1
 	 * at end of file (or on a read error): the front of its pushback when it holds one,
-	 * else one byte off the descriptor through {@code BYTE_SCRATCH_ADDR}.
+	 * else one byte off the descriptor through {@code BYTE_SCRATCH_ADDR} and
+	 * {@code _fd_read} (the standard input's buffer,
+	 * {@link WasmStdinBufferRuntimeBuilder}).
 	 */
 	static void emitNextByte(WasmWriter w, int fdLocal, int target) {
 		emitHeld(w, fdLocal);
@@ -211,7 +213,7 @@ final class WasmUtf8StreamDecoder {
 		w.write(Instruction.SELECT);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		w.write(Instruction.ELSE);
-		// iov = (BYTE_SCRATCH, 1) ; errno = fd_read(fd, iov, 1, nread)
+		// iov = (BYTE_SCRATCH, 1) ; errno = _fd_read(fd, iov, 1, nread)
 		i32(w, WasmLispCompiler.IOV_OFFSET);
 		i32(w, WasmLispCompiler.BYTE_SCRATCH_ADDR);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
@@ -223,7 +225,7 @@ final class WasmUtf8StreamDecoder {
 		i32(w, 1);
 		i32(w, WasmLispCompiler.NWRITTEN_OFFSET);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_FD_READ_BUFFERED);
 		// target = errno == 0 && nread != 0 ? mem_u8[BYTE_SCRATCH] : -1
 		w.write(Instruction.I32_EQZ);
 		load(w, WasmLispCompiler.NWRITTEN_OFFSET);

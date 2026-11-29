@@ -814,7 +814,8 @@ body keeps its own REAL `file-position` (`HttpRequestBodyStream`).
   superclasses); splitting reader/writer by open direction would save one class at most.
 - **Both WASM backends: the descriptor offset IS the position**, through ONE injected import each,
   gated on the program naming `file-position` ([[wasm-import]], "This, not a new index-pinned preview1
-  slot"). Nothing buffers ahead of it: `_read_line` / `_read_char` read ONE BYTE per `fd_read`, writes
+  slot"). Nothing buffers ahead of it: `_read_line` / `_read_char` read ONE BYTE per `fd_read` of a
+  file (only fd 0, which has no position, is buffered: `.kb/character-sequence-io.md`), writes
   go straight through, and `read-sequence`'s bulk character path asks for at most one byte per
   character still wanted (`WasmCharIoRuntimeBuilder`). Two corrections: the query subtracts the bytes
   the fd's byte pushback holds (the set drops them); an APPENDING open moves the descriptor to the end

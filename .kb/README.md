@@ -107,7 +107,7 @@ invariants and test names is at its resting size.
 - [standard-output-redirect.md](standard-output-redirect.md) -- stream designators resolve through `*standard-output*`/`*standard-input*` at call time; `*error-output*`; a stream's line start, what `fresh-line` and an opening `~&` ask on every stream and what moves it
 - [gray-streams.md](gray-streams.md) -- the Gray-stream protocol, the compile-path splice, the flexi-streams wrapper
 - [binary-sequence-io.md](binary-sequence-io.md) -- `read-sequence`/`write-sequence` over a packed buffer in one native transfer
-- [character-sequence-io.md](character-sequence-io.md) -- `read-sequence` into a string: a block of storage units per host read, never one read per character
+- [character-sequence-io.md](character-sequence-io.md) -- `read-sequence` into a string: a block of storage units per host read, never one read per character; the wasm standard input's buffer (`_fd_read`)
 - [directory-listing.md](directory-listing.md) -- the one `%list-directory` primitive and the Lisp spellings above it
 - [load-inliner.md](load-inliner.md) -- compile-time `load` inlining (a path merged onto `*load-truename*` included), `require`/`provide`, the load-context brackets (the entry file's too; an absolute truename)
 

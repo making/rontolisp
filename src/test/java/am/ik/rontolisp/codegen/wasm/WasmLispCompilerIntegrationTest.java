@@ -12281,6 +12281,86 @@ class WasmLispCompilerIntegrationTest {
 		}
 	}
 
+	@Test
+	void theStandardInputIsReadABlockAtATimeAndALineNoFurther() throws Exception {
+		// Every reader of fd 0 draws on one buffer: a character, a peek, a line, a block
+		// of characters, a byte and a block of bytes take the input in its order.
+		String mixed = """
+				(let ((s (make-string 3)) (b (make-array 2 :element-type '(unsigned-byte 8))))
+				  (print (read-char))
+				  (print (peek-char))
+				  (print (read-line))
+				  (print (read-sequence s *standard-input*))
+				  (print s)
+				  (print (read-byte *standard-input*))
+				  (print (read-sequence b *standard-input*))
+				  (print b)
+				  (print (multiple-value-list (read-line *standard-input* nil :eof)))
+				  (print (multiple-value-list (read-line *standard-input* nil :eof))))
+				""";
+		String lines = """
+				(loop for line = (read-line *standard-input* nil nil)
+				      while line do (print line) (finish-output))
+				""";
+		for (boolean component : new boolean[] { false, true }) {
+			assertThat(runFrontendProgramWithStdin(mixed, "abc\ndéfghi\njk", component)).as("component=%s", component)
+				.isEqualTo(String.join("\n", "#\\a", "#\\b", "\"bc\"", "3", "\"déf\"", "103", "2", "#(104 105)",
+						"(\"\" NIL)", "(\"jk\" T)"));
+			// A line no further: a line written to a pipe held open is answered before
+			// the next one is written. A read that waited to fill its buffer would never
+			// print the first, and the poll reports it.
+			byte[] wasmBytes = WasmLispCompiler.builder()
+				.component(component)
+				.build()
+				.compile(am.ik.rontolisp.cli.CompileFrontendAccess.withSystemPath(lines, List.of(), true, component)
+					.forms());
+			wasmtime.copyFileToContainer(Transferable.of(wasmBytes), path("lines.wasm"));
+			ExecResult result = wasmtime.execInContainer("sh", "-c", """
+					cd %s || exit 1
+					rm -f lines.fifo lines.out
+					mkfifo lines.fifo && : > lines.out || exit 1
+					exec 3<> lines.fifo
+					timeout 60 wasmtime run lines.wasm < lines.fifo > lines.out 3>&- &
+					runner=$!
+					for line in one two; do
+					  echo $line >&3
+					  polls=0
+					  until grep -q "\\"$line\\"" lines.out; do
+					    polls=$((polls + 1))
+					    if [ $polls -gt 300 ]; then
+					      echo "TIMED OUT waiting for $line"
+					      kill $runner 2>/dev/null
+					      exit 1
+					    fi
+					    sleep 0.1
+					  done
+					done
+					exec 3>&-
+					wait $runner
+					status=$?
+					cat lines.out
+					exit $status
+					""".formatted(workDir()));
+			assertThat(result.getExitCode())
+				.as("component=%s stdout: %s stderr: %s", component, result.getStdout(), result.getStderr())
+				.isZero();
+			assertThat(result.getStdout().trim()).isEqualTo("\"one\"\n\"two\"");
+		}
+		// A block at a time: 20,000 bytes of lines are a handful of host reads, not one a
+		// byte (Preview 1's wasi trace logs each).
+		byte[] wasmBytes = new WasmLispCompiler()
+			.compile(am.ik.rontolisp.cli.CompileFrontendAccess.withSystemPath(lines, List.of(), true, false).forms());
+		wasmtime.copyFileToContainer(Transferable.of(wasmBytes), path("lines.wasm"));
+		wasmtime.copyFileToContainer(
+				Transferable.of("0123456789abcdefghi\n".repeat(1000).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+				path("lines.txt"));
+		ExecResult traced = wasmtime.execInContainer("bash", "-c",
+				"cd " + workDir()
+						+ " && WASMTIME_LOG=wasmtime_wasi=trace wasmtime run lines.wasm < lines.txt 2>&1 >/dev/null"
+						+ " | grep -c 'function=\"fd_read\".*fd=Fd(0)'");
+		assertThat(Integer.parseInt(traced.getStdout().trim())).as("stderr: %s", traced.getStderr()).isBetween(1, 8);
+	}
+
 	/**
 	 * As {@link #compileAndRunFrontEndWithDir}, with {@code stdin}'s bytes as the
 	 * program's standard input exactly (no newline added).

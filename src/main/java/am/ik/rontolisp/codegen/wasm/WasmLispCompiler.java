@@ -2569,6 +2569,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// The fixnum 44 (nothing there) on a --no-wasi module, which has no files.
 	static final int FUNC_MAKE_HARD_LINK = FUNC_MAKE_LINK + 1;
 
+	// _fd_read (fd, iov, cnt, nread) -> errno: fd_read, but the standard input served out
+	// of one buffer a host read fills (WasmStdinBufferRuntimeBuilder); every runtime
+	// reader of a descriptor calls it. fd_read's own signature (TYPE_FD_WRITE); appended
+	// after the last fixed helper so no index above shifts, and shaken from a program
+	// that reads nothing.
+	static final int FUNC_FD_READ_BUFFERED = FUNC_MAKE_HARD_LINK + 1;
+
 	// The bulk primitives (WasmBulkRuntimeBuilder): _str_split, _str_join and _sort_keys,
 	// the wasm halves of %string-split, %string-join and %sort-by-keys, and _str_cat,
 	// what a chain of %string-concat compiles to (WasmStringConcatCompiler), and
@@ -2577,7 +2584,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// offsets. Each reuses a TYPE_CALLABLE_BASE signature, so no type is added; appended
 	// after the last fixed helper so no index above shifts, and shaken from a module
 	// with no site of them.
-	static final int FUNC_BULK_BASE = FUNC_MAKE_HARD_LINK + 1;
+	static final int FUNC_BULK_BASE = FUNC_FD_READ_BUFFERED + 1;
 
 	/**
 	 * The fixed function index of an fdlibm function.
@@ -4358,6 +4365,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// lowering synthesizes after this scan.
 		boolean usesEval = writesFunctionNamespace || boundpReadsMirror || takesSymbolReaderAsFunction(program)
 				|| LispMacroExpander.makesComputedSynonymStream(program);
+		// Whether the standard input gets its buffer (WasmStdinBufferRuntimeBuilder): a
+		// program naming a reader that can take it, or resolving names at run time.
+		boolean usesStdinBuffer = this.dynamic || usesEval;
+		for (String reader : STANDARD_INPUT_READERS) {
+			usesStdinBuffer |= programUsesSymbol(program, reader);
+		}
+		usesStdinBuffer &= !this.noWasi;
 		// A runtime apply -- a computed designator, a multiple-value-call, or a
 		// flet-bound/unknown literal target -- needs _apply and the SPREAD dispatcher,
 		// but NOT the _eval interpreter: an apply whose literal #'f/'f target names a
@@ -7825,7 +7839,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// lowered nothing reserves nothing and keeps every address it had.
 		int litStageBase = litStageBytes[0] > 0 ? (allocBase + 15) & ~15 : allocBase;
 		int litStageEnd = litStageBase + litStageBytes[0];
-		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (litStageEnd + 15) & ~15);
+		// The standard input's buffer (WasmStdinBufferRuntimeBuilder), above them: its
+		// position and end cells and its bytes, owned by _fd_read alone. Reserved only
+		// for a program that names a reader -- _fd_read is otherwise a plain fd_read --
+		// so every other module keeps every address it had. The gate decides speed
+		// alone: every reader takes the same _fd_read, buffered or not.
+		int stdinBufferBase = usesStdinBuffer ? (litStageEnd + 15) & ~15 : -1;
+		int stdinBufferEnd = usesStdinBuffer ? stdinBufferBase + WasmStdinBufferRuntimeBuilder.REGION_BYTES
+				: litStageEnd;
+		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (stdinBufferEnd + 15) & ~15);
 		int heapBase = rtInternBase + rtInternRegionSize;
 
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -9109,6 +9131,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 1); // _make_hard_link (target,
 															// path) -> value
 															// (FUNC_MAKE_HARD_LINK)
+				fnDef.addFunction(TYPE_FD_WRITE); // _fd_read (fd, iov, cnt, nread)
+													// -> errno (FUNC_FD_READ_BUFFERED)
 				// the bulk primitives (FUNC_BULK_BASE ..)
 				for (int i = 0; i < WasmBulkRuntimeBuilder.FUNC_COUNT; i++) {
 					fnDef.addFunction(WasmBulkRuntimeBuilder.litInitPart(i) >= 0 ? litInitType
@@ -10311,6 +10335,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// it.
 				code.addFunction(hardLinkOrdinal < 0 ? WasmIoRuntimeBuilder.buildErrnoBody(44) : WasmIoRuntimeBuilder
 					.buildMakeHardLinkBody(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + hardLinkOrdinal));
+				// the buffered read (FUNC_FD_READ_BUFFERED): shaken with the readers.
+				code.addFunction(WasmStdinBufferRuntimeBuilder.buildFdReadBody(stdinBufferBase));
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined);
@@ -15667,6 +15693,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		return used;
 	}
+
+	// The readers that can take the standard input (usesStdinBuffer).
+	private static final java.util.List<String> STANDARD_INPUT_READERS = java.util.List.of(LispNames.READ_CHAR,
+			LispNames.READ_LINE, LispNames.PEEK_CHAR, LispNames.READ_CHAR_NO_HANG, LispNames.READ_BYTE,
+			LispNames.READ_SEQUENCE, LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE);
 
 	/**
 	 * The operators that can divide by an exact zero (the {@code _div_zero} landing):
