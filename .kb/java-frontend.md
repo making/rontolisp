@@ -1528,9 +1528,8 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   the binding (`Writer.classOf`). Unlike a resource, two classes for one type may meet in
   one interface: a converter is keyed by the type written (`Converters.memberClass`).
   `Description.used` stays resources only: the scaffold follows it to the interfaces it
-  declares, and a value type needs no import of its own. The scaffold still declares a used
-  value type in the using interface (`.todo/n25`). Measured 2026-11-28 (wasmtime 51): the test's HTTP
-  client with `Client`'s copy of `error-code` (39 cases, 3 records) dropped 307,528 ->
+  declares, and a value type needs no import of its own (the scaffold: "The skeleton").
+  Measured 2026-11-28 (wasmtime 51): the test's HTTP client with `Client`'s copy of `error-code` (39 cases, 3 records) dropped 307,528 ->
   286,946 B (gzip 93,223 -> 89,621); 15 outputs byte-identical (`PageHits`, `page-hits`
   Lisp and Clojure, `Shapes` and the two Lisp shapes programs, `Counters`, the Lisp and
   Clojure counters, the resource app, `Echo.java`, `analyzer.lisp`, both pipeline programs,
@@ -1787,7 +1786,18 @@ and compiling: the error ends with that message).
   unchanged (measured 2026-11-28: the keyvalue skeleton filled by hand answered `1` under
   `wasmtime run -S keyvalue=y --invoke`, the nested binding as a top-level one's), with each
   interface whose resource an import takes with `use`, transitively; a resource of the
-  interface always declared, as the check covers it unreached.
+  interface always declared, as the check covers it unreached. A value type an import takes
+  with `use` is declared once, in the scope standing for its `home` (`Scope.home`, written
+  `Types.ErrorCode` from the using one), and its refusal named there as the check names it.
+  Decided: a value type alone pulls no interface in (the whole interface's members for one
+  type the check accepts as a copy), so where `home` is not declared the using interface
+  keeps its copy. The declarations are made for every scope before any is written
+  (`Scope.declare`, to a fixpoint): one scope's declaration may reach another's type.
+  Measured 2026-11-29: a world importing `wasi:http/client@0.3.0` (the bundled `http.wit`)
+  29,031 -> 29,551 B, the copy gone from `Client` and `Types.ErrorCode` written with the
+  WIT's docs, which the copy lacked (they are keyed by the defining interface); compiles to
+  a component unchanged. Seven skeletons byte-identical (shapes, page-hits, echo, the
+  counters, reporter and client worlds, a world importing `wasi:filesystem/preopens`).
 - Traps: a variant case shadows a type of its name inside the sealed interface, so its
   payload names such a type in full (`Shapes.Geometry.Point`); a library class is named simply
   only where no declared type has its simple name (a WIT `set` record keeps `java.util.Set`).
@@ -1796,7 +1806,9 @@ and compiling: the error ends with that message).
   warned of (`Class.getResource` names none).
 - Pins: `WitScaffolderTest.aJavaSkeletonPassesTheCheckAndCompilesToTheWorld` (shapes, and
   keyvalue, sockets and counters given a world importing them: compiled with `--emit-wit`, its
-  exports the world's), `.aJavaSkeletonCarriesTheMappingTheDocsAndTheSignatures`,
+  exports the world's; no type declared twice; `tally` taking registry's `reading`, declared in
+  `Registry`, and an undeclared interface's `span`, its own),
+  `.aJavaSkeletonCarriesTheMappingTheDocsAndTheSignatures`,
   `.aJavaSkeletonLeavesOutWhatTheCheckRefusesWordedAsItWordsIt`.
 
 ## A reactor of public static methods (2026-11-24, l94)

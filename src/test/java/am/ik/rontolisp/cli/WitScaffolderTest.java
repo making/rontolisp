@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -235,7 +236,7 @@ class WitScaffolderTest {
 					examples/wit/shapes/wit/shapes.wit     | Shapes   |                                                                         | public static WitResult<Double, String> area(Shape s) {
 					examples/wit/keyvalue/wit/keyvalue.wit | PageHits | world page-hits { import store; export hits: func(page: string) -> u32; } | WitResult<Optional<byte[]>, Error> get(String key);
 					examples/wit/sockets/wit/sockets.wit   | Echo     | world echo { import types; export echo: func(port: u16) -> string; }      | record Ipv4Address(byte v0, byte v1, byte v2, byte v3) {
-					examples/wit/resource/wit/counters.wit | Client   | world client { import report; export lead: func() -> string; }            | String summary(Registry.Counter c);
+					examples/wit/resource/wit/counters.wit | Client   | interface units { record span { lo: u32, hi: u32 } } interface tally { use registry.{counter, reading}; use units.{span}; latest: func(c: borrow<counter>, s: span) -> reading; } world client { import report; import tally; export lead: func() -> string; } | Registry.Reading latest(Registry.Counter c, Span s);
 					examples/wit/resource/wit/counters.wit | Counters | counters                                                                  | public static class Counter implements AutoCloseable {
 					examples/wit/resource/wit/counters.wit | Reporter | reporter                                                                  | public static String summary(Registry.Counter c) {
 					""")
@@ -247,17 +248,28 @@ class WitScaffolderTest {
 		// counter with use, so registry's interface is generated too; an alias of a
 		// tuple is a record of its name. A resource the world exports is a class, its
 		// constructor, methods and static methods the resource's, one the component
-		// imports the member interface standing for it.
+		// imports the member interface standing for it. tally takes registry's reading
+		// with use, declared once in Registry, and the span of units, whose interface is
+		// not generated (a value type needs no import), so tally declares its own.
 		Path wit = this.tempDir.resolve("wit").resolve(Path.of(example).getFileName());
 		Files.createDirectories(wit.getParent());
 		// a world written beside the file's, or one of the file's named
 		boolean written = world != null && world.contains(" ");
 		Files.writeString(wit, Files.readString(Path.of(example)) + (written ? "\n" + world + "\n" : ""));
 		String worldName = world == null ? WitScaffolder.worldName(Files.readString(wit), null, wit.toString())
-				: world.split(" ")[written ? 1 : 0];
+				: written ? world.replaceFirst(".*world ([a-z-]+) \\{.*", "$1") : world;
 		Path java = this.tempDir.resolve(className + ".java");
 		runCli("--scaffold-wit", wit.toString(), "--world", worldName, "-o", java.toString());
-		assertThat(Files.readString(java)).doesNotContain("Left out").contains(declared);
+		String skeleton = Files.readString(java);
+		assertThat(skeleton).doesNotContain("Left out").contains(declared);
+		// a type is declared once, a variant's cases aside
+		List<String> types = Pattern
+			.compile("(?m)^ *(?:public )?(?:record|sealed interface|enum) (\\w+)(?![^\\n]* implements )")
+			.matcher(skeleton)
+			.results()
+			.map(match -> match.group(1))
+			.toList();
+		assertThat(types).doesNotHaveDuplicates();
 		Path wasm = this.tempDir.resolve(className + ".wasm");
 		runCli(java.toString(), "--java-source-path", API, "-o", wasm.toString(), "--component", "--emit-wit");
 		assertThat(exportsOf(Files.readString(this.tempDir.resolve(className + ".wit")), "root"))
@@ -340,7 +352,7 @@ class WitScaffolderTest {
 		boolean written = world != null && world.contains(" ");
 		Files.writeString(wit, Files.readString(Path.of(example)) + (written ? "\n" + world + "\n" : ""));
 		String worldName = world == null ? WitScaffolder.worldName(Files.readString(wit), null, wit.toString())
-				: world.split(" ")[written ? 1 : 0];
+				: written ? world.replaceFirst(".*world ([a-z-]+) \\{.*", "$1") : world;
 		Path clj = this.tempDir.resolve(name + ".clj");
 		runCli("--scaffold-wit", wit.toString(), "--world", worldName, "-o", clj.toString());
 		assertThat(Files.readString(clj)).startsWith(";;;; Implementation of the WIT world '" + worldName + "'")

@@ -774,7 +774,11 @@ is `Ipv4Address`), its components `v0`, `v1` and so on. A resource the world exp
 class whose constructor and methods throw, with a `close()` that does nothing. Each
 interface the world imports is a `@WitImport` member interface of the class, with its
 resources and types, and so is each interface whose resource one of them, or an export,
-takes with `use`; a method finds it with `ServiceLoader.load(Shapes.Store.class)`. An
+takes with `use`; a method finds it with `ServiceLoader.load(Shapes.Store.class)`. A record,
+a variant, an enum or flags an imported interface takes with `use` is declared once, in the
+interface standing for the one that defines it (`Types.ErrorCode`); where the class has no
+such interface, as such a type alone brings in none, it is declared in the interface taking
+it. An
 imported `async func` handed a stream is [started](#a-call-started); every other one waits. The
 class is named after the file, or after the world when printed. The file compiles
 unchanged, so the exports can be filled in one at a time.

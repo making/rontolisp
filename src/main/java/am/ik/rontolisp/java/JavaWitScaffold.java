@@ -24,7 +24,9 @@ import org.jspecify.annotations.Nullable;
  * class whose static methods are the world's exports, each throwing until it is filled
  * in, a {@code @WitImport} member interface for each interface the world imports (and
  * each one whose resource an imported interface takes with {@code use}), and every type
- * they reach, declared where the mapping says it is declared.
+ * they reach, declared where the mapping says it is declared: a value type an imported
+ * interface takes with {@code use} once, in the member interface standing for the one
+ * defining it where the skeleton declares that one, else in the using one's.
  *
  * <p>
  * The text is written from the world as the boundary describes it to the checkers and
@@ -149,6 +151,18 @@ final class JavaWitScaffold {
 		}
 		for (Scope scope : this.imports.values()) {
 			scope.importMembers();
+		}
+		// the declarations, until none is reached: one scope's may reach a type another
+		// declares
+		List<Scope> scopes = new ArrayList<>(List.of(own));
+		scopes.addAll(exported.values());
+		scopes.addAll(this.imports.values());
+		boolean more = true;
+		while (more) {
+			more = false;
+			for (Scope scope : scopes) {
+				more |= scope.declare();
+			}
 		}
 		// the class
 		List<String> body = new ArrayList<>();
@@ -330,6 +344,15 @@ final class JavaWitScaffold {
 		/** The record of each alias of a tuple, by the alias's name. */
 		final Map<String, String> aliases = new LinkedHashMap<>();
 
+		/** The declarations of the named types, in the order they were reached. */
+		final List<List<String>> declarations = new ArrayList<>();
+
+		/** The records standing for the tuples, in the order they were named. */
+		final List<List<String>> records = new ArrayList<>();
+
+		/** The named types declared so far, by name. */
+		final Set<String> written = new HashSet<>();
+
 		/** Where a tuple met now stands, which names its record. */
 		String place = "";
 
@@ -385,6 +408,11 @@ final class JavaWitScaffold {
 		}
 
 		private void reserve(JavaBoundary.Type wit) {
+			Scope home = home(wit);
+			if (home != null) {
+				home.reserve(wit);
+				return;
+			}
 			String definition = wit.definition();
 			switch (wit.rep()) {
 				case PLIST, TAGGED_LIST, KEYWORD, KEYWORD_LIST -> {
@@ -414,6 +442,29 @@ final class JavaWitScaffold {
 				}
 			}
 			JavaWitScaffold.this.declared.addAll(this.names);
+		}
+
+		/**
+		 * The member interface declaring a value type this imported interface takes with
+		 * {@code use}: the one standing for the interface defining it, or {@code null}
+		 * where the type is this scope's (its own, or a copy where the skeleton does not
+		 * declare that interface, as a value type needs no import of its own).
+		 */
+		private @Nullable Scope home(JavaBoundary.Type wit) {
+			String home = wit.home();
+			if (this.iface == null || home == null || home.equals(this.id)) {
+				return null;
+			}
+			return switch (wit.rep()) {
+				case PLIST, TAGGED_LIST, KEYWORD, KEYWORD_LIST -> JavaWitScaffold.this.imports.get(home);
+				default -> null;
+			};
+		}
+
+		/** The name another scope's member types are written with from this one's. */
+		private String nameFrom(Scope other) {
+			return this.names.contains(other.name) || this.shadowed.contains(other.name) ? other.qualified()
+					: other.name;
 		}
 
 		// ---- the check
@@ -461,8 +512,10 @@ final class JavaWitScaffold {
 				}
 				case PLIST, TAGGED_LIST -> {
 					String definition = Objects.requireNonNull(wit.definition());
-					String named = this.name + "." + JavaWitImports.upperCamel(definition) + " (" + definition + " of "
-							+ this.scope + ")";
+					Scope home = home(wit);
+					Scope owner = home == null ? this : home;
+					String named = owner.name + "." + JavaWitImports.upperCamel(definition) + " (" + definition + " of "
+							+ owner.scope + ")";
 					for (JavaBoundary.Part part : wit.parts()) {
 						JavaBoundary.Type type = part.type();
 						String refused = type == null ? null : refusal(type, false, named + (wit.rep() == Rep.PLIST
@@ -508,6 +561,11 @@ final class JavaWitScaffold {
 							+ "." + member;
 				}
 				return member;
+			}
+			Scope home = home(wit);
+			if (home != null) {
+				home.reached.putIfAbsent(member, wit);
+				return nameFrom(home) + "." + member;
 			}
 			this.reached.putIfAbsent(member, wit);
 			return this.shadowed.contains(member) ? qualified() + "." + member : member;
@@ -779,33 +837,38 @@ final class JavaWitScaffold {
 		// ---- the text
 
 		/**
-		 * Writes the members at a depth: for an export's scope the types, then the
-		 * methods; for an import the methods, the resources, then the types.
+		 * Makes the declarations of the types reached and not yet declared, as the types
+		 * they name are reached: the named types, then the tuples' records.
+		 * @return whether it made one
 		 */
-		void members(List<String> out, int depth) {
-			// the declarations, made as the types they name are reached: the named
-			// types, then the tuples' records
-			List<List<String>> named = new ArrayList<>();
-			List<List<String>> records = new ArrayList<>();
-			Set<String> written = new HashSet<>();
-			int tuplesWritten = 0;
+		boolean declare() {
+			boolean made = false;
 			boolean more = true;
 			while (more) {
 				more = false;
 				for (Map.Entry<String, JavaBoundary.Type> entry : List.copyOf(this.reached.entrySet())) {
-					if (written.add(entry.getKey())) {
-						named.add(declaration(entry.getKey(), entry.getValue()));
+					if (this.written.add(entry.getKey())) {
+						this.declarations.add(declaration(entry.getKey(), entry.getValue()));
 						more = true;
 					}
 				}
 				List<Map.Entry<String, JavaBoundary.Type>> tuples = List.copyOf(this.tuples.entrySet());
-				for (; tuplesWritten < tuples.size(); tuplesWritten++) {
-					records.add(tuple(tuples.get(tuplesWritten).getKey(), tuples.get(tuplesWritten).getValue()));
+				for (int i = this.records.size(); i < tuples.size(); i++) {
+					this.records.add(tuple(tuples.get(i).getKey(), tuples.get(i).getValue()));
 					more = true;
 				}
+				made |= more;
 			}
-			List<List<String>> types = new ArrayList<>(named);
-			types.addAll(records);
+			return made;
+		}
+
+		/**
+		 * Writes the members at a depth: for an export's scope the types, then the
+		 * methods; for an import the methods, the resources, then the types.
+		 */
+		void members(List<String> out, int depth) {
+			List<List<String>> types = new ArrayList<>(this.declarations);
+			types.addAll(this.records);
 			List<List<String>> order = new ArrayList<>();
 			if (this.iface == null) {
 				order.addAll(types);
