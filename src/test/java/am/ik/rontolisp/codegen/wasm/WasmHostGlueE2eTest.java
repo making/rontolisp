@@ -688,11 +688,16 @@ class WasmHostGlueE2eTest {
 				"[[0,255,65],\"k3\"] {\"inner\":4294967295} \"9007199254740993n\"", "undefined {\"thrown\":null}",
 				"{\"readOnly\":false,\"canWrite\":true,\"exec\":true} [{\"readOnly\":false,\"canWrite\":false,\"exec\":true},"
 						+ "{\"readOnly\":false,\"canWrite\":true,\"exec\":false},{\"readOnly\":false,\"canWrite\":false,\"exec\":true}]",
-				"91", "the arena is where it was: true");
+				"91",
+				// a resource: an object of its class per handle the module answers, in a
+				// list and an option too; a borrow leaves it, an own takes it -- the
+				// destructor runs for it without the program's drop --, a disposed one
+				// takes the program's drop, and either is no handle any more
+				"3 43 5,6 57 true 5", "TypeError TypeError TypeError", "live 0", "the arena is where it was: true");
 	}
 
 	// A world whose interface carries every kind of value an export lifts and lowers
-	// on a --no-wasi module (a handle is refused on an export).
+	// on a --no-wasi module, a resource's handle among them.
 	private static final String MIRROR_WIT = """
 			package example:mirror@0.1.0;
 
@@ -717,6 +722,14 @@ class WasmHostGlueE2eTest {
 			  perms: func(a: access) -> access;
 			  granted: func(as: list<access>) -> list<access>;
 			  spread-out: func(a: point, b: point, c: point, d: point, e: point, f: point) -> s32;
+			  resource cell {
+			    constructor(v: u32);
+			    get: func() -> u32;
+			    plus: static func(a: cell, b: borrow<cell>) -> cell;
+			    live: static func() -> u32;
+			  }
+			  cells: func(vs: list<u32>) -> list<cell>;
+			  sum: func(cs: list<borrow<cell>>) -> option<cell>;
 			}
 
 			world mirrored {
@@ -744,6 +757,14 @@ class WasmHostGlueE2eTest {
 			(defun granted (as) (mapcar (lambda (a) (if (member :exec a) (remove :exec a) (cons :exec a))) as))
 			(defun spread-out (a b c d e f)
 			  (reduce #'+ (mapcar (lambda (p) (* (getf p :x) (length (getf p :label)))) (list a b c d e f))))
+			(defvar *live* 0)
+			(defun cell-new (v) (setq *live* (+ *live* 1)) v)
+			(defun cell-get (self) self)
+			(defun cell-plus (a b) (+ a b))
+			(defun cell-drop (c) (setq *live* (- *live* 1)))
+			(defun cells (vs) (mapcar #'cell-new vs))
+			(defun sum (cs) (when cs (cell-new (reduce #'+ cs))))
+			(defun cell-live () *live*)
 			(rontolisp:wit-export "mirror.wit" :octets t)
 			""";
 
@@ -794,6 +815,24 @@ class WasmHostGlueE2eTest {
 			);
 			const at = (x, label) => ({ x, y: 0, label });
 			console.log(show(lisp.spreadOut(at(1, "a"), at(2, "bb"), at(3, "ccc"), at(4, "dddd"), at(5, "eeeee"), at(6, "ffffff"))));
+			const { Cell } = lisp;
+			const a = new Cell(3);
+			const b = new Cell(40);
+			const c = Cell.plus(b, a);
+			const made = lisp.cells([5, 6]);
+			const total = lisp.sum([a, c, ...made]);
+			console.log(a.get(), c.get(), made.map((m) => m.get()).join(","), total.get(), a instanceof Cell, Cell.live());
+			const refused = (thunk) => {
+			  try {
+			    return thunk();
+			  } catch (error) {
+			    return error.constructor.name;
+			  }
+			};
+			for (const held of [a, c, total, ...made]) held[Symbol.dispose]();
+			a[Symbol.dispose]();
+			console.log(refused(() => b.get()), refused(() => a.get()), refused(() => Cell.plus(a, c)));
+			console.log("live", Cell.live());
 			console.log("the arena is where it was:", lisp.exports.__ronto_alloc_mark() === mark);
 			""";
 

@@ -238,7 +238,8 @@ try {
 
 エクスポートするインタフェースが宣言する `resource` は、コンポーネント
 (`--component`、`--no-wasi` の有無は問いません) がエクスポートします。`--no-gc --component`
-も整数でエクスポートします ([スカラーバックエンドのリソース](#on-the-scalar-backend))。リソースの関数は
+も整数でエクスポートし、`--no-wasi` のモジュールもグルーへエクスポートします
+([`--no-wasi` のモジュールのリソース](#on-a---no-wasi-module))。リソースの関数は
 `defun` で実装し、名前は [`rontolisp:wit-import`](rontolisp-wit-import.md) が
 インポート側で束縛する名前と同じです。
 
@@ -378,12 +379,35 @@ world auditor {
 [`examples/wit/resource`](https://github.com/making/rontolisp/tree/develop/examples/wit/resource)
 は、1 つのプログラムを両方の形で実行する例です。
 
-コアモジュール (`-o out.wasm` だけ、`--component` なしの `--no-wasi` または `--no-gc`) は、
-リソースを宣言するインタフェースと、コンポーネントがインポートするリソースを取り込む
-インタフェースを拒否します。Java のフロントエンドはリソースをクラスとして
+WASI モジュール (`-o out.wasm` だけ) と `--component` なしの `--no-gc` のモジュールは、
+リソースを宣言するインタフェースを拒否し、どのコアモジュールも、コンポーネントが
+インポートするはずのリソースを取り込むインタフェースを拒否します。Java のフロントエンドはリソースをクラスとして
 （[エクスポートのリソース](../../java/wit.md#resources-of-an-export)）、Clojure の
 フロントエンドはこれらの `defun` と同じ名前の var として
 （[リソース](../../clojure/reference/wit.md#resources)）エクスポートします。
+
+#### `--no-wasi` のモジュールのリソース
+
+[`--emit-js-glue`](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)
+が書くファイルは、リソースを jco と同じくアッパーキャメルケースの名前のクラスにします。
+コンストラクタがオブジェクトを作り、メソッドはそのオブジェクトに対して、静的関数は
+クラスに対して呼び出します。モジュールが所有ハンドルを返すたびに、新しいオブジェクトに
+なります。
+
+```js
+const { Counter } = instantiate(module);
+const apples = new Counter("apples", 3);
+apples.add(4); // 7
+const both = Counter.merge(apples, new Counter("pears", 10)); // 1 つめを引き取る
+both[Symbol.dispose](); // コンポーネントの解放と同じく counter-drop が呼ばれる
+```
+
+- 所有ハンドルとして渡したオブジェクトと破棄したオブジェクトは、もうハンドルではなく、
+  再び使うと `TypeError` を投げます。借用として渡したオブジェクトはホストのままです。
+- `[Symbol.dispose]()` (と `using`) がハンドルを解放します。誰も解放しなかった
+  オブジェクトは、ガベージコレクタが `FinalizationRegistry` を通じて解放します。
+- クラスの関数は通常の呼び出しとして入るので、エクスポートが中断しうるモジュール
+  (中断しうるインポートがある、`--host-timer`) ではグルーを書かずに拒否します。
 
 #### スカラーバックエンドのリソース
 
@@ -484,8 +508,8 @@ world keeper {
   `stream`、`future`、`error-context`、world が宣言する
   リソースのハンドル
 - リソースの関数に対応する `defun` (`counter-new`、`counter-add`) がない、または引数の数が
-  合わない場合。値 1 つを取らない `counter-drop`。コンポーネント以外の出力で `resource` を
-  宣言するインタフェースを、コンポーネント以外の出力でコンポーネントがインポートする
+  合わない場合。値 1 つを取らない `counter-drop`。WASI モジュールと `--no-gc` のモジュールで
+  `resource` を宣言するインタフェースを、コンポーネント以外の出力でコンポーネントがインポートする
   リソースを取り込むインタフェースをエクスポートする場合。world がリソースを
   エクスポートし、標準出力に書く `--no-gc --component` のプログラム
 - エクスポートするインタフェースの `use` 句が、ハンドルを含む型を取り込む場合。また、

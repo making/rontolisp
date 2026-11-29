@@ -380,9 +380,9 @@ class WitExportInlinerTest {
 			.hasMessage("the world's exports name the resource 'descriptor' of 'wasi:filesystem/types@0.3.0', an "
 					+ "interface the component imports as part of its own WASI surface, whose types an export does "
 					+ "not take");
-		// A resource the world exports is a type only a component defines, and on the
-		// scalar backend one whose exports are no async functions: a printing one's
-		// are.
+		// A resource the world exports is a type a component defines, or the glue of a
+		// --no-wasi module (WasmHostGlueE2eTest), and on the scalar backend only a
+		// component whose exports are no async functions: a printing one's are.
 		Files.writeString(this.tempDir.resolve("cells.wit"), """
 				package root:component;
 
@@ -400,7 +400,12 @@ class WitExportInlinerTest {
 		assertThatThrownBy(() -> cli.run(new String[] { cells.toString(), "-o", cellsOut, "--no-gc" }))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("cells.wit:8: interface 'root:component/cells' declares the resource 'cell', which "
-					+ "only a component exports (--component): a core module defines no resource type");
+					+ "the scalar backend exports only from a component (--component): a --no-gc core module defines "
+					+ "no resource type");
+		assertThatThrownBy(() -> cli.run(new String[] { cells.toString(), "-o", cellsOut }))
+			.isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("rontolisp:wasm-export '[dtor]cell' is the destructor of the resource 'cell', which "
+					+ "a component exports (--component), or a --no-wasi module through its --emit-js-glue glue");
 		assertThatThrownBy(() -> cli.run(new String[] { cells.toString(), "-o", cellsOut, "--no-gc", "--component" }))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("the program prints, and its world exports a resource");

@@ -171,8 +171,9 @@ error: app.clj:4:1: feed of example:geo/api@0.1.0 takes option<stream<u8>> (para
 エクスポートはすべての行を渡せます。ただし、コンポーネントがインポートするリソースのハンドルは、
 インポートするコンポーネントでだけ渡せます（`--no-wasi` では不可）。型がストリームか
 フューチャーに届く world は WIT の行で拒否します。`--no-wasi` のモジュールのエクスポートも、
-`--emit-js-glue` のグルーを通して同じ型を渡せます（フラグは真偽値のオブジェクトになります）。
-ただしハンドルは渡せません。WASI モジュールと `--no-gc` のエクスポートを渡れる型は整数、`f64`、
+`--emit-js-glue` のグルーを通して同じ型を渡せます（フラグは真偽値のオブジェクト、world が
+エクスポートするリソースのハンドルはそのクラスのオブジェクトになります）。ただし、モジュールが
+インポートするはずのリソースのハンドルは渡せません。WASI モジュールと `--no-gc` のエクスポートを渡れる型は整数、`f64`、
 `bool`、`string` です
 （[`rontolisp:wit-export`](../../reference/functions/rontolisp-wit-export.md#compound-types)）。
 

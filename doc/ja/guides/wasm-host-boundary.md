@@ -279,11 +279,12 @@ canonical ABI での値の持ち上げと引き下げはグルー自身が行う
 
 ホストは promise で答えてよいので、グルーが同期的に答えるもの(解放と `wasi:keyvalue` の `open`)を除くこれらのインポートは、サスペンドしうるインポートとして扱います。モジュールは重なった呼び出しを拒否し、ホストがエントリを 1 つでもマークするとすべてのエクスポートが `promising` 経由になり、モジュールのロード経路から到達できる呼び出しは、`:async t` のインポートと同じくコンパイルエラーです。
 
-逆向きも同じです。このような型を持つ関数の world を [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#compound-types) でエクスポートすると、canonical ABI のコアの値を受け取るコアのエクスポートになります。グルーはそのエントリポイントをラベルの camelCase の名前で用意し、上の JavaScript の値で呼ぶと JavaScript の値で答えます。引数の配置と答えの読み出しは、呼び出しの割り当ての括弧の中で行います。結果が `result` なら ok の値を返し、エラー側は `WitError` として投げます。
+逆向きも同じです。このような型を持つ関数の world を [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#compound-types) でエクスポートすると、canonical ABI のコアの値を受け取るコアのエクスポートになります。グルーはそのエントリポイントをラベルの camelCase の名前で用意し、上の JavaScript の値で呼ぶと JavaScript の値で答えます。引数の配置と答えの読み出しは、呼び出しの割り当ての括弧の中で行います。結果が `result` なら ok の値を返し、エラー側は `WitError` として投げます。world がエクスポートするリソースはクラスになり、そのハンドルはホストが破棄するオブジェクトです([リソース](../reference/functions/rontolisp-wit-export.md#on-a---no-wasi-module))。
 
 ```js
 const lisp = instantiate(module);
 lisp.flip({ x: 1, y: 2 }); // { x: 2, y: 1 }
+using counter = new lisp.Counter("apples", 3);
 ```
 
 #### Workers KV で答える `wasi:keyvalue`

@@ -457,13 +457,19 @@ class WitExportDirectiveTest {
 			assertThatThrownBy(() -> lower(counters.formatted(refusal.getKey(), ""), Backend.WASM_COMPONENT, peeking))
 				.hasMessageStartingWith("world.wit:21: " + refusal.getValue());
 		}
-		// Only a component defines a resource type, and a front end that binds its own
-		// names has no value for a handle.
-		for (Backend backend : List.of(Backend.WASM_GC, Backend.WASM_NO_GC)) {
-			assertThatThrownBy(() -> lower(counters.formatted("", ""), backend, counting)).as(backend.name())
-				.hasMessage("world.wit:20: interface 'root:component/counters' declares the resource 'counter', "
-						+ "which only a component exports (--component): a core module defines no resource type");
-		}
+		// A core module of the default backend exports it as a component's does (a
+		// --no-wasi module's glue is the component model there, and the backend refuses
+		// a WASI module's), a function of the flat types flat as any; a --no-gc one
+		// defines no resource type.
+		assertThat(printed(lower(counters.formatted("", ""), Backend.WASM_GC, counting))).contains(
+				"(RONTOLISP:WASM-EXPORT 'RONTOLISP::%WIT-REP-FREE :AS \"[dtor]counter\" :PARAMS '(:S32)",
+				"(RONTOLISP:WASM-EXPORT '|counter-new| :AS \"[constructor]counter\" :WIT ",
+				"(RONTOLISP:WASM-EXPORT '|counter-count| :AS \"[static]counter.count\" :PARAMS 'NIL "
+						+ ":PARAM-NAMES 'NIL :RETURNS :U32 :INTERFACE");
+		assertThatThrownBy(() -> lower(counters.formatted("", ""), Backend.WASM_NO_GC, counting))
+			.hasMessage("world.wit:20: interface 'root:component/counters' declares the resource 'counter', which the "
+					+ "scalar backend exports only from a component (--component): a --no-gc core module defines no "
+					+ "resource type");
 		// The scalar backend's resource is the integer its constructor answers, the
 		// handle's representation: an owned handle answered is made by the built-in
 		// the component defines, a borrowed one is the integer, an owned one received

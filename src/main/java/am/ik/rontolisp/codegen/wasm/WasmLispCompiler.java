@@ -6433,9 +6433,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (resource == null) {
 				continue;
 			}
-			if (!this.component || this.serve) {
+			if ((!this.component && !this.noWasi) || this.serve) {
 				throw new UnsupportedOperationException("rontolisp:wasm-export '" + decl.exportName()
-						+ "' is the destructor of a resource, which only a component exports (--component)");
+						+ "' is the destructor of the resource '" + resource + "', which a component exports"
+						+ " (--component), or a --no-wasi module through its --emit-js-glue glue; a WASI module's"
+						+ " host calls a core export with core values, which hold no resource");
 			}
 			String module = ExportHandles.module(Objects.requireNonNull(decl.iface()));
 			int[] ordinals = new int[ExportHandles.FIELDS.size()];
@@ -6709,10 +6711,20 @@ public final class WasmLispCompiler implements LispCompiler {
 			// --host-timer's turn of the program's own, which the glue calls where the
 			// module asks for it (env.wake) and offers no host as an entry point.
 			boolean turn = false;
+			// A resource the world exports: the glue makes its handles objects, and its
+			// destructor is what disposing of one calls, no entry point of its own.
+			List<HostGlueEmitter.Resource> glueResources = new ArrayList<>();
 			for (ExportPlan plan : exportPlans) {
 				WasmExportCompiler.Decl decl = plan.decl();
 				if (hostTimer && HostTimer.turns(decl.name(), decl.exportName())) {
 					turn = true;
+					continue;
+				}
+				String resource = decl.destructorOf();
+				if (resource != null) {
+					String iface = Objects.requireNonNull(decl.iface());
+					glueResources.add(new HostGlueEmitter.Resource(iface + "#" + resource, resource,
+							ExportHandles.module(iface), decl.exportName()));
 					continue;
 				}
 				// Under --host-timer EVERY entry is: a sleep is lowered to its wait only
@@ -6769,7 +6781,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			this.hostGlue = new HostGlueEmitter.Surface(glueImports, entropy, output, glueExports, hostArena,
 					seedRandom, setTime, "_initialize", derivedFetch, envelopeExport, this.reentrant,
-					List.copyOf(witImports), List.copyOf(timerImports), turn);
+					List.copyOf(witImports), List.copyOf(timerImports), turn, List.copyOf(glueResources));
 		}
 
 		// Canonical string ABI for --component :string/:s-expr exports:

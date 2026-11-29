@@ -167,6 +167,32 @@ public final class HostGlueEmitter {
 	/** What a resource's release is named, before the resource. */
 	private static final String RESOURCE_DROP = "[resource-drop]";
 
+	/**
+	 * A resource the module exports ({@code rontolisp:wit-export}): each handle the
+	 * module answers is an object of the resource's class in this file, which holds the
+	 * handle until the host disposes of it or hands it back owned. The module's handle is
+	 * its representation itself, so the three built-ins it calls where a handle crosses
+	 * -- what a component's {@code canon resource.new}, {@code .rep} and {@code .drop}
+	 * are -- are this file's, and a release calls the destructor.
+	 *
+	 * @param id the resource as a handle's layout names it ({@code <iface id>#<name>})
+	 * @param name its WIT name
+	 * @param module the import module of the built-ins ({@code [export]<iface id>})
+	 * @param destructor the export the module releases a value by
+	 */
+	public record Resource(String id, String name, String module, String destructor) {
+
+		/**
+		 * {@return the JavaScript class its handles are objects of: the name in
+		 * PascalCase, as jco names it}
+		 */
+		String className() {
+			String camel = jsName(this.name);
+			return Character.toUpperCase(camel.charAt(0)) + camel.substring(1);
+		}
+
+	}
+
 	/** The {@code --no-wasi} entropy hook a host calls before {@code _initialize}. */
 	public static final String SEED_RANDOM_EXPORT = "__ronto_seed_random";
 
@@ -218,11 +244,13 @@ public final class HostGlueEmitter {
 	 * @param turn whether it exports {@link HostTimer#TURN_EXPORT}, the program's own
 	 * turn, which the file calls where the module asks for it ({@code env.wake}) rather
 	 * than offers as an entry point
+	 * @param resources the resources the module exports, whose functions are among
+	 * {@code exports} and whose destructors are not
 	 */
 	public record Surface(List<Import> imports, @Nullable Import entropy, @Nullable Import output, List<Export> exports,
 			boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
 			@Nullable String envelopeExport, boolean reentrant, List<WitImport> witImports, List<Import> timer,
-			boolean turn) {
+			boolean turn, List<Resource> resources) {
 
 		/**
 		 * A surface with no import through the canonical ABI.
@@ -242,7 +270,7 @@ public final class HostGlueEmitter {
 				boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
 				@Nullable String envelopeExport, boolean reentrant) {
 			this(imports, entropy, output, exports, arena, seedRandom, setTime, initExport, derivedFetch,
-					envelopeExport, reentrant, List.of(), List.of(), false);
+					envelopeExport, reentrant, List.of(), List.of(), false, List.of());
 		}
 
 		/**
@@ -286,7 +314,7 @@ public final class HostGlueEmitter {
 			return new Surface(this.imports, this.entropy, this.output, this.exports, this.arena,
 					this.seedRandom && exportNames.contains(SEED_RANDOM_EXPORT),
 					this.setTime && exportNames.contains(SET_TIME_EXPORT), this.initExport, this.derivedFetch,
-					this.envelopeExport, this.reentrant, this.witImports, this.timer, this.turn);
+					this.envelopeExport, this.reentrant, this.witImports, this.timer, this.turn, this.resources);
 		}
 
 		/**
@@ -401,7 +429,23 @@ public final class HostGlueEmitter {
 	// program's to change.
 	private static void checkNames(Surface surface) {
 		Set<String> seen = new LinkedHashSet<>();
+		for (Resource resource : surface.resources()) {
+			seen.add(resource.className());
+		}
+		// A resource's functions are its class's, entered as a plain call is: a
+		// constructor cannot answer a promise, and a method called inside serially()
+		// would wait for the queue it is in.
+		if (!surface.resources().isEmpty()
+				&& (surface.waits() || surface.exports().stream().anyMatch(Export::promising))) {
+			throw new UnsupportedOperationException("--emit-js-glue: the module exports the resource '"
+					+ surface.resources().get(0).name() + "', whose functions the glue enters synchronously, beside "
+					+ "an entry point that may suspend (an import that may suspend, or --host-timer)");
+		}
 		for (Export export : surface.exports()) {
+			ResourceMember member = member(export);
+			if (member != null && surface.resources().stream().anyMatch(r -> r.name().equals(member.resource()))) {
+				continue;
+			}
 			String name = jsName(export.exportName());
 			if (!identifier(name)) {
 				throw new UnsupportedOperationException("--emit-js-glue: the export name '" + export.exportName()
@@ -458,6 +502,61 @@ public final class HostGlueEmitter {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * A function of a resource the module exports, as its export names it
+	 * ({@code [constructor]cell}, {@code [method]cell.get}, {@code [static]cell.plus}).
+	 *
+	 * @param kind {@code constructor}, {@code method} or {@code static}
+	 * @param resource the resource's name
+	 * @param name the function's own name, empty for a constructor
+	 */
+	private record ResourceMember(String kind, String resource, String name) {
+
+		/**
+		 * {@return the name of its entry point here: a local, which the class's function
+		 * calls}
+		 */
+		String local() {
+			String of = jsName(this.resource);
+			return switch (this.kind) {
+				case "constructor" -> of + "$";
+				case "method" -> of + "$" + jsName(this.name);
+				default -> of + "$$" + jsName(this.name);
+			};
+		}
+
+	}
+
+	private static final java.util.regex.Pattern MEMBER = java.util.regex.Pattern
+		.compile("\\[(constructor|method|static)\\]([^.]+)(?:\\.(.+))?");
+
+	// The resource function an export is, or null for a plain export: a name no plain
+	// export can have, since it is no JavaScript identifier.
+	private static @Nullable ResourceMember member(Export export) {
+		java.util.regex.Matcher matcher = MEMBER.matcher(export.exportName());
+		return matcher.matches() ? new ResourceMember(matcher.group(1), matcher.group(2),
+				Objects.requireNonNullElse(matcher.group(3), "")) : null;
+	}
+
+	// An export's name as a local of this file: a resource function's its member's, a
+	// plain export's camel-cased.
+	private static String local(Export export) {
+		ResourceMember member = member(export);
+		return member == null ? jsName(export.exportName()) : member.local();
+	}
+
+	// The functions of one resource, in declaration order.
+	private static List<Export> members(Surface surface, Resource resource) {
+		List<Export> members = new ArrayList<>();
+		for (Export export : surface.exports()) {
+			ResourceMember member = member(export);
+			if (member != null && member.resource().equals(resource.name())) {
+				members.add(export);
+			}
+		}
+		return members;
 	}
 
 	/** The words a generated identifier may not be. */
@@ -546,13 +645,18 @@ public final class HostGlueEmitter {
 			out.append("//   });\n");
 		}
 		for (Export export : surface.exports()) {
-			out.append("//   ")
-				.append(export.promising() ? "await " : "")
-				.append("lisp.")
-				.append(jsName(export.exportName()))
-				.append("(")
-				.append(callSketch(export))
-				.append(");\n");
+			if (member(export) == null) {
+				out.append("//   ")
+					.append(export.promising() ? "await " : "")
+					.append("lisp.")
+					.append(jsName(export.exportName()))
+					.append("(")
+					.append(callSketch(export))
+					.append(");\n");
+			}
+		}
+		for (Resource resource : surface.resources()) {
+			resourceSketch(out, surface, resource);
 		}
 		if (canSuspend(surface) && surface.reentrant()) {
 			out.append("""
@@ -660,6 +764,33 @@ public final class HostGlueEmitter {
 		boolean answers = imp.result() != null && !(imp.raises() && imp.result() instanceof CanonicalLayout.Cases cases
 				&& cases.payloads().get(0) == null);
 		return "(" + String.join(", ", params) + ") => " + (answers ? "value" : "{}");
+	}
+
+	// A resource's class as a host uses it: made by its constructor or answered by a
+	// function, called, disposed of (or handed back owned).
+	private static void resourceSketch(StringBuilder out, Surface surface, Resource resource) {
+		String value = jsName(resource.name());
+		for (Export export : members(surface, resource)) {
+			ResourceMember member = Objects.requireNonNull(member(export));
+			List<String> params = new ArrayList<>(List.of(callSketch(export).split(", ", -1)));
+			params.removeIf(String::isEmpty);
+			out.append("//   ");
+			switch (member.kind()) {
+				case "constructor" ->
+					out.append("const ").append(value).append(" = new lisp.").append(resource.className()).append("(");
+				case "method" -> {
+					params.remove(0);
+					out.append(value).append(".").append(jsName(member.name())).append("(");
+				}
+				default -> out.append("lisp.")
+					.append(resource.className())
+					.append(".")
+					.append(jsName(member.name()))
+					.append("(");
+			}
+			out.append(String.join(", ", params)).append(");\n");
+		}
+		out.append("//   ").append(value).append("[Symbol.dispose]();\n");
 	}
 
 	private static String callSketch(Export export) {
@@ -2466,7 +2597,7 @@ public final class HostGlueEmitter {
 	private static void imports(StringBuilder out, Surface surface) {
 		Map<String, List<Import>> groups = surface.byModule();
 		Map<String, List<WitImport>> witGroups = witByModule(surface);
-		if (groups.isEmpty() && witGroups.isEmpty()) {
+		if (groups.isEmpty() && witGroups.isEmpty() && surface.resources().isEmpty()) {
 			if (!witExports(surface).isEmpty()) {
 				canonicalAbi(out, surface);
 			}
@@ -2516,7 +2647,38 @@ public final class HostGlueEmitter {
 			}
 			out.append("    },\n");
 		}
+		Map<String, List<Resource>> resources = new LinkedHashMap<>();
+		for (Resource resource : surface.resources()) {
+			resources.computeIfAbsent(resource.module(), m -> new ArrayList<>()).add(resource);
+		}
+		for (Map.Entry<String, List<Resource>> group : resources.entrySet()) {
+			out.append("    ").append(quoted(group.getKey())).append(": {\n");
+			for (Resource resource : group.getValue()) {
+				resourceEntries(out, resource);
+			}
+			out.append("    },\n");
+		}
 		out.append("  };\n");
+	}
+
+	// The built-ins of a resource the module exports, which a component defines over
+	// its resource type: here a handle is the representation itself, and a release
+	// calls the destructor at once, as a component's does.
+	private static void resourceEntries(StringBuilder out, Resource resource) {
+		out.append("      // ")
+			.append(resource.name())
+			.append(" -- the module's own resource: a handle is its representation\n");
+		out.append("      ")
+			.append(quoted(WitExportDirective.RESOURCE_NEW_PREFIX + resource.name()))
+			.append(": (rep) => rep,\n");
+		out.append("      ")
+			.append(quoted(WitExportDirective.RESOURCE_REP_PREFIX + resource.name()))
+			.append(": (handle) => handle,\n");
+		out.append("      ")
+			.append(quoted(WitExportDirective.RESOURCE_DROP_PREFIX + resource.name()))
+			.append(": (handle) => exports[")
+			.append(quoted(resource.destructor()))
+			.append("](handle),\n");
 	}
 
 	// The canonical-ABI imports grouped by module, each (module, field) once: two
@@ -2637,6 +2799,92 @@ public final class HostGlueEmitter {
 		};
 	}
 
+	// The canonical ABI of a module that exports a resource: a handle of one of its own
+	// resources crosses as the object of its class -- one made of each handle it answers,
+	// one taken back where the module is handed a handle, owned or borrowed -- and every
+	// other as the host's value in a table, as without one.
+	private static String ownResources(Surface surface, String block) {
+		if (surface.resources().isEmpty()) {
+			return block;
+		}
+		String own = """
+				      case "own":
+				        view().setInt32(ptr, handle(t.r, value), true);
+				""";
+		String flat = """
+				      case "own":
+				        return handle(t.r, value);
+				""";
+		String handle = """
+				  const handle = (resource, value) => {
+				    const entries = table(resource);
+				""";
+		String resourceOf = """
+				  const resourceOf = (resource, index, own) => {
+				    const live = table(resource).live;
+				""";
+		for (String piece : List.of(own, flat, handle, resourceOf)) {
+			if (!block.contains(piece)) {
+				throw new IllegalStateException("the canonical ABI block lost " + piece);
+			}
+		}
+		return block.replace(own, """
+				      case "own":
+				      case "borrow":
+				        view().setInt32(ptr, handle(t.r, value, t.k === "own"), true);
+				""").replace(flat, """
+				      case "own":
+				      case "borrow":
+				        return handle(t.r, value, t.k === "own");
+				""").replace(handle, """
+				  const handle = (resource, value, own = true) => {
+				    if (mine.has(resource)) return repOf(resource, value, own);
+				    const entries = table(resource);
+				""").replace(resourceOf, """
+				  const resourceOf = (resource, index, own) => {
+				    if (mine.has(resource)) return made(resource, index);
+				    const live = table(resource).live;
+				""")
+				+ """
+
+						  // The resources the module exports. Each handle it answers is an object of the
+						  // resource's class (below), holding the handle until the host disposes of it,
+						  // hands it back owned or lets it be collected; a borrow leaves it the host's.
+						  const mine = new Map();
+						  const reps = new WeakMap();
+						  const collected = new FinalizationRegistry(([resource, rep]) => {
+						    try {
+						      mine.get(resource).drop(rep);
+						    } catch {
+						      // a trap retired the instance, and what it held with it
+						    }
+						  });
+						  const made = (resource, rep) => {
+						    const value = Object.create(mine.get(resource).of.prototype);
+						    reps.set(value, rep);
+						    collected.register(value, [resource, rep], value);
+						    return value;
+						  };
+						  const forget = (value) => {
+						    reps.delete(value);
+						    collected.unregister(value);
+						  };
+						  const repOf = (resource, value, own) => {
+						    const rep = value instanceof mine.get(resource).of ? reps.get(value) : undefined;
+						    if (rep === undefined) throw new TypeError("no live " + resource + ": disposed of, handed over, or none");
+						    if (own) forget(value);
+						    return rep;
+						  };
+						  const dispose = (resource, value) => {
+						    const rep = reps.get(value);
+						    if (rep !== undefined) {
+						      forget(value);
+						      mine.get(resource).drop(rep);
+						    }
+						  };
+						""";
+	}
+
 	// A JavaScript string literal of a name the WIT grammar spells: letters, digits and
 	// `-:/@.[]#`, none of which a double-quoted literal escapes.
 	private static String quoted(String name) {
@@ -2684,7 +2932,7 @@ public final class HostGlueEmitter {
 	// off the descriptors the compiler's own layouts become -- so the two halves agree by
 	// construction on every size, offset and discriminant.
 	private static void canonicalAbi(StringBuilder out, Surface surface) {
-		out.append(
+		out.append(ownResources(surface,
 				"""
 
 						  // The canonical ABI on this side: a WIT value lifted off the core values and
@@ -2987,7 +3235,7 @@ public final class HostGlueEmitter {
 						        return (toCore[t.k] ?? ((v) => Number(v) | 0))(value);
 						    }
 						  };
-						""");
+						"""));
 		if (!surface.witImports().isEmpty()) {
 			out.append(
 					"""
@@ -3769,6 +4017,9 @@ public final class HostGlueEmitter {
 		for (Export export : surface.exports()) {
 			entryPoint(out, surface, export);
 		}
+		for (Resource resource : surface.resources()) {
+			resourceClass(out, surface, resource);
+		}
 		String run = suspends && !surface.reentrant() ? "serialised" : "(work) => work()";
 		if (suspends && !surface.reentrant()) {
 			out.append("""
@@ -3792,6 +4043,9 @@ public final class HostGlueEmitter {
 		}
 		out.append("\n  return {\n    exports,\n");
 		for (Export export : surface.exports()) {
+			if (member(export) != null) {
+				continue;
+			}
 			out.append("    ")
 				.append(jsKey(jsName(export.exportName())))
 				.append(": ")
@@ -3800,6 +4054,9 @@ public final class HostGlueEmitter {
 				.append(run)
 				.append("),\n");
 		}
+		for (Resource resource : surface.resources()) {
+			out.append("    ").append(resource.className()).append(",\n");
+		}
 		if (hasReader(surface)) {
 			out.append("    drop,\n");
 		}
@@ -3807,6 +4064,57 @@ public final class HostGlueEmitter {
 			out.append("    serially,\n");
 		}
 		out.append("  };\n");
+	}
+
+	// A resource's class: its constructor, methods and static functions the module's
+	// exports, entered as a plain call is; disposing of an object releases its handle,
+	// which runs the destructor -- the program's drop -- in the module.
+	private static void resourceClass(StringBuilder out, Surface surface, Resource resource) {
+		String id = quoted(resource.id());
+		out.append("  /** `")
+			.append(resource.name())
+			.append("` of ")
+			.append(resource.id().substring(0, resource.id().lastIndexOf('#')))
+			.append(", a value the module keeps */\n");
+		out.append("  class ").append(resource.className()).append(" {\n");
+		List<Export> members = members(surface, resource);
+		if (members.stream().noneMatch(export -> "constructor".equals(Objects.requireNonNull(member(export)).kind()))) {
+			out.append("    constructor() {\n      throw new TypeError(")
+				.append(quoted(resource.name() + " has no constructor: a function of the module answers one"))
+				.append(");\n    }\n");
+		}
+		for (Export export : members) {
+			ResourceMember member = Objects.requireNonNull(member(export));
+			List<String> params = new ArrayList<>();
+			int arity = export.wit() == null ? export.paramTypes().size() : export.wit().params().size();
+			for (int i = 0; i < arity; i++) {
+				params.add("p" + i);
+			}
+			List<String> args = new ArrayList<>(params);
+			switch (member.kind()) {
+				case "constructor" -> out.append("    constructor(");
+				case "method" -> {
+					params.remove(0);
+					args.set(0, "this");
+					out.append("    ").append(jsName(member.name())).append("(");
+				}
+				default -> out.append("    static ").append(jsName(member.name())).append("(");
+			}
+			out.append(String.join(", ", params))
+				.append(") {\n      return ")
+				.append(factoryName(export))
+				.append("((work) => work())(")
+				.append(String.join(", ", args))
+				.append(");\n    }\n");
+		}
+		out.append("    [Symbol.dispose]() {\n      dispose(").append(id).append(", this);\n    }\n  }\n");
+		out.append("  mine.set(")
+			.append(id)
+			.append(", { of: ")
+			.append(resource.className())
+			.append(", drop: exports[")
+			.append(quoted(resource.destructor()))
+			.append("] });\n\n");
 	}
 
 	// --host-timer: every entry point through WebAssembly.promising and onto the queue,
@@ -4133,7 +4441,7 @@ public final class HostGlueEmitter {
 		for (int i = 0; i < wit.params().size(); i++) {
 			params.add("p" + i);
 		}
-		String abi = "abi$" + jsName(export.exportName());
+		String abi = "abi$" + local(export);
 		out.append("  /** `").append(export.exportName()).append("` -- ").append(wit.signature()).append(" */\n");
 		out.append("  const ")
 			.append(abi)
@@ -4239,11 +4547,11 @@ public final class HostGlueEmitter {
 	}
 
 	private static String factoryName(Export export) {
-		return "make$" + jsName(export.exportName());
+		return "make$" + local(export);
 	}
 
 	private static String entryName(Export export) {
-		return "entry$" + jsName(export.exportName());
+		return "entry$" + local(export);
 	}
 
 	private static List<String> concat(List<String> items, String... more) {

@@ -504,11 +504,14 @@ of a world whose functions carry such types is a core export over the canonical
 ABI's core values, and the glue's entry point for it, the label in camelCase, is
 called with the JavaScript values above and answers one. Its arguments are
 staged and its answer read inside the call's allocation bracket. A `result`
-answer returns its ok value and throws the error arm as a `WitError`.
+answer returns its ok value and throws the error arm as a `WitError`. A resource
+the world exports is a class, its handles objects the host disposes of
+([Resources](../reference/functions/rontolisp-wit-export.md#on-a---no-wasi-module)).
 
 ```js
 const lisp = instantiate(module);
 lisp.flip({ x: 1, y: 2 }); // { x: 2, y: 1 }
+using counter = new lisp.Counter("apples", 3);
 ```
 
 #### `wasi:keyvalue` over Workers KV

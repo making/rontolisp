@@ -1489,11 +1489,11 @@ public final class WitExportDirective {
 	private static List<LispVal> destructorForms(String ifaceId, WitItem.ResourceDef resource, String witPath,
 			WitLocations locations, WitItem item, Defuns defuns, Backend backend, Directive directive, Set<String> made,
 			@Nullable ScalarHandles handles) {
-		if (backend == Backend.WASM_NO_GC || backend == Backend.WASM_GC) {
+		if (backend == Backend.WASM_NO_GC) {
 			throw error(witPath, locations, item,
 					"interface '" + ifaceId + "' declares the resource '" + resource.name()
-							+ "', which only a component exports (--component): a core module defines no "
-							+ "resource type");
+							+ "', which the scalar backend exports only from a component (--component): a --no-gc "
+							+ "core module defines no resource type");
 		}
 		// the program's destructor, when it defines one
 		String member = resource.name() + "-drop";
@@ -1523,7 +1523,7 @@ public final class WitExportDirective {
 			handles.resource(ifaceId, resource.name()).drop = lambdaList == null ? null : hook;
 			return List.of();
 		}
-		if (backend != Backend.WASM_COMPONENT) {
+		if (backend != Backend.WASM_COMPONENT && backend != Backend.WASM_GC) {
 			// the interpreter and the JVM compile no export
 			return List.of();
 		}

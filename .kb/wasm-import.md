@@ -286,7 +286,8 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   ABI block is written whole, not per kind used: flags' arms cost every canonical glue
   1,077 / 238-299 B (2026-11-27), the modules byte-identical. Pinned by the `mirror` leg of
   `WasmHostGlueE2eTest.anInterfaceTheFlatSetDoesNotCarryCrossesThroughTheCanonicalAbi` (every
-  kind but a handle, flags flat and in a list, spilled parameters, the arena back at its mark) and
+  kind, flags flat and in a list, spilled parameters, an exported resource's objects
+  ([wit.md](wit.md), "A resource the world exports"), the arena back at its mark) and
   `WitExportInlinerTest.aWorldIsRefusedAnOutputThatCannotExportIt`.
 - **`wasi:keyvalue` over Workers KV** (`HostGlueEmitter.KEYVALUE`, `0.2.0-draft2`'s `store` and
   `batch`, each member only where the WIT signature matches): `defaultHost(stores)`; `worker()` maps

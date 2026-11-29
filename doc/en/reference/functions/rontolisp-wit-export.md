@@ -246,7 +246,8 @@ try {
 
 A `resource` an exported interface declares is exported by a component
 (`--component`, with or without `--no-wasi`, and `--no-gc --component` over
-integers: [On the scalar backend](#on-the-scalar-backend)). Its functions are `defun`s named
+integers: [On the scalar backend](#on-the-scalar-backend)) and by a `--no-wasi`
+module to its glue ([On a `--no-wasi` module](#on-a---no-wasi-module)). Its functions are `defun`s named
 as [`rontolisp:wit-import`](rontolisp-wit-import.md) binds them on the other
 side:
 
@@ -388,13 +389,36 @@ other and exports nothing; bound as the
 [`examples/wit/resource`](https://github.com/making/rontolisp/tree/develop/examples/wit/resource)
 runs one program both ways.
 
-A core module (`-o out.wasm` alone, `--no-wasi` or `--no-gc` without
-`--component`) refuses an interface that declares a resource or uses one the
-component imports. The Java front end
+A WASI module (`-o out.wasm` alone) and a `--no-gc` module without
+`--component` refuse an interface that declares a resource, and every core
+module one that uses a resource the component would import. The Java front end
 exports a resource as a class
 ([Resources of an export](../../java/wit.md#resources-of-an-export)), the Clojure
 one as vars named like these `defun`s
 ([Resources](../../clojure/reference/wit.md#resources)).
+
+#### On a `--no-wasi` module
+
+The [`--emit-js-glue`](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)
+file makes the resource a class, named in upper camel case, as jco names it:
+the constructor makes an object, a method is called on it, a static function on
+the class. Each owned handle the module answers is a new object.
+
+```js
+const { Counter } = instantiate(module);
+const apples = new Counter("apples", 3);
+apples.add(4); // 7
+const both = Counter.merge(apples, new Counter("pears", 10)); // takes the first over
+both[Symbol.dispose](); // counter-drop runs, as for a component's release
+```
+
+- An object handed over as an owned handle, and one disposed of, is no handle
+  any more: using it again throws a `TypeError`. A borrowed one stays the host's.
+- `[Symbol.dispose]()` (and `using`) releases the handle; so does the garbage
+  collector, through a `FinalizationRegistry`, for an object nobody released.
+- The class's functions are entered as a plain call is, so a module whose
+  exports may suspend (an import that may suspend, `--host-timer`) refuses the
+  glue.
 
 #### On the scalar backend
 
@@ -498,8 +522,8 @@ offending export:
   handle of a resource the world declares anywhere
 - a resource's function with no matching `defun` (`counter-new`, `counter-add`)
   or another arity, a `counter-drop` that does not take the one value, an
-  exported interface that declares a `resource` where the output is no
-  component, or that names one the component imports where it is no component,
+  exported interface that declares a `resource` on a WASI module or a `--no-gc`
+  module, or that names one the component imports where it is no component,
   and a printing `--no-gc --component` program whose world exports a resource
 - a `use` clause of an exported interface that names a type that holds a
   handle; one whose type the scope has no name for (a world's) or whose name the

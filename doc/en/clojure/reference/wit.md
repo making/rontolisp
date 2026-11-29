@@ -170,7 +170,8 @@ every row but an argument list of anything but `u8`. A component's export carrie
 every row, a handle of a resource the component imports only where the component imports
 (not under `--no-wasi`), and a world whose types reach a stream or a future is refused at the
 WIT line; a `--no-wasi` module's export carries the same through its `--emit-js-glue` glue
-(flags as an object of booleans), but no handle; a WASI module's and `--no-gc`'s
+(flags as an object of booleans, a handle of a resource the world exports an object of its
+class), but no handle of a resource the module would import; a WASI module's and `--no-gc`'s
 exports carry the integers, `f64`, `bool` and `string`
 ([`rontolisp:wit-export`](../../reference/functions/rontolisp-wit-export.md#compound-types)).
 

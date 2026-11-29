@@ -228,8 +228,8 @@ exported `defun` with `&optional`/`&rest`/`&key`; a duplicate; a name that is no
 `label` or is the reserved `run`; an interface the file does not define; an inline `import name:
 func` (rejected, not dropped); a type no export carries, or none on this backend ("Compound
 types across an export"; the flat list is DERIVED, `BoundaryType.witNames`); a resource's
-function or destructor that the program gets wrong, a resource exported where the output is no
-component (or a printing `--no-gc --component`), and one imported where it is no component of
+function or destructor that the program gets wrong, a resource exported on a WASI or `--no-gc`
+core module (or a printing `--no-gc --component`), and one imported where it is no component of
 the default backend ("A resource the world exports", "A resource the component imports"); a `use` clause whose type cannot be named in the scope ("A
 type of another interface").
 **A user-facing message carries no `.todo` pointer** -- a todo file is deleted when the work lands.
@@ -469,9 +469,35 @@ Interpreter / JVM: the directive checks the functions and exports nothing; bound
 - An `async func` of a resource is the sync form with `:async t`, like any export's. Measured
   2026-11-27 with a `:blocking t` Lisp importer, both component shapes: async methods and a
   static async function taking an owned handle and a borrowed one of another interface.
-- **Refused**: a used type holding a handle; a core module (`--no-gc` without `--component`
-  too); a plain function named `<r>-drop` beside the resource (`implementedOnce`: one defun
-  would be both, and the import side refuses binding the name twice).
+- **Refused**: a used type holding a handle; a WASI Preview 1 module (`WasmLispCompiler`, at
+  the destructor: its host calls core exports with core values) and a `--no-gc` core module
+  (the directive); a plain function named `<r>-drop` beside the resource (`implementedOnce`:
+  one defun would be both, and the import side refuses binding the name twice).
+- **A `--no-wasi` core module** lowers exactly as a component (`WASM_GC` = `WASM_COMPONENT`
+  in `destructorForms`, pinned by `WitExportDirectiveTest`): the store, the destructor
+  export `[dtor]<r>`, the three built-ins as core imports of `[export]<iface>`. The
+  `--emit-js-glue` glue is the component model there (`HostGlueEmitter.Resource`): the
+  built-ins are identities (handle = rep) and the drop calls the destructor at once;
+  every own handle lifted is a new object of a class named as jco names it (`Cell`:
+  constructor, methods, statics, `[Symbol.dispose]`), the rep in a `WeakMap` behind it; an
+  own lowered forgets the object, a stale or foreign one is a `TypeError`; a
+  `FinalizationRegistry` drops what the host never released. Only a glue with an exported
+  resource has the extra block (`ownResources`), and it refuses a module whose exports may
+  suspend or `--host-timer` (a constructor cannot answer a promise; a method inside
+  `serially` would wait for its own queue). Measured 2026-11-29 (node 24.22, jco 1.42.0),
+  raw / gzip, `resource cell { constructor(v: u32); get: func() -> u32; plus: static
+  func(a: cell, b: borrow<cell>) -> cell; }` + `live`: module 9,028 / 4,138, glue 21,313 /
+  6,088, of which the resource 2,047 / ~578; the same world as `--component --no-wasi`
+  (10,190 B) through `jco transpile` is 112,307 / 21,995 B of JavaScript, its resource
+  7,927 / 1,912 (against `type cell = u32`), and answers one driver as the glue does;
+  `type cell = u32` on `--no-wasi` (the integer, no store) 1,435 / 854 + flat glue 4,476 /
+  1,685. `examples/wit/resource`'s `counters.lisp` and `counters.clj` through the glue print
+  what `app.lisp` prints on the interpreter. Byte-identical before and after: 17 outputs
+  (the resource and shapes apps as components and `--no-wasi` with glue, a flat and a
+  canonical glue, `dog-fetcher`'s, a `--no-gc` component, Preview 1). Pins:
+  `WasmHostGlueE2eTest.anInterfaceTheFlatSetDoesNotCarryCrossesThroughTheCanonicalAbi`
+  (`mirror`'s cell: in a list and an option, a flat static as flat as any export),
+  `WitExportInlinerTest.aWorldIsRefusedAnOutputThatCannotExportIt`.
 - **The front ends** (`describe`): each resource function is an `Export` with its
   `resource`, `kind`, own `function` name and `member`, keyed by `namesKey(member)`
   (`<iface>#counter-add`); each resource a `WorldDescription.Resource` whose destructor's
