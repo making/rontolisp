@@ -223,6 +223,14 @@ the program's own files refused where written.** Asked for YAVI
   signature does not resolve (a lost overload can change a call's pick: `f(null)` beside
   `f(Object)`), and refusing the class (YAVI's `ValidatorBuilder` named `java.time` in its
   `constraint` overloads while the library lacked it: no program would have got past it).
+- **A class's supertypes are read ahead of its turn** where a member type it would inherit is
+  looked for (`JavaClasses.supertypesRead`), as a compiler completes a class where first
+  needed: a file read while another is declared names a type inherited through a class of
+  that one (Byte Buddy's `TypePool` extends `Generic.OfGenericArray`, `Generic` inherited
+  from `TypeDescription`, read while `TypeDescription.java` is). Before, it was `cannot find
+  symbol` and a dependency's file was withdrawn for it. A refusal there is left to the
+  class's own turn. Pinned: java-spec `a-program-of-several-files-finds-its-classes-by-package`
+  (`kinds.Pool.Typed.Arr`).
 - **Declared whole, lowered as reached**: a class named is parsed and its members' types resolved,
   reading the files they name: the classic YAVI program declares 171 of 380 files (24,858 of
   183,636 lines), the schema one 327 (175,141 lines) in 1.7 s, all 380 parse in 0.76 s, so
@@ -307,17 +315,21 @@ the program's own files refused where written.** Asked for YAVI
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another).
-- **A NESTED class of a dependency whose supertype is absent goes alone** (2026-11-29,
-  `JavaClasses.declareMembers`): the class around it, its siblings and the classes nested
-  in it stay; the classes under it go with it (`withdrawUnder`), as a JVM loads each class
-  apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`). Before, the refusal
-  escaped `declare` and withdrew the file: every statement naming the top-level class
-  threw. In the program's own files the refusal stands where written. Not done: a
-  TOP-LEVEL class whose supertype is absent still takes its file (its nested classes, a
-  second top-level class) -- reaching `Outer.Nested` of an absent `Outer` would need
-  resolution through an absent class. Pinned: java-spec
-  `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs` (`Under extends
-  Kept`, written before `Kept extends Gone`).
+- **A NESTED class whose supertype is absent withdraws its file**, top-level class included
+  (`jdbc-postgresql`'s `AnyCertificate` is in a file of its own for it), where a JVM loads
+  the nested class apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`).
+  Letting it go alone was measured and undone (2026-11-29): the classes it kept are reached
+  and lowered where a JVM never links them. AssertJ 3.27.7 with Byte Buddy 1.18.3
+  (`a-project-s-own-assertj-from-its-sources-jar-..`): `TypeDescription`, `JavaDispatcher`
+  and the rest stayed, ASM was reached through `JavaDispatcher.DynamicClassLoader`, four
+  refusals no statement defers (`Integer.TYPE`, two conversions in `MethodDescription`), and
+  with those deferred the JVM leg's `Constants.checkAsmExperimental` was 124,640 B of code
+  (limit 65,535) and the case 10 s -> 192 s. Commons Logging 1.3.6 without Log4j:
+  `Log4jApiLogFactory` stayed, `LogFactory`'s `Class.forName` reached it and three statements
+  warned, where JDK 25 refuses the class at link (`Class.forName(.., true, ..)`:
+  `NoClassDefFoundError: org/apache/logging/log4j/spi/LoggerAdapter`; with `false` it loads).
+  The faithful rule, a class withdrawn where its verification needs a class nobody has
+  (JVMS 4.10.1.2), is `.todo/n34`.
 - **Rules of the language a library showed missing**, pinned by the fixture: an **exact method
   reference** naming a class counts in applicability by what its method returns (JLS 15.12.2.2,
   `JavaLowering.gives`: `Book::title` picks `constraint(ToCharSequence, ..)` among fifty overloads
@@ -2070,9 +2082,11 @@ JDK in the front end's semantics, the library and the host.
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `SoftProxies` (Byte Buddy) is refused at compile time (`incompatible types:
-    inferred type does not conform to upper bound(s)`), and Byte Buddy could not make a class
-    where the program runs anyway; a `Date` written reaches `java.text.DateFormat`
+    assertions: `SoftProxies` throws `NoClassDefFoundError` where it runs (`ByteBuddy`'s file
+    is withdrawn, a nested class implementing `java.lang.reflect.InvocationHandler`; five
+    warnings), and Byte Buddy could not make a class where the program runs anyway (it was
+    refused at compile time until the inference read a bound on the type called on,
+    2026-11-29); a `Date` written reaches `java.text.DateFormat`
     (`.todo/k87`). `JavaTests`' code for the soft extension and `JavaLowering.softCheck` are
     written for the library's part (the extension with the program's own AssertJ: not
     measured).
@@ -2784,6 +2798,12 @@ name no variable of the call (JLS 18.1.3, 18.4: `Object a = f(null)` for
 java-spec `a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas`), else an
 upper, else OPEN.
 
+- **A method's type parameter bounded by its class's is read on the type called on**
+  (`Inference.site`, `JavaTypes.bindings(site, owner)`): `<U extends S> Junction<U>
+  and(..)` called on a `Junction<Method>` is under `Method` (Byte Buddy's
+  `ElementMatchers.isDefaultFinalizer`; it was `inferred type does not conform to upper
+  bound(s)`). Pinned: java-spec
+  `a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas` (`word`).
 - **Order** (`resolve`): the arguments that are no lambda, each lowered ONCE with no target;
   the phases; the most specific; then the lambdas and method references, once the types
   they TAKE are known (`returns`).

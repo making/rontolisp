@@ -50,8 +50,7 @@ Java library: `.kb/java-frontend-provenance.md`).
   (`client_encoding=UTF8`, `DateStyle=ISO`), the four logins, the simple query, the
   extended query, cancel. An exchange is written whole, then read a GROUP at a time (what
   the server answers up to a ReadyForQuery). **Every value travels as text.**
-- **`Tls`** (with its nested `AnyCertificate`): the only class naming `javax.net.ssl`
-  ("TLS" below).
+- **`Tls` / `AnyCertificate`**: the only classes naming `javax.net.ssl` ("TLS" below).
 - **`Scram` / `SaslPrep`**: SCRAM-SHA-256, with the binding `tls-server-end-point` (RFC 5929
   4.1: the certificate's signature hash, SHA-256 for MD5 / SHA-1; none for a name without
   `WITH`, RSASSA-PSS or EdDSA, which sends `n`) or without, the server's signature
@@ -156,11 +155,9 @@ Java library: `.kb/java-frontend-provenance.md`).
     instance methods were lowered: a class is made only by a `new` the lowering keeps, so
     `new Tls(SSLContext.getInstance("TLS"), ..)` in one deferred statement leaves `wrap`,
     `endPoint` and `AnyCertificate` unlowered.
-  - `AnyCertificate` (implements `X509TrustManager`) is nested in `Tls`: on the subset it
-    goes alone, `Tls` stays ([java-frontend.md](java-frontend.md), "A NESTED class of a
-    dependency whose supertype is absent goes alone"). Nested or in a file of its own, the
-    component of `examples/java/jdbc` is the same 1,033,987 B with the same one warning
-    (2026-11-29).
+  - **Trap: a nested class implementing an absent interface withdraws its top-level class**
+    (`Tls` with `X509TrustManager` inside it: every statement naming `Tls` threw, `disable`
+    too, 416,137 B of component); hence `AnyCertificate` in a file of its own.
   - Component 745,421 -> 758,863 B (+13.4 KB: the modes, the start, the binding's choice),
     reached by every program that connects.
 - **One thread at a time, by a monitor on the session** around each exchange; `cancel()`

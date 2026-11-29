@@ -1458,6 +1458,7 @@ final class JavaClasses {
 		made.isFinal = modifiers.contains("final") || made.isRecord
 				|| (made.isEnum && declaration.constants().stream().noneMatch(constant -> constant.body() != null));
 		this.units.put(made, unit);
+		this.supertypesUnread.put(made, unit);
 		register(made);
 		all.add(made);
 		for (ClassDeclaration nested : declaration.nested()) {
@@ -1526,20 +1527,11 @@ final class JavaClasses {
 			bounds(made.typeParameters, declaration(made).typeParameters(), made, unit);
 		}
 		for (JavaClass made : all) {
-			try {
+			// unless a lookup of a member type it inherits read them already
+			if (this.supertypesUnread.remove(made) != null) {
 				supertypes(made, unit);
 			}
-			catch (LispReadException | JavaClass.Absent ex) {
-				if (made.outer == null || !source.dependency()) {
-					throw ex;
-				}
-				// a JVM loads a nested class apart from the class around it: a library's
-				// nested class whose supertype nobody has goes alone
-				withdrawn(made, withdrawal(ex, made.name));
-			}
 		}
-		withdrawUnder();
-		all.removeIf(made -> made.absent != null);
 		for (JavaClass made : all) {
 			for (JavaClass up = made.superclass; up != null; up = up.superclass) {
 				if (up == made) {
@@ -1630,6 +1622,38 @@ final class JavaClasses {
 			made.parameterized.put(named.declaration(), named);
 		}
 		return named;
+	}
+
+	/**
+	 * The classes whose files are being declared and whose supertypes are not read yet,
+	 * with their files' scopes.
+	 */
+	private final Map<JavaClass, Unit> supertypesUnread = new IdentityHashMap<>();
+
+	/**
+	 * Reads the supertypes of a class whose file is being declared ahead of its turn, as
+	 * a compiler completes a class where it is first needed: a member type it inherits is
+	 * named by a file read meanwhile ({@code TypePool}'s classes extending
+	 * {@code Generic.OfGenericArray}, {@code Generic} inherited from
+	 * {@code TypeDescription}, read while {@code TypeDescription.java} is declared). A
+	 * refusal is left to the class's turn, which reports it where it belongs.
+	 */
+	private void supertypesRead(JavaClass declaration) {
+		Unit unit = this.supertypesUnread.remove(declaration);
+		if (unit == null) {
+			return;
+		}
+		try {
+			supertypes(declaration, unit);
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			declaration.superclass = null;
+			declaration.intrinsicSuperclass = null;
+			declaration.interfaces.clear();
+			declaration.parameterized.clear();
+			declaration.permits.clear();
+			this.supertypesUnread.put(declaration, unit);
+		}
 	}
 
 	private void supertypes(JavaClass made, Unit unit) {
@@ -2135,11 +2159,14 @@ final class JavaClasses {
 	}
 
 	/** The member type of a name a class has: its own, or one it inherits. */
-	private static @Nullable JavaClass member(JavaClass declaration, String name, Set<JavaClass> seen) {
+	private @Nullable JavaClass member(JavaClass declaration, String name, Set<JavaClass> seen) {
 		if (!seen.add(declaration)) {
 			return null;
 		}
 		JavaClass found = declaration.members.get(name);
+		if (found == null) {
+			supertypesRead(declaration);
+		}
 		if (found == null && declaration.superclass != null) {
 			found = member(declaration.superclass, name, seen);
 		}
@@ -2472,7 +2499,10 @@ final class JavaClasses {
 			if (!dependency) {
 				throw ex;
 			}
-			Missing reason = withdrawal(ex, name);
+			LispReadException refusal = ex instanceof JavaClass.Absent absent
+					? java.util.Objects.requireNonNull(absent.named.absent) : (LispReadException) ex;
+			// what a library's body naming the class throws where it runs
+			Missing reason = new Missing(refusal.reason(), refusal.location(), NO_CLASS, name);
 			withdraw(source, name, reason);
 			throw reason;
 		}
@@ -4371,25 +4401,8 @@ final class JavaClasses {
 				withdrawn(declared, reason);
 			}
 		}
-		withdrawUnder();
-		this.refused.put(name, reason);
-		this.refusedNames.put(reason, name);
-	}
-
-	/**
-	 * What a library's code naming a class taken out for a refusal throws where it runs.
-	 */
-	private static Missing withdrawal(RuntimeException refused, String name) {
-		LispReadException refusal = refused instanceof JavaClass.Absent absent
-				? java.util.Objects.requireNonNull(absent.named.absent) : (LispReadException) refused;
-		return new Missing(refusal.reason(), refusal.location(), NO_CLASS, name);
-	}
-
-	/**
-	 * Takes out each class under one taken out, as a JVM loads no class whose superclass
-	 * or interface it cannot load.
-	 */
-	private void withdrawUnder() {
+		// and a class read meanwhile under one of them, as a JVM loads no class whose
+		// superclass or interface it cannot load
 		boolean more = true;
 		while (more) {
 			more = false;
@@ -4403,6 +4416,9 @@ final class JavaClasses {
 				}
 			}
 		}
+		this.refused.put(name, reason);
+		this.refusedNames.put(reason, name);
+		this.version++;
 	}
 
 	/**
@@ -4424,7 +4440,7 @@ final class JavaClasses {
 		this.taggedLambdas.remove(declared);
 		this.made.remove(declared);
 		this.used.remove(declared);
-		this.version++;
+		this.supertypesUnread.remove(declared);
 	}
 
 	/** The name a class nobody has stands for in a library's file. */

@@ -8235,7 +8235,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<TypeParameter> variables = new ArrayList<>(inferred);
 		variables.addAll(candidate.typeParameters);
-		Inference inference = this.types.new Inference(variables);
+		Inference inference = this.types.new Inference(variables, this.types.bindings(site, candidate.owner));
 		// a method that is not generic ignores the type arguments written
 		if (!explicit.isEmpty() && !candidate.typeParameters.isEmpty()) {
 			if (explicit.size() != candidate.typeParameters.size()) {
@@ -8313,7 +8313,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!JavaTypes.mentions(returned, inference.variables)) {
 			return known;
 		}
-		Inference wanted = this.types.new Inference(variables);
+		Inference wanted = this.types.new Inference(variables, this.types.bindings(site, candidate.owner));
 		wanted.upperBound(returned, expected);
 		Map<TypeParameter, JavaType> said = wanted.solution(false);
 		Map<TypeParameter, JavaType> tried = new HashMap<>(known);
@@ -8684,7 +8684,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				// parameter types is within their bounds (JLS 18.5.4): <T> f(T) is not
 				// as specific as <T extends Throwable> f(T)
 				Inference bounded = other == candidate || other.raw || other.typeParameters.isEmpty() ? null
-						: this.types.new Inference(other.typeParameters);
+						: this.types.new Inference(other.typeParameters, this.types.bindings(site, other.owner));
 				for (int i = 0; i < arguments.size() && mostSpecific; i++) {
 					JavaType mine = parameterAt(candidate, i, site, spreads);
 					JavaType against = JavaTypes.substitute(parameterAt(other, i, site, spreads), theirs);

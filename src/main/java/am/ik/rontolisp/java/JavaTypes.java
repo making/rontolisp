@@ -236,6 +236,18 @@ final class JavaTypes implements JavaClasses.Relations {
 	 * @param site the type it is read through, or {@code null} inside the class itself
 	 * @param owner the class declaring it
 	 */
+	/**
+	 * What the type parameters of a member's class and the classes around it are on a
+	 * type the member is looked for in: none where the member is not looked for in one.
+	 */
+	Map<TypeParameter, JavaType> bindings(@Nullable JavaType site, JavaClass owner) {
+		if (site == null || owner.allTypeParameters().isEmpty()) {
+			return Map.of();
+		}
+		ClassType above = asSuper(site, owner);
+		return above == null ? Map.of() : bindings(above);
+	}
+
 	JavaType memberType(JavaType declared, @Nullable JavaType site, JavaClass owner) {
 		if (site == null || owner.allTypeParameters().isEmpty()) {
 			return declared;
@@ -782,8 +794,42 @@ final class JavaTypes implements JavaClasses.Relations {
 
 		private final Map<TypeParameter, List<JavaType>> upper = new HashMap<>();
 
+		/**
+		 * What the type parameters of the class of the method are on the type it is
+		 * called on: {@code <U extends S>} of {@code Junction<S>.and}, called on a
+		 * {@code Junction<Method>}, is under {@code Method}.
+		 */
+		private final Map<TypeParameter, JavaType> site;
+
 		Inference(List<TypeParameter> variables) {
+			this(variables, Map.of());
+		}
+
+		Inference(List<TypeParameter> variables, Map<TypeParameter, JavaType> site) {
 			this.variables.addAll(variables);
+			this.site = site;
+		}
+
+		/** What the parameters are found to be, and the class's on the type called on. */
+		private Map<TypeParameter, JavaType> withSite(Map<TypeParameter, JavaType> found) {
+			if (this.site.isEmpty()) {
+				return found;
+			}
+			Map<TypeParameter, JavaType> all = new HashMap<>(this.site);
+			all.putAll(found);
+			return all;
+		}
+
+		/** The bounds a parameter is declared with, read on the type called on. */
+		private List<JavaType> bounds(TypeParameter parameter) {
+			if (this.site.isEmpty()) {
+				return parameter.bounds;
+			}
+			List<JavaType> bounds = new ArrayList<>();
+			for (JavaType bound : parameter.bounds) {
+				bounds.add(substitute(bound, this.site));
+			}
+			return bounds;
 		}
 
 		private boolean isVariable(JavaType type) {
@@ -982,7 +1028,7 @@ final class JavaTypes implements JavaClasses.Relations {
 				if (given == null) {
 					continue;
 				}
-				for (JavaType bound : parameter.bounds) {
+				for (JavaType bound : bounds(parameter)) {
 					if (bound instanceof ClassType && mentions(bound, this.variables)) {
 						for (JavaType type : List.copyOf(given)) {
 							lowerBound(bound, type);
@@ -1007,7 +1053,7 @@ final class JavaTypes implements JavaClasses.Relations {
 				if (exact == null || mentions(exact, this.variables) || !this.incorporatedExact.add(parameter)) {
 					continue;
 				}
-				for (JavaType bound : parameter.bounds) {
+				for (JavaType bound : bounds(parameter)) {
 					if (bound instanceof ClassType && mentions(bound, this.variables)) {
 						lowerBound(bound, exact);
 					}
@@ -1060,7 +1106,7 @@ final class JavaTypes implements JavaClasses.Relations {
 				// the bounds it is declared with are upper bounds too (JLS 18.1.3): under
 				// an Object and its declared Number, it is a Number (JLS 18.4)
 				List<JavaType> above = new ArrayList<>(upper);
-				for (JavaType bound : parameter.bounds) {
+				for (JavaType bound : bounds(parameter)) {
 					if (!mentions(bound, this.variables)) {
 						above.add(bound);
 					}
@@ -1125,12 +1171,13 @@ final class JavaTypes implements JavaClasses.Relations {
 				for (TypeParameter parameter : this.variables) {
 					JavaType type = found.get(parameter);
 					if (type == null) {
-						found.put(parameter, open(parameter, found, null));
+						found.put(parameter, open(parameter, withSite(found), null));
 					}
 					else if (flexible && !this.exact.containsKey(parameter) && !isOpen(type)) {
 						// above the values given; with none, what it is under (an
 						// accessor taking ? super X) leaves it any type to the outer call
-						found.put(parameter, open(parameter, found, this.lower.containsKey(parameter) ? type : null));
+						found.put(parameter,
+								open(parameter, withSite(found), this.lower.containsKey(parameter) ? type : null));
 					}
 				}
 			}
@@ -1197,7 +1244,7 @@ final class JavaTypes implements JavaClasses.Relations {
 				if (type == null || isOpen(type)) {
 					continue;
 				}
-				for (JavaType bound : parameter.bounds) {
+				for (JavaType bound : bounds(parameter)) {
 					JavaType wanted = substitute(bound, found);
 					if (!mentions(wanted, this.variables) && !isSubtype(type, wanted)) {
 						return false;

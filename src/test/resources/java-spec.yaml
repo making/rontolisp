@@ -3775,11 +3775,33 @@ cases:
   # The diamond, a generic method, var and a lambda find their types from the arguments,
   # from the type the value is wanted as, and from the lambdas among the arguments, each
   # lowered once its own parameters are known. Overloads are chosen with them; no T makes
-  # T[] an array of a primitive type.
+  # T[] an array of a primitive type. A method's type parameter bounded by a parameter of
+  # its class is under what that one is on the type the method is called on.
   - name: a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas
     main: Inference
     source: |
       class Inference {
+          interface Match<S> {
+              boolean test(S value);
+
+              default <U extends S> Match<U> and(Match<? super U> other) {
+                  return value -> test(value) && other.test(value);
+              }
+          }
+
+          static <T extends CharSequence> Match<T> nonEmpty() {
+              return value -> value.length() > 0;
+          }
+
+          static <T> Match<T> present() {
+              return value -> value != null;
+          }
+
+          // U is under the CharSequence of the Match and() is called on
+          static <T extends String> Match<T> word() {
+              return nonEmpty().and(present());
+          }
+
           static <T> T pick(T a, T b) {
               return a != null ? a : b;
           }
@@ -4124,6 +4146,7 @@ cases:
                   checks.add(each.check("ab"));
               }
               System.out.println(checked(value -> value.length() + " chars") + " | " + checks);
+              System.out.println("match " + word().test("ab") + " " + word().test(""));
           }
       }
     expected: |
@@ -4139,6 +4162,7 @@ cases:
       1 2 order 1 [9, 16] total 3
       [first=l&second=2] 2 null null
       strict 5 chars | [wide ab, strict 2 chars]
+      match true false
   # ? extends T is read as T and written with nothing but null, ? super T written with a
   # T and read as Object; a method taking List<T> takes a List<?>. A raw type reads its
   # members erased.
@@ -16562,7 +16586,9 @@ standalone:
   # through an interface whose classes stand in other files; a static initializer that runs
   # where its class is first used; protected members reached from a subclass in another
   # package; a provider a services file of the tree names, the one maker of a Supplier the
-  # program has.
+  # program has. A nested class extends a member type inherited through a class whose file
+  # is still being declared (Pool.Typed.Arr's Generic, inherited from Desc through
+  # Desc.Base, while Desc.Lazy reads Pool.java).
   - name: a-program-of-several-files-finds-its-classes-by-package
     file: app/Main.java
     source: |
@@ -16589,6 +16615,8 @@ standalone:
               System.out.println(Helper.count(shapes) + " " + new Pair("a", 1));
               System.out.println(util.Registry.size());
               System.out.println(util.Registry.size());
+              kinds.Desc.Generic made = new kinds.Pool.Typed.Arr();
+              System.out.println(made instanceof kinds.Desc.Generic.OfArray);
               for (Shape shape : java.util.ServiceLoader.load(Shape.class)) {
                   System.out.println("provided " + shape.name());
               }
@@ -16601,6 +16629,33 @@ standalone:
           }
       }
     files:
+      kinds/Desc.java: |
+        package kinds;
+
+        public interface Desc {
+            interface Generic {
+                abstract class OfArray implements Generic {
+                }
+            }
+
+            class Lazy extends Pool.Holder implements Desc {
+            }
+
+            abstract class Base implements Desc {
+            }
+        }
+      kinds/Pool.java: |
+        package kinds;
+
+        public class Pool {
+            public static class Holder {
+            }
+
+            public static class Typed extends Desc.Base {
+                public static class Arr extends Generic.OfArray {
+                }
+            }
+        }
       app/Helper.java: |
         package app;
 
@@ -16738,6 +16793,7 @@ standalone:
       registry ready
       1
       1
+      true
       provided Unit
       package util [@util.Note(level=1, value="strings and the registry")] strings and the registry true app 0 true null
   # A driver of the program's own, as a JDBC driver is written, through DriverManager: the
@@ -26632,10 +26688,8 @@ standalone:
   # has no instance: a type test of it is false, a cast lets null through, a catch clause
   # of it takes nothing. A statement making a class the library was compiled against and
   # the program does not have where it runs throws NoClassDefFoundError there, as under a
-  # JDK; one calling a method the subset lacks is lowered and never run. A nested class
-  # under such a class goes alone, with the classes under it, as a JVM loads each class
-  # apart: the class around it stays. Where the program is compiled each such statement
-  # is a warning (its words: JavaLoweringTest).
+  # JDK; one calling a method the subset lacks is lowered and never run. Where the program
+  # is compiled each such statement is a warning (its words: JavaLoweringTest).
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |
@@ -26646,18 +26700,12 @@ standalone:
       public class Main {
           public static void main(String[] args) {
               System.out.println(Linked.test("x") + " | " + Linked.caught() + " | " + Linked.gone(false) + " | "
-                      + Linked.traced(false) + " | " + Linked.under(false));
+                      + Linked.traced(false));
               try {
                   Linked.gone(true);
               }
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName());
-              }
-              try {
-                  Linked.under(true);
-              }
-              catch (NoClassDefFoundError error) {
-                  System.out.println(error.getClass().getName() + " under");
               }
           }
       }
@@ -26708,19 +26756,6 @@ standalone:
                 }
                 return "untraced";
             }
-
-            public static Object under(boolean made) {
-                if (made) {
-                    return new Under();
-                }
-                return "not under";
-            }
-
-            static final class Under extends Kept {
-            }
-
-            static class Kept extends Gone {
-            }
         }
     provided:
       org/marks/Gone.java: |
@@ -26729,9 +26764,8 @@ standalone:
         public class Gone {
         }
     stdout: |
-      no point true | illegal thrown | not made | untraced | not under
+      no point true | illegal thrown | not made | untraced
       java.lang.NoClassDefFoundError
-      java.lang.NoClassDefFoundError under
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;
