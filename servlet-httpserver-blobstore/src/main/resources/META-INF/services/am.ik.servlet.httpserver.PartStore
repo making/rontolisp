@@ -1,0 +1,3 @@
+# The parts a servlet writes, in wasi:blobstore, found by the server with no call of the
+# application.
+am.ik.servlet.httpserver.blobstore.BlobstorePartStore

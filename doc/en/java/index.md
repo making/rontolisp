@@ -994,7 +994,9 @@ calls, not within one:
   `--wasi-logging` ([The host's log](logging.md#the-hosts-log)).
 - `SecureRandom`, which a session's id is drawn from, needs `--host-random`. A session
   outlives the instance where it is kept in Workers KV through `wasi:keyvalue`
-  ([Sessions in `wasi:keyvalue`](servlet.md#sessions-in-wasikeyvalue)).
+  ([Sessions in `wasi:keyvalue`](servlet.md#sessions-in-wasikeyvalue)), and a part a servlet
+  writes in an R2 bucket through `wasi:blobstore`
+  ([Parts in `wasi:blobstore`](servlet.md#parts-in-wasiblobstore)).
 - A body crosses as text unless the build says `--host-boundary=streaming`, which carries
   its octets.
 - `java.net.http` is refused by the build unless it says `--host-fetch`. The generated Worker

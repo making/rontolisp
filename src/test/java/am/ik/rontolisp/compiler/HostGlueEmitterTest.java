@@ -109,6 +109,10 @@ class HostGlueEmitterTest {
 	// The Java Worker whose files are in wasi:blobstore, answered over its R2 buckets.
 	private static final List<Path> BLOBSTORE_GLUE = glueIn("hello-blobstore");
 
+	// The servlet Worker whose uploads are in wasi:blobstore: the members its part store
+	// calls, answered over its R2 buckets.
+	private static final List<Path> UPLOADS_GLUE = glueIn("uploads-one-source");
+
 	private static final String FIX = "./mvnw -Drontolisp.glue.fix=true -Dtest=HostGlueEmitterTest#fixWorkerGlue test";
 
 	// The declaration shape of examples/cloudflare-workers/dog-fetcher: a reactor whose
@@ -205,6 +209,7 @@ class HostGlueEmitterTest {
 		assertThat(HostGlueEmitter.answersSynchronously("wasi:config/store@0.2.0-rc.1", "get-all")).isTrue();
 		String blobstore = blobstoreReactorGlue(BLOBSTORE_REACTOR);
 		assertPinned(BLOBSTORE_GLUE, blobstore);
+		assertPinned(UPLOADS_GLUE, blobstoreReactorGlue(UPLOADS_REACTOR));
 		// a container is opened with no promise, from the env the first request brings,
 		// so main may open one; R2's calls suspend
 		assertThat(blobstore).contains("bucketBindings = env;\n        const remoteAddr");
@@ -256,6 +261,7 @@ class HostGlueEmitterTest {
 		write(KEYVALUE_GLUE, keyvalueReactorGlue());
 		write(CONFIG_GLUE, configReactorGlue());
 		write(BLOBSTORE_GLUE, blobstoreReactorGlue(BLOBSTORE_REACTOR));
+		write(UPLOADS_GLUE, blobstoreReactorGlue(UPLOADS_REACTOR));
 	}
 
 	private static void write(List<Path> paths, String glue) throws IOException {
@@ -705,6 +711,38 @@ class HostGlueEmitterTest {
 			          (bs-error:error-to-debug-string e)
 			          (bs-error:error-drop e)))
 			      (list 200 (list :content-type "text/plain") (list text)))))
+			(rontolisp:http-handler 'app)
+			""";
+
+	// The declarations of examples/cloudflare-workers/uploads-one-source: a reactor
+	// reaching the members servlet-httpserver-blobstore's part store reaches -- a
+	// container made where there is none, a value written and finished, or dropped where
+	// it failed -- in the order the Java binding imports them, with that Worker's opt-ins
+	// and shake.
+	private static final String UPLOADS_REACTOR = """
+			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
+			(rontolisp:wit-import "%1$s" :interface "wasi:io/streams@0.2.2" :package bs-io)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/types@0.2.0-draft" :package bs-types)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/container@0.2.0-draft" :package bs-container)
+			(rontolisp:wit-import "%1$s" :interface "wasi:blobstore/blobstore@0.2.0-draft" :package bs-store)
+			(defun app (env)
+			  (unless (bs-store:container-exists "uploads")
+			    (bs-container:container-drop (bs-store:create-container "uploads")))
+			  (let* ((c (bs-store:get-container "uploads"))
+			         (v (bs-types:outgoing-value-new-outgoing-value))
+			         (out (bs-types:outgoing-value-outgoing-value-write-body v)))
+			    (bs-io:output-stream-blocking-write-and-flush out (getf env :path-info))
+			    (bs-io:output-stream-drop out)
+			    (bs-container:container-write-data c "k" v)
+			    (if (getf env :query-string)
+			        (bs-types:outgoing-value-drop v)
+			        (bs-types:outgoing-value-finish v))
+			    (bs-container:container-drop c)
+			    (let ((e (getf env :headers)))
+			      (when e
+			        (bs-error:error-to-debug-string e)
+			        (bs-error:error-drop e)))
+			    (list 200 (list :content-type "text/plain") (list "ok"))))
 			(rontolisp:http-handler 'app)
 			""";
 

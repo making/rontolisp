@@ -433,6 +433,18 @@ examples:
       imports it through the canonical ABI, which its glue answers over Workers KV. The
       sessions on every transport, beside a JDK's, are FetchSpecE2eTest#javaHttpServer
       (java-http-server-spec.yaml, its `keyvalue-sessions`).
+  - path: java/uploads/src/main/java/uploads/Uploads.java
+    backends: [jvm-compile, wasm-component, wasm-reactor]
+    note: >-
+      a page whose form uploads files a servlet keeps with Part.write, written to the
+      container of wasi:blobstore its multipart configuration's location names by
+      servlet-httpserver-blobstore/ on the source path: a directory under a JDK, on the
+      interpreter and on the JVM, wasmCloud's store in a component (wash dev, by hand:
+      wasmtime has none), the R2 bucket of the --no-wasi reactor's glue (what
+      cloudflare-workers/uploads-one-source deploys, unedited). The same war writes a file
+      on Tomcat. Compile legs: a server does not end. The parts on every transport,
+      beside a JDK's, are FetchSpecE2eTest#javaHttpServer (java-http-server-spec.yaml, its
+      `blobstore-parts`).
   - path: java/hello-mvcfn/src/main/java/HelloMvcfn.java
     backends: [jvm-compile, wasm-component, wasm-reactor]
     note: >-

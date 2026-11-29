@@ -363,7 +363,8 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   test program prints what the JDK prints but where its stores deviate: the in-memory
   default reads `get-data` with the end EXCLUSIVE and finishes a value no `write-data` named
   with no error; the filesystem store (`wasi_blobstore_path`) fails an empty object
-  (`early eof`). `created-at` seconds there too. wasmCloud also ships
+  (`early eof`). The in-memory store's value stream reports `closed` past 1,000,000 bytes
+  (measured 2026-11-29 by `servlet-httpserver-blobstore`'s writes: 1,000,000 passes). `created-at` seconds there too. wasmCloud also ships
   `wasmcloud:blobstore@0.1.0` (async funcs, `stream<u8>` bodies, a variant error): a
   component's alone, refused on a core module (`refuseAsyncOnCore`).
 - Every program without such an import, and its glue, is byte-identical. **Trap**: a Java

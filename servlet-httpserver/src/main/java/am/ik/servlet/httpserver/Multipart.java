@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ServiceLoader;
 
 import jakarta.servlet.MultipartConfigElement;
 import org.jspecify.annotations.Nullable;
@@ -23,23 +24,58 @@ final class Multipart {
 
 	final MultipartConfigElement config;
 
-	/**
-	 * The directory: the location where it is absolute, else the location below
-	 * {@code java.io.tmpdir}; null where there is no such property (a program compiled to
-	 * WebAssembly, whose host may give it no directory), and every part stays in memory.
-	 */
-	final @Nullable Path directory;
+	/** The class loader of the application, which may name a {@link PartStore}. */
+	private final ClassLoader loader;
 
-	Multipart(MultipartConfigElement config) {
+	/** Whether the store and the directory were found, by the first request read. */
+	private boolean placed;
+
+	private @Nullable PartStore store;
+
+	private @Nullable Path directory;
+
+	Multipart(MultipartConfigElement config, ClassLoader loader) {
 		this.config = config;
-		String location = config.getLocation() == null ? "" : config.getLocation();
-		Path given = Paths.get(location);
-		if (given.isAbsolute()) {
-			this.directory = given;
-		}
-		else {
+		this.loader = loader;
+	}
+
+	/**
+	 * Where {@code Part.write} keeps a part: the first store the class loader's
+	 * {@code PartStore} providers name; null where they name none, and a part is written
+	 * to a file.
+	 */
+	@Nullable PartStore store() {
+		place();
+		return this.store;
+	}
+
+	/**
+	 * The directory a part past the threshold goes to: {@code java.io.tmpdir} where there
+	 * is a {@link #store()}, whose the location then is; else the location where it is
+	 * absolute, else the location below {@code java.io.tmpdir}. Null where there is no
+	 * such property (a program compiled to WebAssembly, whose host may give it no
+	 * directory), and every part stays in memory.
+	 */
+	@Nullable Path directory() {
+		place();
+		return this.directory;
+	}
+
+	private synchronized void place() {
+		if (!this.placed) {
+			this.store = ServiceLoader.load(PartStore.class, this.loader).findFirst().orElse(null);
 			String temporary = System.getProperty("java.io.tmpdir");
-			this.directory = temporary == null ? null : Paths.get(temporary).resolve(given);
+			Path given = Paths.get(this.config.getLocation() == null ? "" : this.config.getLocation());
+			if (this.store != null) {
+				this.directory = temporary == null ? null : Paths.get(temporary);
+			}
+			else if (given.isAbsolute()) {
+				this.directory = given;
+			}
+			else {
+				this.directory = temporary == null ? null : Paths.get(temporary).resolve(given);
+			}
+			this.placed = true;
 		}
 	}
 
@@ -109,11 +145,12 @@ final class Multipart {
 			throw new IllegalStateException("the multipart body is longer than " + max + " octets");
 		}
 		MultipartBody body = new MultipartBody(request.body(), boundary, max);
+		Path directory = directory();
 		List<FormPart> parts = new ArrayList<>();
 		try {
 			boolean closed = body.next(null);
 			while (!closed) {
-				FormPart part = new FormPart(this, body.fields(charset));
+				FormPart part = new FormPart(this, directory, body.fields(charset));
 				parts.add(part);
 				closed = body.next(part);
 				part.complete();

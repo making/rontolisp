@@ -43,6 +43,8 @@
 # (skipped without it; wasmtime 51 links the first draft only), the store in a file of the
 # leg's -- a host that runs each request in an instance of its own --; its reactor leg's host
 # hands the glue a namespace shaped like Workers KV, under JSPI (skipped where node has none).
+# `blobstore` marks a program keeping its files in wasi:blobstore@0.2.0-draft: its reactor
+# leg's host hands the glue a bucket shaped like R2 as the container `uploads`, under JSPI.
 # `hostTimer` marks a program whose threads wait for a time, or a request for another: its
 # reactor leg is compiled --host-timer, the waits in its host through JSPI (skipped where
 # node has none).
@@ -2257,6 +2259,136 @@ programs:
         expected: |
           200
           n 1 new true
+  # The parts a servlet writes, in wasi:blobstore: servlet-httpserver-blobstore on the
+  # source path is the PartStore the server finds; the program names none, and reads the
+  # objects back through rontolisp-java-api's Blobstore only to show them. Under a JDK, on
+  # the interpreter and the JVM the container is a directory of ./blobstore (FileBlobstore),
+  # a part past the threshold waiting in java.io.tmpdir, not below the location.
+  - name: blobstore-parts
+    file: BlobstoreParts.java
+    endless: true
+    sourcePath: [servlet-httpserver/src/main/java, servlet-httpserver-blobstore/src/main/java,
+      servlet-httpserver-blobstore/src/main/resources, rontolisp-java-api/src/main/java,
+      rontolisp-java-api/src/main/resources]
+    sourceDep: [jakarta.servlet:jakarta.servlet-api:6.1.0]
+    skip:
+      native: a native executable imports no WIT interface, and the program is refused at its WIT line
+      component: wasmtime 51 has no wasi:blobstore; wasmCloud's answers the component, measured by hand
+    blobstore: true
+    source: |
+      import java.io.IOException;
+      import java.io.PrintWriter;
+      import java.net.InetSocketAddress;
+      import java.nio.charset.StandardCharsets;
+      import java.util.ArrayList;
+      import java.util.Collections;
+      import java.util.List;
+      import java.util.ServiceLoader;
+
+      import am.ik.rontolisp.wasi.blobstore.Blobstore;
+      import am.ik.rontolisp.wasi.blobstore.Containers;
+      import am.ik.rontolisp.wasi.blobstore.Types;
+      import am.ik.servlet.httpserver.ServletHttpServer;
+      import jakarta.servlet.MultipartConfigElement;
+      import jakarta.servlet.http.HttpServlet;
+      import jakarta.servlet.http.HttpServletRequest;
+      import jakarta.servlet.http.HttpServletResponse;
+      import jakarta.servlet.http.Part;
+
+      public class BlobstoreParts {
+
+          // each part with a file name written as the parameter <name>-as names, else as
+          // its file name, and read again
+          static class Upload extends HttpServlet {
+
+              @Override
+              protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+                  response.setContentType("text/plain;charset=UTF-8");
+                  PrintWriter out = response.getWriter();
+                  try {
+                      for (Part part : request.getParts()) {
+                          if (part.getSubmittedFileName() != null) {
+                              String as = request.getParameter(part.getName() + "-as");
+                              try {
+                                  part.write(as == null ? part.getSubmittedFileName() : as);
+                                  out.println(part.getName() + " written, then "
+                                          + new String(part.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+                              }
+                              catch (IOException ex) {
+                                  out.println(part.getName() + " " + ex.getMessage());
+                              }
+                          }
+                      }
+                  }
+                  catch (Exception ex) {
+                      out.println("refused: " + ex.getMessage());
+                  }
+              }
+
+          }
+
+          // what the container uploads holds, read through the blob store itself
+          static class Objects extends HttpServlet {
+
+              @Override
+              protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+                  response.setContentType("text/plain;charset=UTF-8");
+                  PrintWriter out = response.getWriter();
+                  Blobstore blobstore = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
+                  Types types = ServiceLoader.load(Types.class).findFirst().orElseThrow();
+                  try (Containers.Container uploads = blobstore.getContainer("uploads")) {
+                      List<String> names = new ArrayList<>();
+                      try (Containers.StreamObjectNames listed = uploads.listObjects()) {
+                          names.addAll(listed.readStreamObjectNames(100).names());
+                      }
+                      Collections.sort(names);
+                      for (String name : names) {
+                          out.println(name + " " + uploads.objectInfo(name).size() + " " + new String(
+                                  types.incomingValueIncomingValueConsumeSync(uploads.getData(name, 0, Long.MAX_VALUE)),
+                                  StandardCharsets.UTF_8));
+                      }
+                  }
+              }
+
+          }
+
+          public static void main(String[] args) throws Exception {
+              ServletHttpServer server = ServletHttpServer.builder()
+                  .address(new InetSocketAddress("127.0.0.1", @PORT@))
+                  // the container is the location; parts of 64 octets at most, past 16 in a file where there is a directory
+                  .servlet("upload", new Upload(), servlet -> servlet.urlPatterns("/upload")
+                      .multipartConfig(new MultipartConfigElement("uploads", 64, -1, 16)))
+                  .servlet("unplaced", new Upload(), servlet -> servlet.urlPatterns("/unplaced")
+                      .multipartConfig(new MultipartConfigElement("")))
+                  .servlet("objects", new Objects(), servlet -> servlet.urlPatterns("/objects"))
+                  .start();
+              System.out.println("listening " + server.port());
+          }
+
+      }
+    requests:
+      - name: a-part-written-is-an-object-of-the-container-its-location-names
+        request: POST /upload
+        headers: {Content-Type: multipart/form-data; boundary=XyZ}
+        body: "--XyZ\r\nContent-Disposition: form-data; name=\"small\"; filename=\"s.txt\"\r\n\r\nsmall é\r\n--XyZ\r\nContent-Disposition: form-data; name=\"large-as\"\r\n\r\nnotes/a b.txt\r\n--XyZ\r\nContent-Disposition: form-data; name=\"large\"; filename=\"l.txt\"\r\n\r\na part of more than sixteen octets\r\n--XyZ\r\nContent-Disposition: form-data; name=\"absolute-as\"\r\n\r\n/etc/x.txt\r\n--XyZ\r\nContent-Disposition: form-data; name=\"absolute\"; filename=\"x.txt\"\r\n\r\nx\r\n--XyZ--\r\n"
+        expected: |
+          200
+          small written, then small é
+          large written, then a part of more than sixteen octets
+          absolute '/etc/x.txt' names no object of the container uploads: a part is written to the name it is given, relative to its container
+      - name: and-read-back-from-the-blob-store
+        request: GET /objects
+        expected: |
+          200
+          notes/a b.txt 34 a part of more than sixteen octets
+          s.txt 8 small é
+      - name: a-configuration-with-no-location-names-no-container
+        request: POST /unplaced
+        headers: {Content-Type: multipart/form-data; boundary=XyZ}
+        body: "--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\nf\r\n--XyZ--\r\n"
+        expected: |
+          200
+          f the multipart configuration names no location, the container of the blob store f.txt would be written to
   # A handler's own sockets, to the test's peer: a connection made, written to and read
   # in one request -- a JDBC connection's shape -- on every leg; under a host that calls
   # the program for each request (the reactor: a Cloudflare Worker's connect()) a socket

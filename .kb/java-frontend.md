@@ -1495,13 +1495,10 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   JVM, node over the glue and wasmCloud's filesystem store bar an empty object; `Uploads.java`
   as a component 574,906 B / gzip 175,847. Pinned by
   `JavaWitImportTest.aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget`.
-- **`Part.write` of a servlet over blobstore**: today `FormPart.write` writes a file of
-  `location` ([servlet-httpserver.md](servlet-httpserver.md), "Multipart bodies"), which a
-  component has through `wasi:filesystem` and a Worker not at all. The mapping it could take
-  is a container named by the multipart configuration's `location`, `write(name)` the
-  object `name` (a value finished at once): a module of its own beside
-  `servlet-httpserver-keyvalue`, as the container's core depends on nothing of rontolisp.
-- **A library's interface**: `servlet-httpserver-keyvalue/`
+- **`Part.write` of a servlet over blobstore**: `servlet-httpserver-blobstore/`, a
+  `PartStore` of the container's ([servlet-httpserver.md](servlet-httpserver.md), "Parts in
+  `wasi:blobstore`").
+- **A library's interface**: `servlet-httpserver-keyvalue/`, `servlet-httpserver-blobstore/`
   ([servlet-httpserver.md](servlet-httpserver.md), "Sessions in `wasi:keyvalue`"); a host's own,
   no JDK provider: `jdbc-spin-postgres/` ([jdbc-spin-postgres.md](jdbc-spin-postgres.md)).
 - **What the host answers in pieces** (2026-11-26, m55). Decided from what the Lisp side binds

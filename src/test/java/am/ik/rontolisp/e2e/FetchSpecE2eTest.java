@@ -154,12 +154,19 @@ class FetchSpecE2eTest {
 	private static final boolean REACTOR_JSPI = am.ik.rontolisp.testsupport.HostBoundaryRuns.jspiAvailable();
 
 	/**
+	 * What the reactor leg's host is given ahead of its own text: {@code connect} and the
+	 * class {@code Bucket}.
+	 */
+	private static final String REACTOR_PRELUDE = am.ik.rontolisp.testsupport.TcpLinePeer.NODE_CONNECT
+			+ am.ik.rontolisp.testsupport.R2Bucket.JS;
+
+	/**
 	 * The reactor leg's host, {@code node}: an HTTP server whose every request goes
 	 * through the {@code worker} of the glue {@code --emit-js-glue} wrote beside the
 	 * module -- a {@code Request} in, a {@code Response} out, what a Worker's runtime
 	 * hands it and takes from it.
 	 */
-	private static final String REACTOR_HOST = am.ik.rontolisp.testsupport.TcpLinePeer.NODE_CONNECT + """
+	private static final String REACTOR_HOST = REACTOR_PRELUDE + """
 			import { createServer } from "node:http";
 			import { readFileSync } from "node:fs";
 			import { worker } from "./worker.js";
@@ -209,9 +216,15 @@ class FetchSpecE2eTest {
 			    };
 			  },
 			};
+			// the container "uploads" of wasi:blobstore, where a program keeps its files
+			// there: what a Worker's R2 binding answers, `Bucket`, ahead of this text;
 			// what a program's sockets are made with: `connect`, connect() of
-			// cloudflare:sockets over node:net, ahead of this text
-			const served = worker(module, { keyvalue: { "": namespace }, connect });
+			// cloudflare:sockets over node:net, ahead of it
+			const served = worker(module, {
+			  keyvalue: { "": namespace },
+			  blobstore: { uploads: new Bucket() },
+			  connect,
+			});
 			const server = createServer(async (request, response) => {
 			  const chunks = [];
 			  for await (const chunk of request) chunks.push(chunk);
@@ -406,20 +419,23 @@ class FetchSpecE2eTest {
 	 * by leg, with the reason; {@code keyvalue} marks a program keeping its state in
 	 * {@code wasi:keyvalue}: its component leg runs on sluice-wicket-runtime-wasi, its
 	 * reactor leg's host hands the glue a namespace shaped like Workers KV, under JSPI.
-	 * {@code tcp} marks a program whose handlers open sockets, to the test's peer: its
-	 * component leg is granted the network, and its reactor leg is compiled with
-	 * {@code --host-sockets}, the host's {@code connect} one over {@code node:net}, under
-	 * JSPI. {@code hostTimer} marks a program whose threads wait for a time, or a request
-	 * for another: its reactor leg is compiled {@code --host-timer}, the waits its
-	 * host's, under JSPI. {@code logDeviates} holds, by leg, the log a leg prints
-	 * instead; {@code reactorReports} the lines the reactor leg's host has on its
-	 * standard error, each a report of what ended an instance.
+	 * {@code blobstore} marks a program keeping its files in {@code wasi:blobstore}: its
+	 * reactor leg's host hands the glue a bucket shaped like R2 as the container
+	 * {@code uploads}, under JSPI. {@code tcp} marks a program whose handlers open
+	 * sockets, to the test's peer: its component leg is granted the network, and its
+	 * reactor leg is compiled with {@code --host-sockets}, the host's {@code connect} one
+	 * over {@code node:net}, under JSPI. {@code hostTimer} marks a program whose threads
+	 * wait for a time, or a request for another: its reactor leg is compiled
+	 * {@code --host-timer}, the waits its host's, under JSPI. {@code logDeviates} holds,
+	 * by leg, the log a leg prints instead; {@code reactorReports} the lines the reactor
+	 * leg's host has on its standard error, each a report of what ended an instance.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
 			@Nullable String listening, @Nullable List<String> unshown, @Nullable List<String> sourcePath,
 			@Nullable List<String> sourceDep, @Nullable Boolean compiled, @Nullable Map<String, String> skip,
-			@Nullable Boolean keyvalue, @Nullable Boolean tcp, @Nullable Boolean hostTimer, List<Asked> requests) {
+			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
+			List<Asked> requests) {
 
 		String text() throws IOException {
 			return (this.example != null) ? Files.readString(Path.of("examples", this.example), StandardCharsets.UTF_8)
@@ -1269,10 +1285,12 @@ class FetchSpecE2eTest {
 			// a store's answers are promises, which the module awaits through JSPI, and
 			// so are the host's timer and the requests a request waits for
 			boolean keyvalue = Boolean.TRUE.equals(program.keyvalue());
+			boolean blobstore = Boolean.TRUE.equals(program.blobstore());
 			boolean timer = Boolean.TRUE.equals(program.hostTimer());
-			if ((keyvalue || timer) && !REACTOR_JSPI) {
+			if ((keyvalue || blobstore || timer) && !REACTOR_JSPI) {
 				throw new Skipped("no JSPI in this node: " + (keyvalue ? "the store of wasi:keyvalue answers promises"
-						: "the host's timer and the requests a request waits for suspend through it"));
+						: blobstore ? "the buckets of wasi:blobstore answer promises"
+								: "the host's timer and the requests a request waits for suspend through it"));
 			}
 			// a socket's waits are promises too
 			boolean tcp = Boolean.TRUE.equals(program.tcp());

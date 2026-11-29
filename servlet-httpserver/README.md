@@ -110,7 +110,11 @@ which nothing needs where the classes run.
   file past it, in `location` (an absolute directory, else below `java.io.tmpdir`; with
   neither, every part stays in memory), deleted once the request is complete. A limit is
   an `IllegalStateException`; a body RFC 7578 does not allow, an `IOException` of
-  `getParts`.
+  `getParts`. `part.write(name)` writes a file, a relative name in `location`, unless a
+  `META-INF/services/am.ik.servlet.httpserver.PartStore` of the class loader names a store
+  (`PartStore`: the part, the configuration's `location`, the name), which keeps it
+  (`../servlet-httpserver-blobstore/`: in `wasi:blobstore`); a part past the threshold then
+  waits in `java.io.tmpdir`.
 
 - Static resources: the files under `META-INF/resources` of the class path (the
   application's classes and its archives), after those of a directory `documentRoot`

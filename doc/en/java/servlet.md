@@ -295,7 +295,10 @@ its options) reads a `multipart/form-data` body with `request.getParts()` and
 `getPart(name)`; the parts without a file name are also its parameters. A part is kept in
 memory up to the configuration's `fileSizeThreshold` and in a file past it, in the
 `location` directory (an absolute one as given, else below `java.io.tmpdir`), deleted once
-the request is complete; `part.write(name)` keeps it.
+the request is complete. `part.write(name)` keeps it: in a file, a relative name in the
+`location` directory, unless a `META-INF/services/am.ik.servlet.httpserver.PartStore` file
+on the class path or the source path names a store (`PartStore`), which keeps the part
+instead.
 
 - **A program run or compiled by rontolisp has no `java.io.tmpdir`**, so its parts stay in
   memory unless `location` is an absolute directory (a component's host may give it none).
@@ -306,6 +309,43 @@ the request is complete; `part.write(name)` keeps it.
   `IllegalStateException` of `getParameter(..)`.
 - **A field's text** is read in the charset of its own `Content-Type`, else the one the
   field `_charset_` names, else the request's, else UTF-8.
+
+### Parts in `wasi:blobstore`
+
+[`servlet-httpserver-blobstore`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-blobstore)
+keeps the parts a servlet writes in a blob store. On the source path in place of the
+container, which it brings with [`rontolisp-java-api`](wit.md#a-programs-files), it is the
+store the server finds, with no code of the program's: `part.write(name)` writes the object
+`name` of the container the configuration's `location` names: with
+`@MultipartConfig(location = "uploads")`, `part.write("a.jpg")` is the object `a.jpg` of
+the container `uploads`.
+
+```bash
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+rontolisp Uploads.java $LIBS -o uploads.wasm --component
+```
+
+- **Where the container is**: in a component, the host's (wasmCloud's, `wash dev`; wasmtime
+  has no `wasi:blobstore`); in a `--no-wasi` module, the R2 bucket bound under the
+  container's name, which the glue answers
+  ([`wasi:blobstore` over R2](../guides/wasm-host-boundary.md#wasiblobstore-over-r2));
+  under a JDK, on the interpreter and on the JVM, a directory of `BLOBSTORE_DIR` (else
+  `./blobstore`). A container the host does not have is made where the host makes
+  containers. A native executable has no WIT import: the program is refused.
+- **Refused by `write`**, an `IOException`: a configuration with no `location` (it names
+  no container), an absolute name (it names no object), and what the host refuses, its
+  words in the message. A name holding `/` is one object (`notes/a.txt`).
+- **A part past `fileSizeThreshold`** waits in `java.io.tmpdir`, not below the location; a
+  program compiled to WebAssembly has none and keeps the part in memory. The part is still
+  the request's after `write`: `getInputStream()` reads it again.
+- **The same program on a servlet container** writes a file of `location`, which Tomcat
+  takes relative to the context's temporary directory (`jakarta.servlet.context.tempdir`)
+  and refuses where the directory is not there (measured on Tomcat 11.0.27):
+  [`examples/java/uploads`](https://github.com/making/rontolisp/tree/develop/examples/java/uploads)
+  makes it in a context listener.
+- **A value is written whole.** The glue over R2 holds what is written and puts it when the
+  value is finished; wasmCloud's store in memory (wash 2.12.3) refuses a value past
+  1,000,000 bytes, `write` throwing `IOException` (`the stream has ended`).
 
 ## Static resources
 

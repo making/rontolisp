@@ -12,6 +12,7 @@ rontolisp-native/build.sh --test               # Cargo workspace (rustc >= 1.97)
 ./mvnw -f jdbc-postgresql/pom.xml test         # the JDBC driver (.kb/jdbc-postgresql.md): no rontolisp at all, needs Docker
 ./mvnw -f rontolisp-java-api/pom.xml verify    # @WitImport for Java programs (.kb/java-frontend.md, "WIT imports"): javac only
 ./mvnw -f servlet-httpserver-keyvalue/pom.xml test  # sessions in wasi:keyvalue (.kb/servlet-httpserver.md): the two above installed first
+./mvnw -f servlet-httpserver-blobstore/pom.xml test  # Part.write in wasi:blobstore (.kb/servlet-httpserver.md): the same two installed first
 ./mvnw -f jdbc-spin-postgres/pom.xml test      # the JDBC driver over Spin's connection (.kb/jdbc-spin-postgres.md): rontolisp-java-api and jdbc-postgresql installed first, needs Docker
 ./mvnw -f webmvc-fn-lite/pom.xml test          # WebMvc.fn on the Servlet API (.kb/webmvc-fn-lite.md): no rontolisp at all, beside Spring Framework
 (cd examples/java/<name> && ../../../mvnw package)  # a Java example that uses a library (standalone, no parent), through the plugin's wasm goal: the deployed SNAPSHOTs
@@ -83,7 +84,8 @@ workflow, after its test job, on a push. `webmvc-fn-lite` (`am.ik.spring`, l32; 
 snapshot is no longer deployed) has the same job, copied from
 `servlet-httpserver`'s: its first run published the snapshot (run 45015365504 on `154bee3fa`,
 2026-11-22), so a new group under `am.ik` needs nothing set up. `jdbc-spin-postgres` (`am.ik.jdbc`, m24, 2026-11-25) has the
-keyvalue module's job, its two dependencies installed from the checkout. Chosen over steps in `ci.yaml` `deploy:` because a
+keyvalue module's job, its two dependencies installed from the checkout, and so has
+`servlet-httpserver-blobstore` (2026-11-29; its first deploy not yet observed). Chosen over steps in `ci.yaml` `deploy:` because a
 change to one module runs only its workflow, each deploys after its own tests, and the move to
 repositories of their own (`.todo/l07`) takes the workflow file whole; the Vault, JDK and settings
 steps are repeated four times for that. The pom does the rest: the sources and javadoc jars are

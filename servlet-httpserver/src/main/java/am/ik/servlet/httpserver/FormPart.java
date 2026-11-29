@@ -32,6 +32,9 @@ final class FormPart implements Part {
 
 	private final Multipart multipart;
 
+	/** The directory of the part's file past the threshold, or null for none. */
+	private final @Nullable Path directory;
+
 	/** Each field's name and value in turn, as the part has them. */
 	private final List<String> fields;
 
@@ -58,8 +61,9 @@ final class FormPart implements Part {
 	 * @throws IOException if they have no {@code Content-Disposition} of
 	 * {@code form-data} with a name (RFC 7578, 4.2)
 	 */
-	FormPart(Multipart multipart, List<String> fields) throws IOException {
+	FormPart(Multipart multipart, @Nullable Path directory, List<String> fields) throws IOException {
 		this.multipart = multipart;
+		this.directory = directory;
 		this.fields = fields;
 		String disposition = field("Content-Disposition");
 		Map<String, String> parameters = MultipartBody.parameters(disposition);
@@ -95,7 +99,7 @@ final class FormPart implements Part {
 		// in memory until a file is made, in the file from then on
 		ByteArrayOutputStream memory = this.memory;
 		OutputStream out = this.out;
-		Path directory = this.multipart.directory;
+		Path directory = this.directory;
 		if (memory != null && directory != null && this.size > this.multipart.config.getFileSizeThreshold()) {
 			for (int tries = 0; out == null; tries++) {
 				Path file = directory
@@ -187,19 +191,26 @@ final class FormPart implements Part {
 	}
 
 	/**
-	 * Writes the part to a file: a relative name is in the directory of the servlet's
+	 * Keeps the part where the application's {@link PartStore} keeps it; with none,
+	 * writes it to a file: a relative name is in the directory of the servlet's
 	 * configuration. A part in a file of the container's is moved there, and read from
 	 * there afterwards.
 	 */
 	@Override
 	public void write(String fileName) throws IOException {
+		PartStore store = this.multipart.store();
+		if (store != null) {
+			String location = this.multipart.config.getLocation();
+			store.write(this, location == null ? "" : location, fileName);
+			return;
+		}
 		Path target = Paths.get(fileName);
 		if (!target.isAbsolute()) {
-			if (this.multipart.directory == null) {
+			if (this.directory == null) {
 				throw new IOException("no directory to write " + fileName
 						+ " in: the multipart configuration has no absolute location and java.io.tmpdir no value");
 			}
-			target = this.multipart.directory.resolve(fileName);
+			target = this.directory.resolve(fileName);
 		}
 		if (this.file != null) {
 			Files.move(this.file, target, StandardCopyOption.REPLACE_EXISTING);

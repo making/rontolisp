@@ -628,8 +628,9 @@ program with none (a compiled one: no `java.io.tmpdir`) keeps every part in memo
   `part-<time>-<n>.tmp` made with `CREATE_NEW` (not `createTempFile`, which the subset puts in
   `/tmp` whatever `java.io.tmpdir` says) in an absolute `location`, else `location` below
   `java.io.tmpdir`, else none (memory). Files are deleted once the request is complete (after
-  `requestDestroyed`). `write(name)` resolves a relative name against the directory and MOVES
-  a part in a file, which is read from there afterwards.
+  `requestDestroyed`). `write(name)` goes to the `PartStore` `Multipart.store()` finds (below);
+  with none it resolves a relative name against the directory and MOVES a part in a file,
+  which is read from there afterwards.
 - **Limits**: `maxFileSize` per part; `maxRequestSize` against the declared length, then the
   octets read; each an `IllegalStateException`. A read failure is rethrown by every later
   `getParts` / `getPart`; `getParameter` throws `IllegalStateException` (6.1), caused by an
@@ -654,6 +655,56 @@ delimiter, a delimiter followed by text, no `Content-Disposition` / `name`) is a
   (`@MultipartConfig(maxFileSize = 4)` on `annotated.Hello`, in the three), and
   `FetchSpecE2eTest#javaHttpServer`'s `servlet` program (`/app/upload`) on the JDK -- part in a
   file of `java.io.tmpdir` -- and the four legs, which keep it in memory.
+
+### Parts in `wasi:blobstore`
+
+**Invariant: `Part.write` goes to the first `PartStore` the application's class loader names
+(`META-INF/services`), with the configuration's `location` as given and the name as given; the
+container knows nothing of WIT. `servlet-httpserver-blobstore/`
+(`am.ik.servlet:servlet-httpserver-blobstore`, package `am.ik.servlet.httpserver.blobstore`,
+outside the root reactor) is a provider over `rontolisp-java-api`'s `Blobstore`: the location
+is the container, the name the object. The switch is the library on the class path or the
+source path.** A module of its own for the reason the keyvalue one is.
+
+- **The rule** (decided 2026-11-29; the program states it in the Servlet API alone):
+  `@MultipartConfig(location = "uploads")` + `part.write("a.jpg")` is the object `a.jpg` of the
+  container `uploads`, made where `container-exists` says no (a failed make falls through to
+  `get-container`, whose error is the one reported). An empty location and an absolute name
+  (`/`-first) are `IOException`s; a name with `/` is one object. Rejected: an empty location
+  meaning a default container (a name no program states), the location's last path segment
+  (an R2 binding cannot hold `/`, and the war would need an absolute directory).
+- **Tomcat 11.0.27, measured** (embedded, a probe of `MultipartConfigElement` per location):
+  a relative location is below the context's `jakarta.servlet.context.tempdir`; a location
+  directory that is not there fails `getPart` (`IOException`: `The temporary upload location
+  [..] is not valid`), absolute or relative; Tomcat makes no directory, neither for the
+  location nor for a name's parent (`sub/y.txt`: `NoSuchFileException`); an absolute name is
+  used as given; a part moved by the first `write` fails a second. So the example's
+  `@WebListener` makes `<tempdir>/uploads` where the attribute is a `File`; this container sets
+  no `TEMPDIR` (Servlet 6.1 4.8.1 wants one; not done).
+- **The threshold's file**: with a store the location names no directory, so a part past
+  `fileSizeThreshold` waits in `java.io.tmpdir` itself (else `<tmpdir>/uploads`, not there,
+  failed the read). `Multipart.place()` finds the store and the directory together, at the
+  first request read, and caches them on the servlet's `Multipart`.
+- **Written for pruning** (measured 2026-11-29): a program that gives no multipart
+  configuration is byte-identical (hello-servlet: component 792,018 B, `--no-wasi
+  --optimize=size` 759,727 B). A first cut kept the store in two fields of `WebContext`:
+  +228 B / +860 B to every servlet program (a field is never shaken).
+- **The write**: a value, its body through `Streams.outputStream` (`transferTo` from
+  `getInputStream()`), closed, `write-data`, `finish`; on a failure the value is dropped. The
+  part is still the request's after it (memory or its temporary file).
+- **Hosts** (2026-11-29): the JDK / interpreter / JVM `FileBlobstore`; the Worker glue over R2
+  (`wrangler dev` 4.168.0: 300,000 B binary + a text file 62-115 ms, 5,000,000 B 0.89 s, each
+  read back equal); wasmCloud (wash 2.12.3, in-memory store): the e2e program answers what the
+  JDK does, every request a fresh instance, and a value's output stream reports `closed` past
+  1,000,000 bytes (1,000,000 passes, 1,000,001 fails: `IOException` `the stream has ended`;
+  wash logs `finish() called without container/object names set` for the dropped value).
+  wasmtime has no `wasi:blobstore`. Sizes of `examples/java/uploads`: component 1,144,183 B
+  (gzip 321,685), Worker module 1,110,181 B (gzip 279,984), glue 49,353 B.
+- **Pinned by** `BlobstorePartStoreTest` (the provider found, a part in memory and one past
+  the threshold, a `/` name, both refusals, read back through `FileBlobstore` in the pom's
+  `BLOBSTORE_DIR`), `FetchSpecE2eTest#javaHttpServer`'s `blobstore-parts` (the JDK, the
+  interpreter, the JVM, the reactor leg on node under JSPI with `R2Bucket`; component and
+  native skipped), and `HostGlueEmitterTest` (`uploads-one-source`'s glue, `UPLOADS_REACTOR`).
 
 ## Static resources
 

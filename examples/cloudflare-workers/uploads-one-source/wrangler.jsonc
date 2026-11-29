@@ -1,0 +1,21 @@
+{
+  // https://developers.cloudflare.com/workers/wrangler/configuration/
+  "name": "rontolisp-uploads-one-source",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+
+  // The container "uploads" of wasi:blobstore -- the location of the servlet's
+  // multipart configuration -- is the R2 bucket bound under that name. `wrangler dev`
+  // keeps it locally, in .wrangler/; a deploy needs the bucket made first:
+  // `npx wrangler r2 bucket create rontolisp-uploads-one-source`.
+  "r2_buckets": [
+    {
+      "binding": "uploads",
+      "bucket_name": "rontolisp-uploads-one-source"
+    }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

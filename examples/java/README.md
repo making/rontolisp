@@ -13,6 +13,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`http/`](http/README.md): an HTTP server and its client
 - [`httpbin/`](httpbin/README.md): a miniature httpbin
 - [`guestbook/`](guestbook/README.md): a Servlet application
+- [`uploads/`](uploads/README.md): uploads through a form, kept with `Part.write`: a file on Tomcat, `wasi:blobstore` on servlet-httpserver
 - [`mvcfn/`](mvcfn/README.md): routes in the style of Spring MVC's WebMvc.fn
 - [`jdbc/`](jdbc/README.md): JDBC on PostgreSQL
 - [`yavi/`](yavi/README.md): validation with YAVI
@@ -26,7 +27,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 
 ## The applications that use a library
 
-`hello-java/`, `hello-servlet/`, `hello-session/`, `hello-mvcfn/`, `httpbin/`, `guestbook/`, `mvcfn/`, `jdbc/`,
+`hello-java/`, `hello-servlet/`, `hello-session/`, `hello-mvcfn/`, `httpbin/`, `guestbook/`, `uploads/`, `mvcfn/`, `jdbc/`,
 `yavi/`, `mustache/`, `reflection/`, `logging/`, `shiori/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` are Maven projects: the sources in `src/main/java`, the
 resources in `src/main/resources`, and a standalone `pom.xml` with no parent: it holds the versions it uses and declares Central's
 snapshot repository, where the plugin, rontolisp and this repository's modules are
@@ -39,16 +40,16 @@ mvn exec:exec             # the main class on the JDK running Maven
 mvn -Pnative package      # also target/<name>, a native executable
 ```
 
-The four `hello-*` projects, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` have no `-Pnative`
+The four `hello-*` projects, `uploads/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` have no `-Pnative`
 profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` has no
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
 
 A server is a component for
 `wasmtime serve` (`spin-postgres`'s is for Spin alone, and its `exec:exec` runs over a socket; `hello-session`'s for a host with
-`wasi:keyvalue@0.2.0-draft2`; `hello-servlet`, `hello-session` and `hello-mvcfn`, unchanged, are also Cloudflare
+`wasi:keyvalue@0.2.0-draft2`, `uploads`'s for wasmCloud, a host with `wasi:blobstore`; `hello-servlet`, `hello-session`, `hello-mvcfn` and `uploads`, unchanged, are also Cloudflare
 Workers: [`cloudflare-workers/`](../cloudflare-workers/README.md)); a program that ends is a Preview 1 module and a component for `wasmtime run`;
-the guestbook and the shiori are also a WAR for a servlet container. The plugin compiles
+the guestbook, the uploads and the shiori are also a WAR for a servlet container. The plugin compiles
 `src/main/java` from its main class, or with none from the classes `@WitExport` marks, the
 libraries from their sources jars
 ([Maven Plugin](../../doc/en/compiling/maven-plugin.md#a-java-project)). `-Pnative` needs a rontolisp

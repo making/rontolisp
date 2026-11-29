@@ -135,7 +135,7 @@ final class ServletEntry extends Registered implements ServletRegistration.Dynam
 			throw new IllegalArgumentException("a multipart configuration is not null");
 		}
 		this.context.open();
-		this.multipart = new Multipart(multipartConfig);
+		this.multipart = new Multipart(multipartConfig, this.context.getClassLoader());
 	}
 
 	@Override

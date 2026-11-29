@@ -993,7 +993,9 @@ export default worker(module);
   console のメソッドへ渡ります（[ホストのログ](logging.md#the-hosts-log)）。
 - `SecureRandom`（セッション ID の生成に使われます）には `--host-random` が必要です。
   `wasi:keyvalue` を通して Workers KV に置いたセッションは、インスタンスより長く残ります
-  （[`wasi:keyvalue` に置くセッション](servlet.md#sessions-in-wasikeyvalue)）。
+  （[`wasi:keyvalue` に置くセッション](servlet.md#sessions-in-wasikeyvalue)）。サーブレットが書く
+  パートは、`wasi:blobstore` を通して R2 バケットに置けます
+  （[`wasi:blobstore` に置くパート](servlet.md#parts-in-wasiblobstore)）。
 - ボディはテキストとして渡されます。`--host-boundary=streaming` を付けてビルドすると、
   オクテットのまま渡されます。
 - `java.net.http` を使うプログラムは、`--host-fetch` を付けないとコンパイル時に拒否されます。

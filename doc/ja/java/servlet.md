@@ -291,7 +291,10 @@ executor で実行されます。コンテナは完了、タイムアウト、�
 ないパートはパラメーターにもなります。パートは設定の `fileSizeThreshold` まではメモリに、それを
 超えるとファイルに置きます。ファイルは `location` のディレクトリ（絶対パスならそのまま、そうで
 なければ `java.io.tmpdir` の下）に作り、リクエストの完了時に削除します。残すには
-`part.write(name)` を呼びます。
+`part.write(name)` を呼びます。パートはファイルに書かれ、相対名なら `location` のディレクトリに
+置かれます。ただし、クラスパスまたはソースパスの
+`META-INF/services/am.ik.servlet.httpserver.PartStore` がストア（`PartStore`）を指定していれば、
+パートはそのストアが保持します。
 
 - **rontolisp で実行またはコンパイルしたプログラムには `java.io.tmpdir` がありません。**
   そのため `location` が絶対パスのディレクトリでない限り、パートはメモリに置きます
@@ -303,6 +306,43 @@ executor で実行されます。コンテナは完了、タイムアウト、�
   `IllegalStateException` を投げます。
 - **フィールドの値**は、そのパートの `Content-Type` の charset、なければフィールド `_charset_`
   が指定する charset、なければリクエストの charset、なければ UTF-8 で読みます。
+
+### `wasi:blobstore` に置くパート
+
+[`servlet-httpserver-blobstore`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-blobstore)
+は、サーブレットが書くパートを blob ストアに置きます。コンテナの代わりにソースパスに置くと
+（コンテナと [`rontolisp-java-api`](wit.md#a-programs-files) はこのライブラリが連れてきます）、
+プログラムにコードを書かなくても、サーバーはこのストアを使います。`part.write(name)` は、設定の
+`location` が指定するコンテナのオブジェクト `name` を書きます。たとえば
+`@MultipartConfig(location = "uploads")` のサーブレットでは、`part.write("a.jpg")` はコンテナ
+`uploads` のオブジェクト `a.jpg` になります。
+
+```bash
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-blobstore:0.1.0-SNAPSHOT --java-snapshots"
+rontolisp Uploads.java $LIBS -o uploads.wasm --component
+```
+
+- **コンテナの所在**: コンポーネントではホストのもの（wasmCloud の `wash dev`。wasmtime には
+  `wasi:blobstore` がありません）です。`--no-wasi` モジュールでは、コンテナ名でバインドした
+  R2 バケットで、グルーが応答します
+  （[R2 の上の `wasi:blobstore`](../guides/wasm-host-boundary.md#wasiblobstore-over-r2)）。
+  JDK、インタープリター、JVM では `BLOBSTORE_DIR`（なければ `./blobstore`）のディレクトリです。
+  ホストにないコンテナは、ホストがコンテナを作れるなら作ります。ネイティブ実行ファイルは
+  WIT をインポートできないため、プログラムを拒否します。
+- **`write` が拒否するもの**（`IOException`）: `location` のない設定（コンテナを指定しません）、
+  絶対パスの名前（オブジェクトを指定しません）、ホストが拒否したもの（メッセージにホストの
+  言葉が入ります）。`/` を含む名前は 1 つのオブジェクトです（`notes/a.txt`）。
+- **`fileSizeThreshold` を超えるパート**は、`location` の下ではなく `java.io.tmpdir` で待ちます。
+  WebAssembly にコンパイルしたプログラムにはこのプロパティがないため、パートはメモリに置きます。
+  `write` のあともパートはリクエストのものです。`getInputStream()` でもう一度読めます。
+- **同じプログラムをサーブレットコンテナで動かす**と、`location` のファイルを書きます。Tomcat は
+  `location` をコンテキストの一時ディレクトリ（`jakarta.servlet.context.tempdir`）からの相対パスと
+  みなし、そのディレクトリがなければ拒否します（Tomcat 11.0.27 で測定）。
+  [`examples/java/uploads`](https://github.com/making/rontolisp/tree/develop/examples/java/uploads)
+  はコンテキストリスナーでそのディレクトリを作ります。
+- **値はまとめて書きます。** R2 の上のグルーは書かれたものを保持し、値を終えた時点で put します。
+  wasmCloud のメモリ上のストア（wash 2.12.3）は 1,000,000 バイトを超える値を拒否し、`write` が
+  `IOException`（`the stream has ended`）を投げます。
 
 ## 静的リソース
 
