@@ -188,3 +188,10 @@ ratio/bignum contagion, the captured/special/shadowed/top-level declines, handle
 the three pinned UB shapes :STORE-TRAP/:READ-TRAP/literal widening); ci-spec
 `double-arithmetic-unboxed-and-fused` and `declared-float-scalars-answer-what-undeclared-code-answers`
 (true declarations only — a false declaration diverges across backends by policy).
+
+## No fold uses a real-number identity (audited 2026-11-29)
+`(- x x)`, `(* x 0.0)`, `(* x 0)`, `(+ x 0.0)`, `(+ x 0)`, `(/ x x)`, `(= x x)`, `(not (< a b))`,
+`min`/`max`, the single-operand `(- x)`/`(/ x)` and float loops answer the IEEE value for a NaN,
+both infinities, `-0.0` and an ordinary double on the interpreter, JVM, WASM and component, with
+the value literal (folded) and behind a call, undeclared and `double-float`-declared; no fold
+needed changing. Pinned by ci-spec `no-fold-assumes-real-number-algebra-of-a-float`.
