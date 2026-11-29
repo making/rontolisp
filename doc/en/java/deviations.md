@@ -341,9 +341,13 @@ that read back as it, where a JDK sometimes prints others: `1e23` prints
 `100,000,000,000,000,000,000,000`, a JDK `99,999,999,999,999,990,000,000`. A pattern
 `applyPattern` refuses leaves the format as it was; a JDK's keeps a mix of the two.
 
-**A `BigInteger` and a `BigDecimal` have no primes.** `isProbablePrime`,
-`nextProbablePrime`, `probablePrime` and the constructors of random bits are refused by
-name.
+**A `BigInteger`'s primes are decided by one test.** `isProbablePrime` and
+`nextProbablePrime` use the Baillie-PSW test, which no composite number is known to pass,
+whatever the certainty above zero. A JDK tests with random bases, and at a low certainty
+it may call a composite number prime (`25` at certainty 1); here it is not.
+`BigInteger.probablePrime` and the constructor taking a certainty and a `Random` are
+refused by name: a JDK draws the bases of its test from that `Random`, so the number it
+returns depends on how it tests.
 
 **A program holds the regions of the tz database it names.** Every program knows the zones
 whose offset never changes: an offset (`+09:00`, `Z`), `UTC`, `GMT` or `UT` alone or with an

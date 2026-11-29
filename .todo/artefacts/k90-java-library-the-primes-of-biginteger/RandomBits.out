@@ -1,0 +1,36 @@
+bits 0: -> 0 = 0x0
+bits 1: asked 1 gave [-127] -> 1 = 0x1
+bits 2: asked 1 gave [-127] -> 1 = 0x1
+bits 7: asked 1 gave [-127] -> 1 = 0x1
+bits 8: asked 1 gave [-127] -> 129 = 0x81
+bits 9: asked 2 gave [-127, -126] -> 386 = 0x182
+bits 12: asked 2 gave [-127, -126] -> 386 = 0x182
+bits 15: asked 2 gave [-127, -126] -> 386 = 0x182
+bits 16: asked 2 gave [-127, -126] -> 33154 = 0x8182
+bits 17: asked 3 gave [-127, -126, -125] -> 98947 = 0x18283
+bits 24: asked 3 gave [-127, -126, -125] -> 8487555 = 0x818283
+bits 25: asked 4 gave [-127, -126, -125, -124] -> 25330564 = 0x1828384
+bits 32: asked 4 gave [-127, -126, -125, -124] -> 2172814212 = 0x81828384
+bits 40: asked 5 gave [-127, -126, -125, -124, -123] -> 556240438405 = 0x8182838485
+java.lang.IllegalArgumentException: numBits must be non-negative
+java.lang.IllegalArgumentException: numBits must be non-negative
+java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+0
+seed 0 bits 1 0
+seed 0 bits 7 96
+seed 0 bits 8 96
+seed 0 bits 13 180
+seed 0 bits 64 6968230511924861396
+seed 0 bits 100 55746871515517724066325937598
+seed 1 bits 1 1
+seed 1 bits 7 115
+seed 1 bits 8 115
+seed 1 bits 13 5077
+seed 1 bits 64 8346606878496438297
+seed 1 bits 100 303637113784371313352885627026
+seed 2 bits 1 1
+seed 2 bits 7 57
+seed 2 bits 8 57
+seed 2 bits 13 6514
+seed 2 bits 64 4139420193350294091
+seed 2 bits 100 748388834154738303093260543511

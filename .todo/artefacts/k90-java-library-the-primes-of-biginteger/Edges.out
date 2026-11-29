@@ -1,0 +1,19 @@
+-13: true true true true true true true next java.lang.ArithmeticException: start < 0: -13
+-9: true true true false false false false next java.lang.ArithmeticException: start < 0: -9
+-7: true true true true true true true next java.lang.ArithmeticException: start < 0: -7
+-4: true true true false false false false next java.lang.ArithmeticException: start < 0: -4
+-3: true true true true true true true next java.lang.ArithmeticException: start < 0: -3
+-2: true true true true true true true next java.lang.ArithmeticException: start < 0: -2
+-1: true true true false false false false next java.lang.ArithmeticException: start < 0: -1
+0: true true true false false false false next 2
+1: true true true false false false false next 2
+2: true true true true true true true next 3
+3: true true true true true true true next 5
+4: true true true false false false false next 5
+9: true true true false false false false next 11
+13: true true true true true true true next 17
+25: true true true false false false false next 29
+561: true true true false false false false next 563
+true true true java.lang.ArithmeticException: start < 0: -170141183460469231731687303715884105727
+170141183460469231731687303715884105757
+6864797660130609714981900799081393217269435300143305409394463459185543183397656052122559640661454554977296311391480858037121987999716643812574028291115058039

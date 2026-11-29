@@ -3722,8 +3722,25 @@ four backends print, all of it.
   ahead of the digits (`-0xff`, `(ff)`); `%f` / `%e` round half up; a zero's exponent is its
   scale's place (`0.00` is `0.000000e-02`); a width's zeros stand after the prefix and inside a
   negative number's parenthesis (`%(010d`).
-- Not there (`.todo/k90`): the primes (`isProbablePrime`, `nextProbablePrime`, `probablePrime`,
-  the constructors of random bits), refused by name.
+- **The primes are Baillie-PSW** (`prime`: trial division by 2..47 through one remainder by
+  47#, a strong test to base 2, a strong Lucas test with Selfridge's D), written from the
+  literature, no recalled JDK structure. A JDK tests with random bases: at certainty 1 or 2 it
+  calls composites prime by chance (`21`, `25`, Carmichael numbers, base-2 pseudoprimes), a
+  different set each run, once at 5 (`4033`) and never at 100 over 1.4 M checks (2026-11-29,
+  `.todo/artefacts/k90-java-library-the-primes-of-biginteger/`). The answers differ only
+  where a JDK's is wrong by chance; `nextProbablePrime` (the least prime above) never
+  differed. Read off probes: certainty `<= 0` is `true`, a negative number answers for its
+  magnitude, `start < 0: n`. Cost (Wide.java of the artefacts, every answer equal): JDK 7.5 s, JVM 27.8 s,
+  wasm 69.9 s.
+- **`new BigInteger(numBits, rnd)` is one `rnd.nextBytes` of `ceil(numBits / 8)` bytes**, the
+  high byte first, its bits above `numBits` cleared; `0` asks nothing (probes: a logging and a
+  fixed-bytes `Random`).
+- **Refused by name** (`.todo/k90`): `probablePrime` and `new BigInteger(bitLength,
+  certainty, rnd)`. Their test draws its bases from `rnd` (the calls between candidates
+  change with the certainty: `CallLog.out`), so the value depends on the JDK's rounds and how
+  it makes a base -- the internal algorithm, which no probe may be turned into.
+- A program with a `BigInteger` and a `Random` and no prime: byte-identical wasm, component and
+  `.class` (2026-11-29).
 - Pins: the `standalone:` case `big-integers-and-decimals-compute-round-and-print-exactly` (a
   class under `Number` changes how the corpus program lowers `Number`); the parentheses line of
   `format-renders-the-conversions-programs-write`;

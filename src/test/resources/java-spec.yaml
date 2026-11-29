@@ -26775,7 +26775,8 @@ standalone:
   # the primitive types and from a double; the words of each refusal and of a text that
   # is no number; the numbers through Number, and a message format and String.format
   # writing them by their own digits (%d, %x and %o of a BigInteger with its sign ahead of
-  # the digits; %f and %e of a BigDecimal rounded half up, a zero's exponent its scale's).
+  # the digits; %f and %e of a BigDecimal rounded half up, a zero's exponent its scale's);
+  # the primes, the least prime above and the random bits of a Random's bytes.
   # A file of its own: a class of Java source under Number changes how the corpus program
   # lowers Number.
   - name: big-integers-and-decimals-compute-round-and-print-exactly
@@ -26794,6 +26795,7 @@ standalone:
       import java.util.HashSet;
       import java.util.List;
       import java.util.Map;
+      import java.util.Random;
       import java.util.function.Supplier;
 
       public class Big {
@@ -26904,12 +26906,59 @@ standalone:
                           + tried(() -> String.format("%d", "text")) + "|" + String.format("%b %h", BigInteger.TEN, BigInteger.TEN));
               }
 
+          // The primes: answered for the magnitude, every number where no certainty is asked
+          // for; numbers a test of base 2 alone, a Lucas test alone or a Fermat test calls
+          // prime are not; the least prime above, and a number of random bits from a Random's
+          // bytes, the high byte first.
+          static void primes() {
+              StringBuilder line = new StringBuilder();
+              for (long each : new long[] {-13, -9, -2, -1, 0, 1, 2, 3, 4, 47, 49, 53, 2209, 2213, 561, 1729, 2047, 3277, 4033, 5459, 5777, 10877, 1194649, 3215031751L, 3825123056546413051L, 2305843009213693951L, Long.MAX_VALUE}) {
+                  BigInteger n = BigInteger.valueOf(each);
+                  line.append(each).append(n.isProbablePrime(100) ? "p" : "c").append(n.isProbablePrime(0) ? "" : "!").append(' ');
+              }
+              BigInteger m127 = BigInteger.TWO.pow(127).subtract(BigInteger.ONE);
+              BigInteger p89 = BigInteger.TWO.pow(89).subtract(BigInteger.ONE);
+              System.out.println(line.toString() + m127.isProbablePrime(50) + " " + m127.negate().isProbablePrime(50) + " " + m127.multiply(p89).isProbablePrime(50) + " " + p89.multiply(p89).isProbablePrime(50) + " " + BigInteger.TWO.pow(521).subtract(BigInteger.ONE).isProbablePrime(20));
+              int count = 0;
+              long sum = 0;
+              for (int i = 0; i < 20000; i++) {
+                  if (BigInteger.valueOf(i).isProbablePrime(50)) {
+                      count++;
+                      sum += i;
+                  }
+              }
+              BigInteger walk = BigInteger.TEN.pow(18);
+              StringBuilder next = new StringBuilder();
+              for (int i = 0; i < 4; i++) {
+                  walk = walk.nextProbablePrime();
+                  next.append(walk).append(' ');
+              }
+              System.out.println(count + " " + sum + " " + next + BigInteger.ZERO.nextProbablePrime() + " " + BigInteger.TWO.nextProbablePrime() + " " + BigInteger.valueOf(24).nextProbablePrime() + " " + BigInteger.TWO.pow(64).nextProbablePrime() + " " + BigInteger.TWO.pow(200).nextProbablePrime() + " " + tried(() -> BigInteger.valueOf(-5).nextProbablePrime()));
+              StringBuilder random = new StringBuilder();
+              for (int bits : new int[] {0, 1, 7, 8, 9, 64, 100, 257}) {
+                  random.append(new BigInteger(bits, new Random(bits * 31L)).toString(16)).append(' ');
+              }
+              Random counting = new Random() {
+                  @Override
+                  public void nextBytes(byte[] bytes) {
+                      for (int i = 0; i < bytes.length; i++) {
+                          bytes[i] = (byte) (0x81 + i);
+                      }
+                  }
+              };
+              Random seeded = new Random(7);
+              BigInteger p = new BigInteger(160, seeded).nextProbablePrime();
+              BigInteger q = new BigInteger(160, seeded).nextProbablePrime();
+              System.out.println(random.toString() + new BigInteger(12, counting).toString(16) + " " + new BigInteger(24, counting).toString(16) + " " + p + " " + q + " " + p.multiply(q).isProbablePrime(50) + " " + tried(() -> new BigInteger(-1, seeded)) + "|" + tried(() -> new BigInteger(8, (Random) null)) + "|" + new BigInteger(0, (Random) null));
+          }
+
           public static void main(String[] args) {
               integers();
               money();
               forms();
               numbers();
               formatted();
+              primes();
           }
 
       }
@@ -26987,6 +27036,9 @@ standalone:
       42 and 4.250000 and 7|4.3e+00 42|1 2 3|1.500000 1.500000|null null|1,234,567|1,234,567.892
       99 1.235e+04
       IllegalFormatConversionException: f != java.math.BigInteger|IllegalFormatConversionException: e != java.math.BigInteger|IllegalFormatConversionException: c != java.math.BigInteger|IllegalFormatConversionException: d != java.math.BigDecimal|IllegalFormatConversionException: x != java.math.BigDecimal|IllegalFormatConversionException: o != java.math.BigDecimal|IllegalFormatConversionException: c != java.math.BigDecimal|IllegalFormatConversionException: d != java.lang.String|true a
+      -13p -9c -2p -1c 0c 1c 2p 3p 4c 47p 49c 53p 2209c 2213p 561c 1729c 2047c 3277c 4033c 5459c 5777c 10877c 1194649c 3215031751c 3825123056546413051c 2305843009213693951p 9223372036854775807c true true false false true
+      2262 21171191 1000000000000000003 1000000000000000009 1000000000000000031 1000000000000000079 2 3 29 18446744073709551629 1606938044258990275541962092341162602522202993782792835301611 ArithmeticException: start < 0: -5
+      0 0 13 64 f3 19cf3d9f078980f9 de3b3d2e2a22d44b8eaeaf2ec a4c92adef7dfe9494997baaa0fab131b44f9db227c6ca5348501a18e0b2fccee 182 818283 873989875424879140043567342821474202353723976561 532599680521736223440295314091472934331346498457 false IllegalArgumentException: numBits must be non-negative|NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null|0
   # A region of the tz database is in a program that names it, with the changes of its
   # offset: a program of its own, since the corpus above holds none and takes the
   # shorter ways of a program that does not. Every name here is a constant, so the

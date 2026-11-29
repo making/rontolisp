@@ -9,6 +9,8 @@
 // is a JDK 25's answers to a probe (.kb/java-frontend.md, "java.math").
 package java.math;
 
+import java.util.Random;
+
 import rontolisp.internal.Exact;
 
 public class BigInteger extends Number implements Comparable<BigInteger>, Exact {
@@ -70,6 +72,26 @@ public class BigInteger extends Number implements Comparable<BigInteger>, Exact 
             throw new NumberFormatException("signum-magnitude mismatch");
         }
         this.value = signum < 0 ? difference(wide(0L), read) : read;
+    }
+
+    /** Bits the Random's bytes give, the high byte first and its bits above the count cleared. */
+    public BigInteger(int numBits, Random rnd) {
+        if (numBits < 0) {
+            throw new IllegalArgumentException("numBits must be non-negative");
+        }
+        Object read = wide(0L);
+        if (numBits > 0) {
+            if (rnd == null) {
+                throw new NullPointerException("Cannot invoke \"java.util.Random.nextBytes(byte[])\" because \"rnd\" is null");
+            }
+            byte[] bytes = new byte[(int) (((long) numBits + 7) / 8)];
+            rnd.nextBytes(bytes);
+            bytes[0] &= (byte) (0xFF >>> (8 * bytes.length - numBits));
+            for (byte each : bytes) {
+                read = sum(shifted(read, 8), wide(each & 0xFFL));
+            }
+        }
+        this.value = read;
     }
 
     private static void ranged(byte[] bytes, int off, int len) {
@@ -324,6 +346,165 @@ public class BigInteger extends Number implements Comparable<BigInteger>, Exact 
 
     public int bitCount() {
         return count(this.value);
+    }
+
+    // ---- the primes: a Baillie-PSW test, which no composite number is known to pass
+
+    /** Of the magnitude; every number where the certainty asks for none. */
+    public boolean isProbablePrime(int certainty) {
+        return certainty <= 0 || prime(sign(this.value) < 0 ? difference(wide(0L), this.value) : this.value);
+    }
+
+    /** The least prime above a number not below zero. */
+    public BigInteger nextProbablePrime() {
+        if (sign(this.value) < 0) {
+            throw new ArithmeticException("start < 0: " + this);
+        }
+        if (below(this.value, wide(2L))) {
+            return TWO;
+        }
+        // from the odd number above, by two
+        Object candidate = sum(this.value, wide(bit(0, this.value) ? 2L : 1L));
+        while (!prime(candidate)) {
+            candidate = sum(candidate, wide(2L));
+        }
+        return new BigInteger(candidate);
+    }
+
+    /**
+     * Whether a number not below zero is prime: trial division by the numbers up to 47 (one
+     * remainder by their primes' product, which fits a long), then a strong probable-prime
+     * test to base 2 and a strong Lucas test of Selfridge's parameters -- Baillie and
+     * Wagstaff, Math. Comp. 35 (1980) 1391-1417; Crandall and Pomerance, Prime Numbers, 3.6.
+     */
+    private static boolean prime(Object n) {
+        boolean small = below(n, wide(2209L));
+        // 2 * 3 * 5 * ... * 47; a divisor that is no prime divides only after a prime does
+        long rest = small ? low(n) : low(rest(n, wide(614889782588491410L)));
+        if (small && rest < 2) {
+            return false;
+        }
+        for (int d = 2; d <= 47; d++) {
+            if (rest % d == 0) {
+                return small && rest == d;
+            }
+        }
+        // below 47 squared, no divisor up to 47 is no divisor at all
+        return small || strongToBaseTwo(n) && strongLucas(n);
+    }
+
+    /** 2^d = 1 or 2^(d 2^r) = n - 1 for some r below s, where n - 1 = d 2^s with d odd. */
+    private static boolean strongToBaseTwo(Object n) {
+        Object less = difference(n, wide(1L));
+        int s = lowest(less);
+        Object d = shifted(less, -(long) s);
+        Object x = wide(1L);
+        for (int i = length(d) - 1; i >= 0; i--) {
+            x = modulo(product(x, x), n);
+            if (bit(i, d)) {
+                x = shifted(x, 1);
+                if (!below(x, n)) {
+                    x = difference(x, n);
+                }
+            }
+        }
+        if (same(x, wide(1L)) || same(x, less)) {
+            return true;
+        }
+        for (int r = 1; r < s; r++) {
+            x = modulo(product(x, x), n);
+            if (same(x, less)) {
+                return true;
+            }
+            if (same(x, wide(1L))) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * With D the first of 5, -7, 9, -11, ... whose Jacobi symbol over n is -1, P = 1 and
+     * Q = (1 - D) / 4: U_d = 0 or V_(d 2^r) = 0 modulo n for some r below s, where
+     * n + 1 = d 2^s with d odd. A square has no such D.
+     */
+    private static boolean strongLucas(Object n) {
+        Object root = root(n);
+        if (same(product(root, root), n)) {
+            return false;
+        }
+        long D = 5;
+        while (true) {
+            int symbol = jacobi(modulo(wide(D), n), n);
+            if (symbol == -1) {
+                break;
+            }
+            if (symbol == 0 && below(wide(Math.abs(D)), n)) {
+                return false;
+            }
+            D = D > 0 ? -D - 2 : 2 - D;
+        }
+        Object q = modulo(wide((1 - D) / 4), n);
+        Object more = sum(n, wide(1L));
+        int s = lowest(more);
+        Object d = shifted(more, -(long) s);
+        // from U_1 = 1, V_1 = P = 1 and Q^1 by the doubling and the step of one
+        Object u = wide(1L);
+        Object v = wide(1L);
+        Object qk = q;
+        for (int i = length(d) - 2; i >= 0; i--) {
+            u = modulo(product(u, v), n);
+            v = modulo(difference(product(v, v), shifted(qk, 1)), n);
+            qk = modulo(product(qk, qk), n);
+            if (bit(i, d)) {
+                Object stepped = halved(sum(u, v), n);
+                v = halved(sum(product(wide(D), u), v), n);
+                u = stepped;
+                qk = modulo(product(qk, q), n);
+            }
+        }
+        if (sign(u) == 0 || sign(v) == 0) {
+            return true;
+        }
+        for (int r = 1; r < s; r++) {
+            v = modulo(difference(product(v, v), shifted(qk, 1)), n);
+            if (sign(v) == 0) {
+                return true;
+            }
+            qk = modulo(product(qk, qk), n);
+        }
+        return false;
+    }
+
+    /** x / 2 modulo an odd n. */
+    private static Object halved(Object x, Object n) {
+        Object reduced = modulo(x, n);
+        return shifted(bit(0, reduced) ? sum(reduced, n) : reduced, -1L);
+    }
+
+    /** The Jacobi symbol (a / n) of 0 <= a < n, n odd, by reciprocity. */
+    private static int jacobi(Object a, Object n) {
+        int symbol = 1;
+        while (sign(a) != 0) {
+            int twos = lowest(a);
+            a = shifted(a, -(long) twos);
+            int eight = (int) low(n) & 7;
+            if ((twos & 1) == 1 && (eight == 3 || eight == 5)) {
+                symbol = -symbol;
+            }
+            if (((int) low(a) & 3) == 3 && (eight & 3) == 3) {
+                symbol = -symbol;
+            }
+            Object swapped = n;
+            n = a;
+            a = modulo(swapped, n);
+        }
+        return same(n, wide(1L)) ? symbol : 0;
+    }
+
+    /** The place of the lowest bit set in a number above zero. */
+    private static int lowest(Object value) {
+        return length(both(value, difference(wide(0L), value))) - 1;
     }
 
     // ---- the comparisons
