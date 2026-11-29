@@ -2094,6 +2094,15 @@ public final class WitImportDirective {
 				if (boundary != null) {
 					return boundary.designator();
 				}
+				// f32 and char have no designator of their own: the :float / :int they
+				// would fall to import as f64 / i64, which a host implementing the WIT
+				// (f32, i32) does not link.
+				if (prim.name().equals("f32") || prim.name().equals("char")) {
+					throw new UnsupportedOperationException(WitSource.at(witPath, locations, func.def()) + ": '"
+							+ member + "': the WIT type of " + what + " is not one --no-gc can carry (a fixed-width"
+							+ " integer, float64, bool or string); compile the interface on the default backend,"
+							+ " where the canonical ABI marshals it");
+				}
 			}
 		}
 		WitTypeMapper.Rep rep = repOf(type, witPath, locations, resolver, iface, func, member, what);

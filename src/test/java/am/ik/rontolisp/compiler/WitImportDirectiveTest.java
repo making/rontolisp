@@ -1040,6 +1040,17 @@ class WitImportDirectiveTest {
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageStartingWith(
 					"kv.wit:4: 'tags': the WIT type of parameter 'all' is not one --no-gc --component" + " can carry");
+		// An f32 or a char has no scalar spelling on the module either: it would be
+		// imported as f64 / i64, which a host implementing the WIT does not link.
+		for (String type : List.of("f32", "char")) {
+			assertThatThrownBy(() -> lowerApi("  f: func(x: " + type + ") -> " + type + ";", Backend.WASM_NO_GC))
+				.isInstanceOf(UnsupportedOperationException.class)
+				.hasMessageStartingWith("kv.wit:4: 'f': the WIT type of parameter 'x' is not one --no-gc can carry");
+			assertThatThrownBy(
+					() -> lowerApi("  f: func(x: " + type + ") -> " + type + ";", Backend.WASM_NO_GC_COMPONENT))
+				.isInstanceOf(UnsupportedOperationException.class)
+				.hasMessageContaining("is not one --no-gc --component can carry");
+		}
 	}
 
 	@Test
