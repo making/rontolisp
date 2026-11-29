@@ -106,9 +106,11 @@ program:
   where a socket cannot be waited for: the instance ends, and the Worker's log names the
   call. (Built with `--host-timer` too, `main` can connect, and its connection ends with
   the first request.)
-- **The server's address comes with the request.** `System.getenv` answers `null` on a
-  Worker, so the Worker's `index.js` hands the program the binding's connection string, as
-  a field of the request it passes on.
+- **The server's address is a setting.** `System.getenv` answers `null` on a Worker, so the
+  program reads its address through `wasi:config` ([A program's settings](wit.md#a-programs-settings)),
+  and the Worker's `index.js` makes the binding's connection string the setting
+  (`worker(module, { config })`); run as a process, the same setting is the environment
+  variable.
 
 [`examples/cloudflare-workers/hello-jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
 is such a Worker, a visit counter of about 1.0 MB (270 KB gzipped). Under `wrangler dev`

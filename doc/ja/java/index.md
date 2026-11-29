@@ -987,7 +987,8 @@ export default worker(module);
   もう一度呼び、その呼び出しを `ctx.waitUntil` に渡します。
 - プログラムの出力は `--host-output` があれば Worker のログになり（標準出力は `console.log`、標準エラーは
   `console.error`）、インスタンスを終わらせたものの報告もそこに出ます。なければ出力は捨てられ、ホストに見えるのは
-  `RuntimeError: unreachable` だけです。`System.getenv` は `null` を返します。
+  `RuntimeError: unreachable` だけです。`System.getenv` は `null` を返します。Worker の変数とシークレットは
+  `wasi:config` で読みます（[プログラムの設定](wit.md#a-programs-settings)）。
   `java.util.logging` や SLF4J で書いたログは、`--wasi-logging` があればレコードのレベルに応じた
   console のメソッドへ渡ります（[ホストのログ](logging.md#the-hosts-log)）。
 - `SecureRandom`（セッション ID の生成に使われます）には `--host-random` が必要です。

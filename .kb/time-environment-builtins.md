@@ -47,7 +47,7 @@
   **service** world carries no `wasi:cli/environment`, so `WasmComponentBuilder` binds
   `get-environment` from the base block (`BLOCK_INTERFACES`) and as an appended
   `appendUserImports` instance for serve; the import is conditional on a `uiop:getenv` call.
-- `%host-environ` (Scheme's `get-environment-variables`) lists the whole environment as
+- `%host-environ` (Scheme's `get-environment-variables`, the Java subset's `System.getenv()`) lists the whole environment as
   "NAME=value" strings, the one shape every backend can answer. Interpreter: `LispEvaluator`
   (with `%host-getenv`, over `setEnvironmentVariables`, default `System.getenv()`); JVM: an
   `_environ` helper over `System.getenv()` (`JvmEnvironRuntimeBuilder`, gated on the name);

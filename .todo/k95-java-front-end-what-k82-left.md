@@ -201,7 +201,7 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   one.
 - **Members met and left refused** (each refused by name; add where one is met):
   `Runtime.totalMemory` / `freeMemory` / `maxMemory`;
-  `System.getenv()` of every variable; a `StringBuilder` as a `Comparable` (k82: +385 B in
+  a `StringBuilder` as a `Comparable` (k82: +385 B in
   every program that dispatches `compareTo` and makes a builder, `SzTreeSet`: its arm and
   `%java-sb-p`, 297 B); the charsets'
   `aliases()`, `UTF-32` and the other names a JDK has; `Random.nextGaussian(mean, stddev)` and

@@ -13,9 +13,12 @@
 #   is the host's entropy.
 # --host-output: what the program prints is the Worker's log.
 # --optimize=size: a Worker bundle has a size limit.
-# --emit-js-glue: src/worker.js, the host half, written beside the module.
-#   src/index.js is this directory's own: it hands the program the address of its
-#   database.
+# --emit-js-glue: src/worker.js, the host half, written beside the module: it
+#   answers wasi:config, which the program reads its database's address through,
+#   from the Worker's env. src/index.js is this directory's own: it makes that
+#   address a setting.
+# --java-source-path: the driver, and rontolisp-java-api's Config, each with its
+#   resources.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,7 +33,7 @@ fi
 
 echo "compiling Visits.java -> src/worker.wasm + src/worker.js"
 java -jar "$jar" "$here/Visits.java" \
-  --java-source-path "$repo_root/jdbc-postgresql/src/main/java:$repo_root/jdbc-postgresql/src/main/resources" \
+  --java-source-path "$repo_root/jdbc-postgresql/src/main/java:$repo_root/jdbc-postgresql/src/main/resources:$repo_root/rontolisp-java-api/src/main/java:$repo_root/rontolisp-java-api/src/main/resources" \
   -o "$here/src/worker.wasm" --no-wasi --host-sockets --host-random --host-output --optimize=size --emit-js-glue
 
 ls -l "$here/src/worker.wasm" "$here/src/worker.js"

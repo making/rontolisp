@@ -1369,6 +1369,11 @@ final class JavaIntrinsics {
 					// front end reads the environment through
 					.statik("getenv", classes.libraryType(STRING), host("%host-getenv"), classes.libraryType(STRING))
 					.nullable()
+					// and every variable, over the same host's listing
+					.statik("getenv",
+							new ClassType(classes.library("java.util.Map"),
+									List.of(classes.libraryType(STRING), classes.libraryType(STRING))),
+							library("rontolisp.internal.Environment", "variables"))
 					.statik("getProperty", classes.libraryType(STRING),
 							(lowering, call) -> WORKING_DIRECTORY.equals(call.arguments().get(0).constant())
 									? lowering.library(DISK, "workingDirectoryOr", List.of(call.argument(1)))
@@ -2460,6 +2465,9 @@ final class JavaIntrinsics {
 		natives.put("rontolisp.internal.Support.universe(Class)",
 				(lowering, call) -> lowering.library("java.lang.Class", "universe", List.of(call.argument(0))));
 		natives.put("rontolisp.internal.Support.utf8String(byte[],int,int)", runtime("utf8-string"));
+		// the host's environment, each NAME=value
+		natives.put("rontolisp.internal.Environment.environ0()",
+				(lowering, call) -> call("coerce", call("%host-environ"), list(cl("quote"), cl("simple-vector"))));
 		// the standard streams: the host's, which are streams of characters
 		natives.put("java.io.StandardOutput.write0(boolean,String)",
 				(lowering, call) -> call("write-string", call.argument(1), standard(call.argument(0))));

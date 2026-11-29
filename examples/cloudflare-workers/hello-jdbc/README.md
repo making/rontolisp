@@ -37,11 +37,13 @@ docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:17-a
 - **Nothing reaches the database while the program starts.** `main` runs when the
   instance starts, outside any request: a socket there cannot be waited for, and the
   instance ends. Make the schema in a request (as `visit` does) or beforehand.
-- **The address is the request's.** A `--no-wasi` module has no environment, so
-  [`src/index.js`](src/index.js) hands the binding's connection string to the
-  program as the field `x-database-url` of the request it passes on. Run as a process
-  (`rontolisp Visits.java`, `-o Visits.class`, `--native`), the same file reads
-  `DATABASE_URL`.
+- **The address is a setting.** The program reads `DATABASE_URL` through
+  `wasi:config` (the `Config` of
+  [`rontolisp-java-api`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-api)),
+  whose settings on a Worker are its `env`: [`src/index.js`](src/index.js) adds the
+  binding's connection string to them under that name. Without a Hyperdrive binding a
+  secret `DATABASE_URL` is the setting itself. Run as a process (`rontolisp Visits.java`,
+  `-o Visits.class`), the same setting is the environment variable.
 - **TLS is Hyperdrive's.** The driver connects in the clear; the Worker reaches
   Hyperdrive inside Cloudflare's network, and Hyperdrive speaks TLS to the origin.
   A server that requires TLS of the Worker itself cannot be reached yet.
@@ -50,7 +52,7 @@ docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:17-a
 
 ```bash
 rontolisp Visits.java \
-  --java-source-path ../../../jdbc-postgresql/src/main/java:../../../jdbc-postgresql/src/main/resources \
+  --java-source-path ../../../jdbc-postgresql/src/main/java:../../../jdbc-postgresql/src/main/resources:../../../rontolisp-java-api/src/main/java:../../../rontolisp-java-api/src/main/resources \
   -o src/worker.wasm --no-wasi --host-sockets --host-random --host-output --optimize=size --emit-js-glue
 ```
 

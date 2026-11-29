@@ -86,6 +86,10 @@ host's `host.wit` are written here, the interface's names and types only -- what
 implementation has to share, as rule 3 treats a signature -- with none of the proposal's
 text. The test host's trimmed `wasi:io` and `wasi:cli` 0.2.0 members are written the same way
 (WASI's own text is under the W3C CLA, "WASI" in `THIRD-PARTY-NOTICES.txt`).
+`wasi:config` (`github.com/WebAssembly/wasi-config`) likewise carries no licence file and
+GitHub detects none (checked 2026-11-29): `rontolisp-java-api`'s `config.wit` holds the
+`store` interface's names and types, written here, and `Config.java`'s documentation is
+this project's.
 
 ### GraalVM's reachability metadata (m03, 2026-11-25)
 

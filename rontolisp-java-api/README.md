@@ -18,6 +18,10 @@ of rontolisp.
   and `future<T>` the host answers: the stream read so many values at a time, the future's
   one value waited for. A provider answers its own (`WitStream.of`, `WitFuture.of`,
   `WitFuture.failed`).
+- `am.ik.rontolisp.wasi.config.Config` is `wasi:config/store`, the program's settings by
+  name, a `@WitImport` interface of the library's own: its WIT and the provider a JDK finds,
+  `EnvironmentConfig` over the environment variables, are in `src/main/resources`, which
+  goes on the source path beside `src/main/java`.
 - `am.ik.rontolisp.wit.WitExport` declares that a class implements a WIT world the program
   exports: each function of the world is a static method, an interface of it a static
   member class, checked against the WIT when rontolisp compiles the program. Under a JDK and

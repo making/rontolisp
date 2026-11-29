@@ -1612,16 +1612,29 @@ examples:
   - path: cloudflare-workers/hello-jdbc/Visits.java
     backends: [wasm-reactor]
     cli: [--host-sockets, --host-random, --host-output]
-    javaSourcePath: [jdbc-postgresql/src/main/java, jdbc-postgresql/src/main/resources]
+    javaSourcePath: [jdbc-postgresql/src/main/java, jdbc-postgresql/src/main/resources,
+      rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
     note: >-
       a JDBC program as a Worker: a visit counter in PostgreSQL through the driver of
       jdbc-postgresql/, its java.net.Socket the host's under --host-sockets (connect()
-      of cloudflare:sockets, a Hyperdrive binding's connection string). Host-invoked,
-      so the harness only compiles it, with the flags its build.sh passes. The driver
+      of cloudflare:sockets), its database's address the setting DATABASE_URL of
+      wasi:config, which src/index.js makes of a Hyperdrive binding's connection
+      string. Host-invoked, so the harness only compiles it, with the flags its build.sh
+      passes. The driver
       through a host's connect() against a live server is
       ClPostgresE2eTest#aJdbcProgramAHostCallsReachesTheServerThroughItsHostsConnect,
       a handler's sockets on every transport FetchSpecE2eTest#javaHttpServer
       (java-http-server-spec.yaml, its `peers`); under `wrangler dev` it is run by hand.
+  - path: cloudflare-workers/hello-config/Greeting.java
+    backends: [jvm-compile, wasm-component, wasm-reactor]
+    javaSourcePath: [rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
+    note: >-
+      a server whose settings are read through wasi:config/store (Config of
+      rontolisp-java-api): the environment under a JDK, on the interpreter and on the
+      JVM, wasmtime's -S config-var in a component, the Worker's variables and secrets
+      through the glue of the --no-wasi reactor (src/worker.js, pinned by
+      HostGlueEmitterTest). Compile legs: a server does not end. What each target
+      answers is JavaWitImportTest#aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget.
   - path: cloudflare-workers/hello-clack/check.lisp
     backends: [interpreter, jvm, wasm]
     note: >-

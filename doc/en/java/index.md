@@ -987,7 +987,9 @@ calls, not within one:
 - What the program prints is the Worker's log with `--host-output` (standard output to
   `console.log`, standard error to `console.error`), the report of what ended an instance
   included; without it the output is discarded and the host sees only
-  `RuntimeError: unreachable`. `System.getenv` answers `null`. What it logs through
+  `RuntimeError: unreachable`. `System.getenv` answers `null`; the Worker's variables and
+  secrets are read through `wasi:config` ([A program's settings](wit.md#a-programs-settings)).
+  What it logs through
   `java.util.logging` or SLF4J goes to the console method of the record's level with
   `--wasi-logging` ([The host's log](logging.md#the-hosts-log)).
 - `SecureRandom`, which a session's id is drawn from, needs `--host-random`. A session

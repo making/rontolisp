@@ -3,10 +3,11 @@
 // cloudflare:sockets and whose database is a Hyperdrive binding.
 //
 // A Worker's socket lives as long as the request that opened it, so each request makes
-// its connection and closes it: the pool is Hyperdrive's. And a Worker has no
-// environment, so the database's address is the request's -- the field x-database-url,
-// which src/index.js sets from the binding -- or, where the program runs as a process
-// (a JDK, the interpreter, a native executable), the variable DATABASE_URL. Either form:
+// its connection and closes it: the pool is Hyperdrive's. The database's address is the
+// setting DATABASE_URL, read through wasi:config/store (Config of rontolisp-java-api):
+// on a Worker src/index.js makes it of the Hyperdrive binding, and where the program
+// runs as a process (a JDK, the interpreter, the JVM) it is the environment variable.
+// Either form:
 //
 //   postgresql://user:password@host:port/database   (a Hyperdrive connection string)
 //   jdbc:postgresql://host:port/database?user=..&password=..
@@ -24,12 +25,17 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Properties;
+import java.util.ServiceLoader;
+
+import am.ik.rontolisp.wasi.config.Config;
 
 public class Visits {
 
+    static final Config CONFIG = ServiceLoader.load(Config.class).findFirst().orElseThrow();
+
     static Connection connect(String address) throws SQLException {
         if (address == null) {
-            throw new SQLException("no x-database-url field and no DATABASE_URL: where is the database?");
+            throw new SQLException("no setting DATABASE_URL: where is the database?");
         }
         if (address.startsWith("jdbc:")) {
             return DriverManager.getConnection(address);
@@ -65,10 +71,9 @@ public class Visits {
     }
 
     static void answer(HttpExchange exchange) throws IOException {
-        String address = exchange.getRequestHeaders().getFirst("x-database-url");
         int status = 200;
         String said;
-        try (Connection connection = connect(address != null ? address : System.getenv("DATABASE_URL"))) {
+        try (Connection connection = connect(CONFIG.get("DATABASE_URL").orElse(null))) {
             said = visit(connection, exchange.getRequestURI().getPath());
         }
         catch (SQLException e) {
@@ -84,8 +89,8 @@ public class Visits {
     }
 
     public static void main(String[] args) throws IOException {
-        String port = System.getenv("PORT");
-        HttpServer server = HttpServer.create(new InetSocketAddress(port == null ? 8080 : Integer.parseInt(port)), 0);
+        String port = CONFIG.get("PORT").orElse("8080");
+        HttpServer server = HttpServer.create(new InetSocketAddress(Integer.parseInt(port)), 0);
         server.createContext("/", Visits::answer);
         server.start();
         System.out.println("Listening on http://localhost:" + server.getAddress().getPort() + "/");

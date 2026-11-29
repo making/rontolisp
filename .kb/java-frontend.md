@@ -683,7 +683,7 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
   Collections::unmodifiableMap)`** (`ScramMechanism`; "Inference", the tie through `? super
   T`): `toMap`'s `U`, found by nothing, stayed open and the finisher grounded it to `Object`
   (`inference variable R has incompatible bounds`).
-- **Left**: `System.getenv()`, the map (`.todo/l22`); `toMap(identity(), identity())` inside
+- **Left**: `toMap(identity(), identity())` inside
   `collectingAndThen`, whose `T` is the stream's alone (a joint inference over the nested
   calls, which the front end does not make: "Inference").
 
@@ -1442,6 +1442,23 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   before the reached set is known. Such an import may suspend: a program reaching one from
   `main` is refused (`PageHits.main(String[]) -> Store$Wit.open(String)`), and every export is
   promising, as the call walk does not follow the servlet container's dispatch to the store.
+- **A program's settings: `Config` of `rontolisp-java-api`** (`am.ik.rontolisp.wasi.config`,
+  `wasi:config/store@0.2.0-rc.1`, the WIT and `META-INF/services` in the library's
+  `src/main/resources`, so that root goes on the source path). Decided from what
+  `System.getenv("X")` gives each target, measured 2026-11-29: the interpreter and the JVM
+  the process's variable; Preview 1 and a component only `wasmtime run --env` (null
+  without); `--no-wasi` null (the stub environ). So `getenv` has no path to a Worker's
+  variables and secrets, nor to a host's own settings store (wasmtime 51
+  `-S config -S config-var=K=V`, run and serve); `wasi:config` is that path, and the JDK
+  provider `EnvironmentConfig` keeps the environment as the settings where a JDK runs it
+  (`getAll` sorted by name, as an environment has no order; wasmtime's `get-all` order is
+  its own, not the `config-var` order). Rejected: system properties for the provider (the
+  subset answers none but the separators); answering `System.getenv` from the Worker's
+  `env` (a process's environment and a host's settings are different things on a
+  component; the glue would have to answer a flat import per variable). wasmtime 51 answers
+  `0.2.0-rc.1` alone (`0.2.0-draft`: "instance export `get` has the wrong type").
+  Pinned by `JavaWitImportTest.aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget`
+  (a JDK, the interpreter and the JVM in processes given the variables, wasmtime, node).
 - **A library's interface**: `servlet-httpserver-keyvalue/`
   ([servlet-httpserver.md](servlet-httpserver.md), "Sessions in `wasi:keyvalue`"); a host's own,
   no JDK provider: `jdbc-spin-postgres/` ([jdbc-spin-postgres.md](jdbc-spin-postgres.md)).
@@ -2971,7 +2988,13 @@ measured programs.
 - **`System.getProperty` and `Runtime` answer what every target can**: the separators and the
   encodings, `null` for any other key; one processor; `gc` is nothing; `totalMemory` and its
   kind refused. `System.getenv` is `%host-getenv`: the host's variable on every backend, a
-  `.wasm`'s those its host hands it.
+  `.wasm`'s those its host hands it. `System.getenv()` is `rontolisp.internal.Environment`
+  over `%host-environ`, read once: `Collections.unmodifiableMap` of a `HashMap` whose
+  `get` / `containsKey` / `containsValue` throw NPE for null and CCE for a non-`String`
+  (the API documentation's words). Measured against JDK 25 on the four backends
+  (2026-11-29): the same answers and exception classes; the class name
+  (`Collections$UnmodifiableMap` there) and the NPE / UOE messages differ. Pinned by
+  java-spec `a-deque-an-optional-the-utilities-and-the-older-classes`.
 - **`java.time.Duration`** (`java.time` is `java.base`'s, so in `LIBRARY_PACKAGES`), from the
   API documentation and a JDK 25's answers
   (a grid of 3,321 lines, a JDK 25's on the four backends). `hashCode` is
@@ -5315,9 +5338,12 @@ reactor's; the transport is [tcp-sockets.md](tcp-sockets.md), "A reactor's socke
 - **A `ServerSocket` and a bind** are a `BindException` with the provider's words; a
   failed connect a `ConnectException` with the host's (`Sockets.failure`: "cannot
   connect", a Worker's words for a refusal and for a name not found alike).
-- **No settings path yet**: `System.getenv` is null on a Worker, so the JDBC Worker's
-  `index.js` hands the Hyperdrive connection string over as a request field
-  (`.todo/m11`).
+- **The settings path is `wasi:config`** ("WIT imports", "A program's settings"):
+  `System.getenv` is null on a Worker, so `hello-jdbc`'s `Visits.java` reads `DATABASE_URL`
+  through `Config` and its `index.js` adds the Hyperdrive connection string to the settings
+  (`worker(module, { config })`). The price: `Visits.java` no longer builds `--native`
+  (the WIT is refused there). Module 1,027,720 -> 1,025,774 B (the header read gone), glue
+  38,755 -> 53,577 B (the canonical-ABI block), 2026-11-29.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `peers` (a served program whose
   handlers connect to the test's `TcpLinePeer`: a line, octets, 300,000 octets to the
   end, a deadline and the read after it, two threads on one socket, a half-close, a

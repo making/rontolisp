@@ -277,7 +277,7 @@ canonical ABI での値の持ち上げと引き下げはグルー自身が行う
 
 結果が `result` の関数は、ok の値で答え、エラー側は、エラーの値を持つグルーの `WitError` を投げて答えます(`throw new WitError({ tag: "other", val: "..." })`)。プログラムからは `rontolisp:wit-error` コンディションとして、Java のプログラムからはバインディングが投げる `WitException`、またはメソッドの宣言に従って返す `WitResult.Err` として見えます。ホスト関数がそれ以外を投げると、その呼び出しはトラップします。リソースの値は JavaScript 側にあるグルーの表に置かれ、モジュールはその添字を持ちます。添字はリソースの解放(`[resource-drop]bucket`、グルーが実装します)で表から外れ、ホストに同名のエントリがあれば、その値を渡して呼びます。`stream`、`future`、`async func` は拒否され、`--reentrant` も使えません。
 
-ホストは promise で答えてよいので、グルーが同期的に答えるもの(解放と `wasi:keyvalue` の `open`)を除くこれらのインポートは、サスペンドしうるインポートとして扱います。モジュールは重なった呼び出しを拒否し、ホストがエントリを 1 つでもマークするとすべてのエクスポートが `promising` 経由になり、モジュールのロード経路から到達できる呼び出しは、`:async t` のインポートと同じくコンパイルエラーです。
+ホストは promise で答えてよいので、グルーが同期的に答えるもの(解放、`wasi:keyvalue` の `open`、`wasi:config` のメンバー、`wasi:logging` の `log`)を除くこれらのインポートは、サスペンドしうるインポートとして扱います。モジュールは重なった呼び出しを拒否し、ホストがエントリを 1 つでもマークするとすべてのエクスポートが `promising` 経由になり、モジュールのロード経路から到達できる呼び出しは、`:async t` のインポートと同じくコンパイルエラーです。
 
 逆向きも同じです。このような型を持つ関数の world を [`rontolisp:wit-export`](../reference/functions/rontolisp-wit-export.md#compound-types) でエクスポートすると、canonical ABI のコアの値を受け取るコアのエクスポートになります。グルーはそのエントリポイントをラベルの camelCase の名前で用意し、上の JavaScript の値で呼ぶと JavaScript の値で答えます。引数の配置と答えの読み出しは、呼び出しの割り当ての括弧の中で行います。結果が `result` なら ok の値を返し、エラー側は `WitError` として投げます。world がエクスポートするリソースはクラスになり、そのハンドルはホストが破棄するオブジェクトです([リソース](../reference/functions/rontolisp-wit-export.md#on-a---no-wasi-module))。
 
@@ -305,6 +305,27 @@ using counter = new lisp.Counter("apples", 3);
 - **答えるのは `0.2.0-draft2` だけです。** 最初のドラフトでは `list-keys` のカーソルが `u64` ですが、Workers KV のカーソルは文字列です。
 
 [`examples/cloudflare-workers/hello-session-one-source`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-session-one-source) は、セッションをこの方法で保持する Java のサーブレットです。
+
+#### Worker の env で答える `wasi:config`
+
+`wasi:config/store@0.2.0-rc.1`(`get`、`get-all`)には、グルー自身が答えます。プログラムの設定は、Worker の変数(`wrangler.jsonc` の `vars`)とシークレット(`wrangler dev` では `.dev.vars`、デプロイでは `wrangler secret put`)です。設定になるのは、`env` のプロパティのうち値が文字列のものです。バインディング(KV の名前空間、Hyperdrive)と JSON の変数は設定になりません。ここで失敗するものはないので、どちらのメンバーもエラー側では答えません。
+
+```jsonc
+// wrangler.jsonc: GREETING is a setting, and so is a secret of the same Worker
+"vars": { "GREETING": "Hello" }
+```
+
+`worker(module, { config: (env) => ... })` は、`env` の代わりに、文字列のプロパティが設定になるオブジェクトを返します。これでバインディングから設定を作れます。
+
+```js
+export default worker(module, {
+  config: (env) => ({ ...env, DATABASE_URL: env.HYPERDRIVE.connectionString }),
+});
+```
+
+どちらのメンバーも同期的に答えるので、プログラムはロード中(`main` の中)に設定を読めます。`worker()` はリクエストごとの `env` から設定を作り、それから最初のリクエストでインスタンスを作ります。独自のホストでは、そのオブジェクトを返す関数を `defaultHost()` に渡します(`instantiate(module, defaultHost(() => process.env))`)。
+
+[`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config) は変数とシークレットをこの方法で読む Java のサーバー、[`hello-jdbc`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc) はデータベースのアドレスを読むサーバーです。
 
 ## 呼び出しのオーバーラップ (--reentrant)
 

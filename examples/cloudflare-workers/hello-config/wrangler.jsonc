@@ -1,0 +1,17 @@
+{
+  // https://developers.cloudflare.com/workers/wrangler/configuration/
+  "name": "rontolisp-hello-config",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+
+  // The program's settings (wasi:config/store) are the Worker's env: this
+  // variable, and the secret ADMIN_TOKEN, which is not written here --
+  // `wrangler dev` reads it from .dev.vars, a deploy from `wrangler secret put`.
+  "vars": {
+    "GREETING": "Hello"
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}

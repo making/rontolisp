@@ -105,9 +105,10 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
   リクエストにも属さずに実行されます。そこではソケットを待てないので、インスタンスが終了し、
   Worker のログにその呼び出しの名前が出ます。（`--host-timer` も付けてビルドすると `main` からも
   接続できますが、その接続は最初のリクエストと一緒に終わります。）
-- **サーバーのアドレスはリクエストで渡します。** Worker では `System.getenv` が `null` を
-  返します。そのため、Worker の `index.js` が、バインディングの接続文字列を、プログラムへ渡す
-  リクエストのヘッダーフィールドとして渡します。
+- **サーバーのアドレスは設定です。** Worker では `System.getenv` が `null` を返します。そのため
+  プログラムはアドレスを `wasi:config` で読み（[プログラムの設定](wit.md#a-programs-settings)）、
+  Worker の `index.js` がバインディングの接続文字列をその設定にします（`worker(module, { config })`）。
+  プロセスとして動かすときは、同じ設定が環境変数になります。
 
 [`examples/cloudflare-workers/hello-jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
 は、この形の Worker（訪問カウンター）で、大きさは約 1.0 MB（gzip で 270 KB）です。

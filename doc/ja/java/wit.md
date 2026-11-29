@@ -138,7 +138,8 @@ Java のキーワードになる名前の末尾には `_` が付きます（`def
 （[フラットな型の集合に収まらない WIT インターフェース](../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)）。
 `wasi:keyvalue/store@0.2.0-draft2` にはグルー自身が Workers KV の上で答えるので、状態をそこに置く
 プログラムは、そのまま Cloudflare Worker になります。このホストは promise で答えることがあるため、
-モジュールのロード中に（`main` から）呼ぶプログラムは拒否されます。
+モジュールのロード中に（`main` から）呼ぶプログラムは拒否されます。`wasi:config/store@0.2.0-rc.1`
+にもグルーが同期的に答えるので、`main` で設定を読めます（[プログラムの設定](#a-programs-settings)）。
 
 ホストが独自に持つインタフェースも同じようにインポートします。
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
@@ -160,6 +161,32 @@ PostgreSQL への接続を開き、プールし、`sslmode=require` なら TLS �
 [`examples/wit/filesystem/Notebook.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/filesystem)
 はその上のノートです。コンポーネントでは wasmtime 自身のファイルシステム（`wasmtime run --dir .`）を、
 JDK、インタプリタ、JVM では `java.nio.file` の上のプログラム自身のプロバイダを相手にし、出力は同じです。
+
+### プログラムの設定
+
+`rontolisp-java-api` は WIT インタフェースを 1 つ自分で宣言しています。
+`am.ik.rontolisp.wasi.config.Config` が `wasi:config/store@0.2.0-rc.1` で、ホストがプログラムのために
+名前で持つ設定（データベースのアドレス、パスワード）です。`get` は設定の値を返し、なければ空です。
+`getAll` はすべての設定を `Config.Setting(key, value)` で返します。ホストが答えられないときは、
+`Config.Error`（`Upstream`、`Io`）を持つ `WitException` を投げます。WIT と JDK が見つけるプロバイダは
+ライブラリのリソースなので、`src/main/java` と並べて `src/main/resources` もソースパスに置きます。
+
+```console
+Config config = ServiceLoader.load(Config.class).findFirst().orElseThrow();
+String url = config.get("DATABASE_URL").orElseThrow();
+```
+
+| 動く場所 | 設定 |
+| --- | --- |
+| JDK、インタプリタ、JVM | 環境変数。ライブラリのプロバイダ `EnvironmentConfig` で、`getAll` は名前順 |
+| コンポーネント | ホストの設定。`wasmtime run -S config -S config-var=NAME=value`、`wasmtime serve` も同じ（wasmtime 51） |
+| `--no-wasi` のモジュール | グルーの設定。Worker の変数とシークレット（[Worker の env で答える `wasi:config`](../guides/wasm-host-boundary.md#wasiconfig-from-the-workers-env)） |
+| Preview 1、`--native` | WIT の行で拒否。結果がコアのインポートを越えられない |
+
+`System.getenv` は環境変数を読みますが、Worker には環境変数がなく（`null`）、コンポーネントでは
+`wasmtime run --env` で渡したものだけです。ホストが持つ設定は `Config` で読みます。
+[`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config)
+は、JDK、インタプリタ、`wasmtime serve`、Worker で変数とシークレットを読みます。
 
 ## 型
 

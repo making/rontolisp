@@ -87,7 +87,7 @@ Two complementary directives declare what crosses the module/host boundary:
   backend, with per-backend implementations (typed component-model exports
   under `--component`, provider callbacks on the interpreter and the JVM, and
   under `--no-wasi` [canonical-ABI imports the glue answers](../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set),
-  `wasi:keyvalue` over Workers KV included).
+  `wasi:keyvalue` over Workers KV and `wasi:config` from a Worker's env included).
   Also covers [`--emit-wit`](../guides/wit-contracts.md#emitting-the-wit-world---emit-wit)
   and [`--scaffold-wit`](../guides/wit-contracts.md#scaffolding-an-implementation---scaffold-wit).
 

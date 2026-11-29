@@ -1,0 +1,2 @@
+# The local secrets of `wrangler dev`; a deploy takes them from `wrangler secret put`.
+.dev.vars

@@ -43,7 +43,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * output and error are the host's ({@code --host-output}); and the Java Worker whose
  * sessions are in {@code wasi:keyvalue}, {@code hello-session-one-source}: the store's
  * members imported through the canonical ABI, which the glue lifts and lowers and its
- * {@code defaultHost()} answers over Workers KV.
+ * {@code defaultHost()} answers over Workers KV; and the one whose settings are in
+ * {@code wasi:config}, {@code hello-config}, answered from the Worker's env.
  *
  * <p>
  * The glue is derived from the DECLARATIONS alone, which is why the programs compiled
@@ -99,6 +100,9 @@ class HostGlueEmitterTest {
 	// session store calls, imported through the canonical ABI and answered over Workers
 	// KV.
 	private static final List<Path> KEYVALUE_GLUE = glueIn("hello-session-one-source");
+
+	// The Java Worker whose settings are in wasi:config, answered from the Worker's env.
+	private static final List<Path> CONFIG_GLUE = glueIn("hello-config");
 
 	private static final String FIX = "./mvnw -Drontolisp.glue.fix=true -Dtest=HostGlueEmitterTest#fixWorkerGlue test";
 
@@ -184,8 +188,16 @@ class HostGlueEmitterTest {
 
 	@Test
 	@DisabledIfSystemProperty(named = "rontolisp.glue.fix", matches = "true")
-	void theCheckedInSessionGlueIsWhatAKeyvalueReactorBuildWrites() throws IOException {
+	void theCheckedInGlueOfAnInterfaceTheGlueAnswersIsWhatItsReactorBuildWrites() throws IOException {
 		assertPinned(KEYVALUE_GLUE, keyvalueReactorGlue());
+		String config = configReactorGlue();
+		assertPinned(CONFIG_GLUE, config);
+		// answered synchronously, so no call waits in a queue: main reads its settings
+		// while the module loads, from the env the first request brings
+		assertThat(config).contains("make$handleRequest((work) => work())")
+			.contains("settings = options.config ? options.config(env) : env;\n        const remoteAddr");
+		assertThat(HostGlueEmitter.answersSynchronously("wasi:config/store@0.2.0-rc.1", "get")).isTrue();
+		assertThat(HostGlueEmitter.answersSynchronously("wasi:config/store@0.2.0-rc.1", "get-all")).isTrue();
 	}
 
 	@Test
@@ -224,6 +236,7 @@ class HostGlueEmitterTest {
 		write(RING_GLUE, ringExampleGlue());
 		write(JAVA_GLUE, shakenAnsweringEnvelopeGlue(true));
 		write(KEYVALUE_GLUE, keyvalueReactorGlue());
+		write(CONFIG_GLUE, configReactorGlue());
 	}
 
 	private static void write(List<Path> paths, String glue) throws IOException {
@@ -606,6 +619,32 @@ class HostGlueEmitterTest {
 			.noWasi(true)
 			.optimize(OptimizeLevel.SIZE)
 			.hostRandom(true)
+			.hostOutput(true)
+			.build();
+		compiler.compile(program);
+		return glue(compiler, "worker.js");
+	}
+
+	// The declarations of examples/cloudflare-workers/hello-config: a reactor reading its
+	// settings through both members of wasi:config's store, through the WIT
+	// rontolisp-java-api carries, with that Worker's opt-ins and shake.
+	private static final String CONFIG_REACTOR = """
+			(rontolisp:wit-import "%s" :interface "wasi:config/store@0.2.0-rc.1" :package cfg)
+			(defun app (env)
+			  (declare (ignore env))
+			  (list 200 (list :content-type "text/plain") (list (or (cfg:get "GREETING") "") (princ-to-string (cfg:get-all)))))
+			(rontolisp:http-handler 'app)
+			""";
+
+	private static String configReactorGlue() {
+		String wit = Path.of("rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/config/wit")
+			.toAbsolutePath()
+			.toString();
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
+			.wasmReactor(CONFIG_REACTOR.formatted(wit + "/config.wit"), wit, false);
+		WasmLispCompiler compiler = WasmLispCompiler.builder()
+			.noWasi(true)
+			.optimize(OptimizeLevel.SIZE)
 			.hostOutput(true)
 			.build();
 		compiler.compile(program);

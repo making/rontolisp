@@ -55,7 +55,8 @@ import org.jspecify.annotations.Nullable;
  * {@code defaultHost()} answers it over Workers KV, and {@code worker()} hands it the
  * Worker's namespaces and puts a call's writes after its answer, one at a time a second
  * apart per key -- Workers KV takes one write a second to a key. {@code wasi:logging}'s
- * {@code log} is one too, answered on the console method of its level.
+ * {@code log} is one too, answered on the console method of its level, and
+ * {@code wasi:config}'s store, answered from the Worker's variables and secrets.
  *
  * <p>
  * <strong>Whether an import really suspends is the HOST's decision, not the
@@ -856,6 +857,7 @@ public final class HostGlueEmitter {
 		boolean fetch = writesFetch(surface);
 		List<WitImport> answered = answered(surface);
 		List<WitImport> keyvalue = answered.stream().filter(HostGlueEmitter::keyvalue).toList();
+		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
 		boolean sockets = writesSockets(surface);
 		if (!fetch && answered.isEmpty() && !sockets) {
 			return;
@@ -892,6 +894,13 @@ public final class HostGlueEmitter {
 					 *   put, delete, list); anything else is a store this host does not have
 					""");
 		}
+		if (config) {
+			out.append("""
+					 * @param {Function} settings () => the object whose properties are the settings
+					 *   of wasi:config: a Worker's env (its variables and secrets), process.env;
+					 *   a property whose value is not a string -- a binding -- is no setting
+					""");
+		}
 		if (sockets) {
 			out.append("""
 					 * @param {object} [sockets] what hostSockets() answers: the module's sockets,
@@ -905,6 +914,9 @@ public final class HostGlueEmitter {
 		}
 		if (!keyvalue.isEmpty()) {
 			parameters.add("stores");
+		}
+		if (config) {
+			parameters.add("settings");
 		}
 		if (sockets) {
 			parameters.add("sockets = hostSockets()");
@@ -1449,6 +1461,31 @@ public final class HostGlueEmitter {
 					  }
 					}""");
 
+	/** {@code worker()}'s option of the settings, in its documentation. */
+	private static final String CONFIG_OPTION = "`config` -- (env) => the object whose string\n"
+			+ " *   properties are the settings of wasi:config, env itself unless given (to\n"
+			+ " *   add one: `(env) => ({ ...env, NAME: value })`);\n *   ";
+
+	/** The interface of {@code wasi:config} {@code defaultHost()} answers. */
+	private static final String CONFIG_STORE = "wasi:config/store@0.2.0-rc.1";
+
+	/**
+	 * Its members, answered synchronously from the object {@code settings} answers, so a
+	 * program may read its settings while it loads: a setting is a property whose value
+	 * is a string -- a Worker's variable or secret -- and any other property (a binding,
+	 * a variable of JSON) is none, so no binding's object crosses as text. Nothing here
+	 * fails, so neither answers the error arm.
+	 */
+	private static final Map<String, Member> CONFIG = Map.of(CONFIG_STORE + " get",
+			new Member("func(key: string) -> result<option<string>, error>", false, """
+					(key) => {
+					  const all = settings() ?? {};
+					  const value = Object.hasOwn(all, key) ? all[key] : undefined;
+					  return typeof value === "string" ? value : undefined;
+					}"""), CONFIG_STORE + " get-all",
+			new Member("func() -> result<list<tuple<string, string>>, error>", false, """
+					() => Object.entries(settings() ?? {}).filter(([, value]) => typeof value === "string")"""));
+
 	/**
 	 * The members, by import module and field. Only {@code 0.2.0-draft2}'s, which
 	 * {@code servlet-httpserver-keyvalue} and the sluice wicket speak: the first draft
@@ -1549,11 +1586,15 @@ public final class HostGlueEmitter {
 
 	// The member defaultHost() answers at an import, or null.
 	private static @Nullable Member member(String module, String field) {
-		return LOGGING.equals(module) && "log".equals(field) ? LOGGING_LOG : KEYVALUE.get(module + " " + field);
+		if (LOGGING.equals(module) && "log".equals(field)) {
+			return LOGGING_LOG;
+		}
+		Member member = KEYVALUE.get(module + " " + field);
+		return member != null ? member : CONFIG.get(module + " " + field);
 	}
 
-	// The canonical-ABI imports defaultHost() answers: wasi:keyvalue's and wasi:logging's
-	// members, where the WIT is the interface's own.
+	// The canonical-ABI imports defaultHost() answers: wasi:keyvalue's, wasi:logging's
+	// and wasi:config's members, where the WIT is the interface's own.
 	private static List<WitImport> answered(Surface surface) {
 		List<WitImport> answered = new ArrayList<>();
 		for (List<WitImport> group : witByModule(surface).values()) {
@@ -1575,6 +1616,11 @@ public final class HostGlueEmitter {
 	// stores.
 	private static boolean keyvalue(WitImport imp) {
 		return KEYVALUE.containsKey(imp.module() + " " + imp.field());
+	}
+
+	// Whether an import is one of wasi:config's, whose answers need the Worker's env.
+	private static boolean config(WitImport imp) {
+		return CONFIG.containsKey(imp.module() + " " + imp.field());
 	}
 
 	// What every wasi:keyvalue entry shares: a KV call that fails is the error arm's
@@ -1690,7 +1736,7 @@ public final class HostGlueEmitter {
 
 	// Which half answers a canonical-ABI import: this file a resource's release,
 	// defaultHost() the members it implements (wasi:keyvalue over Workers KV,
-	// wasi:logging on the console).
+	// wasi:logging on the console, wasi:config from the Worker's env).
 	private static @Nullable String answeredBy(WitImport imp) {
 		if (imp.drop()) {
 			return "this file";
@@ -1760,6 +1806,7 @@ public final class HostGlueEmitter {
 		boolean whole = selfContained(surface);
 		List<WitImport> answered = answered(surface);
 		boolean keyvalue = answered.stream().anyMatch(HostGlueEmitter::keyvalue);
+		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
 		boolean sockets = writesSockets(surface);
 		out.append("\n/**\n * This module as a fetch handler")
 			.append(whole ? " -- the whole Worker, with nothing left over" : "")
@@ -1788,10 +1835,17 @@ public final class HostGlueEmitter {
 					 *   one at a time; `keyvalue` -- { identifier: a binding's name, or a KV
 					 *   namespace }, the stores of wasi:keyvalue, where "" is the binding KEYVALUE
 					 *   and any other identifier the binding of its own name unless named here;
-					 *   `remoteAddr` -- """);
+					""").append(" *   ");
+			if (config) {
+				out.append(CONFIG_OPTION);
+			}
+			out.append("`remoteAddr` -- ");
 		}
 		else if (writesFetch(surface) || !answered.isEmpty() || sockets) {
 			out.append("`host` -- import entries, laid over defaultHost()'s\n *   one at a time; ");
+			if (config) {
+				out.append(CONFIG_OPTION);
+			}
 			if (sockets) {
 				out.append("`connect` -- what the module's sockets are made with, in\n"
 						+ " *   place of connect() of cloudflare:sockets; ");
@@ -1889,8 +1943,12 @@ public final class HostGlueEmitter {
 			// state on every path, thrown mappings included; 0 is never minted.
 			out.append("      let callId = 0;\n");
 		}
+		out.append("      try {\n");
+		if (config) {
+			// Before the instance is made: its main may read a setting.
+			out.append("        settings = options.config ? options.config(env) : env;\n");
+		}
 		out.append("""
-				      try {
 				        const remoteAddr = await options.remoteAddr?.(request, env, ctx);
 				        const octets = request.body
 				          ? new Uint8Array(await request.arrayBuffer())
@@ -2143,6 +2201,7 @@ public final class HostGlueEmitter {
 		boolean bodies = reactorBodiesOutOfBand(surface);
 		List<WitImport> answered = answered(surface);
 		boolean keyvalue = answered.stream().anyMatch(HostGlueEmitter::keyvalue);
+		boolean config = answered.stream().anyMatch(HostGlueEmitter::config);
 		boolean sockets = writesSockets(surface);
 		if (!fetch && !bodies && answered.isEmpty() && !sockets) {
 			out.append("  const host = options.host ?? {};\n");
@@ -2150,6 +2209,13 @@ public final class HostGlueEmitter {
 		}
 		if (keyvalue) {
 			keyvalueStores(out);
+		}
+		if (config) {
+			out.append("""
+					  // wasi:config's settings are the request's env -- the Worker's variables and
+					  // secrets -- or what options.config makes of it, set as each request comes in.
+					  let settings = {};
+					""");
 		}
 		if (sockets) {
 			out.append("""
@@ -2175,6 +2241,9 @@ public final class HostGlueEmitter {
 		}
 		if (keyvalue) {
 			arguments.add("stores");
+		}
+		if (config) {
+			arguments.add("() => settings");
 		}
 		if (sockets) {
 			arguments.add("sockets");

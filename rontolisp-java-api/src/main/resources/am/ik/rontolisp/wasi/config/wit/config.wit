@@ -1,0 +1,17 @@
+package wasi:config@0.2.0-rc.1;
+
+// The store interface of wasi:config 0.2.0-rc.1 (github.com/WebAssembly/wasi-config,
+// which states no licence): its names and types, written here, what an implementation
+// has to share; no text of the proposal is taken. The version wasmtime 51 answers
+// under -S config.
+
+interface store {
+  variant error {
+    upstream(string),
+    io(string),
+  }
+
+  get: func(key: string) -> result<option<string>, error>;
+
+  get-all: func() -> result<list<tuple<string, string>>, error>;
+}

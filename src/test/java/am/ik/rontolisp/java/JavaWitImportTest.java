@@ -128,6 +128,71 @@ class JavaWitImportTest {
 	}
 
 	/**
+	 * A program reads its settings through {@code wasi:config/store} with the
+	 * {@code Config} of {@code rontolisp-java-api} and prints the same everywhere: under
+	 * a JDK, on the interpreter and on the JVM its provider's, the environment (all of it
+	 * over {@code System.getenv()}); in a component wasmtime's {@code -S config-var}; in
+	 * a {@code --no-wasi} module the glue's, the string properties of the object handed
+	 * to its {@code defaultHost()}, read in {@code main} while the module loads, as a
+	 * member answered with no promise may be.
+	 */
+	@Test
+	void aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget() throws Exception {
+		Path program = write("Settings.java",
+				"""
+						import java.util.ServiceLoader;
+						import java.util.stream.Collectors;
+
+						import am.ik.rontolisp.wasi.config.Config;
+
+						public class Settings {
+
+						    public static void main(String[] args) {
+						        Config config = ServiceLoader.load(Config.class).findFirst().orElseThrow();
+						        System.out.println(config.get("RL_GREETING").orElse("none") + " " + config.get("RL_MISSING").orElse("none"));
+						        System.out.println(config.getAll().stream().filter(s -> s.key().startsWith("RL_"))
+						            .map(s -> s.key() + "=" + s.value()).sorted().collect(Collectors.joining(" ")));
+						    }
+						}
+						""");
+		String expected = "Hello none\nRL_A=1 RL_GREETING=Hello\n";
+		Map<String, String> environment = Map.of("RL_GREETING", "Hello", "RL_A", "1");
+		String resources = Path.of("rontolisp-java-api/src/main/resources").toAbsolutePath().toString();
+		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), resources);
+		String jdkPath = String.join(File.pathSeparator, apiClasses().toString(), resources);
+		assertThat(run(this.dir, environment, java(), "-cp", jdkPath, program.toString())).isEqualTo(expected);
+		assertThat(run(this.dir, environment, java(), "-cp", System.getProperty("java.class.path"),
+				"am.ik.rontolisp.cli.RontoLispCli", "--java-source-path", api, program.toString()))
+			.isEqualTo(expected);
+		Path jvm = Files.createDirectories(this.dir.resolve("jvm"));
+		HostBoundaryRuns.cli("--java-source-path", api, program.toString(), "-o",
+				jvm.resolve("Settings.class").toString());
+		assertThat(run(jvm, environment, java(), "-cp", jvm.toString(), "Settings")).isEqualTo(expected);
+		if (HostWasmtime.isAvailable()) {
+			Path component = this.dir.resolve("settings.wasm");
+			HostBoundaryRuns.cli("--java-source-path", api, program.toString(), "-o", component.toString(),
+					"--component");
+			HostWasmtime.ExecResult served = HostWasmtime.INSTANCE.execInContainer("wasmtime", "run", "-S", "config",
+					"-S", "config-var=RL_GREETING=Hello", "-S", "config-var=RL_A=1", component.toString());
+			assertThat(served.exitCode()).as("wasmtime: %s", served.stderr()).isZero();
+			assertThat(served.stdout()).isEqualTo(expected);
+		}
+		assumeTrue(HostBoundaryRuns.nodeAvailable(), "no node on PATH");
+		HostBoundaryRuns.cli("--java-source-path", api, program.toString(), "-o",
+				this.dir.resolve("settings-reactor.wasm").toString(), "--no-wasi", "--host-output", "--emit-js-glue");
+		write("package.json", "{ \"type\": \"module\" }\n");
+		// a binding and a number are no setting
+		write("host.js", """
+				import { readFile } from "node:fs/promises";
+				import { defaultHost, instantiate } from "./settings-reactor.js";
+
+				const env = { RL_GREETING: "Hello", RL_A: "1", RL_KV: { get() {} }, RL_N: 3 };
+				instantiate(new WebAssembly.Module(await readFile("settings-reactor.wasm")), defaultHost(() => env));
+				""");
+		assertThat(HostBoundaryRuns.node(this.dir, "host.js")).isEqualTo(expected);
+	}
+
+	/**
 	 * Every kind of value crosses wasmtime's own interfaces both ways: a static function,
 	 * an enum, a variant whose case holds a record holding a tuple (a record of the
 	 * program's), the unsigned integers as Java holds them (a {@code u8} of 200 is the
@@ -1471,6 +1536,12 @@ class JavaWitImportTest {
 	 * and a JDK make of the same source.
 	 */
 	private String jdk(Path program) throws Exception {
+		return run(java.util.Objects.requireNonNull(program.getParent()), Map.of(), java(), "-cp",
+				apiClasses().toString(), program.getFileName().toString());
+	}
+
+	// rontolisp-java-api compiled by javac, what a JDK runs a program against.
+	private Path apiClasses() throws Exception {
 		Path classes = Files.createDirectories(this.dir.resolve("api"));
 		List<Path> sources;
 		try (Stream<Path> files = Files.walk(Path.of(API))) {
@@ -1483,14 +1554,22 @@ class JavaWitImportTest {
 						files.getJavaFileObjectsFromPaths(sources))
 				.call()).isTrue();
 		}
-		Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-				classes.toString(), program.getFileName().toString())
-			.directory(java.util.Objects.requireNonNull(program.getParent()).toFile())
-			.redirectErrorStream(true)
-			.start();
+		return classes;
+	}
+
+	private static String java() {
+		return Path.of(System.getProperty("java.home"), "bin", "java").toString();
+	}
+
+	// Runs a command to its end in a directory, with variables of its own beside this
+	// process's.
+	private static String run(Path dir, Map<String, String> environment, String... command) throws Exception {
+		ProcessBuilder builder = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
+		builder.environment().putAll(environment);
+		Process process = builder.start();
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		process.getInputStream().transferTo(out);
-		assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
+		assertThat(process.waitFor(300, TimeUnit.SECONDS)).isTrue();
 		assertThat(process.exitValue()).as(out.toString(StandardCharsets.UTF_8)).isZero();
 		return out.toString(StandardCharsets.UTF_8);
 	}

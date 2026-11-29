@@ -14,6 +14,7 @@ dog-fetcher/src/index.js
 dog-relay/src/index.js
 hello-clack/src/index.js
 hello-clack-one-source/src/index.js
+hello-config/src/index.js
 hello-mvcfn-one-source/src/index.js
 hello-ningle/src/index.js
 hello-servlet-one-source/src/index.js

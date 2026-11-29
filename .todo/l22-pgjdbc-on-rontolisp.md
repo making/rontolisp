@@ -21,16 +21,9 @@ classes named.
 
 ## What is left, in the order a connection meets it
 
-- **`System.getenv()`** (3 sites: `System.getenv().get(name)` in `PgPassParser` and
-  `PgServiceConfParser`, at every login without a password). The map needs the whole
-  environment, so a primitive listing it on the four backends, which `.todo/m09`
-  (Scheme's `get-environment-variables`) needs too: the interpreter and the JVM from the
-  host's map; Preview 1 from `environ_get` without a new fixed function index (every
-  module's bytes would move: `_getenv`'s body answering the list where the program asks for
-  it, gated as `usesBidirectionalOpen` gates `_open`); the component from
-  `get-environment`, which `environment.lisp` already binds. A wasm program sees only what
-  its host gives it (`wasmtime --env`), so `JavaSpecE2eTest` needs an environment given to
-  every leg (the interpreter's in a process of its own) to pin it.
+- **`System.getenv()`** (3 sites in `PgPassParser` and `PgServiceConfParser`) is there
+  since 2026-11-29 (`.kb/java-frontend.md`, "`System.getProperty` and `Runtime`"): re-run
+  the census to drop it from the 79.
 - `Calendar` / `GregorianCalendar` / `TimeZone` / `SimpleTimeZone`: `.todo/l79` (63 of the
   79).
 - `NumberFormat.getIntegerInstance`, `setGroupingUsed(false)`, `parseObject(String,

@@ -786,7 +786,7 @@ export function defaultHost(stores) {
  *   one at a time; `keyvalue` -- { identifier: a binding's name, or a KV
  *   namespace }, the stores of wasi:keyvalue, where "" is the binding KEYVALUE
  *   and any other identifier the binding of its own name unless named here;
- *   `remoteAddr` --(request, env, ctx) => the client
+ *   `remoteAddr` -- (request, env, ctx) => the client
  *   address, since which header carries it is the platform's business and not
  *   this file's (`(r) => r.headers.get("cf-connecting-ip")` on Cloudflare)
  * @returns {object} `{ fetch(request, env, ctx) }`

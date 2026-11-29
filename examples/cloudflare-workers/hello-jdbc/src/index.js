@@ -1,16 +1,11 @@
-// The Worker. The module has no environment, so the address of its database is the
-// request's: the field the program reads, set here from the Hyperdrive binding. It is
-// set on the Request this Worker hands its own module, and goes nowhere else.
+// The Worker. The program reads the address of its database as the setting
+// DATABASE_URL (wasi:config), whose settings are the Worker's env: here the
+// Hyperdrive binding's connection string is added to them under that name. With
+// no binding, a secret DATABASE_URL is the setting itself.
 
 import module from "./worker.wasm";
 import { worker } from "./worker.js";
 
-const served = worker(module);
-
-export default {
-  fetch(request, env, ctx) {
-    const asked = new Request(request);
-    asked.headers.set("x-database-url", env.HYPERDRIVE.connectionString);
-    return served.fetch(asked, env, ctx);
-  },
-};
+export default worker(module, {
+  config: (env) => (env.HYPERDRIVE ? { ...env, DATABASE_URL: env.HYPERDRIVE.connectionString } : env),
+});

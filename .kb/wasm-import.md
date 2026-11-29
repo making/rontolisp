@@ -307,8 +307,22 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   Synchronous, so in `answersSynchronously` and allowed while loading. Consumer: a Java program's root
   logger under `--no-wasi --wasi-logging` ([java-frontend.md](java-frontend.md), "java.util.logging",
   "The host's log"); pinned by `JavaReactorTest`.
-- Every program without such an import, and its glue, is byte-identical.
-- Pins: `HostGlueEmitterTest.theCheckedInSessionGlueIsWhatAKeyvalueReactorBuildWrites`,
+- **`wasi:config` from the Worker's env** (`HostGlueEmitter.CONFIG`, `0.2.0-rc.1`'s `get` and
+  `get-all`): `defaultHost(settings)`, `settings` a thunk answering the object; a setting is
+  an OWN property whose value is a string (`Object.hasOwn`, so `toString` is no setting; a
+  binding or a JSON variable is none, so no binding's object crosses as text). Synchronous,
+  so in `answersSynchronously`: `main` may read one. `worker()` sets `settings` from
+  `options.config ? options.config(env) : env` at the TOP of `fetch`, before `live()` makes the instance
+  (keyvalue's `bindings = env` is set inside the call, after `_initialize`: a store opened
+  in `main` would see no binding). Neither member answers the error arm. Measured under
+  `wrangler dev` 4.119.0 (2026-11-29): `hello-config` reads a var and a `.dev.vars` secret,
+  `hello-jdbc` its Hyperdrive string through `options.config`. Consumer:
+  `rontolisp-java-api`'s `Config` ([java-frontend.md](java-frontend.md), "A program's
+  settings").
+- Every program without such an import, and its glue, is byte-identical. **Trap**: a Java
+  text block strips a line's trailing spaces, so an emitter fragment ending ` *   ` loses
+  them (the JSDoc's `--(request`): append such a tail as a plain string.
+- Pins: `HostGlueEmitterTest.theCheckedInGlueOfAnInterfaceTheGlueAnswersIsWhatItsReactorBuildWrites`,
   `WasmHostGlueE2eTest.anInterfaceTheFlatSetDoesNotCarryCrossesThroughTheCanonicalAbi`,
   `WitImportDirectiveTest.refusesATypeThePreview1BoundaryCannotMarshalNamingItsSettledRepresentation`,
   `JavaWitImportTest.theKeyvalueCounterPrintsTheLispCountersReportOnTheJdkAndEveryTarget`,

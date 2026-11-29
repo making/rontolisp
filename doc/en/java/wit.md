@@ -138,7 +138,9 @@ ABI, and its host is the JavaScript glue `--emit-js-glue` writes
 ([WIT interfaces beyond the flat set](../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)).
 The glue answers `wasi:keyvalue/store@0.2.0-draft2` over Workers KV itself, so a program
 keeping its state there is a Cloudflare Worker as it stands; a call the program makes while
-the module loads (from `main`) is refused, since such a host may answer with a promise.
+the module loads (from `main`) is refused, since such a host may answer with a promise. It
+answers `wasi:config/store@0.2.0-rc.1` too, synchronously, so `main` may read a setting
+([A program's settings](#a-programs-settings)).
 
 A host's own interface is imported the same way.
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
@@ -162,6 +164,34 @@ it is asked for: the same parameters, result and types, case for case
 is a notebook over it: against wasmtime's own filesystem in a component
 (`wasmtime run --dir .`), against a provider of its own over `java.nio.file` under a JDK,
 on the interpreter and on the JVM, with the same output.
+
+### A program's settings
+
+`rontolisp-java-api` declares one WIT interface itself:
+`am.ik.rontolisp.wasi.config.Config`, `wasi:config/store@0.2.0-rc.1`, the settings the host
+keeps for the program by name (a database's address, a password). `get` answers a
+setting's value, empty where there is none, and `getAll` every setting as a
+`Config.Setting(key, value)`; a host that cannot answer throws a `WitException` carrying a
+`Config.Error` (`Upstream`, `Io`). Its WIT and the provider a JDK finds are resources of
+the library, so its `src/main/resources` goes on the source path beside `src/main/java`.
+
+```console
+Config config = ServiceLoader.load(Config.class).findFirst().orElseThrow();
+String url = config.get("DATABASE_URL").orElseThrow();
+```
+
+| Where it runs | Its settings |
+| --- | --- |
+| a JDK, the interpreter, the JVM | the environment variables: the library's provider `EnvironmentConfig`, `getAll` sorted by name |
+| a component | the host's: `wasmtime run -S config -S config-var=NAME=value`, `wasmtime serve` likewise (wasmtime 51) |
+| a `--no-wasi` module | the glue's: a Worker's variables and secrets ([`wasi:config` from the Worker's env](../guides/wasm-host-boundary.md#wasiconfig-from-the-workers-env)) |
+| Preview 1, `--native` | refused at the WIT line: its results do not cross a core import |
+
+`System.getenv` reads the environment, which a Worker does not have (`null` there) and a
+component has only from `wasmtime run --env`: a setting kept by the host is `Config`'s.
+[`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config)
+reads a variable and a secret under a JDK, on the interpreter, under `wasmtime serve` and
+on a Worker.
 
 ## The types
 

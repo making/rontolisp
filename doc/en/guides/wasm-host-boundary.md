@@ -493,7 +493,8 @@ calling a host entry of that name with the value if the host has one. A
 `stream`, a `future` and an `async func` are refused, and so is `--reentrant`.
 
 Such a host may answer with a promise, so each of these imports but what the glue
-answers synchronously (a release, `wasi:keyvalue`'s `open`) is one that may suspend: the module refuses an
+answers synchronously (a release, `wasi:keyvalue`'s `open`, `wasi:config`'s
+members, `wasi:logging`'s `log`) is one that may suspend: the module refuses an
 interleaved call, every export is entered through `promising` once the host marks
 an entry, and a call reachable from the module's load path is a compile error, as
 an `:async t` import's is.
@@ -559,6 +560,40 @@ What Workers KV is decides what the store is:
 
 [`examples/cloudflare-workers/hello-session-one-source`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-session-one-source)
 is a Java servlet whose sessions are kept this way.
+
+#### `wasi:config` from the Worker's env
+
+The glue answers `wasi:config/store@0.2.0-rc.1` (`get`, `get-all`) itself: a
+program's settings are the Worker's variables (`vars` of `wrangler.jsonc`) and
+secrets (`.dev.vars` under `wrangler dev`, `wrangler secret put` for a deploy).
+A setting is a property of `env` whose value is a string; a binding (a KV
+namespace, Hyperdrive) and a variable of JSON are none. Nothing here fails, so
+neither member answers its error arm.
+
+```jsonc
+// wrangler.jsonc: GREETING is a setting, and so is a secret of the same Worker
+"vars": { "GREETING": "Hello" }
+```
+
+`worker(module, { config: (env) => ... })` answers the object whose string
+properties are the settings in place of `env`, so a setting can be made of a
+binding:
+
+```js
+export default worker(module, {
+  config: (env) => ({ ...env, DATABASE_URL: env.HYPERDRIVE.connectionString }),
+});
+```
+
+Both members answer synchronously, so a program may read its settings while it
+loads (in `main`): `worker()` sets them from each request's `env` before it makes
+the instance on the first request. A host of its own hands `defaultHost()` a
+function answering the object: `instantiate(module, defaultHost(() => process.env))`.
+
+[`examples/cloudflare-workers/hello-config`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-config)
+is a Java server reading a variable and a secret this way, and
+[`hello-jdbc`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
+one reading its database's address.
 
 ## Overlapping Calls (--reentrant)
 

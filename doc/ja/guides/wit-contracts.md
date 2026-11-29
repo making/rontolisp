@@ -280,7 +280,7 @@ wasmtime run --preload math=host.wasm --invoke add10 main.wasm 32
 `(rontolisp:wasm-import 'add-ints :from "math" :as "addInts" :params '(:int :int) :returns :int)`
 が生成するものと**バイト単位で同一**です — このディレクティブは第 2 のインポート経路ではなく、その機構への型付きフロントエンドです。また[ツリーシェイカー](../compiling/wasm.md#optimize-tree-shaking)はプログラムが呼び出さないインポートを従来どおり削ぎ落とすため、29 関数のインターフェースを束縛して 3 つだけ使ってもコストはかかりません。
 
-ホストが[生成された JavaScript のグルー](wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)である `--no-wasi` のモジュールでは、下に挙げるフラットな型の集合に収まらない関数を束縛するインターフェースについては、プログラムが呼ぶ関数だけをコンポーネントと同じ形でインポートし、canonical ABI での値の変換はグルーが行います。`wasi:keyvalue` を使うプログラムは、Workers KV の上で Cloudflare Worker として動きます。
+ホストが[生成された JavaScript のグルー](wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)である `--no-wasi` のモジュールでは、下に挙げるフラットな型の集合に収まらない関数を束縛するインターフェースについては、プログラムが呼ぶ関数だけをコンポーネントと同じ形でインポートし、canonical ABI での値の変換はグルーが行います。`wasi:keyvalue` を使うプログラムは、Workers KV の上で Cloudflare Worker として動き、`wasi:config` を使うプログラムは Worker の変数とシークレットを読みます。
 
 ### プロバイダ: インタプリタと JVM でも同じソース
 
