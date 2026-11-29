@@ -20833,6 +20833,78 @@ standalone:
       0
       wrong number of arguments: 0 expected: 1
       object of type java.lang.String is not an instance of java.util.Random
+  # Reflection asked in part: methods found by a name alone, a constructor by its types,
+  # a field by its name, a type variable's bounds. The program asks nothing else of
+  # them, so its tables hold only that part -- the constructors in full, the generic
+  # types of the methods of no parameter and none of a class's own --, and each answers
+  # as a JDK does. A file of its own: a lookup of a method by its types, or a list,
+  # anywhere in a program makes every member's.
+  - name: reflection-asked-in-part-answers-that-part
+    file: Asked.java
+    source: |
+      import java.lang.reflect.Constructor;
+      import java.lang.reflect.Method;
+      import java.lang.reflect.Type;
+      import java.lang.reflect.TypeVariable;
+      import java.util.Arrays;
+      import java.util.List;
+      import java.util.Optional;
+
+      public class Asked {
+
+          public static class Box<T extends Number> {
+
+              public List<? extends T> items;
+
+              public Box(List<T> items) {
+              }
+
+              public T first() {
+                  return null;
+              }
+
+              public <U extends Comparable<U>> Optional<U> best() throws IllegalStateException {
+                  return Optional.empty();
+              }
+
+              public void put(List<T> more) {
+              }
+          }
+
+          public static void main(String[] args) throws Exception {
+              String[] names = args.length > 0 ? args : new String[] { "first", "best", "put" };
+              for (String name : names) {
+                  try {
+                      Method method = Box.class.getMethod(name);
+                      System.out.println(method.toGenericString());
+                      Type returned = method.getGenericReturnType();
+                      if (returned instanceof TypeVariable<?> variable) {
+                          System.out.println(variable.getName() + " " + Arrays.toString(variable.getBounds()) + " of "
+                                  + variable.getGenericDeclaration());
+                      }
+                  }
+                  catch (NoSuchMethodException ex) {
+                      System.out.println("no " + ex.getMessage());
+                  }
+              }
+              System.out.println(Optional.class.getMethod(names.length > 1 ? "stream" : "get").toGenericString());
+              Constructor<?> made = Box.class.getConstructor(List.class);
+              System.out.println(made.toGenericString());
+              System.out.println(Arrays.toString(made.getGenericParameterTypes()));
+              System.out.println(StringBuilder.class.getConstructor(CharSequence.class).toGenericString());
+              System.out.println(Box.class.getField("items").getGenericType());
+          }
+      }
+    stdout: |
+      public T Asked$Box.first()
+      T [class java.lang.Number] of class Asked$Box
+      public <U extends java.lang.Comparable<U>> java.util.Optional<U> Asked$Box.best() throws java.lang.IllegalStateException
+      no Asked$Box.put()
+      public java.util.stream.Stream<T> java.util.Optional.stream()
+      public Asked$Box(java.util.List<T>)
+      [java.util.List<T>]
+      public java.lang.StringBuilder(java.lang.CharSequence)
+      java.util.List<? extends T>
   # A thread is the host's where the target has threads and runs on the stack of the
   # thread that waits for it where it has one (wasm): a program whose threads are
   # joined prints the same on every leg. synchronized -- a block, a method, a static

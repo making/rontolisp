@@ -2584,7 +2584,8 @@ final class JavaIntrinsics {
 		// the members of a class in full, a class's modifiers and an instance of its
 		// constructor of no parameter
 		natives.put("java.lang.Class.members0(Class,int)", (lowering, call) -> lowering.classReflection(call, 9));
-		natives.put("java.lang.Class.typed0()", (lowering, call) -> lowering.classReflection(call, 18));
+		natives.put("java.lang.Class.methodsTyped0()", (lowering, call) -> lowering.classReflection(call, 18));
+		natives.put("java.lang.Class.constructorsTyped0()", (lowering, call) -> lowering.classReflection(call, 12));
 		natives.put("java.lang.reflect.Executable.converted0(Class[],Object[])",
 				(lowering, call) -> lowering.classReflection(call, 17));
 		natives.put("java.lang.Class.getModifiers()", (lowering, call) -> lowering.classReflection(call, 14));

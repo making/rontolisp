@@ -1,0 +1,9 @@
+public T Asked$Box.first()
+T [class java.lang.Number] of class Asked$Box
+public <U extends java.lang.Comparable<U>> java.util.Optional<U> Asked$Box.best() throws java.lang.IllegalStateException
+no Asked$Box.put()
+public java.util.stream.Stream<T> java.util.Optional.stream()
+public Asked$Box(java.util.List<T>)
+[java.util.List<T>]
+public java.lang.StringBuilder(java.lang.CharSequence)
+java.util.List<? extends T>

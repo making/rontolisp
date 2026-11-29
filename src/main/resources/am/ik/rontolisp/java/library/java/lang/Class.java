@@ -239,7 +239,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
-            return typed0() ? declaredTyped(name, parameterTypes) : null;
+            return methodsTyped0() ? declaredTyped(name, parameterTypes) : null;
         }
         Method found = (kind & 6) != 0 ? null : declaredMethod0(this, name);
         if (found == null) {
@@ -272,7 +272,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
-            return typed0() ? publicTyped(name, parameterTypes) : null;
+            return methodsTyped0() ? publicTyped(name, parameterTypes) : null;
         }
         Method found = (kind & 4) != 0 ? null : publicMethod(name);
         if (found == null) {
@@ -676,7 +676,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     public Constructor<T> getDeclaredConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
-            return typed0() ? (Constructor<T>) constructorTyped(parameterTypes, false) : null;
+            return constructorsTyped0() ? (Constructor<T>) constructorTyped(parameterTypes, false) : null;
         }
         Object found = (kind & 7) != 0 ? null : constructor0(this);
         if (found == null) {
@@ -689,7 +689,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     @SuppressWarnings("unchecked")
     public Constructor<T> getConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
-            return typed0() ? (Constructor<T>) constructorTyped(parameterTypes, true) : null;
+            return constructorsTyped0() ? (Constructor<T>) constructorTyped(parameterTypes, true) : null;
         }
         Object found = (kind & 7) != 0 ? null : constructor0(this);
         if (found == null || (((Constructor<T>) found).getModifiers() & 1) == 0) {
@@ -829,9 +829,11 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // not kept
     private static native Object[] members0(Class<?> type, int kind);
 
-    // whether a call of the program looks a member up by its types: the lookups by types
-    // are lowered where one does
-    private static native boolean typed0();
+    // whether a call of the program looks a method up by its types, and a constructor: the
+    // lookups by types of each are lowered where one does
+    private static native boolean methodsTyped0();
+
+    private static native boolean constructorsTyped0();
 
     // the class object of a class's array type
     private static native Class<?> arrayType0(Class<?> type);

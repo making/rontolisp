@@ -1,0 +1,15 @@
+# 2026-11-29, JDK 25, AssertJ 3.27.7, JUnit 6.0.3; cold CLI, one run each, before / after (B, s)
+ten wasm 3038294 / 1767340, compile 41.8 / 35.7
+ten component 3045664 / 1774785, compile 39.6 / 33.5
+ten class (Ten.class) 3108241 / 2698791, compile 41.0 / 34.3
+ten interpreter 22.7 / 22.8
+ten IR (--dump-ir) 2768509 / 2139719; %class-generic 453791 / 107318, %class-members 296617 / 87533
+tests: case (p/OwnTest.java) wasm 3149928 / 1831884, component 3157282 / 1839312
+probes/run ChecksTest wasm 3153089 / 1834864; probes/reflect ReflectTest wasm 2775720 / 1532327
+probes/Asked.java wasm 267301 / 206628
+byte-identical: ten with the subset's part 328813, examples/java/shop (P1 321439, component 329412), java-spec a-class-is-a-value (P1 3011068, component 3013703)
+outputs identical before / after on interpreter, JVM, P1, component: ChecksTest, ReflectTest, the tests: case, a-class-is-a-value, Asked.java (= JDK)
+# what made them whole (the IR's callers, a print of the calls looking a member up by types)
+%class-generic <- Method.toGenericString() <- StandardRepresentation.toStringOf(Object); the Methods it can be handed: of no parameter (getMethod/getDeclaredMethod by a name alone: hasOverriddenToString, Introspection.findMethodByKey)
+%class-members <- Class.getConstructor(Class[]) by types alone: ConstructorInvoker.newInstance (receiver Class.forName(name)), Throwables.build*WithLineNumbers* (receiver error.getClass()); all four kinds were made
+# not made: the constructors' table only for the classes those receivers can be (forName's, a Throwable's), measured by a hack: wasm 1767340 -> 1731323 (-2%), needing the flow of a local holding forName's result

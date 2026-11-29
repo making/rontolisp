@@ -456,12 +456,19 @@ final class JavaClasses {
 	final Set<JavaClass> universes = new HashSet<>();
 
 	/**
-	 * Whether a call looks a method or a constructor up by parameter types
-	 * ({@code getDeclaredMethod(name, types..)}, {@code getConstructor(types..)}): the
-	 * class objects then answer every member of their classes, not those of no parameter
+	 * Whether a call looks a method up by parameter types
+	 * ({@code getDeclaredMethod(name, types..)}, {@code getMethod(name, types..)}): the
+	 * class objects then answer every method of their classes, not those of no parameter
 	 * by their names alone.
 	 */
-	boolean reflectsTypes;
+	boolean reflectsMethodTypes;
+
+	/**
+	 * Whether a call looks a constructor up by parameter types
+	 * ({@code getConstructor(types..)}, {@code getDeclaredConstructor(types..)}): the
+	 * class objects then answer every constructor of their classes.
+	 */
+	boolean reflectsConstructorTypes;
 
 	/**
 	 * Whether a call hands a method or a constructor found by reflection arguments
@@ -471,10 +478,12 @@ final class JavaClasses {
 	boolean reflectsArguments;
 
 	/**
-	 * Whether the class objects answer the members of their classes in full
-	 * ({@code %class-members}), which the natives asking for them read.
+	 * The kinds of members the class objects answer in full ({@code %class-members}),
+	 * which the natives asking for them read: a bit a kind, by the kind's number (0 the
+	 * methods a class declares, 1 its fields, 2 its constructors, 3 the public methods it
+	 * has); none where the program lists none and looks none up by its types.
 	 */
-	boolean memberTables;
+	int memberKinds;
 
 	/**
 	 * The members of {@code Class} that are natives lowered where the program calls them

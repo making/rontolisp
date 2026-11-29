@@ -762,11 +762,15 @@ asks for one.** Written from the API documentation (the members of `Class` and
 
 - **Paid only where asked**: a class's tables (`%class-members`) are made for a list, a lookup by
   types, or `getDeclaredMethods` asked more than names (`IN_FULL`); not for a member's text, which
-  any `toString` call reaches (a guestbook asking names alone: +88 KB). A method of parameters is
+  any `toString` call reaches (a guestbook asking names alone: +88 KB). **Of the kinds asked
+  alone** (`memberKinds`, a bit a kind of `members0`): a lookup of a constructor by its types
+  makes the constructors' (`reflectsConstructorTypes`), of a method the methods'
+  (`reflectsMethodTypes`; `getMethod` the public ones and the declared ones they are gathered
+  from); `getDeclaredMethods` reached with any kind keeps its methods in full. A method of parameters is
   called only where a call gives arguments (`JavaClasses.reflectsArguments`), else holds its
   class's instance test, asked before the count refuses; a session asks all. A lookup by types and
   the conversion of arguments are lowered only where a call gives types or arguments, behind
-  natives the backends fold (`reflectsTypes`; the guestbook 1.6 KB): `Class.isInstance`'s tests
+  natives the backends fold (`methodsTyped0`, `constructorsTyped0`; the guestbook 1.6 KB): `Class.isInstance`'s tests
   would have every class object carry one, which, measured, tagged `Supplier`'s lambdas in the
   library case and broke its providers.
 - **Ten arguments at most** (`LambdaLists.MAX_PHYSICAL_PARAMS`; past ten a list is built at every
@@ -1102,6 +1106,15 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   `[String]`, `getParameterTypes()` `[String, int, String]`) and for any other declaring type
   parameters or naming a generic type; with none they are the erased ones, an inner class's
   instance around it included.
+- **Made of what the program can ask** (`JavaLowering.generics`): each `what` only where its
+  asker is reached (`Class.getTypeParameters`/`getGenericSuperclass`/`getGenericInterfaces`,
+  `Method.getTypeParameters`/`getGenericReturnType`, `Executable`'s two, `Constructor`'s,
+  `Field`/`RecordComponent.getGenericType`, `Types.Variable.getBounds` for 10 and on); a method
+  or a constructor of parameters only where one can be an object (a list or a lookup by types
+  of its kind, `getDeclaredMethods` by name): a lookup by a name alone finds one of no
+  parameter. Pinned by java-spec `reflection-asked-in-part-answers-that-part` and
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L15`); that
+  program 267,301 -> 206,628 B of wasm.
 - **The JDK's classes** (`jdk-members.txt`, with JVMS signatures and the annotations as the JDK
   writes them: 238 classes with a signature, 2,312 members, 538 annotations, 7 of parameters;
   815 KB, 612 without): a listed class's generic types answer for each of its class objects, its
@@ -2030,8 +2043,23 @@ JDK in the front end's semantics, the library and the host.
   - **Sizes and times** (`sizes.txt`; ten passing checks, cold CLI): part / own: wasm
     328,813 / 3,038,294 B (9.2x), component 331,263 / 3,045,664, class 495,345 /
     3,108,216; compile 7.9 / 43.0 s (wasm), 6.8 / 39.2 (class); the interpreter 3.2 / 26.3
-    s. IR 264,751 / 2,780,497 B, of it `%class-generic` 453,792 and `%class-members` 296,618
-    (`.todo/n30`). `examples/java/shop`, `UrlCodecTest`, `SqlTest` byte-identical.
+    s. IR 264,751 / 2,780,497 B, of it `%class-generic` 453,792 and `%class-members` 296,618.
+    `examples/java/shop`, `UrlCodecTest`, `SqlTest` byte-identical.
+  - **What made the tables whole** (2026-11-29; the IR's callers and the calls looking a
+    member up by types, `.todo/artefacts/n30-class-objects-a-representation-describes/`):
+    `%class-generic` is asked by `Method.toGenericString()` of
+    `StandardRepresentation.toStringOf(Object)`, which can be handed only methods of no
+    parameter (AssertJ finds its methods by a name alone) and asks no class's own;
+    `%class-members` by `getConstructor(types..)` alone (`ConstructorInvoker` on
+    `Class.forName`'s class, `Throwables` on an error's `getClass()`), which made all four
+    kinds. Made of what can be asked ("Reflection in full", "Generic types, records and the
+    annotations of members"): wasm 3,038,294 -> 1,767,340 B, component 3,045,664 ->
+    1,774,785, class 3,108,241 -> 2,698,791; compile 41.8 -> 35.7 s (wasm), 41.0 -> 34.3
+    (class), the interpreter 22.7 / 22.8 s; IR 2,768,509 -> 2,139,719, `%class-generic`
+    107,318, `%class-members` 87,533 (the constructors). The `tests:` case 3,149,928 ->
+    1,831,884 B of wasm, every leg's output the same. **Not made**: the constructors' table
+    only for the classes those two receivers can be (a hack keeping forName's and a
+    `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
     assertions: `SoftProxies` (Byte Buddy) is refused at compile time (`incompatible types:

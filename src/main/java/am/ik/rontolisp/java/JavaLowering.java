@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
@@ -8863,7 +8864,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * Notes a call looking a member up by parameter types, or handing one found by
 	 * reflection arguments, where the arguments past the fixed ones are not none
-	 * ({@link JavaClasses#reflectsTypes}, {@link JavaClasses#reflectsArguments}).
+	 * ({@link JavaClasses#reflectsMethodTypes},
+	 * {@link JavaClasses#reflectsConstructorTypes},
+	 * {@link JavaClasses#reflectsArguments}).
 	 * @param extra how many arguments a call spreading them gives past the fixed ones
 	 */
 	private void reflective(Method chosen, boolean spread, int extra) {
@@ -8871,9 +8874,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		String owner = chosen.owner.name;
-		if (owner.equals(CLASS) && LOOKUPS.contains(chosen.name) && !this.classes.reflectsTypes) {
-			this.classes.reflectsTypes = true;
-			this.classes.changed();
+		if (owner.equals(CLASS) && LOOKUPS.contains(chosen.name)) {
+			boolean constructor = chosen.name.endsWith("Constructor");
+			if (constructor && !this.classes.reflectsConstructorTypes) {
+				this.classes.reflectsConstructorTypes = true;
+				this.classes.changed();
+			}
+			else if (!constructor && !this.classes.reflectsMethodTypes) {
+				this.classes.reflectsMethodTypes = true;
+				this.classes.changed();
+			}
 		}
 		if (((owner.equals(METHOD) && chosen.name.equals("invoke"))
 				|| (owner.equals(CONSTRUCTOR) && chosen.name.equals("newInstance")))
@@ -10316,10 +10326,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.jdkTabled.clear();
 		this.jdkTypePlaces.clear();
 		this.programMembers = programMembers();
-		boolean tables = memberTables(reached);
-		if (tables != this.classes.memberTables) {
+		int tables = memberKinds(reached);
+		if (tables != this.classes.memberKinds) {
 			// the natives asking for the members are lowered again
-			this.classes.memberTables = tables;
+			this.classes.memberKinds = tables;
 			this.classes.changed();
 		}
 		Asked asked = asked();
@@ -10340,8 +10350,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (methods || fields) {
 				classMemberFunctions(methods, fields, asked, reached, made, inits, generated);
 			}
-			if (tables) {
-				classMembersFunction(asked, reached, made, inits, generated);
+			if (tables != 0) {
+				classMembersFunction(tables, asked, reached, made, inits, generated);
 			}
 			if (constructors) {
 				generated.add(classConstructorFunction(asked, reached, made, inits, forms));
@@ -10860,7 +10870,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return library(FIELD, "read",
 						List.of(call.self(), call.argument(0), callerPackage(), callerTopLevel(), caller(), under()));
 			case 9:
-				return this.classes.memberTables ? list(CLASS_MEMBERS, call.argument(0), call.argument(1)) : NIL;
+				return this.classes.memberKinds != 0 ? list(CLASS_MEMBERS, call.argument(0), call.argument(1)) : NIL;
 			case 11:
 				written();
 				return library(FIELD, "written", List.of(call.self(), call.argument(0), call.argument(1),
@@ -10885,7 +10895,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 16:
 				return raise(call.argument(0));
 			case 18:
-				return this.classes.reflectsTypes || this.session != null ? T : NIL;
+				return this.classes.reflectsMethodTypes || this.session != null ? T : NIL;
+			case 12:
+				return this.classes.reflectsConstructorTypes || this.session != null ? T : NIL;
 			case 17:
 				// the arguments a call of a member found by reflection gives: converted
 				// where a call gives any, which no call of a program giving none does (a
@@ -11178,8 +11190,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * it names no generic type there, which reflection answers with the erased types. A
 	 * type variable of the method or the constructor asked is of the declaration the
 	 * function is told ({@code %d}). Any other class is refused where the program runs.
+	 * Only what the program can ask ({@link #generics}).
 	 */
 	private LispVal classGenericFunction(Making making) {
+		Generics generics = generics(making.reached());
 		LispSymbol member = new LispSymbol("%m");
 		LispSymbol what = new LispSymbol("%w");
 		LispSymbol asking = new LispSymbol("%d");
@@ -11203,8 +11217,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					// any other class is the last arm's
 					continue;
 				}
-				LispVal answer = row != null ? jdkGenerics(declaration, row, member, what, asking, making)
-						: declaredGenerics(declaration, member, what, asking, making);
+				LispVal answer = row != null ? jdkGenerics(declaration, row, member, what, asking, generics, making)
+						: declaredGenerics(declaration, member, what, asking, generics, making);
 				LispVal test = call("eq", RECEIVER, object.getValue());
 				if (answer == NIL) {
 					none.add(test);
@@ -11222,17 +11236,58 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * What the program can ask of the generic signatures, by what {@code generic0} is
+	 * told ({@link #classGenericFunction}) and the member reflection asking it: of a
+	 * class, of a method and of a constructor, what of each; whether a field's type
+	 * ({@code Field.getGenericType}, a record component's); whether a method and a
+	 * constructor of parameters can be an object at all, which only the tables of members
+	 * in full ({@link #memberKinds}) and the methods {@code getDeclaredMethods()} lists
+	 * by name make -- a lookup by a name alone finds one of no parameter. A session can
+	 * ask all.
+	 */
+	private record Generics(IntPredicate ofClass, IntPredicate ofMethod, IntPredicate ofConstructor, boolean ofFields,
+			boolean methodsOfParameters, boolean constructorsOfParameters) {
+	}
+
+	private Generics generics(Set<String> reached) {
+		if (this.session != null) {
+			IntPredicate all = what -> true;
+			return new Generics(all, all, all, true, true, true);
+		}
+		boolean bounds = reachedMember(TYPES + ".Variable", "getBounds");
+		boolean parameters = reachedMember(EXECUTABLE, "getGenericParameterTypes");
+		boolean thrown = reachedMember(EXECUTABLE, "getGenericExceptionTypes");
+		boolean classVariables = reachedMember(CLASS, "getTypeParameters");
+		boolean superclass = reachedMember(CLASS, "getGenericSuperclass");
+		boolean interfaces = reachedMember(CLASS, "getGenericInterfaces");
+		boolean methodVariables = reachedMember(METHOD, "getTypeParameters");
+		boolean returned = reachedMember(METHOD, "getGenericReturnType");
+		boolean constructorVariables = reachedMember(CONSTRUCTOR, "getTypeParameters");
+		int kinds = this.classes.memberKinds;
+		return new Generics(
+				what -> what >= 10 ? bounds : what == 0 ? classVariables : what == 1 ? superclass : interfaces,
+				what -> what >= 10 ? bounds
+						: what == 0 ? methodVariables : what == 1 ? returned : what == 2 ? parameters : thrown,
+				what -> what >= 10 ? bounds : what == 0 ? constructorVariables : what == 2 ? parameters : thrown,
+				reachedMember(FIELD, "getGenericType") || reachedMember(RECORD_COMPONENT, "getGenericType"),
+				(kinds & 0b1001) != 0 || reached.contains("getDeclaredMethods"), (kinds & 0b100) != 0);
+	}
+
+	private static final String RECORD_COMPONENT = "java.lang.reflect.RecordComponent";
+
+	/**
 	 * What a class of the program answers of its declarations' generic signatures, by the
 	 * declaration and what is asked ({@link #classGenericFunction}), or {@code NIL} where
 	 * none names a generic type.
 	 */
 	private LispVal declaredGenerics(JavaClass declaration, LispSymbol member, LispSymbol what, LispSymbol asking,
-			Making making) {
+			Generics generics, Making making) {
 		LispVal object = classObject(raw(declaration), making);
 		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> own = new ArrayList<>();
-		typeParameterAnswers(declaration.typeParameters, object, object, NIL, null, asking, own, making);
-		if (!declaration.isInterface && declaration.superclass != null) {
+		typeParameterAnswers(declaration.typeParameters, object, object, NIL, null, asking, generics.ofClass(), own,
+				making);
+		if (generics.ofClass().test(1) && !declaration.isInterface && declaration.superclass != null) {
 			ClassType above = declaration.supertype(declaration.superclass);
 			if (declaration.isEnum && above.arguments().isEmpty()
 					&& declaration.superclass.name.equals("java.lang.Enum")) {
@@ -11247,14 +11302,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass each : declaration.interfaces) {
 			implemented.add(declaration.supertype(each));
 		}
-		if (implemented.stream().anyMatch(JavaLowering::generic)) {
+		if (generics.ofClass().test(2) && implemented.stream().anyMatch(JavaLowering::generic)) {
 			own.add(list(integer(2), genericTypes(implemented, null, asking, making)));
 		}
 		if (!own.isEmpty()) {
 			byMember.add(list(call("null", member), caseOf(what, own)));
 		}
 		List<LispVal> fields = new ArrayList<>(List.of(cl("cond")));
-		for (Field field : reflectedFields(declaration)) {
+		for (Field field : generics.ofFields() ? reflectedFields(declaration) : List.<Field>of()) {
 			if (generic(field.type)) {
 				fields.add(list(call("equal", member, string(field.name)),
 						call("if", call("eql", what, integer(1)), genericType(field.type, null, asking, making), NIL)));
@@ -11267,7 +11322,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!declaration.isInterface) {
 			List<Method> declared = constructors(declaration);
 			for (int index = 0; index < declared.size(); index++) {
-				List<LispVal> answers = executableAnswers(declaration, declared.get(index), -1 - index, asking, making);
+				Method constructor = declared.get(index);
+				List<LispVal> answers = generics.constructorsOfParameters()
+						|| constructor.parameters.size() == constructor.hidden
+								? executableAnswers(declaration, constructor, -1 - index, asking,
+										generics.ofConstructor(), making)
+								: List.of();
 				if (!answers.isEmpty()) {
 					places.add(list(integer(-1 - index), caseOf(what, answers)));
 				}
@@ -11276,8 +11336,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Method> listed = declaredMethodList(declaration);
 		for (int index = 0; index < listed.size(); index++) {
 			Method method = listed.get(index);
-			List<LispVal> answers = method == null ? List.of()
-					: executableAnswers(declaration, method, index, asking, making);
+			List<LispVal> answers = method == null
+					|| (!generics.methodsOfParameters() && method.parameters.size() != method.hidden) ? List.of()
+							: executableAnswers(declaration, method, index, asking, generics.ofMethod(), making);
 			if (!answers.isEmpty()) {
 				places.add(list(integer(index), caseOf(what, answers)));
 			}
@@ -11297,28 +11358,30 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link #keepsSignature}).
 	 */
 	private List<LispVal> executableAnswers(JavaClass declaration, Method executable, int place, LispSymbol asking,
-			Making making) {
+			IntPredicate asked, Making making) {
 		List<LispVal> answers = new ArrayList<>();
 		LispVal holder = classObject(raw(declaration), making);
-		typeParameterAnswers(executable.typeParameters, asking, holder, integer(place), executable, asking, answers,
-				making);
+		typeParameterAnswers(executable.typeParameters, asking, holder, integer(place), executable, asking, asked,
+				answers, making);
 		List<JavaType> declared = executable.parameters.subList(executable.hidden, executable.parameters.size());
 		if (executable.isConstructor()) {
 			if (keepsSignature(declaration, executable)) {
-				answers.add(list(integer(2), genericTypes(declared, executable, asking, making)));
-				if (!executable.thrown.isEmpty()) {
+				if (asked.test(2)) {
+					answers.add(list(integer(2), genericTypes(declared, executable, asking, making)));
+				}
+				if (asked.test(3) && !executable.thrown.isEmpty()) {
 					answers.add(list(integer(3), genericTypes(executable.thrown, executable, asking, making)));
 				}
 			}
 			return answers;
 		}
-		if (generic(executable.returnType)) {
+		if (asked.test(1) && generic(executable.returnType)) {
 			answers.add(list(integer(1), genericType(executable.returnType, executable, asking, making)));
 		}
-		if (declared.stream().anyMatch(JavaLowering::generic)) {
+		if (asked.test(2) && declared.stream().anyMatch(JavaLowering::generic)) {
 			answers.add(list(integer(2), genericTypes(declared, executable, asking, making)));
 		}
-		if (executable.thrown.stream().anyMatch(JavaLowering::generic)) {
+		if (asked.test(3) && executable.thrown.stream().anyMatch(JavaLowering::generic)) {
 			answers.add(list(integer(3), genericTypes(executable.thrown, executable, asking, making)));
 		}
 		return answers;
@@ -11344,19 +11407,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param holder the class object their bounds are asked of
 	 * @param place the declaration's place there, {@code NIL} for the class's
 	 * @param of the method or the constructor, {@code null} for the class's
+	 * @param asked what of them the program can ask ({@link #generics})
 	 */
 	private void typeParameterAnswers(List<TypeParameter> parameters, LispVal declaring, LispVal holder, LispVal place,
-			@Nullable Method of, LispSymbol asking, List<LispVal> answers, Making making) {
+			@Nullable Method of, LispSymbol asking, IntPredicate asked, List<LispVal> answers, Making making) {
 		if (parameters.isEmpty()) {
 			return;
 		}
-		List<LispVal> variables = new ArrayList<>(List.of(cl("vector")));
-		for (int index = 0; index < parameters.size(); index++) {
-			variables.add(library(TYPES, "variable",
-					List.of(declaring, string(parameters.get(index).name), integer(index), holder, place)));
+		if (asked.test(0)) {
+			List<LispVal> variables = new ArrayList<>(List.of(cl("vector")));
+			for (int index = 0; index < parameters.size(); index++) {
+				variables.add(library(TYPES, "variable",
+						List.of(declaring, string(parameters.get(index).name), integer(index), holder, place)));
+			}
+			answers.add(list(integer(0), list(variables)));
 		}
-		answers.add(list(integer(0), list(variables)));
-		for (int index = 0; index < parameters.size(); index++) {
+		for (int index = 0; asked.test(10) && index < parameters.size(); index++) {
 			List<JavaType> bounds = parameters.get(index).bounds.isEmpty() ? List.of(this.objectType)
 					: parameters.get(index).bounds;
 			answers.add(list(integer(10 + index), genericTypes(bounds, of, asking, making)));
@@ -12059,7 +12125,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * recursive comparison's walk): for each class object made of a class whose members
 	 * the program keeps ({@link #reflected}), a vector of the names of the instance
 	 * fields it declares, in the order declared; {@code NIL} for any other class. Names
-	 * alone: no member of the class is made, so no member table ({@link #memberTables})
+	 * alone: no member of the class is made, so no member table ({@link #memberKinds})
 	 * is, which listing the fields would make.
 	 */
 	private LispVal classFieldNamesFunction(Making making) {
@@ -12254,7 +12320,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code NIL} where none names a generic type.
 	 */
 	private LispVal jdkGenerics(JavaClass declaration, JavaJdkMembers.Type row, LispSymbol member, LispSymbol what,
-			LispSymbol asking, Making making) {
+			LispSymbol asking, Generics generics, Making making) {
 		LispVal object = classObject(raw(declaration), making);
 		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
 		List<JavaJdkMembers.ParameterSig> classParameters = List.of();
@@ -12263,16 +12329,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			classParameters = signature.parameters();
 			JdkScope scope = new JdkScope(classParameters, object, List.of(), NIL);
 			List<LispVal> own = new ArrayList<>();
-			jdkTypeParameterAnswers(classParameters, object, scope, asking, own, making);
+			jdkTypeParameterAnswers(classParameters, object, scope, asking, generics.ofClass(), own, making);
 			JavaJdkMembers.Sig superclass = signature.types().get(0);
-			if (superclass != null && jdkGeneric(superclass)) {
+			if (generics.ofClass().test(1) && superclass != null && jdkGeneric(superclass)) {
 				own.add(list(integer(1), jdkGenericType(superclass, scope, asking, making)));
 			}
 			List<JavaJdkMembers.Sig> interfaces = new ArrayList<>();
 			for (JavaJdkMembers.Sig each : signature.types().subList(1, signature.types().size())) {
 				interfaces.add(Objects.requireNonNull(each));
 			}
-			if (interfaces.stream().anyMatch(JavaLowering::jdkGeneric)) {
+			if (generics.ofClass().test(2) && interfaces.stream().anyMatch(JavaLowering::jdkGeneric)) {
 				own.add(list(integer(2), jdkGenericTypes(interfaces, scope, asking, making)));
 			}
 			if (!own.isEmpty()) {
@@ -12281,7 +12347,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.held.contains(declaration)) {
 			List<LispVal> fields = new ArrayList<>(List.of(cl("cond")));
-			for (JavaJdkMembers.Member field : row.fields) {
+			for (JavaJdkMembers.Member field : generics.ofFields() ? row.fields : List.<JavaJdkMembers.Member>of()) {
 				String text = row.signatures.get(field);
 				if (text != null) {
 					JdkScope scope = new JdkScope(classParameters, object, List.of(), NIL);
@@ -12299,18 +12365,23 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
 			for (JavaJdkMembers.Member constructor : row.constructors) {
 				String text = row.signatures.get(constructor);
-				if (text != null) {
-					places.add(list(integer(-1 - constructor.index()),
-							caseOf(what, jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), true,
-									classParameters, object, -1 - constructor.index(), asking, making))));
+				if (text != null && (generics.constructorsOfParameters() || constructor.parameters().isEmpty())) {
+					List<LispVal> answers = jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), true,
+							classParameters, object, -1 - constructor.index(), asking, generics.ofConstructor(),
+							making);
+					if (!answers.isEmpty()) {
+						places.add(list(integer(-1 - constructor.index()), caseOf(what, answers)));
+					}
 				}
 			}
 			for (JavaJdkMembers.Member method : row.methods) {
 				String text = row.signatures.get(method);
-				if (text != null) {
-					places.add(list(integer(method.index()),
-							caseOf(what, jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), false,
-									classParameters, object, method.index(), asking, making))));
+				if (text != null && (generics.methodsOfParameters() || method.parameters().isEmpty())) {
+					List<LispVal> answers = jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), false,
+							classParameters, object, method.index(), asking, generics.ofMethod(), making);
+					if (!answers.isEmpty()) {
+						places.add(list(integer(method.index()), caseOf(what, answers)));
+					}
 				}
 			}
 			if (places.size() > 2) {
@@ -12328,23 +12399,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private List<LispVal> jdkExecutableAnswers(JavaJdkMembers.Signature signature, boolean constructor,
 			List<JavaJdkMembers.ParameterSig> classParameters, LispVal object, int place, LispSymbol asking,
-			Making making) {
+			IntPredicate asked, Making making) {
 		JdkScope scope = new JdkScope(classParameters, object, signature.parameters(), integer(place));
 		List<LispVal> answers = new ArrayList<>();
-		jdkTypeParameterAnswers(signature.parameters(), asking, scope, asking, answers, making);
+		jdkTypeParameterAnswers(signature.parameters(), asking, scope, asking, asked, answers, making);
 		List<JavaJdkMembers.Sig> parameters = new ArrayList<>();
 		for (JavaJdkMembers.Sig each : signature.types()) {
 			parameters.add(Objects.requireNonNull(each));
 		}
 		JavaJdkMembers.Sig returned = Objects.requireNonNull(signature.returned());
-		if (!constructor && jdkGeneric(returned)) {
+		if (asked.test(1) && !constructor && jdkGeneric(returned)) {
 			answers.add(list(integer(1), jdkGenericType(returned, scope, asking, making)));
 		}
-		if (constructor || parameters.stream().anyMatch(JavaLowering::jdkGeneric)) {
+		if (asked.test(2) && (constructor || parameters.stream().anyMatch(JavaLowering::jdkGeneric))) {
 			answers.add(list(integer(2), jdkGenericTypes(parameters, scope, asking, making)));
 		}
-		if ((constructor && !signature.thrown().isEmpty())
-				|| signature.thrown().stream().anyMatch(JavaLowering::jdkGeneric)) {
+		if (asked.test(3) && ((constructor && !signature.thrown().isEmpty())
+				|| signature.thrown().stream().anyMatch(JavaLowering::jdkGeneric))) {
 			answers.add(list(integer(3), jdkGenericTypes(signature.thrown(), scope, asking, making)));
 		}
 		return answers;
@@ -12352,17 +12423,19 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The answers of the type parameters a JDK's signature declares (0, 10 and on). */
 	private void jdkTypeParameterAnswers(List<JavaJdkMembers.ParameterSig> parameters, LispVal declaring,
-			JdkScope scope, LispSymbol asking, List<LispVal> answers, Making making) {
+			JdkScope scope, LispSymbol asking, IntPredicate asked, List<LispVal> answers, Making making) {
 		if (parameters.isEmpty()) {
 			return;
 		}
-		List<LispVal> variables = new ArrayList<>(List.of(cl("vector")));
-		for (int index = 0; index < parameters.size(); index++) {
-			variables.add(library(TYPES, "variable", List.of(declaring, string(parameters.get(index).name()),
-					integer(index), scope.classObject(), scope.place())));
+		if (asked.test(0)) {
+			List<LispVal> variables = new ArrayList<>(List.of(cl("vector")));
+			for (int index = 0; index < parameters.size(); index++) {
+				variables.add(library(TYPES, "variable", List.of(declaring, string(parameters.get(index).name()),
+						integer(index), scope.classObject(), scope.place())));
+			}
+			answers.add(list(integer(0), list(variables)));
 		}
-		answers.add(list(integer(0), list(variables)));
-		for (int index = 0; index < parameters.size(); index++) {
+		for (int index = 0; asked.test(10) && index < parameters.size(); index++) {
 			answers
 				.add(list(integer(10 + index), jdkGenericTypes(parameters.get(index).bounds(), scope, asking, making)));
 		}
@@ -12678,8 +12751,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		boolean text = reachedMember(METHOD, "toString") || reachedMember(CONSTRUCTOR, "toString");
 		return new Asked(text || reachedMember(METHOD, "getReturnType"),
-				text || this.classes.reflectsTypes || this.classes.reflectsArguments
-						|| reachedMember(METHOD, "getParameterTypes"),
+				text || this.classes.reflectsMethodTypes || this.classes.reflectsConstructorTypes
+						|| this.classes.reflectsArguments || reachedMember(METHOD, "getParameterTypes"),
 				text || reachedMember(METHOD, "getExceptionTypes") || reachedMember(CONSTRUCTOR, "getExceptionTypes"),
 				this.classes.reflectsArguments);
 	}
@@ -12695,36 +12768,50 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Whether the class objects answer the members of their classes in full
-	 * ({@code %class-members}): the program lists them, looks one up by its types, or
-	 * asks of a method {@code getDeclaredMethods()} listed more than its name and its
-	 * class -- not its text alone, which a call of {@code toString} on any object
-	 * reaches.
+	 * The kinds of members the class objects answer in full ({@code %class-members}), a
+	 * bit a kind ({@link JavaClasses#memberKinds}): of each kind the program lists or
+	 * looks up by its types -- the public methods with the declared ones, which they are
+	 * gathered from --, and the declared methods where {@code getDeclaredMethods()} is
+	 * reached with any kind or asked of a method more than its name and its class (not
+	 * its text alone, which a call of {@code toString} on any object reaches). A session
+	 * has every kind where it has one.
 	 */
-	private boolean memberTables(Set<String> reached) {
-		if (reached.contains("getDeclaredFields") || reached.contains("getFields")
-				|| reached.contains("getDeclaredConstructors") || reached.contains("getConstructors")
-				|| reached.contains("getMethods")) {
-			return true;
+	private int memberKinds(Set<String> reached) {
+		int kinds = 0;
+		if (reached.contains("getDeclaredFields") || reached.contains("getFields")) {
+			kinds |= 1 << 1;
 		}
-		if (this.classes.reflectsTypes && (reached.contains("getDeclaredMethod") || reached.contains("getMethod")
-				|| reached.contains("getDeclaredConstructor") || reached.contains("getConstructor"))) {
-			return true;
+		if (reached.contains("getDeclaredConstructors") || reached.contains("getConstructors")
+				|| (this.classes.reflectsConstructorTypes
+						&& (reached.contains("getDeclaredConstructor") || reached.contains("getConstructor")))) {
+			kinds |= 1 << 2;
+		}
+		if (reached.contains("getMethods") || (this.classes.reflectsMethodTypes && reached.contains("getMethod"))) {
+			kinds |= 1 << 3 | 1;
+		}
+		if (this.classes.reflectsMethodTypes && reached.contains("getDeclaredMethod")) {
+			kinds |= 1;
 		}
 		if (!reached.contains("getDeclaredMethods")) {
-			return false;
+			return this.session != null && kinds != 0 ? ALL_KINDS : kinds;
 		}
 		if (this.session != null) {
-			return true;
+			return ALL_KINDS;
+		}
+		if (kinds != 0) {
+			return kinds | 1;
 		}
 		for (Method method : this.classes.reached) {
 			if ((method.owner.name.equals(METHOD) || method.owner.name.equals(EXECUTABLE))
 					&& IN_FULL.contains(method.name)) {
-				return true;
+				return 1;
 			}
 		}
-		return false;
+		return 0;
 	}
+
+	/** Every kind of member {@code %class-members} answers. */
+	private static final int ALL_KINDS = 0b1111;
 
 	/**
 	 * What a program asks of a {@code Method} that one made by its name alone does not
@@ -12889,9 +12976,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * public ones list) the same of the JDK's table; for an array type, Object's public
 	 * methods. {@code NIL} for any other class: one of a library the program uses, the
 	 * library's own that is no public class of the JDK, one of the JDK the program holds
-	 * only as a member's type; refused where the program runs.
+	 * only as a member's type; refused where the program runs. Of the kinds the program
+	 * asks alone ({@link #memberKinds}): a member of another kind is made of nothing.
 	 */
-	private void classMembersFunction(Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
+	private void classMembersFunction(int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		LispSymbol kind = new LispSymbol("%k");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
@@ -12925,42 +13013,52 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				JavaClass declaration = named.declaration();
 				if (row != null) {
-					arms.add(list(test,
-							jdkMembers(declaration, row, object.getValue(), kind, asked, reached, made, inits, forms)));
+					arms.add(list(test, jdkMembers(declaration, row, object.getValue(), kind, kinds, asked, reached,
+							made, inits, forms)));
 					continue;
 				}
 				if (!reflected(declaration)) {
 					continue;
 				}
-				List<LispVal> methods = new ArrayList<>(List.of(cl("vector")));
-				List<Method> listed = declaredMethodList(declaration);
+				List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
 				// what an instance method no call can reach answers of a value: whether
 				// it is one the method could be called on, the class's own test, which
 				// each such method shares
 				LispSymbol tester = new LispSymbol("%t");
 				boolean tests = false;
-				for (int index = 0; index < listed.size(); index++) {
-					Method method = listed.get(index);
-					tests |= method != null && !method.isStatic && !callable(method, asked)
-							&& runs(declaration, method);
-					methods.add(method == null ? NIL : methodObject(declaration, method, index, object.getValue(),
-							asked, tester, reached, made, inits, forms));
-				}
-				List<LispVal> fields = new ArrayList<>(List.of(cl("vector")));
-				for (Field field : reflectedFields(declaration)) {
-					fields.add(fieldObject(declaration, field, object.getValue(), reached, made, inits, forms));
-				}
-				List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
-				if (!declaration.isInterface) {
-					List<Method> declared = constructors(declaration);
-					for (int index = 0; index < declared.size(); index++) {
-						constructors.add(constructorObject(declaration, declared.get(index), index, object.getValue(),
-								asked, reached, made, inits, forms));
+				if ((kinds & 1) != 0) {
+					List<LispVal> methods = new ArrayList<>(List.of(cl("vector")));
+					List<Method> listed = declaredMethodList(declaration);
+					for (int index = 0; index < listed.size(); index++) {
+						Method method = listed.get(index);
+						tests |= method != null && !method.isStatic && !callable(method, asked)
+								&& runs(declaration, method);
+						methods.add(method == null ? NIL : methodObject(declaration, method, index, object.getValue(),
+								asked, tester, reached, made, inits, forms));
 					}
+					answer.add(list(integer(0), list(methods)));
 				}
-				LispVal answer = list(cl("case"), kind, list(integer(0), list(methods)), list(integer(1), list(fields)),
-						list(integer(2), list(constructors)),
-						list(integer(3), publicMethods(declaration, asked, reached, made, inits, forms)));
+				if ((kinds & 1 << 1) != 0) {
+					List<LispVal> fields = new ArrayList<>(List.of(cl("vector")));
+					for (Field field : reflectedFields(declaration)) {
+						fields.add(fieldObject(declaration, field, object.getValue(), reached, made, inits, forms));
+					}
+					answer.add(list(integer(1), list(fields)));
+				}
+				if ((kinds & 1 << 2) != 0) {
+					List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
+					if (!declaration.isInterface) {
+						List<Method> declared = constructors(declaration);
+						for (int index = 0; index < declared.size(); index++) {
+							constructors.add(constructorObject(declaration, declared.get(index), index,
+									object.getValue(), asked, reached, made, inits, forms));
+						}
+					}
+					answer.add(list(integer(2), list(constructors)));
+				}
+				if ((kinds & 1 << 3) != 0) {
+					answer.add(list(integer(3), publicMethods(declaration, asked, reached, made, inits, forms)));
+				}
 				arms.add(
 						list(test, tests
 								? list(cl("let"),
@@ -12968,8 +13066,8 @@ final class JavaLowering implements JavaEmitter.Context {
 												list(cl("lambda"), list(new LispSymbol("%v"), new LispSymbol("%a")),
 														instanceTest(new LispSymbol("%v"), this.objectType,
 																raw(declaration), 0, "instanceof")))),
-										answer)
-								: answer));
+										list(answer))
+								: list(answer)));
 			}
 		}
 		arms.add(list(T, NIL));
@@ -12980,27 +13078,44 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What a class of the JDK answers of its members by a kind: 0 its public and
 	 * protected methods, 1 its fields, as the JDK's table lists them and the library
 	 * reads them where the program runs ({@link #jdkMethods}, {@link #jdkFields}), 2 its
-	 * constructors, 3 the public methods it has ({@link #jdkPublicMethods}).
+	 * constructors, 3 the public methods it has ({@link #jdkPublicMethods}); of the kinds
+	 * asked alone ({@link #memberKinds}).
 	 */
 	private LispVal jdkMembers(JavaClass declaration, JavaJdkMembers.Type row, LispVal object, LispSymbol kind,
-			Asked asked, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
-		jdkMethodCalls(declaration, row, asked);
-		jdkFieldUses(declaration, row);
-		LispVal test = integer(this.jdkArms.testOf.getOrDefault(declaration, -1));
-		LispVal methods = library(METHOD, "jdkAll",
-				List.of(object, string(jdkMethods(declaration, row, asked, reached, made, inits, forms)), JDK_TYPES,
-						string(row.module), integer(jdkFlags(row)), test));
-		LispVal fields = library(FIELD, "jdkAll",
-				List.of(object, string(jdkFields(declaration, row, reached, made, inits, forms)), JDK_TYPES,
-						string(row.module), integer(jdkFlags(row)), test));
-		List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
-		for (JavaJdkMembers.Member member : row.constructors) {
-			constructors
-				.add(jdkConstructorObject(declaration, row, member, object, asked, reached, made, inits, forms));
+			int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
+			List<LispVal> forms) {
+		if ((kinds & 1) != 0) {
+			jdkMethodCalls(declaration, row, asked);
 		}
-		return list(cl("case"), kind, list(integer(0), methods), list(integer(1), fields),
-				list(integer(2), list(constructors)),
-				list(integer(3), jdkPublicMethods(row, reached, made, inits, forms)));
+		if ((kinds & 1 << 1) != 0) {
+			jdkFieldUses(declaration, row);
+		}
+		LispVal test = integer(this.jdkArms.testOf.getOrDefault(declaration, -1));
+		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
+		if ((kinds & 1) != 0) {
+			answer.add(list(integer(0),
+					library(METHOD, "jdkAll",
+							List.of(object, string(jdkMethods(declaration, row, asked, reached, made, inits, forms)),
+									JDK_TYPES, string(row.module), integer(jdkFlags(row)), test))));
+		}
+		if ((kinds & 1 << 1) != 0) {
+			answer.add(list(integer(1),
+					library(FIELD, "jdkAll",
+							List.of(object, string(jdkFields(declaration, row, reached, made, inits, forms)), JDK_TYPES,
+									string(row.module), integer(jdkFlags(row)), test))));
+		}
+		if ((kinds & 1 << 2) != 0) {
+			List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
+			for (JavaJdkMembers.Member member : row.constructors) {
+				constructors
+					.add(jdkConstructorObject(declaration, row, member, object, asked, reached, made, inits, forms));
+			}
+			answer.add(list(integer(2), list(constructors)));
+		}
+		if ((kinds & 1 << 3) != 0) {
+			answer.add(list(integer(3), jdkPublicMethods(row, reached, made, inits, forms)));
+		}
+		return list(answer);
 	}
 
 	/**

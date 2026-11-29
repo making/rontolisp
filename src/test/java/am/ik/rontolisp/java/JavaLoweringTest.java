@@ -1156,6 +1156,27 @@ class JavaLoweringTest {
 							+ "((EQL |%k| 1) (LENGTH |%v|))))",
 					"(DEFUN |%jdk-tests| (|%k| |%v|) (COND ((EQL |%k| 0) (SIMPLE-STRING-P |%v|))))")
 			.noneMatch(form -> form.startsWith("(SETQ |%jdk-named-fields| "));
+		// What reflection answers in full is made of what the program can ask alone: a
+		// constructor looked up by its types makes the tables of constructors, not of the
+		// methods and the fields; a method a name alone finds (of no parameter) answers
+		// its generic types, not one of parameters (Optional.map's Function) nor the
+		// class's own, which nothing asks (StringBuilder's interfaces)
+		List<String> partly = lower("""
+				import java.util.Optional;
+
+				class L15 {
+				    public static void main(String[] args) throws Exception {
+				        System.out.println(StringBuilder.class.getConstructor(CharSequence.class) + " "
+				                + Optional.class.getMethod(args[0]).toGenericString());
+				    }
+				}
+				""", "L15.java");
+		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-members| ")).findFirst())
+			.hasValueSatisfying(members -> assertThat(members).contains("|java.lang.reflect.Constructor.found(")
+				.doesNotContain("|java.lang.reflect.Method.jdkAll(", "|java.lang.reflect.Field.jdkAll("));
+		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-generic| ")).findFirst())
+			.hasValueSatisfying(generic -> assertThat(generic).contains("|java.util.stream.Stream%class|")
+				.doesNotContain("|java.util.function.Function%class|", "(VECTOR |Appendable%class|"));
 	}
 
 	@Test
