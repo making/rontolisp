@@ -161,9 +161,8 @@ public class MessageFormat extends Format {
         if (name.isEmpty()) {
             return null;
         }
-        // the question alone is a condition the lowering folds; where no pattern of the
-        // program can name number or choice, one no call of it gives (a JUnit test's
-        // name) is refused as the other types are
+        // where no pattern of the program can name number or choice, one no call of it
+        // gives (a JUnit test's name) is refused as the other types are
         if (typed()) {
             Format format = subformat(name, style);
             if (format != null) {
@@ -274,18 +273,12 @@ public class MessageFormat extends Format {
      * its braces quoted; nothing for a format of another kind.
      */
     private void written(StringBuilder pattern, Format format) {
-        // the questions alone are conditions the lowering folds
-        if (decimals()) {
-            if (format instanceof DecimalFormat decimal) {
-                decimal(pattern, decimal);
-                return;
-            }
+        if (decimals() && format instanceof DecimalFormat decimal) {
+            decimal(pattern, decimal);
         }
-        if (choices()) {
-            if (format instanceof ChoiceFormat choice) {
-                pattern.append(",choice");
-                styled(pattern, choice.toPattern());
-            }
+        else if (choices() && format instanceof ChoiceFormat choice) {
+            pattern.append(",choice");
+            styled(pattern, choice.toPattern());
         }
     }
 
@@ -399,11 +392,9 @@ public class MessageFormat extends Format {
                 }
                 else if (format != null) {
                     String written = format.format(value);
-                    if (choices()) {
-                        // a chosen text holding a brace is a pattern of the same arguments
-                        if (format instanceof ChoiceFormat && written.indexOf('{') >= 0) {
-                            written = new MessageFormat(written, this.locale).format(arguments);
-                        }
+                    // a chosen text holding a brace is a pattern of the same arguments
+                    if (choices() && format instanceof ChoiceFormat && written.indexOf('{') >= 0) {
+                        written = new MessageFormat(written, this.locale).format(arguments);
                     }
                     result.append(written);
                 }
@@ -459,7 +450,7 @@ public class MessageFormat extends Format {
 
     /** The class, the locale in English words and the pattern; a line break after it. */
     public String toString() {
-        return "MessageFormat [locale: \"" + (this.locale == null ? "null" : DecimalFormat.displayName(this.locale))
+        return "MessageFormat [locale: \"" + (this.locale == null ? "null" : LocaleNames.of(this.locale))
                 + "\", pattern: \"" + toPattern() + "\"]\n";
     }
 

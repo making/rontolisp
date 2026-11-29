@@ -3804,13 +3804,15 @@ prose.
   `DecimalFormat`), `DecimalFormat`'s 37 times that plus the positive prefix's,
   `ChoiceFormat`'s the count of the limits xor the last text's: read off the probes.
 - **Who pays** (wasm Preview 1 / component, 2026-11-30): a program naming no `java.text` class
-  is byte-identical (`Hello` 21,848 / 24,036 B). A message of an untyped pattern
-  (`MessageFormat.format("{0} items cost {1} at {2}", ..)`) 165,030 -> 170,866 B: `Format`
-  above `MessageFormat`, its `toString` (JDK 23's) through `toPattern` in the string
-  dispatcher, a `FieldPosition`; a log record with parameters 356,714 -> 366,964. **Without the
+  is byte-identical (`Hello` 21,848 / 24,036 B, its `.class` too). A message of an untyped
+  pattern (`MessageFormat.format("{0} items cost {1} at {2}", ..)`) 165,030 -> 170,815 B:
+  `Format` above `MessageFormat`, its `toString` (JDK 23's) through `toPattern` in the string
+  dispatcher, a `FieldPosition`; a log record with parameters 356,714 -> 366,914. **Without the
   question below they were 291,156 and 489,500** (every NumberFormat and ChoiceFormat in every
-  message). A `DecimalFormat` writing is 182,567 B, reading too 247,233, as a BigDecimal
-  284,272; a message of `{0,number,#.##}` and a choice 287,445.
+  message). A `DecimalFormat` writing is 182,567 B, reading too 217,558, as a BigDecimal
+  284,266; a message of `{0,number,#.##}` and a choice 287,451. The locales' names of the two
+  `toString`s are `LocaleNames`, a class of no fields: in `DecimalFormat` they brought its
+  constants into every message.
 - **The questions** (`JavaIntrinsics`): `MessageFormat.typed()` is answered by whether a
   pattern of the program can name `number` or `choice`: a constant given to a member of
   `MESSAGE_PATTERNS` (MessageFormat's constructors, `applyPattern`, `format`; `Logger.log` and
@@ -3820,8 +3822,10 @@ prose.
   test's name) is refused as the other types are. `MessageFormat.decimals()` and `choices()`
   (MADE) keep `toPattern` and the choice's recursion out of a program making neither;
   `DecimalFormat.bigDecimals()` (REACHES `setParseBigDecimal`) keeps BigDecimal out of a
-  reading. **Trap: a question folds only as a bare `if` condition** -- `q() && x` lowers both
-  branches (the IR showed `(IF (IF NIL ..) ..)`), so each guard is an `if` of its own.
+  reading. **Trap: a question asked in a nested class names its class**
+  (`DecimalFormat.bigDecimals()` in `Read`): unqualified, the lowering looks for it under the
+  nested class and does not fold it -- the native answers NIL where it runs, but the branch
+  and all it reaches stay (the IR showed `(IF (IF NIL ..) ..)`).
 - **A JDK as the harness of the library**: the item compiled the library's `java.text` files
   as a patch of `java.base` (`javac --patch-module`), the natives stubbed, so that every probe
   ran against them in seconds; the four backends were checked after.

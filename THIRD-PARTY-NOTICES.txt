@@ -362,8 +362,8 @@ Files:
   src/main/resources/am/ik/rontolisp/eval/java.lisp
   src/main/resources/am/ik/rontolisp/eval/regex-unicode.lisp
   src/main/resources/am/ik/rontolisp/eval/unicode-normalization-tables.lisp
-  src/main/resources/am/ik/rontolisp/java/library/java/text/DecimalFormat.java
   src/main/resources/am/ik/rontolisp/java/library/java/text/DecimalFormatSymbols.java
+  src/main/resources/am/ik/rontolisp/java/library/java/text/LocaleNames.java
   src/main/resources/am/ik/rontolisp/java/library/java/text/NumberFormat.java
   src/main/resources/am/ik/rontolisp/java/library/java/time/format/Texts.java
   src/main/resources/am/ik/rontolisp/java/library/java/time/format/ZoneNames.java

@@ -193,11 +193,8 @@ public class DecimalFormatSymbols implements Cloneable, Serializable {
     }
 
     public String getCurrencySymbol() {
-        // the question alone is a condition the lowering folds
-        if (rontolisp.internal.Locales.foreign()) {
-            if (currencySymbol == null) {
-                throw currencyRefused();
-            }
+        if (rontolisp.internal.Locales.foreign() && currencySymbol == null) {
+            throw currencyRefused();
         }
         return currencySymbol;
     }
@@ -207,10 +204,8 @@ public class DecimalFormatSymbols implements Cloneable, Serializable {
     }
 
     public String getInternationalCurrencySymbol() {
-        if (rontolisp.internal.Locales.foreign()) {
-            if (intlCurrencySymbol == null) {
-                throw currencyRefused();
-            }
+        if (rontolisp.internal.Locales.foreign() && intlCurrencySymbol == null) {
+            throw currencyRefused();
         }
         return intlCurrencySymbol;
     }

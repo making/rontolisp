@@ -631,7 +631,7 @@ class JavaLoweringTest {
 				{ "\"{0}\"", "\"{1}{0,choice,0#a}\"", "" }, { "args[0]", "\"{0}\"", "" },
 				{ "\"{0}\"", "\"{0}\"", " new LogRecord(Level.INFO, \"x\").setParameters(args);" } }) {
 			assertThat(lower(messaged.formatted((Object[]) typed), "L20.java"))
-				.anyMatch(form -> form.startsWith("(DEFUN |java.text.MessageFormat.made(String,String)| ")
+				.anyMatch(form -> form.startsWith("(DEFUN |java.text.MessageFormat.subformat(String,String)| ")
 						&& form.contains("java.text.DecimalFormat.new(String,java.text.DecimalFormatSymbols)"));
 		}
 		String parsed = """

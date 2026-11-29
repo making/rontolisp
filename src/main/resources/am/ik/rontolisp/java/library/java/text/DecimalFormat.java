@@ -21,9 +21,6 @@
 // - Scientific notation keeps as many significant digits as the most integer digits and
 //   the most fraction digits add up to; where the most integer digits exceed the least
 //   and one, the exponent is a multiple of the most.
-// Third-party: the names of the locales toString writes are Unicode CLDR data
-// (Unicode-3.0), as a running JDK 25 answers them, Copyright (c) 1991-2026 Unicode, Inc.
-// Notice: THIRD-PARTY-NOTICES.txt, "Unicode".
 package java.text;
 
 import java.io.Serializable;
@@ -860,23 +857,8 @@ public class DecimalFormat extends NumberFormat {
 
     /** The class, the symbols' locale in English words and the pattern; a line break after it. */
     public String toString() {
-        return "DecimalFormat [locale: \"" + displayName(symbols.getLocale()) + "\", pattern: \"" + toPattern()
+        return "DecimalFormat [locale: \"" + LocaleNames.of(symbols.getLocale()) + "\", pattern: \"" + toPattern()
                 + "\"]\n";
-    }
-
-    static String displayName(Locale locale) {
-        String language = locale.getLanguage();
-        String country = locale.getCountry();
-        String name = language.equals("en") ? "English" : language;
-        String region = country.equals("US") ? "United States"
-                : country.equals("GB") ? "United Kingdom" : country.equals("CA") ? "Canada" : null;
-        if (rontolisp.internal.Locales.foreign()) {
-            if (region == null && !country.isEmpty() || !locale.getScript().isEmpty()
-                    || !locale.getVariant().isEmpty()) {
-                throw rontolisp.internal.Locales.refused("the name of a locale", locale);
-            }
-        }
-        return country.isEmpty() ? name : name.isEmpty() ? region : name + " (" + region + ")";
     }
 
     // ---- writing
@@ -1537,11 +1519,10 @@ public class DecimalFormat extends NumberFormat {
             String whole = digits.substring(lead);
             long power = exponent - fractions;
             boolean zero = whole.equals("0");
-            // the question alone is a condition the lowering folds
-            if (bigDecimals()) {
-                if (format.parseBigDecimal) {
-                    return big((minus && !zero ? "-" : "") + whole + "E" + power, multiplier, format.roundingMode);
-                }
+            // a question asked in a nested class names its class, or the lowering does
+            // not find it to fold
+            if (DecimalFormat.bigDecimals() && format.parseBigDecimal) {
+                return big((minus && !zero ? "-" : "") + whole + "E" + power, multiplier, format.roundingMode);
             }
             if (zero && minus && !integerOnly) {
                 double z = -0.0;
