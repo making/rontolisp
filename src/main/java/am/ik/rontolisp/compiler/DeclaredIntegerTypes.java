@@ -188,6 +188,21 @@ public final class DeclaredIntegerTypes {
 		return uses[0] > uses[1];
 	}
 
+	/**
+	 * Whether a variable has a raw use in {@code body} at all, as {@link #readMostlyRaw}
+	 * counts them: a variable with none is only ever boxed again where it is read.
+	 * @param name the variable
+	 * @param body the forms of its scope
+	 * @return whether it is read raw or assigned an integer operation's value
+	 */
+	public static boolean usedRaw(String name, List<LispVal> body) {
+		int[] uses = new int[2];
+		for (LispVal form : body) {
+			countUses(name, form, false, uses);
+		}
+		return uses[0] > 0;
+	}
+
 	/** Counts {@code name}'s raw uses into {@code uses[0]}, its boxed ones into [1]. */
 	private static void countUses(String name, LispVal form, boolean rawOperand, int[] uses) {
 		if (form instanceof LispSymbol sym) {

@@ -3237,11 +3237,14 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   the comparator is asked about and the order of a walk that removes are a JDK's answers
   (`PQOrder`, `PQWalk`, `PQSeeded`: every line a JDK's on the four backends); `removeIf` of
   nothing is a change; with no comparator even the first element added is cast to
-  `Comparable`, one of a collection not. Measured 2026-11-21 (`Bench2.java` of the k82
-  artefacts): 1,000,000 adds and polls of `Integer`s 1.41 to 1.47 s on wasm, 1.49 to 1.71 s on
-  the JVM, 0.32 s under a JDK -- 4.4 times a JDK's, the JVM backend's own ratio: nothing about
-  the heap is slower on wasm; a guest profile puts a third of the samples in a 64-bit
-  subtraction with an overflow test.
+  `Comparable`, one of a collection not. Measured 2026-11-29 (`Heap.java` of the k95
+  artefacts): 1,000,000 adds and polls of `Integer`s 1.62 -> 1.44 s on wasm since an element
+  of the heap's array is no unboxed local ([wasm-unboxed-locals.md](wasm-unboxed-locals.md),
+  "Eligibility"), 1.74 to 1.93 s on the JVM, 0.49 s under a JDK. The guest profile's third of
+  the samples was `_ub_read`, the boxed read of an unboxed local, charged with its caller's
+  time ([wasm-int-fusion.md](wasm-int-fusion.md), "Profiling trap"). What a level of
+  the heap still costs: the boxed `int` slots and parameters unboxed at each read, and four
+  calls a comparison (`order`, `Comparable%is`, the dispatcher, `%java-compare`).
 - **Measured and not made** (wasm bytes): `Set.of` and `Map.of` refusing a null asked for
   (some 300 B in a program asking), `Map.of`'s keys and values as `AbstractMap`'s views (500
   B), `Arrays.asList`'s iterator of its own for the JDK's words `remove` (0.9 to 1.4 KB).
@@ -5042,7 +5045,11 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
   count, and nothing a JDK keeps track of through the stages** (`Split.java`, 29 sources by
   19 stages): kept in one `int` of the pipeline, the marks cost 0.4 to 2.5 KB of wasm in
   every stream program, an `&=` of an `int` field being 221 B of a method every stage
-  changing the elements would call. Its estimate
+  changing the elements would call (where they go, 2026-11-29, `field/F1.java` of the k95
+  artefacts, 357 B over a constant store: the slot's unbox of both tiers and the box with its
+  range test, `_int_new`, the `_print_i64` a value no longer known brings; the setter's
+  `_ub_read` went with [wasm-unboxed-locals.md](wasm-unboxed-locals.md)'s "uses it raw" rule,
+  -29 B). Its estimate
   of an unknown count is `Long.MAX_VALUE` (a JDK's: its source's), and `sorted()` always
   takes every element (`deviations.md`). Lead (`.todo/k95`): the marks only in a program
   asking for one.

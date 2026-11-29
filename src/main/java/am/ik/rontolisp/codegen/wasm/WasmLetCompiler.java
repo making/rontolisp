@@ -223,7 +223,9 @@ final class WasmLetCompiler {
 				for (LispVal value : assignedValues.getOrDefault(name, List.of())) {
 					anyRaw = anyRaw || WasmIntFusionCompiler.isRawAssignShaped(value, ctx);
 				}
-				if (anyRaw) {
+				// a binding the body only reads boxed (the value a compound assignment
+				// hands its setter) would box its raw slot at every read
+				if (anyRaw && am.ik.rontolisp.compiler.DeclaredIntegerTypes.usedRaw(name, bodyExprs)) {
 					rawEligible.add(name);
 				}
 			}

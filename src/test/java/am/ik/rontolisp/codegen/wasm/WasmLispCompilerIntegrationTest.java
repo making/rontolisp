@@ -1839,6 +1839,26 @@ class WasmLispCompilerIntegrationTest {
 				(print (octet 254))
 				(print (octet 255))
 				""")).contains("unreachable");
+		// A local only reads of a declared general vector assign is no unboxed local:
+		// its raw store bailed at every element, the fallback computing the subscript
+		// through the generic helpers. 300 walks of 1,000 elements, the Java shape of
+		// x = a[i - 1] over an Object[]: 50.8 M fuel, 105.5 M as an unboxed local
+		// (2026-11-29, wasmtime 51; the start-up 17.0 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun runs (v n)
+				  (declare (type (or null (simple-array t (*))) v) (type (signed-byte 32) n))
+				  (let ((b 0) (i 1))
+				    (declare (type (signed-byte 32) b i))
+				    (while (< i n)
+				      (let ((x (aref v (%mask-signed-field 32 (- i 1)))))
+				        (if (eq x (aref v i)) (setq b (%mask-signed-field 32 (+ b 1)))))
+				      (setq i (%mask-signed-field 32 (+ i 1))))
+				    b))
+				(let ((v (make-array 1000 :initial-element nil)) (s 0))
+				  (dotimes (k 1000) (setf (aref v k) (if (evenp (floor k 4)) 'a k)))
+				  (dotimes (r 300) (setq s (+ s (runs v 1000))))
+				  (print s))
+				""", 75_000_000L)).isEqualTo("112500");
 	}
 
 	@Test

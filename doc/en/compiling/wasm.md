@@ -320,7 +320,8 @@ are on at `--optimize=off` and `--optimize=default` alike:
   generic helpers, as the fallback a float, a ratio or an overflow into bignum
   territory takes;
 - a `let` binding whose assignments are integer arithmetic gets an unboxed
-  `i64` slot beside its ordinary boxed one;
+  `i64` slot beside its ordinary boxed one, where its body computes with it or
+  assigns it such arithmetic;
 - a `car` or `cdr` — and the walk `apply` performs over its argument list for a
   function it resolves at run time — spells its nil-passing read inline, 17
   bytes a site, instead of calling one shared reader;

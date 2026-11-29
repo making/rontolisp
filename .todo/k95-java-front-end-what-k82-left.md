@@ -11,7 +11,9 @@ their own kind as it is, the two halves of a surrogate pair are the one characte
 spell wherever text is made on every backend (`.kb/characters-code-points.md`, "The two
 halves of a surrogate pair meeting"), and `chars()` answers the UTF-16 units. What follows
 is what j98, k03, k05, k12, k26, k47, k55, k60, k71 and k82 left, most valuable first. The
-classes j71 left are `.todo/k85` .. `k91`.
+classes j71 left are `.todo/k85` .. `k91`. 2026-11-29: the heap's small function of k82's
+profile found and its wasm part fixed (the heap bullet, rewritten); where an `int` field's
+bytes go measured; the rest as it was.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -48,13 +50,20 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **A `ConcurrentSkipListMap`'s iterator reads the key above the one it gave**, where a
   JDK's follows a removed node's link (`deviations.md`): the tree would keep a removed
   node's successor, and the skip list reaches the tree only through public members.
-- **A `compareTo` through `Comparable` costs what the heap costs** (k82 measured k60's
-  "2.5 us an operation on wasm" again: `Bench2.java` of the k82 artefacts, the queue alone
-  1.41 to 1.47 s on wasm, 1.49 to 1.71 s on the JVM, 0.32 s under a JDK -- 0.7 us an add and
-  a poll, the same on both backends). A guest profile (`wasmtime --profile=guest`) puts a
-  third of the samples in one small function, a 64-bit subtraction with an overflow test;
-  the module has no names, so what calls it is the first thing to find (a candidate:
-  `%java-compare`, whose `<` and `>` take any number, under every `Integer.compareTo`).
+- **A heap level and a comparison cost boxed `int`s and four calls** (the small function of
+  k82's guest profile was `_ub_read`: an element of an `Object[]` bound to a local was an
+  unboxed local whose store bailed at every element; fixed 2026-11-29, `.kb/wasm-unboxed-locals.md`,
+  "Eligibility"; `bench/` of the k95 artefacts). `Heap.java` is 1.44 s on wasm, 1.74 to 1.93 s
+  on the JVM, 0.49 s under a JDK; `Comparable.compareTo` over an `Object[]` 36 ns on wasm, 20
+  on the JVM, 9 under a JDK. What a level of `PriorityQueue.down` still pays on wasm (WAT of
+  the function): `k` and the `size` slot unboxed from an `eqref` at every read (a parameter is
+  unboxed once only when `readMostlyRaw`, and an aref's subscript counts as a boxed read --
+  `child` and `k` are read raw once and boxed three times); `_ub_read` called with a shadow the
+  site just set to the sentinel (a box by range inline would do); `order`, `Comparable%is`,
+  the dispatcher and `%java-compare` a comparison. The JVM backend's 3.7 times is its own
+  (`Cmp.java` there is 2.3 to 3.2 times a JDK's): not looked at. Leads, each measured by fuel:
+  an aref's subscript read raw (`tryCompileRawSubscript` is the stores' alone) and counted
+  raw; the sentinel case of `_ub_read`.
 
 ## The streams (each runs; `doc/*/java/deviations.md` states them)
 
@@ -102,8 +111,12 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   loop's own 16 ns over an `int[]` there. Leads: where the wasm time of a closure call goes;
   stages fused where the lowering sees the whole chain.
 - **An `int` field changed in place is 221 B of wasm** (k26: `origin.marks &= MASK` in a method
-  that also calls one other; a boolean stored instead 97 B, and 108 B more in `_dispatch_1`).
-  Where those bytes go was not looked at; it is what made the marks above too dear.
+  that also calls one other; a boolean stored instead 97 B, and 108 B more in `_dispatch_1`);
+  it is what made the marks above too dear. Where they go (`field/` of the k95 artefacts, 357 B
+  over a constant store): a slot is an `eqref`, so the read unboxes both tiers (an i31 or a
+  32-bit struct, with a trap) and the store boxes with a range test and `_int_new`; a program
+  printing the field takes `_print_i64` (158 B) for a value no longer known. Lead: a slot of a
+  declared `int` held unboxed in the instance -- a backend representation, every class.
 - **A second iterator class dispatches every walk** (k55): iterating a
   `ConcurrentLinkedQueue` is 63,954 -> 66,243 B of wasm since its iterator removes from the
   queue (`java.util.concurrent.Copied`), most of it the dispatchers of `hasNext` and `next`
@@ -122,7 +135,11 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **An iterator costs 16 -> 50 to 65 ns an element on wasm and 6 -> 16 ns on the JVM** against
   the counter over an adjustable vector it replaced; `add` 11 -> 46 ns on wasm. The same shapes
   written by hand in Lisp cost the same, so the cost is the backends' on structure slots and
-  the `int` mask, not the library's. Where the wasm time goes is not known.
+  the `int` mask, not the library's. Measured again 2026-11-29 (`bench/Walk.java` of the k95
+  artefacts): an `ArrayList`'s iterator 46 to 57 ns on wasm against 5 under a JDK, a for-each
+  over an `Integer[]` 13 (19 before the fix of the heap bullet) against 3. `next()` reads four
+  slots and writes two, each slot an `eqref` of the instance's slot array (the field bullet
+  above).
 - **A program adding to a list and reading it is 3.7 -> 25.6 KB of wasm**; one printing a list
   44 -> 57 KB, one over a `HashMap` 38 -> 58 KB. `%string`, `%equals` and `%hash` take any
   value, so they hold every arm (a double's text, the identity table) whatever the program

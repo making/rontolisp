@@ -1377,7 +1377,8 @@ final class WasmIntFusionCompiler {
 	 * does this assignment value LOOK like an integer-operation root (so a raw store has
 	 * a fast path worth having)? Precision does not matter for correctness --
 	 * {@link #compileRawStore} falls back to a boxed shadow store for anything that does
-	 * not actually classify.
+	 * not actually classify. A bare read of an array a declaration pins to elements no
+	 * declaration makes integers is not one: its raw read bails at every evaluation.
 	 */
 	static boolean isRawAssignShaped(LispVal form, WasmLispCompiler.Ctx ctx) {
 		LispVal expr = withoutThe(form);
@@ -1394,10 +1395,35 @@ final class WasmIntFusionCompiler {
 		return switch (head.name()) {
 			case LispNames.ADD, LispNames.SUB, LispNames.MUL, LispNames.MOD, LispNames.REM, LispNames.LOGAND,
 					LispNames.LOGIOR, LispNames.LOGXOR, LispNames.LOGNOT, LispNames.ASH, LispNames.ONE_PLUS,
-					LispNames.ONE_MINUS, LispNames.LDB, LispNames.AREF, LispNames.MASK_SIGNED_FIELD ->
+					LispNames.ONE_MINUS, LispNames.LDB, LispNames.MASK_SIGNED_FIELD ->
 				true;
+			case LispNames.AREF -> expr != form || !readsBoxedElements(cons, ctx);
 			default -> ctx.inlinableDefuns.containsKey(head.name());
 		};
+	}
+
+	/**
+	 * Whether a rank-1 {@code aref} reads an array a declaration pins to elements that
+	 * are no packed integers -- the general representation with no integer elements
+	 * declared, or floats. A local only such reads assign would hold its value in the
+	 * shadow at every point, the store's fast path bailing to a fallback that recomputes
+	 * the subscript generically, and every boxed read of the local a {@code _ub_read}
+	 * call: the heap of a Java {@code PriorityQueue}, whose elements are an
+	 * {@code Object[]}, read them so (.kb/wasm-unboxed-locals.md).
+	 */
+	private static boolean readsBoxedElements(LispCons aref, WasmLispCompiler.Ctx ctx) {
+		if (!aref.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = aref.toList();
+		if (parts.size() != 3) {
+			return false;
+		}
+		am.ik.rontolisp.compiler.DeclaredArrayTypes.Pin pin = WasmArrayCompiler.arrayPinOfExpr(parts.get(1), ctx);
+		if (pin == null || pin.kind().packedIntWidth() > 0) {
+			return false;
+		}
+		return pin.kind() != am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind.GENERAL || pin.elements() == null;
 	}
 
 	/**

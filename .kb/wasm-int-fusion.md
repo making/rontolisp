@@ -377,7 +377,10 @@ first multi-result function types.
 **Profiling trap**: wasmtime's guest profiler attributes samples inside a LARGE function to small
 CALLEE functions (a 60k-instruction fused body shows ~0 self, a tiny accessor an impossible
 30-60%): it samples at function entries and loop back edges, so the time before a call is the
-callee's. Wall-clock A/B against a standalone reproduction is the reliable oracle. **A sampler
+callee's. Its `<wasm function N>` counts the defined functions only: add the module's imports to
+read N against `-Drontolisp.wasm.debug-func-sizes` or `wasm-tools print` (2026-11-29). Wall-clock
+A/B against a standalone reproduction is the reliable oracle; fuel (`wasmtime run -W fuel=N`, the
+least N that completes) the deterministic one. **A sampler
 that does not**: a
 `ptrace` PC + frame-pointer sampler named through `wasmtime run --profile=perfmap`; per-instruction
 samples go beside binutils' `objdump -d` of the `.cwasm` (`wasmtime objdump` stops at a

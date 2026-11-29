@@ -45,6 +45,23 @@ shadow, INCLUDING nil". Sentinel: a private `TYPE_CELL` in an immutable module g
 - At least one assignment is integer-tree-SHAPED (`isRawAssignShaped`, through `the`) -- a
   heuristic; precision affects performance only, since `compileRawStore` boxes what does not
   classify.
+- **A bare read of an array a declaration pins to elements that are no packed integers is
+  not such a shape** (`readsBoxedElements`: the general representation with no integer
+  elements declared, or floats). Its raw read bails at every evaluation and the fallback
+  recomputes the subscript through the generic helpers, `(%mask-signed-field 32 (- i 1))`
+  making its two out-of-i31 constants each time. Measured 2026-11-29 (wasmtime 51): Java's
+  `x = a[i - 1]` over an `Integer[]` 104 -> 21 ns an element; a `PriorityQueue` of 1,000,000
+  `Integer`s 1.62 -> 1.44 s, 20,000 of them 154.3 -> 146.5 M fuel; modules only shrink
+  (`examples/java/shop` -1,163 B, `http/Client.java` as a component -4,822 B, the Lisp
+  benchmarks byte-identical).
+- **The body uses it raw at least once** (`DeclaredIntegerTypes.usedRaw`, `readMostlyRaw`'s
+  count): a binding read only boxed -- the value a Java compound assignment hands its setter,
+  `(let ((__setf_arg2 (logand ..))) (funcall #'(setf f) __setf_arg2 o))` -- boxed its slot
+  through `_ub_read` at every read. 2026-11-29: `examples/java/shop` 320,276 -> 319,385 B,
+  `sort.lisp` 21,834 -> 21,764, `string.lisp` 25,509 -> 25,389; the fuel of `sort`,
+  `string`, `sieve` and the heap above unchanged. The two rules on the ci-spec corpus:
+  15,345,958 -> 15,216,571 B (component 15,499,431 -> 15,369,925), its output on the four
+  wasm legs byte-identical.
 - Scoping mirrors `ctx.locals`. A name in `rawLocals` is never in `ctx.locals`
   (`WasmDefvarCompiler` checks both). **Every binder removes the names it binds from `rawLocals`
   and the other name-keyed facts** (`WasmShadowedNames`: an inline lambda, a `handler-case`
@@ -118,6 +135,7 @@ local, only where `buildLocalsAndPatch` finishes the body: not in an async resum
 
 `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` (its second
 program: exact locals, a bailing assignment through a bignum and a float, constants, array
-parameters; P1 and component, and with `eval` added, where `churn` is a leaf compiled twice); ci-spec
+parameters; P1 and component, and with `eval` added, where `churn` is a leaf compiled twice; the
+fuel budget of a declared general vector's walk, 75 M against 105.5 M as an unboxed local); ci-spec
 `flet-fusion-and-unboxed-locals`. The ci-spec corpus holds `eval`, so it reaches the exact flavour
 only in a leaf's first copy ([wasm-int-fusion.md](wasm-int-fusion.md), "A leaf compiled twice").
