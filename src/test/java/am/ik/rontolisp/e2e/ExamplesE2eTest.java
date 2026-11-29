@@ -143,6 +143,9 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * ({@code -o}, {@code --component}, ...) go ahead of it -- after a leading {@code test}
  * -- because {@code -M} and {@code -X} end rontolisp's options. {@code args} follow it
  * unseparated on the interpreter: they are the main function's.</li>
+ * <li>{@code compileFlags} -- options appended to every leg's own: the flags a program's
+ * build passes ({@code --host-sockets}, ...). {@code cli} is a command line that names
+ * its program, never these.</li>
  * <li>{@code javaSources} -- {@code .java} files (under {@code examples/}) compiled,
  * before the leg, into a class directory that is passed as {@code --java-classpath} and
  * put on a compiled program's {@code java -cp}: a Java library of the example's own.</li>
@@ -246,9 +249,10 @@ class ExamplesE2eTest {
 			@Nullable String stdin, @Nullable String stdinFile, @Nullable Expect expect,
 			@Nullable List<String> systemPath, @Nullable String workDir, @Nullable List<String> workFiles,
 			@Nullable Map<String, String> env, @Nullable Boolean simd, @Nullable Boolean parallel,
-			@Nullable List<String> library, @Nullable List<String> cli, @Nullable List<String> javaSources,
-			@Nullable List<String> javaSourcePath, @Nullable List<String> javaSourceDep, @Nullable Boolean javaInterop,
-			@Nullable List<String> wasmtime, @Nullable String note) {
+			@Nullable List<String> library, @Nullable List<String> cli, @Nullable List<String> compileFlags,
+			@Nullable List<String> javaSources, @Nullable List<String> javaSourcePath,
+			@Nullable List<String> javaSourceDep, @Nullable Boolean javaInterop, @Nullable List<String> wasmtime,
+			@Nullable String note) {
 
 		List<String> argsOrEmpty() {
 			return this.args == null ? List.of() : this.args;
@@ -262,7 +266,8 @@ class ExamplesE2eTest {
 		 * @param legFlags the leg's options ({@code -o}, {@code --component}, ...)
 		 * @return the arguments after the driver
 		 */
-		List<String> invocation(String source, List<String> legFlags) {
+		List<String> invocation(String source, List<String> leg) {
+			List<String> legFlags = this.compileFlags == null ? leg : concat(leg, this.compileFlags);
 			if (this.cli == null || this.cli.isEmpty()) {
 				return concat(List.of(source), legFlags);
 			}
@@ -275,7 +280,8 @@ class ExamplesE2eTest {
 		Example withJavaLibraries(List<String> sourcePath, List<String> sourceDep) {
 			return new Example(this.path, this.backends, this.os, this.args, this.stdin, this.stdinFile, this.expect,
 					this.systemPath, this.workDir, this.workFiles, this.env, this.simd, this.parallel, this.library,
-					this.cli, this.javaSources, sourcePath, sourceDep, this.javaInterop, this.wasmtime, this.note);
+					this.cli, this.compileFlags, this.javaSources, sourcePath, sourceDep, this.javaInterop,
+					this.wasmtime, this.note);
 		}
 
 		/** The container's name: the path, and the command line when it has one. */
@@ -458,6 +464,7 @@ class ExamplesE2eTest {
 				    backends: [interpreter]
 				    wasmtime: [-S, inherit-network=y]
 				    env: {GREETING: hi}
+				    compileFlags: [--host-sockets]
 				""", Manifest.class);
 		List<String> legFlags = List.of("-o", "Prog.class");
 
@@ -466,7 +473,7 @@ class ExamplesE2eTest {
 		assertThat(manifest.examples().get(1).invocation("/abs/p/deps.edn", legFlags)).containsExactly("test", "-o",
 				"Prog.class", "-A:x");
 		assertThat(manifest.examples().get(2).invocation("/abs/file.clj", legFlags)).containsExactly("/abs/file.clj",
-				"-o", "Prog.class");
+				"-o", "Prog.class", "--host-sockets");
 		assertThat(manifest.examples().get(0).displayName()).isEqualTo("p/deps.edn (-M:run a)");
 		// what wasmtime takes ahead of the module: the host's grants, then the env
 		assertThat(manifest.examples().get(2).wasmtimeFlags()).containsExactly("-S", "inherit-network=y", "--env",
@@ -821,7 +828,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "Prog.class"), concat(flags, example.parallelFlag())))),
 						null, Map.of());
-				assertCompiled(compile, example, "jvm (compile)");
+				assertCompiled(compile, example, "jvm (compile)", runDir.resolve("Prog.class"));
 				assertNoOsrHostileBackedges(runDir, example, "jvm (compile)");
 				List<String> java = example.simdOn() ? List.of("java", "--add-modules", "jdk.incubator.vector")
 						: List.of("java");
@@ -835,7 +842,7 @@ class ExamplesE2eTest {
 						concat(driver,
 								example.invocation(src, concat(List.of("-o", "prog.wasm", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "wasm (compile)");
+				assertCompiled(compile, example, "wasm (compile)", runDir.resolve("prog.wasm"));
 				Result run = exec(runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
 						concat(example.wasmtimeFlags(), List.of("prog.wasm"))), args), stdin, Map.of());
 				assertRan(run, example, "wasm (run)");
@@ -853,7 +860,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--component", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "wasm-component-run (compile)");
+				assertCompiled(compile, example, "wasm-component-run (compile)", runDir.resolve("prog.wasm"));
 				Result run = exec(runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
 						concat(example.wasmtimeFlags(), List.of("prog.wasm"))), args), stdin, Map.of());
 				assertRan(run, example, "wasm-component-run (run)");
@@ -862,7 +869,7 @@ class ExamplesE2eTest {
 				Result compile = exec(runDir,
 						concat(driver, example.invocation(src, concat(List.of("-o", "Prog.class"), flags))), null,
 						Map.of());
-				assertCompiled(compile, example, "jvm-compile");
+				assertCompiled(compile, example, "jvm-compile", runDir.resolve("Prog.class"));
 				assertNoOsrHostileBackedges(runDir, example, "jvm-compile");
 			}
 			case WAR_COMPILE -> {
@@ -872,7 +879,7 @@ class ExamplesE2eTest {
 				Result compile = exec(runDir,
 						concat(driver, example.invocation(src, concat(List.of("-o", "app.war"), flags))), null,
 						Map.of());
-				assertCompiled(compile, example, "war-compile");
+				assertCompiled(compile, example, "war-compile", runDir.resolve("app.war"));
 			}
 			case WASM_COMPONENT -> {
 				Result compile = exec(runDir,
@@ -880,7 +887,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--component", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "wasm-component");
+				assertCompiled(compile, example, "wasm-component", runDir.resolve("prog.wasm"));
 			}
 			case WASM_REACTOR -> {
 				// The host CALLS the module (a Cloudflare Worker, a browser page,
@@ -891,7 +898,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-wasi", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "wasm-reactor");
+				assertCompiled(compile, example, "wasm-reactor", runDir.resolve("prog.wasm"));
 			}
 			case NO_GC -> {
 				Result compile = exec(runDir,
@@ -899,7 +906,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-gc", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "no-gc");
+				assertCompiled(compile, example, "no-gc", runDir.resolve("prog.wasm"));
 			}
 			case NO_GC_SIMD -> {
 				Result compile = exec(runDir,
@@ -907,7 +914,7 @@ class ExamplesE2eTest {
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-gc", "--simd", "--optimize"), flags))),
 						null, Map.of());
-				assertCompiled(compile, example, "no-gc-simd");
+				assertCompiled(compile, example, "no-gc-simd", runDir.resolve("prog.wasm"));
 			}
 		}
 	}
@@ -1021,10 +1028,12 @@ class ExamplesE2eTest {
 		return classes;
 	}
 
-	private static void assertCompiled(Result result, Example example, String label) {
+	private static void assertCompiled(Result result, Example example, String label, Path output) {
 		assertThat(result.exit())
 			.as("%s: %s failed to compile (exit %d)%n%s", example.path(), label, result.exit(), result.diagnostics())
 			.isZero();
+		// A command line that names no program reads standard input and exits 0 too.
+		assertThat(output).as("%s: %s wrote no %s", example.path(), label, output.getFileName()).exists();
 	}
 
 	private static void assertRan(Result result, Example example, String label) throws IOException {

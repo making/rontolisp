@@ -104,6 +104,8 @@ A `deps.edn` project's entry names a file in the project and a `cli` (`[-M:alias
 every leg runs in a copy of that directory with its options ahead of the command line (after a
 leading `test`); `javaSources` compiles an example's own Java library onto `--java-classpath`
 (`ExamplesE2eTest#theLegsOptionsGoAheadOfACommandLineAndAfterAFile`). Both since 2026-10-12.
+`cli` always names a program: build flags go in `compileFlags` (appended to every leg's own), since a
+command line naming none reads stdin and exits 0. A compile leg asserts its output file exists.
 `javaInterop: true` marks a program calling Java as it runs: under the native binary (CI's
 driver) its `interpreter` leg is skipped, since the binary interprets no `java:`; the exec jar
 runs it (`ExamplesE2eTest#javaInteropGatesTheInterpreterLegOfTheNativeBinaryOnly`). Added

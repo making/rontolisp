@@ -1623,7 +1623,7 @@ examples:
       runs under `rontolisp test`.
   - path: cloudflare-workers/hello-jdbc/Visits.java
     backends: [wasm-reactor]
-    cli: [--host-sockets, --host-random, --host-output]
+    compileFlags: [--host-sockets, --host-random, --host-output]
     javaSourcePath: [jdbc-postgresql/src/main/java, jdbc-postgresql/src/main/resources,
       rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
     note: >-
