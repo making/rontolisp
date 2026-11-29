@@ -682,7 +682,7 @@ public final class WitImportDirective {
 			else if (noGcComponent) {
 				// canon resource.drop of the resource the instance type declares, the
 				// import a wit-export releases a borrowed handle by too
-				bindings.add(noGcDropForm(name, ifaceId, resource.name()));
+				bindings.add(WasmImportDirective.resourceDropForm(name, ifaceId, resource.name()));
 			}
 			else if (wasm) {
 				// Preview 1: a handle is an opaque integer the host handed over -- there
@@ -1353,31 +1353,6 @@ public final class WitImportDirective {
 		}
 		return new WasmImportDirective.Handle(def.name(), borrowed);
 	}
-
-	// (rontolisp:wasm-import 'name :from "iface" :as "[resource-drop]r" :params '(:U32)
-	// :param-names '("self") :returns :void)
-	private static LispVal noGcDropForm(String name, String ifaceId, String resource) {
-		return wasmImportForm(name, ifaceId, RESOURCE_DROP_FIELD + resource, List.of(new Param("self", ":U32")),
-				":VOID", null, true, List.of(), null);
-	}
-
-	/**
-	 * The drop of a resource of an imported interface on the scalar backend's component,
-	 * as a wasm-import: {@code (rontolisp:wasm-import 'name :from "iface" :as
-	 * "[resource-drop]r" :params '(:U32) :param-names '("self") :returns :void)} -- the
-	 * form a {@code <resource>-drop} binding lowers to, so the drop a
-	 * {@code rontolisp:wit-export} releases a borrowed handle by is the same import.
-	 * @param name the Lisp name
-	 * @param ifaceId the interface's canonical id
-	 * @param resource the resource's name
-	 * @return the form
-	 */
-	static LispVal noGcDrop(String name, String ifaceId, String resource) {
-		return noGcDropForm(name, ifaceId, resource);
-	}
-
-	/** The field of a drop, before the resource's name. */
-	private static final String RESOURCE_DROP_FIELD = "[resource-drop]";
 
 	private static void requireScalarWitType(WitType type, String what, WitResolver.Func func, String witPath,
 			WitLocations locations, WitResolver resolver, WitItem.InterfaceDef iface, String member) {
