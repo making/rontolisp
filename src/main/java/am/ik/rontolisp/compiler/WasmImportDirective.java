@@ -362,4 +362,37 @@ public record WasmImportDirective(String name, String module, String field, List
 				+ form.print() + ", got: " + value.print());
 	}
 
+	/**
+	 * The drop of a resource of an imported interface on the scalar backend's component:
+	 * {@code (rontolisp:wasm-import 'name :from "iface" :as "[resource-drop]r" :params
+	 * '(:U32) :param-names '("self") :returns :void)}. One builder for the binding's
+	 * {@code <resource>-drop} and the drop a {@code rontolisp:wit-export} releases a
+	 * borrowed handle by, so the two are the same import.
+	 * @param name the Lisp name
+	 * @param module the interface's canonical id
+	 * @param resource the resource's name
+	 * @return the form
+	 */
+	public static LispVal resourceDropForm(String name, String module, String resource) {
+		List<LispVal> out = List.of(
+				new LispSymbol(PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.WASM_IMPORT)),
+				quoted(new LispSymbol(name)), new LispSymbol(":FROM"), new LispString(module), new LispSymbol(":AS"),
+				new LispString("[resource-drop]" + resource), new LispSymbol(":PARAMS"),
+				quoted(listOf(List.of(new LispSymbol(":U32")))), new LispSymbol(":PARAM-NAMES"),
+				quoted(listOf(List.of(new LispString("self")))), new LispSymbol(":RETURNS"), new LispSymbol(":VOID"));
+		return listOf(out);
+	}
+
+	private static LispVal quoted(LispVal value) {
+		return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
+	}
+
+	private static LispVal listOf(List<LispVal> elements) {
+		LispVal result = LispNil.INSTANCE;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			result = new LispCons(elements.get(i), result);
+		}
+		return result;
+	}
+
 }
