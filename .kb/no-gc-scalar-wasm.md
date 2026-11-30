@@ -321,7 +321,9 @@ it, which traps.
 - `NoGcStructures`: the functions a top-level `defstruct` defines, by
   `LispMacroExpander.defstructDefinedNames` (every spelling). A constructor runs its operands and
   answers `Ty.OPAQUE` 1; a slot write (`(setf (acc o) v)`, `(funcall #'(setf acc) v o)`) runs
-  them and answers the value; an accessor read, the predicate, the copier are refused. `OPAQUE`
+  them and answers the value; an accessor read, the predicate, the copier are refused. A
+  bundled library's `(%struct-definition (defstruct ...))` marker is recorded alike (java.lisp's
+  carrier and monitor ride every Java program as one). `OPAQUE`
   is an i64 (1 or the nil 0): held, passed, returned, tested for nil; joined with a number or a
   reference kind, compared, printed: refused. A function object `#'f` is one too, reaching
   nothing; a `funcall` of one is refused.

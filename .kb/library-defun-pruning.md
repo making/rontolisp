@@ -75,7 +75,10 @@ third-party `Candidates` keyed-unit rule.
   compilation's own registries, DISCARDING the regenerated forms; `refreshStructPredicates`
   rebuilds a kept predicate once the registry is known. The marker SURVIVES `PackageResolver`
   (explicit branch) and the reference scan SKIPS it -- its payload spells option names and slot
-  initforms that would anchor the very defuns the expansion made prunable.
+  initforms that would anchor the very defuns the expansion made prunable. It stays even when
+  nothing of the struct is kept, so every compiler takes it: `--no-gc`'s `NoGcTopLevel` records
+  it as a `defstruct` and emits nothing (a Java program there: `JavaWitImportTest`'s `--no-gc`
+  legs).
 - A generated `%setf-` writer is keyed under its ACCESSOR too (the writer call is synthesized
   after this pass). **A `(:print-object ...)` struct's generated method is keyed under the
   struct's CONSTRUCTORS** (`BundledStructs.printerKeysAt`) -- the one generated form with no

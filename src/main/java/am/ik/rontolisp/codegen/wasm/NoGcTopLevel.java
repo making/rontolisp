@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.GlobalVarCollector;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SpecialVarCollector;
 
 /**
@@ -124,6 +125,13 @@ final class NoGcTopLevel {
 		}
 		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList())) {
 			run(form);
+			return;
+		}
+		if (LispMacroExpander.structDefinitionPayload(form) instanceof LispCons defstruct) {
+			// A bundled library's defstruct the pruner expanded ahead of itself: the
+			// functions it kept ride the program, this marker only registers the
+			// structure (a program reaching none of them keeps the marker alone).
+			this.structures.define(defstruct);
 			return;
 		}
 		List<LispVal> parts = cons.toList();
