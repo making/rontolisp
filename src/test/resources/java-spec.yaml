@@ -23336,6 +23336,9 @@ standalone:
                   Thread.sleep(1);
               }
               handed.put("b");
+              while (!handed.isEmpty() || taker.getState() != Thread.State.WAITING) {
+                  Thread.sleep(1);
+              }
               handed.offer("a", 1, TimeUnit.SECONDS);
               taker.join();
               System.out.println(took + " " + handed.poll(5, TimeUnit.MILLISECONDS) + " " + handed.isEmpty());
@@ -23725,7 +23728,7 @@ standalone:
       java.lang.NullPointerException
       java.lang.IllegalArgumentException
       no Comparable
-      [a b] null true
+      [b a] null true
       [b, c, a] b null [b] 3
       java.util.NoSuchElementException
       b 2 [b, a] [b, b, a, c] [c] 2147483647
