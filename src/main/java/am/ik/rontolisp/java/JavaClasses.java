@@ -258,6 +258,12 @@ final class JavaClasses {
 	final Set<JavaClass> lambdaTargets = new java.util.LinkedHashSet<>();
 
 	/**
+	 * The interfaces a lambda or a method reference written outside the library is made
+	 * for.
+	 */
+	final Set<JavaClass> programLambdas = new java.util.LinkedHashSet<>();
+
+	/**
 	 * The interfaces whose lambdas are structures holding the function, because the
 	 * program can tell which interface a lambda was made for.
 	 */

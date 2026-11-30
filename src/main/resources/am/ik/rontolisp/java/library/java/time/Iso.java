@@ -44,6 +44,34 @@ final class Iso {
      */
     static native boolean ownCalendars();
 
+    /**
+     * Whether the program makes a field that is no ChronoField -- of IsoFields, JulianFields,
+     * WeekFields or its own --: answered by the compiler, so a program making none has
+     * nothing of the class a field's answer is checked to be.
+     */
+    static native boolean fields();
+
+    /**
+     * Whether the program makes an adjuster of its own, a lambda among them: answered by
+     * the compiler, so a program making none, the library's adjusters answering the class
+     * asked, has nothing of the class an adjuster's answer is checked to be.
+     */
+    static native boolean adjusters();
+
+    /**
+     * The refusal of an answer of a field of another class than the one asked, worded as a
+     * JDK 25 words a cast: both classes in java.base, or the answer's in the unnamed module
+     * of the application's loader.
+     */
+    static ClassCastException refused(Object answer, String target) {
+        String name = answer.getClass().getName();
+        boolean library = name.length() > 5 && name.substring(0, 5).equals("java.");
+        return new ClassCastException("class " + name + " cannot be cast to class " + target + " ("
+                + (library ? name + " and " + target + " are in module java.base"
+                        : name + " is in unnamed module of loader 'app'; " + target + " is in module java.base")
+                + " of loader 'bootstrap')");
+    }
+
     static boolean leap(long year) {
         return (year & 3) == 0 && (year % 100 != 0 || year % 400 == 0);
     }

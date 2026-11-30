@@ -5289,6 +5289,25 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean makesOwn(String supertype) {
+		if (this.classes.session) {
+			return true;
+		}
+		JavaClass above = this.classes.library(supertype);
+		for (JavaClass candidate : this.classes.all()) {
+			if (!isLibrary(candidate) && isMade(candidate) && candidate.isSubclassOf(above)) {
+				return true;
+			}
+		}
+		for (JavaClass target : this.classes.programLambdas) {
+			if (target.isSubclassOf(above)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
 	public boolean reaches(String member) {
 		return this.classes.session || this.classes.reachedMembers.contains(member);
 	}
@@ -7674,6 +7693,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private JavaClass lambdaTarget(Descriptor function, Expression written) {
 		JavaClass target = this.madeFor.getOrDefault(written, function.target().declaration());
 		if (this.classes.lambdaTargets.add(target)) {
+			this.classes.changed();
+		}
+		if (!this.unit.source().library() && this.classes.programLambdas.add(target)) {
 			this.classes.changed();
 		}
 		if (this.session != null) {

@@ -29692,6 +29692,27 @@ standalone:
                       return e.getMessage().substring(0, e.getMessage().indexOf(" ("));
                   }
               });
+              // an ISO class takes the class a field or an adjuster answers, the week-based year's a date
+              TemporalAdjuster date = t -> LocalDate.of(2020, 1, 1);
+              LocalDateTime iso = LocalDateTime.of(2026, 3, 7, 12, 0);
+              Object[] isos = {iso, iso.atZone(ZoneOffset.UTC), iso.atOffset(ZoneOffset.UTC), iso.toLocalTime(), Year.of(2026), YearMonth.of(2026, 3),
+                  Instant.EPOCH, iso.toLocalTime().atOffset(ZoneOffset.UTC), iso.toLocalDate()};
+              for (Object value : isos) {
+                  for (int kind = 0; kind < 2; kind++) {
+                      int how = kind;
+                      if (how == 1 && !((TemporalAccessor) value).isSupported(ChronoField.DAY_OF_WEEK)) {
+                          continue;
+                      }
+                      attempt((how == 0 ? "an adjuster's" : "a week-based year's") + " date to " + value.getClass().getSimpleName(), () -> {
+                          try {
+                              return how == 0 ? ((Temporal) value).with(date) : ((Temporal) value).with(WeekFields.ISO.weekBasedYear(), 2028);
+                          }
+                          catch (ClassCastException e) {
+                              return e.getMessage().substring(0, e.getMessage().indexOf(" ("));
+                          }
+                      });
+                  }
+              }
               DateTimeFormatter julian = new DateTimeFormatterBuilder().appendValue(JulianFields.JULIAN_DAY).toFormatter().withChronology(shifted);
               attempt("a Julian day", () -> julian.parse("2461107") + " " + julian.format(shifted.date(2126, 3, 7)) + " "
                   + shifted.date(2126, 3, 7).with(JulianFields.MODIFIED_JULIAN_DAY, 0));
@@ -29824,6 +29845,19 @@ standalone:
       LENIENT 2105/0/1: {},Shifted resolved to Shifted 2104-12-19
       a year's week: {},Shifted resolved to Shifted 2099-12-26 2100/1/7
       a date-time's week-based year: class Decimals$ShiftedDate cannot be cast to class java.time.chrono.ChronoLocalDateTimeImpl
+      an adjuster's date to LocalDateTime: class java.time.LocalDate cannot be cast to class java.time.LocalDateTime
+      a week-based year's date to LocalDateTime: class java.time.LocalDate cannot be cast to class java.time.LocalDateTime
+      an adjuster's date to ZonedDateTime: class java.time.LocalDate cannot be cast to class java.time.ZonedDateTime
+      a week-based year's date to ZonedDateTime: class java.time.LocalDate cannot be cast to class java.time.ZonedDateTime
+      an adjuster's date to OffsetDateTime: class java.time.LocalDate cannot be cast to class java.time.OffsetDateTime
+      a week-based year's date to OffsetDateTime: class java.time.LocalDate cannot be cast to class java.time.OffsetDateTime
+      an adjuster's date to LocalTime: class java.time.LocalDate cannot be cast to class java.time.LocalTime
+      an adjuster's date to Year: class java.time.LocalDate cannot be cast to class java.time.Year
+      an adjuster's date to YearMonth: class java.time.LocalDate cannot be cast to class java.time.YearMonth
+      an adjuster's date to Instant: class java.time.LocalDate cannot be cast to class java.time.Instant
+      an adjuster's date to OffsetTime: class java.time.LocalDate cannot be cast to class java.time.OffsetTime
+      an adjuster's date to LocalDate: 2020-01-01
+      a week-based year's date to LocalDate: 2028-03-11
       a Julian day: {},Shifted resolved to Shifted 2126-3-7 2461107 Shifted 1958-11-17
       ISO ISO Shifted Shifted Thin Thin ISO ISO {},ISO {},ISO ISO Thin
       no calendar: java.time.DateTimeException: Unable to extract Chronology from temporal 12:00

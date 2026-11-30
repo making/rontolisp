@@ -230,7 +230,17 @@ public final class LocalDateTime
         if (adjuster instanceof LocalTime newTime) {
             return with(date, newTime);
         }
-        return adjuster instanceof LocalDateTime dateTime ? dateTime : (LocalDateTime) adjuster.adjustInto(this);
+        if (adjuster instanceof LocalDateTime dateTime) {
+            return dateTime;
+        }
+        if (!Iso.adjusters()) {
+            return (LocalDateTime) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof LocalDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalDateTime");
     }
 
     public LocalDateTime with(TemporalField field, long newValue) {
@@ -238,7 +248,14 @@ public final class LocalDateTime
             return field.isTimeBased() ? with(date, time.with(field, newValue))
                     : with(date.with(field, newValue), time);
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof LocalDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalDateTime");
     }
 
     public LocalDateTime withYear(int year) {

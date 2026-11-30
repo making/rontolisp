@@ -4354,9 +4354,19 @@ calendar (`Parsed.calendarsRead()`, `Step.CalendarName`).** Provenance:
   that week is checked against **ISO's** year's weeks (`2120/53/7` in `Shifted` refused, though
   its 2120 has 53). Leniently the week is added in weeks. A year's or a month's week checks the
   month against ISO's twelve. `with` of a week-based year answers the calendar's date whatever
-  the value (a date-time refuses it: `ClassCastException`, as ISO's `LocalDateTime` does in a
-  JDK -- the library's ISO `with` checks no class a field answers: `.todo/n35`). Strictly the date's year is
+  the value, and so does ISO's (a date-time refuses it: `ClassCastException`). Strictly the date's year is
   read checked (`-1000000000` refused).
+- **A field's or an adjuster's answer is checked to be the class asked** in each of the nine ISO
+  classes' `with` (`Iso.refused`, a JDK 25's words with the modules; the cast of a lowered program
+  has none). Gated by the compiler, so a program with nothing to refuse pays nothing:
+  `Iso.fields()` (`OTHERS`: a `TemporalField` that is no `ChronoField`, `WeekFields` and
+  `IsoFields` among them), `Iso.adjusters()` (`makesOwn`: a class, lambda or method reference
+  of the program's own under `TemporalAdjuster`; the library's `TemporalAdjusters` answer the
+  class asked). Measured (wasm P1, 2026-11-30): a program using `with` of `ChronoField`s and
+  `TemporalAdjusters` only, byte-identical to before (194,611 B; component 196,926); one making
+  a field of its own +1,004 B (234,618 -> 235,622), one using `WeekFields.weekBasedYear` +1,141
+  B (229,885 -> 231,026). Pins: java-spec `weeksOwn`'s "an adjuster's date to ..." and "a
+  week-based year's date to ...".
 - **A calendar's id and name**: every name is the id (`ISO` in each of a JDK's 1,158 locales, a
   program's own its id whatever `getDisplayName` it declares); no calendar refused as `Unable
   to extract Chronology from temporal 12:00`, an override written for any value. Read, `ISO` is

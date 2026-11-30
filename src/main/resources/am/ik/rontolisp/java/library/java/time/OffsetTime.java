@@ -175,7 +175,17 @@ public final class OffsetTime implements Temporal, TemporalAdjuster, Comparable<
         if (adjuster instanceof ZoneOffset newOffset) {
             return with(time, newOffset);
         }
-        return adjuster instanceof OffsetTime other ? other : (OffsetTime) adjuster.adjustInto(this);
+        if (adjuster instanceof OffsetTime other) {
+            return other;
+        }
+        if (!Iso.adjusters()) {
+            return (OffsetTime) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof OffsetTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.OffsetTime");
     }
 
     public OffsetTime with(TemporalField field, long newValue) {
@@ -185,7 +195,14 @@ public final class OffsetTime implements Temporal, TemporalAdjuster, Comparable<
             }
             return with(time.with(field, newValue), offset);
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof OffsetTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.OffsetTime");
     }
 
     public OffsetTime withHour(int hour) {

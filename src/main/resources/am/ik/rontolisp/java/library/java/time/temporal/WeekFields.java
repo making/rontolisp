@@ -364,8 +364,8 @@ public final class WeekFields implements Serializable {
         /**
          * A day of the week moved by days, a week by weeks; a week-based year keeps the
          * week (the year's last where it has fewer) and the day of the week. In a calendar
-         * of the program's own that is the calendar's date whatever the value was (a JDK's
-         * answer: a date-time refuses it).
+         * of the program's own, and in ISO's, that is the date whatever the value was (a
+         * JDK 25's answer, measured: a date-time refuses it).
          */
         @SuppressWarnings("unchecked")
         public <R extends Temporal> R adjustInto(R temporal, long newValue) {
@@ -381,7 +381,7 @@ public final class WeekFields implements Serializable {
                 }
                 long[] now = weeks.weekBased(temporal.getLong(ChronoField.YEAR), temporal.get(ChronoField.DAY_OF_YEAR), day);
                 long week = Math.min(now[1], weeks.weeksOf(year));
-                return (R) temporal.with(LocalDate.ofEpochDay(weeks.weekDate(year, week, day)));
+                return (R) LocalDate.ofEpochDay(weeks.weekDate(year, week, day));
             }
             long current = getFrom(temporal);
             range().checkValidValue(newValue, this);

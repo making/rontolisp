@@ -208,7 +208,17 @@ public final class LocalTime implements Temporal, TemporalAdjuster, Comparable<L
     }
 
     public LocalTime with(TemporalAdjuster adjuster) {
-        return adjuster instanceof LocalTime time ? time : (LocalTime) adjuster.adjustInto(this);
+        if (adjuster instanceof LocalTime time) {
+            return time;
+        }
+        if (!Iso.adjusters()) {
+            return (LocalTime) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof LocalTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalTime");
     }
 
     public LocalTime with(TemporalField field, long newValue) {
@@ -249,7 +259,14 @@ public final class LocalTime implements Temporal, TemporalAdjuster, Comparable<L
                     throw new UnsupportedTemporalTypeException("Unsupported field: " + field);
             }
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof LocalTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalTime");
     }
 
     public LocalTime withHour(int hour) {

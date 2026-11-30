@@ -326,6 +326,13 @@ interface JavaEmitter {
 		boolean makesOther(String supertype, String except);
 
 		/**
+		 * Whether the program written outside the library makes an instance of a class
+		 * under the library's {@code supertype}, a lambda or a method reference of it
+		 * among them: a {@code TemporalAdjuster} of its own.
+		 */
+		boolean makesOwn(String supertype);
+
+		/**
 		 * Whether the program reaches a method of the library's Java source, by its class
 		 * and name ({@code java.time.format.DateTimeFormatter.withDecimalStyle}): one the
 		 * library watches ({@code JavaIntrinsics}), the first reach lowering the program

@@ -508,6 +508,11 @@ final class JavaIntrinsics {
 
 	private static final String FOREIGN = "java.time.Iso.foreign()";
 
+	/** Whether the program makes a {@code TemporalAdjuster} of its own. */
+	private static final String ADJUSTERS = "java.time.Iso.adjusters()";
+
+	private static final String ADJUSTER = "java.time.temporal.TemporalAdjuster";
+
 	private static final String WANTED = "java.time.format.DateTimeFormatter.wanted()";
 
 	/**
@@ -605,7 +610,8 @@ final class JavaIntrinsics {
 	private static final Map<String, List<String>> OTHERS = Map.of("java.time.format.Parsed.others()",
 			List.of("java.time.temporal.TemporalField", "java.time.temporal.ChronoField"),
 			"java.time.format.Texts.ownCalendars()", OWN_CALENDAR, "java.time.Iso.ownCalendars()", OWN_CALENDAR,
-			"java.time.temporal.IsoFields.ownCalendars()", OWN_CALENDAR);
+			"java.time.temporal.IsoFields.ownCalendars()", OWN_CALENDAR, "java.time.Iso.fields()",
+			List.of("java.time.temporal.TemporalField", "java.time.temporal.ChronoField"));
 
 	/**
 	 * The questions answered by whether the program reaches a method of the library: the
@@ -694,6 +700,7 @@ final class JavaIntrinsics {
 			case LOCALES_FOREIGN -> foreignLocales(lowering);
 			case TO_HOST -> lowering.hostLogs();
 			case MESSAGE_TYPED -> lowering.messageTyped();
+			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
 			default -> OTHERS.containsKey(member)
 					? Boolean.valueOf(lowering.makesOther(OTHERS.get(member).get(0), OTHERS.get(member).get(1)))
 					: CALENDARS.contains(member) ? Boolean.valueOf(lowering.asksCalendars())
@@ -3103,6 +3110,7 @@ final class JavaIntrinsics {
 		// program that can hold one; a formatter's ISO constants are made where read; a
 		// formatter reads a zone's name through ZoneId's own lookup, which notes none
 		natives.put(FOREIGN, (lowering, call) -> lowering.foreignTemporals() ? JavaForms.T : JavaForms.NIL);
+		natives.put(ADJUSTERS, (lowering, call) -> lowering.makesOwn(ADJUSTER) ? JavaForms.T : JavaForms.NIL);
 		natives.put(WANTED, (lowering, call) -> lowering.wantedField() ? JavaForms.T : JavaForms.NIL);
 		// the conversions of a format the run time leaves to the library: each branch of
 		// java.util.Conversions where a control of the program can name it, or the

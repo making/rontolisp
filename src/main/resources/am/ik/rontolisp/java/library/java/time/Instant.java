@@ -185,7 +185,14 @@ public final class Instant implements Temporal, TemporalAdjuster, Comparable<Ins
     }
 
     public Instant with(TemporalAdjuster adjuster) {
-        return (Instant) adjuster.adjustInto(this);
+        if (!Iso.adjusters()) {
+            return (Instant) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof Instant asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.Instant");
     }
 
     public Instant with(TemporalField field, long newValue) {
@@ -204,7 +211,14 @@ public final class Instant implements Temporal, TemporalAdjuster, Comparable<Ins
                     throw new UnsupportedTemporalTypeException("Unsupported field: " + field);
             }
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof Instant asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.Instant");
     }
 
     public Instant truncatedTo(TemporalUnit unit) {

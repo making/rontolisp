@@ -268,7 +268,17 @@ public final class LocalDate implements Temporal, TemporalAdjuster, ChronoLocalD
     }
 
     public LocalDate with(TemporalAdjuster adjuster) {
-        return adjuster instanceof LocalDate date ? date : (LocalDate) adjuster.adjustInto(this);
+        if (adjuster instanceof LocalDate date) {
+            return date;
+        }
+        if (!Iso.adjusters()) {
+            return (LocalDate) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof LocalDate asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalDate");
     }
 
     public LocalDate with(TemporalField field, long newValue) {
@@ -305,7 +315,14 @@ public final class LocalDate implements Temporal, TemporalAdjuster, ChronoLocalD
                     throw new UnsupportedTemporalTypeException("Unsupported field: " + field);
             }
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof LocalDate asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.LocalDate");
     }
 
     public LocalDate withYear(int year) {

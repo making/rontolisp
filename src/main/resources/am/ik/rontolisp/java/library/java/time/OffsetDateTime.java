@@ -257,7 +257,17 @@ public final class OffsetDateTime implements Temporal, TemporalAdjuster, Compara
         if (adjuster instanceof ZoneOffset newOffset) {
             return with(dateTime, newOffset);
         }
-        return adjuster instanceof OffsetDateTime other ? other : (OffsetDateTime) adjuster.adjustInto(this);
+        if (adjuster instanceof OffsetDateTime other) {
+            return other;
+        }
+        if (!Iso.adjusters()) {
+            return (OffsetDateTime) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof OffsetDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.OffsetDateTime");
     }
 
     public OffsetDateTime with(TemporalField field, long newValue) {
@@ -270,7 +280,14 @@ public final class OffsetDateTime implements Temporal, TemporalAdjuster, Compara
             }
             return with(dateTime.with(field, newValue), offset);
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof OffsetDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.OffsetDateTime");
     }
 
     public OffsetDateTime withYear(int year) {

@@ -154,7 +154,14 @@ public final class Year implements Temporal, TemporalAdjuster, Comparable<Year>,
     }
 
     public Year with(TemporalAdjuster adjuster) {
-        return (Year) adjuster.adjustInto(this);
+        if (!Iso.adjusters()) {
+            return (Year) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof Year asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.Year");
     }
 
     public Year with(TemporalField field, long newValue) {
@@ -171,7 +178,14 @@ public final class Year implements Temporal, TemporalAdjuster, Comparable<Year>,
                     throw new UnsupportedTemporalTypeException("Unsupported field: " + field);
             }
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof Year asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.Year");
     }
 
     public Year plus(TemporalAmount amountToAdd) {

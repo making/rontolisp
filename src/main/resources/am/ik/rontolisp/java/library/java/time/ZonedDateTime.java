@@ -430,7 +430,14 @@ public final class ZonedDateTime implements Temporal, ChronoZonedDateTime<LocalD
             // an offset the zone does not have there changes nothing
             return this;
         }
-        return (ZonedDateTime) adjuster.adjustInto(this);
+        if (!Iso.adjusters()) {
+            return (ZonedDateTime) adjuster.adjustInto(this);
+        }
+        Temporal answer = adjuster.adjustInto(this);
+        if (answer instanceof ZonedDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.ZonedDateTime");
     }
 
     public ZonedDateTime with(TemporalField field, long newValue) {
@@ -447,7 +454,14 @@ public final class ZonedDateTime implements Temporal, ChronoZonedDateTime<LocalD
             }
             return local(dateTime.with(field, newValue));
         }
-        return field.adjustInto(this, newValue);
+        if (!Iso.fields()) {
+            return field.adjustInto(this, newValue);
+        }
+        Temporal answer = field.adjustInto(this, newValue);
+        if (answer instanceof ZonedDateTime asked) {
+            return asked;
+        }
+        throw Iso.refused(answer, "java.time.ZonedDateTime");
     }
 
     public ZonedDateTime withYear(int year) {
