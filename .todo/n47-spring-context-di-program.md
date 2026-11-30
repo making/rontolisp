@@ -3,7 +3,7 @@
 Difficulty: High
 
 **Read `.kb/java-frontend-provenance.md` before writing anything.** Goal: an example,
-`examples/java/spring-di/`, a standalone Maven project as the other library examples are
+examples/java/spring-di/ (not yet there), a standalone Maven project as the other library examples are
 (`.kb/jvm-export.md`, "The Java examples that use a library are Maven projects": no parent,
 its versions as properties, the snapshot repository, `exec:exec` for the JDK, a `native`
 profile; README in the shape of `examples/java/yavi/README.md`, listed in
@@ -50,7 +50,12 @@ Measured (2026-12-01, 87c698a97; kit and numbers in the artefacts' README):
   class kotlin.reflect.KFunction` unless `describedAbsent` stops rethrowing under it; fix that
   first (outside the census the method's reflection throws where it runs, as designed).
 
-Plan: n46 first. Then, in the order the program meets them, the census and a run after each
+After n46 (2026-12-01, 96603ce28): the census is 185 refusals; n46's lines are gone. New ones
+are behind them: library members on the cglib path (`Integer.TYPE` ..), and `JarFile cannot be
+converted to JarFile` / an `Enumeration<..>` from the shells (StubGen's `JarFile` lacks
+`Runtime.Version`; a shell artefact, not a frontend error).
+
+Plan: n46 is done. Then, in the order the program meets them, the census and a run after each
 part: the census defect, the commons-logging stop, the hard errors of the plain run (the
 declarations naming `java.beans`; then what the subset lacks in the statements the program's
 path executes), `java.beans` property introspection as far as `BeanUtils` /
