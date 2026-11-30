@@ -1,0 +1,551 @@
+# 236 refusals
+/org/springframework/context/support/ContextTypeMatchClassLoader.java:46: ClassLoader.registerAsParallelCapable() is not supported by the experimental Java subset yet
+  in org.springframework.context.support.ContextTypeMatchClassLoader.<clinit>
+/org/springframework/core/DecoratingClassLoader.java:38: ClassLoader.registerAsParallelCapable() is not supported by the experimental Java subset yet
+  in org.springframework.core.DecoratingClassLoader.<clinit>
+/org/springframework/context/support/MessageSourceSupport.java:48: Locale.getAvailableLocales() is not supported by the experimental Java subset yet
+  in org.springframework.context.support.MessageSourceSupport.<clinit>
+/org/springframework/core/annotation/AttributeMethods.java:77: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AttributeMethods.<init>(Class,java.lang.reflect.Method[])
+/org/springframework/core/annotation/AttributeMethods.java:80: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AttributeMethods.<init>(Class,java.lang.reflect.Method[])
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:229: ModuleReference.descriptor() is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.<clinit>
+/org/springframework/util/CollectionUtils.java:127: new HashSet(int,float) is not supported by the experimental Java subset yet
+  in org.springframework.util.CollectionUtils.newHashSet(int)
+/org/springframework/core/OverridingClassLoader.java:47: ClassLoader.registerAsParallelCapable() is not supported by the experimental Java subset yet
+  in org.springframework.core.OverridingClassLoader.<clinit>
+/org/springframework/core/env/AbstractEnvironment.java:441: System.getProperties() is not supported by the experimental Java subset yet
+  in org.springframework.core.env.AbstractEnvironment.getSystemProperties()
+/org/springframework/core/OverridingClassLoader.java:91: cannot find symbol: method resolveClass(Class<capture#507 of ?>)
+  in org.springframework.core.OverridingClassLoader.loadClass(String,boolean)
+/org/springframework/core/KotlinReflectionParameterNameDiscoverer.java:47: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.KotlinReflectionParameterNameDiscoverer.getParameterNames(java.lang.reflect.Method)
+/org/springframework/core/KotlinReflectionParameterNameDiscoverer.java:48: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.KotlinReflectionParameterNameDiscoverer.getParameterNames(java.lang.reflect.Method)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:154: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:155: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:156: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:157: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:160: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:162: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:163: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java:164: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass(org.springframework.beans.factory.support.RootBeanDefinition)
+/org/springframework/beans/factory/support/MethodDescriptor.java:34: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.invokeCustomInitMethod(String,Object,org.springframework.beans.factory.support.RootBeanDefinition,String)
+/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java:1904: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.invokeCustomInitMethod(String,Object,org.springframework.beans.factory.support.RootBeanDefinition,String)
+/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java:1907: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.invokeCustomInitMethod(String,Object,org.springframework.beans.factory.support.RootBeanDefinition,String)
+/org/springframework/beans/factory/support/MethodDescriptor.java:34: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.DisposableBeanAdapter.determineDestroyMethod(String)
+/org/springframework/beans/factory/support/DisposableBeanAdapter.java:266: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.DisposableBeanAdapter.determineDestroyMethod(String)
+/org/springframework/beans/factory/support/DisposableBeanAdapter.java:268: a variable arity record component is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.DisposableBeanAdapter.determineDestroyMethod(String)
+/org/springframework/util/ClassUtils.java:1520: Module.isExported(String,Module) is not supported by the experimental Java subset yet
+  in org.springframework.util.ClassUtils.getPubliclyAccessibleMethodIfPossible(java.lang.reflect.Method,Class)
+/org/springframework/context/support/ContextTypeMatchClassLoader.java:136: cannot find symbol: method defineClass(String,byte[],int,int)
+  in org.springframework.context.support.ContextTypeMatchClassLoader.ContextOverridingClassLoader.loadClassForOverriding(String)
+/org/springframework/beans/factory/support/ConstructorResolver.java:1399: the class java.beans.ConstructorProperties is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.ConstructorResolver.ConstructorPropertiesChecker.evaluate(java.lang.reflect.Constructor,int)
+/org/springframework/beans/factory/support/ConstructorResolver.java:1401: the class java.beans.ConstructorProperties is not supported by the experimental Java subset yet
+  in org.springframework.beans.factory.support.ConstructorResolver.ConstructorPropertiesChecker.evaluate(java.lang.reflect.Constructor,int)
+/org/springframework/core/KotlinReflectionParameterNameDiscoverer.java:60: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.KotlinReflectionParameterNameDiscoverer.getParameterNames(java.lang.reflect.Constructor)
+/org/springframework/core/KotlinReflectionParameterNameDiscoverer.java:62: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.KotlinReflectionParameterNameDiscoverer.getParameterNames(java.lang.reflect.Constructor)
+/org/springframework/beans/factory/support/DefaultListableBeanFactory.java:2735: cannot find symbol: class Provider
+  in org.springframework.beans.factory.support.DefaultListableBeanFactory.Jsr330Factory.createDependencyProvider(org.springframework.beans.factory.config.DependencyDescriptor,String)
+/org/springframework/beans/factory/support/DisposableBeanAdapter.java:507: cannot find symbol: class Publisher
+  in org.springframework.beans.factory.support.DisposableBeanAdapter.ReactiveDestroyMethodHandler.await(java.lang.reflect.Method,Object)
+/org/springframework/beans/BeanUtils.java:877: cannot find symbol: class kotlin.jvm.JvmClassMappingKt
+  in org.springframework.beans.BeanUtils.KotlinDelegate.findPrimaryConstructor(Class)
+/org/springframework/beans/BeanUtils.java:878: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.beans.BeanUtils.KotlinDelegate.findPrimaryConstructor(Class)
+/org/springframework/beans/BeanUtils.java:888: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.beans.BeanUtils.KotlinDelegate.findPrimaryConstructor(Class)
+/org/springframework/beans/BeanUtils.java:909: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/beans/BeanUtils.java:915: cannot find symbol: class kotlin.reflect.jvm.KCallablesJvm
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/beans/BeanUtils.java:918: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/beans/BeanUtils.java:923: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/beans/BeanUtils.java:927: cannot find symbol: class kotlin.reflect.KParameter
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/beans/BeanUtils.java:931: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.beans.BeanUtils.KotlinDelegate.instantiateClass(java.lang.reflect.Constructor,Object[])
+/org/springframework/core/io/UrlResource.java:265: URLConnection.setRequestProperty(String,String) is not supported by the experimental Java subset yet
+  in org.springframework.core.io.UrlResource.customizeConnection(java.net.URLConnection)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.beans.TypeConverterDelegate.convertIfNecessary(String,Object,Object,Class,org.springframework.core.convert.TypeDescriptor)
+/org/springframework/core/ReactiveAdapterRegistry.java:269: cannot find symbol: class reactor.adapter.JdkFlowAdapter
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.<clinit>
+/org/springframework/core/ReactiveAdapterRegistry.java:372: cannot find symbol: class io.smallrye.mutiny.groups.UniConvert
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.<clinit>
+/org/springframework/core/convert/support/DefaultConversionService.java:191: cannot find symbol: class Regex
+  in org.springframework.core.convert.support.DefaultConversionService.addScalarConverters(org.springframework.core.convert.converter.ConverterRegistry)
+/org/springframework/core/CollectionFactory.java:203: incompatible types: EnumSet<? extends Enum> cannot be converted to Collection<E>
+  in org.springframework.core.CollectionFactory.createCollection(Class,Class,int)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:647: method growCollectionIfNecessary in class AbstractNestablePropertyAccessor cannot be applied to given types; required: Collection<Object>,int,String,PropertyHandler,int; found: List<capture#1125 of ?>,int,String,PropertyHandler,int
+  in org.springframework.beans.AbstractNestablePropertyAccessor.getPropertyValue(org.springframework.beans.PropertyPath.Segment)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:680: incompatible types: Iterator<?> cannot be converted to Iterator<Object>
+  in org.springframework.beans.AbstractNestablePropertyAccessor.getPropertyValue(org.springframework.beans.PropertyPath.Segment)
+/org/springframework/core/MethodParameter.java:986: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.MethodParameter.KotlinDelegate.getGenericReturnType(java.lang.reflect.Method)
+/org/springframework/core/MethodParameter.java:987: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.MethodParameter.KotlinDelegate.getGenericReturnType(java.lang.reflect.Method)
+/org/springframework/util/ClassUtils.java:934: Class.isMemberClass() is not supported by the experimental Java subset yet
+  in org.springframework.util.ClassUtils.isInnerClass(Class)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:333: no suitable method found for add(Object)
+  in org.springframework.beans.AbstractNestablePropertyAccessor.processKeyedProperty(org.springframework.beans.PropertyPath.Segment,org.springframework.beans.PropertyValue)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:340: method set in interface List<E> cannot be applied to given types; required: int,E; found: int,Object
+  in org.springframework.beans.AbstractNestablePropertyAccessor.processKeyedProperty(org.springframework.beans.PropertyPath.Segment,org.springframework.beans.PropertyValue)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:363: method put in interface Map<K,V> cannot be applied to given types; required: K,V; found: Object,Object
+  in org.springframework.beans.AbstractNestablePropertyAccessor.processKeyedProperty(org.springframework.beans.PropertyPath.Segment,org.springframework.beans.PropertyValue)
+/org/springframework/core/ReactiveAdapterRegistry.java:275: cannot find symbol: class Mono
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:280: cannot find symbol: class Flux
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:285: cannot find symbol: class Publisher
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:291: cannot find symbol: class reactor.core.publisher.Mono
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:296: cannot find symbol: class reactor.adapter.JdkFlowAdapter
+  in org.springframework.core.ReactiveAdapterRegistry.ReactorRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:315: cannot find symbol: class io.reactivex.rxjava3.core.Flowable
+  in org.springframework.core.ReactiveAdapterRegistry.RxJava3Registrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:322: cannot find symbol: class io.reactivex.rxjava3.core.Observable
+  in org.springframework.core.ReactiveAdapterRegistry.RxJava3Registrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:329: cannot find symbol: class io.reactivex.rxjava3.core.Single
+  in org.springframework.core.ReactiveAdapterRegistry.RxJava3Registrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:335: cannot find symbol: class io.reactivex.rxjava3.core.Maybe
+  in org.springframework.core.ReactiveAdapterRegistry.RxJava3Registrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:342: cannot find symbol: class io.reactivex.rxjava3.core.Completable
+  in org.springframework.core.ReactiveAdapterRegistry.RxJava3Registrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:355: cannot find symbol: class Deferred
+  in org.springframework.core.ReactiveAdapterRegistry.CoroutinesRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:361: cannot find symbol: class kotlinx.coroutines.flow.Flow
+  in org.springframework.core.ReactiveAdapterRegistry.CoroutinesRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:377: cannot find symbol: class io.smallrye.mutiny.Uni
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:380: cannot find symbol: class io.smallrye.mutiny.Multi
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:386: cannot find symbol: class io.smallrye.mutiny.groups.UniCreate
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:388: cannot find symbol: class io.smallrye.mutiny.groups.MultiCreate
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:390: cannot find symbol: class org.reactivestreams.FlowAdapters
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:395: cannot find symbol: class org.reactivestreams.FlowAdapters
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:402: cannot find symbol: class io.smallrye.mutiny.Uni
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:404: cannot find symbol: class io.smallrye.mutiny.Multi
+  in org.springframework.core.ReactiveAdapterRegistry.MutinyRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/ReactiveAdapterRegistry.java:432: cannot find symbol: class org.reactivestreams.FlowAdapters
+  in org.springframework.core.ReactiveAdapterRegistry.FlowAdaptersRegistrar.registerAdapters(org.springframework.core.ReactiveAdapterRegistry)
+/org/springframework/core/annotation/AnnotationsScanner.java:564: Class.getEnclosingClass() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationsScanner.isWithoutHierarchy(java.lang.reflect.AnnotatedElement,java.util.function.Predicate)
+/org/springframework/util/ConcurrentLruCache.java:88: new ConcurrentHashMap(int,float,int) is not supported by the experimental Java subset yet
+  in org.springframework.util.ConcurrentLruCache.<init>(int,java.util.function.Function,int)
+/org/springframework/core/MethodParameter.java:1005: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.MethodParameter.KotlinDelegate.getReturnType(java.lang.reflect.Method)
+/org/springframework/core/MethodParameter.java:1006: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.MethodParameter.KotlinDelegate.getReturnType(java.lang.reflect.Method)
+/org/springframework/core/CollectionFactory.java:127: incompatible types: EnumSet<?> cannot be converted to Collection<E>
+  in org.springframework.core.CollectionFactory.createApproximateCollection(Object,int)
+/org/springframework/core/CollectionFactory.java:132: incompatible types: cannot infer type arguments for TreeSet<>
+  in org.springframework.core.CollectionFactory.createApproximateCollection(Object,int)
+/org/springframework/core/CollectionFactory.java:258: incompatible types: cannot infer type arguments for TreeMap<>
+  in org.springframework.core.CollectionFactory.createApproximateMap(Object,int)
+/org/springframework/core/Nullness.java:247: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.Nullness.KotlinDelegate.forField(java.lang.reflect.Field)
+/org/springframework/core/Nullness.java:249: cannot find symbol: class kotlin.reflect.KProperty
+  in org.springframework.core.Nullness.KotlinDelegate.forField(java.lang.reflect.Field)
+/org/springframework/core/MethodParameter.java:947: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:948: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:956: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:957: cannot find symbol: class kotlin.reflect.KParameter
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:962: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:963: cannot find symbol: class kotlin.reflect.KParameter
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/core/MethodParameter.java:968: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.MethodParameter.KotlinDelegate.isOptional(org.springframework.core.MethodParameter)
+/org/springframework/beans/factory/support/DefaultListableBeanFactory.java:2692: incompatible types: bad return type in lambda expression
+  in org.springframework.beans.factory.support.DefaultListableBeanFactory.DependencyObjectProvider.resolveStream(boolean)
+/org/springframework/core/convert/support/ZonedDateTimeToCalendarConverter.java:42: GregorianCalendar.from(ZonedDateTime) is not supported by the experimental Java subset yet
+  in org.springframework.core.convert.support.ZonedDateTimeToCalendarConverter.convert(java.time.ZonedDateTime)
+/org/springframework/core/convert/support/StringToRegexConverter.java:38: cannot find symbol: class Regex
+  in org.springframework.core.convert.support.StringToRegexConverter.convert(String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:1137: the class java.lang.ModuleLayer is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.findAllModulePathResources(String)
+/org/springframework/core/io/AbstractFileResolvingResource.java:102: URLConnection.getContentLengthLong() is not supported by the experimental Java subset yet
+  in org.springframework.core.io.AbstractFileResolvingResource.exists()
+/org/springframework/beans/propertyeditors/URIEditor.java:145: new URI(String,String,String) is not supported by the experimental Java subset yet
+  in org.springframework.beans.propertyeditors.URIEditor.createURI(String)
+/org/springframework/core/Nullness.java:189: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.Nullness.KotlinDelegate.forMethodReturnType(java.lang.reflect.Method)
+/org/springframework/core/Nullness.java:194: cannot find symbol: class kotlin.jvm.JvmClassMappingKt
+  in org.springframework.core.Nullness.KotlinDelegate.forMethodReturnType(java.lang.reflect.Method)
+/org/springframework/core/Nullness.java:195: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.core.Nullness.KotlinDelegate.forMethodReturnType(java.lang.reflect.Method)
+/org/springframework/core/Nullness.java:203: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.Nullness.KotlinDelegate.forMethodReturnType(java.lang.reflect.Method)
+/org/springframework/core/Nullness.java:204: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.Nullness.KotlinDelegate.forMethodReturnType(java.lang.reflect.Method)
+/org/springframework/core/Nullness.java:215: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:216: cannot find symbol: class kotlin.reflect.KParameter
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:219: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:220: cannot find symbol: class kotlin.reflect.KParameter
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:227: cannot find symbol: class kotlin.jvm.JvmClassMappingKt
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:228: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:237: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/Nullness.java:243: incompatible types: bad return type in lambda expression
+  in org.springframework.core.Nullness.KotlinDelegate.forParameter(java.lang.reflect.Executable,int)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:932: the class java.lang.Runtime.Version is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.doFindPathMatchingJarResources(org.springframework.core.io.Resource,java.net.URL,String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:960: incompatible types: Enumeration<? extends ZipEntry> cannot be converted to Enumeration<JarEntry>
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.doFindPathMatchingJarResources(org.springframework.core.io.Resource,java.net.URL,String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:1036: FileSystems.newFileSystem(URI,Map<Object,Object>,ClassLoader) is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.doFindPathMatchingFileResources(org.springframework.core.io.Resource,String)
+/org/springframework/util/unit/DataSize.java:192: Long.parseLong(CharSequence,int,int,int) is not supported by the experimental Java subset yet
+  in org.springframework.util.unit.DataSize.parse(CharSequence,org.springframework.util.unit.DataUnit)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:990: incompatible types: bad return type in lambda expression
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.getJarFile(String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:994: incompatible types: bad return type in lambda expression
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.getJarFile(String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:998: incompatible types: bad return type in lambda expression
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.getJarFile(String)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:486: new URL(URL,String) is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.convertClassLoaderURL(java.net.URL)
+/org/springframework/util/ResourceUtils.java:442: new URL(URL,String) is not supported by the experimental Java subset yet
+  in org.springframework.util.ResourceUtils.toRelativeURL(java.net.URL,String)
+/org/springframework/core/annotation/AnnotationsScanner.java:215: Class.getEnclosingClass() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationsScanner.processClassHierarchy(Object,int[],Class,org.springframework.core.annotation.AnnotationsProcessor,boolean,java.util.function.Predicate)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:240: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.getDefaultValue(String,Class)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:390: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.getValue(int,Class)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:620: JarFile.getManifest() is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.getClassPathManifestEntriesFromJar(java.io.File)
+/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java:629: new URL(URL,String) is not supported by the experimental Java subset yet
+  in org.springframework.core.io.support.PathMatchingResourcePatternResolver.getClassPathManifestEntriesFromJar(java.io.File)
+/org/springframework/core/annotation/SynthesizedMergedAnnotationInvocationHandler.java:66: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.SynthesizedMergedAnnotationInvocationHandler.<init>(org.springframework.core.annotation.MergedAnnotation,Class)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:414: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.getValue(int,boolean)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:451: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.adapt(java.lang.reflect.Method,Object,Class)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:469: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.adapt(java.lang.reflect.Method,Object,Class)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:474: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.adapt(java.lang.reflect.Method,Object,Class)
+/org/springframework/core/annotation/AnnotationTypeMapping.java:295: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationTypeMapping.computeSynthesizableFlag(java.util.Set)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:502: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.adaptForAttribute(java.lang.reflect.Method,Object)
+/org/springframework/core/annotation/TypeMappedAnnotation.java:568: Class.isAnnotation() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.TypeMappedAnnotation.getAdaptType(java.lang.reflect.Method,Class)
+/org/springframework/util/PlaceholderParser.java:363: reference to PlaceholderResolutionException is ambiguous
+  in org.springframework.util.PlaceholderParser.PartResolutionContext.flagPlaceholderAsVisited(String)
+/org/springframework/core/annotation/AnnotationTypeMapping.java:494: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationTypeMapping.isEquivalentToDefaultValue(java.lang.reflect.Method,Object,org.springframework.core.annotation.ValueExtractor)
+/org/springframework/context/support/DefaultLifecycleProcessor.java:138: cannot find symbol: class org.crac.CheckpointException
+  in org.springframework.context.support.DefaultLifecycleProcessor.<init>()
+/org/springframework/core/OverridingClassLoader.java:91: cannot find symbol: method resolveClass(Class<capture#501 of ?>)
+  in org.springframework.core.OverridingClassLoader.loadClass(String,boolean)
+/org/springframework/beans/AbstractNestablePropertyAccessor.java:647: method growCollectionIfNecessary in class AbstractNestablePropertyAccessor cannot be applied to given types; required: Collection<Object>,int,String,PropertyHandler,int; found: List<capture#1115 of ?>,int,String,PropertyHandler,int
+  in org.springframework.beans.AbstractNestablePropertyAccessor.getPropertyValue(org.springframework.beans.PropertyPath.Segment)
+/org/springframework/context/support/DefaultLifecycleProcessor.java:298: cannot find symbol: class org.crac.CheckpointException
+  in org.springframework.context.support.DefaultLifecycleProcessor.onRefresh()
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.beans.propertyeditors.CustomNumberEditor.setValue(Object)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.beans.propertyeditors.CustomNumberEditor.setAsText(String)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.core.convert.support.NumberToNumberConverterFactory.NumberToNumber.convert(Number)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.core.convert.support.StringToNumberConverterFactory.StringToNumber.convert(String)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.core.convert.support.CharacterToNumberFactory.CharacterToNumber.convert(Character)
+/org/springframework/core/io/FileSystemResource.java:269: new URI(String,String,<null>) is not supported by the experimental Java subset yet
+  in org.springframework.core.io.FileSystemResource.getURI()
+/org/springframework/util/ClassUtils.java:947: Class.isSynthetic() is not supported by the experimental Java subset yet
+  in org.springframework.util.ClassUtils.isLambdaClass(Class)
+/org/springframework/core/annotation/AnnotationTypeMapping.java:342: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationTypeMapping.validateMirrorSet(org.springframework.core.annotation.AnnotationTypeMapping.MirrorSets.MirrorSet)
+/org/springframework/core/annotation/AnnotationTypeMapping.java:345: Method.getDefaultValue() is not supported by the experimental Java subset yet
+  in org.springframework.core.annotation.AnnotationTypeMapping.validateMirrorSet(org.springframework.core.annotation.AnnotationTypeMapping.MirrorSets.MirrorSet)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpDivide.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpGE.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpGT.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpLE.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpLT.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpMinus.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpModulus.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpMultiply.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpPlus.getValueInternal(org.springframework.expression.spel.ExpressionState)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.Operator.equalityCheck(org.springframework.expression.EvaluationContext,Object,Object)
+/org/springframework/util/NumberUtils.java:44: a hexadecimal floating-point literal is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.support.StandardTypeComparator.compare(Object,Object)
+/org/springframework/expression/spel/support/StandardTypeComparator.java:107: method compareTo in interface Comparable<T> cannot be applied to given types; required: T; found: Object
+  in org.springframework.expression.spel.support.StandardTypeComparator.compare(Object,Object)
+/org/springframework/aop/framework/AopProxyUtils.java:208: Class.isSealed() is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.AopProxyUtils.completeProxiedInterfaces(org.springframework.aop.framework.AdvisedSupport,boolean)
+/org/springframework/expression/spel/ast/MethodReference.java:483: the class java.lang.IllegalAccessError is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.MethodReference.MethodValueRef.setValue(Object)
+/org/springframework/core/io/support/SpringFactoriesLoader.java:436: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.core.io.support.SpringFactoriesLoader.KotlinDelegate.findPrimaryConstructor(Class)
+/org/springframework/core/io/support/SpringFactoriesLoader.java:438: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.io.support.SpringFactoriesLoader.KotlinDelegate.findPrimaryConstructor(Class)
+/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java:758: cannot find symbol: class kotlin.jvm.JvmClassMappingKt
+  in org.springframework.expression.spel.support.ReflectivePropertyAccessor.KotlinDelegate.isKotlinProperty(java.lang.reflect.Method,String)
+/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java:759: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.expression.spel.support.ReflectivePropertyAccessor.KotlinDelegate.isKotlinProperty(java.lang.reflect.Method,String)
+/org/springframework/expression/spel/ast/Indexer.java:907: method set in interface List<E> cannot be applied to given types; required: int,E; found: int,Object
+  in org.springframework.expression.spel.ast.Indexer.CollectionIndexingValueRef.setValue(Object)
+/org/springframework/aop/framework/CglibAopProxy.java:195: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:198: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:201: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:202: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:203: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:204: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:205: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:218: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/aop/framework/CglibAopProxy.java:219: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.buildProxy(ClassLoader,boolean)
+/org/springframework/core/io/support/SpringFactoriesLoader.java:451: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.core.io.support.SpringFactoriesLoader.KotlinDelegate.instantiate(java.lang.reflect.Constructor,Object[])
+/org/springframework/core/io/support/SpringFactoriesLoader.java:456: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.core.io.support.SpringFactoriesLoader.KotlinDelegate.instantiate(java.lang.reflect.Constructor,Object[])
+/org/springframework/aop/framework/CglibAopProxy.java:261: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.CglibAopProxy.createEnhancer()
+/org/springframework/aop/framework/ObjenesisCglibAopProxy.java:57: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.ObjenesisCglibAopProxy.createProxyClass(org.springframework.cglib.proxy.Enhancer)
+/org/springframework/aop/framework/ObjenesisCglibAopProxy.java:62: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.ObjenesisCglibAopProxy.createProxyClassAndInstance(org.springframework.cglib.proxy.Enhancer,org.springframework.cglib.proxy.Callback[])
+/org/springframework/aop/framework/ObjenesisCglibAopProxy.java:67: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.aop.framework.ObjenesisCglibAopProxy.createProxyClassAndInstance(org.springframework.cglib.proxy.Enhancer,org.springframework.cglib.proxy.Callback[])
+/org/springframework/aop/support/AopUtils.java:384: cannot find symbol: class kotlin.coroutines.Continuation
+  in org.springframework.aop.support.AopUtils.KotlinDelegate.invokeSuspendingFunction(java.lang.reflect.Method,Object,Object[])
+/org/springframework/aop/framework/CoroutinesUtils.java:70: cannot find symbol: class kotlinx.coroutines.reactive.ReactiveFlowKt
+  in org.springframework.aop.framework.CoroutinesUtils.asFlow(Object)
+/org/springframework/aop/framework/CoroutinesUtils.java:79: cannot find symbol: class kotlinx.coroutines.reactor.MonoKt
+  in org.springframework.aop.framework.CoroutinesUtils.awaitSingleOrNull(Object,Object)
+/org/springframework/core/io/support/SpringFactoriesLoader.java:463: cannot find symbol: class kotlin.reflect.jvm.KCallablesJvm
+  in org.springframework.core.io.support.SpringFactoriesLoader.KotlinDelegate.makeAccessible(java.lang.reflect.Constructor,kotlin.reflect.KFunction)
+/org/springframework/expression/spel/ast/OpPlus.java:360: Module.isExported(String) is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.ast.OpPlus.isAccessible(Class)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:216: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:218: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:221: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:224: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:225: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:226: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:227: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:228: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:229: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:230: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:231: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.newEnhancer(Class,ClassLoader)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:242: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.createClass(org.springframework.cglib.proxy.Enhancer,boolean)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:250: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.createClass(org.springframework.cglib.proxy.Enhancer,boolean)
+/org/springframework/context/annotation/ConfigurationClassEnhancer.java:251: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.createClass(org.springframework.cglib.proxy.Enhancer,boolean)
+/org/springframework/cglib/proxy/Enhancer.java:959: an array dimension after a variable's name is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassEnhancer.createClass(org.springframework.cglib.proxy.Enhancer,boolean)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:696: cannot find symbol: class jakarta.ejb.EJB
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.EjbRefElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:697: cannot find symbol: class jakarta.ejb.EJB
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.EjbRefElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:698: cannot find symbol: class jakarta.ejb.EJB
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.EjbRefElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:706: cannot find symbol: class jakarta.ejb.EJB
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.EjbRefElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:717: cannot find symbol: class jakarta.ejb.EJB
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.EjbRefElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:645: cannot find symbol: class jakarta.annotation.Resource
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.ResourceElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:646: cannot find symbol: class jakarta.annotation.Resource
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.ResourceElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:647: cannot find symbol: class jakarta.annotation.Resource
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.ResourceElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:667: cannot find symbol: class jakarta.annotation.Resource
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.ResourceElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/context/annotation/CommonAnnotationBeanPostProcessor.java:668: cannot find symbol: class jakarta.annotation.Resource
+  in org.springframework.context.annotation.CommonAnnotationBeanPostProcessor.ResourceElement.<init>(java.lang.reflect.Member,java.lang.reflect.AnnotatedElement,java.beans.PropertyDescriptor)
+/org/springframework/aop/framework/CoroutinesUtils.java:165: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.aop.framework.CoroutinesUtils.isUnderlyingTypeNullable(Class)
+/org/springframework/aop/framework/CoroutinesUtils.java:166: cannot find symbol: class kotlin.reflect.KFunction
+  in org.springframework.aop.framework.CoroutinesUtils.isUnderlyingTypeNullable(Class)
+/org/springframework/aop/framework/CoroutinesUtils.java:121: cannot find symbol: class kotlin.reflect.jvm.ReflectJvmMapping
+  in org.springframework.aop.framework.CoroutinesUtils.overridesFunctionWithDifferentReturnType(java.lang.reflect.Method,Class)
+/org/springframework/aop/framework/CoroutinesUtils.java:125: cannot find symbol: class kotlin.jvm.JvmClassMappingKt
+  in org.springframework.aop.framework.CoroutinesUtils.overridesFunctionWithDifferentReturnType(java.lang.reflect.Method,Class)
+/org/springframework/aop/framework/CoroutinesUtils.java:126: cannot find symbol: class kotlin.reflect.full.KClasses
+  in org.springframework.aop.framework.CoroutinesUtils.overridesFunctionWithDifferentReturnType(java.lang.reflect.Method,Class)
+/org/springframework/asm/Type.java:188: Integer.TYPE is not supported by the experimental Java subset yet
+  in org.springframework.asm.Type.getType(Class)
+/org/springframework/expression/spel/standard/SpelCompiler.java:299: URLClassLoader.defineClass(String,byte[],int,int) is not supported by the experimental Java subset yet
+  in org.springframework.expression.spel.standard.SpelCompiler.ChildClassLoader.defineClass(String,byte[])
+/org/springframework/context/annotation/ConfigurationClassBeanDefinitionReader.java:392: cannot find symbol: class GroovyObject
+  in org.springframework.context.annotation.ConfigurationClassBeanDefinitionReader.loadBeanDefinitionsFromImportedResources(java.util.Map)
+/org/springframework/asm/Type.java:607: Integer.TYPE is not supported by the experimental Java subset yet
+  in org.springframework.asm.Type.appendDescriptor(Class,StringBuilder)
+/org/springframework/context/annotation/ComponentScanAnnotationParser.java:122: AbstractTypeHierarchyTraversingFilter(boolean,boolean) has protected access in AbstractTypeHierarchyTraversingFilter
+  in org.springframework.context.annotation.ComponentScanAnnotationParser.parse(org.springframework.core.annotation.AnnotationAttributes,String)
+/org/springframework/context/annotation/ConfigurationClassParser.java:1026: Class.getDeclaredClasses() is not supported by the experimental Java subset yet
+  in org.springframework.context.annotation.ConfigurationClassParser.SourceClass.getMemberClasses()
+/org/springframework/core/type/StandardClassMetadata.java:116: Class.getDeclaredClasses() is not supported by the experimental Java subset yet
+  in org.springframework.core.type.StandardClassMetadata.getMemberClassNames()
+/org/springframework/core/type/StandardClassMetadata.java:93: Class.getEnclosingClass() is not supported by the experimental Java subset yet
+  in org.springframework.core.type.StandardClassMetadata.getEnclosingClassName()
+/org/springframework/asm/ClassWriter.java:1062: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.asm.ClassWriter.getCommonSuperClass(String,String)
+/org/springframework/asm/ClassWriter.java:1068: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.asm.ClassWriter.getCommonSuperClass(String,String)
+/org/springframework/core/type/StandardClassMetadata.java:87: Class.getDeclaringClass() is not supported by the experimental Java subset yet
+  in org.springframework.core.type.StandardClassMetadata.isIndependent()
+/org/springframework/core/CoroutinesUtils.java:164: the class org.reactivestreams.Publisher cannot be read: cannot find symbol: class Publisher
+  in org.springframework.aop.support.AopUtils.KotlinDelegate.invokeSuspendingFunction(java.lang.reflect.Method,Object,Object[])
+/org/springframework/context/annotation/TypeFilterUtils.java:103: the class org.aspectj.weaver.World cannot be read: cannot find symbol: class World
+  in org.springframework.context.annotation.TypeFilterUtils.createTypeFiltersFor(org.springframework.core.annotation.AnnotationAttributes,org.springframework.core.env.Environment,org.springframework.core.io.ResourceLoader,org.springframework.beans.factory.support.BeanDefinitionRegistry)
+/org/springframework/core/CoroutinesUtils.java:164: the class org.reactivestreams.Publisher cannot be read: cannot find symbol: class Publisher
+  in org.springframework.context.event.ApplicationListenerMethodAdapter.doInvoke(Object[])
+/org/springframework/context/event/ApplicationListenerMethodAdapter.java:506: cannot find symbol: class Publisher
+  in org.springframework.context.event.ApplicationListenerMethodAdapter.ReactiveResultHandler.subscribeToPublisher(Object)
+/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java:109: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.core.type.classreading.MergedAnnotationReadingVisitor.visitEnum(String,String,java.util.function.Consumer)
+/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java:127: the class java.lang.TypeNotPresentException is not supported by the experimental Java subset yet
+  in org.springframework.core.type.classreading.MergedAnnotationReadingVisitor.visitAnnotation(String,java.util.function.Consumer)
+# the members of the shells that the calls name
+NAMED	java.lang.reflect.UndeclaredThrowableException.<init>(Throwable)
+NAMED	java.lang.module.ModuleFinder.ofSystem()
+NAMED	java.lang.module.ModuleFinder.findAll()
+NAMED	java.beans.PropertyDescriptor.getPropertyType()
+NAMED	java.beans.PropertyDescriptor.getWriteMethod()
+NAMED	java.beans.FeatureDescriptor.getName()
+NAMED	java.lang.reflect.Proxy.newProxyInstance(ClassLoader,Class[],java.lang.reflect.InvocationHandler)
+NAMED	java.net.HttpURLConnection.disconnect()
+NAMED	java.beans.PropertyEditorSupport.<init>()
+NAMED	java.beans.BeanInfo.getPropertyDescriptors()
+NAMED	java.beans.PropertyDescriptor.getPropertyEditorClass()
+NAMED	java.beans.PropertyDescriptor.getReadMethod()
+NAMED	java.beans.PropertyChangeEvent.<init>(Object,String,Object,Object)
+NAMED	java.util.concurrent.Flow.Subscriber.onSubscribe(java.util.concurrent.Flow.Subscription)
+NAMED	java.util.concurrent.Flow.Subscriber.onComplete()
+NAMED	java.util.HexFormat.of()
+NAMED	java.util.HexFormat.formatHex(byte[])
+NAMED	java.io.ObjectInputFilter.Status.values()
+NAMED	javax.lang.model.element.Modifier.values()
+NAMED	javax.lang.model.element.NestingKind.values()
+NAMED	javax.lang.model.element.ElementKind.values()
+NAMED	javax.lang.model.type.TypeKind.values()
+NAMED	javax.tools.JavaFileObject.Kind.values()
+NAMED	java.beans.PropertyEditor.setValue(Object)
+NAMED	java.beans.PropertyEditorSupport.setValue(Object)
+NAMED	java.beans.PropertyEditor.getValue()
+NAMED	java.beans.PropertyEditorSupport.getValue()
+NAMED	java.lang.reflect.Proxy.isProxyClass(Class)
+NAMED	java.beans.PropertyChangeEvent.getNewValue()
+NAMED	java.beans.PropertyChangeEvent.getPropertyName()
+NAMED	java.io.ObjectInputFilter.Status.<init>(String,int)
+NAMED	javax.lang.model.element.Modifier.<init>(String,int)
+NAMED	javax.lang.model.element.NestingKind.<init>(String,int)
+NAMED	javax.lang.model.element.ElementKind.<init>(String,int)
+NAMED	javax.lang.model.type.TypeKind.<init>(String,int)
+NAMED	javax.tools.JavaFileObject.Kind.<init>(String,int)
+NAMED	java.beans.BeanDescriptor.<init>(Class)
+NAMED	java.beans.SimpleBeanInfo.<init>()
+NAMED	java.beans.PropertyDescriptor.<init>(String,java.lang.reflect.Method,java.lang.reflect.Method)
+NAMED	java.lang.reflect.Proxy.getInvocationHandler(Object)
+NAMED	java.lang.reflect.InvocationHandler.invoke(Object,java.lang.reflect.Method,Object[])
+NAMED	java.beans.PropertyEditor.setAsText(String)
+NAMED	java.beans.FeatureDescriptor.<init>()
+NAMED	org.xml.sax.InputSource.<init>(String)
+NAMED	java.util.Currency.getInstance(String)
+NAMED	java.net.HttpURLConnection.setRequestMethod(String)
+NAMED	java.net.HttpURLConnection.getResponseCode()
+NAMED	java.net.JarURLConnection.getJarFile()
+NAMED	java.net.JarURLConnection.getEntryName()
+NAMED	java.net.JarURLConnection.getJarEntry()
+NAMED	java.util.zip.ZipFile.close()
+NAMED	java.net.JarURLConnection.getJarFileURL()
+NAMED	java.util.zip.ZipEntry.getName()
+NAMED	java.util.jar.JarFile.<init>(String)
+NAMED	java.util.zip.ZipFile.entries()
+NAMED	java.util.zip.ZipFile.<init>(String)
+NAMED	java.net.URLClassLoader.getURLs()
+NAMED	java.util.jar.JarFile.<init>(java.io.File)
+NAMED	java.util.jar.Manifest.getMainAttributes()
+NAMED	java.util.jar.Attributes.getValue(java.util.jar.Attributes.Name)
+NAMED	java.beans.PropertyDescriptor.isBound()
+NAMED	java.beans.PropertyDescriptor.isConstrained()
+NAMED	java.beans.BeanInfo.getBeanDescriptor()
+NAMED	java.beans.BeanDescriptor.getBeanClass()
+NAMED	java.util.HexFormat.fromHexDigits(CharSequence,int,int)
+NAMED	java.net.URLClassLoader.<init>(java.net.URL[],ClassLoader)
+NAMED	java.security.SecureClassLoader.<init>()
+NAMED	javax.naming.NameNotFoundException.<init>(String)
+NAMED	javax.naming.InitialContext.<init>(java.util.Hashtable)
+NAMED	java.beans.PropertyChangeEvent.toString()
+NAMED	javax.lang.model.element.Modifier.toString()
+NAMED	java.net.URLClassLoader.close()
+NAMED	javax.naming.InitialContext.lookup(String)
+NAMED	javax.naming.InitialContext.close()
+NAMED	java.lang.reflect.Proxy.getProxyClass(ClassLoader,Class[])
+NAMED	java.lang.reflect.UndeclaredThrowableException.<init>(Throwable,String)
+# 9127 methods lowered, by origin and file
