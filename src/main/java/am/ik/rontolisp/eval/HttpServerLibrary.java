@@ -42,7 +42,7 @@ import am.ik.rontolisp.reader.LispReader;
  * a server starts (never lazily on the first request: a served request runs on its own
  * virtual thread, {@code .kb/concurrent-served-requests.md});</li>
  * <li>the compile path ({@code RontoLispCli}, and the tests that drive the compilers
- * directly) calls {@link #process(List, boolean)} before
+ * directly) calls {@link #process(List, boolean, Features)} before
  * {@code GrayStreamsLibrary.process}, whose call-site rewrite the library's
  * {@code :raw-body} stream depends on.</li>
  * </ul>
