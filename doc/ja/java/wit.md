@@ -3,7 +3,7 @@
 [サブセット](index.md)のプログラムは、`@WitImport` を付けた Java のインタフェースを通して
 WIT インタフェースを呼び、`@WitExport` を付けたクラスで WIT world を実装します
 （[WIT world をエクスポートする](#exporting-a-wit-world)）。アノテーションは
-[`rontolisp-java-api`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-api)
+[`rontolisp-java-wit`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wit)
 のものです。依存のない普通の Java のライブラリなので、同じソースを `javac` でコンパイルし、
 JDK で動かせます。インタフェースの実装はサービスプロバイダです。JDK、インタプリタ、JVM では
 プログラム自身の実装が呼ばれ、WASM のモジュールとコンポーネントではホストの実装が呼ばれます。
@@ -61,11 +61,11 @@ try (Store.Bucket bucket = store.open("")) {
 クラスパスに置きます。
 
 ```bash
-API="--java-source-path rontolisp-java-api/src/main/java"
+API="--java-source-path rontolisp-java-wit/src/main/java"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-api.jar PageHits.java                    # a JDK
+java -cp rontolisp-java-wit.jar PageHits.java                    # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -165,13 +165,25 @@ JDK、インタプリタ、JVM では `java.nio.file` の上のプログラム�
 
 ### プログラムの設定
 
-`rontolisp-java-api` は WIT インタフェースを自分でも宣言しています。ここで述べる `wasi:config` と、
-`wasi:blobstore`（[プログラムのファイル](#a-programs-files)）です。
+WASI のインタフェースのうち三つは宣言を用意してあり、それぞれが `rontolisp-java-wit` とは別の
+モジュールです。ここで述べる `wasi:config`
+（[`rontolisp-java-wasi-config`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-config)）、`wasi:blobstore`
+（[`rontolisp-java-wasi-blobstore`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-blobstore)、
+[プログラムのファイル](#a-programs-files)）、[セッション](servlet.md#sessions-in-wasikeyvalue)を置く
+ストアの `wasi:keyvalue/store`
+（[`rontolisp-java-wasi-keyvalue`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-keyvalue)）です。
+
 `am.ik.rontolisp.wasi.config.Config` が `wasi:config/store@0.2.0-rc.1` で、ホストがプログラムのために
 名前で持つ設定（データベースのアドレス、パスワード）です。`get` は設定の値を返し、なければ空です。
 `getAll` はすべての設定を `Config.Setting(key, value)` で返します。ホストが答えられないときは、
 `Config.Error`（`Upstream`、`Io`）を持つ `WitException` を投げます。WIT と JDK が見つけるプロバイダは
-ライブラリのリソースなので、`src/main/java` と並べて `src/main/resources` もソースパスに置きます。
+モジュールのリソースなので、二つのモジュールの `src/main/java` と並べて `src/main/resources` も
+ソースパスに置きます。
+
+```bash
+LIB=rontolisp-java-wasi-config/src/main
+API="--java-source-path rontolisp-java-wit/src/main/java:$LIB/java:$LIB/resources"
+```
 
 ```console
 Config config = ServiceLoader.load(Config.class).findFirst().orElseThrow();
@@ -180,7 +192,7 @@ String url = config.get("DATABASE_URL").orElseThrow();
 
 | 動く場所 | 設定 |
 | --- | --- |
-| JDK、インタプリタ、JVM | 環境変数。ライブラリのプロバイダ `EnvironmentConfig` で、`getAll` は名前順 |
+| JDK、インタプリタ、JVM | 環境変数。モジュールのプロバイダ `EnvironmentConfig` で、`getAll` は名前順 |
 | コンポーネント | ホストの設定。`wasmtime run -S config -S config-var=NAME=value`、`wasmtime serve` も同じ（wasmtime 51） |
 | `--no-wasi` のモジュール | グルーの設定。Worker の変数とシークレット（[Worker の env で答える `wasi:config`](../guides/wasm-host-boundary.md#wasiconfig-from-the-workers-env)） |
 | Preview 1、`--native` | WIT の行で拒否。結果がコアのインポートを越えられない |
@@ -198,8 +210,8 @@ String url = config.get("DATABASE_URL").orElseThrow();
 `Types` は、オブジェクトのバイト列を運ぶ値を作り、消費します。値の本体は `wasi:io/streams@0.2.2` の
 ストリーム `am.ik.rontolisp.wasi.io.Streams` で、`Streams.outputStream` と `Streams.inputStream` が
 そこから `java.io` のストリームを作ります。ホストが答えられないときは、そのメッセージ（`String`）を
-持つ `WitException` を投げます。WIT と JDK が見つけるプロバイダは、`Config` と同じくライブラリの
-リソースです。
+持つ `WitException` を投げます。これらは `rontolisp-java-wasi-blobstore` のもので、WIT と JDK が
+見つけるプロバイダは、`Config` と同じくモジュールのリソースです。
 
 ```console
 Blobstore blobstore = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
@@ -218,7 +230,7 @@ try (Containers.Container uploads = blobstore.getContainer("uploads")) {
 
 | 動く場所 | ファイル |
 | --- | --- |
-| JDK、インタプリタ、JVM | ディレクトリ。ライブラリのプロバイダ `FileBlobstore` で、コンテナは `BLOBSTORE_DIR` が指すディレクトリ（なければ作業ディレクトリの `blobstore`）の中のディレクトリ、オブジェクトはその中のファイル（名前はパーセントエンコード） |
+| JDK、インタプリタ、JVM | ディレクトリ。モジュールのプロバイダ `FileBlobstore` で、コンテナは `BLOBSTORE_DIR` が指すディレクトリ（なければ作業ディレクトリの `blobstore`）の中のディレクトリ、オブジェクトはその中のファイル（名前はパーセントエンコード） |
 | コンポーネント | ホストのもの。wasmCloud（`wash dev`、2.12.3）。wasmtime 51 にはない |
 | `--no-wasi` のモジュール | グルーのもの。Worker の R2 バケット（[R2 で答える `wasi:blobstore`](../guides/wasm-host-boundary.md#wasiblobstore-over-r2)） |
 | Preview 1、`--native` | WIT の行で拒否。結果がコアのインポートを越えられない |
@@ -250,7 +262,7 @@ world なら、world 自身の型は `@WitExport` のクラス、エクスポー
 | `list<u8>` | `byte[]` | |
 | `list<T>` | `List<T>`（`T` はボックス型） | |
 | `option<T>` | `Optional<T>` | |
-| `result<T, E>` | `am.ik.rontolisp.wit.WitResult<T, E>`。値を持たない側は `Void`。メソッドの戻り値では ok 側の型にもでき、そのときエラー側は `am.ik.rontolisp.wit.WitException` として投げられる | `rontolisp-java-api` |
+| `result<T, E>` | `am.ik.rontolisp.wit.WitResult<T, E>`。値を持たない側は `Void`。メソッドの戻り値では ok 側の型にもでき、そのときエラー側は `am.ik.rontolisp.wit.WitException` として投げられる | `rontolisp-java-wit` |
 | `tuple<A, B>` | その型を順にコンポーネントに持つ record | プログラムのどこでもよい |
 | `record` | record。フィールドはローワーキャメルケースのコンポーネント | スコープのクラスのメンバー |
 | `variant` | ケースごとに 1 つの record を permits に持つ sealed インタフェース。ペイロードはその唯一のコンポーネント | スコープのクラスのメンバー。record はその中 |
@@ -263,8 +275,8 @@ world なら、world 自身の型は `@WitExport` のクラス、エクスポー
 | `use` で取り込んだリソース | 定義する側のスコープでそのリソースを表すもの | 定義するインタフェースを表す型のメンバー。プログラムがインポートするインタフェースなら `@WitImport` インタフェース、world がエクスポートするインタフェースならそのメンバークラス |
 | ホストが返す `stream<u8>` | `java.io.InputStream` | |
 | プログラムがホストに渡す `stream<u8>` | `java.util.function.Consumer<java.io.OutputStream>`（書き込み側の端を受け取る）。`option` の中なら `Optional<Consumer<OutputStream>>` | |
-| 値の `stream<T>`、リソースの `stream<T>` | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-api` |
-| `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`。`future<result<T, E>>` は `WitFuture<T>`（ok の値がなければ `Void`）で、`get()` がエラー側を投げる | `rontolisp-java-api` |
+| 値の `stream<T>`、リソースの `stream<T>` | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-wit` |
+| `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`。`future<result<T, E>>` は `WitFuture<T>`（ok の値がなければ `Void`）で、`get()` がエラー側を投げる | `rontolisp-java-wit` |
 | `async func` | 値を返すメソッド。インポートではホストの応答を待ち、エクスポートではブロックしてよい。結果の `WitFuture<T>` を返すインポートのメソッドは[呼び出しを始めるだけ](#a-call-started)ですぐに返り、`get()` が応答を待つ | |
 | `error-context` | なし。コンポーネントモデルはこの型を、ホストがフラグで有効にする機能（`wasmtime run -W component-model-error-context=y`）の後ろに置いており、既定のホストはこの型を名前に含むコンポーネントを拒否する。インタフェースのほかの関数は束縛される | |
 
@@ -524,7 +536,7 @@ public class Counter {
 コンポーネントです。
 
 ```bash
-API="--java-source-path rontolisp-java-api/src/main/java"
+API="--java-source-path rontolisp-java-wit/src/main/java"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```

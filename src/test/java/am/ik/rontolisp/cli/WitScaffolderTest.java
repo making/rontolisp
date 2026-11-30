@@ -228,7 +228,7 @@ class WitScaffolderTest {
 					+ "(defun counter-merge (a b)\n");
 	}
 
-	private static final String API = "rontolisp-java-api/src/main/java";
+	private static final String API = "rontolisp-java-wit/src/main/java";
 
 	@ParameterizedTest
 	@CsvSource(delimiter = '|',
@@ -261,7 +261,7 @@ class WitScaffolderTest {
 		Path java = this.tempDir.resolve(className + ".java");
 		runCli("--scaffold-wit", wit.toString(), "--world", worldName, "-o", java.toString());
 		String skeleton = Files.readString(java);
-		assertThat(skeleton).doesNotContain("Left out").contains(declared);
+		assertThat(skeleton).doesNotContain("Left out").contains(declared, "--java-source-path " + API + " ");
 		// a type is declared once, a variant's cases aside
 		List<String> types = Pattern
 			.compile("(?m)^ *(?:public )?(?:record|sealed interface|enum) (\\w+)(?![^\\n]* implements )")

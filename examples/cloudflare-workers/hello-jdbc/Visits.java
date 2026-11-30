@@ -4,7 +4,7 @@
 //
 // A Worker's socket lives as long as the request that opened it, so each request makes
 // its connection and closes it: the pool is Hyperdrive's. The database's address is the
-// setting DATABASE_URL, read through wasi:config/store (Config of rontolisp-java-api):
+// setting DATABASE_URL, read through wasi:config/store (Config of rontolisp-java-wasi-config):
 // on a Worker src/index.js makes it of the Hyperdrive binding, and where the program
 // runs as a process (a JDK, the interpreter, the JVM) it is the environment variable.
 // Either form:

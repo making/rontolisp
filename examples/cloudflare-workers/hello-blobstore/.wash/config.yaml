@@ -4,7 +4,7 @@ version: 2.0.0
 # (expected on the PATH) and serves it on http://localhost:8000, its wasi:blobstore the
 # host's own store, kept in memory.
 build:
-  command: rontolisp Uploads.java --java-source-path ../../../rontolisp-java-api/src/main/java:../../../rontolisp-java-api/src/main/resources -o uploads.wasm --component
+  command: rontolisp Uploads.java --java-source-path ../../../rontolisp-java-wit/src/main/java:../../../rontolisp-java-wasi-blobstore/src/main/java:../../../rontolisp-java-wasi-blobstore/src/main/resources -o uploads.wasm --component
   component_path: uploads.wasm
 
 dev:

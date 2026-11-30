@@ -39,7 +39,7 @@ docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:17-a
   instance ends. Make the schema in a request (as `visit` does) or beforehand.
 - **The address is a setting.** The program reads `DATABASE_URL` through
   `wasi:config` (the `Config` of
-  [`rontolisp-java-api`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-api)),
+  [`rontolisp-java-wasi-config`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-config)),
   whose settings on a Worker are its `env`: [`src/index.js`](src/index.js) adds the
   binding's connection string to them under that name. Without a Hyperdrive binding a
   secret `DATABASE_URL` is the setting itself. Run as a process (`rontolisp Visits.java`,
@@ -52,7 +52,7 @@ docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:17-a
 
 ```bash
 rontolisp Visits.java \
-  --java-source-path ../../../jdbc-postgresql/src/main/java:../../../jdbc-postgresql/src/main/resources:../../../rontolisp-java-api/src/main/java:../../../rontolisp-java-api/src/main/resources \
+  --java-source-path ../../../jdbc-postgresql/src/main/java:../../../jdbc-postgresql/src/main/resources:../../../rontolisp-java-wit/src/main/java:../../../rontolisp-java-wasi-config/src/main/java:../../../rontolisp-java-wasi-config/src/main/resources \
   -o src/worker.wasm --no-wasi --host-sockets --host-random --host-output --optimize=size --emit-js-glue
 ```
 

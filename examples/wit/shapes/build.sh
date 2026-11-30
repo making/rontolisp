@@ -17,7 +17,7 @@ RONTOLISP="${RONTOLISP:-rontolisp}"
 SHAPES="${SHAPES:-shapes.lisp}"
 
 echo "== 1. the component that exports the world (a reactor) =="
-"$RONTOLISP" "$SHAPES" --java-source-path ../../../rontolisp-java-api/src/main/java \
+"$RONTOLISP" "$SHAPES" --java-source-path ../../../rontolisp-java-wit/src/main/java \
   -o shapes.wasm --component
 
 echo "== 2. the command that imports its interface =="

@@ -5,7 +5,7 @@
 // goes unused.
 //
 // The directory it opens is the working directory, as wasmtime's --dir . is. What the
-// host answers in pieces, a provider answers with what rontolisp-java-api gives:
+// host answers in pieces, a provider answers with what rontolisp-java-wit gives:
 // WitStream.of(iterator), WitFuture.of(value), and an OutputStream of its own for the
 // consumer the program hands write-via-stream.
 

@@ -10,7 +10,7 @@
 
 	<!--
 		A Java command that calls a Rust component: Casing.java imports the WIT
-		interface example:textkit/casing through rontolisp-java-api's @WitImport, and
+		interface example:textkit/casing through rontolisp-java-wit's @WitImport, and
 		LocalCasing answers it on a JDK, on the interpreter and on the JVM. The
 		component `mvn package` writes is composed with the Rust component of
 		../../wit/lisp-calls-rust/rust-shouter by wac (build.sh).
@@ -21,7 +21,7 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
 		<rontolisp.mainClass>com.example.casing.App</rontolisp.mainClass>
-		<rontolisp-java-api.version>0.1.0-SNAPSHOT</rontolisp-java-api.version>
+		<rontolisp-java-wit.version>0.1.0-SNAPSHOT</rontolisp-java-wit.version>
 		<junit.version>6.0.3</junit.version>
 		<assertj.version>3.27.7</assertj.version>
 	</properties>
@@ -55,8 +55,8 @@
 	<dependencies>
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
-			<artifactId>rontolisp-java-api</artifactId>
-			<version>${rontolisp-java-api.version}</version>
+			<artifactId>rontolisp-java-wit</artifactId>
+			<version>${rontolisp-java-wit.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>

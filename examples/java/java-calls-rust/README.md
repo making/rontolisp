@@ -27,7 +27,7 @@ The Java language read here is the **experimental** subset of
 ## Prerequisites
 
 - Maven, and the SNAPSHOTs of this repository (the plugin and
-  `rontolisp-java-api`); from a checkout, install them first (§1)
+  `rontolisp-java-wit`); from a checkout, install them first (§1)
 - the Rust toolchain, [`cargo-component`](https://github.com/bytecodealliance/cargo-component)
   and [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`)
 - `wasmtime` 46+
@@ -49,7 +49,7 @@ the repository, install what the pom names once:
 
 ```bash
 ../../../mvnw install -DskipTests
-../../../mvnw -f rontolisp-java-api/pom.xml install -DskipTests
+../../../mvnw -f rontolisp-java-wit/pom.xml install -DskipTests
 ../../../mvnw -f rontolisp-maven-plugin/pom.xml install -DskipTests
 ```
 
@@ -62,14 +62,14 @@ mvn test         # AppTest: the same run under a JDK, its output asserted
 ```
 
 Copied out of the repository the directory builds on its own: the pom declares
-Central's snapshot repository, where the plugin and `rontolisp-java-api` are
+Central's snapshot repository, where the plugin and `rontolisp-java-wit` are
 published, and has no parent.
 
 The same program runs through the command line. `src/main/resources` is on the
 source path because the WIT is a resource of the interface's package there:
 
 ```bash
-SP="src/main/resources:../../../rontolisp-java-api/src/main/java"
+SP="src/main/resources:../../../rontolisp-java-wit/src/main/java"
 rontolisp src/main/java/com/example/casing/App.java --java-source-path "$SP"
 rontolisp src/main/java/com/example/casing/App.java --java-source-path "$SP" \
           -o App.class && java -cp . App

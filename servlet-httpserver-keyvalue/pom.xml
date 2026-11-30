@@ -6,14 +6,14 @@
 
 	<!--
 		The sessions of servlet-httpserver in wasi:keyvalue: a SessionStore the server finds
-		as a service provider, over the WIT interface wasi:keyvalue/store@0.2.0-draft2
-		imported through rontolisp-java-api's @WitImport. In a WebAssembly component
-		rontolisp compiles, the host is the store; under a JDK a store in memory.
-		Outside the root reactor; its two dependencies are SNAPSHOTs of this repository,
-		installed first:
+		as a service provider, over rontolisp-java-wasi-keyvalue's KeyValueStore
+		(wasi:keyvalue/store@0.2.0-draft2). In a WebAssembly component rontolisp compiles,
+		the host is the store; under a JDK a store in memory. Outside the root reactor; its
+		three dependencies are SNAPSHOTs of this repository, installed first:
 
 		  ../mvnw -f servlet-httpserver/pom.xml install -DskipTests
-		  ../mvnw -f rontolisp-java-api/pom.xml install
+		  ../mvnw -f rontolisp-java-wit/pom.xml install
+		  ../mvnw -f rontolisp-java-wasi-keyvalue/pom.xml install
 		  ../mvnw -f servlet-httpserver-keyvalue/pom.xml spring-javaformat:apply test
 	-->
 
@@ -63,7 +63,12 @@
 		</dependency>
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
-			<artifactId>rontolisp-java-api</artifactId>
+			<artifactId>rontolisp-java-wit</artifactId>
+			<version>0.1.0-SNAPSHOT</version>
+		</dependency>
+		<dependency>
+			<groupId>am.ik.rontolisp</groupId>
+			<artifactId>rontolisp-java-wasi-keyvalue</artifactId>
 			<version>0.1.0-SNAPSHOT</version>
 		</dependency>
 		<!-- The nullness annotations: provided, as nothing reads them where the classes

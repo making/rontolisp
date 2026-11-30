@@ -4,7 +4,7 @@
 #
 # The Maven build needs the SNAPSHOTs: from a checkout
 #   ../../../mvnw install -DskipTests
-#   ../../../mvnw -f rontolisp-java-api/pom.xml install -DskipTests
+#   ../../../mvnw -f rontolisp-java-wit/pom.xml install -DskipTests
 #   ../../../mvnw -f rontolisp-maven-plugin/pom.xml install -DskipTests
 # On PATH:
 # a Rust toolchain with wasm32-unknown-unknown, wac (cargo install wac-cli),

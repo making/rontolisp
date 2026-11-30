@@ -562,7 +562,7 @@ class WitOracleE2eTest {
 			""";
 
 	// Where the Java API's annotations are.
-	private static final String API = "rontolisp-java-api/src/main/java";
+	private static final String API = "rontolisp-java-wit/src/main/java";
 
 	// The program written into a directory of its own with the WIT beside it under
 	// wit/: a Java program's source tree is its directory, every @WitExport class of

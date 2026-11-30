@@ -1243,10 +1243,10 @@ examples:
 
   - path: wit/keyvalue/PageHits.java
     backends: [interpreter, jvm, wasm-component]
-    javaSourcePath: rontolisp-java-api/src/main/java
+    javaSourcePath: rontolisp-java-wit/src/main/java
     note: >-
       page-hits.lisp in Java, through Store.java, an interface annotated @WitImport
-      (rontolisp-java-api): the interpreter and jvm legs run against MemoryStore.java,
+      (rontolisp-java-wit): the interpreter and jvm legs run against MemoryStore.java,
       the store of the program's own its META-INF/services/Store names and
       ServiceLoader finds; wasm-component compiles the binding the front end writes
       for the host, which `wasmtime run -S keyvalue=y` runs against wasmtime's own
@@ -1324,9 +1324,9 @@ examples:
       so the harness only compiles
   - path: wit/shapes/Shapes.java
     backends: [wasm-component]
-    javaSourcePath: rontolisp-java-api/src/main/java
+    javaSourcePath: rontolisp-java-wit/src/main/java
     note: >-
-      the same world in Java: a class annotated @WitExport (rontolisp-java-api)
+      the same world in Java: a class annotated @WitExport (rontolisp-java-wit)
       whose member class Geometry is the interface, its records, enum and sealed
       interface the WIT's record, enum and variant; area throws its error arm as a
       WitException, the async func totalArea answers a WitResult after a sleep.
@@ -1360,7 +1360,7 @@ examples:
   # --- wit/sockets: a Java program on the host's own wasi:sockets ---------------
   - path: wit/sockets/Echo.java
     backends: [interpreter, jvm, wasm-component-run]
-    javaSourcePath: rontolisp-java-api/src/main/java
+    javaSourcePath: rontolisp-java-wit/src/main/java
     wasmtime: [-S, inherit-network=y]
     note: >-
       an echo over loopback TCP through Sockets.java, wasi:sockets/types@0.3.0
@@ -1381,7 +1381,7 @@ examples:
   # --- wit/filesystem: a Java program on the host's own wasi:filesystem ---------
   - path: wit/filesystem/Notebook.java
     backends: [interpreter, jvm, wasm-component-run]
-    javaSourcePath: rontolisp-java-api/src/main/java
+    javaSourcePath: rontolisp-java-wit/src/main/java
     note: >-
       a notebook through Filesystem.java and Preopens.java, wasi:filesystem/types and
       wasi:filesystem/preopens@0.3.0 annotated @WitImport (see wit/filesystem/README.md):
@@ -1429,7 +1429,7 @@ examples:
       harness only compiles
   - path: wit/resource/Counters.java
     backends: [wasm-component]
-    javaSourcePath: rontolisp-java-api/src/main/java
+    javaSourcePath: rontolisp-java-wit/src/main/java
     note: >-
       the world counters in Java: a class annotated @WitExport whose member class
       Registry is the interface and Registry.Counter the resource -- its
@@ -1625,7 +1625,8 @@ examples:
     backends: [wasm-reactor]
     compileFlags: [--host-sockets, --host-random, --host-output]
     javaSourcePath: [jdbc-postgresql/src/main/java, jdbc-postgresql/src/main/resources,
-      rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
+      rontolisp-java-wit/src/main/java, rontolisp-java-wasi-config/src/main/java,
+      rontolisp-java-wasi-config/src/main/resources]
     note: >-
       a JDBC program as a Worker: a visit counter in PostgreSQL through the driver of
       jdbc-postgresql/, its java.net.Socket the host's under --host-sockets (connect()
@@ -1639,20 +1640,22 @@ examples:
       (java-http-server-spec.yaml, its `peers`); under `wrangler dev` it is run by hand.
   - path: cloudflare-workers/hello-blobstore/Uploads.java
     backends: [jvm-compile, wasm-component, wasm-reactor]
-    javaSourcePath: [rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
+    javaSourcePath: [rontolisp-java-wit/src/main/java, rontolisp-java-wasi-blobstore/src/main/java,
+      rontolisp-java-wasi-blobstore/src/main/resources]
     note: >-
       a server whose files are kept through wasi:blobstore (Blobstore of
-      rontolisp-java-api): a directory under a JDK, on the interpreter and on the JVM,
+      rontolisp-java-wasi-blobstore): a directory under a JDK, on the interpreter and on the JVM,
       wasmCloud's store in a component (wash dev, by hand: wasmtime has none), the
       Worker's R2 buckets through the glue of the --no-wasi reactor (src/worker.js,
       pinned by HostGlueEmitterTest). Compile legs: a server does not end. What each
       target answers is JavaWitImportTest#aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget.
   - path: cloudflare-workers/hello-config/Greeting.java
     backends: [jvm-compile, wasm-component, wasm-reactor]
-    javaSourcePath: [rontolisp-java-api/src/main/java, rontolisp-java-api/src/main/resources]
+    javaSourcePath: [rontolisp-java-wit/src/main/java, rontolisp-java-wasi-config/src/main/java,
+      rontolisp-java-wasi-config/src/main/resources]
     note: >-
       a server whose settings are read through wasi:config/store (Config of
-      rontolisp-java-api): the environment under a JDK, on the interpreter and on the
+      rontolisp-java-wasi-config): the environment under a JDK, on the interpreter and on the
       JVM, wasmtime's -S config-var in a component, the Worker's variables and secrets
       through the glue of the --no-wasi reactor (src/worker.js, pinned by
       HostGlueEmitterTest). Compile legs: a server does not end. What each target

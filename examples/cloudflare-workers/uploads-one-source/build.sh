@@ -22,9 +22,9 @@
 #   HostGlueEmitterTest, so regenerate it here rather than editing it), and
 #   src/index.js beside it, written once and yours to edit.
 # --java-source-path / --java-source-dep: the libraries, read as source -- the
-#   container, the part store and the Blobstore of rontolisp-java-api from this
-#   checkout, the Servlet API's sources jar from the local Maven repository or Maven
-#   Central -- and the program's own tree, where its annotated classes are found.
+#   container, the part store and the Blobstore of rontolisp-java-wasi-blobstore from
+#   this checkout, the Servlet API's sources jar from the local Maven repository or
+#   Maven Central -- and the program's own tree, where its annotated classes are found.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,8 +40,9 @@ fi
 sources="$repo_root/servlet-httpserver/src/main/java"
 sources="$sources:$repo_root/servlet-httpserver-blobstore/src/main/java"
 sources="$sources:$repo_root/servlet-httpserver-blobstore/src/main/resources"
-sources="$sources:$repo_root/rontolisp-java-api/src/main/java"
-sources="$sources:$repo_root/rontolisp-java-api/src/main/resources"
+sources="$sources:$repo_root/rontolisp-java-wasi-blobstore/src/main/java"
+sources="$sources:$repo_root/rontolisp-java-wasi-blobstore/src/main/resources"
+sources="$sources:$repo_root/rontolisp-java-wit/src/main/java"
 
 echo "compiling ../../java/uploads/src/main/java/uploads/Uploads.java -> src/worker.wasm + src/worker.js + src/index.js"
 java -jar "$jar" "$repo_root/examples/java/uploads/src/main/java/uploads/Uploads.java" \

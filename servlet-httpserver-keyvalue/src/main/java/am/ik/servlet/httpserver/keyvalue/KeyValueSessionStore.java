@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.ServiceLoader;
 
+import am.ik.rontolisp.wasi.keyvalue.KeyValueStore;
 import am.ik.servlet.httpserver.SessionData;
 import am.ik.servlet.httpserver.SessionStore;
 import org.jspecify.annotations.Nullable;

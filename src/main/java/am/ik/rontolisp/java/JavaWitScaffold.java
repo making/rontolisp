@@ -247,9 +247,9 @@ final class JavaWitScaffold {
 			lines.add("// The interfaces the world imports are member interfaces a method may call.");
 		}
 		lines.add("//");
-		lines.add("// rontolisp-java-api, where the annotations are, goes on the source path:");
+		lines.add("// rontolisp-java-wit, where the annotations are, goes on the source path:");
 		lines.add("//");
-		lines.add("//   rontolisp " + this.className + ".java --java-source-path rontolisp-java-api/src/main/java \\");
+		lines.add("//   rontolisp " + this.className + ".java --java-source-path rontolisp-java-wit/src/main/java \\");
 		lines.add("//       -o " + world.name() + ".wasm --component");
 		if (!this.skipped.isEmpty()) {
 			lines.add("//");

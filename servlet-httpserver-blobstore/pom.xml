@@ -6,14 +6,15 @@
 
 	<!--
 		The parts of servlet-httpserver in wasi:blobstore: a PartStore the server finds as a
-		service provider, over rontolisp-java-api's Blobstore (wasi:blobstore@0.2.0-draft).
-		In a WebAssembly component rontolisp compiles, the host keeps the objects, and a
-		Cloudflare Worker's R2 bucket through the glue of a no-wasi module; under a JDK a
-		directory. Outside the root reactor; its two dependencies are SNAPSHOTs of this
-		repository, installed first:
+		service provider, over rontolisp-java-wasi-blobstore's Blobstore
+		(wasi:blobstore@0.2.0-draft). In a WebAssembly component rontolisp compiles, the host
+		keeps the objects, and a Cloudflare Worker's R2 bucket through the glue of a no-wasi
+		module; under a JDK a directory. Outside the root reactor; its three dependencies are
+		SNAPSHOTs of this repository, installed first:
 
 		  ../mvnw -f servlet-httpserver/pom.xml install -DskipTests
-		  ../mvnw -f rontolisp-java-api/pom.xml install
+		  ../mvnw -f rontolisp-java-wit/pom.xml install
+		  ../mvnw -f rontolisp-java-wasi-blobstore/pom.xml install
 		  ../mvnw -f servlet-httpserver-blobstore/pom.xml spring-javaformat:apply test
 	-->
 
@@ -63,7 +64,12 @@
 		</dependency>
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
-			<artifactId>rontolisp-java-api</artifactId>
+			<artifactId>rontolisp-java-wit</artifactId>
+			<version>0.1.0-SNAPSHOT</version>
+		</dependency>
+		<dependency>
+			<groupId>am.ik.rontolisp</groupId>
+			<artifactId>rontolisp-java-wasi-blobstore</artifactId>
 			<version>0.1.0-SNAPSHOT</version>
 		</dependency>
 		<!-- The nullness annotations: provided, as nothing reads them where the classes

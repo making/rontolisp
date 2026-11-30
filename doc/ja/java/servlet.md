@@ -205,7 +205,7 @@ ServletHttpServer.builder()
 
 [`servlet-httpserver-keyvalue`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-keyvalue)
 はセッションをキーバリューストアに置きます。コンテナの代わりにソースパスに置くと（コンテナと
-[`rontolisp-java-api`](wit.md) はこのライブラリが連れてきます）、プログラムにコードを書かなくても、
+[`rontolisp-java-wasi-keyvalue`](wit.md#a-programs-settings) はこのライブラリが連れてきます）、プログラムにコードを書かなくても、
 サーバーはこのストアを使います。
 
 ```bash
@@ -311,7 +311,7 @@ executor で実行されます。コンテナは完了、タイムアウト、�
 
 [`servlet-httpserver-blobstore`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-blobstore)
 は、サーブレットが書くパートを blob ストアに置きます。コンテナの代わりにソースパスに置くと
-（コンテナと [`rontolisp-java-api`](wit.md#a-programs-files) はこのライブラリが連れてきます）、
+（コンテナと [`rontolisp-java-wasi-blobstore`](wit.md#a-programs-files) はこのライブラリが連れてきます）、
 プログラムにコードを書かなくても、サーバーはこのストアを使います。`part.write(name)` は、設定の
 `location` が指定するコンテナのオブジェクト `name` を書きます。たとえば
 `@MultipartConfig(location = "uploads")` のサーブレットでは、`part.write("a.jpg")` はコンテナ

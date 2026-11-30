@@ -2,7 +2,7 @@
 // wit/filesystem.wit when rontolisp compiles the program.
 //
 // Descriptor is the resource `descriptor`: its methods are the resource's, close() its
-// release. What the host answers in pieces is a type of rontolisp-java-api:
+// release. What the host answers in pieces is a type of rontolisp-java-wit:
 //
 //   stream<directory-entry>         WitStream<DirectoryEntry>, the entries, read in chunks
 //   stream<u8> the host answers     an InputStream

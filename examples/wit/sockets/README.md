@@ -7,7 +7,7 @@ annotated `@WitImport` ([WIT interfaces and worlds](../../../doc/en/java/wit.md)
 checked against [`wit/sockets.wit`](wit/sockets.wit), upstream's members trimmed to the
 ones the program calls.
 
-What the host answers in pieces is a type of `rontolisp-java-api`:
+What the host answers in pieces is a type of `rontolisp-java-wit`:
 
 | WIT | Java | In `Echo.java` |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Under a JDK, on the interpreter and on the JVM,
 answers. The output is the same:
 
 ```bash
-API="--java-source-path ../../../rontolisp-java-api/src/main/java"
+API="--java-source-path ../../../rontolisp-java-wit/src/main/java"
 rontolisp Echo.java $API                                   # interpreter
 rontolisp Echo.java $API -o Echo.class && java Echo        # JVM
 rontolisp Echo.java $API -o echo.wasm --component

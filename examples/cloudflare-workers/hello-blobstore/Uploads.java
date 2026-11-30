@@ -1,15 +1,15 @@
-// Files kept through wasi:blobstore (Blobstore of rontolisp-java-api), in the container
+// Files kept through wasi:blobstore (Blobstore of rontolisp-java-wasi-blobstore), in the container
 // "uploads": PUT /<name> stores the request's body as the object <name>, GET /<name>
 // answers it, GET / lists the names, DELETE /<name> deletes it, and POST /report writes a
 // report of what is kept as the object report.txt.
 //
-//   java -cp rontolisp-java-api.jar Uploads.java       a JDK: the directory ./blobstore
+//   java -cp $JARS Uploads.java                        a JDK: the directory ./blobstore
 //   rontolisp Uploads.java $API                         the interpreter: the same
 //   rontolisp Uploads.java $API -o uploads.wasm --component
 //     + wash dev                                        wasmCloud's blobstore
 //   ./build.sh && npx wrangler dev                      a Worker's R2 bucket
 //
-// where API="--java-source-path rontolisp-java-api/src/main/java:rontolisp-java-api/src/main/resources".
+// where API and JARS are those of README.md.
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;

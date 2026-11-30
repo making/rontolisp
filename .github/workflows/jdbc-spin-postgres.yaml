@@ -1,7 +1,7 @@
 name: jdbc-spin-postgres
 
 # The JDBC driver over Spin's spin:postgres connection is a Maven project of its own,
-# outside the root reactor (.kb/jdbc-spin-postgres.md): rontolisp-java-api, its dependency,
+# outside the root reactor (.kb/jdbc-spin-postgres.md): rontolisp-java-wit, its dependency,
 # and jdbc-postgresql, the socket driver its tests stand in for the host with, are SNAPSHOTs
 # of this repository, installed first. The tests run under a JDK against a PostgreSQL in
 # Docker; a component of it under Spin is ClPostgresE2eTest's, in ci.yaml.
@@ -13,7 +13,7 @@ on:
     paths:
     - jdbc-spin-postgres/**
     - jdbc-postgresql/**
-    - rontolisp-java-api/**
+    - rontolisp-java-wit/**
     - .github/workflows/jdbc-spin-postgres.yaml
   pull_request:
     branches:
@@ -22,7 +22,7 @@ on:
     paths:
     - jdbc-spin-postgres/**
     - jdbc-postgresql/**
-    - rontolisp-java-api/**
+    - rontolisp-java-wit/**
     - .github/workflows/jdbc-spin-postgres.yaml
   workflow_dispatch: {}
 
@@ -42,7 +42,7 @@ jobs:
         cache: maven
     - name: Install the dependencies
       run: |
-        ./mvnw -V --no-transfer-progress -f rontolisp-java-api/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wit/pom.xml install
         ./mvnw -V --no-transfer-progress -f jdbc-postgresql/pom.xml install -DskipTests
     - name: Test
       run: ./mvnw -V --no-transfer-progress -f jdbc-spin-postgres/pom.xml test
@@ -93,7 +93,7 @@ jobs:
           }]
     - name: Install the dependencies
       run: |
-        ./mvnw -V --no-transfer-progress -f rontolisp-java-api/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wit/pom.xml install
         ./mvnw -V --no-transfer-progress -f jdbc-postgresql/pom.xml install -DskipTests
     # The pom attaches the sources and the javadoc; -Psign signs them all.
     - name: Deploy to Maven Central

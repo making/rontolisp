@@ -271,7 +271,7 @@ bytes of its text; `bucket.list-keys` answers the `key-response` record as a map
 
 [`PageHits.java`](PageHits.java) is the counter in the experimental Java subset. The WIT
 interface is a Java interface, [`Store.java`](Store.java), annotated `@WitImport` from
-[`rontolisp-java-api`](../../../rontolisp-java-api), a library of plain Java: its abstract
+[`rontolisp-java-wit`](../../../rontolisp-java-wit), a library of plain Java: its abstract
 methods are the functions the program calls, each checked against `wit/keyvalue.wit` when
 the program is compiled, and the version is the WIT's (`value` names the interface without
 one).
@@ -296,10 +296,10 @@ JDK, on the interpreter and on the JVM, `META-INF/services/Store` names
 store, and `ServiceLoader` finds the host's alone:
 
 ```console
-$ java -cp rontolisp-java-api.jar PageHits.java
-$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-api/src/main/java
-$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-api/src/main/java -o PageHits.class && java PageHits
-$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-api/src/main/java -o kv.wasm --component
+$ java -cp rontolisp-java-wit.jar PageHits.java
+$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-wit/src/main/java
+$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-wit/src/main/java -o PageHits.class && java PageHits
+$ rontolisp PageHits.java --java-source-path ../../../rontolisp-java-wit/src/main/java -o kv.wasm --component
 $ wasmtime run -S keyvalue=y kv.wasm
 ```
 

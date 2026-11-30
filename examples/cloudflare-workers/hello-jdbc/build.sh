@@ -17,8 +17,8 @@
 #   answers wasi:config, which the program reads its database's address through,
 #   from the Worker's env. src/index.js is this directory's own: it makes that
 #   address a setting.
-# --java-source-path: the driver, and rontolisp-java-api's Config, each with its
-#   resources.
+# --java-source-path: the driver, and rontolisp-java-wasi-config's Config with
+#   rontolisp-java-wit, each with its resources.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +33,7 @@ fi
 
 echo "compiling Visits.java -> src/worker.wasm + src/worker.js"
 java -jar "$jar" "$here/Visits.java" \
-  --java-source-path "$repo_root/jdbc-postgresql/src/main/java:$repo_root/jdbc-postgresql/src/main/resources:$repo_root/rontolisp-java-api/src/main/java:$repo_root/rontolisp-java-api/src/main/resources" \
+  --java-source-path "$repo_root/jdbc-postgresql/src/main/java:$repo_root/jdbc-postgresql/src/main/resources:$repo_root/rontolisp-java-wit/src/main/java:$repo_root/rontolisp-java-wasi-config/src/main/java:$repo_root/rontolisp-java-wasi-config/src/main/resources" \
   -o "$here/src/worker.wasm" --no-wasi --host-sockets --host-random --host-output --optimize=size --emit-js-glue
 
 ls -l "$here/src/worker.wasm" "$here/src/worker.js"

@@ -86,8 +86,9 @@ class PathCitationTest {
 	private static final List<String> CHECKED_PREFIXES = List.of(".kb/", ".todo/", "doc/", "examples/", "docs-tool/",
 			"bench-report/", "size-report/", "rontolisp-maven-plugin/", "rontolisp-native/", "servlet-httpserver/",
 			"servlet-httpserver-keyvalue/", "servlet-httpserver-blobstore/", "jdbc-postgresql/", "jdbc-spin-postgres/",
-			"rontolisp-java-api/", "src/main/java/", "src/main/resources/", "src/test/java/", "src/test/resources/",
-			"src/web/java/", "src/native/java/", "src/wasm-component/");
+			"rontolisp-java-wit/", "rontolisp-java-wasi-config/", "rontolisp-java-wasi-blobstore/",
+			"rontolisp-java-wasi-keyvalue/", "src/main/java/", "src/main/resources/", "src/test/java/",
+			"src/test/resources/", "src/web/java/", "src/native/java/", "src/wasm-component/");
 
 	/**
 	 * Paths this tree does not have and names on purpose: a record whose subject is a

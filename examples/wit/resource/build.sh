@@ -20,7 +20,7 @@ RONTOLISP="${RONTOLISP:-rontolisp}"
 COUNTERS="${COUNTERS:-counters.lisp}"
 
 echo "== 1. the component that exports the resource (a reactor) =="
-"$RONTOLISP" "$COUNTERS" --java-source-path ../../../rontolisp-java-api/src/main/java \
+"$RONTOLISP" "$COUNTERS" --java-source-path ../../../rontolisp-java-wit/src/main/java \
   -o counters.wasm --component
 
 echo "== 2. the command that imports its interfaces =="

@@ -2,7 +2,7 @@
 
 **Invariant: `jdbc-spin-postgres/` is a second JDBC driver for the URLs that start with
 `jdbc:postgresql:`, whose every statement runs on the host's `spin:postgres/postgres`,
-imported by `@WitImport`; it depends on `rontolisp-java-api` and on nothing else (not on
+imported by `@WitImport`; it depends on `rontolisp-java-wit` and on nothing else (not on
 `jdbc-postgresql/`, which stays free of rontolisp and unaware of it); where no host
 implements the interface its `connect` answers `null`, so `DriverManager` goes on to the
 next driver; and whatever the interface does not carry is a
@@ -16,13 +16,13 @@ PostgreSQL's documentation, Spin's WIT file and what Spin and the server were me
 do; no source of pgjdbc, of a JDK or of Spin.
 
 ```bash
-./mvnw -f rontolisp-java-api/pom.xml install
+./mvnw -f rontolisp-java-wit/pom.xml install
 ./mvnw -f jdbc-postgresql/pom.xml install -DskipTests
 ./mvnw -f jdbc-spin-postgres/pom.xml spring-javaformat:apply test   # 12 tests, ~10 s, needs Docker
 ```
 
 `.github/workflows/jdbc-spin-postgres.yaml` runs that on a change under the directory, under
-`jdbc-postgresql/` or under `rontolisp-java-api/`, and deploys the SNAPSHOT on a push (the
+`jdbc-postgresql/` or under `rontolisp-java-wit/`, and deploys the SNAPSHOT on a push (the
 side modules' job, `.kb/session-workflow.md`); a change under its `src/main/` runs `ci.yaml`
 too, whose e2e job compiles it as a library and serves it under Spin.
 

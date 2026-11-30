@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import am.ik.rontolisp.wasi.keyvalue.KeyValueStore;
+import am.ik.rontolisp.wasi.keyvalue.MemoryKeyValueStore;
 import am.ik.rontolisp.wit.WitException;
 import am.ik.servlet.httpserver.ServletHttpServer;
 import am.ik.servlet.httpserver.SessionData;

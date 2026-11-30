@@ -208,8 +208,8 @@ lasts as long as what holds the memory:
 
 [`servlet-httpserver-keyvalue`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-keyvalue)
 keeps the sessions in a key-value store. On the source path in place of the container,
-which it brings with [`rontolisp-java-api`](wit.md), it is the store the server finds, with
-no code of the program's:
+which it brings with [`rontolisp-java-wasi-keyvalue`](wit.md#a-programs-settings), it is
+the store the server finds, with no code of the program's:
 
 ```bash
 LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-snapshots"
@@ -314,9 +314,9 @@ instead.
 
 [`servlet-httpserver-blobstore`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-blobstore)
 keeps the parts a servlet writes in a blob store. On the source path in place of the
-container, which it brings with [`rontolisp-java-api`](wit.md#a-programs-files), it is the
-store the server finds, with no code of the program's: `part.write(name)` writes the object
-`name` of the container the configuration's `location` names: with
+container, which it brings with [`rontolisp-java-wasi-blobstore`](wit.md#a-programs-files), it
+is the store the server finds, with no code of the program's: `part.write(name)` writes the
+object `name` of the container the configuration's `location` names: with
 `@MultipartConfig(location = "uploads")`, `part.write("a.jpg")` is the object `a.jpg` of
 the container `uploads`.
 

@@ -98,7 +98,7 @@ NullAway; no deprecated layer for the old constructors.)
   "Annotations") -- the component is byte-identical with and without jspecify's sources. A JDK
   leg's javac needs the jar: `ExampleProject.provided` is on that class path alone
   (`FetchSpecE2eTest`, `ClPostgresE2eTest`). Same setup on `servlet-httpserver-keyvalue/`,
-  `webmvc-fn-lite/`, `jdbc-postgresql/`; not on `rontolisp-java-api/` (depends on nothing).
+  `webmvc-fn-lite/`, `jdbc-postgresql/`; not on `rontolisp-java-wit/` (depends on nothing).
 - **Pinned by** `ServletHttpServerTest` (a definition unchanged by the builder afterwards and
   started again, an option given late, a pattern two servlets map, refusals, a lambda servlet
   with sessions), the module's other tests through `Container`, and
@@ -420,9 +420,10 @@ a clock.** (User: memory first, then `wasi:keyvalue`.)
 **Invariant: the container finds a `SessionStore` by `ServiceLoader` and knows nothing of
 WIT; `servlet-httpserver-keyvalue/` (`am.ik.servlet:servlet-httpserver-keyvalue`, package
 `am.ik.servlet.httpserver.keyvalue`, outside the root reactor) is a provider of it over
-`wasi:keyvalue/store@0.2.0-draft2` imported by `@WitImport`. The switch is the library on
-the class path or the source path: no code of the application's, no flag.** A module of its
-own because `@WitImport` is `rontolisp-java-api`'s, which this container may not depend on.
+`wasi:keyvalue/store@0.2.0-draft2`, `rontolisp-java-wasi-keyvalue`'s `KeyValueStore`
+(`am.ik.rontolisp.wasi.keyvalue`, imported by `@WitImport`). The switch is the library on the
+class path or the source path: no code of the application's, no flag.** A module of its own
+because `@WitImport` is `rontolisp-java-wit`'s, which this container may not depend on.
 
 - **The host**: the sluice wicket (`--listen`, `?wasi=keyvalue` route over a SQLite file)
   runs a servlet component as it is; without `warm` every request is a fresh instance, so
@@ -432,12 +433,13 @@ own because `@WitImport` is `rontolisp-java-api`'s, which this container may not
   found in the linker`) and keeps nothing anyway. So draft2 alone. Spin not measured
   (`.kb/wasi-component.md` names the hosts).
 - **What runs where**: in a component `ServiceLoader.load(KeyValueStore.class)` is the host's
-  binding; under a JDK, the interpreter and the JVM it is the library's `MemoryKeyValueStore`
-  (`META-INF/services`), so the same code, codec included, runs everywhere it can. `--native`
-  refuses at the WIT line (the result type does not cross the Preview 1 boundary). A
+  binding; under a JDK, the interpreter and the JVM it is `rontolisp-java-wasi-keyvalue`'s
+  `MemoryKeyValueStore` (`META-INF/services`), so the same code, codec included, runs
+  everywhere it can. `--native` refuses at the WIT line (the result type does not cross the
+  Preview 1 boundary). A
   `--no-wasi` module imports the store through the canonical ABI, answered by the glue over
   Workers KV. The WIT is a package resource
-  (`servlet-httpserver-keyvalue/src/main/resources/am/ik/servlet/httpserver/keyvalue/wit/keyvalue.wit`,
+  (`rontolisp-java-wasi-keyvalue/src/main/resources/am/ik/rontolisp/wasi/keyvalue/wit/keyvalue.wit`,
   the draft's `store` verbatim; `.kb/java-frontend.md`, "WIT imports"), so the sources jar and
   the binary jar both carry it.
 - **The value** (`SessionCodec`): a version octet, times, interval, `fresh`, then attributes
@@ -662,9 +664,9 @@ delimiter, a delimiter followed by text, no `Content-Disposition` / `name`) is a
 (`META-INF/services`), with the configuration's `location` as given and the name as given; the
 container knows nothing of WIT. `servlet-httpserver-blobstore/`
 (`am.ik.servlet:servlet-httpserver-blobstore`, package `am.ik.servlet.httpserver.blobstore`,
-outside the root reactor) is a provider over `rontolisp-java-api`'s `Blobstore`: the location
-is the container, the name the object. The switch is the library on the class path or the
-source path.** A module of its own for the reason the keyvalue one is.
+outside the root reactor) is a provider over `rontolisp-java-wasi-blobstore`'s `Blobstore`: the
+location is the container, the name the object. The switch is the library on the class path or
+the source path.** A module of its own for the reason the keyvalue one is.
 
 - **The rule** (decided 2026-11-29; the program states it in the Servlet API alone):
   `@MultipartConfig(location = "uploads")` + `part.write("a.jpg")` is the object `a.jpg` of the
@@ -855,8 +857,10 @@ public API unchanged.)
   - `Match` stays a class: it is the `HttpServletMapping` handed to the application, which a
     record would make equal by value.
   - `reversed()` not used for reverse loops (a view object for what an index does).
-  - `webmvc-fn-lite` (Spring Framework 7's floor), `jdbc-postgresql`, `rontolisp-java-api`
-    stay release 17: none depends on the container.
+  - `webmvc-fn-lite` (Spring Framework 7's floor), `jdbc-postgresql`, `rontolisp-java-wit`,
+    `rontolisp-java-wasi-config` and `-blobstore` stay release 17: none depends on the
+    container. `rontolisp-java-wasi-keyvalue` is 21: `MemoryKeyValueStore` pages with
+    `List.getLast`.
 - **What a JDK leg answers differently**: a request's thread is a `java.lang.VirtualThread`
   with no name; the keyvalue programs store a plain `Object` as the refused value (the message
   names its class).

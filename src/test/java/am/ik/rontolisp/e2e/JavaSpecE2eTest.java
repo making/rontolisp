@@ -797,10 +797,12 @@ class JavaSpecE2eTest {
 				new Suite("jdbc-postgresql", jdbc + "ScramTest.java", 3),
 				new Suite("jdbc-postgresql", jdbc + "TargetTest.java", 3),
 				new Suite("servlet-httpserver", "src/test/java/am/ik/servlet/httpserver/UrlCodecTest.java", 65),
-				// the @WitImport's WIT is in the module's resources
+				// the @WitImport's WIT is in rontolisp-java-wasi-keyvalue's resources
 				new Suite(keyvalue, "src/test/java/am/ik/servlet/httpserver/keyvalue/KeyValueSessionStoreTest.java", 2,
 						List.of(keyvalue + "/src/main/java", keyvalue + "/src/main/resources",
-								"servlet-httpserver/src/main/java", "rontolisp-java-api/src/main/java"),
+								"rontolisp-java-wasi-keyvalue/src/main/java",
+								"rontolisp-java-wasi-keyvalue/src/main/resources", "servlet-httpserver/src/main/java",
+								"rontolisp-java-wit/src/main/java"),
 						List.of("jakarta.servlet:jakarta.servlet-api:6.1.0"), List.of("INTERPRETER", "JVM")))) {
 			String name = suite.file().substring(suite.file().lastIndexOf('/') + 1).replace(".java", "");
 			for (String leg : suite.legs()) {

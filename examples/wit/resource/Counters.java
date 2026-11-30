@@ -12,7 +12,7 @@
 // The host holds a handle of the object, and every method that takes or answers a
 // `counter` gets or gives the object -- alone, in a List, in a result, anywhere.
 //
-//   API="--java-source-path ../../../rontolisp-java-api/src/main/java"
+//   API="--java-source-path ../../../rontolisp-java-wit/src/main/java"
 //   rontolisp Counters.java $API -o counters.wasm --component
 //
 // app.lisp calls the two interfaces from another component, whichever language

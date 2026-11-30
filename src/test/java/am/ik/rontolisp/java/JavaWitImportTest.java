@@ -48,7 +48,7 @@ class JavaWitImportTest {
 	private static final Path EXAMPLE = Path.of("examples/wit/keyvalue");
 
 	/** Where the annotation is: the library a program names it from. */
-	private static final String API = "rontolisp-java-api/src/main/java";
+	private static final String API = "rontolisp-java-wit/src/main/java";
 
 	@TempDir
 	Path dir;
@@ -130,12 +130,12 @@ class JavaWitImportTest {
 
 	/**
 	 * A program reads its settings through {@code wasi:config/store} with the
-	 * {@code Config} of {@code rontolisp-java-api} and prints the same everywhere: under
-	 * a JDK, on the interpreter and on the JVM its provider's, the environment (all of it
-	 * over {@code System.getenv()}); in a component wasmtime's {@code -S config-var}; in
-	 * a {@code --no-wasi} module the glue's, the string properties of the object handed
-	 * to its {@code defaultHost()}, read in {@code main} while the module loads, as a
-	 * member answered with no promise may be.
+	 * {@code Config} of {@code rontolisp-java-wasi-config} and prints the same
+	 * everywhere: under a JDK, on the interpreter and on the JVM its provider's, the
+	 * environment (all of it over {@code System.getenv()}); in a component wasmtime's
+	 * {@code -S config-var}; in a {@code --no-wasi} module the glue's, the string
+	 * properties of the object handed to its {@code defaultHost()}, read in {@code main}
+	 * while the module loads, as a member answered with no promise may be.
 	 */
 	@Test
 	void aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget() throws Exception {
@@ -158,9 +158,11 @@ class JavaWitImportTest {
 						""");
 		String expected = "Hello none\nRL_A=1 RL_GREETING=Hello\n";
 		Map<String, String> environment = Map.of("RL_GREETING", "Hello", "RL_A", "1");
-		String resources = Path.of("rontolisp-java-api/src/main/resources").toAbsolutePath().toString();
-		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), resources);
-		String jdkPath = String.join(File.pathSeparator, apiClasses().toString(), resources);
+		Path sources = wasi("config").resolve("java");
+		String resources = wasi("config").resolve("resources").toString();
+		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), sources.toString(),
+				resources);
+		String jdkPath = String.join(File.pathSeparator, apiClasses(sources).toString(), resources);
 		assertThat(run(this.dir, environment, java(), "-cp", jdkPath, program.toString())).isEqualTo(expected);
 		assertThat(run(this.dir, environment, java(), "-cp", System.getProperty("java.class.path"),
 				"am.ik.rontolisp.cli.RontoLispCli", "--java-source-path", api, program.toString()))
@@ -195,13 +197,13 @@ class JavaWitImportTest {
 
 	/**
 	 * A program keeps its files through {@code wasi:blobstore} with the {@code Blobstore}
-	 * of {@code rontolisp-java-api} and prints the same everywhere: under a JDK, on the
-	 * interpreter and on the JVM its provider's, the directory {@code BLOBSTORE_DIR}
-	 * names; in a {@code --no-wasi} module the glue's, over the R2 bucket its
-	 * {@code defaultHost()} is handed -- a stand-in answering as {@code wrangler dev}'s
-	 * binding answers (a range holding no byte refused, a page of at most 1000 keys) --
-	 * every value's body through the streams of {@code wasi:io}. wasmtime has no host of
-	 * it; wasmCloud's answers the component, measured by hand.
+	 * of {@code rontolisp-java-wasi-blobstore} and prints the same everywhere: under a
+	 * JDK, on the interpreter and on the JVM its provider's, the directory
+	 * {@code BLOBSTORE_DIR} names; in a {@code --no-wasi} module the glue's, over the R2
+	 * bucket its {@code defaultHost()} is handed -- a stand-in answering as
+	 * {@code wrangler dev}'s binding answers (a range holding no byte refused, a page of
+	 * at most 1000 keys) -- every value's body through the streams of {@code wasi:io}.
+	 * wasmtime has no host of it; wasmCloud's answers the component, measured by hand.
 	 */
 	@Test
 	void aProgramsFilesAreADirectoryOnTheJdkAndTheHostsOnEveryTarget() throws Exception {
@@ -330,9 +332,11 @@ class JavaWitImportTest {
 				write-data named no object for this outgoing-value
 				[]
 				""";
-		String resources = Path.of("rontolisp-java-api/src/main/resources").toAbsolutePath().toString();
-		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), resources);
-		String jdkPath = String.join(File.pathSeparator, apiClasses().toString(), resources);
+		Path sources = wasi("blobstore").resolve("java");
+		String resources = wasi("blobstore").resolve("resources").toString();
+		String api = String.join(File.pathSeparator, Path.of(API).toAbsolutePath().toString(), sources.toString(),
+				resources);
+		String jdkPath = String.join(File.pathSeparator, apiClasses(sources).toString(), resources);
 		assertThat(run(this.dir, Map.of("BLOBSTORE_DIR", this.dir.resolve("jdk").toString()), java(), "-cp", jdkPath,
 				program.toString()))
 			.isEqualTo(expected);
@@ -1713,12 +1717,17 @@ class JavaWitImportTest {
 				apiClasses().toString(), program.getFileName().toString());
 	}
 
-	// rontolisp-java-api compiled by javac, what a JDK runs a program against.
-	private Path apiClasses() throws Exception {
+	// rontolisp-java-wit compiled by javac, with the WASI modules' sources given, what a
+	// JDK runs a program against.
+	private Path apiClasses(Path... modules) throws Exception {
 		Path classes = Files.createDirectories(this.dir.resolve("api"));
-		List<Path> sources;
-		try (Stream<Path> files = Files.walk(Path.of(API))) {
-			sources = files.filter(file -> file.toString().endsWith(".java")).toList();
+		List<Path> sources = new ArrayList<>();
+		List<Path> roots = new ArrayList<>(List.of(Path.of(API)));
+		roots.addAll(List.of(modules));
+		for (Path root : roots) {
+			try (Stream<Path> files = Files.walk(root)) {
+				files.filter(file -> file.toString().endsWith(".java")).forEach(sources::add);
+			}
 		}
 		JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
 		try (var files = javac.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
@@ -1728,6 +1737,11 @@ class JavaWitImportTest {
 				.call()).isTrue();
 		}
 		return classes;
+	}
+
+	// The main tree of rontolisp-java-wasi-<name>, absolute.
+	private static Path wasi(String name) {
+		return Path.of("rontolisp-java-wasi-" + name, "src", "main").toAbsolutePath();
 	}
 
 	private static String java() {

@@ -338,7 +338,8 @@ worker_libraries() {
     hello-mvcfn-one-source) echo "--java-source-path $servlet:$repo_root/webmvc-fn-lite/src/main/java $api" ;;
     hello-session-one-source)
       local keyvalue="$repo_root/servlet-httpserver-keyvalue/src/main"
-      echo "--java-source-path $servlet:$keyvalue/java:$keyvalue/resources:$repo_root/rontolisp-java-api/src/main/java $api" ;;
+      local store="$repo_root/rontolisp-java-wasi-keyvalue/src/main"
+      echo "--java-source-path $servlet:$keyvalue/java:$keyvalue/resources:$store/java:$store/resources:$repo_root/rontolisp-java-wit/src/main/java $api" ;;
   esac
 }
 

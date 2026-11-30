@@ -27,7 +27,7 @@ names no class of it and keeps the URL it gives another PostgreSQL driver.
 
 In a WebAssembly component [rontolisp](../README.md) compiles, served by **Spin 4.1.0 or
 later** (measured: 4.1.0, 4.3.0 and canary 4.4.0-pre0). The interface is imported through
-[`rontolisp-java-api`](../rontolisp-java-api)'s `@WitImport`
+[`rontolisp-java-wit`](../rontolisp-java-wit)'s `@WitImport`
 (`wit/postgres.wit`, Spin's file, a resource of the package), and the component may reach
 the servers its `spin.toml` allows (`allowed_outbound_hosts = ["postgres://host:port"]`).
 
@@ -134,7 +134,7 @@ The manual's page is [JDBC](../doc/en/java/jdbc.md#under-spin); the example is
 [`examples/java/spin-postgres/`](../examples/java/spin-postgres).
 
 ```bash
-../mvnw -f rontolisp-java-api/pom.xml install
+../mvnw -f rontolisp-java-wit/pom.xml install
 ../mvnw -f jdbc-postgresql/pom.xml install -DskipTests
 ../mvnw -f jdbc-spin-postgres/pom.xml spring-javaformat:apply test
 ```

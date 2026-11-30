@@ -1,15 +1,15 @@
 // A greeting whose words are the host's settings, read through wasi:config/store
-// (am.ik.rontolisp.wasi.config.Config of rontolisp-java-api): GREETING, a plain
+// (am.ik.rontolisp.wasi.config.Config of rontolisp-java-wasi-config): GREETING, a plain
 // setting, and ADMIN_TOKEN, a secret, which /settings asks for before it lists the
 // names of the settings (never their values).
 //
-//   java -cp rontolisp-java-api.jar Greeting.java     a JDK: the environment variables
+//   java -cp $JARS Greeting.java                      a JDK: the environment variables
 //   rontolisp Greeting.java $API                       the interpreter: the same
 //   rontolisp Greeting.java $API -o greeting.wasm --component
 //     + wasmtime serve -S cli -S config -S config-var=GREETING=Hi ..   wasmtime's settings
 //   ./build.sh && npx wrangler dev                     a Worker's variables and secrets
 //
-// where API="--java-source-path rontolisp-java-api/src/main/java:rontolisp-java-api/src/main/resources".
+// where API and JARS are those of README.md.
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;

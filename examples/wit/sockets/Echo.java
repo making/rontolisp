@@ -6,9 +6,9 @@
 //   rontolisp Echo.java -o Echo.class && java Echo       the JVM: LocalSockets
 //   rontolisp Echo.java -o echo.wasm --component
 //     + wasmtime run -S inherit-network=y echo.wasm      wasmtime's own wasi:sockets
-//   java -cp rontolisp-java-api.jar Echo.java            a JDK: LocalSockets
+//   java -cp rontolisp-java-wit.jar Echo.java            a JDK: LocalSockets
 //
-// (rontolisp takes --java-source-path rontolisp-java-api/src/main/java, where the
+// (rontolisp takes --java-source-path rontolisp-java-wit/src/main/java, where the
 // annotation is.) META-INF/services/Sockets names LocalSockets, sockets of the
 // program's own over java.net, which answer under a JDK, on the interpreter and on the
 // JVM; in a component the host answers, and the output is the same.

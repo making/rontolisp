@@ -19,5 +19,5 @@ Start when a host runs it by default (re-measure first), or a WIT a user imports
   and the JVM, provider members of those names, as `<resource>-drop` is.
 - A test: a provider component making one with `error-context.new`, composed, run under the
   flag.
-- Java: a type in `rontolisp-java-api` (`doc/{en,ja}/java/wit.md`, "The types", "Where each
+- Java: a type in `rontolisp-java-wit` (`doc/{en,ja}/java/wit.md`, "The types", "Where each
   type crosses", "Limitations"); Clojure (`ClojureWitLowering.unsupported`).

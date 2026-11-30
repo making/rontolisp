@@ -10,10 +10,11 @@
 rontolisp-native/build.sh --test               # Cargo workspace (rustc >= 1.97): host shim + stub, then the Rust tests
 ./mvnw -f servlet-httpserver/pom.xml test      # the Servlet container (.kb/servlet-httpserver.md): no rontolisp at all
 ./mvnw -f jdbc-postgresql/pom.xml test         # the JDBC driver (.kb/jdbc-postgresql.md): no rontolisp at all, needs Docker
-./mvnw -f rontolisp-java-api/pom.xml verify    # @WitImport for Java programs (.kb/java-frontend.md, "WIT imports"): javac only
-./mvnw -f servlet-httpserver-keyvalue/pom.xml test  # sessions in wasi:keyvalue (.kb/servlet-httpserver.md): the two above installed first
-./mvnw -f servlet-httpserver-blobstore/pom.xml test  # Part.write in wasi:blobstore (.kb/servlet-httpserver.md): the same two installed first
-./mvnw -f jdbc-spin-postgres/pom.xml test      # the JDBC driver over Spin's connection (.kb/jdbc-spin-postgres.md): rontolisp-java-api and jdbc-postgresql installed first, needs Docker
+./mvnw -f rontolisp-java-wit/pom.xml verify    # @WitImport for Java programs (.kb/java-frontend.md, "WIT imports"): javac only
+./mvnw -f rontolisp-java-wasi-config/pom.xml verify  # a WASI interface for Java programs, one module each (-config, -blobstore, -keyvalue): rontolisp-java-wit installed first
+./mvnw -f servlet-httpserver-keyvalue/pom.xml test  # sessions in wasi:keyvalue (.kb/servlet-httpserver.md): servlet-httpserver, rontolisp-java-wit and rontolisp-java-wasi-keyvalue installed first
+./mvnw -f servlet-httpserver-blobstore/pom.xml test  # Part.write in wasi:blobstore (.kb/servlet-httpserver.md): the same with rontolisp-java-wasi-blobstore
+./mvnw -f jdbc-spin-postgres/pom.xml test      # the JDBC driver over Spin's connection (.kb/jdbc-spin-postgres.md): rontolisp-java-wit and jdbc-postgresql installed first, needs Docker
 ./mvnw -f webmvc-fn-lite/pom.xml test          # WebMvc.fn on the Servlet API (.kb/webmvc-fn-lite.md): no rontolisp at all, beside Spring Framework
 (cd examples/java/<name> && ../../../mvnw package)  # a Java example that uses a library (standalone, no parent), through the plugin's wasm goal: the deployed SNAPSHOTs
 ```
@@ -78,9 +79,11 @@ so it is not there yet. Rejected: `-Dmaven.repository.credentialScope=id` (turns
 and `<repositoryOrigins>` on `central` (also hands the Portal token to `repo.maven.apache.org`).
 
 **The side modules deploy from their own workflows** (2026-11-22): `servlet-httpserver`,
-`servlet-httpserver-keyvalue`, `jdbc-postgresql` and `rontolisp-java-api` (the keyvalue module's
-dependency, published so the keyvalue artifact resolves) each have a `deploy` job in their
-workflow, after its test job, on a push. `webmvc-fn-lite` (`am.ik.spring`, l32; the group was `am.ik.webmvc` until 2026-11-23, l60, and that old
+`servlet-httpserver-keyvalue`, `jdbc-postgresql`, `rontolisp-java-wit` and each
+`rontolisp-java-wasi-*` (the dependencies of the other modules and of the examples, published so
+their artifacts resolve; the wasi ones since 2026-11-30, their first deploy not yet observed)
+each have a `deploy` job in their workflow, after its test job, on a push. A wasi module's job
+installs `rontolisp-java-wit` from the checkout first. `webmvc-fn-lite` (`am.ik.spring`, l32; the group was `am.ik.webmvc` until 2026-11-23, l60, and that old
 snapshot is no longer deployed) has the same job, copied from
 `servlet-httpserver`'s: its first run published the snapshot (run 45015365504 on `154bee3fa`,
 2026-11-22), so a new group under `am.ik` needs nothing set up. `jdbc-spin-postgres` (`am.ik.jdbc`, m24, 2026-11-25) has the

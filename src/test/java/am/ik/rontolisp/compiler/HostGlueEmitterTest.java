@@ -635,7 +635,7 @@ class HostGlueEmitterTest {
 			""";
 
 	private static String keyvalueReactorGlue() {
-		String wit = Path.of("servlet-httpserver-keyvalue/src/main/resources/am/ik/servlet/httpserver/keyvalue/wit")
+		String wit = Path.of("rontolisp-java-wasi-keyvalue/src/main/resources/am/ik/rontolisp/wasi/keyvalue/wit")
 			.toAbsolutePath()
 			.toString();
 		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
@@ -652,7 +652,7 @@ class HostGlueEmitterTest {
 
 	// The declarations of examples/cloudflare-workers/hello-config: a reactor reading its
 	// settings through both members of wasi:config's store, through the WIT
-	// rontolisp-java-api carries, with that Worker's opt-ins and shake.
+	// rontolisp-java-wasi-config carries, with that Worker's opt-ins and shake.
 	private static final String CONFIG_REACTOR = """
 			(rontolisp:wit-import "%s" :interface "wasi:config/store@0.2.0-rc.1" :package cfg)
 			(defun app (env)
@@ -662,7 +662,7 @@ class HostGlueEmitterTest {
 			""";
 
 	private static String configReactorGlue() {
-		String wit = Path.of("rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/config/wit")
+		String wit = Path.of("rontolisp-java-wasi-config/src/main/resources/am/ik/rontolisp/wasi/config/wit")
 			.toAbsolutePath()
 			.toString();
 		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
@@ -679,8 +679,9 @@ class HostGlueEmitterTest {
 	// The declarations of examples/cloudflare-workers/hello-blobstore: a reactor on the
 	// streaming boundary reaching the members Uploads.java reaches of wasi:blobstore and
 	// the wasi:io streams of its values, interface by interface in the order the Java
-	// binding imports them, through the WIT rontolisp-java-api carries, with that
-	// Worker's opt-ins and shake. wasi:io/error is bound as written: its one function
+	// binding imports them, through the WIT rontolisp-java-wasi-blobstore carries, with
+	// that Worker's opt-ins and shake. wasi:io/error is bound as written: its one
+	// function
 	// is flat, and it takes the canonical ABI for the error the streams' result holds.
 	private static final String BLOBSTORE_REACTOR = """
 			(rontolisp:wit-import "%1$s" :interface "wasi:io/error@0.2.2" :package bs-error)
@@ -757,7 +758,7 @@ class HostGlueEmitterTest {
 			""";
 
 	private static String blobstoreReactorGlue(String reactor) {
-		String wit = Path.of("rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit")
+		String wit = Path.of("rontolisp-java-wasi-blobstore/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit")
 			.toAbsolutePath()
 			.toString();
 		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactor(reactor.formatted(wit), wit,

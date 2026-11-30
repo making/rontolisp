@@ -3,7 +3,7 @@
 A program of the [subset](index.md) calls a WIT interface through a Java interface
 annotated `@WitImport`, and implements a WIT world through a class annotated `@WitExport`
 ([Exporting a WIT world](#exporting-a-wit-world)). The annotation comes from
-[`rontolisp-java-api`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-api),
+[`rontolisp-java-wit`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wit),
 a library of plain Java with no dependency, so the same source compiles with `javac` and
 runs on a JDK. The interface's implementation is a service provider: the program's own
 under a JDK, on the interpreter and on the JVM, the host's in a WASM module or component.
@@ -60,11 +60,11 @@ The library goes on the program's [source path](index.md#using-a-third-party-lib
 on the class path of a JDK:
 
 ```bash
-API="--java-source-path rontolisp-java-api/src/main/java"
+API="--java-source-path rontolisp-java-wit/src/main/java"
 rontolisp PageHits.java $API                                     # interpreter
 rontolisp PageHits.java $API -o PageHits.class && java PageHits  # JVM
 rontolisp PageHits.java $API -o kv.wasm --component && wasmtime run -S keyvalue=y kv.wasm
-java -cp rontolisp-java-api.jar PageHits.java                    # a JDK
+java -cp rontolisp-java-wit.jar PageHits.java                    # a JDK
 ```
 
 [`examples/wit/keyvalue/PageHits.java`](https://github.com/making/rontolisp/tree/develop/examples/wit/keyvalue)
@@ -168,14 +168,26 @@ on the interpreter and on the JVM, with the same output.
 
 ### A program's settings
 
-`rontolisp-java-api` declares WIT interfaces itself: `wasi:config`'s here and
-`wasi:blobstore`'s ([A program's files](#a-programs-files)).
+Three WASI interfaces come declared, each a module of its own beside `rontolisp-java-wit`:
+`wasi:config` here
+([`rontolisp-java-wasi-config`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-config)), `wasi:blobstore`
+([`rontolisp-java-wasi-blobstore`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-blobstore),
+[A program's files](#a-programs-files)) and `wasi:keyvalue/store`
+([`rontolisp-java-wasi-keyvalue`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-keyvalue)), the store
+[sessions](servlet.md#sessions-in-wasikeyvalue) are kept in.
+
 `am.ik.rontolisp.wasi.config.Config`, `wasi:config/store@0.2.0-rc.1`, is the settings the host
 keeps for the program by name (a database's address, a password). `get` answers a
 setting's value, empty where there is none, and `getAll` every setting as a
 `Config.Setting(key, value)`; a host that cannot answer throws a `WitException` carrying a
 `Config.Error` (`Upstream`, `Io`). Its WIT and the provider a JDK finds are resources of
-the library, so its `src/main/resources` goes on the source path beside `src/main/java`.
+the module, so its `src/main/resources` goes on the source path beside the two modules'
+`src/main/java`:
+
+```bash
+LIB=rontolisp-java-wasi-config/src/main
+API="--java-source-path rontolisp-java-wit/src/main/java:$LIB/java:$LIB/resources"
+```
 
 ```console
 Config config = ServiceLoader.load(Config.class).findFirst().orElseThrow();
@@ -184,7 +196,7 @@ String url = config.get("DATABASE_URL").orElseThrow();
 
 | Where it runs | Its settings |
 | --- | --- |
-| a JDK, the interpreter, the JVM | the environment variables: the library's provider `EnvironmentConfig`, `getAll` sorted by name |
+| a JDK, the interpreter, the JVM | the environment variables: the module's provider `EnvironmentConfig`, `getAll` sorted by name |
 | a component | the host's: `wasmtime run -S config -S config-var=NAME=value`, `wasmtime serve` likewise (wasmtime 51) |
 | a `--no-wasi` module | the glue's: a Worker's variables and secrets ([`wasi:config` from the Worker's env](../guides/wasm-host-boundary.md#wasiconfig-from-the-workers-env)) |
 | Preview 1, `--native` | refused at the WIT line: its results do not cross a core import |
@@ -203,8 +215,9 @@ container, a `Containers.Container`, which reads, writes, lists and deletes its 
 `Types` makes and consumes the values an object's bytes cross as. A value's body is a
 stream of `wasi:io/streams@0.2.2`, `am.ik.rontolisp.wasi.io.Streams`, whose
 `Streams.outputStream` and `Streams.inputStream` make a `java.io` stream of one. A host
-that cannot answer throws a `WitException` carrying its message, a `String`. The WIT and
-the provider a JDK finds are resources of the library, as `Config`'s are.
+that cannot answer throws a `WitException` carrying its message, a `String`. They are
+`rontolisp-java-wasi-blobstore`'s, its WIT and the provider a JDK finds among its
+resources, as `Config`'s are.
 
 ```console
 Blobstore blobstore = ServiceLoader.load(Blobstore.class).findFirst().orElseThrow();
@@ -223,7 +236,7 @@ try (Containers.Container uploads = blobstore.getContainer("uploads")) {
 
 | Where it runs | Its files |
 | --- | --- |
-| a JDK, the interpreter, the JVM | a directory: the library's provider `FileBlobstore`, a container a directory of the one `BLOBSTORE_DIR` names (else `blobstore` in the working directory), an object a file in it, its name percent-encoded |
+| a JDK, the interpreter, the JVM | a directory: the module's provider `FileBlobstore`, a container a directory of the one `BLOBSTORE_DIR` names (else `blobstore` in the working directory), an object a file in it, its name percent-encoded |
 | a component | the host's: wasmCloud's (`wash dev`, 2.12.3); wasmtime 51 has none |
 | a `--no-wasi` module | the glue's: a Worker's R2 buckets ([`wasi:blobstore` over R2](../guides/wasm-host-boundary.md#wasiblobstore-over-r2)) |
 | Preview 1, `--native` | refused at the WIT line: its results do not cross a core import |
@@ -257,7 +270,7 @@ exported interface's. Each is checked against its definition, once.
 | `list<u8>` | `byte[]` | |
 | `list<T>` | `List<T>`, `T` boxed | |
 | `option<T>` | `Optional<T>` | |
-| `result<T, E>` | `am.ik.rontolisp.wit.WitResult<T, E>`, `Void` for an arm carrying nothing; as a method's answer, also its ok arm, the error arm thrown as an `am.ik.rontolisp.wit.WitException` | `rontolisp-java-api` |
+| `result<T, E>` | `am.ik.rontolisp.wit.WitResult<T, E>`, `Void` for an arm carrying nothing; as a method's answer, also its ok arm, the error arm thrown as an `am.ik.rontolisp.wit.WitException` | `rontolisp-java-wit` |
 | `tuple<A, B>` | a record whose components are those types, in order | anywhere in the program |
 | `record` | a record, a field a component in lower camel case | a member of the scope's class |
 | `variant` | a sealed interface permitting a record for each case, the payload its one component | a member of the scope's class, the records inside it |
@@ -270,8 +283,8 @@ exported interface's. Each is checked against its definition, once.
 | a resource taken with `use` | what stands for it in the scope that defines it | a member of the type standing for the interface that defines it: the `@WitImport` interface of an interface the program imports, the member class of one the world exports |
 | `stream<u8>` the host answers | `java.io.InputStream` | |
 | `stream<u8>` the program hands the host | `java.util.function.Consumer<java.io.OutputStream>`, handed the writable end; in an `option`, `Optional<Consumer<OutputStream>>` | |
-| `stream<T>` of values or of resources | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-api` |
-| `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`; a `future<result<T, E>>` is a `WitFuture<T>` (`Void` for no ok value) whose `get()` throws the error arm | `rontolisp-java-api` |
+| `stream<T>` of values or of resources | `am.ik.rontolisp.wit.WitStream<T>` | `rontolisp-java-wit` |
+| `future<T>` | `am.ik.rontolisp.wit.WitFuture<T>`; a `future<result<T, E>>` is a `WitFuture<T>` (`Void` for no ok value) whose `get()` throws the error arm | `rontolisp-java-wit` |
 | an `async func` | a method answering its value: an import's waits for the host's answer, an export's may block. An import's method answering `WitFuture<T>` of its result is [started](#a-call-started): it answers at once, and `get()` waits | |
 | `error-context` | none: the component model puts it behind a feature a host enables with a flag (`wasmtime run -W component-model-error-context=y`), and by default a host refuses a component naming it. The interface's other functions bind | |
 
@@ -538,7 +551,7 @@ and the first call of an export runs the program's static initialization. A host
 component composed with it, calls the exports:
 
 ```bash
-API="--java-source-path rontolisp-java-api/src/main/java"
+API="--java-source-path rontolisp-java-wit/src/main/java"
 rontolisp Counter.java $API -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm   # 3
 ```

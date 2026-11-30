@@ -28,7 +28,7 @@ The Java language read here is the **experimental** subset of
 ## Prerequisites
 
 - Maven, and the SNAPSHOTs of this repository (the plugin and
-  `rontolisp-java-api`); from a checkout, install them first (§1)
+  `rontolisp-java-wit`); from a checkout, install them first (§1)
 - the Rust toolchain with the `wasm32-unknown-unknown` target,
   [`cargo-component`](https://github.com/bytecodealliance/cargo-component)
   and [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`)
@@ -49,7 +49,7 @@ the repository, install what the pom names once:
 
 ```bash
 ../../../mvnw install -DskipTests
-../../../mvnw -f rontolisp-java-api/pom.xml install -DskipTests
+../../../mvnw -f rontolisp-java-wit/pom.xml install -DskipTests
 ../../../mvnw -f rontolisp-maven-plugin/pom.xml install -DskipTests
 ```
 
@@ -67,7 +67,7 @@ The same component comes from the command line. `src/main/resources` is on the
 source path because the WIT is a resource of the class's package there:
 
 ```bash
-SP="src/main/resources:../../../rontolisp-java-api/src/main/java"
+SP="src/main/resources:../../../rontolisp-java-wit/src/main/java"
 rontolisp src/main/java/com/example/vowels/Counter.java --java-source-path "$SP" \
           -o counter.wasm --component
 wasmtime run --invoke 'vowel-count("hello world")' counter.wasm

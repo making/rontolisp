@@ -474,7 +474,7 @@ class MavenBuildE2eTest {
 				"wasmtime is not on PATH");
 		String checkout = System.getProperty("rontolisp.plugin.e2e.checkout");
 		assumeTrue(checkout != null, "rontolisp.plugin.e2e.checkout is unset");
-		Path api = copyTree(Path.of(checkout, "rontolisp-java-api"), this.project.resolve("rontolisp-java-api"));
+		Path api = copyTree(Path.of(checkout, "rontolisp-java-wit"), this.project.resolve("rontolisp-java-wit"));
 		run(api, ready.maven("-q", "install", "-DskipTests", "-Dmaven.javadoc.skip=true"));
 		Path example = copyTree(Path.of(checkout, "examples", "java", "rust-calls-java"),
 				this.project.resolve("rust-calls-java"));

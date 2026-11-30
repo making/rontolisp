@@ -1423,9 +1423,17 @@ source over a `rontolisp:wit-import` naming the members the program reached.** T
 decision (2026-11-22): WIT imported from Java through an annotation, in a library of its own
 that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
 
-- **The library** `rontolisp-java-api/` (no dependency, outside the root reactor) is read from
-  the source path, its annotation known to the front end by qualified name alone; it holds what
-  only rontolisp gives a program, as plain Java that behaves the same under `javac`.
+- **The library** `rontolisp-java-wit/` (`am.ik.rontolisp.wit` alone, no dependency, outside
+  the root reactor) is read from the source path, its annotation known to the front end by
+  qualified name alone; it holds what only rontolisp gives a program, as plain Java that behaves
+  the same under `javac`.
+- **A WASI interface the project declares is a module of its own** (the user's decision,
+  2026-11-30), `rontolisp-java-wasi-<name>` depending on `rontolisp-java-wit`, its WIT and the
+  provider a JDK finds in its `src/main/resources`: `-config`, `-blobstore` (with `wasi:io`'s
+  `Streams` / `Errors`, blobstore their only user; a `rontolisp-java-wasi-io` when a second
+  comes), `-keyvalue` (`KeyValueStore`, `MemoryKeyValueStore`, moved out of
+  `servlet-httpserver-keyvalue`). So `@WitImport` alone brings no provider onto a class path,
+  and a WASI draft's change re-releases its module alone. Packages `am.ik.rontolisp.wasi.*`.
 - **An interface, not `native` methods**: a JDK runs no `native` method a program supplies (JNI
   only); a provider implements an interface on the JDK, the interpreter and the JVM alike.
 - **The implementation is the JDK's own SPI**: `META-INF/services/<binary name>` of the source
@@ -1485,8 +1493,8 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   before the reached set is known. Such an import may suspend: a program reaching one from
   `main` is refused (`PageHits.main(String[]) -> Store$Wit.open(String)`), and every export is
   promising, as the call walk does not follow the servlet container's dispatch to the store.
-- **A program's settings: `Config` of `rontolisp-java-api`** (`am.ik.rontolisp.wasi.config`,
-  `wasi:config/store@0.2.0-rc.1`, the WIT and `META-INF/services` in the library's
+- **A program's settings: `Config` of `rontolisp-java-wasi-config`** (`am.ik.rontolisp.wasi.config`,
+  `wasi:config/store@0.2.0-rc.1`, the WIT and `META-INF/services` in the module's
   `src/main/resources`, so that root goes on the source path). Decided from what
   `System.getenv("X")` gives each target, measured 2026-11-29: the interpreter and the JVM
   the process's variable; Preview 1 and a component only `wasmtime run --env` (null
@@ -1502,7 +1510,7 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   `0.2.0-rc.1` alone (`0.2.0-draft`: "instance export `get` has the wrong type").
   Pinned by `JavaWitImportTest.aProgramsSettingsAreTheEnvironmentOnTheJdkAndTheHostsOnEveryTarget`
   (a JDK, the interpreter and the JVM in processes given the variables, wasmtime, node).
-- **A program's files: `wasi:blobstore@0.2.0-draft` of `rontolisp-java-api`**
+- **A program's files: `wasi:blobstore@0.2.0-draft` of `rontolisp-java-wasi-blobstore`**
   (`am.ik.rontolisp.wasi.blobstore`: `Blobstore`, `Containers`, `Types`; the value bodies'
   `am.ik.rontolisp.wasi.io.Streams` and `Errors`, `wasi:io@0.2.2`; one WIT package directory,
   `blobstore/wit` with `deps/io`, which the io interfaces name from the top). Decided: the
@@ -1538,7 +1546,7 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   below). A `stream<T>` of values the host answers is `am.ik.rontolisp.wit.WitStream<T>`
   (`read(max)`, `close()`), a `future<T>` `WitFuture<T>` (`get()`, `close()`; a
   `future<result<T, E>>` the ok arm, the error arm a `WitException`; `Void` for no ok value),
-  both in `rontolisp-java-api` with providers' factories (`WitStream.of(Iterator)`,
+  both in `rontolisp-java-wit` with providers' factories (`WitStream.of(Iterator)`,
   `WitFuture.of`, `.failed`). Rejected: `CompletableFuture` (completing it on a component means
   Java code run by the scheduler outside any thread, and a `join` with no thread to wait in)
   and `Iterator` / `java.util.stream.Stream` (no way to ask for so many, no release of the
@@ -1562,7 +1570,7 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   -- a write waiting until the host took all of it (a write the host took none of: the reader
   has gone, `IOException`), `close()` the drop. Rejected: an `InputStream` parameter the
   binding copies after the call (`send` is called once, so a request/response exchange could
-  not write its second request); a pipe class in `rontolisp-java-api` (the binding would need
+  not write its second request); a pipe class in `rontolisp-java-wit` (the binding would need
   a public hook into it). An `option<stream<u8>>` parameter is an
   `Optional<Consumer<OutputStream>>`, no pair made for none. Refused at the method: a stream
   of values or handles handed over; a `stream<u8>` handed to an async func that waits (the
@@ -1908,7 +1916,7 @@ with no `main` usable from a browser page or a Cloudflare Worker, with nothing o
 - **The shape, decided**: the public static methods the entry class DECLARES, named as written
   (`:as "vowelCount"`, the JavaScript property), not `wasm-export`'s lowercased symbol; on a JDK
   the class is an ordinary library a test calls. Rejected: an annotation marking the exports (a
-  dependency on `rontolisp-java-api` for what `public static` already says); every static method
+  dependency on `rontolisp-java-wit` for what `public static` already says); every static method
   (a helper would need a modifier it does not want).
 - **Types** (`JavaReactorExports.boundary`): the Java values as they are, nothing converted;
   refused at the method: `float` (no f32 boundary), `char` (a CHARACTER no integer boundary
@@ -2180,9 +2188,9 @@ JDK in the front end's semantics, the library and the host.
   four backends): `SqlTest`, `ScramTest`, `TargetTest` of `jdbc-postgresql` and
   `UrlCodecTest` of `servlet-httpserver` (65 runs), green as they are, none failing under
   rontolisp only; `KeyValueSessionStoreTest` of `servlet-httpserver-keyvalue` (2 runs) on
-  the interpreter and the JVM, its source path its module's `src/main/java` AND
-  `src/main/resources` (the `@WitImport`'s WIT), `servlet-httpserver`'s and
-  `rontolisp-java-api`'s, with `--java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0`.
+  the interpreter and the JVM, its source path its module's and `rontolisp-java-wasi-keyvalue`'s
+  `src/main/java` AND `src/main/resources` (the `@WitImport`'s WIT), `servlet-httpserver`'s and
+  `rontolisp-java-wit`'s, with `--java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0`.
   Its wasm legs cannot run (2026-11-27): Preview 1 refuses `open`'s `result` at the WIT
   boundary at compile time, and `wasmtime run` 51.0.0 links no `wasi:keyvalue/store` for
   the component. **The five others stop at the library or the host, not the runner**

@@ -1,13 +1,13 @@
 // page-hits.lisp in Java: a page-view counter written against the real
 // wasi:keyvalue/store, through the @WitImport interface Store.
 //
-//   java -cp rontolisp-java-api.jar PageHits.java     a JDK: MemoryStore
+//   java -cp rontolisp-java-wit.jar PageHits.java     a JDK: MemoryStore
 //   rontolisp PageHits.java                            the interpreter: MemoryStore
 //   rontolisp PageHits.java -o PageHits.class          the JVM: MemoryStore
 //   rontolisp PageHits.java -o kv.wasm --component
 //     + wasmtime run -S keyvalue=y kv.wasm             wasmtime's own wasi:keyvalue
 //
-// (rontolisp takes --java-source-path rontolisp-java-api/src/main/java, where the
+// (rontolisp takes --java-source-path rontolisp-java-wit/src/main/java, where the
 // annotation is.) The program finds its store with ServiceLoader and never says where
 // the pairs live: META-INF/services/Store names MemoryStore, which answers under a JDK,
 // on the interpreter and on the JVM; in a component the host is the store, and

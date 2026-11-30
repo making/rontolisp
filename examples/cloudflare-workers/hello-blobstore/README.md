@@ -1,7 +1,7 @@
 # hello-blobstore — a Java program's files on a Worker
 
 [`Uploads.java`](Uploads.java) keeps files through `wasi:blobstore`, with the `Blobstore`
-of [`rontolisp-java-api`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-api),
+of [`rontolisp-java-wasi-blobstore`](https://github.com/making/rontolisp/tree/develop/rontolisp-java-wasi-blobstore),
 in the container `uploads`: `PUT /<name>` stores the request's body as the object
 `<name>`, `GET /<name>` answers it, `GET /` lists the names, `DELETE /<name>` deletes it,
 and `POST /report` writes a report of what is kept as `report.txt`. On a Worker the
@@ -35,13 +35,15 @@ stream only of a known length.
 The program says nothing about where its files are:
 
 ```bash
-API="--java-source-path ../../../rontolisp-java-api/src/main/java:../../../rontolisp-java-api/src/main/resources"
+LIB=../../../rontolisp-java-wasi-blobstore/src/main
+API="--java-source-path ../../../rontolisp-java-wit/src/main/java:$LIB/java:$LIB/resources"
+JARS=rontolisp-java-wit.jar:rontolisp-java-wasi-blobstore.jar
 PORT=8080 rontolisp Uploads.java $API                  # the interpreter: ./blobstore/uploads/
 rontolisp Uploads.java $API -o uploads.wasm --component
 wash dev                                               # wasmCloud: http://localhost:8000
 ```
 
-Under a JDK (`java -cp rontolisp-java-api.jar Uploads.java`), on the interpreter and on
+Under a JDK (`java -cp $JARS Uploads.java`), on the interpreter and on
 the JVM the provider `FileBlobstore` keeps a container as a directory of `./blobstore`
 (or of the directory `BLOBSTORE_DIR` names), an object as a file in it. A component's
 store is its host's: [`.wash/config.yaml`](.wash/config.yaml) builds the component and

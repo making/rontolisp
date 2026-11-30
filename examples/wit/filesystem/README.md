@@ -9,7 +9,7 @@ removes everything again. It calls `wasi:filesystem/types@0.3.0` and
 [`wit/filesystem.wit`](wit/filesystem.wit), upstream's members trimmed to the ones the
 program calls.
 
-What the host answers in pieces is a type of `rontolisp-java-api`:
+What the host answers in pieces is a type of `rontolisp-java-wit`:
 
 | WIT | Java | In `Notebook.java` |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ the working directory its one directory, with `WitStream.of`, `WitFuture.of` and
 `OutputStream` of its own. In a component the host answers. The output is the same:
 
 ```bash
-API="--java-source-path ../../../rontolisp-java-api/src/main/java"
+API="--java-source-path ../../../rontolisp-java-wit/src/main/java"
 rontolisp Notebook.java $API                                   # interpreter
 rontolisp Notebook.java $API -o Notebook.class && java Notebook  # JVM
 rontolisp Notebook.java $API -o notebook.wasm --component

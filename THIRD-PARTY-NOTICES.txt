@@ -466,12 +466,12 @@ Origin: https://github.com/WebAssembly/wasi-io
 License: W3C Community Contributor License Agreement
 Ships: output
 Files:
-  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/error.wit
-  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/poll.wit
-  rontolisp-java-api/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/streams.wit
+  rontolisp-java-wasi-blobstore/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/error.wit
+  rontolisp-java-wasi-blobstore/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/poll.wit
+  rontolisp-java-wasi-blobstore/src/main/resources/am/ik/rontolisp/wasi/blobstore/wit/deps/io/streams.wit
 Use: The streams of wasi:io 0.2, which the values of wasi:blobstore are written and read
-  through: the WIT rontolisp-java-api's Streams and Errors are checked against, which a
-  component importing them declares.
+  through: the WIT rontolisp-java-wasi-blobstore's Streams and Errors are checked against,
+  which a component importing them declares.
 --------------------------------------------------------------------------------
 Copyright © 2019-2023 the Contributors to the WASI Specification, published
 by the [WebAssembly Community Group][cg] under the

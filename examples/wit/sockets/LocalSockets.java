@@ -4,7 +4,7 @@
 // component's host is its network, and the one ServiceLoader finds there; this class
 // goes unused.
 //
-// What the host answers in pieces, a provider answers with what rontolisp-java-api
+// What the host answers in pieces, a provider answers with what rontolisp-java-wit
 // gives: WitStream.of(iterator), WitFuture.of(value), and an OutputStream of its own
 // for the consumer the program hands send.
 

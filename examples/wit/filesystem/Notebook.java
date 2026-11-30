@@ -6,9 +6,9 @@
 //   rontolisp Notebook.java -o Notebook.class && java Notebook   the JVM: LocalPreopens
 //   rontolisp Notebook.java -o notebook.wasm --component
 //     + wasmtime run --dir . notebook.wasm                   wasmtime's own filesystem
-//   java -cp rontolisp-java-api.jar Notebook.java            a JDK: LocalPreopens
+//   java -cp rontolisp-java-wit.jar Notebook.java            a JDK: LocalPreopens
 //
-// (rontolisp takes --java-source-path rontolisp-java-api/src/main/java, where the
+// (rontolisp takes --java-source-path rontolisp-java-wit/src/main/java, where the
 // annotation is.) META-INF/services/Preopens names LocalPreopens, a filesystem of the
 // program's own over java.nio.file, which answers under a JDK, on the interpreter and on
 // the JVM; in a component the host answers, and the output is the same.

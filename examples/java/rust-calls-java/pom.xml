@@ -10,7 +10,7 @@
 
 	<!--
 		A Java component that a Rust component calls: Counter.java implements the WIT
-		world `counter` through rontolisp-java-api's @WitExport, exporting vowel-count.
+		world `counter` through rontolisp-java-wit's @WitExport, exporting vowel-count.
 		The program has no main class, so the plugin's wasm goal compiles the classes
 		@WitExport marks to a reactor component, which wac plugs into the Rust
 		describer of ../../wit/rust-calls-lisp/rust-describer (build.sh).
@@ -20,7 +20,7 @@
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
-		<rontolisp-java-api.version>0.1.0-SNAPSHOT</rontolisp-java-api.version>
+		<rontolisp-java-wit.version>0.1.0-SNAPSHOT</rontolisp-java-wit.version>
 		<junit.version>6.0.3</junit.version>
 		<assertj.version>3.27.7</assertj.version>
 	</properties>
@@ -54,8 +54,8 @@
 	<dependencies>
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
-			<artifactId>rontolisp-java-api</artifactId>
-			<version>${rontolisp-java-api.version}</version>
+			<artifactId>rontolisp-java-wit</artifactId>
+			<version>${rontolisp-java-wit.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>

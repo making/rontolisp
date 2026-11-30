@@ -1,7 +1,7 @@
 name: servlet-httpserver-blobstore
 
 # The parts of servlet-httpserver in wasi:blobstore are a Maven project of their own,
-# outside the root reactor (.kb/servlet-httpserver.md, "Parts in wasi:blobstore"); its two
+# outside the root reactor (.kb/servlet-httpserver.md, "Parts in wasi:blobstore"); its three
 # dependencies are SNAPSHOTs of this repository, installed first. A component of it on a
 # host is FetchSpecE2eTest#javaHttpServer's, in ci.yaml.
 on:
@@ -12,7 +12,8 @@ on:
     paths:
     - servlet-httpserver-blobstore/**
     - servlet-httpserver/**
-    - rontolisp-java-api/**
+    - rontolisp-java-wit/**
+    - rontolisp-java-wasi-blobstore/**
     - .github/workflows/servlet-httpserver-blobstore.yaml
   pull_request:
     branches:
@@ -21,7 +22,8 @@ on:
     paths:
     - servlet-httpserver-blobstore/**
     - servlet-httpserver/**
-    - rontolisp-java-api/**
+    - rontolisp-java-wit/**
+    - rontolisp-java-wasi-blobstore/**
     - .github/workflows/servlet-httpserver-blobstore.yaml
   workflow_dispatch: {}
 
@@ -42,7 +44,8 @@ jobs:
     - name: Install the dependencies
       run: |
         ./mvnw -V --no-transfer-progress -f servlet-httpserver/pom.xml install -DskipTests
-        ./mvnw -V --no-transfer-progress -f rontolisp-java-api/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wit/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wasi-blobstore/pom.xml install
     - name: Test
       run: ./mvnw -V --no-transfer-progress -f servlet-httpserver-blobstore/pom.xml test
 
@@ -93,7 +96,8 @@ jobs:
     - name: Install the dependencies
       run: |
         ./mvnw -V --no-transfer-progress -f servlet-httpserver/pom.xml install -DskipTests
-        ./mvnw -V --no-transfer-progress -f rontolisp-java-api/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wit/pom.xml install
+        ./mvnw -V --no-transfer-progress -f rontolisp-java-wasi-blobstore/pom.xml install
     # The pom attaches the sources and the javadoc; -Psign signs them all.
     - name: Deploy to Maven Central
       run: |

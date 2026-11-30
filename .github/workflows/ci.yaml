@@ -18,7 +18,8 @@ on:
     - webmvc-fn-lite/src/main/**
     - jdbc-postgresql/src/main/**
     - jdbc-spin-postgres/src/main/**
-    - rontolisp-java-api/src/main/**
+    - rontolisp-java-wit/src/main/**
+    - rontolisp-java-wasi-*/src/main/**
     # The plugin's E2E runs its consumer builds on the wrapper's Maven, so a
     # bump needs this workflow.
     - .mvn/**
@@ -37,7 +38,8 @@ on:
     - webmvc-fn-lite/src/main/**
     - jdbc-postgresql/src/main/**
     - jdbc-spin-postgres/src/main/**
-    - rontolisp-java-api/src/main/**
+    - rontolisp-java-wit/src/main/**
+    - rontolisp-java-wasi-*/src/main/**
     - .mvn/**
     - .github/workflows/ci.yaml
   # On demand, so the suite can be re-run against an unchanged tree. Timing work needs

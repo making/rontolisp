@@ -2117,7 +2117,8 @@ programs:
     file: KeyValueSessions.java
     endless: true
     sourcePath: [servlet-httpserver/src/main/java, servlet-httpserver-keyvalue/src/main/java,
-      servlet-httpserver-keyvalue/src/main/resources, rontolisp-java-api/src/main/java]
+      servlet-httpserver-keyvalue/src/main/resources, rontolisp-java-wasi-keyvalue/src/main/java,
+      rontolisp-java-wasi-keyvalue/src/main/resources, rontolisp-java-wit/src/main/java]
     sourceDep: [jakarta.servlet:jakarta.servlet-api:6.1.0]
     skip:
       native: a native executable imports no WIT interface, and the program is refused at its WIT line
@@ -2263,15 +2264,16 @@ programs:
           n 1 new true
   # The parts a servlet writes, in wasi:blobstore: servlet-httpserver-blobstore on the
   # source path is the PartStore the server finds; the program names none, and reads the
-  # objects back through rontolisp-java-api's Blobstore only to show them. Under a JDK, on
-  # the interpreter and the JVM the container is a directory of ./blobstore (FileBlobstore),
-  # a part past the threshold waiting in java.io.tmpdir, not below the location.
+  # objects back through rontolisp-java-wasi-blobstore's Blobstore only to show them. Under
+  # a JDK, on the interpreter and the JVM the container is a directory of ./blobstore
+  # (FileBlobstore), a part past the threshold waiting in java.io.tmpdir, not below the
+  # location.
   - name: blobstore-parts
     file: BlobstoreParts.java
     endless: true
     sourcePath: [servlet-httpserver/src/main/java, servlet-httpserver-blobstore/src/main/java,
-      servlet-httpserver-blobstore/src/main/resources, rontolisp-java-api/src/main/java,
-      rontolisp-java-api/src/main/resources]
+      servlet-httpserver-blobstore/src/main/resources, rontolisp-java-wasi-blobstore/src/main/java,
+      rontolisp-java-wasi-blobstore/src/main/resources, rontolisp-java-wit/src/main/java]
     sourceDep: [jakarta.servlet:jakarta.servlet-api:6.1.0]
     skip:
       native: a native executable imports no WIT interface, and the program is refused at its WIT line

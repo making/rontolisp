@@ -39,7 +39,9 @@ fi
 sources="$repo_root/servlet-httpserver/src/main/java"
 sources="$sources:$repo_root/servlet-httpserver-keyvalue/src/main/java"
 sources="$sources:$repo_root/servlet-httpserver-keyvalue/src/main/resources"
-sources="$sources:$repo_root/rontolisp-java-api/src/main/java"
+sources="$sources:$repo_root/rontolisp-java-wasi-keyvalue/src/main/java"
+sources="$sources:$repo_root/rontolisp-java-wasi-keyvalue/src/main/resources"
+sources="$sources:$repo_root/rontolisp-java-wit/src/main/java"
 
 echo "compiling ../../java/hello-session/src/main/java/HelloSession.java -> src/worker.wasm + src/worker.js + src/index.js"
 java -jar "$jar" "$repo_root/examples/java/hello-session/src/main/java/HelloSession.java" \

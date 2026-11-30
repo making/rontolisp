@@ -3,7 +3,7 @@
 //
 // TcpSocket is the resource `tcp-socket`: its methods are the resource's, close() its
 // release, and its static function `create` is tcpSocketCreate here. What the host
-// answers in pieces is a type of rontolisp-java-api:
+// answers in pieces is a type of rontolisp-java-wit:
 //
 //   stream<tcp-socket>              WitStream<TcpSocket>, the connections, one a read
 //   stream<u8> the host answers     an InputStream

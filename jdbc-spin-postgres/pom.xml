@@ -7,14 +7,14 @@
 	<!--
 		A JDBC driver for PostgreSQL over the connection of the host that runs the
 		program: Spin's WIT interface spin:postgres/postgres, imported through
-		rontolisp-java-api's @WitImport. It takes the jdbc:postgresql: URLs in a
+		rontolisp-java-wit's @WitImport. It takes the jdbc:postgresql: URLs in a
 		WebAssembly component rontolisp compiles and Spin serves; where no host
 		implements the interface (a JDK) it takes none, and another driver answers.
 		Outside the root reactor; its dependency and the socket driver its tests stand
 		in for the host with are SNAPSHOTs of this repository, installed first (the
 		tests need Docker):
 
-		  ../mvnw -f rontolisp-java-api/pom.xml install
+		  ../mvnw -f rontolisp-java-wit/pom.xml install
 		  ../mvnw -f jdbc-postgresql/pom.xml install -DskipTests
 		  ../mvnw -f jdbc-spin-postgres/pom.xml spring-javaformat:apply test
 	-->
@@ -61,7 +61,7 @@
 	<dependencies>
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
-			<artifactId>rontolisp-java-api</artifactId>
+			<artifactId>rontolisp-java-wit</artifactId>
 			<version>0.1.0-SNAPSHOT</version>
 		</dependency>
 		<!-- The nullness annotations: provided, as nothing reads them where the classes

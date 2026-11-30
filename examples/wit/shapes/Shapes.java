@@ -17,7 +17,7 @@
 //
 // Built as a component whose exports are its entry points:
 //
-//   API="--java-source-path ../../../rontolisp-java-api/src/main/java"
+//   API="--java-source-path ../../../rontolisp-java-wit/src/main/java"
 //   rontolisp Shapes.java $API -o shapes.wasm --component
 //   wasmtime run --invoke 'flip({x: 1, y: 2})' shapes.wasm
 //   wasmtime run --invoke 'summarize([1.5, 2.5])' shapes.wasm

@@ -137,7 +137,7 @@ and nothing else:
 
 ```bash
 rontolisp App.java -o app.wasm --component \
-  --java-source-path jdbc-spin-postgres/src/main/java:jdbc-spin-postgres/src/main/resources:rontolisp-java-api/src/main/java
+  --java-source-path jdbc-spin-postgres/src/main/java:jdbc-spin-postgres/src/main/resources:rontolisp-java-wit/src/main/java
 ```
 
 The component is served by `spin up`, with the server it may reach named in `spin.toml`

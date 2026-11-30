@@ -25,7 +25,7 @@ What moves and what is left behind:
   `ExamplesE2eTest` / `ExampleProject` (a module of this repository by its artifact id),
   `servlet-httpserver-keyvalue/pom.xml`, `ci.yaml`, the `servlet-httpserver/` prefix of
   `PathCitationTest`, the docs' README links (`doc/*/java/servlet.md`).
-- `servlet-httpserver-keyvalue/` stays (it depends on `rontolisp-java-api`).
+- `servlet-httpserver-keyvalue/` stays (it depends on `rontolisp-java-wit` and `rontolisp-java-wasi-keyvalue`).
 
 The legs that read the module as source need a SNAPSHOT of the new repository published
 first, or a pinned commit of it; decide which with the user.

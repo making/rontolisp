@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  * is written while it runs. A {@code stream<T>} the host answers is a
  * {@code WitStream<T>}, of values or of resources, a {@code stream<u8>} an
  * {@code InputStream}, a {@code future<T>} a {@code WitFuture<T>}
- * ({@code rontolisp-java-api}), each a class of the binding reading through the built-ins
+ * ({@code rontolisp-java-wit}), each a class of the binding reading through the built-ins
  * of an alias of its type the directive adds ({@code :aliases}). A {@code stream<u8>} the
  * program hands the host is a {@code Consumer<OutputStream>}, handed the writable end
  * once the call has returned; a {@code future<T>} it hands the host is a

@@ -324,7 +324,7 @@ Worker; `wasi:config`, `wasi:blobstore`, `wasi:logging` take the same path.
   in `main` would see no binding). Neither member answers the error arm. Measured under
   `wrangler dev` 4.119.0 (2026-11-29): `hello-config` reads a var and a `.dev.vars` secret,
   `hello-jdbc` its Hyperdrive string through `options.config`. Consumer:
-  `rontolisp-java-api`'s `Config` ([java-frontend.md](java-frontend.md), "A program's
+  `rontolisp-java-wasi-config`'s `Config` ([java-frontend.md](java-frontend.md), "A program's
   settings").
 - **`wasi:blobstore` over R2** (`HostGlueEmitter.BLOBSTORE_MEMBERS`, `0.2.0-draft`'s three
   interfaces, and `wasi:io/streams@0.2.2` / `wasi:io/error@0.2.2` only where a blobstore member

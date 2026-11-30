@@ -63,7 +63,7 @@ types its member records, enum and sealed interface. `area` throws its error arm
 `WitResult`. Its component answers the same calls:
 
 ```bash
-rontolisp Shapes.java --java-source-path ../../../rontolisp-java-api/src/main/java \
+rontolisp Shapes.java --java-source-path ../../../rontolisp-java-wit/src/main/java \
   -o shapes.wasm --component
 ```
 
