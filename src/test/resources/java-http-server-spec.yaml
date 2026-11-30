@@ -132,7 +132,9 @@ programs:
           static BasicAuthenticator basic(String realm) {
               return new BasicAuthenticator(realm) {
                   public boolean checkCredentials(String username, String password) {
-                      System.out.println("| credentials: [" + username + "] [" + password + "]");
+                      synchronized (ORDER) {
+                          System.out.println("| credentials: [" + username + "] [" + password + "]");
+                      }
                       return username.equals("user") && password.equals("pass:word");
                   }
               };
