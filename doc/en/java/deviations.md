@@ -361,9 +361,14 @@ identity of the `Currency` the symbols hold, and changes from run to run.
 `nextProbablePrime` use the Baillie-PSW test, which no composite number is known to pass,
 whatever the certainty above zero. A JDK tests with random bases, and at a low certainty
 it may call a composite number prime (`25` at certainty 1); here it is not.
-`BigInteger.probablePrime` and the constructor taking a certainty and a `Random` are
-refused by name: a JDK draws the bases of its test from that `Random`, so the number it
-returns depends on how it tests.
+`BigInteger.probablePrime` and the constructor taking a certainty and a `Random` search
+by rontolisp's own rule: numbers of the bit length from the `Random`'s bytes, odd and with
+the highest bit set, until one passes the test. As in a JDK, the number has the bit length,
+is prime, and a `Random` of the same seed gives the same number. Which number it is
+differs from a JDK's, and so do the calls the `Random` receives (`nextBytes` only); the
+certainty changes nothing, where a JDK's at zero or below may return a composite number.
+A bit length below 2, or of 2^30 or more, is refused in a JDK's words. A `null` `Random`
+is refused with words naming `nextBytes`, where a JDK names `nextInt` below 95 bits.
 
 **A program holds the regions of the tz database it names.** Every program knows the zones
 whose offset never changes: an offset (`+09:00`, `Z`), `UTC`, `GMT` or `UT` alone or with an

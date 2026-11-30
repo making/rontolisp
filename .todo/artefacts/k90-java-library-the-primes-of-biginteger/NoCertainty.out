@@ -1,0 +1,10 @@
+certainty -5 bits 16: composite 361/1000, bit length other than 16: 0
+certainty -5 bits 64: composite 832/1000, bit length other than 64: 0
+certainty -5 bits 100: composite 0/1000, bit length other than 100: 0
+certainty 0 bits 16: composite 361/1000, bit length other than 16: 0
+certainty 0 bits 64: composite 832/1000, bit length other than 64: 0
+certainty 0 bits 100: composite 0/1000, bit length other than 100: 0
+certainty 1 bits 16: composite 1/1000, bit length other than 16: 0
+certainty 1 bits 64: composite 0/1000, bit length other than 64: 0
+certainty 1 bits 100: composite 0/1000, bit length other than 100: 0
+false

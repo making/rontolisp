@@ -371,6 +371,40 @@ public class BigInteger extends Number implements Comparable<BigInteger>, Exact 
         return new BigInteger(candidate);
     }
 
+    /** A prime of the bit length, by the library's own search of the Random's bits. */
+    public static BigInteger probablePrime(int bitLength, Random rnd) {
+        return new BigInteger(searched(bitLength, rnd));
+    }
+
+    /** The prime probablePrime gives: the test answers alike at every certainty. */
+    public BigInteger(int bitLength, int certainty, Random rnd) {
+        this.value = searched(bitLength, rnd);
+    }
+
+    /**
+     * A random search (Menezes, van Oorschot and Vanstone, Handbook of Applied Cryptography,
+     * 4.44): a number of the bit length's random bits as the constructor of random bits draws
+     * it, its highest bit and its lowest set, until the test calls one prime. The refusals and
+     * their order are a JDK 25's answers to a probe.
+     */
+    private static Object searched(int bitLength, Random rnd) {
+        if (bitLength < 2) {
+            throw new ArithmeticException("bitLength < 2");
+        }
+        if (rnd == null) {
+            throw new NullPointerException("Cannot invoke \"java.util.Random.nextBytes(byte[])\" because \"rnd\" is null");
+        }
+        if (bitLength >= 1 << 30) {
+            throw new ArithmeticException("Prime search implementation restriction on bitLength");
+        }
+        Object ends = either(shifted(wide(1L), bitLength - 1), wide(1L));
+        Object candidate = either(new BigInteger(bitLength, rnd).value, ends);
+        while (!prime(candidate)) {
+            candidate = either(new BigInteger(bitLength, rnd).value, ends);
+        }
+        return candidate;
+    }
+
     /**
      * Whether a number not below zero is prime: trial division by the numbers up to 47 (one
      * remainder by their primes' product, which fits a long), then a strong probable-prime

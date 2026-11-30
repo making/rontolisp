@@ -26776,7 +26776,8 @@ standalone:
   # is no number; the numbers through Number, and a message format and String.format
   # writing them by their own digits (%d, %x and %o of a BigInteger with its sign ahead of
   # the digits; %f and %e of a BigDecimal rounded half up, a zero's exponent its scale's);
-  # the primes, the least prime above and the random bits of a Random's bytes.
+  # the primes, the least prime above, the random bits of a Random's bytes and a prime of
+  # a bit length from a Random.
   # A file of its own: a class of Java source under Number changes how the corpus program
   # lowers Number.
   - name: big-integers-and-decimals-compute-round-and-print-exactly
@@ -26950,6 +26951,27 @@ standalone:
               BigInteger p = new BigInteger(160, seeded).nextProbablePrime();
               BigInteger q = new BigInteger(160, seeded).nextProbablePrime();
               System.out.println(random.toString() + new BigInteger(12, counting).toString(16) + " " + new BigInteger(24, counting).toString(16) + " " + p + " " + q + " " + p.multiply(q).isProbablePrime(50) + " " + tried(() -> new BigInteger(-1, seeded)) + "|" + tried(() -> new BigInteger(8, (Random) null)) + "|" + new BigInteger(0, (Random) null));
+              // A prime of a bit length from a Random: its bit length, a prime, the same number
+              // from a Random of the same seed, numbers that differ, the refusals. Not the
+              // numbers: which prime a Random gives is the library's own.
+              StringBuilder drawn = new StringBuilder();
+              for (int bits : new int[] {2, 3, 8, 31, 64, 100, 257}) {
+                  BigInteger prime = BigInteger.probablePrime(bits, new Random(bits));
+                  int certainty = bits % 3 * 40 - 10;
+                  BigInteger made = new BigInteger(bits, certainty, new Random(bits * 7L));
+                  drawn.append(bits).append(':').append(prime.bitLength()).append(prime.isProbablePrime(100) ? "p" : "c").append(prime.equals(BigInteger.probablePrime(bits, new Random(bits))))
+                          .append(',').append(made.bitLength()).append(certainty <= 0 || made.isProbablePrime(100) ? "p" : "c").append(made.equals(new BigInteger(bits, certainty, new Random(bits * 7L)))).append(' ');
+              }
+              Random one = new Random(11);
+              HashSet<BigInteger> seen = new HashSet<>();
+              boolean all = true;
+              for (int i = 0; i < 20; i++) {
+                  BigInteger each = BigInteger.probablePrime(16, one);
+                  all &= each.bitLength() == 16 && each.isProbablePrime(50);
+                  seen.add(each);
+              }
+              System.out.println(drawn.toString() + all + " " + (seen.size() > 10) + " " + tried(() -> BigInteger.probablePrime(1, one)) + "|" + tried(() -> new BigInteger(0, 5, null)) + "|" + tried(() -> BigInteger.probablePrime(Integer.MIN_VALUE, null)) + "|"
+                      + tried(() -> BigInteger.probablePrime(100, null)) + "|" + tried(() -> new BigInteger(96, 1, null)) + "|" + tried(() -> BigInteger.probablePrime(1 << 30, one)));
           }
 
           public static void main(String[] args) {
@@ -27039,6 +27061,7 @@ standalone:
       -13p -9c -2p -1c 0c 1c 2p 3p 4c 47p 49c 53p 2209c 2213p 561c 1729c 2047c 3277c 4033c 5459c 5777c 10877c 1194649c 3215031751c 3825123056546413051c 2305843009213693951p 9223372036854775807c true true false false true
       2262 21171191 1000000000000000003 1000000000000000009 1000000000000000031 1000000000000000079 2 3 29 18446744073709551629 1606938044258990275541962092341162602522202993782792835301611 ArithmeticException: start < 0: -5
       0 0 13 64 f3 19cf3d9f078980f9 de3b3d2e2a22d44b8eaeaf2ec a4c92adef7dfe9494997baaa0fab131b44f9db227c6ca5348501a18e0b2fccee 182 818283 873989875424879140043567342821474202353723976561 532599680521736223440295314091472934331346498457 false IllegalArgumentException: numBits must be non-negative|NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null|0
+      2:2ptrue,2ptrue 3:3ptrue,3ptrue 8:8ptrue,8ptrue 31:31ptrue,31ptrue 64:64ptrue,64ptrue 100:100ptrue,100ptrue 257:257ptrue,257ptrue true true ArithmeticException: bitLength < 2|ArithmeticException: bitLength < 2|ArithmeticException: bitLength < 2|NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null|NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null|ArithmeticException: Prime search implementation restriction on bitLength
   # A region of the tz database is in a program that names it, with the changes of its
   # offset: a program of its own, since the corpus above holds none and takes the
   # shorter ways of a program that does not. Every name here is a constant, so the

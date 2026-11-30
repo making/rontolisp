@@ -1,0 +1,96 @@
+probablePrime(-2147483648, rnd) java.lang.ArithmeticException: bitLength < 2
+probablePrime(-2147483648, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, -1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, -1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 0, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 0, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 100, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-2147483648, 100, null) java.lang.ArithmeticException: bitLength < 2
+probablePrime(-1, rnd) java.lang.ArithmeticException: bitLength < 2
+probablePrime(-1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, -1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, -1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 0, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 0, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 100, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(-1, 100, null) java.lang.ArithmeticException: bitLength < 2
+probablePrime(0, rnd) java.lang.ArithmeticException: bitLength < 2
+probablePrime(0, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, -1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, -1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 0, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 0, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 100, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(0, 100, null) java.lang.ArithmeticException: bitLength < 2
+probablePrime(1, rnd) java.lang.ArithmeticException: bitLength < 2
+probablePrime(1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, -1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, -1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 0, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 0, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 1, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 1, null) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 100, rnd) java.lang.ArithmeticException: bitLength < 2
+new BigInteger(1, 100, null) java.lang.ArithmeticException: bitLength < 2
+probablePrime(2, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(2, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(2, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(2, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(2, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+probablePrime(3, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(3, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(3, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(3, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(3, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+probablePrime(8, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(8, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(8, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(8, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(8, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+probablePrime(64, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(64, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(64, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(64, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+new BigInteger(64, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextInt()" because "rnd" is null
+probablePrime(95, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(95, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(95, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(95, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(95, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(96, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(96, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(96, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(96, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(96, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(100, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(100, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(100, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(100, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(1000, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1000, -1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1000, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1000, 1, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1000, 100, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(2147483647, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+probablePrime(2147483647, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(2147483647, 1, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+new BigInteger(2147483647, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(2147483646, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+probablePrime(2147483646, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(2147483646, 1, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+new BigInteger(2147483646, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(1073741824, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+probablePrime(1073741824, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1073741824, 1, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+new BigInteger(1073741824, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+probablePrime(1073741825, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+probablePrime(1073741825, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null
+new BigInteger(1073741825, 1, rnd) java.lang.ArithmeticException: Prime search implementation restriction on bitLength
+new BigInteger(1073741825, 0, null) java.lang.NullPointerException: Cannot invoke "java.util.Random.nextBytes(byte[])" because "rnd" is null

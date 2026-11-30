@@ -3409,7 +3409,7 @@ and JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-prov
   call); `BufferedReader` and `StringTokenizer` 0.95 / 2.81 / 13.62 s. With the runtime's
   standard-input buffer (2026-11-30, `.kb/character-sequence-io.md`): wasm 8.15 -> 3.61 s (the
   component 3.77, the JVM class 2.25).
-- **Left**: `java.text` `.todo/k87`; `BigInteger`'s primes `.todo/k90`; the concurrent queues on
+- **Left**: `java.text` `.todo/k87`; the concurrent queues on
   `PriorityQueue` `.todo/k21`. A `Scanner` of a file: "Files" below.
 - Pins: java-spec `a-scanner-reads-tokens-numbers-and-lines-of-a-text` (every kind and radix,
   finds), the `standalone:` case `a-scanner-reads-the-standard-input` (a contest's input, the
@@ -3737,12 +3737,19 @@ four backends print, all of it.
 - **`new BigInteger(numBits, rnd)` is one `rnd.nextBytes` of `ceil(numBits / 8)` bytes**, the
   high byte first, its bits above `numBits` cleared; `0` asks nothing (probes: a logging and a
   fixed-bytes `Random`).
-- **Refused by name** (`.todo/k90`): `probablePrime` and `new BigInteger(bitLength,
-  certainty, rnd)`. Their test draws its bases from `rnd` (the calls between candidates
-  change with the certainty: `CallLog.out`), so the value depends on the JDK's rounds and how
-  it makes a base -- the internal algorithm, which no probe may be turned into.
-- A program with a `BigInteger` and a `Random` and no prime: byte-identical wasm, component and
-  `.class` (2026-11-29).
+- **`probablePrime` and `new BigInteger(bitLength, certainty, rnd)` search by the library's
+  own rule** (the user's decision, 2026-11-30: a value other than a JDK's is acceptable):
+  `new BigInteger(bitLength, rnd)` with its highest and lowest bits set, drawn again until
+  `prime` (a random search, Handbook of Applied Cryptography 4.44); the certainty is unused.
+  A JDK's value is not reachable: its test draws its bases from `rnd` (the calls between
+  candidates change with the certainty: `CallLog.out`), its internal algorithm. So the corpus
+  prints properties, never the number (bit length, prime, the same seed's same number).
+  Refusals read off `PrimeEdges.out`: `bitLength < 2` first, then a `null` `rnd` (named
+  `nextBytes` at every length; a JDK names `nextInt()` below 95 bits), then `Prime search
+  implementation restriction on bitLength` from 2^30 (checked before the draw; a JDK draws
+  first, and its limit below 2^30 is not measured). 512 bits on wasm: 0.25 s.
+- A program with a `BigInteger` and a `Random` and no `probablePrime`: byte-identical wasm,
+  component and `.class` (2026-11-29, again 2026-11-30).
 - Pins: the `standalone:` case `big-integers-and-decimals-compute-round-and-print-exactly` (a
   class under `Number` changes how the corpus program lowers `Number`); the parentheses line of
   `format-renders-the-conversions-programs-write`;
