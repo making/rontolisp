@@ -3127,6 +3127,9 @@ cases:
   # is, and every later use of the class -- and of a class whose own initialization
   # needed it -- throws NoClassDefFoundError, whose cause says what was thrown and in
   # which thread. A class whose initialization can throw and does not is initialized.
+  # An error of the run time there -- an index outside an array, a division by zero --
+  # ends it the same way, in a program whose catch clauses take such errors: the
+  # ExceptionInInitializerError is no RuntimeException a clause of one takes.
   - name: a-static-initialization-that-throws-leaves-its-class-unusable
     main: FailingInit
     source: |
@@ -3164,6 +3167,19 @@ cases:
           static { System.out.println("parsed"); }
       }
 
+      class FailCells {
+          static final int[] CELLS = new int[2];
+          static { System.out.println("cells"); CELLS[2] = 1; }
+      }
+
+      class FailCellUser { static int n = FailCells.CELLS.length + 1; }
+
+      class FailRatio {
+          static int base;
+          static int value;
+          static { System.out.println("ratio"); value = 10 / base; }
+      }
+
       class FailingInit {
           static void show(String what, Throwable t) {
               System.out.println(what + ": " + t + " | cause " + t.getCause() + (t.getCause() != null ? " | " + t.getCause().getCause() : ""));
@@ -3197,6 +3213,15 @@ cases:
                   try { System.out.println(FailUser.u); } catch (Throwable t) { show("user " + i, t); }
               }
               System.out.println(FailParsed.f + FailParsed.f);
+              for (int i = 0; i < 2; i++) {
+                  try { System.out.println(FailCellUser.n); } catch (Throwable t) { show("cell user " + i, t); }
+              }
+              try { System.out.println(FailCells.CELLS.length); } catch (Throwable t) { show("cells", t); }
+              for (int i = 0; i < 2; i++) {
+                  try {
+                      try { System.out.println(FailRatio.value); } catch (RuntimeException e) { show("never", e); }
+                  } catch (Error e) { show("ratio " + i, e); }
+              }
               ExceptionInInitializerError none = new ExceptionInInitializerError(), text = new ExceptionInInitializerError("text");
               System.out.println(none + " " + none.getException() + " " + refused(none) + " | " + text + " " + refused(text) + " | " + refused(new ExceptionInInitializerError(new Error("e")))
                       + " | " + new NoClassDefFoundError() + " " + refused(new NoClassDefFoundError("n")) + " | " + new LinkageError() + " " + new LinkageError("l", new Error("e")).getCause() + " " + ((Object) text instanceof Exception));
@@ -3222,6 +3247,15 @@ cases:
       user 1: java.lang.NoClassDefFoundError: Could not initialize class FailUser | cause java.lang.ExceptionInInitializerError: Exception java.lang.NoClassDefFoundError: Could not initialize class FailConfig [in thread "main"] | null
       parsed
       24
+      cells
+      cell user 0: java.lang.ExceptionInInitializerError | cause java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 | null
+        getException java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 null
+      cell user 1: java.lang.NoClassDefFoundError: Could not initialize class FailCellUser | cause java.lang.ExceptionInInitializerError: Exception java.lang.ExceptionInInitializerError [in thread "main"] | null
+      cells: java.lang.NoClassDefFoundError: Could not initialize class FailCells | cause java.lang.ExceptionInInitializerError: Exception java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread "main"] | null
+      ratio
+      ratio 0: java.lang.ExceptionInInitializerError | cause java.lang.ArithmeticException: / by zero | null
+        getException java.lang.ArithmeticException: / by zero null
+      ratio 1: java.lang.NoClassDefFoundError: Could not initialize class FailRatio | cause java.lang.ExceptionInInitializerError: Exception java.lang.ArithmeticException: / by zero [in thread "main"] | null
       java.lang.ExceptionInInitializerError null refused | java.lang.ExceptionInInitializerError: text refused | refused | java.lang.NoClassDefFoundError set | java.lang.LinkageError java.lang.Error: e false
   # The instance initializers and the initializer blocks run in the order written, after
   # the superclass's constructor; statements may stand ahead of this(..) and super(..),
@@ -22239,6 +22273,15 @@ standalone:
               } catch (NoClassDefFoundError e) {
                   System.out.println(e.getMessage() + " <- " + e.getCause());
               }
+              // and so does one an error of the run time ended
+              Thread second = new Thread(() -> System.out.println(Divided.n), "second");
+              second.start();
+              second.join();
+              try {
+                  System.out.println(Divided.n);
+              } catch (NoClassDefFoundError e) {
+                  System.out.println(e.getMessage() + " <- " + e.getCause());
+              }
           }
 
           static class Unusable {
@@ -22248,6 +22291,16 @@ standalone:
                   if (n == 0) {
                       throw new IllegalArgumentException("unusable");
                   }
+              }
+          }
+
+          static class Divided {
+              static int zero;
+              static int n;
+
+              static {
+                  System.out.println("dividing");
+                  n = 1 / zero;
               }
           }
       }
@@ -22260,6 +22313,8 @@ standalone:
       own: own boom true
       true true false
       Could not initialize class Dies$Unusable <- java.lang.ExceptionInInitializerError: Exception java.lang.IllegalArgumentException: unusable [in thread "first"]
+      dividing
+      Could not initialize class Dies$Divided <- java.lang.ExceptionInInitializerError: Exception java.lang.ArithmeticException: / by zero [in thread "second"]
     stderr: |
       Exception in thread "thrower" java.lang.IllegalStateException: boom
       Exception in thread "failing" java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
@@ -22269,6 +22324,8 @@ standalone:
       Caused by: java.lang.Error: its cause
       Exception in thread "first" java.lang.ExceptionInInitializerError
       Caused by: java.lang.IllegalArgumentException: unusable
+      Exception in thread "second" java.lang.ExceptionInInitializerError
+      Caused by: java.lang.ArithmeticException: / by zero
   # java.util.concurrent over monitors: a unit of time; a lock taken again by its
   # holder, with conditions; a latch and a semaphore; the blocking queues; a pool whose
   # threads run the tasks handed to it, a future waiting for one, a thread a task. On

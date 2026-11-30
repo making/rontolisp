@@ -1,0 +1,12 @@
+filling
+first: java.lang.ExceptionInInitializerError
+Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Table
+	at SecondUncaught.main(SecondUncaught.java:18)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread "main"]
+	at Table.<clinit>(SecondUncaught.java:7)
+	at SecondUncaught.main(SecondUncaught.java:14)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.execute(SourceLauncher.java:258)
+	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.run(SourceLauncher.java:138)
+	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.main(SourceLauncher.java:76)

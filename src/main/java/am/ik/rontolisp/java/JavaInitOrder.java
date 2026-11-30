@@ -74,6 +74,24 @@ final class JavaInitOrder {
 		return this.lazy.contains(declaration);
 	}
 
+	/**
+	 * Whether the initialization of some class initialized at its first use can end
+	 * otherwise than by its end: the run time then raises what such an end makes of an
+	 * error, and what a later use of the class throws. Told by a pass, read by the next.
+	 */
+	private boolean failing;
+
+	boolean failing() {
+		return this.failing;
+	}
+
+	/** Tells whether some initialization can fail; answers whether that changed. */
+	boolean failing(boolean failing) {
+		boolean changed = failing != this.failing;
+		this.failing = failing;
+		return changed;
+	}
+
 	/** The classes initialized before {@code main}, each after the ones it needs. */
 	List<JavaClass> eager() {
 		return this.eager;

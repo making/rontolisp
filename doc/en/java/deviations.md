@@ -133,12 +133,15 @@ Report is initialized
 9 3
 ```
 
-An exception a `throw` statement throws out of a static initialization, there or in what it
-calls, ends it as the language says: the exception is the cause of an
-`ExceptionInInitializerError`, an `Error` passes as it is, and every later use of the class
-throws `NoClassDefFoundError`. An error the run time raises there differs. It reaches the
-program as itself, the class stays usable as far as its initialization got, and inside an
-initialization that runs before `main` it is raised before `main` starts.
+An exception thrown out of a static initialization, there or in what it calls, ends it as the
+language says: the exception is the cause of an `ExceptionInInitializerError`, an `Error`
+passes as it is, and every later use of the class throws `NoClassDefFoundError`. An error the
+run time raises there, such as an index outside an array, does the same in a program with a
+`catch` clause that takes such an error, or one that starts a thread. In any other program it
+passes out of the initialization as itself: nothing can catch it, and the program ends with
+its report. The class is unusable all the same, and the `NoClassDefFoundError` of a later use
+names no cause. Inside an initialization that runs before `main`, an error of the run time is
+raised before `main` starts.
 
 ```java
 class Table {
@@ -151,23 +154,19 @@ class Table {
 }
 
 void main() {
-    try {
-        IO.println(Table.CELLS.length);
-    } catch (Throwable thrown) {
-        IO.println(thrown);
-    }
     IO.println(Table.CELLS.length);
 }
 ```
 
-```
+```console
+$ rontolisp Cells.java
 filling
-java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
-2
+Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+  at Cells.java:6 in Cells.Table.<clinit>
 ```
 
-A JDK prints `java.lang.ExceptionInInitializerError` for the first read and ends the
-program at the second with a `NoClassDefFoundError`.
+A JDK reports `java.lang.ExceptionInInitializerError`, with the
+`ArrayIndexOutOfBoundsException` as its cause.
 
 **Two messages of the run time's exceptions differ.** An error of the run time is the
 exception the language names, and a `catch` takes it as that class: a member, an element or

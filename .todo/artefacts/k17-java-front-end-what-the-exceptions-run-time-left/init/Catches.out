@@ -1,0 +1,4 @@
+ratio
+0 error: java.lang.ExceptionInInitializerError | java.lang.ArithmeticException: / by zero
+1 error: java.lang.NoClassDefFoundError: Could not initialize class Ratio | java.lang.ExceptionInInitializerError: Exception java.lang.ArithmeticException: / by zero [in thread "main"]
+linkage: Could not initialize class Ratio

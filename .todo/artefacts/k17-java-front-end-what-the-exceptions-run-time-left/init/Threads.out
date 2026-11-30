@@ -1,0 +1,3 @@
+filling
+worker: java.lang.ExceptionInInitializerError | java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+main: java.lang.NoClassDefFoundError: Could not initialize class Table | java.lang.ExceptionInInitializerError: Exception java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread "worker"]

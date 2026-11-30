@@ -4,7 +4,8 @@
 package java.lang;
 
 // The cause is set by every constructor, so initCause refuses. The two static members
-// are what the lowering makes of a static initialization that threw.
+// are what the lowering makes of a static initialization that threw; of is also what a
+// catch makes of the run time's text of one, given its cause.
 public class ExceptionInInitializerError extends LinkageError {
 
     public ExceptionInInitializerError() {

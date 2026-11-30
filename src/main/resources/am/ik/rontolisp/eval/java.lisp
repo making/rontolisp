@@ -65,6 +65,71 @@
       (rontolisp::%java-throwable-object condition)
       nil))
 
+;; --- a static initialization that ended with an exception (JLS 12.4.2) ----------
+
+;; What a later use of a class whose static initialization ended with an exception
+;; throws: its NoClassDefFoundError, as the run time's text. RECORD is what the class
+;; kept in place of its state -- the text a JDK gives the ExceptionInInitializerError
+;; that is the error's cause, written as the line of that cause -- or no string where
+;; the class kept none (.kb/java-frontend.md, "Static initialization").
+(defun rontolisp::%java-unusable (name record)
+  (error "~A"
+         (%string-concat
+          (%string-concat
+           "java.lang.NoClassDefFoundError: Could not initialize class " name)
+          (if (stringp record)
+              (%string-concat "
+Caused by: java.lang.ExceptionInInitializerError: " record)
+              ""))))
+
+;; The line of the exception a text of the run time's is: the text up to the line of
+;; its cause.
+(defun rontolisp::%java-text-head (text)
+  (let ((caused
+         (rontolisp::%java-text-at "
+Caused by: " text)))
+    (if (< caused 0) text (%substring text 0 caused))))
+
+;; What a class keeps in place of its state once its static initialization ended in
+;; THREAD with the error of the run time of TEXT: the text a JDK gives the cause of the
+;; NoClassDefFoundError of a later use.
+(defun rontolisp::%java-init-record (text thread)
+  (%string-concat (%string-concat (%string-concat "Exception "
+                                   (rontolisp::%java-text-head text))
+                                  " [in thread \"")
+                  (%string-concat thread "\"]")))
+
+;; Raises what a static initialization ends with that met the error of the run time of
+;; TEXT, as the run time's text: the error of another initialization as it is, any other
+;; the cause of an ExceptionInInitializerError -- the two lines a JDK writes of one
+;; nothing caught.
+(defun rontolisp::%java-init-raise (text)
+  (error "~A"
+         (if (or (eql (rontolisp::%java-text-at
+                       "java.lang.ExceptionInInitializerError" text) 0)
+                 (eql (rontolisp::%java-text-at "java.lang.NoClassDefFoundError"
+                                                text) 0))
+             text
+             (%string-concat "java.lang.ExceptionInInitializerError
+Caused by: " text))))
+
+;; The text of the exception a condition is by THE TABLE: what a static initialization
+;; that met it keeps, in a program whose catch clauses make objects by the table.
+(defun rontolisp::%java-exception-text (condition)
+  (let ((entry (rontolisp::%java-exception-of condition)))
+    (if (cdr entry)
+        (%string-concat (%string-concat (car entry) ": ") (cdr entry))
+        (car entry))))
+
+;; The exception the text of an error of the run time is, as (class . message): the
+;; cause the run time's text of an ExceptionInInitializerError names.
+(defun rontolisp::%java-text-exception (text)
+  (let ((colon (rontolisp::%java-text-at ": " text)))
+    (if (< colon 0)
+        (cons text nil)
+        (cons (%substring text 0 colon)
+              (%substring text (+ colon 2) (length text))))))
+
 ;; The message of ArrayIndexOutOfBoundsException for a condition that is an index
 ;; outside an array -- a type error whose type is (integer 0 (length)) -- else nil.
 (defun rontolisp::%java-index-error (condition)
@@ -206,13 +271,7 @@
                              (funcall
                               (rontolisp::%java-throwable-describe condition)
                               (rontolisp::%java-throwable-object condition))
-                             (let ((exception
-                                    (rontolisp::%java-exception-of condition)))
-                               (if (cdr exception)
-                                   (%string-concat
-                                    (%string-concat (car exception) ": ")
-                                    (cdr exception))
-                                   (car exception)))))))
+                             (rontolisp::%java-exception-text condition)))))
 
 ;; What a Common Lisp function a native method names answers for a String: the
 ;; program's immutable string.

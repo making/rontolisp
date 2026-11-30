@@ -1,0 +1,4 @@
+filling
+0: java.lang.ExceptionInInitializerError | java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+1: java.lang.NoClassDefFoundError: Could not initialize class User | java.lang.ExceptionInInitializerError: Exception java.lang.ExceptionInInitializerError [in thread "main"]
+table: java.lang.NoClassDefFoundError: Could not initialize class Table | java.lang.ExceptionInInitializerError: Exception java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread "main"]

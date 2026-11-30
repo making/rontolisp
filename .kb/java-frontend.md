@@ -6371,11 +6371,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   session's buffer and a loaded library keep them in their `progn`.
 - Classes that need no other run in the order of lowering (insertion-ordered maps): one source
   compiles to the same bytes every time (`JavaLoweringTest`).
-- **An initialization that throws an object ends as the language ends it** ("A static
+- **An initialization that ends with an exception ends as the language ends it** ("A static
   initialization that throws", below).
-- Not the language's: a run-time error inside an eager initialization surfaces before `main`,
-  and one inside any initialization is neither wrapped in `ExceptionInInitializerError` nor
-  remembered by the class (`deviations.md`, `.todo/k17`).
+- Not the language's: a run-time error inside an eager initialization surfaces before `main`;
+  one inside a lazy initialization of a program that holds no such error passes as it came
+  (`deviations.md`).
 - **An eager initialization is not evaluated at compile time: it is too small to pay**
   (2026-11-29; wasmtime 51, GraalVM JDK 25.0.5, 64 cores at load 3-5, median of 11 runs).
   Time: the `--dump-ir` output compiled back with `(%initialization)` timed by `%nano-time`;
@@ -6465,17 +6465,41 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   cleanup: CL's newer exit wins, Java's finally discarding what the `try` did (traps met on
   both compiled backends, `try { return a(); } finally { return 4; }` among them:
   [error-handling.md](error-handling.md), Phase 1).
-- **A static initialization that throws** (JLS 12.4.2, a JDK 25's answers): a lazy class whose
-  initialization can end with a thrown object (`JavaLowering.failingInitializations`) makes one
-  that is no `Error` the cause of an `ExceptionInInitializerError`, lets an `Error` pass, and
-  keeps IN PLACE OF ITS STATE the text a JDK gives the cause of the later `NoClassDefFoundError`
-  (`Exception <toString()> [in thread "<name>"]`); any other class keeps the two-state test.
-  **What the run time raises is not wrapped**: no object until a `catch` makes one, and a clause
-  taking it would make every program with a lazy class hold its condition (40 KB of wasm); it
-  passes as it came, the class as far as it got. **Marking the class unusable there was measured
-  and not made** (j99, 2026-11-18, wasm): a `finally` setting a flag is free
-  (18,744 -> 18,828 B), a later use throwing `NoClassDefFoundError` costs a program that throws
-  nothing 31 KB. The text instead (no cause, the first error still not wrapped): `.todo/k17`.
+- **A static initialization that throws** (JLS 12.4.2, JDK 25's answers; java-spec
+  `a-static-initialization-that-throws-leaves-its-class-unusable`,
+  `an-uncaught-exception-ends-its-thread-alone`; `JavaLowering.lazyInitialization`): what is
+  no `Error` is the cause of an `ExceptionInInitializerError`, an `Error` passes, and the class
+  keeps IN PLACE OF ITS STATE the text a JDK gives the cause of the later
+  `NoClassDefFoundError` (`Exception <toString()> [in thread "<name>"]`). A later use RAISES
+  that error as the run time's text (`%java-unusable`: its line, then `Caused by:
+  java.lang.ExceptionInInitializerError: <kept>`), an object only where a catch makes one
+  (`NoClassDefFoundError.raised`). A thrown object is wrapped as an object
+  (`ExceptionInInitializerError.of`, the cause the object itself).
+  - **An error of the run time is wrapped as TEXT, and only where the program holds such errors
+    anyway** (`wraps`: a catch clause makes objects of them, `%lisp-error`, or threads report
+    them): the clause takes every error, keeps `%java-init-record`, raises
+    `%java-init-raise`'s `java.lang.ExceptionInInitializerError` + `Caused by: <text>` -- the
+    lines a JDK writes of one nothing caught; another initialization's error as it is. The
+    table reads that text as a class named up to the caption's colon (`...Error\nCaused by`),
+    and the generated `%lisp-exception` makes the cause of the rest (`%java-text-exception`).
+    `INITIALIZATION_RAISED` (the two errors) are raised classes only where a lazy class can
+    fail (`JavaInitOrder.failing`, told by a pass, read by the next); a catch above
+    `ExceptionInInitializerError` makes every raised class, a cause being any.
+  - **Elsewhere it passes as it came**: an initialization's clause holding it took a program
+    of 20,722 B of wasm to 52,259 (every signal site then builds a condition; 2026-11-30). A
+    `finally` marks the class `:failed`, a later use raises the text with no cause, and the
+    report names the error itself where a JDK's names the `ExceptionInInitializerError`
+    (`deviations.md`). The report's own wrapping waits (`.todo/k17`): a flag it reads would be
+    left set by a `finally` that ends abruptly and swallows the error.
+  - **An initialization only its end can end** (constants set, literal text written,
+    `JavaLowering.endsNormally`) keeps the two-state test: a class lazy only because it prints
+    is unchanged, and a program nothing else of which can fail carries no report (2,730 B,
+    12,336 with the mark).
+  - Wasm, before -> after (2026-11-30): catching every exception around an initialization that
+    fails 130,748 -> 134,279 B; one throwing an object out of it, caught nowhere, 119,571 ->
+    119,221 (the later use's text in place of an object); `examples/java/shop` 317,155 ->
+    317,837 (threads: `%string-search` for the caption); a program whose lazy classes only
+    print, or that has none, byte-identical.
 - **`charAt` is one read** of `%string-code` ([string-index-cost.md](string-index-cost.md)),
   -1 outside the string (one call of `_str_code` on wasm), where the host's `char` checks
   nothing compiled (the JVM gave a `type-error` of datum NIL, wasm a garbage code). 26 letters

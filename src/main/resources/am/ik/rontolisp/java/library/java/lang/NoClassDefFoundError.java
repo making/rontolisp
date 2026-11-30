@@ -17,10 +17,16 @@ public class NoClassDefFoundError extends LinkageError {
     }
 
     /**
-     * What a later use of a class whose static initialization threw throws, from what
-     * the class kept of it: made by the lowering.
+     * What a later use of a class whose static initialization threw throws, made of the
+     * run time's text after the class (rontolisp::%java-unusable): the message, then --
+     * where the class kept what it threw -- the line of its cause, an
+     * ExceptionInInitializerError of that text.
      */
-    private static Throwable unusable(String name, String kept) {
-        return new NoClassDefFoundError("Could not initialize class " + name, new ExceptionInInitializerError(kept));
+    private static Throwable raised(String text) {
+        String caption = "\nCaused by: java.lang.ExceptionInInitializerError: ";
+        int at = text.indexOf(caption);
+        return at < 0 ? new NoClassDefFoundError(text)
+                : new NoClassDefFoundError(text.substring(0, at),
+                        new ExceptionInInitializerError(text.substring(at + caption.length())));
     }
 }
