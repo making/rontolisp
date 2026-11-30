@@ -38,7 +38,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // null where it is the name, empty for a local or an anonymous class, which has none
     private final String canonical;
 
-    // 1 an interface, 2 an array type, 4 a primitive type, 8 an enum, 16 a record
+    // 1 an interface, 2 an array type, 4 a primitive type, 8 an enum, 16 a record, 32 an
+    // annotation interface where the program asks isAnnotation()
     private final int kind;
 
     private final Class<?> superclass;
@@ -114,6 +115,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     public boolean isRecord() {
         return (kind & 16) != 0;
+    }
+
+    public boolean isAnnotation() {
+        return (kind & 32) != 0;
     }
 
     // a local class has a simple name, an anonymous one none
@@ -644,6 +649,40 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         return parameters.length > 0 ? written.append('>').toString() : written.toString();
     }
+
+    // the class the class's declaration stands in -- of a local or an anonymous class the
+    // class whose code declares it --; none of a top-level class, an array or a primitive
+    // type
+    public Class<?> getEnclosingClass() {
+        return (kind & 6) != 0 ? null : (Class<?>) enclosing0(this);
+    }
+
+    // the class a member class is a member of; none of a local or an anonymous class
+    public Class<?> getDeclaringClass() {
+        return canonical != null && canonical.isEmpty() ? null : getEnclosingClass();
+    }
+
+    public boolean isMemberClass() {
+        return getDeclaringClass() != null;
+    }
+
+    private static native Object enclosing0(Class<?> type);
+
+    // the member classes the class declares -- not its local or anonymous ones --, a new
+    // array each time; none of an array or a primitive type
+    public Class<?>[] getDeclaredClasses() {
+        if ((kind & 6) != 0) {
+            return new Class<?>[0];
+        }
+        Object[] made = (Object[]) declaredClasses0(this);
+        Class<?>[] taken = new Class<?>[made.length];
+        for (int index = 0; index < taken.length; index++) {
+            taken[index] = (Class<?>) made[index];
+        }
+        return taken;
+    }
+
+    private static native Object declaredClasses0(Class<?> type);
 
     // the components of a record, in their order, new ones each time; null of any other
     // class

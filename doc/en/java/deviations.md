@@ -549,6 +549,9 @@ included. That is how a library finds annotated classes with the code it runs un
 JDK, where it reads the class path ([A Servlet application](servlet.md#annotations)).
 A system property the subset does not have (`java.class.path`) is `null`, and what a
 library does under `if (System.getProperty(..) != null)` is not compiled.
+`System.getProperties()` holds the properties `getProperty` answers, one object at every
+call; a property a program sets in it is not one `getProperty` answers, where a JDK's
+`getProperty` reads that object.
 
 **A class object says what a class is, and answers the members of the program's classes and
 of the JDK's.** A `Class` answers its names, its modifiers, the class above it, the interfaces it
@@ -616,6 +619,15 @@ own between the two, and `isAssignableFrom` knows the interfaces the subset's cl
 an array, for a lambda too; `getClass()` of a lambda read otherwise is a run-time error.
 `synchronized (Name.class)` holds the monitor the `static synchronized` methods of the class hold,
 which is not the monitor of the class object held in a variable.
+
+**A class's member classes are listed with the last declared first**
+(`getDeclaredClasses`), as a JDK lists them for a class whose code names none of them; a
+JDK lists those its code names first, in the order its compiler met them. A class of the
+JDK lists none: asking is refused where the program runs. No class is a proxy's
+(`Proxy.isProxyClass` is `false`): the subset makes no proxy, and an annotation is an object
+of a class of its own, where a JDK's annotation is one of a proxy class.
+`ModuleFinder.ofSystem()` finds `java.base` alone, the module every class of the JDK is in
+here.
 
 **A method handle is a member the class objects answer, used as its type says.** A lookup
 (`MethodHandles.lookup()`, with the access of the class calling it, or `publicLookup()`) finds a
@@ -713,7 +725,8 @@ variant or a Unicode keyword such as `-u-nu-arab`) is refused by name, with an
 Locale.FRANCE)` write, `String.format(Locale.FRANCE, "%,d", n)` and
 `ofPattern("MMMM", Locale.FRANCE)` are refused. The conversions of a format that need it
 are `%d`, `%e`, `%f`, `%g` and `%t`, and in Turkish, Azerbaijani and Lithuanian the
-upper-case ones.
+upper-case ones. `Locale.getAvailableLocales()` answers the five whose texts the library
+writes, `ROOT`, `ENGLISH`, `US`, `UK` and `CANADA`.
 
 **A week is its region's** (`WeekFields.of`, a formatter's week letters): the country's,
 or the one a `-u-rg-` keyword names, its first day the one a `-u-fw-` keyword names; a

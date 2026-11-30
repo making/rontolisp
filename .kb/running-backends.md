@@ -139,6 +139,11 @@ examples and `ClPostgresE2eTest`'s shiori read the pom the same way
 the jars of a JDK leg's javac over the module's sources alone (`ExampleProject.provided`;
 for a `sourcePath` directory of the HTTP server spec, `ExampleProject.provided(directory)`).
 
+A leg's standard output and standard error are drained at once, and the 240 s cap counts
+while they are (2026-12-01): `examples/java/spring-di`'s compile writes 180 KB of warnings,
+which filled the error pipe while the suite read the output to its end, and the leg hung
+with no cap.
+
 It is the longest run in the repo. **Split it with `-Drontolisp.examples.only=` from the
 start** -- one slice per surface -- and run each slice to completion in the foreground. A
 run detached into the background loses its result if the session ends before it finishes,

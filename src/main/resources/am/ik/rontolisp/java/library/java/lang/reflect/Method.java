@@ -200,6 +200,14 @@ public final class Method extends Executable {
         return known("getModifiers()").flags & 0xFFFF;
     }
 
+    // an annotation interface's element's default, a new array each time; null of an
+    // element with none and of any other method
+    public Object getDefaultValue() {
+        return defaultValue0(declaring, name);
+    }
+
+    private static native Object defaultValue0(Class<?> declaring, String name);
+
     public boolean isDefault() {
         return (known("isDefault()").flags & DEFAULT) != 0;
     }

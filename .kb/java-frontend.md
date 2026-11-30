@@ -230,6 +230,13 @@ the program's own files refused where written.** Asked for YAVI
   signature does not resolve (a lost overload can change a call's pick: `f(null)` beside
   `f(Object)`), and refusing the class (YAVI's `ValidatorBuilder` named `java.time` in its
   `constraint` overloads while the library lacked it: no program would have got past it).
+- **A method of an interface overrides the one of an interface above it among a class's
+  supertypes** (JLS 8.4.8), whichever the walk met first (`JavaLowering.methods`,
+  `overrides`): Byte Buddy's `InDefinedShape.AbstractBase` calls `getDeclaringType()`, which
+  `MethodDescription` declares returning `TypeDefinition` and `InDefinedShape` returning
+  `TypeDescription`; the first met gave `incompatible types: TypeDefinition cannot be
+  converted to TypeDescription` once `InvocationHandler` let Byte Buddy be reached that far
+  (2026-12-01, n47).
 - **A class's supertypes are read ahead of its turn** where a member type it would inherit is
   looked for (`JavaClasses.supertypesRead`), as a compiler completes a class where first
   needed: a file read while another is declared names a type inherited through a class of
@@ -316,12 +323,25 @@ the program's own files refused where written.** Asked for YAVI
     lowered (`library/java/io/StringWriter.java:1:1: the class java.text.SimpleDateFormat ..`):
     Commons Logging's `SimpleLog.getSimpleDateFormat()`, described because the repository's
     metadata names `SimpleLog`.
+  - **also deferred** (2026-12-01, n47; a hard error before, each met in Spring): a method
+    of a JDK class ABOVE a library's class the library lacks (`resolveClass(c)` in a class
+    loader: `jdkDeclaring` asks `jdk-members.txt` which JDK class above declares the name
+    with that arity, `ClassLoader.resolveClass(..) is not supported`); a field of a JDK class
+    the library lacks (`Collections.EMPTY_SET`, `Integer.TYPE`: `NoSuchFieldError`, a class
+    of the library now); a lambda or a method reference made for an interface that could
+    not be read (`Flow.Publisher`: `presentTarget`, where it said `.. is not a functional
+    interface`); an anonymous class of a class that could not be read (`present()` before
+    `JavaClasses.local` registers it: registered, a whole-program `isSubclassOf` walk met
+    it and the `Absent` escaped as `<last unit>:1:1`); the class of an array of such a class
+    where the program asks arrays' classes (`presentElement` in `classValue` and
+    `arrayClass`; escaped the same way from `classObjects`).
   Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
   (a JDK class the subset lacks in a type test, a pattern, a cast and a catch clause; a class
   the library was compiled against, absent where the program runs, thrown as under the JDK:
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
-  (the warning's words, the throwing function, the class withdrawn under another).
+  (the warning's words, the throwing function, the class withdrawn under another; `geo.Kinds`
+  and `lib.Kinds` the n47 kinds).
 - **Missing where the program runs (`JavaClass.gone`) vs lacking from the subset**
   (2026-11-30): a class no root has and no JDK package holds (`JavaClasses.NotFound`), or one
   under such a class, is GONE -- a JVM cannot load it either. A JDK class the subset lacks, or
@@ -350,6 +370,12 @@ the program's own files refused where written.** Asked for YAVI
   withdraws it. With gone supertypes only, two nested classes of
   Byte Buddy's `ClassInjector` (JNA's, an optional dependency) go alone and that case is
   unchanged: stdout, warnings and 1,805,964 B of wasm. A bound on that reach is `.todo/n45`.
+  **`InvocationHandler` is a library interface since 2026-12-01 (n47)**: Spring's
+  `SerializableTypeWrapper` runs on the DI path and its nested handler withdrew it. So the
+  AssertJ case reaches Byte Buddy as above: its stdout the same, the interpreter 15 s -> 69 s,
+  the JVM leg's compile ~125 s; what stopped it was a front end's gap (a subinterface's
+  method overriding, above) and a table's arm of hundreds of class tests, a 70,047 B JVM
+  method (`groupedArms`, "Spring Framework's spring-context").
 - **A class a JVM refuses to link** (2026-11-30): a JVM verifies a class's whole code where
   it first links it, and the type checker's assignability loads classes (JVMS 4.10.1.2
   `isWideningReference`; 4.10.1.5 a handler's class to `Throwable`; 5.4 a class links its
@@ -769,6 +795,65 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
   `collectingAndThen`, whose `T` is the stream's alone (a joint inference over the nested
   calls, which the front end does not make: "Inference").
 
+## Spring Framework's spring-context (2026-12-01, n47)
+
+**`examples/java/spring-di`: an `AnnotationConfigApplicationContext` over a
+`@Configuration(proxyBeanMethods = false)` class of two `@Bean` methods, spring-context 7.1.0
+from its sources jars, prints JDK 25's `Hello, Spring!` on the interpreter, the JVM, Preview
+1, the component and `--native`.** Commons Logging's `Jdk14Logger` is declared by the
+project's metadata ("The host's log, and SLF4J and Commons Logging through it").
+
+- **What the JDK runs, measured**: `-Xlog:class+load` (636 Spring classes loaded) and JFR's
+  `jdk.MethodTiming` over the 547 loaded classes of the libraries (`jfr configure
+  method-timing=<class>;..`): 1,433 methods invoked. The census's refusals and `NAMED`
+  members cut to those methods were the list to make: `Method.getDefaultValue`,
+  `Class.isAnnotation`, `getEnclosingClass`, `getDeclaredClasses`, `Proxy.isProxyClass`,
+  `System.getProperties`, `ModuleFinder.ofSystem()` (`PathMatchingResourcePatternResolver`'s
+  static initializer), `new HashSet(int, float)`, `Locale.getAvailableLocales`
+  (`MessageSourceSupport`'s), `Externalizable` (`ClassUtils`' static initializer). Each is
+  JDK 25's answer in the java-spec cases (`a-class-is-a-value`, the hash map case, the
+  utilities case, `a-locale-of-any-language`); where the subset answers otherwise it is in
+  `doc/*/java/deviations.md` (`ofSystem` finds `java.base` alone, no class is a proxy's,
+  member classes last declared first, a property set in `getProperties()` is not
+  `getProperty`'s, five available locales).
+- **What a JDK names in a declaration and the subset lacks withdraws classes on the path**:
+  `SerializableTypeWrapper`'s nested `InvocationHandler` withdrew its file and the classes
+  read meanwhile (`PathMatchingResourcePatternResolver`, `AutowireUtils`): `InvocationHandler`
+  is a library interface now. `java.beans` stays absent: `ResourceEditor` and the other
+  editors are withdrawn (`PropertyEditorSupport`), `GenericTypeAwarePropertyDescriptor` too;
+  Spring 7.1 registers its resource editors lazily, so none runs on this path, and a JDK
+  loads `PropertyDescriptor`, `BeanInfo`, `PropertyEditor` only to verify.
+- **Warnings**: 101 printed and 217 more, none of which runs: `java.beans`, Kotlin, Reactor,
+  Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
+  `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
+- **Sizes and times** (2026-12-01, 64 cores, exec jar): `mvn package` through the plugin
+  writes Preview 1 12,114,283 B and the component 12,133,259 B; the JVM jar is some 4.1 MB,
+  `--native` some 82.5 MB. `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s,
+  Preview 1 134 s, the component 148 s (compile and run); the module runs in 7 s under
+  wasmtime (Cranelift's compile), the native executable in 0.25 s. Against pgjdbc's lower
+  bound ("pgjdbc measured"): 1.55 times its wasm. CI's examples job (4 vCPU, the native
+  binary, 240 s a process) is not measured: the compile legs are the ones near it.
+- **The lowering's time**: 166 s -> 60 s for the interpreter's run. JFR (`settings=profile`):
+  `immutable` 40 % (a walk of every class per field type, asked again for each type by
+  `JavaInitOrder.decide`: one answer a type now), `bodies` 28 % (every class per call site;
+  cached by receiver and method while the table's version stands), `JdkArms.number` (the
+  text of every arm's forms per member: compared by key now). `byClass` made one form per
+  call of `getClassLoader()` testing ~2,000 class names nested 2,000 deep -- 600 KB of IR and
+  181,424 B of JVM code for `ConfigurationClassEnhancer.enhance`, past the 64 KB limit --:
+  above 256 classes (a table's segment) the tests are a function the call sites share.
+  Every other program byte-identical (YAVI `Member` and `Booking`, `shop`, mustache,
+  `reflection`, `logging`, `hello-java`): the logging example has 65 such classes. Likewise a
+  table's arm answering one answer for many class objects (`%class-generic`'s classes of no
+  generic signature) is cut into arms of at most 128 tests (`groupedArms`): 900 made one
+  70,047 B JVM method in the AssertJ case once Byte Buddy's classes were held.
+- **Trap: a type of an intrinsic member is read when the intrinsic class is made**:
+  `System.getProperties()` declared with `statik(.., libraryType("java.util.Properties"))`
+  read `Properties` for every program naming `System` and reordered their classes (the shop
+  example's bytes). It is added where `Properties` meets `System` (`JavaIntrinsics.named`,
+  `meets`).
+- **Left**: what CGLIB would need (`proxyBeanMethods = true`), `java.beans` introspection
+  (`BeanWrapperImpl`'s property access: a bean with property values), XML configuration.
+
 ## A census of a library (2026-11-22, l01)
 
 **`-Drontolisp.java.census=FILE` takes a measurement instead of making a program: every
@@ -790,9 +875,13 @@ outputs are byte-identical.
   file under `am/ik/rontolisp/java/library/` on the class path AFTER the compiler's classes,
   starting with `// STUB` -- a JDK class's names and signatures, every body a throw
   (`StubGen` of the l01 artefacts writes them by reflection). Measurement only: a shell is
-  never shipped ([java-frontend-provenance.md](java-frontend-provenance.md)); a class the
-  library has as a name only (`Calendar`) has to be forced. An instance method of a class
-  nothing makes is not lowered, so the members are counted where they are named.
+  never shipped ([java-frontend-provenance.md](java-frontend-provenance.md)). An instance
+  method of a class nothing makes is not lowered, so the members are counted where they are
+  named. A `NAMED` line ends with the bodies naming the member, tab-separated, so a census
+  can be cut to the methods a JDK runs (JFR's `jdk.MethodTiming` of a class list gives
+  those: "Spring Framework's spring-context" below).
+- **Reflection over a member naming a class nobody has** (`describedAbsent`) is counted and
+  goes on, as the program does; it used to end the census.
 - **`-Drontolisp.java.census.go=true`** compiles what is left, for a lower bound of a size;
   such an output is not the program (its refused statements are gone).
 
@@ -1110,6 +1199,14 @@ Nobody read GraalVM's or OpenJDK's sources
   the program does not keep ..`).
 - **An entry naming a JDK class** makes it findable and held (l64 describes it) and puts in the
   members it declares as a constant lookup does (`jdkMetadataMembers`).
+- **A library's annotation interface whose class object the program holds is declared whole**
+  (`allDeclaredMethods`, `declare`), and every class's modifiers are answered from its
+  declaration (`classModifiers`): what `native-image` 25.0.5.1 answers with no metadata
+  (measured 2026-12-01, `.todo/artefacts/n47-spring-context-di-program/probes/annotations`:
+  an annotation type's methods, defaults, meta-annotations, a call by a computed name; a
+  plain library class's modifiers, its constructor of no parameter; `getDeclaredMethods` of
+  that class `[]`). Spring reads its own annotation types' attributes this way
+  (`AttributeMethods`) and asks the modifiers of its post-processors' classes.
 - **The shared repository** (`oracle/graalvm-reachability-metadata`, CC0-1.0, release 1.1.14):
   2,445 metadata files, 49,003 reflection entries naming a class, 14,820 of them a JDK class and
   4,688 a class the library has (277 classes, 1,817 members) -- mostly what a JDK's own code asks

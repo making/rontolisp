@@ -255,6 +255,11 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 -o main.wasm
 レイアウト、ページ、パーシャルからページを描きます。jmustache は、テンプレートが指す名前を
 プログラムのクラスの値（レコードの構成要素、ゲッター）からリフレクションで名前を使って見つけます。
 このサブセットは、プログラム自身のクラスについてこれに答えます（[言語との差異](deviations.md#what-differs)）。
+[`examples/java/spring-di`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-di)
+は、Spring Framework の `AnnotationConfigApplicationContext`
+（`--java-source-dep org.springframework:spring-context:7.1.0`）で 2 つの Bean を作ります。一方は
+もう一方をメソッドの引数に受け取ります。Spring は、プログラムの `@Configuration` クラスをリフレクションで
+読み、その `@Bean` メソッドを呼び出します。
 
 これは `--java-classpath` や `--java-dep` とは別のものです。そちらは Common Lisp や Clojure の
 `java:` 呼び出しのためにホストが実行するクラスファイルで、Java サブセットのプログラムは
@@ -267,8 +272,10 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 -o main.wasm
 プログラムが到達した文がサブセットに無いもの（サブセットに無い JDK のクラスやメソッド、
 ソースパスのどのルートにも無いクラス）を参照していれば、ライブラリ内のその位置の警告になり、
 プログラムからそこへ至る経路を添えます。その文は実行された時点で `NoClassDefFoundError`
-（クラス）または `NoSuchMethodError`（メソッド）を投げます。JVM も、コードが参照する先との
-リンクを、そのコードを初めて実行する時点で行います。
+（クラス）、`NoSuchMethodError`（メソッド）または `NoSuchFieldError`（フィールド）を投げます。
+JVM も、コードが参照する先とのリンクを、そのコードを初めて実行する時点で行います。ライブラリの
+クラスの上にある JDK のクラスが宣言するメソッドの呼び出し、サブセットに無いインタフェースのラムダや
+クラスの無名クラスの生成、そのようなクラスの配列の生成も、同じ扱いです。
 
 ```
 warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.Currency is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
@@ -436,7 +443,10 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   かかわらず実行します。定数でメンバーを名指す検索（`Plugin.class.getMethod("greet")`）は、その
   メンバーを宣言します。`native-image` がこうした検索を畳み込むのと同じです。どの項目も宣言しない
   ライブラリのクラスは、これまでどおりメンバーを返しません（[相違点](deviations.md#what-differs)）。
-  プログラムのクラスには項目が要りません。すべてのメンバーを返し、すべてを実行します。
+  プログラムのクラスには項目が要りません。すべてのメンバーを返し、すべてを実行します。プログラムが
+  保持するライブラリのアノテーションインタフェースにも項目は要りません。その要素、要素の既定値
+  （`getDefaultValue`）を返し、要素の呼び出しを実行します。`native-image` も、どの項目も名前を
+  挙げないアノテーションインタフェースにそう答えます。どのクラスも修飾子を返します。
 - **項目が名指す JDK のメンバーは、プログラムに含まれます。** 定数でメンバーを名指す検索が含めるのと
   同じです。`{"type": "java.lang.String", "methods": [{"name": "isBlank", "parameterTypes": []}]}`
   があれば、テンプレートエンジンが `String` に対する `{{blank}}` を実行できます。

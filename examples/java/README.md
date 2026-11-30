@@ -18,6 +18,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`jdbc/`](jdbc/README.md): JDBC on PostgreSQL
 - [`yavi/`](yavi/README.md): validation with YAVI
 - [`mustache/`](mustache/README.md): templates with jmustache
+- [`spring-di/`](spring-di/README.md): beans made by Spring Framework's `AnnotationConfigApplicationContext`
 - [`reflection/`](reflection/README.md): classes chosen by name through reflection, as GraalVM reachability metadata declares them
 - [`logging/`](logging/README.md): `java.util.logging`, SLF4J and Commons Logging through it, and the same records in the host's `wasi:logging`
 - [`shiori/`](shiori/README.md): a web application on PostgreSQL, `db/shiori` in Java
@@ -28,7 +29,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 ## The applications that use a library
 
 `hello-java/`, `hello-servlet/`, `hello-session/`, `hello-mvcfn/`, `httpbin/`, `guestbook/`, `uploads/`, `mvcfn/`, `jdbc/`,
-`yavi/`, `mustache/`, `reflection/`, `logging/`, `shiori/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` are Maven projects: the sources in `src/main/java`, the
+`yavi/`, `mustache/`, `spring-di/`, `reflection/`, `logging/`, `shiori/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` are Maven projects: the sources in `src/main/java`, the
 resources in `src/main/resources`, and a standalone `pom.xml` with no parent: it holds the versions it uses and declares Central's
 snapshot repository, where the plugin, rontolisp and this repository's modules are
 `-SNAPSHOT`s. Copy one directory out of the repository and it builds. In an application's

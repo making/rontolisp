@@ -5345,6 +5345,24 @@ cases:
               copy.remove(null);
               copy.remove(two);
               System.out.println(byIdentity.size() + " " + byIdentity.get(one) + byIdentity.get(two) + byIdentity.get(new HashOrderTag("k")) + byIdentity.get(null) + " " + byIdentity.containsKey(new HashOrderTag("k")) + " " + seen.size() + seen.contains(one) + seen.contains(new HashOrderTag("k")) + " " + byIdentity.remove(two) + byIdentity.size() + " " + copy.size() + copy.equals(Map.of(one, 3)) + copy.equals(Map.of(new HashOrderTag("k"), 3)));
+              // a capacity and a load factor: the capacity checked first, then the load factor
+              Set<String> loaded = new HashSet<>(16, 0.75f);
+              loaded.add("b");
+              loaded.add("a");
+              StringBuilder refused = new StringBuilder(loaded.toString());
+              for (float factor : new float[] { 0f, -1f, Float.NaN, Float.POSITIVE_INFINITY }) {
+                  for (int capacity : new int[] { 0, -1 }) {
+                      String made;
+                      try {
+                          made = new HashSet<String>(capacity, factor) + "" + new HashMap<String, String>(capacity, factor);
+                      }
+                      catch (IllegalArgumentException e) {
+                          made = e.getMessage();
+                      }
+                      refused.append(", ").append(made);
+                  }
+              }
+              System.out.println(refused);
           }
       }
     expected: |
@@ -5361,6 +5379,7 @@ cases:
       [c] true 3 true [a=1, b=2] 1 true
       fixed
       3 32null4 false 16truefalse 22 1truefalse
+      [a, b], Illegal load factor: 0.0, Illegal initial capacity: -1, Illegal load factor: -1.0, Illegal initial capacity: -1, Illegal load factor: NaN, Illegal initial capacity: -1, []{}, Illegal initial capacity: -1
   # LinkedHashMap keeps a second chain through the HashMap's nodes: the order keys were
   # added, or with accessOrder the order they were last reached, removeEldestEntry asked
   # after each key added but not while a copy is made. LinkedHashSet is over one;
@@ -6851,6 +6870,9 @@ cases:
               runtime.gc();
               System.gc();
               System.out.println(sorted + " " + points.get(0)[1] + " " + System.getProperty("line.separator").length() + " " + System.getProperty("no.such.property") + " " + System.getProperty("no.such.property", "fallback") + " " + System.getProperty("file.separator") + System.getProperty("path.separator") + " " + System.getProperty("stdout.encoding") + " " + (runtime.availableProcessors() > 0) + " " + (runtime == Runtime.getRuntime()));
+              // the system's properties in one object, the same at every call
+              java.util.Properties properties = System.getProperties();
+              System.out.println((properties == System.getProperties()) + " " + properties.getProperty("line.separator").length() + " " + properties.getProperty("file.separator") + properties.getProperty("path.separator") + " " + properties.getProperty("file.encoding") + " " + properties.getProperty("no.such.property"));
               // a property read as a flag or a number: none of these is either
               String asked = sorted.length() > 0 ? "file.encoding" : null;
               System.out.println(Boolean.getBoolean("no.such.flag") + " " + Boolean.getBoolean(asked) + Boolean.getBoolean(null) + Boolean.getBoolean("") + " " + Integer.getInteger("no.such.number") + " " + Integer.getInteger("no.such.number", 7) + " " + Integer.getInteger(asked, Integer.valueOf(8)) + " " + Long.getLong("no.such.number") + " " + Long.getLong(asked, 30000) + " " + Long.getLong(asked, (Long) null) + " " + (Long.getLong("no.such.number", 9) instanceof Long));
@@ -7159,6 +7181,7 @@ cases:
       true false false true false false -480553787 -479630266 0 true true false
       k=1 1 k=5 110 false true k1 null=null false
       [1.0, -1.0][1.0, 2.5][1.0, NaN][2.0, 0.25][2.0, 0.5] -1.0 1 null fallback /: UTF-8 true true
+      true 1 /: UTF-8 null
       false falsefalsefalse null 7 8 null 30000 null true
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
       true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException
@@ -19405,6 +19428,8 @@ standalone:
       import java.lang.annotation.RetentionPolicy;
       import java.lang.annotation.Target;
       import java.lang.invoke.MethodType;
+      import java.lang.module.ModuleFinder;
+      import java.lang.module.ModuleReference;
       import java.lang.reflect.Array;
       import java.lang.reflect.Constructor;
       import java.lang.reflect.Field;
@@ -19413,6 +19438,7 @@ standalone:
       import java.lang.reflect.Modifier;
       import java.lang.reflect.Parameter;
       import java.lang.reflect.ParameterizedType;
+      import java.lang.reflect.Proxy;
       import java.lang.reflect.RecordComponent;
       import java.lang.reflect.Type;
       import java.lang.reflect.TypeVariable;
@@ -20624,6 +20650,103 @@ standalone:
               return written.append(']').toString();
           }
 
+          @Retention(RetentionPolicy.RUNTIME)
+          @interface Defaulted {
+
+              String value() default "v";
+
+              int count();
+
+              String[] names() default {};
+
+              Class<?> type() default Object.class;
+
+              char letter() default 'x';
+
+              long big() default 1L << 40;
+
+              RetentionPolicy policy() default RetentionPolicy.CLASS;
+          }
+
+          static class Around {
+
+              class Inner {
+              }
+
+              static class Nested {
+              }
+
+              interface Face {
+              }
+
+              enum Mode {
+                  A
+              }
+
+              record Rec() {
+              }
+
+              Object local() {
+                  class Local {
+                  }
+                  return new Local();
+              }
+
+              Object anonymous() {
+                  return new Object() {
+                  };
+              }
+          }
+
+          // what an annotation processor asks: whether a class is an annotation interface,
+          // an element's default (a new array each time), the classes around a class and the
+          // member classes -- the last declared first, of a class whose code names none of
+          // them --, and whether a class is a proxy's or a module the system's: none is a
+          // proxy's here, and java.base is a module of every system
+          static void structure() throws ReflectiveOperationException {
+              StringBuilder kinds = new StringBuilder();
+              for (Class<?> type : List.of(Defaulted.class, Retention.class, Shape.class, Level.class, Point.class,
+                      Classes.class, Object.class, int.class, int[].class, Defaulted[].class)) {
+                  kinds.append(type.getSimpleName()).append('=').append(type.isAnnotation()).append(' ');
+              }
+              System.out.println(kinds.toString().trim());
+              StringBuilder defaults = new StringBuilder();
+              for (String name : List.of("value", "count", "names", "type", "letter", "big", "policy")) {
+                  Object value = Defaulted.class.getDeclaredMethod(name).getDefaultValue();
+                  defaults.append(name).append('=')
+                      .append(value instanceof String[] strings ? Arrays.toString(strings) : value)
+                      .append(value == null ? "" : " " + value.getClass().getSimpleName()).append("; ");
+              }
+              Object names = Defaulted.class.getDeclaredMethod("names").getDefaultValue();
+              System.out.println(defaults.toString() + (names != Defaulted.class.getDeclaredMethod("names").getDefaultValue())
+                      + " " + Named.class.getDeclaredMethod("name").getDefaultValue() + " "
+                      + Retention.class.getDeclaredMethod("value").getDefaultValue());
+              Object local = new Around().local();
+              Object anonymous = new Around().anonymous();
+              for (Class<?> type : List.of(Around.class, Around.Inner.class, Around.Face.class, Around.Mode.class,
+                      Around.Rec.class, local.getClass(), anonymous.getClass(), Classes.class, int.class,
+                      Around[].class, Thread.State.class)) {
+                  System.out.println(type.getName() + " " + type.getEnclosingClass() + " " + type.getDeclaringClass()
+                          + " " + type.isMemberClass());
+              }
+              for (Class<?> type : List.of(Around.class, Around.Inner.class, local.getClass(), int.class,
+                      Around[].class)) {
+                  System.out.println(type.getSimpleName() + " " + Arrays.toString(type.getDeclaredClasses()));
+              }
+              System.out.println((Around.class.getDeclaredClasses() != Around.class.getDeclaredClasses()) + " "
+                      + Proxy.isProxyClass(Classes.class) + " " + Proxy.isProxyClass(Shape.class) + " "
+                      + Proxy.isProxyClass(int.class));
+              failing("isProxyClass(null)", () -> Proxy.isProxyClass(null));
+              failing("getInvocationHandler", () -> Proxy.getInvocationHandler("text"));
+              Set<ModuleReference> modules = ModuleFinder.ofSystem().findAll();
+              System.out.println(modules.stream().anyMatch(module -> module.descriptor().name().equals("java.base"))
+                      + " " + (ModuleFinder.ofSystem() == ModuleFinder.ofSystem()) + " "
+                      + (modules == ModuleFinder.ofSystem().findAll()) + " "
+                      + ModuleFinder.ofSystem().find("java.base").isPresent() + " "
+                      + ModuleFinder.ofSystem().find("no.such").isPresent());
+              failing("find(null)", () -> ModuleFinder.ofSystem().find(null));
+          }
+
           public static void main(String[] args) {
               Class<String> text = String.class;
               Class<?> any = text;
@@ -20727,6 +20850,7 @@ standalone:
                   generics();
                   annotated();
                   typed();
+                  structure();
               }
               catch (Exception e) {
                   throw new IllegalStateException(e);
@@ -20803,7 +20927,7 @@ standalone:
       Loud true 3 text null java.lang.StringBuilder true java.util.Map.Entry null Classes.Point[] truefalsefalse true false [I void
       the enum is initialized
       TWO
-      Classes$Shape[] Classes$Ring[compareTo] Classes$Level[valueOf, values] Classes$Level$1[toString] Classes$Point[equals, hashCode, toString, x, y] Classes[above, annotated, arrays, declared, failing, first, flags, general, generics, handled, handles, jdk, kind, listed, main, many, members, reflect, show, sum, typeKind, typeKinds, typed, uses] [I[] int[] 1 toString true true true true
+      Classes$Shape[] Classes$Ring[compareTo] Classes$Level[valueOf, values] Classes$Level$1[toString] Classes$Point[equals, hashCode, toString, x, y] Classes[above, annotated, arrays, declared, failing, first, flags, general, generics, handled, handles, jdk, kind, listed, main, many, members, reflect, show, structure, sum, typeKind, typeKinds, typed, uses] [I[] int[] 1 toString true true true true
       null: java.lang.NullPointerException
       a null class: java.lang.NullPointerException
       Base.name: name class java.lang.String 1 -> derived (String) (String)
@@ -21074,6 +21198,29 @@ standalone:
       String java.lang.Object [java.io.Serializable, java.lang.Comparable<java.lang.String>, java.lang.CharSequence, java.lang.constant.Constable, java.lang.constant.ConstantDesc]
       [] [java.lang.Object {T java.lang.Object}] E {V E}
       true true true true false false true null @Classes.Uses({@Classes.Use(1), @Classes.Use(2)}) [@Classes.Use(1), @Classes.Use(2)] 0
+      Defaulted=true Retention=true Shape=false Level=false Point=false Classes=false Object=false int=false int[]=false Defaulted[]=false
+      value=v String; count=null; names=[] String[]; type=class java.lang.Object Class; letter=x Character; big=1099511627776 Long; policy=CLASS RetentionPolicy; true null null
+      Classes$Around class Classes class Classes true
+      Classes$Around$Inner class Classes$Around class Classes$Around true
+      Classes$Around$Face class Classes$Around class Classes$Around true
+      Classes$Around$Mode class Classes$Around class Classes$Around true
+      Classes$Around$Rec class Classes$Around class Classes$Around true
+      Classes$Around$1Local class Classes$Around null false
+      Classes$Around$1 class Classes$Around null false
+      Classes null null false
+      int null null false
+      [LClasses$Around; null null false
+      java.lang.Thread$State class java.lang.Thread class java.lang.Thread true
+      Around [class Classes$Around$Rec, class Classes$Around$Mode, interface Classes$Around$Face, class Classes$Around$Nested, class Classes$Around$Inner]
+      Inner []
+      Local []
+      int []
+      Around[] []
+      true false false false
+      isProxyClass(null): java.lang.NullPointerException
+      getInvocationHandler: java.lang.IllegalArgumentException: not a proxy instance
+      true true true true false
+      find(null): java.lang.NullPointerException
   # A method of a class of the JDK the program calls, invoked by reflection where no
   # call of the program gives a method arguments: the object is tested, then the
   # arguments counted, as a JDK does. A file of its own: a call giving arguments
@@ -27225,7 +27372,10 @@ standalone:
   # has no instance: a type test of it is false, a cast lets null through, a catch clause
   # of it takes nothing. A statement making a class the library was compiled against and
   # the program does not have where it runs throws NoClassDefFoundError there, as under a
-  # JDK; one calling a method the subset lacks is lowered and never run. A nested class
+  # JDK; one calling a method the subset lacks is lowered and never run, and so is one
+  # calling a method of a JDK class above the library's class, reading a field, making a
+  # lambda of an interface or an anonymous class of a class, or the array of a class, the
+  # subset lacks, where the program asks arrays' classes. A nested class
   # under such a class goes alone, with the classes under it, as a JVM loads each class
   # apart: the class around it stays. A class whose code makes a JVM's verification load
   # such a class -- a value of it taken as an interface it implements, a catch clause of
@@ -27241,13 +27391,38 @@ standalone:
       import geo.Adapter;
       import geo.Guard;
       import geo.Holder;
+      import geo.Kinds;
       import geo.Linked;
+      import geo.Tag;
       import geo.Watch;
 
       public class Main {
-          public static void main(String[] args) {
+
+          @Tag(type = Main.class, counts = 3)
+          static class Tagged {
+          }
+
+          public static void main(String[] args) throws ReflectiveOperationException {
               System.out.println(Linked.test("x") + " | " + Linked.caught() + " | " + Linked.gone(false) + " | "
                       + Linked.traced(false) + " | " + Linked.under(false) + " | " + Holder.name());
+              // the program asks the classes of arrays, which records an array's
+              Object held = args;
+              System.out.println(Kinds.reached(false) + " " + (held instanceof String[]));
+              // a library's annotation interface answers its elements as a class of the
+              // program does, their defaults and a call of one; a class of a library its
+              // modifiers, whatever metadata declares of it
+              Tag tag = Tagged.class.getAnnotation(Tag.class);
+              java.util.TreeMap<String, String> elements = new java.util.TreeMap<>();
+              for (java.lang.reflect.Method element : Tag.class.getDeclaredMethods()) {
+                  Object given = element.getDefaultValue();
+                  Object value = element.invoke(tag);
+                  elements.put(element.getName() + element.getParameterCount(),
+                          (given instanceof int[] counts ? java.util.Arrays.toString(counts) : given) + "/"
+                                  + (value instanceof int[] counts ? java.util.Arrays.toString(counts) : value));
+              }
+              System.out.println(elements + " " + Tag.class.isAnnotation() + " "
+                      + java.lang.reflect.Modifier.toString(Tag.class.getModifiers()) + " "
+                      + java.lang.reflect.Modifier.toString(Kinds.class.getModifiers()));
               try {
                   Linked.gone(true);
               }
@@ -27383,6 +27558,61 @@ standalone:
                 }
             }
         }
+      geo/Kinds.java: |
+        package geo;
+
+        import java.awt.Point;
+        import java.awt.event.MouseAdapter;
+        import java.util.Collections;
+        import java.util.concurrent.Flow;
+
+        public final class Kinds {
+
+            private Kinds() {
+            }
+
+            // a member of a JDK class above the library's class, a field, an interface a
+            // lambda is made for, a class an anonymous class extends and the class of an
+            // array's elements, each the subset lacks, where nothing runs
+            public static String reached(boolean asked) {
+                if (asked) {
+                    Object linked = new Loader().linked(String.class);
+                    Object empty = Collections.EMPTY_SET;
+                    Flow.Publisher<Object> none = subscriber -> {
+                    };
+                    Object adapter = new MouseAdapter() {
+                    };
+                    Object points = new Point[0];
+                    return linked + " " + empty + " " + none + " " + adapter + " " + points;
+                }
+                return "kinds";
+            }
+
+            static final class Loader extends ClassLoader {
+
+                Class<String> linked(Class<String> type) {
+                    resolveClass(type);
+                    return type;
+                }
+            }
+        }
+      geo/Tag.java: |
+        package geo;
+
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+
+        @Retention(RetentionPolicy.RUNTIME)
+        public @interface Tag {
+
+            String value() default "tag";
+
+            int[] counts() default { 1, 2 };
+
+            boolean on() default true;
+
+            Class<?> type();
+        }
       geo/Watch.java: |
         package geo;
 
@@ -27436,6 +27666,8 @@ standalone:
         }
     stdout: |
       no point true | illegal thrown | not made | untraced | not under | holder
+      kinds true
+      {counts0=[1, 2]/[3], on0=true/true, type0=null/class app.Main, value0=tag/tag} true public abstract interface public final
       java.lang.NoClassDefFoundError
       java.lang.NoClassDefFoundError under
       java.lang.NoClassDefFoundError adapter
@@ -32173,6 +32405,10 @@ standalone:
 
           @SuppressWarnings("deprecation")
           public static void main(String[] args) {
+              // the locales whose texts the library writes are available, a new array each time
+              java.util.List<Locale> available = java.util.Arrays.asList(Locale.getAvailableLocales());
+              System.out.println(available.containsAll(java.util.List.of(Locale.ROOT, Locale.ENGLISH, Locale.US, Locale.UK,
+                      Locale.CANADA)) + " " + (Locale.getAvailableLocales() != Locale.getAvailableLocales()));
               // a tag as far as it is well-formed, the grandfathered tags and the old codes
               for (String t : new String[] {"", "und", "EN-us", "en_US", "zh-hant-TW", "de-CH-1996-1901", "sl-rozaj-biske-1994",
                       "ja-JP-u-ca-japanese", "en-u-attr2-attr1-nu-latn-ca-gregory-ca-buddhist", "en-u-ca-gregorian",
@@ -32268,6 +32504,7 @@ standalone:
           }
       }
     stdout: |
+      true true
       [] |||||und|[][][]|null|null|null|false|
       [und] |||||und|[][][]|null|null|null|false|
       [EN-us] en||US||en_US|en-US|[][][]|null|null|null|false|en_US

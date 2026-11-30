@@ -192,6 +192,11 @@ final class Types {
                 + ", whose members the program does not keep, are not supported by the experimental Java subset yet");
     }
 
+    static Object unknownDeclaredClasses(Class<?> holder) {
+        throw new UnsupportedOperationException("getDeclaredClasses() of " + holder.getName()
+                + ", whose members the program does not keep, is not supported by the experimental Java subset yet");
+    }
+
     static Object unknownComponents(Class<?> holder) {
         throw new UnsupportedOperationException("getRecordComponents() of " + holder.getName()
                 + ", whose members the program does not keep, is not supported by the experimental Java subset yet");

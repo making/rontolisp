@@ -85,8 +85,13 @@ public class HashMap<K, V> extends AbstractMap<K, V> implements Cloneable, Seria
         limit = powerOfTwo(capacity);
     }
 
-    public HashMap(int capacity, double loadFactor) {
+    // the capacity checked first, then the load factor (JDK 25's answers); the load factor
+    // changes nothing else here
+    public HashMap(int capacity, float loadFactor) {
         this(capacity);
+        if (!(loadFactor > 0)) {
+            throw new IllegalArgumentException("Illegal load factor: " + loadFactor);
+        }
     }
 
     public HashMap(Map<? extends K, ? extends V> m) {

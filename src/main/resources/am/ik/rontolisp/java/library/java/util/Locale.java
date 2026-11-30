@@ -167,6 +167,12 @@ public final class Locale implements Cloneable, Serializable {
         return US;
     }
 
+    // the locales whose texts the library writes (DecimalFormatSymbols.getAvailableLocales),
+    // a new array each time
+    public static Locale[] getAvailableLocales() {
+        return new Locale[] {ROOT, ENGLISH, US, UK, CANADA};
+    }
+
     /** What a default locale is the default of: what a program shows, or its formats. */
     public enum Category {
         DISPLAY, FORMAT

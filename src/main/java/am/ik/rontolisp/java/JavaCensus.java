@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.SourceLocation;
@@ -36,7 +38,8 @@ final class JavaCensus {
 
 	private final Set<String> refusals = new LinkedHashSet<>();
 
-	private final Set<Method> named = new LinkedHashSet<>();
+	/** The members named, each with the bodies naming it. */
+	private final Map<Method, Set<String>> named = new LinkedHashMap<>();
 
 	private JavaCensus(Path file, boolean goesOn) {
 		this.file = file;
@@ -49,9 +52,12 @@ final class JavaCensus {
 		return file == null ? null : new JavaCensus(Path.of(file), Boolean.getBoolean("rontolisp.java.census.go"));
 	}
 
-	/** Notes a method a lowered call names. */
-	void names(Method method) {
-		this.named.add(method);
+	/**
+	 * Notes a method a lowered call names.
+	 * @param in the class and the member whose body names it
+	 */
+	void names(Method method, String in) {
+		this.named.computeIfAbsent(method, named -> new LinkedHashSet<>()).add(in);
 	}
 
 	/**
@@ -86,11 +92,17 @@ final class JavaCensus {
 		text.append("# ").append(this.refusals.size()).append(" refusals\n");
 		this.refusals.forEach(refusal -> text.append(refusal).append('\n'));
 		text.append("# the members of the shells that the calls name\n");
-		for (Method method : this.named) {
+		this.named.forEach((method, in) -> {
 			if (isShell(method.owner)) {
-				text.append("NAMED\t").append(method.owner.name).append('.').append(method.signature()).append('\n');
+				text.append("NAMED\t")
+					.append(method.owner.name)
+					.append('.')
+					.append(method.signature())
+					.append('\t')
+					.append(String.join("\t", in))
+					.append('\n');
 			}
-		}
+		});
 		text.append("# ").append(lowered.size()).append(" methods lowered, by origin and file\n");
 		for (Method method : lowered) {
 			text.append(origin(method.owner))

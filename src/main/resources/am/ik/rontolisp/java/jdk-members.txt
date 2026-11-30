@@ -346,6 +346,9 @@ k 1 java.io.OutputStream -
 C java.io.EOFException 1 java.base java.io.IOException -
 k 1 - -
 k 1 java.lang.String -
+C java.io.Externalizable 1537 java.base - java.io.Serializable
+m 1025 readExternal void java.io.ObjectInput java.io.IOException,java.lang.ClassNotFoundException
+m 1025 writeExternal void java.io.ObjectOutput java.io.IOException
 C java.io.File 1 java.base java.lang.Object java.io.Serializable,java.lang.Comparable
 G Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/io/File;>;
 m 1 canExecute boolean - -
@@ -549,6 +552,21 @@ m 1 setLineNumber void int -
 m 1 skip long long java.io.IOException
 k 1 java.io.Reader -
 k 1 java.io.Reader,int -
+C java.io.ObjectInput 1537 java.base - java.io.DataInput,java.lang.AutoCloseable
+m 1025 available int - java.io.IOException
+m 1025 close void - java.io.IOException
+m 1025 read int - java.io.IOException
+m 1025 read int [B java.io.IOException
+m 1025 read int [B,int,int java.io.IOException
+m 1025 readObject java.lang.Object - java.lang.ClassNotFoundException,java.io.IOException
+m 1025 skip long long java.io.IOException
+C java.io.ObjectOutput 1537 java.base - java.io.DataOutput,java.lang.AutoCloseable
+m 1025 close void - java.io.IOException
+m 1025 flush void - java.io.IOException
+m 1025 write void [B java.io.IOException
+m 1025 write void [B,int,int java.io.IOException
+m 1025 write void int java.io.IOException
+m 1025 writeObject void java.lang.Object java.io.IOException
 C java.io.OutputStream 1025 java.base java.lang.Object java.io.Closeable,java.io.Flushable
 m 1 close void - java.io.IOException
 m 1 flush void - java.io.IOException
@@ -1984,6 +2002,9 @@ k 1 java.lang.String -
 C java.lang.NoClassDefFoundError 1 java.base java.lang.LinkageError -
 k 1 - -
 k 1 java.lang.String -
+C java.lang.NoSuchFieldError 1 java.base java.lang.IncompatibleClassChangeError -
+k 1 - -
+k 1 java.lang.String -
 C java.lang.NoSuchFieldException 1 java.base java.lang.ReflectiveOperationException -
 k 1 - -
 k 1 java.lang.String -
@@ -3184,6 +3205,64 @@ g ()TF;
 C java.lang.invoke.WrongMethodTypeException 1 java.base java.lang.RuntimeException -
 k 1 - -
 k 1 java.lang.String -
+C java.lang.module.ModuleDescriptor 17 java.base java.lang.Object java.lang.Comparable
+G Ljava/lang/Object;Ljava/lang/Comparable<Ljava/lang/module/ModuleDescriptor;>;
+m 1 accessFlags java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/reflect/AccessFlag;>;
+m 4161 compareTo int java.lang.Object -
+m 1 compareTo int java.lang.module.ModuleDescriptor -
+m 1 equals boolean java.lang.Object -
+m 1 exports java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Exports;>;
+m 1 hashCode int - -
+m 1 isAutomatic boolean - -
+m 1 isOpen boolean - -
+m 1 mainClass java.util.Optional - -
+g ()Ljava/util/Optional<Ljava/lang/String;>;
+m 1 modifiers java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Modifier;>;
+m 1 name java.lang.String - -
+m 9 newAutomaticModule java.lang.module.ModuleDescriptor$Builder java.lang.String -
+m 9 newModule java.lang.module.ModuleDescriptor$Builder java.lang.String -
+m 9 newModule java.lang.module.ModuleDescriptor$Builder java.lang.String,java.util.Set -
+g (Ljava/lang/String;Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Modifier;>;)Ljava/lang/module/ModuleDescriptor$Builder;
+m 9 newOpenModule java.lang.module.ModuleDescriptor$Builder java.lang.String -
+m 1 opens java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Opens;>;
+m 1 packages java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/String;>;
+m 1 provides java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Provides;>;
+m 1 rawVersion java.util.Optional - -
+g ()Ljava/util/Optional<Ljava/lang/String;>;
+m 9 read java.lang.module.ModuleDescriptor java.io.InputStream java.io.IOException
+m 9 read java.lang.module.ModuleDescriptor java.io.InputStream,java.util.function.Supplier java.io.IOException
+g (Ljava/io/InputStream;Ljava/util/function/Supplier<Ljava/util/Set<Ljava/lang/String;>;>;)Ljava/lang/module/ModuleDescriptor;^Ljava/io/IOException;
+m 9 read java.lang.module.ModuleDescriptor java.nio.ByteBuffer -
+m 9 read java.lang.module.ModuleDescriptor java.nio.ByteBuffer,java.util.function.Supplier -
+g (Ljava/nio/ByteBuffer;Ljava/util/function/Supplier<Ljava/util/Set<Ljava/lang/String;>;>;)Ljava/lang/module/ModuleDescriptor;
+m 1 requires java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleDescriptor$Requires;>;
+m 1 toNameAndVersion java.lang.String - -
+m 1 toString java.lang.String - -
+m 1 uses java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/String;>;
+m 1 version java.util.Optional - -
+g ()Ljava/util/Optional<Ljava/lang/module/ModuleDescriptor$Version;>;
+C java.lang.module.ModuleFinder 1537 java.base - -
+m 137 compose java.lang.module.ModuleFinder [Ljava.lang.module.ModuleFinder; -
+m 1025 find java.util.Optional java.lang.String -
+g (Ljava/lang/String;)Ljava/util/Optional<Ljava/lang/module/ModuleReference;>;
+m 1025 findAll java.util.Set - -
+g ()Ljava/util/Set<Ljava/lang/module/ModuleReference;>;
+m 137 of java.lang.module.ModuleFinder [Ljava.nio.file.Path; -
+m 9 ofSystem java.lang.module.ModuleFinder - -
+C java.lang.module.ModuleReference 1025 java.base java.lang.Object -
+m 17 descriptor java.lang.module.ModuleDescriptor - -
+m 17 location java.util.Optional - -
+g ()Ljava/util/Optional<Ljava/net/URI;>;
+m 1025 open java.lang.module.ModuleReader - java.io.IOException
+k 4 java.lang.module.ModuleDescriptor,java.net.URI -
 C java.lang.ref.Cleaner 17 java.base java.lang.Object -
 m 9 create java.lang.ref.Cleaner - -
 m 9 create java.lang.ref.Cleaner java.util.concurrent.ThreadFactory -
@@ -3471,6 +3550,10 @@ g ()[Ljava/lang/reflect/TypeVariable<*>;
 C java.lang.reflect.InaccessibleObjectException 1 java.base java.lang.RuntimeException -
 k 1 - -
 k 1 java.lang.String -
+C java.lang.reflect.InvocationHandler 1537 java.base - -
+m 1025 invoke java.lang.Object java.lang.Object,java.lang.reflect.Method,[Ljava.lang.Object; java.lang.Throwable
+m 137 invokeDefault java.lang.Object java.lang.Object,java.lang.reflect.Method,[Ljava.lang.Object; java.lang.Throwable
+A @jdk.internal.reflect.CallerSensitive()
 C java.lang.reflect.InvocationTargetException 1 java.base java.lang.ReflectiveOperationException -
 m 1 getCause java.lang.Throwable - -
 m 1 getTargetException java.lang.Throwable - -
@@ -3587,6 +3670,17 @@ C java.lang.reflect.ParameterizedType 1537 java.base - java.lang.reflect.Type
 m 1025 getActualTypeArguments [Ljava.lang.reflect.Type; - -
 m 1025 getOwnerType java.lang.reflect.Type - -
 m 1025 getRawType java.lang.reflect.Type - -
+C java.lang.reflect.Proxy 1 java.base java.lang.Object java.io.Serializable
+m 9 getInvocationHandler java.lang.reflect.InvocationHandler java.lang.Object java.lang.IllegalArgumentException
+m 137 getProxyClass java.lang.Class java.lang.ClassLoader,[Ljava.lang.Class; java.lang.IllegalArgumentException
+g (Ljava/lang/ClassLoader;[Ljava/lang/Class<*>;)Ljava/lang/Class<*>;^Ljava/lang/IllegalArgumentException;
+A @java.lang.Deprecated(forRemoval=false, since="")
+m 9 isProxyClass boolean java.lang.Class -
+g (Ljava/lang/Class<*>;)Z
+m 9 newProxyInstance java.lang.Object java.lang.ClassLoader,[Ljava.lang.Class;,java.lang.reflect.InvocationHandler -
+g (Ljava/lang/ClassLoader;[Ljava/lang/Class<*>;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;
+f 4 h java.lang.reflect.InvocationHandler
+k 4 java.lang.reflect.InvocationHandler -
 C java.lang.reflect.RecordComponent 17 java.base java.lang.Object java.lang.reflect.AnnotatedElement
 m 1 getAccessor java.lang.reflect.Method - -
 m 1 getAnnotatedType java.lang.reflect.AnnotatedType - -
@@ -16229,7 +16323,14 @@ N java.lang.invoke.MethodHandleInfo 1537 java.base
 N java.lang.invoke.MethodHandles$Lookup$ClassOption 16409 java.base
 N java.lang.invoke.VarHandle 1025 java.base
 N java.lang.invoke.VarHandle$AccessMode 16409 java.base
-N java.lang.module.ModuleDescriptor 17 java.base
+N java.lang.module.ModuleDescriptor$Builder 25 java.base
+N java.lang.module.ModuleDescriptor$Exports 25 java.base
+N java.lang.module.ModuleDescriptor$Modifier 16409 java.base
+N java.lang.module.ModuleDescriptor$Opens 25 java.base
+N java.lang.module.ModuleDescriptor$Provides 25 java.base
+N java.lang.module.ModuleDescriptor$Requires 25 java.base
+N java.lang.module.ModuleDescriptor$Version 25 java.base
+N java.lang.module.ModuleReader 1537 java.base
 N java.lang.reflect.AccessFlag 16401 java.base
 N java.net.Authenticator 1025 java.base
 N java.net.ContentHandlerFactory 1537 java.base

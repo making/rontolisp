@@ -2273,6 +2273,30 @@ class JavaLoweringTest {
 						    public static int one() { return 1; }
 						    static final class Any implements Trust { }
 						}
+						""",
+				// what the subset lacks beyond a class or a method of its own: a method
+				// of
+				// a JDK class above, a field, an interface a lambda is made for, a class
+				// an
+				// anonymous class extends, an array's element class
+				"lib/Kinds.java", """
+						package lib;
+						public final class Kinds {
+						    public static String reached(boolean asked) {
+						        if (asked) {
+						            Object linked = new Loader().linked(String.class);
+						            Object empty = java.util.Collections.EMPTY_SET;
+						            java.util.concurrent.Flow.Publisher<Object> none = s -> { };
+						            Object adapter = new java.awt.event.MouseAdapter() { };
+						            Object points = new java.awt.Point[0];
+						            return "" + linked + empty + none + adapter + points;
+						        }
+						        return "kinds";
+						    }
+						    static final class Loader extends ClassLoader {
+						        Class<String> linked(Class<String> type) { resolveClass(type); return type; }
+						    }
+						}
 						""");
 		JavaFiles files = new JavaFiles() {
 			@Override
@@ -2345,6 +2369,27 @@ class JavaLoweringTest {
 		assertThat(warned).containsExactly("warning: app/Main.java:2:9: the class lib.Linker cannot be linked:"
 				+ " lib.jar!/lib/Linker.java:4:33: the class org.marks.Trust cannot be read: cannot find symbol: class"
 				+ " Trust; where it runs, it throws java.lang.NoClassDefFoundError\n");
+		warned.clear();
+		Java.read("package app; public class Main { public static void main(String[] a) {\n"
+				+ "        Object held = a; IO.println(lib.Kinds.reached(false) + (held instanceof String[])); } }",
+				"app/Main.java", files, warned::add);
+		String through = "\n  reached through lib.Kinds.reached(boolean)\n";
+		// one text of the warnings, each once: the last statement's string of the
+		// lambda's
+		// value names Flow.Publisher again
+		assertThat(warned).containsExactly("warning: lib.jar!/lib/Kinds.java:6:50: Collections.EMPTY_SET is not"
+				+ " supported by the experimental Java subset yet; where it runs, it throws java.lang.NoSuchFieldError"
+				+ through
+				+ "warning: lib.jar!/lib/Kinds.java:7:64: the class java.util.concurrent.Flow.Publisher is not supported"
+				+ " by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError"
+				+ through
+				+ "warning: lib.jar!/lib/Kinds.java:8:30: the class java.awt.event.MouseAdapter is not supported by the"
+				+ " experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
+				+ "warning: lib.jar!/lib/Kinds.java:9:13: the class java.awt.Point is not supported by the experimental"
+				+ " Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
+				+ "warning: lib.jar!/lib/Kinds.java:15:52: ClassLoader.resolveClass(Class<String>) is not supported by"
+				+ " the experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError"
+				+ "\n  reached through lib.Kinds.Loader.linked(Class)" + through);
 		String[][] errors = {
 				// a type test of a class whose file was refused is false, no value being
 				// one; the class read under it meanwhile is taken out with it, which no

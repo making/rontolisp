@@ -66,8 +66,8 @@ public final class StubGen {
 		return table.qualified(c.getCanonicalName());
 	}
 
-	/** Classes the library has as names only. */
-	static final Set<String> FORCED = Set.of("java.util.Calendar", "java.util.logging.Logger");
+	/** Classes the library has as names only: none since it has Calendar and Logger. */
+	static final Set<String> FORCED = Set.of();
 
 	static Set<Class<?>> needed = new LinkedHashSet<>();
 

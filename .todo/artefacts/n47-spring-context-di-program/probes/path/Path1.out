@@ -1,0 +1,47 @@
+isAnnotation Path1$Marked true true
+isAnnotation java.lang.annotation.Retention true true
+isAnnotation Path1$Plain false false
+isAnnotation Path1$Kind false false
+isAnnotation Path1$Pair false false
+isAnnotation Path1 false false
+isAnnotation java.lang.Object false false
+isAnnotation int false false
+isAnnotation [I false false
+isAnnotation [LPath1$Marked; false false
+isAnnotation java.lang.Override true true
+default value v java.lang.String
+default count null
+default names [] [Ljava.lang.String;
+default type class java.lang.Object java.lang.Class
+default names same false 0
+default of a plain method null null null
+enclosing Path1$Outer class Path1 class Path1 true false false
+enclosing Path1$Outer$Inner class Path1$Outer class Path1$Outer true false false
+enclosing Path1$Outer$Nested class Path1$Outer class Path1$Outer true false false
+enclosing Path1$Outer$Face class Path1$Outer class Path1$Outer true false false
+enclosing Path1$Outer$Mode class Path1$Outer class Path1$Outer true false false
+enclosing Path1$Outer$Rec class Path1$Outer class Path1$Outer true false false
+enclosing Path1$Outer$1Local class Path1$Outer null false true false
+enclosing Path1$Outer$1 class Path1$Outer null false false true
+enclosing Path1 null null false false false
+enclosing int null null false false false
+enclosing [LPath1$Outer; null null false false false
+enclosing java.lang.Thread$State class java.lang.Thread class java.lang.Thread true false false
+enclosing java.lang.Object null null false false false
+declared classes Path1$Outer [class Path1$Outer$Rec, class Path1$Outer$Mode, interface Path1$Outer$Face, class Path1$Outer$Nested, class Path1$Outer$Inner]
+declared classes Path1 [interface Path1$Marked, interface Path1$Plain, class Path1$Kind, class Path1$Pair, class Path1$Outer, class Path1$Holder]
+declared classes Path1$Outer$Inner []
+declared classes int []
+declared classes [LPath1$Outer; []
+declared classes java.lang.Thread [class java.lang.Thread$FieldHolder, class java.lang.Thread$ThreadIdentifiers, class java.lang.Thread$Constants, class java.lang.Thread$ThreadNumbering, interface java.lang.Thread$UncaughtExceptionHandler, class java.lang.Thread$State, interface java.lang.Thread$Builder]
+declared classes java.lang.Object []
+declared classes fresh true
+proxy false false false java.lang.NullPointerException: null
+handler java.lang.IllegalArgumentException: not a proxy instance | java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "proxy" is null
+annotation's class is a proxy class true
+set [a, b] 2
+set refusals java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: NaN | [] | []
+properties same true java.util.Properties 1 / : UTF-8
+properties written set
+system modules true true true true
+find true false

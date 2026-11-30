@@ -1,0 +1,10 @@
+annotation v false
+annotation type marks.Marked true
+Marked methods: flag=true value=v
+Meta methods: name=meta
+meta-annotation [@java.lang.annotation.Retention(RUNTIME), @java.lang.annotation.Target({TYPE}), @marks.Meta(name="meta")]
+invoked false
+Plain methods: []
+Plain modifiers 1 9729 public
+Plain constructor 1 0 plain
+computed v

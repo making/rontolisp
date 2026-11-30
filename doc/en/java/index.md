@@ -250,6 +250,10 @@ renders a page with jmustache, `--java-source-dep com.samskivert:jmustache:1.16`
 layout, a page and a partial among its resources. jmustache finds what a template names in a
 value of the program's classes (a record's components, a getter) through reflection by name,
 which the subset answers for the program's own classes ([Deviations](deviations.md#what-differs)).
+[`examples/java/spring-di`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-di)
+makes two beans with Spring Framework's `AnnotationConfigApplicationContext`, one taking the
+other as its method's parameter, `--java-source-dep org.springframework:spring-context:7.1.0`:
+Spring reads the program's `@Configuration` class by reflection and calls its `@Bean` methods.
 
 This is not `--java-classpath` and `--java-dep`: those are class files the host runs for a
 `java:` call from Common Lisp or Clojure, and a program of the Java subset calls none.
@@ -260,9 +264,11 @@ the checks a program's own code gets. So a library works when the part the progr
 stays within the subset and the [JDK classes](classes.md) it has. A statement the program
 reaches that names what the subset lacks -- a JDK class or method it does not have, or a
 class no root of the source path has -- is a warning at the place in the library, with
-the way the program comes to it, and throws `NoClassDefFoundError` (a class) or
-`NoSuchMethodError` (a method) where it runs, as a JVM links a class's code to what it
-names where that code first runs:
+the way the program comes to it, and throws `NoClassDefFoundError` (a class),
+`NoSuchMethodError` (a method) or `NoSuchFieldError` (a field) where it runs, as a JVM links a
+class's code to what it names where that code first runs. So is a statement calling a method
+a JDK class above the library's class declares, making a lambda for an interface or an
+anonymous class of a class the subset lacks, or an array of such a class:
 
 ```
 warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.Currency is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
@@ -435,7 +441,9 @@ services are found when the program is compiled whatever the metadata says).
   constants (`Plugin.class.getMethod("greet")`) declares it, as `native-image` folds one. A
   library's class no entry declares answers no members, as before
   ([Deviations](deviations.md#what-differs)). A class of the program needs no entry: it
-  answers and runs all of its members.
+  answers and runs all of its members. Nor does a library's annotation interface the program
+  holds: it answers its elements, their defaults (`getDefaultValue`) and a call of one, as
+  `native-image` answers one no entry names. Every class answers its modifiers.
 - **A member of the JDK an entry names is in the program**, as a lookup naming it by
   constants puts it there: `{"type": "java.lang.String", "methods": [{"name": "isBlank",
   "parameterTypes": []}]}` lets a template engine's `{{blank}}` of a `String` run.

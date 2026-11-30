@@ -1,0 +1,44 @@
+isAnnotation Path2$Marked true
+isAnnotation java.lang.annotation.Retention true
+isAnnotation Path2$Plain false
+isAnnotation Path2$Kind false
+isAnnotation Path2$Pair false
+isAnnotation Path2 false
+isAnnotation java.lang.Object false
+isAnnotation int false
+isAnnotation [I false
+isAnnotation [LPath2$Marked; false
+default value v java.lang.String
+default count null
+default names [] [Ljava.lang.String;
+default type class java.lang.Object java.lang.Class
+default letter x java.lang.Character
+default big 1099511627776 java.lang.Long
+default policy CLASS java.lang.annotation.RetentionPolicy
+default names same false 0
+default of a plain method null null
+enclosing Path2$Outer class Path2 class Path2 true
+enclosing Path2$Outer$Inner class Path2$Outer class Path2$Outer true
+enclosing Path2$Outer$Nested class Path2$Outer class Path2$Outer true
+enclosing Path2$Outer$Face class Path2$Outer class Path2$Outer true
+enclosing Path2$Outer$Mode class Path2$Outer class Path2$Outer true
+enclosing Path2$Outer$Rec class Path2$Outer class Path2$Outer true
+enclosing Path2$Outer$1Local class Path2$Outer null false
+enclosing Path2$Outer$1 class Path2$Outer null false
+enclosing Path2 null null false
+enclosing int null null false
+enclosing [LPath2$Outer; null null false
+enclosing java.lang.Thread$State class java.lang.Thread class java.lang.Thread true
+enclosing java.lang.Object null null false
+declared classes Path2$Outer$Inner []
+declared classes int []
+declared classes [LPath2$Outer; []
+declared classes Path2$Outer [class Path2$Outer$Rec, class Path2$Outer$Mode, interface Path2$Outer$Face, class Path2$Outer$Nested, class Path2$Outer$Inner]
+declared classes fresh true []
+proxy false false false java.lang.NullPointerException: null
+handler java.lang.IllegalArgumentException: not a proxy instance
+set [a, b] 2
+set refusals java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: NaN | [] | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+properties same true java.util.Properties 1 / : UTF-8
+system modules true true true
+find true false java.lang.NullPointerException: null

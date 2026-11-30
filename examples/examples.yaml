@@ -293,6 +293,18 @@ examples:
       2026-11-20 over 0.18.0).
     expect:
       file: .expected/java-yavi-booking.txt
+  - path: java/spring-di/src/main/java/com/example/spring/Application.java
+    backends: [interpreter, jvm, wasm, wasm-component-run]
+    note: >-
+      Spring Framework 7.1's AnnotationConfigApplicationContext over a @Configuration class of two
+      @Bean methods, compiled from the sources jars of spring-context and what it depends on, and
+      Commons Logging's logger declared by the project's reachability metadata. The compilation
+      warns on the standard error of the statements of Spring that throw where they run, which
+      is not checked. Measured 2026-12-01 on the exec jar (64 cores), compile and run: the
+      interpreter 69 s, the JVM 130 s, Preview 1 134 s, the component 148 s.
+    expect:
+      equals: |
+        Hello, Spring!
   - path: java/mustache/src/main/java/Shelf.java
     backends: [interpreter, jvm, wasm, wasm-component-run]
     note: >-

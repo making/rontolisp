@@ -682,6 +682,9 @@ final class JavaClasses {
 	/** The error a JVM throws where code runs that calls a method its class lacks. */
 	static final String NO_METHOD = "java.lang.NoSuchMethodError";
 
+	/** The error a JVM throws where code runs that reads a field its class lacks. */
+	static final String NO_FIELD = "java.lang.NoSuchFieldError";
+
 	/**
 	 * A class or a member the subset lacks, named where a body is lowered: refused in the
 	 * program's own files; in the body of a library the program uses, what the statement
@@ -714,6 +717,15 @@ final class JavaClasses {
 		return new Missing(what + " is not supported by the experimental Java subset yet",
 				source == null ? null : SourceLocation.at(source.file(), pos, source.text()),
 				named == null ? NO_METHOD : NO_CLASS, named);
+	}
+
+	/**
+	 * {@link #unsupported} of a field the subset lacks, as {@link #missing} is of a
+	 * method.
+	 */
+	static LispReadException missingField(@Nullable Source source, int pos, String what) {
+		return new Missing(what + " is not supported by the experimental Java subset yet",
+				source == null ? null : SourceLocation.at(source.file(), pos, source.text()), NO_FIELD, null);
 	}
 
 	Collection<JavaClass> all() {
@@ -1268,6 +1280,11 @@ final class JavaClasses {
 		JavaClass known = this.locals.get(declaration);
 		if (known != null) {
 			return known;
+		}
+		if (extended != null) {
+			// an anonymous class of a class that could not be read is refused where it is
+			// made, before the table holds a class above which nothing can be told
+			extended.present();
 		}
 		Unit unit = unit(outer);
 		String name = outer.binaryName + "$" + number(declaration, outer) + declaration.name();
@@ -4383,6 +4400,12 @@ final class JavaClasses {
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(type)) + "public final class " + simple
 				+ " {\n" + members + "}\n");
 		return name;
+	}
+
+	/** Whether an element of an annotation type declares a default. */
+	boolean hasElementDefault(JavaClass type, JavaClass.Method element) {
+		return element.declaration != null
+				&& unit(type).tree().elementDefaults().containsKey(element.declaration.pos());
 	}
 
 	/** The elements of an annotation type, in the order declared. */

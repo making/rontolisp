@@ -1,0 +1,21 @@
+16 0.75: [] | {} | [] | {}
+16 0.0: java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0
+16 -1.0: java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0
+16 NaN: java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN
+16 0.1: [] | {} | [] | {}
+16 Infinity: [] | {} | [] | {}
+16 1.4E-45: [] | {} | [] | {}
+-1 0.75: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 0.0: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 -1.0: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 NaN: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 0.1: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 Infinity: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+-1 1.4E-45: java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1 | java.lang.IllegalArgumentException: Illegal initial capacity: -1
+0 0.75: [] | {} | [] | {}
+0 0.0: java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0 | java.lang.IllegalArgumentException: Illegal load factor: 0.0
+0 -1.0: java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0 | java.lang.IllegalArgumentException: Illegal load factor: -1.0
+0 NaN: java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN | java.lang.IllegalArgumentException: Illegal load factor: NaN
+0 0.1: [] | {} | [] | {}
+0 Infinity: [] | {} | [] | {}
+0 1.4E-45: [] | {} | [] | {}

@@ -203,6 +203,10 @@ final class JavaIntrinsics {
 
 	private static final String COMPARATOR = "java.util.Comparator";
 
+	private static final String SYSTEM = "java.lang.System";
+
+	private static final String PROPERTIES_CLASS = "java.util.Properties";
+
 	/**
 	 * What {@code System.out} and {@code System.err} are as the receiver of a print: the
 	 * host's stream itself. Their value anywhere else is an object of the library's
@@ -774,6 +778,9 @@ final class JavaIntrinsics {
 		if (intrinsic.equals(STRING) && member.equals("CASE_INSENSITIVE_ORDER")) {
 			return List.of(COMPARATOR);
 		}
+		if (intrinsic.equals(SYSTEM) && member.equals("getProperties")) {
+			return List.of(PROPERTIES_CLASS);
+		}
 		boolean formats = member.equals("format") || member.equals("printf");
 		if ((intrinsic.equals(STRING)
 				&& (member.equals("format") || member.equals("toUpperCase") || member.equals("toLowerCase")))
@@ -821,6 +828,12 @@ final class JavaIntrinsics {
 			intrinsic.methods.add(new JavaClass.Method(intrinsic, "append",
 					List.of(characters, Primitive.INT, Primitive.INT), self, false, false, null,
 					held ? guarded(JavaIntrinsics::appendRange) : JavaIntrinsics::appendRange, false));
+		}
+		if (named.name.equals(PROPERTIES_CLASS) && intrinsic.name.equals(SYSTEM)) {
+			// the keys getProperty answers, in one Properties
+			intrinsic.methods
+				.add(new JavaClass.Method(intrinsic, "getProperties", List.of(), new ClassType(named, List.of()), true,
+						false, null, library("rontolisp.internal.SystemProperties", "properties"), false));
 		}
 		if (named.name.equals(CHARSET) && text) {
 			ClassType charset = new ClassType(named, List.of());
@@ -2710,6 +2723,10 @@ final class JavaIntrinsics {
 					(lowering, call) -> lowering.classReflection(call, 41));
 		}
 		natives.put("java.lang.Class.components0(Class)", (lowering, call) -> lowering.classReflection(call, 42));
+		natives.put("java.lang.Class.declaredClasses0(Class)", (lowering, call) -> lowering.classReflection(call, 48));
+		natives.put("java.lang.reflect.Method.defaultValue0(Class,String)",
+				(lowering, call) -> lowering.classReflection(call, 49));
+		natives.put("java.lang.Class.enclosing0(Class)", (lowering, call) -> lowering.classReflection(call, 50));
 		natives.put("java.lang.reflect.Executable.parameters0(Class,Object)",
 				(lowering, call) -> lowering.classReflection(call, 43));
 		natives.put("java.lang.Package.annotations0(String)", (lowering, call) -> lowering.classReflection(call, 44));

@@ -19,6 +19,10 @@ public class HashSet<E> extends AbstractSet<E> implements Cloneable, Serializabl
         map = new HashMap<>(capacity);
     }
 
+    public HashSet(int capacity, float loadFactor) {
+        map = new HashMap<>(capacity, loadFactor);
+    }
+
     public HashSet(Collection<? extends E> c) {
         // room for them all, and for twelve at least, under three quarters
         int held = c.size() < 12 ? 12 : c.size();

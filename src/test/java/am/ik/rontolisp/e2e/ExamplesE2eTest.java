@@ -3,7 +3,9 @@ package am.ik.rontolisp.e2e;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.SymbolLookup;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -1100,15 +1103,27 @@ class ExamplesE2eTest {
 				in.write(stdin);
 			}
 		}
-		byte[] out = process.getInputStream().readAllBytes();
-		byte[] err = process.getErrorStream().readAllBytes();
+		// both streams drained at once: a process writing more to one than a pipe holds
+		// (a compilation's warnings of a library's statements, 180 KB of Spring's) waits
+		// for it to be read, and the time limit counts while they are
+		CompletableFuture<byte[]> out = CompletableFuture.supplyAsync(() -> drained(process.getInputStream()));
+		CompletableFuture<byte[]> err = CompletableFuture.supplyAsync(() -> drained(process.getErrorStream()));
 		boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 		if (!finished) {
 			process.destroyForcibly();
 			process.waitFor();
-			return new Result(-1, str(out), str(err), true);
+			return new Result(-1, str(out.join()), str(err.join()), true);
 		}
-		return new Result(process.exitValue(), str(out), str(err), false);
+		return new Result(process.exitValue(), str(out.join()), str(err.join()), false);
+	}
+
+	private static byte[] drained(InputStream stream) {
+		try (stream) {
+			return stream.readAllBytes();
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
 	}
 
 	private static @Nullable List<String> resolveDriver() {
