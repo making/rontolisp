@@ -2,7 +2,7 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**17,477 / 20,077 tests pass (87.0%)** -- 1,250 fail, 1,350 signal an error.
+**17,478 / 20,077 tests pass (87.1%)** -- 1,249 fail, 1,350 signal an error.
 
 0 top-level forms could not be read, 257 could not be evaluated, 4 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -23,7 +23,7 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | objects | 846 | 599 | 128 | 119 | 70.8% | 19 |
 | packages | 500 | 436 | 38 | 26 | 87.2% | 8 |
 | pathnames | 215 | 144 | 27 | 44 | 67.0% | 8 |
-| printer | 731 | 464 | 165 | 102 | 63.5% | 39 |
+| printer | 731 | 465 | 164 | 102 | 63.6% | 39 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 8 |
 | reader | 668 | 549 | 77 | 42 | 82.2% | 11 |
 | sequences | 3,287 | 3,128 | 54 | 105 | 95.2% | 8 |
@@ -33,7 +33,7 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | symbols | 1,145 | 1,090 | 23 | 32 | 95.2% | 8 |
 | system-construction | 77 | 28 | 1 | 48 | 36.4% | 8 |
 | types-and-classes | 626 | 406 | 132 | 88 | 64.9% | 9 |
-| **total** | **20,077** | **17,477** | **1,250** | **1,350** | **87.0%** | **261** |
+| **total** | **20,077** | **17,478** | **1,249** | **1,350** | **87.1%** | **261** |
 
 ## Most frequent failure reasons
 
