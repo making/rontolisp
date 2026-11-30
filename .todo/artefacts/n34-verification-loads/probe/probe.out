@@ -1,0 +1,55 @@
+java version "25.0.5.1" 2026-11-17 LTS
+ToObject: linked
+ToSame: linked
+ToPresentInterface: linked
+ToPresentClass: java.lang.NoClassDefFoundError: gone/G
+ArgumentToPresentClass: java.lang.NoClassDefFoundError: gone/G
+ArgumentToObject: linked
+FieldToPresentClass: java.lang.NoClassDefFoundError: gone/G
+InstanceFieldInitializer: java.lang.NoClassDefFoundError: gone/G
+LocalNoBranch: linked
+LocalThenBranch: java.lang.NoClassDefFoundError: gone/G
+LocalThenCall: java.lang.NoClassDefFoundError: gone/G
+ArrayStoreObject: linked
+ArrayStoreBase: linked
+ArrayToBaseArray: java.lang.NoClassDefFoundError: gone/G
+ArrayToObject: linked
+Conditional: java.lang.NoClassDefFoundError: gone/G
+LambdaReturn: java.lang.NoClassDefFoundError: gone/G
+GenericAdd: linked
+GenericGetAsBase: linked
+GenericGetAsObject: linked
+Checkcast: linked
+Instanceof: linked
+NewAsObject: linked
+StaticCallAsObject: linked
+OwnMethod: linked
+InheritedMethod: linked
+ObjectMethod: linked
+Concatenation: linked
+Monitor: linked
+ClassLiteral: linked
+ToAbsentInterface: java.lang.NoClassDefFoundError: gone/GI
+AbsentInterfaceToObject: linked
+AbsentInterfaceToSame: linked
+Catch: java.lang.NoClassDefFoundError: gone/GE
+Throw: java.lang.NoClassDefFoundError: gone/GE
+ThrowNew: java.lang.NoClassDefFoundError: gone/GE
+ExceptionToObject: linked
+ExceptionToRuntimeException: java.lang.NoClassDefFoundError: gone/GE
+MultiCatch: java.lang.NoClassDefFoundError: gone/GE
+ThrowsClause: linked
+SignatureOnly: linked
+NullAsAbsent: linked
+again: same instance false, java.lang.NoClassDefFoundError: gone/G
+subclass: java.lang.NoClassDefFoundError: gone/G
+subclass made: java.lang.NoClassDefFoundError: gone/G
+default method's class: java.lang.NoClassDefFoundError: gone/G
+nested: linked
+nested made: java.lang.NoClassDefFoundError: gone/G
+forName false: p.CCatch
+forName true: java.lang.NoClassDefFoundError: gone/GE
+literal: p.CThrow
+declared methods: java.lang.NoClassDefFoundError: gone/GE
+instanceof: false
+array: 2

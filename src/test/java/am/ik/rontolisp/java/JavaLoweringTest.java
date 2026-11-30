@@ -2259,6 +2259,18 @@ class JavaLoweringTest {
 						public class Walk {
 						    public static String run(Object o) { return o instanceof Base ? "base" : "none"; }
 						}
+						""",
+				// a class whose code takes a value of a class under one nobody has as
+				// that
+				// one's interface, which a JVM's verification loads
+				"lib/Linker.java", """
+						package lib;
+						import org.marks.Trust;
+						public class Linker {
+						    private final Trust trust = new Any();
+						    public static int one() { return 1; }
+						    static final class Any implements Trust { }
+						}
 						""");
 		JavaFiles files = new JavaFiles() {
 			@Override
@@ -2322,6 +2334,15 @@ class JavaLoweringTest {
 				+ " not supported by the experimental Java subset yet; where it runs, it throws"
 				+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
 				+ " lib.Lists.deep()\n");
+		// a class a JVM refuses to link is taken out where it is first linked: a call of
+		// it, the program's own too, throws where it runs, and says where its code loads
+		// the class nobody has
+		warned.clear();
+		Java.read("package app; public class Main { public static void main(String[] a) {\n"
+				+ "        IO.println(lib.Linker.one()); } }", "app/Main.java", files, warned::add);
+		assertThat(warned).containsExactly("warning: app/Main.java:2:9: the class lib.Linker cannot be linked:"
+				+ " lib.jar!/lib/Linker.java:4:33: the class org.marks.Trust cannot be read: cannot find symbol: class"
+				+ " Trust; where it runs, it throws java.lang.NoClassDefFoundError\n");
 		String[][] errors = {
 				// a type test of a class whose file was refused is false, no value being
 				// one; the class read under it meanwhile is taken out with it, which no

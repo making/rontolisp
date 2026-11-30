@@ -1538,11 +1538,42 @@ final class JavaClasses {
 		for (JavaClass made : all) {
 			bounds(made.typeParameters, declaration(made).typeParameters(), made, unit);
 		}
+		boolean alone = false;
 		for (JavaClass made : all) {
 			// unless a lookup of a member type it inherits read them already
 			if (this.supertypesUnread.remove(made) != null) {
-				supertypes(made, unit);
+				try {
+					supertypes(made, unit);
+				}
+				catch (JavaClass.Absent ex) {
+					if (!source.dependency() || !ex.named.gone && !ex.named.unlinked) {
+						throw ex;
+					}
+					// a JVM loads no class whose superclass or interface it cannot load,
+					// links none whose superclass or interface it refuses to link, and
+					// loads each class apart: a nested one goes alone, the class around
+					// it and the classes nested in it stay
+					made.gone = ex.named.gone;
+					made.unlinked = ex.named.unlinked;
+					if (made.outer == null) {
+						throw ex;
+					}
+					// a name nobody has is told where this class names it; a class
+					// taken out, where its own reason is
+					LispReadException refusal = java.util.Objects.requireNonNull(ex.named.absent);
+					withdrawn(made,
+							new Missing(
+									refusal.reason(), ex.named.source == null
+											? above(made, ex.named, unit, refusal.location()) : refusal.location(),
+									NO_CLASS, made.name));
+					alone = true;
+				}
 			}
+		}
+		if (alone) {
+			withdrawUnder();
+			all.removeIf(made -> made.absent != null);
+			this.version++;
 		}
 		for (JavaClass made : all) {
 			for (JavaClass up = made.superclass; up != null; up = up.superclass) {
@@ -1587,6 +1618,25 @@ final class JavaClasses {
 		for (JavaClass made : all) {
 			members(made, unit);
 		}
+	}
+
+	/**
+	 * Where a class's declaration writes a superclass or an interface that is a class
+	 * nobody has; else where that class was first named.
+	 */
+	private @Nullable SourceLocation above(JavaClass made, JavaClass absent, Unit unit,
+			@Nullable SourceLocation otherwise) {
+		ClassDeclaration written = declaration(made);
+		List<TypeName> above = new ArrayList<>(written.interfaces());
+		if (written.superclass() != null) {
+			above.add(0, written.superclass());
+		}
+		for (TypeName type : above) {
+			if (known(type.name(), made.outer, unit) == absent) {
+				return SourceLocation.at(unit.source().file(), type.pos(), unit.source().text());
+			}
+		}
+		return otherwise;
 	}
 
 	private static void permitted(JavaClass parent, JavaClass made, Source source) {
@@ -2274,6 +2324,156 @@ final class JavaClasses {
 	}
 
 	/**
+	 * The class a name written in a class's body means among the classes known so far, or
+	 * {@code null}: {@link #find} with no file read and no class declared, a class nobody
+	 * has answered as the one the table holds for its name or as one {@link #unfound}
+	 * makes. What a JVM's verification of a class of a library loads is read so
+	 * ({@link JavaVerifier}).
+	 */
+	@Nullable JavaClass known(String name, @Nullable JavaClass context, Unit unit) {
+		if (name.indexOf('.') >= 0) {
+			JavaClass whole = knownQualified(name);
+			if (whole != null) {
+				return whole;
+			}
+			for (int end = name.lastIndexOf('.'); end > 0; end = name.lastIndexOf('.', end - 1)) {
+				String prefix = name.substring(0, end);
+				JavaClass outer = prefix.indexOf('.') < 0 ? known(prefix, context, unit) : knownQualified(prefix);
+				if (outer == null) {
+					continue;
+				}
+				for (String segment : name.substring(end + 1).split("\\.")) {
+					outer = outer == null ? null : knownMember(outer, segment, new HashSet<>());
+				}
+				return outer;
+			}
+			// a name whose first part may be a class names a member type of it
+			String first = name.substring(0, name.indexOf('.'));
+			if (unit.declared().containsKey(first) || unit.imports().containsKey(first)
+					|| JAVA_LANG.contains(first) && unit.imports().get(first) == null
+					|| findable(unit.packageName() == null ? first : unit.packageName() + "." + first)
+					|| unit.onDemand().stream().anyMatch(packageName -> findable(packageName + "." + first))) {
+				return null;
+			}
+			return unfound(name);
+		}
+		for (JavaClass around = context; around != null; around = around.outer) {
+			if (around.simpleName().equals(name)) {
+				return around;
+			}
+			JavaClass member = knownMember(around, name, new HashSet<>());
+			if (member != null) {
+				return member;
+			}
+		}
+		JavaClass declared = unit.declared().get(name);
+		if (declared != null) {
+			return declared;
+		}
+		Import imported = unit.imports().get(name);
+		if (imported != null) {
+			return known(imported.name(), null, unit);
+		}
+		// a simple name no import names may be a local class's
+		for (String qualified : java.util.stream.Stream
+			.concat(java.util.stream.Stream.of(unit.packageName() == null ? name : unit.packageName() + "." + name,
+					"java.lang." + name), unit.onDemand().stream().map(packageName -> packageName + "." + name))
+			.toList()) {
+			JavaClass found = knownQualified(qualified);
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The class a name written in a class's body means, read as {@link #find} reads it --
+	 * the files it names declared --, else as {@link #known} answers it; {@code null}
+	 * where neither tells.
+	 */
+	@Nullable JavaClass resolved(String name, int pos, @Nullable JavaClass context, Unit unit) {
+		try {
+			JavaClass found = find(name, context, unit, pos);
+			if (found != null) {
+				return found;
+			}
+		}
+		catch (LispReadException ex) {
+			// a class whose file was refused
+			String refusedName = this.refusedNames.get(ex);
+			return refusedName == null ? null : this.absent.get(refusedName);
+		}
+		catch (JavaClass.Absent ex) {
+			return null;
+		}
+		return known(name, context, unit);
+	}
+
+	private @Nullable JavaClass knownQualified(String name) {
+		JavaClass known = this.classes.get(name);
+		return known != null ? known : this.absent.get(name);
+	}
+
+	/**
+	 * A class of a qualified name nothing asked for yet, which nobody has where the
+	 * program runs -- no file of the source tree or of a root of the source path declares
+	 * it or a class it may be nested in, and it is no class of a JDK's packages or of the
+	 * library -- as one {@link JavaClass#gone}; {@code null} for a name that may be had.
+	 * The class is no class of the table.
+	 */
+	private @Nullable JavaClass unfound(String name) {
+		for (String prefix = name; prefix.indexOf('.') > 0; prefix = prefix.substring(0, prefix.lastIndexOf('.'))) {
+			if (findable(prefix)) {
+				return null;
+			}
+		}
+		return this.unfound.computeIfAbsent(name, key -> {
+			JavaClass made = new JavaClass(key, false, false, false, null, null);
+			made.absent = new NotFound("cannot find symbol: class " + key, null);
+			made.gone = true;
+			return made;
+		});
+	}
+
+	/**
+	 * Whether a class of a qualified name may be had: one known, of a JDK's packages or
+	 * of the library, or one a file of the source tree or of a root of the source path
+	 * declares.
+	 */
+	private boolean findable(String name) {
+		String path = name.replace('.', '/') + ".java";
+		if (knownQualified(name) != null || isPlatform(name)
+				|| (this.entry == null ? this.files.tree(path) : this.files.find(this.entry, this.root + path)) != null
+				|| this.files.library(path) != null || declaring(name) != null) {
+			return true;
+		}
+		try (InputStream in = JavaClasses.class.getResourceAsStream(JavaParser.LIBRARY + path)) {
+			return in != null;
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	/** The classes {@link #unfound} answered, by name. */
+	private final Map<String, JavaClass> unfound = new HashMap<>();
+
+	private static @Nullable JavaClass knownMember(JavaClass declaration, String name, Set<JavaClass> seen) {
+		if (!seen.add(declaration)) {
+			return null;
+		}
+		JavaClass found = declaration.members.get(name);
+		if (found == null && declaration.superclass != null) {
+			found = knownMember(declaration.superclass, name, seen);
+		}
+		for (int i = 0; found == null && i < declaration.interfaces.size(); i++) {
+			found = knownMember(declaration.interfaces.get(i), name, seen);
+		}
+		return found;
+	}
+
+	/**
 	 * The class a single-type import names by its canonical name: a top-level class, or
 	 * the member types under the longest prefix that is one. A member class is found once
 	 * its file is read, which the declarations of the importing file's member classes ask
@@ -2342,7 +2542,18 @@ final class JavaClasses {
 	 */
 	JavaClass require(String name, int pos, @Nullable JavaClass context, Unit unit) {
 		if (!unit.source().dependency()) {
-			return required(name, pos, context, unit);
+			try {
+				return required(name, pos, context, unit);
+			}
+			catch (LispReadException ex) {
+				// a class of a library a JVM loads and refuses to link: a compiler takes
+				// the program, and what names it throws where it runs
+				String refusedName = this.refusedNames.get(ex);
+				if (refusedName != null && unlinked(refusedName)) {
+					return java.util.Objects.requireNonNull(this.absent.get(refusedName));
+				}
+				throw ex;
+			}
 		}
 		Import imported = unit.imports().get(name);
 		try {
@@ -2350,7 +2561,8 @@ final class JavaClasses {
 		}
 		catch (LispReadException ex) {
 			String refusedName = this.refusedNames.get(ex);
-			return absent(refusedName != null ? refusedName : imported != null ? imported.name() : name, ex);
+			return absent(refusedName != null ? refusedName : imported != null ? imported.name() : name, ex,
+					ex instanceof NotFound);
 		}
 	}
 
@@ -2366,7 +2578,23 @@ final class JavaClasses {
 			throw missing(unit.source(), pos, "the class " + qualified, qualified);
 		}
 		String junit = junitMissing(qualified, unit);
-		throw error(unit.source(), pos, junit != null ? junit : "cannot find symbol: class " + name);
+		throw new NotFound(junit != null ? junit : "cannot find symbol: class " + name,
+				SourceLocation.at(unit.source().file(), pos, unit.source().text()));
+	}
+
+	/**
+	 * A class no root of the source path has and no JDK's package holds: in a file of a
+	 * library the program uses, a class missing where the program runs
+	 * ({@link JavaClass#gone}).
+	 */
+	private static final class NotFound extends LispReadException {
+
+		private static final long serialVersionUID = 1L;
+
+		NotFound(String message, @Nullable SourceLocation location) {
+			super(message, location);
+		}
+
 	}
 
 	/**
@@ -4416,8 +4644,18 @@ final class JavaClasses {
 				withdrawn(declared, reason);
 			}
 		}
-		// and a class read meanwhile under one of them, as a JVM loads no class whose
-		// superclass or interface it cannot load
+		withdrawUnder();
+		this.refused.put(name, reason);
+		this.refusedNames.put(reason, name);
+		this.version++;
+	}
+
+	/**
+	 * Takes out each class under one taken out, read meanwhile: a JVM loads no class
+	 * whose superclass or interface it cannot load, and links no class whose superclass
+	 * or interface it refused to link (JVMS 5.4).
+	 */
+	private void withdrawUnder() {
 		boolean more = true;
 		while (more) {
 			more = false;
@@ -4426,14 +4664,25 @@ final class JavaClasses {
 						? declared.superclass
 						: declared.interfaces.stream().filter(type -> type.absent != null).findFirst().orElse(null);
 				if (above != null) {
-					withdrawn(declared, java.util.Objects.requireNonNull(above.absent));
+					declared.gone = above.gone;
+					declared.unlinked = above.unlinked;
+					LispReadException reason = java.util.Objects.requireNonNull(above.absent);
+					if (above.unlinked) {
+						// a class under one a JVM refuses to link says which, and its
+						// file
+						// is not read again for it
+						reason = new Missing("the class " + above.name + " cannot be linked: " + reason.getMessage(),
+								null, NO_CLASS, declared.name);
+						if (declared.outer == null) {
+							this.refused.put(declared.name, reason);
+							this.refusedNames.put(reason, declared.name);
+						}
+					}
+					withdrawn(declared, reason);
 					more = true;
 				}
 			}
 		}
-		this.refused.put(name, reason);
-		this.refusedNames.put(reason, name);
-		this.version++;
 	}
 
 	/**
@@ -4443,6 +4692,81 @@ final class JavaClasses {
 	boolean withdrawn(String name) {
 		return this.refused.containsKey(name)
 				|| (this.absent.get(name) instanceof JavaClass gone && gone.source != null);
+	}
+
+	/**
+	 * Whether a JVM links a class of a library the program uses where the program first
+	 * needs it: its superclass and its interfaces link, and its code makes the
+	 * verification load no class missing where the program runs (JVMS 5.4, 4.10.1.2;
+	 * {@link JavaVerifier}). A class that does not is taken out of the table with the
+	 * classes under it, as a refused file's are: a JVM loads it, and every use that links
+	 * it throws. A class of the program or of the library's own source links; one asked
+	 * before is answered as before.
+	 */
+	boolean links(JavaClass declaration) {
+		if (declaration.absent != null) {
+			return false;
+		}
+		Source source = declaration.source;
+		if (source == null || !source.dependency() || declaration.isLocal) {
+			return true;
+		}
+		Boolean known = this.linked.get(declaration);
+		if (known != null) {
+			return known && declaration.absent == null;
+		}
+		// a class above it is linked first
+		this.linked.put(declaration, true);
+		List<JavaClass> above = new ArrayList<>(declaration.interfaces);
+		if (declaration.superclass != null) {
+			above.add(0, declaration.superclass);
+		}
+		for (JavaClass type : above) {
+			if (!links(type)) {
+				// taken out with it already
+				this.linked.put(declaration, false);
+				return false;
+			}
+		}
+		Missing refused = JavaVerifier.refusal(this, declaration);
+		if (refused == null) {
+			return true;
+		}
+		this.linked.put(declaration, false);
+		unlink(declaration, refused);
+		return false;
+	}
+
+	/** The classes of a library whose links were asked, and the answers. */
+	private final Map<JavaClass, Boolean> linked = new IdentityHashMap<>();
+
+	/**
+	 * Takes a class a JVM refuses to link out of the table, with the classes under it and
+	 * the methods of theirs the program reached; a top-level class's file is not read
+	 * again for it.
+	 */
+	private void unlink(JavaClass declaration, Missing reason) {
+		declaration.unlinked = true;
+		withdrawn(declaration, reason);
+		if (declaration.outer == null) {
+			this.refused.put(declaration.name, reason);
+			this.refusedNames.put(reason, declaration.name);
+		}
+		withdrawUnder();
+		// what an earlier pass found of them: their code runs no more, no value is of
+		// them
+		this.reached.removeIf(method -> method.owner.absent != null);
+		this.reachedFrom.keySet().removeIf(method -> method.owner.absent != null);
+		this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
+		this.heldValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
+		this.classOfs.removeIf(type -> type.absent != null);
+		this.universes.removeIf(type -> type.absent != null);
+		this.version++;
+	}
+
+	/** Whether a class of a library was taken out as one a JVM refuses to link. */
+	boolean unlinked(String name) {
+		return this.absent.get(name) instanceof JavaClass gone && gone.unlinked;
 	}
 
 	/** Takes one class out of the table and out of what the program was found to hold. */
@@ -4459,10 +4783,11 @@ final class JavaClasses {
 	}
 
 	/** The name a class nobody has stands for in a library's file. */
-	private JavaClass absent(String name, LispReadException reason) {
+	private JavaClass absent(String name, LispReadException reason, boolean gone) {
 		return this.absent.computeIfAbsent(name, key -> {
 			JavaClass made = new JavaClass(key, false, false, false, null, null);
 			made.absent = reason;
+			made.gone = gone;
 			return made;
 		});
 	}

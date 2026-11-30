@@ -273,6 +273,31 @@ No value is of such a class: a type test of it is `false`, a cast to it lets `nu
 through, and a `catch` clause of it takes nothing. In the program's own files, what the
 subset lacks is an error where it is written.
 
+A library's class whose superclass or interface no root of the source path has is missing
+too, as a JVM cannot load it, and so is a class under it. A nested one goes alone: a JVM
+loads each class apart, so the class around it and the classes nested in it stay. A class
+whose superclass or interface is a JDK class the subset lacks takes the classes of its file
+with it.
+
+A JVM verifies the whole code of a class where it first links it, and refuses the class when
+the verification needs a missing class. A library's class is refused so when its code, in
+any method reached or not, takes a value as a missing class or interface that is not the
+value's own type, takes a value of a missing class as a class other than `Object`, or has a
+`catch` clause or a `throw` of a missing class. Every use that links it then throws
+`NoClassDefFoundError`, as on a JVM: the program's own calls, `Class.forName` of its name and
+a class under it too. The compilation warns of each, with the place in the class's code that
+needs the missing class:
+
+```
+warning: app/Main.java:26:13: the class geo.Adapter cannot be linked: geo-sources.jar!/geo/Adapter.java:7:33: the class org.marks.Trust cannot be read: cannot find symbol: class Trust; where it runs, it throws java.lang.NoClassDefFoundError
+```
+
+A cast, a type test or a `new` of a missing class, and a value of one taken as `Object` or as
+an interface it implements, need nothing. The code is read as far as its declarations type
+it: a lambda's body and a call of a method of a missing class are not followed, and a local
+is taken as stored as its declared type, which a JVM checks only where the code branches
+while the local is in scope.
+
 A class a library names only in a declaration, such as a parameter's type of a method the
 program never calls, is passed by. Reflection over a member whose types name one -- the
 method listed or looked up by name -- throws `NoClassDefFoundError` there, as a JDK's

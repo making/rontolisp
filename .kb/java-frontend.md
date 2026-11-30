@@ -322,21 +322,73 @@ the program's own files refused where written.** Asked for YAVI
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another).
-- **A NESTED class whose supertype is absent withdraws its file**, top-level class included
-  (`jdbc-postgresql`'s `AnyCertificate` is in a file of its own for it), where a JVM loads
-  the nested class apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`).
-  Letting it go alone was measured and undone (2026-11-29): the classes it kept are reached
-  and lowered where a JVM never links them. AssertJ 3.27.7 with Byte Buddy 1.18.3
-  (`a-project-s-own-assertj-from-its-sources-jar-..`): `TypeDescription`, `JavaDispatcher`
-  and the rest stayed, ASM was reached through `JavaDispatcher.DynamicClassLoader`, four
-  refusals no statement defers (`Integer.TYPE`, two conversions in `MethodDescription`), and
-  with those deferred the JVM leg's `Constants.checkAsmExperimental` was 124,640 B of code
-  (limit 65,535) and the case 10 s -> 192 s. Commons Logging 1.3.6 without Log4j:
-  `Log4jApiLogFactory` stayed, `LogFactory`'s `Class.forName` reached it and three statements
-  warned, where JDK 25 refuses the class at link (`Class.forName(.., true, ..)`:
-  `NoClassDefFoundError: org/apache/logging/log4j/spi/LoggerAdapter`; with `false` it loads).
-  The faithful rule, a class withdrawn where its verification needs a class nobody has
-  (JVMS 4.10.1.2), is `.todo/n34`.
+- **Missing where the program runs (`JavaClass.gone`) vs lacking from the subset**
+  (2026-11-30): a class no root has and no JDK package holds (`JavaClasses.NotFound`), or one
+  under such a class, is GONE -- a JVM cannot load it either. A JDK class the subset lacks, or
+  a library class refused for that, is absent but not gone: a JVM has it. Only gone classes
+  drive the two rules below; the subset's own gaps stay statement by statement ("What a
+  library's body names that the subset lacks"). Counting them too was rejected unmeasured on
+  its blast radius: `jdbc-postgresql`'s `Tls.wrap` returns an `SSLSocket` as a `Socket`, so
+  `Tls` would be refused and `Session`'s `Tls.of` throw uncaught.
+- **A NESTED class whose supertype is gone goes alone** (with the classes under it), as a JVM
+  loads each class apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`); a
+  top-level one still takes its file. **A nested class whose supertype the subset lacks
+  still withdraws its file**, top-level class included (`jdbc-postgresql`'s `AnyCertificate`
+  stays in a file of its own: nested, the `examples/java/jdbc` component is 675,393 B and
+  `Tls` is withdrawn, the same bytes before and after this rule). Going alone for those too
+  was measured and undone (2026-11-29): AssertJ 3.27.7 with Byte Buddy 1.18.3
+  (`a-project-s-own-assertj-from-its-sources-jar-..`), `AnnotationDescription`'s nested class
+  implementing `InvocationHandler` went alone, `TypeDescription`, `JavaDispatcher` and the
+  rest stayed, ASM was reached through `JavaDispatcher.DynamicClassLoader`: a refusal no
+  statement defers (`Integer.TYPE`), and with it deferred the JVM leg's
+  `Constants.checkAsmExperimental` was 124,640 B of code (limit 65,535) and the case 10 s ->
+  192 s. **Not a verification matter**: JDK 25 runs that case's test methods (called
+  directly) loading 223 AssertJ classes and no Byte Buddy class, not `Assumptions` either
+  (`-Xlog:class+load`, 2026-11-30), while the subset's static reach lowers `Assumptions`'
+  static initialization, which makes a `ByteBuddy` (its warnings carry no `reached through`):
+  code a JVM never loads, and a JVM has `InvocationHandler`, so no faithful link rule
+  withdraws it. With gone supertypes only, two nested classes of
+  Byte Buddy's `ClassInjector` (JNA's, an optional dependency) go alone and that case is
+  unchanged: stdout, warnings and 1,805,964 B of wasm. A bound on that reach is `.todo/n45`.
+- **A class a JVM refuses to link** (2026-11-30): a JVM verifies a class's whole code where
+  it first links it, and the type checker's assignability loads classes (JVMS 4.10.1.2
+  `isWideningReference`; 4.10.1.5 a handler's class to `Throwable`; 5.4 a class links its
+  superclass and interfaces first). JDK 25's answers, one class per conversion, are
+  `.todo/artefacts/n34-verification-loads`: a value of class type S taken as T != S loads T,
+  and S too where T is a class; T = `Object` loads nothing (the Prolog would load S; JDK 25
+  does not), an array store nothing, arrays element by element, a `catch` or `throw` its
+  class; javac's choices count (a member call names the receiver's static type, a generic
+  result is cast to its target, a local's declared type is checked at a branch in scope).
+  `JavaClasses.links` asks it of a DEPENDENCY class where `lowerReached` first lowers its
+  code or its static initialization, supertypes first, once a compilation:
+  `JavaVerifier` reads every method's code among the classes known
+  (`JavaClasses.known`: no file read, a single-type-imported or qualified name no root has
+  answered as gone, `unfound`) and only where that met a gone class with no verdict reads it
+  again declaring what it names -- a class meeting none never declares anything. A refused
+  class is taken out with the classes under it (`unlinked`; a top-level one's file is not
+  read again, `refused`), its reached methods and class values dropped. Its uses throw
+  `NoClassDefFoundError` where they run, the program's own code included
+  (`JavaLowering.deferred`: javac takes the program, a JVM throws where it runs), and
+  `Class.forName` of its name throws (`classNamedFunction`'s arm). Words: `the class X cannot
+  be linked: <where its code needs it>: <why that class is missing>`; under it, `the class Y
+  cannot be linked: the class X cannot be linked: ..`.
+  - **Read as far as the declarations type it**: a lambda's body against its function's type
+    and what a method of a gone class returns are not read (the probe's `LambdaReturn`,
+    `InstanceFieldInitializer`: JDK refuses, the subset links); a local is taken as stored as
+    its declared type (`LocalNoBranch`: JDK links with no branch after it, the subset
+    refuses); `Class.forName(.., false, ..)` throws (no class object of a refused class).
+  - **Cost** (one compile, 64 cores): 45 ms for 53 classes (the slf4j case), 83 ms / 132
+    (YAVI `Booking`), 61 ms / 24 (`examples/java/jdbc`), 272 ms / 154 (the AssertJ case, 30 s
+    compile); none read twice. Wasm byte-identical: YAVI `Member` and `Booking`, jmustache
+    `Shelf`, `Reflection`, `Httpbin`, jdbc `Notes`, `Hello`, `shop`, the AssertJ case. Commons
+    Logging without Log4j: `Log4jApiLogFactory`'s nested `LogAdapter` (extends Log4j's
+    `AbstractLoggerAdapter`) goes alone, the class is refused at its first reach (its field
+    takes a `LogAdapter` as Log4j's `LoggerAdapter`, `NoClassDefFoundError:
+    org/apache/logging/log4j/spi/LoggerAdapter` on JDK 25), no warning, the same output;
+    `examples/java/logging` 1,189,821 -> 1,190,407 B (`Class.forName`'s throwing arm).
+  - Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
+    (`Linked.under`, `Adapter`, `Guard`, `Watch`, `Holder`),
+    `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` (the words).
 - **Rules of the language a library showed missing**, pinned by the fixture: an **exact method
   reference** naming a class counts in applicability by what its method returns (JLS 15.12.2.2,
   `JavaLowering.gives`: `Book::title` picks `constraint(ToCharSequence, ..)` among fifty overloads

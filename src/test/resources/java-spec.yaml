@@ -27100,24 +27100,58 @@ standalone:
   # has no instance: a type test of it is false, a cast lets null through, a catch clause
   # of it takes nothing. A statement making a class the library was compiled against and
   # the program does not have where it runs throws NoClassDefFoundError there, as under a
-  # JDK; one calling a method the subset lacks is lowered and never run. Where the program
-  # is compiled each such statement is a warning (its words: JavaLoweringTest).
+  # JDK; one calling a method the subset lacks is lowered and never run. A nested class
+  # under such a class goes alone, with the classes under it, as a JVM loads each class
+  # apart: the class around it stays. A class whose code makes a JVM's verification load
+  # such a class -- a value of it taken as an interface it implements, a catch clause of
+  # it -- is refused where it is first linked, every call of it throwing, and so is a
+  # class under it; one naming such a class with no loading conversion (as Object, the
+  # same type, a type test) is not. Where the program is compiled each such statement is
+  # a warning (its words: JavaLoweringTest).
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |
       package app;
 
+      import geo.Adapter;
+      import geo.Guard;
+      import geo.Holder;
       import geo.Linked;
+      import geo.Watch;
 
       public class Main {
           public static void main(String[] args) {
               System.out.println(Linked.test("x") + " | " + Linked.caught() + " | " + Linked.gone(false) + " | "
-                      + Linked.traced(false));
+                      + Linked.traced(false) + " | " + Linked.under(false) + " | " + Holder.name());
               try {
                   Linked.gone(true);
               }
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName());
+              }
+              try {
+                  Linked.under(true);
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " under");
+              }
+              try {
+                  System.out.println(Adapter.name());
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " adapter");
+              }
+              try {
+                  System.out.println(Guard.name());
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " guard");
+              }
+              try {
+                  System.out.println(Watch.watch());
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " watch");
               }
           }
       }
@@ -27168,6 +27202,94 @@ standalone:
                 }
                 return "untraced";
             }
+
+            public static Object under(boolean made) {
+                if (made) {
+                    return new Under();
+                }
+                return "not under";
+            }
+
+            static final class Under extends Kept {
+            }
+
+            static class Kept extends Gone {
+            }
+        }
+      geo/Adapter.java: |
+        package geo;
+
+        import org.marks.Trust;
+
+        public final class Adapter {
+
+            private final Trust trust = new Any();
+
+            public static String name() {
+                return "adapter";
+            }
+
+            static final class Any implements Trust {
+
+                public String trusted() {
+                    return "any";
+                }
+
+            }
+        }
+      geo/Guard.java: |
+        package geo;
+
+        import org.marks.Fault;
+
+        public class Guard {
+
+            public static String name() {
+                return "guard";
+            }
+
+            static String guarded(Runnable run) {
+                try {
+                    run.run();
+                    return "ran";
+                }
+                catch (Fault fault) {
+                    return "fault";
+                }
+            }
+        }
+      geo/Watch.java: |
+        package geo;
+
+        public class Watch extends Guard {
+
+            public static String watch() {
+                return "watch";
+            }
+        }
+      geo/Holder.java: |
+        package geo;
+
+        import org.marks.Gone;
+        import org.marks.Trust;
+
+        public final class Holder {
+
+            public static String name() {
+                return "holder";
+            }
+
+            static Object held(Gone gone) {
+                return gone;
+            }
+
+            static Trust same(Trust trust) {
+                return trust;
+            }
+
+            static boolean trusted(Object value) {
+                return value instanceof Trust;
+            }
         }
     provided:
       org/marks/Gone.java: |
@@ -27175,9 +27297,25 @@ standalone:
 
         public class Gone {
         }
+      org/marks/Trust.java: |
+        package org.marks;
+
+        public interface Trust {
+
+            String trusted();
+        }
+      org/marks/Fault.java: |
+        package org.marks;
+
+        public class Fault extends RuntimeException {
+        }
     stdout: |
-      no point true | illegal thrown | not made | untraced
+      no point true | illegal thrown | not made | untraced | not under | holder
       java.lang.NoClassDefFoundError
+      java.lang.NoClassDefFoundError under
+      java.lang.NoClassDefFoundError adapter
+      java.lang.NoClassDefFoundError guard
+      java.lang.NoClassDefFoundError watch
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

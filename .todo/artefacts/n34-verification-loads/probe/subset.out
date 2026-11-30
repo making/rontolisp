@@ -1,0 +1,74 @@
+ToObject: linked
+ToSame: linked
+ToPresentInterface: linked
+ToPresentClass: java.lang.NoClassDefFoundError: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G
+ArgumentToPresentClass: java.lang.NoClassDefFoundError: the class p.CArgumentToPresentClass cannot be linked: lib/p/CArgumentToPresentClass.java:10:67: cannot find symbol: class gone.G
+ArgumentToObject: linked
+FieldToPresentClass: java.lang.NoClassDefFoundError: the class p.CFieldToPresentClass cannot be linked: lib/p/CFieldToPresentClass.java:10:60: cannot find symbol: class gone.G
+InstanceFieldInitializer: linked
+LocalNoBranch: java.lang.NoClassDefFoundError: the class p.CLocalNoBranch cannot be linked: lib/p/CLocalNoBranch.java:10:42: cannot find symbol: class gone.G
+LocalThenBranch: java.lang.NoClassDefFoundError: the class p.CLocalThenBranch cannot be linked: lib/p/CLocalThenBranch.java:10:53: cannot find symbol: class gone.G
+LocalThenCall: java.lang.NoClassDefFoundError: the class p.CLocalThenCall cannot be linked: lib/p/CLocalThenCall.java:10:41: cannot find symbol: class gone.G
+ArrayStoreObject: linked
+ArrayStoreBase: linked
+ArrayToBaseArray: java.lang.NoClassDefFoundError: the class p.CArrayToBaseArray cannot be linked: lib/p/CArrayToBaseArray.java:10:44: cannot find symbol: class gone.G
+ArrayToObject: linked
+Conditional: java.lang.NoClassDefFoundError: the class p.CConditional cannot be linked: lib/p/CConditional.java:10:63: cannot find symbol: class gone.G
+LambdaReturn: linked
+GenericAdd: linked
+GenericGetAsBase: linked
+GenericGetAsObject: linked
+Checkcast: linked
+Instanceof: linked
+NewAsObject: linked
+StaticCallAsObject: linked
+OwnMethod: linked
+InheritedMethod: linked
+ObjectMethod: linked
+Concatenation: linked
+Monitor: linked
+ClassLiteral: linked
+ToAbsentInterface: java.lang.NoClassDefFoundError: the class p.CToAbsentInterface cannot be linked: lib/p/CToAbsentInterface.java:10:47: cannot find symbol: class gone.GI
+AbsentInterfaceToObject: linked
+AbsentInterfaceToSame: linked
+Catch: java.lang.NoClassDefFoundError: the class p.CCatch cannot be linked: lib/p/CCatch.java:10:62: cannot find symbol: class gone.GE
+Throw: java.lang.NoClassDefFoundError: the class p.CThrow cannot be linked: lib/p/CThrow.java:10:40: cannot find symbol: class gone.GE
+ThrowNew: java.lang.NoClassDefFoundError: the class p.CThrowNew cannot be linked: lib/p/CThrowNew.java:10:31: cannot find symbol: class gone.GE
+ExceptionToObject: linked
+ExceptionToRuntimeException: java.lang.NoClassDefFoundError: the class p.CExceptionToRuntimeException cannot be linked: lib/p/CExceptionToRuntimeException.java:10:53: cannot find symbol: class gone.GE
+MultiCatch: java.lang.NoClassDefFoundError: the class p.CMultiCatch cannot be linked: lib/p/CMultiCatch.java:10:62: cannot find symbol: class gone.GE
+ThrowsClause: linked
+SignatureOnly: linked
+NullAsAbsent: linked
+again: same instance false, java.lang.NoClassDefFoundError: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G
+subclass: java.lang.NoClassDefFoundError: the class p.Child cannot be linked: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G
+subclass made: java.lang.NoClassDefFoundError: the class p.Child cannot be linked: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G
+default method's class: java.lang.NoClassDefFoundError: the class p.WithFace cannot be linked: the class p.BadFace cannot be linked: lib/p/BadFace.java:7:10: cannot find symbol: class gone.G
+nested: linked
+nested made: java.lang.NoClassDefFoundError: the class p.Outer.Inner cannot be linked: lib/p/Outer.java:17:11: cannot find symbol: class gone.G
+forName false: java.lang.NoClassDefFoundError: the class p.CCatch cannot be linked: lib/p/CCatch.java:10:62: cannot find symbol: class gone.GE
+forName true: java.lang.NoClassDefFoundError: the class p.CCatch cannot be linked: lib/p/CCatch.java:10:62: cannot find symbol: class gone.GE
+literal: p.CThrow
+declared methods: java.lang.NoClassDefFoundError: the class p.CThrow cannot be linked: lib/p/CThrow.java:10:40: cannot find symbol: class gone.GE
+instanceof: false
+array: 2
+warning: app/Main.java:17:51: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:18:67: the class p.CArgumentToPresentClass cannot be linked: lib/p/CArgumentToPresentClass.java:10:67: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:20:61: the class p.CFieldToPresentClass cannot be linked: lib/p/CFieldToPresentClass.java:10:60: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:22:49: the class p.CLocalNoBranch cannot be linked: lib/p/CLocalNoBranch.java:10:42: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:23:53: the class p.CLocalThenBranch cannot be linked: lib/p/CLocalThenBranch.java:10:53: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:24:49: the class p.CLocalThenCall cannot be linked: lib/p/CLocalThenCall.java:10:41: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:27:55: the class p.CArrayToBaseArray cannot be linked: lib/p/CArrayToBaseArray.java:10:44: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:29:45: the class p.CConditional cannot be linked: lib/p/CConditional.java:10:63: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:44:57: the class p.CToAbsentInterface cannot be linked: lib/p/CToAbsentInterface.java:10:47: cannot find symbol: class gone.GI; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:47:33: the class p.CCatch cannot be linked: lib/p/CCatch.java:10:62: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:48:33: the class p.CThrow cannot be linked: lib/p/CThrow.java:10:40: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:49:39: the class p.CThrowNew cannot be linked: lib/p/CThrowNew.java:10:31: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:51:77: the class p.CExceptionToRuntimeException cannot be linked: lib/p/CExceptionToRuntimeException.java:10:53: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:52:43: the class p.CMultiCatch cannot be linked: lib/p/CMultiCatch.java:10:62: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:60:5: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:68:35: the class p.Child cannot be linked: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:69:32: the class p.Child cannot be linked: the class p.CToPresentClass cannot be linked: lib/p/CToPresentClass.java:10:40: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:70:41: the class p.WithFace cannot be linked: the class p.BadFace cannot be linked: lib/p/BadFace.java:7:10: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError
+warning: app/Main.java:78:44: the class p.CThrow cannot be linked: lib/p/CThrow.java:10:40: cannot find symbol: class gone.GE; where it runs, it throws java.lang.NoClassDefFoundError
+warning: lib/p/Outer.java:11:10: the class p.Outer.Inner cannot be linked: lib/p/Outer.java:17:11: cannot find symbol: class gone.G; where it runs, it throws java.lang.NoClassDefFoundError

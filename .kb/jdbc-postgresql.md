@@ -155,9 +155,12 @@ Java library: `.kb/java-frontend-provenance.md`).
     instance methods were lowered: a class is made only by a `new` the lowering keeps, so
     `new Tls(SSLContext.getInstance("TLS"), ..)` in one deferred statement leaves `wrap`,
     `endPoint` and `AnyCertificate` unlowered.
-  - **Trap: a nested class implementing an absent interface withdraws its top-level class**
-    (`Tls` with `X509TrustManager` inside it: every statement naming `Tls` threw, `disable`
-    too, 416,137 B of component); hence `AnyCertificate` in a file of its own.
+  - **Trap: a nested class implementing an interface the subset lacks withdraws its
+    top-level class** (`Tls` with `X509TrustManager` inside it: every statement naming `Tls`
+    threw, `disable` too; 675,393 B of `examples/java/jdbc` component, 2026-11-30); hence
+    `AnyCertificate` in a file of its own. Only a nested class under one missing where the
+    program runs goes alone ([java-frontend.md](java-frontend.md), "A NESTED class whose
+    supertype is gone goes alone").
   - Component 745,421 -> 758,863 B (+13.4 KB: the modes, the start, the binding's choice),
     reached by every program that connects.
 - **One thread at a time, by a monitor on the session** around each exchange; `cancel()`

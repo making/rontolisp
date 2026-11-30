@@ -412,6 +412,22 @@ final class JavaClass {
 	 */
 	am.ik.rontolisp.reader.@Nullable LispReadException absent;
 
+	/**
+	 * Whether a class that could not be read is missing where the program runs, as from a
+	 * JVM's class path: no root of the source path has it and it is no class of a JDK's,
+	 * or its superclass or an interface is such a class, so that a JVM cannot load it
+	 * either. A class the subset lacks or refuses, which a JVM has, is not; nor is one a
+	 * JVM loads and refuses to link ({@link #unlinked}).
+	 */
+	boolean gone;
+
+	/**
+	 * Whether a class that could not be read is one a JVM loads and refuses to link: its
+	 * code makes its verification load a class that is {@link #gone}, or a class above it
+	 * is refused so.
+	 */
+	boolean unlinked;
+
 	/** Refuses a class that could not be read, where what it is made of is asked. */
 	JavaClass present() {
 		if (this.absent != null) {

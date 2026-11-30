@@ -1605,7 +1605,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		while (more) {
 			more = false;
 			for (Method method : List.copyOf(this.classes.reached)) {
-				if (method.owner.isLocal || method.isAbstract || !this.loweredMethods.add(method)) {
+				// a class a JVM refuses to link runs none of its code
+				if (method.owner.isLocal || method.isAbstract || !this.classes.links(method.owner)
+						|| !this.loweredMethods.add(method)) {
 					continue;
 				}
 				more = true;
@@ -1636,7 +1638,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			for (JavaClass declaration : List.copyOf(this.classes.used)) {
-				if (declaration.isLocal || !this.loweredInits.add(declaration)) {
+				if (declaration.isLocal || !this.classes.links(declaration) || !this.loweredInits.add(declaration)) {
 					continue;
 				}
 				more = true;
@@ -1677,7 +1679,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What a statement of the body of a library the program uses throws where it runs,
 	 * the statement naming what the subset lacks -- a class nobody has, a class or a
 	 * method of a JDK's the library lacks --, or {@code null} where the refusal stands:
-	 * in the program's own files, in the library's own source, while a census is taken. A
+	 * in the program's own files (but for a class of a library a JVM refuses to link,
+	 * which a compiler takes), in the library's own source, while a census is taken. A
 	 * JVM links a class's code to what it names where that code first runs, so a
 	 * library's code that names a class the subset lacks is no error until it runs: the
 	 * statement throws the error such a link throws, saying what the subset lacks, and
@@ -1687,11 +1690,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * expression located
 	 */
 	private @Nullable LispVal deferred(RuntimeException refused, int pos) {
-		if (this.classes.census != null || !this.unit.source().dependency()) {
-			return null;
-		}
 		JavaClass.Absent absent = refused instanceof JavaClass.Absent named ? named
 				: refused.getCause() instanceof JavaClass.Absent named ? named : null;
+		// the program's own code naming a class of a library a JVM refuses to link is
+		// taken by a compiler, and throws where it runs
+		boolean unlinked = absent != null && absent.named.unlinked || refused instanceof JavaClasses.Missing missing
+				&& missing.named != null && this.classes.unlinked(missing.named);
+		if (this.classes.census != null || !this.unit.source().dependency() && !unlinked) {
+			return null;
+		}
 		LispReadException why;
 		String error;
 		String named;
@@ -1729,9 +1736,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal throwsWhereItRuns(LispReadException why, String error, @Nullable String named, SourceLocation place,
 			String way) {
-		// a class whose own file was refused is told with the refusal and its place
-		String reason = named != null && this.classes.withdrawn(named)
-				? "the class " + named + " cannot be read: " + why.getMessage() : why.reason();
+		// a class whose own file was refused is told with the refusal and its place, a
+		// class a JVM refuses to link with what its verification cannot load
+		String reason = named != null && this.classes.unlinked(named)
+				? "the class " + named + " cannot be linked: " + why.getMessage()
+				: named != null && this.classes.withdrawn(named)
+						? "the class " + named + " cannot be read: " + why.getMessage() : why.reason();
 		if (named != null && !reason.contains(named)) {
 			// a class no root of the source path has
 			reason = "the class " + named + " cannot be read: " + reason;
@@ -10456,7 +10466,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void literalForName(String name) {
 		JavaClass named = this.classes.metadataClass(name);
-		if (named != null && named.absent == null && this.classes.findable.add(named)) {
+		// a class a JVM refuses to link is found and throws
+		if (named != null && (named.absent == null || named.unlinked) && this.classes.findable.add(named)) {
 			this.classes.changed();
 		}
 	}
@@ -10662,7 +10673,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (reached.contains("forName")) {
 			// a class found by its name is a value
 			for (JavaClass found : List.copyOf(this.classes.findable)) {
-				classValue(raw(found));
+				if (found.absent == null) {
+					classValue(raw(found));
+				}
 			}
 		}
 		if (reached.contains("getEnumConstants") && !this.classes.enumConstants) {
@@ -11193,7 +11206,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return list(CLASS_NAMED, call.argument(0));
 			case 1:
 				// what it finds is initialized here
-				this.classes.findable.forEach(this::uses);
+				this.classes.findable.stream().filter(found -> found.absent == null).forEach(this::uses);
 				return list(CLASS_INITIALIZE, call.argument(0));
 			case 2:
 				return list(CLASS_ANNOTATION, call.argument(0), call.argument(1), call.argument(2));
@@ -11423,6 +11436,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal object = made.get(raw(found));
 			if (object != null) {
 				arms.add(list(call("equal", RECEIVER, string(found.binaryName)), object));
+			}
+			else if (found.unlinked) {
+				// found and refused where it is linked, as Class.forName initializing it
+				LispReadException why = Objects.requireNonNull(found.absent);
+				arms.add(list(call("equal", RECEIVER, string(found.binaryName)),
+						raise(list(creator(JavaClasses.NO_CLASS),
+								string("the class " + found.name + " cannot be linked: " + why.getMessage())))));
 			}
 		}
 		return list(cl("defun"), CLASS_NAMED, list(RECEIVER), list(arms));
