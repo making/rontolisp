@@ -1496,12 +1496,69 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Whether the program can hold an instance of a class or of a class under it. */
 	private boolean isLive(JavaClass declaration) {
+		Map<JavaClass, List<JavaClass>> under = madeUnder();
+		if (under != null) {
+			return under.containsKey(declaration);
+		}
 		for (JavaClass candidate : this.classes.all()) {
 			if (isMade(candidate) && candidate.isSubclassOf(declaration)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The classes the program can hold an instance of ({@link #isMade}), in the table's
+	 * order, by each class above one, itself included, while the table stays at
+	 * {@link #madeUnderVersion}; {@code null} where a class nobody has is above one,
+	 * where {@link JavaClass#isSubclassOf} throws: the table is asked class by class
+	 * then. {@link #isLive} and {@link #bodiesFound} ask it at every class and call site:
+	 * a walk of the whole table each was a third of a lowering of Spring's 2,505 classes.
+	 */
+	private @Nullable Map<JavaClass, List<JavaClass>> madeUnder;
+
+	private int madeUnderVersion = -1;
+
+	private @Nullable Map<JavaClass, List<JavaClass>> madeUnder() {
+		if (this.madeUnderVersion != this.classes.version()) {
+			this.madeUnderVersion = this.classes.version();
+			this.madeUnder = madeUnderFound();
+		}
+		return this.madeUnder;
+	}
+
+	private @Nullable Map<JavaClass, List<JavaClass>> madeUnderFound() {
+		Map<JavaClass, List<JavaClass>> under = new HashMap<>();
+		Set<JavaClass> above = new LinkedHashSet<>();
+		Deque<JavaClass> pending = new ArrayDeque<>();
+		for (JavaClass candidate : this.classes.all()) {
+			if (!isMade(candidate)) {
+				continue;
+			}
+			above.clear();
+			pending.push(candidate);
+			while (!pending.isEmpty()) {
+				JavaClass type = pending.pop();
+				if (!above.add(type)) {
+					continue;
+				}
+				if (type.absent != null) {
+					return null;
+				}
+				if (type.superclass != null) {
+					pending.push(type.superclass);
+				}
+				if (type.intrinsicSuperclass != null) {
+					pending.push(type.intrinsicSuperclass);
+				}
+				pending.addAll(type.interfaces);
+			}
+			for (JavaClass type : above) {
+				under.computeIfAbsent(type, key -> new ArrayList<>()).add(candidate);
+			}
+		}
+		return under;
 	}
 
 	/** Records a call; a method of the library's Java source is lowered because of it. */
@@ -16338,8 +16395,10 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private List<Body> bodiesFound(JavaClass receiver, Method method) {
 		Map<JavaClass, Method> tested = new LinkedHashMap<>();
-		for (JavaClass candidate : this.classes.all()) {
-			if (candidate.isAbstract || !isMade(candidate) || !candidate.isSubclassOf(receiver)) {
+		Map<JavaClass, List<JavaClass>> under = madeUnder();
+		Collection<JavaClass> candidates = under == null ? this.classes.all() : under.getOrDefault(receiver, List.of());
+		for (JavaClass candidate : candidates) {
+			if (candidate.isAbstract || (under == null && (!isMade(candidate) || !candidate.isSubclassOf(receiver)))) {
 				continue;
 			}
 			Method body = implementation(candidate, method);
@@ -16360,6 +16419,26 @@ final class JavaLowering implements JavaEmitter.Context {
 			.map(entry -> new Body(entry.getKey(), entry.getValue()))
 			.sorted(Comparator.comparingInt((Body body) -> body.tested().depth()).reversed())
 			.toList();
+	}
+
+	/**
+	 * The classes of the library whose values are Lisp values and the program can hold,
+	 * interfaces left out, in the table's order, while the table stays at
+	 * {@link #heldIntrinsicsVersion}: {@link #target} asks them at every call site.
+	 */
+	private List<JavaClass> heldIntrinsics = List.of();
+
+	private int heldIntrinsicsVersion = -1;
+
+	private List<JavaClass> heldIntrinsics() {
+		if (this.heldIntrinsicsVersion != this.classes.version()) {
+			this.heldIntrinsicsVersion = this.classes.version();
+			this.heldIntrinsics = this.classes.all()
+				.stream()
+				.filter(candidate -> candidate.intrinsic && candidate.held && !candidate.isInterface)
+				.toList();
+		}
+		return this.heldIntrinsics;
 	}
 
 	/**
@@ -16399,9 +16478,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		// method
 		Map<JavaClass, Method> intrinsics = new LinkedHashMap<>();
 		if (!receiver.intrinsic) {
-			for (JavaClass candidate : this.classes.all()) {
-				LispSymbol predicate = candidate.intrinsic && candidate.held && !candidate.isInterface
-						&& candidate.isSubclassOf(receiver) ? JavaIntrinsics.predicate(candidate) : null;
+			for (JavaClass candidate : heldIntrinsics()) {
+				LispSymbol predicate = candidate.isSubclassOf(receiver) ? JavaIntrinsics.predicate(candidate) : null;
 				if (predicate == null) {
 					continue;
 				}
@@ -18562,9 +18640,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			boolean fresh = isFresh(declaration);
 			Effects effects = this.initEffects.get(declaration);
 			// what the methods the initialization calls read: read ahead of an
-			// initializer
+			// initializer; a buffer's alone asks it
 			Effects called = new Effects();
-			if (effects != null) {
+			if (effects != null && buffer != null) {
 				called.calls.addAll(effects.calls);
 				called = JavaInitOrder.reached(called, this.methodEffects);
 				called.reads.addAll(effects.forward);

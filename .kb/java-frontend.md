@@ -831,8 +831,14 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `--native` some 82.5 MB. `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s,
   Preview 1 134 s, the component 148 s (compile and run); the module runs in 7 s under
   wasmtime (Cranelift's compile), the native executable in 0.25 s. Against pgjdbc's lower
-  bound ("pgjdbc measured"): 1.55 times its wasm. CI's examples job (4 vCPU, the native
-  binary, 240 s a process) is not measured: the compile legs are the ones near it.
+  bound ("pgjdbc measured"): 1.55 times its wasm.
+- **Against CI's examples job** (4 vCPU, the native binary, 240 s a process): the native
+  binary compiles on one thread (user time = wall). Measured 2026-12-01 under `taskset -c`
+  to 4 cores of a loaded Xeon E5-2697A v4, the native binary, compile alone: the JVM 160 s
+  -> 117 s, Preview 1 155 -> 123 s, the component 157 -> 113 s, the interpreter (run
+  included) 81 -> 34 s; the module's first `wasmtime run` (Cranelift) 17-19 s on 4 cores.
+  Cut by `madeUnder` and `heldIntrinsics` ("The lowering's time"), output byte-identical
+  over every Java example's 58 compiled outputs.
 - **The lowering's time**: 166 s -> 60 s for the interpreter's run. JFR (`settings=profile`):
   `immutable` 40 % (a walk of every class per field type, asked again for each type by
   `JavaInitOrder.decide`: one answer a type now), `bodies` 28 % (every class per call site;
@@ -846,6 +852,22 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   table's arm answering one answer for many class objects (`%class-generic`'s classes of no
   generic signature) is cut into arms of at most 128 tests (`groupedArms`): 900 made one
   70,047 B JVM method in the AssertJ case once Byte Buddy's classes were held.
+  - **Seven passes** (the table's version moves in six; each lowers the whole program
+    again): 69 s of the 146 s wasm compile (exec jar, 4 cores), the last passes 7-8 s each.
+    JFR: `bodiesFound` 11 % and `isLive` 6 %, each a walk of the table's 2,505 classes per
+    call site or class (11,621 `isLive` calls a pass, `interfaceTest` asking it per class
+    of the table), `JavaClass.isSubclassOf` 6.5 % self under them. Now one map a table
+    version, every made class under each class above it (`madeUnder`; a class nobody has
+    above one asks the table as before, where `isSubclassOf` throws), and the held
+    intrinsic classes `target` scans per call site (`heldIntrinsics`): 69 -> 45 s.
+  - **What is left** (JFR after it, the wasm compile): the lowering 40 % (`lowerReached`
+    17 %, the libraries' bodies themselves; `JavaInitOrder.reached` 10.6 %, the transitive
+    effects asked per class three times a pass, by `decide`, `failingInitializations` and,
+    for a session alone, `initialization`), `CompileFrontend.expand` 15 %
+    (`LibraryDefunPruner`'s `referencedBySurfaceForm` 6.6 %), the wasm backend 45 %
+    (`shakeCore` 13 %, `WasmRefTypeFolder` 7.7 %); on the JVM leg
+    `JvmLispCompiler.programUsesSymbol` 5.5 %, some 50 walks of the whole program. Fewer
+    passes is the lever left in the lowering.
 - **Trap: a type of an intrinsic member is read when the intrinsic class is made**:
   `System.getProperties()` declared with `statik(.., libraryType("java.util.Properties"))`
   read `Properties` for every program naming `System` and reordered their classes (the shop

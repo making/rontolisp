@@ -300,8 +300,9 @@ examples:
       @Bean methods, compiled from the sources jars of spring-context and what it depends on, and
       Commons Logging's logger declared by the project's reachability metadata. The compilation
       warns on the standard error of the statements of Spring that throw where they run, which
-      is not checked. Measured 2026-12-01 on the exec jar (64 cores), compile and run: the
-      interpreter 69 s, the JVM 130 s, Preview 1 134 s, the component 148 s.
+      is not checked. Measured 2026-12-01 on the native binary held to 4 cores (CI's
+      runner), the compile alone: the JVM 117 s, Preview 1 123 s, the component 113 s; the
+      interpreter 34 s with the run.
     expect:
       equals: |
         Hello, Spring!
