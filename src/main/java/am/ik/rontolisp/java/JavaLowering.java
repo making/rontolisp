@@ -394,7 +394,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private final Map<String, LispVal> dispatchers = new LinkedHashMap<>();
 
 	/** The fields a field updater was made for, where the lowering saw it made. */
-	private final Set<Field> updated = new LinkedHashSet<>();
+	private final Set<Updated> updated = new LinkedHashSet<>();
 
 	private final List<LispVal> variables = new ArrayList<>();
 
@@ -5663,18 +5663,11 @@ final class JavaLowering implements JavaEmitter.Context {
 					return new Typed(NIL, JavaType.Null.NULL);
 				case This self:
 					return thisValue(self.pos());
-				case JavaSyntax.Super above: {
-					// super.x: the field as the class above sees it, which one here may
-					// hide
-					if (this.staticContext) {
-						throw error(above.pos(),
-								"non-static variable super cannot be referenced from a static context");
-					}
-					Typed self = thisValue(above.pos());
-					JavaClass superclass = this.currentClass.superclass;
-					return new Typed(self.form(),
-							superclass == null ? this.objectType : this.currentClass.supertype(superclass));
-				}
+				case JavaSyntax.Super above:
+					// super.x, Outer.super.x: the field as the class above sees it, which
+					// one here may hide
+					return above.qualifier() == null ? superValue(above.pos())
+							: qualifiedSuper(above.qualifier(), above.pos());
 				case JavaSyntax.ClassLiteral literal:
 					return classLiteral(literal);
 				case Name name:
@@ -5684,17 +5677,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					if (named == null) {
 						throw error(self.pos(), "cannot find symbol: class " + dotted(self.qualifier()));
 					}
-					if (this.staticContext) {
-						throw error(self.pos(), "non-static variable this cannot be referenced from a static context");
-					}
-					LispVal instance = lexicallyAround(named);
-					if (instance == null) {
-						throw error(self.pos(),
-								this.early && this.currentClass.isSubclassOf(named)
-										? "cannot reference this before supertype constructor has been called"
-										: "not an enclosing class: " + named.simpleName());
-					}
-					return new Typed(instance, named.self());
+					return new Typed(around(named, self.pos(), "this"), named.self());
 				}
 				case Select select:
 					return select(select);
@@ -7079,8 +7062,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * where it is called, so the field is found here and the updater made holds its name
 	 * -- its accessor's symbol --, which the program's three functions choose the field
 	 * by ({@link #fieldFunction}). What a JDK finds wrong with the field when the call
-	 * runs -- no such field of the class itself, another type, not volatile, static -- is
-	 * thrown where the call runs, in the order and the words a JDK 25 answered.
+	 * runs -- no such field of the class itself, one the class calling it may not reach
+	 * ({@link #reflectiveDenial}), another type, not volatile, static -- is thrown where
+	 * the call runs, in the order and the words a JDK 25 answered.
 	 */
 	private Typed fieldUpdater(Call call, JavaClass updater) {
 		int pos = call.pos();
@@ -7113,8 +7097,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		Field field = owner.fields.stream().filter(declared -> declared.name.equals(name)).findFirst().orElse(null);
 		String fields = "java.util.concurrent.atomic.Fields";
 		LispVal refusal = null;
+		String denied = field == null ? null : reflectiveDenial(field);
 		if (field == null) {
 			refusal = library(fields, "missing", List.of(string(name)));
+		}
+		else if (denied != null) {
+			refusal = library(fields, "inaccessible", List.of(string(denied)));
 		}
 		else if (value != null && !this.types.erased(field.type).equals(this.types.erased(value))) {
 			refusal = library(fields, "mismatched", List.of());
@@ -7134,19 +7122,86 @@ final class JavaLowering implements JavaEmitter.Context {
 			return new Typed(located(refusal, pos), type);
 		}
 		Field found = Objects.requireNonNull(field);
-		try {
-			checkAccess(found.isPrivate, found.declaration, found.owner, found.name, pos);
-		}
-		catch (LispReadException e) {
-			throw unsupported(pos, "newUpdater of a field the class calling it cannot read");
-		}
 		if (found.type.equals(this.stringType) && !this.classes.identicalStrings) {
 			// a swap compares two strings as == does
 			this.classes.identicalStrings = true;
 			this.classes.changed();
 		}
-		this.updated.add(found);
-		return new Typed(located(library(updater.name, "of", List.of(quote(JavaNames.accessor(found)))), pos), type);
+		Updated made = new Updated(found, protectedCaller(found));
+		this.updated.add(made);
+		return new Typed(located(library(updater.name, "of", List.of(quote(made.key()))), pos), type);
+	}
+
+	/**
+	 * A field an updater was made for, and the class that made it where the field is a
+	 * {@code protected} one of a class of another package, which the updater then reaches
+	 * through an instance of that class only (JDK 25's answers).
+	 */
+	private record Updated(Field field, @Nullable JavaClass caller) {
+
+		/**
+		 * What the updater holds: the field's accessor, or one of its own for a caller.
+		 */
+		LispSymbol key() {
+			LispSymbol accessor = JavaNames.accessor(this.field);
+			return this.caller == null ? accessor : new LispSymbol(accessor.name() + "%by%" + this.caller.lispName());
+		}
+
+	}
+
+	/**
+	 * Why the class calling {@code newUpdater} may not reach a field, in a JDK 25's
+	 * words, or {@code null} where it may. Reflection's rule, which is not the language's
+	 * (asked of a JDK): a private field from its own top-level class alone; any other
+	 * from its package, or where its class is public -- a nested one protected too -- a
+	 * public one, and a protected one from a class under its class: a class nested in
+	 * that one is none.
+	 */
+	private @Nullable String reflectiveDenial(Field field) {
+		JavaClass caller = this.currentClass;
+		JavaClass owner = field.owner;
+		int modifiers = fieldModifiers(owner, field);
+		boolean reachable = isPublic(owner) || (owner.outer != null && (owner.outer.isInterface
+				|| (owner.declaration != null && owner.declaration.modifiers().contains("protected"))));
+		boolean allowed = caller == owner || (java.lang.reflect.Modifier.isPrivate(modifiers)
+				? caller.topLevel() == owner.topLevel()
+				: Objects.equals(this.classes.packageOf(owner), this.classes.packageOf(caller))
+						|| (reachable && (java.lang.reflect.Modifier.isPublic(modifiers)
+								|| (java.lang.reflect.Modifier.isProtected(modifiers) && caller.isSubclassOf(owner)))));
+		if (allowed) {
+			return null;
+		}
+		return "class " + caller.binaryName + " cannot access a member of class " + owner.binaryName
+				+ ((modifiers & 7) == 0 ? " with package access"
+						: " with modifiers \"" + java.lang.reflect.Modifier.toString(modifiers) + "\"");
+	}
+
+	/**
+	 * The class calling {@code newUpdater} where the field is a protected one of another
+	 * package's class it is under, which an updater reaches through an instance of the
+	 * caller only; else {@code null}.
+	 */
+	private @Nullable JavaClass protectedCaller(Field field) {
+		JavaClass caller = this.currentClass;
+		return caller != field.owner && java.lang.reflect.Modifier.isProtected(fieldModifiers(field.owner, field))
+				&& !Objects.equals(this.classes.packageOf(field.owner), this.classes.packageOf(caller)) ? caller : null;
+	}
+
+	/**
+	 * The field updater whose {@code newUpdater} a call of that name through a static
+	 * import is, where every class imported for it is one, one alone takes as many
+	 * arguments and a class literal is among them; else {@code null}.
+	 */
+	private static @Nullable JavaClass importedUpdater(Call call, List<JavaClass> imported) {
+		if (!call.name().equals("newUpdater") || imported.isEmpty()
+				|| call.arguments().stream().noneMatch(argument -> literalInside(argument) != null)
+				|| !imported.stream().allMatch(owner -> JavaIntrinsics.FIELD_UPDATERS.contains(owner.name))) {
+			return null;
+		}
+		List<JavaClass> fitting = imported.stream()
+			.filter(owner -> call.arguments().size() == (owner.name.endsWith("AtomicReferenceFieldUpdater") ? 3 : 2))
+			.toList();
+		return fitting.size() == 1 ? fitting.get(0) : null;
 	}
 
 	/**
@@ -7180,11 +7235,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * before it, one of which may have made an updater: there, every field of the program
 	 * an updater can be made for.
 	 */
-	private List<Field> updatedFields() {
+	private List<Updated> updatedFields() {
 		if (this.session == null) {
 			return List.copyOf(this.updated);
 		}
-		List<Field> fields = new ArrayList<>();
+		List<Updated> fields = new ArrayList<>();
 		for (JavaClass declaration : this.classes.all()) {
 			if (declaration.intrinsic || isPartial(declaration)) {
 				continue;
@@ -7192,7 +7247,17 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (Field field : declaration.fields) {
 				if (!field.isStatic && isVolatile(field)
 						&& (field.type == Primitive.INT || field.type == Primitive.LONG || field.type.isReference())) {
-					fields.add(field);
+					fields.add(new Updated(field, null));
+					if (java.lang.reflect.Modifier.isProtected(fieldModifiers(declaration, field))) {
+						// and through each class of another package under its class
+						for (JavaClass caller : this.classes.all()) {
+							if (caller != declaration && !caller.intrinsic && caller.isSubclassOf(declaration)
+									&& !Objects.equals(this.classes.packageOf(declaration),
+											this.classes.packageOf(caller))) {
+								fields.add(new Updated(field, caller));
+							}
+						}
+					}
 				}
 			}
 		}
@@ -7233,7 +7298,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> arms = new ArrayList<>();
 		arms.add(cl("case"));
 		arms.add(number);
-		for (Field field : updatedFields()) {
+		for (Updated updated : updatedFields()) {
+			Field field = updated.field();
 			LispVal place = list(JavaNames.accessor(field), RECEIVER);
 			LispVal store = call("setf", place, given);
 			LispVal access;
@@ -7256,7 +7322,23 @@ final class JavaLowering implements JavaEmitter.Context {
 				test = call("and", test,
 						call("or", call("null", given), instanceTest(given, this.objectType, held, 0, "a cast")));
 			}
-			arms.add(list(JavaNames.accessor(field), call("if", test, ordered(access), raise(castFailure()))));
+			LispVal arm = call("if", test, ordered(access), raise(castFailure()));
+			JavaClass caller = updated.caller();
+			if (caller != null) {
+				// a protected field of another package's class, through an instance
+				// of the class that made the updater: null is the language's
+				// exception, any other object a JDK's words naming its class
+				this.generated.add(CLASS_NAME);
+				this.namesOfAny.add(CLASS_NAME);
+				LispVal message = call("%string-concat",
+						string("Class " + caller.binaryName + " can not access a protected member of class "
+								+ field.owner.binaryName + " using an instance of "),
+						list(CLASS_NAME, RECEIVER));
+				arm = call("cond", list(call("null", RECEIVER), runtimeCall("npe")),
+						list(list(JavaNames.predicate(caller), RECEIVER), arm),
+						list(T, library("java.util.concurrent.atomic.Fields", "inaccessible", List.of(message))));
+			}
+			arms.add(list(updated.key(), arm));
 		}
 		return list(cl("defun"), name, list(parameters), list(arms));
 	}
@@ -7788,7 +7870,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			value = constructorReference(reference, arguments, hint);
 		}
 		else if (reference.onSuper()) {
-			value = invocation(new Call(pos, null, reference.name(), arguments, true, typeArguments), hint, discard);
+			// super::m, I.super::m, Outer.super::m: the call through super, on the
+			// function's parameters
+			value = invocation(new Call(pos, written, reference.name(), arguments, true, typeArguments), hint, discard);
 		}
 		else if (written == null) {
 			// List<String>::size, int[]::clone: a method of the first parameter, seen as
@@ -9239,8 +9323,97 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * no object is made; anywhere else it is the class object ({@link #classValue}).
 	 */
 	private static boolean isClass(@Nullable Expression expression) {
-		return expression instanceof JavaSyntax.ClassLiteral || (expression instanceof Call call
-				&& call.name().equals("getClass") && call.arguments().isEmpty() && !call.onSuper());
+		return expression instanceof JavaSyntax.ClassLiteral
+				|| (expression instanceof Call call && call.name().equals("getClass") && call.arguments().isEmpty());
+	}
+
+	/**
+	 * The object a call of {@code getClass()} asks: through {@code super} or
+	 * {@code Name.super} the object itself, typed as the class above -- the method is
+	 * {@code Object}'s and final, so it answers the object's class wherever it is called
+	 * from.
+	 */
+	private Typed askedForItsClass(Call call) {
+		if (call.onSuper()) {
+			Expression qualifier = call.target();
+			if (qualifier == null) {
+				return superValue(call.pos());
+			}
+			if (classNamed(qualifier) instanceof JavaClass named && named.isInterface) {
+				// I.super.getClass(): this, the interface a direct one of its class
+				if (this.staticContext || !this.currentClass.interfaces.contains(named)) {
+					throw error(call.pos(), "not an enclosing class: " + named.simpleName());
+				}
+				return superValue(call.pos());
+			}
+			return qualifiedSuper(qualifier, call.pos());
+		}
+		return call.target() == null ? thisValue(call.pos()) : expression(call.target(), null);
+	}
+
+	/**
+	 * {@code this} where {@code super} stands for it, typed as the class above, refused
+	 * in a compiler's words for {@code super} in a static context and ahead of
+	 * {@code super(..)}.
+	 */
+	private Typed superValue(int pos) {
+		if (this.staticContext) {
+			throw error(pos, "non-static variable super cannot be referenced from a static context");
+		}
+		if (this.early) {
+			throw error(pos, "cannot reference super before supertype constructor has been called");
+		}
+		return new Typed(THIS, above(this.currentClass));
+	}
+
+	/**
+	 * The type of {@code super} in a class: the class above it, as the class names it.
+	 */
+	private ClassType above(JavaClass declaration) {
+		JavaClass superclass = declaration.superclass;
+		return superclass == null ? this.objectType : declaration.supertype(superclass);
+	}
+
+	/**
+	 * {@code Name.super} ahead of a field or of {@code getClass()}: the instance of the
+	 * class named that the code stands in, or one around it, as an instance of the class
+	 * above that one (JLS 15.11.2).
+	 */
+	private Typed qualifiedSuper(Expression qualifier, int pos) {
+		JavaClass named = classNamed(qualifier);
+		if (named == null) {
+			throw error(qualifier.pos(), "cannot find symbol: class " + dotted(qualifier));
+		}
+		if (named.isInterface) {
+			throw error(pos, "not an enclosing class: " + named.simpleName());
+		}
+		return new Typed(around(named, pos, "super"), above(named));
+	}
+
+	/**
+	 * The instance {@code Name.this} or {@code Name.super} names: of the class the code
+	 * stands in or of one its declaration stands in, never of a class under the one named
+	 * that is not around the code. As a compiler refuses it: a class not around the code
+	 * first, then one whose instance a static context keeps out of reach, then the class
+	 * itself ahead of {@code this(..)} or {@code super(..)}.
+	 * @param keyword {@code this} or {@code super}, as the refusals name it
+	 */
+	private LispVal around(JavaClass named, int pos, String keyword) {
+		boolean around = false;
+		for (JavaClass type = this.currentClass; type != null && !around; type = type.outer) {
+			around = type == named;
+		}
+		if (!around) {
+			throw error(pos, "not an enclosing class: " + named.simpleName());
+		}
+		LispVal instance = lexicallyAround(named);
+		if (instance == null) {
+			throw error(pos,
+					this.early && !this.staticContext && this.currentClass == named
+							? "cannot reference " + keyword + " before supertype constructor has been called"
+							: "non-static variable " + keyword + " cannot be referenced from a static context");
+		}
+		return instance;
 	}
 
 	/**
@@ -9271,7 +9444,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					declaration.self(), true);
 		}
 		Call inner = (Call) written;
-		Typed object = inner.target() == null ? thisValue(inner.pos()) : expression(inner.target(), null);
+		Typed object = askedForItsClass(inner);
 		if (!object.type().isReference()) {
 			throw error(inner.pos(), object.type() + " cannot be dereferenced");
 		}
@@ -10323,7 +10496,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** {@code getClass()} as a value: the class object of what the value is. */
 	private Typed classOf(Call call) {
-		Typed object = call.target() == null ? thisValue(call.pos()) : expression(call.target(), null);
+		Typed object = askedForItsClass(call);
 		if (!object.type().isReference()) {
 			throw error(call.pos(), object.type() + " cannot be dereferenced");
 		}
@@ -10362,7 +10535,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * class object -- so a lambda, which has none, answers too. {@code null} raises.
 	 */
 	private LispVal isArray(Call call) {
-		Typed object = call.target() == null ? thisValue(call.pos()) : expression(call.target(), null);
+		Typed object = askedForItsClass(call);
 		if (!object.type().isReference()) {
 			throw error(call.pos(), object.type() + " cannot be dereferenced");
 		}
@@ -15215,7 +15388,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		if (call.name().equals("getClass") && call.arguments().isEmpty() && !call.onSuper()) {
+		if (call.name().equals("getClass") && call.arguments().isEmpty()) {
 			return classOf(call);
 		}
 		if (hostLookup(call) instanceof Typed binding) {
@@ -15297,6 +15470,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			else {
 				imported = imported(call.name(),
 						owner -> methods(owner, call.name()).stream().anyMatch(method -> method.isStatic));
+				JavaClass updater = importedUpdater(call, imported);
+				if (updater != null) {
+					return fieldUpdater(call, updater);
+				}
 				if (!imported.isEmpty()) {
 					in = imported.get(0);
 					qualified = true;
@@ -15593,7 +15770,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		int pos = call.pos();
 		int marked = this.marks;
 		JavaClass self = this.currentClass;
-		LispVal object = null;
+		LispVal object;
 		JavaClass above;
 		ClassType site;
 		Expression qualifier = call.target();
@@ -15603,20 +15780,21 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (named != null && named.isInterface) {
 			// I.super.m(): a default of an interface the class names in its implements
-			if (!self.interfaces.contains(named)) {
+			if (this.staticContext || !self.interfaces.contains(named)) {
 				throw error(pos, "not an enclosing class: " + named.simpleName());
 			}
+			object = superValue(pos).form();
 			above = named;
 			site = Objects.requireNonNull(this.types.asSuper(self.self(), named));
 		}
 		else {
-			if (named != null && named != self) {
+			if (named != null) {
 				// Outer.super.m(): the superclass's body, on the instance around
-				object = enclosing(named);
-				if (object == null) {
-					throw error(pos, "not an enclosing class: " + named.simpleName());
-				}
+				object = around(named, pos, "super");
 				self = named;
+			}
+			else {
+				object = superValue(pos).form();
 			}
 			JavaClass superclass = self.superclass != null ? self.superclass : self.intrinsicSuperclass;
 			above = superclass != null ? superclass : this.objectType.declaration();
@@ -15635,20 +15813,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 		if (ownBody != null && resolved.method().owner == this.objectType.declaration()) {
 			// no class above declares it: Object's own body, which the run time has
-			LispVal receiver = object != null ? object : thisValue(pos).form();
-			return new Typed(form(JavaForms.runtime(ownBody), prepend(receiver, resolved.forms())),
+			return new Typed(form(JavaForms.runtime(ownBody), prepend(object, resolved.forms())),
 					resolved.returnType());
 		}
 		if (resolved.method().emitter != null && !resolved.method().isAbstract
 				&& (isExtended(resolved.method().owner) || resolved.method().owner == this.objectType.declaration())) {
 			// the body a class whose values are Lisp values has for it, or Object's other
 			// members: its form, on this instance
-			LispVal receiver = object != null ? object : thisValue(pos).form();
 			JavaClass owner = resolved.method().owner;
 			this.classes.intrinsicsCalled.add(resolved.method());
 			return new Typed(located(resolved.method().emitter.emit(this,
 					new Invocation(
-							new Typed(receiver, owner == this.objectType.declaration() ? self.self() : owner.self()),
+							new Typed(object, owner == this.objectType.declaration() ? self.self() : owner.self()),
 							resolved.arguments(), false, pos)),
 					pos), resolved.returnType());
 		}
@@ -15660,14 +15836,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		checkAccess(body.isPrivate, body.declaration, body.owner, body.signature(), pos);
 		called(body);
-		LispVal receiver = object != null ? object : thisValue(pos).form();
 		List<LispVal> arguments = toldCaller(resolved.method(), resolved.forms());
 		LispVal mark = callMark(caret, marked);
 		if (mark != null && !arguments.isEmpty()) {
 			arguments = markedLast(arguments, mark);
 			mark = null;
 		}
-		LispVal placed = located(form(JavaNames.function(body), prepend(receiver, arguments)), pos);
+		LispVal placed = located(form(JavaNames.function(body), prepend(object, arguments)), pos);
 		acquires(body, null, self.self(), placed);
 		return new Typed(mark == null ? placed : call("progn", mark, placed), resolved.returnType());
 	}
@@ -16137,6 +16312,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Typed anonymous(New creation, ClassType extendedType) {
 		JavaClass extended = extendedType.declaration();
 		int pos = creation.pos();
+		if (extended.intrinsic && extended.isFinal) {
+			throw error(pos, "cannot inherit from final " + extended.simpleName());
+		}
 		if (extended.intrinsic && !extended.isAbstract && !extended.name.equals("java.lang.Object")) {
 			throw unsupported(pos, "an anonymous class of " + extended.name);
 		}

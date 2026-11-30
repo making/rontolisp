@@ -1,0 +1,45 @@
+C6.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+C7.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+C8.java | javac: 1: not an enclosing class: I | rontolisp: 1: not an enclosing class: I
+C9.java | javac: 1: abstract method m() in I cannot be accessed directly | rontolisp: 1: abstract method m() in I cannot be accessed directly
+C10.java | javac: 1: abstract method m() in B cannot be accessed directly | rontolisp: 1: abstract method m() in B cannot be accessed directly
+C13.java | javac: 1: not an enclosing class: A | rontolisp: 1: not an enclosing class: A
+C14.java | javac: compiles | rontolisp: z
+E1.java | javac: 1: cannot reference super before supertype constructor has been called | rontolisp: 1: cannot reference super before supertype constructor has been called
+E2.java | javac: 1: cannot reference super before supertype constructor has been called | rontolisp: 1: cannot reference super before supertype constructor has been called
+E3.java | javac: 1: cannot reference super before supertype constructor has been called | rontolisp: 1: cannot reference super before supertype constructor has been called
+E4.java | javac: 1: cannot reference super before supertype constructor has been called | rontolisp: 1: cannot reference super before supertype constructor has been called
+E5.java | javac: compiles | rontolisp: 1
+G1.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+G2.java | javac: compiles | rontolisp: compiles, prints nothing
+G3.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+G4.java | javac: compiles | rontolisp: compiles, prints nothing
+G5.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+R1.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+R2.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+R3.java | javac: 1: not an enclosing class: I | rontolisp: 1: not an enclosing class: I
+R4.java | javac: compiles | rontolisp: compiles, prints nothing
+R5.java | javac: 1: cannot find symbol | rontolisp: 1: cannot find symbol: variable y in class B
+R6.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+R7.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+R8.java | javac: 1: not an enclosing class: I | rontolisp: 1: not an enclosing class: I
+R9.java | javac: 1: abstract method m() in I cannot be accessed directly | rontolisp: 1: abstract method m() in I cannot be accessed directly
+R10.java | javac: 1: abstract method m() in B cannot be accessed directly | rontolisp: 1: abstract method m() in B cannot be accessed directly
+R11.java | javac: compiles | rontolisp: false
+R12.java | javac: 1: cannot find symbol | rontolisp: 1: Object.x is not supported by the experimental Java subset yet
+S1.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+S2.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+S3.java | javac: 1: not an enclosing class: I | rontolisp: 1: not an enclosing class: I
+S4.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+S5.java | javac: 1: cannot find symbol | rontolisp: 1: cannot find symbol: class Nope
+S6.java | javac: 1: cannot find symbol | rontolisp: 1: cannot find symbol: class Nope
+S7.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+S8.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+S9.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+S10.java | javac: 1: non-static variable super cannot be referenced from a static context | rontolisp: 1: non-static variable super cannot be referenced from a static context
+T1.java | javac: 1: non-static variable this cannot be referenced from a static context | rontolisp: 1: non-static variable this cannot be referenced from a static context
+T2.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+T3.java | javac: 1: not an enclosing class: U | rontolisp: 1: not an enclosing class: U
+T4.java | javac: 1: non-static variable this cannot be referenced from a static context | rontolisp: 1: non-static variable this cannot be referenced from a static context
+T5.java | javac: 1: not an enclosing class: B | rontolisp: 1: not an enclosing class: B
+T6.java | javac: 1: not an enclosing class: B | rontolisp: 1: not an enclosing class: B

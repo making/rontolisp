@@ -1,0 +1,1 @@
+public class E3 { static class B { B(Object s) { } String m() { return "b"; } } static class O extends B { O() { super((java.util.function.Supplier<String>) O.super::m); } } public static void main(String[] a) { } }

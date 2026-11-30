@@ -13324,6 +13324,51 @@ m 1 isBroken boolean - -
 m 1 reset void - -
 k 1 int -
 k 1 int,java.lang.Runnable -
+C java.util.concurrent.DelayQueue 1 java.base java.util.AbstractQueue java.util.concurrent.BlockingQueue
+G <E:Ljava/util/concurrent/Delayed;>Ljava/util/AbstractQueue<TE;>;Ljava/util/concurrent/BlockingQueue<TE;>;
+m 4161 add boolean java.lang.Object -
+m 1 add boolean java.util.concurrent.Delayed -
+g (TE;)Z
+m 1 clear void - -
+m 1 drainTo int java.util.Collection -
+g (Ljava/util/Collection<-TE;>;)I
+m 1 drainTo int java.util.Collection,int -
+g (Ljava/util/Collection<-TE;>;I)I
+m 1 iterator java.util.Iterator - -
+g ()Ljava/util/Iterator<TE;>;
+m 4161 offer boolean java.lang.Object -
+m 4161 offer boolean java.lang.Object,long,java.util.concurrent.TimeUnit java.lang.InterruptedException
+m 1 offer boolean java.util.concurrent.Delayed -
+g (TE;)Z
+m 1 offer boolean java.util.concurrent.Delayed,long,java.util.concurrent.TimeUnit -
+g (TE;JLjava/util/concurrent/TimeUnit;)Z
+m 4161 peek java.lang.Object - -
+m 1 peek java.util.concurrent.Delayed - -
+g ()TE;
+m 4161 poll java.lang.Object - -
+m 1 poll java.util.concurrent.Delayed - -
+g ()TE;
+m 4161 poll java.lang.Object long,java.util.concurrent.TimeUnit java.lang.InterruptedException
+m 1 poll java.util.concurrent.Delayed long,java.util.concurrent.TimeUnit java.lang.InterruptedException
+g (JLjava/util/concurrent/TimeUnit;)TE;^Ljava/lang/InterruptedException;
+m 4161 put void java.lang.Object java.lang.InterruptedException
+m 1 put void java.util.concurrent.Delayed -
+g (TE;)V
+m 1 remainingCapacity int - -
+m 4161 remove java.lang.Object - -
+m 1 remove java.util.concurrent.Delayed - -
+g ()TE;
+m 1 remove boolean java.lang.Object -
+m 1 size int - -
+m 4161 take java.lang.Object - java.lang.InterruptedException
+m 1 take java.util.concurrent.Delayed - java.lang.InterruptedException
+g ()TE;^Ljava/lang/InterruptedException;
+m 1 toArray [Ljava.lang.Object; - -
+m 1 toArray [Ljava.lang.Object; [Ljava.lang.Object; -
+g <T:Ljava/lang/Object;>([TT;)[TT;
+k 1 - -
+k 1 java.util.Collection -
+g (Ljava/util/Collection<+TE;>;)V
 C java.util.concurrent.Delayed 1537 java.base - java.lang.Comparable
 G -Ljava/lang/Comparable<Ljava/util/concurrent/Delayed;>;
 m 1025 getDelay long java.util.concurrent.TimeUnit -
@@ -13836,6 +13881,57 @@ k 1 - -
 k 1 int -
 k 1 java.util.concurrent.Phaser -
 k 1 java.util.concurrent.Phaser,int -
+C java.util.concurrent.PriorityBlockingQueue 1 java.base java.util.AbstractQueue java.util.concurrent.BlockingQueue,java.io.Serializable
+G <E:Ljava/lang/Object;>Ljava/util/AbstractQueue<TE;>;Ljava/util/concurrent/BlockingQueue<TE;>;Ljava/io/Serializable;
+m 1 add boolean java.lang.Object -
+g (TE;)Z
+m 1 clear void - -
+m 1 comparator java.util.Comparator - -
+g ()Ljava/util/Comparator<-TE;>;
+m 1 contains boolean java.lang.Object -
+m 1 drainTo int java.util.Collection -
+g (Ljava/util/Collection<-TE;>;)I
+m 1 drainTo int java.util.Collection,int -
+g (Ljava/util/Collection<-TE;>;I)I
+m 1 forEach void java.util.function.Consumer -
+g (Ljava/util/function/Consumer<-TE;>;)V
+m 1 iterator java.util.Iterator - -
+g ()Ljava/util/Iterator<TE;>;
+m 1 offer boolean java.lang.Object -
+g (TE;)Z
+m 1 offer boolean java.lang.Object,long,java.util.concurrent.TimeUnit -
+g (TE;JLjava/util/concurrent/TimeUnit;)Z
+m 1 peek java.lang.Object - -
+g ()TE;
+m 1 poll java.lang.Object - -
+g ()TE;
+m 1 poll java.lang.Object long,java.util.concurrent.TimeUnit java.lang.InterruptedException
+g (JLjava/util/concurrent/TimeUnit;)TE;^Ljava/lang/InterruptedException;
+m 1 put void java.lang.Object -
+g (TE;)V
+m 1 remainingCapacity int - -
+m 1 remove boolean java.lang.Object -
+m 1 removeAll boolean java.util.Collection -
+g (Ljava/util/Collection<*>;)Z
+m 1 removeIf boolean java.util.function.Predicate -
+g (Ljava/util/function/Predicate<-TE;>;)Z
+m 1 retainAll boolean java.util.Collection -
+g (Ljava/util/Collection<*>;)Z
+m 1 size int - -
+m 1 spliterator java.util.Spliterator - -
+g ()Ljava/util/Spliterator<TE;>;
+m 1 take java.lang.Object - java.lang.InterruptedException
+g ()TE;^Ljava/lang/InterruptedException;
+m 1 toArray [Ljava.lang.Object; - -
+m 1 toArray [Ljava.lang.Object; [Ljava.lang.Object; -
+g <T:Ljava/lang/Object;>([TT;)[TT;
+m 1 toString java.lang.String - -
+k 1 - -
+k 1 int -
+k 1 int,java.util.Comparator -
+g (ILjava/util/Comparator<-TE;>;)V
+k 1 java.util.Collection -
+g (Ljava/util/Collection<+TE;>;)V
 C java.util.concurrent.RecursiveAction 1025 java.base java.util.concurrent.ForkJoinTask -
 G Ljava/util/concurrent/ForkJoinTask<Ljava/lang/Void;>;
 m 1028 compute void - -

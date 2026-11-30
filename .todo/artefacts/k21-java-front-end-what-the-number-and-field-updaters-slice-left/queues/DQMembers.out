@@ -1,0 +1,29 @@
+[b, a, c] []
+b []
+null [b:NANOSECONDS]
+java.util.NoSuchElementException: null [b:NANOSECONDS]
+b []
+3 2147483647 false []
+b [b:NANOSECONDS]
+1 [a] [a:NANOSECONDS]
+1 [a, b] [c] [b:NANOSECONDS, c:NANOSECONDS]
+0 0 []
+c [c:NANOSECONDS]
+java.util.NoSuchElementException: null java.util.NoSuchElementException: null []
+walked e f g -> [h, e] []
+java.lang.IllegalStateException: null
+java.lang.IllegalStateException: null
+java.util.NoSuchElementException: null
+java.lang.NullPointerException: null java.lang.NullPointerException: null java.lang.NullPointerException: null
+java.lang.IllegalArgumentException: null java.lang.NullPointerException: null java.lang.NullPointerException: null
+java.lang.NullPointerException: null [b, c, a] []
+[e] [e, null, c, c, c] java.util.concurrent.DelayQueue
+16448 1 []
+true false false false []
+[] 0 null null []
+null null
+sixty true
+took now 1
+interrupted 1
+null 1
+took later

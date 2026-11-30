@@ -1,0 +1,17 @@
+nested java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep$Sub$Nested cannot access a member of class p.Holder with modifiers "protected volatile"
+static nested java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep$Sub$StaticNested cannot access a member of class p.Holder with modifiers "protected volatile"
+anonymous java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep$Sub$1 cannot access a member of class p.Holder with modifiers "protected volatile"
+lambda true
+null java.lang.NullPointerException: Cannot invoke "Object.getClass()" because "obj" is null
+cas plain java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Deep$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+own sub true
+string java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Deep$Sub can not access a protected member of class p.Holder using an instance of java.lang.String
+ref plain java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Deep$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+ref plain wrong value java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Deep$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+ref own wrong value java.lang.ClassCastException: null
+long plain java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Deep$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+hidden pack java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep cannot access a member of class p.Hidden2 with package access
+hidden prot java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep cannot access a member of class p.Hidden2 with modifiers "protected volatile"
+hidden pub java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep cannot access a member of class p.Hidden2 with modifiers "public volatile"
+hidden priv java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Deep cannot access a member of class p.Hidden2 with modifiers "private volatile"
+hidden none java.lang.RuntimeException: java.lang.NoSuchFieldException: none

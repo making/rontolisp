@@ -1,0 +1,19 @@
+pv java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+pn java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private"
+pn long java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private"
+plv int java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+plv java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+ps java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+ps Object java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+ps int java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+psv java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private static volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private static volatile"
+po java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+parr java.lang.RuntimeException: java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"
+none java.lang.RuntimeException: java.lang.NoSuchFieldException: none / cause java.lang.NoSuchFieldException: none
+open true
+inner true
+inner s true
+mine true
+sibling inner true
+sibling outer true
+main far java.lang.RuntimeException: java.lang.IllegalAccessException: class Access cannot access a member of class Far with modifiers "private volatile" / cause java.lang.IllegalAccessException: class Access cannot access a member of class Far with modifiers "private volatile"

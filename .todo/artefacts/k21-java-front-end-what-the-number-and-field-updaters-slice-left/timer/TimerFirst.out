@@ -1,0 +1,5 @@
+delay s-before 301 after-s -301 start-s false
+rate s-before -1000 after-s 1000 start-s true
+delay s-before 0 after-s 0 start-s false
+rate s-before -1000 after-s 1000 start-s true
+delay s-before 0 after-s 0 start-s false

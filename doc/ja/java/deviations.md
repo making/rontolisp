@@ -451,8 +451,9 @@ JDK はそれと異なる日付や時刻を拒否します。
 あります。
 
 **古い 2 つのクラスは新しいクラスと同じものです。** `StringBuffer` は `StringBuilder` であり、
-`getClass().getName()` も `StringBuilder` の名前を返します。`Vector` は `instanceof` で
-`ArrayList` と判定されます。範囲外の添字は、JDK と同様にメンバーごとの文言の
+`getClass().getName()` も `StringBuilder` の名前を返します。そのため、原型の `Comparable` を
+通して `StringBuffer` と `StringBuilder` を比べると、JDK は `ClassCastException` を投げますが、
+ここでは比べた結果を返します。`Vector` は `instanceof` で `ArrayList` と判定されます。範囲外の添字は、JDK と同様にメンバーごとの文言の
 `ArrayIndexOutOfBoundsException` で拒否します。負の添字は JDK では配列の容量で表現される文言
 (`Index -1 out of bounds for length 10`) ですが、容量を持たないため、ここでは要素数で表現します。
 
@@ -884,10 +885,11 @@ JDK のイテレータは返した要素そのものを取り除きます。
 **フィールドアップデーターは、クラスリテラルと定数の名前から作ります。**
 `AtomicIntegerFieldUpdater.newUpdater(Node.class, "next")` は書かれた場所で読まれるので、
 クラスはクラスリテラル（キャストで囲んだもの、`(Class<Node>) Node.class` も含みます）、名前は
-定数でなければなりません。それ以外の呼び出しは、コンパイル時に名前を挙げて拒否されます。呼び出すクラスから読めないフィールドもコンパイル時に拒否されます
-（JDK は呼び出しの実行時に例外を投げます）。フィールドそのものの問題（その名前のフィールドが
-ない、型が違う、`volatile` でない、`static` である）は、JDK と同じ例外が呼び出しの実行時に
-投げられます。
+定数でなければなりません。それ以外の呼び出しは、コンパイル時に名前を挙げて拒否されます。
+フィールドの問題（その名前のフィールドがない、呼び出すクラスから届かない、型が違う、`volatile`
+でない、`static` である）は、JDK と同じ例外が呼び出しの実行時に投げられます。同じ値の 2 つの
+ボックスは、`==` と同じく（[動作が異なる点](#what-differs)）、ボックスのフィールドを入れ替える
+操作でも同じオブジェクトです。
 
 **スレッドの番号は rontolisp 独自のものです。** `threadId()` と `toString()` に含まれる番号は、
 プログラムのスレッドを 1 から数えた値です。
@@ -1284,8 +1286,8 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 コンパイラが付ける名前です（`<init>`、`<clinit>`、`lambda$main$0`）。このため、2 つの違いが
 あります。メソッド参照を通した呼び出し（`list.forEach(log::info)`）は何も伝えないので、
 `SimpleFormatter` は、JDK が参照を呼んだフレームを書くところにロガーの名前を書きます。
-ラムダの番号は、それより前のラムダ、`super::` の参照、配列のコンストラクター
-（`String[]::new`）を数えます。コンパイラはメソッドを作るほかのメソッド参照（可変長引数の
+ラムダの番号は、それより前のラムダ、`super::` の参照（`Outer.super::` も含みます）、配列の
+コンストラクター（`String[]::new`）を数えます。コンパイラはメソッドを作るほかのメソッド参照（可変長引数の
 メソッド、内部クラスのコンストラクター、配列の `clone`）も数えるので、そうした参照より後の
 ラムダの番号は 1 つ小さくなります。SLF4J のロガーや、そのフルーエント API のビルダーの
 `log` の呼び出しも同じように伝え、SLF4J 自身のクラスは何も伝えません。そのため、レコードには
@@ -1333,11 +1335,9 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 - リフレクション。`java.lang.invoke` のうち
   [JDK のクラス](classes.md)にないもの（`VarHandle`、`MethodHandles` のコンビネーター、
   `findGetter` などフィールドのハンドル、`Lookup.in`）。
-- `long`、`float`、`double`、`boolean` に対する `switch`。修飾した `super` を通すメソッド参照と
-  フィールド（`Interface.super::m`、`Outer.super.x`）。
-- `String`、`StringBuilder`、ボックスを継承するクラス。
-- `java.util.concurrent` のうち、[使える JDK のクラス](classes.md)の表にないもの。優先度順または遅延順の
-  キューです。`Date` を取る `Timer` の `schedule`、スレッドグループも拒否されます。
+- `long`、`float`、`double`、`boolean` に対する `switch`。
+- `java.util.concurrent` のうち、[使える JDK のクラス](classes.md)の表にないもの。スレッドグループも
+  拒否されます。
 - [使える JDK のクラス](classes.md)の表にない JDK のクラスとメンバー。リフレクション、
   [ファイル](#files)と[暦とタイムゾーン](#calendars-and-time-zones)に挙げたものなどです。
   `java.net` では、`URI`、`URL`、アドレス、[ソケット](#sockets)、

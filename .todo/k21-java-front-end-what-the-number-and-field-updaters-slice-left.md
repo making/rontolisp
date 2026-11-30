@@ -6,33 +6,24 @@ Difficulty: High
 anything.** No JDK jar, source, Javadoc text or test is copied or translated; a behaviour is
 matched by running a program under a JDK.
 
-State after k08 (2026-11-19, `.kb/java-frontend.md`, "The decisions", "java.util.concurrent"):
-a class of Java source stands under `Number` (the atomics, the adders, the accumulators, a
-program's own); the three field updaters; `ExecutorService.invokeAll` with a limit;
-`Thread.join(Duration)`.
-What follows is what k01 left that k08 did not take, and what k08 found.
+Done (2026-11-30, `.kb/java-frontend.md`: "The decisions", "Name.this", "java.util.concurrent";
+probes in `.todo/artefacts/k21-*`): `PriorityBlockingQueue`, `DelayQueue`, a `Timer`'s schedules
+of a `Date` (and a fixed delay's `scheduledExecutionTime()` of a late run); `StringBuilder` and
+`StringBuffer` as `Comparable`; the intrinsic classes `final`; `Outer.super.x`,
+`super.getClass()`, `I.super::m` / `Outer.super::m`, the instance `Outer.super` names; a field
+updater through a static import and of a field the caller may not reach (a JDK's exceptions at
+the call, the protected field's instance check). What is left:
 
-- **`java.util.concurrent`, not there**: `PriorityBlockingQueue` and `DelayQueue`
-  (`PriorityQueue` came with k60: `.kb/java-frontend.md`, "The collections of Collections,
-  a bridge's cast and PriorityQueue"), a `Timer`'s `schedule` of a `Date` (`java.util.Date`
-  came with k37). `ConcurrentSkipListMap` / `Set` came with k47.
-- **What a field updater does not take** (`deviations.md`; `Updaters3.java` of the k08
-  probes holds a JDK's answers): a class literal of a primitive or an array type
-  (`int.class` is `Must be reference type`, `int[].class` an updater; the parser reads
-  no such literal before k30 made a `Class` a value), a name that is no constant, a
-  field the calling class cannot read (refused by name where a JDK throws
-  `RuntimeException: IllegalAccessException: class Near cannot access a member of class
-  Far with modifiers "private volatile"` when the call runs), and `newUpdater` behind a
-  static import. A swap of an `Integer` field by two boxes of 1000 succeeds (a box is
-  its value), where a JDK's two boxes are two objects.
-- **A `StringBuilder` is no `Comparable`** (found by k08's first probe, not stated in
-  `deviations.md`): `sb instanceof Comparable` is `false` and `compareTo` is not there;
-  a JDK's `StringBuilder` and `StringBuffer` compare to their own class.
-  `JavaIntrinsics.LIBRARY.implemented` lists `CharSequence` and `Appendable` for the two.
-- **Another intrinsic class a program could extend**: only `Number` is abstract, so only
-  it takes a class under it (`JavaClass.intrinsicSuperclass`). `class A extends Integer`
-  is `a class extending java.lang.Integer is not supported` where javac says `cannot
-  inherit from final Integer`.
+- **A field updater of a name that is no constant, or of a class that is no literal**
+  (`updaters/Names.java`): a JDK runs `newUpdater(type, name)` handed through a program's own
+  factory. Lead: a function generated at the end over the class objects the program makes and
+  their declared fields, choosing by the class object and the name, each arm what the constant
+  path decides (`fieldUpdater`), the access answered for the class making the call. A swap of
+  an `Integer` field by two boxes of 1000 succeeds (a box is its value, `deviations.md`).
+- **A field of `Object` through `N.super`** (`super/refused/R12.java`): javac's `cannot find
+  symbol`, here `Object.x is not supported` (any field asked of an intrinsic class that has
+  none is refused so). Lead: a field no JDK class of the name has (`jdk-members.txt`) is
+  javac's `cannot find symbol`; one the JDK has and the subset lacks stays refused by name.
 - **What a pool is not** (`deviations.md`, "Threads"): a scheduled pool's `getQueue()` is
   empty; a task the program puts into `getQueue()` waits for the next `execute`; a
   `ForkJoinPool`'s parallelism is a number it answers (2, the common pool 1) and no work
@@ -58,17 +49,16 @@ What follows is what k01 left that k08 did not take, and what k08 found.
 - **`System.exit` on a started thread, on the interpreter**, ends the program where the
   thread the program started on next parks, or at its end -- not at the call. The compiled
   backends end at the call.
-- **Not there**: `ThreadGroup`; a JDK's thread numbers; the uncaught-exception handlers
-  for the thread of `main` (the entry reports it in Lisp, `%java-thread-main`; a JDK 25
-  source launcher prints its trace AND asks the default handler); a class literal is read
-  only as a `synchronized` statement's lock and a field updater's class;
-  `super.getClass()`, `super.clone()` and the other members of `Object` through `super`
-  but `toString`, `equals` and `hashCode`; a field through a qualified `super`
-  (`Outer.super.x`).
+- **Not there**: `ThreadGroup` (a `ThreadFactory` written as many libraries write one asks
+  `Thread.currentThread().getThreadGroup()` and hands it to `new Thread(group, r, name, 0)`);
+  a JDK's thread numbers; the uncaught-exception handlers for the thread of `main` (the entry
+  reports it in Lisp, `%java-thread-main`; a JDK 25 source launcher prints its trace AND asks
+  the default handler).
 - **A `Vector` is an `ArrayList` to `instanceof`, a `StringBuffer` a `StringBuilder`**
-  (`deviations.md`): a class of its own for each retires it. A lead for `Vector`: an
-  `AbstractList` holding an `ArrayList` it hands every member to under its monitor (its
-  members are `super.m()` calls today, so the change is the receiver).
+  (`deviations.md`): a class of its own for each retires it, and with it a raw `compareTo`
+  of a `StringBuffer` with a `StringBuilder` (a JDK's `ClassCastException`). A lead for
+  `Vector`: an `AbstractList` holding an `ArrayList` it hands every member to under its
+  monitor (its members are `super.m()` calls today, so the change is the receiver).
 - **A thread's uncaught report** has its causes since j88 and no location line; `main`'s
   has the pipeline's location line under it since j82, and holds no condition, which a
   thread's still does: measured at 3.5 to 6% of a program that starts threads and kept

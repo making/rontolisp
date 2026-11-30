@@ -1481,14 +1481,26 @@ class JavaLoweringTest {
 		for (Map<String, Object> program : (List<Map<String, Object>>) Objects.requireNonNull(spec.get("standalone"))) {
 			String file = (String) Objects.requireNonNull(program.get("file"));
 			String source = (String) Objects.requireNonNull(program.get("source"));
-			if (!file.endsWith(".java") || program.containsKey("files") || program.containsKey("library")
-					|| program.containsKey("tests")) {
-				// a run of tests is a program of JUnit's sources too, which are not here
+			if (!file.endsWith(".java") || program.containsKey("library") || program.containsKey("tests")
+					|| program.containsKey("dependencies")) {
+				// a run of tests is a program of JUnit's sources too, and a dependency a
+				// library's, which are not here
 				continue;
 			}
+			// the other files of its source tree, by their paths from the file it starts
+			// at
+			Map<String, String> tree = program.get("files") instanceof Map<?, ?> files ? (Map<String, String>) files
+					: Map.of();
+			JavaFiles beside = (from, path) -> {
+				java.nio.file.Path at = java.nio.file.Path.of(from).getParent();
+				String resolved = (at == null ? java.nio.file.Path.of(path) : at.resolve(path)).normalize()
+					.toString()
+					.replace('\\', '/');
+				return tree.containsKey(resolved) ? new JavaFiles.Source(resolved, tree.get(resolved)) : null;
+			};
 			String name = file.substring(0, file.length() - ".java".length());
-			JavaLowering.lower(JavaParser.parse(source, file, name), source, file, JavaFiles.NONE, null, false, null,
-					true, census -> found.put(name, census));
+			JavaLowering.lower(JavaParser.parse(source, file, name), source, file, beside, null, false, null, true,
+					census -> found.put(name, census));
 		}
 		assertThat(found.keySet()).containsExactly("Dies", "Handing", "Hooks", "MainDies", "Monitors", "Sharing",
 				"Timed", "Turns", "Waits");
@@ -1951,10 +1963,8 @@ class JavaLoweringTest {
 				{ "import module java.desktop; void main() { }", "1:1: the module java.desktop" },
 				{ "void main() { switch (1L) { default -> { } } }", "1:15: a switch over long" },
 				{ "class A { strictfp void m() { } } void main() { }", "1:11: the modifier strictfp" },
-				{ "import java.util.concurrent.DelayQueue; void main() { DelayQueue<?> q = null; }",
-						"1:55: the class java.util.concurrent.DelayQueue" },
-				{ "interface I { default void m() { } } class A implements I { Runnable r = I.super::m; } void main() { }",
-						"1:81: a method reference through a qualified super" },
+				{ "import java.util.concurrent.SubmissionPublisher; void main() { SubmissionPublisher<?> p = null; }",
+						"1:64: the class java.util.concurrent.SubmissionPublisher" },
 				{ "import java.util.TimeZone; void main() { String[] s = TimeZone.getAvailableIDs(); }",
 						"1:64: TimeZone.getAvailableIDs()" },
 				{ "void main() { Object b = java.util.prefs.Preferences.userRoot(); }",
@@ -1970,15 +1980,9 @@ class JavaLoweringTest {
 				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
 						"1:46: StringBuilder.codePointAt(int)" },
 				{ "void main() { IO.println(Runtime.getRuntime().totalMemory()); }", "1:47: Runtime.totalMemory()" },
-				{ "class A { int x; } class B extends A { class C { int y = B.super.x; } } void main() { }",
-						"1:66: a field read through a qualified super" },
 				{ "import java.util.concurrent.atomic.*; class A { volatile int x; } void main() { String n = \"x\"; "
 						+ "AtomicIntegerFieldUpdater.newUpdater(A.class, n); }",
 						"1:123: newUpdater of a field named by no constant" },
-				{ "import java.util.concurrent.atomic.*; class A { private volatile int x; } class Refused { Object u = "
-						+ "AtomicIntegerFieldUpdater.newUpdater(A.class, \"x\"); static void main() { } }",
-						"1:128: newUpdater of a field the class calling it cannot read" },
-				{ "class A extends Integer { } void main() { }", "1:17: a class extending java.lang.Integer" },
 				{ "class String { } class Refused { static void main() { } }",
 						"1:7: a class named as java.lang.String, which the program also uses," } };
 		for (String[] refusal : refusals) {

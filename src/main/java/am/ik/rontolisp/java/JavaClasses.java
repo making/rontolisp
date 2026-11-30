@@ -1672,6 +1672,9 @@ final class JavaClasses {
 				throw error(source, extended.pos(), "no interface expected here");
 			}
 			if (superclass.intrinsic && !superclass.name.equals("java.lang.Object")) {
+				if (superclass.isFinal) {
+					throw error(source, extended.pos(), "cannot inherit from final " + superclass.simpleName());
+				}
 				// an abstract class whose values are Lisp values can have classes of
 				// Java source under it: Number
 				if (!superclass.isAbstract) {

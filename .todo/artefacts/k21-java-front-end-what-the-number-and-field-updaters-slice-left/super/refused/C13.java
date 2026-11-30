@@ -1,0 +1,1 @@
+public class C13 { static class Z { String m() { return "z"; } } static class A extends Z { String m() { return "a"; } } static class B extends A { String f() { return A.super.m(); } } public static void main(String[] a) { System.out.println(new B().f()); } }

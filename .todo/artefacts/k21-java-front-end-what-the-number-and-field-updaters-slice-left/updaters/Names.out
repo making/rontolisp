@@ -1,0 +1,21 @@
+1 1
+count 11 11 0
+other 10 11 10
+5 5
+a b
+11
+java.util.concurrent.atomic.AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl
+java.lang.RuntimeException: java.lang.NoSuchFieldException: missing
+java.lang.IllegalArgumentException: Must be integer type
+java.lang.IllegalArgumentException: Must be volatile type
+java.lang.IllegalArgumentException: Must be integer type
+java.lang.IllegalArgumentException: Must be long type
+java.lang.ClassCastException: null
+java.lang.ClassCastException: null
+java.lang.RuntimeException: java.lang.NullPointerException
+java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "java.lang.Class.getDeclaredField(String)" because "tclass" is null
+java.lang.ClassCastException: null
+java.lang.RuntimeException: java.lang.NullPointerException
+java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "java.lang.Class.getDeclaredField(String)" because "tclass" is null
+java.lang.ClassCastException: null
+java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "java.lang.Class.getDeclaredField(String)" because "tclass" is null

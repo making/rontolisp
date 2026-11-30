@@ -1,0 +1,6 @@
+delay [first s-before 400 start-s 0, second s-firstStart 100 start-s 0]
+rate [first s-before 0 start-s 400, second s-firstStart -1 start-s 300]
+delay-date [first s-before 400 start-s 0, second s-firstStart 100 start-s 0]
+rate-date [first s-before 0 start-s 400, second s-firstStart -1 start-s 300]
+once [first s-before 0 start-s 400]
+once-date [first s-before 0 start-s 400]

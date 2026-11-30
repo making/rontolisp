@@ -1,0 +1,1 @@
+public class R11 { static class O { class N { int f() { return O.super.hashCode(); } String g() { return O.super.toString(); } } } public static void main(String[] a) { System.out.println(new O().new N().f() == 0); } }

@@ -77,7 +77,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `%string` / `%equals` / `%hash` (the declaring classes deepest first, then `%java-to-string` /
   `-equals` / `-hash-code`; a structure's identity is a number an `eq` table keeps from the first
   ask). `super.toString()` / `.equals(o)` / `.hashCode()` with no class above declaring it is the
-  run-time function on `this`; any other `Object` member through `super` is refused by name. **A
+  run-time function on `this`, `super.getClass()` (`Name.super.getClass()` too) `getClass()` of
+  the object (`askedForItsClass`), a class read like any other. **A
   class compared with a class, or asked its name, is its name**: compared (`==`, `!=`, `.equals`:
   `equal` binary names, `JavaLowering.sameClass`) or before `.getName()` / `.getSimpleName()`,
   `getClass()` and a class literal make no object, elsewhere the class object ("A class as a value"
@@ -103,6 +104,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   plain lowering), `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (both
   lowerings of one source), `refused:` case
   `a-class-under-number-declares-the-members-it-leaves-abstract`.
+- **The intrinsic classes are `final` but `Object` and `Number`** (`JavaIntrinsics.Builder`), as
+  the JDK declares them: extending one, by a class, a local or an anonymous class, is javac's
+  `cannot inherit from final Integer` (all eighteen asked), no unsupported construct. Pin:
+  `refused:` `a-local-class-extending-a-final-class-of-the-jdk`.
 - **The abstract method a class leaves out is named as javac names it** (seven shapes asked): the
   one declared LAST in the first type having one, superclass chain before interfaces; `super.m()`
   of an abstract method says `in <class>`.
@@ -112,7 +117,9 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   reaches `Double` through `Stream`, `DoubleStream`): every program with a collection would carry
   a `FLOATP` arm and `%java-double-compare` in `Comparable%is` and `Comparable.compareTo(Object)%v`
   (`examples/java/shop` 328,194 -> 328,869 B of wasm without the flag, 328,252 with it, the rest
-  being `compareTo`'s null test).
+  being `compareTo`'s null test). `StringBuilder` and `StringBuffer` are `Comparable` to their own
+  class (k21): a program holding builders and dispatching `compareTo` gains their arm (the shop
+  319,385 -> 319,753 B), any other is byte-identical.
 - **A simple name finds what a class HAS, not what a class above it declares** (JLS 8.2,
   `JavaLowering.inherits`): a `private` member, and from another package one neither `public` nor
   `protected`, is no member of the classes under it, so the name goes on outward (`use(name)` in a
@@ -2699,11 +2706,23 @@ JDK in the front end's semantics, the library and the host.
   javac's `an enclosing instance that contains O.I is required`. **`Name.this` is the
   instance of `Name` itself, lexically around** (`lexicallyAround`), not the nearest of a
   class under `Name`, which would make `Step.this.apply(a)` in an anonymous class of a
-  default method of `Step` call itself for ever (YAVI's `Arguments1Validator.this`).
+  default method of `Step` call itself for ever (YAVI's `Arguments1Validator.this`). **So is
+  the instance of `Name.super`** (JLS 15.11.2, 15.12.1; `JavaLowering.around`): a call, a field
+  (`Outer.super.x`, `Super` with a qualifier), `getClass()`, a method reference (`Q.super::m`,
+  the call through super on the function's parameters, a method javac makes and numbers as a
+  lambda: `SuperNumbering.java` of the k21 artefacts). The call took the nearest class under
+  `Name` until 2026-11-30: `A.super.m()` from a class under `A` nested in it ran on itself, a
+  JDK on the instance around (`SuperInstance.java`), and from a class under `A` not around
+  it compiled, where javac says `not an enclosing class: A`. The refusals in javac's order, for
+  `this` and `super` alike: a class not around first, then one a static context keeps out of
+  reach (`non-static variable super cannot be referenced from a static context`), then the
+  class itself ahead of `super(..)`; `I.super` in a static context is `not an enclosing
+  class: I` (45 shapes asked, `super/refused/javac.out` of the artefacts: all javac's but a
+  field of `Object` through `N.super`, `.todo/k21`).
 - **`transient`** on a field means nothing (nothing serializes); on a method, a class, a
   constructor or an interface's field it is javac's `modifier transient not allowed here`,
-  as `private`, `protected` and `volatile` on an interface's field are. `strictfp` (by
-  name) and `I.super::m` are refused.
+  as `private`, `protected` and `volatile` on an interface's field are. `strictfp` is
+  refused by name.
 - **A local read across a local or an anonymous class's boundary is a CAPTURE** (a slot
   `val$<name>$<depth>` set where an instance is made): by value, hence effectively final
   ("The flow" below). Rejected: the class's methods as closures (a method is a `defun`
@@ -3409,8 +3428,7 @@ and JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-prov
   call); `BufferedReader` and `StringTokenizer` 0.95 / 2.81 / 13.62 s. With the runtime's
   standard-input buffer (2026-11-30, `.kb/character-sequence-io.md`): wasm 8.15 -> 3.61 s (the
   component 3.77, the JVM class 2.25).
-- **Left**: `java.text` `.todo/k87`; the concurrent queues on
-  `PriorityQueue` `.todo/k21`. A `Scanner` of a file: "Files" below.
+- **Left**: `java.text` `.todo/k87`. A `Scanner` of a file: "Files" below.
 - Pins: java-spec `a-scanner-reads-tokens-numbers-and-lines-of-a-text` (every kind and radix,
   finds), the `standalone:` case `a-scanner-reads-the-standard-input` (a contest's input, the
   closed `System.in`), `joiners`, `tokens` and `bits` in
@@ -6674,8 +6692,36 @@ refuses `start()` in words.**
 as it does on a host.**
 
 - **What is there**: `doc/en/java/classes.md`; the atomics, the adders and the accumulators
-  are `Number`s ("The decisions"); still missing: `.todo/k21`. Each member's behaviour is a
-  JDK 25's answer to a probe run on four backends.
+  are `Number`s ("The decisions"); what a pool is not, `ThreadGroup` and the rest:
+  `.todo/k21`. Each member's behaviour is a JDK 25's answer to a probe run on four backends.
+- **`PriorityBlockingQueue` and `DelayQueue` are a `PriorityQueue` under the queue's monitor**
+  (k21, the `queues/` probes of its artefacts): a JDK's of each answered as its `PriorityQueue`
+  under the same seeded operations (400 seeds of 120 steps, no difference), so the text,
+  the array, which element a removal takes and the heap left are k60's. What is theirs: the
+  iterator walks a copy and its `remove` takes the element ITSELF out, the first place holding
+  it (`Snapshot`; a PriorityQueue's walk would give an element twice or miss one); a
+  `PriorityBlockingQueue` made of a `PriorityQueue` heaps its elements in their own order and
+  keeps no comparator (a JDK's answer), of a sorted set or another such queue keeps both; a
+  `DelayQueue` made of a collection adds each in turn. A `DelayQueue` asks `getDelay` of its
+  head alone: once in `poll` and `remove()` (`NoSuchElementException` where it is not due, as
+  JDK 25), once a step in `drainTo`, which stops at the first not due or at its count without
+  asking the next; `take` waits on the monitor for the head's delay (`TIMED_WAITING`) and an
+  `offer` notifies only when its element is the new head. Spliterators: `NONNULL | SIZED |
+  SUBSIZED`, and `SIZED | SUBSIZED` for a `DelayQueue`, a JDK's. Pins: `priorities` of
+  `locks-latches-queues-and-executors-hand-work-between-threads` (`Due` notes each
+  `getDelay`). `Timing.await` and `DelayQueue` round a wait by `Timing.millis`, which holds a
+  wait of `Long.MAX_VALUE` nanoseconds below where adding to it wraps: `poll(Long.MAX_VALUE, ..)`
+  of an empty queue was an `IllegalArgumentException` of a negative wait.
+- **A `Timer`'s schedule of a `Date`** (k21, `timer/` probes): a time past runs at once and a
+  fixed rate from it runs the times it missed at once; the period is refused before the time,
+  the time (`Illegal execution time.` below 0, also a delay whose end runs past a long) before
+  the timer and the task. A fixed delay's run is for the time it STARTS -- its due time and the
+  whole milliseconds it is late -- and the next a period after that; a fixed rate's and a
+  single run's for the time they were due (`TimerLate.java`: a run kept 400 ms late by a busy
+  thread; the library answered the due time for a fixed delay too until 2026-11-30). A time or
+  a period far ahead is held at `Long.MAX_VALUE / 4` ns ahead (`TimerTask.FAR`), since the table
+  compares two times by their difference. Pin: `dates` of
+  `a-scheduled-pool-and-a-timer-run-tasks-at-their-times`.
   `AtomicMarkableReference` and `AtomicStampedReference` (l86; probes): every
   member under the object's monitor, as `AtomicReference`'s; the reference compared by
   identity; a weak compare-and-set fails only where the strong one does (a JDK's may fail
@@ -6701,8 +6747,22 @@ as it does on a host.**
   `static` (`IllegalArgumentException`, no message); a wrong object or value is a
   `ClassCastException` with no message, a JDK's answer to a raw type. Refused by name when
   lowered, where a JDK throws when it runs: a name that is no constant, anything but class
-  literals, a field the caller cannot read. Class names are a JDK's
-  (`AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl`).
+  literals. Class names are a JDK's
+  (`AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl`). **A field the caller may not
+  reach** (k21, `updaters/` probes, two packages) is a JDK's `RuntimeException` holding an
+  `IllegalAccessException`, right after the field is found and before its type, `volatile`
+  and `static` are asked, by reflection's rule (`JavaLowering.reflectiveDenial`): a private
+  field from its top-level class alone (nestmates), any other from its package, or where its
+  class is public -- a protected or an interface's member class counts -- a public one, and a
+  protected one from a class UNDER its class: a class nested in that one, an anonymous one
+  too, is refused, though the language lets it read the field. The words: `class C cannot
+  access a member of class D with modifiers "<Modifier.toString>"`, or `with package access`.
+  A protected field of another package's class reached so is reached through instances of
+  the class that made the updater alone: its key is the accessor `%by%` that class, whose arm
+  answers `null` with a `NullPointerException` and another object with `Class C can not
+  access a protected member of class D using an instance of E` (a JDK's words, capital C).
+  `newUpdater` through a static import is the call by the class's name
+  (`JavaLowering.importedUpdater`); a program with neither is byte-identical (`Upd2.java`).
 - **`invokeAll` with a limit hands a task over while time is left** (asked of a JDK): nothing
   runs for a limit of zero or less, and what is open when the limit or an interrupt ends the
   wait is cancelled with its thread interrupted. `Thread.join(Duration)` of zero or less, or
@@ -7256,7 +7316,7 @@ initialization is not wrapped ("Exceptions").
   text may say `pool size = 1` after `awaitTermination` answered true: the case waits for it.
 - **`JavaLoweringTest`**: the table as emitted forms, names, constants, the refusals and compile
   errors with positions; `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the structures'
-  names, a field through a qualified `super` refused, and what a program reaches and no more:
+  names, and what a program reaches and no more:
   `Hooked`, `Utf16`, a class object, the stream classes, the fetch form's timeouts);
   `#aProgramOfSeveralFilesIsReadFromItsSourceTree` (an in-memory `JavaFiles`);
   `#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` (a reached body's refusal with its

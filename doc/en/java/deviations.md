@@ -463,10 +463,12 @@ Unicode adds or changes is normalized as JDK 25 does it. `normalize` of a text a
 the form answers that string itself, where a JDK sometimes answers an equal copy.
 
 **Two older classes are the newer ones.** A `StringBuffer` is a `StringBuilder` and
-`getClass().getName()` says so; a `Vector` is an `ArrayList` to `instanceof`. An index outside a
-`Vector` is refused with an `ArrayIndexOutOfBoundsException` in each member's words, as a JDK
-does; a negative index words what a JDK words by its array's capacity (`Index -1 out of bounds
-for length 10`) with the size, since the list keeps no capacity.
+`getClass().getName()` says so, so a `compareTo` through a raw `Comparable` of the one with the
+other answers, where a JDK throws `ClassCastException`; a `Vector` is an `ArrayList` to
+`instanceof`. An index outside a `Vector` is refused with an `ArrayIndexOutOfBoundsException` in
+each member's words, as a JDK does; a negative index words what a JDK words by its array's
+capacity (`Index -1 out of bounds for length 10`) with the size, since the list keeps no
+capacity.
 
 **The standard streams are streams of characters.** `System.in` reads the characters of
 the host's standard input as the bytes of their UTF-8, so input that is no text does not
@@ -893,10 +895,10 @@ of `main`.
 `AtomicIntegerFieldUpdater.newUpdater(Node.class, "next")` is read where it is written, so
 the classes are class literals, with or without casts around them
 (`(Class<Node>) Node.class`), and the name a constant: any other call is refused by name
-when the program is compiled. A field the class calling it cannot read is refused there
-too; a JDK throws when the call runs. What a JDK finds wrong with the field itself -- no
-such field, another type, not `volatile`, `static` -- is its exception where the call
-runs.
+when the program is compiled. What a JDK finds wrong with the field -- no such field, one
+the class calling it may not reach, another type, not `volatile`, `static` -- is its
+exception where the call runs. Two boxes of one value are one object to a swap of a box's
+field, as they are to `==` ([What differs](#what-differs)).
 
 **A thread's number is rontolisp's own.** `threadId()` and the number in `toString()` count
 the threads of the program from 1.
@@ -1270,8 +1272,8 @@ record tells it its class and its method, named as a compiler names them (`<init
 `<clinit>`, `lambda$main$0`). Two differences follow. A call through a method reference
 (`list.forEach(log::info)`) tells nothing, so `SimpleFormatter` writes the logger's name
 where a JDK writes the frame that called the reference. A lambda's number counts the
-lambdas, `super::` references and array constructors (`String[]::new`) before it; a
-compiler also counts the other method references it makes a method of (of a variable arity
+lambdas, `super::` references (`Outer.super::` too) and array constructors (`String[]::new`)
+before it; a compiler also counts the other method references it makes a method of (of a variable arity
 method, of an inner class's constructor, an array's `clone`), so a lambda after one of
 those has a number one lower. A call of SLF4J's logger, or of its fluent builder's `log`,
 tells it the same way, and SLF4J's own classes tell nothing: a record names the frame that
@@ -1316,11 +1318,8 @@ throws where it runs ([Using a third-party library](index.md#using-a-third-party
 
 - Reflection: of `java.lang.invoke`, what [The JDK classes](classes.md) does not list (`VarHandle`, the
   combinators of `MethodHandles`, the handles of a field such as `findGetter`, `Lookup.in`).
-- A `switch` over a `long`, a `float`, a `double` or a `boolean`; a method reference and a
-  field through a qualified `super` (`Interface.super::m`, `Outer.super.x`).
-- A class extending `String`, `StringBuilder` or a box.
-- Of `java.util.concurrent`, what [The JDK classes](classes.md) does not list: the queues
-  ordered by priority or by delay. A `Timer`'s `schedule` of a `Date`. Thread groups.
+- A `switch` over a `long`, a `float`, a `double` or a `boolean`.
+- Of `java.util.concurrent`, what [The JDK classes](classes.md) does not list. Thread groups.
 - Any JDK class or member [The JDK classes](classes.md) does not list: reflection, what
   [Files](#files) and [Calendars and time zones](#calendars-and-time-zones) name. Of `java.net`, everything but `URI`, `URL`, the
   addresses, [sockets](#sockets) and the [HTTP client](#the-http-client): `HttpURLConnection`,

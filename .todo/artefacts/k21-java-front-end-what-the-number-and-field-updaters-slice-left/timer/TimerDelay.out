@@ -1,0 +1,10 @@
+delay -1000 [date>0 made>0 late 0, date>0 made>0 sincePrevious 100 late 0, date>0 made>0 sincePrevious 100 late 0]
+delay 200 [date=0 made>0 late 0, date>0 made>0 sincePrevious 100 late 0, date>0 made>0 sincePrevious 100 late 0]
+rate 200 [date=0 made>0 late 0, date>0 made>0 sincePrevious 100 late 0, date>0 made>0 sincePrevious 100 late 0]
+java.lang.IllegalStateException: Timer already cancelled.
+java.lang.IllegalStateException: Timer already cancelled.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.IllegalStateException: Timer already cancelled.
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null

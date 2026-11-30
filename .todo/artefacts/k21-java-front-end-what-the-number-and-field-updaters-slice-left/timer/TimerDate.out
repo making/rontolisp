@@ -1,0 +1,28 @@
+past true
+soon true true
+rate [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] true
+delay first false false
+java.lang.IllegalArgumentException: Illegal execution time.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "time" is null
+java.lang.IllegalArgumentException: Non-positive period.
+java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "firstTime" is null
+java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "firstTime" is null
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null
+java.lang.IllegalArgumentException: Illegal execution time.
+java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "time" is null
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null
+java.lang.IllegalArgumentException: Negative delay.
+java.lang.NullPointerException: Cannot read field "lock" because "task" is null
+ok
+java.lang.IllegalStateException: Task already scheduled or cancelled
+java.lang.IllegalStateException: Task already scheduled or cancelled
+java.lang.IllegalArgumentException: Illegal execution time.
+java.lang.IllegalStateException: Timer already cancelled.
+java.lang.IllegalArgumentException: Illegal execution time.
+java.lang.NullPointerException: Cannot invoke "java.util.Date.getTime()" because "time" is null
+java.lang.IllegalArgumentException: Negative delay.

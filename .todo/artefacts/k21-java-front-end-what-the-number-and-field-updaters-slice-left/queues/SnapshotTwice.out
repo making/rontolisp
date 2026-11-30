@@ -1,0 +1,6 @@
+[0a, 1c, 3t, 3t, 3h, 3e, 5f, 4b, 5g, 5d, 3i, 5e] -> [0a, 1c, 3e, 3t, 3h, 5e, 5f, 4b, 5g, 5d, 3i] [0a, 1c, 3e, 3t, 3h, 5e, 5f, 4b, 5g, 5d, 3i] [0a, 1c, 3e, 3t, 3h, 5e, 5f, 4b, 5g, 5d, 3i] true
+[1c, 2g, 2e, 3a, 3d, 3e, 4f, 3t, 4h, 3t, 4i, 4b] -> [1c, 2g, 2e, 3a, 3d, 3e, 4f, 4b, 4h, 3t, 4i] [1c, 2g, 2e, 3a, 3d, 3e, 4f, 4b, 4h, 3t, 4i] [1c, 2g, 2e, 3a, 3d, 3e, 4f, 4b, 4h, 3t, 4i] true
+[0b, 0g, 0f, 1d, 1i, 3e, 2c, 4a, 3t, 3h, 3t, 3e] -> [0b, 0g, 0f, 1d, 1i, 3e, 2c, 4a, 3e, 3h, 3t] [0b, 0g, 0f, 1d, 1i, 3e, 2c, 4a, 3e, 3h, 3t] [0b, 0g, 0f, 1d, 1i, 3e, 2c, 4a, 3e, 3h, 3t] true
+[0c, 0f, 0e, 1d, 1i, 3t, 2a, 2b, 3g, 4h, 3t, 3e] -> [0c, 0f, 0e, 1d, 1i, 3e, 2a, 2b, 3g, 4h, 3t] [0c, 0f, 0e, 1d, 1i, 3e, 2a, 2b, 3g, 4h, 3t] [0c, 0f, 0e, 1d, 1i, 3e, 2a, 2b, 3g, 4h, 3t] true
+[0i, 1g, 3t, 3c, 2a, 3t, 3e, 4b, 3f, 4h, 4d, 3e] -> [0i, 1g, 3e, 3c, 2a, 3t, 3e, 4b, 3f, 4h, 4d] [0i, 1g, 3e, 3c, 2a, 3t, 3e, 4b, 3f, 4h, 4d] [0i, 1g, 3e, 3c, 2a, 3t, 3e, 4b, 3f, 4h, 4d] true
+[0e, 2i, 2c, 4g, 3t, 3e, 2d, 5f, 5a, 5h, 3t, 4b] -> [0e, 2i, 2c, 4g, 3t, 3e, 2d, 5f, 5a, 5h, 4b] [0e, 2i, 2c, 4g, 3t, 3e, 2d, 5f, 5a, 5h, 4b] [0e, 2i, 2c, 4g, 3t, 3e, 2d, 5f, 5a, 5h, 4b] true

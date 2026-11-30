@@ -2732,6 +2732,50 @@ cases:
           }
       }
 
+      class NestedTagged {
+          String tag;
+          int[] cells = {1, 2};
+          static int made;
+
+          NestedTagged(String tag) { this.tag = tag; made++; }
+
+          String name() { return "tagged " + tag; }
+
+          interface Named { default String named() { return "named"; } }
+      }
+
+      // Outer.super names the instance around, as the class above it sees it -- not this
+      // instance, though it is under that class too: a field read, written and compounded,
+      // a method and a method reference, getClass()
+      class NestedShell extends NestedTagged implements NestedTagged.Named {
+          String tag = "hidden";
+
+          NestedShell(String tag) { super(tag); }
+
+          String name() { return "shell " + tag; }
+
+          public String named() { return "shell named"; }
+
+          java.util.function.Supplier<String> mine() { return NestedShell.super::name; }
+
+          java.util.function.Supplier<String> fromNamed() { return Named.super::named; }
+
+          class Core extends NestedShell {
+              Core() { super("core"); }
+
+              String names() {
+                  NestedShell.super.tag += "!";
+                  NestedShell.super.cells[1]++;
+                  NestedShell.super.made *= 10;
+                  return NestedShell.super.name() + " / " + NestedShell.super.tag + " / " + super.name() + " / " + super.tag + " / " + NestedShell.this.tag + " / " + NestedShell.super.cells[1] + " " + NestedShell.super.made + " / " + NestedShell.super.getClass().getName() + " " + super.getClass().getName() + " " + (super.getClass() == getClass());
+              }
+
+              java.util.function.IntSupplier length() { return NestedShell.super.tag::length; }
+
+              java.util.function.Supplier<String> around() { return NestedShell.super::name; }
+          }
+      }
+
       class Nested {
           public static void main(String[] args) {
               NestedOuter o = new NestedOuter(), other = new NestedOuter();
@@ -2751,6 +2795,9 @@ cases:
               try { new NestedFar(none); } catch (NullPointerException e) { System.out.println("outer.super(..) of null throws"); }
               String counter = n.toString(), inner = deep.toString(), runtime = Runtime.getRuntime().toString();
               System.out.println(counter.substring(0, counter.indexOf('@')) + " " + inner.substring(0, inner.indexOf('@')) + " " + runtime.substring(0, runtime.indexOf('@')) + " " + given.toString().startsWith("Nested$1@"));
+              NestedShell shell = new NestedShell("outer");
+              NestedShell.Core core = shell.new Core();
+              System.out.println(core.names() + " / " + core.length().getAsInt() + " " + core.around().get() + " " + shell.mine().get() + " " + shell.fromNamed().get() + " " + shell.named());
           }
       }
     expected: |
@@ -2759,6 +2806,7 @@ cases:
       1048 50 47 45132 50 Nested$1
       outer.super(..) of null throws
       NestedOuter$Counter NestedOuter$Inner$Deep java.lang.Runtime true
+      tagged outer! / outer! / shell hidden / hidden / hidden / 3 20 / NestedShell NestedShell$Core true / 6 tagged outer! tagged outer! named shell named
   # A class declared in a method is lowered where it stands: each local it reads is a
   # slot set where an instance is made, through a class declared inside another too;
   # an anonymous class's constructor hands its arguments to its superclass's.
@@ -13296,6 +13344,12 @@ cases:
               System.out.println(names + " " + order.compare("abc", "ABD") + " " + order.reversed().compare("b", "A") + " " + (order == String.CASE_INSENSITIVE_ORDER));
               StringBuilder t = new StringBuilder("hello world hello");
               System.out.println(t.lastIndexOf("hello") + " " + t.lastIndexOf("hello", 5) + " " + t.indexOf("hello", 1) + " " + t.indexOf("", 50) + " " + t.compareTo(new StringBuilder("hello")) + " " + new StringBuilder("a").compareTo(new StringBuilder("b")) + " " + t.appendCodePoint(65).appendCodePoint(0x1F600) + " " + new StringBuilder().repeat("ab", 3).repeat('x', 2).repeat(0x1F600, 1).repeat((CharSequence) null, 1));
+              // a StringBuilder and a StringBuffer are each Comparable to their own class
+              List<StringBuilder> built = new ArrayList<>(List.of(new StringBuilder("pear"), new StringBuilder("Fig"), new StringBuilder("apple"), new StringBuilder()));
+              Collections.sort(built);
+              Object held = built.get(1);
+              Comparable<StringBuffer> buffer = new StringBuffer("q");
+              System.out.println(built + " " + (held instanceof Comparable) + " " + new TreeSet<>(List.of(new StringBuffer("b"), new StringBuffer("a"))) + " " + Collections.max(built) + " " + buffer.compareTo(new StringBuffer("r")) + " " + new StringBuilder("ab").compareTo(new StringBuilder("abcd")));
               try {
                   t.appendCodePoint(0x110000);
               } catch (IllegalArgumentException ex) {
@@ -13376,6 +13430,7 @@ cases:
       Index 19 out of bounds for length 19
       [a, Alice, alice, bob, Bob, carol, Z] -1 -1 true
       12 0 12 17 12 -1 hello world helloA😀 abababxx😀null
+      [, Fig, apple, pear] true [a, b] pear -1 -2
       Not a valid Unicode code point: 0x110000
       count is negative: -1
       ulqrhXYello .lqr. bbXYuf
@@ -22233,8 +22288,11 @@ standalone:
     source: |
       import java.util.ArrayList;
       import java.util.Collections;
+      import java.util.Comparator;
       import java.util.Iterator;
       import java.util.List;
+      import java.util.PriorityQueue;
+      import java.util.TreeSet;
       import java.util.concurrent.ArrayBlockingQueue;
       import java.util.concurrent.BlockingDeque;
       import java.util.concurrent.BlockingQueue;
@@ -22243,6 +22301,8 @@ standalone:
       import java.util.concurrent.CancellationException;
       import java.util.concurrent.CountDownLatch;
       import java.util.concurrent.CyclicBarrier;
+      import java.util.concurrent.DelayQueue;
+      import java.util.concurrent.Delayed;
       import java.util.concurrent.Exchanger;
       import java.util.concurrent.ExecutionException;
       import java.util.concurrent.ExecutorService;
@@ -22253,6 +22313,7 @@ standalone:
       import java.util.concurrent.LinkedBlockingQueue;
       import java.util.concurrent.LinkedTransferQueue;
       import java.util.concurrent.Phaser;
+      import java.util.concurrent.PriorityBlockingQueue;
       import java.util.concurrent.RejectedExecutionException;
       import java.util.concurrent.ScheduledExecutorService;
       import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -22531,6 +22592,7 @@ standalone:
               stamps();
               phases();
               transfers();
+              priorities();
               hooksAndSizes();
           }
 
@@ -23169,6 +23231,150 @@ standalone:
               attempt(() -> queue.offer(null));
           }
 
+          /** An element whose delay a clock of the program's own tells, which notes each ask. */
+          static long clock;
+
+          static final List<String> askedDelays = new ArrayList<>();
+
+          static final class Due implements Delayed {
+              final long at;
+              final String name;
+
+              Due(long at, String name) {
+                  this.at = at;
+                  this.name = name;
+              }
+
+              public long getDelay(TimeUnit unit) {
+                  askedDelays.add(name);
+                  return unit.convert(at - clock, TimeUnit.NANOSECONDS);
+              }
+
+              public int compareTo(Delayed o) {
+                  return Long.compare(at, ((Due) o).at);
+              }
+
+              public String toString() {
+                  return name;
+              }
+          }
+
+          /** An element due so many milliseconds from when it is made, by the host's clock. */
+          static final class Timed implements Delayed {
+              final long at;
+              final String name;
+
+              Timed(long millis, String name) {
+                  this.at = System.nanoTime() + millis * 1_000_000L;
+                  this.name = name;
+              }
+
+              public long getDelay(TimeUnit unit) {
+                  return unit.convert(at - System.nanoTime(), TimeUnit.NANOSECONDS);
+              }
+
+              public int compareTo(Delayed o) {
+                  return Long.compare(at, ((Timed) o).at);
+              }
+
+              public String toString() {
+                  return name;
+              }
+          }
+
+          // a queue in the order of its elements or a comparator, a heap as a PriorityQueue
+          // is, whose iterator walks the elements there were and whose take waits for one;
+          // a queue whose head is taken once its delay is over, asked of the head alone
+          static void priorities() throws Exception {
+              PriorityBlockingQueue<Integer> heap = new PriorityBlockingQueue<>(List.of(5, 1, 4, 1, 3, 9, 2, 6));
+              Iterator<Integer> walk = heap.iterator();
+              heap.add(0);
+              heap.poll();
+              StringBuilder walked = new StringBuilder();
+              while (walk.hasNext()) {
+                  int e = walk.next();
+                  walked.append(e);
+                  if (e == 4 || e == 3) {
+                      walk.remove();
+                  }
+              }
+              List<Integer> drained = new ArrayList<>();
+              System.out.println(heap + " " + walked + " " + heap.drainTo(drained, 3) + " " + drained + " " + heap
+                      + " " + heap.remainingCapacity() + " " + heap.peek());
+              Comparator<Integer> reverse = Comparator.reverseOrder();
+              PriorityBlockingQueue<Integer> reversed = new PriorityBlockingQueue<>(2, reverse);
+              reversed.addAll(List.of(1, 5, 2, 8, 3));
+              PriorityQueue<Integer> ordered = new PriorityQueue<>(reverse);
+              ordered.addAll(List.of(1, 5, 2, 8, 3));
+              TreeSet<Integer> sorted = new TreeSet<>(reverse);
+              sorted.addAll(List.of(1, 5, 2));
+              System.out.println(reversed + " " + new PriorityBlockingQueue<>(reversed) + " "
+                      + (new PriorityBlockingQueue<>(reversed).comparator() == reverse) + " " + new PriorityBlockingQueue<>(ordered)
+                      + " " + new PriorityBlockingQueue<>(ordered).comparator() + " " + new PriorityBlockingQueue<>(sorted)
+                      + " " + reversed.removeIf(e -> e > 4) + " " + reversed);
+              attempt(() -> new PriorityBlockingQueue<Integer>(0));
+              attempt(() -> heap.offer(null));
+              attempt(() -> heap.drainTo(heap));
+              try {
+                  new PriorityBlockingQueue<Object>().add(new Object());
+              }
+              catch (ClassCastException e) {
+                  System.out.println("no Comparable");
+              }
+              PriorityBlockingQueue<String> handed = new PriorityBlockingQueue<>();
+              List<String> took = Collections.synchronizedList(new ArrayList<>());
+              Thread taker = new Thread(() -> {
+                  try {
+                      took.add(handed.take() + " " + handed.take());
+                  }
+                  catch (InterruptedException e) {
+                      took.add("interrupted");
+                  }
+              });
+              taker.start();
+              while (taker.getState() != Thread.State.WAITING) {
+                  Thread.sleep(1);
+              }
+              handed.put("b");
+              handed.offer("a", 1, TimeUnit.SECONDS);
+              taker.join();
+              System.out.println(took + " " + handed.poll(5, TimeUnit.MILLISECONDS) + " " + handed.isEmpty());
+              DelayQueue<Due> delays = new DelayQueue<>(List.of(new Due(9, "c"), new Due(5, "a"), new Due(2, "b")));
+              System.out.println(delays + " " + delays.peek() + " " + delays.poll() + " " + askedDelays + " " + delays.size());
+              askedDelays.clear();
+              attempt(() -> delays.remove());
+              clock = 6;
+              List<Due> due = new ArrayList<>();
+              System.out.println(delays.element() + " " + delays.drainTo(due) + " " + due + " " + askedDelays + " " + delays
+                      + " " + delays.remainingCapacity());
+              askedDelays.clear();
+              clock = 10;
+              System.out.println(delays.drainTo(due, 0) + " " + delays.poll() + " " + askedDelays + " " + delays.isEmpty());
+              attempt(() -> delays.offer(null));
+              // a take waits for the head's delay, or for an element due sooner put at the head
+              DelayQueue<Timed> timed = new DelayQueue<>();
+              long start = System.nanoTime();
+              timed.add(new Timed(30, "thirty"));
+              System.out.println(timed.poll() + " " + timed.take() + " " + ((System.nanoTime() - start) / 1_000_000 >= 30));
+              took.clear();
+              timed.add(new Timed(600_000, "later"));
+              Thread waiting = new Thread(() -> {
+                  try {
+                      took.add(timed.take() + " " + timed.size());
+                  }
+                  catch (InterruptedException e) {
+                      took.add("interrupted");
+                  }
+              });
+              waiting.start();
+              while (waiting.getState() != Thread.State.TIMED_WAITING) {
+                  Thread.sleep(1);
+              }
+              timed.put(new Timed(0, "now"));
+              waiting.join();
+              System.out.println(took + " " + timed.poll(5, TimeUnit.MILLISECONDS));
+          }
+
           static final List<String> events = Collections.synchronizedList(new ArrayList<>());
 
           /** A pool that is asked around each task and at its end. */
@@ -23513,6 +23719,20 @@ standalone:
       [in time: false, interrupted, 0 left] []
       [1, 2] 1 [1] true true true
       java.lang.NullPointerException
+      [1, 1, 2, 5, 6, 9] 11253946 3 [1, 1, 2] [5, 9, 6] 2147483647 5
+      [8, 5, 2, 1, 3] [8, 5, 2, 1, 3] true [1, 3, 2, 5, 8] null [5, 2, 1] true [3, 1, 2]
+      java.lang.IllegalArgumentException
+      java.lang.NullPointerException
+      java.lang.IllegalArgumentException
+      no Comparable
+      [a b] null true
+      [b, c, a] b null [b] 3
+      java.util.NoSuchElementException
+      b 2 [b, a] [b, b, a, c] [c] 2147483647
+      0 c [c] true
+      java.lang.NullPointerException
+      null thirty true
+      [now 1] null
       true false true 4
       [before true false, one, after null, before true true, two, after null, before true false, three, after java.lang.IllegalStateException: thrown, before true true, after null, terminated true false true 0]
       [terminated true false true 0] true
@@ -23593,6 +23813,8 @@ standalone:
       import java.util.concurrent.atomic.LongAdder;
       import java.util.stream.Gatherers;
       import java.util.stream.Stream;
+
+      import static java.util.concurrent.atomic.AtomicIntegerFieldUpdater.newUpdater;
 
       public class Sharing {
           public static void main(String[] args) throws Exception {
@@ -24571,6 +24793,29 @@ standalone:
           static class Tail extends Link {
           }
 
+          // a protected field of another package's class: its updater is made by a class
+          // under that class, and reaches the field through that class's instances alone
+          static class Below extends sharing.Guarded {
+              static final AtomicIntegerFieldUpdater<sharing.Guarded> COUNT = newUpdater(sharing.Guarded.class, "count");
+
+              static void counted() {
+                  Below mine = new Below();
+                  System.out.println(COUNT.incrementAndGet(mine) + " " + COUNT.addAndGet(mine, 2) + " " + mine.count);
+                  refusing("an instance of the class above", () -> COUNT.get(new sharing.Guarded()));
+                  try {
+                      COUNT.get(null);
+                  }
+                  catch (NullPointerException e) {
+                      System.out.println("null: " + e.getClass().getName());
+                  }
+                  refusing("from a class nested in the class under it", () -> new Object() {
+                      Object made() {
+                          return AtomicIntegerFieldUpdater.newUpdater(sharing.Guarded.class, "count");
+                      }
+                  }.made());
+              }
+          }
+
           static final AtomicIntegerFieldUpdater<Link> HITS = AtomicIntegerFieldUpdater.newUpdater(Link.class, "hits");
           static final AtomicLongFieldUpdater<Link> TOTAL = AtomicLongFieldUpdater.newUpdater(Link.class, "total");
           static final AtomicReferenceFieldUpdater<Link, Link> NEXT = AtomicReferenceFieldUpdater.newUpdater(Link.class, Link.class, "next");
@@ -24630,7 +24875,7 @@ standalone:
               System.out.println(label.get(link) + " " + label.compareAndSet(link, new String("none"), "x") + " "
                       + label.compareAndSet(link, "none", "named") + " " + label.getAndSet(link, "again") + " " + link.label + " "
                       + HITS.incrementAndGet(tail) + " " + tail.hits + " " + Link.HIDDEN.addAndGet(link, 3) + " " + link.hidden()
-                      + " " + HITS.equals(AtomicIntegerFieldUpdater.newUpdater(Link.class, "hits")) + " " + named(HITS) + " "
+                      + " " + HITS.equals(newUpdater(Link.class, "hits")) + " " + named(HITS) + " "
                       + named(TOTAL) + " " + named(NEXT));
               AtomicIntegerFieldUpdater raw = HITS;
               AtomicReferenceFieldUpdater rawNext = NEXT;
@@ -24648,6 +24893,11 @@ standalone:
               refusing("a static field", () -> AtomicIntegerFieldUpdater.newUpdater(Link.class, "shared"));
               refusing("a class above the field's", () -> AtomicReferenceFieldUpdater.newUpdater(Link.class, Object.class, "next"));
               refusing("another class, not volatile", () -> AtomicReferenceFieldUpdater.newUpdater(Link.class, Link.class, "plain"));
+              // what the class calling newUpdater may not reach: reflection's rule, thrown where it runs
+              refusing("another class's private field", () -> AtomicIntegerFieldUpdater.newUpdater(SharingFar.class, "kept"));
+              refusing("a protected field of another package", () -> AtomicIntegerFieldUpdater.newUpdater(sharing.Guarded.class, "count"));
+              refusing("a field of another package's", () -> AtomicIntegerFieldUpdater.newUpdater(sharing.Guarded.class, "packaged"));
+              Below.counted();
               // four threads, the fields of one object
               Link counted = new Link();
               Thread[] counters = new Thread[4];
@@ -24671,6 +24921,18 @@ standalone:
               System.out.println(counted.hits + " " + counted.total + " " + counted.hidden());
           }
       }
+
+      class SharingFar {
+          private volatile int kept;
+      }
+    files:
+      sharing/Guarded.java: |
+        package sharing;
+
+        public class Guarded {
+            protected volatile int count;
+            volatile int packaged;
+        }
     stdout: |
       22 200 4000 0 22 true true
       {all=4000, k0=200, k1=200, k2=200, k3=200, k4=200, k5=200, k11=200, k6=200, k10=200, k7=200, k13=200, k8=200, k12=200, k9=200, k15=200, k14=200, k17=200, k16=200, k19=200, k18=200, only=0}
@@ -24812,6 +25074,13 @@ standalone:
       a static field: java.lang.IllegalArgumentException / null
       a class above the field's: java.lang.ClassCastException / null
       another class, not volatile: java.lang.ClassCastException / null
+      another class's private field: java.lang.RuntimeException: java.lang.IllegalAccessException: class Sharing cannot access a member of class SharingFar with modifiers "private volatile" / java.lang.IllegalAccessException: class Sharing cannot access a member of class SharingFar with modifiers "private volatile"
+      a protected field of another package: java.lang.RuntimeException: java.lang.IllegalAccessException: class Sharing cannot access a member of class sharing.Guarded with modifiers "protected volatile" / java.lang.IllegalAccessException: class Sharing cannot access a member of class sharing.Guarded with modifiers "protected volatile"
+      a field of another package's: java.lang.RuntimeException: java.lang.IllegalAccessException: class Sharing cannot access a member of class sharing.Guarded with package access / java.lang.IllegalAccessException: class Sharing cannot access a member of class sharing.Guarded with package access
+      1 3 3
+      an instance of the class above: java.lang.RuntimeException: java.lang.IllegalAccessException: Class Sharing$Below can not access a protected member of class sharing.Guarded using an instance of sharing.Guarded / java.lang.IllegalAccessException: Class Sharing$Below can not access a protected member of class sharing.Guarded using an instance of sharing.Guarded
+      null: java.lang.NullPointerException
+      from a class nested in the class under it: java.lang.RuntimeException: java.lang.IllegalAccessException: class Sharing$Below$1 cannot access a member of class sharing.Guarded with modifiers "protected volatile" / java.lang.IllegalAccessException: class Sharing$Below$1 cannot access a member of class sharing.Guarded with modifiers "protected volatile"
       4000 12000 8000
       [1, 4, 9, 16, 25] [] [1, 4] [null, 2] [[2, 3], [4]]
       java.lang.IllegalArgumentException: 'maxConcurrency' must be greater than 0
@@ -24836,6 +25105,7 @@ standalone:
     source: |
       import java.util.ArrayList;
       import java.util.Collections;
+      import java.util.Date;
       import java.util.List;
       import java.util.Timer;
       import java.util.TimerTask;
@@ -25029,6 +25299,7 @@ standalone:
               }, 1));
 
               asked();
+              dates();
 
               // a timer that is no daemon keeps the program until it is cancelled
               Timer second = new Timer();
@@ -25045,6 +25316,78 @@ standalone:
           }
 
           static final List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+          // a time on the clock: one past runs at once, for its own time; a fixed rate from
+          // one past runs the times it missed at once; a fixed delay's run is for the time it
+          // starts, the next a period after it; the period is refused first, then the time
+          static void dates() throws Exception {
+              Timer timer = new Timer("dated", true);
+              CountDownLatch past = new CountDownLatch(1);
+              long[] seen = new long[3];
+              Date gone = new Date(System.currentTimeMillis() - 10_000);
+              timer.schedule(new TimerTask() {
+                  public void run() {
+                      seen[0] = scheduledExecutionTime();
+                      past.countDown();
+                  }
+              }, gone);
+              past.await();
+              Date second = new Date(System.currentTimeMillis() - 1000);
+              CountDownLatch caught = new CountDownLatch(11);
+              List<Long> times = Collections.synchronizedList(new ArrayList<>());
+              TimerTask rate = new TimerTask() {
+                  public void run() {
+                      times.add(scheduledExecutionTime() - second.getTime());
+                      caught.countDown();
+                  }
+              };
+              timer.scheduleAtFixedRate(rate, second, 100);
+              caught.await();
+              rate.cancel();
+              System.out.println((seen[0] == gone.getTime()) + " " + times.subList(0, 11));
+              // the first run of the fixed delay starts late: the timer's thread is kept busy
+              CountDownLatch busy = new CountDownLatch(1);
+              CountDownLatch started = new CountDownLatch(1);
+              timer.schedule(new TimerTask() {
+                  public void run() {
+                      started.countDown();
+                      try {
+                          busy.await();
+                      }
+                      catch (InterruptedException e) {
+                      }
+                  }
+              }, 0);
+              started.await();
+              CountDownLatch twice = new CountDownLatch(2);
+              long before = System.currentTimeMillis();
+              TimerTask delay = new TimerTask() {
+                  public void run() {
+                      seen[3 - (int) twice.getCount()] = scheduledExecutionTime();
+                      twice.countDown();
+                      if (twice.getCount() == 0) {
+                          cancel();
+                      }
+                  }
+              };
+              timer.schedule(delay, new Date(before - 1000), 100);
+              Thread.sleep(300);
+              busy.countDown();
+              twice.await();
+              System.out.println((seen[1] - before >= 300) + " " + (seen[2] - seen[1] >= 100));
+              TimerTask unused = new TimerTask() {
+                  public void run() {
+                  }
+              };
+              attempt(() -> timer.schedule(unused, new Date(-1)));
+              attempt(() -> timer.schedule(unused, new Date(-1), 0));
+              attempt(() -> timer.scheduleAtFixedRate(unused, new Date(5), -1));
+              attempt(() -> timer.schedule(unused, (Date) null, 0));
+              attempt(() -> timer.schedule(unused, Long.MAX_VALUE));
+              timer.cancel();
+              attempt(() -> timer.schedule(unused, new Date(-5)));
+              attempt(() -> timer.schedule(unused, new Date(5)));
+          }
 
           /** A scheduled pool that is asked around each run of a task and at its end. */
           static class Asked extends ScheduledThreadPoolExecutor {
@@ -25150,6 +25493,15 @@ standalone:
       3 1 3
       1 true [terminated true false 0]
       by hand
+      true [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
+      true true
+      java.lang.IllegalArgumentException: Illegal execution time.
+      java.lang.IllegalArgumentException: Non-positive period.
+      java.lang.IllegalArgumentException: Non-positive period.
+      java.lang.IllegalArgumentException: Non-positive period.
+      java.lang.IllegalArgumentException: Illegal execution time.
+      java.lang.IllegalArgumentException: Illegal execution time.
+      java.lang.IllegalStateException: Timer already cancelled.
       Timer-0 1
       Timer-0 2
   # The thread the program started on dies and the threads it started still end: the
@@ -39097,6 +39449,16 @@ refused:
     - name: a-field-through-super-in-a-static-method
       body: 'class Above { int count; } class Under extends Above { static int get() { return super.count; } }'
       error: "non-static variable super cannot be referenced from a static context"
+    # Outer.super names the instance of a class the code stands in or one around it; a
+    # class above that is not around is no such class
+    - name: a-field-through-the-super-of-a-class-not-around
+      body: 'class Above { int count; } class Under extends Above { int get() { return Above.super.count; } }'
+      error: "not an enclosing class: Above"
+    # The JDK's classes whose values are Lisp values are final, as a JDK's are, but
+    # Object and Number
+    - name: a-local-class-extending-a-final-class-of-the-jdk
+      body: 'class Mine extends Integer { Mine() { super(1); } }'
+      error: "cannot inherit from final Integer"
     # Annotations are dropped, but a name no annotation type of the library has is
     # unknown, and @Override and @FunctionalInterface are checked
     - name: an-annotation-of-no-type-the-program-sees

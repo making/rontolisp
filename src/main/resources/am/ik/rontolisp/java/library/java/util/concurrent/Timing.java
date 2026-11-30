@@ -23,7 +23,12 @@ final class Timing {
         if (left <= 0) {
             return false;
         }
-        lock.wait((left + 999999L) / 1000000L);
+        lock.wait(millis(left));
         return true;
+    }
+
+    /** The milliseconds a wait of so many nanoseconds above 0 takes, rounded up. */
+    static long millis(long nanos) {
+        return nanos > Long.MAX_VALUE - 999999L ? Long.MAX_VALUE / 1000000L : (nanos + 999999L) / 1000000L;
     }
 }

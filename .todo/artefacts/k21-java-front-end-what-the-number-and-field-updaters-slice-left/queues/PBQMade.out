@@ -1,0 +1,15 @@
+[null] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[1, null] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[null, 1] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[1, 2, null] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[3, 2, 1, null] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[1, 2, 3, 4, null] pbq java.lang.NullPointerException pq java.lang.NullPointerException
+[o] pbq 1 pq 1
+[o, 1] pbq java.lang.ClassCastException pq java.lang.ClassCastException
+[1, o] pbq java.lang.ClassCastException pq java.lang.ClassCastException
+[1, 2, o] pbq java.lang.ClassCastException pq java.lang.ClassCastException
+java.lang.NullPointerException [3, 5]
+java.lang.IllegalArgumentException [3, 5]
+java.lang.ClassCastException [3, 5, 4]
+java.lang.NullPointerException [3, 5]
+java.lang.IllegalArgumentException [3, 5]

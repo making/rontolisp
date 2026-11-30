@@ -1,0 +1,25 @@
+-1 -1 -1
+1 1 1
+-2 -2 -2
+2 2 2
+-1 -1 -1
+1 1 1
+0 0 0
+0 0 0
+-32 -32 -32
+132 132 132
+-10178 -10178 -10178
+-1024 -1024 -1024
+-166 -166 -166
+true true true
+1 -1
+[, Fig, apple, apples, fig, pear]
+[a, b, c] 3
+pear 
+[y, z]
+java.lang.ClassCastException: class java.lang.StringBuffer cannot be cast to class java.lang.StringBuilder (java.lang.StringBuffer and java.lang.StringBuilder are in module java.base of loader 'bootstrap')
+java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.StringBuilder (java.lang.String and java.lang.StringBuilder are in module java.base of loader 'bootstrap')
+java.lang.NullPointerException: Cannot read field "value" because "another" is null
+java.lang.NullPointerException: Cannot read field "value" because "another" is null
+-1
+0

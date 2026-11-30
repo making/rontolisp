@@ -1,0 +1,25 @@
+sub prot true
+sub protS true
+sub protStatic java.lang.IllegalArgumentException: null
+sub protPlain java.lang.IllegalArgumentException: Must be volatile type
+sub pack java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal$Sub cannot access a member of class p.Holder with package access
+sub pub true
+sub priv java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal$Sub cannot access a member of class p.Holder with modifiers "private volatile"
+sub own java.lang.RuntimeException: java.lang.NoSuchFieldException: prot
+sub guarded pub true
+sub guarded prot java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal$Sub cannot access a member of class p.Holder$Guarded with modifiers "protected volatile"
+nested java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal$Sub$Nested cannot access a member of class p.Holder with modifiers "protected volatile"
+anonymous java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal$Sub$1 cannot access a member of class p.Holder with modifiers "protected volatile"
+incr own true true
+incr plain java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+get other java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Sub2
+null true
+string java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of java.lang.String
+ref plain java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Holder java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Holder
+ref own false x java.lang.ClassCastException: null
+long java.lang.RuntimeException: java.lang.IllegalAccessException: Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Holder 7
+other prot java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal cannot access a member of class p.Holder with modifiers "protected volatile"
+other pack java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal cannot access a member of class p.Holder with package access
+other pub true
+other nested prot java.lang.RuntimeException: java.lang.IllegalAccessException: class q.Literal cannot access a member of class p.Holder$Nested with modifiers "protected volatile"
+other nested pub true

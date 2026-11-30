@@ -3,8 +3,9 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 //
 // One thread running tasks at their times, out of the table a scheduled pool also uses
-// (rontolisp.internal.Timetable). A task that throws ends the thread, and the timer
-// with it.
+// (rontolisp.internal.Timetable), which counts them as System.nanoTime() does: a time on
+// the clock is the delay to it from the clock's reading. A task that throws ends the
+// thread, and the timer with it.
 package java.util;
 
 import rontolisp.internal.Timetable;
@@ -72,7 +73,7 @@ public class Timer {
         if (delay < 0) {
             throw new IllegalArgumentException("Negative delay.");
         }
-        add(task, delay, 0);
+        after(task, delay, 0);
     }
 
     public void schedule(TimerTask task, long delay, long period) {
@@ -82,7 +83,7 @@ public class Timer {
         if (period <= 0) {
             throw new IllegalArgumentException("Non-positive period.");
         }
-        add(task, delay, -period);
+        after(task, delay, -period);
     }
 
     public void scheduleAtFixedRate(TimerTask task, long delay, long period) {
@@ -92,10 +93,45 @@ public class Timer {
         if (period <= 0) {
             throw new IllegalArgumentException("Non-positive period.");
         }
-        add(task, delay, period);
+        after(task, delay, period);
     }
 
-    private void add(TimerTask task, long delay, long period) {
+    // A time on the clock: one past is run at once, and a fixed rate from it runs the
+    // times it missed at once too. The period is refused first, then the time, then
+    // what the timer and the task say (a JDK's order).
+
+    public void schedule(TimerTask task, Date time) {
+        at(task, time.getTime(), 0);
+    }
+
+    public void schedule(TimerTask task, Date firstTime, long period) {
+        if (period <= 0) {
+            throw new IllegalArgumentException("Non-positive period.");
+        }
+        at(task, firstTime.getTime(), -period);
+    }
+
+    public void scheduleAtFixedRate(TimerTask task, Date firstTime, long period) {
+        if (period <= 0) {
+            throw new IllegalArgumentException("Non-positive period.");
+        }
+        at(task, firstTime.getTime(), period);
+    }
+
+    /** A delay from now: the time on the clock it ends at, which may run past a long. */
+    private void after(TimerTask task, long delay, long period) {
+        long now = System.currentTimeMillis();
+        at(task, now + delay, period, now);
+    }
+
+    private void at(TimerTask task, long time, long period) {
+        at(task, time, period, System.currentTimeMillis());
+    }
+
+    private void at(TimerTask task, long time, long period, long now) {
+        if (time < 0) {
+            throw new IllegalArgumentException("Illegal execution time.");
+        }
         synchronized (this) {
             if (this.cancelled || this.table.isDead()) {
                 throw new IllegalStateException("Timer already cancelled.");
@@ -106,9 +142,9 @@ public class Timer {
                 throw new IllegalStateException("Task already scheduled or cancelled");
             }
             task.state = TimerTask.SCHEDULED;
-            task.time = System.nanoTime() + delay * 1000000L;
-            task.clock = System.currentTimeMillis() + delay;
-            task.period = period * 1000000L;
+            task.time = System.nanoTime() + TimerTask.nanos(time - now);
+            task.clock = time;
+            task.period = TimerTask.nanos(period);
         }
         if (!this.table.add(new Firing(this.table, task), task.time)) {
             throw new IllegalStateException("Timer already cancelled.");

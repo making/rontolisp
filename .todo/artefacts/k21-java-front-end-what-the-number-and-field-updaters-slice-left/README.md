@@ -1,0 +1,22 @@
+# Probes of k21 (JDK 25.0.5.1, javac 25, 2026-11-30)
+
+Programs written here. Every behaviour the item added comes from one of these or from the
+JLS section named in the code; nobody read a JDK's source. Run a single file with
+`java X.java`; `updaters/packages` with `javac -d out p/*.java q/*.java && java -cp out q.Main`
+(`q.Deep`, `q.Literal`). The `.out` files are a JDK's answers; the same programs compiled by
+rontolisp print them on the interpreter, the JVM, wasm and the component but for the lines
+named below.
+
+| Probe | What it settles |
+|---|---|
+| `final/` | `class A extends X`, an anonymous and a local class, for the eighteen intrinsic classes: javac's `cannot inherit from final X` for all but `Object` and `Number` (`javac.out`) |
+| `BuilderOrder` | `StringBuilder` and `StringBuffer` are each `Comparable` to their own class: `compareTo`'s numbers (those of `String.compareTo`), `instanceof`, a sort, a sorted set, `Comparator.naturalOrder()`. Not matched: a raw `compareTo` of a `StringBuffer` with a `StringBuilder` (a JDK's `ClassCastException`; here one class), a cast's and a `NullPointerException`'s words |
+| `super/SuperField`, `SuperClass`, `SuperReference`, `SuperInstance`, `SuperInterfaceClass` | `Outer.super.x` read, assigned, compounded, incremented, static, from a lambda, an anonymous and a local class; `super.getClass()`, `Outer.super.getClass()`, `I.super.getClass()` are the object's class; `I.super::m` and `Outer.super::m` (overloads, type arguments); `A.super.m()` from a class under `A` nested in it is the instance around (JLS 15.11.2, 15.12.1), which the front end got wrong before |
+| `super/SuperNumbering` | a method reference through a qualified super is numbered as a lambda (`lambda$f$2` after two), as a logger's record names it; `javap -p` shows the methods javac makes |
+| `super/refused/` | 45 programs: javac's refusal of each against the front end's (`javac.out`). All alike but `R12` (`N.super.x` of a class under `Object`: javac `cannot find symbol`, here `Object.x is not supported`) |
+| `updaters/Access` | a field updater of another top-level class's private field is `RuntimeException: IllegalAccessException: class Near cannot access a member of class Far with modifiers "private volatile"`, asked right after the field is found, before its type, `volatile` and `static`; a nested class's private field from the class around and from a sibling is reached (nestmates) |
+| `updaters/packages` (`Main`, `Deep`, `Literal`, `.out` of each) | across packages: `with package access` for a field of no access modifier, `with modifiers "protected volatile"` from a class not under the field's, a protected field reached from a class under its class only -- a class nested in that one or an anonymous one is refused -- and then through instances of that class alone (`Class q.Literal$Sub can not access a protected member of class p.Holder using an instance of p.Holder`; `null` a `NullPointerException`; the instance asked before the value's class); a protected member class counts as public, one of no modifier not |
+| `updaters/Names` | `newUpdater` behind a static import; of a name and a class that are no constants: a JDK runs them, the front end still refuses them by name |
+| `timer/TimerDate`, `TimerDelay`, `TimerFirst`, `TimerLate`, `TimerFar` | a `Timer`'s schedules of a `Date`: a time past runs at once, a fixed rate from it catches up, the period refused before the time and the time before the timer and the task, `Illegal execution time.` for a time below 0 and for a delay whose end runs past a long; `scheduledExecutionTime()` of a run that starts late: a fixed delay's is the time it starts, a fixed rate's and a single run's the time it was due. `TimerDelay` and `TimerFirst` bucket times to 50 ms and move with the load from run to run, a JDK's too |
+| `queues/PBQSeeded`, `PBQSeededNoWalk`, `DQSeeded` | a `PriorityBlockingQueue` and a `DelayQueue` against a `PriorityQueue` under the same seeded operations: identical (400 seeds, 48,000 steps) but for an iterator that removes, which walks a copy |
+| `queues/PBQMembers`, `PBQMade`, `DQMembers`, `SnapshotTwice` | the constructors' orders and comparators (one of a `PriorityQueue` heaps in the elements' order), the refusals and their order, the capacity, the spliterators, `take` and `poll` with a limit across threads, the interrupt; a `DelayQueue`'s `getDelay` calls, `remove()` and `element()` of a head not due, `drainTo`'s stops; an iterator's `remove` takes the element itself, the first place holding it |

@@ -103,9 +103,13 @@ final class JavaSyntax {
 
 	/**
 	 * {@code super} ahead of a field's name: {@code this} as an instance of the class
-	 * above the one it stands in.
+	 * above the one it stands in; {@code Outer.super}, the instance of the class around
+	 * it named so, as an instance of the class above that one (JLS 15.11.2).
+	 *
+	 * @param pos the {@code super}
+	 * @param qualifier the class named before it, or {@code null}
 	 */
-	record Super(int pos) implements Expression {
+	record Super(int pos, @Nullable Expression qualifier) implements Expression {
 	}
 
 	/**
@@ -147,7 +151,8 @@ final class JavaSyntax {
 	 * @param type what stands before it when that is a type no expression spells: an
 	 * array type, a parameterized type
 	 * @param name the method's name, {@code new} for a constructor
-	 * @param onSuper whether it is {@code super::name}
+	 * @param onSuper whether it is {@code super::name}, or {@code Name.super::name} with
+	 * the name as its target
 	 * @param typeArguments the method's type arguments as written, {@code ::<T>name}
 	 */
 	record MethodReference(int pos, @Nullable Expression target, @Nullable TypeName type, String name, boolean onSuper,

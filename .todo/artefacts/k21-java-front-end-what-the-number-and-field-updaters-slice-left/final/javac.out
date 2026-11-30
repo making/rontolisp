@@ -1,0 +1,77 @@
+== Anon.java
+Anon.java:3: error: cannot inherit from final StringBuilder
+        Object o = new StringBuilder() { };
+                       ^
+== ExtBoolean.java
+ExtBoolean.java:1: error: cannot inherit from final Boolean
+class A extends Boolean {
+                ^
+== ExtByte.java
+ExtByte.java:1: error: cannot inherit from final Byte
+class A extends Byte {
+                ^
+== ExtCharacter.java
+ExtCharacter.java:1: error: cannot inherit from final Character
+class A extends Character {
+                ^
+== ExtDouble.java
+ExtDouble.java:1: error: cannot inherit from final Double
+class A extends Double {
+                ^
+== ExtFloat.java
+ExtFloat.java:1: error: cannot inherit from final Float
+class A extends Float {
+                ^
+== ExtInteger.java
+ExtInteger.java:1: error: cannot inherit from final Integer
+class A extends Integer {
+                ^
+== ExtIO.java
+ExtIO.java:1: error: cannot inherit from final IO
+class A extends IO {
+                ^
+== ExtLong.java
+ExtLong.java:1: error: cannot inherit from final Long
+class A extends Long {
+                ^
+== ExtMath.java
+ExtMath.java:1: error: cannot inherit from final Math
+class A extends Math {
+                ^
+== ExtNumber.java
+ExtNumber.java:1: error: A is not abstract and does not override abstract method doubleValue() in Number
+class A extends Number {
+^
+== ExtObject.java
+== ExtShort.java
+ExtShort.java:1: error: cannot inherit from final Short
+class A extends Short {
+                ^
+== ExtStandardCharsets.java
+ExtStandardCharsets.java:1: error: cannot inherit from final StandardCharsets
+class A extends java.nio.charset.StandardCharsets {
+                                ^
+== ExtStrictMath.java
+ExtStrictMath.java:1: error: cannot inherit from final StrictMath
+class A extends StrictMath {
+                ^
+== ExtStringBuffer.java
+ExtStringBuffer.java:1: error: cannot inherit from final StringBuffer
+class A extends StringBuffer {
+                ^
+== ExtStringBuilder.java
+ExtStringBuilder.java:1: error: cannot inherit from final StringBuilder
+class A extends StringBuilder {
+                ^
+== ExtString.java
+ExtString.java:1: error: cannot inherit from final String
+class A extends String {
+                ^
+== ExtSystem.java
+ExtSystem.java:1: error: cannot inherit from final System
+class A extends System {
+                ^
+== Local.java
+Local.java:3: error: cannot inherit from final Integer
+        class L extends Integer { L() { super(1); } }
+                        ^

@@ -2371,7 +2371,7 @@ final class JavaParser {
 				int at = current().offset();
 				String name = identifier();
 				if (!at("(")) {
-					return new Select(at, new JavaSyntax.Super(pos), name);
+					return new Select(at, new JavaSyntax.Super(pos, null), name);
 				}
 				return new Call(at, null, name, arguments(), true, typeArguments);
 			}
@@ -2516,17 +2516,22 @@ final class JavaParser {
 						continue;
 					}
 					if (at("::")) {
-						throw unsupported("a method reference through a qualified super");
+						// I.super::m, Outer.super::m: a method a compiler makes calls the
+						// one above
+						int reference = this.tokens.get(this.p++).offset();
+						lambdaMethod(reference);
+						List<TypeName> referenceArguments = typeArguments();
+						expression = new JavaSyntax.MethodReference(reference, expression, null, identifier(), true,
+								referenceArguments);
+						continue;
 					}
-					// I.super.m(..), Outer.super.m(..)
+					// I.super.m(..), Outer.super.m(..), Outer.super.x
 					expect(".");
 					List<TypeName> superArguments = typeArguments();
 					int named = current().offset();
 					String name = identifier();
-					if (!at("(")) {
-						throw unsupported("a field read through a qualified super", named);
-					}
-					expression = new Call(named, expression, name, arguments(), true, superArguments);
+					expression = at("(") ? new Call(named, expression, name, arguments(), true, superArguments)
+							: new Select(named, new JavaSyntax.Super(at, expression), name);
 					continue;
 				}
 				if (at("class")) {

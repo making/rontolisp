@@ -716,7 +716,8 @@ final class JavaIntrinsics {
 		public List<String> implemented(String name) {
 			return switch (name) {
 				case STRING -> List.of(SERIALIZABLE, COMPARABLE, CHARS);
-				case "java.lang.StringBuilder", STRING_BUFFER -> List.of(SERIALIZABLE, CHARS, APPENDABLE);
+				// each Comparable to its own class
+				case "java.lang.StringBuilder", STRING_BUFFER -> List.of(APPENDABLE, SERIALIZABLE, COMPARABLE, CHARS);
 				case NUMBER -> List.of(SERIALIZABLE);
 				// the numeric boxes are Serializable through Number
 				case "java.lang.Boolean", "java.lang.Character" -> List.of(SERIALIZABLE, COMPARABLE);
@@ -1242,6 +1243,8 @@ final class JavaIntrinsics {
 
 		Builder(String name, boolean isAbstract, JavaClasses classes) {
 			this.made = new JavaClass(name, false, isAbstract, true, null, null);
+			// every such class of the JDK but Object and Number is final
+			this.made.isFinal = !isAbstract && !name.equals(OBJECT);
 			this.guarded = name.equals(STRING_BUFFER);
 			classes.register(this.made);
 		}
@@ -2759,8 +2762,7 @@ final class JavaIntrinsics {
 					(lowering, call) -> lowering.updated("swap", operands(call)));
 			natives.put(updater + ".newUpdater(Class," + (value.equals("Object") ? "Class," : "") + "String)",
 					(lowering, call) -> {
-						throw lowering.unsupported(call.pos(),
-								"newUpdater but called by its class's name with class literals and a constant name");
+						throw lowering.unsupported(call.pos(), "newUpdater but of class literals and a constant name");
 					});
 		}
 		// java.util.regex over the engine every front end shares: compile and matches are
