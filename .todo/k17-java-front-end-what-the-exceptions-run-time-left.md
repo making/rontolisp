@@ -6,18 +6,22 @@ Difficulty: High
 anything.** No JDK jar, source, Javadoc text or test is copied or translated; a message is
 matched by running a program under a JDK.
 
-Carried from k06 unchanged (k06 did the flow's order; `Object.clone()` came with k16).
-The state: `.kb/java-frontend.md`, "Exceptions".
+The state: `.kb/java-frontend.md`, "Exceptions" and "Static initialization". An error the run
+time raises out of a lazy static initialization now ends it as the language does where the
+program holds such errors anyway (a catch clause takes one, or it has threads), and marks the
+class unusable everywhere (`.todo/artefacts/k17-java-front-end-what-the-exceptions-run-time-left/`).
 
-- **An error the run time raises out of a static initialization is not wrapped** and its
-  class stays usable (stated in `deviations.md`). Measured in j99 (`.kb/java-frontend.md`,
-  "Exceptions", the static initialization entry; the j99 artefacts' `init/`): marking the
-  class with a `finally` is free (18,744 -> 18,828 B of wasm), a later use THROWING
-  `NoClassDefFoundError` costs a program that throws nothing 31 KB. What is left to try:
-  the later use raising the run time's text (`%java-raise`, an object only where a
-  `catch` makes one), which gives `NoClassDefFoundError: Could not initialize class C`
-  with no cause after a first error that is still the host's own. Three shapes of the
-  initialization would carry the mark (plain, under threads, one that can throw).
+- **A program that catches no error of the run time and starts no thread** lets such an error
+  pass out of the initialization as itself: the report names it, where a JDK's is
+  `java.lang.ExceptionInInitializerError` and `Caused by: <it>` (`deviations.md`; the artefacts'
+  `FirstUncaught.java`), and a later use's `NoClassDefFoundError` text has no cause line.
+  Holding the error there costs 31 KB of wasm. Lead, not made: the `finally` that marks the
+  class also sets a flag the report reads (`%java-uncaught-line`'s variant, in such programs
+  only). In such a program nothing but a `finally` stands between the error and the report, but
+  one ending abruptly swallows it, and one throwing an object a catch takes replaces it: the
+  flag would then wrap the next report. Clearing it where a catch clause is entered and at the
+  start of a `finally` that can end abruptly bounds that; measure both and the cost. Also: an
+  eager initialization raises such an error before `main` (`deviations.md`).
 - **A program that throws one exception is 46,765 B of wasm** (`Fib` 2,868 B). 25 KB of
   it is the pipeline's, for any program that can build a condition with a `:report`: the
   print-object seam (`%pos-walk` and its helpers, 8.8 KB), the printer (7.7 KB) and the
