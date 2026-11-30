@@ -16824,24 +16824,40 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void componentAsyncSuspensionResumesOnSettle() throws Exception {
-		// A REAL suspension: the await of a pending future spills the frame, returns,
-		// and the later settle wakes the waiter, restores the locals and cascades the
-		// completion into the suspended function's own future. The internal
-		// %future-new/%future-settle test primitives stand in for the import layer as
-		// the pending-future source.
-		assertThat(compileAndRunComponent("""
+		// REAL suspensions: the await of a pending future stores the frame's locals,
+		// returns, and the later settle wakes the waiter, restores the locals and
+		// cascades the completion into the suspended function's own future. Needed after
+		// the later ones: a parameter never written, one a closure captures (boxed on
+		// the first segment), locals bound once -- stored behind their write rather than
+		// at the sites -- and one assigned again. The internal %future-new/
+		// %future-settle test primitives stand in for the import layer as the
+		// pending-future source; Preview 1 runs the same machines for such a program.
+		String program = """
 				(defvar *f* (rontolisp::%future-new))
-				(rontolisp:async-defun task ()
+				(defvar *g* (rontolisp::%future-new))
+				(defvar *h* (rontolisp::%future-new))
+				(rontolisp:async-defun task (p q)
 				  (print 1)
-				  (let ((v (rontolisp:await *f*)))
+				  (let ((v (rontolisp:await *f*))
+				        (bump (lambda () (setq q (+ q 1)))))
 				    (print v)
 				    (print 3)
-				    99))
-				(defvar *tf* (task))
+				    (let ((once (* p 10))
+				          (twice 0))
+				      (setq twice (+ once v))
+				      (rontolisp:await *g*)
+				      (funcall bump)
+				      (rontolisp:await *h*)
+				      (list p q v once twice))))
+				(defvar *tf* (task 4 7))
 				(print 2)
 				(rontolisp::%future-settle *f* 7)
+				(rontolisp::%future-settle *g* 0)
+				(rontolisp::%future-settle *h* 0)
 				(print (rontolisp:await *tf*))
-				""")).isEqualTo("1\n2\n7\n3\n99");
+				""";
+		assertThat(compileAndRunComponent(program)).isEqualTo("1\n2\n7\n3\n(4 8 7 40 47)");
+		assertThat(compileAndRun(program)).isEqualTo("1\n2\n7\n3\n(4 8 7 40 47)");
 	}
 
 	@Test

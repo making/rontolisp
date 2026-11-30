@@ -39,11 +39,15 @@ import org.jspecify.annotations.Nullable;
  * is the frame, parameter 1 is unused (an await landing re-polls its spilled future),
  * local 2 is the {@code $rt} resume-target state (i32), and the original parameters and
  * temporaries follow from slot 3, each with its own index in the frame's spill array. The
- * prologue restores every local a suspend site spills and jumps -- structurally, through
+ * prologue restores every local a suspend site needs and jumps -- structurally, through
  * per-structure range guards emitted by the form compilers -- to the target state, so
  * every {@code try_table} on the path is re-entered from the top and the EH context is
  * re-established (the v1 requirement).</li>
  * </ul>
+ *
+ * A local a suspend site needs is in its spill slot there: stored at each site that needs
+ * it, or after each of its writes when it has fewer writes than such sites
+ * ({@link am.ik.wasm.WasmMirroredLocals}, which decides once the body is complete).
  *
  * A suspension is a plain wasm {@code return} of the frame: legal at every await because
  * awaits only compile at spine positions (empty operand stack -- the
@@ -70,7 +74,13 @@ final class WasmAsyncEmit {
 	 * What restoring one local costs a resume's prologue, in bytes: its size counts
 	 * toward the budget of a top-level resume with what the body costs.
 	 */
-	private static final int RESTORE_BYTES = 20;
+	private static final int RESTORE_BYTES = 13;
+
+	/**
+	 * What storing one local in the spill array costs, in bytes, at most: what a suspend
+	 * site's stores count toward that budget before the placement makes them.
+	 */
+	private static final int STORE_BYTES = 13;
 
 	/**
 	 * The compiled resume half of an async function.
@@ -140,6 +150,13 @@ final class WasmAsyncEmit {
 		else {
 			ctx.closureEnvSlot = -1;
 		}
+		// Declared before the body, so before every region: a landing pad keeps them as
+		// it keeps any local declared ahead of it. The prologue loads the one, an await
+		// writes the other before it reads it.
+		asyncResume.spillArraySlot = ctx.allocTemp();
+		asyncResume.deadSlots.set(asyncResume.spillArraySlot);
+		asyncResume.futureSlot = ctx.allocTemp();
+		asyncResume.deadSlots.set(asyncResume.futureSlot);
 		Set<String> capturedVars = WasmLandingPad.regionAssignedVars(bodyExprs, new HashSet<>(paramNames),
 				ctx.regionMemo);
 		capturedVars.addAll(FreeVarAnalyzer.findCapturedVars(bodyExprs, new HashSet<>(paramNames),
@@ -168,28 +185,55 @@ final class WasmAsyncEmit {
 		WasmUncaughtLocations.close(ctx);
 		bodyWriter.write(Instruction.END);
 
+		// Where each local a site needs is stored: at its sites, or after each of its
+		// writes when it has fewer of those -- a captured parameter's boxing on the first
+		// segment is one -- so a local bound once costs no site that needs it.
+		int arr = asyncResume.spillArraySlot;
+		boolean[] boxedParam = new boolean[paramNames.size()];
+		int[] boxings = new int[SPILL_BASE + paramNames.size()];
+		for (int i = 0; i < paramNames.size(); i++) {
+			boxedParam[i] = capturedVars.contains(paramNames.get(i));
+			boxings[SPILL_BASE + i] = boxedParam[i] ? 1 : 0;
+		}
+		byte[] body = bodyBuf.toByteArray();
+		java.util.BitSet writeThrough = new java.util.BitSet();
+		if (!asyncResume.sites.isEmpty()) {
+			am.ik.wasm.WasmMirroredLocals.Placement placement = am.ik.wasm.WasmMirroredLocals.place(body,
+					asyncResume.sites, carries(ctx), boxings, slot -> spillStore(arr, slot));
+			moveOffsets(ctx, placement);
+			body = placement.code();
+			writeThrough = placement.writeThrough();
+		}
+
 		// Prologue, built now that the suspend sites are known: $rt = frame.state,
-		// restore the parameters and every local a site spilled, re-load the closure
-		// environment, and box the captured parameters on the very first segment only.
+		// restore the parameters and -- on a resumed segment, the first finding null in
+		// both -- every local a site needs, re-load the closure environment, and box the
+		// captured parameters on the very first segment only.
 		ByteArrayOutputStream prologueBuf = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter p = new WasmWriter(prologueBuf);
 		WasmLispCompiler.Ctx prologueCtx = freshCtx(proto, p, prologueBuf);
 		frameField(p, ctx, 0);
 		p.write(Instruction.SET_LOCAL);
 		p.writeUnsignedLeb128(RT_SLOT);
-		for (int slot = SPILL_BASE; slot < ctx.nextLocal; slot++) {
-			if (slot >= SPILL_BASE + paramNames.size() && !asyncResume.spilledSlots.get(slot)) {
-				continue;
-			}
+		// Without a site the spill array is read only for the parameters, from the frame.
+		int restoreFrom = asyncResume.sites.isEmpty() ? -1 : arr;
+		if (restoreFrom >= 0) {
 			frameField(p, ctx, 1);
-			p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			p.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-			p.write(Instruction.I32_CONST);
-			p.writeSignedLeb128(slot);
-			p.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-			p.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 			p.write(Instruction.SET_LOCAL);
-			p.writeUnsignedLeb128(slot);
+			p.writeUnsignedLeb128(arr);
+		}
+		for (int slot = SPILL_BASE; slot < SPILL_BASE + paramNames.size(); slot++) {
+			restore(p, ctx, restoreFrom, slot);
+		}
+		int firstLocal = asyncResume.spilledSlots.nextSetBit(SPILL_BASE + paramNames.size());
+		if (firstLocal >= 0) {
+			p.write(Instruction.GET_LOCAL);
+			p.writeUnsignedLeb128(RT_SLOT);
+			p.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			for (int slot = firstLocal; slot >= 0; slot = asyncResume.spilledSlots.nextSetBit(slot + 1)) {
+				restore(p, ctx, restoreFrom, slot);
+			}
+			p.write(Instruction.END);
 		}
 		if (envSlot >= 0) {
 			frameField(p, ctx, 3);
@@ -197,11 +241,8 @@ final class WasmAsyncEmit {
 			p.writeUnsignedLeb128(envSlot);
 		}
 		boolean anyBoxed = false;
-		for (String param : paramNames) {
-			if (capturedVars.contains(param)) {
-				anyBoxed = true;
-				break;
-			}
+		for (boolean boxed : boxedParam) {
+			anyBoxed |= boxed;
 		}
 		if (anyBoxed) {
 			p.write(Instruction.GET_LOCAL);
@@ -209,8 +250,11 @@ final class WasmAsyncEmit {
 			p.write(Instruction.I32_EQZ);
 			p.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 			for (int i = 0; i < paramNames.size(); i++) {
-				if (capturedVars.contains(paramNames.get(i))) {
+				if (boxedParam[i]) {
 					WasmEmitHelper.emitBoxLocal(prologueCtx, SPILL_BASE + i);
+					if (writeThrough.get(SPILL_BASE + i)) {
+						p.write(spillStore(arr, SPILL_BASE + i));
+					}
 				}
 			}
 			p.write(Instruction.END);
@@ -221,10 +265,71 @@ final class WasmAsyncEmit {
 		// resolved and its landing-pad pushes narrowed to the locals live after each pad
 		// (WasmLandingPad.narrowCarries).
 		byte[] bytes = WasmLispCompiler.assembleEntry(ctx, List.of(Type.I32), ctx.nextLocal - SPILL_BASE,
-				prologueBuf.toByteArray(), bodyBuf.toByteArray());
+				prologueBuf.toByteArray(), body);
 		proto.lambdaDecls.set(lambdaIdx, new WasmLispCompiler.LambdaInfo(funcId, "_async_resume_" + funcId,
 				List.of("%resume-value"), false, List.of(), List.of(), funcIndex, bytes));
 		return new Resume(funcId, funcIndex, ctx.nextLocal, asyncResume.statementsTaken);
+	}
+
+	// local[slot] = spill[slot], the spill array read from its local (arr >= 0) or from
+	// the frame.
+	private static void restore(WasmWriter p, WasmLispCompiler.Ctx ctx, int arr, int slot) {
+		if (arr >= 0) {
+			p.write(Instruction.GET_LOCAL);
+			p.writeUnsignedLeb128(arr);
+		}
+		else {
+			frameField(p, ctx, 1);
+		}
+		p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		p.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		p.write(Instruction.I32_CONST);
+		p.writeSignedLeb128(slot);
+		p.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		p.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		p.write(Instruction.SET_LOCAL);
+		p.writeUnsignedLeb128(slot);
+	}
+
+	// spill[slot] = local[slot], which leaves the stack as it found it.
+	private static byte[] spillStore(int arr, int slot) {
+		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream(16);
+		WasmWriter w = new WasmWriter(out);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(arr);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(slot);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		return out.toByteArray();
+	}
+
+	// The body's landing-pad carries, as the placement reads them.
+	private static List<am.ik.wasm.WasmCarriedLocals.Carry> carries(WasmLispCompiler.Ctx ctx) {
+		List<am.ik.wasm.WasmCarriedLocals.Carry> carries = new ArrayList<>(ctx.carries.size());
+		for (int[] carry : ctx.carries) {
+			carries.add(new am.ik.wasm.WasmCarriedLocals.Carry(carry[0], carry[1], carry[2], carry[3]));
+		}
+		return carries;
+	}
+
+	// Moves what the context holds of body offsets -- its i64 placeholders and its
+	// carries -- to where the placement's stores put them: a carry's push and write-back
+	// keep their places against the instructions around them.
+	private static void moveOffsets(WasmLispCompiler.Ctx ctx, am.ik.wasm.WasmMirroredLocals.Placement placement) {
+		for (int[] ref : ctx.i64LocalRefs) {
+			ref[0] = placement.start().applyAsInt(ref[0]);
+		}
+		for (int[] carry : ctx.carries) {
+			carry[0] = placement.start().applyAsInt(carry[0]);
+			carry[1] = placement.end().applyAsInt(carry[1]);
+			carry[2] = placement.start().applyAsInt(carry[2]);
+			carry[3] = placement.end().applyAsInt(carry[3]);
+		}
 	}
 
 	/**
@@ -567,10 +672,10 @@ final class WasmAsyncEmit {
 		ctx.writer.writeHeapType(Type.EQ.code());
 	}
 
-	// What the resume costs so far against the chunk budget: its body, and its prologue's
-	// restores.
+	// What the resume costs so far against the chunk budget: its body, its sites' stores
+	// as if each were made at its site, and its prologue's restores.
 	private static boolean overBudget(WasmLispCompiler.Ctx ctx, WasmLispCompiler.AsyncResume ar) {
-		return ctx.bodyStream.size()
+		return ctx.bodyStream.size() + ar.siteStoreBytes
 				+ RESTORE_BYTES * ar.spilledSlots.cardinality() >= WasmToplevelEmit.CHUNK_TARGET_BYTES;
 	}
 
@@ -778,7 +883,7 @@ final class WasmAsyncEmit {
 		WasmLispCompiler.AsyncResume ar = java.util.Objects.requireNonNull(ctx.asyncResume);
 		WasmWriter w = ctx.writer;
 		int k = ar.nextState++;
-		int futSlot = ctx.allocTemp();
+		int futSlot = ar.futureSlot;
 		// Candidate: the resume landing re-loads the spilled future; the normal path
 		// evaluates the awaited expression (a resume targeting a state INSIDE that
 		// expression routes through the normal arm and dispatches there).
@@ -816,43 +921,29 @@ final class WasmAsyncEmit {
 		w.writeHeapType(ctx.futureTypeIndex);
 		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		ctx.wasmCtrlDepth++;
-		// Suspend: record the state, spill the locals still read after this site,
-		// register this frame as a waiter, repair the handler-depth counter, and return
-		// the frame sentinel.
+		// Suspend: record the state, claim the locals still read after this site -- the
+		// future first, which the landing reads -- for the stores the placement makes
+		// here or after their writes, register this frame as a waiter, repair the
+		// handler-depth counter, and return the frame sentinel.
 		frameCast(ctx);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(k);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
 		w.writeUnsignedLeb128(ctx.frameTypeIndex);
 		w.writeUnsignedLeb128(0);
-		if (ar.spillArraySlot < 0) {
-			ar.spillArraySlot = ctx.allocTemp();
-			ar.deadSlots.set(ar.spillArraySlot);
-		}
-		int arrSlot = ar.spillArraySlot;
 		int spillBound = ctx.nextLocal;
-		frameCast(ctx);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(ctx.frameTypeIndex);
-		w.writeUnsignedLeb128(1);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(arrSlot);
+		List<Integer> live = new ArrayList<>();
+		live.add(futSlot);
 		for (int slot = ar.deadSlots.nextClearBit(SPILL_BASE); slot < spillBound; slot = ar.deadSlots
 			.nextClearBit(slot + 1)) {
-			ar.spilledSlots.set(slot);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(arrSlot);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-			w.write(Instruction.I32_CONST);
-			w.writeSignedLeb128(slot);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(slot);
-			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
-			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+			live.add(slot);
 		}
+		int[] locals = live.stream().mapToInt(Integer::intValue).toArray();
+		for (int slot : locals) {
+			ar.spilledSlots.set(slot);
+		}
+		ar.sites.add(new am.ik.wasm.WasmMirroredLocals.Site(ctx.bodyStream.size(), locals));
+		ar.siteStoreBytes += STORE_BYTES * locals.length;
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(futSlot);
 		// The waiter closure over the resume function: a third place a funcId becomes a
@@ -880,8 +971,6 @@ final class WasmAsyncEmit {
 		w.write(Instruction.END);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(futSlot);
-		// Landed: only this site's own code reads it, and it writes it first.
-		ar.deadSlots.set(futSlot);
 	}
 
 	/**

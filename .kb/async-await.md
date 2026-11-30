@@ -154,9 +154,9 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
 
 ## `--component` (asyncMode)
 - Async bodies compile as ENTRY+RESUME state machines over first-class `TYPE_FUTURE`s
-  (`WasmAsyncEmit`); asyncMode FORCES EH mode. A suspend site spills only what can still be read after
-  it, and a long top level continues in resumes of its own (`.kb/wasm-function-body-size.md`,
-  "Keeping the top level bounded").
+  (`WasmAsyncEmit`); asyncMode FORCES EH mode. A suspend site needs only what can still be read
+  after it ("What a suspend site costs"), and a long top level continues in resumes of its own
+  (`.kb/wasm-function-body-size.md`, "Keeping the top level bounded").
 - **Trap**: an async-defun's rewritten plain defun is EXCLUDED from the fusion-inlinable set even
   when a one-form body qualifies textually (`.kb/wasm-int-fusion.md`).
 - **Trap**: an `async-lambda` binds its parameters as a `lambda` does in
@@ -201,6 +201,51 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   unlinks it (handle numbers are reused). wasmtime 49 produces `Dropped(n)` intra-component (an
   undelivered `Completed(n)` merges with the writer's drop). Pinned by
   `WasmLispCompilerIntegrationTest.componentStreamRead*`.
+
+## What a suspend site costs
+**Invariant: a local a suspend site needs is in its spill slot there, stored either at each site
+that needs it or behind each of its writes -- the place with fewer stores, decided once the body is
+complete (`am.ik.wasm.WasmMirroredLocals`) -- so a local bound once costs no site.** A site claims
+the locals still read after it (`AsyncResume.sites`); the stores go in before the landing pads are
+narrowed, so the narrowing sees them.
+- **Stays at its sites**: a local with at least as many writes as sites (a tie is the same bytes,
+  and a site's store runs only when the body suspends), one written inside a loop (a write's store
+  would run every iteration), one written inside a block a landing pad carries it across. A carry's
+  write-back is no write: it puts back what its push read, which the slot holds as long as the block
+  writes the local nowhere. A captured parameter's boxing on the first segment is a write (the
+  prologue stores the box behind it).
+- **Trap**: the store behind the set of a carried block's result goes behind the write-back, which
+  must follow that set directly (`WasmCarriedLocals` refuses the carry otherwise).
+- The spill array is read into a local in the prologue, and the future every await polls is one
+  local: both declared before the body, so a pad keeps them like any local declared ahead of it
+  (`.kb/wasm-landing-pad-refresh.md`). Only a resumed segment restores the locals other than the
+  parameters: the first finds null in both.
+- **Measured** (2026-11-30, wasmtime 51.0.0; one `async-defun` of N `(await (wait-for 1))` after L
+  locals bound once, read at its end; component resume bytes, before -> after): N=1/11/21, L=0: 213
+  / 1,561 / 2,941 -> 203 / 1,107 / 2,057; L=20: 1,385 / 5,165 / 8,945 -> 1,221 / 2,171 / 3,121. A
+  site 138 B and 12 B a local it needs -> 95 B and nothing a local bound once. `Handing`
+  (java-spec): Preview 1 973,914 -> 870,855 B, component 986,905 -> 883,779; its 149 resume bodies
+  354,288 -> 251,385 B, its `main` (65 sites) 61,924 -> 24,497; stores at sites 8,834 -> 2,299, 643
+  behind writes; `wasmtime compile` 3.30 -> 1.30 s (component 3.86 -> 1.27). The examples with a
+  resume body (45 modules): resume bytes -9 to -15%, modules -0.05 to -0.7% (the shiori 3,986,947 ->
+  3,963,838 B); the ci-spec corpus's component 15,370,168 -> 15,363,904, the same output. A module
+  with no resume body is byte-identical (180 of the examples, the corpus's Preview 1 build). Time
+  (best of 7, Preview 1 / component): a million calls of a resumable Java method that does not
+  suspend 669 / 553 -> 576 / 505 ms, 200,000 `wait`/`notify` hand-overs 595 / 582 -> 541 / 530 ms; a
+  million Lisp async calls 184 / 155 -> 143 / 143 ms.
+- **Not made, measured**: a local living in the spill array, read and written there, would save only
+  its restore (12 B) for 5 B and a bounds-checked load a read -- some 4 KB more of `Handing`. Of the
+  95 B of a site: the routing guard 21, the landing's dispatch 15, the poll 11, the suspension 40
+  (the state 11, the future's store 12, the waiter's registration 13, the return 3), the awaited
+  call 8; a run-time helper taking the state, the registration and the return would save 14 B a site
+  (`Handing`'s 469: 6.6 KB, 0.75%), a one-state guard as `$rt == k` 6 B (4.3 KB, 0.5%). A
+  `synchronized` region's body ending in an await counted as a tail (`JavaResumable.forwards`) would
+  let 2 of `Handing`'s 104 resumable functions answer their call's future, none of the shiori's 115:
+  the guarded wait (`while (!ready) wait();`) never ends in its wait.
+- Pinned by `WasmMirroredLocalsTest`,
+  `WasmLispCompilerTest#aLocalBoundOnceCostsTheSuspendSitesThatNeedItNothing`,
+  `WasmLispCompilerIntegrationTest#componentAsyncSuspensionResumesOnSettle` (both wasm legs) and the
+  java-spec thread cases.
 
 ## `wait-for` and the combinators
 Interpreter and JVM: `completeOnTimeout(nil, ms, MILLISECONDS)` (JDK shared delayer, no new thread

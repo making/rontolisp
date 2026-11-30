@@ -12448,17 +12448,33 @@ public final class WasmLispCompiler implements LispCompiler {
 		final java.util.BitSet deadSlots = new java.util.BitSet();
 
 		/**
-		 * The locals some suspend site spilled, the only ones (with the parameters the
-		 * entry stored) the prologue has to restore: any other holds the default, null,
-		 * in the spill array and in a fresh frame alike.
+		 * The locals some suspend site needs again, the only ones (with the parameters
+		 * the entry stored) the prologue has to restore: any other holds the default,
+		 * null, in the spill array and in a fresh frame alike.
 		 */
 		final java.util.BitSet spilledSlots = new java.util.BitSet();
 
 		/**
-		 * The local a suspend site reads the spill array into, or -1 before the first
-		 * site. Written at each site before its spills, so it is itself never spilled.
+		 * The suspend sites, each with the locals still read after it: where their stores
+		 * go is decided once the body is complete
+		 * ({@code am.ik.wasm.WasmMirroredLocals}).
+		 */
+		final List<am.ik.wasm.WasmMirroredLocals.Site> sites = new ArrayList<>();
+
+		/** What the sites' stores would take if each were made at its site. */
+		int siteStoreBytes;
+
+		/**
+		 * The local the prologue reads the spill array into, declared before any region
+		 * so a landing pad keeps it like any other; never itself spilled.
 		 */
 		int spillArraySlot = -1;
+
+		/**
+		 * The local every await of the body polls its future in, and a resumed one reads
+		 * it back from: one future is in flight at a time.
+		 */
+		int futureSlot = -1;
 
 		AsyncResume(int resumeFuncId) {
 			this.resumeFuncId = resumeFuncId;

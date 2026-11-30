@@ -7017,10 +7017,10 @@ The interpreter and the JVM keep host threads. Preview 1 runs `WasmAsyncEmit`'s 
   backend's fusions kept between suspend sites could give no more than the bound, so the
   simplest shape: 1.43-1.65 s, 1.8 KB a loop (`Monitors`: lambdas +14.3 KB, resume bodies
   -2.7 KB). The rest of the counter's 1.5 s is the monitor.
-- **What a suspend site costs: 250 B and 12 B for each local alive across it**: `Handing`'s
-  `main`, 82 awaits and some 74 locals, is 93,005 B, about 73 KB of it spills. No lowering of
-  the front end's can help (a Java method's locals are what they are); the backend's way, such a
-  local living in the frame, is `.todo/k19`.
+- **What a suspend site costs**: no lowering of the front end's can help (a Java method's locals
+  are what they are); the backend stores a local bound once behind its write rather than at every
+  site ([async-await.md](async-await.md), "What a suspend site costs": `Handing`'s `main`, 65
+  sites, 61,924 -> 24,497 B on 2026-11-30).
 - **Loops that keep their turn: decided, kept as stated in `deviations.md`.** Widening the rule
   ("A loop's turn") is paid in functions lowered twice (a turn in every enhanced `for`:
   `Handing` 153 resumable against 113), not in the loop (2 us in 1,024 rounds), and no rule

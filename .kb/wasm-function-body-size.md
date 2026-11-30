@@ -71,21 +71,22 @@ change how a variable is stored.
 
 What stays inline in the resume is the await-bearing statements, bounded twice:
 
-- **A suspend site spills only what can still be read after it** (`AsyncResume.deadSlots`, every
+- **A suspend site needs only what can still be read after it** (`AsyncResume.deadSlots`, every
   async body, not only the top level). `compileGuardedStatement` retires the locals a finished
-  statement allocated, and `emitAwait` its own future once landed. `Ctx.allocTemp` never recycles,
+  statement allocated. `Ctx.allocTemp` never recycles,
   so those are read by that code alone, and a back edge reaching it rebinds them first. Stale
   values left in the spill array are harmless: every local is a nullable eqref, and the array is a
-  GC root. Two exceptions stay spilled: a
+  GC root. Two exceptions stay needed: a
   `--report-locations` position local, which the first form needing it allocates
   (`Frame.ownerSlot`), and a name still in `ctx.locals`. The prologue restores only the parameters
-  and what some site spilled (`spilledSlots`); one spill-array local serves every site; the closure
+  and what some site needs (`spilledSlots`); where a needed local is stored, at its sites or behind
+  its writes: [async-await.md](async-await.md), "What a suspend site costs"; the closure
   environment comes back from the frame, not the spill. A liveness pass over the bytes
   (`WasmCarriedLocals`' kind) cannot find this: it does not know `$rt`, so every guarded binder
   reads as a conditional write and every local as live at the prologue.
 - **Past `CHUNK_TARGET_BYTES` the top level continues in resumes of its own**
-  (`WasmAsyncEmit.compileTopLevelPieces`): body plus prologue measured before each await-bearing
-  statement. The first resume then only awaits the pieces in order, ~200 bytes each, so the stack
+  (`WasmAsyncEmit.compileTopLevelPieces`): body, its sites' stores as if made at the sites, and
+  prologue measured before each await-bearing statement. The first resume then only awaits the pieces in order, ~200 bytes each, so the stack
   stays two resumes deep (a chain of pieces would be one frame per piece against wasmtime's 512
   KiB). A cut waits for `readsChunkLocal`. Awaiting a piece adds no hop to a `--report-locations`
   report: a condition past the cut reports as it does on the uncut shape. **Gap:** one statement is

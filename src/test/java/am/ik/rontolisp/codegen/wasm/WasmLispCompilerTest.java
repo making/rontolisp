@@ -432,6 +432,31 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void aLocalBoundOnceCostsTheSuspendSitesThatNeedItNothing() {
+		// Ten more awaits cost the same bytes whether twenty locals bound once (and the
+		// parameter) are needed after each or not: such a local is stored in the spill
+		// array behind its one write, not at every site. Stored at each site, the twenty
+		// cost 10 x 20 x 12 bytes more.
+		assertThat(awaitsAfterLocals(21, 20) - awaitsAfterLocals(11, 20))
+			.isEqualTo(awaitsAfterLocals(21, 0) - awaitsAfterLocals(11, 0));
+	}
+
+	// A module of one async function binding LOCALS locals and then awaiting AWAITS
+	// times,
+	// all of the locals read after the last: its size.
+	private int awaitsAfterLocals(int awaits, int locals) {
+		StringBuilder bindings = new StringBuilder();
+		StringBuilder reads = new StringBuilder();
+		for (int i = 0; i < locals; i++) {
+			bindings.append("(a%d (+ x %d)) ".formatted(i, i));
+			reads.append(" a").append(i);
+		}
+		return compile("(defvar *f* (rontolisp::%future-new))\n(rontolisp:async-defun f (x)\n  (let (" + bindings
+				+ ")\n" + "    (rontolisp:await *f*)\n".repeat(awaits) + "    (list x" + reads
+				+ ")))\n(print (rontolisp:await (f 1)))\n").length;
+	}
+
+	@Test
 	void awaitOfFetchCompilesInComponentMode() {
 		assertThat(compileComponent("(print (getf (rontolisp:await (rontolisp:fetch \"http://x/\")) :status))"))
 			.isNotEmpty();
