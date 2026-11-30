@@ -6559,9 +6559,21 @@ all wait is refused by name with the status 1, never gone on from.**
   once is not kept for ever (a bound of 256 cost 1,000 objects locked in turn 337 against 135
   ns a round on the JVM); a weak identity table in the backends would retire the bound. The
   size is a global (`%java-monitors-held`): asking the table at every last exit was 30 of the
-  170 ns an entry and its exit take on wasm (2026-11-19: 1.65 s with the monitor, 0.26 s
-  without, 1.33 s with no size asked); the rest is some twenty `aref` / `%aset` of general
-  vectors (`.todo/k20`).
+  170 ns an entry and its exit took on wasm (2026-11-19).
+- **A carrier and a monitor are structures** (`%java-carrier-record`, `%java-monitor-record`;
+  `LibraryDefunPruner.javaStructNames` prunes them by name, so a program entering no monitor
+  is byte-identical), their counts read into `(signed-byte 32)` locals, and the wasm entry of
+  the monitor the thread entered last calls nothing. A vector's element was a generic access
+  and its count's `+` / `=` a call of the generic arithmetic (wasmtime's guest profiler put
+  half the round in those callees: "Profiling trap" of [wasm-int-fusion.md](wasm-int-fusion.md);
+  fuel is the oracle). Measured (2026-11-30, wasmtime 51.0.0, `synchronized increment()` 8,000,000
+  times under four threads, the loop a plain function; best of nine): P1 1.23 -> 0.83 s and
+  the component 1.20 -> 0.82 s against 0.11 s with no monitor, 140 -> 90 ns an entry and its
+  exit; fuel 738 -> 373 operators a round. Structures alone 0.87 s, the entry with no call
+  another 5%. One thread 8,000,000 times on the JVM 0.79 -> 0.71 s (0.27 s with no monitor,
+  65 -> 55 ns); four threads there wait on the host's lock (3.7-5.8 s, as before); the
+  interpreter 6.6 s for 1,000,000 either way. Sizes: P1 102,303 -> 99,295 B, component
+  105,664 -> 102,729 B, class 124,846 -> 126,119 B.
 - **A program that cannot tell a monitor held from one that is not holds none**: until a pass
   reaches a member of `Thread` (`JavaClasses.monitors`) `synchronized` is the null test and
   `volatile` any field (`synchronized` methods, no thread: 64,060 / 42,587 B of class / wasm,

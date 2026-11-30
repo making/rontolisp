@@ -42,7 +42,8 @@ the call, the protected field's instance check). What is left:
   swap is one such access. A volatile place in the JVM backend (a `VarHandle`, or a
   `volatile` static field for a global) is what removes it; the interpreter and wasm need
   nothing. `Thread` reads a volatile field a start and writes one twice a wait and a sleep.
-- **A monitor's cost** is `.todo/k20`; the table drops monitors past 4,096, and a weak
+- **A monitor's cost**: `.kb/java-frontend.md`, "Threads" (90 ns an entry and its exit on
+  wasm, 2026-11-30); the table drops monitors past 4,096, and a weak
   identity table in the backends retires the bound and the identity hash's retention
   together. Every member of the concurrent classes is a monitor entered: a
   `ConcurrentHashMap.get` pays one, an atomic's `get()` too.

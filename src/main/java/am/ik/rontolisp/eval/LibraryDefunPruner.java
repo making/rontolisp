@@ -628,6 +628,9 @@ public final class LibraryDefunPruner {
 		if (StarlarkLibrary.mayDefine(summary.structName()) && starlarkStructNames().contains(summary.structName())) {
 			return true;
 		}
+		if (JavaLibrary.mayDefine(summary.structName()) && javaStructNames().contains(summary.structName())) {
+			return true;
+		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(summary.structName());
 		return qn != null && BUNDLED_STRUCT_PACKAGES.contains(PackageRegistry.canonicalBuiltinName(qn.pkg()));
 	}
@@ -676,6 +679,29 @@ public final class LibraryDefunPruner {
 			}
 			cached = checkedNames(names, StarlarkLibrary::mayDefine, "starlark.lisp");
 			starlarkStructNames = cached;
+		}
+		return cached;
+	}
+
+	@Nullable private static volatile Set<String> javaStructNames;
+
+	/**
+	 * The structs {@code java.lisp} defines (a thread's carrier and a monitor), BY NAME
+	 * like the Scheme ones: a program that starts no thread and enters no monitor carries
+	 * none of their definitions.
+	 */
+	private static Set<String> javaStructNames() {
+		Set<String> cached = javaStructNames;
+		if (cached == null) {
+			Set<String> names = new HashSet<>();
+			for (LispVal form : JavaLibrary.everyVariantForms()) {
+				LispMacroExpander.StructDefinedNames summary = LispMacroExpander.defstructDefinedNames(form);
+				if (summary != null) {
+					names.add(summary.structName());
+				}
+			}
+			cached = checkedNames(names, JavaLibrary::mayDefine, "java.lisp");
+			javaStructNames = cached;
 		}
 		return cached;
 	}

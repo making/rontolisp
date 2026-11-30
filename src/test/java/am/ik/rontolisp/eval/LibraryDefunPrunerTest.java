@@ -10,6 +10,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.LoadInliner;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -1194,7 +1195,7 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void theSchemePromiseRecordPrunesByNameThoughItLivesInRontolisp() {
+	void theFrontEndsRecordsPruneByNameThoughTheyLiveInRontolisp() {
 		// scheme.lisp's promise record is recognized by its NAME, not its package: a
 		// lowered Scheme program that never delays keeps only the predicate its printer
 		// tests, and one that delays keeps the constructor too.
@@ -1206,6 +1207,21 @@ class LibraryDefunPrunerTest {
 		List<String> delaying = definedNames(LibraryDefunPruner.prune(SchemeLibrary.process(LispReader
 			.readAllFromString("(rontolisp::%scheme-force (rontolisp::%scheme-delay 0 (lambda () 1)))"))));
 		assertThat(delaying).contains("RONTOLISP::%SCHEME-NEW-PROMISE", "RONTOLISP::%SCHEME-PROMISE-BOX");
+		// java.lisp's carrier and monitor: a program that enters no monitor carries none
+		// of them, one that enters one keeps the slots the entry and the exit read.
+		List<String> converting = definedNames(LibraryDefunPruner.prune(JavaLibrary
+			.process(LispReader.readAllFromString("(print (rontolisp::%java-lisp-string \"a\"))"), Features.WASM)));
+		assertThat(converting).noneMatch(
+				(name) -> name.startsWith("RONTOLISP::%JAVA-CARRIER-") || name.startsWith("RONTOLISP::%JAVA-MONITOR-"));
+		List<String> entering = definedNames(
+				LibraryDefunPruner.prune(JavaLibrary.process(
+						LispReader.readAllFromString(
+								"(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter (list 1)))"),
+						Features.WASM)));
+		assertThat(entering)
+			.contains("RONTOLISP::%JAVA-MONITOR-NEW", "RONTOLISP::%JAVA-MONITOR-OWNER", "RONTOLISP::%JAVA-CARRIER-NEW",
+					"RONTOLISP::%JAVA-CARRIER-HOLDS")
+			.doesNotContain("RONTOLISP::%JAVA-MONITOR-WAITERS", "RONTOLISP::%JAVA-CARRIER-INTERRUPTED");
 	}
 
 	@Test
