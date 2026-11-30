@@ -103,6 +103,10 @@ rlhttp.readResponseBody(reply, ptr, cap) -> i32  ; 0 = end, -1 = failed mid-body
   suspends and blocks the one stack in `rlhttp.head`. Only in a module naming the primitive
   (`usesAsyncDeferredFutures`); `%future-settled-p` answers `t`. Pinned by `NativeFetchTest` and the
   `async` program of `java-http-spec.yaml`.
+- **A Java program whose threads take turns asks about its replies** (the SCHEDULED shape, a native
+  executable's alone): `ended(reply)`, `replied()`, `awaitReply(server, millis)`, and fetch hands the
+  reply it started to the scheduler ([java-frontend.md](java-frontend.md), "A reply waited for among
+  the threads on --native"). Every other program keeps the three imports.
 - **The reply is an `externref` handle**: replies drain independently. When the collector finds the
   handle dead the runner shuts the socket and frees the buffer; the runner itself triggers a
   collection at 256 live replies or 64 MiB buffered (host memory does not make the module collect).

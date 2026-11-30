@@ -900,8 +900,9 @@ for the requests it likes, and the address of `create` is not bound.
 body of a length not told ahead, which goes out chunk by chunk as it is written where the
 transport can (under `wasmtime serve`), and whole elsewhere.
 
-This program serves one context and asks it once from `main`, so it runs where the target
-has threads, the interpreter and the JVM:
+This program serves one context and asks it once from `main`. It runs on the interpreter,
+the JVM and as a `--native` executable, where the thread waiting for the reply leaves the
+server its turn. It does not run as a component, whose server is a handler its host calls:
 
 ```java
 import module java.net.http;

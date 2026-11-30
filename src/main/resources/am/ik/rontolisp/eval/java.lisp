@@ -3207,11 +3207,12 @@
 ;; between them (rontolisp::%java-hold, below).
 #+rontolisp-component (defvar rontolisp::%java-waits 0)
 
-;; While threads wait for sockets (a --native module): a function of milliseconds --
-;; 0 not to wait, -1 for no limit -- and a server of the runner's or nil, that waits
-;; in the host until a socket one of them waits on has something, the server's next
-;; request has arrived or the time has passed; it lets the thread waiting for the
-;; socket go on and answers whether one went on, :request for the request.
+;; While threads wait for sockets or replies (a --native module): a function of
+;; milliseconds -- 0 not to wait, -1 for no limit -- and a server of the runner's or
+;; nil, that waits in the host until a socket one of them waits on has something, a
+;; reply one waits for has ended, the server's next request has arrived or the time has
+;; passed; it lets the thread waiting go on and answers whether one may have gone on
+;; (nil only once the time has passed), :request for the request.
 #+(and rontolisp-wasm (not rontolisp-component))
 (defvar rontolisp::%java-polling nil)
 
@@ -4047,17 +4048,98 @@
 ;; The exchange of a request sent, around the future fetch answered.
 (defun rontolisp::%java-http-exchange (future) (vector future))
 
-;; A thread of a program that starts threads on one stack: the threads that can go on
-;; take a turn before the reply is waited for, and none goes on while it is.
-#+(and rontolisp-wasm (not rontolisp-component))
+;; A thread of a program that starts threads on one stack, whose host's fetch answers
+;; when it is asked (a reactor's, a browser page's): the threads that can go on take a
+;; turn before the reply is waited for, and none goes on while it is.
+#+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
 (defun rontolisp::%java-http-launched (future) (vector future))
 
-#+(and rontolisp-wasm (not rontolisp-component))
+#+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
 (rontolisp:async-defun rontolisp::%java-suspending-http-reply (exchange)
   (if (rontolisp::%java-thread-others)
       (rontolisp:await
        (rontolisp::%java-thread-queued (rontolisp::%java-self))))
   (rontolisp::%java-http-reply exchange))
+
+;; A --native module: the runner reads each reply on a thread of its own, so a thread
+;; waits for its reply among the others -- until the runner says the reply's transfer
+;; has ended, all of it in or failed -- and where no thread can go on the scheduler
+;; waits in the runner for a reply's end beside the sockets threads wait on and its
+;; server's next request, until the soonest time a thread waits for
+;; (rontolisp::%java-polling). The exchange is #(future reply): fetch hands over the
+;; reply it started (rontolisp::%host-fetch-reply), which the thread asks about.
+#+rontolisp-native
+(defun rontolisp::%java-http-launched (future)
+  (let ((reply rontolisp::%host-fetch-reply))
+    (setq rontolisp::%host-fetch-reply nil)
+    (vector future reply)))
+
+;; The threads waiting for a reply, (carrier . reply), the first to wait first.
+#+rontolisp-native (defvar rontolisp::%java-replies nil)
+
+;; While a thread waits for a reply: the function that looks at the replies --
+;; rontolisp::%java-reply-poll --, which the sockets' wait calls with no time once a
+;; reply ended (rontolisp::%java-socket-poll), and which waits in the runner itself
+;; while no thread waits for a socket.
+#+rontolisp-native (defvar rontolisp::%java-replying nil)
+
+#+rontolisp-native
+(rontolisp:async-defun rontolisp::%java-suspending-http-reply (exchange)
+  (let ((reply (if (stringp exchange) nil (aref exchange 1))))
+    (if (and reply (eql (rontolisp::%host-fetch-ended reply) 0))
+        (let ((entry (cons (rontolisp::%java-self) reply)))
+          (setq rontolisp::%java-replies
+                (append rontolisp::%java-replies (list entry)))
+          (setq rontolisp::%java-replying
+                (function rontolisp::%java-reply-poll))
+          (if (null rontolisp::%java-polling)
+              (setq rontolisp::%java-polling
+                    (function rontolisp::%java-reply-poll)))
+          ;; an interrupt wakes it, and leaves it waiting, as a JDK's send goes on
+          (while (member entry rontolisp::%java-replies)
+            (rontolisp:await (rontolisp::%java-thread-park (car entry) nil))))))
+  (rontolisp::%java-http-reply exchange))
+
+;; The threads whose reply has ended go on, once the runner says a reply ended since it
+;; was last asked: whether one did.
+#+rontolisp-native
+(defun rontolisp::%java-replies-ended ()
+  (if (eql (rontolisp::%host-fetch-replied) 0)
+      nil
+      (let ((went nil) (entries rontolisp::%java-replies))
+        (while entries
+          (let ((entry (car entries)))
+            (if (not (eql (rontolisp::%host-fetch-ended (cdr entry)) 0))
+                (progn
+                  (setq rontolisp::%java-replies
+                        (remove entry rontolisp::%java-replies))
+                  (rontolisp::%java-thread-ready (car entry))
+                  (setq went t))))
+          (setq entries (cdr entries)))
+        (if (null rontolisp::%java-replies)
+            (progn
+              (setq rontolisp::%java-replying nil)
+              (if (eq rontolisp::%java-polling
+                      (function rontolisp::%java-reply-poll))
+                  (setq rontolisp::%java-polling nil))))
+        went)))
+
+;; Waits up to MILLIS (0: not at all, -1: no limit, nil: only looks) for a reply a
+;; thread waits for to end, or for SERVER's next request; the threads whose reply ended
+;; go on, and the answer is t once a reply ended, :request when the request came first.
+#+rontolisp-native
+(defun rontolisp::%java-reply-poll (millis server)
+  (if (or (null millis) (and (eql millis 0) (null server)))
+      (rontolisp::%java-replies-ended)
+      ;; a count past 2^30 is no fixnum at an :s32 import, and traps
+      (let ((at
+             (rontolisp::%host-fetch-await (or server -1)
+                                           (min millis 1073741823))))
+        (cond ((eql at 1) :request)
+              ((eql at 2)
+               (rontolisp::%java-replies-ended)
+               t)
+              (t nil)))))
 
 ;; A component, a program whose threads take turns: the exchange is
 ;; #(future reply waiting), and its reply is read as the host delivers it, from the
@@ -4322,7 +4404,9 @@
               (setq rontolisp::%java-sockets
                     (remove entry rontolisp::%java-sockets))
               (if (null rontolisp::%java-sockets)
-                  (setq rontolisp::%java-polling nil))
+                  (setq rontolisp::%java-polling
+                        #+rontolisp-native rontolisp::%java-replying
+                        #-rontolisp-native nil))
               nil)
             t))))
 
@@ -4332,20 +4416,29 @@
   (if (and millis (> millis 0)) (+ (%nano-time) (* millis 1000000)) nil))
 
 ;; Waits up to MILLIS (0: not at all, -1: no limit) for a socket a thread waits on to
-;; have something, or for SERVER's next request; the thread waiting longest on a
-;; socket that has goes on, and the answer is whether one had, :request when the
-;; request came first.
+;; have something, or for SERVER's next request -- on a --native module also for a
+;; reply a thread waits for to end, whose threads then go on --; the thread waiting
+;; longest on a socket that has goes on, and the answer is whether one had or a reply
+;; ended, :request when the request came first.
 #+(or rontolisp-native rontolisp-host-sockets)
 (defun rontolisp::%java-socket-poll (millis server)
   (let* ((sockets (mapcar (function cdr) rontolisp::%java-sockets))
-         (at (rontolisp::%sock-wait sockets millis server)))
+         (at
+          (rontolisp::%sock-wait sockets millis server
+                                 #+rontolisp-native rontolisp::%java-replying)))
     (cond ((null at) nil)
           ((= at (length sockets)) :request)
+          #+rontolisp-native
+          ((> at (length sockets))
+           (funcall rontolisp::%java-replying nil nil)
+           t)
           (t (let ((entry (nth at rontolisp::%java-sockets)))
                (setq rontolisp::%java-sockets
                      (remove entry rontolisp::%java-sockets))
                (if (null rontolisp::%java-sockets)
-                   (setq rontolisp::%java-polling nil))
+                   (setq rontolisp::%java-polling
+                         #+rontolisp-native rontolisp::%java-replying
+                         #-rontolisp-native nil))
                (rontolisp::%java-thread-ready (car entry))
                t)))))
 

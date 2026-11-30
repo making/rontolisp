@@ -68,10 +68,13 @@ imports) and the module owns the dispatch layer: `runner-sockets.lisp` is a SECO
 `%io-*`/`%...-future` names sockets.lisp provides a component. Every call BLOCKS the module's one
 thread; a failure leaves the OS's text (a read past its deadline is `Read timed out`, the JDK's
 words).
-- `wait` is `poll(2)` over sockets and an `rlhttp` server's bell, after every buffered write is sent
-  (the bell's half pinned by `tcp::tests`'s `a_wait_answers_the_first_socket_that_has_something`).
-  Its one consumer is the Java subset's scheduler ([java-frontend.md](java-frontend.md),
-  "java.net.Socket and ServerSocket"); a program that names no Java socket does not import it.
+- `wait` is `poll(2)` over sockets and the bells of an `rlhttp` server's next request and of a
+  reply's end (`replies` 1), after every buffered write is sent; a socket answers first, then a
+  reply, then the request (the bells pinned by `tcp::tests`'s
+  `a_wait_answers_the_first_socket_that_has_something`). Its one consumer is the Java subset's
+  scheduler ([java-frontend.md](java-frontend.md), "java.net.Socket and ServerSocket", "A reply
+  waited for among the threads on --native"); a program that names no Java socket does not import
+  it.
 - **Same names, same shapes, different blocking**: the `%...-future` twins are PLAIN defuns
   answering settled values (the degenerate Preview 1 `await` passes a non-future through), so
   `WasmSocketsRewrite`'s async promotion and sync dispatch both land on blocking code.

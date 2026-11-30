@@ -5343,11 +5343,11 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   `executor`, else the common pool, as a JDK 25), so it starts threads; requests are in
   flight at once on every transport (`/held` + `/release`).
 - **The wait for a reply is a suspension.** Under a component the thread waits among the
-  others ("The host's events give the turns under a component"); in a `--native` module it
-  gives one turn, then waits for the runner, which has `rlhttp.head` alone, with no thread
-  going on -- not one asleep, not its own server (`.todo/k18`). Rejected: yielding while
-  others can go on (a thread spinning on a flag the reply's dependent sets never lets the
-  reply in).
+  others ("The host's events give the turns under a component"), in a `--native` module too
+  ("A reply waited for among the threads on --native" below); where the host answers a
+  fetch when asked (a reactor's, a browser page's) it gives one turn, then waits in the host
+  with no thread going on. Rejected: yielding while others can go on (a thread spinning on
+  a flag the reply's dependent sets never lets the reply in).
 - **A deferred future where the state machines run**: in a Preview 1 module whose program
   starts threads, the runner's `%future-deferred` is a `TYPE_FUTURE` that `_future_poll`
   resolves ([async-await.md](async-await.md), "Preview-1 wasm-GC, a module naming .."), so
@@ -5524,9 +5524,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   `a-handler-that-throws-after-the-head`; a one-context server's component 430,336 ->
   433,283 B.
 - **A handler that sends a request through the client** leaves its instance to the host
-  under `wasmtime serve`; in a `--native` module it waits in the runner ("java.net.http"),
-  so a program asking its own server from `main` still needs the host's threads
-  (`.todo/k18`).
+  under `wasmtime serve`, and its turn to the others in a `--native` module, whose `main`
+  may ask its own server ("A reply waited for among the threads on --native").
 - **Sizes** (k11): a request a thread took the `hello` server's component from 374,807 to
   432,210 B (+15%; `--native` 7,199,696 -> 8,046,832): 17 KB eight more resume bodies, 9 KB
   the monitors, 4 KB the scheduler. Every served program pays it: the hand-over to an
@@ -7163,8 +7162,9 @@ woken by a timer of the host's, one waiting for a reply by the reply, a served r
 by the request, and each gives the threads their turns where the host delivers it
 (`%java-thread-pump`). Under `wasmtime serve` the task of a request that waits is
 SUSPENDED, so the host enters the instance for other requests meanwhile.** Preview 1 and
-`--native` keep the loop of "Resumable bodies", passing the time by `sleep`: Preview 1 has no
-host future, and the runner's are not askable (`.todo/k18`).
+`--native` keep the loop of "Resumable bodies": Preview 1 passes the time by `sleep`, having
+no host future; `--native` waits in the runner for what its threads wait on ("A reply waited
+for among the threads on --native").
 
 - **Why** (wasmtime 49.0.0): a scheduler blocking in a host call held its instance -- a second
   request waited out a handler's sleep, a handler waiting for what another request brings was
@@ -7216,9 +7216,68 @@ host future, and the runner's are not askable (`.todo/k18`).
 - **Pinned by** `java-http-server-spec.yaml` `a-request-that-waits-is-ended-by-another` (`/held`
   writes a chunk and awaits a latch; `/release` is asked once the chunk is read where it is sent
   as written, a JDK and the component, beside it elsewhere: `meanwhile:`),
-  `java-http-spec.yaml`'s `waiting` program (no `--native` leg: `.todo/k18`), `JavaLoweringTest`
+  `java-http-spec.yaml`'s `waiting` program, `JavaLoweringTest`
   (the three variants, the loop, the exchange's two names, the responder handed over), the
   corpus's thread cases on the component leg.
+
+### A reply waited for among the threads on --native (2026-11-30, k18)
+
+**Invariant: a `--native` module never waits in the runner while a thread of the program
+could go on: a thread waiting for a reply parks until the runner says its transfer has
+ended (all of it in, or failed), and where no thread can go on the scheduler waits in ONE
+call of the runner for whatever its threads wait on -- a reply's end, a socket, its
+server's next request -- until the soonest time a thread waits for.**
+
+- **The runner** reads every reply whole on a thread of its own, so "ended" is a state it
+  holds. `rlhttp.ended(reply)` asks it, never waiting, and makes the replies' bell (a socket
+  pair, as the server's), which every transfer that ends rings from then on;
+  `rlhttp.replied()` takes the news; `rlhttp.awaitReply(server, millis)` waits for it beside
+  the server's next request, and `rltcp.wait`'s `replies` flag beside the sockets. A bell
+  reports and takes nothing -- the module takes what it reports (`replied`, `nextRequest`)
+  --, so a reply that ends between the module's look and its wait ends the wait; the order
+  of the answers is a socket, a reply, a request. Any reply's end rings, one no thread waits
+  for included: the poller answers t and the scheduler's loop looks again (the
+  `%java-polling` protocol: nil only once the time has passed).
+- **The handle reaches the scheduler through fetch**: the deferred future's thunk holds it
+  where nothing can ask, so the runner's fetch lowering hands the reply it started over
+  (`rontolisp::%host-fetch-reply`, which `%java-http-launched` reads and clears) and the
+  exchange keeps it beside the future. Only in the SCHEDULED shape
+  (`HostFetchLibrary.processForRunner`: a native executable whose program names
+  `%java-http-launched`, which `JavaResumable` writes for Java threads and the client),
+  which also declares the three imports; a browser page answers the three fetch imports
+  alone and keeps the wait of one turn.
+- **The pollers** (`java.lisp`, `#+rontolisp-native`): `%java-reply-poll` while only
+  replies are waited for; `%java-socket-poll` covers them too while `%java-replying` holds
+  the reply poller -- a variable, so a socket program reaches nothing of the replies --,
+  calling it with no time to look at the replies once a reply ended.
+- **Measured** (2026-11-30, linux-x86_64, wasmtime 51.0.0, load 30-60, a local origin like
+  the test's): the `waiting` program 30.04 s and `never released` (the origin's 30 s) ->
+  0.10 s and `released` (JDK 25 1.39 s); a `main` asking its own server
+  (`doc/*/java/index.md`'s example, `examples/java/http/Client.java`) waited for ever ->
+  0.04 s; a thread waiting for a socket while another waits for a reply the socket's line
+  releases 30.11 -> 0.09 s; a server with an executor whose handler asks an origin a second
+  request releases 30.02 -> 0.32 s (JDK 0.33 s; with no executor both wait out the origin,
+  as the JDK's one dispatcher does).
+- **Sizes** (native module, bytes): `waiting` 647,161 -> 650,408, `async` 784,035 ->
+  787,292, the own-server example 806,176 -> 810,117; a socket program
+  (`java-socket-spec.yaml`'s `threads`) 383,819 -> 383,945, the wait's replies flag.
+  Byte-identical: threads alone, a program reaching no member of `Thread`,
+  `examples/java/http/Server.java`, a blocking client with no thread, a Lisp program that
+  fetches, and every Preview 1, component, `--host-sockets` and browser page module of them.
+- **Not made: a request taken at a turn.** The server is asked only where no thread can go
+  on (the serving closure), so a thread going on without waiting -- a loop taking its turns
+  included -- holds the next request back until it waits (measured: a daemon spinning on an
+  atomic kept every later request out; a component counts the host as another thread while
+  a server runs). A handler that waits lets the next request in: two requests to a handler
+  sleeping 500 ms took 0.51 s with an executor and 1.02 s without, JDK 25 0.60 / 1.12 s.
+  `.todo/k18`.
+- **Pinned by** `FetchSpecE2eTest#javaHttpClient` (`waiting` and `own` on the native leg),
+  `NativeFetchTest#aFetchingProgramImportsTheRunnersHostAndNothingAHostWouldSupply` (a Java
+  program whose threads send: the three imports on native, none on a page),
+  `HostFetchLibraryTest#theRunnerLoweringIsSplicedExactlyWhenTheProgramFetches`, and the
+  runner's `tcp::tests::a_wait_answers_the_first_socket_that_has_something` (two bells in
+  their order) and `http::tests::a_served_reply_arrives_whole_and_a_refused_one_as_an_error`
+  (an end rings).
 
 ## The lowering table
 

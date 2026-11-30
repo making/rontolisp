@@ -180,6 +180,28 @@ public final class FetchResponseShape {
 	 */
 	public static final String RUNNER_HEAD_FIELD = "head";
 
+	/**
+	 * {@code ended(reply) -> 1 | 0}: whether the reply's transfer has ended, all of it in
+	 * or failed; never blocks. Imported only by a native executable whose threads take
+	 * turns on its one stack, with {@link #RUNNER_REPLIED_FIELD} and
+	 * {@link #RUNNER_AWAIT_REPLY_FIELD}: the Java subset's scheduler waits for a reply
+	 * among its threads.
+	 */
+	public static final String RUNNER_ENDED_FIELD = "ended";
+
+	/**
+	 * {@code replied() -> 1 | 0}: whether a transfer has ended since this last answered;
+	 * never blocks.
+	 */
+	public static final String RUNNER_REPLIED_FIELD = "replied";
+
+	/**
+	 * {@code awaitReply(server, millis) -> 2 | 1 | 0}: blocks until a transfer has ended
+	 * since {@link #RUNNER_REPLIED_FIELD} last answered, the server's next request has
+	 * arrived or the time has passed.
+	 */
+	public static final String RUNNER_AWAIT_REPLY_FIELD = "awaitReply";
+
 	/** The response {@code status} used when the plist has none. */
 	public static final int RESPONSE_STATUS_DEFAULT = 200;
 

@@ -37,11 +37,14 @@ JavaScript that makes a Cloudflare Worker of it
 is such a project).
 
 `Client.java` serves the same application itself, on a free local port, asks it and stops
-it, so it needs a target with threads:
+it. It runs on the interpreter, the JVM and as a native executable, where a thread waiting
+for a reply leaves the server its turn; a component that serves is a handler its host
+calls, so it does not run there:
 
 ```bash
 java -jar $JAR examples/java/http/Client.java                                  # interpreter
 java -jar $JAR examples/java/http/Client.java -o Client.class && java Client   # JVM
+java -jar $JAR examples/java/http/Client.java -o client --native && ./client   # native executable
 ```
 
 ```

@@ -780,12 +780,9 @@ programs:
       thread=0 thread=1 thread=2
       true hello-from-fetch true
   # a thread waiting for a reply leaves the others their turns: one asleep wakes and
-  # sends what ends the reply. A --native output waits for a reply in its host with no
-  # thread going on (doc/*/java/deviations.md)
+  # sends what ends the reply
   - name: waiting
     file: Waiting.java
-    skip:
-      native: a thread asleep does not wake while another waits for a reply in the runner
     source: |
       import java.io.IOException;
       import java.net.URI;
@@ -827,6 +824,71 @@ programs:
       woken: released
       first line
       released
+  # a program asks its own server through the client, from main and from a handler: the
+  # thread waiting for a reply leaves the server its turn
+  - name: own
+    file: Own.java
+    skip:
+      component: a component that serves is a wasi:http handler, which wasmtime serve calls and wasmtime run does not start
+    source: |
+      import java.io.IOException;
+      import java.io.OutputStream;
+      import java.net.InetSocketAddress;
+      import java.net.URI;
+      import java.net.http.HttpClient;
+      import java.net.http.HttpRequest;
+      import java.net.http.HttpResponse;
+      import java.nio.charset.StandardCharsets;
+
+      import com.sun.net.httpserver.HttpExchange;
+      import com.sun.net.httpserver.HttpServer;
+
+      public class Own {
+
+          static final String ORIGIN = "@ORIGIN@";
+
+          static final HttpClient CLIENT = HttpClient.newHttpClient();
+
+          static void answer(HttpExchange exchange, String text) throws IOException {
+              byte[] body = text.getBytes(StandardCharsets.UTF_8);
+              exchange.sendResponseHeaders(200, body.length);
+              try (OutputStream out = exchange.getResponseBody()) {
+                  out.write(body);
+              }
+          }
+
+          static String ask(String uri) throws IOException, InterruptedException {
+              return CLIENT.send(HttpRequest.newBuilder(URI.create(uri)).build(), HttpResponse.BodyHandlers.ofString()).body();
+          }
+
+          public static void main(String[] args) throws Exception {
+              HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+              server.createContext("/hello", exchange -> answer(exchange, "Hello, " + exchange.getRequestURI().getQuery() + "!"));
+              server.createContext("/relay", exchange -> {
+                  try {
+                      answer(exchange, "relayed " + ask(ORIGIN + "/hello"));
+                  }
+                  catch (InterruptedException e) {
+                      answer(exchange, e.toString());
+                  }
+              });
+              server.start();
+              String own = "http://127.0.0.1:" + server.getAddress().getPort();
+              System.out.println("== main-asks-its-own-server-through-the-client");
+              System.out.println(ask(own + "/hello?Ann"));
+              System.out.println(CLIENT.sendAsync(HttpRequest.newBuilder(URI.create(own + "/hello?Bob")).build(),
+                      HttpResponse.BodyHandlers.ofString()).thenApply(HttpResponse::body).join());
+              System.out.println("== a-handler-asks-the-origin-while-main-waits-for-it");
+              System.out.println(ask(own + "/relay"));
+              server.stop(0);
+          }
+      }
+    expected: |
+      == main-asks-its-own-server-through-the-client
+      Hello, Ann!
+      Hello, Bob!
+      == a-handler-asks-the-origin-while-main-waits-for-it
+      relayed hello-from-fetch
   # what the client refuses by name (doc/*/java/deviations.md)
   - name: subset
     file: Subset.java

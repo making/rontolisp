@@ -1,51 +1,47 @@
-# k18. Java front end, `--native`: the scheduler waits in the runner with no thread going on
+# k18. Java front end, `--native`: a request is taken only where no thread can go on
 
-Difficulty: High
+Difficulty: Medium
 
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.**
 
-State after k07 (2026-11-19, `.kb/java-frontend.md`, "The host's events give the turns
-under a component" and "java.net.http"): under a component a thread waiting for a reply,
-a time or a request leaves the others their turns, because the host's events give them.
-A `--native` module still runs k00's loop (`java.lisp`, `#-rontolisp-component`:
-`%java-thread-finish` / `%java-thread-run`), and what it cannot do is wait for several
-things at once:
+State (2026-11-30, `.kb/java-frontend.md`, "A reply waited for among the threads on
+--native"): a thread waiting for a reply waits among the others, and where no thread can go
+on the scheduler waits in the runner for a reply's end, a socket and the server's next
+request at once. The `waiting` program and a `main` asking its own server run on the native
+leg (`java-http-spec.yaml`'s `waiting` and `own`), and the client's deviation is gone. What
+is left is the server's: `doc/*/java/deviations.md`, "The HTTP server", "A `--native`
+executable takes the next request where no thread can go on".
 
-- **A thread waiting for a reply holds the turn.** `%java-suspending-http-reply` gives the
-  threads that can go on one turn and then forces the fetch's DEFERRED future, whose thunk
-  blocks in `rlhttp.head`: a thread asleep does not wake until the reply is in, a reply
-  that waits for what a sleeping thread would send never comes, and a `main` asking its
-  own server through the client waits for ever (the request is never taken).
-  `java-http-spec.yaml`'s `waiting` program has no `--native` leg for it, and
-  `doc/*/java/index.md`'s example and `examples/java/http/Client.java` run on the host's
-  threads only.
-- **A request is taken only where no thread can go on**, nested in the call of the one
-  that waits (`%http-serve-step`), so a handler asleep is not entered beside another.
+- **The server is asked only where no thread can go on**: `%java-http-turn`'s serving
+  closure, which `%java-thread-finish` calls. So a thread that goes on without waiting -- a
+  loop taking its turns included -- holds the next request back until it waits. Measured
+  (2026-11-30): a daemon incrementing an `AtomicLong` in a loop kept every later request out
+  (curl gave up after 5 s); JDK 25 answered at once. A component lets the host in at a turn:
+  `%java-thread-others` counts the host as another thread while a server runs.
+- A handler that waits already lets the next request in: two requests to a handler sleeping
+  500 ms took 0.51 s with an executor and 1.02 s without (JDK 25: 0.60 / 1.12 s).
 
-What it takes, as far as k07 read it (nothing measured):
+What it takes, as far as k18 read it (nothing measured):
 
-- The runner serves every fetch on a thread of its own and reads the whole body into
-  memory (`rontolisp-native/runner/src/http/mod.rs`, `Reply`), and queues every request
-  that arrived whole (`serve.rs`). So one import can wait for all of it: "until a reply
-  is complete, a request has arrived or so many milliseconds have passed" -- a sequence
-  number the module hands back, so that an event between its look and its wait is not
-  lost -- and one can ask a reply whether it is complete without waiting.
-- The fetch's future has to be askable: the handle is inside the deferred thunk
-  (`HostFetchLibrary.runnerSource`), and `%future-settled-p` answers nil for a deferred
-  future.
-- `java.lisp`'s loop then waits in that import where no thread can go on, until the
-  soonest timed thread at most, and looks at its replies in flight and its server after
-  it; `%java-http-launched` (already what a scheduled program's send is lowered to) is
-  where an exchange joins the replies in flight. `java.lisp` has no `rontolisp-native`
-  variant: Preview 1 has no such import (a seam in `http-serve.lisp` / the fetch library,
-  as `%http-serve-step` is).
-- Requests at once in one module would need each request a frame of its own answering
-  later, which the reactor transport (`%http-reactor-handle`) does not have: decide
-  whether the nested step stays.
+- A turn asks the runner in `%java-thread-due`'s look with no time
+  (`(funcall %java-polling 0 nil)`). While a server runs, that look could take a request
+  that has arrived: its thread joins the line, so `%java-thread-others` answers t and the
+  turning thread lets it in. Needed: a poller while a server runs and no thread waits for a
+  socket or a reply; the pollers' look taking the request, through a function the server's
+  start sets (so that a socket program reaches nothing of the server); and the take running
+  inside a thread's turn, which runs only the transport's glue (`%java-http-request` makes
+  the request's own carrier and swaps the task).
+- Weighed: an arm reading `%java-serving` in `%java-thread-others` or `%java-thread-finish`
+  changes every threaded native module, server or not; the look through `%java-polling`
+  changes only the served ones.
+- Cost to measure: one look at the server (`awaitRequest(server, 0)`, two system calls) at
+  every turn while a server runs, a turn coming every 1,024 rounds of a loop; then the
+  native leg of `java-http-server-spec.yaml` whole, whose logs may depend on when a request
+  is taken.
 
 ## Done when
 
-The `waiting` program runs on the `--native` leg, a `main` asking its own server through
-the client is answered there, and the two deviations are out of `doc/*/java/deviations.md`
--- or the numbers say why not, in `.kb/java-frontend.md`.
+A thread turning in a loop lets a `--native` server's next request in (a case of
+`java-http-server-spec.yaml` on the native leg), and the bullet is out of
+`doc/*/java/deviations.md` -- or the numbers say why not, in `.kb/java-frontend.md`.

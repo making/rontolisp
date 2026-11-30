@@ -7,8 +7,9 @@
 //! reads each request -- the head, then the whole body, `Content-Length` or chunked --
 //! and queues it. The module takes the requests one at a time (`nextRequest`, a handle
 //! whose host data owns the exchange; `awaitRequest` first, where it has something else
-//! to do by a certain time, or `rltcp.wait` naming the server among the sockets it waits
-//! on: a connection's thread rings the server's bell when it queues a request), reads the head as the host-driven reactor's JSON
+//! to do by a certain time, or `awaitReply` or `rltcp.wait` naming the server among the
+//! replies and the sockets it waits on: a connection's thread rings the server's bell when
+//! it queues a request), reads the head as the host-driven reactor's JSON
 //! envelope (`http-reactor.lisp`: `method`, `target`, `headers`, `scheme`, and the
 //! `protocol`, address and port keys a socket can fill), pulls the body
 //! (`readRequestBody`), hands the response body over (`writeResponseBody`) and answers
@@ -84,7 +85,7 @@ impl Server {
 
     /// Whether a request has arrived within so many milliseconds: it is kept for `next`.
     fn arrives_within(&self, millis: i32) -> bool {
-        tcp::wait(&[], Some(self), millis.max(0)) == Ok(0)
+        tcp::wait(&[], &[self], millis.max(0)) == Ok(0)
     }
 }
 

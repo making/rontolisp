@@ -382,8 +382,10 @@ examples:
       java.net.http's client against the application of java/http/Server.java, which
       the program serves itself on a free local port and stops at its end: a GET, a
       query, a POST body, a 405, a body in chunks and sendAsync. The server and the
-      client share the process, so only the targets with threads run it; the client
-      on every transport is FetchSpecE2eTest#javaHttpClient.
+      client share the process: a --native executable runs it too (no leg here builds
+      one; its own-server program is FetchSpecE2eTest#javaHttpClient's `own`), a
+      component, whose server its host calls, does not. The client on every transport
+      is FetchSpecE2eTest#javaHttpClient.
     expect:
       file: .expected/java-http-client.txt
   - path: java/httpbin/src/main/java/httpbin/Httpbin.java

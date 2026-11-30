@@ -24,6 +24,13 @@
 //! Nothing here runs before the first `start`: the TLS configuration is built on the first
 //! HTTPS request, trusting Mozilla's roots (`webpki-roots`) or, when `SSL_CERT_FILE` names
 //! a PEM bundle, that bundle's instead (`wire::tls_config`).
+//!
+//! A module whose threads take turns on its one stack (the Java subset's scheduler) waits
+//! for a reply among them instead: `ended` asks whether a reply's transfer has ended --
+//! all of it is in, or it failed --, which never waits, and from that first question on
+//! every transfer that ends rings one bell, which `awaitReply` waits on beside a server's
+//! next request, `rltcp.wait` beside the sockets too, and `replied` takes: so a reply that
+//! ends between the module's look and its wait ends the wait.
 
 mod json;
 mod serve;
@@ -32,14 +39,18 @@ mod wire;
 
 pub(crate) use serve::{bell_of, flush_all, reason};
 
+use std::io::{Read as _, Write as _};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use wasmtime::{Caller, Extern, ExternRef, Linker, Rooted, TypedFunc};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
+use crate::tcp::{self, Bell};
 use wire::{Head, Request};
 
 /// The import module the library's `rontolisp:wasm-import`s name.
@@ -56,6 +67,71 @@ static BUFFERED: AtomicUsize = AtomicUsize::new(0);
 const LIVE_FLOOR: usize = 256;
 const BUFFERED_FLOOR: usize = 64 * 1024 * 1024;
 static LIMITS: Mutex<(usize, usize)> = Mutex::new((LIVE_FLOOR, BUFFERED_FLOOR));
+
+/// The bell the end of a reply's transfer rings, made at the module's first question about
+/// one (`ended`, `replied`, `awaitReply`, `rltcp.wait` for replies): no transfer rings
+/// before, and none has to, since that question looks at the reply first.
+static REPLIES: OnceLock<Result<Replies, String>> = OnceLock::new();
+
+struct Replies {
+    /// The end a wait polls, not blocking; a transfer that ends writes a byte on `ring`.
+    heard: UnixStream,
+    ring: UnixStream,
+    /// A transfer ended since `replied` last answered.
+    ended: AtomicBool,
+}
+
+impl Replies {
+    fn ring(&self) {
+        // a full bell has rung already
+        let _ = (&self.ring).write(&[1]);
+    }
+
+    /// Whether a transfer ended since the last time this answered: the module then looks
+    /// at the replies it waits for.
+    fn take(&self) -> bool {
+        self.rung();
+        self.ended.swap(false, Ordering::SeqCst)
+    }
+}
+
+impl Bell for Replies {
+    fn fd(&self) -> RawFd {
+        self.heard.as_raw_fd()
+    }
+
+    fn rung(&self) -> bool {
+        let mut rings = [0u8; 64];
+        while matches!((&self.heard).read(&mut rings), Ok(n) if n > 0) {
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        self.ended.load(Ordering::SeqCst)
+    }
+}
+
+/// The bell of the replies' ends, made at the first ask.
+pub(crate) fn replies_bell() -> Result<&'static dyn Bell, String> {
+    replies().map(|r| r as &dyn Bell)
+}
+
+fn replies() -> Result<&'static Replies, String> {
+    REPLIES
+        .get_or_init(|| {
+            UnixStream::pair()
+                .and_then(|(heard, ring)| {
+                    heard.set_nonblocking(true)?;
+                    ring.set_nonblocking(true)?;
+                    Ok(Replies {
+                        heard,
+                        ring,
+                        ended: AtomicBool::new(false),
+                    })
+                })
+                .map_err(|e| format!("rlhttp: cannot wait for replies: {}", reason(&e)))
+        })
+        .as_ref()
+        .map_err(String::clone)
+}
 
 /// One request and its reply, shared by the module's handle and the thread serving it.
 #[derive(Default)]
@@ -81,6 +157,13 @@ struct State {
     socket: Option<TcpStream>,
 }
 
+impl State {
+    /// The transfer ended: all of the reply is in, or it failed, before its head or after.
+    fn ended(&self) -> bool {
+        self.end.is_some() || matches!(self.head, Some(Err(_)))
+    }
+}
+
 impl Reply {
     fn lock(&self) -> MutexGuard<'_, State> {
         // A thread that panicked holding the lock left a state no worse than partial.
@@ -90,6 +173,15 @@ impl Reply {
     fn update(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.lock());
         self.changed.notify_all();
+    }
+
+    /// The last update of the transfer, which then rings the replies' bell where a module
+    /// waits on it.
+    fn finish(&self, f: impl FnOnce(&mut State)) {
+        self.update(f);
+        if let Some(Ok(bell)) = REPLIES.get() {
+            bell.ring();
+        }
     }
 }
 
@@ -207,7 +299,7 @@ fn serve_with(reply: &Reply, req: &Request, tls: &dyn Fn() -> wire::TlsConfig) {
             body
         }
         Err(e) => {
-            reply.update(|s| s.head = Some(Err(e)));
+            reply.finish(|s| s.head = Some(Err(e)));
             return;
         }
     };
@@ -236,7 +328,7 @@ fn serve_with(reply: &Reply, req: &Request, tls: &dyn Fn() -> wire::TlsConfig) {
             Err(e) => Some(Err(format!("the response body failed: {e}"))),
         };
         if let Some(end) = end {
-            reply.update(|s| s.end = Some(end));
+            reply.finish(|s| s.end = Some(end));
             return;
         }
     }
@@ -354,10 +446,10 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
                         .name("rlhttp".into())
                         .spawn(move || serve(&serving, &req));
                     if let Err(e) = spawned {
-                        reply.update(|s| s.head = Some(Err(format!("cannot start the request: {e}"))));
+                        reply.finish(|s| s.head = Some(Err(format!("cannot start the request: {e}"))));
                     }
                 }
-                Err(e) => reply.update(|s| s.head = Some(Err(e))),
+                Err(e) => reply.finish(|s| s.head = Some(Err(e))),
             }
             Ok(Some(ExternRef::new(&mut caller, Handle::new(reply))?))
         },
@@ -411,6 +503,39 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
             }
         },
     )?;
+    // ended(handle) -> 1 once the reply's transfer has ended (all of it is in, or it
+    // failed), 0 while it goes on: never waits. From the first ask on, every transfer that
+    // ends rings the replies' bell.
+    linker.func_wrap(
+        MODULE,
+        "ended",
+        |caller: Caller<'_, WasiP1Ctx>, handle: Option<Rooted<ExternRef>>| -> wasmtime::Result<i32> {
+            replies().map_err(wasmtime::Error::msg)?;
+            let reply = reply_of(&caller, handle)?;
+            Ok(i32::from(reply.lock().ended()))
+        },
+    )?;
+    // replied() -> 1 once a transfer has ended since the last time this answered, which a
+    // look at the replies waited for then finds; 0 otherwise: never waits.
+    linker.func_wrap(MODULE, "replied", || -> wasmtime::Result<i32> {
+        Ok(i32::from(replies().map_err(wasmtime::Error::msg)?.take()))
+    })?;
+    // awaitReply(server, millis) -> 2 once a transfer has ended since replied last
+    // answered, 1 once the server's next request has arrived (which its nextRequest
+    // answers; -1: no server), 0 once millis have passed (negative: no limit). A reply
+    // first, then the request.
+    linker.func_wrap(MODULE, "awaitReply", |server: i32, millis: i32| -> wasmtime::Result<i32> {
+        let ended = replies_bell().map_err(wasmtime::Error::msg)?;
+        let request = if server < 0 { None } else { Some(bell_of(server)?) };
+        let mut bells = vec![ended];
+        bells.extend(request.as_deref());
+        Ok(match tcp::wait(&[], &bells, millis) {
+            Ok(0) => 2,
+            Ok(1) => 1,
+            Ok(_) => 0,
+            Err(e) => wasmtime::bail!("rlhttp: {e}"),
+        })
+    })?;
     serve::add_to_linker(linker)
 }
 
@@ -460,7 +585,8 @@ mod tests {
     }
 
     /// A reply served by a local origin through the whole thread-and-state path, as the
-    /// imports drive it (without a module).
+    /// imports drive it (without a module): ended once all of it is in, or once refused,
+    /// and its end rings the replies' bell, which a module asked about already.
     #[test]
     fn a_served_reply_arrives_whole_and_a_refused_one_as_an_error() {
         use std::io::{Read as _, Write as _};
@@ -485,12 +611,15 @@ mod tests {
             s.write_all(&body).unwrap();
             String::from_utf8(seen).unwrap()
         });
+        let bell = replies().unwrap();
         let reply = Reply::default();
+        assert!(!reply.lock().ended());
         let req = request(&format!(
             r#"{{"url":"http://127.0.0.1:{port}/p?q=1","method":"POST","headers":[["X-A","1"]],"body":"ping"}}"#
         ))
         .unwrap();
         serve(&reply, &req);
+        assert!(bell.take(), "the end rang the bell");
         let seen = origin.join().unwrap();
         assert!(
             seen.starts_with(&format!("POST /p?q=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-A: 1\r\n")),
@@ -502,7 +631,7 @@ mod tests {
             head.starts_with(r#"{"status":201,"headers":[["content-length","300000"],["x-seen","#),
             "{head}"
         );
-        assert_eq!((s.data.len(), s.end.clone()), (300_000, Some(Ok(()))));
+        assert_eq!((s.data.len(), s.end.clone(), s.ended()), (300_000, Some(Ok(())), true));
         drop(s);
 
         let refused = Reply::default();
@@ -512,6 +641,7 @@ mod tests {
         );
         let e = refused.lock().head.clone().unwrap().unwrap_err();
         assert!(e.starts_with("cannot connect to 127.0.0.1:1"), "{e}");
+        assert!(refused.lock().ended(), "a failure before the head ends the transfer");
         let restricted = Reply::default();
         serve(
             &restricted,

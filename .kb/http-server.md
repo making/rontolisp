@@ -65,8 +65,10 @@ beside the program's sockets (pinned by `tcp::tests`'s
 - **Serving in steps**: `%http-serve-step server limit` serves one request within `limit` ms
   (nil: for ever) and answers whether it did, for an adapter with its own scheduler (the Java
   subset's threads on one stack, `.kb/java-frontend.md`, "com.sun.net.httpserver", whose timed
-  threads are why the wait has a limit). Pinned by `FetchSpecE2eTest#javaHttpServer`'s native
-  leg and `serve.rs`'s tests.
+  threads are why the wait has a limit). Where its threads wait for replies or sockets too,
+  the scheduler waits for the request in `awaitReply` or `rltcp.wait` beside them, and takes
+  it with a step of no time. Pinned by `FetchSpecE2eTest#javaHttpServer`'s native leg and
+  `serve.rs`'s tests.
 - **Never returns**: no second thread, so `join`/`:use-thread`/`:join? false` are ignored. An
   exchange the collector drops unanswered answers 500.
 - **The end waits for the last response** (5 s at most after `_start` returns): without it a

@@ -943,11 +943,9 @@ and UTF-8 otherwise; `ofString(charset)` reads any.
 `SSLHandshakeException`).
 
 **`sendAsync` completes its future on a thread of the common pool**, or of the client's
-`executor`. In a `.wasm` the [threads take turns](#threads). In a component a thread
-waiting for a reply leaves the others their turns, as one waiting in `sleep` does. In a
-`--native` executable it lets the threads that can go on take a turn first, and then no
-other thread goes on until the reply is in -- a thread asleep included, and a request of
-the program's own server: a `main` asking its own server waits for ever there.
+`executor`. In a `.wasm` the [threads take turns](#threads). In a component and a
+`--native` executable a thread waiting for a reply leaves the others their turns, as one
+waiting in `sleep` does, so a `main` may ask the program's own server.
 
 **In a browser a request is the browser's.** **Run** on these pages and the playground send
 it as the page would: a site answers only what it lets the page ask (CORS), and the browser
@@ -1002,9 +1000,11 @@ of `getLocalAddress()` is 80.
 thread, and `main` may wait for ever after `start()`. A thread that never waits keeps
 every request from being answered.
 
-- A `--native` executable takes a request where no thread can go on, so requests are
-  answered one at a time unless a handler waits. With no thread left that can go on and
-  no request to take, the program is refused as threads that all wait.
+- A `--native` executable takes the next request where no thread can go on: a handler that
+  waits -- asleep, for a thread, for the reply to a request it sent -- lets it in, and a
+  thread that goes on without waiting, a loop taking its turns included, holds it back
+  until it waits. With no thread left that can go on, the executable waits for the next
+  request.
 - Under `wasmtime serve` a handler that waits -- asleep, for a thread, for the reply to a
   request it sent, for what another request brings -- leaves its instance to the host,
   which hands that instance other requests meanwhile:

@@ -49,7 +49,9 @@
 ;; raw bytes into the socket's output buffer, which flush sends (the host also
 ;; sends it before any wait on a socket, at close and at the program's end);
 ;; readable answers 1 while bytes wait to be read, without blocking; wait takes
-;; host numbers as an octet vector, four bytes each, least significant first.
+;; host numbers as an octet vector, four bytes each, least significant first, a
+;; server of the runner's (-1: none) and whether a reply's transfer ending ends it
+;; too (the end of fetch's replies, rlhttp's replied).
 ;; socket makes a socket not connected yet, bound unless the port is -1 (an
 ;; empty host is every interface); begin starts its connect with no wait,
 ;; answering 1 once connected and 0 while the connect goes on, which wait
@@ -169,7 +171,7 @@
 (rontolisp:wasm-import 'rontolisp::%rltcp-wait
                        :from "rltcp"
                        :as "wait"
-                       :params '(:octets :s32 :s32)
+                       :params '(:octets :s32 :s32 :s32)
                        :returns :s32)
 #-rontolisp-host-sockets
 (rontolisp:wasm-import 'rontolisp::%rltcp-last-error
@@ -1318,14 +1320,16 @@
             (if (< r 0) nil r))))))
 
 #-rontolisp-host-sockets
-(defun rontolisp::%sock-wait (fds millis server)
+(defun rontolisp::%sock-wait (fds millis server &optional replies)
   ;; Waits until one of the sockets FDS has something for a read or an accept --
   ;; bytes in its chunk or in the kernel, the peer's close, a connection, a
   ;; failure, or no entry any more (closed) -- or SERVER, a server of the
-  ;; runner's (http-serve.lisp) or nil, has its next request, or MILLIS have
-  ;; passed (0: no wait, -1: no limit): the index of the first socket that has,
-  ;; the length of FDS for the request, else nil. The Java subset's scheduler
-  ;; waits here for the sockets its threads wait on and its server's requests.
+  ;; runner's (http-serve.lisp) or nil, has its next request, or with REPLIES a
+  ;; reply's transfer has ended, or MILLIS have passed (0: no wait, -1: no
+  ;; limit): the index of the first socket that has, the length of FDS for the
+  ;; request and one more for a reply, else nil. The Java subset's scheduler
+  ;; waits here for the sockets and the replies its threads wait on and its
+  ;; server's requests.
   (let ((i 0) (found nil) (rest fds))
     (while (and rest (null found))
       (let ((e (rontolisp::%sock-entry (car rest))))
@@ -1349,7 +1353,7 @@
               (setf (aref hosts (+ at 3)) (logand (ash host -24) 255))
               (setq at (+ at 4))))
           (let ((r
-                 (rontolisp::%rltcp-wait hosts (or server -1)
+                 (rontolisp::%rltcp-wait hosts (or server -1) (if replies 1 0)
                                          (rontolisp::%sock-millis millis))))
             (if (< r 0) nil r))))))
 

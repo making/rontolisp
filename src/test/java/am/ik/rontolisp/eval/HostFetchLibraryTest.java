@@ -162,13 +162,30 @@ class HostFetchLibraryTest {
 	void theRunnerLoweringIsSplicedExactlyWhenTheProgramFetches() {
 		List<LispVal> fetches = LispReader.readAllFromString("(defun f () (rontolisp:fetch \"https://x\"))",
 				Features.WASM);
-		List<LispVal> spliced = HostFetchLibrary.processForRunner(fetches);
+		List<LispVal> spliced = HostFetchLibrary.processForRunner(fetches, true);
 		// Appended after the program, so its own forms (and import ordinals) come first.
 		assertThat(spliced).hasSizeGreaterThan(fetches.size()).startsWith(fetches.toArray(LispVal[]::new));
 		// A --native program that never fetches imports nothing new: its module is the
 		// one it was before the transport existed.
 		List<LispVal> plain = LispReader.readAllFromString("(defun f () 1)", Features.WASM);
-		assertThat(HostFetchLibrary.processForRunner(plain)).isSameAs(plain);
+		assertThat(HostFetchLibrary.processForRunner(plain, true)).isSameAs(plain);
+		// A program whose threads wait for its replies among them -- the Java subset's
+		// request launched for its scheduler -- hands each reply it starts to the
+		// scheduler and asks the runner about it, in a native executable alone: a page
+		// running the module answers the three fetch imports and no more, and a program
+		// whose threads do not wait among them keeps the forms it had.
+		List<LispVal> launched = LispReader.readAllFromString(
+				"(defun f () (rontolisp::%java-http-launched (rontolisp:fetch \"https://x\")))", Features.WASM);
+		java.util.function.BiFunction<List<LispVal>, Boolean, List<String>> lowering = (program,
+				executable) -> HostFetchLibrary.processForRunner(program, executable)
+					.subList(program.size(), HostFetchLibrary.processForRunner(program, executable).size())
+					.stream()
+					.map(LispVal::print)
+					.toList();
+		assertThat(String.join("\n", lowering.apply(launched, true)))
+			.contains("(SETQ RONTOLISP::%HOST-FETCH-REPLY REPLY)")
+			.contains("RONTOLISP::%HOST-FETCH-ENDED", "RONTOLISP::%HOST-FETCH-REPLIED", "RONTOLISP::%HOST-FETCH-AWAIT");
+		assertThat(lowering.apply(launched, false)).isEqualTo(lowering.apply(fetches, true));
 	}
 
 	@Test
@@ -184,7 +201,7 @@ class HostFetchLibraryTest {
 		// The same envelope as the host's: every request field crosses, every response
 		// field is read back by its key, and the error arm signals. The two deadlines
 		// cross in a program that names a timeout option, and in no other.
-		String timed = HostFetchLibrary.runnerSource(true);
+		String timed = HostFetchLibrary.runnerSource(true, false);
 		for (FetchResponseShape.Field field : FetchResponseShape.requestFields()) {
 			assertThat(timed).as("request field '%s' is carried", field.name()).contains(field.keyword());
 			assertThat(source.contains(field.keyword())).as("request field '%s' without a timeout", field.name())

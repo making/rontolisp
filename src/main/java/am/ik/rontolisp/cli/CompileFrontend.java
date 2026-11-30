@@ -819,7 +819,7 @@ final class CompileFrontend {
 		// wasi:http -- answers fetch's rlhttp imports (HostFetchLibrary's runner shape).
 		// A browser page running the module it compiled answers the same imports.
 		if (options.runnerFetchAndZone()) {
-			loaded = HostFetchLibrary.processForRunner(loaded);
+			loaded = HostFetchLibrary.processForRunner(loaded, options.runnerHosted());
 		}
 		// Both rontolisp:fetch AND rontolisp:http-handler on the --component path are ONE
 		// Lisp-source library (http.lisp) over a wit-imported wasi:http@0.3.0 surface,

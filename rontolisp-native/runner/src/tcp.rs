@@ -417,30 +417,31 @@ unsafe extern "C" {
     fn poll(fds: *mut PollFd, nfds: Nfds, timeout: c_int) -> c_int;
 }
 
-/// What a wait on sockets can end at besides them: a server's next request
-/// (`http/serve.rs`), rung by another thread of the runner's.
+/// What a wait on sockets can end at besides them, rung by another thread of the
+/// runner's: a server's next request (`http/serve.rs`), the end of a reply's transfer
+/// (`http/mod.rs`).
 pub(crate) trait Bell {
     /// A descriptor that turns readable when the bell may have rung.
     fn fd(&self) -> RawFd;
 
     /// Whether what the bell rings for is there now; what the descriptor holds is taken
-    /// first, so a ring after this answer leaves it readable again.
+    /// first, so a ring after this answer leaves it readable again. What it found stays
+    /// there until the module takes it: a wait answers it and takes nothing.
     fn rung(&self) -> bool;
 }
 
 /// Waits until one of the sockets has something for a read or an accept -- bytes, the
 /// peer's close, a connection, a failure -- or its connect has ended (it can be written
-/// to), or the bell has rung, or `millis` have passed (negative: no limit), and answers
-/// the index of a socket that has, the count of the sockets for the bell (a socket
-/// first), or -1 once the time has passed. A number that is no open socket, or one not
-/// connected with no connect under way, is one that has, at once: its waiter finds out
-/// why. What the Java subset's scheduler waits in where no thread of the program can go on
-/// and threads wait for sockets, its server's next request with them: one wait covers them
-/// all.
-pub(crate) fn wait(handles: &[i32], bell: Option<&dyn Bell>, millis: i32) -> Result<i32, String> {
+/// to), or one of the bells has rung, or `millis` have passed (negative: no limit), and
+/// answers the index of a socket that has, the count of the sockets plus the index of a
+/// bell (a socket first, then the bells in their order), or -1 once the time has passed.
+/// A number that is no open socket, or one not connected with no connect under way, is
+/// one that has, at once: its waiter finds out why. What the Java subset's scheduler
+/// waits in where no thread of the program can go on and threads wait for sockets or
+/// replies, its server's next request with them: one wait covers them all.
+pub(crate) fn wait(handles: &[i32], bells: &[&dyn Bell], millis: i32) -> Result<i32, String> {
     flush_all();
-    let rang = i32::try_from(handles.len()).unwrap_or(i32::MAX);
-    let mut fds = Vec::with_capacity(handles.len() + 1);
+    let mut fds = Vec::with_capacity(handles.len() + bells.len());
     for (i, &handle) in handles.iter().enumerate() {
         let (fd, events) = match socket(handle) {
             Ok(Socket::Stream(conn)) => (conn.stream.as_raw_fd(), POLLIN),
@@ -461,9 +462,8 @@ pub(crate) fn wait(handles: &[i32], bell: Option<&dyn Bell>, millis: i32) -> Res
         });
     }
     // a bell rung already is answered unless a socket has something now
-    let mut there = false;
-    if let Some(bell) = bell {
-        there = bell.rung();
+    let mut there = bells.iter().position(|bell| bell.rung());
+    for bell in bells {
         fds.push(PollFd {
             fd: bell.fd(),
             events: POLLIN,
@@ -475,7 +475,7 @@ pub(crate) fn wait(handles: &[i32], bell: Option<&dyn Bell>, millis: i32) -> Res
         .map(|ms| std::time::Instant::now() + Duration::from_millis(ms));
     loop {
         let timeout = match deadline {
-            _ if there => 0,
+            _ if there.is_some() => 0,
             None => -1,
             Some(at) => c_int::try_from(at.saturating_duration_since(std::time::Instant::now()).as_millis())
                 .unwrap_or(c_int::MAX),
@@ -494,12 +494,17 @@ pub(crate) fn wait(handles: &[i32], bell: Option<&dyn Bell>, millis: i32) -> Res
         if let Some(i) = fds[..handles.len()].iter().position(|fd| fd.revents != 0) {
             return Ok(i32::try_from(i).unwrap_or(i32::MAX));
         }
-        match bell {
-            _ if there => return Ok(rang),
-            // a ring whose request an earlier answer took already: the wait goes on
-            Some(bell) if ready > 0 => there = bell.rung(),
-            _ => return Ok(-1),
+        if let Some(i) = there {
+            return Ok(i32::try_from(handles.len() + i).unwrap_or(i32::MAX));
         }
+        if ready == 0 {
+            return Ok(-1);
+        }
+        // a ring for what an earlier answer took already: the wait goes on
+        there = bells
+            .iter()
+            .zip(&fds[handles.len()..])
+            .position(|(bell, fd)| fd.revents != 0 && bell.rung());
     }
 }
 
@@ -741,15 +746,23 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
     linker.func_wrap(MODULE, "readable", |handle: i32| -> i32 {
         answer(readable(handle).map(i32::from))
     })?;
-    // wait(sockets, server, millis) -> the index of a socket that has something for a
-    // read or an accept, the count of the sockets once the server's next request has
-    // arrived (which its nextRequest answers; -1: no server), or -1 once millis have
-    // passed (negative: no limit) or on a failure: the sockets are numbers, four octets
-    // each, the least significant first.
+    // wait(sockets, server, replies, millis) -> the index of a socket that has something
+    // for a read or an accept, the count of the sockets plus one once a reply's transfer
+    // has ended since rlhttp.replied last answered (replies 1; 0: not waited for), the
+    // count once the server's next request has arrived (which its nextRequest answers;
+    // -1: no server), or -1 once millis have passed (negative: no limit) or on a
+    // failure: the sockets are numbers, four octets each, the least significant first. A
+    // socket first, then a reply, then the request.
     linker.func_wrap(
         MODULE,
         "wait",
-        |mut caller: Caller<'_, WasiP1Ctx>, ptr: i32, len: i32, server: i32, millis: i32| -> wasmtime::Result<i32> {
+        |mut caller: Caller<'_, WasiP1Ctx>,
+         ptr: i32,
+         len: i32,
+         server: i32,
+         replies: i32,
+         millis: i32|
+         -> wasmtime::Result<i32> {
             let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
                 wasmtime::bail!("the module exports no memory");
             };
@@ -761,8 +774,21 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
                 .chunks_exact(4)
                 .map(|four| i32::from_le_bytes([four[0], four[1], four[2], four[3]]))
                 .collect();
-            let bell = if server < 0 { None } else { Some(crate::http::bell_of(server)?) };
-            Ok(answer(wait(&handles, bell.as_deref(), millis)))
+            let ended = if replies == 0 {
+                None
+            } else {
+                Some(crate::http::replies_bell().map_err(wasmtime::Error::msg)?)
+            };
+            let request = if server < 0 { None } else { Some(crate::http::bell_of(server)?) };
+            let mut bells: Vec<&dyn Bell> = Vec::with_capacity(2);
+            bells.extend(ended);
+            bells.extend(request.as_deref());
+            let count = i32::try_from(handles.len()).unwrap_or(i32::MAX);
+            Ok(match answer(wait(&handles, &bells, millis)) {
+                at if at == count && ended.is_some() => count + 1,
+                at if at > count => count,
+                at => at,
+            })
         },
     )?;
     // lastError() -> why the last call that answered -1 failed.
@@ -794,7 +820,7 @@ mod tests {
     /// socket, `end`.
     fn connect_made(socket: i32, host: &str, port: i32) -> Result<(), String> {
         if begin(socket, host, port)? == 0 {
-            assert_eq!(wait(&[socket], None, 10_000).unwrap(), 0, "the connect ended");
+            assert_eq!(wait(&[socket], &[], 10_000).unwrap(), 0, "the connect ended");
             end(socket)?;
         }
         Ok(())
@@ -912,37 +938,42 @@ mod tests {
         }
     }
 
+    fn test_bell() -> Arc<TestBell> {
+        let (heard, ring) = std::os::unix::net::UnixStream::pair().unwrap();
+        heard.set_nonblocking(true).unwrap();
+        Arc::new(TestBell {
+            heard,
+            ring,
+            there: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
     /// What `wait` answers: -1 while nothing has come within the time (and an accept past
     /// the listener's deadline fails), the index of a listener a connection waits on, of a stream bytes or the peer's close have come
     /// to, of a number that is no open socket; and a buffered write goes out first. A
-    /// bell is the index past the sockets once it has something, at once or rung during
-    /// a wait with no limit; a ring for nothing does not end the wait.
+    /// bell is its index past the sockets once it has something, at once or rung during
+    /// a wait with no limit, the first of several in their order; a ring for nothing
+    /// does not end the wait.
     #[test]
     fn a_wait_answers_the_first_socket_that_has_something() {
         let listener = listen("127.0.0.1", 0).unwrap();
         let port = i32::from(local_addr(listener).unwrap().port());
-        assert_eq!(wait(&[listener], None, 0).unwrap(), -1, "no connection yet");
+        assert_eq!(wait(&[listener], &[], 0).unwrap(), -1, "no connection yet");
         set_timeout(listener, 30).unwrap();
         assert_eq!(accept(listener).unwrap_err(), "Accept timed out", "the accept deadline");
         set_timeout(listener, 0).unwrap();
         let client = connect("127.0.0.1", port).unwrap();
-        assert_eq!(wait(&[listener], None, 10_000).unwrap(), 0, "a connection waits");
+        assert_eq!(wait(&[listener], &[], 10_000).unwrap(), 0, "a connection waits");
         let server = accept(listener).unwrap();
-        assert_eq!(wait(&[listener, server], None, 50).unwrap(), -1, "the time passed");
+        assert_eq!(wait(&[listener, server], &[], 50).unwrap(), -1, "the time passed");
         write(client, b"x").unwrap();
-        assert_eq!(wait(&[listener, server], None, 10_000).unwrap(), 1, "the wait sent the byte");
+        assert_eq!(wait(&[listener, server], &[], 10_000).unwrap(), 1, "the wait sent the byte");
         let mut buf = [0u8; 4];
         assert_eq!(read(server, &mut buf).unwrap(), 1);
 
-        let (heard, ring) = std::os::unix::net::UnixStream::pair().unwrap();
-        heard.set_nonblocking(true).unwrap();
-        let bell = Arc::new(TestBell {
-            heard,
-            ring,
-            there: std::sync::atomic::AtomicBool::new(false),
-        });
+        let bell = test_bell();
         (&bell.ring).write_all(&[1]).unwrap();
-        assert_eq!(wait(&[server], Some(&*bell), 50).unwrap(), -1, "a ring for nothing");
+        assert_eq!(wait(&[server], &[&*bell], 50).unwrap(), -1, "a ring for nothing");
         let ringer = {
             let bell = Arc::clone(&bell);
             std::thread::spawn(move || {
@@ -951,21 +982,28 @@ mod tests {
                 (&bell.ring).write_all(&[1]).unwrap();
             })
         };
-        assert_eq!(wait(&[server], Some(&*bell), -1).unwrap(), 1, "rung while waiting");
+        assert_eq!(wait(&[server], &[&*bell], -1).unwrap(), 1, "rung while waiting");
         ringer.join().unwrap();
-        assert_eq!(wait(&[], Some(&*bell), 0).unwrap(), 0, "there at once");
+        assert_eq!(wait(&[], &[&*bell], 0).unwrap(), 0, "there at once");
+        // Of two bells there, the first in their order; the other keeps what it found.
+        let other = test_bell();
+        assert_eq!(wait(&[server], &[&*other, &*bell], 0).unwrap(), 2, "the second bell");
+        other.there.store(true, std::sync::atomic::Ordering::SeqCst);
+        (&other.ring).write_all(&[1]).unwrap();
+        assert_eq!(wait(&[server], &[&*other, &*bell], 0).unwrap(), 1, "the first bell first");
+        assert_eq!(wait(&[server], &[&*bell, &*other], 0).unwrap(), 1, "their order decides");
         // The byte is at the socket before the wait: a bell rung already ends a wait at
         // once when nothing else is ready, and a lone byte stays in the sender until the
         // peer's delayed ACK, which macOS's loopback sends late.
         write(client, b"y").unwrap();
         flush(client).unwrap();
         wait_readable(server);
-        assert_eq!(wait(&[server], Some(&*bell), 10_000).unwrap(), 0, "a socket first");
+        assert_eq!(wait(&[server], &[&*bell], 10_000).unwrap(), 0, "a socket first");
         assert_eq!(read(server, &mut buf).unwrap(), 1);
 
         close(client);
-        assert_eq!(wait(&[server], None, 10_000).unwrap(), 0, "the peer's close");
-        assert_eq!(wait(&[server, client], None, 0).unwrap(), 1, "no open socket");
+        assert_eq!(wait(&[server], &[], 10_000).unwrap(), 0, "the peer's close");
+        assert_eq!(wait(&[server, client], &[], 0).unwrap(), 1, "no open socket");
         close(server);
         close(listener);
 
@@ -982,11 +1020,11 @@ mod tests {
             assert!(queued.len() < 64, "the queue never filled");
         }
         let held = open("", -1).unwrap();
-        assert_eq!(wait(&[held], None, 0).unwrap(), 0, "no connect under way");
+        assert_eq!(wait(&[held], &[], 0).unwrap(), 0, "no connect under way");
         assert_eq!(begin(held, "127.0.0.1", i32::from(at.port())).unwrap(), 0);
-        assert_eq!(wait(&[held], None, 50).unwrap(), -1, "the connect goes on");
+        assert_eq!(wait(&[held], &[], 50).unwrap(), -1, "the connect goes on");
         close(held);
-        assert_eq!(wait(&[held], None, -1).unwrap(), 0, "closed under its connect");
+        assert_eq!(wait(&[held], &[], -1).unwrap(), 0, "closed under its connect");
     }
 
     #[test]

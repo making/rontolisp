@@ -71,9 +71,10 @@ import am.ik.rontolisp.reader.LispReader;
  * The same request builder, method validation, header conversions, response parser and
  * body stream serve a second transport: a {@code --native} output's, where the runner
  * stub is the host and answers {@code rlhttp} imports instead of {@code env} ones
- * ({@link #processForRunner(List)}, {@link #runnerSource()}). There the request is IN
- * FLIGHT when {@code fetch} returns and the future settles at its first await, as on the
- * interpreter and the JVM -- so a transport failure signals at the await, not the call.
+ * ({@link #processForRunner(List, boolean)}, {@link #runnerSource()}). There the request
+ * is IN FLIGHT when {@code fetch} returns and the future settles at its first await, as
+ * on the interpreter and the JVM -- so a transport failure signals at the await, not the
+ * call.
  *
  * <p>
  * Consumers: {@code RontoLispCli} calls {@link #process(List, HostBoundary)} under
@@ -305,14 +306,17 @@ public final class HostFetchLibrary {
 	 * host's {@code env} pair ({@link #runnerSource()}). Unchanged otherwise: a program
 	 * that never fetches imports nothing new and its module is byte-identical.
 	 * @param program the top-level forms
+	 * @param executable whether the module is a native executable's, whose runner also
+	 * answers a scheduler's questions about its replies; a page running the module
+	 * answers the three fetch imports alone
 	 * @return the program, with the lowering appended when it fetches
 	 */
-	public static List<LispVal> processForRunner(List<LispVal> program) {
+	public static List<LispVal> processForRunner(List<LispVal> program, boolean executable) {
 		if (!referencesFetch(program)) {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(runnerForms(HttpLibrary.namesTimeout(program)));
+		out.addAll(runnerForms(HttpLibrary.namesTimeout(program), executable && waitsAmongThreads(program)));
 		return out;
 	}
 
@@ -321,16 +325,46 @@ public final class HostFetchLibrary {
 	 * @return the lowering forms
 	 */
 	public static List<LispVal> runnerForms() {
-		return runnerForms(false);
+		return runnerForms(false, false);
 	}
 
 	// timed: the program names a timeout option, so the request carries the two
-	// deadlines to the runner; a program naming none keeps the forms it had.
-	private static List<LispVal> runnerForms(boolean timed) {
+	// deadlines to the runner; a program naming none keeps the forms it had. scheduled:
+	// the program's threads wait for its replies among them (runnerSource).
+	private static List<LispVal> runnerForms(boolean timed, boolean scheduled) {
 		synchronized (FORMS) {
-			return FORMS.computeIfAbsent(timed ? "RUNNER-timed" : "RUNNER",
-					shape -> List.copyOf(LispReader.readAllFromString(runnerSource(timed), Features.WASM)));
+			return FORMS.computeIfAbsent("RUNNER" + (timed ? "-timed" : "") + (scheduled ? "-scheduled" : ""),
+					shape -> List.copyOf(LispReader.readAllFromString(runnerSource(timed, scheduled), Features.WASM)));
 		}
+	}
+
+	/**
+	 * Whether the program's threads take turns on one stack and wait for its replies
+	 * among them: the Java subset's request launched where a scheduler of the run time
+	 * waits for its reply (java.lisp's {@code %java-http-launched}, a name
+	 * {@code JavaResumable} writes and {@code java.lisp}, spliced later, defines).
+	 */
+	private static boolean waitsAmongThreads(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (namesLaunched(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namesLaunched(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (namesLaunched(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		if (form instanceof LispSymbol sym) {
+			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && "%JAVA-HTTP-LAUNCHED".equals(qn.member());
+		}
+		return false;
 	}
 
 	/**
@@ -356,16 +390,28 @@ public final class HostFetchLibrary {
 	 * @return the Lisp source of the lowering
 	 */
 	public static String runnerSource() {
-		return runnerSource(false);
+		return runnerSource(false, false);
 	}
 
 	/**
-	 * The runner lowering for a program that names a timeout option or names none.
+	 * The runner lowering for a program that names a timeout option or names none, and
+	 * whose threads wait for its replies among them or not.
+	 *
+	 * <p>
+	 * A native executable whose threads take turns on its one stack (the Java subset's
+	 * scheduler) waits for a reply among them rather than in the head import: SCHEDULED,
+	 * fetch hands the reply it started to the scheduler, which reads it at once
+	 * ({@code rontolisp::%host-fetch-reply}), and three imports more answer its questions
+	 * -- whether a reply's transfer has ended, whether one has since it last asked, and
+	 * the wait for one beside its server's next request
+	 * ({@link FetchResponseShape#RUNNER_ENDED_FIELD}). Every other program keeps the
+	 * forms it had.
 	 * @param timed whether the program names {@code :connect-timeout} or
 	 * {@code :first-byte-timeout}: the request then carries the two deadlines
+	 * @param scheduled whether the program's threads wait for its replies among them
 	 * @return the Lisp source of the lowering
 	 */
-	public static String runnerSource(boolean timed) {
+	public static String runnerSource(boolean timed, boolean scheduled) {
 		String module = FetchResponseShape.RUNNER_IMPORT_MODULE;
 		StringBuilder src = new StringBuilder();
 		src.append(";; Generated by HostFetchLibrary from FetchResponseShape -- the --native\n");
@@ -385,6 +431,28 @@ public final class HostFetchLibrary {
 			.append("\" :as \"")
 			.append(BODY_IMPORT_FIELD)
 			.append("\"\n                       :params '(:extern) :returns :bytes)\n");
+		if (scheduled) {
+			src.append("(rontolisp:wasm-import 'rontolisp::%host-fetch-ended :from \"")
+				.append(module)
+				.append("\" :as \"")
+				.append(FetchResponseShape.RUNNER_ENDED_FIELD)
+				.append("\"\n                       :params '(:extern) :returns :s32)\n");
+			src.append("(rontolisp:wasm-import 'rontolisp::%host-fetch-replied :from \"")
+				.append(module)
+				.append("\" :as \"")
+				.append(FetchResponseShape.RUNNER_REPLIED_FIELD)
+				.append("\"\n                       :params '() :returns :s32)\n");
+			src.append("(rontolisp:wasm-import 'rontolisp::%host-fetch-await :from \"")
+				.append(module)
+				.append("\" :as \"")
+				.append(FetchResponseShape.RUNNER_AWAIT_REPLY_FIELD)
+				.append("\"\n                       :params '(:s32 :s32) :returns :s32)\n");
+			src.append("""
+					;; The reply the last fetch started, which the scheduler that waits for it
+					;; among the program's threads takes at once.
+					(defvar rontolisp::%host-fetch-reply nil)
+					""");
+		}
 		src.append("""
 				(defun rontolisp::%host-fetch-pull (reply)
 				  ;; One chunk of REPLY's body, through the caller-passes-the-buffer
@@ -441,6 +509,11 @@ public final class HostFetchLibrary {
 				                (rontolisp::%host-fetch-request url options)))
 				        (head nil)
 				        (settled nil))
+				""");
+		if (scheduled) {
+			src.append("    (setq rontolisp::%host-fetch-reply reply)\n");
+		}
+		src.append("""
 				    (rontolisp::%future-deferred
 				     (lambda ()
 				       (unless settled
