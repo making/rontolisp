@@ -5,7 +5,7 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-11-30
-- rontolisp: 0.1.0-SNAPSHOT (`3389c00`)
+- rontolisp: 0.1.0-SNAPSHOT (`e22c7b3`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
