@@ -353,6 +353,14 @@ final class StarlarkLowering {
 	/** What a variable holds until it is assigned: a value no program can make. */
 	private static final LispSymbol UNBOUND = new LispSymbol(":%UNBOUND");
 
+	/** The default {@code get} and {@code setdefault} make as {@code []} when used. */
+	private static final LispSymbol NEW_LIST = new LispSymbol(":%NEW-LIST");
+
+	/**
+	 * The default {@code get} and {@code setdefault} make as <code>{}</code> when used.
+	 */
+	private static final LispSymbol NEW_DICT = new LispSymbol(":%NEW-DICT");
+
 	private static final Map<String, LispVal> CONSTANTS = Map.of("None", StarlarkBuiltins.NONE, "True",
 			LispTrue.INSTANCE, "False", LispNil.INSTANCE);
 
@@ -2698,6 +2706,26 @@ final class StarlarkLowering {
 		};
 	}
 
+	/** What a comprehension makes of the elements it produces. */
+	private enum Gather {
+
+		/** A list of them. */
+		LIST,
+
+		/** A dict of the keys and values. */
+		DICT,
+
+		/**
+		 * Whether one of them is true: what {@code any} answers for the list, which no
+		 * one else holds.
+		 */
+		ANY,
+
+		/** Whether every one of them is true: {@code all} of the list. */
+		ALL
+
+	}
+
 	/**
 	 * A comprehension: the loops and conditions of its clauses nested in order, around
 	 * what it produces -- one element pushed onto a vector, or a key and a value stored
@@ -2710,6 +2738,22 @@ final class StarlarkLowering {
 	 * @return the list or the dict
 	 */
 	private LispVal comprehension(List<Expression> produced, List<Clause> clauses, Scope scope) {
+		return comprehension(produced, clauses, produced.size() == 2 ? Gather.DICT : Gather.LIST, scope);
+	}
+
+	/**
+	 * A comprehension gathered as {@code gather} says. Every element is produced, in
+	 * order, whatever the ones before it were: {@code any} and {@code all} of a list
+	 * comprehension see each element after the list holds them all, and an element's
+	 * truth asks nothing that could fail.
+	 * @param produced the element of a list comprehension, or the key and the value of a
+	 * dict comprehension
+	 * @param clauses the clauses
+	 * @param gather what is made of the elements
+	 * @param scope where the comprehension stands
+	 * @return the list, the dict or the Boolean
+	 */
+	private LispVal comprehension(List<Expression> produced, List<Clause> clauses, Gather gather, Scope scope) {
 		Map<String, Integer> bound = new LinkedHashMap<>();
 		for (Clause clause : clauses) {
 			if (clause instanceof ForClause loop) {
@@ -2724,7 +2768,6 @@ final class StarlarkLowering {
 			}
 		}
 		infer(kinds, List.of(), inner.kinds());
-		boolean dict = produced.size() == 2;
 		LispSymbol accumulator = fresh("ACC");
 		// The clauses in order, each loop's target assigned for the clauses after it;
 		// the first iterable is the enclosing block's.
@@ -2747,10 +2790,15 @@ final class StarlarkLowering {
 				}
 			}
 		}
-		LispVal body = dict
-				? list(runtime("DICT-PUT"), accumulator, expression(produced.get(0), inner),
-						expression(produced.get(1), inner))
-				: list(VECTOR_PUSH_EXTEND, expression(produced.get(0), inner), accumulator);
+		LispVal body = switch (gather) {
+			case DICT -> list(runtime("DICT-PUT"), accumulator, expression(produced.get(0), inner),
+					expression(produced.get(1), inner));
+			case LIST -> list(VECTOR_PUSH_EXTEND, expression(produced.get(0), inner), accumulator);
+			// no list: each element's truth as it is produced
+			case ANY -> list(IF, test(produced.get(0), inner), list(SETQ, accumulator, LispTrue.INSTANCE));
+			case ALL ->
+				list(IF, test(produced.get(0), inner), LispNil.INSTANCE, list(SETQ, accumulator, LispNil.INSTANCE));
+		};
 		this.flow = outer;
 		for (int i = clauses.size() - 1; i > 0; i--) {
 			Loop loop = loops.get(i);
@@ -2758,9 +2806,13 @@ final class StarlarkLowering {
 		}
 		List<LispVal> bindings = new ArrayList<>();
 		// one loop and no condition push an element for each the loop walks
-		LispVal room = !dict && clauses.size() == 1 ? first.count : null;
-		bindings.add(list(accumulator,
-				dict ? list(EMPTY_DICT) : room != null ? list(runtime("VECTOR-OF"), room) : list(VECTOR)));
+		LispVal room = clauses.size() == 1 ? first.count : null;
+		bindings.add(list(accumulator, switch (gather) {
+			case DICT -> list(EMPTY_DICT);
+			case LIST -> room != null ? list(runtime("VECTOR-OF"), room) : list(VECTOR);
+			case ANY -> LispNil.INSTANCE;
+			case ALL -> LispTrue.INSTANCE;
+		}));
 		for (String name : bound.keySet()) {
 			bindings.add(list(StarlarkNames.symbol(name), UNBOUND));
 		}
@@ -2768,7 +2820,7 @@ final class StarlarkLowering {
 		// it reads the enclosing block's, one of the same name included.
 		List<LispVal> forms = new ArrayList<>(List.of(LET, listOf(bindings)));
 		forms.addAll(first.walk(heads.get(0), List.of(body)));
-		forms.add(dict ? accumulator : list(LIST_FROM, accumulator));
+		forms.add(gather == Gather.LIST ? list(LIST_FROM, accumulator) : accumulator);
 		return list(LET_STAR, listOf(first.bindings), listOf(forms));
 	}
 
@@ -2790,6 +2842,15 @@ final class StarlarkLowering {
 					return joined(pieces, arguments.stream().map(Argument::value).toList(), scope);
 				}
 			}
+			LispVal fresh = (dot.name().equals("get") || dot.name().equals("setdefault")) && arguments.size() == 2
+					&& arguments.stream().allMatch(argument -> argument.kind() == ArgumentKind.POSITIONAL)
+							? freshDefault(arguments.get(1).value()) : null;
+			if (fresh != null) {
+				// a literal [] or {} default is made by the helper when the key is
+				// missing: a marker in its place
+				return list(new LispSymbol(method.helper()), expression(dot.receiver(), scope),
+						expression(arguments.get(0).value(), scope), fresh);
+			}
 			// the helper takes the receiver as its first parameter
 			List<Argument> withReceiver = new ArrayList<>();
 			withReceiver.add(new Argument(ArgumentKind.POSITIONAL, null, dot.receiver(), dot.at()));
@@ -2808,6 +2869,13 @@ final class StarlarkLowering {
 					// one, with no call of it
 					return list(DECIMAL_PIECE, expression(arguments.get(0).value(), scope));
 				}
+				if ((name.equals("any") || name.equals("all")) && arguments.size() == 1
+						&& arguments.get(0).kind() == ArgumentKind.POSITIONAL
+						&& arguments.get(0).value() instanceof ListComprehension elements) {
+					// the list nobody else holds is never made
+					return comprehension(List.of(elements.element()), elements.clauses(),
+							name.equals("any") ? Gather.ANY : Gather.ALL, scope);
+				}
 				LispVal direct = direct(builtin, arguments, scope);
 				return direct != null ? direct : general(builtinValue(builtin), arguments, scope);
 			}
@@ -2822,6 +2890,20 @@ final class StarlarkLowering {
 			}
 		}
 		return general(expression(callee, scope), arguments, scope);
+	}
+
+	/**
+	 * The marker the helper of {@code get} and {@code setdefault} takes for a default it
+	 * makes only when the key is missing: {@code :%new-list} for the literal {@code []},
+	 * {@code :%new-dict} for {@code {}}, else {@code null}. A fresh empty list or dict
+	 * the call does not answer or store is seen by nobody, so it need not be made.
+	 */
+	private static @Nullable LispVal freshDefault(Expression value) {
+		return switch (value) {
+			case ListLiteral literal when literal.elements().isEmpty() -> NEW_LIST;
+			case DictLiteral literal when literal.entries().isEmpty() -> NEW_DICT;
+			default -> null;
+		};
 	}
 
 	// ---- templates ----

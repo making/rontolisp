@@ -72,6 +72,7 @@ value but a number is a structure, a string or a hash table.
 | `for i in range(a, b, c)` (the built-in, positional) | a counting `while`: no range, no vector; `(%starlark-loop-stop ..)` unless both bounds are known ints; a non-constant step through `%starlark-loop-step` and a sign test; a step written `0` stays generic (its `range` refuses it) |
 | `return v` inside loops | every enclosing loop's `%starlark-iterated` first, then `return-from` -- no `unwind-protect`, no EH mode on wasm |
 | comprehension | the same loops around `vector-push-extend` / `%starlark-dict-put` (the dict is its own, so no dispatch, one look-up per key); its variables in a `let` INSIDE the first loop's `let*`, so the first iterable reads the enclosing scope (`[x for x in range(x)]`). One loop, no condition: `acc` is `(%starlark-vector-of count)`, never grown |
+| `any([..])`, `all([..])` of a list comprehension (the built-in, one positional argument) | the same loops noting each element's truth in a flag: no list. Every element is still produced, in order (`any` sees them after the list holds them all, and a truth asks nothing that can fail) |
 | `a + b`, `a == b`, `a[i]`, `a[i:j]`, `x in y` | `(%starlark-add a b)`, `-equal`, `-index`, `-slice`, `-in`; `!=`, `not in` are `(not ..)` of them |
 | `+ - * // %`, a comparison, `==`, `!=` over operands that MAY be ints | `(if (and (integerp a) (integerp b)) (+ a b) (%starlark-add a b))`; `//`/`%` by a non-constant divisor also test `(not (= b 0))` ("What the lowering knows") |
 | `s + t` over KNOWN strings; over one | `(%string-concat s t)`; behind `(stringp t)` |
@@ -89,6 +90,7 @@ value but a number is a structure, a string or a hash table.
 | call of a top-level `def` with a direct entry whose arguments fit | `(f a b)`, bound while lowering like a built-in's; `(progn (%starlark-global f "f") (f a b))` where the `def` may not have run |
 | call of a built-in whose arguments fit | `(%starlark-b-sorted xs :none t)`, defaults filled in |
 | `x.m(..)` whose arguments fit | `(%starlark-m-append x v)`: the helper takes the receiver first and tests it |
+| `d.get(k, [])`, `d.setdefault(k, {})`: a literal empty list or dict default | `(%starlark-m-get d k :%new-list)`, `:%new-dict`: the helper makes the default when the key is missing (`%starlark-default`); a fresh one nobody sees is never made |
 | any other call | `(%starlark-call f (list pos..) (list "name" v ..))` |
 | a built-in as a value, `x.m` uncalled | `%starlark-builtin`, `%starlark-method`: function values the binder takes |
 | `x.nope`, `x.nope(..)` | `(%starlark-no-attribute x "nope")`: no type has it, arguments never evaluated |
@@ -236,7 +238,11 @@ ASCII-only on wasm), `islower`/`isupper`/`istitle`/`title` tell case by which of
 for the corpus's `ǅ`/`ǉ` lines; a dict walks in insertion order because the host table does
 (`.kb/hash-tables.md`, "Representation"); a key's normal form (`%starlark-key`) makes `1` and
 `1.0` one key and a tuple the list of its elements' forms; a float key is rounded only when
-finite.
+finite. **A look-up asks the table for the key as it is before its normal form**
+(`%starlark-dict-cell`): a hit is the key's cell when the cell holds that very key or the
+key is an int or a string (its own form); any other key is asked again by its form. So a
+key read by the object that was stored takes no type test, and a Common Lisp value equal
+to a form (`:true`, `(:tuple 1 2)`) stays unhashable (`common-lisp-and-starlark-call-each-other`).
 
 Written to Go's Starlark (`go.starlark.net`, `library.go`/`value.go`; Java Starlark,
 `starlark_deploy.jar`, as the second opinion):
@@ -523,7 +529,8 @@ second of CPython, each printing a checksum CPython, Go and Java Starlark agree 
 `comps`, `sorting`, `methods` (methods on parameters and list elements). CPython / Go / Java
 seconds: `mixed` 1.21 / 4.58 / 3.15, `listidx` 1.20 / 3.55 / 2.51, `dicts` 0.92 / 4.63 /
 2.10, `comps` 0.91 / 7.99 / 1.78, `methods` 1.12 / 9.31 / 3.64, `strings` 1.14 / 8.07 /
-3.23, `sorting` 0.98 / 6.65 / 2.49. Current rontolisp numbers: "A program a user wrote".
+3.23, `sorting` 0.98 / 6.65 / 2.49. Current rontolisp numbers: "A build graph in the
+example's shape".
 
 Found, by sample profiles (JFR's `jdk.ExecutionSample` every 1 ms; `wasmtime run
 --profile=guest`, whose function numbers `-Drontolisp.wasm.debug-func-sizes` names) and by
@@ -755,7 +762,8 @@ Made in the wasm backend, for every language:
 
 In the library, on every backend: `count` asks `%string-count` first; `strip` reads codes
 (`%starlark-cut-p`); `startswith`/`endswith` make no list of one prefix
-(`%starlark-affix-of`); `get` asks the table itself for an int or string key, and a store
+(`%starlark-affix-of`); a look-up asks the table for the key as it is first ("A build graph
+in the example's shape"), and a store
 into a writable dict goes from `%starlark-set-index` straight to `%starlark-dict-store`;
 `append` and `pop` ask `eql` of the loop count.
 
@@ -835,52 +843,87 @@ eight template pieces a chain; `x[k]` of a dict asked in `%starlark-index`. In t
 backend (`.kb/hash-tables.md`, "Representation"): two string keys compare bytes where the
 chain stands, and a small record's string key is looked for by identity first.
 
-Seconds, whole process, best of three (`time.sh`), the current state of the eleven:
-
-| program | JVM | WASM | component | CPython |
-|---|---|---|---|---|
-| `bench.star` | 0.16 | 0.05 | 0.04 | 0.14 |
-| `fib.star` | 0.32 | 0.17 | 0.19 | 1.46 |
-| `loop.star` | 0.18 | 0.32 | 0.32 | 1.63 |
-| `calls.star` | 0.27 | 0.13 | 0.14 | 0.75 |
-| `mixed.star` | 0.72 | 0.50 | 0.47 | 1.21 |
-| `listidx.star` | 1.13 | 0.94 | 0.94 | 1.19 |
-| `dicts.star` | 0.86 | 0.80 | 0.80 | 0.90 |
-| `comps.star` | 1.52 | 0.67 | 0.67 | 0.88 |
-| `methods.star` | 1.44 | 1.06 | 1.04 | 1.10 |
-| `strings.star` | 1.80 | 0.84 | 0.84 | 1.16 |
-| `sorting.star` | 1.34 | 0.71 | 0.69 | 0.98 |
-| `graph.star` | 1.80 | 1.12 | 1.09 | 0.48 |
-
-`graph.star`: Go 4.91, Java Starlark 1.92.
-
 - **A whole-program time on wasm moves with where its collections fall.** At 1,500 / 2,000 /
   2,500 / 3,000 targets `graph.star` was 0.72 / 1.12 / 1.08 / 1.50 s (CPython 0.38 / 0.48 /
   0.62 / 0.73): one change made it slower at 2,000 and faster at the other sizes and on every
-  part. With no collection (`-C collector=null`, 345 MB) 0.92 s against 1.16: the copying
-  collector is a fifth of the run. Compare builds on the parts or at several sizes.
-- **The samples of `graph.star` on wasm**: a dict look-up by a string 25%
-  (`%starlark-dict-cell` 10% itself -- some 110 machine instructions for a string key:
-  `integerp`'s two failed struct tests, `stringp`'s test then cast, its bytes' cast and a
-  bounds-checked byte, the table's accessor, `gethash`'s three tests --, `_ht_get` 10%,
-  `_string_eq` 5%), `_string_concat` and the pieces 9%, and a long tail.
-- **The JVM** (JFR over `graph.star`, 1.9 s wall, 10 s CPU): 18 top-tier compilations of 60
-  ms or more; each function compiled two to four times at 60-100 KB. At ten times the rounds
-  8.0 s against CPython's 5.4, so it is over CPython compiled as well. C2
-  (`-XX:-UseJVMCICompiler`) is 1.75-1.83 s on 40 rounds, 9.3 on 400.
+  part. Compare builds on the parts or at several sizes, alternating the runs: on this
+  machine (its clock moves between 1.2 and 3.6 GHz) one build's time drifts by a tenth over
+  an hour.
 - **Not made, measured**: `_vectorPushExtend` storing in place with one `ensureCapacity`
   ahead of the growth -- `comps.star` at 800 rounds 5.69-5.94 -> 5.46-5.70 s, but at 80
   rounds and on `methods.star` worse and `run`'s compilations unchanged: the 80 rounds do not
-  wait on the push. A string key asked before an int in `%starlark-dict-cell` (nothing
-  measurable on wasm). `wasmtime compile -C inlining=y` (1.09 -> 1.16-1.25 s, code 1.76 ->
+  wait on the push. `wasmtime compile -C inlining=y` (1.09 -> 1.16-1.25 s, code 1.76 ->
   2.55 MB).
-- **Left**: the dict look-up by a string, the collector's fifth and what the JVM compiles.
 - Pinned by `starlark-spec.yaml` `what-the-lowering-knows-answers-as-the-generic-paths`
   (`fast_graph`: `%` over an int, a string, a list, None, a Boolean and a tuple held by a
   variable; a small dict and one of twelve keys read by strings made at run time, hits and
   misses; `[]` appended to past its room, a comprehension's list appended to; templates of
   seven and nine pieces), `StarlarkLoweringTest` (the rows of the template and of the
   comprehension), the conformance corpus, and ci-spec's hash-table cases.
+
+### A build graph in the example's shape (2026-11-30)
+
+wasmtime 51.0.0, Oracle GraalVM 25.0.5. Measured again first: `graph.star` JVM 1.68 / wasm
+1.03 / component 1.05 / CPython 0.48 s, and its parts (wasm / CPython user seconds) the
+targets made 0.22 / 0.22, `build_order` 0.25 / 0.13, `rebuilt_by` 0.33 / 0.12, `describe` 0.07
+/ 0.06, `max` / `format(**d)` / `sorted` 0.08 / 0.04. The collector a fifth (`-C
+collector=null` 0.92 against 1.17 user s, 345 MB).
+
+- **A look-up's type tests are not what it waits on.** Edited by hand in the module,
+  `rebuilt_by` at 200 rounds (1.49 s): `stringp` as one `br_on_cast` where it tests then
+  casts 1.46; the frame's byte not read at all 1.41 (no `stringp` can do without it: a
+  symbol shares `TYPE_STRING`); `%starlark-dict-cell` asking the table before any test
+  1.47 -> 1.45, a loop of look-ups 73 -> 65 ns each. The samples land after the load of an
+  object's header: a dict is seven objects from its instance to an entry (instance, slots,
+  table cell, header cons, record, buckets, entry), CPython's two; at 200 targets in place of
+  2,000 (all of it in the second-level cache) `rebuilt_by` is still 2.8 times CPython.
+- **What paid is what is no longer made.** Ceilings first, by hand-written source:
+  `any([..])` as a loop 1.00 -> 0.84 s, no fresh `[]` default 1.00 -> 0.90. Made: `any` and
+  `all` of a list comprehension and a literal `[]` / `{}` default of `get` / `setdefault`
+  ("The lowering table"), a look-up asking the table for the key as it is ("The run-time
+  library's rules"). Allocated 345 -> 250 MB; the collector 3% (`null` 0.71 against 0.73).
+  The eleven are unchanged within their spread, non-Starlark modules byte-identical.
+- **The JVM waits on its compiler**: 4.9 s of compilations in a 1.7 s run (`build_order`,
+  `rebuilt_by`, `report`, `make_targets` and `_sortKeys` each compiled two to four times,
+  200-570 ms and 40-80 KB a time, mostly on-stack). At 400 rounds 7.4-8.2 s against
+  CPython's 5.96: compiled, 1.3 times CPython. C2 (`-XX:-UseJVMCICompiler`) 1.61-1.67 s on
+  40 rounds and 8.2-8.9 on 400, C1 alone 2.84-2.92 on 40. A
+  failed struct predicate is a `String.equals` of two tags sharing
+  `%struct-RONTOLISP::%STARLARK-` (`%starlark-list-p` 5.8% of the samples at 400 rounds);
+  rejecting by the tag's hash first measured nothing (7.36-7.61 against 7.54-8.06 s).
+- **Not made, measured**: `stringp` as one `br_on_cast` at every site (+2.7 KB of
+  `graph.star`'s 255 KB, every language's modules grow, no time once a look-up asks the
+  table first); a loop's vector pinned `(vector t)` (a function 1,175 -> 810 B, no time); no
+  frame cons for a list's loop; the look-up inlined into `%starlark-index`; a GC heap of 32
+  / 64 MiB (before the above `graph.star` -9 / -6%, but `print("hello")` 24 -> 36 / 64 ms
+  and +16 / +48 MB, the 16 MiB pre-grow being 13 ms of the 24).
+
+Seconds, whole process, best of three (`time.sh`), the current state:
+
+| program | JVM | WASM | component | CPython |
+|---|---|---|---|---|
+| `bench.star` | 0.15 | 0.05 | 0.05 | 0.11 |
+| `fib.star` | 0.32 | 0.20 | 0.21 | 1.46 |
+| `loop.star` | 0.19 | 0.35 | 0.35 | 1.81 |
+| `calls.star` | 0.28 | 0.16 | 0.14 | 0.79 |
+| `mixed.star` | 0.72 | 0.56 | 0.55 | 1.30 |
+| `listidx.star` | 1.21 | 1.09 | 1.07 | 1.37 |
+| `dicts.star` | 0.91 | 0.85 | 0.83 | 1.03 |
+| `comps.star` | 1.76 | 0.70 | 0.74 | 0.95 |
+| `methods.star` | 1.50 | 1.15 | 1.17 | 1.16 |
+| `strings.star` | 1.98 | 0.88 | 0.85 | 1.28 |
+| `sorting.star` | 1.39 | 0.72 | 0.70 | 1.09 |
+| `graph.star` | 1.58 | 0.81 | 0.80 | 0.52 |
+
+`graph.star`: Go 5.06, Java Starlark 1.95. `methods.star` is within its spread of CPython
+(1.15-1.23 against 1.16-1.24 that evening; 1.06 user seconds before and after the change).
+
+- **Left**: the depth of a dict on wasm (the look-up's seven objects), what the JVM compiles.
+- Pinned by `starlark-spec.yaml` `what-the-lowering-knows-answers-as-the-generic-paths`
+  (`fast_gather`: every element of `any` / `all` produced, empty, nested and filtered
+  clauses, a fresh default each time), `common-lisp-and-starlark-call-each-other` (a Common
+  Lisp key equal to a normal form), `StarlarkLoweringTest` (the rows), the conformance
+  corpus.
 
 ## Positions
 

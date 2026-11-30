@@ -738,11 +738,16 @@
       (rontolisp::%starlark-dict-store d k v))
   v)
 
-;; D is a dict. The cell (key . value) of K, or nil.
+;; D is a dict. The cell (key . value) of K, or nil. The table is asked for K as it is
+;; first: what it finds is K's cell when it holds K itself, or K is an int or a string
+;; (its own normal form), so a key read by the object that was stored, or by an int or
+;; a string, is no type test before the look-up. Any other K is asked again by its
+;; normal form, which refuses an unhashable K.
 (defun rontolisp::%starlark-dict-cell (d k)
-  (values
-   (gethash (if (or (integerp k) (stringp k)) k (rontolisp::%starlark-key k))
-            (rontolisp::%starlark-dict-table d))))
+  (let* ((table (rontolisp::%starlark-dict-table d)) (cell (gethash k table)))
+    (cond ((and cell (or (eq (car cell) k) (stringp k) (integerp k))) cell)
+          ((or (stringp k) (integerp k)) nil)
+          (t (values (gethash (rontolisp::%starlark-key k) table))))))
 
 ;; The cell (key . value) of K in X when X is a dict nothing forbids writing that holds
 ;; K, else nil: what `x[k] op= v` reads and stores through, one look-up for the two.
@@ -2579,16 +2584,19 @@
       d
       (rontolisp::%starlark-no-attribute d name)))
 
-;; An int or a string is its own normal form: the table is asked here, with no call
-;; of %starlark-dict-cell between.
+;; The default of get or setdefault, made when it is used: a call given a literal `[]`
+;; or `{}` passes a marker no value is, :%new-list or :%new-dict, and a key the dict
+;; holds makes no list or dict nobody would see.
+(defun rontolisp::%starlark-default (default)
+  (cond ((eq default :%new-list) (rontolisp::%starlark-make-list))
+        ((eq default :%new-dict) (rontolisp::%starlark-make-dict))
+        (t default)))
+
 (defun rontolisp::%starlark-m-get (d k default)
   (if (not (rontolisp::%starlark-dict-p d))
       (rontolisp::%starlark-no-attribute d "get"))
-  (let ((cell
-         (if (or (integerp k) (stringp k))
-             (gethash k (rontolisp::%starlark-dict-table d))
-             (rontolisp::%starlark-dict-cell d k))))
-    (if cell (cdr cell) default)))
+  (let ((cell (rontolisp::%starlark-dict-cell d k)))
+    (if cell (cdr cell) (rontolisp::%starlark-default default))))
 
 (defun rontolisp::%starlark-m-setdefault (d k default)
   (if (not (rontolisp::%starlark-dict-p d))
@@ -2598,7 +2606,8 @@
         (cdr cell)
         (progn
           (rontolisp::%starlark-dict-writable d "insert into")
-          (rontolisp::%starlark-dict-store d k default)))))
+          (rontolisp::%starlark-dict-store d k
+           (rontolisp::%starlark-default default))))))
 
 (defun rontolisp::%starlark-m-keys (d)
   (rontolisp::%starlark-list-copy

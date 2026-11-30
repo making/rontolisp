@@ -223,7 +223,10 @@ cases:
   # and a store reach the table for an int or a string key. fast_wide sorts, joins,
   # splits, counts and searches strings of characters below and above 256 and outside
   # the BMP, on either side of the size a sort changes its method at, and a tuple's
-  # vector with False among its ints.
+  # vector with False among its ints. fast_gather: any and all of a list comprehension
+  # make no list and still produce every element (the log), over empty, nested and
+  # filtered clauses; a literal [] or {} default of get and setdefault is made only when
+  # the key is missing, a fresh one each time.
   - name: what-the-lowering-knows-answers-as-the-generic-paths
     source: |
       def fast_add(a, b):
@@ -382,6 +385,19 @@ cases:
           pairs.append(by["t" + str(n - 1)])
           return ["%s" % one, "%d|" % n, "<%r>" % k, "%s%%" % n, "%s" % [k], "%s" % None, "%s|" % (n == 1), "%s-%s" % many, t["na" + "me"[:2]], t["de" + k[:0] + "ps"][7:], "dep" + "s" in t, "sr" + k in t, t.get("src" + "s"), by["t" + str(n // 2)], "t" + str(n) in by, by.get("t" + k), len(doubled), doubled[8:], keys, pairs[-2:], "%s: %d source%s, needs %s" % (k, n, "" if n == 1 else "s", one), "%s%d%s%d%s%d%s%d%s" % (k, 1, k, 2, k, 3, k, 4, k), "{}/{}/{}/{}/{}".format(n, k, n, k, n)]
       print(fast_graph(12, "c", "o", (1, "two")), fast_graph(1, "", (3,), ((), [])))
+      def fast_gather(xs, d):
+          log = []
+          def note(v):
+              log.append(v)
+              return v
+          got = d.get("none", [])
+          got.append(1)
+          made = d.setdefault("made", [])
+          made.append("m")
+          kept = d.setdefault("made", {})
+          d.setdefault("obj", {})["k"] = len(log)
+          return [any([note(x) for x in xs]), all([note(x) for x in xs if x != 3]), log, any([x in d for x in xs]), all([y for x in [] for y in x]), any([x > 1 and x for x in xs for _ in range(2)]), all([str(x) for x in xs]), any([[] for x in xs]), got, d.get("none", []), d.get("none", {}), kept, d.get("made", []), d]
+      print(fast_gather([0, 3, 1], {1: "one"}), fast_gather([], {}))
     expected: |
       3 ab [1, 2] 3.5 9223372036854775808
       [True, True, False, False, False, True, False, True] [False, False, True, True, False, True, False, True] [True, True, False, False, False, True, False, True] [False, True, False, True, True, False, False, True]
@@ -403,6 +419,7 @@ cases:
       [4, 2, 2, 44, 2, 3, 2, 1, 69, 2, 16, -1, 17, 12, 10, 7, -1, True, True, True, True, True, "pad|", "pad  |", "  pad|", "pad", "pad", "abc", "|", "HELLO WORLD 123", "hello world 123", "HÉLLO WÖRLD", "héllo", 3, 209, ["A", "BB", "CCCCCCCC", "CCCCCCCCC", "É", "ÉÉÉÉÉ", ""], 3, 2, 1, [], 2, "TWO", 3, "dflt", 3]
       [["aaaa", "aaaĀ-long-suffix", "aaa～"], ["😀😀😀Ā", "😀😀😀Ā-long-suffix"], True, [5, 8, 19, 18, 2, 22], 52, 14, 1, 14, 17, 53, "～～～Ā😀", True, "😀zz～"] [["zz-long-suffix", "zz～", "éĀ"], ["～～～Ā", "😀😀😀Ā-long-suffix"], True, [5, 2, 4, 3, 0, 1], 8, 6, 1, 14, 17, 9, "～～～Ā😀", True, "😀zz～"] [1, 3, 5] [False, True, 1, 3] [1, False, 2] [38, 1, 4, 7]
       ["o", "12|", "<\"c\">", "12%", "[\"c\"]", "None", "False|", "1-two", "nc", ["t84", "t96"], True, False, ["c"], 2, False, None, 10, ["t96t96", "c"], ["name", "srcs", "deps"], [("t11", 3), 3], "c: 12 sources, needs o", "c1c2c3c4c", "12/c/12/c/12"] ["3", "1|", "<\"\">", "1%", "[\"\"]", "None", "True|", "()-[]", "n", ["t7", "t8"], True, False, [""], 2, False, None, 10, ["t8t8", ""], ["name", "srcs", "deps"], [("t0", 2), 2], ": 1 source, needs (3,)", "1234", "1//1//1"]
+      [True, False, [0, 3, 1, 0, 1], True, True, True, True, False, [1], [], {}, ["m"], ["m"], {1: "one", "made": ["m"], "obj": {"k": 0}}] [False, True, [], False, True, False, True, False, [1], [], {}, ["m"], ["m"], {"made": ["m"], "obj": {"k": 0}}]
   # A string's elements are code points; hash is the specification's; equal keys are one
   # dict key, which keeps its place when stored again and goes last once removed; a float
   # prints as Go's %g, NaN equals itself; a function is a key by identity.
@@ -592,7 +609,9 @@ standalone:
   # function it is handed, the same way. A module two files lowered apart load runs once.
   # A call that ends in an error some handler takes gives back the loop it left counted
   # and, under spec, the declaration it left active; the file's own values are frozen,
-  # and an augmented assignment to a frozen dict's item is refused as a plain one is.
+  # and an augmented assignment to a frozen dict's item is refused as a plain one is. A
+  # Common Lisp value equal to a key's normal form (:true, (:tuple 1 2)) is no key, though
+  # the table is asked for the key as it is first.
   - name: common-lisp-and-starlark-call-each-other
     standard: spec
     entry: main.lisp
@@ -629,6 +648,9 @@ standalone:
             return d
         def counted():
             return {"a": 1}
+        flags = {True: "t", (1, 2): "p", 2.5: "f"}
+        def has(d, k):
+            return k in d
         text = str
         print(target("a"), target("b", ["a"]), gcd(12, 18), twice(21), emit, each([1, 2], twice), tag("r"))
       sub/more.star: |
@@ -656,6 +678,8 @@ standalone:
       (dolist (d (list |counts| (rontolisp:starlark-call |counted|)))
         (show (handler-case (rontolisp:starlark-call |bump| d "b") (error (e) (princ-to-string e)))))
       (show (handler-case (rontolisp:starlark-call |bump| |counts| "a") (error (e) (princ-to-string e))))
+      (dolist (k (list t :true (list :tuple 1 2) 2.5d0))
+        (show (handler-case (rontolisp:starlark-call |has| |flags| k) (error (e) (princ-to-string e)))))
     stdout: |
       common runs
       emit a NIL
@@ -671,3 +695,7 @@ standalone:
       key "b" not found in dictionary
       key "b" not found in dictionary
       cannot insert into frozen dict
+      True
+      unhashable type: unknown
+      unhashable type: unknown
+      True

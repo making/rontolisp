@@ -146,8 +146,16 @@ class StarlarkLoweringTest {
 								(IF (IF (INTEGERP |a|) (= |a| 1) ($EQUAL |a| 1)) |b| NIL)))
 								(SETQ |f| ($MAKE-FUNCTION "f" '("a" "b" "c") NIL 3 NIL NIL #'|f|))"""),
 				// a comprehension: the same loops pushing onto a vector, its variables
-				// its own, the first iterable evaluated outside them
-				arguments("y = [1]\nx = [v * w for v in range(3) if v for w in y]\n", """
+				// its own, the first iterable evaluated outside them; any and all of one
+				// the same loops noting each element's truth, with no list; a literal
+				// [] or {} default of get and setdefault the marker of the default the
+				// helper makes when it is used
+				arguments("""
+						y = [1]
+						x = [v * w for v in range(3) if v for w in y]
+						z = any([w for w in y]), all([w > 1 for w in y if w])
+						d = y.get(1, []), y.setdefault(2, {}), y.get(3, [0])
+						""", """
 						(SETQ |y| ($LIST-OF '(1)))
 						(SETQ |x| (LET* ((%SL-NEXT2 0)) (LET ((%SL-ACC1 ($VECTOR)) (|v| :%UNBOUND) (|w| :%UNBOUND)) \
 						(WHILE (< %SL-NEXT2 3) (SETQ |v| %SL-NEXT2) (SETQ %SL-NEXT2 (+ %SL-NEXT2 1)) \
@@ -156,7 +164,19 @@ class StarlarkLoweringTest {
 						(WHILE (< %SL-INDEX6 %SL-COUNT5) (SETQ |w| (AREF %SL-ITEMS4 %SL-INDEX6)) \
 						(SETQ %SL-INDEX6 (+ %SL-INDEX6 1)) \
 						(VECTOR-PUSH-EXTEND (IF (INTEGERP |w|) (* |v| |w|) ($MUL |v| |w|)) %SL-ACC1)) \
-						($ITERATED %SL-SEQ3)))) ($LIST-FROM %SL-ACC1))))"""),
+						($ITERATED %SL-SEQ3)))) ($LIST-FROM %SL-ACC1))))
+						(SETQ |z| ($MAKE-TUPLE (LET* ((%SL-SEQ8 |y|) (%SL-ITEMS9 ($ITERATE %SL-SEQ8)) \
+						(%SL-COUNT10 (LENGTH %SL-ITEMS9)) (%SL-INDEX11 0)) (LET ((%SL-ACC7 NIL) (|w| :%UNBOUND)) \
+						(WHILE (< %SL-INDEX11 %SL-COUNT10) (SETQ |w| (AREF %SL-ITEMS9 %SL-INDEX11)) \
+						(SETQ %SL-INDEX11 (+ %SL-INDEX11 1)) (IF ($TRUTH |w|) (SETQ %SL-ACC7 T))) \
+						($ITERATED %SL-SEQ8) %SL-ACC7)) (LET* ((%SL-SEQ13 |y|) (%SL-ITEMS14 ($ITERATE %SL-SEQ13)) \
+						(%SL-COUNT15 (LENGTH %SL-ITEMS14)) (%SL-INDEX16 0)) (LET ((%SL-ACC12 T) (|w| :%UNBOUND)) \
+						(WHILE (< %SL-INDEX16 %SL-COUNT15) (SETQ |w| (AREF %SL-ITEMS14 %SL-INDEX16)) \
+						(SETQ %SL-INDEX16 (+ %SL-INDEX16 1)) (IF ($TRUTH |w|) \
+						(IF (IF (INTEGERP |w|) (> |w| 1) ($GREATER |w| 1)) NIL (SETQ %SL-ACC12 NIL)))) \
+						($ITERATED %SL-SEQ13) %SL-ACC12))))
+						(SETQ |d| ($MAKE-TUPLE ($M-GET |y| 1 :%NEW-LIST) ($M-SETDEFAULT |y| 2 :%NEW-DICT) \
+						($M-GET |y| 3 ($LIST-OF '(0)))))"""),
 				// a template written as a literal over the arguments the expression
 				// spells is read here: the arguments first, in order, then the pieces
 				// joined, a known int as its decimal text under %d and %s; one whose
