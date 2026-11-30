@@ -40,16 +40,6 @@ final class HttpSupport {
 	}
 
 	/**
-	 * A fully buffered HTTP outcome: status code, whole response body and headers. The
-	 * browser playground's fetch broker delivers this shape (see
-	 * {@code src/web/java/.../eval/Target_HttpSupport.java} and
-	 * {@code BrowserHttpResponses}); it is converted into a {@link Start} with an
-	 * already-settled one-chunk body stream (the body's UTF-8 octets).
-	 */
-	record HttpResult(int status, String body, List<Header> headers) {
-	}
-
-	/**
 	 * The response head: status code and headers, plus the body as a stream of OCTET
 	 * chunks ({@code (unsigned-byte 8)} vectors) that fills in asynchronously.
 	 */

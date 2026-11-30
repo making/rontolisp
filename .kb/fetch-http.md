@@ -365,7 +365,7 @@ WAT http adapter. `WasmFetchCompiler` only validates (arity, literal `:method`) 
 Truly async. The Web Image runtime runs in a Web Worker (`web/ronto-worker.js`); the substitution
 (`src/web/java/.../eval/Target_HttpSupport.java`) calls `BrowserHttp.start`, which posts the request
 and a growable `SharedArrayBuffer` to the main thread, where `brokerFetch` (`web/playground.html`) runs
-the real `fetch()` (CORS applies) and writes `[i32 state, i32 len, utf8...]`; the `BrowserFuture`'s
+the real `fetch()` (CORS applies) and writes the reply into it (below); the `BrowserFuture`'s
 `join()` blocks via `Atomics.wait`. Web Image has no JSPI and no threads, so blocking in JS is the
 only way to await. Cross-origin isolation for `SharedArrayBuffer` comes from
 `web/coi-serviceworker.min.js` (MIT, vendored). Without isolation, or on the main thread, `start`
@@ -379,13 +379,38 @@ result. The docs' Run cells (`doc/assets/docs.js`) use the worker without the qu
 host that sets the flag carries its own broker copy (`brokerFetch`; `broker` in
 `lispresen/src/player.lisp`): a rendered deck is one self-contained file.
 
+**The interpreter route reads a reply's octets as they came**, on both paths (pinned by
+`web/playground-check.js`: the synchronous request, both brokers, a text broker).
+- **The broker's buffer**: `[i32 state, i32 len, payload]`. State 2: the head as UTF-8 (status,
+  `name: value` lines, an empty line, CR LF each), then the body's octets (`resp.arrayBuffer()`).
+  State 1: UTF-8 text, `ERR` U+0001 and the words of a failure -- or the reply of a broker that
+  reads the body as text (`status U+0001 fields U+0001 text`), whose text's UTF-8 octets become
+  the body. **`awaitResponse` must keep reading state 1**: a deck rendered earlier carries that
+  broker and loads the hosted runtime, which tracks `develop`.
+- **U+0001 is no separator**: Chrome hands a field value `a\x01b` to `fetch` and XHR
+  (2026-11-30), which cut the old format's head short. The empty line is one (a field holds
+  no CR or LF).
+- **The synchronous request** is the compiled route's: `arraybuffer` in a worker,
+  `x-user-defined` on a page's own thread (the byte-order-mark trap below; only
+  `compile-run.html` runs the image there, and it fetches nothing).
+- **Into the image**: one character per octet below 256 (`String.fromCharCode` over 32 Ki
+  chunks), back to bytes as ISO-8859-1 (`BrowserHttpResponses`).
+- Measured (Chrome, 2026-11-30, local origin, before -> after): `FF FE 41 00 80` read
+  `EF BF BD EF BF BD 41 00 EF BF BD` through a broker and `41` through a worker's XHR (byte
+  order mark sniffed) -> as sent; a Java `ofString()` of `63 61 66 E9` sent as ISO-8859-1 read
+  the characters `63 61 66 EF BF BD` (broker) or `63 61 66 C3 A9` (XHR) -> `63 61 66 E9`, the
+  JDK's; `read-all` of a UTF-8 body opening
+  with a byte order mark now keeps U+FEFF, as the JVM does. An 8 MiB body: broker 1.29 ->
+  0.65 s, worker XHR 0.82 -> 0.68 s. Web Image: `.wasm` 57,191,393 -> 57,114,277 bytes, `.js`
+  108,667 -> 110,460.
+
 **The compiled route** (a Java program that starts threads, `.kb/java-frontend.md`, "In the
 browser") is a module compiled with `CompileFrontend.Options.pageHosted`: Preview 1 plus the
 runner's fetch ("--native" above) and local zone, which `BrowserModule` answers in the image's
 JavaScript.
 - **A synchronous `XMLHttpRequest` in `start`**: the request is done when `fetch` returns (one
-  never awaited is still sent), so requests do not overlap. Not the broker: it delivers the body
-  as text (`resp.text()`), and a thread waiting for a reply holds the others anyway (`.todo/k18`).
+  never awaited is still sent), so requests do not overlap. Not the broker: a thread waiting for
+  a reply holds the others anyway (`.todo/k18`).
 - **The octets**: `responseType = 'arraybuffer'`, which a worker allows on a synchronous request and
   a page's own thread refuses; there the fallback is `x-user-defined` characters. **Trap**: that
   decode still sniffs a byte order mark, so a body opening `FF FE` came back as one octet in Chrome

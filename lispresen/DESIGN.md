@@ -1328,7 +1328,7 @@ README documents the offline setup (`./mvnw -Pweb -DskipTests package`, copy
 - `rontolisp:fetch` takes the runtime's async path when the page is cross-origin
   isolated: the worker posts each request (`{type:'ronto-fetch'}` with a
   `SharedArrayBuffer`) and blocks in `Atomics.wait` until the page's `fetch` writes the
-  response into the buffer. The runner is that page side (`broker`, the playground's
+  reply, its body's octets as they came, into the buffer. The runner is that page side (`broker`, the playground's
   `brokerFetch` protocol, `.kb/fetch-http.md`), and the worker declares it with
   `self.rontoFetchBroker = true`; without isolation the runtime uses a synchronous XHR in
   the worker. A deck published under `https://making.github.io/rontolisp/` is isolated

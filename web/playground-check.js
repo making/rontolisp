@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { spawnSync } = require("child_process");
+const { Worker } = require("worker_threads");
 
 const dist = path.resolve(process.argv[2] || path.join(__dirname, "dist"));
 const LIMIT_MILLIS = 300000;
@@ -65,6 +66,12 @@ const REPLIES = {
 	"https://httpbin.ik.am/get": [200, { "Date": "Sun, 29 Nov 2026 00:00:00 GMT", "Content-Type": "application/json",
 		"access-control-allow-origin": "*" }, "{\"url\": \"https://httpbin.ik.am/get\"}\n"],
 	"https://httpbin.ik.am/status/404": [404, { "access-control-allow-origin": "*" }, ""],
+	// octets no charset reads, and a field whose value holds U+0001 (named as a browser's
+	// XHR names it to the interpreter, which takes the names as they come)
+	"https://httpbin.ik.am/octets": [200, { "content-type": "application/octet-stream", "x-mark": "a\u0001b" },
+		new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x80])],
+	"https://httpbin.ik.am/octets/unmarked": [200, { "content-type": "application/octet-stream" },
+		new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x80])],
 };
 globalThis.XMLHttpRequest = class {
 	open(method, url, asynchronous) { this.request = { method, url, asynchronous, fields: [] }; }
@@ -76,7 +83,7 @@ globalThis.XMLHttpRequest = class {
 		const reply = REPLIES[this.request.url];
 		if (this.request.asynchronous !== false || !reply) throw new Error("NetworkError: " + this.request.url);
 		[this.status, this.fields] = reply;
-		this.response = new TextEncoder().encode(reply[2]).buffer;
+		this.response = (typeof reply[2] === "string" ? new TextEncoder().encode(reply[2]) : reply[2]).buffer;
 	}
 	getResponseHeader(name) {
 		const found = Object.keys(this.fields).find((field) => field.toLowerCase() === name.toLowerCase());
@@ -87,8 +94,78 @@ globalThis.XMLHttpRequest = class {
 	}
 };
 
-// [what is checked, language, export, arguments, what it answers (a string or a test)]
+// A worker whose page brokers its requests posts each one and blocks in Atomics.wait
+// until the page wrote the reply, so the broker runs in a thread of its own: the
+// playground's, lispresen's player's, and the one a deck rendered before the octets
+// crossed carries, which reads the body as text.
+const source = (file, from, to) => {
+	const text = fs.readFileSync(path.join(__dirname, file), "utf8");
+	return text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+};
+const BROKERS = {
+	playground: source("playground.html", "async function brokerFetch(m) {", "\n\t\tworker.onmessage"),
+	lispresen: source("../lispresen/src/player.lisp", "function broker(m){", "function label(k){"),
+	text: `function broker(m) {
+		var i32 = new Int32Array(m.sab, 0, 2);
+		fetch(m.url).then(function (r) { return r.text().then(function (t) {
+			var fields = "";
+			r.headers.forEach(function (v, n) { fields += n + ": " + v + "\\r\\n"; });
+			return r.status + "\\u0001" + fields + "\\u0001" + t;
+		}); }).then(function (t) {
+			var p = new TextEncoder().encode(t);
+			new Uint8Array(m.sab).set(p, 8); i32[1] = p.length; Atomics.store(i32, 0, 1); Atomics.notify(i32, 0);
+		});
+	}`,
+};
+const BROKER_THREAD = `const { parentPort, workerData } = require("worker_threads");
+const NL = "\\n";
+globalThis.fetch = async (url) => {
+	const reply = workerData.replies[url];
+	if (!reply) throw new TypeError("Failed to fetch");
+	return new Response(reply[2], { status: reply[0], headers: reply[1] });
+};
+const broker = eval("(function () {" + workerData.source + "; return typeof brokerFetch === 'function' ? brokerFetch : broker; })()");
+parentPort.on("message", broker);`;
+
+// What a program answers with the image in a worker whose page brokers its requests.
+function brokered(name, run) {
+	const thread = new Worker(BROKER_THREAD, { eval: true, workerData: { source: BROKERS[name], replies: REPLIES } });
+	Object.assign(globalThis, { importScripts() { }, rontoFetchBroker: true, postMessage: (m) => thread.postMessage(m) });
+	try {
+		return run();
+	} finally {
+		delete globalThis.importScripts;
+		delete globalThis.rontoFetchBroker;
+		delete globalThis.postMessage;
+		thread.terminate();
+	}
+}
+
+const OCTETS = (url) => `(let* ((reply (rontolisp:await (rontolisp:fetch "${url}")))
+       (body (getf reply :body)) (octets nil))
+  (loop for chunk = (rontolisp:await (rontolisp:stream-read body))
+        while chunk do (setq octets (append octets (coerce chunk 'list))))
+  (format nil "~a [~a] ~a" (getf reply :status) (cdr (assoc "x-mark" (getf reply :headers) :test #'equal)) octets))`;
+
+// [what is checked, language, export (or what calls the image), arguments, what it answers (a string or a test)]
 const CHECKS = [
+	["a reply's octets reach the interpreter as they came: through a synchronous request, the playground's"
+		+ " broker and lispresen's; a broker that reads the body as text gives that text's UTF-8 octets", "lisp",
+		(marked, unmarked) => {
+			const answers = [
+				globalThis.rontoEval(OCTETS(marked)),
+				brokered("playground", () => globalThis.rontoEval(OCTETS(marked))),
+				brokered("lispresen", () => globalThis.rontoEval(OCTETS(marked))),
+				// a field holding U+0001 cuts that broker's text short of its body
+				brokered("text", () => globalThis.rontoEval(OCTETS(unmarked))),
+			];
+			SENT.splice(0);
+			return answers.join("\n");
+		},
+		["https://httpbin.ik.am/octets", "https://httpbin.ik.am/octets/unmarked"],
+		["\"200 [a\u0001b] (255 254 65 0 128)\"", "\"200 [a\u0001b] (255 254 65 0 128)\"",
+			"\"200 [a\u0001b] (255 254 65 0 128)\"", "\"200 [NIL] (239 191 189 239 191 189 65 0 239 191 189)\""]
+			.join("\n")],
 	["a Java program runs on the interpreter", "java", "rontoRunProgram",
 		["void main() { IO.println(\"hello \" + (1 + 2)); }", ""], "hello 3\n"],
 	["a Java program that starts threads runs compiled, its threads taking turns", "java", "rontoRunProgram",
@@ -216,7 +293,7 @@ GraalVM.run([], config).then(() => {
 	let failed = 0;
 	for (const [what, language, fn, args, expected] of CHECKS) {
 		globalThis.rontoSetLanguage(language);
-		const answer = String(globalThis[fn](...args));
+		const answer = String(typeof fn === "function" ? fn(...args) : globalThis[fn](...args));
 		const ok = typeof expected === "function" ? expected(answer) : answer === expected;
 		console.log((ok ? "ok      " : "FAILED  ") + what);
 		if (!ok) {

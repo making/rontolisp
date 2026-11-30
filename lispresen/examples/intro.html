@@ -1624,14 +1624,15 @@ function workerMain(B){self.rontoFetchBroker=true;Promise.resolve().then(functio
 v=(m.fresh||m.lang==='starlark'||m.lang==='java')?rontoRunProgram(m.src,m.stdin):rontoEval(m.src);}
 catch(x){v='ERROR:'+(x&&x.message||x);}postMessage({type:'result',id:m.id,v:v});};postMessage({type:'ready'});})
 .catch(function(x){postMessage({type:'fail',error:String(x)});});}
-function broker(m){var i32=new Int32Array(m.sab,0,2),S=String.fromCharCode(1),hs=(m.reqHeaders||'').split(NL),h={},k;
+function broker(m){var i32=new Int32Array(m.sab,0,2),S=String.fromCharCode(1),E=String.fromCharCode(13)+NL,hs=(m.reqHeaders||'').split(NL),h={},k;
 for(k=0;k+1<hs.length;k+=2)if(hs[k])h[hs[k]]=hs[k+1];
-fetch(m.url,{method:m.method,headers:h,body:m.body===null?undefined:m.body}).then(function(r){return r.text().then(function(t){
+fetch(m.url,{method:m.method,headers:h,body:m.body===null?undefined:m.body}).then(function(r){return r.arrayBuffer().then(function(b){
 var c=r.headers.get('content-encoding'),dec=c!==null&&c.split(',').every(function(x){return /^(x-gzip|gzip|deflate|br)$/i.test(x.trim());}),l='';
-r.headers.forEach(function(v,n){if(!dec||(n!=='content-encoding'&&n!=='content-length'))l+=n+': '+v+String.fromCharCode(13)+NL;});return r.status+S+l+S+t;});})
-.catch(function(x){return 'ERR'+S+(x&&x.message||'request failed');})
-.then(function(t){var p=new TextEncoder().encode(t);if(m.sab.byteLength<8+p.length)m.sab.grow(8+p.length);
-new Uint8Array(m.sab).set(p,8);i32[1]=p.length;Atomics.store(i32,0,1);Atomics.notify(i32,0);});}
+r.headers.forEach(function(v,n){if(!dec||(n!=='content-encoding'&&n!=='content-length'))l+=n+': '+v+E;});
+var t=new TextEncoder().encode(r.status+E+l+E),p=new Uint8Array(t.length+b.byteLength);p.set(t);p.set(new Uint8Array(b),t.length);
+if(m.sab.byteLength<8+p.length)m.sab.grow(8+p.length);return [2,p];});})
+.catch(function(x){return [1,new TextEncoder().encode('ERR'+S+(x&&x.message||'request failed'))];})
+.then(function(a){new Uint8Array(m.sab).set(a[1],8);i32[1]=a[1].length;Atomics.store(i32,0,a[0]);Atomics.notify(i32,0);});}
 function label(k){k.dataset.state=rt;k.textContent=rt==='ready'?'Run':rt==='loading'?'Loading':'Failed';
 k.title=rt==='ready'?'Run (Ctrl+Enter)':rt==='loading'?'Loading the runtime; a run waits for it':why+'; Run retries';}
 function setRt(s){rt=s;d.querySelectorAll('.tools .run').forEach(label);

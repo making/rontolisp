@@ -64,22 +64,22 @@ final class Target_HttpSupport {
 					JSString.of(hasBody))
 			.asString();
 		if ("sync".equals(id)) {
-			String raw = BrowserHttp
-				.request(JSString.of(method), JSString.of(url), JSString.of(headerLines), JSString.of(bodyOrEmpty),
-						JSString.of(hasBody))
-				.asString();
-			CompletableFuture<HttpSupport.HttpResult> settled = new CompletableFuture<>();
-			BrowserHttpResponses.completeFromRaw(settled, raw);
-			return settled.thenApply(BrowserHttpResponses::toStart);
+			CompletableFuture<HttpSupport.Start> settled = new CompletableFuture<>();
+			BrowserHttpResponses.complete(settled,
+					BrowserHttp
+						.request(JSString.of(method), JSString.of(url), JSString.of(headerLines), JSString.of(bodyOrEmpty),
+								JSString.of(hasBody))
+						.asString());
+			return settled;
 		}
-		BrowserFuture<HttpSupport.HttpResult> root = new BrowserFuture<>();
+		BrowserFuture<HttpSupport.Start> root = new BrowserFuture<>();
 		root.settler(() -> {
 			if (root.isDone()) {
 				return;
 			}
-			BrowserHttpResponses.completeFromRaw(root, BrowserHttp.awaitResponse(JSString.of(id)).asString());
+			BrowserHttpResponses.complete(root, BrowserHttp.awaitResponse(JSString.of(id)).asString());
 		});
-		return root.thenApply(BrowserHttpResponses::toStart);
+		return root;
 	}
 
 }

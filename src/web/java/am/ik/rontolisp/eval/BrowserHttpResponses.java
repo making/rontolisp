@@ -1,52 +1,49 @@
 package am.ik.rontolisp.eval;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
+import am.ik.rontolisp.LispIntVector;
+import am.ik.rontolisp.LispStream;
+
 /**
- * Decodes the marshaled response string produced by {@code BrowserHttp} (both the sync
- * XHR path and the main-thread fetch broker use the same wire format) and completes a
- * future with it. Lives outside {@code Target_HttpSupport} because a substitution class
- * may only contain annotated members.
+ * Reads the reply string {@code BrowserHttp} answers (the synchronous XHR and the
+ * main-thread fetch broker answer the same format) and completes a future with it. Lives
+ * outside {@code Target_HttpSupport} because a substitution class may only contain
+ * annotated members.
  */
 final class BrowserHttpResponses {
 
 	private BrowserHttpResponses() {
 	}
 
-	// Completes the future from the marshaled "status\u0001headers\u0001body" response
-	// (or "ERR\u0001message" on failure).
-	static void completeFromRaw(CompletableFuture<HttpSupport.HttpResult> future, String raw) {
-		String[] parts = raw.split("\u0001", 3);
-		if (parts.length >= 1 && "ERR".equals(parts[0])) {
-			future.completeExceptionally(new IllegalStateException(parts.length > 1 ? parts[1] : "request failed"));
+	/**
+	 * Completes the future from a reply: the status, its fields as {@code name: value}
+	 * lines, an empty line (each line ending in CR LF) and the body's octets, one
+	 * character each below 256 -- or {@code ERR}, {@code U+0001} and the words of a
+	 * failure. The body is the one settled chunk of the reply's octet stream, the shape
+	 * {@code HttpSupport.BodyPump} fills on the other backends.
+	 */
+	static void complete(CompletableFuture<HttpSupport.Start> future, String raw) {
+		int end = raw.indexOf("\r\n\r\n");
+		if (raw.startsWith("ERR\u0001") || end < 0) {
+			future.completeExceptionally(
+					new IllegalStateException(raw.startsWith("ERR\u0001") ? raw.substring(4) : "request failed"));
 			return;
 		}
-		int status = Integer.parseInt(parts[0].trim());
+		String[] head = raw.substring(0, end).split("\r\n");
 		List<HttpSupport.Header> headers = new ArrayList<>();
-		if (parts.length > 1) {
-			for (String line : parts[1].split("\r\n")) {
-				int colon = line.indexOf(':');
-				if (colon > 0) {
-					headers.add(new HttpSupport.Header(line.substring(0, colon).trim(), line.substring(colon + 1).trim()));
-				}
+		for (int i = 1; i < head.length; i++) {
+			int colon = head[i].indexOf(':');
+			if (colon > 0) {
+				headers.add(new HttpSupport.Header(head[i].substring(0, colon).trim(), head[i].substring(colon + 1).trim()));
 			}
 		}
-		String body = parts.length > 2 ? parts[2] : "";
-		future.complete(new HttpSupport.HttpResult(status, body, headers));
-	}
-
-	/**
-	 * Converts the broker's buffered outcome into the streaming shape: the whole body
-	 * becomes a single already-settled stream chunk.
-	 */
-	static HttpSupport.Start toStart(HttpSupport.HttpResult result) {
-		// The body stream is a BYTE stream on every backend (HttpSupport.BodyPump): the
-		// broker delivered text, so its UTF-8 octets are the one settled chunk.
-		byte[] bytes = result.body().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-		return new HttpSupport.Start(result.status(), result.headers(),
-				am.ik.rontolisp.LispStream.settled(am.ik.rontolisp.LispIntVector.wrapOctets(bytes)));
+		byte[] body = raw.substring(end + 4).getBytes(StandardCharsets.ISO_8859_1);
+		future.complete(new HttpSupport.Start(Integer.parseInt(head[0].trim()), headers,
+				LispStream.settled(LispIntVector.wrapOctets(body))));
 	}
 
 }
