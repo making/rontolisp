@@ -4710,6 +4710,12 @@ public final class LispEvaluator {
 				LispNames.HTTP_SERVER_TAKE);
 		this.globalEnv.defineFunction(httpServerTakeName,
 				new LispFunction(httpServerTakeName, args -> new LispJavaObject(RontoHttpServer.take())));
+		String httpServerReplyName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.HTTP_SERVER_REPLY);
+		this.globalEnv.defineFunction(httpServerReplyName, new LispFunction(httpServerReplyName, args -> {
+			RontoHttpServer.Reply reply = RontoHttpServer.dispatching();
+			return reply == null ? LispNil.INSTANCE : new LispJavaObject(reply);
+		}));
 		String httpServerHeadName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_HEAD);
 		this.globalEnv.defineFunction(httpServerHeadName, new LispFunction(httpServerHeadName, args -> {
@@ -20521,27 +20527,54 @@ public final class LispEvaluator {
 		if (!(response instanceof LispCons res)) {
 			// Clack's DELAYED response: call it with a responder that captures the real
 			// response. Handed the head alone, (status headers), the responder answers
-			// the streaming WRITER: this transport sends a response whole, so the chunks
-			// are kept, and the body ends where the writer is closed or the delayed
-			// function returns (http-server.lisp's %http-normalize-streaming, arm for
-			// arm).
+			// the streaming WRITER: the head goes out at once through the reply of the
+			// exchange being dispatched, and each chunk as it is written; where none is
+			// (no transport of this server's), the chunks are kept. The body ends where
+			// the writer is closed or the delayed function returns -- short where it
+			// unwinds (http-server.lisp's %http-normalize-socket, arm for arm).
 			LispVal[] captured = new LispVal[1];
 			java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
 			boolean[] writing = new boolean[3];
+			RontoHttpServer.Reply dispatched = RontoHttpServer.dispatching();
+			RontoHttpServer.Reply[] sending = new RontoHttpServer.Reply[1];
 			LispVal responder = new LispFunction(LispNames.HTTP_HANDLER, args -> {
 				LispVal delivered = args.isEmpty() ? LispNil.INSTANCE : args.get(0);
 				if (captured[0] == null && delivered instanceof LispCons head && head.cdr() instanceof LispCons rest
 						&& rest.cdr() instanceof LispNil) {
 					captured[0] = delivered;
 					writing[0] = true;
-					return new LispFunction(LispNames.HTTP_HANDLER, call -> writeClackChunk(call, written, writing));
+					if (dispatched != null) {
+						if (!(head.car() instanceof LispInteger status)) {
+							throw new LispEvalException(LispNames.HTTP_HANDLER
+									+ ": a handler must return (status headers) or (status headers body), got: "
+									+ delivered.print());
+						}
+						RontoHttpServer.head(dispatched, (int) status.value(), responseHeaders(second(head)), true);
+						sending[0] = dispatched;
+					}
+					return new LispFunction(LispNames.HTTP_HANDLER,
+							call -> writeClackChunk(call, written, writing, sending[0]));
 				}
 				captured[0] = delivered;
 				return new LispFunction(LispNames.HTTP_HANDLER, ignored -> {
 					throw new LispEvalException(LispNames.HTTP_HANDLER + ": a response delivered whole has no writer");
 				});
 			});
-			apply(response, List.of(responder), this.globalEnv);
+			boolean returned = false;
+			try {
+				apply(response, List.of(responder), this.globalEnv);
+				returned = true;
+			}
+			finally {
+				if (sending[0] != null && writing[0]) {
+					writing[0] = false;
+					RontoHttpServer.finish(sending[0], !returned);
+				}
+			}
+			if (sending[0] != null) {
+				// the exchange is taken: nothing of this is written
+				return new RontoHttpServer.Response(200, List.of(), new byte[0]);
+			}
 			if (captured[0] == null) {
 				throw new LispEvalException(LispNames.HTTP_HANDLER + ": a delayed response delivered no response");
 			}
@@ -20564,11 +20597,12 @@ public final class LispEvaluator {
 				responseBody(third(res)));
 	}
 
-	// One call of Clack's streaming writer on a transport that sends a response whole:
-	// (chunk &key start end close), the chunk a string or octets, kept in WRITTEN. STATE
-	// is whether the writer is open, and whether it kept a string and octets -- a body
-	// mixing the two is refused as a stream's is.
-	private LispVal writeClackChunk(List<LispVal> call, java.io.ByteArrayOutputStream written, boolean[] state) {
+	// One call of Clack's streaming writer: (chunk &key start end close), the chunk a
+	// string or octets, written to SENDING where the head went out ahead of the body,
+	// else kept in WRITTEN. STATE is whether the writer is open, and whether it kept a
+	// string and octets -- a kept body mixing the two is refused as a stream's is.
+	private LispVal writeClackChunk(List<LispVal> call, java.io.ByteArrayOutputStream written, boolean[] state,
+			RontoHttpServer.@Nullable Reply sending) {
 		LispVal chunk = call.isEmpty() ? LispNil.INSTANCE : call.get(0);
 		LispVal start = LispNil.INSTANCE;
 		LispVal end = LispNil.INSTANCE;
@@ -20590,29 +20624,36 @@ public final class LispEvaluator {
 				part = apply(resolveFunction("SUBSEQ"),
 						List.of(chunk, start instanceof LispNil ? new LispInteger(0) : start, end), this.globalEnv);
 			}
-			switch (part) {
+			byte[] bytes = switch (part) {
 				case LispString text -> {
-					if (!text.value().isEmpty()) {
-						state[1] = true;
-						written.writeBytes(text.value().getBytes(StandardCharsets.UTF_8));
-					}
+					state[1] = state[1] || !text.value().isEmpty();
+					yield text.value().getBytes(StandardCharsets.UTF_8);
 				}
 				case LispIntVector octets -> {
-					if (octets.length() > 0) {
-						state[2] = true;
-						written.writeBytes(octetsBytes(octets));
-					}
+					state[2] = state[2] || octets.length() > 0;
+					yield octetsBytes(octets);
 				}
 				default -> throw new LispEvalException(
 						LispNames.HTTP_HANDLER + ": a written response body must hold strings or octets");
+			};
+			if (sending != null) {
+				if (bytes.length > 0) {
+					RontoHttpServer.write(sending, bytes);
+				}
 			}
-			if (state[1] && state[2]) {
+			else {
+				written.writeBytes(bytes);
+			}
+			if (sending == null && state[1] && state[2]) {
 				throw new LispEvalException(
 						LispNames.HTTP_HANDLER + ": a written response body mixes string and octet chunks");
 			}
 		}
-		if (close) {
+		if (close && state[0]) {
 			state[0] = false;
+			if (sending != null) {
+				RontoHttpServer.finish(sending, false);
+			}
 		}
 		return LispNil.INSTANCE;
 	}

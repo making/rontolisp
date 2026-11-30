@@ -15,7 +15,7 @@ import java.util.Locale;
  * emitted method keeps only what must be bytecode: the {@code :raw-body} construction
  * (the buffered stream is the compiled {@code %http-body-stream} Gray instance), the
  * handler dispatch through {@code _invoke_1}/{@code _await}, and the compiled
- * {@code %http-normalize-response} call, whose delayed-response arm must {@code funcall}
+ * {@code %http-normalize-socket} call, whose delayed-response arm must {@code funcall}
  * back into compiled code.
  *
  * <p>
@@ -146,10 +146,9 @@ public final class RontoHttpClack {
 	}
 
 	/**
-	 * Marshals the canonical response triple the compiled
-	 * {@code %http-normalize-response} returned -- {@code (status header-alist body)} in
-	 * the JVM runtime representation -- into the {@link RontoHttpServer.Response} the
-	 * server writes.
+	 * Marshals the canonical response triple the compiled {@code %http-normalize-socket}
+	 * returned -- {@code (status header-alist body)} in the JVM runtime representation --
+	 * into the {@link RontoHttpServer.Response} the server writes.
 	 * @param triple the normalized response triple
 	 * @param drainedBody the triple's body after the emitted {@code _drain_body} pass (a
 	 * stream body arrives as its quoted concatenation, an {@code (unsigned-byte 8)} body
@@ -197,6 +196,16 @@ public final class RontoHttpClack {
 	}
 
 	/**
+	 * {@code rontolisp::%http-server-reply}: the reply of the exchange the calling thread
+	 * dispatches, not taken ({@link RontoHttpServer#dispatching}).
+	 * @return the reply, or nil
+	 */
+	@SuppressWarnings("NullAway")
+	public static Object replyDispatching() {
+		return RontoHttpServer.dispatching();
+	}
+
+	/**
 	 * {@code rontolisp::%http-server-head}: a reply's status and fields, in the JVM
 	 * runtime representation -- a boxed status and the {@code (name . value)} alist of
 	 * quoted strings the shared {@code %http-response-headers-alist} makes -- sent at
@@ -227,14 +236,16 @@ public final class RontoHttpClack {
 	}
 
 	/**
-	 * {@code rontolisp::%http-server-write}: octets of a reply's body.
+	 * {@code rontolisp::%http-server-write}: octets of a reply's body, or a rendered
+	 * string's UTF-8 encoding.
 	 * @param reply the reply
-	 * @param octets an {@code (unsigned-byte 8)} vector
+	 * @param octets an {@code (unsigned-byte 8)} vector, or a rendered string
 	 * @return nil
 	 */
 	@SuppressWarnings("NullAway")
 	public static Object replyWrite(Object reply, Object octets) {
 		RontoHttpServer.write(reply, switch (octets) {
+			case String text -> unquote(text).getBytes(StandardCharsets.UTF_8);
 			case byte[] bytes -> bytes.clone();
 			case long[] wide -> octetsBytes(wide);
 			default -> EMPTY_BODY;

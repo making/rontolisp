@@ -172,12 +172,27 @@ interpreter mirrors it arm for arm).
 
 ## Clack's streaming writer
 **A responder handed `(status headers)` answers a writer `(chunk &key start end close)`; the
-component sends each chunk as it is written, every other transport keeps the chunks and sends
-the response whole.**
+component and the JDK transports (interpreter, JVM) send each chunk as it is written; `--native`,
+the war and the reactor keep the chunks and send the response whole.**
 - ONE implementation, `%http-normalize-streaming` (interpreter mirror `writeClackChunk`). The
   body ends at `:close t`, else where the delayed function returns or unwinds: no transport
   writes after its request was answered, so a writer kept for later (SSE from another thread)
-  is not served.
+  is not served. A write after the close is dropped where chunks are kept too (it was kept,
+  `written!late`, on every leg running the Lisp normalizer without a sink; ci-spec
+  `http-response-normalizer`).
+- **The JDK transports**: the JVM's `handle(Request)` calls `%http-normalize-socket`, whose
+  RESPOND is the reply of the exchange being dispatched (`%http-server-reply`, not taken; nil
+  under a war, which keeps the chunks): the head is `%http-server-head .. t`, which takes the
+  exchange, each chunk a write and a flush, the end the last chunk, an unwind the cut of "An
+  exchange the application takes" below. The reply is fetched before the delayed function
+  runs, so a responder called on another thread while it runs still streams. The interpreter
+  mirrors it in `normalizeClackResponse`. `http-server.lisp` is read with the target's
+  features and these defuns are `#-rontolisp-wasm`: a served component or reactor is
+  byte-identical to one built without them. Cost on the JVM (2026-11-30): the directive's
+  served class 65,332 -> 66,700 B, a Ring `run-server` class 217,158 -> 218,101 B, no class
+  added to the travelling set. Pins: `HttpHandlerTest#directiveSupportsTheDelayedResponse`,
+  `HttpHandlerJvmTest#compiledDirectiveSupportsTheDelayedResponse` (`/stream`: the client
+  asks `/seen` once it read the first chunk; `/cut`: an `IOException`, never a whole body).
 - **A delayed function may answer a future** where the transport awaits (the component,
   `--native` via `%http-serve-later`), so the application goes on answering after its function
   returned (`.kb/java-frontend.md`, "The host's events give the turns under a component"). The
@@ -194,9 +209,9 @@ the response whole.**
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
   chunk is the blocking `stream.write`. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
-  (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange on the
-  interpreter and the JVM is ("An exchange the application takes" below); `--native` answers
-  no. Clack's writer itself keeps the chunks on the JDK transports (`.todo/n44`).
+  (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
+  writer on the interpreter and the JVM are ("An exchange the application takes" below);
+  `--native` answers no.
 - `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
   (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
   `%http-serve-responding`.
@@ -230,8 +245,9 @@ closes nothing of what the handler returns. `%http-server-head reply status fiel
 a whole response is kept and `%http-server-finish` writes it with its length and closes the
 exchange on the calling thread (or the 500 of a failed application); a STREAMED head is
 `sendResponseHeaders(status, 0)` at once, each `%http-server-write` a write and a flush, the
-finish the last chunk -- or, failed, a cut. The one user is `%http-serve-begin`'s socket leg
-(the Java subset's `com.sun.net.httpserver`). `RontoHttpServer$Reply` travels. A stop by a
+finish the last chunk -- or, failed, a cut. The users: `%http-serve-begin`'s socket leg
+(the Java subset's `com.sun.net.httpserver`) and Clack's streaming writer
+(`%http-normalize-socket`, above), whose streamed head takes the exchange. `RontoHttpServer$Reply` travels. A stop by a
 handler of a taken exchange cuts at once.
 - **The cut is the dispatching thread's**: a JDK closes a connection with no last chunk only
   for a handler's thread that throws (measured: [java-frontend.md](java-frontend.md),

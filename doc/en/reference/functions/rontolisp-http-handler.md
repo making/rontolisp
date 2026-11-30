@@ -50,11 +50,12 @@ as is (see [Clack Web Applications](../../guides/clack.md)):
   function response is Clack's delayed form —
   `(lambda (responder) ... (funcall responder (list 200 nil (list "later"))))`.
   A responder handed the head alone, `(list status headers)`, answers Clack's
-  streaming writer, `(funcall writer chunk &key start end close)`: a
-  `wasmtime serve` component sends each chunk as it is written, every other
-  transport the whole body once the function has returned. A function that
-  signals once its head was handed over ends the body short on the component;
-  elsewhere nothing was sent yet, and the failure is a 500. A handler that
+  streaming writer, `(funcall writer chunk &key start end close)`: the
+  interpreter, the JVM and a `wasmtime serve` component send each chunk as it
+  is written; a native executable, a war and a reactor send the whole body once
+  the function has returned. A function that signals once its head was handed
+  over ends the body short where chunks are sent as written; elsewhere nothing
+  was sent yet, and the failure is a 500. A handler that
   signals before any of its response went out is a 500 `text/plain`
   `Internal Server Error` on every backend; the condition's report goes to
   standard error, never to the client.

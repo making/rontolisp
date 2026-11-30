@@ -295,6 +295,8 @@ public final class RontoHttpServer {
 				this.headers = headers;
 				return;
 			}
+			// the head is on the wire: what the handler returns can no longer be written
+			this.taken = true;
 			try {
 				for (Header header : headers) {
 					this.exchange.getResponseHeaders().add(header.name(), header.value());
@@ -433,6 +435,16 @@ public final class RontoHttpServer {
 	}
 
 	/**
+	 * The reply of the exchange the calling thread dispatches, taken or not: a head sent
+	 * ahead of its body takes it ({@link #head}).
+	 * @return the reply, or null
+	 */
+	@SuppressWarnings("NullAway")
+	public static Reply dispatching() {
+		return DISPATCHING.get();
+	}
+
+	/**
 	 * Takes the exchange the calling thread is dispatching: its application answers it
 	 * through the reply answered, and what its handler returns is not written.
 	 * @return the reply
@@ -448,9 +460,9 @@ public final class RontoHttpServer {
 
 	/**
 	 * The status and the fields of a reply's response, whose body follows: sent at once
-	 * where the body follows in chunks as it is written, else with the body once it
-	 * ended.
-	 * @param reply a reply {@link #take} answered
+	 * where the body follows in chunks as it is written -- which takes the exchange, as
+	 * {@link #take} does --, else with the body once it ended.
+	 * @param reply a reply {@link #take} or {@link #dispatching} answered
 	 * @param status the HTTP status code
 	 * @param headers the fields
 	 * @param streamed whether the body goes out in chunks as it is written

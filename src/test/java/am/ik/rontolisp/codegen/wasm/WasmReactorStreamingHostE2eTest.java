@@ -216,7 +216,7 @@ class WasmReactorStreamingHostE2eTest {
 			.lowerHttpHandler(LispReader.readAllFromString(MODULE, Features.WASM_REACTOR));
 		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, HostBoundary.STREAMING);
 		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false);
+		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		List<LispVal> program = GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
 			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
 		return WasmLispCompiler.builder().noWasi(true).build().compile(program);

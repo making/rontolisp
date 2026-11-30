@@ -11822,8 +11822,10 @@ class JvmLispCompilerTest {
 		// The injected handle() calls the compiled %http-normalize-response, so this
 		// harness must splice http-server.lisp like the CLI (and every other
 		// compiler-driving serve harness) does.
-		byte[] classBytes = compiler.compile(am.ik.rontolisp.eval.HttpServerLibrary.process(LispReader
-			.readAllFromString("(defun h (env) (list 200 nil (list \"ok\"))) (rontolisp:http-handler 'h)"), false));
+		byte[] classBytes = compiler.compile(am.ik.rontolisp.eval.HttpServerLibrary.process(
+				LispReader
+					.readAllFromString("(defun h (env) (list 200 nil (list \"ok\"))) (rontolisp:http-handler 'h)"),
+				false, am.ik.rontolisp.reader.Features.JVM));
 		Path classFile = tempDir.resolve("Test.class");
 		Files.write(classFile, classBytes);
 		try (URLClassLoader loader = new URLClassLoader(new URL[] { tempDir.toUri().toURL() },

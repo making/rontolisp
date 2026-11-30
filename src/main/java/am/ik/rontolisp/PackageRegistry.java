@@ -1175,6 +1175,7 @@ public final class PackageRegistry {
 		rontolispSymbols.add(LispNames.HTTP_SERVER_STOP);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_PORT);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_TAKE);
+		rontolispSymbols.add(LispNames.HTTP_SERVER_REPLY);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_HEAD);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_HOLD);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_WRITE);

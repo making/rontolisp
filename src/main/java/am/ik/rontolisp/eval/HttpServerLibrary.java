@@ -6,7 +6,9 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -16,7 +18,6 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The server-side HTTP value model ({@code http-server.lisp}): the Clack environment a
@@ -92,29 +93,32 @@ public final class HttpServerLibrary {
 			NORMALIZE_RESPONSE, "%HTTP-NORMALIZE-STREAMING", "%HTTP-PERCENT-DECODE", "%HTTP-HEADERS-TABLE",
 			"%HTTP-BODY-STREAM", "%HTTP-DRAIN", "%HTTP-RESPONSE-HEADERS-ALIST", "%HTTP-BODY-STRING");
 
-	@Nullable private static volatile List<LispVal> forms;
+	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 	private HttpServerLibrary() {
 	}
 
 	/**
-	 * Returns the parsed library definitions. The source is written in canonical shape
-	 * (external single-colon public names, internal double-colon helpers, bare {@code cl}
-	 * names), so it needs no package resolution. Parsed once and cached.
+	 * Returns the library definitions as the interpreter reads them. The source is
+	 * written in canonical shape (external single-colon public names, internal
+	 * double-colon helpers, bare {@code cl} names), so it needs no package resolution.
+	 * Parsed once.
 	 * @return the library forms
 	 */
 	public static List<LispVal> forms() {
-		List<LispVal> cached = forms;
-		if (cached == null) {
-			synchronized (HttpServerLibrary.class) {
-				cached = forms;
-				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource(), Features.INTERPRETER));
-					forms = cached;
-				}
-			}
-		}
-		return cached;
+		return forms(Features.INTERPRETER);
+	}
+
+	/**
+	 * Returns the library definitions read with a target's features: the JDK transport's
+	 * own arms ({@code #-rontolisp-wasm}) stay out of a WASM module. Parsed once per
+	 * feature set.
+	 * @param features the target's reader features
+	 * @return the library forms
+	 */
+	public static List<LispVal> forms(Features features) {
+		return FORMS.computeIfAbsent(String.join(",", features.names()),
+				ignored -> List.copyOf(LispReader.readAllFromString(readSource(), features)));
 	}
 
 	private static String readSource() {
@@ -146,9 +150,10 @@ public final class HttpServerLibrary {
 	 * size for machinery no request could ever reach.
 	 * @param program the top-level forms
 	 * @param bufferBody whether the program asked for {@code :raw-body :buffered}
+	 * @param features the target's reader features
 	 * @return the program with the server library spliced in when used
 	 */
-	public static List<LispVal> process(List<LispVal> program, boolean bufferBody) {
+	public static List<LispVal> process(List<LispVal> program, boolean bufferBody, Features features) {
 		if (!usesServer(program) || definesServeRequest(program)) {
 			return program;
 		}
@@ -157,7 +162,7 @@ public final class HttpServerLibrary {
 		// the :raw-body mode.
 		boolean keepBuffered = bufferBody || referencesBufferedBody(program);
 		List<LispVal> out = new ArrayList<>();
-		for (LispVal form : forms()) {
+		for (LispVal form : forms(features)) {
 			if (!keepBuffered && isBufferedBodyForm(form)) {
 				continue;
 			}

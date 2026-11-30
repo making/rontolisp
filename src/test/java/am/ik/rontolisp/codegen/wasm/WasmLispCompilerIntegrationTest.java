@@ -515,7 +515,8 @@ class WasmLispCompilerIntegrationTest {
 		loaded = am.ik.rontolisp.eval.HttpLibrary.process(loaded, witBackend, true);
 		// The server value model (the Clack environment build + response normalizer)
 		// mirrors the CLI splice; without it %http-serve-request is undefined.
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
+				am.ik.rontolisp.reader.Features.WASM);
 		// The wait-for / sockets / stdin splices mirror the CLI order (each a no-op for
 		// a handler that references nothing of it), so a served handler may also use
 		// the tcp built-ins.
@@ -910,7 +911,7 @@ class WasmLispCompilerIntegrationTest {
 				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, true,
 				am.ik.rontolisp.compiler.HostBoundary.STREAMING);
 		loaded = am.ik.rontolisp.eval.HttpReactorLibrary.process(loaded);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, false);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		// GrayStreamsLibrary mirrors the CLI: the reactor's buffered request body is a
 		// Gray class, so gray.lisp must be spliced like RontoLispCli does.
 		List<LispVal> program = am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary

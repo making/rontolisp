@@ -222,7 +222,7 @@ class WasmHostFetchBodyE2eTest {
 		List<LispVal> loaded = HostFetchLibrary.process(LispReader.readAllFromString(MODULE, Features.WASM_REACTOR),
 				HostBoundary.STREAMING);
 		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false);
+		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		List<LispVal> program = GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
 			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
 		return WasmLispCompiler.builder()

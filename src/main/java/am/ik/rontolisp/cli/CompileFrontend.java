@@ -877,8 +877,9 @@ final class CompileFrontend {
 		// http.lisp, which is the --component transport) whenever the program serves,
 		// and BEFORE GrayStreamsLibrary below, whose call-site rewrite the library's
 		// bivalent :raw-body stream depends on. A default-mode (:raw-body :stream)
-		// program gets the library without its buffered-body half.
-		loaded = HttpServerLibrary.process(loaded, bufferBody);
+		// program gets the library without its buffered-body half; a WASM target, without
+		// the JDK transport's arms.
+		loaded = HttpServerLibrary.process(loaded, bufferBody, features);
 		// rontolisp:wait-for on the --component path is the wait.lisp shim over a
 		// wit-imported wasi:clocks/monotonic-clock@0.3.0 (a pending future the
 		// scheduler settles). Spliced like http.lisp; a no-op elsewhere (the

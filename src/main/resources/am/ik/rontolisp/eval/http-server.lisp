@@ -703,12 +703,12 @@
   (rontolisp::%http-normalize-streaming res nil))
 
 (defun rontolisp::%http-delayed-shut (state failed)
-  ;; A body on its way ends here, short where FAILED: where the application closed
-  ;; no writer.
-  (if (and (aref state 2) (aref state 3))
+  ;; A written body ends here, one on its way short where FAILED: where the
+  ;; application closed no writer.
+  (if (aref state 3)
       (progn
         (setf (aref state 3) nil)
-        (funcall (aref state 2) nil failed))))
+        (if (aref state 2) (funcall (aref state 2) nil failed)))))
 
 (defun rontolisp::%http-delayed-writer (state)
   ;; The writer of a response whose head the responder was handed alone.
@@ -787,6 +787,33 @@
         (list (car res)
               (rontolisp::%http-response-headers-alist (car (cdr res)))
               (rontolisp::%http-body-string (car (cdr (cdr res))))))))
+
+;; The interpreter's and the JVM's own server (RontoHttpServer): a head handed alone
+;; goes out at once through the reply of the exchange being dispatched -- taken by
+;; that head, so the transport writes nothing of what the handler returns --, each
+;; chunk as a write and a flush, the end as the last chunk; an unwind cuts the body
+;; (%http-server-finish's FAILED). Where no exchange is being dispatched (the
+;; Servlet war) the response is kept and sent whole.
+#-rontolisp-wasm
+(defun rontolisp::%http-normalize-socket (res)
+  (rontolisp::%http-normalize-streaming res
+                                        (if (functionp res)
+                                            (rontolisp::%http-socket-respond
+                                             (rontolisp::%http-server-reply))
+                                            nil)))
+
+#-rontolisp-wasm
+(defun rontolisp::%http-socket-respond (reply)
+  (if reply
+      (lambda (status fields)
+        (rontolisp::%http-server-head reply status fields t)
+        (lambda (chunk &optional failed)
+          (if chunk
+              (rontolisp::%http-server-write reply
+               (if (stringp chunk) (%normalize-string chunk) chunk))
+              (rontolisp::%http-server-finish reply failed))
+          nil))
+      nil))
 
 (defun rontolisp::%http-serve-request (app raw)
   ;; The one server-side request path of a transport that sends a response

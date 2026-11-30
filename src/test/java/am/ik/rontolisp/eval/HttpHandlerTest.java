@@ -513,28 +513,63 @@ class HttpHandlerTest {
 
 	@Test
 	void directiveSupportsTheDelayedResponse() throws Exception {
-		// Clack's delayed form: the handler answers a function that later calls the
-		// responder with the real response.
 		int port = freePort();
-		serveInBackground("""
-				(defun handle (env)
-				  (lambda (responder)
-				    (if (equal (getf env :path-info) "/written")
-				        (let ((writer (funcall responder (list 201 (list :x-written "yes")))))
-				          (funcall writer "wri")
-				          (funcall writer "-tten-" :start 1 :end 5)
-				          (funcall writer "!" :close t)
-				          (funcall writer "late"))
-				        (funcall responder (list 200 nil (list "delayed"))))))
-				(rontolisp:http-handler 'handle %d)
-				""".formatted(port), port);
-		assertThat(get(port, "/").body()).isEqualTo("delayed");
-		// Handed the head alone, the responder answers Clack's streaming writer: this
-		// transport sends the response whole, once the writer is closed.
+		serveInBackground(DELAYED_PROGRAM + "(rontolisp:http-handler 'handle %d)\n".formatted(port), port);
+		assertTheDelayedResponses(port);
+	}
+
+	// Clack's delayed form, which every socket backend's round-trip test serves: the
+	// handler answers a function that later calls the responder -- with the whole
+	// response, or with the head alone, when it answers the streaming writer. /stream
+	// writes "first|", then waits, 3 s at most, for the client to ask /seen, which it
+	// can only once it has read that chunk; /cut signals once its head and a chunk are
+	// out.
+	static final String DELAYED_PROGRAM = """
+			(defvar *seen* nil)
+			(defun handle (env)
+			  (let ((path (getf env :path-info)))
+			    (if (equal path "/seen")
+			        (progn (setq *seen* t) (list 200 nil (list "noted")))
+			        (lambda (responder)
+			          (cond ((equal path "/written")
+			                 (let ((writer (funcall responder (list 201 (list :x-written "yes")))))
+			                   (funcall writer "wri")
+			                   (funcall writer "-tten-" :start 1 :end 5)
+			                   (funcall writer "!" :close t)
+			                   (funcall writer "late")))
+			                ((equal path "/stream")
+			                 (let ((writer (funcall responder (list 200 nil))))
+			                   (funcall writer "first|")
+			                   (dotimes (i 300) (unless *seen* (sleep 0.01)))
+			                   (funcall writer (if *seen* "seen" "unseen"))))
+			                ((equal path "/cut")
+			                 (funcall (funcall responder (list 200 nil)) "sent")
+			                 (error "after the head"))
+			                (t (funcall responder (list 200 nil (list "delayed")))))))))
+			""";
+
+	// What DELAYED_PROGRAM answers on a transport that sends a chunk as it is written:
+	// a response handed whole goes out framed by its length, a written one in chunks,
+	// each on its way when the writer returns, and one whose function signals after
+	// its head is cut short, never read as a whole body.
+	static void assertTheDelayedResponses(int port) throws Exception {
+		HttpResponse<String> whole = get(port, "/");
+		assertThat(whole.body()).isEqualTo("delayed");
+		assertThat(whole.headers().firstValue("content-length")).hasValue("7");
 		HttpResponse<String> written = get(port, "/written");
 		assertThat(written.statusCode()).isEqualTo(201);
 		assertThat(written.headers().firstValue("x-written")).hasValue("yes");
+		assertThat(written.headers().firstValue("content-length")).isEmpty();
 		assertThat(written.body()).isEqualTo("written!");
+		HttpResponse<java.io.InputStream> streamed = HttpClient.newHttpClient()
+			.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/stream")).GET().build(),
+					HttpResponse.BodyHandlers.ofInputStream());
+		try (java.io.InputStream in = streamed.body()) {
+			assertThat(new String(in.readNBytes(6), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("first|");
+			assertThat(get(port, "/seen").body()).isEqualTo("noted");
+			assertThat(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("seen");
+		}
+		assertThatThrownBy(() -> get(port, "/cut")).isInstanceOf(IOException.class);
 	}
 
 	@Test

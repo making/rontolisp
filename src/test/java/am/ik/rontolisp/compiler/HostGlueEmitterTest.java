@@ -793,7 +793,7 @@ class HostGlueEmitterTest {
 		}
 		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary, reentrant);
 		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false);
+		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		List<LispVal> program = GrayStreamsLibrary
 			.process(LispPreludeLibrary.process(JsonLibrary.process(UserMacroExpander.expand(loaded))));
 		WasmLispCompiler compiler = WasmLispCompiler.builder()

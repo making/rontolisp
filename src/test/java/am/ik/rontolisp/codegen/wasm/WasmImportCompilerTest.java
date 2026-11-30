@@ -491,7 +491,7 @@ class WasmImportCompilerTest {
 				LispReader.readAllFromString(source, am.ik.rontolisp.reader.Features.WASM_REACTOR),
 				am.ik.rontolisp.compiler.HostBoundary.STREAMING);
 		loaded = am.ik.rontolisp.eval.HttpReactorLibrary.process(loaded);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, false);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		List<LispVal> program = am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(am.ik.rontolisp.eval.JsonLibrary.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded),
 					am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));

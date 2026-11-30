@@ -1063,7 +1063,7 @@ class WasmHostGlueE2eTest {
 		loaded = HostFetchLibrary.process(loaded, boundary);
 		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary);
 		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false);
+		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		return GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
 			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
 	}

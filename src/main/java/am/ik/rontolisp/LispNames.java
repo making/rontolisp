@@ -8755,6 +8755,16 @@ public final class LispNames {
 	public static final String HTTP_SERVER_TAKE = "%HTTP-SERVER-TAKE";
 
 	/**
+	 * The internal {@code rontolisp::%http-server-reply} function: the reply of the
+	 * exchange the calling thread dispatches, not taken -- a streamed
+	 * {@link #HTTP_SERVER_HEAD} takes it --, or nil where the thread dispatches none (a
+	 * Servlet war). The way Clack's streaming writer sends its chunks as written
+	 * (http-server.lisp's {@code %http-normalize-socket}). Interpreter and JVM backend
+	 * only ({@code RontoHttpServer.dispatching}).
+	 */
+	public static final String HTTP_SERVER_REPLY = "%HTTP-SERVER-REPLY";
+
+	/**
 	 * The internal {@code rontolisp::%http-server-head} function: the status and the
 	 * field alist of a taken exchange's response, whose body follows -- with a non-nil
 	 * third argument in chunks, the head sent at once and each chunk as it is written.

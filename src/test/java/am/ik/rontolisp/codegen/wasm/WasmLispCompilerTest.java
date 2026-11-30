@@ -708,7 +708,8 @@ class WasmLispCompilerTest {
 		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(read);
 		List<LispVal> loaded = am.ik.rontolisp.eval.HttpLibrary.process(read,
 				am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, true);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
+				am.ik.rontolisp.reader.Features.WASM);
 		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT);
 		loaded = SocketsLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT);
 		loaded = StdinLibrary.process(loaded, WitExportDirective.Backend.WASM_COMPONENT, true);

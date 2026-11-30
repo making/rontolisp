@@ -40,10 +40,11 @@ import org.jspecify.annotations.Nullable;
  * uses;</li>
  * <li>the handler dispatch through {@code _invoke_1} + {@code _await} (an async-defun
  * handler returns a future; each request runs on its own virtual thread);</li>
- * <li>the direct call to the compiled {@code %http-normalize-response}
- * (http-server.lisp), whose delayed-response arm must {@code funcall} back into compiled
- * code -- a direct INVOKESTATIC, so the {@code --optimize} class shaker sees the edge
- * from its {@code handle} root and keeps the normalizer chain;</li>
+ * <li>the direct call to the compiled {@code %http-normalize-socket} (http-server.lisp),
+ * whose delayed-response arm must {@code funcall} back into compiled code, and whose
+ * streaming writer sends each chunk through the exchange being dispatched -- a direct
+ * INVOKESTATIC, so the {@code --optimize} class shaker sees the edge from its
+ * {@code handle} root and keeps the normalizer chain;</li>
  * <li>the {@code _drain_body} pass over the triple's body (a proxied fetch stream body
  * drains to its quoted concatenation).</li>
  * </ul>
@@ -170,7 +171,7 @@ final class JvmHttpHandlerRuntimeBuilder {
 		// The compiled http-server.lisp entry points, called directly (they are methods
 		// of this same generated class; the splice guarantees their presence in every
 		// serving program, and the direct call is the shaker-visible edge).
-		LibraryCall normalizeResponse = LibraryCall.of(cp, thisClass, ClackEnv.NORMALIZE_RESPONSE, defun);
+		LibraryCall normalizeResponse = LibraryCall.of(cp, thisClass, ClackEnv.NORMALIZE_SOCKET, defun);
 		// The request body crosses as OCTETS -- RontoHttpClack.bodyOctets and
 		// bufferedBody answer the byte[] vector -- for both :raw-body modes: the buffered
 		// Gray stream is a byte stream and stores them as they are (encoding a decoded
@@ -239,7 +240,7 @@ final class JvmHttpHandlerRuntimeBuilder {
 		a.invokestatic(invoke1);
 		JvmTailBounce.unwrapRaw(a, cp, thisClass);
 		a.invokestatic(awaitHelper);
-		// triple = %http-normalize-response(result)
+		// triple = %http-normalize-socket(result)
 		normalizeResponse.emit(a, cp, thisClass);
 		a.astore(4);
 		// drained = _drain_body(third(triple))

@@ -23942,6 +23942,15 @@ cases:
       ;; the DELAYED function response: called with a responder that captures
       (print (rontolisp::%http-normalize-response
               (lambda (responder) (funcall responder (list 201 nil (list "later"))))))
+      ;; handed the head alone, it answers the writer, whose body ends where the
+      ;; writer is closed: a later write is not kept
+      (print (rontolisp::%http-normalize-response
+              (lambda (responder)
+                (let ((writer (funcall responder (list 200 nil))))
+                  (funcall writer "wri")
+                  (funcall writer "-tten-" :start 1 :end 5)
+                  (funcall writer "!" :close t)
+                  (funcall writer "late")))))
       ;; a bare string body is refused, as Clack itself refuses it (a pathname
       ;; body -- lack/app/file's file-serving form -- is a distinct value now
       ;; and is refused separately until the transport can serve it)
@@ -23979,6 +23988,7 @@ cases:
       (200 (("x-a" . "1") ("set-cookie" . "a=1") ("set-cookie" . "b=2")) "")
       (200 NIL #(104 105))
       (201 NIL "later")
+      (200 NIL "written!")
       :REFUSED-BARE-STRING
       :REFUSED-STATUS
       (255 254 65)

@@ -225,7 +225,8 @@ class WasmGcHeapPregrowTest {
 		List<LispVal> loaded = LispReader.readAllFromString(source);
 		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(loaded);
 		loaded = am.ik.rontolisp.eval.HttpLibrary.process(loaded, backend, true);
-		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
+				am.ik.rontolisp.reader.Features.WASM);
 		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, backend);
 		List<LispVal> program = am.ik.rontolisp.eval.WitLibrary
 			.process(am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary

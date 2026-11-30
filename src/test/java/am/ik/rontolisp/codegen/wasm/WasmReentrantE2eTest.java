@@ -568,7 +568,7 @@ class WasmReentrantE2eTest {
 		loaded = HostFetchLibrary.process(loaded, boundary, reentrant);
 		loaded = HttpReactorInliner.process(loaded, WitExportDirective.Backend.WASM_GC, true, boundary, reentrant);
 		loaded = HttpReactorLibrary.process(loaded);
-		loaded = HttpServerLibrary.process(loaded, false);
+		loaded = HttpServerLibrary.process(loaded, false, am.ik.rontolisp.reader.Features.WASM);
 		return GrayStreamsLibrary.process(LispPreludeLibrary.process(JsonLibrary
 			.process(UserMacroExpander.expand(loaded), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC)));
 	}

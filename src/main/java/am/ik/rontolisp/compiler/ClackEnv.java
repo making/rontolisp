@@ -125,6 +125,14 @@ public final class ClackEnv {
 	public static final String NORMALIZE_RESPONSE = "%HTTP-NORMALIZE-RESPONSE";
 
 	/**
+	 * The JDK transport's normalizer in {@code http-server.lisp}:
+	 * {@link #NORMALIZE_RESPONSE} whose streaming writer sends each chunk through the
+	 * exchange as it is written (member name, {@code rontolisp}-internal; not on a WASM
+	 * target).
+	 */
+	public static final String NORMALIZE_SOCKET = "%HTTP-NORMALIZE-SOCKET";
+
+	/**
 	 * The buffered {@code :raw-body} constructor defun in {@code http-server.lisp}
 	 * (member name, {@code rontolisp}-internal); present only when the program asked for
 	 * {@code :raw-body :buffered}.

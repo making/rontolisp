@@ -170,7 +170,8 @@ class GrayStreamsLibraryTest {
 	// The CLI pipeline's two splices, in its order: the server value model first, then
 	// the Gray placement + call-site rewrite.
 	private static List<LispVal> process(List<LispVal> program) {
-		return GrayStreamsLibrary.process(HttpServerLibrary.process(program, true));
+		return GrayStreamsLibrary
+			.process(HttpServerLibrary.process(program, true, am.ik.rontolisp.reader.Features.JVM));
 	}
 
 	private String compileAndRun(List<LispVal> program) throws Exception {

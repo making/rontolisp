@@ -152,7 +152,8 @@ class HttpHandlerJvmTest {
 		// model the injected handle() calls into), then the Gray call-site rewrite its
 		// buffered :raw-body stream needs, then the prelude for rontolisp:read-all
 		java.util.List<am.ik.rontolisp.LispVal> forms = LispReader.readAllFromString(program);
-		forms = HttpServerLibrary.process(forms, am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(forms));
+		forms = HttpServerLibrary.process(forms, am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(forms),
+				am.ik.rontolisp.reader.Features.JVM);
 		forms = GrayStreamsLibrary.process(forms);
 		byte[] classBytes = compiler.compile(LispPreludeLibrary.process(forms));
 		Path classFile = this.tempDir.resolve("TestHttpServe.class");
@@ -380,6 +381,14 @@ class HttpHandlerJvmTest {
 		assertThat(missing.statusCode()).isEqualTo(404);
 		assertThat(missing.body()).isEmpty();
 		assertThat(get(port, "/mixed").body()).isEqualTo("ab");
+	}
+
+	@Test
+	void compiledDirectiveSupportsTheDelayedResponse() throws Exception {
+		int port = freePort();
+		compileAndServeInBackground(
+				HttpHandlerTest.DELAYED_PROGRAM + "(rontolisp:http-handler 'handle %d)\n".formatted(port), port);
+		HttpHandlerTest.assertTheDelayedResponses(port);
 	}
 
 	@Test
