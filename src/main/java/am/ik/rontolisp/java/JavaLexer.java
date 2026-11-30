@@ -151,8 +151,8 @@ final class JavaLexer {
 		String text = this.source.substring(digits, this.at).replace("_", "");
 		char suffix = this.at < n ? this.source.charAt(this.at) : ' ';
 		if (radix == 16 && (suffix == '.' || suffix == 'p' || suffix == 'P')) {
-			throw error("a hexadecimal floating-point literal is not supported by the experimental Java subset yet",
-					start);
+			hexadecimalFloat(start, text);
+			return;
 		}
 		boolean isFloat = radix == 10 && (suffix == 'f' || suffix == 'F');
 		if (radix == 10 && (floating || isFloat || suffix == 'd' || suffix == 'D')) {
@@ -194,6 +194,66 @@ final class JavaLexer {
 		endOfNumber(start);
 	}
 
+	/**
+	 * A hexadecimal floating-point literal (JLS 3.10.2), its digits before the point
+	 * read: the significand's digits, a binary exponent, the value rounded to the nearest
+	 * {@code double}, or {@code float} under {@code f}.
+	 * @param whole the digits before the point, underscores removed
+	 */
+	private void hexadecimalFloat(int start, String whole) {
+		int n = this.source.length();
+		StringBuilder significand = new StringBuilder(whole);
+		if (this.source.charAt(this.at) == '.') {
+			this.at++;
+			significand.append('.');
+			while (this.at < n
+					&& (Character.digit(this.source.charAt(this.at), 16) >= 0 || this.source.charAt(this.at) == '_')) {
+				if (this.source.charAt(this.at) != '_') {
+					significand.append(this.source.charAt(this.at));
+				}
+				this.at++;
+			}
+		}
+		if (significand.chars().noneMatch(c -> Character.digit(c, 16) >= 0)) {
+			throw error("hexadecimal numbers must contain at least one hexadecimal digit", start);
+		}
+		if (this.at >= n || (this.source.charAt(this.at) != 'p' && this.source.charAt(this.at) != 'P')) {
+			throw error("malformed floating-point literal", start);
+		}
+		this.at++;
+		StringBuilder exponent = new StringBuilder();
+		if (this.at < n && (this.source.charAt(this.at) == '+' || this.source.charAt(this.at) == '-')) {
+			exponent.append(this.source.charAt(this.at++));
+		}
+		int digits = this.at;
+		while (this.at < n && (this.source.charAt(this.at) >= '0' && this.source.charAt(this.at) <= '9'
+				|| this.source.charAt(this.at) == '_')) {
+			if (this.source.charAt(this.at) != '_') {
+				exponent.append(this.source.charAt(this.at));
+			}
+			this.at++;
+		}
+		if (this.at == digits) {
+			throw error("malformed floating-point literal", start);
+		}
+		char suffix = this.at < n ? this.source.charAt(this.at) : ' ';
+		boolean isFloat = suffix == 'f' || suffix == 'F';
+		if (isFloat || suffix == 'd' || suffix == 'D') {
+			this.at++;
+		}
+		String text = "0x" + significand + "p" + exponent;
+		// the host's reading of a hexadecimal significand rounds once, to the type asked
+		double value = isFloat ? Float.parseFloat(text) : Double.parseDouble(text);
+		if (Double.isInfinite(value)) {
+			throw error("floating-point number too large", start);
+		}
+		if (value == 0 && significand.chars().anyMatch(c -> c != '0' && c != '.')) {
+			throw error("floating-point number too small", start);
+		}
+		this.tokens.add(new JavaToken(isFloat ? Kind.FLOAT : Kind.DOUBLE, text, null, false, value, start));
+		endOfNumber(start);
+	}
+
 	/** Whether a floating-point literal's digits are all zeros. */
 	private static boolean zero(String text) {
 		for (int i = 0; i < text.length(); i++) {
@@ -209,6 +269,22 @@ final class JavaLexer {
 	}
 
 	private void endOfNumber(int start) {
+		// underscores stand between digits only (JLS 3.10.1, 3.10.2)
+		int radix = this.source.startsWith("0x", start) || this.source.startsWith("0X", start) ? 16 : 10;
+		for (int i = start; i < this.at; i++) {
+			if (this.source.charAt(i) != '_') {
+				continue;
+			}
+			int end = i;
+			while (end < this.at && this.source.charAt(end) == '_') {
+				end++;
+			}
+			if (Character.digit(this.source.charAt(i - 1), radix) < 0 || end == this.at
+					|| Character.digit(this.source.charAt(end), radix) < 0) {
+				throw error("illegal underscore", i);
+			}
+			i = end;
+		}
 		if (this.at < this.source.length() && Character.isJavaIdentifierPart(this.source.charAt(this.at))) {
 			throw error("malformed number", start);
 		}

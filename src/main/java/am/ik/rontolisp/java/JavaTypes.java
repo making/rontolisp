@@ -1254,6 +1254,30 @@ final class JavaTypes implements JavaClasses.Relations {
 			return true;
 		}
 
+		/**
+		 * Whether a type found is under a declared bound only by the unchecked conversion
+		 * of a raw type: a {@code CAP#1} of {@code ? extends Enum} under {@code Enum<E>},
+		 * which makes the call one a compiler applies unchecked (JLS 18.5.2).
+		 */
+		boolean uncheckedWithin(Map<TypeParameter, JavaType> found) {
+			for (TypeParameter parameter : this.variables) {
+				JavaType type = found.get(parameter);
+				if (type == null || isOpen(type)) {
+					continue;
+				}
+				for (JavaType bound : bounds(parameter)) {
+					if (substitute(bound, found) instanceof ClassType wanted && !wanted.arguments().isEmpty()
+							&& !mentions(wanted, this.variables)) {
+						ClassType above = asSuper(type, wanted.declaration());
+						if (above != null && isRaw(above)) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
 	}
 
 }

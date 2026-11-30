@@ -1983,7 +1983,9 @@ class JavaLoweringTest {
 
 	@Test
 	void aConstructTheSubsetDoesNotHaveIsRefusedByNameAtItsPosition() {
-		String[][] refusals = { { "record P(int... xs) {}", "1:17: a variable arity record component" },
+		String[][] refusals = {
+				{ "void main() { int x @Deprecated [] = null; }",
+						"1:21: an annotation of an array dimension after a variable's name" },
 				{ "import module java.desktop; void main() { }", "1:1: the module java.desktop" },
 				{ "void main() { switch (1L) { default -> { } } }", "1:15: a switch over long" },
 				{ "class A { strictfp void m() { } } void main() { }", "1:11: the modifier strictfp" },

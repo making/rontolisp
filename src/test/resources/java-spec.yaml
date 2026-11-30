@@ -239,6 +239,7 @@ cases:
               int n = 7;
               System.out.println(d + " " + 7.0 / 2 + " " + n / 2 + " " + n / 2.0 + " " + (0.1 + 0.2) + " " + 1.0 / 3 + " " + average(new int[] {3, 1, 4, 1}));
               System.out.println(1e10 + " " + 100.0 + " " + 0.001 + " " + 1.0E-5 + " " + 1e7 + " " + 9999999.0 + " " + 123456789.125 + " " + 1e23 + " " + .5 + " " + 5. + " " + 1.5e-7 + " " + -0.0 + " " + 4.9e-324);
+              System.out.println(0x1p-53 + " " + 0x1.8p1 + " " + 0X.8P0 + " " + 0x1.fffffffffffffP+1023 + " " + 0x1p-1074 + " " + 0xA_Bp-2 + " " + 0x1p3d + " " + 0x1.0000000000000801p0 + " " + 0x0.0p0 + " " + 0x1p-53 * (1L << 53));
               System.out.println((int) 3.99 + " " + (int) -3.99 + " " + (int) 1e20 + " " + (int) -1e20 + " " + (long) 1e30 + " " + (long) -2.5 + " " + (char) 97.9 + " " + (double) n + " " + (double) (1L << 53));
               System.out.println(Math.sqrt(2) + " " + Math.sqrt(-1) + " " + Math.pow(2, 10) + " " + Math.floor(-2.5) + " " + Math.abs(-2.5) + " " + Math.max(1.5, n) + " " + Math.min(1.5, n) + " " + Math.PI);
               System.out.println(1 / zero + " " + -1 / zero + " " + zero / zero + " " + 5.5 % 2 + " " + -5.5 % 2 + " " + (d > n) + " " + (n == 7.0) + " " + (d != d) + " " + 5.0 % zero + " " + -4.0 % 2 + " " + 1.0 % (1 / zero) + " " + (1 / zero) % 2);
@@ -253,6 +254,7 @@ cases:
     expected: |
       4.5 3.5 3 3.5 0.30000000000000004 0.3333333333333333 2.25
       1.0E10 100.0 0.001 1.0E-5 1.0E7 9999999.0 1.23456789125E8 1.0E23 0.5 5.0 1.5E-7 -0.0 4.9E-324
+      1.1102230246251565E-16 3.0 0.5 1.7976931348623157E308 4.9E-324 42.75 8.0 1.0000000000000002 0.0 1.0
       3 -3 2147483647 -2147483648 9223372036854775807 -2 a 7.0 9.007199254740992E15
       1.4142135623730951 NaN 1024.0 -3.0 2.5 7.0 1.5 3.141592653589793
       Infinity -Infinity NaN 1.5 -1.5 false true false NaN -0.0 1.0 NaN
@@ -288,6 +290,7 @@ cases:
               h /= 0;
               System.out.println(f + " " + (f + 0.2f) + " " + (double) f + " " + f * 3 + " " + 1.0f / 3 + " " + acc + " " + -f + " " + (f == 0.1) + " " + h + " " + h * 0 + " " + 5.5f % 2 + " " + -0.0f);
               System.out.println(1e10f + " " + 1.0e-10f + " " + 100f + " " + 1234567.0f + " " + 12345678f + " " + 0.001f + " " + 0.0001f + " " + Float.MAX_VALUE + " " + Float.MIN_VALUE + " " + Float.MIN_NORMAL + " " + -1.25e-7f + " " + LIMIT + RATE);
+              System.out.println(0x1p-149f + " " + 0x1.fffffeP+127F + " " + 0x1.000001p0f + " " + 0x1.0000018p0f + " " + 0x10.p0f);
               long big = 123456789012345678L;
               float g = 16777216f;
               g += 1;
@@ -334,6 +337,7 @@ cases:
     expected: |
       0.1 0.3 0.10000000149011612 0.3 0.33333334 1.0000001 -0.1 false Infinity NaN 1.5 -0.0
       1.0E10 1.0E-10 100.0 1234567.0 1.2345678E7 0.001 1.0E-4 3.4028235E38 1.4E-45 1.1754944E-38 -1.25E-7 1001.5
+      1.4E-45 3.4028235E38 1.0 1.0000001 16.0
       1.2345679E17 9.223372E18 1.6777216E7 3.1415927 Infinity 3 -2 9223372036854775807 0 A 1.6777216E7 1.6777217E7
       -125 -56 127 4464 65535 32767 8191 -1000 24 -125 A 66
       1 2 3 4 1
@@ -2586,7 +2590,8 @@ cases:
       LOW 3 2 MID
   # A record's components are final fields with an accessor each, a canonical
   # constructor -- a compact one runs ahead of the stores -- and equals, hashCode and
-  # toString over the components, unless the record declares its own.
+  # toString over the components, unless the record declares its own. A last component of
+  # variable arity makes the canonical constructor one.
   - name: a-record-has-the-members-its-components-give-it
     main: Records
     source: |
@@ -2614,6 +2619,15 @@ cases:
       record RecordNamed(String name, long id, boolean flag, char tag, double weight, int[] data, RecordPoint at) { }
 
       record RecordEmpty() { }
+
+      // a variable arity component: the canonical constructor takes the array or the elements
+      record RecordNames(String... names) { }
+
+      record RecordTail(int n, String... rest) {
+          RecordTail {
+              rest = rest.clone();
+          }
+      }
 
       // a component's members name no class of java.lang its record may hide
       interface RecordBoxes {
@@ -2646,6 +2660,9 @@ cases:
               Pair pair = new Pair("a", 1);
               Object o = pair.swap();
               System.out.println(pair + " " + o + " " + pair.equals(pair.swap().swap()) + " " + (pair.hashCode() == pair.swap().swap().hashCode()) + " " + pair.getClass().getName() + " " + (o instanceof Pair) + " " + new Pair(null, pair).first());
+              RecordNames names = new RecordNames("x", "y");
+              Object named = names;
+              System.out.println(names.names().length + " " + new RecordNames().names().length + " " + Arrays.toString(names.names()) + " " + names.equals(new RecordNames(names.names())) + " " + names.equals(new RecordNames("x", "y")) + " " + new RecordTail(1, "a", "b").rest().length + " " + new RecordTail(2).rest().length + " " + (named instanceof RecordNames(String[] all) ? all[1] : "-"));
               RecordBoxes.Boolean yes = new RecordBoxes.Boolean(true);
               System.out.println(yes + " " + yes.equals(new RecordBoxes.Boolean(true)) + " " + yes.hashCode() + " " + new RecordBoxes.Long(1L << 32).hashCode() + " " + new RecordBoxes.Double(1.5).hashCode() + " " + new RecordBoxes.Double(0.0).equals(new RecordBoxes.Double(-0.0)) + " " + new RecordBoxes.String("s") + " " + new RecordBoxes.Object(3).equals(new RecordBoxes.Object(3)));
           }
@@ -2656,6 +2673,7 @@ cases:
       low 3 is above high 1
       n5truex0.0(1, 2) true false false false RecordNamed[name=null, id=1, flag=false, tag=c, weight=1.5, data=null, at=null]
       Pair[first=a, second=1] Pair[first=1, second=a] true true Records$Pair true null
+      2 0 [x, y] true false 2 0 y
       Boolean[value=true] true 1231 1 1073217536 false String[value=s] true
   # A static nested class is a class of its own under its outer's name; an inner class
   # holds the instance it was made in and reaches the outer's members through it, a
@@ -3373,11 +3391,24 @@ cases:
       h6Hi xHi x | loud h6HEY X!? | h6<x><x> | Hi dear q | Hi 6Hi 6 | plain 0
   # A variable arity call fits last and makes the array; new T[n][m] makes every level;
   # a text block loses the indentation its lines share; _ names nothing; the
-  # conditional's type is the one its operands share; a compound assignment casts.
+  # conditional's type is the one its operands share; a compound assignment casts. The
+  # [] after a variable's name or a method's parameters are the outer dimensions of its
+  # type, each declarator's own.
   - name: variable-arity-arrays-of-several-dimensions-text-blocks-and-the-unnamed
     main: Smalls
     source: |
       class Smalls {
+          static int table[] = {1, 2, 3}, plain = 7, jagged[][] = {{1}, {2, 3}};
+          static String[] rows[] = {{"a"}, {"b", "c"}};
+
+          static int pair()[] { return new int[] {4, 5}; }
+
+          static int[] nest()[] { return new int[][] {{6}}; }
+
+          static int count(int xs[], int... ys) { return xs.length * 10 + ys.length; }
+
+          interface Maker { String[] make(int n)[]; }
+
           static int sum(int first, int... rest) {
               int total = first;
               for (int r : rest) total += r;
@@ -3455,6 +3486,15 @@ cases:
               cells[0] <<= 4;
               cells[1] ^= cells[0];
               System.out.println(flag + " " + boxed + " " + str + " " + ch + " " + big + " " + dd + " " + cells[0] + cells[1]);
+              int a[] = {1, 2}, b = 3, c[][] = new int[2][3];
+              Class types[] = new Class[2];
+              types[0] = String.class;
+              int lengths = 0;
+              for (int i = 0, j[] = {9}; i < 1; i++) lengths += j[0];
+              for (String s[] : rows) lengths += s.length;
+              Function<int[], Integer> length = (int v[]) -> v.length;
+              Maker maker = n -> new String[n][n];
+              System.out.println(a.length + " " + b + " " + c[1].length + " " + types[0].getSimpleName() + " " + table.length + plain + jagged[1][1] + rows[1][1] + " " + lengths + " " + pair()[1] + nest()[0][0] + " " + count(new int[] {1, 2}, 3) + " " + length.apply(a) + " " + maker.make(2)[1].length);
           }
       }
     expected: |
@@ -3466,6 +3506,7 @@ cases:
       a\b "quoted" """ 29 true
       13 26 75 text 1 1.0 anull 7 xc
       false 8 s3c Æ 137438953477 1.5 1618
+      2 3 3 String 373c 12 56 21 2 2
   # A class, a record and a method declare type parameters, bounded or not; the program
   # that runs has none of them. A member is typed through the arguments of the type it
   # is read through, so a boxing or an unboxing is made where a parameter is a box. A
@@ -4247,11 +4288,74 @@ cases:
       match true false
   # ? extends T is read as T and written with nothing but null, ? super T written with a
   # T and read as Object; a method taking List<T> takes a List<?>. A raw type reads its
-  # members erased.
+  # members erased; a type pattern naming no argument binds the raw type; a call applying
+  # by an unchecked conversion -- of a raw argument, or of a type found within its bound
+  # only through a raw type -- gives the erasure, which converts to a parameterized type
+  # unchecked. A private constructor of another top-level class is no candidate.
   - name: a-wildcard-is-captured-where-a-member-is-read-through-it
     main: Wildcards
     source: |
+      class WildcardsOther {
+          static RuntimeException fail() {
+              return new Wildcards.Failure("circular", null);
+          }
+      }
+
       class Wildcards {
+          enum Color { RED, GREEN }
+
+          static class Failure extends RuntimeException {
+              Failure(String reason, String value) {
+                  this(reason, value == null ? List.of() : List.of(value));
+              }
+
+              private Failure(String reason, List<String> values) {
+                  super(reason + values);
+              }
+          }
+
+          @SuppressWarnings({ "rawtypes", "unchecked" })
+          static <E> Collection<E> approximate(Object collection, Class<?> elementType) {
+              if (collection instanceof EnumSet enumSet) {
+                  Collection<E> copy = EnumSet.copyOf(enumSet);
+                  copy.clear();
+                  return copy;
+              }
+              else if (collection instanceof SortedSet sorted) {
+                  return new TreeSet<>(sorted.comparator());
+              }
+              return EnumSet.noneOf((Class<? extends Enum>) elementType);
+          }
+
+          static int grow(Collection<Object> into) {
+              into.add("g");
+              return into.size();
+          }
+
+          @SuppressWarnings({ "rawtypes", "unchecked" })
+          static String store(Object target, Object value) {
+              if (target instanceof List list) {
+                  list.add(value);
+                  list.set(0, value);
+                  return list + " " + grow(list);
+              }
+              else if (target instanceof Iterable iterable) {
+                  Iterator<Object> it = iterable.iterator();
+                  return "first " + it.next();
+              }
+              return "none";
+          }
+
+          @SuppressWarnings({ "rawtypes", "unchecked" })
+          static int compare(Object left, Object right) {
+              return left instanceof Comparable comparable ? comparable.compareTo(right) : 0;
+          }
+
+          @SuppressWarnings({ "rawtypes", "unchecked" })
+          static Stream<Object> streamed(Object result) {
+              return (result instanceof Stream stream ? stream : Stream.of(result));
+          }
+
           interface Shape {
               double area();
           }
@@ -4338,11 +4442,20 @@ cases:
               Holder<? super String> lower = holder;
               lower.held = "set";
               System.out.println(objects + " " + shapes.size() + " " + total(shapes) + " " + peek(holder) + " " + peek(new Holder<>(1)) + " " + any.held + " " + raw(objects, holder) + " " + peek(holder));
+              Collection<Color> colors = approximate(EnumSet.of(Color.RED), null);
+              colors.add(Color.GREEN);
+              Collection<String> sorted = approximate(new TreeSet<String>(Comparator.reverseOrder()), null);
+              sorted.add("a");
+              sorted.add("b");
+              Collection<Color> none = approximate(List.of(), Color.class);
+              none.add(Color.RED);
+              System.out.println(colors + " " + sorted + " " + none + " " + store(new ArrayList<>(List.of("x")), "v") + " " + store(new ArrayDeque<>(List.of("q")), null) + " " + compare("a", "b") + " " + streamed(Stream.of(1, 2)).toList() + streamed("s").toList() + " " + WildcardsOther.fail().getMessage());
           }
       }
     expected: |
       18.0 [9, 1, 2, x] 104 0
       [x, 2, 1, 9] 2 18.0 <set> <1> set 5 <x>
+      [GREEN] [b, a] [RED] [v, v] 3 first q -1 [1, 2][s] circular[]
   # A lambda is a function. Where instanceof, a cast or a default method tells which
   # interface a lambda was made for, the lambdas of that interface are structures
   # holding the function, each tested by its own predicate. One cast to an intersection
@@ -16674,10 +16787,11 @@ standalone:
   # whose file imports Strings.twice); a sibling of the package found with no import; a call
   # through an interface whose classes stand in other files; a static initializer that runs
   # where its class is first used; protected members reached from a subclass in another
-  # package; a provider a services file of the tree names, the one maker of a Supplier the
-  # program has. A nested class extends a member type inherited through a class whose file
-  # is still being declared (Pool.Typed.Arr's Generic, inherited from Desc through
-  # Desc.Base, while Desc.Lazy reads Pool.java).
+  # package, a protected constructor from an anonymous class; a provider a services file of
+  # the tree names, the one maker of a Supplier the program has. A nested class extends a
+  # member type inherited through a class whose file is still being declared
+  # (Pool.Typed.Arr's Generic, inherited from Desc through Desc.Base, while Desc.Lazy reads
+  # Pool.java).
   - name: a-program-of-several-files-finds-its-classes-by-package
     file: app/Main.java
     source: |
@@ -16702,6 +16816,12 @@ standalone:
                   System.out.println(shape.name() + " " + shape.area());
               }
               System.out.println(Helper.count(shapes) + " " + new Pair("a", 1));
+              Shape anonymous = new Circle() {
+                  public String name() {
+                      return "anonymous of " + r;
+                  }
+              };
+              System.out.println(anonymous.name());
               System.out.println(util.Registry.size());
               System.out.println(util.Registry.size());
               kinds.Desc.Generic made = new kinds.Pool.Typed.Arr();
@@ -16842,6 +16962,10 @@ standalone:
                 this.r = r;
             }
 
+            protected Circle() {
+                this(2);
+            }
+
             public double area() {
                 return Math.PI * r * r;
             }
@@ -16879,6 +17003,7 @@ standalone:
       Circle 3.141592653589793
       square of 4 4.0
       2 Pair[key=a, value=1]
+      anonymous of 2.0
       registry ready
       1
       1
@@ -39932,3 +40057,19 @@ refused:
     - name: an-annotation-in-a-type-its-target-does-not-name
       body: 'java.util.List<@Deprecated String> held = null;'
       error: "annotation @Deprecated not applicable in this type context"
+    # A literal's value is checked as it is read: a hexadecimal floating-point one that
+    # rounds to zero or past the largest, an underscore not between two digits.
+    - name: a-hexadecimal-floating-point-literal-rounding-to-zero
+      body: 'double tiny = 0x1p-1075;'
+      error: "floating-point number too small"
+    - name: an-underscore-ahead-of-a-binary-exponent
+      body: 'double scaled = 0x1_p3;'
+      error: "illegal underscore"
+    # The [] after a variable's name make no array of var; a canonical constructor's last
+    # parameter has the arity of the last component.
+    - name: an-array-dimension-after-a-variable-declared-with-var
+      body: 'var cells[] = {1};'
+      error: "'var' is not allowed as an element type of an array"
+    - name: a-canonical-constructor-of-a-variable-arity-component-taking-an-array
+      body: 'record Names(String... all) { Names(String[] all) { this.all = all; } }'
+      error: "invalid canonical constructor in record Names"

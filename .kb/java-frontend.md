@@ -2785,6 +2785,26 @@ JDK in the front end's semantics, the library and the host.
   class itself ahead of `super(..)`; `I.super` in a static context is `not an enclosing
   class: I` (45 shapes asked, `super/refused/javac.out` of the artefacts: all javac's but a
   field of `Object` through `N.super`, `.todo/k21`).
+- **`[]` after a declarator's name or a method's parameters** (JLS 10.2, 8.4) are the outer
+  dimensions of its type (`JavaParser.declared`): `int a[], b;` is read as one local
+  declaration per run of declarators of one type (`localVariables`), so no pass learns a
+  type per declarator. On `var` it is javac's `'var' is not allowed as an element type of an
+  array`, on `T... a[]` `legacy array notation not allowed on variable-arity parameter`; an
+  annotation on such a dimension is refused by name. Spring's cglib code is the user (36
+  sites).
+- **A hexadecimal floating-point literal** (3.10.2, `JavaLexer.hexadecimalFloat`) is the
+  host's reading of the normalized text, rounded once to the type its suffix names
+  (`0x1.000001p0f` is `1.0`, `0x1.0000018p0f` `1.0000001`); javac's `too small` /
+  `too large` / `malformed` / `must contain at least one hexadecimal digit`. **An underscore
+  stands between digits** of every number (`endOfNumber`, `illegal underscore` at it).
+- **A record component of variable arity** makes the canonical constructor one; a declared
+  canonical constructor's parameter of the other arity is javac's `invalid canonical
+  constructor in record R` (8.10.4).
+  Pins: `variable-arity-arrays-of-several-dimensions-text-blocks-and-the-unnamed` (the
+  `[]`), `a-double-prints-as-the-shortest-text-that-reads-back` and
+  `float-byte-and-short-are-a-double-and-integers-of-their-width` (the literals),
+  `a-record-has-the-members-its-components-give-it`, the `refused` cases after
+  `an-annotation-in-a-type-its-target-does-not-name`.
 - **`transient`** on a field means nothing (nothing serializes); on a method, a class, a
   constructor or an interface's field it is javac's `modifier transient not allowed here`,
   as `private`, `protected` and `volatile` on an interface's field are. `strictfp` is
@@ -3378,6 +3398,22 @@ answers to probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   refusal of `int x = call(raw)` names it (`Types.java`). `Collections.max` / `min` declare
   `T extends Object & Comparable<? super T>`, as the API does (a warning's `where` line names
   both bounds).
+- **Unchecked through a bound too** (`Inference.uncheckedWithin`): a type found under its
+  declared bound only through a raw type (`CAP#1` of `? extends Enum` under `Enum<E>`,
+  Spring's `EnumSet.noneOf(Class<? extends Enum>)`) makes the call unchecked, erased, as
+  javac warns `unchecked method invocation` there. Checked after the solution, so the
+  target has already been told; the probes met no case where that mattered.
+- **A type pattern naming no argument is raw** (JLS 14.30.1; `Collection<String> c`,
+  `c instanceof List l` takes `l.add(1)` with javac's unchecked warning); only a record
+  pattern's type is inferred (18.5.5, `patternType`). A refined `List<?>` refuses Spring's
+  `if (v instanceof List list) list.add(x)`.
+- **Constructor candidates** (`reachable`): a private constructor of another top-level class
+  is no candidate (15.12.2.1; Spring's `new PlaceholderResolutionException(.., null)` was
+  `ambiguous`), unless none is left, then refused as private. A protected constructor is
+  reached by an anonymous class from any package (6.6.2.2: its `super(..)`).
+- **A lambda's state is restored in a `finally`**: a census going on past a library's
+  statement refused inside a lambda would keep the lambda's `returnType`/`lambdaBody`, and
+  the method's later `return`s read `bad return type in lambda expression`.
 - **Its warnings** (`JavaWarnings`) are javac's, read off `Warnings.java`:
   `unchecked method invocation` where the call applies by the conversion,
   `unchecked conversion` where a parameter still needs it (`? extends Object` is `?`, JLS
@@ -3406,7 +3442,9 @@ answers to probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   named after a final backslash); `toTitleCase` is the uppercase but for the digraphs `Ǆ` ..
   `ǌ`, `Ǳ` .. `ǳ` and Georgian's Mkhedruli, which has none.
 - Pins: `the-unchecked-warnings-are-printed-before-the-program-runs` (a raw argument),
-  `a-deque-an-optional-the-utilities-and-the-older-classes` (`toList()`'s list),
+  `a-wildcard-is-captured-where-a-member-is-read-through-it` (a raw pattern, through a bound,
+  the private constructor), `a-program-of-several-files-finds-its-classes-by-package` (the
+  protected one), `a-deque-an-optional-the-utilities-and-the-older-classes` (`toList()`'s list),
   `a-gatherer-is-a-stage-holding-what-it-pushes-until-it-is-asked` (a window),
   `the-boxes-parse-print-and-compare-and-math-is-strict` (the digits),
   `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (the members).

@@ -2075,7 +2075,18 @@ final class JavaClasses {
 				for (Parameter parameter : method.parameters()) {
 					parameters.add(type(java.util.Objects.requireNonNull(parameter.type()), made, unit));
 				}
-				canonical |= parameters.equals(componentTypes);
+				if (parameters.equals(componentTypes)) {
+					// a variable arity parameter for a variable arity component only (JLS
+					// 8.10.4)
+					for (int i = 0; i < components.size(); i++) {
+						Parameter parameter = method.parameters().get(i);
+						if (parameter.varargs() != components.get(i).varargs()) {
+							throw error(unit.source(), parameter.pos(),
+									"invalid canonical constructor in record " + made.simpleName());
+						}
+					}
+					canonical = true;
+				}
 			}
 			else if (method.parameters().isEmpty()) {
 				names.add(method.name());

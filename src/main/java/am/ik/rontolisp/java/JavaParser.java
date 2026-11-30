@@ -516,19 +516,24 @@ final class JavaParser {
 			if (atDeclaration()) {
 				finalModifier();
 				int typeAt = current().offset();
-				LocalVariable variable = localVariable();
+				List<LocalVariable> variables = localVariables();
 				expect(";");
-				for (Declarator declarator : variable.declarators()) {
-					String type = this.source.substring(typeAt, variable.declarators().get(0).pos()).strip();
-					fields.add(new Field(declarator.pos(), Set.of("static"), variable.type(), declarator.name(), null));
-					String step = null;
-					if (buffer) {
-						step = "$step" + (steps.size() + 1);
-						steps.add(echoStep(step, new JavaSyntax.Echo(declarator.pos(), declarator.name(),
-								declarator.name(), declarator.initializer())));
+				String written = this.source.substring(typeAt, variables.get(0).declarators().get(0).pos()).strip();
+				int bracketed = (int) written.chars().filter(c -> c == '[').count();
+				for (LocalVariable variable : variables) {
+					String type = written + "[]".repeat(Math.max(0, variable.type().dimensions() - bracketed));
+					for (Declarator declarator : variable.declarators()) {
+						fields.add(new Field(declarator.pos(), Set.of("static"), variable.type(), declarator.name(),
+								null));
+						String step = null;
+						if (buffer) {
+							step = "$step" + (steps.size() + 1);
+							steps.add(echoStep(step, new JavaSyntax.Echo(declarator.pos(), declarator.name(),
+									declarator.name(), declarator.initializer())));
+						}
+						snippets.add(new Snippet(SnippetKind.VARIABLE, "var " + declarator.name(), start, end(), type,
+								declarator.name(), step));
 					}
-					snippets.add(new Snippet(SnippetKind.VARIABLE, "var " + declarator.name(), start, end(), type,
-							declarator.name(), step));
 				}
 				continue;
 			}
@@ -934,11 +939,6 @@ final class JavaParser {
 			throw new LispReadException("an enum declares no type parameter", location(typeParameters.get(0).pos()));
 		}
 		List<Parameter> components = kind == JavaSyntax.Kind.RECORD ? parameters(false) : List.of();
-		for (Parameter component : components) {
-			if (component.varargs()) {
-				throw unsupported("a variable arity record component", component.pos());
-			}
-		}
 		TypeName superclass = null;
 		List<TypeName> interfaces = new ArrayList<>();
 		List<TypeName> permits = new ArrayList<>();
@@ -1176,9 +1176,9 @@ final class JavaParser {
 			}
 			List<Parameter> parameters = parameters(true);
 			received(pos);
-			if (at("[")) {
-				throw unsupported("an array dimension after a method's parameters");
-			}
+			// int f()[]: the dimensions after the parameters are the outer ones of the
+			// type returned (JLS 8.4)
+			type = declared(type);
 			List<TypeName> thrown = throwsClause();
 			Block body = null;
 			if (this.inAnnotationType && eat("default")) {
@@ -1205,11 +1205,9 @@ final class JavaParser {
 			throw new LispReadException("illegal combination of modifiers: final and volatile", location(pos));
 		}
 		while (true) {
-			if (at("[")) {
-				throw unsupported("an array dimension after a variable's name");
-			}
+			TypeName declared = declared(type);
 			Expression initializer = eat("=") ? variableInitializer() : null;
-			into.fields.add(new Field(pos, modifiers, type, name, initializer));
+			into.fields.add(new Field(pos, modifiers, declared, name, initializer));
 			if (eat(";")) {
 				return;
 			}
@@ -1284,9 +1282,10 @@ final class JavaParser {
 			sites(written, receiving ? "PARAMETER" : "RECORD_COMPONENT", type);
 			int pos = current().offset();
 			String name = identifier();
-			if (at("[")) {
-				throw unsupported("an array dimension after a variable's name");
+			if (varargs && (at("[") || at("@"))) {
+				throw error("legacy array notation not allowed on variable-arity parameter");
 			}
+			type = declared(type);
 			if (varargs && !at(")")) {
 				throw error("a variable arity parameter must be the last parameter");
 			}
@@ -1563,25 +1562,65 @@ final class JavaParser {
 		}
 	}
 
+	/** A local variable declaration whose declarators are all of one type. */
 	private LocalVariable localVariable() {
+		int pos = current().offset();
+		List<LocalVariable> declared = localVariables();
+		if (declared.size() != 1) {
+			throw new LispReadException("a variable declaration is not allowed here", location(pos));
+		}
+		return declared.get(0);
+	}
+
+	/**
+	 * A local variable declaration: one per run of declarators of one type, as
+	 * {@code int a[], b;} declares an {@code int[]} and an {@code int}.
+	 */
+	private List<LocalVariable> localVariables() {
 		int from = current().offset();
 		List<JavaSyntax.Annotation> written = new ArrayList<>();
 		boolean isFinal = finalModifier(written);
 		int pos = current().offset();
 		TypeName type = typeName();
 		sites(written, "LOCAL_VARIABLE", type.name().equals("var") ? null : type);
+		List<LocalVariable> declared = new ArrayList<>();
 		List<Declarator> declarators = new ArrayList<>();
+		TypeName run = type;
 		do {
 			int at = current().offset();
 			String name = identifierOrUnnamed();
-			if (at("[")) {
-				throw unsupported("an array dimension after a variable's name");
+			TypeName own = declared(type);
+			if (own != type && type.name().equals("var")) {
+				throw new LispReadException("'var' is not allowed as an element type of an array", location(pos));
 			}
+			if (!declarators.isEmpty() && own.dimensions() != run.dimensions()) {
+				declared.add(new LocalVariable(pos, run, List.copyOf(declarators), isFinal));
+				declarators.clear();
+			}
+			run = own;
 			declarators.add(new Declarator(at, name, eat("=") ? variableInitializer() : null));
 		}
 		while (eat(","));
+		declared.add(new LocalVariable(pos, run, List.copyOf(declarators), isFinal));
 		suppressed(from, pos);
-		return new LocalVariable(pos, type, declarators, isFinal);
+		return declared;
+	}
+
+	/**
+	 * The type of a variable whose name may be followed by {@code []} (JLS 10.2): the
+	 * dimensions written there are the outer ones of its type.
+	 */
+	private TypeName declared(TypeName type) {
+		int pos = current().offset();
+		List<List<JavaSyntax.Annotation>> annotated = new ArrayList<>();
+		int dimensions = dimensions(annotated);
+		if (dimensions == 0) {
+			return type;
+		}
+		if (annotated.stream().anyMatch(each -> !each.isEmpty())) {
+			throw unsupported("an annotation of an array dimension after a variable's name", pos);
+		}
+		return type.withDimensions(type.dimensions() + dimensions);
 	}
 
 	private Expression variableInitializer() {
@@ -1741,7 +1780,7 @@ final class JavaParser {
 			}
 		}
 		if ((token.kind() == Kind.IDENTIFIER || at("@")) && atDeclaration()) {
-			out.add(localVariable());
+			out.addAll(localVariables());
 			expect(";");
 			return;
 		}
@@ -1927,17 +1966,19 @@ final class JavaParser {
 		List<Statement> initializers = new ArrayList<>();
 		if (!at(";")) {
 			if (atDeclaration()) {
-				LocalVariable variable = localVariable();
+				List<LocalVariable> variables = localVariables();
 				if (eat(":")) {
+					LocalVariable variable = variables.get(0);
 					Declarator declarator = variable.declarators().get(0);
-					if (variable.declarators().size() != 1 || declarator.initializer() != null) {
+					if (variables.size() != 1 || variable.declarators().size() != 1
+							|| declarator.initializer() != null) {
 						throw new LispReadException("malformed enhanced for", location(variable.pos()));
 					}
 					Expression iterable = expression();
 					expect(")");
 					return new ForEach(pos, variable.type(), declarator.name(), iterable, single());
 				}
-				initializers.add(variable);
+				initializers.addAll(variables);
 			}
 			else {
 				do {
@@ -2262,7 +2303,13 @@ final class JavaParser {
 					TypeName type = typeName();
 					sites(written, "PARAMETER", type.name().equals("var") ? null : type);
 					at = current().offset();
-					parameters.add(new Parameter(at, type.name().equals("var") ? null : type, identifierOrUnnamed()));
+					String name = identifierOrUnnamed();
+					TypeName declared = declared(type);
+					if (declared != type && type.name().equals("var")) {
+						throw new LispReadException("'var' is not allowed as an element type of an array",
+								location(type.pos()));
+					}
+					parameters.add(new Parameter(at, type.name().equals("var") ? null : declared, name));
 				}
 			}
 		}

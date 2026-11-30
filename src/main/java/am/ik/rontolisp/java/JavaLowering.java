@@ -3781,6 +3781,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The constructors an instance creation may pick: a private one of another top-level
+	 * class is no candidate (JLS 15.12.2.1), unless none is left, which is then refused
+	 * as private.
+	 */
+	private List<Method> reachable(List<Method> constructors) {
+		if (this.classes.isGenerated(this.currentClass.topLevel())) {
+			return constructors;
+		}
+		List<Method> reached = constructors.stream()
+			.filter(method -> !method.isPrivate || method.owner.topLevel() == this.currentClass.topLevel())
+			.toList();
+		return reached.isEmpty() ? constructors : reached;
+	}
+
+	/**
 	 * Reads the classes of the library's Java source whose types the members of a name
 	 * have in an intrinsic class: such a member joins the class when the class it names
 	 * is in the table, and a call naming that class only among its arguments would look
@@ -4586,7 +4601,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		switch (pattern) {
 			case JavaSyntax.TypePattern written: {
 				boolean inferred = written.type().name().equals("var") && written.type().dimensions() == 0;
-				JavaType to = inferred ? this.types.ground(from) : patternType(written.type(), from);
+				// a type pattern's type is the one written, raw when it names no argument
+				// (JLS 14.30.1); only a record pattern's is inferred (18.5.5)
+				JavaType to = inferred ? this.types.ground(from) : type(written.type());
 				if (from.isPrimitive() || to.isPrimitive()) {
 					if (!from.equals(to)) {
 						throw error(written.pos(), "incompatible types: " + from + " cannot be converted to " + to);
@@ -4641,8 +4658,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The type a pattern names: a parameterized class named with no argument has the
-	 * arguments the value's static type settles.
+	 * The type a record pattern names: a parameterized class named with no argument has
+	 * the arguments the value's static type settles (JLS 18.5.5).
 	 */
 	private JavaType patternType(TypeName written, JavaType from) {
 		JavaType type = type(written);
@@ -7771,71 +7788,79 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean savedLambda = this.lambdaBody;
 		String savedName = this.methodName;
 		List<JavaType> returned = new ArrayList<>();
-		this.returnType = inferring ? this.objectType : wanted;
-		this.returns = inferring ? returned : null;
-		this.lambdaBody = true;
-		this.methodName = this.unit.tree().lambdaNames().get(lambda.pos());
 		LispVal body;
-		Expression written = lambda.expression();
-		if (wanted == Primitive.VOID && written != null && !fits(lambda, true)) {
-			throw error(written.pos(),
-					"incompatible types: lambda body is not compatible with a void functional interface");
-		}
-		if (wanted != Primitive.VOID && !inferring && written == null
-				&& JavaFlow.completes(Objects.requireNonNull(lambda.block()), this.facts)) {
-			throw error(lambda.pos(), "incompatible types: bad return type in lambda expression");
-		}
-		body = framed(() -> {
-			if (written == null) {
-				return functionBody(Objects.requireNonNull(lambda.block()));
+		// restored however the body ends: a library's statement refused inside it goes
+		// on to the next one (a census) with the state of the method around
+		try {
+			this.returnType = inferring ? this.objectType : wanted;
+			this.returns = inferring ? returned : null;
+			this.lambdaBody = true;
+			this.methodName = this.unit.tree().lambdaNames().get(lambda.pos());
+			Expression written = lambda.expression();
+			if (wanted == Primitive.VOID && written != null && !fits(lambda, true)) {
+				throw error(written.pos(),
+						"incompatible types: lambda body is not compatible with a void functional interface");
 			}
-			Deque<Target> savedTargets = new ArrayDeque<>(this.targets);
-			this.targets.clear();
-			Deque<Scope> around = this.scopes;
-			int depth = around.size();
-			LispVal lowered;
-			try {
-				// the expression of a lambda starts a line of its frame, as a statement
-				// does
-				LispVal start = statementMark(written.pos());
-				List<LispVal> forms = new ArrayList<>(patterned(() -> {
-					if (inferring) {
-						Typed value = expression(written, null);
-						if (value.type() == Primitive.VOID) {
-							return List.of(value.form());
+			if (wanted != Primitive.VOID && !inferring && written == null
+					&& JavaFlow.completes(Objects.requireNonNull(lambda.block()), this.facts)) {
+				throw error(lambda.pos(), "incompatible types: bad return type in lambda expression");
+			}
+			body = framed(() -> {
+				if (written == null) {
+					return functionBody(Objects.requireNonNull(lambda.block()));
+				}
+				Deque<Target> savedTargets = new ArrayDeque<>(this.targets);
+				this.targets.clear();
+				Deque<Scope> around = this.scopes;
+				int depth = around.size();
+				LispVal lowered;
+				try {
+					// the expression of a lambda starts a line of its frame, as a
+					// statement
+					// does
+					LispVal start = statementMark(written.pos());
+					List<LispVal> forms = new ArrayList<>(patterned(() -> {
+						if (inferring) {
+							Typed value = expression(written, null);
+							if (value.type() == Primitive.VOID) {
+								return List.of(value.form());
+							}
+							Typed boxed = boxedValue(value);
+							returned.add(boxed.type());
+							return List.of(boxed.form());
 						}
-						Typed boxed = boxedValue(value);
-						returned.add(boxed.type());
-						return List.of(boxed.form());
+						Typed value = expression(written, wanted, wanted == Primitive.VOID);
+						return List
+							.of(wanted == Primitive.VOID ? value.form() : returned(value, wanted, written.pos()));
+					}));
+					if (start != null) {
+						forms.add(0, start);
 					}
-					Typed value = expression(written, wanted, wanted == Primitive.VOID);
-					return List.of(wanted == Primitive.VOID ? value.form() : returned(value, wanted, written.pos()));
-				}));
-				if (start != null) {
-					forms.add(0, start);
+					lowered = progn(forms);
 				}
-				lowered = progn(forms);
-			}
-			catch (LispReadException | JavaClass.Absent ex) {
-				// a library's lambda throws where it is called, as a statement would
-				LispVal thrown = deferred(ex, written.pos());
-				if (thrown == null) {
-					throw ex;
+				catch (LispReadException | JavaClass.Absent ex) {
+					// a library's lambda throws where it is called, as a statement would
+					LispVal thrown = deferred(ex, written.pos());
+					if (thrown == null) {
+						throw ex;
+					}
+					this.scopes = around;
+					while (this.scopes.size() > depth) {
+						this.scopes.pop();
+					}
+					lowered = located(thrown, written.pos());
 				}
-				this.scopes = around;
-				while (this.scopes.size() > depth) {
-					this.scopes.pop();
-				}
-				lowered = located(thrown, written.pos());
-			}
-			this.targets.addAll(savedTargets);
-			return lowered;
-		});
-		this.returnType = savedReturn;
-		this.returns = savedReturns;
-		this.lambdaBody = savedLambda;
-		this.methodName = savedName;
-		this.initializing = savedInitializing;
+				this.targets.addAll(savedTargets);
+				return lowered;
+			});
+		}
+		finally {
+			this.returnType = savedReturn;
+			this.returns = savedReturns;
+			this.lambdaBody = savedLambda;
+			this.methodName = savedName;
+			this.initializing = savedInitializing;
+		}
 		this.scopes.pop();
 		if (inference != null && inferring) {
 			JavaType shared = null;
@@ -9029,6 +9054,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!inference.withinBounds(solution)) {
 			throw error(pos, "incompatible types: inferred type does not conform to upper bound(s)");
 		}
+		// a type found within its bound only by the unchecked conversion of a raw type
+		// applies the method unchecked too: EnumSet.noneOf(Class<? extends Enum>)
+		uncheckedApplied |= !chosen.raw && inference.uncheckedWithin(solution);
 		// where the method applies by an unchecked conversion, what the type parameters
 		// nothing said of are: what the value's type is the erasure of
 		Map<TypeParameter, JavaType> bounded = uncheckedApplied ? bounded(inference, solution) : solution;
@@ -16351,12 +16379,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		Resolved resolved;
 		if (written.diamond()) {
 			this.flexible = flexible;
-			resolved = resolve(constructors(made), type, List.of(), creation.arguments(), expected,
+			resolved = resolve(reachable(constructors(made)), type, List.of(), creation.arguments(), expected,
 					"constructor " + made.simpleName(), made, pos, diamondParameters(type), type);
 			type = (ClassType) resolved.returnType();
 		}
 		else {
-			resolved = resolve(constructors(made), type, explicit, creation.arguments(), null,
+			resolved = resolve(reachable(constructors(made)), type, explicit, creation.arguments(), null,
 					"constructor " + made.simpleName(), made, pos);
 			uncheckedCall(resolved.method(), type, callCaret(pos, null));
 		}
@@ -16426,9 +16454,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (TypeName argument : creation.typeArguments()) {
 				explicit.add(type(argument));
 			}
-			Resolved resolved = resolve(constructors(extended), extendedType, explicit, creation.arguments(), null,
-					"constructor " + extended.simpleName(), extended, pos);
-			if (!extended.isEnum) {
+			Resolved resolved = resolve(reachable(constructors(extended)), extendedType, explicit, creation.arguments(),
+					null, "constructor " + extended.simpleName(), extended, pos);
+			// the anonymous class's constructor calls it as super(..), from a class under
+			// its class: a protected one is reached from any package (JLS 6.6.2.2)
+			if (!extended.isEnum && !(resolved.method().declaration instanceof JavaSyntax.Method written
+					&& written.modifiers().contains("protected"))) {
 				checkAccess(resolved.method().isPrivate, resolved.method().declaration, extended,
 						extended.simpleName() + resolved.method().parameterList(), pos);
 			}
