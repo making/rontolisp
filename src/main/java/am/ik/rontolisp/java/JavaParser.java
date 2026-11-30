@@ -1549,7 +1549,8 @@ final class JavaParser {
 			if (!atIdentifier() && !at("_")) {
 				return false;
 			}
-			return peekIs(1, "=") || peekIs(1, ";") || peekIs(1, ",") || peekIs(1, ":") || peekIs(1, "[");
+			return peekIs(1, "=") || peekIs(1, ";") || peekIs(1, ",") || peekIs(1, ":") || peekIs(1, "[")
+					|| peekIs(1, "@");
 		}
 		catch (Unsupported ex) {
 			throw ex;
