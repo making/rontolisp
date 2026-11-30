@@ -2,12 +2,21 @@
 
 Difficulty: High
 
-**Read `.kb/java-frontend-provenance.md` before writing anything.** Goal:
-`.todo/artefacts/n47-spring-context-di-program/probes/Main.java` (an
-`AnnotationConfigApplicationContext`, two `@Bean` methods, one injected by parameter), run as
-`rontolisp Main.java --java-source-dep org.springframework:spring-context:7.1.0`, prints JDK
-25's `Hello, Spring!` on the interpreter, the JVM, the component and `--native`. Spring's
-sources are Apache-2.0 and may be read; JDK behavior only from probes.
+**Read `.kb/java-frontend-provenance.md` before writing anything.** Goal: an example,
+`examples/java/spring-di/`, a standalone Maven project as the other library examples are
+(`.kb/jvm-export.md`, "The Java examples that use a library are Maven projects": no parent,
+its versions as properties, the snapshot repository, `exec:exec` for the JDK, a `native`
+profile; README in the shape of `examples/java/yavi/README.md`, listed in
+`examples/java/README.md`). Its only dependency is `org.springframework:spring-context:7.1.0`;
+the program is `.todo/artefacts/n47-spring-context-di-program/probes/Main.java` (an
+`AnnotationConfigApplicationContext`, two `@Bean` methods, one injected by parameter) moved to
+`src/main/java`, split into files if that reads better. `mvn package` writes the wasm and the
+component through the plugin's `wasm` goal (the project's dependencies' sources jars), and
+the program prints JDK 25's `Hello, Spring!` on the interpreter, the JVM, the component and
+`--native`, checked as the other examples are (`ExamplesE2eTest#withItsProject`,
+`e2e/ExampleProject`; `.kb/running-backends.md`). Spring's sources are Apache-2.0 and may be
+read; JDK behavior only from probes. The measurements below were taken with
+`--java-source-dep` on the CLI, which resolves the same class path.
 
 Measured (2026-12-01, 87c698a97; kit and numbers in the artefacts' README):
 
@@ -48,5 +57,6 @@ path executes), `java.beans` property introspection as far as `BeanUtils` /
 `BeanWrapperImpl` reach on this path (probes), then the JDK members above that the path runs.
 `Proxy` and CGLIB are off this path (`proxyBeanMethods = false`, no AOP): note where they
 throw, do not make them here. Record sizes and compile times in `.kb/java-frontend.md` beside
-pgjdbc's. A ci-spec case (`.kb/test-execution.md`) once it prints the line on the four.
+pgjdbc's. The example's E2E once it prints the line on the four; docs (`doc/en/java/index.md` and ja)
+link it.
 Partial progress is expected: rewrite this file with what is left.
