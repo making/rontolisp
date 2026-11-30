@@ -2901,6 +2901,7 @@ final class JavaIntrinsics {
 		natives.put(serving + "write0(Object,byte[])", runtime("http-write"));
 		natives.put(serving + "finish0(Object)", runtime("http-finish"));
 		natives.put(serving + "cut0(Object,String)", runtime("http-cut"));
+		natives.put(serving + "handling0(Object,boolean)", runtime("http-handling"));
 		// java.net.Socket and ServerSocket over the program's own rontolisp:tcp-*, which
 		// java.lisp's socket functions call (eval/SocketsLibrary splices a wasm target's
 		// provider for a program naming them): a call answers its value or the text of

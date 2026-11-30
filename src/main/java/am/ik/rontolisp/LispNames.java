@@ -8756,10 +8756,20 @@ public final class LispNames {
 
 	/**
 	 * The internal {@code rontolisp::%http-server-head} function: the status and the
-	 * field alist of a taken exchange's response, whose body follows. See
-	 * {@link #HTTP_SERVER_TAKE}.
+	 * field alist of a taken exchange's response, whose body follows -- with a non-nil
+	 * third argument in chunks, the head sent at once and each chunk as it is written.
+	 * See {@link #HTTP_SERVER_TAKE}.
 	 */
 	public static final String HTTP_SERVER_HEAD = "%HTTP-SERVER-HEAD";
+
+	/**
+	 * The internal {@code rontolisp::%http-server-hold} function: a handler of a taken
+	 * exchange runs on another thread (second argument non-nil), or returned. The thread
+	 * the transport dispatched the exchange on waits while one runs, since only it can
+	 * close the connection of a body cut short with no last chunk. See
+	 * {@link #HTTP_SERVER_TAKE}.
+	 */
+	public static final String HTTP_SERVER_HOLD = "%HTTP-SERVER-HOLD";
 
 	/**
 	 * The internal {@code rontolisp::%http-server-write} function: octets of a taken

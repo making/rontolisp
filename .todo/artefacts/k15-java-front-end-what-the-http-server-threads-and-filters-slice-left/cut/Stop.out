@@ -1,0 +1,5 @@
+closed-then-running: stop(3) took 0 ms (to the 100 ms below); the client read [HTTP/1.1 204 No Content]
+open-and-running: stop(3) took 3000 ms (to the 100 ms below); the client read []
+open-and-returned: stop(3) took 3000 ms (to the 100 ms below); the client read []
+thrown-after-the-head: stop(3) took 3000 ms (to the 100 ms below); the client read [HTTP/1.1 200 OK]
+thrown-before-a-head: stop(3) took 3000 ms (to the 100 ms below); the client read []

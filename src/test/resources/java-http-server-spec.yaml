@@ -835,12 +835,6 @@ programs:
           200
           first|seen
         deviates:
-          interpreter: |
-            200
-            first|unseen
-          jvm: |
-            200
-            first|unseen
           native: |
             200
             first|unseen
@@ -983,24 +977,17 @@ programs:
           component: "500"
           reactor: "500"
       # the head and "sent" are out on a JDK, which closes the connection with no last
-      # chunk, and on the component, whose body ends short; where the body goes whole
-      # nothing is out yet, and the transport answers the failure as an application's:
-      # one plain 500, the exception's text on standard error alone (the reactor's: its
-      # host's, reactorReports)
+      # chunk, as the interpreter's and the JVM's transport close it, and on the
+      # component, whose body ends short; where the body goes whole nothing is out yet,
+      # and the transport answers the failure as an application's: one plain 500, the
+      # exception's text on standard error alone (the reactor's: its host's,
+      # reactorReports)
       - name: a-handler-that-throws-after-the-head
         request: GET /committed
         show: [content-type]
         expected: |
           (no response)
         deviates:
-          interpreter: |
-            500
-            content-type: text/plain
-            Internal Server Error
-          jvm: |
-            500
-            content-type: text/plain
-            Internal Server Error
           native: |
             500
             content-type: text/plain

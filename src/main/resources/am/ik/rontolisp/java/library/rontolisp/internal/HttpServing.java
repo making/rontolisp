@@ -112,8 +112,10 @@ public final class HttpServing {
             this.responder = responder;
         }
 
+        /** The task as the executor runs it: the handler on a thread of the executor's. */
         public void run() {
             work();
+            handling0(responder, false);
         }
 
         /**
@@ -295,12 +297,14 @@ public final class HttpServing {
             try {
                 // one thread of a JDK's hands the executor every request
                 synchronized (turn) {
+                    handling0(responder, true);
                     handing.execute(task);
                 }
             }
             catch (RuntimeException refused) {
                 // an executor that takes no task: a JDK closes the connection
                 task.refuse();
+                handling0(responder, false);
             }
         }
 
@@ -1146,4 +1150,11 @@ public final class HttpServing {
      * closes the connection with no last chunk.
      */
     private static native void cut0(Object writer, String report);
+
+    /**
+     * A handler of the request runs on a thread of the executor's, or returned: where
+     * the transport's own thread closes a connection, it waits for the handler, whose
+     * throw may cut a body short.
+     */
+    private static native void handling0(Object responder, boolean handling);
 }

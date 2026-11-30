@@ -1,0 +1,12 @@
+# Sleeper.java with Thread.sleep(2500) (class LongSleeper), wasmtime serve 51.0.0: /when asked
+# at once (answered in 2.6 ms); 4 s later /when again, which reached a new instance ([1]); the
+# host's log as it was once both instances' sleepers had woken (a stop of wasmtime waits for
+# the request in hand)
+asked at 0 ms, the sleeper asleep [0.002617s]
+stdout [0] :: | main began
+stdout [0] :: listening 0
+stdout [0] :: | the sleeper woke at 2501 ms
+stdout [1] :: | main began
+stdout [1] :: listening 0
+stdout [1] :: | the sleeper woke at 2502 ms
+asked at 0 ms, the sleeper asleep

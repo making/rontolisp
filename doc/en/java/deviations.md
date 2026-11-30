@@ -989,10 +989,11 @@ to its end, or up to where no thread of the program can go on; from then on the 
 runs while the host has a request of that instance in hand. A request stays in hand after
 its response while a thread of the program waits for a time or for a reply that request
 was the one to ask the host for, so a task scheduled by a handler runs once its handler
-has answered; a thread asleep since before the first request goes on when a request
-arrives. After `stop` an instance answers 503 until the host drops it. `wasi:http` tells
-a handler neither its peer nor its port: `getRemoteAddress()` is `0.0.0.0:0`, and the port
-of `getLocalAddress()` is 80.
+has answered. An instance starts for a request, never before one: `main` runs as the
+first request of the instance arrives, and a thread it puts to sleep goes on at its time,
+that request kept in hand until then. After `stop` an instance answers 503 until the host
+drops it. `wasi:http` tells a handler neither its peer nor its port: `getRemoteAddress()`
+is `0.0.0.0:0`, and the port of `getLocalAddress()` is 80.
 
 **On one stack a request is a thread taking turns with the program's others**
 ([Threads](#threads)): in a `--native` executable and a component a handler may wait for a
@@ -1051,28 +1052,28 @@ next. An exchange its handler returns from unanswered is answered by whichever t
 answers it later -- another request's handler, a thread of the program's -- and holds no
 thread meanwhile; one nothing answers stays open until the server stops.
 
-**A body in chunks goes out as it is written only under `wasmtime serve`.** After
-`sendResponseHeaders(status, 0)` a chunk is on its way there when its write returns; the
-interpreter, the JVM and a `--native` executable send the body whole, with its length, once
-it ended. A body of a length told ahead is sent when all of it is written. The transport
-frames a response: a `Content-Length` or `Transfer-Encoding` field of the handler's is
-dropped.
+**A body in chunks goes out as it is written on the interpreter, the JVM and under
+`wasmtime serve`.** After `sendResponseHeaders(status, 0)` a chunk is on its way there when
+its write returns; a `--native` executable and a `--no-wasi` reactor send the body whole,
+with its length, once it ended. A body of a length told ahead is sent when all of it is
+written. The transport frames a response: a `Content-Length` or `Transfer-Encoding` field
+of the handler's is dropped.
 
 **A request that fails is answered.** A handler, a filter or an authenticator that throws,
 an exchange closed having sent no head, and a body shorter than its length closed are a 500
 with no body, where a JDK closes the connection. An executor that refuses a request is a 500
 too. An exception `main` leaves uncaught after `start()` ends the program.
 
-**A handler that throws after `sendResponseHeaders(status, 0)` cuts its body short under
-`wasmtime serve`**, as a JDK does: the connection closes with no last chunk, and with
-nothing sent at all where the head had not left yet. The interpreter, the JVM, a
-`--native` executable and a Worker have sent nothing by then and answer the 500 of a failed
-application, `Internal Server Error`, and print the exception on the standard error (a
-Worker: its log).
+**A handler that throws after `sendResponseHeaders(status, 0)` cuts its body short**, as
+a JDK does: the connection closes with no last chunk, and under `wasmtime serve` with
+nothing sent at all where the head had not left yet. A `--native` executable and a Worker
+have sent nothing by then and answer the 500 of a failed application, `Internal Server
+Error`, and print the exception on the standard error (a Worker: its log).
 
 **`stop` waits its delay as a JDK's does**, until the requests in hand are answered or the
 delay has passed, and for all of it when a handler calls it before answering its own; then
-the exchanges still in hand are cut.
+the exchanges still in hand are cut. A request whose handler threw is no longer in hand,
+where a JDK's `stop` waits its whole delay once a handler threw.
 
 **The request is whole before the handler runs**: its body is read in, and a field sent
 more than once is one value, the values joined by `, `. A write after the end of a body in

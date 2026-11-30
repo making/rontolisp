@@ -7,9 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -211,10 +213,18 @@ public final class RontoHttpServer {
 	 * An exchange its application took to answer itself, from any thread and at any time
 	 * -- inside the handler or after it returned, as a JDK {@code HttpExchange} is
 	 * answered: what the Java subset's {@code com.sun.net.httpserver} serves through
-	 * ({@code .kb/java-frontend.md}). The head and the body are kept until the response
-	 * ends, then written whole, with their length, by the thread that ends it, which
-	 * closes the exchange: no thread waits for an exchange in hand. What the handler
-	 * returns is not written then.
+	 * ({@code .kb/java-frontend.md}). A response whose head is handed over ahead of its
+	 * body goes out as it is written: the head at once, each write a chunk on its way
+	 * when it returns, the end the last chunk. Any other is kept until it ends, then
+	 * written whole, with its length. The thread that ends a response closes the
+	 * exchange; what the handler returns is not written then.
+	 *
+	 * <p>
+	 * A connection closes with no last chunk only where a handler throws, so a body on
+	 * its way that fails is cut by the thread that dispatched the exchange, which waits
+	 * while the application says a handler of the exchange runs on another thread
+	 * ({@link RontoHttpServer#hold}). No thread waits for an exchange whose handlers
+	 * returned.
 	 */
 	public static final class Reply {
 
@@ -228,7 +238,26 @@ public final class RontoHttpServer {
 
 		private final java.io.ByteArrayOutputStream kept = new java.io.ByteArrayOutputStream();
 
+		/**
+		 * Whether the head went out ahead of the body, whose chunks go out as written.
+		 */
+		private boolean streaming;
+
+		/** The body's stream once the head went out ahead of it. */
+		private OutputStream sending = OutputStream.nullOutputStream();
+
 		private boolean ended;
+
+		/**
+		 * A body on its way ended short: its connection is to close with no last chunk.
+		 */
+		private boolean cut;
+
+		/** The handlers of the exchange running on other threads. */
+		private int holding;
+
+		/** The server stopped: the thread that dispatched the exchange waits no more. */
+		private boolean released;
 
 		/** What runs once the response ended: the request's own resources let go. */
 		private final List<Runnable> ending = new ArrayList<>();
@@ -260,40 +289,132 @@ public final class RontoHttpServer {
 			this.taken = true;
 		}
 
-		synchronized void head(int status, List<Header> headers) {
-			this.status = status;
-			this.headers = headers;
+		synchronized void head(int status, List<Header> headers, boolean streamed) {
+			if (!streamed) {
+				this.status = status;
+				this.headers = headers;
+				return;
+			}
+			try {
+				for (Header header : headers) {
+					this.exchange.getResponseHeaders().add(header.name(), header.value());
+				}
+				this.streaming = true;
+				// 0: a body in chunks, as long as what is written
+				this.exchange.sendResponseHeaders(status, 0);
+				this.sending = this.exchange.getResponseBody();
+			}
+			catch (IOException | RuntimeException ex) {
+				// the client is gone, or the server stopped: what follows goes nowhere
+			}
 		}
 
 		synchronized void write(byte[] octets) {
-			if (!this.ended) {
+			if (this.ended) {
+				return;
+			}
+			if (!this.streaming) {
 				this.kept.writeBytes(octets);
+				return;
+			}
+			try {
+				this.sending.write(octets);
+				this.sending.flush();
+			}
+			catch (IOException | RuntimeException ex) {
+				this.sending = OutputStream.nullOutputStream();
 			}
 		}
 
 		/**
 		 * Ends the response: written whole, or, where the application failed, the 500 of
-		 * a failed handler. Once only; the exchange is closed after.
+		 * a failed handler; a body on its way gets its last chunk, or, failed, is cut by
+		 * the thread that dispatched the exchange. Once only; the exchange is closed
+		 * after, but for a cut, whose connection that thread closes.
 		 */
 		synchronized void finish(boolean failed) {
 			if (this.ended) {
 				return;
 			}
 			this.ended = true;
-			Response response = failed
-					? Response.of(500, List.of(new Header("content-type", "text/plain")), "Internal Server Error")
-					: new Response(this.status, this.headers, this.kept.toByteArray());
-			try (this.exchange) {
-				writeResponse(this.exchange, response);
+			if (this.streaming && failed) {
+				this.cut = true;
+				notifyAll();
 			}
-			catch (IOException | RuntimeException ex) {
-				// the client is gone, or the server stopped: the exchange is closed all
-				// the same
+			else {
+				try (this.exchange) {
+					if (this.streaming) {
+						this.sending.close();
+					}
+					else {
+						writeResponse(this.exchange,
+								failed ? Response.of(500, List.of(new Header("content-type", "text/plain")),
+										"Internal Server Error")
+										: new Response(this.status, this.headers, this.kept.toByteArray()));
+					}
+				}
+				catch (IOException | RuntimeException ex) {
+					// the client is gone, or the server stopped: the exchange is closed
+					// all the same
+				}
 			}
 			for (Runnable action : this.ending) {
 				action.run();
 			}
 			this.ending.clear();
+		}
+
+		/**
+		 * A handler of the exchange runs on another thread ({@code true}), or it
+		 * returned: the thread that dispatched the exchange waits while one runs, since
+		 * only it can cut the body.
+		 */
+		synchronized void hold(boolean held) {
+			this.holding += held ? 1 : -1;
+			if (this.holding <= 0) {
+				notifyAll();
+			}
+		}
+
+		synchronized void release() {
+			this.released = true;
+			notifyAll();
+		}
+
+		/**
+		 * Waits while a handler of the exchange runs on another thread, unless the server
+		 * stopped: the dispatching thread's last duty.
+		 * @param waiting the replies whose threads wait, released by the server's stop
+		 * @param stopped counted down once the server stopped
+		 * @return whether the body was cut short
+		 */
+		boolean awaitHandlers(Set<Reply> waiting, CountDownLatch stopped) {
+			synchronized (this) {
+				if (this.holding <= 0) {
+					return this.cut;
+				}
+			}
+			waiting.add(this);
+			try {
+				if (stopped.getCount() == 0) {
+					release();
+				}
+				synchronized (this) {
+					while (this.holding > 0 && !this.released) {
+						wait();
+					}
+					return this.cut;
+				}
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				synchronized (this) {
+					return this.cut;
+				}
+			}
+			finally {
+				waiting.remove(this);
+			}
 		}
 
 	}
@@ -326,13 +447,27 @@ public final class RontoHttpServer {
 	}
 
 	/**
-	 * The status and the fields of a reply's response, whose body follows.
+	 * The status and the fields of a reply's response, whose body follows: sent at once
+	 * where the body follows in chunks as it is written, else with the body once it
+	 * ended.
 	 * @param reply a reply {@link #take} answered
 	 * @param status the HTTP status code
 	 * @param headers the fields
+	 * @param streamed whether the body goes out in chunks as it is written
 	 */
-	public static void head(Object reply, int status, List<Header> headers) {
-		((Reply) reply).head(status, headers);
+	public static void head(Object reply, int status, List<Header> headers, boolean streamed) {
+		((Reply) reply).head(status, headers, streamed);
+	}
+
+	/**
+	 * A handler of a reply's exchange runs on another thread, or returned: the thread
+	 * that dispatched the exchange waits while one runs, and closes the connection with
+	 * no last chunk where one cut a body on its way short.
+	 * @param reply a reply {@link #take} answered
+	 * @param held whether a handler begins, rather than returned
+	 */
+	public static void hold(Object reply, boolean held) {
+		((Reply) reply).hold(held);
 	}
 
 	/**
@@ -346,7 +481,8 @@ public final class RontoHttpServer {
 
 	/**
 	 * Ends a reply's response: written whole, or the 500 of a failed handler, and the
-	 * exchange closed, on the calling thread.
+	 * exchange closed, on the calling thread; a body on its way gets its last chunk, or,
+	 * failed, is cut short by the thread that dispatched the exchange.
 	 * @param reply a reply {@link #take} answered
 	 * @param failed whether the application failed before its response ended
 	 */
@@ -358,11 +494,13 @@ public final class RontoHttpServer {
 	private static final List<HttpServer> SERVERS = new CopyOnWriteArrayList<>();
 
 	// A stoppable server: the HttpServer plus the latch a joiner blocks on until the
-	// server is stopped. The Lisp-visible handle is an opaque integer index into
+	// server is stopped, and the replies whose dispatching threads wait for a handler,
+	// which the stop releases. The Lisp-visible handle is an opaque integer index into
 	// HANDLES (the socket/mutex handle convention -- nothing portable may print or
 	// compare one), so the interpreter and the JVM backend share one representation
 	// (a boxed integer).
-	private record StoppableServer(HttpServer server, CountDownLatch stopped, AtomicBoolean stopping) {
+	private record StoppableServer(HttpServer server, CountDownLatch stopped, AtomicBoolean stopping,
+			Set<Reply> waiting) {
 	}
 
 	private static final Map<Long, StoppableServer> HANDLES = new ConcurrentHashMap<>();
@@ -372,6 +510,11 @@ public final class RontoHttpServer {
 
 	/** The reply of the exchange a thread is dispatching, while its handler runs. */
 	private static final ThreadLocal<Reply> DISPATCHING = new ThreadLocal<>();
+
+	/**
+	 * The exchange whose body a dispatch on this thread cut short, until it is closed.
+	 */
+	private static final ThreadLocal<HttpExchange> CUT = new ThreadLocal<>();
 
 	private static final AtomicLong NEXT_HANDLE = new AtomicLong(1);
 
@@ -427,20 +570,30 @@ public final class RontoHttpServer {
 			throw new ServerException(WHERE + ": failed to bind "
 					+ (bindAddress == null ? "port " + port : bindAddress + ":" + port) + ": " + ex.getMessage());
 		}
+		Set<Reply> waiting = ConcurrentHashMap.newKeySet();
+		CountDownLatch stopped = new CountDownLatch(1);
 		server.createContext("/", exchange -> {
 			IN_HANDLER.set(Boolean.TRUE);
 			try {
-				dispatch(exchange, handler);
+				dispatch(exchange, handler, waiting, stopped);
 			}
 			finally {
 				IN_HANDLER.remove();
 			}
 		});
-		server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+		ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+		server.setExecutor(task -> threads.execute(() -> {
+			try {
+				task.run();
+			}
+			finally {
+				closeCut();
+			}
+		}));
 		server.start();
 		registerServer(server);
 		long handle = NEXT_HANDLE.getAndIncrement();
-		HANDLES.put(handle, new StoppableServer(server, new CountDownLatch(1), new AtomicBoolean()));
+		HANDLES.put(handle, new StoppableServer(server, stopped, new AtomicBoolean(), waiting));
 		return handle;
 	}
 
@@ -526,6 +679,10 @@ public final class RontoHttpServer {
 		SERVERS.remove(stoppable.server());
 		HANDLES.remove(handle);
 		stoppable.stopped().countDown();
+		// the connections are closed: no thread waits for a handler of one any more
+		for (Reply reply : stoppable.waiting()) {
+			reply.release();
+		}
 	}
 
 	/**
@@ -545,7 +702,10 @@ public final class RontoHttpServer {
 		catch (IOException ex) {
 			throw new ServerException(WHERE + ": failed to bind port " + port + ": " + ex.getMessage());
 		}
-		server.createContext("/", exchange -> dispatch(exchange, handler));
+		// the directive's application takes no exchange, so no thread waits for one
+		Set<Reply> waiting = ConcurrentHashMap.newKeySet();
+		CountDownLatch stopped = new CountDownLatch(1);
+		server.createContext("/", exchange -> dispatch(exchange, handler, waiting, stopped));
 		// One virtual thread per request; virtual threads are always daemon, so leftover
 		// servers never keep the JVM alive.
 		server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -680,8 +840,12 @@ public final class RontoHttpServer {
 	// Reads the request, invokes the handler and writes the response. A handler that
 	// throws yields a 500 so a single bad request does not take the server down. An
 	// exchange the application took (take) is its own to answer: nothing is written or
-	// closed here, and the thread goes on.
-	private static void dispatch(HttpExchange exchange, Handler handler) throws IOException {
+	// closed here, and the thread goes on once no handler of the exchange runs on
+	// another thread (Reply.hold) -- throwing, so that the connection closes with no
+	// last chunk, where a body on its way was cut short. WAITING and STOPPED are the
+	// server's: the replies whose threads wait, and the latch its stop counts down.
+	private static void dispatch(HttpExchange exchange, Handler handler, Set<Reply> waiting, CountDownLatch stopped)
+			throws IOException {
 		final Request request;
 		try {
 			request = readRequest(exchange);
@@ -701,20 +865,43 @@ public final class RontoHttpServer {
 			// vanish either: without this the only trace of a broken handler (or of a
 			// response the shared normalizer rejected) was a bare 500.
 			System.err.println(WHERE + ": handler failed: " + ex);
+			response = Response.of(500, List.of(new Header("content-type", "text/plain")), "Internal Server Error");
 			if (reply.taken()) {
 				reply.finish(true);
-				return;
 			}
-			response = Response.of(500, List.of(new Header("content-type", "text/plain")), "Internal Server Error");
 		}
 		finally {
 			DISPATCHING.remove();
 		}
 		if (reply.taken()) {
+			if (reply.awaitHandlers(waiting, stopped)) {
+				// a JDK closes the connection of a handler that throws, with no last
+				// chunk
+				CUT.set(exchange);
+				throw new IOException(WHERE + ": a response body was cut short");
+			}
 			return;
 		}
 		try (exchange) {
 			writeResponse(exchange, response);
+		}
+	}
+
+	// Once the JDK closed the connection of an exchange cut short, the exchange is
+	// closed too: that sends nothing more, and a stop waiting for the exchanges in hand
+	// no longer waits for it -- a JDK counts the exchange of a handler that threw as in
+	// hand until a stop's whole delay has passed (.kb/java-frontend.md,
+	// "com.sun.net.httpserver").
+	private static void closeCut() {
+		HttpExchange cut = CUT.get();
+		if (cut != null) {
+			CUT.remove();
+			try {
+				cut.close();
+			}
+			catch (RuntimeException ex) {
+				// the server stopped
+			}
 		}
 	}
 

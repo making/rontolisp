@@ -1,0 +1,123 @@
+/handler-closes
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    0\r\n
+    \r\n
+    
+  end: last chunk
+  the connection serves a second request: true
+/handler-throws-runtime
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: closed
+/handler-throws-io
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: closed
+/handler-returns-open
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: timed out (after 2 s)
+/handler-waits-then-throws
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: closed
+/handler-throws-after-a-close
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    0\r\n
+    \r\n
+    
+  end: last chunk
+  the connection serves a second request: true
+/other-closes
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    0\r\n
+    \r\n
+    
+  end: last chunk
+  the connection serves a second request: true
+/other-closes-the-body
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    0\r\n
+    \r\n
+    
+  end: last chunk
+  the connection serves a second request: true
+/other-closes-the-request-body
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: timed out (after 2 s)
+/other-throws
+  (/other-throws on the other thread: java.lang.IllegalStateException: on the other thread)
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: timed out (after 2 s)
+/wrapped-close-kept
+  bytes:
+    HTTP/1.1 200 OK\r\n
+    Date: (a date)\r\n
+    Transfer-encoding: chunked\r\n
+    \r\n
+    4\r\n
+    sent\r\n
+    
+  end: timed out (after 2 s)

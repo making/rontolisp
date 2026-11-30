@@ -1,0 +1,4 @@
+left: nothing; the client read 93 bytes ending [4\r\nsent\r\n], closed; stop(3) took 3000 ms
+closed-after-the-throw: close() returned; the client read 93 bytes ending [4\r\nsent\r\n], closed; stop(3) took 0 ms
+body-closed-after-the-throw: the body's close() returned; the client read 93 bytes ending [4\r\nsent\r\n], closed; stop(3) took 0 ms
+closed-by-the-executor-once-its-task-returned: nothing; the client read 93 bytes ending [4\r\nsent\r\n], closed; stop(3) took 0 ms

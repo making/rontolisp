@@ -1446,8 +1446,9 @@ class FetchSpecE2eTest {
 		String first = asked.first();
 		String meanwhile = asked.meanwhile();
 		if (meanwhile != null) {
-			// a JDK and the component send a chunk as it is written
-			boolean streamed = leg.equals(JDK) || leg.equals(Leg.COMPONENT.key());
+			// a chunk is on its way when its write returns but where a response goes
+			// whole: a --native executable and a reactor
+			boolean streamed = !leg.equals(Leg.NATIVE.key()) && !leg.equals(REACTOR);
 			int told = streamed ? Objects.requireNonNull(first).getBytes(StandardCharsets.UTF_8).length : 0;
 			CountDownLatch waiting = new CountDownLatch(1);
 			Callable<List<String>> held = started("held-" + leg, () -> answered(() -> {

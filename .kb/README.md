@@ -122,7 +122,7 @@ invariants and test names is at its resting size.
 ## Networking and web
 
 - [fetch-http.md](fetch-http.md) -- `rontolisp:fetch` and `FetchResponseShape`; the transports (JDK, `wasi:http`, `--host-fetch`, the `--native` runner), the cross-backend corpus and its divergences; the two timeouts
-- [http-server.md](http-server.md) -- the server-side HTTP value model (Clack); Clack's streaming writer per transport; a stop called by a handler; the runner's server in steps (`%http-serve-step`, `awaitRequest`, `port`)
+- [http-server.md](http-server.md) -- the server-side HTTP value model (Clack); Clack's streaming writer per transport; a stop called by a handler; an exchange the application takes (a body in chunks as written on the socket legs, its cut by the dispatching thread, the cut exchange closed for a stop); the runner's server in steps (`%http-serve-step`, `awaitRequest`, `port`)
 - [swank.md](swank.md) -- `rontolisp --swank`: the Common Lisp REPL over SWANK for SLIME, SLY and Lem on one port; framing, threads, the request shapes, a thread-bound current package, output flow control, compile notes, argument lists, SLDB (frames, restarts, interrupts), how the oracle was recorded
 - [nrepl.md](nrepl.md) -- `rontolisp --nrepl`: the Clojure session over nREPL (bencode, the ops in nREPL 1.3's shapes), per-session thread bindings, per-message `*out*`/`*err*`, interrupts, completions, a redefinition reaching every caller
 - [tcp-sockets.md](tcp-sockets.md) -- `rontolisp:tcp-*` sockets and TLS; the three WASM dispatch providers (component, stdin, the `--native` runner's `rltcp` host, its `wait` over several sockets, a server's request and a reply's end); read deadlines and the component's `listen` probe

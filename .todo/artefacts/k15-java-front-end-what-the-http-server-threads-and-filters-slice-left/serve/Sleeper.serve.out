@@ -1,0 +1,7 @@
+# wasmtime serve 51.0.0 --addr 127.0.0.1:0 sleeper.wasm (--component); nothing on stdout 3 s after the start, before any request
+# /when once:
+asked at 0 ms, the sleeper asleep
+# stdout 1 s after it:
+stdout [0] :: | main began
+stdout [0] :: listening 0
+stdout [0] :: | the sleeper woke at 301 ms

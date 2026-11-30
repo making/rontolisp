@@ -898,7 +898,7 @@ and may wait for the program's other threads; a context has its filters
 for the requests it likes, and the address of `create` is not bound.
 `sendResponseHeaders(status, length)` announces a body of that length, `-1` none, and `0` a
 body of a length not told ahead, which goes out chunk by chunk as it is written where the
-transport can (under `wasmtime serve`), and whole elsewhere.
+transport can (the interpreter, the JVM, `wasmtime serve`), and whole elsewhere.
 
 This program serves one context and asks it once from `main`. It runs on the interpreter,
 the JVM and as a `--native` executable, where the thread waiting for the reply leaves the

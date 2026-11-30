@@ -4703,16 +4703,21 @@ Caused by: " text))))
 ;; values in turn -- and the body's octets), the head of a body in chunks
 ;; (%java-http-stream, answering the WRITER the next three take), a chunk, the end;
 ;; and %java-http-cut, the end of a body in chunks whose handler failed, what it threw
-;; reported.
+;; reported. %java-http-handling says that a handler of the exchange runs on a thread
+;; of the executor's, or returned.
 
 ;; The socket legs (the interpreter, the JVM): the responder is the transport's reply
-;; of the exchange (http-serve.lisp), whose response is kept until it ends and then
-;; written whole, by the thread that ends it.
+;; of the exchange (http-serve.lisp). A whole response goes out once it is complete; a
+;; body in chunks as it is written, by the thread that writes it.
+#-rontolisp-wasm
+(defun rontolisp::%java-http-head (reply status flat streamed)
+  (rontolisp::%http-server-head reply status
+   (rontolisp::%http-response-headers-alist (rontolisp::%java-http-fields flat))
+   streamed))
+
 #-rontolisp-wasm
 (defun rontolisp::%java-http-stream (reply status flat)
-  (rontolisp::%http-server-head reply status
-                                (rontolisp::%http-response-headers-alist
-                                 (rontolisp::%java-http-fields flat)))
+  (rontolisp::%java-http-head reply status flat t)
   reply)
 
 #-rontolisp-wasm
@@ -4727,16 +4732,30 @@ Caused by: " text))))
 
 #-rontolisp-wasm
 (defun rontolisp::%java-http-respond (reply status flat octets)
-  (rontolisp::%java-http-stream reply status flat)
+  (rontolisp::%java-http-head reply status flat nil)
   (rontolisp::%java-http-write reply octets)
   (rontolisp::%java-http-finish reply))
 
-;; The body went nowhere yet: the failure is answered as an application's, the 500 of
-;; the socket legs, its report on standard error.
+;; The body is on its way: the connection closes with no last chunk, as a JDK closes
+;; the connection of a handler that throws, and nothing is reported. The transport's
+;; thread that dispatched the exchange closes it: the handler's own, or one waiting
+;; for the handler (%java-http-handling).
 #-rontolisp-wasm
 (defun rontolisp::%java-http-cut (reply report)
-  (%warn (%string-concat "HTTP-HANDLER: handler failed: " report))
+  (declare (ignore report))
   (rontolisp::%http-server-finish reply t)
+  nil)
+
+#-rontolisp-wasm
+(defun rontolisp::%java-http-handling (reply handling)
+  (rontolisp::%http-server-hold reply handling)
+  nil)
+
+;; One stack: no thread waits for a handler, and a body is cut by its request's own
+;; transport (below).
+#+rontolisp-wasm
+(defun rontolisp::%java-http-handling (responder handling)
+  (declare (ignore responder handling))
   nil)
 
 ;; One stack, the transport's responder in hand (a --native module, a reactor): the

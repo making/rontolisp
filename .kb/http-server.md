@@ -194,8 +194,9 @@ the response whole.**
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
   chunk is the blocking `stream.write`. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
-  (`java-http-server-spec.yaml` `/stream`); interpreter, JVM and `--native` answer no.
-  `.todo/k15`: the JDK transports could stream too.
+  (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange on the
+  interpreter and the JVM is ("An exchange the application takes" below); `--native` answers
+  no. Clack's writer itself keeps the chunks on the JDK transports (`.todo/n44`).
 - `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
   (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
   `%http-serve-responding`.
@@ -225,10 +226,26 @@ waits); under a component the host owns the stop.
 answer it from any thread at any time — a JDK `HttpExchange`'s life.**
 `rontolisp::%http-server-take` (on the handler thread; a thread-local of
 `RontoHttpServer.dispatch`) answers the exchange's `Reply`, and the transport then writes and
-closes nothing; `%http-server-finish` writes the response whole and closes it on the calling
-thread (or the 500 of a failed application). The one user is `%http-serve-begin`'s socket leg
+closes nothing of what the handler returns. `%http-server-head reply status fields streamed`:
+a whole response is kept and `%http-server-finish` writes it with its length and closes the
+exchange on the calling thread (or the 500 of a failed application); a STREAMED head is
+`sendResponseHeaders(status, 0)` at once, each `%http-server-write` a write and a flush, the
+finish the last chunk -- or, failed, a cut. The one user is `%http-serve-begin`'s socket leg
 (the Java subset's `com.sun.net.httpserver`). `RontoHttpServer$Reply` travels. A stop by a
-handler of a taken exchange cuts at once. Pinned by `FetchSpecE2eTest#javaHttpServer`.
+handler of a taken exchange cuts at once.
+- **The cut is the dispatching thread's**: a JDK closes a connection with no last chunk only
+  for a handler's thread that throws (measured: [java-frontend.md](java-frontend.md),
+  "com.sun.net.httpserver"), so `dispatch` waits, after the handler returned, while
+  `%http-server-hold reply t` counts a handler of the exchange running on another thread
+  (the Java subset's executor), and throws where the reply was cut. A stop releases the
+  threads still waiting (`StoppableServer.waiting`).
+- **A cut exchange is closed once its JDK task returned** (`RontoHttpServer`'s executor,
+  `closeCut`): that sends nothing more, and a JDK counts the exchange of a handler that threw
+  as in hand until a stop's whole delay has passed -- a draining stop after a cut waited the
+  30 s grace (measured 50 of 50 with nothing sent after the close).
+- Pinned by `FetchSpecE2eTest#javaHttpServer` (`/stream`, `/committed`) and
+  `HttpHandlerTest#stoppableSeamServesJoinsAndStops` (a held handler's cut, then a draining
+  stop under 5 s).
 
 ## A binary response body is byte-exact — everywhere but one named place
 **An `(unsigned-byte 8)` response body reaches the wire as the octets it holds, on every

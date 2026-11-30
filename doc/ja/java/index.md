@@ -895,7 +895,8 @@ void main() throws IOException, InterruptedException {
 使われません。
 `sendResponseHeaders(status, length)` の `length` は、ボディの長さです。`-1` はボディが
 ないことを、`0` は長さを事前に知らせないボディを表します。長さを知らせないボディは、
-トランスポートが対応していれば（`wasmtime serve`）、書き込むたびにチャンクとして送られます。
+トランスポートが対応していれば（インタプリタ、JVM、`wasmtime serve`）、書き込むたびに
+チャンクとして送られます。
 それ以外のトランスポートでは、全体がまとめて送られます。
 
 次のプログラムは、コンテキストを 1 つ持つサーバーを開始し、`main` からそのサーバーに

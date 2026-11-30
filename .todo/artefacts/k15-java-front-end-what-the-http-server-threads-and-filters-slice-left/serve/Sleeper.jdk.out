@@ -1,0 +1,5 @@
+# java Sleeper.java (JDK 25.0.5.1), /when asked ~2.3 s after start
+asked at 2333 ms, the sleeper woke at 304 ms
+| main began
+listening 33679
+| the sleeper woke at 304 ms

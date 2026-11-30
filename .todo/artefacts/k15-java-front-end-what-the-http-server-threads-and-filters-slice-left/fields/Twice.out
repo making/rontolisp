@@ -1,0 +1,1 @@
+x-a [1, 2] (2 values), first 1; x-b [a, b] (1 value); cookie [c=1, d=2]; keys [Connection, Cookie, Host, X-a, X-b]

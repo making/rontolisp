@@ -199,15 +199,30 @@ public final class RontoHttpClack {
 	/**
 	 * {@code rontolisp::%http-server-head}: a reply's status and fields, in the JVM
 	 * runtime representation -- a boxed status and the {@code (name . value)} alist of
-	 * quoted strings the shared {@code %http-response-headers-alist} makes.
+	 * quoted strings the shared {@code %http-response-headers-alist} makes -- sent at
+	 * once where the body follows in chunks as it is written.
 	 * @param reply the reply
 	 * @param status the status
 	 * @param fields the field alist
+	 * @param streamed non-nil for a body in chunks
 	 * @return nil
 	 */
 	@SuppressWarnings("NullAway")
-	public static Object replyHead(Object reply, Object status, Object fields) {
-		RontoHttpServer.head(reply, (int) ((Long) status).longValue(), headers(fields));
+	public static Object replyHead(Object reply, Object status, Object fields, Object streamed) {
+		RontoHttpServer.head(reply, (int) ((Long) status).longValue(), headers(fields), streamed != null);
+		return null;
+	}
+
+	/**
+	 * {@code rontolisp::%http-server-hold}: a handler of a reply's exchange runs on
+	 * another thread (non-nil), or returned.
+	 * @param reply the reply
+	 * @param held non-nil as the handler begins
+	 * @return nil
+	 */
+	@SuppressWarnings("NullAway")
+	public static Object replyHold(Object reply, Object held) {
+		RontoHttpServer.hold(reply, held != null);
 		return null;
 	}
 

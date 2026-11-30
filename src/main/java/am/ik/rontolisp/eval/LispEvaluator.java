@@ -4702,9 +4702,10 @@ public final class LispEvaluator {
 		}));
 		// An exchange the application answers itself, from any thread (the two-step
 		// serve of http-serve.lisp): taken on the thread that dispatches it, then its
-		// head,
-		// its octets and its end, which writes the response whole and closes the
-		// exchange.
+		// head -- sent at once for a body in chunks --, its octets and its end, which
+		// writes the response whole, or the last chunk, and closes the exchange; and the
+		// handlers of it that run on other threads, which the dispatching thread waits
+		// for.
 		String httpServerTakeName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_TAKE);
 		this.globalEnv.defineFunction(httpServerTakeName,
@@ -4712,11 +4713,20 @@ public final class LispEvaluator {
 		String httpServerHeadName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_HEAD);
 		this.globalEnv.defineFunction(httpServerHeadName, new LispFunction(httpServerHeadName, args -> {
-			if (args.size() != 3 || !(args.get(1) instanceof LispInteger status)) {
-				throw new LispEvalException(LispNames.HTTP_SERVER_HEAD + " expects (reply status fields)");
+			if (args.size() != 4 || !(args.get(1) instanceof LispInteger status)) {
+				throw new LispEvalException(LispNames.HTTP_SERVER_HEAD + " expects (reply status fields streamed)");
 			}
 			RontoHttpServer.head(httpServerReply(LispNames.HTTP_SERVER_HEAD, args), (int) status.value(),
-					responseHeaders(args.get(2)));
+					responseHeaders(args.get(2)), isTruthy(args.get(3)));
+			return LispNil.INSTANCE;
+		}));
+		String httpServerHoldName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.HTTP_SERVER_HOLD);
+		this.globalEnv.defineFunction(httpServerHoldName, new LispFunction(httpServerHoldName, args -> {
+			if (args.size() != 2) {
+				throw new LispEvalException(LispNames.HTTP_SERVER_HOLD + " expects (reply held)");
+			}
+			RontoHttpServer.hold(httpServerReply(LispNames.HTTP_SERVER_HOLD, args), isTruthy(args.get(1)));
 			return LispNil.INSTANCE;
 		}));
 		String httpServerWriteName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,

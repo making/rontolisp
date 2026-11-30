@@ -5421,7 +5421,8 @@ an exchange answers through Clack's delayed response, whole or through its strea
 writer, which the transport that can sends chunk by chunk -- on the socket legs through
 the exchange's reply the delayed function is handed; a request is a task the server's
 executor runs, and on one stack a thread of the program's own scheduler; an exchange
-outlives its handler, answered by whichever thread ends it, and no thread waits for it.**
+outlives its handler, answered by whichever thread ends it, and no thread waits for it once
+its handler returned.**
 No class of a package of our own was needed (`deviations.md`, "The HTTP server").
 
 - **Where it sits.** Java source (`rontolisp.internal.HttpServing`); `com.sun.net.httpserver.`
@@ -5459,6 +5460,14 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   ([servlet-httpserver.md](servlet-httpserver.md), "Sessions"). Standard output is the host's
   log (`stdout [n] :: ..`); no `Host` field and no peer: the local port is 80,
   `getRemoteAddress()` `0.0.0.0:0`.
+- **An instance starts for a request, never before one** (measured k15, 2026-11-30, wasmtime
+  51.0.0, `.todo/artefacts/k15-*/serve/Sleeper.java`): nothing of the program ran in the 3 s
+  before the first request; `main` ran as it arrived, the request was answered at once (2.6 ms)
+  and a thread `main` put to sleep woke at its time (301 ms; 2,501 ms for 2.5 s), the first
+  request kept in hand until then (the start's timer armed again on it, "The host's events
+  give the turns under a component"); JDK 25: 304 ms with no request. So the program is never
+  asleep before a request: decided, nothing to make. An instance with no request in hand and
+  no thread waiting for a time or a reply is dropped after 1 s: the host's.
 - **A request before `start()` waits**, as a connection a JDK has not accepted yet.
   Rejected: binding at `start` (no `BindException` from `create`, and `getAddress()` of port
   0 would be 0 until then).
@@ -5476,9 +5485,10 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
 - **An exchange outlives its handler**, as a JDK's lives until its response ended, whoever
   ends it (`Later.java`: answered 300 ms after its handler returned, by another thread).
   `answer` hands the request over and returns; each transport answers an exchange whenever
-  it ends: the socket legs through its REPLY (`RontoHttpServer.Reply`), written whole by the
-  thread that finishes it; `--native` by an async frame resumed on the stack of whoever ends
-  it, taking other requests meanwhile (2,000 asynchronous servlet requests in hand, where
+  it ends: the socket legs through its REPLY (`RontoHttpServer.Reply`), written by the
+  thread that writes it -- whole at its end, or a body in chunks as each is written;
+  `--native` by an async frame resumed on the stack of whoever ends it, taking other requests
+  meanwhile (2,000 asynchronous servlet requests in hand, where
   nesting the one stack trapped at 800: [servlet-httpserver.md](servlet-httpserver.md), "No
   thread a request in hand"); a component's request task waits for the response's end; a
   reactor's call runs the threads until the exchange ended, answering 500 one no thread of
@@ -5487,7 +5497,9 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   (`Server.dispatch` a plain function on one stack).
 - **`stop(delay)`**, as JDK 25 answered: `stop(3)` with a request in hand returns once it is
   answered; `stop(0)` cuts it; `stop(2)` by a handler takes 2 s (its own request is in hand);
-  an exchange its handler left open is closed with nothing after the delay. `stop` waits for
+  an exchange its handler left open is closed with nothing after the delay. Not matched
+  (`deviations.md`): a JDK's `stop` waits its whole delay once a handler threw ("The socket
+  legs' cut" below); here that request is out of hand. `stop` waits for
   no exchange in hand or the delay, then closes the transport's server: draining with none
   in hand ([http-server.md](http-server.md), "A draining stop"), else cutting.
 - **Filters, authenticators, canned handlers** are Java source a program naming neither
@@ -5515,14 +5527,45 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   (`.kb/http-server.md`, "Clack's streaming writer"): `wasmtime serve` 51.0.0 closes with no
   last chunk -- nothing at all where the handler threw at once, the head and `4\r\nsent\r\n`
   where it waited 500 ms first -- and logs `error: hyper::Error(User(Body), InternalError(None))`.
-  The interpreter, the JVM and `--native` keep the body, so the throwable is an
-  application's failure there: a 500 `Internal Server Error`, `HTTP-HANDLER: handler
-  failed: ..` on standard error; a Worker answers the same 500, the report on its log (l76;
-  `.kb/http-server.md`, "A failure is the socket transports' 500"). Not done: closing those
-  connections with nothing (the runner would need a protocol for it, and a 500 is what the
-  uncommitted throw answers). Pinned by `java-http-server-spec.yaml`
-  `a-handler-that-throws-after-the-head`; a one-context server's component 430,336 ->
-  433,283 B.
+  The interpreter and the JVM send a body in chunks as it is written and close the
+  connection as a JDK does ("The socket legs' cut" below). `--native` and a reactor keep the
+  body, so the throwable is an application's failure there: a 500 `Internal Server Error`,
+  `HTTP-HANDLER: handler failed: ..` on standard error; a Worker answers the same 500, the
+  report on its log (l76; `.kb/http-server.md`, "A failure is the socket transports' 500").
+  Pinned by `java-http-server-spec.yaml` `a-handler-that-throws-after-the-head`; a
+  one-context server's component 430,336 -> 433,283 B.
+- **The socket legs' cut** (k15, 2026-11-30). Measured (JDK 25.0.5.1, probes `Cut.java` and
+  `Stop.java` of `.todo/artefacts/k15-*/cut/`, raw bytes off the socket): a body in chunks ends
+  short -- the head and the chunks written, then the connection closed, no last chunk, nothing
+  on standard error -- only where a HANDLER's thread throws, a `RuntimeException` or an
+  `IOException` alike, and also where it threw while another thread wrote; once the body
+  ended, a handler's throw changes nothing (keep-alive serves the next request). From another
+  thread once the handler returned, `close()` and closing the body send the last chunk, and
+  throwing, closing the request body or a filter's stream whose `close` keeps what it wraps
+  leave the connection open: no public member cuts it. `stop(3)` returns at once with a
+  handler still running whose exchange is closed, and waits 3 s for an exchange open, its
+  handler running or returned. So on the socket legs the transport's thread that dispatched
+  the exchange (a virtual thread of `RontoHttpServer`'s JDK server) is the one that cuts: it
+  waits while `HttpServing` says a handler of the exchange runs on a thread of the executor's
+  (`handling0` -> `%http-server-hold`, a count; with no executor the handler runs on that thread
+  itself) and throws where the reply was cut (`%java-http-cut` -> `%http-server-finish reply
+  t` after a streamed head); a server's stop releases the threads still waiting. Rejected:
+  the thread waiting for the response's end (no Java change, but a thread a request in hand,
+  which [servlet-httpserver.md](servlet-httpserver.md), "No thread a request in hand", took
+  out). A write to a client gone is not reported to the program (as before: nothing was
+  written before the end).
+  **Trap, measured**: a JDK counts the exchange of a handler that threw -- after a head in
+  chunks or before any -- as in hand until a stop's whole delay has passed (`Stop.java`:
+  `stop(3)` 3,000 ms), so the drain the Java subset's `stop` asks for once it holds no request
+  (`.kb/http-server.md`, "A draining stop") waited the 30 s grace after a cut, and a program
+  ending on it ended 30 s late. Closing the exchange once its JDK task returned sends nothing
+  more and releases it (`Closed.java`: `stop(3)` 0 ms, 50 of 50 runs with no last chunk), which
+  `RontoHttpServer`'s executor does (`closeCut`).
+  Sizes (bytes, before -> after): a server with an executor 454,361 -> 454,458 (Preview 1),
+  557,226 -> 557,325 (component), 646,307 -> 646,404 (reactor), 8,530,384 -> 8,530,448
+  (`--native`), 526,708 -> 526,849 (`.class`, `RontoHttpServer` travelling); with none 34 to
+  138 B more. Byte-identical: a program reaching no server (threads alone, a Lisp program) on
+  every target.
 - **A handler that sends a request through the client** leaves its instance to the host
   under `wasmtime serve`, and its turn to the others in a `--native` module, whose `main`
   may ask its own server ("A reply waited for among the threads on --native").
@@ -5533,7 +5576,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   none of whose threads can wait (`.todo/k15`).
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer` (`java-http-server-spec.yaml`, each program
   under the JDK and on the interpreter, the JVM, `--native` and `wasmtime serve`; `/stream`
-  reads `seen` on the JDK and the component, `unseen` where the body goes whole; `httpbin`
+  reads `seen` on the JDK, the interpreter, the JVM and the component, `unseen` where the
+  body goes whole, `--native` and the reactor; `httpbin`
   is `examples/java/httpbin/src/main/java/httpbin/Httpbin.java`, its seven bodies the JDK's
   byte for byte; `servlet` runs on `servlet-httpserver/`; `guestbook` is
   `examples/java/guestbook/src/main/java/guestbook/Guestbook.java`,
@@ -5549,9 +5593,14 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   (`Headers.of("Allow", "GET")` resolved to `Map.of`): `JavaLowering.methods` leaves it to
   its interface; `java-spec.yaml`
   `an-interface-has-defaults-static-and-private-methods-and-constants`.
-- **Not made** (`.todo/k15`): a body sent as it is written on the interpreter, the JVM and
-  `--native`; the values of a field sent twice; a second server; `HttpsServer`
-  (`.todo/050`), `SimpleFileServer`; name lookup.
+- **Not made** (`.todo/k15`): the values of a field sent twice (JDK 25: `[1, 2]` for two
+  lines, one value for `a, b`); `HttpsServer` (`.todo/050`), `SimpleFileServer`; name lookup.
+  `--native` and a reactor send a body whole: the runner frames a response by its length
+  ([http-server.md](http-server.md), "--native: the runner's server"), the envelope's body is
+  one JSON string. **A second server stays refused by name** (decided k15): under `wasmtime
+  serve` the host binds one address and calls one exported handler, so two servers of one
+  component could not be told apart; the JVM's one handler slot (`.kb/clack.md`) could be
+  lifted, the component's cannot.
 
 ### A server as a reactor: the program a host calls (2026-11-24, l95)
 

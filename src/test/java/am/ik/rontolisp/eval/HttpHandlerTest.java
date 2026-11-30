@@ -211,6 +211,27 @@ class HttpHandlerTest {
 		RontoHttpServer.stopServer(draining, true);
 		assertThat(asked.get(10, TimeUnit.SECONDS).body()).isEqualTo("answered before the stop");
 		assertThat(RontoHttpServer.serverPort(draining)).isEqualTo(-1);
+		// A taken exchange whose body in chunks a handler on another thread cuts short
+		// (the Java subset's handler on a thread of its executor, throwing after the
+		// head): the dispatching thread waits for that handler and closes the connection
+		// with no last chunk, and a draining stop no longer waits for the exchange -- a
+		// JDK counts it in hand until a stop's whole delay, the grace here, has passed.
+		long cutting = RontoHttpServer.startServer(0, "127.0.0.1", request -> {
+			RontoHttpServer.Reply reply = RontoHttpServer.take();
+			RontoHttpServer.hold(reply, true);
+			Thread.ofVirtual().start(() -> {
+				RontoHttpServer.head(reply, 200, List.of(), true);
+				RontoHttpServer.write(reply, "sent".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				RontoHttpServer.finish(reply, true);
+				RontoHttpServer.hold(reply, false);
+			});
+			return RontoHttpServer.Response.of(200, List.of(), "not written");
+		});
+		int cuttingPort = (int) RontoHttpServer.serverPort(cutting);
+		assertThatThrownBy(() -> get(cuttingPort, "/")).isInstanceOf(IOException.class);
+		long stopping = System.nanoTime();
+		RontoHttpServer.stopServer(cutting, true);
+		assertThat(Duration.ofNanos(System.nanoTime() - stopping)).isLessThan(Duration.ofSeconds(5));
 	}
 
 	@Test
