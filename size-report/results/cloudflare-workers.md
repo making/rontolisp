@@ -5,33 +5,33 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2026-11-29
-- rontolisp: 0.1.0-SNAPSHOT (`53a4f24`)
+- measured: 2026-11-30
+- rontolisp: 0.1.0-SNAPSHOT (`3389c00`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
 | --- | --- | ---: | ---: | ---: |
 | hello | `--no-gc --optimize` | 465 | 379 | 0.0% |
 | hello-java | `--no-wasi --optimize=size` | 3,331 | 1,814 | 0.1% |
-| hello-clack | `--no-wasi --optimize=size` | 1,917,934 | 429,274 | 13.6% |
-| hello-tiny-routes | `--no-wasi --optimize=size` | 2,172,602 | 464,764 | 14.8% |
-| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 2,789,091 | 582,952 | 18.5% |
-| hello-ningle | `--no-wasi --optimize=size` | 4,718,446 | 904,998 | 28.8% |
+| hello-clack | `--no-wasi --optimize=size` | 1,917,033 | 429,197 | 13.6% |
+| hello-tiny-routes | `--no-wasi --optimize=size` | 2,171,701 | 464,560 | 14.8% |
+| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 2,787,808 | 583,055 | 18.5% |
+| hello-ningle | `--no-wasi --optimize=size` | 4,752,845 | 910,261 | 28.9% |
 | httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 206,347 | 68,238 | 2.2% |
-| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 1,933,933 | 434,015 | 13.8% |
-| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 1,921,729 | 434,997 | 13.8% |
-| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 2,187,254 | 468,819 | 14.9% |
-| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 2,805,078 | 587,761 | 18.7% |
-| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 4,724,870 | 906,424 | 28.8% |
-| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 2,177,368 | 465,900 | 14.8% |
-| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 2,174,079 | 465,000 | 14.8% |
-| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 1,914,133 | 433,889 | 13.8% |
-| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,917,484 | 437,099 | 13.9% |
+| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 1,933,031 | 433,926 | 13.8% |
+| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 1,920,828 | 434,886 | 13.8% |
+| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 2,186,353 | 468,958 | 14.9% |
+| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 2,803,795 | 587,132 | 18.7% |
+| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 4,759,266 | 913,555 | 29.0% |
+| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 2,176,467 | 465,606 | 14.8% |
+| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 2,173,178 | 464,890 | 14.8% |
+| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 1,913,232 | 433,791 | 13.8% |
+| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,916,583 | 436,990 | 13.9% |
 | httpbin-component (core module) | `--component --no-wasi --optimize=size` | 203,992 | 67,104 | 2.1% |
-| java http server (no container) | `--no-wasi --optimize=size` | 428,221 | 122,464 | 3.9% |
-| hello-servlet-one-source | `--no-wasi --optimize=size` | 759,727 | 194,504 | 6.2% |
-| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 973,742 | 239,553 | 7.6% |
-| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 913,744 | 230,864 | 7.3% |
+| java http server (no container) | `--no-wasi --optimize=size` | 431,331 | 124,920 | 4.0% |
+| hello-servlet-one-source | `--no-wasi --optimize=size` | 760,068 | 195,752 | 6.2% |
+| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 971,195 | 238,012 | 7.6% |
+| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 914,350 | 231,849 | 7.4% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **101,385 B** of it.
