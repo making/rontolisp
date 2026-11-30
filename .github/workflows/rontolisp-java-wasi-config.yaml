@@ -2,8 +2,8 @@ name: rontolisp-java-wasi-config
 
 # wasi:config/store, the settings of a program, imported through rontolisp-java-wit's
 # @WitImport, is a Maven project of its own, outside the root reactor (.kb/java-frontend.md,
-# "A program's settings"):
-# rontolisp-java-wit, its dependency, is a SNAPSHOT of this repository, installed first.
+# "WIT imports"): rontolisp-java-wit, its dependency, is a SNAPSHOT of this repository,
+# installed first.
 # Compiling a program with it is JavaWitImportTest's and the examples', in ci.yaml.
 on:
   push:

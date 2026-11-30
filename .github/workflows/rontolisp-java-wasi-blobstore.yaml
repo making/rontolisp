@@ -2,8 +2,8 @@ name: rontolisp-java-wasi-blobstore
 
 # wasi:blobstore and the wasi:io streams of its values, imported through rontolisp-java-wit's
 # @WitImport, are a Maven project of their own, outside the root reactor (.kb/java-frontend.md,
-# "A program's files"):
-# rontolisp-java-wit, its dependency, is a SNAPSHOT of this repository, installed first.
+# "WIT imports"): rontolisp-java-wit, its dependency, is a SNAPSHOT of this repository,
+# installed first.
 # Compiling a program with it is JavaWitImportTest's and the examples', in ci.yaml.
 on:
   push:

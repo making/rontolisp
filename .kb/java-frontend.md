@@ -1434,6 +1434,12 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   comes), `-keyvalue` (`KeyValueStore`, `MemoryKeyValueStore`, moved out of
   `servlet-httpserver-keyvalue`). So `@WitImport` alone brings no provider onto a class path,
   and a WASI draft's change re-releases its module alone. Packages `am.ik.rontolisp.wasi.*`.
+  Measured on the split (2026-11-30, 15 programs naming the modules, 42 component / reactor /
+  Worker / class compiles): byte-identical but for (1) a table of the program's resources
+  holding one `D0;0;` entry per source-path ROOT, 5 bytes more a root (an empty extra root
+  reproduces it), so a split adds bytes to every program whose path lists more roots; (2) a
+  class output's absolute source paths (`javap -v` with the paths mapped: identical); (3) a
+  program reaching `KeyValueStore`: its new names and the line tables the moved files shift.
 - **An interface, not `native` methods**: a JDK runs no `native` method a program supplies (JNI
   only); a provider implements an interface on the JDK, the interpreter and the JVM alike.
 - **The implementation is the JDK's own SPI**: `META-INF/services/<binary name>` of the source

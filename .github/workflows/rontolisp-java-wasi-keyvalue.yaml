@@ -3,7 +3,7 @@ name: rontolisp-java-wasi-keyvalue
 # wasi:keyvalue/store, imported through rontolisp-java-wit's @WitImport, is a Maven project
 # of its own, outside the root reactor (.kb/servlet-httpserver.md, "Sessions in wasi:keyvalue"):
 # rontolisp-java-wit, its dependency, is a SNAPSHOT of this repository, installed first.
-# Compiling a program with it is JavaWitImportTest's and the examples', in ci.yaml.
+# Compiling a program with it is FetchSpecE2eTest#javaHttpServer's and the examples', in ci.yaml.
 on:
   push:
     branches:
