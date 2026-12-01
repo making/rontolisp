@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import am.ik.rontolisp.LambdaLists;
@@ -74,7 +75,10 @@ final class WasmLambdaCompiler {
 			// (Ctx.injectedRuntimeLambdas).
 			ctx.injectedRuntimeLambdas.add(funcId);
 		}
-		String methodName = "_lambda_" + funcId;
+		// The dump's label names the function the lambda is written in.
+		String methodName = WasmLispCompiler.debugFuncSizes()
+				? "_lambda_" + funcId + " in " + Objects.requireNonNullElse(ctx.debugOwner, "the top level")
+				: "_lambda_" + funcId;
 		int funcIndex = ctx.userFuncBase + ctx.numDefuns + ctx.lambdaDecls.size();
 		ctx.lambdaDecls.add(new WasmLispCompiler.LambdaInfo(funcId, methodName, paramNames, nf.variadic(),
 				nf.optionals(), bodyExprs, new ArrayList<>(freeVars), funcIndex, null));

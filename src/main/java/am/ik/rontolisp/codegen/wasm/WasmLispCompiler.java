@@ -5876,6 +5876,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// leaving it happened (an injected runtime body is library code, never).
 			funcCtx.ucFunctionName = injectedBody ? null : defun.name;
 			funcCtx.ucWrittenIn = funcCtx.ucFunctionName;
+			funcCtx.debugOwner = defun.name;
 			WasmUncaughtLocations.open(funcCtx, defunFrames.get(defun));
 			// A leaf calling inlinable defuns with cells, or reading a constant's
 			// table in a program that can name a variable at run time, compiles
@@ -6113,6 +6114,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				.build();
 			// A bundled lambda's count check names this body for the report.
 			lambdaCtx.enclosingLambdaFuncId = lambda.funcId();
+			lambdaCtx.debugOwner = lambda.methodName();
 
 			// Slot 0 = env (closure environment)
 			lambdaCtx.closureEnvSlot = 0;
@@ -10986,7 +10988,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
-	private static boolean debugFuncSizes() {
+	static boolean debugFuncSizes() {
 		return System.getProperty("rontolisp.wasm.debug-func-sizes") != null;
 	}
 
@@ -13674,6 +13676,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * built here is named ({@link WasmUncaughtLocations#registerLambda}).
 		 */
 		@Nullable String ucWrittenIn;
+
+		/**
+		 * Under {@code -Drontolisp.wasm.debug-func-sizes}, the function this context's
+		 * code is written in -- a defun's name, a lambda's label -- which a lambda built
+		 * here is labelled with in the dump; {@code null} at the top level.
+		 */
+		@Nullable String debugOwner;
 
 		/**
 		 * The operator of the innermost form being compiled (set by

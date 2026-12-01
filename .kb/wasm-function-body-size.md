@@ -343,6 +343,9 @@ After it, same corpus: largest body 194,297 (component), 192,401 (component `--s
 `-Drontolisp.wasm.debug-func-sizes` (any value), twin of
 `rontolisp.jvm.debug-method-sizes`: one stderr line per SHIPPED function, largest first,
 `[func-size] <bytes>\t<final index>\t<name>`, plus a total. Post-shake code-entry bytes;
-lambdas and chunks as `_lambda_<id>`/`_toplevel_chunk_<id>`; a helper with no `FUNC_*` constant
-or label prints as `_func_<pre-shake index>`. Component path: the CORE
-module. `--no-gc` not covered.
+chunks as `_toplevel_chunk_<id>`, a lambda as `_lambda_<id> in <the function it is written in>`
+(a lambda's own label, so a chain names the defun at its end; `the top level` outside every
+function): the oversized bodies the backend cuts into closures name their defun, which an
+anonymous label hid (`.kb/java-frontend.md`, "Spring Framework's spring-context"); a helper
+with no `FUNC_*` constant or label prints as `_func_<pre-shake index>`. Component path: the
+CORE module. `--no-gc` not covered.
