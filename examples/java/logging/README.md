@@ -12,7 +12,7 @@ Logging, which finds SLF4J beside it and logs through it.
 [`LineFormatter`](src/main/java/com/example/logging/LineFormatter.java), to the logger
 `com.example.logging`, and lowers `Orders`' logger to `FINE`.
 
-SLF4J and Commons Logging are not built in: `slf4j-api`, `slf4j-jdk14` and `commons-logging`
+rontolisp does not bundle SLF4J or Commons Logging: `slf4j-api`, `slf4j-jdk14` and `commons-logging`
 are compiled from their sources jars with the program, and SLF4J's binding is found by
 `ServiceLoader`. It is a Maven project
 ([`examples/java/`](../README.md)):

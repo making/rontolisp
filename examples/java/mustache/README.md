@@ -7,7 +7,7 @@ the layout the page fills (`{{<layout}}` with `{{$title}}` and `{{$content}}` bl
 [`book.mustache`](src/main/resources/templates/book.mustache), a partial (`{{>book}}`). It shows sections over a
 list and over a value, inverted sections, `-last`, and HTML escaping of what the values hold.
 
-jmustache is not built in: it is compiled from its sources jar with the program, on every
+rontolisp does not bundle jmustache: jmustache is compiled from its sources jar with the program, on every
 backend, of what the program reaches of it. It is a Maven project
 ([`examples/java/`](../README.md)):
 

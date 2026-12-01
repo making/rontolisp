@@ -9,7 +9,7 @@ first as its method's parameter, and asks the context for the service:
 Hello, Spring!
 ```
 
-Spring Framework is not built in: `spring-context` 7.1.0 and what it depends on (`spring-core`,
+rontolisp does not bundle Spring Framework: `spring-context` 7.1.0 and what it depends on (`spring-core`,
 `spring-beans`, `spring-aop`, `spring-expression`, Commons Logging, Micrometer's observation
 API) are compiled from their sources jars with the program, on every backend, as far as the
 program reaches them. Spring reads `AppConfig` by reflection -- its annotations, the

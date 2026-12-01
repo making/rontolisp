@@ -13,7 +13,7 @@ constant's name, a `LocalDate` from its text, a `long` or a `double` as the `Int
 asked for, and a violation for a property that is missing, of another type or out of its
 limits.
 
-YAVI is not built in: it is compiled from its sources jar with the program, on every backend,
+rontolisp does not bundle YAVI: YAVI is compiled from its sources jar with the program, on every backend,
 of what the program reaches of it. It is a Maven project ([`examples/java/`](../README.md)):
 
 ```bash
