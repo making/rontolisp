@@ -115,7 +115,10 @@ is not a prunable library definition.
   `with-output-to-string` / `*error-output*` in helpers it never calls, and on the JVM its
   closure funcall then switched the eval runtime on (`(display x)`: 74,048 -> 43,141 B of class,
   8,505 -> 8,405 B of wasm, 2026-09-19, `.todo/894`). Pinned by
-  `#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`.
+  `#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`. A round reads the live forms' names
+  once (`LispPreludeLibrary.Spellings`) and asks no entry a round rooted again: a fact the
+  forms showed stays shown. Asked a walk a name, the facts were 10 % of a compile of
+  `examples/java/spring-di` (2026-12-01).
 - Two spellings widen this for THIRD-PARTY names only: an uninterned `'#:foo` designator, and
   a string literal whose WHOLE content is a canonical or member name. Both hash lookups.
 - **Not reference sources**: a top-level `declaim`/`proclaim` (the FORM STAYS for

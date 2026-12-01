@@ -52,5 +52,5 @@ standard error, of each statement of Spring the program reaches that names what 
 lacks (`java.beans`, Kotlin, Reactor, CGLIB's class definition ..): such a statement throws
 where it runs, and none of them runs here
 ([Using a third-party library](../../../doc/en/java/index.md#using-a-third-party-library)).
-`spring-di.wasm` is about 12 MB, what the program reaches of Spring, and takes two minutes or
-so to compile.
+`spring-di.wasm` is about 9 MB, what the program reaches of Spring, and takes a minute and a
+half or so to compile.

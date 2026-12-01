@@ -826,12 +826,15 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **Warnings**: 101 printed and 217 more, none of which runs: `java.beans`, Kotlin, Reactor,
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
-- **Sizes and times** (2026-12-01, 64 cores, exec jar): `mvn package` through the plugin
-  writes Preview 1 12,114,283 B and the component 12,133,259 B; the JVM jar is some 4.1 MB,
-  `--native` some 82.5 MB. `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s,
-  Preview 1 134 s, the component 148 s (compile and run); the module runs in 7 s under
-  wasmtime (Cranelift's compile), the native executable in 0.25 s. Against pgjdbc's lower
-  bound ("pgjdbc measured"): 1.55 times its wasm.
+- **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
+  9,268,353 B, the component 9,233,723 B, the JVM jar 4,054,112 B, `--native` 53,520,632 B
+  (12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one
+  text and the tables asked a kind; `mvn package` through the plugin some 240 B more,
+  `target/classes` its first root); the compile 91 s (101 s before); the module runs in
+  3.0 s under wasmtime (Cranelift's compile), the native executable in 0.22 s. Before those
+  cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1 134 s, the
+  component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc measured"): 1.19
+  times its wasm.
 - **Against CI's examples job** (4 vCPU, the native binary, 240 s a process): the native
   binary compiles on one thread (user time = wall). Measured 2026-12-01 under `taskset -c`
   to 4 cores of a loaded Xeon E5-2697A v4, the native binary, compile alone: the JVM 160 s
@@ -863,14 +866,47 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     version, every made class under each class above it (`madeUnder`; a class nobody has
     above one asks the table as before, where `isSubclassOf` throws), and the held
     intrinsic classes `target` scans per call site (`heldIntrinsics`): 69 -> 45 s.
-  - **What is left** (JFR after it, the wasm compile): the lowering 40 % (`lowerReached`
-    17 %, the libraries' bodies themselves; `JavaInitOrder.reached` 10.6 %, the transitive
-    effects asked per class three times a pass, by `decide`, `failingInitializations` and,
-    for a session alone, `initialization`), `CompileFrontend.expand` 15 %
-    (`LibraryDefunPruner`'s `referencedBySurfaceForm` 6.6 %), the wasm backend 45 %
-    (`shakeCore` 13 %, `WasmRefTypeFolder` 7.7 %); on the JVM leg
-    `JvmLispCompiler.programUsesSymbol` 5.5 %, some 50 walks of the whole program. Fewer
-    passes is the lever left in the lowering.
+  - **The compile's profile** (2026-12-01, JFR `settings=profile` with
+    `stackdepth=2048`, 98 s of samples of the main thread, which does all of it; the GC and
+    the JIT the rest of 345 s of CPU): reading and lowering 29 % (`lowerReached` 12 %,
+    `JavaInitOrder.reached` 6.9 %, `classObjects` 6.2 %), `CompileFrontend.expand` 20 %
+    (the surface facts of the prelude's selection and of `LibraryDefunPruner` 10 %), the
+    wasm backend 51 % (`shakeCore` 13 % of which `WasmRefTypeFolder` 7.2 %,
+    `expandTopLevelDefinitions` 8 %, `compileDefunBody` 4 %, `injectMvSpillGlobal` 3 %),
+    the rest whole-program walks of 0.1-2 % each; on the JVM leg
+    `JvmLispCompiler.programUsesSymbol` 5.5 %. Cut: a surface fact reads the names of the
+    forms off one walk (`LispPreludeLibrary.Spellings`) and the pruner asks no entry it
+    rooted again; the transitive effects of an initialization are asked once a pass
+    (`decide` and `failingInitializations` share them); Clojure's family names are one set
+    (`ClojureArms.isFamilyName`, asked of every symbol of every program): 101 -> 94 s
+    (two runs each, 64 cores), every output byte-identical. Fewer passes is the lever left
+    in the lowering.
+- **What the wasm is made of** (2026-12-01; Preview 1 12,114,043 B: functions
+  9,676,455, data 2,285,132, globals 113,202; `-Drontolisp.wasm.debug-func-sizes`): the
+  tables over the class objects 4.47 MB of the functions -- `%class-members` 2.56 MB,
+  `%class-generic` 438 KB (a JDK class's members' generic types written as forms),
+  `%jdk-methods` 360 KB, `%array-of` 246 KB, `%class-annotated` and `%class-annotations`
+  290 KB, a dozen of one arm a class object 0.6 MB --, Spring and what it depends on 2.4 MB
+  (ASM 424 KB, `beans.factory` 308 KB, SpEL 302 KB, CGLIB 190 KB), the JDK's library
+  1.05 MB (`java.util` 599 KB), dispatchers and run-time helpers 0.6 MB, the top level
+  229 KB. The class objects: 1,316 of Spring and the program, 655 of the JDK, 99 of arrays,
+  each an arm of `%array-of`, `%class-modifiers`, `%declared-methods` .. An arm costs some
+  65 B of wasm, some 55 of them its test: `(eq %o X%class)` is `eql` (a global is no
+  literal), `ref.eq` and then the string, the i31 and a call of `_eql_tail` for each miss
+  where the program runs; 12,583 such tests in the program (cut: an arm asks the class
+  object's kind, "The tables over the class objects are segmented"). Each table stubbed (the program then
+  fails): all of them -5.38 MB and the compile -24 %; `%class-members` -2.71 MB (getMethods'
+  lists -2.30 MB, cut: "Reflection in full"; the JDK's constructors -134 KB), `%array-of`
+  -504 KB, `%class-generic` -455 KB, `%jdk-methods` -419 KB, the annotation tables -335 KB.
+- **What a JDK runs of it**: of the 6,459 methods and constructors of the libraries lowered,
+  1,236 are among the 1,425 the JDK runs (`jdk-invoked-methods.txt` of the n47 artefacts;
+  the other 189 are 95 static initializers and 64 constructors doing nothing, which have no
+  function of their own, and spellings the two lists write apart). The lowered ones no JDK
+  run calls are 1.56 MB of wasm against 452 KB that run (accessors and dispatchers 319 KB):
+  SpEL 273 KB (`StandardBeanExpressionResolver` is made, `evaluate` never runs), ASM 380 KB
+  (`ClassReader` behind `ConfigurationClassParser`'s import by name, the writer behind
+  CGLIB), CGLIB 160 KB (behind `proxyBeanMethods = true`): each reached through a value the
+  program decides where it runs, which no rule stated against a JDK reads.
 - **Trap: a type of an intrinsic member is read when the intrinsic class is made**:
   `System.getProperties()` declared with `statik(.., libraryType("java.util.Properties"))`
   read `Properties` for every program naming `System` and reordered their classes (the shop
