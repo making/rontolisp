@@ -132,8 +132,11 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
   the same effect (parts of 12K entries 1.72 s, +12 %). The Java examples one class held past
   2,000 strings start 0-18 % sooner (yavi `Member` 0.242 -> 0.198 s, +1.4 % bytes; `Booking`
   0.211 -> 0.207 s, +9 %), every output unchanged.
-- **What is left** (spring-di 1.27 s, a JDK 0.55 s): verification 0.5 s (1.32 -> 0.80 s
-  without it); C1 alone 1.09 s, interpreted 1.42 s.
+- **What is left** (spring-di 0.98 s once a resource's computed name no longer held 1,669
+  tests in one method's handlers, `.kb/java-frontend.md`, "The lowering's time"; a JDK 0.55 s):
+  C1 alone 0.75 s, interpreted 0.99 s, without verification 0.77 s; the walk in classes of at
+  most 2,000 strings 8.6 % of the program thread's samples, class loading and verification
+  most of the rest.
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as

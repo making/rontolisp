@@ -835,20 +835,24 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  7,580,966 B, the component 7,546,716 B, the JVM jar 4,166,793 B in 25 classes (3,834,039 in
-  5 before a class held at most 2,000 String constants), `--native` 41,112,312 B
-  (8,260,412, 8,226,331, 3,933,622 and 44,605,096 before three cuts, each in its passage: "A
+  7,575,040 B, the component 7,538,495 B, the JVM jar 4,140,479 B in 24 classes, `--native`
+  40,976,872 B (7,580,966, 7,546,716, 3,834,039 in 5 classes and 41,112,312 before a class held
+  at most 2,000 String constants and a resource's computed name was a shared function's
+  argument; 8,260,412, 8,226,331, 3,933,622 and 44,605,096 before three cuts, each in its passage: "A
   table answering a literal of each class object is a text", "`getClass().getName()` and
   `getSimpleName()` read the object ..." and "That object is found by the tag ..." ("A class as
   a value"); 12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before the day's six cuts and
   getMethods' lists as one text; `mvn package` through the plugin some 240 B more,
-  `target/classes` its first root); the compile of Preview 1 66.7 s (70.1 s before the
-  closures of "Static initialization"; 92 and 96 s for the two jars before the day's cuts);
+  `target/classes` its first root); the compile of Preview 1 64 s (63.7 against 64.0 s
+  before the two; 70.1 s before the closures of "Static initialization"; 92 and 96 s for the two jars before the day's cuts);
   the module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in
-  0.16 s. Start-up, median of 5 runs to its line: the JVM jar 1.27 s, 3.10 s before its classes
-  held at most 2,000 String constants (`.kb/jvm-method-size-limits.md`, "A class's String
-  constants"; 2.48 s before the three cuts, by where the methods landed), Preview 1 0.26 s with wasmtime's cache and 1.83 s without (RSS 1.75 GB; 0.29 s,
-  1.93 s and 2.1 GB before), the component 0.26 and 1.82 s (0.29, 1.99); a JDK 0.55 s. Before
+  0.17 s. Start-up, median of 5 runs to its end: the JVM jar 0.98 s, 1.23 s before the shared
+  resource lookups ("The lowering's time") and 3.24 s before its classes held at most 2,000
+  String constants (`.kb/jvm-method-size-limits.md`, "A class's String constants"; 2.48 s
+  before the three cuts, by where the methods landed); Preview 1 0.25 s with wasmtime's cache
+  and 1.83 s without (RSS 1.76 GB), the component 0.25 and 1.79 s, `--native` 0.17 s (0.25,
+  1.85, 0.25, 1.84 and 0.18 s before the two; 0.29 s, 1.93 s and 2.1 GB before the three cuts);
+  a JDK 0.55 s. Before
   the day's cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1
   134 s, the component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc
   measured"): 0.97 times its wasm.
@@ -871,7 +875,16 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   181,424 B of JVM code for `ConfigurationClassEnhancer.enhance`, past the 64 KB limit --:
   above 256 classes (a table's segment) the tests are a function the call sites share.
   Every other program byte-identical (YAVI `Member` and `Booking`, `shop`, mustache,
-  `reflection`, `logging`, `hello-java`): the logging example has 65 such classes. Likewise a
+  `reflection`, `logging`, `hello-java`): the logging example has 65 such classes. A
+  resource's name computed where the program runs is that function's argument:
+  tested where it stood, spring-di's `ClassPathResource.resolveURL()` was 20,451 instructions,
+  1,669 tests under one handler with 210 locals, some 0.28 s of the JVM jar's start-up in the
+  verifier (`verify_exception_handler_targets`): 1.23 -> 0.98 s. Each such function's arms
+  group the tests of one answer, at most 128 to an arm (`groupedArms`, as a call site's did; an
+  arm a class grew Preview 1 by 46,636 B): Preview 1 -5,926 B, the JVM jar -26,314 B. **An
+  answer's key names its kind**: a URL's and a stream's of one name shared a function, so past
+  256 classes `getResourceAsStream` answered `getResource`'s URL (java-spec
+  `a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream`). Likewise a
   table's arm answering one answer for many class objects (`%class-generic`'s classes of no
   generic signature) is cut into arms of at most 128 tests (`groupedArms`): 900 made one
   70,047 B JVM method in the AssertJ case once Byte Buddy's classes were held.

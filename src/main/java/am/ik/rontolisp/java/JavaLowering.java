@@ -9991,8 +9991,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (url) {
 			this.classes.carryPlaces();
 		}
-		return new Answer((program ? "program " : "system ") + directory, library(RESOURCE_TABLE,
-				url ? "besideUrl" : "beside", List.of(integer(program ? 2 : 1), string(directory), name)));
+		return new Answer((url ? "url beside " : "stream beside ") + (program ? "program " : "system ") + directory,
+				library(RESOURCE_TABLE, url ? "besideUrl" : "beside",
+						List.of(integer(program ? 2 : 1), string(directory), name)));
 	}
 
 	@Override
@@ -10370,7 +10371,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		String resolved = resolvedName(Objects.requireNonNull(declaration), name);
 		LispVal found = url ? resourceUrl(resolved, program) : resourceStream(resolved, program);
-		return found == NIL ? null : new Answer((program ? "program " : "system ") + resolved, found);
+		return found == NIL ? null
+				: new Answer((url ? "url " : "stream ") + (program ? "program " : "system ") + resolved, found);
 	}
 
 	/** What a class's {@code getClassLoader} answers, or {@code null} for none. */
@@ -10382,7 +10384,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * An answer told by the class a class object stands for: equal keys, equal forms.
+	 * An answer told by the class a class object stands for: equal keys, equal forms (but
+	 * for the symbols a shared function takes as its arguments, {@code byClass}).
 	 */
 	private record Answer(String key, LispVal form) {
 	}
@@ -10453,16 +10456,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * is the object of {@code X} alone; any other is told by its name at run time among
 	 * the classes of the program and of its libraries under the type's bound, grouped by
 	 * what each answers. Any other class answers {@code nil}.
+	 * @param arguments the variables of the call site the answers' forms name, which a
+	 * function the call sites asking the same share takes after the class's name
 	 */
-	private LispVal byClass(Typed receiver, Function<@Nullable JavaClass, @Nullable Answer> answer) {
-		return byClass(receiver, answer, false);
-	}
-
-	/**
-	 * @param closed whether the answers' forms name no variable of the call site, so that
-	 * the call sites asking the same may share them
-	 */
-	private LispVal byClass(Typed receiver, Function<@Nullable JavaClass, @Nullable Answer> answer, boolean closed) {
+	private LispVal byClass(Typed receiver, Function<@Nullable JavaClass, @Nullable Answer> answer,
+			List<LispSymbol> arguments) {
 		JavaType argument = receiver.type() instanceof ClassType type && type.arguments().size() == 1
 				? type.arguments().get(0) : null;
 		if (argument != null && !(argument instanceof Wildcard) && !(argument instanceof Variable)) {
@@ -10491,23 +10489,30 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (answers.isEmpty()) {
 			return call("progn", locatedName, NIL);
 		}
-		if (closed && answered > BY_CLASS_INLINE) {
-			// a function of its own, a clause a class, which the call sites asking the
-			// same share: one site's tests would nest as deep as the classes are many
+		if (answered > BY_CLASS_INLINE) {
+			// a function of its own, an arm an answer's group of tests, which the call
+			// sites asking the same share, the variables its answers name its arguments:
+			// one site's tests would nest as deep as the classes are many, and stand in
+			// its method's handlers and frames
 			LispSymbol function = this.byClassFunctions.get(table.toString());
 			if (function == null) {
 				function = new LispSymbol("%by-class" + (this.byClassFunctions.size() + 1));
 				this.byClassFunctions.put(table.toString(), function);
 				List<LispVal> clauses = new ArrayList<>(List.of(cl("cond")));
 				classesByAnswer.forEach((found, names) -> {
+					List<LispVal> tests = new ArrayList<>(List.of(cl("or")));
 					for (LispVal name : names) {
-						clauses.add(
-								list(call("equal", RECEIVER, name), Objects.requireNonNull(answers.get(found)).form()));
+						tests.add(call("equal", RECEIVER, name));
 					}
+					groupedArms(clauses, tests, Objects.requireNonNull(answers.get(found)).form());
 				});
-				this.byClassDefuns.add(list(cl("defun"), function, list(RECEIVER), list(clauses)));
+				List<LispVal> parameters = new ArrayList<>(List.of(RECEIVER));
+				parameters.addAll(arguments);
+				this.byClassDefuns.add(list(cl("defun"), function, list(parameters), list(clauses)));
 			}
-			return list(function, locatedName);
+			List<LispVal> shared = new ArrayList<>(List.of(function, locatedName));
+			shared.addAll(arguments);
+			return list(shared);
 		}
 		LispSymbol located = temporary();
 		List<LispVal> arms = new ArrayList<>();
@@ -10527,20 +10532,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		Typed receiver = Objects.requireNonNull(call.receiver());
 		Typed argument = call.arguments().get(0);
 		if (argument.constant() instanceof String name) {
-			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), true);
+			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), List.of());
 		}
 		// the class object, then the name, each read once
 		LispSymbol held = temporary();
 		LispSymbol name = temporary();
 		this.nonNull.add(held);
 		LispVal chosen = byClass(new Typed(held, receiver.type()),
-				declaration -> computedBeside(declaration, name, affixes(argument), url, call.pos()));
+				declaration -> computedBeside(declaration, name, affixes(argument), url, call.pos()), List.of(name));
 		return list(cl("let*"), list(list(held, receiver.form()), list(name, dereferenced(argument.form()))), chosen);
 	}
 
 	@Override
 	public LispVal classLoader(Invocation call) {
-		return byClass(Objects.requireNonNull(call.receiver()), this::loaderOf, true);
+		return byClass(Objects.requireNonNull(call.receiver()), this::loaderOf, List.of());
 	}
 
 	/**

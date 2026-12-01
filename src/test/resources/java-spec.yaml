@@ -27420,6 +27420,87 @@ standalone:
   # class under it; one naming such a class with no loading conversion (as Object, the
   # same type, a type test) is not. Where the program is compiled each such statement is
   # a warning (its words: JavaLoweringTest).
+  - name: a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream
+    file: many/Main.java
+    source: |
+      package many;
+
+      import java.io.IOException;
+      import java.io.InputStream;
+      import java.net.URL;
+      import java.nio.charset.StandardCharsets;
+
+      // more classes than a call answering by its class tests where it stands: each lookup is
+      // answered by a function the calls asking the same share, a URL's apart from a stream's,
+      // and a name computed where the program runs is its argument
+      public class Main {
+          static class C0 { } static class C1 { } static class C2 { } static class C3 { } static class C4 { } static class C5 { } static class C6 { } static class C7 { } static class C8 { } static class C9 { }
+          static class C10 { } static class C11 { } static class C12 { } static class C13 { } static class C14 { } static class C15 { } static class C16 { } static class C17 { } static class C18 { } static class C19 { }
+          static class C20 { } static class C21 { } static class C22 { } static class C23 { } static class C24 { } static class C25 { } static class C26 { } static class C27 { } static class C28 { } static class C29 { }
+          static class C30 { } static class C31 { } static class C32 { } static class C33 { } static class C34 { } static class C35 { } static class C36 { } static class C37 { } static class C38 { } static class C39 { }
+          static class C40 { } static class C41 { } static class C42 { } static class C43 { } static class C44 { } static class C45 { } static class C46 { } static class C47 { } static class C48 { } static class C49 { }
+          static class C50 { } static class C51 { } static class C52 { } static class C53 { } static class C54 { } static class C55 { } static class C56 { } static class C57 { } static class C58 { } static class C59 { }
+          static class C60 { } static class C61 { } static class C62 { } static class C63 { } static class C64 { } static class C65 { } static class C66 { } static class C67 { } static class C68 { } static class C69 { }
+          static class C70 { } static class C71 { } static class C72 { } static class C73 { } static class C74 { } static class C75 { } static class C76 { } static class C77 { } static class C78 { } static class C79 { }
+          static class C80 { } static class C81 { } static class C82 { } static class C83 { } static class C84 { } static class C85 { } static class C86 { } static class C87 { } static class C88 { } static class C89 { }
+          static class C90 { } static class C91 { } static class C92 { } static class C93 { } static class C94 { } static class C95 { } static class C96 { } static class C97 { } static class C98 { } static class C99 { }
+          static class C100 { } static class C101 { } static class C102 { } static class C103 { } static class C104 { } static class C105 { } static class C106 { } static class C107 { } static class C108 { } static class C109 { }
+          static class C110 { } static class C111 { } static class C112 { } static class C113 { } static class C114 { } static class C115 { } static class C116 { } static class C117 { } static class C118 { } static class C119 { }
+          static class C120 { } static class C121 { } static class C122 { } static class C123 { } static class C124 { } static class C125 { } static class C126 { } static class C127 { } static class C128 { } static class C129 { }
+          static class C130 { } static class C131 { } static class C132 { } static class C133 { } static class C134 { } static class C135 { } static class C136 { } static class C137 { } static class C138 { } static class C139 { }
+          static class C140 { } static class C141 { } static class C142 { } static class C143 { } static class C144 { } static class C145 { } static class C146 { } static class C147 { } static class C148 { } static class C149 { }
+          static class C150 { } static class C151 { } static class C152 { } static class C153 { } static class C154 { } static class C155 { } static class C156 { } static class C157 { } static class C158 { } static class C159 { }
+          static class C160 { } static class C161 { } static class C162 { } static class C163 { } static class C164 { } static class C165 { } static class C166 { } static class C167 { } static class C168 { } static class C169 { }
+          static class C170 { } static class C171 { } static class C172 { } static class C173 { } static class C174 { } static class C175 { } static class C176 { } static class C177 { } static class C178 { } static class C179 { }
+          static class C180 { } static class C181 { } static class C182 { } static class C183 { } static class C184 { } static class C185 { } static class C186 { } static class C187 { } static class C188 { } static class C189 { }
+          static class C190 { } static class C191 { } static class C192 { } static class C193 { } static class C194 { } static class C195 { } static class C196 { } static class C197 { } static class C198 { } static class C199 { }
+          static class C200 { } static class C201 { } static class C202 { } static class C203 { } static class C204 { } static class C205 { } static class C206 { } static class C207 { } static class C208 { } static class C209 { }
+          static class C210 { } static class C211 { } static class C212 { } static class C213 { } static class C214 { } static class C215 { } static class C216 { } static class C217 { } static class C218 { } static class C219 { }
+          static class C220 { } static class C221 { } static class C222 { } static class C223 { } static class C224 { } static class C225 { } static class C226 { } static class C227 { } static class C228 { } static class C229 { }
+          static class C230 { } static class C231 { } static class C232 { } static class C233 { } static class C234 { } static class C235 { } static class C236 { } static class C237 { } static class C238 { } static class C239 { }
+          static class C240 { } static class C241 { } static class C242 { } static class C243 { } static class C244 { } static class C245 { } static class C246 { } static class C247 { } static class C248 { } static class C249 { }
+          static class C250 { } static class C251 { } static class C252 { } static class C253 { } static class C254 { } static class C255 { } static class C256 { } static class C257 { } static class C258 { } static class C259 { }
+          static class C260 { } static class C261 { } static class C262 { } static class C263 { } static class C264 { } static class C265 { } static class C266 { } static class C267 { } static class C268 { } static class C269 { }
+          static class C270 { } static class C271 { } static class C272 { } static class C273 { } static class C274 { } static class C275 { } static class C276 { } static class C277 { } static class C278 { } static class C279 { }
+          static class C280 { } static class C281 { } static class C282 { } static class C283 { } static class C284 { } static class C285 { } static class C286 { } static class C287 { } static class C288 { } static class C289 { }
+          static class C290 { } static class C291 { } static class C292 { } static class C293 { } static class C294 { } static class C295 { } static class C296 { } static class C297 { } static class C298 { } static class C299 { }
+
+          static Class<?> pick(int i) {
+              return i == 0 ? C0.class : i == 1 ? C299.class : Main.class;
+          }
+
+          static String read(InputStream in) throws IOException {
+              if (in == null) {
+                  return "none";
+              }
+              try (in) {
+                  return new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
+              }
+          }
+
+          static String read(URL url) throws IOException {
+              return url == null ? "none" : read(url.openStream());
+          }
+
+          public static void main(String[] args) throws IOException {
+              String[] names = { "/top.txt", "note.txt", "missing.txt" };
+              for (int i = 0; i < names.length; i++) {
+                  Class<?> c = pick(i);
+                  System.out.println(read(c.getResource("/top.txt")) + " " + read(c.getResourceAsStream("/top.txt")) + " "
+                          + read(c.getResource(names[i])) + " " + read(c.getResourceAsStream(names[i])) + " "
+                          + (c.getClassLoader() == Main.class.getClassLoader()));
+              }
+          }
+      }
+    files:
+      top.txt: |
+        top
+      many/note.txt: |
+        note
+    stdout: |
+      top top top top true
+      top top note note true
+      top top none none true
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |
