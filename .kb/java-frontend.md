@@ -6606,6 +6606,17 @@ no object.**
   -35,363, mvcfn -9,611, hello-mvcfn -8,364, mustache -6,444; the other 91 legs of the Java
   examples byte-identical. Pinned by
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L13`'s `Shown`).
+- **That object is found by the tag of the object's structure** (2026-12-01,
+  `CLASSES_BY_TAG`; `%java-classes-by-tag`, `%java-class-of-tag`): where an object can be of
+  64 classes or more (`TEXT_TABLE`), `Object%class-of%instance` reads an `equal` table from
+  each structure's tag -- `%struct-` and the binary name, the tag written out where
+  `JavaNames.mangle` prefixes a name of no lower-case letter -- to the class object, made
+  after the objects; it was an arm a class, each a test of the tags of the structures below
+  it. Exact by construction: a structure is named by its class, a lambda's (`%lambda`) and
+  the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
+  -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
+  hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
 - **The methods a class declares, by name** (`HttpServlet.doOptions` asks every servlet's:
   `.kb/servlet-httpserver.md`): the source's in its order, then the implicit ones of
   JLS 8.9.3 and 8.10.3; `""` for an array or a primitive type (a JDK's answer); refused for an

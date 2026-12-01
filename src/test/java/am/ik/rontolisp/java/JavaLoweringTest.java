@@ -79,7 +79,8 @@ class JavaLoweringTest {
 		// object, each arm compares. A table answering a literal of each is a text read
 		// where the program runs, a line a place: getDeclaredMethods' names, and
 		// Array.newInstance's names of an array of each class, the object's own names
-		// read off it and its supertypes' arrays by their places
+		// read off it and its supertypes' arrays by their places. getClass() read as an
+		// Object finds the class object by the tag of the object's structure
 		StringBuilder source = new StringBuilder();
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C").append(i).append(i > 0 ? " extends C0" : "").append(" { void m() {} }\n");
@@ -90,6 +91,7 @@ class JavaLoweringTest {
 		}
 		source.append("};\nvoid main() throws Exception { IO.println(all[0].getDeclaredMethods().length + \" \""
 				+ " + all[1].getDeclaredConstructor().newInstance().getClass().getName()"
+				+ " + all[3].getDeclaredConstructor().newInstance().getClass()"
 				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName()); }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
@@ -109,7 +111,11 @@ class JavaLoweringTest {
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%array-of%placed| (|%o| |%kind|) (OR " + "(RONTOLISP::%JAVA-ARRAY-RECORD \"")
 					&& !form.contains("(EQL |%kind| "))
-			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"));
+			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"))
+			.contains("(DEFUN |Object%class-of%instance| (|%o|) "
+					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|))")
+			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
+					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"));
 	}
 
 	@Test

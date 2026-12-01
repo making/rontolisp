@@ -10913,6 +10913,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Effects saved = this.effects;
 		this.effects = new Effects();
+		this.taggedClasses = null;
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
 			forms.addAll(classOfFunction(of, deepestFirst));
 		}
@@ -11038,6 +11039,29 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(classModifiersFunction(made));
 		}
 		placed(forms, first, made, inits);
+		List<JavaClass> tagged = this.taggedClasses;
+		if (tagged != null) {
+			// after the objects it holds; a structure is named as its class's binary name
+			// but where that has no lower-case letter (JavaNames.mangle): its tag written
+			List<LispVal> named = new ArrayList<>(List.of(cl("vector")));
+			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
+			for (JavaClass declaration : tagged) {
+				LispVal object = classValue(raw(declaration));
+				String structure = JavaNames.structure(declaration).name();
+				if (structure.equals(declaration.binaryName)) {
+					named.add(object);
+				}
+				else {
+					renamed.add(object);
+					renamed.add(string("%struct-" + structure));
+				}
+			}
+			forms.add(list(cl("defvar"), CLASSES_BY_TAG, NIL));
+			inits.add(call("setq", CLASSES_BY_TAG,
+					runtimeCall("classes-by-tag", list(named),
+							function(slotAccessor(this.classes.library(CLASS), "name")),
+							renamed.size() > 1 ? list(renamed) : NIL)));
+		}
 		this.effects = saved;
 		this.classInits = inits;
 	}
@@ -16395,10 +16419,25 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		List<LispVal> functions = new ArrayList<>();
+		LispVal instances = list(arms);
+		if (any && arms.size() > TEXT_TABLE) {
+			// the object of the class an object's structure is of, found by its tag: an
+			// arm
+			// a class was a test of its structure and the class's objects below it
+			List<JavaClass> tagged = new ArrayList<>();
+			for (JavaClass declaration : deepestFirst) {
+				if (!declaration.isAbstract && isMade(declaration)) {
+					tagged.add(declaration);
+				}
+			}
+			this.taggedClasses = tagged;
+			instances = runtimeCall("class-of-tag", list(cl("%obj-tag"), RECEIVER), CLASSES_BY_TAG);
+			arms = new ArrayList<>(List.of(cl("cond"), list(instances)));
+		}
 		if (any && (this.generated.contains(CLASS_NAME) || this.generated.contains(SIMPLE_NAME))) {
 			// the class of an object of the program's classes, which getClass().getName()
 			// and getSimpleName() read the names of: one function the three share
-			functions.add(list(cl("defun"), INSTANCE_CLASS, list(RECEIVER), list(arms)));
+			functions.add(list(cl("defun"), INSTANCE_CLASS, list(RECEIVER), instances));
 			arms = new ArrayList<>(List.of(cl("cond"), list(list(INSTANCE_CLASS, RECEIVER))));
 		}
 		Set<LispSymbol> predicates = new HashSet<>();
@@ -16429,6 +16468,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code nil} for any other value ({@link #classOfFunction}).
 	 */
 	private static final LispSymbol INSTANCE_CLASS = new LispSymbol("Object%class-of%instance");
+
+	/**
+	 * The class objects of the classes an object can be of, by the tags of their
+	 * structures ({@code %java-classes-by-tag}), where {@code getClass()} read as an
+	 * {@code Object} has more than {@link #TEXT_TABLE} of them.
+	 */
+	private static final LispSymbol CLASSES_BY_TAG = new LispSymbol("%classes-by-tag");
+
+	/**
+	 * The classes whose objects {@link #CLASSES_BY_TAG} holds, made where the pass makes
+	 * them.
+	 */
+	private @Nullable List<JavaClass> taggedClasses;
 
 	/**
 	 * The function answering the class object of an array by the class the run time tells

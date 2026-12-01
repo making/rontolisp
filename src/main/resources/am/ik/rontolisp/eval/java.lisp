@@ -456,6 +456,26 @@ Caused by: " text))))
    (t (error
        "getClass() of this value is not supported by the experimental Java subset yet"))))
 
+;; The class objects of the classes an object can be of, by the tag of their objects'
+;; structure: of CLASSES "%struct-" and the binary name NAME answers of the object;
+;; RENAMED holds each other object and its tag after it.
+(defun rontolisp::%java-classes-by-tag (classes name renamed)
+  (let ((table (make-hash-table :test 'equal)) (i 0) (n (length classes)))
+    (while (< i n)
+      (let ((class (svref classes i)))
+        (setf (gethash (%string-concat "%struct-" (funcall name class)) table)
+              class))
+      (setq i (+ i 1)))
+    (while renamed
+      (setf (gethash (car (cdr renamed)) table) (car renamed))
+      (setq renamed (cdr (cdr renamed))))
+    table))
+
+;; The class object of an object whose structure's tag is TAG among TABLE's; NIL for no
+;; tag, or one of no class there.
+(defun rontolisp::%java-class-of-tag (tag table)
+  (if tag (values (gethash (symbol-name tag) table)) nil))
+
 ;; getClass() read as a value of what no class object stands for: a lambda.
 (defun rontolisp::%java-no-class (x)
   (if (null x)
