@@ -856,7 +856,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `target/classes` its first root); the compile of Preview 1 64 s (63.7 against 64.0 s
   before the two; 70.1 s before the closures of "Static initialization"; 92 and 96 s for the two jars before the day's cuts);
   the module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in
-  0.17 s. Start-up, median of 5 runs to its end: the JVM jar 0.81 s (median of 9), 0.98 s
+  0.17 s. Start-up, median of 5 runs to its end: the JVM jar 0.71 s (median of 9, in turn
+  with the commit before the argument reads, `.kt` and the loader's reach: 0.77 s; Preview 1
+  0.241 / 1.72 s against 0.255 / 1.76, the component 0.239 / 1.75 against 0.248 / 1.77,
+  `--native` 0.147 against 0.146; the compile the same within noise), 0.81 s, 0.98 s
   before the searches, 1.23 s before the shared
   resource lookups ("The lowering's time") and 3.24 s before its classes held at most 2,000
   String constants (`.kb/jvm-method-size-limits.md`, "A class's String constants"; 2.48 s

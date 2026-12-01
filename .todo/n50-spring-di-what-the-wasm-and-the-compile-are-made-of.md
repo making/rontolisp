@@ -8,9 +8,9 @@ spring-context", "Resources", "The library", "A class as a value";
 6,978,027 B, the component 6,932,476, the JVM jar 3,947,065, `--native` 38,050,576
 (7,294,582, 7,248,202, 4,092,122 and 39,208,688 before a reflective call's arguments were
 read by one function, a jar's `.kt` was no resource, and past 256 classes a class object
-told its loader and a computed resource). Start-up, median to its end: the JVM jar 0.70 s
-(0.79 before, a JDK 0.55), Preview 1 0.25 s with wasmtime's cache and 1.74 s without, the
-component 0.25 / 1.75 s, `--native` 0.14 s. The compile (Preview 1) 65 s.
+told its loader and a computed resource). Start-up, median of 9 to its end: the JVM jar
+0.71 s (0.77 before, a JDK 0.55), Preview 1 0.24 s with wasmtime's cache and 1.72 s without,
+the component 0.24 / 1.75 s, `--native` 0.15 s. The compile (Preview 1) 65 s.
 
 Goal unchanged: the outputs, the compile and the start-up as small as a rule stated against a
 JDK's behaviour allows, every other program byte-identical where it uses none of a change, the
@@ -44,7 +44,7 @@ Left, ranked by what the measurement says each can give (KB of Preview 1's code)
 6. **`%class-constructor`** (36 KB, a `Constructor.found` and a maker an arm) and the
    `%class-of` functions (18 KB: `Annotation`'s 6.9 KB, `Enum`'s 2.9, `SpelNodeImpl`'s 1.9
    test every class; by the structure's tag past 64 classes, as `Object`'s is).
-7. **The JVM jar's start-up** (JFR, 1 ms, 110 samples of the main thread a run):
+7. **The JVM jar's start-up** (0.71 s; JFR, 1 ms, 110 samples of the main thread a run):
    `Jdk14Logger.getLogger` 5.3 %, class loading (`Arrays.copyOf` 4.5 %), Commons Logging's
    configuration file looked up by a walk of the resource table (3.4 %), `Long.valueOf`
    2.5 %.
