@@ -796,6 +796,12 @@ Caused by: " text))))
           (setq numbers (cdr (cdr (cdr numbers)))))
         made))))
 
+;; The argument AT of the Object[] a reflective call gives, which no null is where an
+;; argument is read: asserted of its vector, else wasm-GC reads it through a dispatch
+;; over every kind of vector.
+(defun rontolisp::%java-given (arguments at)
+  (aref (the (simple-array t (*)) arguments) at))
+
 ;; --- Object.equals and hashCode ---------------------------------------------------
 
 ;; Long.hashCode as the API specifies it: (int) (value ^ (value >>> 32)).

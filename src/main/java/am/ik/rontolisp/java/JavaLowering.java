@@ -15668,13 +15668,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * An argument of a reflective call, read from the {@code Object[]} the call gives,
-	 * which no {@code null} is where an argument is read: asserted of its vector, else
-	 * wasm-GC reads it through a dispatch over every kind of vector, some 180 B of wasm a
-	 * read in {@code examples/java/spring-di}'s 1,250.
+	 * An argument of a reflective call, read from the {@code Object[]} the call gives by
+	 * a function the reads share ({@code %java-given}): a read written where it is made
+	 * was some 100 B of wasm, {@code examples/java/spring-di} 1,250 of them.
 	 */
 	private LispVal givenArgument(LispSymbol arguments, int at) {
-		return call("aref", JavaForms.vector(new ArrayType(this.objectType), arguments), integer(at));
+		return runtimeCall("given", arguments, integer(at));
 	}
 
 	/**

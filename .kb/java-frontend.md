@@ -934,6 +934,15 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   fails): all of them -5.38 MB and the compile -24 %; `%class-members` -2.71 MB (getMethods'
   lists -2.30 MB, cut: "Reflection in full"; the JDK's constructors -134 KB), `%array-of`
   -504 KB, `%class-generic` -455 KB, `%jdk-methods` -419 KB, the annotation tables -335 KB.
+- **An argument of a reflective call is read by one function** (`%java-given`, 2026-12-01):
+  `(aref (the (simple-array t (*)) %a) i)` written where each arm reads it was some 100 B of
+  wasm (a cast, a null and bounds test, a slow path calling two helpers), 1,250 in
+  spring-di, 1,051 of them `%jdk-methods`' (150,031 -> 57,902 B, some 42 B an arm left: the
+  test 11, the call, a boolean's `(if x t :false)`). Preview 1 -116,495 B, the JVM jar
+  -10,507; `logging` -4,475, `reflection` -2,745; the other Java examples byte-identical.
+  What a JDK class's arm of `%class-members` costs, stubbed (with what only it reaches): the
+  303 arms -263,620 B (their code 88 KB, their members' texts 130 KB of data), their 462
+  constructors -39,697.
 - **What a JDK runs of it**: of the 6,459 methods and constructors of the libraries lowered,
   1,236 are among the 1,425 the JDK runs (`jdk-invoked-methods.txt` of the n47 artefacts;
   the other 189 are 95 static initializers and 64 constructors doing nothing, which have no
