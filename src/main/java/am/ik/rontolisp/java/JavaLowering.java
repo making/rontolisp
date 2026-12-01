@@ -3459,8 +3459,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(objectFunction(OBJECT_HASH, "hashCode()", List.of(), deepestFirst,
 					runtimeCall("hash-code", RECEIVER)));
 		}
+		boolean classesHeld = this.classes.classOfs.contains(this.objectType.declaration());
 		for (LispSymbol name : List.of(CLASS_NAME, SIMPLE_NAME)) {
 			if (!this.generated.contains(name)) {
+				continue;
+			}
+			LispVal otherwise = this.namesOfAny.contains(name)
+					? runtimeCall("class-name", RECEIVER, name == CLASS_NAME ? T : NIL)
+					: runtimeCall("no-receiver", RECEIVER, string("getClass()"));
+			if (classesHeld) {
+				// the names of the class object of the object's class, where the program
+				// has the class objects of every class an object can be of
+				LispSymbol held = new LispSymbol("%c");
+				LispVal named = list(
+						slotAccessor(this.classes.library(CLASS), name == CLASS_NAME ? "name" : "simpleName"), held);
+				forms.add(list(cl("defun"), name, list(RECEIVER), JavaForms.let(held, list(INSTANCE_CLASS, RECEIVER),
+						List.of(call("if", held, named, otherwise)))));
 				continue;
 			}
 			List<LispVal> arms = new ArrayList<>();
@@ -3471,9 +3485,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							string(name == CLASS_NAME ? declaration.binaryName : declaration.simpleName())));
 				}
 			}
-			arms.add(list(T,
-					this.namesOfAny.contains(name) ? runtimeCall("class-name", RECEIVER, name == CLASS_NAME ? T : NIL)
-							: runtimeCall("no-receiver", RECEIVER, string("getClass()"))));
+			arms.add(list(T, otherwise));
 			forms.add(list(cl("defun"), name, list(RECEIVER), list(arms)));
 		}
 		if (this.generated.contains(CAST_REFUSED)) {
@@ -10902,7 +10914,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
-			forms.add(classOfFunction(of, deepestFirst));
+			forms.addAll(classOfFunction(of, deepestFirst));
 		}
 		if (this.classes.arrayClassValues) {
 			forms.add(arrayClassFunction());
@@ -16373,7 +16385,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * of the class the value is an instance of, among the classes under that one the
 	 * program can hold an instance of. A lambda's class has no object.
 	 */
-	private LispVal classOfFunction(JavaClass of, List<JavaClass> deepestFirst) {
+	private List<LispVal> classOfFunction(JavaClass of, List<JavaClass> deepestFirst) {
 		List<LispVal> arms = new ArrayList<>();
 		arms.add(cl("cond"));
 		boolean any = of == this.objectType.declaration();
@@ -16381,6 +16393,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (!declaration.isAbstract && isMade(declaration) && (any || declaration.isSubclassOf(of))) {
 				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), classValue(raw(declaration))));
 			}
+		}
+		List<LispVal> functions = new ArrayList<>();
+		if (any && (this.generated.contains(CLASS_NAME) || this.generated.contains(SIMPLE_NAME))) {
+			// the class of an object of the program's classes, which getClass().getName()
+			// and getSimpleName() read the names of: one function the three share
+			functions.add(list(cl("defun"), INSTANCE_CLASS, list(RECEIVER), list(arms)));
+			arms = new ArrayList<>(List.of(cl("cond"), list(list(INSTANCE_CLASS, RECEIVER))));
 		}
 		Set<LispSymbol> predicates = new HashSet<>();
 		List<JavaClass> intrinsics = new ArrayList<>(this.classes.all());
@@ -16401,8 +16420,15 @@ final class JavaLowering implements JavaEmitter.Context {
 							: array));
 		}
 		arms.add(list(T, runtimeCall("no-class", RECEIVER)));
-		return list(cl("defun"), classOfName(of), list(RECEIVER), list(arms));
+		functions.add(list(cl("defun"), classOfName(of), list(RECEIVER), list(arms)));
+		return functions;
 	}
+
+	/**
+	 * The function answering the class object of an object of a class of the program's,
+	 * {@code nil} for any other value ({@link #classOfFunction}).
+	 */
+	private static final LispSymbol INSTANCE_CLASS = new LispSymbol("Object%class-of%instance");
 
 	/**
 	 * The function answering the class object of an array by the class the run time tells

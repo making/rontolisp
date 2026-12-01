@@ -1207,6 +1207,27 @@ class JavaLoweringTest {
 				    }
 				}
 				""", "L13.java")).noneMatch(form -> form.contains("%class|") || form.contains("|Class."));
+		// getClass() read as an Object makes the object of every class an object can be
+		// of: its name and simple name asked are that object's, through the arms the
+		// three share
+		assertThat(lower("""
+				class Shown { }
+				class L13 {
+				    public static void main(String[] args) {
+				        Object any = new Shown();
+				        System.out.println(any.getClass() + any.getClass().getName() + any.getClass().getSimpleName());
+				    }
+				}
+				""", "L13.java"))
+			.contains(
+					"(DEFUN |Object%class-of%instance| (|%o|) (COND ((|Shown?| |%o|) |Shown%class|) "
+							+ "((|j%L13?| |%o|) |L13%class|) ((|Class?| |%o|) |Class%class|)))",
+					"(DEFUN |%class-name| (|%o|) (LET ((|%c| (|Object%class-of%instance| |%o|))) "
+							+ "(IF |%c| (|Class.name| |%c|) (RONTOLISP::%JAVA-CLASS-NAME |%o| T))))",
+					"(DEFUN |%simple-name| (|%o|) (LET ((|%c| (|Object%class-of%instance| |%o|))) "
+							+ "(IF |%c| (|Class.simpleName| |%c|) (RONTOLISP::%JAVA-CLASS-NAME |%o| NIL))))")
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |Object%class-of| (|%o|) (COND ((|Object%class-of%instance| " + "|%o|)) "));
 		// A class of the JDK whose object the program holds answers a lookup by a name
 		// computed where it runs from its line of a text of the JDK's table, found by the
 		// place of its class object, each member's flags its modifiers and a letter of

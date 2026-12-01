@@ -6597,6 +6597,15 @@ no object.**
 - **`getClass()`** (`classOfFunction`) of a `StringBuffer` is the `StringBuilder`'s (its
   representation); `getName()` of a lambda's is a run-time error (a lambda is a function, which
   names no class).
+- **`getClass().getName()` and `getSimpleName()` read the object where `getClass()` is read
+  as an `Object`** (2026-12-01, `INSTANCE_CLASS`): that makes the object of every class an
+  object can be of, so `%class-name` and `%simple-name` read its two slots off
+  `Object%class-of%instance`, the arms the three share, where each was an arm a class too (a
+  literal name each). Measured (Preview 1 / component / JVM classes, B):
+  `examples/java/spring-di` -153,418 / -153,366 / -69,630, the shiori -33,303 / -33,761 /
+  -35,363, mvcfn -9,611, hello-mvcfn -8,364, mustache -6,444; the other 91 legs of the Java
+  examples byte-identical. Pinned by
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L13`'s `Shown`).
 - **The methods a class declares, by name** (`HttpServlet.doOptions` asks every servlet's:
   `.kb/servlet-httpserver.md`): the source's in its order, then the implicit ones of
   JLS 8.9.3 and 8.10.3; `""` for an array or a primitive type (a JDK's answer); refused for an
