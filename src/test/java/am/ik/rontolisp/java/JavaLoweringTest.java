@@ -1240,6 +1240,22 @@ class JavaLoweringTest {
 		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-generic| ")).findFirst())
 			.hasValueSatisfying(generic -> assertThat(generic).contains("|java.util.stream.Stream%class|")
 				.doesNotContain("|java.util.function.Function%class|", "(VECTOR |Appendable%class|"));
+		// The public methods a class has (getMethods()) are picked from the lists its
+		// declaring classes answer by one text, runs of "list first last": no form a
+		// method
+		List<String> listed = lower("""
+				class L16 {
+				    record Kept(String name) { }
+				    public static void main(String[] args) {
+				        System.out.println(Kept.class.getMethods().length);
+				    }
+				}
+				""", "L16.java");
+		assertThat(listed.stream().filter(form -> form.startsWith("(DEFUN |%class-members| ")).findFirst())
+			.hasValueSatisfying(members -> assertThat(members).contains("(3 (RONTOLISP::%JAVA-GATHERED (VECTOR "
+					+ "(|%class-members| |L16.Kept%class| 0) (|%class-members| |Object%class| 0)) \"0 0 3 1 3 3 1 5 6 1 8 10\" "
+					+ "NIL))")
+				.doesNotContain("(AREF "));
 	}
 
 	@Test

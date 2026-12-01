@@ -636,6 +636,39 @@ Caused by: " text))))
 (defun rontolisp::%java-float-p (x)
   (if (and (consp x) (eq (cdr x) :float)) t nil))
 
+;; --- the public methods of a class ---------------------------------------------------
+
+;; A new vector of the public methods of a class (Class.getMethods()'s list), then
+;; OUTSIDE: TEXT's runs "place from to", each the methods FROM to TO of the vector
+;; LISTS holds at PLACE, in the text's order. Read from its end, so the vector is filled
+;; from its last element. No variable is named as a function of the prelude is.
+(defun rontolisp::%java-gathered (lists text outside)
+  (let ((numbers nil) (number 0) (at 0) (end (length text)))
+    (while (< at end)
+      (let ((code (char-code (char text at))))
+        (if (= code 32)
+            (progn
+              (setq numbers (cons number numbers))
+              (setq number 0))
+            (setq number (+ (* number 10) (- code 48)))))
+      (setq at (+ at 1)))
+    (setq numbers (cons number numbers))
+    (let ((size 1) (runs numbers))
+      (while runs
+        (setq size (+ size (- (car runs) (car (cdr runs))) 1))
+        (setq runs (cdr (cdr (cdr runs)))))
+      (let ((made (make-array size :initial-element outside)) (at (- size 1)))
+        (while numbers
+          (let ((to (car numbers))
+                (from (car (cdr numbers)))
+                (held (aref lists (car (cdr (cdr numbers))))))
+            (while (>= to from)
+              (setq at (- at 1))
+              (setf (aref made at) (aref held to))
+              (setq to (- to 1))))
+          (setq numbers (cdr (cdr (cdr numbers)))))
+        made))))
+
 ;; --- Object.equals and hashCode ---------------------------------------------------
 
 ;; Long.hashCode as the API specifies it: (int) (value ^ (value >>> 32)).

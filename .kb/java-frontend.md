@@ -994,7 +994,14 @@ asks for one.** Written from the API documentation (the members of `Class` and
   (`Supplier<String>.get()`); not listed (`deviations.md`): the bridge itself, nor a JDK's
   visibility bridge in a public class under one that is not (`Members.java`: `Square.compareTo`
   under a JDK, `Base.compareTo` here). Which of `Object`'s and `Enum`'s methods run: l64's
-  `ALWAYS_HELD`.
+  `ALWAYS_HELD`. **The list is one text a class** (`%class-members`' kind 3, a JDK class's
+  too): runs of `list first last` over the declaring classes' lists of kind 0, which
+  `%java-gathered` picks where the program runs. Rejected (measured 2026-12-01): an `aref` a
+  method, some 250 B of wasm each in the oversized bodies the backend outlines --
+  `examples/java/spring-di` 12,114,043 -> 9,760,318 B (Preview 1), its JVM jar -33 KB,
+  `examples/java/logging` 1,190,407 -> 1,173,764, `reflection` -203 B; every other Java
+  example byte-identical. Pinned by `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`
+  (`L16`) and java-spec `a-class-is-a-value`.
 - **A member's text is lowered only where one can be made in full** (`Method.full0()`): a servlet
   program asking names alone (`HttpServlet.doOptions`) keeps none (the guestbook 2.1 KB).
   `Modifier.toString` reads its words off one string (two arrays of twelve: 2.7 KB of every

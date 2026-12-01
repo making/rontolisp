@@ -13885,43 +13885,101 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal jdkPublicMethods(JavaJdkMembers.Type row, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
-		List<LispVal> bindings = new ArrayList<>();
-		Map<JavaClass, LispSymbol> lists = new LinkedHashMap<>();
-		List<LispVal> elements = new ArrayList<>(List.of(cl("vector")));
-		String outside = null;
+		Gathered gathered = new Gathered();
 		for (JavaJdkMembers.Member member : row.publicMethods) {
-			LispSymbol held = declaredList(member, lists, bindings, reached, made, inits, forms);
-			if (held == null) {
-				outside = outside == null ? member.owner().name : outside;
+			Integer place = declaredList(member, gathered, reached, made, inits, forms);
+			if (place == null) {
+				gathered.outside(member.owner().name);
 				continue;
 			}
-			elements.add(call("aref", held, integer(member.index())));
+			gathered.pick(place, member.index());
 		}
-		elements.add(outside == null ? NIL : string(outside));
-		return bindings.isEmpty() ? list(elements) : list(cl("let*"), list(bindings), list(elements));
+		return gathered.form();
 	}
 
 	/**
-	 * The variable a list of public methods binds to the methods the declaring class of a
-	 * member of the JDK declares, or {@code null} where the library does not have that
-	 * class.
+	 * The place among a list of public methods' lists of the methods the declaring class
+	 * of a member of the JDK declares, or {@code null} where the library does not have
+	 * that class.
 	 */
-	private @Nullable LispSymbol declaredList(JavaJdkMembers.Member member, Map<JavaClass, LispSymbol> lists,
-			List<LispVal> bindings, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
-			List<LispVal> forms) {
+	private @Nullable Integer declaredList(JavaJdkMembers.Member member, Gathered gathered, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
 		JavaClass owner = this.classes.jdkClass(member.owner().name);
 		if (owner == null) {
 			return null;
 		}
-		LispSymbol held = lists.get(owner);
-		if (held == null) {
-			held = new LispSymbol("%m" + lists.size());
-			lists.put(owner, held);
+		Integer place = gathered.places.get(owner);
+		if (place == null) {
 			this.jdkTabled.add(owner);
-			bindings
-				.add(list(held, list(CLASS_MEMBERS, classObject(raw(owner), reached, made, inits, forms), integer(0))));
+			place = gathered.declared(owner, classObject(raw(owner), reached, made, inits, forms));
 		}
-		return held;
+		return place;
+	}
+
+	/**
+	 * A list of public methods ({@code getMethods()}) as a class's table answers it, each
+	 * method one of a list of the methods a class above declares
+	 * ({@code %class-members}'s kind 0): one text of the picks, read by
+	 * {@code %java-gathered} where the program runs. Rejected: a form a pick (an
+	 * {@code aref} of the list), 2.3 MB of the 12.1 MB wasm of
+	 * {@code examples/java/spring-di}, some 250 B a method.
+	 */
+	private static final class Gathered {
+
+		/** The place of each declaring class's list among {@link #lists}. */
+		final Map<JavaClass, Integer> places = new HashMap<>();
+
+		/** The lists, each {@code (%class-members object 0)}. */
+		final List<LispVal> lists = new ArrayList<>(List.of(cl("vector")));
+
+		/** The picks, runs of "list first last", the indices of a run consecutive. */
+		final List<int[]> runs = new ArrayList<>();
+
+		/** The first class above the library does not have, or {@code null}. */
+		@Nullable String outside;
+
+		int declared(JavaClass owner, LispVal object) {
+			int place = this.lists.size() - 1;
+			this.places.put(owner, place);
+			this.lists.add(list(CLASS_MEMBERS, object, integer(0)));
+			return place;
+		}
+
+		void pick(int place, int index) {
+			int[] last = this.runs.isEmpty() ? null : this.runs.get(this.runs.size() - 1);
+			if (last != null && last[0] == place && last[2] + 1 == index) {
+				last[2] = index;
+			}
+			else {
+				this.runs.add(new int[] { place, index, index });
+			}
+		}
+
+		void outside(String name) {
+			this.outside = this.outside == null ? name : this.outside;
+		}
+
+		/**
+		 * The vector of the picks, then the name of the first class above the library
+		 * does not have or {@code NIL}.
+		 */
+		LispVal form() {
+			LispVal last = this.outside == null ? NIL : string(this.outside);
+			if (this.runs.isEmpty()) {
+				return call("vector", last);
+			}
+			StringBuilder text = new StringBuilder();
+			for (int[] run : this.runs) {
+				text.append(text.isEmpty() ? "" : " ")
+					.append(run[0])
+					.append(' ')
+					.append(run[1])
+					.append(' ')
+					.append(run[2]);
+			}
+			return runtimeCall("gathered", list(this.lists), string(text.toString()), last);
+		}
+
 	}
 
 	/**
@@ -13982,38 +14040,31 @@ final class JavaLowering implements JavaEmitter.Context {
 				kept.add(method);
 			}
 		}
-		List<LispVal> bindings = new ArrayList<>();
-		Map<JavaClass, LispSymbol> lists = new LinkedHashMap<>();
-		List<LispVal> elements = new ArrayList<>(List.of(cl("vector")));
-		String outside = null;
+		Gathered gathered = new Gathered();
 		for (Method method : kept) {
 			JavaJdkMembers.Member member = this.jdkMembersOf.get(method);
 			if (member != null) {
-				LispSymbol held = declaredList(member, lists, bindings, reached, made, inits, forms);
-				if (held == null) {
-					outside = outside == null ? member.owner().name : outside;
+				Integer place = declaredList(member, gathered, reached, made, inits, forms);
+				if (place == null) {
+					gathered.outside(member.owner().name);
 				}
 				else {
-					elements.add(call("aref", held, integer(member.index())));
+					gathered.pick(place, member.index());
 				}
 				continue;
 			}
 			JavaClass owner = method.owner;
 			if (!reflected(owner)) {
-				outside = outside == null ? owner.name : outside;
+				gathered.outside(owner.name);
 				continue;
 			}
-			LispSymbol held = lists.get(owner);
-			if (held == null) {
-				held = new LispSymbol("%m" + lists.size());
-				lists.put(owner, held);
-				LispVal object = classObject(raw(owner), reached, made, inits, forms);
-				bindings.add(list(held, list(CLASS_MEMBERS, object, integer(0))));
+			Integer place = gathered.places.get(owner);
+			if (place == null) {
+				place = gathered.declared(owner, classObject(raw(owner), reached, made, inits, forms));
 			}
-			elements.add(call("aref", held, integer(declaredMethodList(owner).indexOf(method))));
+			gathered.pick(place, declaredMethodList(owner).indexOf(method));
 		}
-		elements.add(outside == null ? NIL : string(outside));
-		return bindings.isEmpty() ? list(elements) : list(cl("let*"), list(bindings), list(elements));
+		return gathered.form();
 	}
 
 	/**
