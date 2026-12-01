@@ -10057,6 +10057,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** An annotation interface's, where the program asks {@code isAnnotation()}. */
 	private static final int CLASS_ANNOTATION_INTERFACE = 32;
 
+	/**
+	 * A class a library on the source path declares, whose loader is the system's: kept
+	 * where a call tells many classes apart by their loader ({@link #reachKept}).
+	 */
+	private static final int CLASS_LIBRARY = 64;
+
+	/**
+	 * A class of the program, whose loader is the program's: kept as
+	 * {@link #CLASS_LIBRARY}.
+	 */
+	private static final int CLASS_PROGRAM = 128;
+
+	/**
+	 * Whether the class objects keep how far their class's loader reaches
+	 * ({@link #CLASS_PROGRAM}, {@link #CLASS_LIBRARY}): where a call answering by its
+	 * class tells more classes apart than {@link #BY_CLASS_INLINE} by their loader alone,
+	 * which the object then answers ({@code Class.loaderOf}, {@code Class.beside}). Set
+	 * where such a call is lowered, before the objects are made.
+	 */
+	private boolean reachKept;
+
 	/** The class objects made before anything of the program runs. */
 	private List<LispVal> classInits = List.of();
 
@@ -10691,9 +10712,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * what each answers. Any other class answers {@code nil}.
 	 * @param arguments the variables of the call site the answers' forms name, which a
 	 * function the call sites asking the same share takes after the class's name
+	 * @param byReach the form answering of the class object alone where the answer is
+	 * told by how far its class's loader reaches and the package it is in
+	 * ({@link #reachKept}), or {@code null}
 	 */
 	private LispVal byClass(Typed receiver, Function<@Nullable JavaClass, @Nullable Answer> answer,
-			List<LispSymbol> arguments) {
+			List<LispSymbol> arguments, @Nullable Function<LispVal, LispVal> byReach) {
 		JavaType argument = receiver.type() instanceof ClassType type && type.arguments().size() == 1
 				? type.arguments().get(0) : null;
 		if (argument != null && !(argument instanceof Wildcard) && !(argument instanceof Variable)) {
@@ -10721,6 +10745,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal locatedName = library(CLASS, "located", List.of(receiver.form()));
 		if (answers.isEmpty()) {
 			return call("progn", locatedName, NIL);
+		}
+		if (answered > BY_CLASS_INLINE && byReach != null && this.session == null) {
+			// the class objects keep their loader's reach, which tells the answer: a test
+			// of every class's name was some 13 B of wasm, 1,669 of them a function in
+			// examples/java/spring-di (a session's objects outlive a buffer)
+			this.reachKept = true;
+			return byReach.apply(receiver.form());
 		}
 		if (answered > BY_CLASS_INLINE) {
 			// a function of its own, an arm an answer's group of tests, which the call
@@ -10765,20 +10796,22 @@ final class JavaLowering implements JavaEmitter.Context {
 		Typed receiver = Objects.requireNonNull(call.receiver());
 		Typed argument = call.arguments().get(0);
 		if (argument.constant() instanceof String name) {
-			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), List.of());
+			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), List.of(), null);
 		}
 		// the class object, then the name, each read once
 		LispSymbol held = temporary();
 		LispSymbol name = temporary();
 		this.nonNull.add(held);
 		LispVal chosen = byClass(new Typed(held, receiver.type()),
-				declaration -> computedBeside(declaration, name, affixes(argument), url, call.pos()), List.of(name));
+				declaration -> computedBeside(declaration, name, affixes(argument), url, call.pos()), List.of(name),
+				object -> library(CLASS, url ? "besideUrl" : "beside", List.of(object, name)));
 		return list(cl("let*"), list(list(held, receiver.form()), list(name, dereferenced(argument.form()))), chosen);
 	}
 
 	@Override
 	public LispVal classLoader(Invocation call) {
-		return byClass(Objects.requireNonNull(call.receiver()), this::loaderOf, List.of());
+		return byClass(Objects.requireNonNull(call.receiver()), this::loaderOf, List.of(),
+				object -> library(CLASS, "loaderOf", List.of(object)));
 	}
 
 	/**
@@ -16552,6 +16585,10 @@ final class JavaLowering implements JavaEmitter.Context {
 						| (declaration.isRecord ? CLASS_RECORD : 0)
 						| (declaration.isAnnotation && reached.contains("isAnnotation") ? CLASS_ANNOTATION_INTERFACE
 								: 0);
+				Boolean program = this.reachKept ? loader(declaration) : null;
+				if (program != null) {
+					kind |= program ? CLASS_PROGRAM : CLASS_LIBRARY;
+				}
 				superclass = declaration.isInterface ? null
 						: declaration.superclass != null ? raw(declaration.superclass)
 								: declaration.intrinsicSuperclass != null ? raw(declaration.intrinsicSuperclass)

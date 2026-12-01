@@ -822,6 +822,42 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return (element.kind & 4) != 0 ? null : element.name;
     }
 
+    // how far the loader of the class a resource is found beside reaches, which the
+    // lowering keeps in the kind's bits 6 and 7 where a call tells many classes apart by
+    // it: 2 the program's (its source tree, then the source path), 1 the system's (the
+    // source path), 0 none (a class of the JDK, a primitive type)
+    private static int reach(Class<?> type) {
+        Class<?> element = type;
+        while (element.component != null) {
+            element = element.component;
+        }
+        return element.kind >> 6 & 3;
+    }
+
+    // getClassLoader() told by the reach
+    static ClassLoader loaderOf(Class<?> type) {
+        int reach = reach(type);
+        return reach == 2 ? ClassLoader.program() : reach == 1 ? ClassLoader.getSystemClassLoader() : null;
+    }
+
+    // getResourceAsStream and getResource of a name computed where the program runs, told
+    // by the reach: the name looked up beside the class's package
+    static InputStream beside(Class<?> type, String name) {
+        int reach = reach(type);
+        return reach == 0 ? null : rontolisp.internal.ResourceTable.beside(reach, directory(type), name);
+    }
+
+    static java.net.URL besideUrl(Class<?> type, String name) {
+        int reach = reach(type);
+        return reach == 0 ? null : rontolisp.internal.ResourceTable.besideUrl(reach, directory(type), name);
+    }
+
+    // the directory of the package of the class a resource is found beside, "" for none
+    private static String directory(Class<?> type) {
+        String found = located(type);
+        return found.substring(0, found.lastIndexOf('.') + 1).replace('.', '/');
+    }
+
     public String toString() {
         return ((kind & 1) != 0 ? "interface " : (kind & 4) != 0 ? "" : "class ") + name;
     }

@@ -894,7 +894,16 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   arm a class grew Preview 1 by 46,636 B): Preview 1 -5,926 B, the JVM jar -26,314 B. **An
   answer's key names its kind**: a URL's and a stream's of one name shared a function, so past
   256 classes `getResourceAsStream` answered `getResource`'s URL (java-spec
-  `a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream`). Likewise a
+  `a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream`).
+  **The loader and a computed name are told by the class object** (2026-12-01,
+  `reachKept`): past 256 classes, `getClassLoader()` and a resource by a computed name read
+  how far the class's loader reaches, kept in the kind's bits 6 and 7 (`CLASS_PROGRAM`,
+  `CLASS_LIBRARY`), and the package off its name (`Class.loaderOf`, `Class.beside`,
+  `besideUrl`); the files carried are each class's as before. spring-di's three functions
+  of 1,669 tests (67,641 B of wasm, their names 1,066 literals no other form reads): Preview
+  1 -110,734 B, the JVM jar -124,221, `--native` -438,400; the other Java examples
+  byte-identical. A constant name's answer, the resource found, stays a function past 256.
+  A session keeps the tests (an earlier buffer's objects have no bits). Likewise a
   table's arm answering one answer for many class objects (`%class-generic`'s classes of no
   generic signature) is cut into arms of at most 128 tests (`groupedArms`): 900 made one
   70,047 B JVM method in the AssertJ case once Byte Buddy's classes were held.

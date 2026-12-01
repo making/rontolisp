@@ -27430,9 +27430,10 @@ standalone:
       import java.net.URL;
       import java.nio.charset.StandardCharsets;
 
-      // more classes than a call answering by its class tests where it stands: each lookup is
-      // answered by a function the calls asking the same share, a URL's apart from a stream's,
-      // and a name computed where the program runs is its argument
+      // more classes than a call answering by its class tests where it stands: a lookup of a
+      // constant name is answered by a function the calls asking the same share, a URL's apart
+      // from a stream's, and the loader and a name computed where the program runs by the class
+      // object, a JDK class's none
       public class Main {
           static class C0 { } static class C1 { } static class C2 { } static class C3 { } static class C4 { } static class C5 { } static class C6 { } static class C7 { } static class C8 { } static class C9 { }
           static class C10 { } static class C11 { } static class C12 { } static class C13 { } static class C14 { } static class C15 { } static class C16 { } static class C17 { } static class C18 { } static class C19 { }
@@ -27466,7 +27467,7 @@ standalone:
           static class C290 { } static class C291 { } static class C292 { } static class C293 { } static class C294 { } static class C295 { } static class C296 { } static class C297 { } static class C298 { } static class C299 { }
 
           static Class<?> pick(int i) {
-              return i == 0 ? C0.class : i == 1 ? C299.class : Main.class;
+              return i == 0 ? C0.class : i == 1 ? C299.class : i == 2 ? Main.class : String.class;
           }
 
           static String read(InputStream in) throws IOException {
@@ -27483,7 +27484,7 @@ standalone:
           }
 
           public static void main(String[] args) throws IOException {
-              String[] names = { "/top.txt", "note.txt", "missing.txt" };
+              String[] names = { "/top.txt", "note.txt", "missing.txt", "note.txt" };
               for (int i = 0; i < names.length; i++) {
                   Class<?> c = pick(i);
                   System.out.println(read(c.getResource("/top.txt")) + " " + read(c.getResourceAsStream("/top.txt")) + " "
@@ -27501,6 +27502,7 @@ standalone:
       top top top top true
       top top note note true
       top top none none true
+      none none none none false
   - name: a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs
     file: app/Main.java
     source: |
