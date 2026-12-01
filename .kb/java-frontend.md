@@ -840,8 +840,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  7,294,582 B, the component 7,248,202 B, the JVM jar 4,092,122 B in 24 classes, `--native`
-  39,208,688 B (7,575,040, 7,538,495, 4,140,479 and 40,976,872 before a class's test and a
+  6,978,027 B, the component 6,932,476 B, the JVM jar 3,947,065 B in 22 classes, `--native`
+  38,050,576 B (7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
+  reflective call's arguments were one function's reads, a jar's `.kt` was left out and past
+  256 classes a class object told its loader and a computed resource, each in its passage;
+  7,575,040, 7,538,495, 4,140,479 and 40,976,872 before a class's test and a
   dispatch over many classes were one search, "A class's test and a dispatch over many
   classes are one search"; 7,580,966, 7,546,716, 3,834,039 in 5 classes and 41,112,312 before a class held
   at most 2,000 String constants and a resource's computed name was a shared function's
@@ -957,6 +960,14 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   What a JDK class's arm of `%class-members` costs, stubbed (with what only it reaches): the
   303 arms -263,620 B (their code 88 KB, their members' texts 130 KB of data), their 462
   constructors -39,697.
+- **The class objects' tests as one table, measured and not made** (2026-12-01): spring-di's
+  2,072 class objects each hold `(lambda (%o) (C? %o))` (1,432 functions, 54,083 B of wasm,
+  each a case of the arity-1 dispatch ladder). As arms of one table over the objects
+  (`Class.test0` given the object): the JVM jar -51,955 B, Preview 1 only -2,640 (the arms
+  ~45 B each), and the arity-1 ladder fell under the paging gate, flat, which made the
+  module's no-cache start-up 1.73 -> 2.80 s ([wasm-function-body-size.md](wasm-function-body-size.md),
+  "Keeping the dispatch ladder bounded"). Removing arity-1 lambdas in bulk meets that gate
+  first (`.todo/n52`).
 - **What a JDK runs of it**: of the 6,459 methods and constructors of the libraries lowered,
   1,236 are among the 1,425 the JDK runs (`jdk-invoked-methods.txt` of the n47 artefacts;
   the other 189 are 95 static initializers and 64 constructors doing nothing, which have no

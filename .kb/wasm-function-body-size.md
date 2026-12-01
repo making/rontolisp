@@ -201,6 +201,15 @@ so **the body no longer depends on the function count** — one extra call per l
   or a comparison chain (`.kb/optimize-dead-code-elimination.md`, "Sparse arity ladders"), the
   early-out is conservative rather than exact: a sparse ladder past the gate would have been a
   small chain, and is paged instead, which is always correct.
+- **A flat ladder near the gate is the module's slowest function to compile** (2026-12-01,
+  wasmtime 51, 64 cores; `examples/java/spring-di`, maxFuncId ~14,000): Cranelift compiles
+  the functions in parallel, so `wasmtime compile`'s wall time is the largest function's
+  when one stands out. With 1,432 arity-1 lambdas fewer (the class objects' tests as one
+  table), the arity-1 ladder fell under the gate, flat at 104,360 B (paged: 138,712 B): the
+  wall 1.69 -> 3.32 s for the same 40 s of CPU, the no-cache start-up 1.73 -> 2.80 s.
+  Every ladder paged past 16 KiB instead: the dispatchers 267 -> 195 KB, the module -93 KB,
+  the wall 1.61 s. A flat ladder's labels span every funcId, most of them misses. Not
+  changed: the gate keeps the hot path's ladders one call deep (`.todo/n52`).
 - **The radix depth is counted from the bit length** (`WasmRuntimeBuilder.dispatchLevels`,
   pinned by `WasmDispatchPagingTest`), never by shifting the id 8 more bits per round:
   Java takes a shift distance mod 32, so the fourth round of such a loop shifts by 0,
