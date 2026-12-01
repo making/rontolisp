@@ -27,6 +27,7 @@ import am.ik.rontolisp.eval.SourceLoader;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.rontolisp.testsupport.YamlResources;
@@ -499,12 +500,17 @@ class SchemeSpecE2eTest {
 			Path dir = workDir.resolve(stem);
 			Files.createDirectories(dir);
 			String entry = entryFile(case_, "rontolisp", "jvm");
-			Files.write(dir.resolve(stem + ".class"), new JvmSourceCompiler(stem).sourceLanguage("scheme")
+			JvmSourceCompiler.Result compiled = new JvmSourceCompiler(stem).sourceLanguage("scheme")
 				.baseDir(java.util.Objects
 					.requireNonNullElse(Path.of(entry).toAbsolutePath().getParent(), Path.of(entry).toAbsolutePath())
 					.toString())
-				.compile(source, entry)
-				.classBytes());
+				.compile(source, entry);
+			Files.write(dir.resolve(stem + ".class"), compiled.classBytes());
+			for (Map.Entry<String, byte[]> runtime : compiled.runtimeClasses().entrySet()) {
+				Path target = dir.resolve(runtime.getKey());
+				Files.createDirectories(target.getParent());
+				Files.write(target, runtime.getValue());
+			}
 			Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
 					"-cp", dir.toString(), stem)
 				.redirectErrorStream(true)
@@ -648,16 +654,9 @@ class SchemeSpecE2eTest {
 
 	private static String runOnJvm(String program, String stdin) throws Exception {
 		String name = "SchemeSpec";
-		byte[] classBytes = new JvmSourceCompiler(name).sourceLanguage("scheme").compile(program, null).classBytes();
-		ClassLoader loader = new ClassLoader(SchemeSpecE2eTest.class.getClassLoader()) {
-			@Override
-			protected Class<?> findClass(String n) throws ClassNotFoundException {
-				if (n.equals(name)) {
-					return defineClass(n, classBytes, 0, classBytes.length);
-				}
-				return super.findClass(n);
-			}
-		};
+		ClassLoader loader = new CompiledClasses(
+				new JvmSourceCompiler(name).sourceLanguage("scheme").compile(program, null),
+				SchemeSpecE2eTest.class.getClassLoader());
 		Method main = loader.loadClass(name).getMethod("main", String[].class);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (var _ = ThreadStdio.out(out);

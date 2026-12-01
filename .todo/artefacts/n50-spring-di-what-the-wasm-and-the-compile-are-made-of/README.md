@@ -9,3 +9,11 @@
   and after the JDK's generic signatures became a text, byte for byte on the interpreter and on
   Preview 1 (712 lines); `Generics.jdk.out` the JDK's, which differs where `deviations.md` says
   (the order of declared members, a member the library lacks).
+- `probes/CompileRequestPool.java`: what a JIT's compile requests cost the requesting thread
+  against the String constants of the requested method's class (classes written with
+  `java.lang.classfile`, each run in a child JVM); its numbers are in
+  `.kb/jvm-method-size-limits.md`, "A class's String constants".
+- `probes/psample.py`: ptrace samples of one thread of a child JVM (its `rip` and `rbp` chain,
+  symbolized against libjvm's and libc's symbol tables; `-XX:+PreserveFramePointer` for the
+  compiled frames), `probes/psample-summary.py` their count by the VM function entered from
+  Java. `perf` needs `perf_event_paranoid` below 4; ptrace reaches a child process.

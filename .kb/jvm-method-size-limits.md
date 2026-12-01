@@ -1,10 +1,10 @@
-# JVM backend: no emitted method may outgrow the 64 KB code limit (a branch past the 16-bit offset is written in its goto_w form), a program past one class's 65534-entry constant pool is split into `$PartN` classes, and every class is written through `java.lang.classfile`
+# JVM backend: no emitted method may outgrow the 64 KB code limit (a branch past the 16-bit offset is written in its goto_w form), a program past one class's 65534-entry constant pool or 2,000 String constants is split into `$PartN` classes, and every class is written through `java.lang.classfile`
 
 Scope: JVM backend (`codegen.jvm`), HARD format limits, and the writer that enforces them. WASM
 sibling: [wasm-function-body-size.md](wasm-function-body-size.md). Run
 `-Drontolisp.jvm.debug-method-sizes=true` (the 40 largest bodies plus every computed-typep
 expansion) first when a large program trips the guard; `-Drontolisp.jvm.debug-write=true` prints
-the write phase's time and every written class's size and pool count.
+the write phase's time and every written class's size, pool count and String entries.
 
 ## The four format limits
 - **Branch offset, signed 16 bits** — a branch that does not reach is written in its long form
@@ -67,8 +67,9 @@ bodies are the emitters' `MethodCode` records, with their line tables), and
   frames' own entries overflow a class that fit, it is split.
 
 ## A program past one class's pool is split
-**Invariant: a program whose kept members fit one class file is one class; one that does not is
-its class plus `Name$Part1`, `Name$Part2`, ..., each with a pool of its own.** mito's
+**Invariant: a program whose kept members fit one class file and hold at most 2,000 String
+constants ("A class's String constants" below) is one class; one that does not is its class plus
+`Name$Part1`, `Name$Part2`, ..., each with a pool of its own.** mito's
 `MitoE2eTest` probe (mito-core + migration + dbd-postgres) outgrew one class's pool at
 `af1c467fe` (2026-08-28, the
 bignum pool tipped it), and the program keeps growing -- hence a split, not a diet. The quoted datums are one table
@@ -81,8 +82,9 @@ since 2026-09-27 (`.kb/quoted-data.md`, "The JVM table"): by arithmetic, not re-
   `_gpuMaterialize`/`_gpuWritten` for `RontoFloatArray`'s MethodHandles), plus by the
   splitter's own rule every instance method and initializer, `synchronized` method (monitor =
   class) and `MethodHandles` caller (lookup = class). The rest goes in DECLARATION order into
-  the class while it has room, then into parts; budget `MAX_INDEX - RESERVED_ENTRIES` (4096: the
-  frames' Class entries, the parts' own).
+  the class while it has room for the method's entries and its String constants, then into parts
+  (a part takes its first method whatever its strings); budget `MAX_INDEX - RESERVED_ENTRIES`
+  (4096: the frames' Class entries, the parts' own).
 - **Re-pointing**: a `Methodref` to a method that went to a part is re-minted naming that part
   as the call is written (a per-master-index map, resolved in `CodeReplay`'s operand function);
   members lose `ACC_PRIVATE` (one package). Fields stay in the class, so a `Fieldref` never
@@ -100,18 +102,38 @@ since 2026-09-27 (`.kb/quoted-data.md`, "The JVM table"): by arithmetic, not re-
   `JvmLispCompilerTest`'s programs behave the same in classes of 1,200. Its sibling
   `-Drontolisp.jvm.pool-index-origin` (every index started past 65535, so an emitter cutting one
   to 16 bits named a filler entry) went with the last index sink (a91): no index is encoded.
-- **Start-up depends on the classes' size, through the JIT** (measured 2026-12-01,
-  `examples/java/spring-di`'s jar, Oracle GraalVM JDK 25.0.5.1, 64 cores, median of 5 runs to
-  its line): one program, only the split's budget changed, starts in 3.10 s at the default (the
-  class and four parts of 1.5-5.3 MB), 2.96 s with parts of 32K entries, 2.10 s of 24K, 1.85 s
-  of 16K, 1.72 s of 12K (36 class files, the jar +12 %), 1.40 s with the class held to 15K too;
-  a JDK runs the program in 0.55 s. Not the code: the same jar takes 1.10 s with C1 alone
-  (`-XX:TieredStopAtLevel=1`), 1.36 s interpreted (`-Xint`), 1.34 s with
-  `-XX:CompileThresholdScaling=10` and 17 s with 0.2: each compilation costs the main thread
-  time it does not spend in Java code (JFR's samples of it, some 270, are the same in a fast
-  layout and a slow one), with C2 as with Graal at the top tier. Which methods land in which
-  part moves it by chance too: 50K 1.92 s, 40K 2.15, 30K 2.69. The budget is unchanged, the
-  jar's size against the start-up not weighed yet.
+- **A test loading a compiled program loads its parts too**: `JvmSourceCompiler.Result`'s
+  `runtimeClasses` (`CompiledClasses` holds them in memory). A loader of `classBytes` alone ran
+  only while the program fit one class.
+
+## A class's String constants
+**Invariant: no class the compiler writes holds more than `JvmClassSplitter.STRING_LIMIT` (2,000)
+String constants, but a part whose one method needs more.** Past it a class is split as past its
+pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the splitter's 5-argument
+`write`, which `java:` implementations take, limits none).
+
+- **Why** (JDK 25.0.5.1, Oracle GraalVM, 64 cores; ptrace samples of the program's thread
+  against libjvm's symbols): every request a method's profiled code (tier 3) makes to compile it
+  at the top tier, method or OSR, costs the requesting thread
+  `ConstantPool::resolve_string_constants_impl` (under `CompileBroker::compile_method`, from
+  `Runtime1::counter_overflow`). spring-di's thread (classes of 5,039-12,895 strings) spent 67 %
+  of its samples there: 2.8 s of CPU with no wait, invisible to JFR (its CPU-time sampler lost
+  2,652 samples of 3,016). Requests from the interpreter walk nothing.
+- **Probe** (`.todo/artefacts/n50-spring-di-what-the-wasm-and-the-compile-are-made-of/probes/CompileRequestPool.java`:
+  1,500 hot methods of one class, 2,000 rounds, one run each): the class's strings 0 1.19 s,
+  500 1.28, 750 1.30, 1,000 1.94, 1,500 2.80, 2,000 4.12, 3,000 7.78: about quadratic past
+  1,000. The same slots as `long`s 1.22-1.24 s; the strings in a class nothing runs 1.16 s;
+  resolved first (each `ldc` run once) as unresolved; C2 at the top tier as Graal.
+- **The limit weighed** (spring-di's JVM jar, 41,262 String entries in 5 classes; median of 5
+  to its line, the jar's bytes): none 3.12 s, 3,833,936 B; 8,000 1.90 s, +0.01 %; 6,000 1.80,
+  +0.4 %; 4,000 1.47, +4.6 %; 3,000 1.34, +6.5 %; **2,000 1.28, +8.7 % (25 classes)**; 1,500
+  1.27, +10.4 %; 1,000 1.30, +13.3 %. Methods with strings in classes apart from those without
+  cost more bytes for the same time (2,000: 1.30 s, +11.8 %). Smaller pools alone had measured
+  the same effect (parts of 12K entries 1.72 s, +12 %). The Java examples one class held past
+  2,000 strings start 0-18 % sooner (yavi `Member` 0.242 -> 0.198 s, +1.4 % bytes; `Booking`
+  0.211 -> 0.207 s, +9 %), every output unchanged.
+- **What is left** (spring-di 1.27 s, a JDK 0.55 s): verification 0.5 s (1.32 -> 0.80 s
+  without it); C1 alone 1.09 s, interpreted 1.42 s.
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as
@@ -334,9 +356,11 @@ is never reused.
   through the shake, a relaxed branch and a part), `ConstantPoolTest` (a pool past the limit,
   `-0.0`, the Utf8 cap, one entry per content through every facade), and
   `JoseTestSuiteE2eTest` (the real 57,909-byte method)
-- The split: `am.ik.jvm.JvmClassSplitterTest` (parts run, what cannot move stays, entries past
+- The split: `am.ik.jvm.JvmClassSplitterTest` (parts run, held to a pool or to a String limit,
+  a method past the String limit alone, what cannot move stays, entries past
   65535 re-minted, the shake, unresolved own calls), `JvmLispCompilerSplitTest` (`SplitPrograms` past one
-  class for real, forced splits at both optimize levels, an export library),
+  class for real, its 35,000 strings at most 2,000 a class, forced splits at both optimize
+  levels, an export library),
   `RontoLispCliTest#aProgramPastOneClassesPoolTravelsWithItsPartsInEveryOutputShape`, and the
   three JVM legs of `MitoE2eTest`
 - `Uax15E2eTest`, `ClUnicodeTablesTest`; ci-spec `runtime-type-dispatch-and-symbol-designators`

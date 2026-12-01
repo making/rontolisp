@@ -41,6 +41,7 @@ import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReadException;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.rontolisp.testsupport.YamlResources;
@@ -259,11 +260,8 @@ class StarlarkSpecE2eTest {
 			List<LispVal> program = conformanceProgram(chunks);
 			String stem = "Conformance" + name.replaceAll("[^A-Za-z0-9]", "");
 			Future<String> interpreter = pool.submit(() -> interpretForms(program));
-			Future<String> jvm = pool.submit(() -> runClass(stem,
-					CliStack.call(stem,
-							() -> CompileFrontendAccess
-								.jvmClass(stem, CompileFrontendAccess.lowered(program, false, false))
-								.classBytes())));
+			Future<String> jvm = pool.submit(() -> runClass(CliStack.call(stem,
+					() -> CompileFrontendAccess.jvmClass(stem, CompileFrontendAccess.lowered(program, false, false)))));
 			Future<String> wasmPreview1 = wasm ? pool
 				.submit(() -> runModule(compileWasm(CompileFrontendAccess.lowered(program, true, false), false, stem)))
 					: null;
@@ -662,22 +660,12 @@ class StarlarkSpecE2eTest {
 	}
 
 	private static String runOnJvm(String program) throws Exception {
-		String name = "StarlarkSpec";
-		return runClass(name,
-				new JvmSourceCompiler(name).sourceLanguage("starlark").compile(program, null).classBytes());
+		return runClass(new JvmSourceCompiler("StarlarkSpec").sourceLanguage("starlark").compile(program, null));
 	}
 
-	private static String runClass(String name, byte[] classBytes) throws Exception {
-		ClassLoader loader = new ClassLoader(StarlarkSpecE2eTest.class.getClassLoader()) {
-			@Override
-			protected Class<?> findClass(String n) throws ClassNotFoundException {
-				if (n.equals(name)) {
-					return defineClass(n, classBytes, 0, classBytes.length);
-				}
-				return super.findClass(n);
-			}
-		};
-		Method main = loader.loadClass(name).getMethod("main", String[].class);
+	private static String runClass(JvmSourceCompiler.Result compiled) throws Exception {
+		ClassLoader loader = new CompiledClasses(compiled, StarlarkSpecE2eTest.class.getClassLoader());
+		Method main = loader.loadClass(compiled.className()).getMethod("main", String[].class);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.out(out)) {
 			CliStack.call("starlark-spec", () -> main.invoke(null, (Object) new String[0]));

@@ -381,6 +381,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	private final int classPoolLimit;
 
 	/**
+	 * The most String constants one emitted class may hold before the program is split
+	 * ({@link JvmClassSplitter#STRING_LIMIT}; {@code -Drontolisp.jvm.class-string-limit}
+	 * measures another).
+	 */
+	private final int classStringLimit;
+
+	/**
 	 * The Java release {@code java:} sites resolve against ({@code --java-release}), or
 	 * {@code null} for the newest the JDK holds.
 	 */
@@ -685,6 +692,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// a
 		// pool no class can carry down the single-class path.
 		this.classPoolLimit = Math.clamp(builder.classPoolLimit, 1, ConstantPool.MAX_INDEX);
+		this.classStringLimit = Math.max(1,
+				Integer.getInteger("rontolisp.jvm.class-string-limit", JvmClassSplitter.STRING_LIMIT));
 		this.javaRelease = builder.javaRelease;
 		this.javaClasspath = builder.javaClasspath;
 		this.warnJavaReflection = builder.warnJavaReflection;
@@ -6651,8 +6660,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		ConstantPool cp = definition.cp();
 		JvmClassSplitter.Split split = JvmClassSplitter.write(definition, roots,
-				method -> pinnedNames.contains(method.name().stringValue()), this.classPoolLimit, this.writeTarget(),
-				linked);
+				method -> pinnedNames.contains(method.name().stringValue()), this.classPoolLimit, this.classStringLimit,
+				this.writeTarget(), linked);
 		Map<String, byte[]> parts = new LinkedHashMap<>();
 		for (Map.Entry<String, byte[]> part : split.parts().entrySet()) {
 			parts.put(part.getKey() + ".class", part.getValue());
@@ -6668,7 +6677,9 @@ public final class JvmLispCompiler implements LispCompiler {
 				.append(split.mainClass().length)
 				.append(" B, ")
 				.append(poolEntries(split.mainClass()))
-				.append(" entries");
+				.append(" entries, ")
+				.append(stringEntries(split.mainClass()))
+				.append(" strings");
 			split.parts()
 				.forEach((name, bytes) -> report.append("; ")
 					.append(name)
@@ -6676,7 +6687,9 @@ public final class JvmLispCompiler implements LispCompiler {
 					.append(bytes.length)
 					.append(" B, ")
 					.append(poolEntries(bytes))
-					.append(" entries"));
+					.append(" entries, ")
+					.append(stringEntries(bytes))
+					.append(" strings"));
 			System.err.println(report);
 		}
 		return split.mainClass();
@@ -6916,6 +6929,18 @@ public final class JvmLispCompiler implements LispCompiler {
 
 	private static int poolEntries(byte[] classFile) {
 		return ((classFile[8] & 0xFF) << 8 | (classFile[9] & 0xFF)) - 1;
+	}
+
+	private static int stringEntries(byte[] classFile) {
+		int strings = 0;
+		for (java.lang.classfile.constantpool.PoolEntry entry : java.lang.classfile.ClassFile.of()
+			.parse(classFile)
+			.constantPool()) {
+			if (entry instanceof java.lang.classfile.constantpool.StringEntry) {
+				strings++;
+			}
+		}
+		return strings;
 	}
 
 	/**

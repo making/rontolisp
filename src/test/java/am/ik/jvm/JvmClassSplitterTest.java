@@ -8,6 +8,8 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.constantpool.StringEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.reflect.Method;
@@ -23,15 +25,18 @@ import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The writer against hand-built definitions, where every entry and every instruction is
- * known: a chain of static methods too large for one tiny class spreads over parts and
- * still runs, what cannot move stays, what the roots do not reach is not written, and an
- * unresolved own call is reported. The whole compiler's use of it -- programs, output
- * shapes, the forced split -- is {@code JvmLispCompilerSplitTest}.
+ * known: a chain of static methods too large for one tiny class, or holding more strings
+ * than one class may, spreads over parts and still runs, what cannot move stays, what the
+ * roots do not reach is not written, and an unresolved own call is reported. The whole
+ * compiler's use of it -- programs, output shapes, the forced split -- is
+ * {@code JvmLispCompilerSplitTest}.
  */
 class JvmClassSplitterTest {
 
@@ -41,18 +46,25 @@ class JvmClassSplitterTest {
 	// name, a string and the reference to the next step.
 	private static final int TINY_BUDGET = 40;
 
-	@Test
-	void aChainTooLargeForOneClassRunsAcrossParts() throws Exception {
+	// Held to a few entries a class, or to a few strings with room for every entry: the
+	// chain needs several classes either way. Under a String limit no step meets, each
+	// step is a part of its own.
+	@ParameterizedTest
+	@CsvSource({ "40, 2147483647, 3", "65534, 4, 7", "65534, 0, 30" })
+	void aChainTooLargeForOneClassRunsAcrossParts(int limit, int stringLimit, int minimumParts) throws Exception {
 		ClassDefinition definition = chain(new ConstantPool());
-		JvmClassSplitter.Split split = split(definition, null, named("result"), TINY_BUDGET);
-		assertThat(split.parts()).as("the chain needs several classes").hasSizeGreaterThan(2);
+		JvmClassSplitter.Split split = JvmClassSplitter.write(definition, null, named("result"), limit, stringLimit,
+				JvmClassSplitter.Target.of(61), false);
+		assertThat(split.parts()).as("the chain needs several classes").hasSizeGreaterThanOrEqualTo(minimumParts);
 		assertThat(split.parts().keySet()).allSatisfy(name -> assertThat(name).startsWith("SplitMe$Part"));
 
 		Map<String, byte[]> classes = classes(split);
 		for (byte[] bytes : classes.values()) {
 			// Each class's own count stays within what it was filled to: the budget, plus
-			// the Class entry of the next part its last step calls into.
-			assertThat(poolCount(bytes)).isLessThanOrEqualTo(TINY_BUDGET + 2);
+			// the Class entry of the next part its last step calls into; a step's one
+			// string is a class of its own past a limit of none.
+			assertThat(poolCount(bytes)).isLessThanOrEqualTo(limit + 2);
+			assertThat(stringCount(bytes)).isLessThanOrEqualTo(Math.max(stringLimit, 1));
 		}
 		Class<?> main = new Loader(classes).loadClass("SplitMe");
 		main.getMethod("main", String[].class).invoke(null, (Object) new String[0]);
@@ -284,6 +296,16 @@ class JvmClassSplitterTest {
 
 	private static int poolCount(byte[] classFile) {
 		return ((classFile[8] & 0xFF) << 8 | (classFile[9] & 0xFF)) - 1;
+	}
+
+	private static long stringCount(byte[] classFile) {
+		long strings = 0;
+		for (PoolEntry entry : ClassFile.of().parse(classFile).constantPool()) {
+			if (entry instanceof StringEntry) {
+				strings++;
+			}
+		}
+		return strings;
 	}
 
 	private static List<String> declared(Class<?> clazz) {

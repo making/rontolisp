@@ -26,6 +26,7 @@ import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.scheme.Scheme;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
@@ -401,24 +402,14 @@ class SicpCorpusE2eTest {
 	private static Outcome runOnJvm(Path file) throws Exception {
 		String source = Files.readString(file);
 		return onAProgramStack(() -> {
-			byte[] classBytes;
+			JvmSourceCompiler.Result compiled;
 			try {
-				classBytes = new JvmSourceCompiler("SicpSample").sourceLanguage("scheme")
-					.compile(source, null)
-					.classBytes();
+				compiled = new JvmSourceCompiler("SicpSample").sourceLanguage("scheme").compile(source, null);
 			}
 			catch (Throwable thrown) {
 				return new Outcome(1, "[compile failed: " + thrown + "]", false);
 			}
-			ClassLoader loader = new ClassLoader(SicpCorpusE2eTest.class.getClassLoader()) {
-				@Override
-				protected Class<?> findClass(String name) throws ClassNotFoundException {
-					if (name.equals("SicpSample")) {
-						return defineClass(name, classBytes, 0, classBytes.length);
-					}
-					return super.findClass(name);
-				}
-			};
+			ClassLoader loader = new CompiledClasses(compiled, SicpCorpusE2eTest.class.getClassLoader());
 			Method main;
 			try {
 				main = loader.loadClass("SicpSample").getMethod("main", String[].class);

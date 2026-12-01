@@ -482,8 +482,10 @@ public final class JvmSourceCompiler {
 	 *
 	 * @param internalClassName the emitted class's internal (slash-separated) name
 	 * @param classBytes the class file
-	 * @param runtimeClasses the classes that must travel beside it, keyed by their
-	 * canonical {@code path/Name.class}; empty unless a handle-typed export declared one
+	 * @param runtimeClasses the files that must travel beside it, keyed by their path
+	 * within an output tree ({@link JvmLispCompiler#runtimeClassFiles()}): a split
+	 * program's {@code $PartN} classes, the runtime classes it reaches, and for a class
+	 * that lowers its program as it runs the compiler it carries
 	 */
 	public record Result(String internalClassName, byte[] classBytes, Map<String, byte[]> runtimeClasses) {
 

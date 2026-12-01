@@ -42,10 +42,13 @@ library jar, whose class is the artifact's Java API rather than an entry point.
 It works for `.class` output too, where it replaces the name the path would give.
 
 One class file's constant pool holds at most 65534 entries, and a program that splices
-several large libraries can need more (a mito program does). Such a program comes out as
-its class plus `Hello$Part1.class`, `Hello$Part2.class`, ... written beside it in its
-package directory, and a jar carries them too. Run the class as before; the part files
-only have to stay next to it.
+several large libraries can need more (a mito program does). A class is also held to 2,000
+string constants: each time a JVM is about to compile a hot method at its top tier, the
+program's thread spends a time that grows with the string constants of the method's class,
+so a class of many of them slows the start-up. A program past either limit comes out as its
+class plus `Hello$Part1.class`, `Hello$Part2.class`, ... written beside it in its package
+directory, and a jar carries them too. Run the class as before; the part files only have
+to stay next to it.
 
 A program that uses [`java:`](../guides/java-interop.md), the `geom:` kernels,
 `--simd`, `--blas`, `--gpu`, `objc:` or `ffi:` gets the bridge each one needs the same

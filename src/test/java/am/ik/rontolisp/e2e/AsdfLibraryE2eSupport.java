@@ -14,6 +14,7 @@ import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.WasmtimeSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -144,10 +145,9 @@ abstract class AsdfLibraryE2eSupport {
 		// JvmSourceCompiler is the same shared front end the WASM legs below run,
 		// plus the JVM backend half -- which is exactly what the CLI's -o out.class is,
 		// so this leg cannot compile a program the command line would not.
-		byte[] classBytes = new JvmSourceCompiler(artifactName()).systemPath(systemPath())
-			.compile(exerciseFor("jvm"), null)
-			.classBytes();
-		assertThat(runMain(classBytes, artifactName()).lines().map(String::trim).map(this::normalizeLine))
+		JvmSourceCompiler.Result compiled = new JvmSourceCompiler(artifactName()).systemPath(systemPath())
+			.compile(exerciseFor("jvm"), null);
+		assertThat(runMain(compiled).lines().map(String::trim).map(this::normalizeLine))
 			.containsExactlyElementsOf(expected());
 	}
 
@@ -192,17 +192,9 @@ abstract class AsdfLibraryE2eSupport {
 	}
 
 	// Defines the compiled class from its bytes and runs main, capturing UTF-8 stdout.
-	private static String runMain(byte[] classBytes, String name) throws Exception {
-		ClassLoader loader = new ClassLoader(AsdfLibraryE2eSupport.class.getClassLoader()) {
-			@Override
-			protected Class<?> findClass(String n) throws ClassNotFoundException {
-				if (n.equals(name)) {
-					return defineClass(n, classBytes, 0, classBytes.length);
-				}
-				return super.findClass(n);
-			}
-		};
-		Method main = loader.loadClass(name).getMethod("main", String[].class);
+	private static String runMain(JvmSourceCompiler.Result compiled) throws Exception {
+		ClassLoader loader = new CompiledClasses(compiled, AsdfLibraryE2eSupport.class.getClassLoader());
+		Method main = loader.loadClass(compiled.className()).getMethod("main", String[].class);
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		PrintStream oldOut = System.out;
 		System.setOut(new PrintStream(baos, true, StandardCharsets.UTF_8));

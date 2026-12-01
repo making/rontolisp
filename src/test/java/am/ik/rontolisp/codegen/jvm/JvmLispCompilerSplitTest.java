@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import am.ik.jvm.JvmClassSplitter;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
@@ -44,6 +45,10 @@ class JvmLispCompilerSplitTest {
 		assertThat(parts).containsKey("Big$Part1.class");
 		assertThat(poolCount(main)).isLessThanOrEqualTo(65534);
 		parts.values().forEach(part -> assertThat(poolCount(part)).isLessThanOrEqualTo(65534));
+		// Its 35,000 strings are spread at most a class's String limit to a class.
+		assertThat(stringCount(main)).isLessThanOrEqualTo(JvmClassSplitter.STRING_LIMIT);
+		parts.values()
+			.forEach(part -> assertThat(stringCount(part)).isLessThanOrEqualTo(JvmClassSplitter.STRING_LIMIT));
 		assertThat(run("Big", main, parts)).isEqualTo(SplitPrograms.pastOneClassOutput());
 
 		// The same program compiles to the same classes, parts included
@@ -228,6 +233,18 @@ class JvmLispCompilerSplitTest {
 
 	private static int poolCount(byte[] classFile) {
 		return ((classFile[8] & 0xFF) << 8 | (classFile[9] & 0xFF)) - 1;
+	}
+
+	private static long stringCount(byte[] classFile) {
+		long strings = 0;
+		for (java.lang.classfile.constantpool.PoolEntry entry : java.lang.classfile.ClassFile.of()
+			.parse(classFile)
+			.constantPool()) {
+			if (entry instanceof java.lang.classfile.constantpool.StringEntry) {
+				strings++;
+			}
+		}
+		return strings;
 	}
 
 }

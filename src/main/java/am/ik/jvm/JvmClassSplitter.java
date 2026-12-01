@@ -27,8 +27,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Writes a {@link ClassDefinition} through {@code java.lang.classfile}: as one class file
- * when its members' constant-pool entries fit one class, else as a MAIN class plus as
- * many PART classes as the rest needs, each under the 65534-entry limit.
+ * when its members' constant-pool entries fit one class and their String constants a
+ * class's String limit ({@link #STRING_LIMIT}), else as a MAIN class plus as many PART
+ * classes as the rest needs, each under the 65534-entry limit and within the String
+ * limit, which only a method needing more by itself passes, in a part of its own.
  * <p>
  * Every class is built with a pool of its own, so it holds exactly the entries its
  * members reference (an entry several classes use is repeated in each), and every method
@@ -73,6 +75,18 @@ public final class JvmClassSplitter {
 	 * compile.
 	 */
 	public static final int RESERVED_ENTRIES = 4096;
+
+	/**
+	 * The String constants a class the compiler writes holds at most, a method that needs
+	 * more by itself aside. Every request a JVM makes to compile a method at its top
+	 * tier, from the method's profiled code, costs the requesting thread a walk of the
+	 * String entries of the method's class, more than linear in their number and the same
+	 * whether the strings were resolved or not, so a class of many strings slows the
+	 * start-up of every hot method it holds (measured on JDK 25, the limit weighed
+	 * against the entries more classes repeat: {@code .kb/jvm-method-size-limits.md}, "A
+	 * class's String constants").
+	 */
+	public static final int STRING_LIMIT = 2000;
 
 	private static final String METHOD_HANDLES = "java/lang/invoke/MethodHandles";
 
@@ -189,7 +203,8 @@ public final class JvmClassSplitter {
 	 * else as a main class and its parts: filled to {@code limit} entries each, or to
 	 * {@link ConstantPool#MAX_INDEX} less {@link #RESERVED_ENTRIES} when {@code limit} is
 	 * the format limit itself. A class that fit by its members' count but not with its
-	 * frames' own entries is split the same way.
+	 * frames' own entries is split the same way. A class's String constants are not
+	 * limited.
 	 * @param definition the class, whose pool may exceed {@link ConstantPool#MAX_INDEX}
 	 * @param shakeRoots the entry points to tree-shake from (names, with
 	 * {@code <init>}/{@code <clinit>} always kept), or {@code null} to keep every method
@@ -207,33 +222,39 @@ public final class JvmClassSplitter {
 	 */
 	public static Split write(ClassDefinition definition, @Nullable Set<String> shakeRoots,
 			Predicate<ClassDefinition.Method> pinned, int limit, Target target) {
-		return write(definition, shakeRoots, pinned, limit, target, false);
+		return write(definition, shakeRoots, pinned, limit, Integer.MAX_VALUE, target, false);
 	}
 
 	/**
-	 * {@link #write(ClassDefinition, Set, Predicate, int, Target)}, every member of every
-	 * class written without {@code ACC_PRIVATE} when {@code packageAccess} is set, as the
-	 * classes of a split are: classes defined later into the same package -- the forms a
-	 * program lowers as it runs, compiled against it -- read its fields and call its
-	 * methods.
+	 * {@link #write(ClassDefinition, Set, Predicate, int, Target)} with each class held
+	 * to {@code stringLimit} String constants as to {@code limit} entries, every member
+	 * of every class written without {@code ACC_PRIVATE} when {@code packageAccess} is
+	 * set, as the classes of a split are: classes defined later into the same package --
+	 * the forms a program lowers as it runs, compiled against it -- read its fields and
+	 * call its methods.
 	 * @param definition the class
 	 * @param shakeRoots the methods the shake keeps by name, or {@code null} to keep
 	 * every method and field
 	 * @param pinned the methods that must stay in the main class beyond the ones this
 	 * class pins by itself
 	 * @param limit the entries one class may be filled to
+	 * @param stringLimit the String constants one class may hold, past which it is split
+	 * as past {@code limit} ({@link #STRING_LIMIT}); a method needing more by itself is
+	 * written in a part of its own
 	 * @param target the version and class hierarchy to write against
 	 * @param packageAccess whether every member is written with package access
 	 * @return the classes
 	 */
 	public static Split write(ClassDefinition definition, @Nullable Set<String> shakeRoots,
-			Predicate<ClassDefinition.Method> pinned, int limit, Target target, boolean packageAccess) {
+			Predicate<ClassDefinition.Method> pinned, int limit, int stringLimit, Target target,
+			boolean packageAccess) {
 		Scan scan = new Scan(definition);
 		boolean[] keptMethod = scan.graph.reach(shakeRoots).kept();
 		// a class compiled later may read any field of a class written with package
 		// access, so every one stays
 		boolean[] keptField = scan.usedFields(keptMethod, shakeRoots != null && !packageAccess);
-		if (scan.oneClassSize(keptMethod, keptField) <= limit) {
+		BitSet whole = scan.oneClass(keptMethod, keptField);
+		if (scan.sizeOf(whole) <= limit && scan.stringsIn(whole) <= stringLimit) {
 			try {
 				return oneClass(scan, keptMethod, keptField).write(definition, target, packageAccess);
 			}
@@ -243,7 +264,7 @@ public final class JvmClassSplitter {
 			}
 		}
 		int budget = limit >= ConstantPool.MAX_INDEX ? ConstantPool.MAX_INDEX - RESERVED_ENTRIES : limit;
-		return place(scan, keptMethod, keptField, pinned, budget).write(definition, target, packageAccess);
+		return place(scan, keptMethod, keptField, pinned, budget, stringLimit).write(definition, target, packageAccess);
 	}
 
 	/** Everything kept, in the main class. */
@@ -259,10 +280,11 @@ public final class JvmClassSplitter {
 
 	/**
 	 * Places the kept methods: the main class's fixed part first, then every other method
-	 * in declaration order, into the last class while it has room.
+	 * in declaration order, into the last class while it has room for the method's
+	 * entries and its String constants.
 	 */
 	private static Placement place(Scan scan, boolean[] keptMethod, boolean[] keptField,
-			Predicate<ClassDefinition.Method> pinned, int budget) {
+			Predicate<ClassDefinition.Method> pinned, int budget, int stringLimit) {
 		ClassDefinition definition = scan.definition;
 		List<Part> parts = new ArrayList<>();
 		Part main = new Part(scan, scan.thisName);
@@ -296,7 +318,7 @@ public final class JvmClassSplitter {
 			}
 			BitSet closure = scan.methodClosure(m);
 			Part last = parts.getLast();
-			if (last.sizeWith(closure) > budget) {
+			if (!last.takes(closure, budget, stringLimit)) {
 				last = new Part(scan, main.name + "$Part" + parts.size());
 				parts.add(last);
 				if (last.sizeWith(closure) > budget) {
@@ -306,6 +328,7 @@ public final class JvmClassSplitter {
 				}
 			}
 			last.include(closure);
+			last.holdsMethods = true;
 			owner[m] = parts.size() - 1;
 		}
 		for (int m = 0; m < scan.methods.size(); m++) {
@@ -465,6 +488,9 @@ public final class JvmClassSplitter {
 		/** The master-pool indexes of the entries that take two slots (long, double). */
 		private final BitSet wide = new BitSet();
 
+		/** The master-pool indexes of the String entries the walk has met. */
+		private final BitSet strings = new BitSet();
+
 		private final @Nullable BitSet[] closures;
 
 		Scan(ClassDefinition definition) {
@@ -582,9 +608,9 @@ public final class JvmClassSplitter {
 		}
 
 		/**
-		 * The pool size one class holding everything kept would need.
+		 * The entries one class holding everything kept would need.
 		 */
-		int oneClassSize(boolean[] keptMethod, boolean[] keptField) {
+		BitSet oneClass(boolean[] keptMethod, boolean[] keptField) {
 			BitSet all = new BitSet();
 			this.close(this.definition.thisClass(), all);
 			this.close(this.definition.superClass(), all);
@@ -603,7 +629,19 @@ public final class JvmClassSplitter {
 					this.closeMethod(m, all);
 				}
 			}
-			return all.cardinality() + this.wideIn(all);
+			return all;
+		}
+
+		/** The pool size a set of entries makes, a two-slot entry counting two. */
+		int sizeOf(BitSet entries) {
+			return entries.cardinality() + this.wideIn(entries);
+		}
+
+		/** The String entries among a set. */
+		int stringsIn(BitSet entries) {
+			BitSet both = (BitSet) entries.clone();
+			both.and(this.strings);
+			return both.cardinality();
 		}
 
 		/** The two-slot entries among a set, each counting one slot more. */
@@ -658,7 +696,10 @@ public final class JvmClassSplitter {
 			into.set(index);
 			switch (entry) {
 				case ClassEntry type -> this.close(type.name(), into);
-				case StringEntry string -> this.close(string.utf8(), into);
+				case StringEntry string -> {
+					this.strings.set(index);
+					this.close(string.utf8(), into);
+				}
 				case NameAndTypeEntry nameAndType -> {
 					this.close(nameAndType.name(), into);
 					this.close(nameAndType.type(), into);
@@ -689,6 +730,14 @@ public final class JvmClassSplitter {
 
 		private int size;
 
+		private int strings;
+
+		/**
+		 * Whether a method was placed in this class or it is the main class: an empty
+		 * part takes a method whatever its String constants.
+		 */
+		boolean holdsMethods;
+
 		final List<Integer> methods = new ArrayList<>();
 
 		Part(Scan scan, String name) {
@@ -701,6 +750,9 @@ public final class JvmClassSplitter {
 			if (!name.equals(scan.thisName)) {
 				this.size += 2;
 			}
+			else {
+				this.holdsMethods = true;
+			}
 		}
 
 		int size() {
@@ -709,14 +761,30 @@ public final class JvmClassSplitter {
 
 		/** The pool size this class would have with {@code closure} added. */
 		int sizeWith(BitSet closure) {
-			BitSet added = (BitSet) closure.clone();
-			added.andNot(this.entries);
-			return this.size + added.cardinality() + this.scan.wideIn(added);
+			return this.size + this.scan.sizeOf(this.added(closure));
+		}
+
+		/**
+		 * Whether {@code closure} joins this class within {@code budget} entries and
+		 * {@code stringLimit} String entries.
+		 */
+		boolean takes(BitSet closure, int budget, int stringLimit) {
+			BitSet added = this.added(closure);
+			return this.size + this.scan.sizeOf(added) <= budget
+					&& (!this.holdsMethods || this.strings + this.scan.stringsIn(added) <= stringLimit);
 		}
 
 		void include(BitSet closure) {
-			this.size = this.sizeWith(closure);
+			BitSet added = this.added(closure);
+			this.size += this.scan.sizeOf(added);
+			this.strings += this.scan.stringsIn(added);
 			this.entries.or(closure);
+		}
+
+		private BitSet added(BitSet closure) {
+			BitSet added = (BitSet) closure.clone();
+			added.andNot(this.entries);
+			return added;
 		}
 
 	}

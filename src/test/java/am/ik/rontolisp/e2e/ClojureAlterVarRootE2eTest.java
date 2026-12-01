@@ -18,6 +18,7 @@ import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.io.TempDir;
@@ -176,16 +177,9 @@ class ClojureAlterVarRootE2eTest {
 
 	private static String runOnJvm(String program) throws Exception {
 		String name = "ClojureAlterVarRoot";
-		byte[] classBytes = new JvmSourceCompiler(name).sourceLanguage("clojure").compile(program, null).classBytes();
-		ClassLoader loader = new ClassLoader(ClojureAlterVarRootE2eTest.class.getClassLoader()) {
-			@Override
-			protected Class<?> findClass(String n) throws ClassNotFoundException {
-				if (n.equals(name)) {
-					return defineClass(n, classBytes, 0, classBytes.length);
-				}
-				return super.findClass(n);
-			}
-		};
+		ClassLoader loader = new CompiledClasses(
+				new JvmSourceCompiler(name).sourceLanguage("clojure").compile(program, null),
+				ClojureAlterVarRootE2eTest.class.getClassLoader());
 		Method main = loader.loadClass(name).getMethod("main", String[].class);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (var _ = ThreadStdio.out(out)) {

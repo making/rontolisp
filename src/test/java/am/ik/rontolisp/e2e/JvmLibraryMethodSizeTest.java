@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import am.ik.rontolisp.cli.JvmSourceCompiler;
+import am.ik.rontolisp.testsupport.CompiledClasses;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -44,17 +45,15 @@ class JvmLibraryMethodSizeTest {
 		// front end (which inlines the system off --system-path, expands its macros,
 		// splices the libraries and prunes) and then the JVM backend, so what is measured
 		// here is what a user's build emits.
-		byte[] classBytes = new JvmSourceCompiler("IroncladSize").systemPath(List.of(SYSTEM_DIR))
-			.compile(EXERCISE, null)
-			.classBytes();
+		JvmSourceCompiler.Result compiled = new JvmSourceCompiler("IroncladSize").systemPath(List.of(SYSTEM_DIR))
+			.compile(EXERCISE, null);
 		// Every method that can run per evaluated form must stay under the limit --
 		// including the tail continuations a body that would have crossed it is split
 		// into (_k$N, JvmBodyOutliner), which is what keeps ironclad's 80-round
 		// UPDATE-SHA512-BLOCK off the cliff. The top-level chunks (and main, which only
 		// calls them) run once per process and are bounded by the 64 KB method cap
 		// instead, so they are the one exclusion.
-		assertThat(oversizedMethods(classBytes)).as("methods past HotSpot's HugeMethodLimit (8000 bytecodes)")
-			.isEmpty();
+		assertThat(oversizedMethods(compiled)).as("methods past HotSpot's HugeMethodLimit (8000 bytecodes)").isEmpty();
 	}
 
 	/**
@@ -80,9 +79,9 @@ class JvmLibraryMethodSizeTest {
 	void noCompiledClackNingleMethodCrossesHotSpotsHugeMethodLimit() throws Exception {
 		Path example = Path.of("examples", "net", "httpbin-ningle.lisp").toAbsolutePath();
 		String source = Files.readString(example);
-		byte[] classBytes = new JvmSourceCompiler("HttpbinNingleSize").compile(source, example.toString()).classBytes();
-		assertThat(oversizedMethods(classBytes)).as("methods past HotSpot's HugeMethodLimit (8000 bytecodes)")
-			.isEmpty();
+		JvmSourceCompiler.Result compiled = new JvmSourceCompiler("HttpbinNingleSize").compile(source,
+				example.toString());
+		assertThat(oversizedMethods(compiled)).as("methods past HotSpot's HugeMethodLimit (8000 bytecodes)").isEmpty();
 	}
 
 	/**
@@ -94,19 +93,21 @@ class JvmLibraryMethodSizeTest {
 	 * {@code _hcSynth}, the {@code _p*} predicates) and the {@code _ql$N} literal
 	 * builders. The top-level chunks (and {@code main}, which only calls them) run once
 	 * per process and are bounded by the 64 KB method cap instead, so they are the one
-	 * blanket exclusion.
-	 * @param classBytes the emitted class
+	 * blanket exclusion. The program's class and its {@code $PartN} classes are read.
+	 * @param compiled the emitted program
 	 */
-	private static Map<String, Integer> oversizedMethods(byte[] classBytes) {
+	private static Map<String, Integer> oversizedMethods(JvmSourceCompiler.Result compiled) {
 		Map<String, Integer> oversized = new LinkedHashMap<>();
-		for (MethodModel method : ClassFile.of().parse(classBytes).methods()) {
-			String name = method.methodName().stringValue();
-			if (name.equals("main") || name.startsWith("_top$") || name.equals("<clinit>")) {
-				continue;
-			}
-			int codeLength = method.findAttribute(Attributes.code()).orElseThrow().codeLength();
-			if (codeLength > 8000) {
-				oversized.put(name, codeLength);
+		for (byte[] classBytes : CompiledClasses.programClasses(compiled).values()) {
+			for (MethodModel method : ClassFile.of().parse(classBytes).methods()) {
+				String name = method.methodName().stringValue();
+				if (name.equals("main") || name.startsWith("_top$") || name.equals("<clinit>")) {
+					continue;
+				}
+				int codeLength = method.findAttribute(Attributes.code()).orElseThrow().codeLength();
+				if (codeLength > 8000) {
+					oversized.put(name, codeLength);
+				}
 			}
 		}
 		return oversized;

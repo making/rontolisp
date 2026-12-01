@@ -4240,11 +4240,20 @@ class JvmLispCompilerTest {
 		sb.append("(print (st2099-a (read-from-string \"#S(ST2099 :A 5)\")))\n");
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(sb.toString()));
+		// the program's class and its parts: the struct names split it past a class's
+		// String constants
+		JvmLispCompiler compiler = new JvmLispCompiler("Test");
+		List<byte[]> classes = new java.util.ArrayList<>(List.of(compiler.compile(forms)));
+		compiler.runtimeClassFiles().forEach((path, bytes) -> {
+			if (path.startsWith("Test$Part")) {
+				classes.add(bytes);
+			}
+		});
 		java.util.Set<String> methods = new java.util.HashSet<>();
-		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of()
-			.parse(new JvmLispCompiler("Test").compile(forms))
-			.methods()) {
-			methods.add(method.methodName().stringValue());
+		for (byte[] bytes : classes) {
+			for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(bytes).methods()) {
+				methods.add(method.methodName().stringValue());
+			}
 		}
 		assertThat(methods).contains("_clinit$structs$1");
 		assertThat(compileAndRun(forms)).isEqualTo("5");
