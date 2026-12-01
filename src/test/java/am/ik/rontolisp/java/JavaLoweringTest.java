@@ -73,31 +73,43 @@ class JavaLoweringTest {
 	@Test
 	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
 		// the compile passes recurse once per clause of a cond chain: the table of
-		// getDeclaredMethods is one function a few hundred clauses long, never one a
+		// getDeclaredConstructor is one function a few hundred clauses long, never one a
 		// class. It asks a class object its kind, which holds the object's place among
 		// those the tables test above its eight bits: a literal integer, not a class
-		// object, each arm compares
+		// object, each arm compares. A table answering a literal of each is a text read
+		// where the program runs, a line a place: getDeclaredMethods' names, and
+		// Array.newInstance's names of an array of each class, the object's own names
+		// read off it and its supertypes' arrays by their places
 		StringBuilder source = new StringBuilder();
 		for (int i = 0; i < 600; i++) {
-			source.append("class C").append(i).append(" { void m() {} }\n");
+			source.append("static class C").append(i).append(i > 0 ? " extends C0" : "").append(" { void m() {} }\n");
 		}
 		source.append("Class<?>[] all = {");
 		for (int i = 0; i < 600; i++) {
 			source.append("C").append(i).append(".class,");
 		}
-		source.append("};\nvoid main() { IO.println(all[0].getDeclaredMethods().length); }");
+		source.append("};\nvoid main() throws Exception { IO.println(all[0].getDeclaredMethods().length + \" \""
+				+ " + all[1].getDeclaredConstructor().newInstance().getClass().getName()"
+				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName()); }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
-			.contains("(DEFUN |%declared-methods| (|%o|) (|%declared-methods%placed| |%o| (|Class.kind| |%o|)))");
+			.contains("(DEFUN |%class-constructor| (|%o|) (|%class-constructor%placed| |%o| (|Class.kind| |%o|)))");
 		String table = forms.stream()
-			.filter(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) "))
+			.filter(form -> form.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) "))
 			.findFirst()
 			.orElseThrow();
 		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
 		assertThat(table).doesNotContain("(EQ |%o| ");
-		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%2| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
-					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "));
+					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "))
+			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
+					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
+			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%array-of%placed| (|%o| |%kind|) (OR " + "(RONTOLISP::%JAVA-ARRAY-RECORD \"")
+					&& !form.contains("(EQL |%kind| "))
+			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"));
 	}
 
 	@Test

@@ -1366,7 +1366,26 @@ Nobody read GraalVM's or OpenJDK's sources
   Rejected: the place alone with `(ash kind -8)` in `NAME` (spring-di 11 KB smaller, a
   place being a shorter literal than a kind, but mustache +144 B: the shift costs more than
   a table of few arms saves).
-- **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
+- **A table answering a literal of each class object is a text** (2026-12-01,
+  `JavaLowering.textual`, `arrayOfText`; `%java-text-placed`, `%java-text-line`,
+  `%java-array-record` in `java.lisp`): where a `cond` begins with 64 arms or more
+  (`TEXT_TABLE`) of a kind each answering a number, a string or a class object, they are one
+  text read where the program runs, by the place -- a number in base-64 digits of one width
+  a place (the number and 1, a class object's place, 0 no arm), a string a line after `=`;
+  the arms after them stay. `%array-of`'s records (some 75 B of wasm an arm, their names in
+  data) are lines: the object's simple name and name are read off it, then each supertype's
+  array by the place of its element's class object (`%class-objects`, a vector by place
+  made after the objects) or its descriptor. Measured 2026-12-01 on
+  `examples/java/spring-di`: Preview 1 8,260,412 -> 7,792,853 B (`%array-of` alone
+  -373,385), the component 8,226,331 -> 7,758,492, the JVM's classes -324 KB (jar
+  3,933,640 -> 3,861,628); the other 104 legs of the Java examples byte-identical (none has
+  a table of 64 arms). The bound, each table's body stubbed (with what only it reaches):
+  `%array-of` -415 KB, `%declared-methods` -209 KB, `%class-modifiers` -109 KB. The readers
+  are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
+  java-spec with every such table a text (the threshold 1): the JDK's lines on the four
+  backends.
+- **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
+  (the segments, a text of names and of records).
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 

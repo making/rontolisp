@@ -563,6 +563,113 @@ Caused by: " text))))
       (setq rest (cdr rest)))
     (cons (%string-concat (car class) "[]") names)))
 
+;; The class of an array of the class whose object is at PLACE among the COUNT the tables
+;; over the class objects test, read off that place's line of TEXT (the lowering's
+;; %array-of); NIL where it has none. Made once a place. Its simple name is the object's
+;; SIMPLE and "[]", its own name the line's first character's: 'L' "[L", the object's NAME
+;; and ";", '[' "[" and the NAME of an array type, a primitive type's letter "[" and the
+;; letter. Then the names of the array types it is an instance of, an entry each: a '['
+;; for each dimension more, then the place of the class object it is an array of and ';'
+;; (NAMES answers that object's name), 'L', a name and ';', or a primitive type's letter.
+(defvar rontolisp::%java-array-records nil)
+
+(defun rontolisp::%java-array-record (text place count simple name names)
+  (declare (type (signed-byte 32) place count))
+  (let ((records rontolisp::%java-array-records))
+    (if (null records)
+        (progn
+          (setq records (make-array (+ count 1) :initial-element nil))
+          (setq rontolisp::%java-array-records records)))
+    (if (and (> place 0) (<= place count))
+        (or (aref records place)
+            (let ((line (rontolisp::%java-text-line text place count)))
+              (if line
+                  (setf (aref records place)
+                        (rontolisp::%java-array-read line simple name names))
+                  nil)))
+        nil)))
+
+(defun rontolisp::%java-array-read (line simple name names)
+  (let ((form (char line 0)) (at 1) (end (length line)) (entries nil))
+    (declare (type (signed-byte 32) at end))
+    (while (< at end)
+      (let ((dimensions "["))
+        (while (char= (char line at) #\[)
+          (setq dimensions (%string-concat dimensions "["))
+          (setq at (+ at 1)))
+        (let ((c (char line at)))
+          (cond ((digit-char-p c)
+                 (let ((place 0))
+                   (declare (type (signed-byte 32) place))
+                   (while (char/= (char line at) #\;)
+                     (setq place
+                           (+ (* place 10) (- (char-code (char line at)) 48)))
+                     (setq at (+ at 1)))
+                   (let ((named (%string-concat (funcall names place) ";")))
+                     (setq entries
+                           (cons (%string-concat dimensions
+                                                 (%string-concat "L" named))
+                                 entries)))
+                   (setq at (+ at 1))))
+                ((char= c #\L)
+                 (let ((stop (+ (position #\; line :start at) 1)))
+                   (setq entries
+                         (cons (%string-concat dimensions (subseq line at stop))
+                               entries))
+                   (setq at stop)))
+                (t
+                 (setq entries
+                       (cons (%string-concat dimensions (string c)) entries))
+                 (setq at (+ at 1)))))))
+    (cons (%string-concat simple "[]")
+          (cons (cond ((char= form #\L)
+                       (%string-concat "[L" (%string-concat name ";")))
+                      ((char= form #\[) (%string-concat "[" name))
+                      (t (%string-concat "[" (string form))))
+                (nreverse entries)))))
+
+;; --- the tables over the class objects as texts ---------------------------------------
+;; A table answering data of each class object the tables over them test is a text read
+;; where the program runs (JavaLowering.placed): its first character the count of digits
+;; a number is written with, from #\0; then numbers, each in that many digits of a base of
+;; 64 from #\0. A text of lines has, for the places from 1 to its count, where each
+;; place's line ends among the lines, then the lines one after another.
+
+;; The number at INDEX, from 0, of a text's numbers.
+(defun rontolisp::%java-text-number (text index)
+  (declare (type (signed-byte 32) index))
+  (let ((width (- (char-code (char text 0)) 48)) (value 0))
+    (declare (type (signed-byte 32) width value))
+    (let ((at (+ 1 (* index width))))
+      (declare (type (signed-byte 32) at))
+      (let ((stop (+ at width)))
+        (declare (type (signed-byte 32) stop))
+        (while (< at stop)
+          (setq value (+ (* value 64) (- (char-code (char text at)) 48)))
+          (setq at (+ at 1)))))
+    value))
+
+;; The number of PLACE, from 1, among a text's numbers; 0 where there is none.
+(defun rontolisp::%java-text-placed (text place)
+  (declare (type (signed-byte 32) place))
+  (if (and (> place 0)
+           (< (* place (- (char-code (char text 0)) 48)) (length text)))
+      (rontolisp::%java-text-number text (- place 1))
+      0))
+
+;; The line of PLACE among the COUNT of a text of lines; NIL where it is empty or there is
+;; none.
+(defun rontolisp::%java-text-line (text place count)
+  (declare (type (signed-byte 32) place count))
+  (if (and (> place 0) (<= place count))
+      (let ((lines (+ 1 (* count (- (char-code (char text 0)) 48))))
+            (start
+             (if (> place 1) (rontolisp::%java-text-number text (- place 2)) 0))
+            (end (rontolisp::%java-text-number text (- place 1))))
+        (declare (type (signed-byte 32) lines start end))
+        (if (< start end) (subseq text (+ lines start) (+ lines end)) nil))
+      nil))
+
 ;; A new array of LENGTH elements of the class CLASS, each its element type's default:
 ;; the vector of an element type that has one, recorded where it does not tell the class
 ;; (of long, of short, of references but Object).

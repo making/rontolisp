@@ -11071,6 +11071,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		Map<String, Long> kinds = new HashMap<>();
+		Map<String, Long> named = new HashMap<>();
+		Map<String, List<LispVal>> creations = new HashMap<>();
 		for (int index = 0; index < inits.size(); index++) {
 			if (inits.get(index) instanceof LispCons setq && setq.toList().size() == 3
 					&& setq.toList().get(1) instanceof LispSymbol variable && places.containsKey(variable.name())
@@ -11081,12 +11083,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				List<LispVal> arguments = new ArrayList<>(creation.toList());
 				arguments.set(4, integer(placedKind));
 				inits.set(index, call("setq", variable, list(arguments)));
+				creations.put(variable.name(), arguments);
+				if (arguments.get(1) instanceof LispString text) {
+					named.putIfAbsent(text.value(), places.get(variable.name()));
+				}
 			}
 		}
 		if (kinds.size() != places.size()) {
 			throw new IllegalStateException(
 					"a class object a table tests is not made by its setq: " + kinds.size() + " of " + places.size());
 		}
+		Texts texts = new Texts(places, named, creations);
 		List<LispVal> rewritten = new ArrayList<>(forms.subList(0, first));
 		LispVal kind = list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER);
 		for (LispVal form : forms.subList(first, forms.size())) {
@@ -11108,10 +11115,335 @@ final class JavaLowering implements JavaEmitter.Context {
 			rewritten.add(list(cl("defun"), name, defun.get(2), form(inner, passed)));
 			List<LispVal> innerParameters = new ArrayList<>(parameters);
 			innerParameters.add(KIND);
-			rewritten.add(list(cl("defun"), inner, list(innerParameters), byKind(defun.get(3), kinds)));
+			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
+			rewritten.add(list(cl("defun"), inner, list(innerParameters),
+					text != null ? text : textual(byKind(defun.get(3), kinds), texts)));
 		}
 		forms.clear();
 		forms.addAll(rewritten);
+		if (texts.objectsNamed) {
+			// the class objects by their places, which the texts name, made after them
+			List<LispVal> byPlace = new ArrayList<>(Collections.nCopies(places.size() + 1, NIL));
+			places.forEach((variable, place) -> byPlace.set(place.intValue(), new LispSymbol(variable)));
+			forms.add(list(cl("defvar"), CLASS_OBJECTS, NIL));
+			inits.add(call("setq", CLASS_OBJECTS, form(cl("vector"), byPlace)));
+			forms.add(list(cl("defun"), CLASS_OBJECT_NAME, list(PLACE),
+					list(slotAccessor(this.classes.library(CLASS), "name"), call("svref", CLASS_OBJECTS, PLACE))));
+		}
+	}
+
+	/**
+	 * The fewest arms of a table over the class objects that is a text read where the
+	 * program runs ({@link #arrayOfText}): below, the functions reading one cost more
+	 * than the arms.
+	 */
+	private static final int TEXT_TABLE = 64;
+
+	/** The class objects the tables test, by their places ({@link #placed}). */
+	private static final LispSymbol CLASS_OBJECTS = new LispSymbol("%class-objects");
+
+	/** The function answering the name of the class object at a place. */
+	private static final LispSymbol CLASS_OBJECT_NAME = new LispSymbol("%class-object-name");
+
+	private static final LispSymbol PLACE = new LispSymbol("%p");
+
+	/**
+	 * What the texts of the tables over the class objects know of them ({@link #placed}):
+	 * each object's place by its variable and by its name, the forms making them, and
+	 * whether a text names one by its place.
+	 */
+	private static final class Texts {
+
+		final Map<String, Long> places;
+
+		final Map<String, Long> named;
+
+		final Map<String, List<LispVal>> creations;
+
+		boolean objectsNamed;
+
+		Texts(Map<String, Long> places, Map<String, Long> named, Map<String, List<LispVal>> creations) {
+			this.places = places;
+			this.named = named;
+			this.creations = creations;
+		}
+
+	}
+
+	/**
+	 * {@code %array-of}'s arms as one text, a line a place, read where the program runs
+	 * ({@code %java-array-record}): an arm a class object was some 75 B of wasm and its
+	 * record's names in data, 415 KB of {@code examples/java/spring-di}'s module. A
+	 * record begins with the object's simple name and "[]" and its name as an array's
+	 * element, which the run time reads off the object, so the line writes how the name
+	 * is an element's (its first character), then each name of an array type the record
+	 * goes on with: a '[' for each dimension more, then the place of the class object of
+	 * its element and ';', else its element's descriptor. {@code null} where a table is
+	 * not of that form or of few arms.
+	 */
+	private @Nullable LispVal arrayOfText(LispVal body, Texts texts) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+			return null;
+		}
+		List<LispVal> clauses = cond.toList().subList(1, cond.toList().size());
+		if (clauses.size() <= TEXT_TABLE) {
+			return null;
+		}
+		Map<Long, String> lines = new HashMap<>();
+		for (LispVal each : clauses.subList(0, clauses.size() - 1)) {
+			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
+					? testedObject(test, texts.places.keySet()) : null;
+			LispVal listed = clause.size() == 2 && clause.get(1) instanceof LispCons quoted
+					&& quoted.car().equals(cl("quote")) && quoted.cdr() instanceof LispCons datum ? datum.car() : null;
+			if (!(object instanceof LispSymbol variable) || !(listed instanceof LispCons names)
+					|| !names.isProperList()) {
+				return null;
+			}
+			String line = arrayLine(names.toList(), Objects.requireNonNull(texts.creations.get(variable.name())),
+					texts);
+			if (line == null) {
+				return null;
+			}
+			lines.put(texts.places.get(variable.name()), line);
+		}
+		if (!(clauses.get(clauses.size() - 1) instanceof LispCons last) || !last.car().equals(T)
+				|| !(last.cdr() instanceof LispCons fallback) || !fallback.cdr().equals(NIL)) {
+			return null;
+		}
+		List<String> placed = new ArrayList<>();
+		for (long place = 1; place <= texts.places.size(); place++) {
+			placed.add(lines.getOrDefault(place, ""));
+		}
+		texts.objectsNamed = true;
+		LispVal place = call("ash", KIND, integer(-8));
+		JavaClass type = this.classes.library(CLASS);
+		return call("or",
+				runtimeCall("array-record", string(linesText(placed)), place, integer(placed.size()),
+						list(slotAccessor(type, "simpleName"), RECEIVER), list(slotAccessor(type, "name"), RECEIVER),
+						function(CLASS_OBJECT_NAME)),
+				fallback.car());
+	}
+
+	/**
+	 * A form with each {@code cond} that begins with arms a kind each answering a literal
+	 * -- a number, a string or a class object, one sort a {@code cond} -- read off a text
+	 * where the program runs, for the {@link #TEXT_TABLE} arms or more: a number its
+	 * value and 1, a class object its place, a place with no arm 0
+	 * ({@code %java-text-placed}); a string its line after '=' ({@code %java-text-line}).
+	 * The arms after them stay as they were.
+	 */
+	private LispVal textual(LispVal form, Texts texts) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))) {
+			return form;
+		}
+		List<LispVal> elements = cons.toList();
+		if (cons.car().equals(cl("cond"))) {
+			LispVal text = kindText(elements.subList(1, elements.size()), texts);
+			if (text != null) {
+				return text;
+			}
+		}
+		List<LispVal> made = new ArrayList<>();
+		boolean changed = false;
+		for (LispVal element : elements) {
+			LispVal each = textual(element, texts);
+			changed |= each != element;
+			made.add(each);
+		}
+		return changed ? list(made) : form;
+	}
+
+	/**
+	 * A {@code cond}'s clauses as {@link #textual} reads them, {@code null} where not.
+	 */
+	private @Nullable LispVal kindText(List<LispVal> clauses, Texts texts) {
+		Map<Long, LispVal> answers = new HashMap<>();
+		int arms = 0;
+		while (arms < clauses.size()) {
+			List<LispVal> clause = clauses.get(arms) instanceof LispCons cons && cons.isProperList() ? cons.toList()
+					: List.of();
+			List<Long> places = clause.size() == 2 ? kindPlaces(clause.get(0)) : List.of();
+			LispVal answer = clause.size() == 2 ? clause.get(1) : NIL;
+			boolean literal = answer instanceof LispInteger number && number.value() >= 0 && number.value() < 1 << 24
+					|| answer instanceof LispString
+					|| answer instanceof LispSymbol object && texts.places.containsKey(object.name());
+			if (places.isEmpty() || !literal) {
+				break;
+			}
+			for (long place : places) {
+				answers.putIfAbsent(place, answer);
+			}
+			arms++;
+		}
+		if (answers.size() < TEXT_TABLE) {
+			return null;
+		}
+		Class<?> sort = answers.values().iterator().next().getClass();
+		for (LispVal answer : answers.values()) {
+			if (answer.getClass() != sort) {
+				return null;
+			}
+		}
+		List<LispVal> rest = clauses.subList(arms, clauses.size());
+		LispVal otherwise = rest.isEmpty() ? NIL
+				: rest.size() == 1 && rest.get(0) instanceof LispCons last && last.car().equals(T)
+						&& last.cdr() instanceof LispCons only && only.cdr().equals(NIL) ? only.car()
+								: form(cl("cond"), rest);
+		LispVal place = call("ash", KIND, integer(-8));
+		if (sort == LispString.class) {
+			List<String> lines = new ArrayList<>();
+			for (long each = 1; each <= texts.places.size(); each++) {
+				LispVal answer = answers.get(each);
+				lines.add(answer instanceof LispString text ? "=" + text.value() : "");
+			}
+			return JavaForms.let(LINE,
+					runtimeCall("text-line", string(linesText(lines)), place, integer(texts.places.size())),
+					List.of(call("if", LINE, call("subseq", LINE, integer(1)), otherwise)));
+		}
+		List<Integer> numbers = new ArrayList<>();
+		for (long each = 1; each <= texts.places.size(); each++) {
+			LispVal answer = answers.get(each);
+			numbers.add(answer instanceof LispInteger number ? (int) number.value() + 1
+					: answer instanceof LispSymbol object
+							? Objects.requireNonNull(texts.places.get(object.name())).intValue() : 0);
+		}
+		LispVal answer;
+		if (sort == LispSymbol.class) {
+			texts.objectsNamed = true;
+			answer = call("svref", CLASS_OBJECTS, NUMBER);
+		}
+		else {
+			answer = call("-", NUMBER, integer(1));
+		}
+		return JavaForms.let(NUMBER, runtimeCall("text-placed", string(numbersText(numbers)), place),
+				List.of(call("if", call(">", NUMBER, integer(0)), answer, otherwise)));
+	}
+
+	private static final LispSymbol LINE = new LispSymbol("%line");
+
+	private static final LispSymbol NUMBER = new LispSymbol("%number");
+
+	/**
+	 * The places of the class objects a test of a kind names, {@code (eql %kind K)} or an
+	 * {@code or} of such; none for any other test.
+	 */
+	private static List<Long> kindPlaces(LispVal test) {
+		if (!(test instanceof LispCons cons) || !cons.isProperList()) {
+			return List.of();
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() == 3 && parts.get(0).equals(cl("eql")) && parts.get(1).equals(KIND)
+				&& parts.get(2) instanceof LispInteger kind && kind.value() >> 8 > 0) {
+			return List.of(kind.value() >> 8);
+		}
+		if (parts.size() < 2 || !parts.get(0).equals(cl("or"))) {
+			return List.of();
+		}
+		List<Long> places = new ArrayList<>();
+		for (LispVal each : parts.subList(1, parts.size())) {
+			List<Long> one = kindPlaces(each);
+			if (one.size() != 1) {
+				return List.of();
+			}
+			places.add(one.get(0));
+		}
+		return places;
+	}
+
+	/**
+	 * A record of {@code %array-of} as its line ({@link #arrayOfText}), {@code null}
+	 * where the object's names do not begin it.
+	 * @param entries the names the record lists
+	 * @param creation the form making the class object
+	 */
+	private static @Nullable String arrayLine(List<LispVal> entries, List<LispVal> creation, Texts texts) {
+		List<String> names = new ArrayList<>();
+		for (LispVal each : entries) {
+			if (!(each instanceof LispString text)) {
+				return null;
+			}
+			names.add(text.value());
+		}
+		if (names.size() < 2 || !(creation.get(1) instanceof LispString name)
+				|| !(creation.get(2) instanceof LispString simple) || !names.get(0).equals(simple.value() + "[]")) {
+			return null;
+		}
+		String own = names.get(1);
+		StringBuilder line = new StringBuilder();
+		if (own.equals("[L" + name.value() + ";")) {
+			line.append('L');
+		}
+		else if (name.value().startsWith("[") && own.equals("[" + name.value())) {
+			line.append('[');
+		}
+		else if (own.length() == 2 && own.charAt(0) == '[' && "ZBCSIJFD".indexOf(own.charAt(1)) >= 0) {
+			line.append(own.charAt(1));
+		}
+		else {
+			return null;
+		}
+		for (String entry : names.subList(2, names.size())) {
+			if (!entry.startsWith("[")) {
+				return null;
+			}
+			int at = 1;
+			while (at < entry.length() && entry.charAt(at) == '[') {
+				line.append('[');
+				at++;
+			}
+			String element = entry.substring(at);
+			if (element.length() > 2 && element.startsWith("L") && element.endsWith(";")) {
+				Long place = texts.named.get(element.substring(1, element.length() - 1));
+				line.append(place != null ? place + ";" : element);
+			}
+			else if (element.length() == 1 && "ZBCSIJFD".indexOf(element.charAt(0)) >= 0) {
+				line.append(element);
+			}
+			else {
+				return null;
+			}
+		}
+		return line.toString();
+	}
+
+	/**
+	 * A text of lines a place ({@code %java-text-line}): the count of digits a number is
+	 * written with, where each line ends among them in characters (code points, as the
+	 * run time counts them), then the lines.
+	 */
+	private static String linesText(List<String> lines) {
+		StringBuilder joined = new StringBuilder();
+		List<Integer> ends = new ArrayList<>();
+		int end = 0;
+		for (String line : lines) {
+			joined.append(line);
+			end += line.codePointCount(0, line.length());
+			ends.add(end);
+		}
+		return numbersText(ends) + joined;
+	}
+
+	/**
+	 * A text of numbers ({@code %java-text-number}): the count of digits each is written
+	 * with, from {@code 0}, then each in that many digits of a base of 64 from {@code 0}.
+	 */
+	private static String numbersText(List<Integer> numbers) {
+		int largest = 0;
+		for (int number : numbers) {
+			largest = Math.max(largest, number);
+		}
+		int width = 1;
+		while (largest >= 1 << (6 * width)) {
+			width++;
+		}
+		StringBuilder text = new StringBuilder().append((char) ('0' + width));
+		for (int number : numbers) {
+			for (int digit = width - 1; digit >= 0; digit--) {
+				text.append((char) ('0' + ((number >> (6 * digit)) & 63)));
+			}
+		}
+		return text.toString();
 	}
 
 	/**
@@ -12047,24 +12379,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.jdkGenericLines.isEmpty()) {
 			return;
 		}
-		StringBuilder lines = new StringBuilder();
-		List<Integer> ends = new ArrayList<>();
+		List<String> lines = new ArrayList<>();
 		for (int place = 0; place < this.jdkTypePlaces.size(); place++) {
-			lines.append(this.jdkGenericLines.getOrDefault(place, ""));
-			ends.add(lines.length());
-		}
-		int width = 1;
-		while (lines.length() >= 1 << (6 * width)) {
-			width++;
-		}
-		StringBuilder text = new StringBuilder().append((char) ('0' + width));
-		for (int end : ends) {
-			for (int digit = width - 1; digit >= 0; digit--) {
-				text.append((char) ('0' + ((end >> (6 * digit)) & 63)));
-			}
+			lines.add(this.jdkGenericLines.getOrDefault(place, ""));
 		}
 		forms.add(list(cl("defvar"), JDK_GENERICS, NIL));
-		inits.add(call("setq", JDK_GENERICS, string(text.append(lines).toString())));
+		inits.add(call("setq", JDK_GENERICS, string(linesText(lines))));
 	}
 
 	/**
