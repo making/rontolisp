@@ -100,6 +100,18 @@ since 2026-09-27 (`.kb/quoted-data.md`, "The JVM table"): by arithmetic, not re-
   `JvmLispCompilerTest`'s programs behave the same in classes of 1,200. Its sibling
   `-Drontolisp.jvm.pool-index-origin` (every index started past 65535, so an emitter cutting one
   to 16 bits named a filler entry) went with the last index sink (a91): no index is encoded.
+- **Start-up depends on the classes' size, through the JIT** (measured 2026-12-01,
+  `examples/java/spring-di`'s jar, Oracle GraalVM JDK 25.0.5.1, 64 cores, median of 5 runs to
+  its line): one program, only the split's budget changed, starts in 3.10 s at the default (the
+  class and four parts of 1.5-5.3 MB), 2.96 s with parts of 32K entries, 2.10 s of 24K, 1.85 s
+  of 16K, 1.72 s of 12K (36 class files, the jar +12 %), 1.40 s with the class held to 15K too;
+  a JDK runs the program in 0.55 s. Not the code: the same jar takes 1.10 s with C1 alone
+  (`-XX:TieredStopAtLevel=1`), 1.36 s interpreted (`-Xint`), 1.34 s with
+  `-XX:CompileThresholdScaling=10` and 17 s with 0.2: each compilation costs the main thread
+  time it does not spend in Java code (JFR's samples of it, some 270, are the same in a fast
+  layout and a slow one), with C2 as with Graal at the top tier. Which methods land in which
+  part moves it by chance too: 50K 1.92 s, 40K 2.15, 30K 2.69. The budget is unchanged, the
+  jar's size against the start-up not weighed yet.
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as

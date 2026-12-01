@@ -835,19 +835,23 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  8,260,412 B, the component 8,226,331 B, the JVM jar 3,933,622 B, `--native` 44,605,096 B
-  (9,268,353, 9,233,723, 4,054,257 and 53,520,632 before three cuts, each in its passage: "A
-  JDK class's are read where the program runs", "A checked cast's refusal is `%cast-refused`
-  too", "The arguments are read from a vector asserted an `Object[]`"; 12,114,043,
-  12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one text and the
-  tables asked a kind; `mvn package` through the plugin some 240 B more, `target/classes` its
-  first root); the compile 73 and 71 s against 92 and 96 s before the three, the two jars in
-  turn (user time 282 against 323 s; 91 and 101 s before that, another load); the module runs
-  in 3.0 s under wasmtime
-  (Cranelift's compile), the native executable in 0.16 s. Before those
-  cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1 134 s, the
-  component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc measured"): 1.19
-  times its wasm.
+  7,580,966 B, the component 7,546,716 B, the JVM jar 3,834,039 B, `--native` 41,112,312 B
+  (8,260,412, 8,226,331, 3,933,622 and 44,605,096 before three cuts, each in its passage: "A
+  table answering a literal of each class object is a text", "`getClass().getName()` and
+  `getSimpleName()` read the object ..." and "That object is found by the tag ..." ("A class as
+  a value"); 12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before the day's six cuts and
+  getMethods' lists as one text; `mvn package` through the plugin some 240 B more,
+  `target/classes` its first root); the compile of Preview 1 66.7 s (70.1 s before the
+  closures of "Static initialization"; 92 and 96 s for the two jars before the day's cuts);
+  the module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in
+  0.16 s. Start-up, median of 5 runs to its line: the JVM jar 3.10 s against 2.48 s before the
+  three cuts, by the split's layout (`.kb/jvm-method-size-limits.md`, "Start-up depends on the
+  classes' size"; the same jars 1.10 against 1.22 s with C1 alone, 1.36 against 1.52 s
+  interpreted), Preview 1 0.26 s with wasmtime's cache and 1.83 s without (RSS 1.75 GB; 0.29 s,
+  1.93 s and 2.1 GB before), the component 0.26 and 1.82 s (0.29, 1.99); a JDK 0.55 s. Before
+  the day's cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1
+  134 s, the component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc
+  measured"): 0.97 times its wasm.
 - **Against CI's examples job** (4 vCPU, the native binary, 240 s a process): the native
   binary compiles on one thread (user time = wall). Measured 2026-12-01 under `taskset -c`
   to 4 cores of a loaded Xeon E5-2697A v4, the native binary, compile alone: the JVM 160 s
