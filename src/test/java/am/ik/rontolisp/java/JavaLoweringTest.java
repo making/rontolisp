@@ -54,7 +54,9 @@ class JavaLoweringTest {
 	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
 		// the compile passes recurse once per clause of a cond chain: the table of
 		// getDeclaredMethods is one function a few hundred clauses long, never one a
-		// class
+		// class. It asks a class object its kind, which holds the object's place among
+		// those the tables test above its eight bits: a literal integer, not a class
+		// object, each arm compares
 		StringBuilder source = new StringBuilder();
 		for (int i = 0; i < 600; i++) {
 			source.append("class C").append(i).append(" { void m() {} }\n");
@@ -65,12 +67,17 @@ class JavaLoweringTest {
 		}
 		source.append("};\nvoid main() { IO.println(all[0].getDeclaredMethods().length); }");
 		List<String> forms = lower(source.toString(), "Main.java");
+		assertThat(forms).contains("(DEFUN |%declared-methods| (|%o|) (|%declared-methods%placed| |%o| "
+				+ "(|Class.kind| |%o|)))");
 		String table = forms.stream()
-			.filter(form -> form.toUpperCase().startsWith("(DEFUN |%DECLARED-METHODS| "))
+			.filter(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) "))
 			.findFirst()
 			.orElseThrow();
-		assertThat(table.split("\\(EQ ", -1).length - 1).isLessThanOrEqualTo(257);
-		assertThat(forms).anyMatch(form -> form.toUpperCase().startsWith("(DEFUN |%DECLARED-METHODS%2| "));
+		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
+		assertThat(table).doesNotContain("(EQ |%o| ");
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
+			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
+					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "));
 	}
 
 	@Test
@@ -1234,10 +1241,10 @@ class JavaLoweringTest {
 				    }
 				}
 				""", "L15.java");
-		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-members| ")).findFirst())
+		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("|java.lang.reflect.Constructor.found(")
 				.doesNotContain("|java.lang.reflect.Method.jdkAll(", "|java.lang.reflect.Field.jdkAll("));
-		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-generic| ")).findFirst())
+		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-generic%placed| ")).findFirst())
 			.hasValueSatisfying(generic -> assertThat(generic).contains("|java.util.stream.Stream%class|")
 				.doesNotContain("|java.util.function.Function%class|", "(VECTOR |Appendable%class|"));
 		// The public methods a class has (getMethods()) are picked from the lists its
@@ -1251,7 +1258,7 @@ class JavaLoweringTest {
 				    }
 				}
 				""", "L16.java");
-		assertThat(listed.stream().filter(form -> form.startsWith("(DEFUN |%class-members| ")).findFirst())
+		assertThat(listed.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("(3 (RONTOLISP::%JAVA-GATHERED (VECTOR "
 					+ "(|%class-members| |L16.Kept%class| 0) (|%class-members| |Object%class| 0)) \"0 0 3 1 3 3 1 5 6 1 8 10\" "
 					+ "NIL))")

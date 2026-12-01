@@ -10867,6 +10867,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					.noneMatch(method -> method.owner.name.equals(CLASS) && REFLECTED.contains(method.name))) {
 			return;
 		}
+		int first = forms.size();
 		this.classes.annotationsInFull = this.session != null || this.classes.annotationsRead
 				|| this.classes.reachedMembers.contains(JavaIntrinsics.ANNOTATIONS_LISTED);
 		JavaClass type = this.classes.library(CLASS);
@@ -11018,8 +11019,154 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (reached.contains("getModifiers")) {
 			forms.add(classModifiersFunction(made));
 		}
+		placed(forms, first, made, inits);
 		this.effects = saved;
 		this.classInits = inits;
+	}
+
+	/** What a table over the class objects is told a class object's kind by. */
+	private static final LispSymbol KIND = new LispSymbol("%kind");
+
+	/**
+	 * The tables over the class objects ask a class object its kind, not its identity:
+	 * each test {@code (eq %o X%class)} of a table is {@code (eql %kind K)}, K the kind
+	 * of {@code X%class} with its place among the class objects the tables test (in the
+	 * order they were made, from 1) above its eight bits ({@code Class}'s {@code kind}),
+	 * so that no two are one. The function {@code NAME} calls {@code NAME%placed} with
+	 * the kind; one no table tests (an array's made where the program runs) has no place.
+	 * A test of two class objects is {@code eql} of two values no backend knows are no
+	 * numbers (some 55 B of wasm, and a call of {@code _eql_tail} a miss where the
+	 * program runs); of a kind and a literal one {@code ref.eq} of an i31 on wasm. A
+	 * session's objects outlive a buffer, which numbers its own: its tables stay as they
+	 * are.
+	 */
+	private void placed(List<LispVal> forms, int first, Map<JavaType, LispVal> made, List<LispVal> inits) {
+		if (this.session != null) {
+			return;
+		}
+		Set<String> objects = new HashSet<>();
+		for (LispVal object : made.values()) {
+			objects.add(((LispSymbol) object).name());
+		}
+		Set<String> tested = new HashSet<>();
+		for (LispVal form : forms.subList(first, forms.size())) {
+			if (placeable(form)) {
+				testedObjects(((LispCons) form).toList().get(3), objects, tested);
+			}
+		}
+		if (tested.isEmpty()) {
+			return;
+		}
+		Map<String, Long> places = new HashMap<>();
+		for (LispVal object : made.values()) {
+			String name = ((LispSymbol) object).name();
+			if (tested.contains(name)) {
+				places.put(name, (long) places.size() + 1);
+			}
+		}
+		Map<String, Long> kinds = new HashMap<>();
+		for (int index = 0; index < inits.size(); index++) {
+			if (inits.get(index) instanceof LispCons setq && setq.toList().size() == 3
+					&& setq.toList().get(1) instanceof LispSymbol variable && places.containsKey(variable.name())
+					&& setq.toList().get(2) instanceof LispCons creation && creation.toList().size() == 10
+					&& creation.toList().get(4) instanceof LispInteger kind) {
+				long placedKind = kind.value() | places.get(variable.name()) << 8;
+				kinds.put(variable.name(), placedKind);
+				List<LispVal> arguments = new ArrayList<>(creation.toList());
+				arguments.set(4, integer(placedKind));
+				inits.set(index, call("setq", variable, list(arguments)));
+			}
+		}
+		if (kinds.size() != places.size()) {
+			throw new IllegalStateException(
+					"a class object a table tests is not made by its setq: " + kinds.size() + " of " + places.size());
+		}
+		List<LispVal> rewritten = new ArrayList<>(forms.subList(0, first));
+		LispVal kind = list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER);
+		for (LispVal form : forms.subList(first, forms.size())) {
+			Set<String> asked = new HashSet<>();
+			if (placeable(form)) {
+				testedObjects(((LispCons) form).toList().get(3), objects, asked);
+			}
+			if (asked.isEmpty()) {
+				// no table over the class objects (an object's class-of asks a value)
+				rewritten.add(form);
+				continue;
+			}
+			List<LispVal> defun = ((LispCons) form).toList();
+			LispSymbol name = (LispSymbol) defun.get(1);
+			LispSymbol inner = new LispSymbol(name.name() + "%placed");
+			List<LispVal> parameters = ((LispCons) defun.get(2)).toList();
+			List<LispVal> passed = new ArrayList<>(parameters);
+			passed.add(kind);
+			rewritten.add(list(cl("defun"), name, defun.get(2), form(inner, passed)));
+			List<LispVal> innerParameters = new ArrayList<>(parameters);
+			innerParameters.add(KIND);
+			rewritten.add(list(cl("defun"), inner, list(innerParameters), byKind(defun.get(3), kinds)));
+		}
+		forms.clear();
+		forms.addAll(rewritten);
+	}
+
+	/**
+	 * Whether a form is a table over the class objects that can ask a place: a function
+	 * of plain parameters, the class object among them, of one body form.
+	 */
+	private static boolean placeable(LispVal form) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
+			return false;
+		}
+		List<LispVal> defun = cons.toList();
+		return defun.size() == 4 && defun.get(0).equals(cl("defun")) && defun.get(1) instanceof LispSymbol
+				&& defun.get(2) instanceof LispCons parameters && parameters.isProperList()
+				&& plain(parameters.toList()) && parameters.toList().contains(RECEIVER);
+	}
+
+	/** Collects the class objects a form tests the class object asked against. */
+	private static void testedObjects(LispVal form, Set<String> objects, Set<String> tested) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		LispVal object = testedObject(cons, objects);
+		if (object != null) {
+			tested.add(((LispSymbol) object).name());
+			return;
+		}
+		for (LispVal rest = form; rest instanceof LispCons cell; rest = cell.cdr()) {
+			testedObjects(cell.car(), objects, tested);
+		}
+	}
+
+	/** The class object of a test {@code (eq %o X%class)}, or {@code null}. */
+	private static @Nullable LispVal testedObject(LispCons cons, Set<String> objects) {
+		if (cons.car().equals(cl("eq")) && cons.cdr() instanceof LispCons second && second.car().equals(RECEIVER)
+				&& second.cdr() instanceof LispCons third && third.cdr().equals(NIL)
+				&& third.car() instanceof LispSymbol object && objects.contains(object.name())) {
+			return object;
+		}
+		return null;
+	}
+
+	/** A form with each test of the class object asked against one of its kind. */
+	private static LispVal byKind(LispVal form, Map<String, Long> kinds) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		LispVal object = testedObject(cons, kinds.keySet());
+		if (object != null) {
+			return call("eql", KIND, integer(Objects.requireNonNull(kinds.get(((LispSymbol) object).name()))));
+		}
+		List<LispVal> elements = new ArrayList<>();
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			elements.add(byKind(cell.car(), kinds));
+			rest = cell.cdr();
+		}
+		LispVal rebuilt = rest;
+		for (int index = elements.size() - 1; index >= 0; index--) {
+			rebuilt = new LispCons(elements.get(index), rebuilt);
+		}
+		return rebuilt;
 	}
 
 	/**

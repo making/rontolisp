@@ -39,7 +39,9 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     private final String canonical;
 
     // 1 an interface, 2 an array type, 4 a primitive type, 8 an enum, 16 a record, 32 an
-    // annotation interface where the program asks isAnnotation()
+    // annotation interface where the program asks isAnnotation(); above the eight bits the
+    // place among the class objects the lowering's tables over them test (0: none), which
+    // they compare instead of the object
     private final int kind;
 
     private final Class<?> superclass;

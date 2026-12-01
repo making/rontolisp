@@ -1294,6 +1294,22 @@ Nobody read GraalVM's or OpenJDK's sources
   into functions `name`, `name%2`, .. of 256 clauses, each ending in `(t (name%k+1 args))`; run
   after `jdkSuspending` where threads are resumable, so that analysis still sees one
   `%jdk-methods`. Only plain parameter lists are cut.
+- **An arm asks the class object's kind, not the object** (`JavaLowering.placed`, after every
+  table is made): `(eq %o X%class)` is `eql` of two values no backend knows are no numbers --
+  on wasm some 55 B and, a miss, a call of `_eql_tail` where the program runs. Each class
+  object a table tests carries its place among them (from 1, in the order made) above the
+  eight bits of `Class`'s `kind`, so no two kinds are one; `NAME` calls `NAME%placed` with
+  `(Class.kind %o)` and each arm is `(eql %kind K)`, an i31 `ref.eq`. An object no table tests
+  keeps its kind (an array's made where the program runs, a program asking only names), so a
+  program with no such table is byte-identical; a session's tables stay as they are (its
+  objects outlive a buffer). Measured 2026-12-01: `examples/java/spring-di` 9,760,318 ->
+  9,268,353 B (its tables 2.23 -> 1.67 MB of functions, 12,583 arms; the component
+  9,779,276 -> 9,233,723, the JVM jar 4,070,835 -> 4,054,112, `--native` 55,993,800 ->
+  53,520,632), the shiori -4,919, `logging` -1,699, spin-postgres -1,232, guestbook -797,
+  uploads -775, `reflection` -258, mustache -36; every other Java example byte-identical.
+  Rejected: the place alone with `(ash kind -8)` in `NAME` (spring-di 11 KB smaller, a
+  place being a shorter literal than a kind, but mustache +144 B: the shift costs more than
+  a table of few arms saves).
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
