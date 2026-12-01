@@ -2029,6 +2029,12 @@ class JavaLoweringTest {
 				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
 						"1:46: StringBuilder.codePointAt(int)" },
 				{ "void main() { IO.println(Runtime.getRuntime().totalMemory()); }", "1:47: Runtime.totalMemory()" },
+				// an unqualified call names the innermost class around of which a
+				// method of its name is a member: the loader's, inherited from a JDK
+				// class, not the outer class's (JLS 15.12.1)
+				{ "class A { static void resolveClass(Class<?> c) { } static class L extends ClassLoader { class K { "
+						+ "void k() { resolveClass(String.class); } } } } void main() { }",
+						"1:110: ClassLoader.resolveClass(Class<String>)" },
 				{ "import java.util.concurrent.atomic.*; class A { volatile int x; } void main() { String n = \"x\"; "
 						+ "AtomicIntegerFieldUpdater.newUpdater(A.class, n); }",
 						"1:123: newUpdater of a field named by no constant" },

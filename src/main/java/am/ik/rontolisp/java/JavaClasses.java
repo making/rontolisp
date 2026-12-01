@@ -2271,10 +2271,13 @@ final class JavaClasses {
 
 	/**
 	 * The class a name written in a class's body means, or {@code null}: a local class in
-	 * scope, the class itself or a member type of it or of a class around it, a class of
-	 * the file, a single-type import, a class of the file's package, of
+	 * scope, a member type of the class or of a class around it, or that class itself, a
+	 * class of the file, a single-type import, a class of the file's package, of
 	 * {@code java.lang}, of a package imported on demand, of a module imported. A
-	 * qualified name is a class and the member types under it.
+	 * qualified name is a class and the member types under it. A member type a class has
+	 * or inherits shadows the class's own name in its body (JLS 6.4.1): Byte Buddy's
+	 * {@code LazyAnnotationValue.ForMismatchedType} makes the
+	 * {@code AnnotationValue.ForMismatchedType} it inherits.
 	 * @param pos where the name is written: a name two packages imported alike have is
 	 * refused there
 	 */
@@ -2304,12 +2307,12 @@ final class JavaClasses {
 			return local;
 		}
 		for (JavaClass around = context; around != null; around = around.outer) {
-			if (around.simpleName().equals(name)) {
-				return around;
-			}
 			JavaClass member = member(around, name, new HashSet<>());
 			if (member != null) {
 				return member;
+			}
+			if (around.simpleName().equals(name)) {
+				return around;
 			}
 		}
 		JavaClass declared = unit.declared().get(name);
@@ -2386,12 +2389,12 @@ final class JavaClasses {
 			return unfound(name);
 		}
 		for (JavaClass around = context; around != null; around = around.outer) {
-			if (around.simpleName().equals(name)) {
-				return around;
-			}
 			JavaClass member = knownMember(around, name, new HashSet<>());
 			if (member != null) {
 				return member;
+			}
+			if (around.simpleName().equals(name)) {
+				return around;
 			}
 		}
 		JavaClass declared = unit.declared().get(name);

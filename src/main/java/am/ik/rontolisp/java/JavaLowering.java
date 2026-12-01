@@ -16165,10 +16165,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		else {
-			// the innermost class around the call that has a method of the name
+			// the innermost class around the call that has a method of the name, one
+			// a JDK class above it declares and the library lacks included (JLS
+			// 15.12.1): the call is that method's, not one of a class further out
 			JavaClass type = this.currentClass;
 			LispVal instance = path;
-			while (type != null && inherited(type, call.name()).isEmpty()) {
+			while (type != null && inherited(type, call.name()).isEmpty()
+					&& jdkDeclaring(type, call.name(), call.arguments().size()) == null) {
 				instance = type.hasOuterInstance() && instance != null
 						? list(slotAccessor(type, outerSlot(type)), instance) : null;
 				type = type.outer;

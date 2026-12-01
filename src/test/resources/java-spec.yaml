@@ -2678,7 +2678,8 @@ cases:
   # A static nested class is a class of its own under its outer's name; an inner class
   # holds the instance it was made in and reaches the outer's members through it, a
   # private one included; Outer.this, outer.new Inner() and the binary name, which
-  # getName() and the toString() of Object write, as of a class of the library.
+  # getName() and the toString() of Object write, as of a class of the library. A member
+  # type a class inherits shadows the class's own name in its body (JLS 6.4.1).
   - name: a-nested-class-is-static-or-holds-the-instance-around-it
     main: Nested
     source: |
@@ -2794,6 +2795,29 @@ cases:
           }
       }
 
+      interface NestedValue {
+          class Mismatched implements NestedValue {
+              Mismatched(String property, String value) { }
+          }
+
+          abstract class Base implements NestedValue { }
+      }
+
+      // in its body and in a class nested in it, Mismatched is the member type it inherits
+      class NestedPool {
+          static class Mismatched extends NestedValue.Base {
+              Mismatched(String value, int sort) { }
+
+              Object filtered(String property) { return new Mismatched(property, "v"); }
+
+              static class Deeper {
+                  Object made() { return new Mismatched("d", "w"); }
+              }
+          }
+
+          static Object around() { return new Mismatched("a", 1); }
+      }
+
       class Nested {
           public static void main(String[] args) {
               NestedOuter o = new NestedOuter(), other = new NestedOuter();
@@ -2816,6 +2840,7 @@ cases:
               NestedShell shell = new NestedShell("outer");
               NestedShell.Core core = shell.new Core();
               System.out.println(core.names() + " / " + core.length().getAsInt() + " " + core.around().get() + " " + shell.mine().get() + " " + shell.fromNamed().get() + " " + shell.named());
+              System.out.println(new NestedPool.Mismatched("p", 2).filtered("q").getClass().getName() + " " + new NestedPool.Mismatched.Deeper().made().getClass().getName() + " " + NestedPool.around().getClass().getName());
           }
       }
     expected: |
@@ -2825,6 +2850,7 @@ cases:
       outer.super(..) of null throws
       NestedOuter$Counter NestedOuter$Inner$Deep java.lang.Runtime true
       tagged outer! / outer! / shell hidden / hidden / hidden / 3 20 / NestedShell NestedShell$Core true / 6 tagged outer! tagged outer! named shell named
+      NestedValue$Mismatched NestedValue$Mismatched NestedPool$Mismatched
   # A class declared in a method is lowered where it stands: each local it reads is a
   # slot set where an instance is made, through a class declared inside another too;
   # an anonymous class's constructor hands its arguments to its superclass's.
