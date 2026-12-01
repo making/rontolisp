@@ -209,13 +209,16 @@ class JavaLoweringTest {
 							+ "(%MASK-SIGNED-FIELD 32 (+ |i| 1)))))) |sum|))",
 					"(DEFUN |L1.guarded(Object,int)| (|o| |d|) (DECLARE (TYPE (SIGNED-BYTE 32) |d|)) (BLOCK |%fn| "
 							+ "(UNWIND-PROTECT (HANDLER-CASE (LET ((|c| (LET ((|%t0| |o|)) (IF (OR (NULL |%t0|) "
-							+ "(|Circle?| |%t0|)) |%t0| (RONTOLISP::%JAVA-THROW (|ClassCastException.new(String)| (IF "
-							+ "(FUNCTIONP |%t0|) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| |%t0|)) \" "
-							+ "cannot be cast to class Circle\"))) #'|Throwable.toString()|))))) (RETURN-FROM |%fn| "
+							+ "(|Circle?| |%t0|)) |%t0| (|%cast-refused| |%t0| \"Circle\"))))) (RETURN-FROM |%fn| "
 							+ "(%MASK-SIGNED-FIELD 32 (THE (INTEGER -2147483648 2147483648) (TRUNCATE (THE (SIGNED-BYTE "
 							+ "32) (RONTOLISP::%JAVA-DOUBLE-TO-INT (|Circle.r| |c|))) |d|))))) ((SATISFIES |%catch0|) "
 							+ "(|%t1|) (LET ((|e| (OR (RONTOLISP::%JAVA-THROWN |%t1|) (|%lisp-error| |%t1|)))) "
 							+ "(RETURN-FROM |%fn| -1)))) (SETQ |Base.count| 10))))",
+					// a failed cast's ClassCastException is one function's, whose words
+					// a lambda has none of
+					"(DEFUN |%cast-refused| (|%v| |%t|) (RONTOLISP::%JAVA-THROW (|ClassCastException.new(String)| (IF "
+							+ "(FUNCTIONP |%v|) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| |%v|)) "
+							+ "(%STRING-CONCAT \" cannot be cast to class \" |%t|)))) #'|Throwable.toString()|))",
 					// a catch clause's type is its test: a condition no clause takes goes
 					// on as it came, signalled by nothing
 					"(DEFUN |%catch0| (|%c|) (|ArithmeticException?| (OR (RONTOLISP::%JAVA-THROWN |%c|) "

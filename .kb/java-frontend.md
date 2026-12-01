@@ -1406,10 +1406,8 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   classes -257,968, `--native` -3,474,504, the compile 88 -> 74 s; every other example
   byte-identical. The text starts with each line's end
   (digits of a base of 64 from `0`): finding a line by skipping those before it took 400
-  microseconds a call on wasm (a probe asking 9,000: 3.5 s against the arms' 0.09). **Trap: a
-  checked cast in a library method carries its `ClassCastException`'s words**, which test
-  every lambda kind of the program: 1 KB a cast in spring-di; the reader takes the places as
-  `Class<?>[]`. Pins: `JavaLoweringTest` (`L15`: Optional's line, StringBuilder's `_`), java-spec
+  microseconds a call on wasm (a probe asking 9,000: 3.5 s against the arms' 0.09). Pins:
+  `JavaLoweringTest` (`L15`: Optional's line, StringBuilder's `_`), java-spec
   `a-class-is-a-value` (`generics()`: a member class's owner, an array of a variable, a
   variable thrown, a constructor of a JDK class).
 - **A record's components** (`%class-components`): a JDK's, a new `RecordComponent` each.
@@ -3569,6 +3567,15 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   tests nothing, nor a lambda. A program sorting strings: 157,884 -> 158,398 B of wasm (three
   arms). A dispatcher made for the one body too was 2.6 KB in a program putting into an
   `EnumMap` through `Map`: not made.
+- **A checked cast's refusal is `%cast-refused` too** (2026-12-01; `JavaLowering.castTo`): its
+  words test every kind of lambda the program makes (a lambda's class has no name to give),
+  so written at each cast they grew with the program: `examples/java/spring-di` lowers 908
+  casts (21,949 lambda tests), 430 of them left in its wasm at some 900 B each (435 makings of
+  a `ClassCastException` there, 6 after). Its Preview 1 -400,464 B, the
+  component -400,562, the JVM jar -86,766, `--native` -1,926,664; every Java example that
+  casts smaller (the shiori -46 KB, mustache -5.8 KB, the shop -589 B), none larger. The
+  words and the uncaught report's location line are the same on every backend: the innermost
+  form of the program's file is the cast's.
 - **`PriorityQueue`**: an array (Williams 1964; Floyd's 1964 sinking for a collection in no
   order and for what a bulk removal leaves). Which of equal elements goes where, which pairs
   the comparator is asked about and the order of a walk that removes are a JDK's answers

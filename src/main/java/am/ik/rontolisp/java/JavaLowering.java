@@ -7257,7 +7257,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (test == T) {
 			return new Typed(value.form(), to);
 		}
-		LispVal failure = raise(castFailure(checked, to));
+		LispVal failure = castRefused(checked, to);
 		return new Typed(JavaForms.let(checked, value.form(),
 				List.of(call("if", call("or", call("null", checked), test), checked, failure))), to);
 	}
@@ -7591,10 +7591,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The call raising the {@code ClassCastException} of a value that is no {@code to},
 	 * as {@link #castFailure(LispSymbol, JavaType)} raises it, through one function of
-	 * the program taking the value and the class's name: a bridge has one in each arm.
+	 * the program taking the value and the class's name: a bridge has one in each arm, a
+	 * checked cast one at its site. Its words test every kind of lambda the program
+	 * makes: written at each checked cast they were some 900 B of wasm a cast in
+	 * {@code examples/java/spring-di}, 430 casts.
 	 */
 	private LispVal castRefused(LispSymbol value, JavaType to) {
-		String target = to instanceof ClassType type ? type.declaration().binaryName : null;
+		String target = to instanceof ClassType type ? type.declaration().binaryName
+				: to instanceof ArrayType array ? descriptor(array) : null;
 		if (target == null) {
 			return raise(castFailure(value, to));
 		}
