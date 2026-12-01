@@ -807,6 +807,11 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
 mod tests {
     use super::*;
 
+    /// Held for a whole test that asserts what is still buffered or drives a `wait`: the
+    /// socket table is process-wide and a `wait` in another test flushes every socket's
+    /// buffer, this test's included.
+    static SOCKET_TESTS: Mutex<()> = Mutex::new(());
+
     /// Polls `readable` until it answers yes, as a program polling `listen` does.
     fn wait_readable(handle: i32) {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -833,6 +838,7 @@ mod tests {
     /// connection ended and the close.
     #[test]
     fn a_loopback_connection_carries_bytes_both_ways_and_ends_at_the_close() {
+        let _alone = lock(&SOCKET_TESTS);
         let listener = listen("127.0.0.1", 0).unwrap();
         let port = local_addr(listener).unwrap().port();
         assert_eq!(local_addr(listener).unwrap().ip().to_string(), "127.0.0.1");
@@ -956,6 +962,7 @@ mod tests {
     /// does not end the wait.
     #[test]
     fn a_wait_answers_the_first_socket_that_has_something() {
+        let _alone = lock(&SOCKET_TESTS);
         let listener = listen("127.0.0.1", 0).unwrap();
         let port = i32::from(local_addr(listener).unwrap().port());
         assert_eq!(wait(&[listener], &[], 0).unwrap(), -1, "no connection yet");
