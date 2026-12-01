@@ -50,6 +50,26 @@ class JavaLoweringTest {
 		return Java.read(source, file, JavaFiles.NONE).stream().map(LispVal::print).toList();
 	}
 
+	/**
+	 * A class's line of the text of the JDK's generic signatures, as the form setting it
+	 * prints: the count of digits an offset is written with, where each place's line
+	 * ends, in digits of a base of 64 from {@code 0}, then the lines.
+	 */
+	private static String jdkGenericLine(String form, List<String> placed, String type) {
+		String text = form.substring(form.indexOf('"') + 1, form.lastIndexOf('"')).replace("\\\\", "\\");
+		int width = text.charAt(0) - '0';
+		java.util.function.IntUnaryOperator ended = place -> {
+			int end = 0;
+			for (int at = 1 + place * width; at <= (place + 1) * width; at++) {
+				end = end * 64 + text.charAt(at) - '0';
+			}
+			return end;
+		};
+		int place = placed.indexOf(type);
+		int lines = 1 + placed.size() * width;
+		return text.substring(lines + (place == 0 ? 0 : ended.applyAsInt(place - 1)), lines + ended.applyAsInt(place));
+	}
+
 	@Test
 	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
 		// the compile passes recurse once per clause of a cond chain: the table of
@@ -1230,7 +1250,9 @@ class JavaLoweringTest {
 		// constructor looked up by its types makes the tables of constructors, not of the
 		// methods and the fields; a method a name alone finds (of no parameter) answers
 		// its generic types, not one of parameters (Optional.map's Function) nor the
-		// class's own, which nothing asks (StringBuilder's interfaces)
+		// class's own, which nothing asks (StringBuilder's interfaces). A class of the
+		// JDK answers them from its line of a text, where a class is the place of its
+		// object among those the texts name: no arm a class
 		List<String> partly = lower("""
 				import java.util.Optional;
 
@@ -1244,9 +1266,24 @@ class JavaLoweringTest {
 		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("|java.lang.reflect.Constructor.found(")
 				.doesNotContain("|java.lang.reflect.Method.jdkAll(", "|java.lang.reflect.Field.jdkAll("));
-		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-generic%placed| ")).findFirst())
-			.hasValueSatisfying(generic -> assertThat(generic).contains("|java.util.stream.Stream%class|")
-				.doesNotContain("|java.util.function.Function%class|", "(VECTOR |Appendable%class|"));
+		String generics = partly.stream()
+			.filter(form -> form.startsWith("(SETQ |%jdk-generics| \""))
+			.findFirst()
+			.orElseThrow();
+		String places = partly.stream()
+			.filter(form -> form.startsWith("(SETQ |%jdk-types| (VECTOR "))
+			.findFirst()
+			.orElseThrow();
+		List<String> placedOfPartly = List
+			.of(places.substring(places.indexOf("(VECTOR ") + 8, places.indexOf(")")).split(" "));
+		assertThat(jdkGenericLine(generics, placedOfPartly, "|java.util.Optional%class|"))
+			.contains(" ()L" + placedOfPartly.indexOf("|java.util.stream.Stream%class|") + "<t0T;>;");
+		assertThat(jdkGenericLine(generics, placedOfPartly, "|StringBuilder%class|")).isEqualTo("_");
+		assertThat(placedOfPartly).doesNotContain("|java.util.function.Function%class|");
+		assertThat(partly).noneMatch(form -> form.startsWith("(DEFUN |%class-generic%placed| "))
+			.contains("(DEFUN |%class-generic| (|%o| |%m| |%w| |%d|) (COND (T "
+					+ "(|java.lang.reflect.Types.jdk(Class,Object,int,Object,String,Class[])| |%o| |%m| |%w| |%d| "
+					+ "|%jdk-generics| |%jdk-types|))))");
 		// The public methods a class has (getMethods()) are picked from the lists its
 		// declaring classes answer by one text, runs of "list first last": no form a
 		// method

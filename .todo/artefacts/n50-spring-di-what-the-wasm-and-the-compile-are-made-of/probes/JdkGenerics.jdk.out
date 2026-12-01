@@ -1,0 +1,1 @@
+public abstract java.util.Set<java.util.Map$Entry<K, V>> java.util.Map.entrySet() class java.util.Map / array T[] / public <X extends java.lang.Throwable> T java.util.Optional.orElseThrow(java.util.function.Supplier<? extends X>) throws X [variable X] / public java.util.TreeMap(java.util.Comparator<? super K>) [parameterized java.util.Comparator<? super K>]

@@ -835,11 +835,13 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  9,268,353 B, the component 9,233,723 B, the JVM jar 4,054,112 B, `--native` 53,520,632 B
-  (12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one
+  8,890,233 B, the component 8,856,250 B, the JVM jar 4,018,839 B, `--native` 50,046,128 B
+  (9,268,353, 9,233,723, 4,054,257 and 53,520,632 before the JDK's generic signatures were a
+  text; 12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one
   text and the tables asked a kind; `mvn package` through the plugin some 240 B more,
-  `target/classes` its first root); the compile 91 s (101 s before); the module runs in
-  3.0 s under wasmtime (Cranelift's compile), the native executable in 0.22 s. Before those
+  `target/classes` its first root); the compile 76 and 72 s against 90 and 86 s before the
+  text, the two jars in turn at a load of 6 (91 and 101 s before that, another load); the
+  module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in 0.16 s. Before those
   cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1 134 s, the
   component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc measured"): 1.19
   times its wasm.
@@ -892,7 +894,8 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **What the wasm is made of** (2026-12-01; Preview 1 12,114,043 B: functions
   9,676,455, data 2,285,132, globals 113,202; `-Drontolisp.wasm.debug-func-sizes`): the
   tables over the class objects 4.47 MB of the functions -- `%class-members` 2.56 MB,
-  `%class-generic` 438 KB (a JDK class's members' generic types written as forms),
+  `%class-generic` 438 KB (a JDK class's members' generic types written as forms; a text
+  since: "Generic types, records and the annotations of members"),
   `%jdk-methods` 360 KB, `%array-of` 246 KB, `%class-annotated` and `%class-annotations`
   290 KB, a dozen of one arm a class object 0.6 MB --, Spring and what it depends on 2.4 MB
   (ASM 424 KB, `beans.factory` 308 KB, SpEL 302 KB, CGLIB 190 KB), the JDK's library
@@ -1391,6 +1394,24 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   815 KB, 612 without): a listed class's generic types answer for each of its class objects, its
   members' where it answers its members; `Class` and `java.lang.reflect`'s none, as l64 decided
   for their members.
+- **A JDK class's are read where the program runs** (2026-12-01): no arm a class;
+  `%class-generic`'s last arm reads the class's line of one text (`%jdk-generics`,
+  `Types.jdk`), found by its object's place in `%jdk-types` as l64's named texts are. The
+  table's signatures (JVMS 4.7.9.1) but a type naming no generic one is a place among the
+  class objects the lowering makes, a type variable is resolved where the program is compiled
+  (`T` the member's, `t` the class's, its place and name), and what the program cannot ask, or
+  what answers none, is left out or `_`: the answers and the class objects made are the arms'.
+  `examples/java/spring-di` (409 classes, 1,258 members): 402 KB of wasm functions -> a text
+  of 31.7 KB and a reader of 6.5 KB; Preview 1 -378,120 B, the component -377,473, the JVM's
+  classes -257,968, `--native` -3,474,504, the compile 88 -> 74 s; every other example
+  byte-identical. The text starts with each line's end
+  (digits of a base of 64 from `0`): finding a line by skipping those before it took 400
+  microseconds a call on wasm (a probe asking 9,000: 3.5 s against the arms' 0.09). **Trap: a
+  checked cast in a library method carries its `ClassCastException`'s words**, which test
+  every lambda kind of the program: 1 KB a cast in spring-di; the reader takes the places as
+  `Class<?>[]`. Pins: `JavaLoweringTest` (`L15`: Optional's line, StringBuilder's `_`), java-spec
+  `a-class-is-a-value` (`generics()`: a member class's owner, an array of a variable, a
+  variable thrown, a constructor of a JDK class).
 - **A record's components** (`%class-components`): a JDK's, a new `RecordComponent` each.
 - **Parameters** (`%class-parameters`): what javac with no `-parameters` keeps (a record's
   canonical constructor's names, the modifiers of what a compiler adds), read off its class

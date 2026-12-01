@@ -177,6 +177,206 @@ final class Types {
         return written.toString();
     }
 
+    // what generic0 answers of a class of the JDK, read off its line of the lowering's text
+    // of the JDK's generic signatures, a line a class by the place of its class object among
+    // those the texts name: the class's type parameters, its superclass and its interfaces,
+    // then "|", a member's key -- a field's name, a method's place, -1 less a constructor's
+    // --, a space and its signature, for each member answering any; what the program cannot
+    // ask, or what answers none, is not written or is '_'. Any other class is refused. The
+    // text starts with the count of digits of an offset, then where each place's line ends
+    // among the lines, in digits of a base of 64 from '0'
+    static Object jdk(Class<?> holder, Object member, int what, Object declaration, String text, Class<?>[] types) {
+        int place = 0;
+        while (place < types.length && types[place] != holder) {
+            place++;
+        }
+        int width = text.charAt(0) - '0';
+        int lines = 1 + types.length * width;
+        int start = place > 0 && place < types.length ? ended(text, place - 1, width) : 0;
+        int end = place < types.length ? ended(text, place, width) : 0;
+        if (start == end) {
+            return unknown(holder, what);
+        }
+        String line = text.substring(lines + start, lines + end);
+        Signature read = new Signature(line, types, holder, member, declaration);
+        boolean constructor = false;
+        if (member != null) {
+            String key = "|" + member + " ";
+            int at = line.indexOf(key);
+            if (at < 0) {
+                return null;
+            }
+            read.at = at + key.length();
+            if (member instanceof String) {
+                return what == 1 ? read.type() : null;
+            }
+            // a constructor's key is negative
+            constructor = key.charAt(1) == '-';
+        }
+        // the type parameters, each made as it is read, and the bounds of the one asked
+        ArrayList<Object> variables = new ArrayList<>();
+        Object[] bounds = null;
+        if (read.peek() == '<') {
+            read.at++;
+            while (read.peek() != '>') {
+                int colon = line.indexOf(':', read.at);
+                String name = line.substring(read.at, colon);
+                read.at = colon;
+                ArrayList<Object> each = new ArrayList<>();
+                while (read.peek() == ':') {
+                    read.at++;
+                    each.add(read.type());
+                }
+                if (what - 10 == variables.size()) {
+                    bounds = each.toArray();
+                }
+                variables.add(member == null ? variable(holder, name, variables.size(), holder, null)
+                        : variable(declaration, name, variables.size(), holder, member));
+            }
+            read.at++;
+        }
+        if (what == 0) {
+            return variables.isEmpty() ? null : variables.toArray();
+        }
+        if (what >= 10) {
+            return bounds;
+        }
+        if (member == null) {
+            Type superclass = read.type();
+            if (what == 1) {
+                return superclass;
+            }
+            Object[] interfaces = read.list('|');
+            return what == 2 && interfaces.length > 0 ? interfaces : null;
+        }
+        read.at++;
+        Object[] parameters = read.list(')');
+        Type returned = read.type();
+        if (what == 1) {
+            return returned;
+        }
+        if (what == 2) {
+            return constructor || parameters.length > 0 ? parameters : null;
+        }
+        // the types thrown, where the program asks them
+        if (read.peek() != '(') {
+            return null;
+        }
+        read.at++;
+        return read.list(')');
+    }
+
+    // where a place's line ends among the lines of the text of the JDK's generic signatures
+    // (jdk)
+    static int ended(String text, int place, int width) {
+        int value = 0;
+        for (int at = 1 + place * width; at <= (place + 1) * width; at++) {
+            value = value * 64 + (text.charAt(at) - '0');
+        }
+        return value;
+    }
+
+    // a signature of the lowering's text of the JDK's (jdk), as JVMS 4.7.9.1 writes one but
+    // for the types a method throws, between parentheses after what it returns, and for its
+    // types: digits and ';' the class object at that place among those the texts name, of a
+    // type naming no generic one; 'T' a type variable of the member asked, 't' of the class,
+    // then its place among their type parameters and its name; 'L' a class type, the place
+    // of its class, '.' and the type around it where there is one, then its type arguments;
+    // '_' none, where nothing asks it
+    static final class Signature {
+
+        private final String text;
+
+        private final Class<?>[] types;
+
+        private final Class<?> holder;
+
+        private final Object member;
+
+        private final Object declaration;
+
+        int at;
+
+        Signature(String text, Class<?>[] types, Class<?> holder, Object member, Object declaration) {
+            this.text = text;
+            this.types = types;
+            this.holder = holder;
+            this.member = member;
+            this.declaration = declaration;
+        }
+
+        // the character read next, '|' past the end
+        char peek() {
+            return at < text.length() ? text.charAt(at) : '|';
+        }
+
+        int number() {
+            int value = 0;
+            while (peek() >= '0' && peek() <= '9') {
+                value = value * 10 + (text.charAt(at++) - '0');
+            }
+            return value;
+        }
+
+        Type type() {
+            char kind = peek();
+            if (kind >= '0' && kind <= '9') {
+                Type placed = types[number()];
+                at++;
+                return placed;
+            }
+            at++;
+            if (kind == 'L') {
+                Class<?> raw = types[number()];
+                Type owner = null;
+                if (peek() == '.') {
+                    at++;
+                    owner = type();
+                }
+                Object[] arguments = null;
+                if (peek() == '<') {
+                    at++;
+                    arguments = list('>');
+                }
+                at++;
+                return new Parameterized(raw, owner, types(arguments));
+            }
+            if (kind == 'T' || kind == 't') {
+                int index = number();
+                int end = text.indexOf(';', at);
+                String name = text.substring(at, end);
+                at = end + 1;
+                return kind == 'T' ? variable(declaration, name, index, holder, member)
+                        : variable(holder, name, index, holder, null);
+            }
+            if (kind == '[') {
+                return new GenericArray(type());
+            }
+            if (kind == '_') {
+                return null;
+            }
+            Type[] upper = { Object.class };
+            Type[] lower = new Type[0];
+            if (kind == '+') {
+                upper = new Type[] { type() };
+            }
+            else if (kind == '-') {
+                lower = new Type[] { type() };
+            }
+            return new Wildcard(upper, lower);
+        }
+
+        // the types up to a character, which is passed
+        Object[] list(char end) {
+            ArrayList<Object> read = new ArrayList<>();
+            while (peek() != end) {
+                read.add(type());
+            }
+            at++;
+            return read.toArray();
+        }
+    }
+
     // a class whose generic signatures the program does not keep: one of a library the
     // program uses, the library's own that is no public class of the JDK, or one of the
     // JDK no table of the program's describes

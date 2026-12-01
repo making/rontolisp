@@ -20271,6 +20271,16 @@ standalone:
               Method sort = java.util.Collections.class.getMethod("sort", List.class);
               System.out.println(typeKind(get.getGenericReturnType()) + " " + get.toGenericString() + " / " + sort.toGenericString() + " "
                       + typeKinds(sort.getTypeParameters()[0].getBounds()) + " / " + typeKind(Integer.class.getField("TYPE").getGenericType()));
+              // a member class's owner, an array of a type variable, a type variable thrown, a constructor's
+              Method entries = Map.class.getMethod("entrySet");
+              Method toArray = java.util.Collection.class.getMethod("toArray", Object[].class);
+              Method orElseThrow = java.util.Optional.class.getMethod("orElseThrow", java.util.function.Supplier.class);
+              Constructor<?> sorted = java.util.TreeMap.class.getConstructor(java.util.Comparator.class);
+              Type entryOfMap = ((ParameterizedType) entries.getGenericReturnType()).getActualTypeArguments()[0];
+              System.out.println(entries.toGenericString() + " " + typeKind(((ParameterizedType) entryOfMap).getOwnerType()) + " / "
+                      + typeKind(toArray.getGenericReturnType()) + " / " + orElseThrow.toGenericString() + " "
+                      + typeKinds(orElseThrow.getGenericExceptionTypes()) + " / " + sorted.toGenericString() + " "
+                      + typeKinds(sorted.getGenericParameterTypes()));
               for (RecordComponent component : Pair.class.getRecordComponents()) {
                   System.out.println(component + " | " + typeKind(component.getGenericType()) + " " + component.getGenericSignature() + " "
                           + component.getAccessor().toGenericString() + " " + component.getDeclaringRecord().getSimpleName());
@@ -21155,6 +21165,7 @@ standalone:
       [<V> Classes$Held(V,java.util.List<V>) [variable V, parameterized java.util.List<V>] of 3]
       true false true true true true class Classes$Box
       variable E public abstract E java.util.List.get(int) / public static <T extends java.lang.Comparable<? super T>> void java.util.Collections.sort(java.util.List<T>) [parameterized java.lang.Comparable<? super T>] / parameterized java.lang.Class<java.lang.Integer>
+      public abstract java.util.Set<java.util.Map$Entry<K, V>> java.util.Map.entrySet() class java.util.Map / array T[] / public <X extends java.lang.Throwable> T java.util.Optional.orElseThrow(java.util.function.Supplier<? extends X>) throws X [variable X] / public java.util.TreeMap(java.util.Comparator<? super K>) [parameterized java.util.Comparator<? super K>]
       java.lang.Object first | variable A TA; public A Classes$Pair.first() Pair
       java.util.List second | variable B TB; public B Classes$Pair.second() Pair
       int[] counts | class int[] null public int[] Classes$Pair.counts() Pair

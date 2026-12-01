@@ -10912,6 +10912,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.named = held(reached, false);
 		this.jdkTabled.clear();
 		this.jdkTypePlaces.clear();
+		this.jdkGenericLines.clear();
 		this.programMembers = programMembers();
 		int tables = memberKinds(reached);
 		if (tables != this.classes.memberKinds) {
@@ -10987,6 +10988,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		forms.addAll(generated);
 		jdkNamedTexts(inits, forms);
+		jdkGenericText(inits, forms);
 		if (!this.jdkTypePlaces.isEmpty()) {
 			// the class objects the texts of the JDK's members name, by their places:
 			// made after them
@@ -11962,8 +11964,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * names them, made of the class objects of the classes they name; {@code NIL} where
 	 * it names no generic type there, which reflection answers with the erased types. A
 	 * type variable of the method or the constructor asked is of the declaration the
-	 * function is told ({@code %d}). Any other class is refused where the program runs.
-	 * Only what the program can ask ({@link #generics}).
+	 * function is told ({@code %d}). A class of the JDK answers from its line of a text
+	 * read where the program runs ({@link #jdkGenericLine}), the last arm's. Any other
+	 * class is refused where the program runs. Only what the program can ask
+	 * ({@link #generics}).
 	 */
 	private LispVal classGenericFunction(Making making) {
 		Generics generics = generics(making.reached());
@@ -11972,6 +11976,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol asking = new LispSymbol("%d");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
+		this.jdkGenericLines.clear();
 		Set<JavaType> answered = new HashSet<>();
 		boolean more = true;
 		while (more) {
@@ -11986,12 +11991,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				JavaClass declaration = named.declaration();
 				JavaJdkMembers.Type row = reflected(declaration) ? null : jdkRow(declaration);
-				if (row == null && !reflected(declaration)) {
+				if (row != null) {
+					String line = jdkGenericLine(declaration, row, generics, making);
+					this.jdkGenericLines.put(jdkPlace(raw(declaration), making), line);
+					continue;
+				}
+				if (!reflected(declaration)) {
 					// any other class is the last arm's
 					continue;
 				}
-				LispVal answer = row != null ? jdkGenerics(declaration, row, member, what, asking, generics, making)
-						: declaredGenerics(declaration, member, what, asking, generics, making);
+				LispVal answer = declaredGenerics(declaration, member, what, asking, generics, making);
 				LispVal test = call("eq", RECEIVER, object.getValue());
 				if (answer == NIL) {
 					none.add(test);
@@ -12002,8 +12011,56 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		groupedArms(arms, none, NIL);
-		arms.add(list(T, library(TYPES, "unknown", List.of(RECEIVER, what))));
+		arms.add(list(T, this.jdkGenericLines.isEmpty() ? library(TYPES, "unknown", List.of(RECEIVER, what))
+				: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES))));
 		return list(cl("defun"), CLASS_GENERIC, list(RECEIVER, member, what, asking), list(arms));
+	}
+
+	/**
+	 * The lines of the text of the JDK's classes' generic signatures
+	 * ({@link #JDK_GENERICS}), by the place of each class's object among those the texts
+	 * name.
+	 */
+	private final Map<Integer, String> jdkGenericLines = new HashMap<>();
+
+	/**
+	 * The text the last arm of {@code %class-generic} reads a class of the JDK's generic
+	 * signatures from ({@code Types.jdk}): a line a class by the place of its class
+	 * object among those the texts name, empty for a class it does not describe
+	 * ({@link #jdkGenericLine}). Arms of forms, a class each, were 418 KB of wasm in
+	 * {@code examples/java/spring-di}.
+	 */
+	private static final LispSymbol JDK_GENERICS = new LispSymbol("%jdk-generics");
+
+	/**
+	 * The text of the JDK's generic signatures ({@link #JDK_GENERICS}): the count of
+	 * digits an offset is written with, then where each place's line ends among the
+	 * lines, in digits of a base of 64 from {@code 0}, then the lines one after another,
+	 * so that a line is found by its place alone: skipping lines by their ends took 400
+	 * microseconds a call on wasm.
+	 */
+	private void jdkGenericText(List<LispVal> inits, List<LispVal> forms) {
+		if (this.jdkGenericLines.isEmpty()) {
+			return;
+		}
+		StringBuilder lines = new StringBuilder();
+		List<Integer> ends = new ArrayList<>();
+		for (int place = 0; place < this.jdkTypePlaces.size(); place++) {
+			lines.append(this.jdkGenericLines.getOrDefault(place, ""));
+			ends.add(lines.length());
+		}
+		int width = 1;
+		while (lines.length() >= 1 << (6 * width)) {
+			width++;
+		}
+		StringBuilder text = new StringBuilder().append((char) ('0' + width));
+		for (int end : ends) {
+			for (int digit = width - 1; digit >= 0; digit--) {
+				text.append((char) ('0' + ((end >> (6 * digit)) & 63)));
+			}
+		}
+		forms.add(list(cl("defvar"), JDK_GENERICS, NIL));
+		inits.add(call("setq", JDK_GENERICS, string(text.append(lines).toString())));
 	}
 
 	/**
@@ -13206,145 +13263,222 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Where a type variable a signature of a class of the JDK names is declared: the type
-	 * parameters of the method or the constructor asked, then those of its class.
-	 *
-	 * @param classParameters the class's type parameters, none where it declares none
-	 * @param classObject the variable holding the class's object
-	 * @param methodParameters the method's or the constructor's, or none
-	 * @param place the method's or the constructor's place among its class's, or
-	 * {@code NIL}
+	 * A class of the JDK's line of the text {@code %class-generic} reads where the
+	 * program runs ({@link #JDK_GENERICS}, {@code Types.jdk}): what the program can ask
+	 * ({@link #generics}) of what the table of the JDK's members writes. The class's type
+	 * parameters, its superclass ({@code _} where it answers none) and its interfaces
+	 * where one names a generic type; then, where it answers its members ({@link #held}),
+	 * for each member answering any, {@code |}, its key -- a field's name, a method's
+	 * place among those {@code getDeclaredMethods()} lists, -1 less a constructor's -- a
+	 * space and its signature: its type parameters, its parameters' types where it
+	 * answers them (a constructor always, a method where one names a generic type), what
+	 * a method returns where it is generic ({@code _} else), and the types it throws
+	 * between parentheses where it answers them. Each as JVMS 4.7.9.1 writes a signature,
+	 * a type as {@link #jdkWritten} writes it. The answers are the ones the forms of an
+	 * arm a class gave.
 	 */
-	private record JdkScope(List<JavaJdkMembers.ParameterSig> classParameters, LispVal classObject,
-			List<JavaJdkMembers.ParameterSig> methodParameters, LispVal place) {
-	}
-
-	/**
-	 * What a class of the JDK answers of its generic signatures
-	 * ({@link #classGenericFunction}) from the table of the JDK's members: its own where
-	 * the table writes one, its members' where it answers its members ({@link #held});
-	 * {@code NIL} where none names a generic type.
-	 */
-	private LispVal jdkGenerics(JavaClass declaration, JavaJdkMembers.Type row, LispSymbol member, LispSymbol what,
-			LispSymbol asking, Generics generics, Making making) {
-		LispVal object = classObject(raw(declaration), making);
-		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
+	private String jdkGenericLine(JavaClass declaration, JavaJdkMembers.Type row, Generics generics, Making making) {
+		StringBuilder line = new StringBuilder();
 		List<JavaJdkMembers.ParameterSig> classParameters = List.of();
+		JavaJdkMembers.Sig superclass = null;
+		List<JavaJdkMembers.Sig> interfaces = new ArrayList<>();
 		if (row.signature != null) {
 			JavaJdkMembers.Signature signature = JavaJdkMembers.Signature.ofClass(row.signature);
 			classParameters = signature.parameters();
-			JdkScope scope = new JdkScope(classParameters, object, List.of(), NIL);
-			List<LispVal> own = new ArrayList<>();
-			jdkTypeParameterAnswers(classParameters, object, scope, asking, generics.ofClass(), own, making);
-			JavaJdkMembers.Sig superclass = signature.types().get(0);
-			if (generics.ofClass().test(1) && superclass != null && jdkGeneric(superclass)) {
-				own.add(list(integer(1), jdkGenericType(superclass, scope, asking, making)));
-			}
-			List<JavaJdkMembers.Sig> interfaces = new ArrayList<>();
+			superclass = signature.types().get(0);
 			for (JavaJdkMembers.Sig each : signature.types().subList(1, signature.types().size())) {
 				interfaces.add(Objects.requireNonNull(each));
 			}
-			if (generics.ofClass().test(2) && interfaces.stream().anyMatch(JavaLowering::jdkGeneric)) {
-				own.add(list(integer(2), jdkGenericTypes(interfaces, scope, asking, making)));
-			}
-			if (!own.isEmpty()) {
-				byMember.add(list(call("null", member), caseOf(what, own)));
+		}
+		JdkScope scope = new JdkScope(classParameters, List.of());
+		jdkWrittenParameters(line, classParameters, generics.ofClass(), scope, making);
+		if (generics.ofClass().test(1) && superclass != null && jdkGeneric(superclass)) {
+			jdkWritten(line, superclass, scope, making);
+		}
+		else {
+			line.append('_');
+		}
+		if (generics.ofClass().test(2) && interfaces.stream().anyMatch(JavaLowering::jdkGeneric)) {
+			for (JavaJdkMembers.Sig each : interfaces) {
+				jdkWritten(line, each, scope, making);
 			}
 		}
-		if (this.held.contains(declaration)) {
-			List<LispVal> fields = new ArrayList<>(List.of(cl("cond")));
-			for (JavaJdkMembers.Member field : generics.ofFields() ? row.fields : List.<JavaJdkMembers.Member>of()) {
-				String text = row.signatures.get(field);
-				if (text != null) {
-					JdkScope scope = new JdkScope(classParameters, object, List.of(), NIL);
-					fields
-						.add(list(call("equal", member, string(field.name())), call("if", call("eql", what, integer(1)),
-								jdkGenericType(
-										Objects.requireNonNull(JavaJdkMembers.Signature.ofField(text).types().get(0)),
-										scope, asking, making),
-								NIL)));
-				}
-			}
-			if (fields.size() > 1) {
-				byMember.add(list(call("stringp", member), list(fields)));
-			}
-			List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
-			for (JavaJdkMembers.Member constructor : row.constructors) {
-				String text = row.signatures.get(constructor);
-				if (text != null && (generics.constructorsOfParameters() || constructor.parameters().isEmpty())) {
-					List<LispVal> answers = jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), true,
-							classParameters, object, -1 - constructor.index(), asking, generics.ofConstructor(),
-							making);
-					if (!answers.isEmpty()) {
-						places.add(list(integer(-1 - constructor.index()), caseOf(what, answers)));
-					}
-				}
-			}
-			for (JavaJdkMembers.Member method : row.methods) {
-				String text = row.signatures.get(method);
-				if (text != null && (generics.methodsOfParameters() || method.parameters().isEmpty())) {
-					List<LispVal> answers = jdkExecutableAnswers(JavaJdkMembers.Signature.ofMethod(text), false,
-							classParameters, object, method.index(), asking, generics.ofMethod(), making);
-					if (!answers.isEmpty()) {
-						places.add(list(integer(method.index()), caseOf(what, answers)));
-					}
-				}
-			}
-			if (places.size() > 2) {
-				byMember.add(list(call("integerp", member), list(places)));
+		if (!this.held.contains(declaration)) {
+			return line.toString();
+		}
+		for (JavaJdkMembers.Member field : generics.ofFields() ? row.fields : List.<JavaJdkMembers.Member>of()) {
+			String text = row.signatures.get(field);
+			if (text != null) {
+				line.append('|').append(field.name()).append(' ');
+				jdkWritten(line, Objects.requireNonNull(JavaJdkMembers.Signature.ofField(text).types().get(0)), scope,
+						making);
 			}
 		}
-		return byMember.size() == 1 ? NIL : list(byMember);
+		for (JavaJdkMembers.Member constructor : row.constructors) {
+			String text = row.signatures.get(constructor);
+			if (text != null && (generics.constructorsOfParameters() || constructor.parameters().isEmpty())) {
+				jdkWrittenExecutable(line, -1 - constructor.index(), JavaJdkMembers.Signature.ofMethod(text), true,
+						classParameters, generics.ofConstructor(), making);
+			}
+		}
+		for (JavaJdkMembers.Member method : row.methods) {
+			String text = row.signatures.get(method);
+			if (text != null && (generics.methodsOfParameters() || method.parameters().isEmpty())) {
+				jdkWrittenExecutable(line, method.index(), JavaJdkMembers.Signature.ofMethod(text), false,
+						classParameters, generics.ofMethod(), making);
+			}
+		}
+		return line.toString();
 	}
 
 	/**
-	 * What a method or a constructor of the JDK answers of its generic signature: its
-	 * type parameters and their bounds, a method's generic return type, parameters' types
-	 * and types thrown where they name a generic type, a constructor's parameters' types
-	 * and types thrown as the signature names them.
+	 * A method's or a constructor's entry of its class's line ({@link #jdkGenericLine}),
+	 * where it answers any of what the program can ask.
 	 */
-	private List<LispVal> jdkExecutableAnswers(JavaJdkMembers.Signature signature, boolean constructor,
-			List<JavaJdkMembers.ParameterSig> classParameters, LispVal object, int place, LispSymbol asking,
-			IntPredicate asked, Making making) {
-		JdkScope scope = new JdkScope(classParameters, object, signature.parameters(), integer(place));
-		List<LispVal> answers = new ArrayList<>();
-		jdkTypeParameterAnswers(signature.parameters(), asking, scope, asking, asked, answers, making);
+	private void jdkWrittenExecutable(StringBuilder line, int place, JavaJdkMembers.Signature signature,
+			boolean constructor, List<JavaJdkMembers.ParameterSig> classParameters, IntPredicate asked, Making making) {
 		List<JavaJdkMembers.Sig> parameters = new ArrayList<>();
 		for (JavaJdkMembers.Sig each : signature.types()) {
 			parameters.add(Objects.requireNonNull(each));
 		}
 		JavaJdkMembers.Sig returned = Objects.requireNonNull(signature.returned());
-		if (asked.test(1) && !constructor && jdkGeneric(returned)) {
-			answers.add(list(integer(1), jdkGenericType(returned, scope, asking, making)));
-		}
-		if (asked.test(2) && (constructor || parameters.stream().anyMatch(JavaLowering::jdkGeneric))) {
-			answers.add(list(integer(2), jdkGenericTypes(parameters, scope, asking, making)));
-		}
-		if (asked.test(3) && ((constructor && !signature.thrown().isEmpty())
-				|| signature.thrown().stream().anyMatch(JavaLowering::jdkGeneric))) {
-			answers.add(list(integer(3), jdkGenericTypes(signature.thrown(), scope, asking, making)));
-		}
-		return answers;
-	}
-
-	/** The answers of the type parameters a JDK's signature declares (0, 10 and on). */
-	private void jdkTypeParameterAnswers(List<JavaJdkMembers.ParameterSig> parameters, LispVal declaring,
-			JdkScope scope, LispSymbol asking, IntPredicate asked, List<LispVal> answers, Making making) {
-		if (parameters.isEmpty()) {
+		boolean variables = (asked.test(0) || asked.test(10)) && !signature.parameters().isEmpty();
+		boolean returns = asked.test(1) && !constructor && jdkGeneric(returned);
+		boolean takes = asked.test(2) && (constructor || parameters.stream().anyMatch(JavaLowering::jdkGeneric));
+		boolean throwing = asked.test(3) && ((constructor && !signature.thrown().isEmpty())
+				|| signature.thrown().stream().anyMatch(JavaLowering::jdkGeneric));
+		if (!variables && !returns && !takes && !throwing) {
 			return;
 		}
-		if (asked.test(0)) {
-			List<LispVal> variables = new ArrayList<>(List.of(cl("vector")));
-			for (int index = 0; index < parameters.size(); index++) {
-				variables.add(library(TYPES, "variable", List.of(declaring, string(parameters.get(index).name()),
-						integer(index), scope.classObject(), scope.place())));
+		JdkScope scope = new JdkScope(classParameters, signature.parameters());
+		line.append('|').append(place).append(' ');
+		jdkWrittenParameters(line, signature.parameters(), asked, scope, making);
+		line.append('(');
+		for (JavaJdkMembers.Sig each : takes ? parameters : List.<JavaJdkMembers.Sig>of()) {
+			jdkWritten(line, each, scope, making);
+		}
+		line.append(')');
+		if (returns) {
+			jdkWritten(line, returned, scope, making);
+		}
+		else {
+			line.append('_');
+		}
+		if (throwing) {
+			line.append('(');
+			for (JavaJdkMembers.Sig each : signature.thrown()) {
+				jdkWritten(line, each, scope, making);
 			}
-			answers.add(list(integer(0), list(variables)));
+			line.append(')');
 		}
-		for (int index = 0; asked.test(10) && index < parameters.size(); index++) {
-			answers
-				.add(list(integer(10 + index), jdkGenericTypes(parameters.get(index).bounds(), scope, asking, making)));
+	}
+
+	/**
+	 * The type parameters a signature declares as JVMS 4.7.9.1 writes them, where the
+	 * program can ask them or their bounds: each bound after {@code :}, one {@code _}
+	 * where it cannot ask bounds.
+	 */
+	private void jdkWrittenParameters(StringBuilder line, List<JavaJdkMembers.ParameterSig> parameters,
+			IntPredicate asked, JdkScope scope, Making making) {
+		if (parameters.isEmpty() || !(asked.test(0) || asked.test(10))) {
+			return;
 		}
+		line.append('<');
+		for (JavaJdkMembers.ParameterSig parameter : parameters) {
+			line.append(parameter.name());
+			if (!asked.test(10)) {
+				line.append(":_");
+				continue;
+			}
+			for (JavaJdkMembers.Sig bound : parameter.bounds()) {
+				line.append(':');
+				jdkWritten(line, bound, scope, making);
+			}
+		}
+		line.append('>');
+	}
+
+	/**
+	 * Where a type variable a signature of a class of the JDK names is declared: the type
+	 * parameters of the method or the constructor asked, then those of its class.
+	 */
+	private record JdkScope(List<JavaJdkMembers.ParameterSig> classParameters,
+			List<JavaJdkMembers.ParameterSig> methodParameters) {
+	}
+
+	/**
+	 * A type a JDK's signature names, as its class's line writes it
+	 * ({@link #jdkGenericLine}): as JVMS 4.7.9.1 writes it, but a type naming no generic
+	 * one is the place of its class object among those the texts name
+	 * ({@link #JDK_TYPES}) and {@code ;}; a type variable is {@code T} of the method or
+	 * the constructor asked, {@code t} of its class, then its place among their type
+	 * parameters and its name ({@code Object}'s place where neither declares it); a class
+	 * type is {@code L}, the place of its class, {@code .} and the type around it where
+	 * there is one -- a member class's class, a parameterized type where an inner class's
+	 * instance is of one --, and its type arguments.
+	 */
+	private void jdkWritten(StringBuilder line, JavaJdkMembers.Sig type, JdkScope scope, Making making) {
+		if (!jdkGeneric(type)) {
+			line.append(jdkPlace(jdkErased(type), making)).append(';');
+			return;
+		}
+		switch (type) {
+			case JavaJdkMembers.ArraySig array -> {
+				line.append('[');
+				jdkWritten(line, array.component(), scope, making);
+			}
+			case JavaJdkMembers.VariableSig variable -> {
+				char kind = 'T';
+				int index = jdkParameterIndex(scope.methodParameters(), variable.name());
+				if (index < 0) {
+					kind = 't';
+					index = jdkParameterIndex(scope.classParameters(), variable.name());
+				}
+				if (index < 0) {
+					line.append(jdkPlace(this.objectType, making)).append(';');
+				}
+				else {
+					line.append(kind).append(index).append(variable.name()).append(';');
+				}
+			}
+			case JavaJdkMembers.WildcardSig wildcard -> {
+				line.append(wildcard.kind());
+				if (wildcard.bound() != null) {
+					jdkWritten(line, Objects.requireNonNull(wildcard.bound()), scope, making);
+				}
+			}
+			default -> {
+				JavaJdkMembers.Named named = (JavaJdkMembers.Named) type;
+				line.append('L').append(jdkPlace(jdkType(named.name()), making));
+				if (named.owner() != null) {
+					line.append('.');
+					jdkWritten(line, Objects.requireNonNull(named.owner()), scope, making);
+				}
+				else if (named.name().indexOf('$') > 0) {
+					line.append('.')
+						.append(jdkPlace(jdkType(named.name().substring(0, named.name().lastIndexOf('$'))), making))
+						.append(';');
+				}
+				if (!named.arguments().isEmpty()) {
+					line.append('<');
+					for (JavaJdkMembers.Sig argument : named.arguments()) {
+						jdkWritten(line, argument, scope, making);
+					}
+					line.append('>');
+				}
+				line.append(';');
+			}
+		}
+	}
+
+	/** A type parameter's place among a signature's, by its name, or -1. */
+	private static int jdkParameterIndex(List<JavaJdkMembers.ParameterSig> parameters, String name) {
+		for (int index = 0; index < parameters.size(); index++) {
+			if (parameters.get(index).name().equals(name)) {
+				return index;
+			}
+		}
+		return -1;
 	}
 
 	/**
@@ -13359,66 +13493,6 @@ final class JavaLowering implements JavaEmitter.Context {
 			case JavaJdkMembers.ArraySig array -> jdkGeneric(array.component());
 			default -> false;
 		};
-	}
-
-	private LispVal jdkGenericTypes(List<JavaJdkMembers.Sig> types, JdkScope scope, LispSymbol asking, Making making) {
-		List<LispVal> made = new ArrayList<>(List.of(cl("vector")));
-		for (JavaJdkMembers.Sig type : types) {
-			made.add(jdkGenericType(type, scope, asking, making));
-		}
-		return list(made);
-	}
-
-	/**
-	 * The form making a type a JDK's signature names, as {@link #genericType} makes one a
-	 * declaration of the program names: a type variable of the method or the constructor
-	 * asked, else of its class (else {@code Object}).
-	 */
-	private LispVal jdkGenericType(JavaJdkMembers.Sig type, JdkScope scope, LispSymbol asking, Making making) {
-		if (!jdkGeneric(type)) {
-			return classObject(jdkErased(type), making);
-		}
-		switch (type) {
-			case JavaJdkMembers.ArraySig array:
-				return library(TYPES, "array", List.of(jdkGenericType(array.component(), scope, asking, making)));
-			case JavaJdkMembers.VariableSig variable: {
-				for (int index = 0; index < scope.methodParameters().size(); index++) {
-					if (scope.methodParameters().get(index).name().equals(variable.name())) {
-						return library(TYPES, "variable", List.of(asking, string(variable.name()), integer(index),
-								scope.classObject(), scope.place()));
-					}
-				}
-				for (int index = 0; index < scope.classParameters().size(); index++) {
-					if (scope.classParameters().get(index).name().equals(variable.name())) {
-						return library(TYPES, "variable", List.of(scope.classObject(), string(variable.name()),
-								integer(index), scope.classObject(), NIL));
-					}
-				}
-				return classObject(this.objectType, making);
-			}
-			case JavaJdkMembers.WildcardSig wildcard: {
-				LispVal object = list(cl("vector"), classObject(this.objectType, making));
-				JavaJdkMembers.Sig written = wildcard.bound();
-				if (written == null) {
-					return library(TYPES, "wildcard", List.of(object, NIL));
-				}
-				LispVal bound = list(cl("vector"), jdkGenericType(written, scope, asking, making));
-				return library(TYPES, "wildcard",
-						wildcard.kind() == '+' ? List.of(bound, NIL) : List.of(object, bound));
-			}
-			default: {
-				JavaJdkMembers.Named named = (JavaJdkMembers.Named) type;
-				LispVal owner = NIL;
-				if (named.owner() != null) {
-					owner = jdkGenericType(Objects.requireNonNull(named.owner()), scope, asking, making);
-				}
-				else if (named.name().indexOf('$') > 0) {
-					owner = classObject(jdkType(named.name().substring(0, named.name().lastIndexOf('$'))), making);
-				}
-				return library(TYPES, "parameterized", List.of(classObject(jdkType(named.name()), making), owner,
-						named.arguments().isEmpty() ? NIL : jdkGenericTypes(named.arguments(), scope, asking, making)));
-			}
-		}
 	}
 
 	/** The type a JDK's signature's type naming no generic one is. */
@@ -14773,6 +14847,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * The place of a type's class object among those the texts of the JDK's members name
 	 * ({@link #JDK_TYPES}), made where it is first named.
 	 */
+	private int jdkPlace(JavaType type, Making making) {
+		return jdkPlace(type, making.reached(), making.made(), making.inits(), making.forms());
+	}
+
 	private int jdkPlace(JavaType type, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
 			List<LispVal> forms) {
 		JavaType erased = type instanceof Primitive ? type : this.types.erased(type);
