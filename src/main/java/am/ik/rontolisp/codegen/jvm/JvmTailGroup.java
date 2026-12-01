@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -703,6 +704,14 @@ final class JvmTailGroup {
 	 * would put the whole group into every method a dispatcher names.)
 	 *
 	 * <p>
+	 * Each rooted method is a copy of the members it reaches, so where the copies of
+	 * every member a call names would together cross {@code limit} bytecodes, the group
+	 * is rooted only where each cycle needs a root, and a member a call names keeps its
+	 * code and calls into one: one frame on the way in. A Java program's dispatcher over
+	 * hundreds of classes and the methods it calls, which call it back, are such a group:
+	 * {@code examples/java/spring-di}'s {@code equals} group was 99 copies of 6 KB.
+	 *
+	 * <p>
 	 * When a rooted method would cross {@code limit} bytecodes -- or a member was never
 	 * compiled -- every member keeps its own code that way.
 	 * @param className the class being generated
@@ -710,16 +719,13 @@ final class JvmTailGroup {
 	 * @param called whether a member's method is called directly
 	 */
 	void finish(String className, int limit, java.util.function.Predicate<Member> called) {
-		Map<Member, LaidOut> rooted = new IdentityHashMap<>();
-		if (this.complete()) {
-			for (Member root : this.roots(called)) {
-				LaidOut laidOut = this.rootAt(root);
-				if (laidOut == null || laidOut.body().size() > limit) {
-					rooted.clear();
-					break;
-				}
-				rooted.put(root, laidOut);
-			}
+		Map<Member, LaidOut> rooted = this.rooted(this.roots(called, false), limit);
+		int copied = 0;
+		for (LaidOut laidOut : rooted.values()) {
+			copied += laidOut.body().size();
+		}
+		if (copied > limit) {
+			rooted = this.rooted(this.roots(member -> false, true), limit);
 		}
 		// The rooted layouts copy the members' bodies as compiled; only then may the
 		// others gain their epilogues.
@@ -749,11 +755,31 @@ final class JvmTailGroup {
 	}
 
 	/**
-	 * The members whose methods are the group rooted at them, in member order: those a
-	 * call names, then, while the jumps among the rest still form a cycle, the first
-	 * member of each.
+	 * The methods of the group rooted at each of {@code roots}; none where a member was
+	 * never compiled or a rooted method would cross {@code limit} bytecodes.
 	 */
-	private List<Member> roots(java.util.function.Predicate<Member> called) {
+	private Map<Member, LaidOut> rooted(List<Member> roots, int limit) {
+		Map<Member, LaidOut> rooted = new IdentityHashMap<>();
+		if (this.complete()) {
+			for (Member root : roots) {
+				LaidOut laidOut = this.rootAt(root);
+				if (laidOut == null || laidOut.body().size() > limit) {
+					rooted.clear();
+					break;
+				}
+				rooted.put(root, laidOut);
+			}
+		}
+		return rooted;
+	}
+
+	/**
+	 * The members whose methods are the group rooted at them, in member order: those
+	 * {@code called}, then, while the jumps among the rest still form a cycle, a member
+	 * of each -- its first, or where {@code fewest}, the one jumped to and from most,
+	 * which a cycle through a dispatcher and the methods it calls back ends at alone.
+	 */
+	private List<Member> roots(java.util.function.Predicate<Member> called, boolean fewest) {
 		Set<Member> roots = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		for (Member member : this.members) {
 			if (called.test(member)) {
@@ -791,7 +817,24 @@ final class JvmTailGroup {
 				return ordered;
 			}
 			for (List<Integer> cycle : cycles) {
-				roots.add(rest.get(cycle.get(0)));
+				int chosen = cycle.get(0);
+				if (fewest) {
+					Map<Integer, Integer> degree = new HashMap<>();
+					for (int from : cycle) {
+						for (int to : edges.get(from)) {
+							if (cycle.contains(to)) {
+								degree.merge(from, 1, Integer::sum);
+								degree.merge(to, 1, Integer::sum);
+							}
+						}
+					}
+					for (int at : cycle) {
+						if (degree.getOrDefault(at, 0) > degree.getOrDefault(chosen, 0)) {
+							chosen = at;
+						}
+					}
+				}
+				roots.add(rest.get(chosen));
 			}
 		}
 	}

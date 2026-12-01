@@ -19355,7 +19355,37 @@ class JvmLispCompilerTest {
 	void aGroupPastTheMethodSizeLimitKeepsAMethodPerMember() throws Exception {
 		// Rooted, the pair would cross HotSpot's 8000-bytecode HugeMethodLimit, so each
 		// defun keeps its own code and its tail call to the other is a direct call --
-		// one frame a round, as before the groups.
+		// one frame a round, as before the groups. A hub every member of a group calls
+		// back, each member called by name: a copy of the group rooted at each would
+		// together cross the limit, so the group is rooted at the hub alone, which ends
+		// every cycle, and each member keeps its code and calls into the hub's method --
+		// one frame on the way in, the rounds in constant stack.
+		StringBuilder hub = new StringBuilder("(defun hub (n) (case (mod n 24)");
+		for (int k = 0; k < 24; k++) {
+			hub.append(" (").append(k).append(" (m").append(k).append(" n))");
+		}
+		hub.append("))\n");
+		for (int k = 0; k < 24; k++) {
+			hub.append("(defun m")
+				.append(k)
+				.append(" (n) (if (<= n 0) (list :m")
+				.append(k)
+				.append(" n) (hub (- n (car (list 1 ")
+				.append(k)
+				.append("))))))\n");
+		}
+		hub.append("(print (list (m0 1000000)");
+		for (int k = 1; k < 24; k++) {
+			hub.append(" (m").append(k).append(" 30)");
+		}
+		hub.append("))\n");
+		List<LispVal> hubForms = am.ik.rontolisp.eval.LispPreludeLibrary
+			.process(LispReader.readAllFromString(hub.toString()));
+		byte[] hubBytes = new JvmLispCompiler("Test").compile(hubForms);
+		assertThat(ownCallsIn(hubBytes, "HUB", "M5")).isZero();
+		assertThat(ownCallsIn(hubBytes, "M5", "HUB")).isEqualTo(1);
+		assertThat(compileAndRun(hubForms))
+			.isEqualTo("(" + String.join(" ", java.util.Collections.nCopies(24, "(:M0 0)")) + ")");
 		StringBuilder sb = new StringBuilder();
 		for (String[] pair : new String[][] { { "big-a", "big-b" }, { "big-b", "big-a" } }) {
 			sb.append("(defun ").append(pair[0]).append(" (n acc)\n  (let ((a 0))\n");

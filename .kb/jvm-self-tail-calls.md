@@ -101,6 +101,19 @@ as a self tail call does. Landed 2026-10-03 (`.todo/c02`).
   the dispatcher, so its group roots its first function. A rooted method past
   `HugeMethodLimit` (8000) lays the whole group out apart: every jump an epilogue, a frame a
   round as before. The shake drops a rooted method nothing calls.
+- **The copies are bounded** (2026-12-01, n50): a rooted method is a copy of the members it
+  reaches, so where the copies at every member a call names would together cross the limit,
+  the group is rooted only where each cycle needs a root -- of each cycle, the member jumped
+  to and from most (`roots(.., fewest)`), which a dispatcher every member calls back is
+  alone -- and a member a call names keeps its own code, its jumps calling into a rooted
+  method: one frame on the way in, the rounds in constant stack as before. Found where the
+  Java front end's dispatch over hundreds of classes, made smaller (`.kb/java-frontend.md`,
+  "A class's test and a dispatch over many classes are one search"), fell under the limit:
+  `examples/java/spring-di`'s `equals` group became 99 copies of 6 KB (its rooted methods
+  839,980 B in 321 roots). Bounded: 72,346 B in 172 roots, against 192,155 in 218 before the
+  search; the JVM legs of the Java examples the search leaves alone -211 to +518 B. Pinned by
+  `JvmLispCompilerTest#aGroupPastTheMethodSizeLimitKeepsAMethodPerMember` (a hub of 24
+  members, rooted at the hub alone, run 1,000,000 rounds).
 - **Why rooted methods** (2026-10-03, a generic function whose method tail-calls the generic):
   ONE shared method with a switch
   at its entry and direct jumps is no faster than plain calls, and a cycle with two entry heads
