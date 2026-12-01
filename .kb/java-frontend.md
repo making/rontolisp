@@ -3499,7 +3499,12 @@ measured programs.
   `false` on wasm alone, and `isUpperCase` meant "has a mapping" (`ª`, `ǅ`). The tests read
   the regex engine's table (`%regex-uni-combo`, a running JDK's answers:
   [regex-engine.md](regex-engine.md), "Tables") through `%java-char-combo`, the first 256 code
-  points kept in a vector. Measured: a program counting letters 12,538 -> 42,124 B of wasm;
+  points kept in a vector, each filled where first asked from their own runs
+  (`%regex-uni-low`, 67 runs): decoding every run (4,709) made a program's first
+  `isUpperCase` 36 ms on the JVM, 1.3 ms on wasm and 0.63 s on the interpreter, now 1.7 ms,
+  0.03 ms and 0.46 s (2026-12-01; spring-di's JVM start-up 0.787 -> 0.733 s, Spring's
+  `ClassUtils.forName` asking `isUpperCase` after a class it misses); +292 to +488 B of wasm
+  for a program asking one. Measured: a program counting letters 12,538 -> 42,124 B of wasm;
   10,500,000 `isLetter` calls 0.68 -> 0.99 s on wasm (4.37 s without the
   vector), 18.6 -> 34.8 s on the interpreter; a program calling none holds none. Not on the
   table: `isWhitespace`, `toUpperCase` / `toLowerCase` (the host's fold is uniform); `digit`:

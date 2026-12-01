@@ -17,6 +17,18 @@
                                           (rontolisp::%regex-uni-numbers "TkXP?VPXP?SPXP<XPHTXPXPHSXPJiPEiPFXPIXPDTXZ^P9iPI`_U1XPK[XPG`_S2QPXP<XPLXXPXPL`_S5iPMkXP@XP;XXPHiPN`_Q5`_Y3`_S4`_Q4ZXP6ZXS6ZXQ60XP7Z^P9ZXQ8ZXP8XXP;`XQ:_XQ6TPkXP@XPMXPNXPESPXP=SPXP>XXPXPHTPPXP7]XPI]XPLXX`_S2`XU:`XS:XXPXPIXiPXPLXPPXPLXULXXPXULXSLXiPXPIZXPXPLXPPXPIZiPXPLiPL`_b5`Xb:XPFXXPXPD]XPKXPCXPBTPZXP6ZXa6XPPPP0TiPXPLUiPXPK]iPXPL"
                                                                          77)))))
 
+(defvar rontolisp::%regex-uni-low-cache nil)
+
+(defun rontolisp::%regex-uni-low ()
+  "The general category and the Character predicates of the code points below 256,
+   as runs of combos."
+  (or rontolisp::%regex-uni-low-cache
+      (setq rontolisp::%regex-uni-low-cache
+            (rontolisp::%regex-uni-decode "009150>14213241513361714181319132::32;181;132<J613171=1>1=1?J618171810Q1@13154A131=1B1C1D181E1B1=1A181F2=1?131G1=1F1C1H1F331<G81<7?H81?"
+                                          67
+                                          (rontolisp::%regex-uni-numbers "TkXP?VPXP?SPXP<XPHTXPXPHSXPJiPEiPFXPIXPDTXZ^P9iPI`_U1XPK[XPG`_S2QPXP<XPLXXPXPL`_S5iPMkXP@XP;XXPHiPN"
+                                                                         25)))))
+
 (defvar rontolisp::%regex-uni-scripts-cache nil)
 
 (defun rontolisp::%regex-uni-scripts ()

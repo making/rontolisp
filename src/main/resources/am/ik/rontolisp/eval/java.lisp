@@ -1553,21 +1553,25 @@ Caused by: " text))))
 ;; bits, the predicates of Character above them (regex.lisp, %regex-uni-combo). The
 ;; tables are the regular-expression engine's (regex-unicode.lisp, a running JDK's
 ;; answers), so the four backends answer alike where the host's own predicates do
-;; not, and only a program calling one of these carries them. The first 256 code
-;; points are read once into a vector: a search of the runs is some six times the
-;; host's test (.kb/java-frontend.md, "The library").
+;; not, and only a program calling one of these carries them. One of the first 256
+;; code points is read once into a vector, from their own runs: decoding every run
+;; cost a program's first call some 36 ms on the JVM, and a search of the runs is
+;; some six times the host's test (.kb/java-frontend.md, "The library").
 (defvar rontolisp::%java-char-low nil)
 
 (defun rontolisp::%java-char-combo (code)
   (cond ((or (< code 0) (> code 1114111)) 0)
         ((< code 256)
-         (if (null rontolisp::%java-char-low)
-             (let ((low (make-array 256 :initial-element 0)) (i 0))
-               (while (< i 256)
-                 (%aset low i (rontolisp::%regex-uni-combo i))
-                 (setq i (+ i 1)))
-               (setq rontolisp::%java-char-low low)))
-         (svref rontolisp::%java-char-low code))
+         (let ((low
+                (or rontolisp::%java-char-low
+                    (setq rontolisp::%java-char-low
+                          (make-array 256 :initial-element nil)))))
+           (or (svref low code)
+               (let ((combo
+                      (rontolisp::%regex-uni-run-value
+                       (rontolisp::%regex-uni-low) code)))
+                 (%aset low code combo)
+                 combo))))
         (t (rontolisp::%regex-uni-combo code))))
 
 ;; Character.getType: the general category as the number the API names it by.

@@ -217,6 +217,18 @@ class RegexUnicodeTablesTest {
 				"(rontolisp::%regex-uni-decode \"" + props.text + "\" " + props.count
 						+ "\n                  (rontolisp::%regex-uni-numbers \"" + comboText + "\" " + combos.size()
 						+ "))");
+		// the same of the code points below 256 alone, which a program asking only them
+		// reads without decoding every run
+		Map<Integer, Integer> lowCombos = new LinkedHashMap<>();
+		Runs low = runs(256, codePoint -> lowCombos.computeIfAbsent(combo(codePoint), ignored -> lowCombos.size()));
+		StringBuilder lowText = new StringBuilder();
+		lowCombos.keySet().forEach(combo -> encode(lowText, combo));
+		cache(out, "low",
+				"The general category and the Character predicates of the code points below 256,\n"
+						+ "   as runs of combos.",
+				"(rontolisp::%regex-uni-decode \"" + low.text + "\" " + low.count
+						+ "\n                  (rontolisp::%regex-uni-numbers \"" + lowText + "\" " + lowCombos.size()
+						+ "))");
 		Runs scripts = runs(codePoint -> Character.UnicodeScript.of(codePoint).ordinal());
 		cache(out, "scripts", "The Character.UnicodeScript ordinal of every code point, as runs.",
 				"(rontolisp::%regex-uni-decode \"" + scripts.text + "\" " + scripts.count + " nil)");
@@ -377,11 +389,16 @@ class RegexUnicodeTablesTest {
 	}
 
 	private static Runs runs(IntUnaryOperator value) {
+		return runs(Character.MAX_CODE_POINT + 1, value);
+	}
+
+	/** The runs of the code points below an end. */
+	private static Runs runs(int end, IntUnaryOperator value) {
 		StringBuilder text = new StringBuilder();
 		int count = 0;
 		int start = 0;
 		int previous = -1;
-		for (int codePoint = 0; codePoint <= Character.MAX_CODE_POINT; codePoint++) {
+		for (int codePoint = 0; codePoint < end; codePoint++) {
 			int v = value.applyAsInt(codePoint);
 			if (v != previous) {
 				encode(text, codePoint - start);
@@ -436,7 +453,8 @@ class RegexUnicodeTablesTest {
 	@Test
 	void theRuntimeReadsEveryRunAsTheJdkAnswers() {
 		// the decoded tables at both sides of every run boundary: the general category
-		// and predicates, the script, the block and the grapheme class of each
+		// and predicates (below 256 the low table's too), the script, the block and the
+		// grapheme class of each
 		LispEvaluator evaluator = new LispEvaluator(
 				new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
 		List<Character.UnicodeBlock> blocks = blocks();
@@ -457,8 +475,9 @@ class RegexUnicodeTablesTest {
 			List<Integer> chunk = list.subList(from, Math.min(from + 2000, list.size()));
 			String program = "(let ((out nil)) (dolist (c '("
 					+ chunk.stream().map(String::valueOf).collect(Collectors.joining(" "))
-					+ ") (reverse out)) (setq out (cons (list (rontolisp::%regex-uni-combo c)"
-					+ " (rontolisp::%regex-uni-run-value (rontolisp::%regex-uni-scripts) c)"
+					+ ") (reverse out)) (setq out (cons (list (let ((full (rontolisp::%regex-uni-combo c)))"
+					+ " (if (or (>= c 256) (= full (rontolisp::%regex-uni-run-value (rontolisp::%regex-uni-low) c)))"
+					+ " full -1))" + " (rontolisp::%regex-uni-run-value (rontolisp::%regex-uni-scripts) c)"
 					+ " (rontolisp::%regex-uni-run-value (rontolisp::%regex-uni-blocks) c)"
 					+ " (rontolisp::%regex-gr-class c)) out))))";
 			LispVal answers = evaluator.eval(LispReader.readAllFromString(program, Features.INTERPRETER).get(0));
