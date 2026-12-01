@@ -5,12 +5,13 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
+import am.ik.rontolisp.testsupport.HostWasmtime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class AnsiChapterRunnerTest {
 
@@ -22,16 +23,14 @@ class AnsiChapterRunnerTest {
 	 * this form escapes {@code AnsiChapterRunner}'s outer catch as {@code %%%EVAL}, which
 	 * {@code ChapterResult.parse} counts into neither {@code pass}, {@code fail} nor
 	 * {@code error} -- the passing test right after it is the control that shows the loss
-	 * costs exactly one test, not the rest of the chapter.
+	 * costs exactly one test, not the rest of the chapter. It sits behind a nested
+	 * {@code load.lsp} (the suite's {@code printer/format/}), whose loads are relative to
+	 * the chapter, and its expected value is spelled {@code #.}, which the driver
+	 * resolves before it evaluates the form, as the CLI does.
 	 */
 	@Test
 	void aRawExceptionEscapingADeftestIsCountedAsAnErrorNotALostForm(@TempDir Path tempDir) throws Exception {
-		Path suite = tempDir.resolve("suite");
-		Path chapter = suite.resolve("mychapter");
-		Files.createDirectories(chapter);
-		Files.writeString(chapter.resolve("load.lsp"), "(load \"test.lsp\")\n");
-		Files.writeString(chapter.resolve("test.lsp"),
-				"(deftest my-broken-test (setf (length x) 1) nil)\n" + "(deftest my-ok-test (+ 1 2) 3)\n");
+		Path suite = chapter(tempDir);
 
 		String output = runChapter(suite, "mychapter", Path.of("ansi-test/rt-shim.lisp"));
 
@@ -39,18 +38,57 @@ class AnsiChapterRunnerTest {
 				%%%FILE mychapter/test.lsp
 				%%%AT 0
 				ERROR MY-BROKEN-TEST UnsupportedOperationException: setf does not support place: LENGTH
+				%%%FILE mychapter/sub/ok.lsp
 				%%%AT 1
 				PASS MY-OK-TEST
 				%%%END 2
 				""");
 
-		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", output, List.of());
+		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", output);
 		assertThat(result.pass()).isEqualTo(1);
 		assertThat(result.error()).isEqualTo(1);
 		assertThat(result.fail()).isZero();
 		assertThat(result.evalFailures()).isZero();
 		assertThat(result.readFailures()).isZero();
 		assertThat(result.total()).isEqualTo(2);
+	}
+
+	/**
+	 * The same chapter as one wasm-GC program, plus a test after the passing one that
+	 * ends the run: the form the compiler refuses refuses the whole program, and a raw
+	 * trap ends every form behind it, yet each costs exactly its own test -- the refused
+	 * one is taken out and the chapter compiled again, the trapping one skipped on a run
+	 * that resumes at it and keeps the passing test's result from the run before.
+	 */
+	@Test
+	void onWasmARefusedAndATrappingDeftestEachCostOneTest(@TempDir Path tempDir) throws Exception {
+		assumeTrue(HostWasmtime.isAvailable(), "no usable wasmtime on PATH");
+		Path suite = chapter(tempDir);
+		Files.writeString(suite.resolve("mychapter").resolve("sub").resolve("ok.lsp"),
+				"(deftest my-trapping-test (labels ((f (n) (1+ (f n)))) (f 0)) 0)\n", StandardCharsets.UTF_8,
+				java.nio.file.StandardOpenOption.APPEND);
+
+		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", AnsiWasmChapterRunner
+			.run(suite, "mychapter", Path.of("ansi-test/rt-shim.lisp"), tempDir.resolve("work")));
+
+		assertThat(result.pass()).isEqualTo(1);
+		assertThat(result.refused()).isEqualTo(1);
+		assertThat(result.trapped()).isEqualTo(1);
+		assertThat(result.reasons()).containsOnlyKeys("refused: Cannot find variable for closure: X",
+				"ended the run: wasm trap: call stack exhausted");
+		assertThat(result.total()).isEqualTo(3);
+	}
+
+	private static Path chapter(Path tempDir) throws Exception {
+		Path suite = tempDir.resolve("suite");
+		Path chapter = suite.resolve("mychapter");
+		Files.createDirectories(chapter);
+		Files.createDirectories(chapter.resolve("sub"));
+		Files.writeString(chapter.resolve("load.lsp"), "(load \"test.lsp\")\n(load \"sub/load.lsp\")\n");
+		Files.writeString(chapter.resolve("test.lsp"), "(deftest my-broken-test (setf (length x) 1) nil)\n");
+		Files.writeString(chapter.resolve("sub").resolve("load.lsp"), "(load \"sub/ok.lsp\")\n");
+		Files.writeString(chapter.resolve("sub").resolve("ok.lsp"), "(deftest my-ok-test (+ 1 2) #.(+ 1 2))\n");
+		return suite;
 	}
 
 	private static String runChapter(Path suite, String chapter, Path shim) throws Exception {

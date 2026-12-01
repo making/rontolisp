@@ -21,14 +21,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Runs the ANSI Common Lisp test suite against the rontolisp interpreter and writes the
- * conformance report.
+ * Runs the ANSI Common Lisp test suite against the rontolisp interpreter, or with
+ * {@code -Drontolisp.ansi.backend=wasm} as wasm-GC programs, and writes the conformance
+ * report.
  * <p>
- * One child JVM per chapter ({@link AnsiChapterRunner}), because a chapter is the unit
- * the suite itself shares state in and the unit a hang can cost us. The child survives
- * everything but a hang; a hang is timed out here, the offending form index is read off
- * the last progress marker, and the chapter is re-run with it skipped -- so the number of
- * re-runs is the number of non-terminating forms, not the number of failures.
+ * One child JVM per chapter ({@link AnsiChapterRunner}, {@link AnsiWasmChapterRunner}),
+ * because a chapter is the unit the suite itself shares state in and the unit a hang can
+ * cost us. The interpreter child survives everything but a hang; a hang is timed out
+ * here, the offending form index is read off the last progress marker, and the chapter is
+ * re-run with it skipped -- so the number of re-runs is the number of non-terminating
+ * forms, not the number of failures. The wasm child times its own runs out.
  */
 public final class AnsiCompliance {
 
@@ -51,52 +53,74 @@ public final class AnsiCompliance {
 		if (!Files.isDirectory(suite)) {
 			throw new IOException("suite not found: " + suite + " (run ansi-test/fetch.sh first)");
 		}
+		boolean wasm = "wasm".equals(System.getProperty("rontolisp.ansi.backend", "interpreter"));
 		List<String> chapters = args.length > 0 ? List.of(args) : chapters(suite);
-		int workers = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+		int workers = Integer.getInteger("rontolisp.ansi.workers",
+				Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
 		ExecutorService pool = Executors.newFixedThreadPool(workers);
 		List<Future<ChapterResult>> futures = new ArrayList<>();
 		for (String chapter : chapters) {
-			futures.add(pool.submit(runner(suite, shim, logs, root.resolve("results").resolve("work"), chapter)));
+			futures.add(pool.submit(runner(suite, shim, logs, root.resolve("results").resolve("work"), chapter, wasm)));
 		}
 		pool.shutdown();
-		List<ChapterResult> results = new ArrayList<>();
+		List<ChapterResult> measured = new ArrayList<>();
 		for (Future<ChapterResult> f : futures) {
-			results.add(f.get());
+			measured.add(f.get());
 		}
-		results.sort(Comparator.comparing(ChapterResult::chapter));
+		measured.sort(Comparator.comparing(ChapterResult::chapter));
 		// A subset run writes its own file: the checked-in report is a whole-suite
 		// baseline, and one chapter measured on its own must not silently replace it.
-		Path report = root.resolve("results").resolve(args.length > 0 ? "partial.md" : "interpreter.md");
-		Files.writeString(report, ReportWriter.render(results, suite), StandardCharsets.UTF_8);
+		Path results = root.resolve("results");
+		Path report = results
+			.resolve((args.length > 0 ? (wasm ? "partial-wasm" : "partial") : (wasm ? "wasm" : "interpreter")) + ".md");
+		String text = wasm ? ReportWriter.renderWasm(measured, suite, results.resolve("interpreter.md"))
+				: ReportWriter.render(measured, suite);
+		Files.writeString(report, text, StandardCharsets.UTF_8);
 		System.out.println("wrote " + report);
 	}
 
-	private static Callable<ChapterResult> runner(Path suite, Path shim, Path logs, Path work, String chapter) {
+	private static Callable<ChapterResult> runner(Path suite, Path shim, Path logs, Path work, String chapter,
+			boolean wasm) {
+		Path log = logs.resolve(chapter + (wasm ? "-wasm" : "") + ".log");
 		return () -> {
-			List<Integer> skips = new ArrayList<>();
-			String output = "";
-			for (int attempt = 0; attempt <= 40; attempt++) {
-				Run run = execute(suite, shim, chapter, skips, work);
-				output = run.output();
-				if (!run.timedOut()) {
-					break;
-				}
-				Integer last = lastMarker(output);
-				System.err.printf("%s: form %s did not terminate, skipping%n", chapter, last);
-				if (last == null || skips.contains(last)) {
-					break;
-				}
-				skips.add(last);
+			// A log holds everything the counts are parsed from, so a report can be
+			// rendered from chapters measured by earlier runs (one run per few chapters
+			// where one run of all of them takes too long).
+			if (Boolean.getBoolean("rontolisp.ansi.reuse-logs") && Files.exists(log)) {
+				return ChapterResult.parse(chapter, Files.readString(log, StandardCharsets.UTF_8));
 			}
-			Files.writeString(logs.resolve(chapter + ".log"), output, StandardCharsets.UTF_8);
-			return ChapterResult.parse(chapter, output, skips);
+			String output = wasm ? execute(suite, shim, chapter, List.of(), work, true).output()
+					: interpret(suite, shim, chapter, work);
+			Files.writeString(log, output, StandardCharsets.UTF_8);
+			return ChapterResult.parse(chapter, output);
 		};
+	}
+
+	private static String interpret(Path suite, Path shim, String chapter, Path work) throws Exception {
+		List<Integer> skips = new ArrayList<>();
+		String output = "";
+		for (int attempt = 0; attempt <= 40; attempt++) {
+			Run run = execute(suite, shim, chapter, skips, work, false);
+			output = run.output();
+			if (!run.timedOut()) {
+				break;
+			}
+			Integer last = lastMarker(output);
+			System.err.printf("%s: form %s did not terminate, skipping%n", chapter, last);
+			if (last == null || skips.contains(last)) {
+				break;
+			}
+			skips.add(last);
+		}
+		StringBuilder sb = new StringBuilder(output);
+		skips.forEach(i -> sb.append("%%%HANG ").append(i).append('\n'));
+		return sb.toString();
 	}
 
 	private record Run(String output, boolean timedOut) {
 	}
 
-	private static Run execute(Path suite, Path shim, String chapter, List<Integer> skips, Path workRoot)
+	private static Run execute(Path suite, Path shim, String chapter, List<Integer> skips, Path workRoot, boolean wasm)
 			throws Exception {
 		// The child runs in a scratch directory, so a relative classpath entry (this is
 		// usually started as -cp target/test-classes:target/classes) has to be resolved
@@ -104,14 +128,26 @@ public final class AnsiCompliance {
 		String classpath = java.util.Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
 			.map(entry -> Path.of(entry).toAbsolutePath().toString())
 			.collect(java.util.stream.Collectors.joining(File.pathSeparator));
-		List<String> command = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"), "-cp",
-				classpath, "-Xss64m", AnsiChapterRunner.class.getName(), suite.toString(), chapter, shim.toString()));
-		skips.forEach(i -> command.add(String.valueOf(i)));
 		// The chapter runs in a scratch directory of its own: the files/streams chapters
 		// create, rename and delete files in the working directory, and a run must not
 		// leave that litter in the repository root.
-		Path work = Files.createDirectories(workRoot.resolve(chapter));
-		Process process = new ProcessBuilder(command).directory(work.toFile()).redirectErrorStream(true).start();
+		Path work = Files.createDirectories(workRoot.resolve(chapter + (wasm ? "-wasm" : "")));
+		List<String> command = new ArrayList<>(
+				List.of(ProcessHandle.current().info().command().orElse("java"), "-cp", classpath, "-Xss64m"));
+		if (wasm) {
+			command.add("-Drontolisp.ansi.stall=" + Integer.getInteger("rontolisp.ansi.stall", 60));
+			command.addAll(List.of(AnsiWasmChapterRunner.class.getName(), suite.toString(), chapter, shim.toString(),
+					work.toString()));
+		}
+		else {
+			command.addAll(List.of(AnsiChapterRunner.class.getName(), suite.toString(), chapter, shim.toString()));
+		}
+		skips.forEach(i -> command.add(String.valueOf(i)));
+		ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
+		// The wasm child's standard error is the compiler's warnings, once per compile.
+		Process process = (wasm ? builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+				: builder.redirectErrorStream(true))
+			.start();
 		StringBuilder sb = new StringBuilder();
 		java.util.concurrent.atomic.AtomicLong lastOutput = new java.util.concurrent.atomic.AtomicLong(
 				System.nanoTime());
@@ -134,7 +170,8 @@ public final class AnsiCompliance {
 		// the whole chapter: the child prints a marker per form, so a chapter that is
 		// still making progress is never killed however long it legitimately takes, and
 		// a chapter that stops making it is killed in seconds instead of minutes.
-		long stall = TimeUnit.SECONDS.toNanos(Integer.getInteger("rontolisp.ansi.stall", 60));
+		// The wasm child prints its result at the end and times its own runs out.
+		long stall = wasm ? Long.MAX_VALUE : TimeUnit.SECONDS.toNanos(Integer.getInteger("rontolisp.ansi.stall", 60));
 		boolean done;
 		while (!(done = process.waitFor(1, TimeUnit.SECONDS))) {
 			if (System.nanoTime() - lastOutput.get() > stall) {
@@ -176,16 +213,23 @@ public final class AnsiCompliance {
 		return chapters;
 	}
 
-	/** The outcome of one chapter. */
-	record ChapterResult(String chapter, int pass, int fail, int error, int readFailures, int evalFailures, int skipped,
-			Map<String, Integer> reasons, Map<String, int[]> perFile) {
+	/**
+	 * The outcome of one chapter. {@code refused} and {@code trapped} count the tests the
+	 * compile path lost (the compiler refused the test's form, or the form ended the
+	 * run); both are zero on the interpreter.
+	 */
+	record ChapterResult(String chapter, int pass, int fail, int error, int refused, int trapped, int readFailures,
+			int evalFailures, int skipped, Map<String, Integer> reasons, Map<String, int[]> perFile) {
 
-		static ChapterResult parse(String chapter, String output, List<Integer> skips) {
+		static ChapterResult parse(String chapter, String output) {
 			int pass = 0;
 			int fail = 0;
 			int error = 0;
+			int refused = 0;
+			int trapped = 0;
 			int read = 0;
 			int eval = 0;
+			int hung = 0;
 			Map<String, Integer> reasons = new TreeMap<>();
 			Map<String, int[]> perFile = new LinkedHashMap<>();
 			String file = "";
@@ -199,9 +243,24 @@ public final class AnsiCompliance {
 					read++;
 					reasons.merge(Reasons.normalize(line.substring(8)), 1, Integer::sum);
 				}
-				else if (line.startsWith("%%%EVAL ")) {
+				else if (line.startsWith("%%%EVAL ") || line.startsWith("%%%ABORT ")) {
 					eval++;
-					reasons.merge(Reasons.normalize(line.substring(8)), 1, Integer::sum);
+					reasons.merge(Reasons.normalize(line.substring(line.indexOf(' ') + 1)), 1, Integer::sum);
+				}
+				else if (line.startsWith("%%%COMPILE ")) {
+					eval++;
+					reasons.merge("refused: " + Reasons.normalize(line.substring(11)), 1, Integer::sum);
+				}
+				else if (line.startsWith("%%%HANG ")) {
+					hung++;
+				}
+				else if (line.startsWith("REFUSED ")) {
+					refused++;
+					reasons.merge("refused: " + Reasons.normalize(line), 1, Integer::sum);
+				}
+				else if (line.startsWith("TRAP ")) {
+					trapped++;
+					reasons.merge("ended the run: " + Reasons.normalize(line), 1, Integer::sum);
 				}
 				else if (line.startsWith("PASS ")) {
 					pass++;
@@ -217,11 +276,11 @@ public final class AnsiCompliance {
 					reasons.merge(Reasons.normalize(line), 1, Integer::sum);
 				}
 			}
-			return new ChapterResult(chapter, pass, fail, error, read, eval, skips.size(), reasons, perFile);
+			return new ChapterResult(chapter, pass, fail, error, refused, trapped, read, eval, hung, reasons, perFile);
 		}
 
 		int total() {
-			return this.pass + this.fail + this.error;
+			return this.pass + this.fail + this.error + this.refused + this.trapped;
 		}
 	}
 
@@ -239,8 +298,9 @@ public final class AnsiCompliance {
 		static String normalize(String message) {
 			String text = message.strip();
 			int at = text.indexOf(' ');
-			if (text.startsWith("ERROR ") && at >= 0) {
-				text = text.substring(6);
+			String kind = at < 0 ? "" : text.substring(0, at);
+			if ((kind.equals("ERROR") || kind.equals("REFUSED") || kind.equals("TRAP")) && at >= 0) {
+				text = text.substring(at + 1);
 				int second = text.indexOf(' ');
 				text = second < 0 ? "" : text.substring(second + 1);
 			}

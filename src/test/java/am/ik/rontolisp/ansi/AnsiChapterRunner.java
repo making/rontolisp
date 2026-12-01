@@ -88,7 +88,10 @@ public final class AnsiChapterRunner {
 			return;
 		}
 		try {
-			evaluator.eval(form);
+			// The reader leaves a #. datum as a marker, which the CLI resolves before it
+			// evaluates a form; unresolved, an expected value spelled #.(* 500 1001) is
+			// compared as the marker list and the test fails.
+			evaluator.eval(evaluator.resolveReadTimeEvalInCode(form));
 		}
 		catch (Throwable t) {
 			// A form the shim's own handler-case cannot catch -- every raw Java
@@ -115,7 +118,7 @@ public final class AnsiChapterRunner {
 	 * {@code rt-shim.lisp}'s {@code %ansi-test-name}: a name may itself carry properties
 	 * as {@code (name :notes ...)}, in which case only the {@code car} is the name.
 	 */
-	private static @Nullable String deftestName(LispVal form) {
+	static @Nullable String deftestName(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)
 				|| !head.name().equals("DEFTEST")) {
 			return null;
@@ -155,9 +158,7 @@ public final class AnsiChapterRunner {
 				for (String name : matches(source, "(compile-and-load")) {
 					files.add(name.contains("/") ? name : "auxiliary/" + name);
 				}
-				for (String name : matches(source, "(load")) {
-					files.add(chapter + "/" + name);
-				}
+				loads(suite, chapter, source, files);
 			}
 			List<String> existing = new ArrayList<>();
 			for (String rel : files) {
@@ -166,6 +167,26 @@ public final class AnsiChapterRunner {
 				}
 			}
 			return existing;
+		}
+
+		/**
+		 * The chapter files a loader's {@code (load "...")} calls name. A nested loader
+		 * ({@code printer/format/load.lsp}) is replaced by the files it loads: the suite
+		 * loads it with the chapter directory as {@code *default-pathname-defaults*}, so
+		 * its names are relative to the chapter, and loaded as a file of its own, every
+		 * one of its loads would fail.
+		 */
+		private static void loads(Path suite, String chapter, String loader, List<String> files) throws IOException {
+			for (String name : matches(loader, "(load")) {
+				String rel = chapter + "/" + name;
+				Path nested = suite.resolve(rel);
+				if (nested.getFileName().toString().equals("load.lsp") && Files.exists(nested)) {
+					loads(suite, chapter, Files.readString(nested, StandardCharsets.UTF_8), files);
+				}
+				else {
+					files.add(rel);
+				}
+			}
 		}
 
 		/** The string literal argument of each {@code (head "...")} call in a source. */

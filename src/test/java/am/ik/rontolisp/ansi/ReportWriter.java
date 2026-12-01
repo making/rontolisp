@@ -19,30 +19,133 @@ final class ReportWriter {
 
 	static String render(List<ChapterResult> results, Path suite) {
 		StringBuilder sb = new StringBuilder();
+		sb.append("# ANSI test suite -- interpreter\n\n");
+		summary(sb, results, suite, false);
+		reasons(sb, results);
+		return sb.toString();
+	}
+
+	/**
+	 * The compile-path report: the interpreter's columns plus the tests the compile path
+	 * lost, and each chapter's gap against the interpreter's checked-in report.
+	 */
+	static String renderWasm(List<ChapterResult> results, Path suite, Path interpreterReport) throws IOException {
+		StringBuilder sb = new StringBuilder();
+		sb.append("# ANSI test suite -- wasm-GC\n\n");
+		sb.append("Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime run --dir .`; ")
+			.append("`ansi-test/README.md` says how.\n\n");
+		summary(sb, results, suite, true);
+		gap(sb, results, interpreterReport);
+		reasons(sb, results);
+		return sb.toString();
+	}
+
+	private static void summary(StringBuilder sb, List<ChapterResult> results, Path suite, boolean wasm) {
 		int pass = results.stream().mapToInt(ChapterResult::pass).sum();
 		int fail = results.stream().mapToInt(ChapterResult::fail).sum();
 		int error = results.stream().mapToInt(ChapterResult::error).sum();
+		int refused = results.stream().mapToInt(ChapterResult::refused).sum();
+		int trapped = results.stream().mapToInt(ChapterResult::trapped).sum();
 		int read = results.stream().mapToInt(ChapterResult::readFailures).sum();
 		int eval = results.stream().mapToInt(ChapterResult::evalFailures).sum();
 		int hung = results.stream().mapToInt(ChapterResult::skipped).sum();
-		int total = pass + fail + error;
-		sb.append("# ANSI test suite -- interpreter\n\n");
+		int total = pass + fail + error + refused + trapped;
 		sb.append("Suite: `").append(suiteRevision(suite)).append("`\n\n");
-		sb.append(String.format("**%,d / %,d tests pass (%.1f%%)** -- %,d fail, %,d signal an error.%n%n", pass, total,
-				total == 0 ? 0.0 : 100.0 * pass / total, fail, error));
+		sb.append(String.format("**%,d / %,d tests pass (%.1f%%)** -- %,d fail, %,d signal an error", pass, total,
+				percent(pass, total), fail, error));
+		if (wasm) {
+			sb.append(String.format(", %,d were refused by the compiler, %,d ended the run", refused, trapped));
+		}
+		sb.append(String.format(".%n%n"));
 		sb.append(String.format(
-				"%,d top-level forms could not be read, %,d could not be evaluated, %,d did not terminate; "
+				"%,d top-level forms could not be read, %,d could not be %s, %,d did not terminate; "
 						+ "every test those forms would have defined is missing from the counts above.%n%n",
-				read, eval, hung));
-		sb.append("| chapter | tests | pass | fail | error | pass rate | top-level forms lost |\n");
-		sb.append("|---|---:|---:|---:|---:|---:|---:|\n");
+				read, eval, wasm ? "compiled or ended the run" : "evaluated", hung));
+		if (wasm) {
+			sb.append("| chapter | tests | pass | fail | error | refused | ended the run | pass rate "
+					+ "| top-level forms lost |\n");
+			sb.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+		}
+		else {
+			sb.append("| chapter | tests | pass | fail | error | pass rate | top-level forms lost |\n");
+			sb.append("|---|---:|---:|---:|---:|---:|---:|\n");
+		}
 		for (ChapterResult r : results) {
-			sb.append(String.format("| %s | %,d | %,d | %,d | %,d | %.1f%% | %,d |%n", r.chapter(), r.total(), r.pass(),
-					r.fail(), r.error(), r.total() == 0 ? 0.0 : 100.0 * r.pass() / r.total(),
+			sb.append(String.format("| %s | %,d | %,d | %,d | %,d |", r.chapter(), r.total(), r.pass(), r.fail(),
+					r.error()));
+			if (wasm) {
+				sb.append(String.format(" %,d | %,d |", r.refused(), r.trapped()));
+			}
+			sb.append(String.format(" %.1f%% | %,d |%n", percent(r.pass(), r.total()),
 					r.readFailures() + r.evalFailures() + r.skipped()));
 		}
-		sb.append(String.format("| **total** | **%,d** | **%,d** | **%,d** | **%,d** | **%.1f%%** | **%,d** |%n%n",
-				total, pass, fail, error, total == 0 ? 0.0 : 100.0 * pass / total, read + eval + hung));
+		sb.append(String.format("| **total** | **%,d** | **%,d** | **%,d** | **%,d** |", total, pass, fail, error));
+		if (wasm) {
+			sb.append(String.format(" **%,d** | **%,d** |", refused, trapped));
+		}
+		sb.append(String.format(" **%.1f%%** | **%,d** |%n%n", percent(pass, total), read + eval + hung));
+	}
+
+	/**
+	 * Each chapter's passing tests against the interpreter's, largest gap first: the
+	 * ranking input for compile-path work.
+	 */
+	private static void gap(StringBuilder sb, List<ChapterResult> results, Path interpreterReport) throws IOException {
+		Map<String, int[]> interpreter = interpreterRows(interpreterReport);
+		sb.append("## Gap against the interpreter\n\n");
+		sb.append("Passing tests the interpreter has and this backend does not, per chapter, against "
+				+ "`results/interpreter.md`.\n\n");
+		sb.append("| chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |\n");
+		sb.append("|---|---:|---:|---:|---:|---:|\n");
+		List<ChapterResult> sorted = new ArrayList<>(results);
+		sorted.sort(Comparator.<ChapterResult>comparingInt(r -> {
+			int[] row = interpreter.get(r.chapter());
+			return row == null ? 0 : row[1] - r.pass();
+		}).reversed().thenComparing(ChapterResult::chapter));
+		int interpreterPass = 0;
+		int interpreterTotal = 0;
+		int pass = 0;
+		int total = 0;
+		for (ChapterResult r : sorted) {
+			int[] row = interpreter.get(r.chapter());
+			if (row == null) {
+				continue;
+			}
+			interpreterPass += row[1];
+			interpreterTotal += row[0];
+			pass += r.pass();
+			total += r.total();
+			sb.append(String.format("| %s | %,d | %,d | %,d | %.1f%% | %.1f%% |%n", r.chapter(), row[1], r.pass(),
+					row[1] - r.pass(), percent(row[1], row[0]), percent(r.pass(), r.total())));
+		}
+		sb.append(String.format("| **total** | **%,d** | **%,d** | **%,d** | **%.1f%%** | **%.1f%%** |%n%n",
+				interpreterPass, pass, interpreterPass - pass, percent(interpreterPass, interpreterTotal),
+				percent(pass, total)));
+	}
+
+	/** Chapter to {tests, pass} from the interpreter report's chapter table. */
+	private static Map<String, int[]> interpreterRows(Path report) throws IOException {
+		Map<String, int[]> rows = new TreeMap<>();
+		if (!Files.exists(report)) {
+			return rows;
+		}
+		for (String line : Files.readAllLines(report)) {
+			String[] cells = line.split("\\|");
+			if (cells.length < 4 || !line.startsWith("| ") || line.startsWith("| **") || line.startsWith("| chapter")) {
+				continue;
+			}
+			try {
+				rows.put(cells[1].strip(), new int[] { Integer.parseInt(cells[2].strip().replace(",", "")),
+						Integer.parseInt(cells[3].strip().replace(",", "")) });
+			}
+			catch (NumberFormatException ex) {
+				// a row of another table
+			}
+		}
+		return rows;
+	}
+
+	private static void reasons(StringBuilder sb, List<ChapterResult> results) {
 		sb.append("## Most frequent failure reasons\n\n");
 		sb.append("| count | reason |\n|---:|---|\n");
 		Map<String, Integer> reasons = new TreeMap<>();
@@ -55,7 +158,10 @@ final class ReportWriter {
 			sb.append(String.format("| %,d | `%s` |%n", e.getValue(), e.getKey().replace("|", "\\|")));
 		}
 		sb.append('\n');
-		return sb.toString();
+	}
+
+	private static double percent(int part, int whole) {
+		return whole == 0 ? 0.0 : 100.0 * part / whole;
 	}
 
 	private static String suiteRevision(Path suite) {

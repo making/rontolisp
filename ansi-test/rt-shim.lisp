@@ -72,13 +72,23 @@
         ((pathnamep x) (equal x y))
         (t (eql x y))))
 
+;;; The compile-path driver (AnsiWasmChapterRunner) runs a chapter as one program and
+;;; sets *ANSI-FORM* to the index of the form running. A test whose form ended an
+;;; earlier run is named in *ANSI-SKIP* and does not run again, nor does a test before
+;;; *ANSI-RESUME*, which an earlier run already reported; the driver reports both.
+(defvar *ansi-form* nil)
+(defvar *ansi-skip* nil)
+(defvar *ansi-resume* nil)
+
 (defun %ansi-run-test (name thunk expected)
-  (let ((r (handler-case (funcall thunk)
-             (error (c) (list '%ansi-error (format nil "~a" c))))))
-    (cond ((and (consp r) (eq (car r) '%ansi-error))
-           (format t "ERROR ~a ~a~%" name (cadr r)))
-          ((%ansi-equal-with-case r expected) (format t "PASS ~a~%" name))
-          (t (format t "FAIL ~a got ~a want ~a~%" name (%ansi-clip r) (%ansi-clip expected))))))
+  (unless (or (member *ansi-form* *ansi-skip*)
+              (and *ansi-resume* (< *ansi-form* *ansi-resume*)))
+    (let ((r (handler-case (funcall thunk)
+               (error (c) (list '%ansi-error (format nil "~a" c))))))
+      (cond ((and (consp r) (eq (car r) '%ansi-error))
+             (format t "ERROR ~a ~a~%" name (cadr r)))
+            ((%ansi-equal-with-case r expected) (format t "PASS ~a~%" name))
+            (t (format t "FAIL ~a got ~a want ~a~%" name (%ansi-clip r) (%ansi-clip expected)))))))
 
 (defmacro deftest (name form &rest expected)
   (list '%ansi-run-test

@@ -29,7 +29,7 @@ mode. A fetch component also needs `-S http=y`.
 One version everywhere, moved by one commit: `ci.yaml` (every `wasmtime/setup` step, the
 `native-image-verify` job's included -- it was `latest` until 2026-11-22, so a release could change
 `wasmtime run` under `NativeOutputE2eTest` with no commit), `bench-report.yaml`,
-`size-report.yaml`, `wasmtime-image.yaml` with `.github/docker/wasmtime/Dockerfile`, and
+`size-report.yaml`, `ansi-report.yaml`, `wasmtime-image.yaml` with `.github/docker/wasmtime/Dockerfile`, and
 `rontolisp-native` (`Cargo.toml`'s two `=` pins, `precomp/Cargo.toml`'s Cranelift,
 `abi`'s `wasmtime_version!`: `.kb/native-output.md`). The documented floor (`47+`) is a
 separate statement. What a bump re-measures, with what l24 found on 51.0.0 (2026-11-22):
