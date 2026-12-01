@@ -2,9 +2,9 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**17,478 / 20,077 tests pass (87.1%)** -- 1,249 fail, 1,350 signal an error.
+**17,477 / 20,076 tests pass (87.1%)** -- 1,249 fail, 1,350 signal an error.
 
-0 top-level forms could not be read, 257 could not be evaluated, 4 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 257 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
 | chapter | tests | pass | fail | error | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|
@@ -32,8 +32,8 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | structures | 1,287 | 1,022 | 70 | 195 | 79.4% | 17 |
 | symbols | 1,145 | 1,090 | 23 | 32 | 95.2% | 8 |
 | system-construction | 77 | 28 | 1 | 48 | 36.4% | 8 |
-| types-and-classes | 626 | 406 | 132 | 88 | 64.9% | 9 |
-| **total** | **20,077** | **17,478** | **1,249** | **1,350** | **87.1%** | **261** |
+| types-and-classes | 625 | 405 | 132 | 88 | 64.8% | 10 |
+| **total** | **20,076** | **17,477** | **1,249** | **1,350** | **87.1%** | **262** |
 
 ## Most frequent failure reasons
 
