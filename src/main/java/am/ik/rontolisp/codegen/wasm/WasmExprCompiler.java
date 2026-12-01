@@ -2688,6 +2688,7 @@ final class WasmExprCompiler {
 			case LispNames.OBJ_REF -> WasmInstanceCompiler.compileRef(cons, ctx);
 			case LispNames.OBJ_SET -> WasmInstanceCompiler.compileSet(cons, ctx);
 			case LispNames.OBJ_IS -> WasmInstanceCompiler.compileIs(cons, ctx);
+			case LispNames.OBJ_WHICH -> WasmInstanceCompiler.compileWhich(cons, ctx);
 			case LispNames.OBJ_TAG -> WasmInstanceCompiler.compileTag(cons, ctx);
 			case LispNames.OBJ_P -> WasmInstanceCompiler.compileP(cons, ctx);
 			case LispNames.OBJ_SLOTS -> WasmInstanceCompiler.compileSlots(cons, ctx);

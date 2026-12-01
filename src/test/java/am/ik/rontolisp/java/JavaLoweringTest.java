@@ -80,20 +80,43 @@ class JavaLoweringTest {
 		// where the program runs, a line a place: getDeclaredMethods' names, and
 		// Array.newInstance's names of an array of each class, the object's own names
 		// read off it and its supertypes' arrays by their places. getClass() read as an
-		// Object finds the class object by the tag of the object's structure
-		StringBuilder source = new StringBuilder();
+		// Object finds the class object by the tag of the object's structure. A class
+		// and the classes under it are structures one after another, and a test of a
+		// class with classes under it, a dispatch over many classes and a test of an
+		// interface many implement are each one search over their structures
+		// (%obj-which)
+		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
-			source.append("static class C").append(i).append(i > 0 ? " extends C0" : "").append(" { void m() {} }\n");
+			source.append("static class C")
+				.append(i)
+				.append(i > 0 ? " extends C0" : "")
+				.append(i > 0 && i < 6 ? " implements I" : "")
+				.append(" { void m() {} }\n");
 		}
 		source.append("Class<?>[] all = {");
 		for (int i = 0; i < 600; i++) {
 			source.append("C").append(i).append(".class,");
 		}
-		source.append("};\nvoid main() throws Exception { IO.println(all[0].getDeclaredMethods().length + \" \""
+		source.append("};\nvoid main() throws Exception { Object made = all[4].getDeclaredConstructor().newInstance();"
+				+ " ((C0) made).m(); IO.println(all[0].getDeclaredMethods().length + \" \""
 				+ " + all[1].getDeclaredConstructor().newInstance().getClass().getName()"
 				+ " + all[3].getDeclaredConstructor().newInstance().getClass()"
-				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName()); }");
+				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName() + (made instanceof I)); }");
 		List<String> forms = lower(source.toString(), "Main.java");
+		assertThat(forms)
+			.anyMatch(
+					form -> form
+						.startsWith("(DEFUN |Main.C0?| (|%o|) (IF (%OBJ-WHICH |%o| "
+								+ "'(|%struct-Main$C0| |%struct-Main$C1| |%struct-Main$C2| ")
+							&& form.endsWith(") T NIL))"))
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |Main.C0.m()%v| (|%o|) (LET ((|%w| (%OBJ-WHICH |%o| "
+						+ "'(|%struct-Main$C1|) '(|%struct-Main$C2|) ")
+					&& form.contains(
+							"(IF |%w| (LET ((|%i| |%w|)) (DECLARE (TYPE (INTEGER 0 599) |%i|)) (IF (< |%i| 300) "))
+			.contains("(DEFUN |Main.I%is| (|%o|) (OR (IF (%OBJ-WHICH |%o| '(|%struct-Main$C1| |%struct-Main$C2| "
+					+ "|%struct-Main$C3| |%struct-Main$C4| |%struct-Main$C5|)) T NIL)))")
+			.anyMatch(form -> form.startsWith("(DEFSTRUCT (|Main$C0| ") && form.contains("(:PREDICATE NIL)"));
 		assertThat(forms)
 			.contains("(DEFUN |%class-constructor| (|%o|) (|%class-constructor%placed| |%o| (|Class.kind| |%o|)))");
 		String table = forms.stream()

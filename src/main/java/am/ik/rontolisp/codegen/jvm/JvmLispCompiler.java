@@ -5353,6 +5353,14 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addField(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, bf.name(),
 					java.util.Objects.requireNonNull(mainCtx.bigIntPool.fieldDesc));
 		}
+		// The ranks %obj-which searches over: their map's field and the methods reading
+		// and filling it, in a class with a site.
+		Map<String, FieldRefEntry> layoutFields = new HashMap<>();
+		for (LayoutPool.LayoutField lf : mainCtx.layoutPool.fields()) {
+			layoutFields.put(lf.layout().tag(), lf.ref());
+		}
+		mainCtx.structRanks.addMembers(definition, cp, thisClass, mainCtx.layoutPool.stringArrayClass(cp),
+				layoutFields);
 		// The quoted-datum table (JvmQuotePool): its field and the two helpers that
 		// read and fill it, in a class with a quoted aggregate. Every body is built by
 		// now, so no new slot may be interned past this point (the table's size is
@@ -9755,6 +9763,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		final BigIntPool bigIntPool;
 
 		/**
+		 * The compilation-wide ranks of the layouts {@code %obj-which} searches over; one
+		 * instance shared across every context of a compilation through the single
+		 * builder, like {@link #layoutPool}.
+		 */
+		final JvmStructRanks structRanks;
+
+		/**
 		 * The compilation-wide quoted-datum table (one slot per distinct quoted
 		 * aggregate, .kb/quoted-data.md); one instance shared across every context of a
 		 * compilation through the single builder, like {@link #bigIntPool}.
@@ -9773,6 +9788,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.conditionChannel = builder.conditionChannel;
 			this.layoutPool = builder.layoutPool;
 			this.bigIntPool = builder.bigIntPool;
+			this.structRanks = builder.structRanks;
 			this.quotePool = builder.quotePool;
 			this.unsupplied = builder.unsupplied;
 			this.dynamic = builder.dynamic;
@@ -10092,6 +10108,12 @@ public final class JvmLispCompiler implements LispCompiler {
 			 * built from the same builder shares it.
 			 */
 			private final BigIntPool bigIntPool = new BigIntPool();
+
+			/**
+			 * One table of layout ranks per builder (= per compilation): every context
+			 * built from the same builder shares it.
+			 */
+			private final JvmStructRanks structRanks = new JvmStructRanks();
 
 			/**
 			 * One quoted-datum pool per builder (= per compilation): every context built

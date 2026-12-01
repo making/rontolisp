@@ -848,8 +848,9 @@ public final class AstOutliner {
 	 * would have bought is lost, nothing else.
 	 */
 	private static final Set<String> DENIED_CALL_HEADS = Set.of(
-			// Quoted data and designators: never code.
-			"QUOTE", "%UNSPELLED-QUOTE", "FUNCTION",
+			// Quoted data and designators: never code. A structure dispatch's clauses are
+			// read where it is compiled.
+			"QUOTE", "%UNSPELLED-QUOTE", "FUNCTION", "%OBJ-WHICH",
 			// Binding shapes: the names and lists around the code are data.
 			"LAMBDA", "DECLARE", "DECLAIM", "PROCLAIM", "DEFUN", "DEFMACRO", "DEFTYPE", "DEFSTRUCT", "DEFCLASS",
 			"DEFMETHOD", "DEFGENERIC", "DEFPACKAGE", "IN-PACKAGE", "MACROLET", "SYMBOL-MACROLET", "DESTRUCTURING-BIND",

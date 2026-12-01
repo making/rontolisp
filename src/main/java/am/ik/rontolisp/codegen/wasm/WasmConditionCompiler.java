@@ -160,6 +160,13 @@ final class WasmConditionCompiler {
 				}
 				return true;
 			}
+			case LispNames.OBJ_WHICH -> {
+				WasmInstanceCompiler.emitWhichI32(cons, ctx);
+				if (negated) {
+					ctx.writer.write(Instruction.I32_EQZ);
+				}
+				return true;
+			}
 			default -> {
 				// A defstruct predicate is the type test its body is.
 				return WasmStructAccess.tryCompileTest(cons, ctx, negated)

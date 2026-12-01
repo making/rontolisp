@@ -2308,6 +2308,7 @@ final class JvmExprCompiler {
 			case LispNames.OBJ_SET -> JvmObjCompiler.compileSet(cons, ctx, className);
 			case LispNames.OBJ_BECOME -> JvmObjCompiler.compileBecome(cons, ctx, className);
 			case LispNames.OBJ_IS -> JvmObjCompiler.compileIs(cons, ctx, className);
+			case LispNames.OBJ_WHICH -> JvmObjCompiler.compileWhich(cons, ctx, className);
 			case LispNames.OBJ_TAG -> JvmObjCompiler.compileTag(cons, ctx, className);
 			case LispNames.OBJ_P -> JvmObjCompiler.compileP(cons, ctx, className);
 			case LispNames.OBJ_SLOTS -> JvmObjCompiler.compileSlots(cons, ctx, className);

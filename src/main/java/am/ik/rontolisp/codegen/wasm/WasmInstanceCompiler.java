@@ -1,11 +1,14 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
@@ -481,6 +484,222 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.ELSE);
 		i32Const(ctx, 0);
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * {@code (%obj-which obj '(<tag> ...) ...)}: the index of the first clause listing
+	 * the instance's tag, as a fixnum, or nil.
+	 * @param cons the {@code %obj-which} form
+	 * @param ctx the compile context
+	 */
+	static void compileWhich(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		emitWhich(cons, ctx, false);
+	}
+
+	/**
+	 * {@link #compileWhich} as the raw i32 truth a test position consumes: non-0 exactly
+	 * when some clause lists the instance's tag.
+	 * @param cons the {@code %obj-which} form
+	 * @param ctx the compile context
+	 */
+	static void emitWhichI32(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		emitWhich(cons, ctx, true);
+	}
+
+	/**
+	 * The clause of each layout record, as a search over their addresses: the record of
+	 * the object's layout is read once, into an i64 scratch local, and a binary search
+	 * over the runs of records answering one clause -- the records of a class and the
+	 * classes under it, written one after another, are one run -- finds its clause. A
+	 * test of {@code n} tags costs {@code log2} of the runs in compares, where
+	 * {@code %obj-is} costs {@code n}. A tag no baked record carries is in no run
+	 * (nothing is an instance of it); an address past the runs answers nil.
+	 *
+	 * <pre>
+	 * local.get obj  ref.test $instance
+	 * if (result eqref)                       ;; i32 in a test position
+	 *   local.get obj  ref.cast $instance  struct.get $instance 0  i64.extend_i32_u  local.set $k
+	 *   ;; a split:  local.get $k  i64.const START  i64.lt_u  if (result eqref) ... else ... end
+	 *   ;; a run:    i32.const CLAUSE  ref.i31  (ref.null eq where no clause)
+	 * else ref.null eq end
+	 * </pre>
+	 */
+	private static void emitWhich(LispCons cons, WasmLispCompiler.Ctx ctx, boolean asI32) {
+		List<LispVal> args = cons.toList();
+		Map<Integer, Integer> clauseOf = new HashMap<>();
+		if (!gateOff(ctx)) {
+			for (int i = 2; i < args.size(); i++) {
+				for (String tag : quotedTags(args.get(i), LispNames.OBJ_WHICH)) {
+					Integer address = ctx.layoutAddresses.get(tag);
+					if (address != null) {
+						clauseOf.putIfAbsent(address, i - 2);
+					}
+				}
+			}
+		}
+		if (clauseOf.isEmpty()) {
+			WasmExprCompiler.compileExpr(args.get(1), ctx);
+			ctx.writer.write(Instruction.DROP);
+			if (asI32) {
+				i32Const(ctx, 0);
+			}
+			else {
+				refNull(ctx);
+			}
+			return;
+		}
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		int objSlot = ctx.allocTemp();
+		setLocal(ctx, objSlot);
+		if (ctx.asyncResume != null) {
+			// a resume body declares no i64 scratch local: the clauses tested in turn
+			emitClausesInTurn(ctx, objSlot, args.subList(2, args.size()), 0, asI32);
+			return;
+		}
+		List<long[]> runs = runs(ctx, clauseOf);
+		long[] starts = new long[runs.size()];
+		for (int i = 0; i < starts.length; i++) {
+			starts[i] = runs.get(i)[0];
+		}
+		int savedI64Locals = ctx.nextI64Local;
+		int key = ctx.allocI64Temp();
+		getLocal(ctx, objSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
+		ctx.writer.write(Instruction.IF);
+		writeResultType(ctx, asI32);
+		ctx.wasmCtrlDepth++;
+		getLocal(ctx, objSlot);
+		pushLayoutAddress(ctx);
+		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(key);
+		emitRunNode(am.ik.rontolisp.compiler.NameDispatch.searchTree(starts, 1), runs, key, ctx, asI32);
+		ctx.writer.write(Instruction.ELSE);
+		emitClause(ctx, -1, asI32);
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END);
+		ctx.nextI64Local = savedI64Locals;
+	}
+
+	/**
+	 * The runs of baked records answering one clause, in address order: each
+	 * {@code {start, clause}}, a clause of {@code -1} answering nil. The first starts at
+	 * 0, below every record; the last at the address past the last record a clause lists.
+	 */
+	private static List<long[]> runs(WasmLispCompiler.Ctx ctx, Map<Integer, Integer> clauseOf) {
+		int[] addresses = ctx.layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+		int first = -1;
+		int last = -1;
+		for (int i = 0; i < addresses.length; i++) {
+			if (clauseOf.containsKey(addresses[i])) {
+				if (first < 0) {
+					first = i;
+				}
+				last = i;
+			}
+		}
+		List<long[]> runs = new java.util.ArrayList<>();
+		if (first < 0) {
+			runs.add(new long[] { 0, -1 });
+			return runs;
+		}
+		if (addresses[first] > 0) {
+			runs.add(new long[] { 0, -1 });
+		}
+		for (int i = first; i <= last; i++) {
+			int clause = clauseOf.getOrDefault(addresses[i], -1);
+			if (runs.isEmpty() || runs.get(runs.size() - 1)[1] != clause) {
+				runs.add(new long[] { addresses[i], clause });
+			}
+		}
+		runs.add(new long[] { addresses[last] + 1L, -1 });
+		return runs;
+	}
+
+	private static void emitRunNode(am.ik.rontolisp.compiler.NameDispatch.Node node, List<long[]> runs, int key,
+			WasmLispCompiler.Ctx ctx, boolean asI32) {
+		switch (node) {
+			case am.ik.rontolisp.compiler.NameDispatch.Split split -> {
+				ctx.writer.write(Instruction.GET_LOCAL);
+				ctx.writeI64LocalIndex(key);
+				ctx.writer.write(Instruction.I64_CONST);
+				ctx.writer.writeSignedLeb128(split.pivot());
+				ctx.writer.write(Instruction.I64_LT_U);
+				ctx.writer.write(Instruction.IF);
+				writeResultType(ctx, asI32);
+				ctx.wasmCtrlDepth++;
+				emitRunNode(split.below(), runs, key, ctx, asI32);
+				ctx.writer.write(Instruction.ELSE);
+				emitRunNode(split.atOrAbove(), runs, key, ctx, asI32);
+				ctx.wasmCtrlDepth--;
+				ctx.writer.write(Instruction.END);
+			}
+			case am.ik.rontolisp.compiler.NameDispatch.Leaf leaf ->
+				emitClause(ctx, (int) runs.get(leaf.from())[1], asI32);
+		}
+	}
+
+	// The clauses tested one after another, each with %obj-is's test of its tags.
+	private static void emitClausesInTurn(WasmLispCompiler.Ctx ctx, int objSlot, List<LispVal> clauses, int at,
+			boolean asI32) {
+		if (at == clauses.size()) {
+			emitClause(ctx, -1, asI32);
+			return;
+		}
+		List<LispVal> tags = new java.util.ArrayList<>();
+		for (String tag : quotedTags(clauses.get(at), LispNames.OBJ_WHICH)) {
+			tags.add(
+					new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(new LispSymbol(tag), LispNil.INSTANCE)));
+		}
+		emitIsI32(ctx, objSlot, tags);
+		ctx.writer.write(Instruction.IF);
+		writeResultType(ctx, asI32);
+		ctx.wasmCtrlDepth++;
+		emitClause(ctx, at, asI32);
+		ctx.writer.write(Instruction.ELSE);
+		emitClausesInTurn(ctx, objSlot, clauses, at + 1, asI32);
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END);
+	}
+
+	private static void emitClause(WasmLispCompiler.Ctx ctx, int clause, boolean asI32) {
+		if (asI32) {
+			i32Const(ctx, clause >= 0 ? 1 : 0);
+		}
+		else if (clause >= 0) {
+			i32Const(ctx, clause);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		}
+		else {
+			refNull(ctx);
+		}
+	}
+
+	private static void writeResultType(WasmLispCompiler.Ctx ctx, boolean asI32) {
+		if (asI32) {
+			ctx.writer.write(Type.I32);
+		}
+		else {
+			ctx.writer.writeRefType(true, Type.EQ.code());
+		}
+	}
+
+	/** The tags of a clause, a literal quoted list of symbols. */
+	private static List<String> quotedTags(LispVal form, String name) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
+				&& cons.cdr() instanceof LispCons rest) {
+			List<String> tags = new java.util.ArrayList<>();
+			for (LispVal tag = rest.car(); tag instanceof LispCons list; tag = list.cdr()) {
+				if (!(list.car() instanceof LispSymbol symbol)) {
+					throw new UnsupportedOperationException(
+							name + " expects a quoted list of tags, got " + form.print());
+				}
+				tags.add(symbol.name());
+			}
+			return tags;
+		}
+		throw new UnsupportedOperationException(name + " expects a quoted list of tags, got " + form.print());
 	}
 
 	/**

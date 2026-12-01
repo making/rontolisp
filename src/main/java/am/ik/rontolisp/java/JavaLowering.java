@@ -1315,11 +1315,45 @@ final class JavaLowering implements JavaEmitter.Context {
 			names(form, named);
 		}
 		List<LispVal> forms = new ArrayList<>();
-		Set<JavaClass> defined = new HashSet<>();
+		Set<JavaClass> defined = new LinkedHashSet<>();
 		for (JavaClass declaration : List.copyOf(this.classes.all())) {
 			if (!isPartial(declaration) || isLive(declaration) || isNamed(declaration, named)) {
-				structure(declaration, defined, forms);
+				structured(declaration, defined);
 			}
+		}
+		if (!searchesClasses()) {
+			for (JavaClass declaration : defined) {
+				structure(declaration, null, forms);
+			}
+		}
+		else {
+			// the structures of a class and of the classes under it one after another, so
+			// the layouts a class's test lists are one run of a search over them
+			Map<JavaClass, List<JavaClass>> under = new HashMap<>();
+			List<JavaClass> roots = new ArrayList<>();
+			for (JavaClass declaration : defined) {
+				JavaClass above = declaration.superclass;
+				if (above != null && defined.contains(above)) {
+					under.computeIfAbsent(above, key -> new ArrayList<>()).add(declaration);
+				}
+				else {
+					roots.add(declaration);
+				}
+			}
+			List<JavaClass> preorder = new ArrayList<>();
+			for (JavaClass root : roots) {
+				preorder(root, under, preorder);
+			}
+			List<LispVal> tests = new ArrayList<>();
+			for (JavaClass declaration : preorder) {
+				List<JavaClass> subtree = new ArrayList<>();
+				preorder(declaration, under, subtree);
+				structure(declaration, subtree.size() > 1 ? subtree : null, forms);
+				if (subtree.size() > 1) {
+					tests.add(structureTest(JavaNames.predicate(declaration), subtree));
+				}
+			}
+			forms.addAll(tests);
 		}
 		for (JavaClass target : this.classes.taggedLambdas) {
 			forms.add(list(cl("defstruct"), list(lambdaStructure(target),
@@ -1987,19 +2021,69 @@ final class JavaLowering implements JavaEmitter.Context {
 		return new LispSymbol(declaration.lispName() + "." + JavaNames.mangle(slot));
 	}
 
-	private void structure(JavaClass declaration, Set<JavaClass> defined, List<LispVal> out) {
-		if (declaration.intrinsic || declaration.isInterface || !defined.add(declaration)) {
+	/** The classes a class's structure needs, the classes above it first, then it. */
+	private static void structured(JavaClass declaration, Set<JavaClass> defined) {
+		if (declaration.intrinsic || declaration.isInterface || defined.contains(declaration)) {
 			return;
 		}
+		if (declaration.superclass != null) {
+			structured(declaration.superclass, defined);
+		}
+		defined.add(declaration);
+	}
+
+	/** A class, then the classes under it, each before the classes under it. */
+	private static void preorder(JavaClass declaration, Map<JavaClass, List<JavaClass>> under, List<JavaClass> out) {
+		out.add(declaration);
+		for (JavaClass below : under.getOrDefault(declaration, List.of())) {
+			preorder(below, under, out);
+		}
+	}
+
+	/**
+	 * The fewest classes a program makes from which a class's structure and the
+	 * structures under it are written one after another, and the test of a class with
+	 * classes under it is one search over their layouts ({@code %obj-which}) where it was
+	 * a test of each ({@link #searchesClasses}).
+	 */
+	private static final int STRUCTURE_SEARCH = 64;
+
+	/**
+	 * The test of a class with classes under it, where the program searches its classes:
+	 * the structures of the class and of every class under it, one search where
+	 * {@code defstruct}'s predicate tests them in turn.
+	 */
+	private static LispVal structureTest(LispSymbol name, List<JavaClass> subtree) {
+		return list(cl("defun"), name, list(RECEIVER),
+				call("if", list(cl("%obj-which"), RECEIVER, quote(structureTags(subtree))), T, NIL));
+	}
+
+	/** What a structure's tag is its name behind. */
+	private static final String STRUCT_TAG = "%struct-";
+
+	/** The tags of the structures of the classes, as a list. */
+	private static LispVal structureTags(List<JavaClass> classes) {
+		List<LispVal> tags = new ArrayList<>();
+		for (JavaClass declaration : classes) {
+			tags.add(new LispSymbol(STRUCT_TAG + JavaNames.structure(declaration).name()));
+		}
+		return list(tags);
+	}
+
+	/**
+	 * A class's structure.
+	 * @param tested the structures its test lists, where it is a function of its own
+	 * ({@link #structureTest}); {@code null} for the one {@code defstruct} makes
+	 */
+	private void structure(JavaClass declaration, @Nullable List<JavaClass> tested, List<LispVal> out) {
 		List<LispVal> header = new ArrayList<>();
 		header.add(JavaNames.structure(declaration));
 		if (declaration.superclass != null) {
-			structure(declaration.superclass, defined, out);
 			header.add(list(new LispSymbol(":INCLUDE"), JavaNames.structure(declaration.superclass)));
 		}
 		header.add(list(new LispSymbol(":CONC-NAME"), JavaNames.accessorPrefix(declaration)));
 		header.add(list(new LispSymbol(":CONSTRUCTOR"), JavaNames.allocator(declaration), NIL));
-		header.add(list(new LispSymbol(":PREDICATE"), JavaNames.predicate(declaration)));
+		header.add(list(new LispSymbol(":PREDICATE"), tested == null ? JavaNames.predicate(declaration) : NIL));
 		header.add(list(new LispSymbol(":COPIER"), NIL));
 		List<LispVal> structure = new ArrayList<>();
 		structure.add(cl("defstruct"));
@@ -3584,18 +3668,156 @@ final class JavaLowering implements JavaEmitter.Context {
 		all.addAll(parameters);
 		List<LispVal> arms = new ArrayList<>();
 		arms.add(cl("cond"));
+		List<JavaClass> declaring = new ArrayList<>();
+		List<LispVal> calls = new ArrayList<>();
 		for (JavaClass declaration : deepestFirst) {
 			for (Method method : declaration.methods) {
 				if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
 					reach(method);
-					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER),
-							form(JavaNames.function(method), all)));
+					LispVal call = form(JavaNames.function(method), all);
+					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
+					declaring.add(declaration);
+					calls.add(call);
 				}
 			}
+		}
+		if (searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
+			return list(cl("defun"), name, list(all), structureDispatch(clauses(declaring), calls, otherwise));
 		}
 		arms.add(list(T, otherwise));
 		return list(cl("defun"), name, list(all), list(arms));
 	}
+
+	/**
+	 * The fewest arms of a class each from which a dispatch over the classes is a search
+	 * ({@link #structureDispatch}), where the program searches its classes
+	 * ({@link #searchesClasses}): a search finds an arm in a few compares where the chain
+	 * of the classes' tests tests each, but it is larger, the clauses of nested classes
+	 * interleaving. spring-di's {@code hashCode()} of 327 arms was 44 % of its JVM jar's
+	 * Java samples as a chain; its virtual calls' dispatchers were 157,011 B of wasm as
+	 * chains, 174,025 searched from 4 arms, 159,853 from 16; the JVM legs of the Java
+	 * examples of fewer classes grew by up to 10,560 B searching {@code Object}'s methods
+	 * from 16 arms, by up to 3,414 B from 64.
+	 */
+	private static final int DISPATCH_SEARCH = 64;
+
+	/**
+	 * The fewest classes tested from which an interface's test is one search over them,
+	 * where the program searches its classes: spring-di's interface tests were 59,939 B
+	 * of wasm as chains, 32,504 searched from 4 classes, 37,359 from 16.
+	 */
+	private static final int TEST_SEARCH = 4;
+
+	private int searchesVersion = -1;
+
+	private boolean searches;
+
+	/**
+	 * Whether the program makes {@link #STRUCTURE_SEARCH} classes or more: its dispatches
+	 * of many arms over them, and its tests of a class with classes under it, are each
+	 * one search over the layouts of their structures ({@code %obj-which}).
+	 */
+	private boolean searchesClasses() {
+		if (this.searchesVersion != this.classes.version()) {
+			this.searchesVersion = this.classes.version();
+			int made = 0;
+			for (JavaClass candidate : this.classes.all()) {
+				if (isMade(candidate)) {
+					made++;
+				}
+			}
+			this.searches = made >= STRUCTURE_SEARCH;
+		}
+		return this.searches;
+	}
+
+	/**
+	 * What each arm of a chain of the classes' tests, deepest first, tests: the class and
+	 * every class under it, as its structure's test does. Where two arms list one class,
+	 * the first answers ({@code %obj-which}), as the chain's first test of it would. The
+	 * classes under one are written one after another ({@link #STRUCTURE_SEARCH}), so an
+	 * arm is one run of the search where the classes an instance can be of alone would be
+	 * a run each between the layouts of the classes no instance is of.
+	 * @param armed the class each arm tests, deepest first
+	 * @return the classes of each arm, parallel to {@code armed}
+	 */
+	private List<List<JavaClass>> clauses(List<JavaClass> armed) {
+		List<List<JavaClass>> clauses = new ArrayList<>();
+		for (JavaClass declaration : armed) {
+			clauses.add(structureSubtree(declaration));
+		}
+		return clauses;
+	}
+
+	private int subtreesVersion = -1;
+
+	private final Map<JavaClass, List<JavaClass>> subtrees = new HashMap<>();
+
+	/** A class and every class under it that is no interface, in the table's order. */
+	private List<JavaClass> structureSubtree(JavaClass declaration) {
+		if (this.subtreesVersion != this.classes.version()) {
+			this.subtreesVersion = this.classes.version();
+			this.subtrees.clear();
+			for (JavaClass candidate : this.classes.all()) {
+				if (candidate.intrinsic || candidate.isInterface) {
+					continue;
+				}
+				for (JavaClass type = candidate; type != null; type = type.superclass) {
+					this.subtrees.computeIfAbsent(type, key -> new ArrayList<>()).add(candidate);
+				}
+			}
+		}
+		return this.subtrees.getOrDefault(declaration, List.of(declaration));
+	}
+
+	/**
+	 * A dispatch over the class of the receiver's structure as one search: the clause of
+	 * the receiver's class ({@code %obj-which}, a few compares where a chain of the
+	 * classes' tests tested each), then its arm by a binary search over the clause,
+	 * declared an integer, so a compiled program compares it unboxed; {@code otherwise}
+	 * for any other value. An arm no class is in is dropped.
+	 * @param clauses the classes of each arm
+	 * @param arms the arms
+	 * @param otherwise the form for a value of no class's structure
+	 * @return the form
+	 */
+	private static LispVal structureDispatch(List<List<JavaClass>> clauses, List<LispVal> arms, LispVal otherwise) {
+		List<LispVal> which = new ArrayList<>(List.of(cl("%obj-which"), RECEIVER));
+		List<LispVal> kept = new ArrayList<>();
+		for (int i = 0; i < clauses.size(); i++) {
+			if (!clauses.get(i).isEmpty()) {
+				which.add(quote(structureTags(clauses.get(i))));
+				kept.add(arms.get(i));
+			}
+		}
+		if (kept.isEmpty()) {
+			return otherwise;
+		}
+		LispVal chosen = kept.size() == 1 ? kept.get(0)
+				: list(cl("let"), list(list(ARM, CLAUSE)),
+						list(cl("declare"),
+								list(cl("type"), list(cl("integer"), integer(0), integer(kept.size() - 1)), ARM)),
+						armSearch(kept, 0, kept.size() - 1));
+		return list(cl("let"), list(list(CLAUSE, list(which))), call("if", CLAUSE, chosen, otherwise));
+	}
+
+	/**
+	 * The arms from {@code low} to {@code high}, halved by a compare of the arm's index.
+	 */
+	private static LispVal armSearch(List<LispVal> arms, int low, int high) {
+		if (low == high) {
+			return arms.get(low);
+		}
+		int middle = (low + high + 1) / 2;
+		return call("if", call("<", ARM, integer(middle)), armSearch(arms, low, middle - 1),
+				armSearch(arms, middle, high));
+	}
+
+	/** The clause {@code %obj-which} answers in a {@link #structureDispatch}. */
+	private static final LispSymbol CLAUSE = new LispSymbol("%w");
+
+	/** The arm's index in a {@link #structureDispatch}, declared an integer. */
+	private static final LispSymbol ARM = new LispSymbol("%i");
 
 	/**
 	 * {@code instanceof} of an interface: the classes implementing it, and the lambdas
@@ -3633,6 +3855,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			// every array is Cloneable and Serializable
 			tests.add(arrayValue(RECEIVER));
 		}
+		List<Integer> classTests = new ArrayList<>();
+		List<JavaClass> tested = new ArrayList<>();
 		for (JavaClass candidate : this.classes.all()) {
 			if (candidate.isInterface || !candidate.isSubclassOf(declaration)) {
 				continue;
@@ -3648,8 +3872,17 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			else if (isLive(candidate)
 					&& (candidate.superclass == null || !candidate.superclass.isSubclassOf(declaration))) {
+				classTests.add(tests.size());
 				tests.add(list(JavaNames.predicate(candidate), RECEIVER));
+				tested.addAll(structureSubtree(candidate));
 			}
+		}
+		if (searchesClasses() && classTests.size() >= TEST_SEARCH) {
+			// the classes' tests are one search
+			for (int at : classTests.reversed()) {
+				tests.remove(at);
+			}
+			tests.add(call("if", list(cl("%obj-which"), RECEIVER, quote(structureTags(tested))), T, NIL));
 		}
 		return list(cl("defun"), JavaNames.interfaceTest(declaration), list(RECEIVER), list(tests));
 	}
@@ -17247,9 +17480,22 @@ final class JavaLowering implements JavaEmitter.Context {
 								cl("funcall"),
 								prepend(lambdaFunction(made, RECEIVER), parameters.subList(1, parameters.size()))))));
 			}
+			// the bodies chosen by the class of the receiver's structure: tested after
+			// the lambdas and before the Lisp values, as no lambda and no Lisp value is
+			// one
+			boolean searched = searchesClasses() && bodies.size() >= DISPATCH_SEARCH;
+			List<JavaClass> armed = new ArrayList<>();
+			List<LispVal> calls = new ArrayList<>();
 			for (Body body : bodies) {
-				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), bridged(method, body.method(),
-						parameters, form(JavaNames.function(body.method()), parameters))));
+				LispVal call = bridged(method, body.method(), parameters,
+						form(JavaNames.function(body.method()), parameters));
+				if (searched) {
+					armed.add(body.tested());
+					calls.add(call);
+				}
+				else {
+					arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
+				}
 			}
 			for (Map.Entry<JavaClass, Method> intrinsic : intrinsics.entrySet()) {
 				Method member = intrinsic.getValue();
@@ -17264,7 +17510,11 @@ final class JavaLowering implements JavaEmitter.Context {
 											List.copyOf(arguments), false, 0)))));
 			}
 			arms.add(list(T, runtimeCall("no-receiver", RECEIVER, string(method.signature()))));
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), list(arms)));
+			LispVal dispatch = list(arms);
+			if (searched) {
+				dispatch = structureDispatch(clauses(armed), calls, dispatch);
+			}
+			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
 		}
 		return name;
 	}
@@ -17358,13 +17608,19 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			List<LispVal> arms = new ArrayList<>();
 			arms.add(cl("cond"));
+			List<JavaClass> armed = new ArrayList<>();
+			List<LispVal> calls = new ArrayList<>();
 			for (Body body : bodies) {
-				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER),
-						form(JavaNames.function(body.method()), parameters)));
+				LispVal ran = form(JavaNames.function(body.method()), parameters);
+				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), ran));
+				armed.add(body.tested());
+				calls.add(ran);
 			}
-			arms.add(list(T,
-					emitter.emit(this, new Invocation(new Typed(RECEIVER, through.self()), arguments, false, 0))));
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), list(arms)));
+			LispVal own = emitter.emit(this, new Invocation(new Typed(RECEIVER, through.self()), arguments, false, 0));
+			arms.add(list(T, own));
+			LispVal dispatch = searchesClasses() && bodies.size() >= DISPATCH_SEARCH
+					? structureDispatch(clauses(armed), calls, own) : list(arms);
+			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
 		}
 		List<LispVal> forms = new ArrayList<>();
 		forms.add(call.self());

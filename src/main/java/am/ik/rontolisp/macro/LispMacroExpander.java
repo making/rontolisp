@@ -49190,7 +49190,7 @@ public final class LispMacroExpander {
 					LispNames.CHECK_TYPE, LispNames.ASSERT, LispNames.PPRINT_LOGICAL_BLOCK,
 					LispNames.PRINT_UNREADABLE_OBJECT, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
 					LispNames.DO_ALL_SYMBOLS, LispNames.ASYNC_RUN_QUALIFIED, LispNames.OBJ_REF, LispNames.OBJ_IS,
-					LispNames.OBJ_P ->
+					LispNames.OBJ_WHICH, LispNames.OBJ_P ->
 				true;
 			// The fresh-string form answers its string; one that names a string to append
 			// to answers the body's values.
@@ -49220,7 +49220,7 @@ public final class LispMacroExpander {
 			LispNames.SYMBOL_NAME, LispNames.IDENTITY, LispNames.VECTOR, LispNames.MAKE_ARRAY, LispNames.ABS,
 			LispNames.MIN, LispNames.MAX, LispNames.LOGAND, LispNames.LOGIOR, LispNames.LOGXOR, LispNames.ASH,
 			LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ, LispNames.OBJ_REF,
-			LispNames.OBJ_IS, LispNames.OBJ_P, LispNames.STRUCT_TYPE_ERROR_INTERNAL);
+			LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P, LispNames.STRUCT_TYPE_ERROR_INTERNAL);
 
 	/** Whether evaluating the form cannot publish through the channel. */
 	private static boolean quiet(LispVal form) {

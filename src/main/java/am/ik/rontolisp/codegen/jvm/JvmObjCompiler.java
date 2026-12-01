@@ -433,6 +433,107 @@ final class JvmObjCompiler {
 	}
 
 	/**
+	 * {@code (%obj-which obj '(<tag> ...) ...)}: the index of the first clause listing
+	 * the instance's tag, as a fixnum, or nil -- the rank of the object's layout
+	 * ({@link JvmStructRanks}), then a binary search over the runs of ranks answering one
+	 * clause. A rank no clause lists, or none ({@code -1}), answers nil.
+	 *
+	 * <pre>
+	 * aload obj  invokestatic _rank(Object)I  istore k
+	 * ;; a split:  iload k  PIVOT  if_icmplt BELOW  ...at or above...  goto END  BELOW: ...below...
+	 * ;; a run:    the clause as an int, -1 for none
+	 * END: dup  iflt NONE  i2l  invokestatic Long.valueOf  ...  NONE: pop  aconst_null
+	 * </pre>
+	 */
+	static void compileWhich(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> args = cons.toList();
+		java.util.Map<Integer, Integer> clauseOf = new java.util.HashMap<>();
+		if (!gateOff(ctx)) {
+			for (int i = 2; i < args.size(); i++) {
+				for (String tag : literalTags(args.get(i))) {
+					int rank = ctx.structRanks.rank(ctx.closRegistry, tag);
+					if (rank >= 0) {
+						clauseOf.putIfAbsent(rank, i - 2);
+					}
+				}
+			}
+		}
+		if (clauseOf.isEmpty()) {
+			evaluateForEffectThenNil(args.get(1), ctx, className);
+			return;
+		}
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		ctx.body.invokestatic(ctx.structRanks.rankMethod(ctx.cp, className));
+		int key = ctx.allocTemp();
+		ctx.body.istore(key);
+		// the runs over every rank, each {start, clause}: the first from below every rank
+		// (-1, no instance, among them), the last from past the last rank a clause lists
+		int first = Integer.MAX_VALUE;
+		int last = -1;
+		for (int rank : clauseOf.keySet()) {
+			first = Math.min(first, rank);
+			last = Math.max(last, rank);
+		}
+		List<long[]> runs = new java.util.ArrayList<>();
+		runs.add(new long[] { Integer.MIN_VALUE, -1 });
+		for (int rank = first; rank <= last; rank++) {
+			int clause = clauseOf.getOrDefault(rank, -1);
+			if (runs.get(runs.size() - 1)[1] != clause) {
+				runs.add(new long[] { rank, clause });
+			}
+		}
+		runs.add(new long[] { last + 1L, -1 });
+		long[] starts = new long[runs.size()];
+		for (int i = 0; i < starts.length; i++) {
+			starts[i] = runs.get(i)[0];
+		}
+		// the runs leave their clause as an int, -1 for none, boxed once below them
+		emitRunNode(am.ik.rontolisp.compiler.NameDispatch.searchTree(starts, 1), runs, key, ctx);
+		MethodCode.Label none = ctx.body.newLabel();
+		MethodCode.Label end = ctx.body.newLabel();
+		ctx.body.dup().iflt(none).i2l().invokestatic(ctx.longValueOf).goto_(end);
+		ctx.body.labelBinding(none);
+		ctx.body.pop().aconst_null();
+		ctx.body.labelBinding(end);
+	}
+
+	private static void emitRunNode(am.ik.rontolisp.compiler.NameDispatch.Node node, List<long[]> runs, int key,
+			JvmLispCompiler.Ctx ctx) {
+		switch (node) {
+			case am.ik.rontolisp.compiler.NameDispatch.Split split -> {
+				MethodCode.Label below = ctx.body.newLabel();
+				MethodCode.Label end = ctx.body.newLabel();
+				ctx.body.iload(key).loadConstant(ctx.cp, (int) split.pivot()).if_icmplt(below);
+				emitRunNode(split.atOrAbove(), runs, key, ctx);
+				ctx.body.goto_(end);
+				ctx.body.labelBinding(below);
+				emitRunNode(split.below(), runs, key, ctx);
+				ctx.body.labelBinding(end);
+			}
+			case am.ik.rontolisp.compiler.NameDispatch.Leaf leaf ->
+				ctx.body.loadConstant(ctx.cp, (int) runs.get(leaf.from())[1]);
+		}
+	}
+
+	/** The tags of a clause, a literal quoted list of symbols. */
+	private static List<String> literalTags(LispVal form) {
+		if (form instanceof LispCons c && c.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
+				&& c.cdr() instanceof LispCons rest) {
+			List<String> tags = new java.util.ArrayList<>();
+			for (LispVal tag = rest.car(); tag instanceof LispCons list; tag = list.cdr()) {
+				if (!(list.car() instanceof LispSymbol symbol)) {
+					throw new UnsupportedOperationException(
+							"a clause of %obj-which must be a quoted list of tags, got " + form.print());
+				}
+				tags.add(symbol.name());
+			}
+			return tags;
+		}
+		throw new UnsupportedOperationException(
+				"a clause of %obj-which must be a quoted list of tags on the compile path, got " + form.print());
+	}
+
+	/**
 	 * {@code (%obj-print-frame obj)}: the fresh list {@code (class-p name slot...)} of
 	 * what {@code _instToString} writes around the slot values, read off the layout
 	 * <code>{tag, printName, kind, slot...}</code>; nil where that renderer writes no

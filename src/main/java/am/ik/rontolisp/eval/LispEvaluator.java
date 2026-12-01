@@ -542,6 +542,12 @@ public final class LispEvaluator {
 	private final FormMemo<LispVal> compilerMacroExpansions = new FormMemo<>();
 
 	/**
+	 * The clause each tag a {@code %obj-which} lists answers, keyed by the identity of
+	 * its first clause: the quoted list of one site.
+	 */
+	private final FormMemo<Map<String, Integer>> structureClauses = new FormMemo<>();
+
+	/**
 	 * What {@link #evalCons} worked out about a call of a name, kept on the head symbol
 	 * ({@link LispSymbol#evaluatorNote}): that no operator arm, macro or compiler macro
 	 * claims the name, and which cell of the global function namespace it names. A call
@@ -2464,6 +2470,29 @@ public final class LispEvaluator {
 				}
 			}
 			return LispNil.INSTANCE;
+		}));
+		this.globalEnv.defineFunction(LispNames.OBJ_WHICH, new LispFunction(LispNames.OBJ_WHICH, args -> {
+			if (args.size() < 2 || !(args.get(0) instanceof LispInstance inst)) {
+				return LispNil.INSTANCE;
+			}
+			// a site's first clause, a quoted list, is the same cons each time it runs
+			boolean kept = args.get(1) instanceof LispCons;
+			Map<String, Integer> clauses = kept ? this.structureClauses.get(args.get(1)) : null;
+			if (clauses == null) {
+				clauses = new HashMap<>();
+				for (int i = 1; i < args.size(); i++) {
+					for (LispVal tag = args.get(i); tag instanceof LispCons cons; tag = cons.cdr()) {
+						if (cons.car() instanceof LispSymbol symbol) {
+							clauses.putIfAbsent(symbol.name(), i - 1);
+						}
+					}
+				}
+				if (kept) {
+					this.structureClauses.put(args.get(1), clauses);
+				}
+			}
+			Integer clause = clauses.get(inst.layout().tag());
+			return clause == null ? LispNil.INSTANCE : new LispInteger(clause);
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_TAG, new LispFunction(LispNames.OBJ_TAG, args -> {
 			requireSingleArg(LispNames.OBJ_TAG, args);

@@ -1102,6 +1102,10 @@ final class JavaResumable {
 					Node node = new Node(name.name(), names(parts.get(2)), parts.subList(3, parts.size()), false);
 					this.named.put(name.name(), node);
 					this.nodes.add(node);
+					String tested = searchedStructure(parts);
+					if (tested != null) {
+						this.predicates.put(name.name(), tested);
+					}
 					continue;
 				}
 			}
@@ -1281,6 +1285,26 @@ final class JavaResumable {
 			elements(form).forEach(this::quoted);
 		}
 	}
+
+	/**
+	 * The structure a class's test tests where it is one search over the structures under
+	 * it, {@code (if (%obj-which %o '(tag ...)) t nil)}, the class's own tag first; else
+	 * {@code null}.
+	 */
+	private static @Nullable String searchedStructure(List<LispVal> defun) {
+		List<LispVal> body = defun.size() == 4 && is(defun.get(3), "IF") ? elements(defun.get(3)) : List.of();
+		List<LispVal> test = body.size() == 4 ? elements(body.get(1)) : List.of();
+		if (test.size() != 3 || !"%OBJ-WHICH".equals(head(body.get(1))) || !is(test.get(2), "QUOTE")
+				|| elements(test.get(2)).size() != 2) {
+			return null;
+		}
+		List<LispVal> tags = elements(elements(test.get(2)).get(1));
+		return !tags.isEmpty() && tags.get(0) instanceof LispSymbol tag && tag.name().startsWith(STRUCT_TAG)
+				? tag.name().substring(STRUCT_TAG.length()) : null;
+	}
+
+	/** What a structure's tag is its name behind. */
+	private static final String STRUCT_TAG = "%struct-";
 
 	/**
 	 * Reads the program's structures: what includes what, their constructors and

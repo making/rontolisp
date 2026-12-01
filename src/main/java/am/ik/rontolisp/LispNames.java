@@ -11125,6 +11125,16 @@ public final class LispNames {
 	public static final String OBJ_IS = "%OBJ-IS";
 
 	/**
+	 * The internal structure dispatch: {@code (%obj-which obj '(<tag> ...) '(<tag> ...)
+	 * ...)} is the 0-based index of the first clause listing the type tag of the instance
+	 * {@code obj}, or nil when {@code obj} is no instance or no clause lists its tag.
+	 * Each clause is a literal quoted list of tags. Where {@link #OBJ_IS} tests the tags
+	 * one by one, a backend answers this in one search over the program's layouts, so a
+	 * test of many tags, or a dispatch over many classes, costs what a few compares cost.
+	 */
+	public static final String OBJ_WHICH = "%OBJ-WHICH";
+
+	/**
 	 * The internal instance tag reader: {@code (%obj-tag obj)} yields the
 	 * {@code %struct-<name>} / {@code %class-<name>} symbol of an instance, or nil for a
 	 * non-instance. {@code %class-designator} is built on it.

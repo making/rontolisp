@@ -835,8 +835,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  7,575,040 B, the component 7,538,495 B, the JVM jar 4,140,479 B in 24 classes, `--native`
-  40,976,872 B (7,580,966, 7,546,716, 3,834,039 in 5 classes and 41,112,312 before a class held
+  7,294,582 B, the component 7,248,202 B, the JVM jar 4,092,122 B in 24 classes, `--native`
+  39,208,688 B (7,575,040, 7,538,495, 4,140,479 and 40,976,872 before a class's test and a
+  dispatch over many classes were one search, "A class's test and a dispatch over many
+  classes are one search"; 7,580,966, 7,546,716, 3,834,039 in 5 classes and 41,112,312 before a class held
   at most 2,000 String constants and a resource's computed name was a shared function's
   argument; 8,260,412, 8,226,331, 3,933,622 and 44,605,096 before three cuts, each in its passage: "A
   table answering a literal of each class object is a text", "`getClass().getName()` and
@@ -846,13 +848,16 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `target/classes` its first root); the compile of Preview 1 64 s (63.7 against 64.0 s
   before the two; 70.1 s before the closures of "Static initialization"; 92 and 96 s for the two jars before the day's cuts);
   the module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in
-  0.17 s. Start-up, median of 5 runs to its end: the JVM jar 0.98 s, 1.23 s before the shared
+  0.17 s. Start-up, median of 5 runs to its end: the JVM jar 0.81 s (median of 9), 0.98 s
+  before the searches, 1.23 s before the shared
   resource lookups ("The lowering's time") and 3.24 s before its classes held at most 2,000
   String constants (`.kb/jvm-method-size-limits.md`, "A class's String constants"; 2.48 s
   before the three cuts, by where the methods landed); Preview 1 0.25 s with wasmtime's cache
-  and 1.83 s without (RSS 1.76 GB), the component 0.25 and 1.79 s, `--native` 0.17 s (0.25,
+  and 1.80 s without (RSS 1.76 GB), the component 0.25 and 1.80 s, `--native` 0.16 s (0.26,
+  1.83, 0.27, 1.85 and 0.16 s before the searches, measured in turn on a host loaded 6-17; 0.25,
   1.85, 0.25, 1.84 and 0.18 s before the two; 0.29 s, 1.93 s and 2.1 GB before the three cuts);
-  a JDK 0.55 s. Before
+  a JDK 0.55 s; the compile of Preview 1 the same within noise with the searches (66.7 s
+  against 65.9 before, two runs each). Before
   the day's cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1
   134 s, the component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc
   measured"): 0.97 times its wasm.
@@ -1403,6 +1408,63 @@ Nobody read GraalVM's or OpenJDK's sources
   backends.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records).
+
+## A class's test and a dispatch over many classes are one search (2026-12-01, n50)
+
+**Invariant: in a program making 64 classes or more (`JavaLowering.STRUCTURE_SEARCH`,
+`searchesClasses`), a class's structure and the structures under it are written one after
+another (preorder), a
+class with classes under it is tested by one search over their layouts (`%obj-which`), and
+so are a dispatch of 64 arms or more (`DISPATCH_SEARCH`: a virtual call's, an intrinsic
+member's, `Object`'s `toString`/`equals`/`hashCode`) and an interface's test of 4 classes
+or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte for byte.**
+
+- **`(%obj-which obj '(tag..) '(tag..) ..)`** (`LispNames.OBJ_WHICH`): the index of the
+  first clause listing the instance's tag, else nil. The interpreter keeps a map of each
+  tag to its clause by the identity of the site's first clause (`FormMemo`). Wasm reads the
+  layout record's address once into an i64 scratch local and searches the runs of records
+  answering one clause (records in registration order, so a subtree is one run); an async
+  resume body, which has no i64 scratch, tests the clauses in turn. The JVM's
+  `_rank(Object)I` reads the instance's layout array in an identity map of the layout
+  constants to their places in the registry (`JvmStructRanks`: made at the first call by a
+  synchronized `_rankInit`, of the constants by their fields -- a tag no constant is made for
+  is no instance's), then searches the runs of places alike. `AstOutliner` leaves the form
+  whole: its clauses are read where it is compiled.
+- **The lowering**: a searched test is the class's predicate (`(:predicate nil)` and
+  `(defun C? (%o) (if (%obj-which %o '(subtree)) t nil))`); a dispatch's clause is each
+  arm's class with the classes under it, deepest first, the first listing a tag answering,
+  as the chain of tests did; the arm is then found by halving the clause's index, declared
+  `(integer 0 n)` so a compiled program compares it unboxed; the arms no structure takes
+  (lambdas, Lisp values) and the miss stay a chain behind it. `JavaResumable` reads a
+  searched predicate's structure off its first tag, and a searched dispatcher as one arm.
+- **Measured** (2026-12-01, `examples/java/spring-di`, 64 cores): Preview 1 7,575,040 ->
+  7,294,582 B, the component 7,538,495 -> 7,248,202, the JVM jar 4,140,512 -> 4,092,122
+  (classes 18,600,535 -> 18,321,888, with the bound on a tail group's copies,
+  `.kb/jvm-self-tail-calls.md`); of the wasm, the virtual calls' dispatchers 313,216 ->
+  157,172 B, the interface tests 81,728 -> 32,504, `toString`/`equals`/`hashCode` 56,338 ->
+  45,512. The JVM jar starts in 0.80 s, 0.98 s before (median of 7; JFR's samples of Java
+  code a run 274 -> 124: `hashCode()` over Spring's classes, a chain of 327 tests of one tag
+  each before `Class`'s default, had been 44 % of them). The other Java examples' 107 legs:
+  a program making fewer than 64 classes has its wasm byte-identical and its JVM classes
+  changed only by the bound on a tail group's copies (three: -211 to +518 B); the others'
+  wasm 3-95 KB smaller (YAVI `Member` -3,004 B, the shiori -95,521), their JVM classes
+  -119,141 B (the shiori) to +3,414 (`Member`).
+- **The thresholds, measured**: a search is larger than a chain of tests of compact
+  predicates, nested classes' clauses interleaving -- spring-di's virtual calls'
+  dispatchers 157,011 B of wasm as chains, 174,025 searched from 4 arms, 159,853 from 16 --
+  so a dispatch is searched where it is long enough to cost its time; `Object`'s methods
+  searched from 16 arms grew the JVM legs of smaller examples by up to 10,560 B, from 64 by
+  up to 3,414. An interface's test is smaller searched: 59,939 B as chains, 32,504 searched
+  from 4 classes, 37,359 from 16.
+- **Rejected**: clauses of the classes an instance can be of alone (the records of abstract
+  classes between them made a run of each: 182,760 B against 174,025, both from 4 arms); the
+  JVM's map of the tags' texts packed in strings (~47 B a tag: the JVM legs of smaller
+  examples +5-14 KB), and filled in `<clinit>` beside each layout constant (it pushed the
+  layouts' `<clinit>` into segment methods of their own and their strings into parts: YAVI
+  `Booking` +47 KB).
+- **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
+  (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
+  java-spec, whose cases are one program of hundreds of classes, on the four backends.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 

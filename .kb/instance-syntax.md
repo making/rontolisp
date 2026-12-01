@@ -117,6 +117,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
 | `(%obj-ref obj <k>)` | read slot `k` (0-based); a negative `k` counts back from the END of the storage (`LispLayout.TAIL_CELL`, the Gray pushback). `k` may be a COMPUTED fixnum, which counts from the front only and which the caller checks: closer-mop's `standard-instance-access` is the one user |
 | `(%obj-set obj <k> v)` | write slot `k`, returning `v`; `k` as for `%obj-ref` (object, index, value in that order). The checked forms (a trailing failure) take a literal `k` |
 | `(%obj-is obj '<tag>...)` | t when `obj` is an instance of any of the tags |
+| `(%obj-which obj '(<tag>...)...)` | the 0-based index of the first clause, a quoted list of tags, listing the instance's tag; nil for a non-instance or none: one search over the layouts on the compile paths, where `%obj-is` tests each tag (`.kb/java-frontend.md`, "A class's test and a dispatch over many classes are one search") |
 | `(%obj-tag obj)` | the instance tag symbol, nil for a non-instance |
 | `(%obj-p obj)` | t for any instance |
 | `(%obj-slots obj)` | a FRESH list of slot values in layout order, nil for a non-instance |
