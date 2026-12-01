@@ -838,7 +838,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   -> 117 s, Preview 1 155 -> 123 s, the component 157 -> 113 s, the interpreter (run
   included) 81 -> 34 s; the module's first `wasmtime run` (Cranelift) 17-19 s on 4 cores.
   Cut by `madeUnder` and `heldIntrinsics` ("The lowering's time"), output byte-identical
-  over every Java example's 58 compiled outputs.
+  over every Java example's 58 compiled outputs. On CI itself, before the cut (run
+  46529693393, develop `eb6d4c7cc`): every leg passed under the cap, `ExamplesE2eTest` 1,207 s
+  for 525 legs, two at a time (JUnit parallelism 2 of 4 vCPUs); the log prints no leg's
+  time.
 - **The lowering's time**: 166 s -> 60 s for the interpreter's run. JFR (`settings=profile`):
   `immutable` 40 % (a walk of every class per field type, asked again for each type by
   `JavaInitOrder.decide`: one answer a type now), `bodies` 28 % (every class per call site;
