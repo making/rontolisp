@@ -67,8 +67,8 @@ class JavaLoweringTest {
 		}
 		source.append("};\nvoid main() { IO.println(all[0].getDeclaredMethods().length); }");
 		List<String> forms = lower(source.toString(), "Main.java");
-		assertThat(forms).contains("(DEFUN |%declared-methods| (|%o|) (|%declared-methods%placed| |%o| "
-				+ "(|Class.kind| |%o|)))");
+		assertThat(forms)
+			.contains("(DEFUN |%declared-methods| (|%o|) (|%declared-methods%placed| |%o| (|Class.kind| |%o|)))");
 		String table = forms.stream()
 			.filter(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) "))
 			.findFirst()
