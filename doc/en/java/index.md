@@ -328,7 +328,8 @@ as a template loader's `"templates/" + name + ".mustache"`, brings only the file
 may find: in the source tree and in a jar those whose path starts with the constant start and
 ends with the constant end, and under a directory of the source path, which resolves a `..`
 the computed part may hold, those whose name ends with the constant end. Source files (`.java`), class files (`.class`) and files
-and directories whose names start with a dot are not brought. More than 10,000 files or
+and directories whose names start with a dot are not brought, nor a jar's Kotlin sources
+(`.kt`), which the library's own jar holds as class files. More than 10,000 files or
 16 MiB to bring, or more than 100,000 entries to look at, is refused when the program is
 compiled: a program in a large directory, such as the home directory, keeps those resources
 in a directory of their own on the source path.

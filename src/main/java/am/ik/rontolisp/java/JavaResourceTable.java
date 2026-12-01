@@ -14,14 +14,15 @@ import org.jspecify.annotations.Nullable;
  * carries: those of its source tree, where a lookup through the program's loader computes
  * a name, and those of every root of its source path. A lookup of a name computed in full
  * selects every file of a place but a source file ({@code .java}) and a class file
- * ({@code .class}), and every directory as what it answers, its name ending in {@code /};
- * a name of a constant prefix or suffix those it may name;
- * {@code ResourceBundle.getBundle} the {@code .properties} files of the bundles it may
- * name. An entry whose name starts with a dot is left out, and the entries of a directory
- * are taken in the order of their names, so that what is carried does not depend on the
- * host. More than {@link #FILES} files or {@link #OCTETS} octets to carry, or more than
- * {@link #VISITS} entries to look at, are refused: a tree whose top is a home directory
- * is not carried.
+ * ({@code .class}) -- of a jar, which holds the sources of a library's classes, a Kotlin
+ * source ({@code .kt}) too, a class file of the library's own jar --, and every directory
+ * as what it answers, its name ending in {@code /}; a name of a constant prefix or suffix
+ * those it may name; {@code ResourceBundle.getBundle} the {@code .properties} files of
+ * the bundles it may name. An entry whose name starts with a dot is left out, and the
+ * entries of a directory are taken in the order of their names, so that what is carried
+ * does not depend on the host. More than {@link #FILES} files or {@link #OCTETS} octets
+ * to carry, or more than {@link #VISITS} entries to look at, are refused: a tree whose
+ * top is a home directory is not carried.
  * <p>
  * The table is a text the run time reads once ({@code rontolisp.internal.ResourceTable}):
  * for each place a letter ({@code T} the tree, {@code D} a directory of the source path,
@@ -149,7 +150,8 @@ final class JavaResourceTable {
 				}
 				continue;
 			}
-			if (selection.wanted().test(path) && !place.files().containsKey(path)) {
+			if (selection.wanted().test(path) && !place.files().containsKey(path)
+					&& !(place.kind() == 'J' && path.endsWith(".kt"))) {
 				carry(place, path, reading.apply(path), named);
 			}
 		}

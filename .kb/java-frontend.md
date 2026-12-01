@@ -493,7 +493,12 @@ top, whose directory rule then answers (`../top.txt` found).
     where the program's loader may be asked, in name order (not the host's), but those the
     user's page leaves out (a constant name still finds a `.java` file); past its bounds,
     `unsupported`: `a resource named where the program runs while the source tree holds
-    more than 10000 files to carry` (a tree whose top is a home directory).
+    more than 10000 files to carry` (a tree whose top is a home directory). A jar's `.kt`
+    is left out as its `.java` is (2026-12-01): a sources jar's Kotlin source is a class
+    file of the library's own jar, which a JDK running it has. Spring 7.1's sources jars
+    carried 89,488 octets of `.kt` in 17 files (`BeanDefinitionDsl.kt` 54,848): spring-di
+    -90,580 B of Preview 1. Pinned by
+    `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`Dsl.kt`).
   - **A constant prefix and suffix bound it** (`affixes`: the constant text every value of a
     concatenation starts and ends with, however it nests); `concat`, a parameter or a local
     holding the concatenation bound nothing, and an empty prefix bounds no prefix (the name

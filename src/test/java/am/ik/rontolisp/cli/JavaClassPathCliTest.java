@@ -379,7 +379,8 @@ class JavaClassPathCliTest {
 				public class Greets {
 				    public static void main(String[] args) {
 				        // a name under a directory of the source path is resolved by the file system:
-				        // a last '.' after a file is no path, a '..' is made canonical first
+				        // a last '.' after a file is no path, a '..' is made canonical first; a
+				        // sources jar's Kotlin source is a class file of the library's jar
 				        ClassLoader loader = Greets.class.getClassLoader();
 				        System.out.println(fixture.app.App.hello() + " " + local.Words.twice("a") + " "
 				                + (loader.getResource("local/note.txt/.") != null) + " "
@@ -387,7 +388,9 @@ class JavaClassPathCliTest {
 				                + (loader.getResource("local/.") != null) + " "
 				                + (loader.getResource("local/note.txt/") != null) + " "
 				                + (loader.getResource(args.length > 9 ? "" : "local/note.txt/.") != null) + " "
-				                + (loader.getResource(args.length > 9 ? "" : "local/.") != null));
+				                + (loader.getResource(args.length > 9 ? "" : "local/.") != null) + " "
+				                + (loader.getResource(args.length > 9 ? "" : "fixture/app/Dsl.kt") != null) + " "
+				                + (loader.getResource(args.length > 9 ? "" : "fixture/app/kept.txt") != null));
 				    }
 				}
 				""");
@@ -402,7 +405,7 @@ class JavaClassPathCliTest {
 		ByteArrayOutputStream warned = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
 			assertThat(runCli(resolver, concat(new String[] { program.toString() }, sourcePath)))
-				.isEqualTo("app aa false true true true false true\n");
+				.isEqualTo("app aa false true true true false true false true\n");
 		}
 		assertThat(warned.toString(StandardCharsets.UTF_8))
 			.contains("warning: --java-source-dep: no sources jar for test.fixture:fixture-lib:jar:0.9");
@@ -431,7 +434,7 @@ class JavaClassPathCliTest {
 		}
 		assertThat(module).isNotEmptyFile();
 		assertThat(this.tempDir.resolve("greets-lib")).doesNotExist();
-		assertThat(run("-jar", jar.toString())).isEqualTo("app aa false true true true false true\n");
+		assertThat(run("-jar", jar.toString())).isEqualTo("app aa false true true true false true false true\n");
 		// reflection over a library's classes is what reachability metadata declares: the
 		// root's own (META-INF/native-image), and with --java-metadata-repository the
 		// shared repository's for a library a coordinate resolved, but for its entries
@@ -570,6 +573,12 @@ class JavaClassPathCliTest {
 			zip.putNextEntry(new ZipEntry("fixture/app/App.java"));
 			zip.write("package fixture.app; public class App { public static String hello() { return \"app\"; } }"
 				.getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+			zip.putNextEntry(new ZipEntry("fixture/app/Dsl.kt"));
+			zip.write("package fixture.app\nfun dsl() = App.hello()\n".getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+			zip.putNextEntry(new ZipEntry("fixture/app/kept.txt"));
+			zip.write("kept".getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
 		}
 		write(Files.createDirectories(repo.resolve("test/fixture/fixture-app/1.0"))
