@@ -17,3 +17,7 @@
   symbolized against libjvm's and libc's symbol tables; `-XX:+PreserveFramePointer` for the
   compiled frames), `probes/psample-summary.py` their count by the VM function entered from
   Java. `perf` needs `perf_event_paranoid` below 4; ptrace reaches a child process.
+- `probes/jfr-dispatch.py`: the JVM jar's JFR execution samples (1 ms, `jdk.ExecutionSample`)
+  by the kind of dispatch they are in; `probes/guest-profile.py`: a wasmtime guest profile
+  (`--profile=guest,FILE,100us`) by function. Their numbers are in `.kb/java-frontend.md`,
+  "A class's test and a dispatch over many classes are one search", and in the todo.
