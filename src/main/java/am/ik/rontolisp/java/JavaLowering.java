@@ -15074,6 +15074,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * An argument of a reflective call, read from the {@code Object[]} the call gives,
+	 * which no {@code null} is where an argument is read: asserted of its vector, else
+	 * wasm-GC reads it through a dispatch over every kind of vector, some 180 B of wasm a
+	 * read in {@code examples/java/spring-di}'s 1,250.
+	 */
+	private LispVal givenArgument(LispSymbol arguments, int at) {
+		return call("aref", JavaForms.vector(new ArrayType(this.objectType), arguments), integer(at));
+	}
+
+	/**
 	 * A call of the library's implementation of a method of a class of the JDK, as
 	 * {@link #invoker} makes one of the program's: each argument as the JDK's parameter
 	 * takes it (a bridge's cast to the parameter of the method it stands for), the answer
@@ -15088,7 +15098,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (int i = 0; i < member.parameters().size(); i++) {
 			JavaType parameter = this.types
 				.erased(implementation.raw ? jdkType(member.parameters().get(i)) : taken.get(i));
-			LispVal argument = call("aref", arguments, integer(i));
+			LispVal argument = givenArgument(arguments, i);
 			if (member.isBridge() && !(parameter instanceof Primitive) && !parameter.equals(this.objectType)) {
 				argument = castTo(parameter, new Typed(argument, this.objectType), 0).form();
 			}
@@ -15273,7 +15283,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Typed> given = new ArrayList<>();
 		for (int i = 0; i < member.parameters().size(); i++) {
 			JavaType parameter = this.types.erased(jdkType(member.parameters().get(i)));
-			given.add(new Typed(argument(call("aref", arguments, integer(i)), parameter), parameter));
+			given.add(new Typed(argument(givenArgument(arguments, i), parameter), parameter));
 		}
 		return list(cl("lambda"), given.isEmpty() ? NIL : list(arguments),
 				Objects.requireNonNull(constructor.emitter).emit(this, new Invocation(null, given, false, 0)));
@@ -15466,10 +15476,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> given = new ArrayList<>();
 		int at = 0;
 		if (declaration.hasOuterInstance()) {
-			given.add(call("aref", arguments, integer(at++)));
+			given.add(givenArgument(arguments, at++));
 		}
 		for (JavaType parameter : constructor.parameters) {
-			given.add(argument(call("aref", arguments, integer(at++)), parameter));
+			given.add(argument(givenArgument(arguments, at++), parameter));
 		}
 		// of none, a function of none, as Constructor calls it
 		return list(cl("lambda"), given.isEmpty() ? NIL : list(arguments), form(JavaNames.creator(constructor), given));
@@ -15746,7 +15756,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> given = new ArrayList<>();
 		int at = 0;
 		for (JavaType parameter : method.parameters.subList(method.hidden, method.parameters.size())) {
-			given.add(argument(call("aref", arguments, integer(at++)), parameter));
+			given.add(argument(givenArgument(arguments, at++), parameter));
 		}
 		LispVal call;
 		LispVal test;

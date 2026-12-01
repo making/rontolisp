@@ -835,13 +835,16 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  8,890,233 B, the component 8,856,250 B, the JVM jar 4,018,839 B, `--native` 50,046,128 B
-  (9,268,353, 9,233,723, 4,054,257 and 53,520,632 before the JDK's generic signatures were a
-  text; 12,114,043, 12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one
-  text and the tables asked a kind; `mvn package` through the plugin some 240 B more,
-  `target/classes` its first root); the compile 76 and 72 s against 90 and 86 s before the
-  text, the two jars in turn at a load of 6 (91 and 101 s before that, another load); the
-  module runs in 3.0 s under wasmtime (Cranelift's compile), the native executable in 0.16 s. Before those
+  8,260,412 B, the component 8,226,331 B, the JVM jar 3,933,622 B, `--native` 44,605,096 B
+  (9,268,353, 9,233,723, 4,054,257 and 53,520,632 before three cuts, each in its passage: "A
+  JDK class's are read where the program runs", "A checked cast's refusal is `%cast-refused`
+  too", "The arguments are read from a vector asserted an `Object[]`"; 12,114,043,
+  12,133,023, 4,103,871 and some 82.5 MB before getMethods' lists were one text and the
+  tables asked a kind; `mvn package` through the plugin some 240 B more, `target/classes` its
+  first root); the compile 73 and 71 s against 92 and 96 s before the three, the two jars in
+  turn (user time 282 against 323 s; 91 and 101 s before that, another load); the module runs
+  in 3.0 s under wasmtime
+  (Cranelift's compile), the native executable in 0.16 s. Before those
   cuts, `ExamplesE2eTest`'s legs: the interpreter 69 s, the JVM 130 s, Preview 1 134 s, the
   component 148 s (compile and run). Against pgjdbc's lower bound ("pgjdbc measured"): 1.19
   times its wasm.
@@ -1021,6 +1024,12 @@ asks for one.** Written from the API documentation (the members of `Class` and
   the modifiers above the 16 a JDK uses (`Method.DEFAULT`, `VISIBLE`, `OF_ENUM`;
   `Constructor.ABSTRACT`, `ENUM`, `INNER`), and a member's functions take two arguments (a third,
   with a vector made for none at each entry: the shiori +118 KB).
+- **The arguments are read from a vector asserted an `Object[]`** (2026-12-01,
+  `JavaLowering.givenArgument`; an invoker, a maker, `%jdk-methods`' arms): untold, wasm-GC read
+  each through a dispatch over every kind of vector, some 180 B of wasm a read --
+  `examples/java/spring-di`'s 1,250 reads: Preview 1 and the component -229,357 B
+  (`%jdk-methods` 336 -> 152 KB), `--native` -3,514,368, the JVM jar +1,549 (a cast a read);
+  `logging` -5,937, `reflection` -4,818; every other example byte-identical.
 - **Calls and fields as the probes answered**: arguments unwrapped and widened (JLS 5.1.2: a `char`
   to `int`, `long`, `float`, `double`; a `short` from a `byte` alone); the refusals in the order
   `Order.java` read off a JDK (the object `null`, the access, then the object's class, the count,
