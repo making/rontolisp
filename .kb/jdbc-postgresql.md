@@ -157,10 +157,11 @@ Java library: `.kb/java-frontend-provenance.md`).
     `endPoint` and `AnyCertificate` unlowered.
   - **Trap: a nested class implementing an interface the subset lacks withdraws its
     top-level class** (`Tls` with `X509TrustManager` inside it: every statement naming `Tls`
-    threw, `disable` too; 675,393 B of `examples/java/jdbc` component, 2026-11-30); hence
-    `AnyCertificate` in a file of its own. Only a nested class under one missing where the
-    program runs goes alone ([java-frontend.md](java-frontend.md), "A NESTED class whose
-    supertype is gone goes alone").
+    threw, `disable` too; 675,425 B of `examples/java/jdbc` component against 1,024,155,
+    2026-12-01); hence `AnyCertificate` in a file of its own. Only a nested class under one
+    missing where the program runs goes alone, the subset's rule by measurement
+    ([java-frontend.md](java-frontend.md), "A NESTED class whose supertype is gone goes
+    alone").
   - Component 745,421 -> 758,863 B (+13.4 KB: the modes, the start, the binding's choice),
     reached by every program that connects.
 - **One thread at a time, by a monitor on the session** around each exchange; `cancel()`

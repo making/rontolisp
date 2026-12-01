@@ -1,0 +1,45 @@
+Applying configuration q.Custom
+- representation .................................. = StandardRepresentation
+- comparingPrivateFieldsEnabled ................... = true
+- extractingPrivateFieldsEnabled .................. = true
+- bareNamePropertyExtractionEnabled ............... = true
+- lenientDateParsingEnabled ....................... = false
+- additional date formats ......................... = []
+- maxLengthForSingleLineDescription ............... = 80
+- maxElementsForPrinting .......................... = 1000
+- maxStackTraceElementsDisplayed................... = 3
+- printAssertionsDescription ...................... = false
+- descriptionConsumer ............................. = null
+- removeAssertJRelatedElementsFromStackTraceEnabled = true
+- preferredAssumptionException .................... = AUTO_DETECT(try in order org.testng.SkipException, org.junit.AssumptionViolatedException and org.opentest4j.TestAbortedException)
+
+passes passed
+a1isEqualTo org.opentest4j.AssertionFailedError
+a2isEqualToText org.opentest4j.AssertionFailedError
+a3contains java.lang.AssertionError
+a4containsExactly org.opentest4j.AssertionFailedError
+a5isNull org.opentest4j.AssertionFailedError
+a6hasSize java.lang.AssertionError
+a7containsEntry java.lang.AssertionError
+a8isCloseTo java.lang.AssertionError
+a9isInstanceOf java.lang.AssertionError
+b1thrownBy java.lang.AssertionError
+b4isEmpty java.lang.AssertionError
+b5isTrue org.opentest4j.AssertionFailedError
+b6satisfies org.assertj.core.error.AssertJMultipleFailuresError
+b7containsEntries java.lang.AssertionError
+0 org.opentest4j.AssertionFailedError
+1 org.opentest4j.AssertionFailedError
+2 java.lang.AssertionError
+3 org.opentest4j.AssertionFailedError
+4 org.opentest4j.AssertionFailedError
+5 java.lang.AssertionError
+6 java.lang.AssertionError
+7 java.lang.AssertionError
+8 java.lang.AssertionError
+9 java.lang.AssertionError
+10 java.lang.AssertionError
+11 org.opentest4j.AssertionFailedError
+12 org.assertj.core.error.AssertJMultipleFailuresError
+13 java.lang.AssertionError
+z0classes passed

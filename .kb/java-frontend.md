@@ -353,29 +353,27 @@ the program's own files refused where written.** Asked for YAVI
 - **A NESTED class whose supertype is gone goes alone** (with the classes under it), as a JVM
   loads each class apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`); a
   top-level one still takes its file. **A nested class whose supertype the subset lacks
-  still withdraws its file**, top-level class included (`jdbc-postgresql`'s `AnyCertificate`
-  stays in a file of its own: nested, the `examples/java/jdbc` component is 675,393 B and
-  `Tls` is withdrawn, the same bytes before and after this rule). Going alone for those too
-  was measured and undone (2026-11-29): AssertJ 3.27.7 with Byte Buddy 1.18.3
-  (`a-project-s-own-assertj-from-its-sources-jar-..`), `AnnotationDescription`'s nested class
-  implementing `InvocationHandler` went alone, `TypeDescription`, `JavaDispatcher` and the
-  rest stayed, ASM was reached through `JavaDispatcher.DynamicClassLoader`: a refusal no
-  statement defers (`Integer.TYPE`), and with it deferred the JVM leg's
-  `Constants.checkAsmExperimental` was 124,640 B of code (limit 65,535) and the case 10 s ->
-  192 s. **Not a verification matter**: JDK 25 runs that case's test methods (called
-  directly) loading 223 AssertJ classes and no Byte Buddy class, not `Assumptions` either
-  (`-Xlog:class+load`, 2026-11-30), while the subset's static reach lowers `Assumptions`'
-  static initialization, which makes a `ByteBuddy` (its warnings carry no `reached through`):
-  code a JVM never loads, and a JVM has `InvocationHandler`, so no faithful link rule
-  withdraws it. With gone supertypes only, two nested classes of
-  Byte Buddy's `ClassInjector` (JNA's, an optional dependency) go alone and that case is
-  unchanged: stdout, warnings and 1,805,964 B of wasm. A bound on that reach is `.todo/n45`.
-  **`InvocationHandler` is a library interface since 2026-12-01 (n47)**: Spring's
-  `SerializableTypeWrapper` runs on the DI path and its nested handler withdrew it. So the
-  AssertJ case reaches Byte Buddy as above: its stdout the same, the interpreter 15 s -> 69 s,
-  the JVM leg's compile ~125 s; what stopped it was a front end's gap (a subinterface's
-  method overriding, above) and a table's arm of hundreds of class tests, a 70,047 B JVM
-  method (`groupedArms`, "Spring Framework's spring-context").
+  takes its file, top-level class included, where a JVM loads it apart: decided by
+  measurement** (2026-12-01, `.todo/artefacts/n45-nested-class-lacking-supertype`, the user
+  documentation states it). Going alone too -- the condition in
+  `JavaClasses.declareMembers` -- changes no output measured and costs the AssertJ case
+  (`a-project-s-own-assertj-from-its-sources-jar-..`, 3.27.7 with Byte Buddy 1.18.3): it
+  keeps `ClassFileLocator.java` (`ClassFileTransformer`), `ByteArrayClassLoader.java`
+  (`URLStreamHandler`) and the dynamic type builders under them, so 16,548 methods are
+  reached instead of 7,261 (Byte Buddy's 14,190 / 4,897), the interpreter 24 -> 65 s, a class
+  79 -> 154 s and 13.8 -> 27.3 MB, wasm 76 -> 129 s and 6.35 -> 10.16 MB. spring-di +97,865 B
+  (four nested classes: `java.beans`, `URLClassLoader`, `javax.lang.model`,
+  `ObjectInputStream`), the other 31 Java examples and pgjdbc's `Ladder` the same bytes.
+  `jdbc-postgresql`'s `AnyCertificate` stays in a file of its own: nested, the
+  `examples/java/jdbc` component is 675,425 B and `Tls` is withdrawn (going alone, the
+  1,024,155 B of a file of its own). **No static rule bounds that reach**: JDK 25 runs the
+  case's test methods loading no Byte Buddy class, but where a `Configuration` is registered
+  as AssertJ's service it runs `ConfigurationProvider.<init>` ->
+  `Configuration.applyAndDisplay()` -> `Assumptions.setPreferredAssumptionException` ->
+  `Assumptions`' initialization, which makes a `ByteBuddy` (367 Byte Buddy classes): a path
+  of the program, decided by a value where it runs (spring-di's SpEL and CGLIB likewise,
+  `.todo/n50`). The subset's reach takes it from `WritableAssertionInfo`'s constructor; its
+  warnings carry no `reached through`.
 - **A class a JVM refuses to link** (2026-11-30): a JVM verifies a class's whole code where
   it first links it, and the type checker's assignability loads classes (JVMS 4.10.1.2
   `isWideningReference`; 4.10.1.5 a handler's class to `Throwable`; 5.4 a class links its
@@ -434,6 +432,16 @@ the program's own files refused where written.** Asked for YAVI
   compared with itself; java-spec `an-overload-is-chosen-by-the-static-types-of-the-arguments`);
   an int **constant narrowed, then boxed** where it is assigned and fits (JLS 5.2: `Byte b = 1`,
   `return 0` from a method of `Short`; java-spec `a-box-is-its-value-but-a-long-s-and-none-is-null`).
+  Found by Byte Buddy, wrong in a program's own files too
+  (`.todo/artefacts/n45-nested-class-lacking-supertype`): a **member type a class has or
+  inherits shadows the class's own name** in its body (JLS 6.4.1:
+  `LazyAnnotationValue.ForMismatchedType` makes the `AnnotationValue.ForMismatchedType` it
+  inherits; `JavaClasses.find`, `known`; java-spec
+  `a-nested-class-is-static-or-holds-the-instance-around-it`, `NestedPool`); an **unqualified
+  call is the innermost class's around it of which a method of the name is a member**, one a
+  JDK class above declares and the library lacks included (JLS 15.12.1: `definePackage(..)` in
+  a class nested in `ByteArrayClassLoader`; before, a method of the name further out was
+  called; `JavaLoweringTest#aConstructTheSubsetDoesNotHaveIsRefusedByNameAtItsPosition`).
 - **YAVI's source is not in the repository**; the fixture is a library written here
   (`java-spec.yaml` `a-program-uses-a-library-read-as-source-from-its-source-path`: `library:` is
   zipped to a sources jar for the four legs and compiled by javac for the JDK leg, `provided:` is
@@ -2336,11 +2344,11 @@ JDK in the front end's semantics, the library and the host.
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `SoftProxies` throws `NoClassDefFoundError` where it runs (`ByteBuddy`'s file
-    is withdrawn, a nested class implementing `java.lang.reflect.InvocationHandler`; five
-    warnings), and Byte Buddy could not make a class where the program runs anyway (it was
-    refused at compile time until the inference read a bound on the type called on,
-    2026-11-29); a `Date` written reaches `java.text.DateFormat`
+    assertions: `new SoftAssertions()` throws `ExceptionInInitializerError` where it runs
+    (Byte Buddy's class file version of the running VM: `Java version property is not set`,
+    `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
+    where the program runs anyway (it was refused at compile time until the inference read a
+    bound on the type called on, 2026-11-29); a `Date` written reaches `java.text.DateFormat`
     (`.todo/k87`). `JavaTests`' code for the soft extension and `JavaLowering.softCheck` are
     written for the library's part (the extension with the program's own AssertJ: not
     measured).

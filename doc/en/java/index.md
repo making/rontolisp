@@ -282,8 +282,8 @@ subset lacks is an error where it is written.
 A library's class whose superclass or interface no root of the source path has is missing
 too, as a JVM cannot load it, and so is a class under it. A nested one goes alone: a JVM
 loads each class apart, so the class around it and the classes nested in it stay. A class
-whose superclass or interface is a JDK class the subset lacks takes the classes of its file
-with it.
+whose superclass or interface is a JDK class the subset lacks is missing too, though a JVM
+has it, and takes every class of its file with it; a nested one takes the class around it.
 
 A JVM verifies the whole code of a class where it first links it, and refuses the class when
 the verification needs a missing class. A library's class is refused so when its code, in

@@ -1,0 +1,1 @@
+error: Unqualified.java:15:17: ClassLoader.resolveClass(Class<capture#1 of ?>) is not supported by the experimental Java subset yet

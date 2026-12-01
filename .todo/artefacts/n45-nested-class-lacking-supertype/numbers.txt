@@ -1,0 +1,52 @@
+2026-12-01, GraalVM JDK 25.0.5.1, 64 cores. "withdrawal" is the exec jar of 5e0eb2108, the
+rule kept; "alone" the same with JLS 6.4.1 and 15.12.1, without which it does not compile,
+and one condition changed: a nested class of a dependency goes alone whatever its supertype
+lacks.
+
+The AssertJ case (a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk;
+rontolisp test --assertj-from-source-path --java-source-dep
+org.junit.jupiter:junit-jupiter-params:6.0.3 --java-source-dep org.assertj:assertj-core:3.27.7)
+
+                         withdrawal          alone
+  interpreter            24.4 s              64.7 s       (two runs each, one at a time)
+  -o X.class             78.8 s 13,764,721 B 154.0 s 27,272,162 B (four compiles at once)
+  -o X.wasm              75.9 s  6,345,925 B 129.0 s 10,160,213 B
+  methods reached        7,261 (Byte Buddy 4,897)  16,548 (14,190)
+  classes initialized    1,245               3,357
+  warnings               74                  93
+  stdout                 the case's, interpreter, class, wasm, both rules
+
+  Withdrawn under the rule kept: ClassFileLocator.java (ForInstrumentation's
+  ExtractionClassFileTransformer implements java.lang.instrument.ClassFileTransformer),
+  ByteArrayClassLoader.java (ByteArrayUrlStreamHandler extends java.net.URLStreamHandler),
+  and the classes under them: DynamicType, Plugin, HashCodeAndEqualsPlugin, the dynamic type
+  builders. Going alone reached two gaps of the front end, fixed: JLS 6.4.1 (TypePool's
+  LazyAnnotationValue.ForMismatchedType makes AnnotationValue.ForMismatchedType) and JLS
+  15.12.1 (ByteArrayClassLoader's definePackage(8 arguments) called from a class nested in it).
+
+  The chain the subset's reach takes to Byte Buddy (each method's first reacher):
+  OwnTest -> Assertions.assertThat(Optional) -> AssertionsForClassTypes.assertThat(Optional)
+  -> OptionalAssert.<init> -> AbstractOptionalAssert.<init> -> AbstractAssert.<init>(Object,Class)
+  -> WritableAssertionInfo.<init>(Representation) -> ConfigurationProvider's initialization
+  -> ConfigurationProvider.<init>() -> Configuration.applyAndDisplay() -> Configuration.apply()
+  -> Assumptions.setPreferredAssumptionException(PreferredAssumptionException)
+  -> Assumptions' initialization -> ByteBuddy. JDK 25 takes it only where a Configuration is
+  registered as a service (jdk/).
+
+The Java examples (examples.yaml's 32 .java entries, -o X.wasm, --component or --no-wasi
+where the program needs one): byte-identical between the two rules but spring-di,
+9,268,353 -> 9,366,218 B, "Hello, Spring!" on both, deferred statements 101 + 217 -> 101 + 226.
+Its four nested classes that go alone: PropertyDescriptorUtils.BasicPropertyDescriptor
+(java.beans.PropertyDescriptor), SpelCompiler.ChildClassLoader (java.net.URLClassLoader),
+AnnotationSpec.Visitor (javax.lang.model.util.SimpleAnnotationValueVisitor8),
+GCJInstantiatorBase.DummyStream (java.io.ObjectInputStream).
+With JLS 6.4.1 and 15.12.1 alone: every example and the AssertJ case byte-identical to the
+exec jar (spring-di 9,268,353 B, the AssertJ case 6,345,925 B).
+
+pgjdbc 42.7.14 (Ladder, .todo/artefacts/l22-pgjdbc-on-rontolisp/sizes): no nested class
+whose supertype the subset lacks; three top-level ones (WrappedFactory, LibPQFactory,
+PGjdbcHostnameVerifier), withdrawn under either rule.
+
+jdbc-postgresql with AnyCertificate a private nested class of Tls (examples/java/jdbc,
+--component): withdrawal 675,425 B, Tls withdrawn, 6 warnings; alone 1,024,155 B, the bytes
+of AnyCertificate in a file of its own, 1 warning.
