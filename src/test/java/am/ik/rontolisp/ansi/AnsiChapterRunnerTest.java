@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -54,28 +56,35 @@ class AnsiChapterRunnerTest {
 	}
 
 	/**
-	 * The same chapter as one wasm-GC program, plus a test after the passing one that
-	 * ends the run: the form the compiler refuses refuses the whole program, and a raw
-	 * trap ends every form behind it, yet each costs exactly its own test -- the refused
-	 * one is taken out and the chapter compiled again, the trapping one skipped on a run
-	 * that resumes at it and keeps the passing test's result from the run before.
+	 * The same chapter as one compiled program, plus a test after the passing one that
+	 * ends the run: the form the compiler refuses refuses the whole program, and a form
+	 * that ends the run ends every form behind it, yet each costs exactly its own test --
+	 * the refused one is taken out and the chapter compiled again, the ending one skipped
+	 * on a run that resumes at it and keeps the passing test's result from the run
+	 * before. On the JVM a deep recursion is a {@code StackOverflowError} the test's own
+	 * {@code handler-case} takes, so the ending form there is an exit.
 	 */
-	@Test
-	void onWasmARefusedAndATrappingDeftestEachCostOneTest(@TempDir Path tempDir) throws Exception {
-		assumeTrue(HostWasmtime.isAvailable(), "no usable wasmtime on PATH");
+	@ParameterizedTest
+	@CsvSource(delimiter = '|',
+			textBlock = """
+					WASM | (labels ((f (n) (1+ (f n)))) (f 0)) | Cannot find variable for closure: X | wasm trap: call stack exhausted
+					JVM  | (uiop:quit 3)                        | Cannot capture variable: X          | the run ended without a message
+					""")
+	void aRefusedAndAnEndingDeftestEachCostOneTest(CompiledBackend backend, String ending, String refusal,
+			String reason, @TempDir Path tempDir) throws Exception {
+		assumeTrue(backend != CompiledBackend.WASM || HostWasmtime.isAvailable(), "no usable wasmtime on PATH");
 		Path suite = chapter(tempDir);
 		Files.writeString(suite.resolve("mychapter").resolve("sub").resolve("ok.lsp"),
-				"(deftest my-trapping-test (labels ((f (n) (1+ (f n)))) (f 0)) 0)\n", StandardCharsets.UTF_8,
+				"(deftest my-ending-test " + ending + " 0)\n", StandardCharsets.UTF_8,
 				java.nio.file.StandardOpenOption.APPEND);
 
-		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", AnsiWasmChapterRunner
-			.run(suite, "mychapter", Path.of("ansi-test/rt-shim.lisp"), tempDir.resolve("work")));
+		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", AnsiCompiledChapterRunner
+			.run(suite, "mychapter", Path.of("ansi-test/rt-shim.lisp"), tempDir.resolve("work"), backend));
 
 		assertThat(result.pass()).isEqualTo(1);
 		assertThat(result.refused()).isEqualTo(1);
 		assertThat(result.trapped()).isEqualTo(1);
-		assertThat(result.reasons()).containsOnlyKeys("refused: Cannot find variable for closure: X",
-				"ended the run: wasm trap: call stack exhausted");
+		assertThat(result.reasons()).containsOnlyKeys("refused: " + refusal, "ended the run: " + reason);
 		assertThat(result.total()).isEqualTo(3);
 	}
 

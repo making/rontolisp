@@ -23,13 +23,13 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.RontoLispCli;
-import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Runs ONE chapter of the ANSI test suite as ONE wasm-GC program and writes the result
- * lines {@link AnsiCompliance.ChapterResult#parse} counts.
+ * Runs ONE chapter of the ANSI test suite as ONE compiled program
+ * ({@link CompiledBackend}: wasm-GC or the JVM) and writes the result lines
+ * {@link AnsiCompliance.ChapterResult#parse} counts.
  * <p>
  * The compile path takes a program whole, so the interpreter driver's unit -- a form,
  * evaluated on its own under {@code catch (Throwable)} -- has two counterparts here:
@@ -39,18 +39,19 @@ import org.jspecify.annotations.Nullable;
  * test, any other form a {@code %%%COMPILE} lost form. The compiler reports one refusal
  * per compile, so a chapter costs one compile per refused form; a refusal that names no
  * position, or a wrong one, is found by bisecting the chapter's forms.</li>
- * <li>A form that ends the run (a raw trap, a condition no handler takes, a stall) ends
- * every form behind it. A {@code deftest} form so lost is a {@code TRAP} test and is
- * skipped at run time on the next run ({@code *ansi-skip*} in {@code rt-shim.lisp}, read
- * from standard input), so it costs a run, not a compile; any other form is taken out and
- * compiled again as a {@code %%%EVAL} (or, for a stall, {@code %%%HANG}) lost form. The
- * next run resumes at that form ({@code *ansi-resume*}): every form before it runs again,
- * but its tests do not, since the earlier run reported them.</li>
+ * <li>A form that ends the run (a raw trap or Java exception, a condition no handler
+ * takes, a stall) ends every form behind it. A {@code deftest} form so lost is a
+ * {@code TRAP} test and is skipped at run time on the next run ({@code *ansi-skip*} in
+ * {@code rt-shim.lisp}, read from standard input), so it costs a run, not a compile; any
+ * other form is taken out and compiled again as a {@code %%%EVAL} (or, for a stall,
+ * {@code %%%HANG}) lost form. The next run resumes at that form ({@code *ansi-resume*}):
+ * every form before it runs again, but its tests do not, since the earlier run reported
+ * them.</li>
  * </ul>
  * The counted output is each run's up to the form that ended it, then the last run's,
  * then the lines for what was taken out.
  */
-public final class AnsiWasmChapterRunner {
+public final class AnsiCompiledChapterRunner {
 
 	private static final Pattern LOCATION = Pattern.compile("^(?:error: )?(.*?\\.lisp):(\\d+):(\\d+): (.*)$",
 			Pattern.DOTALL);
@@ -65,7 +66,7 @@ public final class AnsiWasmChapterRunner {
 
 	private final Path work;
 
-	private final String wasmtime;
+	private final CompiledBackend backend;
 
 	private final long stallNanos;
 
@@ -86,27 +87,27 @@ public final class AnsiWasmChapterRunner {
 
 	private int runs;
 
-	private AnsiWasmChapterRunner(Path suite, String chapter, Path shim, Path work, String wasmtime, long stallNanos)
-			throws IOException {
+	private AnsiCompiledChapterRunner(Path suite, String chapter, Path shim, Path work, CompiledBackend backend,
+			long stallNanos) throws IOException {
 		this.suite = suite;
 		this.chapter = chapter;
 		this.shim = Files.readString(shim, StandardCharsets.UTF_8);
 		this.work = work;
-		this.wasmtime = wasmtime;
+		this.backend = backend;
 		this.stallNanos = stallNanos;
 	}
 
 	/**
 	 * Entry point of the child process.
-	 * @param args suite directory, chapter name, shim path, scratch directory
-	 * @throws Exception when a suite file cannot be read or wasmtime cannot be started
+	 * @param args suite directory, chapter name, shim path, scratch directory, backend
+	 * @throws Exception when a suite file cannot be read or a run cannot be started
 	 */
 	public static void main(String[] args) throws Exception {
 		PrintStream out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true,
 				StandardCharsets.UTF_8);
 		// The compiler's own warnings go to standard error, which the parent keeps out
 		// of the counted output.
-		out.print(run(Path.of(args[0]), args[1], Path.of(args[2]), Path.of(args[3])));
+		out.print(run(Path.of(args[0]), args[1], Path.of(args[2]), Path.of(args[3]), CompiledBackend.of(args[4])));
 		out.flush();
 	}
 
@@ -116,12 +117,12 @@ public final class AnsiWasmChapterRunner {
 	 * @param chapter the chapter name
 	 * @param shim the RT shim
 	 * @param work the scratch directory the program is written to and run in
+	 * @param backend what the chapter is compiled to
 	 * @return the result lines
-	 * @throws Exception when a suite file cannot be read or wasmtime cannot be started
+	 * @throws Exception when a suite file cannot be read or a run cannot be started
 	 */
-	static String run(Path suite, String chapter, Path shim, Path work) throws Exception {
-		return new AnsiWasmChapterRunner(suite, chapter, shim, work,
-				System.getProperty("rontolisp.ansi.wasmtime", "wasmtime"),
+	static String run(Path suite, String chapter, Path shim, Path work, CompiledBackend backend) throws Exception {
+		return new AnsiCompiledChapterRunner(suite, chapter, shim, work, backend,
 				TimeUnit.SECONDS.toNanos(Integer.getInteger("rontolisp.ansi.stall", 45)))
 			.run();
 	}
@@ -131,7 +132,7 @@ public final class AnsiWasmChapterRunner {
 		Files.createDirectories(this.work);
 		Files.deleteIfExists(this.work.resolve("trace.log"));
 		Path source = this.work.resolve("chapter.lisp");
-		Path wasm = this.work.resolve("chapter.wasm");
+		Path artifact = this.work.resolve(this.backend.artifact());
 		String output = "";
 		// The results of the runs a later run resumed from: each kept up to the form
 		// that ended it.
@@ -148,19 +149,19 @@ public final class AnsiWasmChapterRunner {
 			if (!compiled) {
 				Program program = render(Integer.MAX_VALUE);
 				Files.writeString(source, program.text(), StandardCharsets.UTF_8);
-				String failure = compile(source, wasm);
+				String failure = compile(source, artifact);
 				if (failure != null) {
 					String refusal = stripLocation(failure);
 					Integer culprit = program.formAt(failure);
 					if (culprit != null && located != null && refusal.equals(lastRefusal)
-							&& !firstRefusedAt(culprit, shape(failure), source, wasm)) {
+							&& !firstRefusedAt(culprit, shape(failure), source, artifact)) {
 						this.excluded.remove(located);
 						culprit = null;
 					}
 					lastRefusal = refusal;
 					located = culprit;
 					if (culprit == null) {
-						culprit = bisect(failure, source, wasm);
+						culprit = bisect(failure, source, artifact);
 					}
 					if (culprit == null || this.excluded.containsKey(culprit)) {
 						output = "%%%ABORT the chapter does not compile without its forms: " + oneLine(failure) + "\n";
@@ -171,7 +172,7 @@ public final class AnsiWasmChapterRunner {
 				}
 				compiled = true;
 			}
-			Run run = execute(wasm);
+			Run run = execute();
 			output = run.output();
 			trace("run " + this.runs + ": " + (run.finished() ? "finished"
 					: (run.timedOut() ? "stalled" : oneLine(run.reason())) + " after form " + lastMarker(output)));
@@ -231,7 +232,7 @@ public final class AnsiWasmChapterRunner {
 				}
 				LispVal form;
 				try {
-					form = LispReader.readFirstForm(text, Features.WASM, rel);
+					form = LispReader.readFirstForm(text, this.backend.features(), rel);
 				}
 				catch (Throwable t) {
 					this.readFailures.add("%%%READ " + idx + " " + oneLine(String.valueOf(t.getMessage())));
@@ -313,10 +314,10 @@ public final class AnsiWasmChapterRunner {
 	 * The form a refusal that names no position is in: the first form whose presence
 	 * makes a program of the forms before it refuse the same way.
 	 */
-	private @Nullable Integer bisect(String failure, Path source, Path wasm) throws Exception {
+	private @Nullable Integer bisect(String failure, Path source, Path artifact) throws Exception {
 		String shape = shape(failure);
 		int live = (int) this.forms.stream().filter(f -> !this.excluded.containsKey(f.index())).count();
-		if (refuses(0, shape, source, wasm)) {
+		if (refuses(0, shape, source, artifact)) {
 			return null;
 		}
 		// invariant: the first lo forms compile clean of this refusal, the first hi do
@@ -325,7 +326,7 @@ public final class AnsiWasmChapterRunner {
 		int hi = live;
 		while (hi - lo > 1) {
 			int mid = (lo + hi) >>> 1;
-			if (refuses(mid, shape, source, wasm)) {
+			if (refuses(mid, shape, source, artifact)) {
 				hi = mid;
 			}
 			else {
@@ -342,7 +343,7 @@ public final class AnsiWasmChapterRunner {
 	}
 
 	/** Whether the refusal first appears at form {@code index}, which is still in. */
-	private boolean firstRefusedAt(int index, String shape, Path source, Path wasm) throws Exception {
+	private boolean firstRefusedAt(int index, String shape, Path source, Path artifact) throws Exception {
 		int position = 0;
 		for (Form form : this.forms) {
 			if (!this.excluded.containsKey(form.index())) {
@@ -352,15 +353,15 @@ public final class AnsiWasmChapterRunner {
 				break;
 			}
 		}
-		return refuses(position, shape, source, wasm) && !refuses(position - 1, shape, source, wasm);
+		return refuses(position, shape, source, artifact) && !refuses(position - 1, shape, source, artifact);
 	}
 
 	/**
 	 * Whether the program of the first {@code limit} forms still in refuses the same way.
 	 */
-	private boolean refuses(int limit, String shape, Path source, Path wasm) throws Exception {
+	private boolean refuses(int limit, String shape, Path source, Path artifact) throws Exception {
 		Files.writeString(source, render(limit).text(), StandardCharsets.UTF_8);
-		String f = compile(source, wasm);
+		String f = compile(source, artifact);
 		return f != null && shape(f).equals(shape);
 	}
 
@@ -374,15 +375,15 @@ public final class AnsiWasmChapterRunner {
 	}
 
 	/** Compiles in this JVM, whose JIT stays warm across the chapter's compiles. */
-	private @Nullable String compile(Path source, Path wasm) throws InterruptedException, IOException {
+	private @Nullable String compile(Path source, Path artifact) throws InterruptedException, IOException {
 		this.compiles++;
-		Files.deleteIfExists(wasm);
+		Files.deleteIfExists(artifact);
 		AtomicReference<@Nullable String> failure = new AtomicReference<>();
 		Thread thread = new Thread(null, () -> {
 			try {
 				RontoLispCli cli = new RontoLispCli(InputStream.nullInputStream(),
 						new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8));
-				cli.run(new String[] { source.toString(), "-o", wasm.toString() });
+				cli.run(new String[] { source.toString(), "-o", artifact.toString() });
 				if (cli.exitCode() != 0) {
 					failure.set("exit code " + cli.exitCode());
 				}
@@ -394,7 +395,7 @@ public final class AnsiWasmChapterRunner {
 		thread.start();
 		thread.join();
 		String f = failure.get();
-		if (f == null && !Files.exists(wasm)) {
+		if (f == null && !Files.exists(artifact)) {
 			f = "the compiler wrote no output";
 		}
 		trace("compile " + this.compiles + ": " + (f == null ? "ok" : oneLine(f)));
@@ -410,13 +411,12 @@ public final class AnsiWasmChapterRunner {
 	private record Run(String output, boolean finished, boolean timedOut, String reason) {
 	}
 
-	private Run execute(Path wasm) throws Exception {
+	private Run execute() throws Exception {
 		this.runs++;
-		// The scratch directory is preopened: the files and streams chapters write and
-		// read files in the working directory, which the interpreter run may too.
-		Process process = new ProcessBuilder(this.wasmtime, "run", "--dir", ".", wasm.getFileName().toString())
-			.directory(this.work.toFile())
-			.start();
+		// The run's working directory is the scratch directory (wasmtime preopens it):
+		// the files and streams chapters write and read files in it, which the
+		// interpreter run may too.
+		Process process = new ProcessBuilder(this.backend.runCommand()).directory(this.work.toFile()).start();
 		try (OutputStream stdin = process.getOutputStream()) {
 			stdin.write((this.resume + "\n").getBytes(StandardCharsets.UTF_8));
 			for (Integer skip : this.skipped.keySet()) {
@@ -472,8 +472,8 @@ public final class AnsiWasmChapterRunner {
 
 	/**
 	 * Why the run ended: the program's own {@code Unhandled condition:} line, else
-	 * wasmtime's {@code wasm trap:} line, else the last line of its report that is
-	 * neither a frame nor a heading.
+	 * wasmtime's {@code wasm trap:} line or the JVM's uncaught exception, else the last
+	 * line of the report that is neither a frame nor a heading.
 	 */
 	static String reason(String stderr) {
 		String condition = null;
@@ -487,7 +487,11 @@ public final class AnsiWasmChapterRunner {
 			else if (s.contains("wasm trap: ")) {
 				trap = s.substring(s.indexOf("wasm trap: "));
 			}
+			else if (s.startsWith("Exception in thread ") && trap == null) {
+				trap = s.replaceFirst("^Exception in thread \"[^\"]*\" ", "");
+			}
 			else if (!s.isEmpty() && !s.matches("^0x\\p{XDigit}+ - .*") && !s.startsWith("Caused by:")
+					&& !s.startsWith("at ") && !s.matches("^\\.\\.\\. \\d+ more$")
 					&& !s.startsWith("Error: failed to run main module") && !s.startsWith("failed to invoke")
 					&& !s.startsWith("error while executing") && !s.startsWith("note:")) {
 				last = s;

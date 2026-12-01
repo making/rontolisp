@@ -72,7 +72,7 @@
         ((pathnamep x) (equal x y))
         (t (eql x y))))
 
-;;; The compile-path driver (AnsiWasmChapterRunner) runs a chapter as one program and
+;;; The compile-path driver (AnsiCompiledChapterRunner) runs a chapter as one program and
 ;;; sets *ANSI-FORM* to the index of the form running. A test whose form ended an
 ;;; earlier run is named in *ANSI-SKIP* and does not run again, nor does a test before
 ;;; *ANSI-RESUME*, which an earlier run already reported; the driver reports both.

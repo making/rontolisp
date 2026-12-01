@@ -29,18 +29,18 @@ final class ReportWriter {
 	 * The compile-path report: the interpreter's columns plus the tests the compile path
 	 * lost, and each chapter's gap against the interpreter's checked-in report.
 	 */
-	static String renderWasm(List<ChapterResult> results, Path suite, Path interpreterReport) throws IOException {
+	static String renderCompiled(List<ChapterResult> results, Path suite, CompiledBackend backend,
+			Path interpreterReport) throws IOException {
 		StringBuilder sb = new StringBuilder();
-		sb.append("# ANSI test suite -- wasm-GC\n\n");
-		sb.append("Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime run --dir .`; ")
-			.append("`ansi-test/README.md` says how.\n\n");
+		sb.append("# ANSI test suite -- ").append(backend.title()).append("\n\n");
+		sb.append(backend.description()).append("\n\n");
 		summary(sb, results, suite, true);
-		gap(sb, results, interpreterReport);
+		gap(sb, results, backend.id(), interpreterReport);
 		reasons(sb, results);
 		return sb.toString();
 	}
 
-	private static void summary(StringBuilder sb, List<ChapterResult> results, Path suite, boolean wasm) {
+	private static void summary(StringBuilder sb, List<ChapterResult> results, Path suite, boolean compiled) {
 		int pass = results.stream().mapToInt(ChapterResult::pass).sum();
 		int fail = results.stream().mapToInt(ChapterResult::fail).sum();
 		int error = results.stream().mapToInt(ChapterResult::error).sum();
@@ -53,15 +53,15 @@ final class ReportWriter {
 		sb.append("Suite: `").append(suiteRevision(suite)).append("`\n\n");
 		sb.append(String.format("**%,d / %,d tests pass (%.1f%%)** -- %,d fail, %,d signal an error", pass, total,
 				percent(pass, total), fail, error));
-		if (wasm) {
+		if (compiled) {
 			sb.append(String.format(", %,d were refused by the compiler, %,d ended the run", refused, trapped));
 		}
 		sb.append(String.format(".%n%n"));
 		sb.append(String.format(
 				"%,d top-level forms could not be read, %,d could not be %s, %,d did not terminate; "
 						+ "every test those forms would have defined is missing from the counts above.%n%n",
-				read, eval, wasm ? "compiled or ended the run" : "evaluated", hung));
-		if (wasm) {
+				read, eval, compiled ? "compiled or ended the run" : "evaluated", hung));
+		if (compiled) {
 			sb.append("| chapter | tests | pass | fail | error | refused | ended the run | pass rate "
 					+ "| top-level forms lost |\n");
 			sb.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
@@ -73,14 +73,14 @@ final class ReportWriter {
 		for (ChapterResult r : results) {
 			sb.append(String.format("| %s | %,d | %,d | %,d | %,d |", r.chapter(), r.total(), r.pass(), r.fail(),
 					r.error()));
-			if (wasm) {
+			if (compiled) {
 				sb.append(String.format(" %,d | %,d |", r.refused(), r.trapped()));
 			}
 			sb.append(String.format(" %.1f%% | %,d |%n", percent(r.pass(), r.total()),
 					r.readFailures() + r.evalFailures() + r.skipped()));
 		}
 		sb.append(String.format("| **total** | **%,d** | **%,d** | **%,d** | **%,d** |", total, pass, fail, error));
-		if (wasm) {
+		if (compiled) {
 			sb.append(String.format(" **%,d** | **%,d** |", refused, trapped));
 		}
 		sb.append(String.format(" **%.1f%%** | **%,d** |%n%n", percent(pass, total), read + eval + hung));
@@ -90,12 +90,14 @@ final class ReportWriter {
 	 * Each chapter's passing tests against the interpreter's, largest gap first: the
 	 * ranking input for compile-path work.
 	 */
-	private static void gap(StringBuilder sb, List<ChapterResult> results, Path interpreterReport) throws IOException {
+	private static void gap(StringBuilder sb, List<ChapterResult> results, String backend, Path interpreterReport)
+			throws IOException {
 		Map<String, int[]> interpreter = interpreterRows(interpreterReport);
 		sb.append("## Gap against the interpreter\n\n");
 		sb.append("Passing tests the interpreter has and this backend does not, per chapter, against "
 				+ "`results/interpreter.md`.\n\n");
-		sb.append("| chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |\n");
+		sb.append("| chapter | interpreter pass | " + backend + " pass | gap | interpreter rate | " + backend
+				+ " rate |\n");
 		sb.append("|---|---:|---:|---:|---:|---:|\n");
 		List<ChapterResult> sorted = new ArrayList<>(results);
 		sorted.sort(Comparator.<ChapterResult>comparingInt(r -> {

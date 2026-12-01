@@ -1,12 +1,13 @@
-# n51. ANSI conformance: the wasm gap, ranked
+# n51. ANSI conformance: the compile-path gap (wasm and JVM), ranked
 
 Difficulty: Medium
 
-The READING of `ansi-test/results/wasm.md` (as `.todo/715` reads `interpreter.md`): which
-compile-path gap is worth closing, in what order, and which todo owns it. Re-measure first
-(`ANSI_BACKEND=wasm ansi-test/measure.sh`, about 21 minutes on 64 cores; `ansi-test/README.md`)
-and rank from `results/logs/*-wasm.log` and the per-chapter `trace.log`, not from the report's
-reason table, which mixes per-test and per-form rows (`.todo/739` section 4).
+The READING of `ansi-test/results/wasm.md` and `jvm.md` (as `.todo/715` reads `interpreter.md`):
+which compile-path gap is worth closing, in what order, and which todo owns it. Re-measure first
+(`ANSI_BACKEND=wasm ansi-test/measure.sh`, about 21 minutes on 64 cores; `ANSI_BACKEND=jvm`, 25
+minutes with 8 chapters at a time; `ansi-test/README.md`) and rank from `results/logs/*-wasm.log`,
+`*-jvm.log` and the per-chapter `trace.log`, not from the report's reason table, which mixes
+per-test and per-form rows (`.todo/739` section 4).
 
 ## Baseline (2026-12-01, suite `ca06bd9`)
 
@@ -48,6 +49,25 @@ objects 155, packages 147, sequences 88, arrays 77; the rest under 50 each.
 8. **A `defparameter` nested in a form, whose init signals**, leaves the variable NIL on the
    JVM and wasm and unbound on the interpreter (probe: `(handler-case (defparameter *a*
    (error "boom")) (error () nil))` then read `*a*`). A cross-backend divergence.
+
+## The JVM: the same gap (2026-12-01, suite `ca06bd9`)
+
+JVM 16,228 / 21,574 (75.2%): 2,540 below the interpreter, the same chapters in the same order
+(structures 909, conditions 382, reader 339, cons 179, objects 155, packages 147). A diff of test
+names against a fresh interpreter run of every chapter (18,764 pass, within 4 of the checked-in
+report) puts the 2,605 tests the interpreter passes and the JVM does not into the causes above:
+1,242 definitions made by run-time `eval` (cause 1), 315 `signals-error` through `_eval` (2), 291
+lost forms (1, the `eval`-a-`deftest` loops), 235 reader-chapter errors and wrong values (3), 76
+refused (5; `Cannot capture variable: X` is the JVM's spelling of `Cannot find variable for
+closure`), 62 packages (4). Both backends share the frontend and the `_eval` runtime, so one fix
+moves both; measure it on both.
+
+What differs: 2 tests end the run, not 39 -- a Java exception in a test is mostly the shim's
+`handler-case`'s (an `error`; probed with a `StackOverflowError`), where wasm traps. The two that do:
+`make-string.error.4` (`(eval '(make-string 10 :initial-element))` throws a raw
+`NullPointerException` past `handler-case`; wasm traps on the same form) and `throw-error` (a
+`throw` to no catch is not a `control-error`; the interpreter errors too). 9 stalls; 4 finish on the
+interpreter (`print.integers.random.1`, `gentemp.1`/`.2`/`.6`).
 
 Each fix is its own todo; this item owns the ordering. Measure an effect as a diff of
 passing test NAMES before and after, per `.todo/715` "How to count".

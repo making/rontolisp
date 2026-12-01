@@ -20,17 +20,20 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Runs the ANSI Common Lisp test suite against the rontolisp interpreter, or with
- * {@code -Drontolisp.ansi.backend=wasm} as wasm-GC programs, and writes the conformance
- * report.
+ * {@code -Drontolisp.ansi.backend=wasm} or {@code jvm} as compiled programs
+ * ({@link CompiledBackend}), and writes the conformance report.
  * <p>
- * One child JVM per chapter ({@link AnsiChapterRunner}, {@link AnsiWasmChapterRunner}),
- * because a chapter is the unit the suite itself shares state in and the unit a hang can
- * cost us. The interpreter child survives everything but a hang; a hang is timed out
- * here, the offending form index is read off the last progress marker, and the chapter is
- * re-run with it skipped -- so the number of re-runs is the number of non-terminating
- * forms, not the number of failures. The wasm child times its own runs out.
+ * One child JVM per chapter ({@link AnsiChapterRunner},
+ * {@link AnsiCompiledChapterRunner}), because a chapter is the unit the suite itself
+ * shares state in and the unit a hang can cost us. The interpreter child survives
+ * everything but a hang; a hang is timed out here, the offending form index is read off
+ * the last progress marker, and the chapter is re-run with it skipped -- so the number of
+ * re-runs is the number of non-terminating forms, not the number of failures. The
+ * compile-path child times its own runs out.
  */
 public final class AnsiCompliance {
 
@@ -53,14 +56,16 @@ public final class AnsiCompliance {
 		if (!Files.isDirectory(suite)) {
 			throw new IOException("suite not found: " + suite + " (run ansi-test/fetch.sh first)");
 		}
-		boolean wasm = "wasm".equals(System.getProperty("rontolisp.ansi.backend", "interpreter"));
+		String backendName = System.getProperty("rontolisp.ansi.backend", "interpreter");
+		@Nullable CompiledBackend backend = backendName.equals("interpreter") ? null : CompiledBackend.of(backendName);
 		List<String> chapters = args.length > 0 ? List.of(args) : chapters(suite);
 		int workers = Integer.getInteger("rontolisp.ansi.workers",
 				Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
 		ExecutorService pool = Executors.newFixedThreadPool(workers);
 		List<Future<ChapterResult>> futures = new ArrayList<>();
 		for (String chapter : chapters) {
-			futures.add(pool.submit(runner(suite, shim, logs, root.resolve("results").resolve("work"), chapter, wasm)));
+			futures
+				.add(pool.submit(runner(suite, shim, logs, root.resolve("results").resolve("work"), chapter, backend)));
 		}
 		pool.shutdown();
 		List<ChapterResult> measured = new ArrayList<>();
@@ -71,17 +76,18 @@ public final class AnsiCompliance {
 		// A subset run writes its own file: the checked-in report is a whole-suite
 		// baseline, and one chapter measured on its own must not silently replace it.
 		Path results = root.resolve("results");
+		String name = backend == null ? "interpreter" : backend.id();
 		Path report = results
-			.resolve((args.length > 0 ? (wasm ? "partial-wasm" : "partial") : (wasm ? "wasm" : "interpreter")) + ".md");
-		String text = wasm ? ReportWriter.renderWasm(measured, suite, results.resolve("interpreter.md"))
-				: ReportWriter.render(measured, suite);
+			.resolve((args.length > 0 ? (backend == null ? "partial" : "partial-" + name) : name) + ".md");
+		String text = backend == null ? ReportWriter.render(measured, suite)
+				: ReportWriter.renderCompiled(measured, suite, backend, results.resolve("interpreter.md"));
 		Files.writeString(report, text, StandardCharsets.UTF_8);
 		System.out.println("wrote " + report);
 	}
 
 	private static Callable<ChapterResult> runner(Path suite, Path shim, Path logs, Path work, String chapter,
-			boolean wasm) {
-		Path log = logs.resolve(chapter + (wasm ? "-wasm" : "") + ".log");
+			@Nullable CompiledBackend backend) {
+		Path log = logs.resolve(chapter + suffix(backend) + ".log");
 		return () -> {
 			// A log holds everything the counts are parsed from, so a report can be
 			// rendered from chapters measured by earlier runs (one run per few chapters
@@ -89,8 +95,8 @@ public final class AnsiCompliance {
 			if (Boolean.getBoolean("rontolisp.ansi.reuse-logs") && Files.exists(log)) {
 				return ChapterResult.parse(chapter, Files.readString(log, StandardCharsets.UTF_8));
 			}
-			String output = wasm ? execute(suite, shim, chapter, List.of(), work, true).output()
-					: interpret(suite, shim, chapter, work);
+			String output = backend == null ? interpret(suite, shim, chapter, work)
+					: execute(suite, shim, chapter, List.of(), work, backend).output();
 			Files.writeString(log, output, StandardCharsets.UTF_8);
 			return ChapterResult.parse(chapter, output);
 		};
@@ -100,7 +106,7 @@ public final class AnsiCompliance {
 		List<Integer> skips = new ArrayList<>();
 		String output = "";
 		for (int attempt = 0; attempt <= 40; attempt++) {
-			Run run = execute(suite, shim, chapter, skips, work, false);
+			Run run = execute(suite, shim, chapter, skips, work, null);
 			output = run.output();
 			if (!run.timedOut()) {
 				break;
@@ -120,8 +126,12 @@ public final class AnsiCompliance {
 	private record Run(String output, boolean timedOut) {
 	}
 
-	private static Run execute(Path suite, Path shim, String chapter, List<Integer> skips, Path workRoot, boolean wasm)
-			throws Exception {
+	private static String suffix(@Nullable CompiledBackend backend) {
+		return backend == null ? "" : "-" + backend.id();
+	}
+
+	private static Run execute(Path suite, Path shim, String chapter, List<Integer> skips, Path workRoot,
+			@Nullable CompiledBackend backend) throws Exception {
 		// The child runs in a scratch directory, so a relative classpath entry (this is
 		// usually started as -cp target/test-classes:target/classes) has to be resolved
 		// against OUR working directory before it is handed over.
@@ -131,21 +141,22 @@ public final class AnsiCompliance {
 		// The chapter runs in a scratch directory of its own: the files/streams chapters
 		// create, rename and delete files in the working directory, and a run must not
 		// leave that litter in the repository root.
-		Path work = Files.createDirectories(workRoot.resolve(chapter + (wasm ? "-wasm" : "")));
+		Path work = Files.createDirectories(workRoot.resolve(chapter + suffix(backend)));
 		List<String> command = new ArrayList<>(
 				List.of(ProcessHandle.current().info().command().orElse("java"), "-cp", classpath, "-Xss64m"));
-		if (wasm) {
+		if (backend != null) {
 			command.add("-Drontolisp.ansi.stall=" + Integer.getInteger("rontolisp.ansi.stall", 60));
-			command.addAll(List.of(AnsiWasmChapterRunner.class.getName(), suite.toString(), chapter, shim.toString(),
-					work.toString()));
+			command.addAll(List.of(AnsiCompiledChapterRunner.class.getName(), suite.toString(), chapter,
+					shim.toString(), work.toString(), backend.id()));
 		}
 		else {
 			command.addAll(List.of(AnsiChapterRunner.class.getName(), suite.toString(), chapter, shim.toString()));
 		}
 		skips.forEach(i -> command.add(String.valueOf(i)));
 		ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
-		// The wasm child's standard error is the compiler's warnings, once per compile.
-		Process process = (wasm ? builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+		// The compile-path child's standard error is the compiler's warnings, once per
+		// compile.
+		Process process = (backend != null ? builder.redirectError(ProcessBuilder.Redirect.DISCARD)
 				: builder.redirectErrorStream(true))
 			.start();
 		StringBuilder sb = new StringBuilder();
@@ -170,8 +181,9 @@ public final class AnsiCompliance {
 		// the whole chapter: the child prints a marker per form, so a chapter that is
 		// still making progress is never killed however long it legitimately takes, and
 		// a chapter that stops making it is killed in seconds instead of minutes.
-		// The wasm child prints its result at the end and times its own runs out.
-		long stall = wasm ? Long.MAX_VALUE : TimeUnit.SECONDS.toNanos(Integer.getInteger("rontolisp.ansi.stall", 60));
+		// The compile-path child prints its result at the end and times its own runs out.
+		long stall = backend != null ? Long.MAX_VALUE
+				: TimeUnit.SECONDS.toNanos(Integer.getInteger("rontolisp.ansi.stall", 60));
 		boolean done;
 		while (!(done = process.waitFor(1, TimeUnit.SECONDS))) {
 			if (System.nanoTime() - lastOutput.get() > stall) {
@@ -188,7 +200,7 @@ public final class AnsiCompliance {
 		}
 	}
 
-	private static @org.jspecify.annotations.Nullable Integer lastMarker(String output) {
+	private static @Nullable Integer lastMarker(String output) {
 		Integer last = null;
 		for (String line : output.split("\n")) {
 			Matcher m = MARKER.matcher(line.strip());

@@ -4,6 +4,7 @@
 #   ansi-test/measure.sh              # every chapter
 #   ansi-test/measure.sh cons numbers # named chapters only
 #   ANSI_BACKEND=wasm ansi-test/measure.sh   # each chapter as one wasm-GC program: results/wasm.md
+#   ANSI_BACKEND=jvm ansi-test/measure.sh    # each chapter as one JVM program: results/jvm.md
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

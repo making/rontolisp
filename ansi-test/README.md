@@ -2,13 +2,14 @@
 
 Runs the [ANSI Common Lisp test suite](https://gitlab.common-lisp.net/ansi-test/ansi-test)
 against the rontolisp **interpreter** and writes `results/interpreter.md`, or compiles each
-chapter to **wasm-GC** and writes `results/wasm.md`.
+chapter to **wasm-GC** or the **JVM** and writes `results/wasm.md` or `results/jvm.md`.
 
 ```bash
 ansi-test/fetch.sh      # clone the suite at the pinned revision into suite/ (git-ignored)
 ansi-test/measure.sh    # run every chapter, rewrite results/interpreter.md
 ansi-test/measure.sh cons numbers   # one or more chapters only
 ANSI_BACKEND=wasm ansi-test/measure.sh   # the same on wasm-GC: results/wasm.md
+ANSI_BACKEND=jvm ansi-test/measure.sh    # the same on the JVM: results/jvm.md
 ```
 
 The report names the suite revision it measured; bump it in `fetch.sh`.
@@ -16,14 +17,14 @@ The report names the suite revision it measured; bump it in `fetch.sh`.
 ## Who runs the whole suite
 
 `.github/workflows/ansi-report.yaml`, daily, and it commits the refreshed
-`results/interpreter.md` and `results/wasm.md` with `[skip ci]` when -- and only when -- a
-count moved.
+`results/interpreter.md`, `results/wasm.md` and `results/jvm.md` with `[skip ci]` when --
+and only when -- a count moved.
 The checked-in report is therefore a series measured by one machine with one
 stall window, which is what makes a moved number mean something. Run the
 workflow by hand (`workflow_dispatch`) after a change expected to move it.
 
 Locally, measure a chapter at a time: a subset run writes `results/partial.md`
-(`partial-wasm.md`) and leaves the baseline untouched, so it cannot overwrite the series with a
+(`partial-wasm.md`, `partial-jvm.md`) and leaves the baseline untouched, so it cannot overwrite the series with a
 number taken on a different machine.
 
 ## How a run works
@@ -56,13 +57,15 @@ Each chapter runs in its own scratch directory under `results/work/` (git-ignore
 `results/logs/`): the `files` and `streams` chapters create, rename and delete files in the
 working directory, and a run must not leave that in the repository root.
 
-## How a wasm run works
+## How a compiled run works
 
-`ANSI_BACKEND=wasm` starts `AnsiWasmChapterRunner` instead. It writes the same forms, each
-preceded by a progress marker, as ONE program, compiles it in its own JVM (`-o
-chapter.wasm`, the Preview 1 backend) and runs it under `wasmtime run --dir .`, the
-chapter's scratch directory preopened. The compile path takes a program whole, so the
-interpreter's per-form guard has two counterparts:
+`ANSI_BACKEND=wasm` or `jvm` starts `AnsiCompiledChapterRunner` instead (`CompiledBackend`
+names the two). It writes the same forms, each preceded by a progress marker, as ONE
+program, compiles it in its own JVM and runs it in the chapter's scratch directory: `-o
+chapter.wasm` (the Preview 1 backend) under `wasmtime run --dir .`, the directory preopened,
+or `-o chapter.jar` under `java -jar chapter.jar` with the JVM's default stack and heap. The
+compile path takes a program whole, so the interpreter's per-form guard has two
+counterparts:
 
 - **A form the compiler refuses is taken out, and the chapter compiled again.** A
   refused `deftest` is a `refused` test; any other refused form is a lost form. The
@@ -71,7 +74,9 @@ interpreter's per-form guard has two counterparts:
   named form's removal, and does not first appear at the form it names next), is found by
   bisecting the chapter's forms.
 - **A form that ends the run ends every form behind it** -- a raw trap, a condition no
-  handler takes, a stall. A `deftest` so lost is an `ended the run` test and is skipped at
+  handler takes, an exit, a stall. On the JVM a `StackOverflowError` inside a test is
+  the test's own `handler-case`'s, an `error`, where wasm traps: 2 tests ended the run on
+  the JVM, 39 on wasm (2026-12-01). A `deftest` so lost is an `ended the run` test and is skipped at
   run time on the next run (`*ansi-skip*`, read from standard input), which costs a run,
   not a compile; any other form is taken out and the chapter compiled again. The next run
   resumes there (`*ansi-resume*`): the forms before it run again, their tests do not, and
@@ -86,11 +91,12 @@ finds no `deftest` -- a compiled program has no run-time `defmacro`
 would have defined.
 
 A full wasm run took 21 minutes with 12 chapters at a time on 64 cores (2026-12-01): 1,847
-compiles and 235 runs, `objects` alone 475 compiles and most of the wall time. Each
-chapter's `results/work/<chapter>-wasm/trace.log` says what each compile and run answered.
+compiles and 235 runs, `objects` alone 475 compiles and most of the wall time. A full JVM run took
+25 minutes with 8 at a time (2026-12-01): 1,845 compiles and 185 runs, `objects` 481. Each
+chapter's `results/work/<chapter>-<backend>/trace.log` says what each compile and run answered.
 To measure a few chapters at a time and render the whole report from their logs, run the
 chapters in groups and then
-`ANSI_BACKEND=wasm ANSI_REUSE_LOGS=1 ansi-test/measure.sh`: a chapter with a log in
+`ANSI_BACKEND=wasm ANSI_REUSE_LOGS=1 ansi-test/measure.sh` (or `jvm`): a chapter with a log in
 `results/logs/` is parsed from it instead of run.
 
 `rt.lsp` itself is not loaded -- see the comment at the top of `rt-shim.lisp` for why. The
@@ -102,13 +108,15 @@ call comes from the suite's real `auxiliary/*.lsp`.
 - `pass` / `fail` / `error` count TESTS: a test that returned the wrong values fails, one
   that signalled counts as an error. The distinction is worth keeping -- a wrong value is a
   semantics bug, a signalled error is usually a missing operator.
-- `refused` / `ended the run` (wasm only) count TESTS the compile path lost: the compiler
-  refused the test's form, or the form ended the program. Both are in the `tests`
-  denominator. The report's gap table ranks the chapters by passing tests the interpreter
-  has and wasm does not, which is the ranking input for compile-path work.
-- `top-level forms lost` counts FORMS the driver could not read, could not evaluate (on
-  wasm: could not compile, or ended the run), or had to skip. Every test such a form would have defined is missing from the other columns, so
-  a chapter with a high count is measured optimistically.
+- `refused` / `ended the run` (compiled backends only) count TESTS the compile path lost:
+  the compiler refused the test's form, or the form ended the program. Both are in the
+  `tests` denominator. The report's gap table ranks the chapters by passing tests the
+  interpreter has and the backend does not, which is the ranking input for compile-path
+  work.
+- `top-level forms lost` counts FORMS the driver could not read, could not evaluate (on a
+  compiled backend: could not compile, or ended the run), or had to skip. Every test such a
+  form would have defined is missing from the other columns, so a chapter with a high count
+  is measured optimistically.
 
 ## What the count is
 

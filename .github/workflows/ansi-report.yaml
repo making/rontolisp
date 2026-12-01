@@ -1,9 +1,9 @@
 name: ANSI conformance
 
-# Re-run the ANSI Common Lisp test suite against the interpreter and on wasm-GC and
-# commit the refreshed ansi-test/results/interpreter.md and wasm.md, so the
-# conformance numbers age with the backends instead of with whoever last remembered
-# to run measure.sh.
+# Re-run the ANSI Common Lisp test suite against the interpreter, on wasm-GC and on
+# the JVM and commit the refreshed ansi-test/results/interpreter.md, wasm.md and
+# jvm.md, so the conformance numbers age with the backends instead of with whoever
+# last remembered to run measure.sh.
 #
 # Scheduled rather than run by hand during development: the report's value is
 # noticing that a number MOVED, and that only means something when the same
@@ -79,11 +79,15 @@ jobs:
         git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
         git push origin "HEAD:${GITHUB_REF_NAME}"
 
-  # Each chapter compiled as one wasm-GC program: one compile per form the compiler
-  # refuses, so this job is the longer of the two. Two chapters at a time keeps the
-  # in-process compiles (about 3.5 GB each) inside the runner's memory.
-  measure-wasm:
+  # Each chapter compiled as one program, per compiled backend: one compile per form
+  # the compiler refuses, so these jobs are the longer ones. Two chapters at a time
+  # keeps the in-process compiles (about 3.5 GB each) inside the runner's memory.
+  measure-compiled:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [wasm, jvm]
     steps:
     - uses: actions/checkout@v7
     - name: Set up GraalVM 25
@@ -93,6 +97,7 @@ jobs:
         distribution: 'graalvm'
         cache: maven
     - name: Install wasmtime
+      if: matrix.backend == 'wasm'
       uses: bytecodealliance/actions/wasmtime/setup@v1
       with:
         version: "v51.0.0"
@@ -106,20 +111,28 @@ jobs:
     - name: Measure
       env:
         ANSI_STALL: 180
-        ANSI_BACKEND: wasm
+        ANSI_BACKEND: ${{ matrix.backend }}
         ANSI_WORKERS: 2
       run: ./ansi-test/measure.sh
     - name: Commit the refreshed report
+      env:
+        REPORT: ansi-test/results/${{ matrix.backend }}.md
       run: |
         set -e
-        if git diff --quiet -- ansi-test/results/wasm.md; then
+        if git diff --quiet -- "$REPORT"; then
           echo "conformance unchanged"
           exit 0
         fi
-        git diff --stat -- ansi-test/results/wasm.md
+        git diff --stat -- "$REPORT"
         git config user.name  'github-actions[bot]'
         git config user.email 'github-actions[bot]@users.noreply.github.com'
-        git add ansi-test/results/wasm.md
-        git commit -m 'Refresh the wasm ANSI conformance report [skip ci]'
-        git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
-        git push origin "HEAD:${GITHUB_REF_NAME}"
+        git add "$REPORT"
+        git commit -m "Refresh the ${{ matrix.backend }} ANSI conformance report [skip ci]"
+        # The jobs of this workflow push to one branch: a push that loses the race
+        # rebases again.
+        for attempt in 1 2 3; do
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+          sleep 10
+        done
+        exit 1
