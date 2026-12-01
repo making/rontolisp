@@ -2099,16 +2099,35 @@ public final class ClojureArms {
 	 * @return {@code true} for a family's name
 	 */
 	public static boolean isFamilyName(String symbolName) {
-		for (Family family : Family.values()) {
-			if (family.tests.contains(symbolName) || family.views.contains(symbolName)
-					|| family.aliases.containsKey(symbolName) || family.producers.contains(symbolName)
-					|| family.depths.contains(symbolName) || family.switches.contains(symbolName)
-					|| family.refusals.contains(symbolName) || family.setters.containsKey(symbolName)
-					|| family.stores.containsKey(symbolName) || family.statements.contains(symbolName)) {
-				return true;
+		return FamilyNames.ALL.contains(symbolName);
+	}
+
+	/**
+	 * Every family's names in one set: the compile path asks of every symbol of a program
+	 * whether it is one, which ten sets a family asked one by one made 0.8 % of
+	 * {@code examples/java/spring-di}'s compile.
+	 */
+	private static final class FamilyNames {
+
+		static final Set<String> ALL = all();
+
+		private static Set<String> all() {
+			Set<String> names = new HashSet<>();
+			for (Family family : Family.values()) {
+				names.addAll(family.tests);
+				names.addAll(family.views);
+				names.addAll(family.aliases.keySet());
+				names.addAll(family.producers);
+				names.addAll(family.depths);
+				names.addAll(family.switches);
+				names.addAll(family.refusals);
+				names.addAll(family.setters.keySet());
+				names.addAll(family.stores.keySet());
+				names.addAll(family.statements);
 			}
+			return Set.copyOf(names);
 		}
-		return false;
+
 	}
 
 	/**

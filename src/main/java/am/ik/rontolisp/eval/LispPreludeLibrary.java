@@ -5773,6 +5773,8 @@ public final class LispPreludeLibrary {
 			}
 		}
 		Map<String, Boolean> usedByProgram = new java.util.HashMap<>();
+		Spellings spelled = new Spellings(resolved, canonical, programNames);
+		Map<String, Spellings> pulledSpellings = new java.util.HashMap<>();
 		java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
 		boolean grew = true;
 		while (grew) {
@@ -5789,7 +5791,7 @@ public final class LispPreludeLibrary {
 				}
 				else {
 					used = programNames.contains(canonical ? defined : member(defined))
-							|| referencedBySurfaceForm(name, resolved, canonical);
+							|| referencedBySurfaceForm(name, spelled);
 					usedByProgram.put(name, used);
 				}
 				for (String pulled : referenced) {
@@ -5802,8 +5804,9 @@ public final class LispPreludeLibrary {
 					// %check-sequence-bounds: those edges are the protocol, not a
 					// spelling.
 					used = used || entryMemberNames(pulled).contains(member(name))
-							|| (PULLED_SURFACE_ENTRIES.contains(name)
-									&& referencedBySurfaceForm(name, formsFor(pulled), false))
+							|| (PULLED_SURFACE_ENTRIES.contains(name) && referencedBySurfaceForm(name,
+									pulledSpellings.computeIfAbsent(pulled,
+											key -> new Spellings(formsFor(key), false))))
 							|| ((LispNames.STREAM_TARGET.equals(name)
 									|| LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(name))
 									&& GrayStreamsLibrary.usesProtocol(formsFor(pulled)));
@@ -5856,15 +5859,17 @@ public final class LispPreludeLibrary {
 	 * {@code LibraryDefunPruner} consults the same predicate, for the same reason: the
 	 * reference the tree-shaker would look for does not exist yet either.
 	 * @param entry the prelude entry key
-	 * @param program the resolved program
-	 * @param canonical whether the program resolved (see {@link #matches})
+	 * @param spelled the resolved program, whether it resolved (see {@link #matches}) and
+	 * the names its symbols spell
 	 * @return whether the entry must be spliced
 	 */
-	static boolean referencedBySurfaceForm(String entry, List<LispVal> program, boolean canonical) {
+	static boolean referencedBySurfaceForm(String entry, Spellings spelled) {
+		List<LispVal> program = spelled.program;
+		boolean canonical = spelled.canonical;
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.
 		if (LispNames.MACRO_FUNCTION.equals(entry)) {
-			return referencesName(program, LispNames.COMPILE, canonical);
+			return spelled.spells(LispNames.COMPILE);
 		}
 		// %operator-function: the fboundp / symbol-function lowerings call it from inside
 		// the expression compilers, after this pass.
@@ -5885,19 +5890,19 @@ public final class LispPreludeLibrary {
 		// defvar comes with it.
 		if (LispNames.WRITE.equals(entry)) {
 			return am.ik.rontolisp.macro.LispMacroExpander.mayPprintLogicalBlockOfAnAtom(program)
-					|| referencesName(program, LispNames.PPRINT_POP, canonical);
+					|| spelled.spells(LispNames.PPRINT_POP);
 		}
 		// format to a string with a fill pointer: compiler.StreamOperandChecks and the
 		// #'format wrapper call these where they are in the program, both after this
 		// pass. Such a string exists only in a program spelling the keyword that makes
 		// one, and only a computed destination or the function value can receive it.
 		if (LispNames.FORMAT_DESTINATION_INTERNAL.equals(entry) || LispNames.FORMAT_WRITE_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.FILL_POINTER_KEYWORD, canonical)
+			return spelled.spells(LispNames.FILL_POINTER_KEYWORD)
 					&& mayFormatToAComputedDestination(program, canonical);
 		}
 		if (LispNames.MAKE_BROADCAST_STREAM_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.MAKE_BROADCAST_STREAM, canonical)
-					|| referencesName(program, LispNames.BROADCAST_STREAM_STREAMS, canonical);
+			return spelled.spells(LispNames.MAKE_BROADCAST_STREAM)
+					|| spelled.spells(LispNames.BROADCAST_STREAM_STREAMS);
 		}
 		// %write-to-string-keyed: called only from the #'write-to-string wrapper the
 		// compilers inject after this pass, and needed only where that value can be
@@ -5930,16 +5935,15 @@ public final class LispPreludeLibrary {
 		// the cluster, which the constructor-name-based selection would miss -- so key on
 		// ANY of the surface names. Same for the interpreter's per-name loading.
 		if (LispNames.MAKE_TWO_WAY_STREAM.equals(entry)) {
-			return referencesAny(program, canonical, LispNames.MAKE_TWO_WAY_STREAM,
-					LispNames.TWO_WAY_STREAM_INPUT_STREAM, LispNames.TWO_WAY_STREAM_OUTPUT_STREAM);
+			return spelled.spellsAny(LispNames.MAKE_TWO_WAY_STREAM, LispNames.TWO_WAY_STREAM_INPUT_STREAM,
+					LispNames.TWO_WAY_STREAM_OUTPUT_STREAM);
 		}
 		if (LispNames.MAKE_ECHO_STREAM.equals(entry)) {
-			return referencesAny(program, canonical, LispNames.MAKE_ECHO_STREAM, LispNames.ECHO_STREAM_INPUT_STREAM,
+			return spelled.spellsAny(LispNames.MAKE_ECHO_STREAM, LispNames.ECHO_STREAM_INPUT_STREAM,
 					LispNames.ECHO_STREAM_OUTPUT_STREAM);
 		}
 		if (LispNames.MAKE_CONCATENATED_STREAM.equals(entry)) {
-			return referencesAny(program, canonical, LispNames.MAKE_CONCATENATED_STREAM,
-					LispNames.CONCATENATED_STREAM_STREAMS);
+			return spelled.spellsAny(LispNames.MAKE_CONCATENATED_STREAM, LispNames.CONCATENATED_STREAM_STREAMS);
 		}
 		// %make-array-et: the call is produced by
 		// LispMacroExpander.lowerRuntimeElementTypeMakeArray inside the expression
@@ -5988,13 +5992,12 @@ public final class LispPreludeLibrary {
 		// "%TEMP-FILE-NAME is undefined". UiopLibrary.reachedBySurfaceForm makes the
 		// mirror-image decision for the uiop half of the same expansion.
 		if (LispNames.TEMP_FILE_NAME.equals(entry)) {
-			return referencesName(program, LispNames.UIOP_WITH_TEMPORARY_FILE_QUALIFIED, canonical);
+			return spelled.spells(LispNames.UIOP_WITH_TEMPORARY_FILE_QUALIFIED);
 		}
 		// The entry describe-object's system method calls: the generic and its default
 		// are synthesized after this pass, for a program naming the generic or describe.
 		if (LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.DESCRIBE_OBJECT, canonical)
-					|| referencesName(program, LispNames.DESCRIBE, canonical);
+			return spelled.spells(LispNames.DESCRIBE_OBJECT) || spelled.spells(LispNames.DESCRIBE);
 		}
 		// The entries uiop:with-input's and uiop:with-output's EXPANSIONS call
 		// (.kb/uiop.md). Same timing problem: the expansions run inside the
@@ -6004,10 +6007,10 @@ public final class LispPreludeLibrary {
 		// call-with-input-file / call-with-output-file -- are covered by
 		// UiopLibrary's mirror-image table.
 		if (LispNames.CALL_WITH_INPUT_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.UIOP_WITH_INPUT_QUALIFIED, canonical);
+			return spelled.spells(LispNames.UIOP_WITH_INPUT_QUALIFIED);
 		}
 		if (LispNames.CALL_WITH_OUTPUT_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.UIOP_WITH_OUTPUT_QUALIFIED, canonical);
+			return spelled.spells(LispNames.UIOP_WITH_OUTPUT_QUALIFIED);
 		}
 		// The uiop lowerings expandUiopStubCall performs inside the expression
 		// compilers, after this pass: uiop:namestring / uiop:native-namestring become
@@ -6041,19 +6044,17 @@ public final class LispPreludeLibrary {
 				|| LispNames.FILE_STREAM_ELEMENT_TYPE_INTERNAL.equals(entry)
 				|| LispNames.FILE_STREAM_FORGET_INTERNAL.equals(entry)) {
 			return am.ik.rontolisp.macro.LispMacroExpander.opensWideElementStream(program)
-					|| (referencesName(program, LispNames.STREAM_ELEMENT_TYPE, canonical)
-							&& (referencesName(program, LispNames.OPEN, canonical)
-									|| referencesName(program, LispNames.WITH_OPEN_FILE, canonical)));
+					|| (spelled.spells(LispNames.STREAM_ELEMENT_TYPE)
+							&& (spelled.spells(LispNames.OPEN) || spelled.spells(LispNames.WITH_OPEN_FILE)));
 		}
 		// %character-stream-p: called from the read-sequence / write-sequence expansions
 		// the expression compilers build, and only needed where a string stream VALUE can
 		// exist at all -- without one every stream is a bivalent standard stream and the
 		// buffer alone decides.
 		if (LispNames.CHARACTER_STREAM_P_INTERNAL.equals(entry)) {
-			return (referencesName(program, LispNames.READ_SEQUENCE, canonical)
-					|| referencesName(program, LispNames.WRITE_SEQUENCE, canonical)
-					|| referencesName(program, LispNames.READ_SEQUENCE_RAW_INTERNAL, canonical)
-					|| referencesName(program, LispNames.WRITE_SEQUENCE_RAW_INTERNAL, canonical))
+			return (spelled.spells(LispNames.READ_SEQUENCE) || spelled.spells(LispNames.WRITE_SEQUENCE)
+					|| spelled.spells(LispNames.READ_SEQUENCE_RAW_INTERNAL)
+					|| spelled.spells(LispNames.WRITE_SEQUENCE_RAW_INTERNAL))
 					&& am.ik.rontolisp.macro.LispMacroExpander.mayCreateStreamValues(program);
 		}
 		// %check-sequence-bounds: called from every read-sequence / write-sequence
@@ -6064,16 +6065,14 @@ public final class LispPreludeLibrary {
 		// The Gray sequence dispatchers call it too, so a program using the Gray
 		// protocol carries it like %stream-target below.
 		if (LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.READ_SEQUENCE, canonical)
-					|| referencesName(program, LispNames.WRITE_SEQUENCE, canonical)
-					|| referencesName(program, LispNames.READ_SEQUENCE_RAW_INTERNAL, canonical)
-					|| referencesName(program, LispNames.WRITE_SEQUENCE_RAW_INTERNAL, canonical)
+			return spelled.spells(LispNames.READ_SEQUENCE) || spelled.spells(LispNames.WRITE_SEQUENCE)
+					|| spelled.spells(LispNames.READ_SEQUENCE_RAW_INTERNAL)
+					|| spelled.spells(LispNames.WRITE_SEQUENCE_RAW_INTERNAL)
 					|| GrayStreamsLibrary.usesProtocol(program);
 		}
 		if (LispNames.STREAM_TARGET.equals(entry)) {
 			return am.ik.rontolisp.macro.LispMacroExpander.mayCreateStreamValues(program)
-					|| referencesName(program, LispNames.MAKE_SYNONYM_STREAM, canonical)
-					|| GrayStreamsLibrary.usesProtocol(program);
+					|| spelled.spells(LispNames.MAKE_SYNONYM_STREAM) || GrayStreamsLibrary.usesProtocol(program);
 		}
 		// %print-cased: the printing operators are rewritten onto it inside the
 		// expression compilers, after this pass, so the reference this selection would
@@ -6113,8 +6112,8 @@ public final class LispPreludeLibrary {
 			return am.ik.rontolisp.macro.LispMacroExpander.mentionsPrintControlVariable(program);
 		}
 		if (LispNames.NAMESTRING_CL.equals(entry)) {
-			return referencesName(program, PackageRegistry.qualify(LispNames.UIOP_PKG, LispNames.NAMESTRING), canonical)
-					|| referencesUiopMember(program, LispNames.NATIVE_NAMESTRING, canonical);
+			return spelled.spells(PackageRegistry.qualify(LispNames.UIOP_PKG, LispNames.NAMESTRING))
+					|| spellsUiopMember(spelled, LispNames.NATIVE_NAMESTRING);
 		}
 		// The mutable runtime-package table: the backends' find-package / query /
 		// find-symbol / intern / do-symbols lowerings read it whenever the program
@@ -6125,7 +6124,7 @@ public final class LispPreludeLibrary {
 		if (LispNames.RUNTIME_PACKAGES_INTERNAL.equals(entry) || LispNames.RUNTIME_MEMBER_FIND_INTERNAL.equals(entry)
 				|| LispNames.RUNTIME_MEMBER_STATUS_INTERNAL.equals(entry)
 				|| LispNames.RUNTIME_MEMBER_INTERN_INTERNAL.equals(entry)) {
-			return referencesRuntimePackageMutation(program, canonical);
+			return mutatesPackages(spelled);
 		}
 		// string<: the list-all-packages / package-used-by-list lowerings sort the
 		// runtime tier's names into the baked ones with #'string< whenever the program
@@ -6134,23 +6133,20 @@ public final class LispPreludeLibrary {
 		// expression compilers, after this pass; make-package and rename-package spell
 		// string< themselves, delete-package does not.
 		if (LispNames.STRING_LT.equals(entry)) {
-			return referencesRuntimePackageMutation(program, canonical);
+			return mutatesPackages(spelled);
 		}
 		// %runtime-package-op: the export / unexport / import / use-package /
 		// unuse-package lowerings route to it when the program can create packages
 		// (the shadow / shadowing-import / unintern defuns reference it directly).
 		if (LispNames.RUNTIME_PACKAGE_OP_INTERNAL.equals(entry)) {
-			return referencesRuntimePackageMutation(program, canonical)
-					&& (referencesName(program, LispNames.EXPORT, canonical)
-							|| referencesName(program, LispNames.UNEXPORT, canonical)
-							|| referencesName(program, LispNames.IMPORT, canonical)
-							|| referencesName(program, LispNames.USE_PACKAGE, canonical)
-							|| referencesName(program, LispNames.UNUSE_PACKAGE, canonical));
+			return mutatesPackages(spelled) && (spelled.spells(LispNames.EXPORT) || spelled.spells(LispNames.UNEXPORT)
+					|| spelled.spells(LispNames.IMPORT) || spelled.spells(LispNames.USE_PACKAGE)
+					|| spelled.spells(LispNames.UNUSE_PACKAGE));
 		}
 		// %package-iterator-entries: the with-package-iterator expansion calls it, and
 		// the expansion happens inside the expression compilers, after this pass.
 		if (LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.WITH_PACKAGE_ITERATOR, canonical)
+			return spelled.spells(LispNames.WITH_PACKAGE_ITERATOR)
 					|| am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(program, true);
 		}
 		// The %do-symbols-list universe helper: the do-symbols lowerings call it, from
@@ -6160,13 +6156,10 @@ public final class LispPreludeLibrary {
 		// reach it.
 		if (LispNames.DO_SYMBOLS_LIST_INTERNAL.equals(entry)
 				|| LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL.equals(entry)) {
-			return referencesName(program, LispNames.DO_SYMBOLS, canonical)
-					|| referencesName(program, LispNames.DO_EXTERNAL_SYMBOLS, canonical)
-					|| referencesName(program, LispNames.DO_ALL_SYMBOLS, canonical)
-					|| referencesName(program, LispNames.FIND_ALL_SYMBOLS, canonical)
-					|| referencesName(program, LispNames.APROPOS, canonical)
-					|| referencesName(program, LispNames.APROPOS_LIST, canonical)
-					|| referencesName(program, LispNames.WITH_PACKAGE_ITERATOR, canonical)
+			return spelled.spells(LispNames.DO_SYMBOLS) || spelled.spells(LispNames.DO_EXTERNAL_SYMBOLS)
+					|| spelled.spells(LispNames.DO_ALL_SYMBOLS) || spelled.spells(LispNames.FIND_ALL_SYMBOLS)
+					|| spelled.spells(LispNames.APROPOS) || spelled.spells(LispNames.APROPOS_LIST)
+					|| spelled.spells(LispNames.WITH_PACKAGE_ITERATOR)
 					|| am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(program, false);
 		}
 		return false;
@@ -6212,10 +6205,8 @@ public final class LispPreludeLibrary {
 	 * {@code %runtime-packages%} table and the member-table helpers the backends'
 	 * lowerings call when the program can create packages at run time.
 	 */
-	private static boolean referencesRuntimePackageMutation(List<LispVal> program, boolean canonical) {
-		return referencesName(program, LispNames.MAKE_PACKAGE, canonical)
-				|| referencesName(program, LispNames.DELETE_PACKAGE, canonical)
-				|| referencesName(program, LispNames.RENAME_PACKAGE, canonical);
+	private static boolean mutatesPackages(Spellings spelled) {
+		return spelled.spellsAny(LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE);
 	}
 
 	/**
@@ -6224,24 +6215,14 @@ public final class LispPreludeLibrary {
 	 * where the home spelling is the one that survives, but falls back to the written
 	 * spelling when resolution failed.
 	 */
-	private static boolean referencesUiopMember(List<LispVal> program, String member, boolean canonical) {
-		return referencesName(program, PackageRegistry.qualify(LispNames.UIOP_PKG, member), canonical)
-				|| referencesName(program, UiopExports.qualified(member), canonical);
+	private static boolean spellsUiopMember(Spellings spelled, String member) {
+		return spelled.spells(PackageRegistry.qualify(LispNames.UIOP_PKG, member))
+				|| spelled.spells(UiopExports.qualified(member));
 	}
 
 	private static boolean callsWithArguments(List<LispVal> program, String name, boolean canonical) {
 		for (LispVal form : program) {
 			if (callsWithArguments(form, name, canonical)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Whether the program names ANY of the given prelude surface functions. */
-	private static boolean referencesAny(List<LispVal> program, boolean canonical, String... names) {
-		for (String name : names) {
-			if (referencesName(program, name, canonical)) {
 				return true;
 			}
 		}
@@ -6322,6 +6303,54 @@ public final class LispPreludeLibrary {
 	 * when {@code canonical}, as member names otherwise -- so that one walk answers any
 	 * number of its questions.
 	 */
+	/**
+	 * The names a program's symbols spell, as {@link #matches} compares them, gathered by
+	 * one walk at the first ask: a surface fact asking whether the program names an
+	 * operator ({@link #referencedBySurfaceForm}) is a look-up, not a walk of the program
+	 * a name -- 4.7 % of a compile of {@code examples/java/spring-di} when each was one.
+	 */
+	static final class Spellings {
+
+		final List<LispVal> program;
+
+		final boolean canonical;
+
+		private java.util.@Nullable Set<String> names;
+
+		Spellings(List<LispVal> program, boolean canonical) {
+			this.program = program;
+			this.canonical = canonical;
+		}
+
+		Spellings(List<LispVal> program, boolean canonical, java.util.Set<String> names) {
+			this(program, canonical);
+			this.names = names;
+		}
+
+		/**
+		 * Whether a symbol of the program names {@code name} ({@link #referencesName}).
+		 */
+		boolean spells(String name) {
+			java.util.Set<String> spelled = this.names;
+			if (spelled == null) {
+				spelled = symbolNames(this.program, this.canonical);
+				this.names = spelled;
+			}
+			return spelled.contains(this.canonical ? name : member(name));
+		}
+
+		/** Whether the program names any of the names. */
+		boolean spellsAny(String... names) {
+			for (String name : names) {
+				if (spells(name)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+	}
+
 	private static java.util.Set<String> symbolNames(List<LispVal> program, boolean canonical) {
 		java.util.Set<String> names = new java.util.HashSet<>();
 		for (LispVal form : program) {

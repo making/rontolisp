@@ -18646,7 +18646,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private List<LispVal> initialization() {
 		// asked of a type once: the table does not change while the order is decided
 		Map<JavaType, Boolean> known = new HashMap<>();
-		if (this.order.decide(this.initEffects, this.methodEffects,
+		// what an initialization reaches, asked of a lazy one again: the records do not
+		// change while the pass ends
+		Map<Effects, Effects> reachedOnce = new IdentityHashMap<>();
+		Function<Effects, Effects> reached = effects -> reachedOnce.computeIfAbsent(effects,
+				from -> JavaInitOrder.reached(from, this.methodEffects));
+		if (this.order.decide(this.initEffects, reached,
 				type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
 			this.classes.changed();
 		}
@@ -18719,7 +18724,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass declaration : this.order.eager()) {
 			forms.addAll(Objects.requireNonNull(this.staticInits.get(declaration)));
 		}
-		Set<JavaClass> failing = failingInitializations();
+		Set<JavaClass> failing = failingInitializations(reached);
 		// a program that holds what its catch clauses take, or whose threads report
 		// what they leave uncaught, holds the run time's errors anyway: there an
 		// initialization holds them too, and wraps them as the language does
@@ -18761,7 +18766,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code catch} makes one: it ends an initialization as text
 	 * ({@link #lazyInitialization}).
 	 */
-	private Set<JavaClass> failingInitializations() {
+	private Set<JavaClass> failingInitializations(Function<Effects, Effects> reaching) {
 		Map<JavaClass, Effects> reached = new LinkedHashMap<>();
 		Set<JavaClass> failing = new LinkedHashSet<>();
 		for (JavaClass declaration : this.staticInits.keySet()) {
@@ -18769,7 +18774,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (!this.order.isLazy(declaration) || effects == null) {
 				continue;
 			}
-			Effects all = JavaInitOrder.reached(effects, this.methodEffects);
+			Effects all = reaching.apply(effects);
 			reached.put(declaration, all);
 			if (all.thrown) {
 				failing.add(declaration);

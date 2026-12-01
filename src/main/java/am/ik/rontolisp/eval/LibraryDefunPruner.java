@@ -326,6 +326,8 @@ public final class LibraryDefunPruner {
 						gateContext(method.getKey(), provenance, instantiatorGates), armsByGate, allArms);
 			}
 		}
+		// the synthesized entries rooted so far: a fact the live forms showed stays shown
+		Set<String> rooted = new HashSet<>();
 		do {
 			while (!queue.isEmpty()) {
 				String name = queue.remove();
@@ -368,7 +370,8 @@ public final class LibraryDefunPruner {
 				}
 			}
 		}
-		while (rootSynthesized(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods, live, queue));
+		while (rootSynthesized(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods, live, queue,
+				rooted));
 		// An arm still closed at the end never runs (no instantiator of its head is
 		// live): delete it from its surviving form, because its body may name pruned
 		// definitions that would no longer compile.
@@ -461,7 +464,7 @@ public final class LibraryDefunPruner {
 	 */
 	private static boolean rootSynthesized(List<LispVal> resolved, Map<Integer, List<String>> keysByIndex,
 			Candidates closCandidates, Provenance provenance, Set<Integer> scanned, Set<Integer> keptMethods,
-			Set<String> live, Deque<String> queue) {
+			Set<String> live, Deque<String> queue, Set<String> rooted) {
 		List<LispVal> liveForms = new ArrayList<>();
 		for (int i = 0; i < resolved.size(); i++) {
 			boolean root = !keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i)
@@ -480,10 +483,13 @@ public final class LibraryDefunPruner {
 				}
 			}
 		}
+		// one walk gathers the names every entry's fact asks of the live forms
+		LispPreludeLibrary.Spellings spelled = new LispPreludeLibrary.Spellings(liveForms, true);
 		for (String synthesized : SYNTHESIZED_ENTRIES) {
 			// The surface check first: definedName answers only for an entry the
 			// prelude defines.
-			if (LispPreludeLibrary.referencedBySurfaceForm(synthesized, liveForms, true)) {
+			if (!rooted.contains(synthesized) && LispPreludeLibrary.referencedBySurfaceForm(synthesized, spelled)) {
+				rooted.add(synthesized);
 				String name = LispPreludeLibrary.definedName(synthesized);
 				if (live.add(name)) {
 					queue.add(name);

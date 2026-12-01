@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.java.JavaClass.Field;
@@ -100,16 +101,17 @@ final class JavaInitOrder {
 	/**
 	 * Decides from a pass's records.
 	 * @param inits what each class's static initialization does itself
-	 * @param methods what each method and constructor does itself
+	 * @param reached what an initialization does with everything it can call
+	 * ({@link #reached}), which the pass asks again of the lazy classes
 	 * @param immutable whether nothing can change a value of a type
 	 * @return whether the lazy classes are other ones than the pass was lowered with
 	 */
-	boolean decide(Map<JavaClass, Effects> inits, Map<Method, Effects> methods, Predicate<JavaType> immutable) {
+	boolean decide(Map<JavaClass, Effects> inits, Function<Effects, Effects> reached, Predicate<JavaType> immutable) {
 		Map<JavaClass, Set<JavaClass>> needs = new LinkedHashMap<>();
 		Set<JavaClass> lazy = new LinkedHashSet<>();
 		for (Map.Entry<JavaClass, Effects> init : inits.entrySet()) {
 			JavaClass declaration = init.getKey();
-			Effects all = reached(init.getValue(), methods);
+			Effects all = reached.apply(init.getValue());
 			boolean shows = all.visible || this.allLazy;
 			for (Field written : all.writes) {
 				shows |= written.owner != declaration;
