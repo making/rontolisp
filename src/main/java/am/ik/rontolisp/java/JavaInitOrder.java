@@ -2,18 +2,23 @@ package am.ik.rontolisp.java;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.java.JavaClass.Field;
 import am.ik.rontolisp.java.JavaClass.Method;
+import org.jspecify.annotations.Nullable;
 
 /**
  * When each class's static initialization runs. The language initializes a class at its
@@ -101,12 +106,15 @@ final class JavaInitOrder {
 	/**
 	 * Decides from a pass's records.
 	 * @param inits what each class's static initialization does itself
-	 * @param reached what an initialization does with everything it can call
-	 * ({@link #reached}), which the pass asks again of the lazy classes
+	 * @param reached what an initialization does with everything it can call, its sets in
+	 * any order ({@link Closures}), which the pass asks again of the lazy classes
+	 * @param walked the same in the order of a walk ({@link #reached}): the classes a
+	 * class nothing makes lazy uses, in that order, are the ones initialized before it
 	 * @param immutable whether nothing can change a value of a type
 	 * @return whether the lazy classes are other ones than the pass was lowered with
 	 */
-	boolean decide(Map<JavaClass, Effects> inits, Function<Effects, Effects> reached, Predicate<JavaType> immutable) {
+	boolean decide(Map<JavaClass, Effects> inits, Function<Effects, Effects> reached, Function<Effects, Effects> walked,
+			Predicate<JavaType> immutable) {
 		Map<JavaClass, Set<JavaClass>> needs = new LinkedHashMap<>();
 		Set<JavaClass> lazy = new LinkedHashSet<>();
 		for (Map.Entry<JavaClass, Effects> init : inits.entrySet()) {
@@ -123,7 +131,7 @@ final class JavaInitOrder {
 				lazy.add(declaration);
 			}
 			Set<JavaClass> first = new LinkedHashSet<>();
-			Set<JavaClass> used = new LinkedHashSet<>(all.uses);
+			Set<JavaClass> used = new LinkedHashSet<>(shows ? all.uses : walked.apply(init.getValue()).uses);
 			if (declaration.superclass != null) {
 				used.add(declaration.superclass);
 			}
@@ -210,6 +218,204 @@ final class JavaInitOrder {
 			}
 		}
 		return all;
+	}
+
+	/**
+	 * What each initialization does with everything it can call ({@link #reached}), its
+	 * sets in the order their members were first met: each method's effects with all it
+	 * reaches made once, a closure each strongly connected component of the calls
+	 * (Tarjan's algorithm, iterative), as bit sets. A walk of each initialization's calls
+	 * again was 11 % of a compile of examples/java/spring-di (2026-12-01): its lazy
+	 * classes' initializations reach much of Spring, each walked anew.
+	 */
+	static final class Closures {
+
+		private final Map<Method, Effects> methods;
+
+		private final List<Field> fields = new ArrayList<>();
+
+		private final Map<Field, Integer> fieldPlaces = new HashMap<>();
+
+		private final List<JavaClass> classes = new ArrayList<>();
+
+		private final Map<JavaClass, Integer> classPlaces = new HashMap<>();
+
+		/** Each method's component's closure, once made. */
+		private final Map<Method, Closure> closures = new HashMap<>();
+
+		Closures(Map<Method, Effects> methods) {
+			this.methods = methods;
+		}
+
+		/** What a function does with everything it can call. */
+		Effects of(Effects from) {
+			Closure all = new Closure();
+			all.add(from, this);
+			for (Method called : from.calls) {
+				Closure reached = closure(called);
+				if (reached != null) {
+					all.add(reached);
+				}
+			}
+			Effects made = new Effects();
+			made.visible = all.visible;
+			made.thrown = all.thrown;
+			fields(all.reads, made.reads);
+			fields(all.writes, made.writes);
+			fields(all.forward, made.forward);
+			for (int at = all.uses.nextSetBit(0); at >= 0; at = all.uses.nextSetBit(at + 1)) {
+				made.uses.add(this.classes.get(at));
+			}
+			return made;
+		}
+
+		private void fields(BitSet places, Set<Field> into) {
+			for (int at = places.nextSetBit(0); at >= 0; at = places.nextSetBit(at + 1)) {
+				into.add(this.fields.get(at));
+			}
+		}
+
+		int field(Field field) {
+			return this.fieldPlaces.computeIfAbsent(field, added -> {
+				this.fields.add(added);
+				return this.fields.size() - 1;
+			});
+		}
+
+		int type(JavaClass type) {
+			return this.classPlaces.computeIfAbsent(type, added -> {
+				this.classes.add(added);
+				return this.classes.size() - 1;
+			});
+		}
+
+		/** The closure of a method's component, {@code null} for one with no records. */
+		private @Nullable Closure closure(Method start) {
+			if (this.methods.get(start) == null) {
+				return null;
+			}
+			Closure known = this.closures.get(start);
+			if (known != null) {
+				return known;
+			}
+			Map<Method, Integer> order = new HashMap<>();
+			Map<Method, Integer> low = new HashMap<>();
+			Deque<Method> stack = new ArrayDeque<>();
+			Set<Method> stacked = new HashSet<>();
+			Deque<Frame> frames = new ArrayDeque<>();
+			enter(start, order, low, stack, stacked, frames);
+			while (!frames.isEmpty()) {
+				Frame frame = frames.peek();
+				if (frame.calls.hasNext()) {
+					Method next = frame.calls.next();
+					if (this.methods.get(next) == null || this.closures.containsKey(next)) {
+						continue;
+					}
+					Integer seen = order.get(next);
+					if (seen == null) {
+						enter(next, order, low, stack, stacked, frames);
+					}
+					else if (stacked.contains(next)) {
+						low.merge(frame.method, seen, Math::min);
+					}
+					continue;
+				}
+				frames.pop();
+				Frame above = frames.peek();
+				int lowest = Objects.requireNonNull(low.get(frame.method));
+				if (above != null) {
+					low.merge(above.method, lowest, Math::min);
+				}
+				if (lowest == Objects.requireNonNull(order.get(frame.method))) {
+					component(frame.method, stack, stacked);
+				}
+			}
+			return this.closures.get(start);
+		}
+
+		private void enter(Method method, Map<Method, Integer> order, Map<Method, Integer> low, Deque<Method> stack,
+				Set<Method> stacked, Deque<Frame> frames) {
+			order.put(method, order.size());
+			low.put(method, order.size() - 1);
+			stack.push(method);
+			stacked.add(method);
+			frames.push(new Frame(method, Objects.requireNonNull(this.methods.get(method)).calls.iterator()));
+		}
+
+		/** Makes the closure of the component a root heads on the stack. */
+		private void component(Method root, Deque<Method> stack, Set<Method> stacked) {
+			List<Method> members = new ArrayList<>();
+			Method member;
+			do {
+				member = stack.pop();
+				stacked.remove(member);
+				members.add(member);
+			}
+			while (member != root);
+			Closure made = new Closure();
+			for (Method each : members) {
+				made.add(Objects.requireNonNull(this.methods.get(each)), this);
+			}
+			Set<Method> inside = new HashSet<>(members);
+			for (Method each : members) {
+				for (Method called : Objects.requireNonNull(this.methods.get(each)).calls) {
+					Closure below = inside.contains(called) ? null : this.closures.get(called);
+					if (below != null) {
+						made.add(below);
+					}
+				}
+			}
+			for (Method each : members) {
+				this.closures.put(each, made);
+			}
+		}
+
+		private record Frame(Method method, Iterator<Method> calls) {
+		}
+
+	}
+
+	/** The effects of everything a component of the calls reaches, as bit sets. */
+	private static final class Closure {
+
+		boolean visible;
+
+		boolean thrown;
+
+		final BitSet reads = new BitSet();
+
+		final BitSet writes = new BitSet();
+
+		final BitSet forward = new BitSet();
+
+		final BitSet uses = new BitSet();
+
+		void add(Effects effects, Closures places) {
+			this.visible |= effects.visible;
+			this.thrown |= effects.thrown;
+			for (Field field : effects.reads) {
+				this.reads.set(places.field(field));
+			}
+			for (Field field : effects.writes) {
+				this.writes.set(places.field(field));
+			}
+			for (Field field : effects.forward) {
+				this.forward.set(places.field(field));
+			}
+			for (JavaClass type : effects.uses) {
+				this.uses.set(places.type(type));
+			}
+		}
+
+		void add(Closure other) {
+			this.visible |= other.visible;
+			this.thrown |= other.thrown;
+			this.reads.or(other.reads);
+			this.writes.or(other.writes);
+			this.forward.or(other.forward);
+			this.uses.or(other.uses);
+		}
+
 	}
 
 }

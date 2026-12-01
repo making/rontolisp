@@ -6785,6 +6785,15 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   session's buffer and a loaded library keep them in their `progn`.
 - Classes that need no other run in the order of lowering (insertion-ordered maps): one source
   compiles to the same bytes every time (`JavaLoweringTest`).
+- **What an initialization reaches is a closure each component of the calls** (2026-12-01,
+  `JavaInitOrder.Closures`): each method's effects with all it can call, made once a pass over
+  the strongly connected components (Tarjan, iterative) as bit sets, where a walk from each
+  initialization again was 11 % of `examples/java/spring-di`'s compile (its lazy classes'
+  initializations reach much of Spring). The sets are in no walk's order, which decides only
+  where a class nothing makes lazy is initialized (the classes it uses, first met first): that
+  class's are walked as before (`decide`'s `walked`), so every output is byte-identical (the
+  107 legs of the Java examples). spring-di's Preview 1 compile 70.1 -> 66.7 s (two runs each,
+  in turn).
 - **An initialization that ends with an exception ends as the language ends it** ("A static
   initialization that throws", below).
 - Not the language's: a run-time error inside an eager initialization surfaces before `main`;

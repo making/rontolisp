@@ -19289,9 +19289,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		// what an initialization reaches, asked of a lazy one again: the records do not
 		// change while the pass ends
 		Map<Effects, Effects> reachedOnce = new IdentityHashMap<>();
-		Function<Effects, Effects> reached = effects -> reachedOnce.computeIfAbsent(effects,
-				from -> JavaInitOrder.reached(from, this.methodEffects));
-		if (this.order.decide(this.initEffects, reached,
+		JavaInitOrder.Closures closures = new JavaInitOrder.Closures(this.methodEffects);
+		Function<Effects, Effects> reached = effects -> reachedOnce.computeIfAbsent(effects, closures::of);
+		if (this.order.decide(this.initEffects, reached, from -> JavaInitOrder.reached(from, this.methodEffects),
 				type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
 			this.classes.changed();
 		}
