@@ -582,6 +582,14 @@ class LispMacroExpanderTest {
 		assertThat(injectsStringWriteRuntime("(defun f (s i) (setf (elt s i) #\\x))")).isTrue();
 		assertThat(injectsStringWriteRuntime("(defun f (s i) (setf (row-major-aref s i) #\\x))")).isTrue();
 		assertThat(injectsStringWriteRuntime("(defun f (v) (car v))")).isFalse();
+		// A compound value is compiled once, bound after the subscript; svref has no
+		// string arm.
+		assertThat(setfPrinted("(setf (aref v (g)) (list (a) (b)))")).containsOnlyOnce("(A)")
+			.containsOnlyOnce("(B)")
+			.containsOnlyOnce("(G)")
+			.contains("STRINGP");
+		assertThat(setfPrinted("(setf (aref v i) 5)")).contains("STRINGP").doesNotContain("LET");
+		assertThat(setfPrinted("(setf (svref v 0) (list (a)))")).doesNotContain("STRINGP").containsOnlyOnce("(A)");
 	}
 
 	@Test
@@ -680,6 +688,11 @@ class LispMacroExpanderTest {
 			}
 		}
 		return names;
+	}
+
+	private static String setfPrinted(String source) {
+		return LispMacroExpander.expandSetf((LispCons) LispReader.readAllFromString(source).get(0), new HashMap<>())
+			.print();
 	}
 
 	private static boolean injectsStringWriteRuntime(String source) {

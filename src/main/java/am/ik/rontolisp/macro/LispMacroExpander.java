@@ -3115,6 +3115,14 @@ public final class LispMacroExpander {
 		return listToCons(List.of(new LispSymbol(LispNames.IF), cond, then, else_));
 	}
 
+	private static LispVal asetOf(List<LispVal> subjects, LispVal value) {
+		List<LispVal> parts = new java.util.ArrayList<>();
+		parts.add(new LispSymbol(LispNames.ASET));
+		parts.addAll(subjects);
+		parts.add(value);
+		return listToCons(parts);
+	}
+
 	private static LispVal makeLet(String varName, LispVal value, LispVal body) {
 		// (let ((varName value)) body)
 		LispVal binding = listToCons(List.of(new LispSymbol(varName), value));
@@ -4298,24 +4306,37 @@ public final class LispMacroExpander {
 				case LispNames.AREF, LispNames.SVREF -> {
 					// (setf (aref array sub...) val) -> (%aset array sub... val);
 					// svref is aref restricted to one subscript, so it shares the place.
-					List<LispVal> asetParts = new java.util.ArrayList<>();
-					asetParts.add(new LispSymbol(LispNames.ASET));
-					for (int i = 1; i < placeParts.size(); i++) {
-						asetParts.add(placeParts.get(i));
-					}
-					asetParts.add(value);
-					LispVal aset = listToCons(asetParts);
-					if (stringsExist && placeParts.size() == 3 && placeParts.get(1) instanceof LispSymbol arrayVar) {
+					if (!LispNames.SVREF.equals(accessor) && stringsExist && placeParts.size() == 3
+							&& placeParts.get(1) instanceof LispSymbol arrayVar) {
 						// A STRING is a rank-1 character array, so (setf (aref s i) c) is
 						// legal CL -- and `s` may be a string OR an array at run time
 						// (ironclad's byte-array-to-hex-string fills a make-string buffer
 						// this way). Dispatch: %aset for an array, the schar-set rebuild
 						// for a string. Only a variable place can take the string branch
-						// (see expandScharSetFunctional's lite semantics).
+						// (see expandScharSetFunctional's lite semantics). An svref place
+						// names a simple vector (CLHS svref), so it has no string arm. A
+						// value that is no constant or variable is bound once ahead of
+						// the
+						// dispatch, after the subscript (CLHS 5.1.1.1): each arm would
+						// otherwise compile it again, though one runs.
+						LispVal index = placeParts.get(2);
+						LispVal stored = value;
+						if (!isEffectFreeRead(stored)) {
+							java.util.function.Supplier<LispSymbol> temps = freshTemps("__setf_aref_", cons);
+							LispSymbol valueVar = temps.get();
+							LispSymbol indexVar = isEffectFreeRead(index) ? null : temps.get();
+							LispVal subscript = indexVar != null ? indexVar : index;
+							LispVal bound = makeIf(callOf(LispNames.STRINGP, arrayVar),
+									scharSetOf(arrayVar, subscript, valueVar, LispNames.AREF),
+									asetOf(List.of(arrayVar, subscript), valueVar));
+							bound = makeLet(valueVar.name(), stored, bound);
+							yield indexVar != null ? makeLet(indexVar.name(), index, bound) : bound;
+						}
 						yield makeIf(callOf(LispNames.STRINGP, arrayVar),
-								scharSetOf(arrayVar, placeParts.get(2), value, LispNames.AREF), aset);
+								scharSetOf(arrayVar, index, stored, LispNames.AREF),
+								asetOf(List.of(arrayVar, index), stored));
 					}
-					yield aset;
+					yield asetOf(placeParts.subList(1, placeParts.size()), value);
 				}
 				case LispNames.GETF -> {
 					// (setf (getf place indicator [default]) value): CL's plist place.

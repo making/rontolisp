@@ -21,6 +21,10 @@ into `%schar-set`, expanded by `expandScharSetFunctional`:
 The checks name the store (`%schar-set`'s quoted place head; `%check-string` only for a
 `char`/`schar` place; `%check-character` for every place) -- `.kb/error-handling.md`, "String accesses".
 
+- `svref` has no string arm (CLHS: a simple vector). `(setf (aref v i) VALUE)` binds a VALUE that is
+  no constant or variable once ahead of the `stringp` dispatch (after a non-trivial subscript), so
+  neither arm compiles it twice: 5,167 B with and without a `let` around it (was 7,026 vs 6,470 for a
+  four-call `list`, 2026-12-02). Test: `LispMacroExpanderTest`, the string-write-runtime case.
 - `scharSetRuntimeDefun()` answers **the string the write leaves behind** -- the same object for a
   mutable character vector, a fresh one for an immutable string; one call-site shape serves both.
   The `setq` is why the place must be a VARIABLE (lite semantics).
