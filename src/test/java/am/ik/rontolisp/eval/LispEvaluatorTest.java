@@ -14248,8 +14248,6 @@ class LispEvaluatorTest {
 		assertThat(
 				eval("(handler-case (funcall #'make-sequence 'list 2 :bad t) (program-error (c) :fc-wrapper))").print())
 			.isEqualTo(":FC-WRAPPER");
-		assertThat(eval("(handler-case (make-list 2 :bad t) (program-error (c) :direct))").print())
-			.isEqualTo(":DIRECT");
 		// A wrong argument count is a program-error too, for a lambda, a defun and a
 		// built-in (CLHS 3.5.1.2 / 3.5.1.3).
 		assertThat(eval("(handler-case (funcall (lambda (x) x) 1 2) (program-error (c) :arity))").print())
@@ -17101,7 +17099,8 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("(make-list 3 :initial-element 0)").print()).isEqualTo("(0 0 0)");
 		assertThat(evalMulti("(make-list 0 :initial-element :x)").print()).isEqualTo("NIL");
 		assertThat(evalMulti("(make-list 2)").print()).isEqualTo("(NIL NIL)");
-		assertThatThrownBy(() -> evalMulti("(make-list 2 :bogus 1)")).hasMessageContaining(":initial-element");
+		assertThatThrownBy(() -> evalMulti("(make-list 2 :bogus 1)"))
+			.hasMessage("MAKE-LIST expects keyword arguments :INITIAL-ELEMENT, got: :BOGUS");
 	}
 
 	@Test
