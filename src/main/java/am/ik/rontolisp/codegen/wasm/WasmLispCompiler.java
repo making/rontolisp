@@ -11165,14 +11165,21 @@ public final class WasmLispCompiler implements LispCompiler {
 		// 128 locals (Ctx.allocTemp never recycles one) gets its one-byte indices for
 		// the locals it uses most. A permutation inside each function, so it can follow
 		// everything that reads function indices or moves bodies between them.
-		if (funcNames == null) {
-			return am.ik.wasm.WasmLocalOrder
-				.reorder(am.ik.wasm.WasmTreeShaker.shake(coreModule, caseFoldSegments, stringRanges, hostCellHooks));
-		}
 		am.ik.wasm.WasmTreeShaker.ShakeResult res = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule,
 				caseFoldSegments, stringRanges, hostCellHooks);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(res.module());
-		dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), res.funcRemap());
+		// Then the start function's literals as a table, over the finished module: the
+		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
+		// object").
+		int @Nullable [] remap = res.funcRemap();
+		int build = FUNC_STR_BUILD + importShift;
+		int counted = FUNC_STR_LIT + importShift;
+		int finalBuild = remap == null ? build : remap[build];
+		int finalCounted = remap == null ? counted : remap[counted];
+		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
+		if (funcNames != null) {
+			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), remap);
+		}
 		return shaken;
 	}
 
@@ -11216,7 +11223,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				for (int i = 0; i < count; i++) {
 					int bodySize = readLebU32(module, p);
 					int finalIndex = importedAfter + i;
-					int pre = preOfFinal == null ? finalIndex : preOfFinal[finalIndex];
+					int pre = preOfFinal == null ? finalIndex
+							: finalIndex < preOfFinal.length ? preOfFinal[finalIndex] : -1;
 					String name = funcNames.getOrDefault(pre - importShift, "_func_" + (pre - importShift));
 					rows.add(new Row(bodySize, finalIndex, name));
 					p[0] += bodySize;

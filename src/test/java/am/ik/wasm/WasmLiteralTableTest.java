@@ -1,0 +1,130 @@
+package am.ik.wasm;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+import am.ik.rontolisp.testsupport.HostWasmtime;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.testcontainers.images.builder.Transferable;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@EnabledIf("am.ik.rontolisp.testsupport.HostWasmtime#isAvailable")
+class WasmLiteralTableTest {
+
+	private static final HostWasmtime wasmtime = HostWasmtime.INSTANCE;
+
+	/**
+	 * A module whose start function builds {@code literals[k]} ({@code offset, length})
+	 * into global {@code k} with {@code build(off, len) = off * 1000 + len}, the first
+	 * half itself and the rest in the function it calls last; {@code sum} answers
+	 * {@code Σ global_k * (k + 1)}.
+	 */
+	private static byte[] module(List<int[]> literals) {
+		int half = literals.size() / 2;
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm")
+			.writeLittleEndian4(1)
+			.writeTypeSection(types -> types.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
+				.addFunc(new Type[0], new Type[0])
+				.addFunc(new Type[0], new Type[] { Type.I32 }))
+			.writeFunction(functions -> functions.addFunction(0).addFunction(1).addFunction(1).addFunction(2))
+			.writeMemory(memories -> memories.addMemory(1))
+			.writeGlobal(globals -> {
+				for (int k = 0; k < literals.size(); k++) {
+					globals.addGlobal(Type.I32, Mutability.VAR, w -> w.write(Instruction.I32_CONST).write(0));
+				}
+			})
+			.writeExport(exports -> exports.addExport("sum", ExternalKind.FUNCTION, 3))
+			.writeStartSection(1)
+			.writeCode(code -> {
+				code.addFunction(body(w -> {
+					w.write(Instruction.GET_LOCAL, 0, Instruction.I32_CONST);
+					w.writeSignedLeb128(1000);
+					w.write(Instruction.I32_MUL, Instruction.GET_LOCAL, 1, Instruction.I32_ADD);
+				}));
+				code.addFunction(body(w -> {
+					literals(w, literals, 0, half);
+					w.write(Instruction.CALL, 2);
+				}));
+				code.addFunction(body(w -> literals(w, literals, half, literals.size())));
+				code.addFunction(body(w -> {
+					w.write(Instruction.I32_CONST, 0);
+					for (int k = 0; k < literals.size(); k++) {
+						w.write(Instruction.GET_GLOBAL);
+						w.writeUnsignedLeb128(k);
+						w.write(Instruction.I32_CONST);
+						w.writeSignedLeb128(k + 1);
+						w.write(Instruction.I32_MUL, Instruction.I32_ADD);
+					}
+				}));
+			})
+			.writeDataSection(data -> data.addActiveData(0, 0, new byte[] { 1 }));
+		return out.toByteArray();
+	}
+
+	private static void literals(WasmWriter w, List<int[]> literals, int from, int to) {
+		for (int k = from; k < to; k++) {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(literals.get(k)[0]);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(literals.get(k)[1]);
+			w.write(Instruction.CALL, 0, Instruction.SET_GLOBAL);
+			w.writeUnsignedLeb128(k);
+		}
+	}
+
+	private static byte[] body(java.util.function.Consumer<WasmWriter> instructions) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(out);
+		w.write(0);
+		instructions.accept(w);
+		w.write(Instruction.END);
+		return out.toByteArray();
+	}
+
+	private static String sum(byte[] module, String name) throws Exception {
+		String path = Files.createTempDirectory("literal-table").resolve(name + ".wasm").toString();
+		wasmtime.copyFileToContainer(Transferable.of(module), path);
+		HostWasmtime.ExecResult result = wasmtime.execInContainer("wasmtime", "run", "--invoke", "sum", path);
+		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
+		return result.getStdout().strip();
+	}
+
+	@Test
+	void theStartFunctionsLiteralsAreReadFromATableAcrossTheFunctionItCalls() throws Exception {
+		// Literals end to end with a gap now and then -- one of 300, and one 200 long, so
+		// an entry takes two bytes -- in no order, and one that starts where another
+		// does and runs further: by offset it overlaps the one before, and keeps its
+		// instructions.
+		List<int[]> literals = new ArrayList<>();
+		int offset = 100;
+		for (int k = 0; k < 100; k++) {
+			int length = k == 50 ? 200 : 1 + k % 9;
+			literals.add(new int[] { offset, length });
+			offset += length + (k % 10 == 9 ? 5 : 0) + (k == 70 ? 300 : 0);
+		}
+		literals.add(new int[] { literals.get(3)[0], literals.get(3)[1] + 4 });
+		Collections.shuffle(literals, new Random(1));
+		int expected = 0;
+		for (int k = 0; k < literals.size(); k++) {
+			expected += (literals.get(k)[0] * 1000 + literals.get(k)[1]) * (k + 1);
+		}
+		byte[] module = module(literals);
+
+		byte[] rewritten = WasmLiteralTable.rewrite(module, f -> f == 0);
+
+		assertThat(rewritten.length).isLessThan(module.length);
+		assertThat(sum(rewritten, "rewritten")).isEqualTo(sum(module, "spelled")).isEqualTo(String.valueOf(expected));
+		// A table costs more than two literals save.
+		byte[] few = module(literals.subList(0, 2));
+		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0)).isSameAs(few);
+	}
+
+}

@@ -341,7 +341,8 @@ shaker collects them anyway, and the population is a fixed set of runtime helper
 
 ### The local renumbering
 
-`am.ik.wasm.WasmLocalOrder.reorder` runs LAST on both wasm backends, over the shaken module. Past
+`am.ik.wasm.WasmLocalOrder.reorder` runs last on both wasm backends, over the shaken module (on
+wasm-GC only `WasmLiteralTable` follows, `.kb/wasm-gc-strings.md`, "A literal is one object"). Past
 128 locals every `local.*` immediate costs two bytes, and `Ctx.allocTemp` is `nextLocal++` (never
 recycled). The pass gives the one-byte indices to the most-used locals (ties keep declaration
 order), groups the hot and the cold set by type so the declaration vector stays a few runs, keeps

@@ -143,6 +143,9 @@ class WasmTreeShakerCorpusTest {
 			byte[] optimized = await(optimizedCompile);
 			assertThat(optimized.length).as("optimized should shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(plain.length);
+			// Its start function reads the literals from a table (WasmLiteralTable), so
+			// the checks below take that in too.
+			assertThat(WasmSections.find(WasmSections.parseSections(optimized), 12)).isNotNull();
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(optimized, "optimized-" + mode))));
 			}

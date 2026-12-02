@@ -181,6 +181,52 @@ public final class WasmSections {
 		return entries;
 	}
 
+	/**
+	 * Where a type's composite type starts in the type section, past its {@code sub}
+	 * prefix.
+	 * @param payload the type section's payload
+	 * @param typeIndex a type index
+	 * @return the offset of its {@code comptype} tag, -1 where the section defines no
+	 * such type
+	 */
+	static int compTypeStart(byte[] payload, int typeIndex) {
+		int[] p = { 0 };
+		int count = readU(payload, p);
+		int index = 0;
+		List<Ref> ignored = new ArrayList<>();
+		for (int i = 0; i < count; i++) {
+			int members = 1;
+			if ((payload[p[0]] & 0xff) == 0x4E) {
+				p[0]++;
+				members = readU(payload, p);
+			}
+			for (int k = 0; k < members; k++, index++) {
+				if (index == typeIndex) {
+					int b = payload[p[0]] & 0xff;
+					if (b == 0x50 || b == 0x4F) {
+						p[0]++;
+						int supertypes = readU(payload, p);
+						for (int s = 0; s < supertypes; s++) {
+							readU(payload, p);
+						}
+					}
+					return p[0];
+				}
+				scanSubType(payload, p, ignored);
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * Steps over one value type.
+	 * @param buf the bytes
+	 * @param p the position, advanced past the value type
+	 */
+	static void skipValType(byte[] buf, int[] p) {
+		scanValType(buf, p, new ArrayList<>());
+	}
+
 	// subtype := 0x50 vec(typeidx) comptype | 0x4F vec(typeidx) comptype | comptype
 	private static void scanSubType(byte[] buf, int[] p, List<Ref> refs) {
 		int b = buf[p[0]] & 0xff;
@@ -626,7 +672,8 @@ public final class WasmSections {
 			// array.new_data / array.new_elem / array.init_data / array.init_elem carry a
 			// dataidx / elemidx this pass does not renumber -- and it DOES drop data
 			// segments (see OwnedDataSegment), so accepting one would silently corrupt
-			// the module. The backend emits none of them.
+			// the module. The backend emits them only in WasmLiteralTable, after the
+			// last pass that decodes a body.
 			default ->
 				throw new IllegalStateException(String.format("WasmSections: unhandled GC opcode 0xFB 0x%02X", sub));
 		}

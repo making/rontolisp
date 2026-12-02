@@ -598,6 +598,12 @@ public interface Instruction {
 	int I64_TRUNC_SAT_F64_S = 0x06;
 
 	/**
+	 * {@code DATA_DROP} (0xFC 0x09): a data segment index follows; a passive segment's
+	 * bytes are the engine's to free.
+	 */
+	int DATA_DROP = 0x09;
+
+	/**
 	 * {@code MEMORY_COPY} (0xFC 0x0A): copies {@code n} bytes between two ranges of
 	 * linear memory, {@code (dst, src, n)} deepest-first on the stack. Two zero memory
 	 * indices follow the opcode (destination, then source).
