@@ -50,13 +50,19 @@ class FixedDecimalTest {
 	}
 
 	@Test
-	void saturatesRatherThanWrappingPastTheSignedSixtyFourBitRange() {
-		// The scaled magnitude is far past 2^63, so the conversion clamps to
-		// Long.MAX_VALUE's digits -- which is what the `round`-based expansion produced
-		// on every backend before the primitive existed, and what
-		// i64.trunc_sat_f64_s produces now.
-		assertThat(FixedDecimal.render(1e30, 2, 1, false)).isEqualTo("92233720368547758.07");
-		assertThat(FixedDecimal.render(-1e30, 2, 1, false)).isEqualTo("-92233720368547758.07");
+	void printsTheShortestDigitsWhereTheScaledMagnitudeLeavesTheSignedSixtyFourBitRange() {
+		// Past 2^54, where x * 10^d stops being exact to the unit (and past 2^63 a long
+		// cannot hold it), the digits are the shortest that read back as the value (the
+		// float printer's), padded with zeros -- SBCL 2.2.9's answers. Nothing rounds
+		// there: 17 significant digits reach 2^54 only within the d fractional places.
+		assertThat(FixedDecimal.render(1e30, 2, 1, false)).isEqualTo("1000000000000000000000000000000.00");
+		assertThat(FixedDecimal.render(-1e30, 0, 1, false)).isEqualTo("-1000000000000000000000000000000");
+		assertThat(FixedDecimal.render(3.14159, 25, 1, false)).isEqualTo("3.1415900000000000000000000");
+		assertThat(FixedDecimal.render(1e15, 5, 1, false)).isEqualTo("1000000000000000.00000");
+		assertThat(FixedDecimal.render(123456789012345.67, 3, 1, false)).isEqualTo("123456789012345.670");
+		// x * 10^d overflowing to an infinity is still a finite value with digits.
+		assertThat(FixedDecimal.render(1e300, 10, 1, false)).isEqualTo("1" + "0".repeat(300) + "." + "0".repeat(10));
+		// An infinity has no digits and still saturates.
 		assertThat(FixedDecimal.render(Double.POSITIVE_INFINITY, 0, 1, false)).isEqualTo("9223372036854775807");
 	}
 

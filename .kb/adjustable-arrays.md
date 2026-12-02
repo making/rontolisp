@@ -70,9 +70,9 @@ Elements preserved per subscript valid in BOTH shapes; `:adjustable` adjusts IN 
 
 `:displaced-to` (with `:displaced-index-offset`, not with `:initial-element`/`:initial-contents`): an `:adjustable` source becomes the view IN PLACE (`%array-become-displaced`, reusing `_arrayMakeDisplaced`'s / `compileMakeDisplaced`'s shape so the view is identical to a fresh `make-array` view), a non-adjustable one answers a fresh displaced array, matching SBCL. ci-spec `adjust-displaced-arrays-cross-backend` pins identity.
 
-The n-dimensional copy stays OUT of per-backend codegen: interpreter `Environment.adjustArray` over `LispArray.become`; compile path `expandAdjustArray` over `%array-become`, `%array-default-element`, `%array-adopt-element-type` and an UNCONDITIONAL `%array-undisplace`.
+The n-dimensional copy stays OUT of per-backend codegen: interpreter `Environment.adjustArray` over `LispArray.become`; compile path `expandAdjustArray` over `%array-become`, `%array-default-element`, `%array-adopt-element-type` and `%array-undisplace` (of the source when `:adjustable`, else of a fresh view of it).
 
-**Ordering trap**: `%array-undisplace` must be part of `a`'s own `let*` binding (`(a (%array-undisplace <array-expr>))`), not a later statement. Every binding reading `a` -- above all `newArr`'s element-type stamp -- must see the undisplaced state: that word is the OFFSET while displaced, so read too early it silently answers "remembers nothing". It runs on every argument including an immutable string, so `_arrayUndisplace` / `compileArrayUndisplace` open with a string check.
+**Ordering trap**: `%array-undisplace` must be part of `a`'s own `let*` binding, not a later statement. Every binding reading `a` -- above all `newArr`'s element-type stamp -- must see the undisplaced state: that word is the OFFSET while displaced, so read too early it silently answers "remembers nothing". It can meet a string, so `_arrayUndisplace` / `compileArrayUndisplace` open with a string check.
 
 `%array-undisplace` and `%array-become-displaced` are compile-path-only (no `Environment` registration: the interpreter does not expand `adjust-array` through `LispMacroExpander`).
 
@@ -94,6 +94,7 @@ Representations: interpreter `LispString.displacedTo` / `displacedOffset` / `vie
 **Invariant: `make-array :displaced-to` accepts `:fill-pointer` and `:adjustable` on all four backends; the fill pointer is the VIEW's own**, resolved against the view's element count.
 - `vector-push` / `vector-pop` go THROUGH the displacement-aware element primitives (`_rmGet`/`_rmSet`, `_arr_get`/`_arr_set`, `readFlat`/`writeFlat`); a view has no storage of its own.
 - **A full view UN-DISPLACES when it grows** (SBCL 2.2.9): contents copied into own storage, `array-displacement` then nil/0 (`undisplace`, `_arrayUndisplace`, `_arr_undisplace`).
+- **`adjust-array` un-displaces only an `:adjustable` view.** A non-adjustable one answers a fresh copy and stays a view (CLHS: the argument of a distinct result is unchanged). `expandAdjustArray` binds `a` to a fresh full-shape view of it, un-displaced, so the copy's element type is the chain end's (`%array-adopt-element-type` / `%array-default-element` read a displaced array as "remembers nothing"); the old dimensions and fill pointer are the source's. Cost: +738 B P1 per site (a rank-1 view measured +248 B more). SBCL treats every non-simple array as actually adjustable, so it adjusts in place (ci-spec `adjust-array-undisplaces-cross-backend`, `LispEvaluatorTest.adjustArrayUndisplacesADisplacedArgument`).
 - Shape and element type survive: JVM header 7 -> 4, 5 -> 3 or 5 with the resolved element type in the freed offset slot; wasm's freed offset word becomes the chain end's marker.
 
 ### The element type of a view, and of what it un-displaces into

@@ -4216,8 +4216,9 @@ final class JvmNumericRuntimeBuilder {
 	 * <p>
 	 * Nothing here reaches for {@code String.format}: the scaling {@code 10^places} has
 	 * to be the same repeated multiplication every backend does, the rounding the same
-	 * half-to-even {@link Math#rint}, and the {@code double}-to-{@code long} conversion
-	 * the same saturating one, or the four backends stop printing the same digits.
+	 * half-to-even {@link Math#rint}, and a scaled magnitude past {@code 2^54} the same
+	 * shortest digits ({@link Double#toString}) padded with zeros, or the four backends
+	 * stop printing the same digits.
 	 */
 	private static NumericMethod buildFixedDec(ConstantPool cp, Utf8Entry name, Utf8Entry desc, ClassEntry mathClass,
 			ClassEntry longClass, ClassEntry numberClass, MethodRefEntry numDoubleValue, MethodRefEntry rDbl) {
@@ -4234,7 +4235,18 @@ final class JvmNumericRuntimeBuilder {
 		MethodRefEntry strSub1 = cp.methodRef(stringClass, "substring", "(I)Ljava/lang/String;");
 		DoubleEntry ten = cp.entries().doubleEntry(10.0);
 
-		final int x = 4, d = 6, n = 7, scale = 8, i = 10, s = 11, min = 12, out = 13, split = 14;
+		ClassEntry bigDecimalClass = cp.classEntry("java/math/BigDecimal");
+		ClassEntry bigIntegerClass = cp.classEntry("java/math/BigInteger");
+		MethodRefEntry doubleToString = cp.methodRef(cp.classEntry("java/lang/Double"), "toString",
+				"(D)Ljava/lang/String;");
+		MethodRefEntry bigDecimalInit = cp.methodRef(bigDecimalClass, "<init>", "(Ljava/lang/String;)V");
+		MethodRefEntry bigDecimalMovePointRight = cp.methodRef(bigDecimalClass, "movePointRight",
+				"(I)Ljava/math/BigDecimal;");
+		MethodRefEntry bigDecimalToBigInteger = cp.methodRef(bigDecimalClass, "toBigInteger",
+				"()Ljava/math/BigInteger;");
+		MethodRefEntry bigIntegerToString = cp.methodRef(bigIntegerClass, "toString", "()Ljava/lang/String;");
+
+		final int x = 4, d = 6, n = 7, scale = 8, i = 10, s = 11, min = 12, out = 13, split = 14, t = 15;
 		MethodCode a = new MethodCode();
 		// x = ((Number) _dbl(value)).doubleValue()
 		a.aload(0);
@@ -4262,14 +4274,44 @@ final class JvmNumericRuntimeBuilder {
 		a.iinc(i, 1);
 		a.goto_(scaleTop);
 		a.labelBinding(scaleEnd);
-		// s = Long.toString((long) Math.abs(Math.rint(x * scale)))
+		// t = Math.abs(Math.rint(x * scale))
 		a.dload(x);
 		a.dload(scale);
 		a.dmul();
 		a.invokestatic(mathRint);
 		a.invokestatic(mathAbsD);
+		a.dstore(t);
+		// s = t >= 2^54 && x - x == 0.0 (finite)
+		// ? new
+		// BigDecimal(Double.toString(Math.abs(x))).movePointRight(d).toBigInteger().toString()
+		// : Long.toString((long) t)
+		MethodCode.Label fits = a.newLabel(), haveDigits = a.newLabel();
+		a.dload(t);
+		a.ldc(cp.entries().doubleEntry(0x1p54));
+		a.dcmpl();
+		a.iflt(fits);
+		a.dload(x);
+		a.dload(x);
+		a.dsub();
+		a.dconst_0();
+		a.dcmpl();
+		a.ifne(fits);
+		a.new_(bigDecimalClass);
+		a.dup();
+		a.dload(x);
+		a.invokestatic(mathAbsD);
+		a.invokestatic(doubleToString);
+		a.invokespecial(bigDecimalInit);
+		a.iload(d);
+		a.invokevirtual(bigDecimalMovePointRight);
+		a.invokevirtual(bigDecimalToBigInteger);
+		a.invokevirtual(bigIntegerToString);
+		a.goto_(haveDigits);
+		a.labelBinding(fits);
+		a.dload(t);
 		a.d2l();
 		a.invokestatic(longToString);
+		a.labelBinding(haveDigits);
 		a.astore(s);
 		// min = max(d + 1, n + d); while (s.length() < min) s = "0".concat(s)
 		a.iload(d);

@@ -4321,7 +4321,7 @@ cases:
       "suite"
       (:PACKAGE :KEYWORD :SYMBOL :OTHER)
   - name: runtime-class-designator-spellings
-    sbcl: 'deviation: slot lookup matches the base slot name across packages (.kb/clos.md)'
+    sbcl: 'deviation: slot lookup matches the base slot name across packages (macros/slot-value.md)'
     source: |
       ;; rove's make-reporter names its class by INTERNING it: (make-instance
       ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The compile
@@ -6083,7 +6083,7 @@ cases:
       done
       fresh
   - name: format-directive-exponential
-    sbcl: 'deviation: bare ~e prints 6 digits (reference/macros/format.md); SBCL ~E rounding artifacts'
+    sbcl: 'SBCL: its free-format ~e prints 1234.5 as 1.2344999999999999e+3, ~,2e of 9.999 as 10.00e+0'
     source: |
       (defun ci-fmt-exp ()
         (format t "~e|~,4e|~e|~,2e|~e~%" pi pi 1234.5 9.999 0.0)
@@ -6095,7 +6095,7 @@ cases:
           (terpri)))
       (ci-fmt-exp)
     expected: |
-      3.141593e+0|3.1416e+0|1.2345e+3|1.00e+1|0.0e+0
+      3.141592653589793e+0|3.1416e+0|1.2345e+3|1.00e+1|0.0e+0
       -1.2345e+3|+4.2e+1
       0.25e+1|0.012e+4|12.35e+1|123.0e-6|2500.e-3|2.e+0|0.000e+1| 0.250e+01
       0.25e+1|12.35e+1|0.0e-2
@@ -6387,7 +6387,6 @@ cases:
       a #\b Newline z
       foo bar FOO BAR Foo Bar Foo bar
   - name: format-directives-conditional-iteration-jump
-    sbcl: 'deviation: ~g prints the plain float with no ~ee@T padding (reference/macros/format.md)'
     source: |
       (format t "~[a~a~;b~a~:;c~a~]|~:[no~a~;yes~a~]|~@[v=~a~] ~a~%" 1 10 nil 20 nil 30)
       (format t "~#[none~;one ~a~;two ~a ~a~]~%" 5 6)
@@ -6395,7 +6394,7 @@ cases:
       (format t "x~2@{ ~a~}|~:@{(~a)~}~%" 1 2 '(3) '(4))
       (format t "~a ~2* ~a ~2:* ~a~%" 1 2 3 4)
       (format t "~v,vd [~15,5,3e] [~8,4,,,'*e]~%" 6 #\0 42 pi pi)
-      (format t "~g ~g ~g~%" 0.5 0.00012345 0.0)
+      (format t "~g ~g ~@g|~%" 0.5 1234.5 0.0)
     expected: |
       b10|no20| 30
       two 5 6
@@ -6403,7 +6402,7 @@ cases:
       x 1 2|(3)(4)
       1  4  3
       000042 [   3.14159e+000] [********]
-      0.5 1.2345e-4 0.0
+      0.5     1234.5     +0.    |
   # The s-sql enablement group: the ~^ iteration escape, the
   # *standard-output* redirect of the stream-argument-less print family, the
   # readtable-case :upcase stub, intern into a found package, the sequential
@@ -8469,11 +8468,12 @@ cases:
       (T T NIL)
       (T T)
   - name: hash-table-as-hash-key
-    sbcl: 'deviation: equalp compares hash tables by eql (functions/equalp.md); mutated equalp key is unspecified'
+    sbcl: 'implementation-dependent: a key mutated after it is stored in an equalp table (CLHS 18.1.2)'
     source: |
-      ;; A hash table is compared and hashed by identity under every test: filling
-      ;; a table after it was stored as a key keeps its entry, a table holding
-      ;; itself is a key, and two empty tables are neither eq nor equal.
+      ;; equalp compares two hash tables by count, test and entries; as a KEY a
+      ;; hash table is placed by identity under every test: filling a table after
+      ;; it was stored as a key keeps its entry, a table holding itself is a key,
+      ;; and two empty tables are neither eq nor equal.
       (let ((ci-ta (make-hash-table)) (ci-tb (make-hash-table)))
         (print (list (eq ci-ta ci-tb) (eql ci-ta ci-tb) (equal ci-ta ci-tb) (equalp ci-ta ci-tb)
                      (equal ci-ta ci-ta))))
@@ -8485,7 +8485,7 @@ cases:
           (setf (gethash 'self ci-key) ci-key)
           (print (list (gethash ci-key ci-outer) (gethash (make-hash-table) ci-outer)))))
     expected: |
-      (NIL NIL NIL NIL T)
+      (NIL NIL NIL T T)
       (EQ NIL)
       (EQL NIL)
       (EQUAL NIL)
@@ -9099,7 +9099,7 @@ cases:
       ("bcZYX" "abcZYf" T NIL 5 8)
       (3 2 3 2 1 0 :EMPTY :NO-FILL-POINTER :NOT-AN-ARRAY)
   - name: adjust-array-undisplaces-cross-backend
-    sbcl: 'deviation: adjust-array un-displaces a non-adjustable original (functions/adjust-array.md); wrong-type store'
+    sbcl: 'implementation-dependent: whether a not expressly adjustable displaced array is actually adjustable (SBCL: T)'
     source: |
       (defun ci-adjust-array-undisplaces ()
         ;; adjust-array on a displaced argument un-displaces it first (SBCL 2.2.9): an
@@ -9109,11 +9109,18 @@ cases:
                (v (make-array 4 :displaced-to b :displaced-index-offset 1 :adjustable t)))
           (print (list (eq (adjust-array v 3) v) v b (array-displacement v))))
         ;; A NON-adjustable displaced argument answers a fresh array instead, by the
-        ;; same rule every other non-adjustable adjust-array argument follows.
+        ;; same rule every other non-adjustable adjust-array argument follows, and is
+        ;; left as it was (CLHS): still a view, of its element type.
         (let* ((b (make-array 6 :initial-contents (list 10 20 30 40 50 60)))
                (v (make-array 4 :displaced-to b :displaced-index-offset 1)))
           (let ((r (adjust-array v 3)))
+            (setf (aref b 1) 99)
             (print (list (eq r v) r v (array-displacement v) (array-displacement r)))))
+        (let* ((tb (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3 4)))
+               (tv (make-array 2 :element-type '(unsigned-byte 8) :displaced-to tb
+                                 :displaced-index-offset 1 :fill-pointer 1))
+               (tr (adjust-array tv 3)))
+          (print (list tr (array-element-type tr) (array-displacement tv) (fill-pointer tv))))
         ;; A displaced STRING view stays a string across the un-displace.
         (let* ((s (copy-seq "abcdef"))
                (v (make-array 4 :element-type 'character :displaced-to s
@@ -9159,7 +9166,8 @@ cases:
       (ci-adjust-array-undisplaces)
     expected: |
       (T #(20 30 40) #(10 20 30 40 50 60) NIL)
-      (NIL #(20 30 40) #(20 30 40 50) NIL NIL)
+      (NIL #(20 30 40) #(99 30 40 50) #(10 99 30 40 50 60) NIL)
+      (#(2) (UNSIGNED-BYTE 8) #(1 2 3 4) 1)
       ("bcd" T NIL)
       ((UNSIGNED-BYTE 8) (UNSIGNED-BYTE 8))
       (DOUBLE-FLOAT DOUBLE-FLOAT NIL)
@@ -10435,7 +10443,7 @@ cases:
   # types, and dragging the enclosing subtraction onto the double path rendered
   # "-500.00.0" for -5.0 on the compiled backends.
   - name: format-fixed-decimal-negative-cross-backend
-    sbcl: 'deviation: ~F saturates 1e30 and prints -0.0 unsigned (case comment, .kb/format.md)'
+    sbcl: 'implementation-dependent: ~F of -0.0, which minusp calls non-negative (SBCL prints -0.00)'
     source: |
       (defun ci-format-neg ()
         (format t "~,4f ~6,1f ~,2f~%" -1.25 -5.0 3.75)
@@ -10445,7 +10453,7 @@ cases:
       (ci-format-neg)
     expected: |
       -1.2500   -5.0 3.75
-      92233720368547758.07|0.00|-000.50|3.141591653589774
+      1000000000000000000000000000000.00|0.00|-000.50|3.141591653589774
       500
       3
   # length is a sequence operation: it returns the element count of a vector (rank-1
@@ -21864,7 +21872,7 @@ cases:
       A65
 
   - name: first-class-print-family-stream-argument
-    sbcl: 'deviation: the reader takes \n in a string as a newline (.kb/core-representation.md)'
+    sbcl: 'deviation: the reader takes \n in a string as a newline (data-types.md)'
     source: |
       ;; The print/read family as a first-class VALUE must carry the optional
       ;; STREAM. The wrapper defun a #' reference compiles to used to drop its
@@ -22603,7 +22611,7 @@ cases:
       (1 2 3)
 
   - name: local-time-enablement-language-group
-    sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (.kb/load-inliner.md, functions/load.md)'
+    sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (functions/load.md)'
     source: |
       ;; The language features (ql:quickload "local-time") needs, exercised
       ;; without the asdf load -- local-time's own tree lives in the quicklisp
@@ -30804,12 +30812,12 @@ cases:
       T
       5
   - name: format-exponential
-    sbcl: 'deviation: ~e defaults to 6 digits (reference/macros/format.md); SBCL''s 10.00e+0 is its own bug'
+    sbcl: 'SBCL: its free-format ~e prints 1234.5 as 1.2344999999999999e+3 and ~,2e of 9.999 as 10.00e+0'
     source: |
       (format t "~e ~,4e ~e ~,2e ~e" pi pi 1234.5 9.999 0.0)
       (terpri)
     expected: |
-      3.141593e+0 3.1416e+0 1.2345e+3 1.00e+1 0.0e+0
+      3.141592653589793e+0 3.1416e+0 1.2345e+3 1.00e+1 0.0e+0
   - name: format-decimal-modifiers
     source: |
       (format t "~:d ~@d ~:@d" 1000000 1000000 1000000)
@@ -34103,12 +34111,11 @@ cases:
       hello
       q
   - name: format-general-float
-    sbcl: 'deviation: ~g prints the plain float without the ~ee@T pad (reference/macros/format.md)'
     source: |
-      (format t "~g ~g ~g ~g" 1234.5 0.5 0.00012345 0.0)
+      (format t "~g ~g ~g ~g|" 1234.5 0.5 0.0 100.0)
       (terpri)
     expected: |
-      1234.5 0.5 1.2345e-4 0.0
+      1234.5     0.5     0.     100.    |
   - name: format-fixed-overflow
     source: |
       (format t "[~10,8,,'*,'0f][~10,9,,'*,'0f]" pi pi)
@@ -36172,12 +36179,12 @@ cases:
       x y
       q
   - name: format-general-float
-    sbcl: 'deviation: ~g prints the plain float form without ~ee@T padding (reference/macros/format.md)'
+    sbcl: 'SBCL: ~g''s ~E branch prints dd fraction digits (1.23450000e-4) where CLHS 22.3.3.3 prints d'
     source: |
-      (format t "~g ~g ~g" 0.5 0.00012345 0.0)
+      (format t "~g ~g ~g|" 0.5 0.00012345 0.0)
       (terpri)
     expected: |
-      0.5 1.2345e-4 0.0
+      0.5     1.23450e-4 0.    |
   - name: a-defun-nested-in-a-defun-body-is-reachable-by-name
     source: |
       (defun install (seed)

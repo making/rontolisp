@@ -159,9 +159,17 @@ builds it; the destination is still evaluated and checked first.
 `numberp` guard in front of the same call.
 
 - Cross-backend contract: `10^places` by repeated multiplication (WASM has no `pow`),
-  `Math.rint` = `f64.nearest` = round half to even, `(long)` of a double =
-  `i64.trunc_sat_f64_s` = SATURATING, so `~,2F` of `1e30` is `92233720368547758.07`. `places`
-  and `int-digits` clamp to `[0, FixedDecimal.MAX_DIGITS]`. `FixedDecimalTest`.
+  `Math.rint` = `f64.nearest` = round half to even. A scaled magnitude `>= 2^54` (the product
+  `x * 10^d` no longer exact to the unit; past `2^63` no `long` holds it) takes the SHORTEST
+  digits, `Double.toString` / `_f64_dec`, padded with zeros: `~,2F` of `1e30` is
+  `1000000000000000000000000000000.00`, `~,3F` of `123456789012345.67` is `...345.670`, SBCL
+  2.2.9's answers. 2^54, not 2^53: 17 digits times `10^d` reach 2^54 only within the `d` places,
+  so nothing rounds. An infinity still saturates. `places` and `int-digits` clamp to
+  `[0, FixedDecimal.MAX_DIGITS]`. `FixedDecimalTest`.
+- Cost (2026-12-02): `_fixed_dec` now reaches the Schubfach selection. A program whose only float
+  op is one `~,2F` grew 1,344 -> 3,267 B (P1); one that also prints a float, +79 B.
+- Not matched: `~,0F` prints no point (SBCL `3.` for 2.5), `-0.0` prints unsigned (`minusp` is
+  false; SBCL `-0.00`).
 - The piece goes out through `write-string`, not `princ`: it is a string by construction, and
   `princ` of an opaque-typed value keeps the generic float printer reachable. `write-string`
   tracks the column the same way. These sites skip the character-vector normalizer via
@@ -170,6 +178,27 @@ builds it; the destination is still evaluated and checked first.
 - **A future `~F` case the primitive cannot express goes INTO the primitive, never back into an
   inline arm**; `LispMacroExpanderTest.aFixedDecimalDirectiveIsOneCallAndNotAnInlinedScaleRoundSliceExpansion`
   fails the moment `round`/`princ-to-string`/`subseq`/`%string-concat` reappear.
+
+## The shortest-digit directives: free `~E` and `~G`
+`~E` with neither `w` nor `d` (CLHS 22.3.3.2's free-format output) and `~G` (CLHS 22.3.3.3: `n`
+with `10^(n-1) <= |x| < 10^n`, `q` shortest digits, `d = max(q, min(n, 7))`, `dd = d - n`;
+`0 <= dd <= d` is `~,ddF` plus four spaces, else `~,dE`; zero takes `n = 1`, `"0.    "` as SBCL)
+are `%fmt-exp-free` / `%fmt-general` in `macro/format-float.lisp`, called by BOTH paths: the
+literal expansion emits the call, the renderer's arms call them. The digits are parsed out of
+the free-format printer's text, so nothing is computed per backend.
+
+- Injection: `withFormatRenderer` appends `FormatRenderer.floatDefuns()` with the renderer, and
+  alone where a string literal spells such a directive (`FormatRenderer.spellsFloatDirective`,
+  generous: any string, so clojure.lisp's two docstrings that said `~E` were reworded). The
+  interpreter loads them with the renderer (`%FMT-` prefix).
+- Cost (2026-12-02): a renderer program +5,368 B P1 (97,430 -> 102,798); the `(integer 0 4096)`
+  declarations on the index loops took a third off. A program without either directive is
+  byte-identical.
+- `~E` with `w` and no `d` keeps the 7-significant-digit path (CLHS: as many as `w` holds).
+- SBCL 2.2.9 differs on its own: free `~E` of 1234.5 is `1.2344999999999999e+3`, and `~G`'s `~E`
+  branch prints `dd` fraction digits (`1.23450000e-4`; CLHS says `d`, `1.23450e-4`).
+- Pinned by `FormatRendererTest` (both paths, and the gate's rows), ci-spec
+  `format-exponential`, `format-directive-exponential`, `format-general-float` (two).
 
 ## `~E`'s scale factor
 `decimalExpExpr` and `%fmt-exp` share one rule (CLHS 22.3.3.2): `k > 0` puts `k` digits before

@@ -32458,8 +32458,14 @@ public final class LispMacroExpander {
 				withRenderer.addAll(FormatRenderer.defuns());
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
+				withRenderer.addAll(FormatRenderer.floatDefuns());
 				return withRenderer;
 			}
+		}
+		if (FormatRenderer.spellsFloatDirective(scanned)) {
+			List<LispVal> withFloat = new java.util.ArrayList<>(forms);
+			withFloat.addAll(FormatRenderer.floatDefuns());
+			return withFloat;
 		}
 		return forms;
 	}
@@ -35080,7 +35086,12 @@ public final class LispMacroExpander {
 					int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
 					int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
 					char marker = fmtCharParam(params, 6, 'e');
-					LispVal base = decimalExpExpr(arg, places, !dGiven, at, expDigits, marker, scale);
+					// Neither w nor d: free-format output, the shortest digits (CLHS
+					// 22.3.3.2), in format-float.lisp like the renderer's arm.
+					LispVal base = !dGiven && !fmtHasParam(params, 0)
+							? fmtCall(LispNames.FMT_EXP_FREE, arg, at ? LispTrue.INSTANCE : LispNil.INSTANCE,
+									new LispInteger(expDigits), new LispChar(marker), new LispInteger(scale))
+							: decimalExpExpr(arg, places, !dGiven, at, expDigits, marker, scale);
 					if (fmtHasParam(params, 0)) {
 						base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 5, ' '), true);
 					}
@@ -35096,7 +35107,8 @@ public final class LispMacroExpander {
 						}
 					}
 					LispVal arg = args.next(directive);
-					ops.add(new FmtString(generalFloatExpr(arg, at)));
+					ops.add(new FmtString(
+							fmtCall(LispNames.FMT_GENERAL, arg, at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
 				}
 				case '$' -> {
 					flushFmtLiteral(lit, ops);
@@ -36069,33 +36081,6 @@ public final class LispMacroExpander {
 		// inside the digit loop -- cl-unicode spells a Hangul syllable name with
 		// (format nil "HANGUL SYLLABLE ~X" "GA").
 		return makeIf(fmtCall(LispNames.INTEGERP, arg), digits, fmtCall(LispNames.PRINC_PIECE_INTERNAL, arg));
-	}
-
-	/**
-	 * Builds the string-valued expansion of {@code ~g}: the plain (backend-native) float
-	 * representation when the magnitude is zero or within {@code [0.1, 1e16)}, and the
-	 * {@code ~e} default form outside that range. An approximation of the CLHS rule
-	 * (which chooses between {@code ~f} and {@code ~e} by the number of significant
-	 * digits); prefix parameters are not supported.
-	 */
-	private static LispVal generalFloatExpr(LispVal arg, boolean plus) {
-		LispSymbol v = new LispSymbol("__fmtgv");
-		LispSymbol a = new LispSymbol("__fmtga");
-		LispVal vInit = fmtCall(LispNames.MUL, arg, new LispDouble(1.0));
-		LispVal aInit = makeIf(fmtCall(LispNames.LT, v, new LispDouble(0.0)),
-				fmtCall(LispNames.SUB, new LispDouble(0.0), v), v);
-		LispVal fixedRange = fmtCall(LispNames.OR, fmtCall(LispNames.EQ, a, new LispDouble(0.0)), fmtCall(LispNames.AND,
-				fmtCall(LispNames.GE, a, new LispDouble(0.1)), fmtCall(LispNames.LT, a, new LispDouble(1.0e16))));
-		LispVal fixed = fmtCall(LispNames.PRINC_PIECE_INTERNAL, v);
-		if (plus) {
-			fixed = fmtCall(LispNames.STRING_CONCAT,
-					makeIf(fmtCall(LispNames.LT, v, new LispDouble(0.0)), new LispString(""), new LispString("+")),
-					fixed);
-		}
-		LispVal expo = decimalExpExpr(v, DEFAULT_EXP_PLACES, true, plus, 0, 'e', 1);
-		List<LispVal> bindings = List.of(listToCons(List.of(v, vInit)), listToCons(List.of(a, aInit)));
-		return listToCons(
-				List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), makeIf(fixedRange, fixed, expo)));
 	}
 
 	/**
@@ -37983,11 +37968,12 @@ public final class LispMacroExpander {
 	 * pointer is carried over ({@code make-array} range-checks it against the new size),
 	 * and the fresh copy adopts the adjusted array's remembered element type
 	 * ({@code %array-adopt-element-type}), which {@code adjust-array} never changes.
-	 * {@code :displaced-to} is rejected at expansion time. A DISPLACED input array
-	 * un-displaces first ({@code %array-undisplace}, in place) -- its current view
-	 * contents become its own storage and the displacement drops, matching SBCL 2.2.9 --
-	 * before the rest of the expansion runs. Matches the interpreter's
-	 * {@code adjust-array} built-in.
+	 * {@code :displaced-to} is rejected at expansion time. An {@code :adjustable}
+	 * DISPLACED input array un-displaces first ({@code %array-undisplace}, in place) --
+	 * its current view contents become its own storage and the displacement drops,
+	 * matching SBCL 2.2.9 -- before the rest of the expansion runs; a non-adjustable one
+	 * is copied from and left a view. Matches the interpreter's {@code adjust-array}
+	 * built-in.
 	 * @param cons the adjust-array expression
 	 * @return the expanded expression
 	 */
@@ -38086,23 +38072,34 @@ public final class LispMacroExpander {
 		else {
 			fresh = adjustedArrayMake(a, ndl, fp, icExpr, initExpr);
 		}
-		// `a` un-displaces (SBCL 2.2.9) as PART of its own binding, before any later
-		// binding reads it: its current view contents become its own storage and the
-		// displacement drops, in place. Later than this the ordering would matter --
+		// An :adjustable `a` un-displaces (SBCL 2.2.9) as PART of its own binding, before
+		// any later binding reads it: its current view contents become its own storage
+		// and the displacement drops, in place. A NON-adjustable displaced one is left as
+		// it was (CLHS adjust-array: the argument of a fresh result is unchanged): `a` is
+		// then a fresh view of it, un-displaced, which carries the resolved element type
+		// into the copy. The carried-over fill pointer is the source's, which that view
+		// does not have. Later than this the ordering would matter --
 		// %array-adopt-element-type's stamp (the newArr binding just below) can only
 		// read a chain-resolved element type off a NON-displaced array (a displaced
 		// array's marker word doubles as its offset, so it reads as "remembers
 		// nothing" while still displaced), and %array-become (the :adjustable half of
 		// the result) would otherwise leave the adjusted array pointing at data it no
 		// longer owns.
-		List<LispVal> bindings = new java.util.ArrayList<>(
-				List.of(listToCons(List.of(a, callOf(LispNames.ARRAY_UNDISPLACE, source))),
-						listToCons(List.of(nd, parts.get(2))),
-						listToCons(List.of(ndl,
-								makeIf(callOf(LispNames.LISTP, nd), nd, mvCall(LispNames.CONS, nd, LispNil.INSTANCE)))),
-						listToCons(List.of(od, callOf(LispNames.ARRAY_DIMENSIONS, a))), listToCons(List.of(fp, fpInit)),
-						listToCons(List.of(newArr, mvCall(LispNames.ARRAY_ADOPT_ELEMENT_TYPE, fresh, a))),
-						listToCons(List.of(total, callOf(LispNames.ARRAY_TOTAL_SIZE, newArr)))));
+		LispSymbol src = new LispSymbol("__adj_src");
+		LispVal undisplacedView = callOf(LispNames.ARRAY_UNDISPLACE,
+				listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), callOf(LispNames.ARRAY_DIMENSIONS, src),
+						new LispSymbol(LispNames.DISPLACED_TO_KEYWORD), src)));
+		LispVal undisplaced = makeIf(callOf(LispNames.ADJUSTABLE_ARRAY_P, src), callOf(LispNames.ARRAY_UNDISPLACE, src),
+				makeIf(callOf(LispNames.ARRAY_DISP_TARGET, src), undisplacedView, src));
+		LispVal srcFpInit = fpExpr != null ? fpExpr : makeIf(callOf(LispNames.ARRAY_HAS_FILL_POINTER_P, src),
+				callOf(LispNames.FILL_POINTER, src), LispNil.INSTANCE);
+		List<LispVal> bindings = new java.util.ArrayList<>(List.of(listToCons(List.of(src, source)),
+				listToCons(List.of(a, undisplaced)), listToCons(List.of(nd, parts.get(2))),
+				listToCons(List.of(ndl,
+						makeIf(callOf(LispNames.LISTP, nd), nd, mvCall(LispNames.CONS, nd, LispNil.INSTANCE)))),
+				listToCons(List.of(od, callOf(LispNames.ARRAY_DIMENSIONS, a))), listToCons(List.of(fp, srcFpInit)),
+				listToCons(List.of(newArr, mvCall(LispNames.ARRAY_ADOPT_ELEMENT_TYPE, fresh, a))),
+				listToCons(List.of(total, callOf(LispNames.ARRAY_TOTAL_SIZE, newArr)))));
 		LispVal rankCheck = makeIf(mvCall(LispNames.EQ, callOf(LispNames.LENGTH, ndl), callOf(LispNames.LENGTH, od)),
 				LispNil.INSTANCE, mvCall(LispNames.ERROR, new LispString("adjust-array: rank mismatch")));
 		// The overlap copy is skipped for :initial-contents, which fills the result
