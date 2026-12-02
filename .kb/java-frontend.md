@@ -971,6 +971,31 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   module's no-cache start-up 1.73 -> 2.80 s ([wasm-function-body-size.md](wasm-function-body-size.md),
   "Keeping the dispatch ladder bounded"). Removing arity-1 lambdas in bulk meets that gate
   first (`.todo/n52`).
+- **The class objects made from a text before `main`, measured and not made** (2026-12-02;
+  the patch is `item1-class-objects-text.patch` of the n50 artefacts): from 64 objects, every
+  object a place in the order made (each after the objects it names), `Class.made` reading a
+  text of 256 a call -- a head of three base-64 digits (the kind's 8 bits, the class above:
+  none, a place, the most common; an enum's constants; the simple name: the name's last
+  characters, a digit, or an array's component and "[]"; the canonical name: none, "", or the
+  name before the simple one and a '.') and the places named --, the names and the tests
+  vectors of their own, a variable kept only where another form names it (978 of 2,072), a
+  table's vector of objects a text of places. Preview 1 -147,480 B, the component -145,794,
+  the JVM jar -88,433, `--native` -676,208; mustache, mvcfn, hello-mvcfn and the shiori
+  smaller, every other Java example byte-identical. Start-up (median of 9, in turn): Preview
+  1 -12 / -41 ms (cache / none), the component -6 / -27, `--native` the same, **the JVM jar
+  +40-50 ms (0.69 -> 0.74 s), in every run**: JFR (1 ms) puts 30 ms a run under
+  `Class.made`, which a JDK runs interpreted (2,072 objects, a call each, every array and
+  string access a run-time helper: some 15 us an object, `-Xint` +119 ms), and the helpers it
+  makes hot ask C2 for themselves, each such request walking the String constants of its
+  class (`.kb/jvm-method-size-limits.md`, "A class's String constants"; ptrace: +36 ms a
+  run in `resolve_string_constants_impl`). Tried, each against the change's JVM start-up:
+  each object's body a method of its own -12 ms; the simple and canonical names written, not
+  derived, +-0; a table's vector of objects as globals +22 ms; the run-time helpers in
+  classes of their own -9 ms (only those of no String constant: -23 ms, +21 KB); every method
+  of no String constant in a class of its own -45 ms, the base's (+118 KB). Under C1 alone
+  the change is 27 ms faster than the base. The way left: an object made where first asked
+  (`(%class-object place)` read everywhere, `%classes-by-tag` by names, `%jdk-types` when a
+  JDK member is reflected), so a JVM makes only what the program reaches.
 - **What a JDK runs of it**: of the 6,459 methods and constructors of the libraries lowered,
   1,236 are among the 1,425 the JDK runs (`jdk-invoked-methods.txt` of the n47 artefacts;
   the other 189 are 95 static initializers and 64 constructors doing nothing, which have no

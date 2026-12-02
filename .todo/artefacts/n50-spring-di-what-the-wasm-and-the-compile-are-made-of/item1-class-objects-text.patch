@@ -1,0 +1,635 @@
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaClassTexts.java b/src/main/java/am/ik/rontolisp/java/JavaClassTexts.java
+new file mode 100644
+index 000000000..38c7b85fa
+--- /dev/null
++++ b/src/main/java/am/ik/rontolisp/java/JavaClassTexts.java
+@@ -0,0 +1,205 @@
++package am.ik.rontolisp.java;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++import am.ik.rontolisp.LispCons;
++import am.ik.rontolisp.LispInteger;
++import am.ik.rontolisp.LispString;
++import am.ik.rontolisp.LispSymbol;
++import am.ik.rontolisp.LispVal;
++import org.jspecify.annotations.Nullable;
++
++import static am.ik.rontolisp.java.JavaForms.NIL;
++import static am.ik.rontolisp.java.JavaForms.cl;
++import static am.ik.rontolisp.java.JavaForms.string;
++
++/**
++ * The texts {@code Class.made} reads the class objects of a program making many from
++ * ({@code JavaLowering.objectsMade}): the forms that made each, written by its place, a
++ * text a slice of them, so that no form grows with the program (a JVM method's code is at
++ * most 64 KB). Each object is a head of three digits of a base of 64 from {@code 0} and
++ * the places it names, its name and its test of an instance elements of vectors of their
++ * own; a simple or a canonical name is a rule on its name where one makes it.
++ */
++final class JavaClassTexts {
++
++	/**
++	 * What one call of {@code Class.made} is given: the text of a slice of the objects,
++	 * and their names, their tests of an instance (none where no object has one), the
++	 * constants of each enum that has them and the names no rule makes, each in the order
++	 * of the places.
++	 */
++	record Made(String text, List<LispVal> names, List<LispVal> tests, List<LispVal> constants, List<LispVal> written) {
++	}
++
++	private JavaClassTexts() {
++	}
++
++	/**
++	 * The texts of the class objects made by the forms given, by their places from 1, a
++	 * text each {@code slice} of them: each {@code (creator name simple canonical kind
++	 * superclass interfaces component test constants)}, its kind holding its place above
++	 * the eight bits, the objects it names (variables by {@code places}) at places before
++	 * its own. Each lists its interfaces, or none does; an array has a component, and
++	 * nothing else does.
++	 */
++	static List<Made> made(List<List<LispVal>> creations, Map<String, Long> places, int slice) {
++		int width = 1;
++		while (creations.size() >= 1 << (6 * width)) {
++			width++;
++		}
++		Map<Long, Integer> aboveCounts = new HashMap<>();
++		for (List<LispVal> creation : creations) {
++			if (creation.get(5) instanceof LispSymbol above) {
++				aboveCounts.merge(place(above, places, Long.MAX_VALUE), 1, Integer::sum);
++			}
++		}
++		long common = 0;
++		for (Map.Entry<Long, Integer> each : aboveCounts.entrySet()) {
++			int count = aboveCounts.getOrDefault(common, 0);
++			if (each.getValue() > count || each.getValue() == count && each.getKey() < common) {
++				common = each.getKey();
++			}
++		}
++		boolean listed = !creations.isEmpty() && !creations.get(0).get(6).equals(NIL);
++		boolean tested = false;
++		for (List<LispVal> creation : creations) {
++			tested |= !creation.get(8).equals(NIL);
++		}
++		List<Made> made = new ArrayList<>();
++		StringBuilder text = new StringBuilder();
++		List<LispVal> names = new ArrayList<>();
++		List<LispVal> tests = new ArrayList<>();
++		List<LispVal> constants = new ArrayList<>();
++		List<LispVal> written = new ArrayList<>();
++		String[] simples = new String[creations.size()];
++		for (int index = 0; index < creations.size(); index++) {
++			List<LispVal> creation = creations.get(index);
++			long place = index + 1;
++			if (index % slice == 0) {
++				if (index > 0) {
++					made.add(new Made(text.toString(), names, tested ? tests : List.of(), constants, written));
++				}
++				text = new StringBuilder().append((char) ('0' + width)).append(listed ? '1' : '0');
++				digits(text, common, width);
++				digits(text, place, width);
++				names = new ArrayList<>();
++				tests = new ArrayList<>();
++				constants = new ArrayList<>();
++				written = new ArrayList<>();
++			}
++			String name = ((LispString) creation.get(1)).value();
++			String simple = ((LispString) creation.get(2)).value();
++			long kind = ((LispInteger) creation.get(4)).value();
++			if (kind >> 8 != place) {
++				throw new IllegalStateException(
++						"the class object " + name + " of the kind " + kind + " is not at " + place);
++			}
++			long head = kind & 255;
++			StringBuilder named = new StringBuilder();
++			if (creation.get(5) instanceof LispSymbol above) {
++				long at = place(above, places, place);
++				head |= (at == common ? 2 : 1) << 8;
++				if (at != common) {
++					digits(named, at, width);
++				}
++			}
++			if (creation.get(6) instanceof LispCons vector) {
++				List<LispVal> implemented = vector.toList().subList(1, vector.toList().size());
++				if (!listed || !vector.car().equals(cl("vector")) || implemented.size() >= 64) {
++					throw new IllegalStateException("the interfaces of " + name + " are " + vector.print());
++				}
++				named.append((char) ('0' + implemented.size()));
++				for (LispVal each : implemented) {
++					digits(named, place((LispSymbol) each, places, place), width);
++				}
++			}
++			else if (listed) {
++				throw new IllegalStateException("the class object " + name + " lists no interfaces");
++			}
++			String componentSimple = null;
++			if (creation.get(7) instanceof LispSymbol component) {
++				long at = place(component, places, place);
++				digits(named, at, width);
++				componentSimple = simples[(int) at - 1];
++			}
++			if ((componentSimple != null) != ((kind & 2) != 0)) {
++				throw new IllegalStateException("the class object " + name + " of the kind " + kind + " has "
++						+ (componentSimple == null ? "no component" : "a component"));
++			}
++			if (!creation.get(9).equals(NIL)) {
++				head |= 1 << 10;
++				constants.add(creation.get(9));
++			}
++			int simpleRule = simpleRule(name, simple, componentSimple);
++			if (simpleRule == 0) {
++				named.append((char) ('0' + simple.length()));
++			}
++			else if (simpleRule == 2) {
++				written.add(string(simple));
++			}
++			int canonicalRule = canonicalRule(name, simple, creation.get(3));
++			if (canonicalRule == 3) {
++				written.add(creation.get(3));
++			}
++			head |= (long) simpleRule << 11 | (long) canonicalRule << 13;
++			digits(text, head, 3);
++			text.append(named);
++			names.add(creation.get(1));
++			tests.add(creation.get(8));
++			simples[index] = simple;
++		}
++		if (!names.isEmpty()) {
++			made.add(new Made(text.toString(), names, tested ? tests : List.of(), constants, written));
++		}
++		return made;
++	}
++
++	/**
++	 * How a simple name is made: the name's last characters, fewer than 64 (0: a class's,
++	 * of any kind), the component's and "[]" (1: an array type's), or written (2).
++	 */
++	private static int simpleRule(String name, String simple, @Nullable String component) {
++		if (component != null) {
++			return simple.equals(component + "[]") ? 1 : 2;
++		}
++		return name.endsWith(simple) && simple.length() < 64 ? 0 : 2;
++	}
++
++	/**
++	 * How a canonical name is made of the name and the simple name: none (0), "" (1: a
++	 * local or an anonymous class), the name before the simple name and its '$' with a
++	 * '.' and the simple name (2: a member class), or written (3).
++	 */
++	private static int canonicalRule(String name, String simple, LispVal canonical) {
++		if (canonical.equals(NIL)) {
++			return 0;
++		}
++		String value = ((LispString) canonical).value();
++		if (value.isEmpty()) {
++			return 1;
++		}
++		int boundary = name.length() - simple.length() - 1;
++		return boundary > 0 && name.charAt(boundary) == '$' && value.equals(name.substring(0, boundary) + "." + simple)
++				? 2 : 3;
++	}
++
++	/** The place of a class object an object names, which is made before it. */
++	private static long place(LispSymbol object, Map<String, Long> places, long before) {
++		Long place = places.get(object.name());
++		if (place == null || place >= before) {
++			throw new IllegalStateException("the class object " + object.name() + " is not made before " + before);
++		}
++		return place;
++	}
++
++	private static void digits(StringBuilder text, long number, int width) {
++		for (int digit = width - 1; digit >= 0; digit--) {
++			text.append((char) ('0' + ((number >> (6 * digit)) & 63)));
++		}
++	}
++
++}
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaLowering.java b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+index 15e097bf3..0a85f69fa 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaLowering.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+@@ -1312,8 +1312,13 @@ final class JavaLowering implements JavaEmitter.Context {
+ 		made.add(started);
+ 		Set<String> named = new HashSet<>();
+ 		for (LispVal form : made) {
+-			names(form, named);
++			if (!this.placedObjects.contains(form)) {
++				names(form, named);
++			}
+ 		}
++		// a class object made from a text is a variable only where another form names it
++		made.removeIf(form -> this.placedObjects.contains(form)
++				&& !named.contains(((LispSymbol) ((LispCons) form).toList().get(1)).name()));
+ 		List<LispVal> forms = new ArrayList<>();
+ 		Set<JavaClass> defined = new LinkedHashSet<>();
+ 		for (JavaClass declaration : List.copyOf(this.classes.all())) {
+@@ -11148,6 +11153,8 @@ final class JavaLowering implements JavaEmitter.Context {
+ 	 */
+ 	private void classObjects(List<LispVal> forms, List<JavaClass> deepestFirst) {
+ 		this.classInits = List.of();
++		this.placedObjects.clear();
++		this.objectPlaces = null;
+ 		if (this.classes.classValues.isEmpty() && this.classes.classOfs.isEmpty()
+ 				&& this.classes.nativeReflection.isEmpty() && !this.classes.arraysOfClasses
+ 				&& this.classes.reached.stream()
+@@ -11333,6 +11340,17 @@ final class JavaLowering implements JavaEmitter.Context {
+ 							function(slotAccessor(this.classes.library(CLASS), "name")),
+ 							renamed.size() > 1 ? list(renamed) : NIL)));
+ 		}
++		Map<String, Long> placedAt = this.objectPlaces;
++		if (placedAt != null) {
++			inits = objectsMade(inits, placedAt);
++			for (LispVal form : forms) {
++				if (form instanceof LispCons defvar && defvar.isProperList() && defvar.toList().size() == 3
++						&& defvar.car().equals(cl("defvar")) && defvar.toList().get(1) instanceof LispSymbol variable
++						&& placedAt.containsKey(variable.name())) {
++					this.placedObjects.add(form);
++				}
++			}
++		}
+ 		this.effects = saved;
+ 		this.classInits = inits;
+ 	}
+@@ -11354,6 +11372,7 @@ final class JavaLowering implements JavaEmitter.Context {
+ 	 * are.
+ 	 */
+ 	private void placed(List<LispVal> forms, int first, Map<JavaType, LispVal> made, List<LispVal> inits) {
++		this.objectPlaces = null;
+ 		if (this.session != null) {
+ 			return;
+ 		}
+@@ -11367,14 +11386,29 @@ final class JavaLowering implements JavaEmitter.Context {
+ 				testedObjects(((LispCons) form).toList().get(3), objects, tested);
+ 			}
+ 		}
+-		if (tested.isEmpty()) {
++		boolean texted = made.size() >= OBJECTS_TEXT;
++		if (tested.isEmpty() && !texted) {
+ 			return;
+ 		}
+ 		Map<String, Long> places = new HashMap<>();
+-		for (LispVal object : made.values()) {
+-			String name = ((LispSymbol) object).name();
+-			if (tested.contains(name)) {
+-				places.put(name, (long) places.size() + 1);
++		if (texted) {
++			// every object has a place, in the order made, each after those it names: the
++			// text making them (objectsMade) reads them so
++			LispSymbol creator = classCreator();
++			for (LispVal init : inits) {
++				LispSymbol variable = madeObject(init, objects, creator);
++				if (variable != null) {
++					places.put(variable.name(), (long) places.size() + 1);
++				}
++			}
++			this.objectPlaces = places;
++		}
++		else {
++			for (LispVal object : made.values()) {
++				String name = ((LispSymbol) object).name();
++				if (tested.contains(name)) {
++					places.put(name, (long) places.size() + 1);
++				}
+ 			}
+ 		}
+ 		Map<String, Long> kinds = new HashMap<>();
+@@ -11428,17 +11462,152 @@ final class JavaLowering implements JavaEmitter.Context {
+ 		}
+ 		forms.clear();
+ 		forms.addAll(rewritten);
+-		if (texts.objectsNamed) {
++		if (texted) {
++			// the objects are that vector, made from a text (objectsMade); a variable is
++			// set by a call of the function reading one, whose call is shorter than svref
++			// written where it is read
++			forms.add(list(cl("defvar"), CLASS_OBJECTS, NIL));
++			forms.add(list(cl("defun"), CLASS_OBJECT, list(PLACE), call("svref", CLASS_OBJECTS, PLACE)));
++		}
++		else if (texts.objectsNamed) {
+ 			// the class objects by their places, which the texts name, made after them
+ 			List<LispVal> byPlace = new ArrayList<>(Collections.nCopies(places.size() + 1, NIL));
+ 			places.forEach((variable, place) -> byPlace.set(place.intValue(), new LispSymbol(variable)));
+ 			forms.add(list(cl("defvar"), CLASS_OBJECTS, NIL));
+ 			inits.add(call("setq", CLASS_OBJECTS, form(cl("vector"), byPlace)));
++		}
++		if (texts.objectsNamed) {
+ 			forms.add(list(cl("defun"), CLASS_OBJECT_NAME, list(PLACE),
+ 					list(slotAccessor(this.classes.library(CLASS), "name"), call("svref", CLASS_OBJECTS, PLACE))));
+ 		}
+ 	}
+ 
++	/**
++	 * The fewest class objects a program makes from a text read before anything of it
++	 * runs ({@link #objectsMade}): below, the arms making each cost less than the reader.
++	 */
++	private static final int OBJECTS_TEXT = 64;
++
++	/**
++	 * The place of each class object where they are made from a text
++	 * ({@link #objectsMade}), by its variable; {@code null} where each is made by a form
++	 * of its own.
++	 */
++	private @Nullable Map<String, Long> objectPlaces;
++
++	/**
++	 * The forms naming a class object by its place where the objects are made from a
++	 * text, its variable's and the setting of it ({@link #objectsMade}), which the
++	 * program keeps only where another form names the variable ({@link #program()}).
++	 */
++	private final Set<LispVal> placedObjects = Collections.newSetFromMap(new IdentityHashMap<>());
++
++	/**
++	 * The variable a form of the class objects' sets to a new one made by {@code Class}'s
++	 * constructor, or {@code null}.
++	 */
++	private static @Nullable LispSymbol madeObject(LispVal form, Set<String> objects, LispSymbol creator) {
++		return form instanceof LispCons setq && setq.isProperList() && setq.toList().size() == 3
++				&& setq.car().equals(cl("setq")) && setq.toList().get(1) instanceof LispSymbol variable
++				&& objects.contains(variable.name()) && setq.toList().get(2) instanceof LispCons creation
++				&& creation.isProperList() && creation.toList().size() == 10 && creation.car().equals(creator)
++						? variable : null;
++	}
++
++	/** The function {@code Class}'s constructor is. */
++	private LispSymbol classCreator() {
++		return JavaNames.creator(constructors(this.classes.library(CLASS)).get(0));
++	}
++
++	/**
++	 * The class objects of a program making {@link #OBJECTS_TEXT} or more, made into a
++	 * vector of them by their places by calls of {@code Class.made} reading texts before
++	 * anything of the program runs, a call each {@link #TABLE_SEGMENT} objects, where
++	 * each was a form making it (some 80 B of wasm, its simple and canonical names
++	 * literals of their own): their names and tests of an instance are vectors of their
++	 * own, the rest a text. Each variable is then set from the vector -- kept only where
++	 * another form names it --, and a vector of class objects a table holds is a text of
++	 * their places.
++	 */
++	private List<LispVal> objectsMade(List<LispVal> inits, Map<String, Long> places) {
++		List<List<LispVal>> creations = new ArrayList<>(Collections.nCopies(places.size(), null));
++		LispSymbol creator = classCreator();
++		int at = -1;
++		for (int index = 0; index < inits.size(); index++) {
++			LispSymbol variable = madeObject(inits.get(index), places.keySet(), creator);
++			if (variable != null) {
++				at = at < 0 ? index : at;
++				int place = Objects.requireNonNull(places.get(variable.name())).intValue();
++				creations.set(place - 1, ((LispCons) ((LispCons) inits.get(index)).toList().get(2)).toList());
++			}
++		}
++		List<LispVal> settings = new ArrayList<>();
++		settings.add(call("setq", CLASS_OBJECTS,
++				call("make-array", integer(places.size() + 1), new LispSymbol(":INITIAL-ELEMENT"), NIL)));
++		for (JavaClassTexts.Made slice : JavaClassTexts.made(creations, places, TABLE_SEGMENT)) {
++			settings.add(library(CLASS, "made",
++					List.of(string(slice.text()), CLASS_OBJECTS, form(cl("vector"), slice.names()),
++							vectorOrNil(slice.tests()), vectorOrNil(slice.constants()), vectorOrNil(slice.written()))));
++		}
++		String[] variables = new String[places.size()];
++		places.forEach((variable, place) -> variables[place.intValue() - 1] = variable);
++		for (int index = 0; index < variables.length; index++) {
++			LispVal setting = call("setq", new LispSymbol(variables[index]), list(CLASS_OBJECT, integer(index + 1)));
++			this.placedObjects.add(setting);
++			settings.add(setting);
++		}
++		List<LispVal> rewritten = new ArrayList<>();
++		for (int index = 0; index < inits.size(); index++) {
++			LispVal init = inits.get(index);
++			if (index == at) {
++				rewritten.addAll(settings);
++			}
++			if (madeObject(init, places.keySet(), creator) == null) {
++				rewritten.add(placedVectors(init, places));
++			}
++		}
++		return rewritten;
++	}
++
++	private static LispVal vectorOrNil(List<LispVal> elements) {
++		return elements.isEmpty() ? NIL : form(cl("vector"), elements);
++	}
++
++	/**
++	 * A form with each {@code (vector X%class ..)} of class objects made from a text a
++	 * text of their places read off {@link #CLASS_OBJECTS}
++	 * ({@code %java-placed-objects}).
++	 */
++	private static LispVal placedVectors(LispVal form, Map<String, Long> places) {
++		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))) {
++			return form;
++		}
++		List<LispVal> elements = cons.toList();
++		if (elements.size() > 1 && cons.car().equals(cl("vector"))) {
++			List<Integer> placed = new ArrayList<>();
++			boolean any = false;
++			for (LispVal element : elements.subList(1, elements.size())) {
++				Long place = element instanceof LispSymbol object ? places.get(object.name()) : null;
++				if (place == null && !element.equals(NIL)) {
++					break;
++				}
++				any |= place != null;
++				placed.add(place == null ? 0 : place.intValue());
++			}
++			if (any && placed.size() == elements.size() - 1) {
++				return runtimeCall("placed-objects", string(numbersText(placed)), CLASS_OBJECTS);
++			}
++		}
++		List<LispVal> made = new ArrayList<>();
++		boolean changed = false;
++		for (LispVal element : elements) {
++			LispVal each = placedVectors(element, places);
++			changed |= each != element;
++			made.add(each);
++		}
++		return changed ? list(made) : form;
++	}
++
+ 	/**
+ 	 * The fewest arms of a table over the class objects that is a text read where the
+ 	 * program runs ({@link #arrayOfText}): below, the functions reading one cost more
+@@ -11452,6 +11621,12 @@ final class JavaLowering implements JavaEmitter.Context {
+ 	/** The function answering the name of the class object at a place. */
+ 	private static final LispSymbol CLASS_OBJECT_NAME = new LispSymbol("%class-object-name");
+ 
++	/**
++	 * The function answering the class object at a place, where they are made from a
++	 * text.
++	 */
++	private static final LispSymbol CLASS_OBJECT = new LispSymbol("%class-object");
++
+ 	private static final LispSymbol PLACE = new LispSymbol("%p");
+ 
+ 	/**
+diff --git a/src/main/resources/am/ik/rontolisp/eval/java.lisp b/src/main/resources/am/ik/rontolisp/eval/java.lisp
+index 9c6186dff..1f7388b9d 100644
+--- a/src/main/resources/am/ik/rontolisp/eval/java.lisp
++++ b/src/main/resources/am/ik/rontolisp/eval/java.lisp
+@@ -677,6 +677,21 @@ Caused by: " text))))
+       (rontolisp::%java-text-number text (- place 1))
+       0))
+ 
++;; The class objects at the places a text of numbers lists, of OBJECTS, the class objects
++;; by their places: a vector of them a table holds, where they are made from a text
++;; (Class.made).
++(defun rontolisp::%java-placed-objects (text objects)
++  (let ((width (- (char-code (char text 0)) 48)) (i 0))
++    (declare (type (signed-byte 32) width i))
++    (let ((count (truncate (- (length text) 1) width)))
++      (declare (type (signed-byte 32) count))
++      (let ((made (make-array count :initial-element nil)))
++        (while (< i count)
++          (setf (svref made i)
++                (svref objects (rontolisp::%java-text-number text i)))
++          (setq i (+ i 1)))
++        made))))
++
+ ;; The line of PLACE among the COUNT of a text of lines; NIL where it is empty or there is
+ ;; none.
+ (defun rontolisp::%java-text-line (text place count)
+diff --git a/src/main/resources/am/ik/rontolisp/java/library/java/lang/Class.java b/src/main/resources/am/ik/rontolisp/java/library/java/lang/Class.java
+index 87c8a7ef6..6a22d0a3f 100644
+--- a/src/main/resources/am/ik/rontolisp/java/library/java/lang/Class.java
++++ b/src/main/resources/am/ik/rontolisp/java/library/java/lang/Class.java
+@@ -70,6 +70,92 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
+         this.constants = constants;
+     }
+ 
++    // The class objects of a program making many, made from the lowering's texts before
++    // anything of the program runs into MADE, the vector of them by their places from 1 --
++    // the order the lowering made them in, each after the objects it names --, a text a
++    // slice of them. NAMES holds each one's name, TESTS its test of an instance (null: none
++    // has one), CONSTANTS the constants of each that has them and WRITTEN each simple or
++    // canonical name no rule below makes, in their order. A text begins with the count of
++    // digits a place is written with, from '0', whether each object lists its interfaces
++    // ('1') or none does ('0'), the place of the class most of them are under and the
++    // place of the slice's first. Each object is then a head of three digits of a base of
++    // 64 from '0' -- its kind's eight bits; the class above (bits 8 and 9: none, a place
++    // written after the head, the most common); constants (bit 10); the simple name (bits
++    // 11 and 12: the name's last characters, as many as a digit written last, the
++    // component's and "[]", written); the canonical name (bits 13 and 14: none, "", the
++    // name before the simple name and its '$' with a '.' and the simple name, written) --,
++    // then that place of the class above, the count of its interfaces (a digit) and their
++    // places, an array's component's place and that digit. No name is searched: a text
++    // read before the program runs is read as fast as it can be. An object's kind is the
++    // head's with its place above the eight bits, which the lowering's tables over the
++    // objects compare.
++    static void made(String text, Class<?>[] made, Object[] names, Object[] tests, Object[] constants,
++            Object[] written) {
++        int width = text.charAt(0) - '0';
++        // where the text is read, how many constants and written names were taken, then
++        // what the text begins with
++        int[] read = { 2 + 2 * width, 0, 0, width, text.charAt(1) - '0', number(text, 2, width),
++                number(text, 2 + width, width) };
++        for (int index = 0; index < names.length; index++) {
++            made(text, made, (String) names[index], tests == null ? null : tests[index], constants, written, read,
++                    index);
++        }
++    }
++
++    // the object at the place of the slice's INDEX: a function of its own, which a JVM
++    // compiles once it has made a few hundred
++    private static void made(String text, Class<?>[] made, String name, Object test, Object[] constants,
++            Object[] written, int[] read, int index) {
++        int at = read[0];
++        int width = read[3];
++        int place = read[6] + index;
++        int head = (text.charAt(at) - '0' << 12) + (text.charAt(at + 1) - '0' << 6) + text.charAt(at + 2) - '0';
++        at += 3;
++        int above = head >> 8 & 3;
++        Class<?> superclass = above == 2 ? made[read[5]] : above == 1 ? made[number(text, at, width)] : null;
++        at += above == 1 ? width : 0;
++        Class<?>[] interfaces = null;
++        if (read[4] == 1) {
++            interfaces = new Class<?>[text.charAt(at) - '0'];
++            at++;
++            for (int each = 0; each < interfaces.length; each++) {
++                interfaces[each] = made[number(text, at, width)];
++                at += width;
++            }
++        }
++        Class<?> component = null;
++        if ((head & 2) != 0) {
++            component = made[number(text, at, width)];
++            at += width;
++        }
++        Object enumConstants = (head & 1024) != 0 ? constants[read[1]++] : null;
++        int rule = head >> 11 & 3;
++        String simple;
++        if (rule == 0) {
++            simple = name.substring(name.length() - (text.charAt(at) - '0'));
++            at++;
++        }
++        else {
++            simple = rule == 1 ? component.simpleName + "[]" : (String) written[read[2]++];
++        }
++        rule = head >> 13 & 3;
++        String canonical = rule == 0 ? null
++                : rule == 1 ? "" : rule == 2 ? name.substring(0, name.length() - simple.length() - 1) + "." + simple
++                        : (String) written[read[2]++];
++        made[place] = new Class<Object>(name, simple, canonical, head & 255 | place << 8, superclass, interfaces,
++                component, test, enumConstants);
++        read[0] = at;
++    }
++
++    // the number of WIDTH digits of a base of 64 from '0' at AT
++    private static int number(String text, int at, int width) {
++        int value = 0;
++        for (int digit = 0; digit < width; digit++) {
++            value = value * 64 + text.charAt(at + digit) - '0';
++        }
++        return value;
++    }
++
+     public String getName() {
+         return name;
+     }
+diff --git a/src/test/java/am/ik/rontolisp/java/JavaLoweringTest.java b/src/test/java/am/ik/rontolisp/java/JavaLoweringTest.java
+index ea910eb55..92f6a48b2 100644
+--- a/src/test/java/am/ik/rontolisp/java/JavaLoweringTest.java
++++ b/src/test/java/am/ik/rontolisp/java/JavaLoweringTest.java
+@@ -84,7 +84,10 @@ class JavaLoweringTest {
+ 		// and the classes under it are structures one after another, and a test of a
+ 		// class with classes under it, a dispatch over many classes and a test of an
+ 		// interface many implement are each one search over their structures
+-		// (%obj-which)
++		// (%obj-which). The class objects of a program making many are made by their
++		// places from texts, a call of Class.made a slice: a name and a test of an
++		// instance each, the rest read off the text; a variable holds one only where
++		// another form names it, and a table's vector of them is a text of places
+ 		StringBuilder source = new StringBuilder("interface I {}\n");
+ 		for (int i = 0; i < 600; i++) {
+ 			source.append("static class C")
+@@ -126,19 +129,23 @@ class JavaLoweringTest {
+ 		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
+ 		assertThat(table).doesNotContain("(EQ |%o| ");
+ 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%2| "))
+-			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
+-					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "))
++			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
++			.anyMatch(form -> form.startsWith("(|Class.made(String,Class[],Object[],Object[],Object[],Object[])| \"")
++					&& form.contains(" |%class-objects| (VECTOR ") && form.contains(" \"Main$C0\" "))
++			.noneMatch(form -> form.contains("\"Main$C0\" \"C0\""))
++			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| (|%class-object| "))
+ 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
+ 					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
+ 			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
+ 			.anyMatch(form -> form
+ 				.startsWith("(DEFUN |%array-of%placed| (|%o| |%kind|) (OR " + "(RONTOLISP::%JAVA-ARRAY-RECORD \"")
+ 					&& !form.contains("(EQL |%kind| "))
+-			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"))
+ 			.contains("(DEFUN |Object%class-of%instance| (|%o|) "
+ 					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|))")
+-			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
+-					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"));
++			.anyMatch(form -> form.startsWith(
++					"(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (RONTOLISP::%JAVA-PLACED-OBJECTS \"")
++					&& form.endsWith(" |%class-objects|) #'|Class.name| NIL))"));
++		assertThat(forms.stream().filter(form -> form.startsWith("(|Class.made(")).count()).isGreaterThan(2);
+ 	}
+ 
+ 	@Test

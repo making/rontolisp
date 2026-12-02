@@ -137,6 +137,12 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
   C1 alone 0.75 s, interpreted 0.99 s, without verification 0.77 s; the walk in classes of at
   most 2,000 strings 8.6 % of the program thread's samples, class loading and verification
   most of the rest.
+- **Weighed again** (2026-12-02, spring-di at 0.73 s, 3,947,065 B in 22 classes, 64 cores; median
+  of 15 in turn): 1,000 strings a class 0.698 s against 0.729, +178 KB (56 classes); 200 a
+  class 0.766 s, +705 KB. Three runs of ptrace samples of the program's thread at 2,000: the
+  walk under `Runtime1::counter_overflow` 9.5 % of them, some 60 ms a run. So the limit's
+  optimum moved below 2,000 since its last weighing; not changed (a jar's bytes for its
+  start-up, `.todo/n50` item 7).
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as

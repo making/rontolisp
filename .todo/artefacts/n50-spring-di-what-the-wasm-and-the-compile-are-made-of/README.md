@@ -21,3 +21,7 @@
   by the kind of dispatch they are in; `probes/guest-profile.py`: a wasmtime guest profile
   (`--profile=guest,FILE,100us`) by function. Their numbers are in `.kb/java-frontend.md`,
   "A class's test and a dispatch over many classes are one search", and in the todo.
+- `item1-class-objects-text.patch`: the class objects made from texts before `main`
+  (`Class.made`, `JavaClassTexts`), measured and not made: its numbers are in
+  `.kb/java-frontend.md`, "The class objects made from a text before `main`". It applies to
+  the tree it was measured on (`git apply`); the way left is an object made where first asked.
