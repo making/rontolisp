@@ -70,6 +70,98 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         this.constants = constants;
     }
 
+    // The class object at PLACE of a program making many on a target of one stack, made
+    // where the program first asks for it (the lowering's %class-object) into MADE, the
+    // objects by their places from 1, with the objects it names: once, and with no lock, for
+    // nothing making one waits, so no other thread runs meanwhile. RECORDS holds a record a
+    // place (JavaClassRecords); NAMES and TESTS each object's name and test of an instance at
+    // [place >> 8][place & 255] (TESTS null: none has one), CONSTANTS the constants of each
+    // enum that has them. The records begin with the count of digits of a place and of an
+    // offset, from '0', '1' where each object lists its interfaces, and the place of the
+    // class most are under; then where each place's record ends among the records, then the
+    // records. A record is a head of three digits of a base of 64 from '0' -- the kind's
+    // eight bits; the class above (bits 8 and 9: none, a place written after the head, the
+    // most common); the constants (bit 10); the simple name (bits 11 and 12: the name's last
+    // characters, as many as a digit says, the component's and "[]", written); the canonical
+    // name (bits 13 and 14: none, "", the name before the simple name and its '$' with a '.'
+    // and the simple name, written) --, then that place, the count of the interfaces (a
+    // digit) and their places, an array's component's place, the digit, the index of the
+    // constants, and what is written of the names: the simple name, a space, the canonical
+    // name. An object's kind is the head's with its place above the eight bits, which the
+    // lowering's tables over the objects compare.
+    static Class<?> made(int place, Class<?>[] made, String records, String[][] names, Object[][] tests,
+            Object[] constants) {
+        Class<?> known = made[place];
+        if (known != null) {
+            return known;
+        }
+        int width = records.charAt(0) - '0';
+        int offsets = records.charAt(1) - '0';
+        int lines = 3 + width + (made.length - 1) * offsets;
+        int index = 3 + width + (place - 1) * offsets;
+        int at = lines + (place > 1 ? number(records, index - offsets, offsets) : 0);
+        int end = lines + number(records, index, offsets);
+        int head = number(records, at, 3);
+        at += 3;
+        int above = head >> 8 & 3;
+        Class<?> superclass = null;
+        if (above != 0) {
+            superclass = made(number(records, above == 2 ? 3 : at, width), made, records, names, tests, constants);
+            at += above == 1 ? width : 0;
+        }
+        Class<?>[] interfaces = null;
+        if (records.charAt(2) == '1') {
+            interfaces = new Class<?>[records.charAt(at) - '0'];
+            at++;
+            for (int each = 0; each < interfaces.length; each++) {
+                interfaces[each] = made(number(records, at, width), made, records, names, tests, constants);
+                at += width;
+            }
+        }
+        Class<?> component = null;
+        if ((head & 2) != 0) {
+            component = made(number(records, at, width), made, records, names, tests, constants);
+            at += width;
+        }
+        String name = names[place >> 8][place & 255];
+        int rule = head >> 11 & 3;
+        String simple = null;
+        if (rule == 0) {
+            simple = name.substring(name.length() - (records.charAt(at) - '0'));
+            at++;
+        }
+        else if (rule == 1) {
+            simple = component.simpleName + "[]";
+        }
+        Object enumConstants = null;
+        if ((head & 1024) != 0) {
+            enumConstants = constants[number(records, at, width)];
+            at += width;
+        }
+        int written = head >> 13 & 3;
+        if (rule == 2) {
+            int space = written == 3 ? records.indexOf(' ', at) : end;
+            simple = records.substring(at, space);
+            at = space + 1;
+        }
+        String canonical = written == 0 ? null
+                : written == 1 ? "" : written == 2 ? name.substring(0, name.length() - simple.length() - 1) + "." + simple
+                        : records.substring(at, end);
+        Class<?> object = new Class<Object>(name, simple, canonical, head & 255 | place << 8, superclass, interfaces,
+                component, tests == null ? null : tests[place >> 8][place & 255], enumConstants);
+        made[place] = object;
+        return object;
+    }
+
+    // the number of WIDTH digits of a base of 64 from '0' at AT
+    private static int number(String text, int at, int width) {
+        int value = 0;
+        for (int digit = 0; digit < width; digit++) {
+            value = value * 64 + text.charAt(at + digit) - '0';
+        }
+        return value;
+    }
+
     public String getName() {
         return name;
     }

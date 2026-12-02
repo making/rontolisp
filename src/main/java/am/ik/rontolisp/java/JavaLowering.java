@@ -108,6 +108,7 @@ import static am.ik.rontolisp.java.JavaForms.isSimple;
 import static am.ik.rontolisp.java.JavaForms.list;
 import static am.ik.rontolisp.java.JavaForms.progn;
 import static am.ik.rontolisp.java.JavaForms.quote;
+import static am.ik.rontolisp.java.JavaForms.runtime;
 import static am.ik.rontolisp.java.JavaForms.runtimeCall;
 import static am.ik.rontolisp.java.JavaForms.string;
 
@@ -1310,6 +1311,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			made.add(this.reporter);
 		}
 		made.add(started);
+		Map<String, Long> lazy = this.lazyObjects;
+		if (lazy != null) {
+			boolean jdkTypes = this.jdkTypesAsked;
+			made.replaceAll(form -> objectsAsked(form, lazy, jdkTypes));
+		}
 		Set<String> named = new HashSet<>();
 		for (LispVal form : made) {
 			names(form, named);
@@ -11149,6 +11155,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void classObjects(List<LispVal> forms, List<JavaClass> deepestFirst) {
 		this.classInits = List.of();
 		this.jdkMembers.clear();
+		this.lazyObjects = null;
+		this.objectsAsked = false;
+		this.jdkTypesAsked = false;
 		if (this.classes.classValues.isEmpty() && this.classes.classOfs.isEmpty()
 				&& this.classes.nativeReflection.isEmpty() && !this.classes.arraysOfClasses
 				&& this.classes.reached.stream()
@@ -11319,7 +11328,30 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		placed(forms, first, made, inits);
 		List<JavaClass> tagged = this.taggedClasses;
-		if (tagged != null) {
+		Map<String, Long> lazy = this.lazyObjects;
+		if (tagged != null && lazy != null) {
+			// of each tag the place of the class's object, made where it is first asked:
+			// the tags of the names the objects are made with
+			List<Integer> named = new ArrayList<>();
+			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
+			for (JavaClass declaration : tagged) {
+				long place = Objects.requireNonNull(lazy.get(classValue(raw(declaration)).name()));
+				String structure = JavaNames.structure(declaration).name();
+				if (structure.equals(declaration.binaryName)) {
+					named.add((int) place);
+				}
+				else {
+					renamed.add(integer(place));
+					renamed.add(string("%struct-" + structure));
+				}
+			}
+			forms.add(list(cl("defvar"), CLASSES_BY_TAG, NIL));
+			inits.add(call("setq", CLASSES_BY_TAG, runtimeCall("places-by-tag", string(numbersText(named)),
+					function(CLASS_OBJECT_NAME), renamed.size() > 1 ? list(renamed) : NIL)));
+			forms.add(
+					list(cl("defun"), CLASS_OBJECT_OF, list(PLACE), call("if", PLACE, list(CLASS_OBJECT, PLACE), NIL)));
+		}
+		else if (tagged != null) {
 			// after the objects it holds; a structure is named as its class's binary name
 			// but where that has no lower-case letter (JavaNames.mangle): its tag written
 			List<LispVal> named = new ArrayList<>(List.of(cl("vector")));
@@ -11375,16 +11407,18 @@ final class JavaLowering implements JavaEmitter.Context {
 				testedObjects(((LispCons) form).toList().get(3), objects, tested);
 			}
 		}
-		if (tested.isEmpty()) {
+		boolean lazy = this.suspended && made.size() >= OBJECTS_LAZY;
+		if (tested.isEmpty() && !lazy) {
 			return;
 		}
 		Map<String, Long> places = new HashMap<>();
 		for (LispVal object : made.values()) {
 			String name = ((LispSymbol) object).name();
-			if (tested.contains(name)) {
+			if (lazy || tested.contains(name)) {
 				places.put(name, (long) places.size() + 1);
 			}
 		}
+		this.objectsAsked = lazy;
 		Map<String, Long> kinds = new HashMap<>();
 		Map<String, Long> named = new HashMap<>();
 		Map<String, List<LispVal>> creations = new HashMap<>();
@@ -11442,7 +11476,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		forms.clear();
 		forms.addAll(rewritten);
-		if (texts.objectsNamed) {
+		if (lazy) {
+			lazyObjects(forms, inits, texts);
+		}
+		else if (texts.objectsNamed) {
 			// the class objects by their places, which the texts name, made after them
 			List<LispVal> byPlace = new ArrayList<>(Collections.nCopies(places.size() + 1, NIL));
 			places.forEach((variable, place) -> byPlace.set(place.intValue(), new LispSymbol(variable)));
@@ -11459,6 +11496,208 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * than the arms.
 	 */
 	private static final int TEXT_TABLE = 64;
+
+	/**
+	 * The fewest class objects a program makes each where it is first asked for
+	 * ({@link #lazyObjects}): below, the forms making each before the program runs cost
+	 * less than the records and their reader.
+	 */
+	private static final int OBJECTS_LAZY = 64;
+
+	/**
+	 * The place of each class object by its variable, where each is made where it is
+	 * first asked for ({@link #lazyObjects}): the program's reads of the variables are
+	 * then reads of the places ({@link #objectsAsked}). {@code null} where the objects
+	 * are made before anything of the program runs.
+	 */
+	private @Nullable Map<String, Long> lazyObjects;
+
+	/** Whether the tables {@link #placed} rewrites ask an object by its place. */
+	private boolean objectsAsked;
+
+	/** The class object at a place among the objects the tables over them test. */
+	private LispVal placedObject(LispVal place) {
+		return this.objectsAsked ? list(CLASS_OBJECT, place) : call("svref", CLASS_OBJECTS, place);
+	}
+
+	/**
+	 * The class objects of a program making {@link #OBJECTS_LAZY} or more on a target of
+	 * one stack, each made where the program first asks for it
+	 * ({@code (%class-object place)}, {@code Class.made}) of its record (some 10 B of
+	 * {@link JavaClassRecords}' text), its name and its test of an instance, the elements
+	 * of vectors of their own: each was a form making it before the program ran (some 80
+	 * B of wasm, its simple and canonical names literals of their own). The variables go:
+	 * the program reads the places ({@link #objectsAsked}). The objects the texts of the
+	 * JDK's members name are made where the first is read ({@link #JDK_TYPES}). A JVM
+	 * runs a record's reading interpreted where the program starts, some 15 us an object
+	 * against the form's 0.3, so its objects are the forms'.
+	 */
+	private void lazyObjects(List<LispVal> forms, List<LispVal> inits, Texts texts) {
+		Map<String, Long> places = texts.places;
+		List<List<LispVal>> creations = new ArrayList<>(Collections.nCopies(places.size(), null));
+		places.forEach((variable, place) -> creations.set(place.intValue() - 1,
+				Objects.requireNonNull(texts.creations.get(variable))));
+		JavaClassRecords.Made records = JavaClassRecords.made(creations, places, OBJECTS_SLICE);
+		List<LispVal> named = null;
+		List<LispVal> kept = new ArrayList<>();
+		for (LispVal init : inits) {
+			List<LispVal> setq = init instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			if (setq.size() == 3 && setq.get(0).equals(cl("setq")) && setq.get(1) instanceof LispSymbol variable) {
+				if (places.containsKey(variable.name())) {
+					continue;
+				}
+				if (variable.equals(JDK_TYPES) && setq.get(2) instanceof LispCons vector) {
+					named = vector.toList().subList(1, vector.toList().size());
+					continue;
+				}
+			}
+			kept.add(init);
+		}
+		boolean jdkTypes = named != null;
+		forms.removeIf(form -> form instanceof LispCons cons && cons.isProperList() && cons.toList().size() == 3
+				&& cons.car().equals(cl("defvar")) && cons.toList().get(1) instanceof LispSymbol variable
+				&& (places.containsKey(variable.name()) || jdkTypes && variable.equals(JDK_TYPES)));
+		List<LispVal> made = new ArrayList<>();
+		made.add(call("setq", CLASS_OBJECTS,
+				call("make-array", integer(places.size() + 1), new LispSymbol(":INITIAL-ELEMENT"), NIL)));
+		made.add(call("setq", CLASS_NAMES, call("make-array", integer(records.names().size()))));
+		for (int slice = 0; slice < records.names().size(); slice++) {
+			made.add(sliceSet(CLASS_NAMES, slice, records.names().get(slice)));
+		}
+		LispVal tests = NIL;
+		if (!records.tests().isEmpty()) {
+			tests = CLASS_TESTS;
+			forms.add(list(cl("defvar"), CLASS_TESTS, NIL));
+			made.add(call("setq", CLASS_TESTS, call("make-array", integer(records.tests().size()))));
+			for (int slice = 0; slice < records.tests().size(); slice++) {
+				made.add(sliceSet(CLASS_TESTS, slice, records.tests().get(slice)));
+			}
+		}
+		LispVal constants = NIL;
+		if (!records.constants().isEmpty()) {
+			constants = CLASS_CONSTANTS;
+			forms.add(list(cl("defvar"), CLASS_CONSTANTS, NIL));
+			made.add(call("setq", CLASS_CONSTANTS, form(cl("vector"), records.constants())));
+		}
+		inits.clear();
+		inits.addAll(made);
+		inits.addAll(kept);
+		forms.add(list(cl("defvar"), CLASS_OBJECTS, NIL));
+		forms.add(list(cl("defvar"), CLASS_NAMES, NIL));
+		forms.add(list(cl("defun"), CLASS_OBJECT, list(PLACE),
+				call("or", call("svref", CLASS_OBJECTS, PLACE), library(CLASS, "made",
+						List.of(PLACE, CLASS_OBJECTS, string(records.text()), CLASS_NAMES, tests, constants)))));
+		forms.add(list(cl("defun"), CLASS_OBJECT_NAME, list(PLACE), call("svref",
+				call("svref", CLASS_NAMES, call("ash", PLACE, integer(-8))), call("logand", PLACE, integer(255)))));
+		if (named != null) {
+			// made where a text of the JDK's members is first read, of a text of their
+			// places
+			List<Integer> asked = new ArrayList<>();
+			for (LispVal object : named) {
+				asked.add(Objects.requireNonNull(places.get(((LispSymbol) object).name())).intValue());
+			}
+			forms.add(list(cl("defvar"), JDK_TYPES_MADE, NIL));
+			forms.add(list(cl("defun"), JDK_TYPES, NIL, call("or", JDK_TYPES_MADE, call("setq", JDK_TYPES_MADE,
+					runtimeCall("placed-objects", string(numbersText(asked)), function(CLASS_OBJECT))))));
+			this.jdkTypesAsked = true;
+		}
+		// a comparison with an object is of what is made at its place: no value is an
+		// object not yet made
+		forms.add(list(cl("defun"), CLASS_IS, list(RECEIVER, PLACE),
+				call("if", RECEIVER, call("eq", RECEIVER, call("svref", CLASS_OBJECTS, PLACE)), NIL)));
+		this.lazyObjects = places;
+	}
+
+	/**
+	 * A form setting the element of a vector of slices to a vector of the elements given,
+	 * made once: a {@code setf} of an element compiles its value once for each kind of
+	 * vector it may be (a lambda among the elements a function of its own each time).
+	 */
+	private static LispVal sliceSet(LispSymbol slices, int slice, List<LispVal> elements) {
+		LispSymbol made = new LispSymbol("%s");
+		return JavaForms.let(made, form(cl("vector"), elements),
+				List.of(call("setf", call("svref", slices, integer(slice)), made)));
+	}
+
+	/**
+	 * The places a slice of the class objects' names and tests holds, where they are made
+	 * where first asked for: {@code Class.made} reads a place's at
+	 * {@code [place >> 8][place & 255]}.
+	 */
+	private static final int OBJECTS_SLICE = 256;
+
+	/**
+	 * Whether a read of {@link #JDK_TYPES} is a call making them ({@link #lazyObjects}).
+	 */
+	private boolean jdkTypesAsked;
+
+	/**
+	 * A form with each read of a class object's variable a read of its place, where the
+	 * objects are made where each is first asked for ({@link #lazyObjects}): the
+	 * variables are gone. A read of {@link #JDK_TYPES} is a call making them, and a class
+	 * object found by a tag is found by its place.
+	 */
+	private static LispVal objectsAsked(LispVal form, Map<String, Long> places, boolean jdkTypes) {
+		if (form instanceof LispSymbol symbol) {
+			Long place = places.get(symbol.name());
+			return place != null ? list(CLASS_OBJECT, integer(place))
+					: jdkTypes && symbol.equals(JDK_TYPES) ? list(JDK_TYPES) : form;
+		}
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))
+				|| cons.car().equals(cl("defvar")) || cons.car().equals(cl("function"))
+						&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol) {
+			return form;
+		}
+		List<LispVal> elements = cons.toList();
+		if (elements.size() == 3 && cons.car().equals(cl("eq"))) {
+			// a comparison with an object makes none (CLASS_IS)
+			for (int side = 1; side <= 2; side++) {
+				Long place = elements.get(side) instanceof LispSymbol object ? places.get(object.name()) : null;
+				if (place != null) {
+					return list(CLASS_IS, objectsAsked(elements.get(3 - side), places, jdkTypes), integer(place));
+				}
+			}
+		}
+		// a function's name and parameters are no reads
+		int named = cons.car().equals(cl("defun")) ? 3 : 0;
+		List<LispVal> made = new ArrayList<>(elements.size());
+		boolean changed = false;
+		for (int index = 0; index < elements.size(); index++) {
+			LispVal element = elements.get(index);
+			LispVal each = index < named ? element : objectsAsked(element, places, jdkTypes);
+			changed |= each != element;
+			made.add(each);
+		}
+		LispVal asked = changed ? list(made) : form;
+		return cons.car().equals(runtime("class-of-tag")) ? list(CLASS_OBJECT_OF, asked) : asked;
+	}
+
+	/** The class objects' names by their places, slices of {@link #OBJECTS_SLICE}. */
+	private static final LispSymbol CLASS_NAMES = new LispSymbol("%class-names");
+
+	/** The class objects' tests of an instance by their places, as their names. */
+	private static final LispSymbol CLASS_TESTS = new LispSymbol("%class-tests");
+
+	/** The constants of the enums whose class objects have them. */
+	private static final LispSymbol CLASS_CONSTANTS = new LispSymbol("%class-constants");
+
+	/** The function answering the class object at a place, made where first asked. */
+	private static final LispSymbol CLASS_OBJECT = new LispSymbol("%class-object");
+
+	/**
+	 * The function answering the class object at a place, or {@code nil} for none: what
+	 * an object's tag finds.
+	 */
+	private static final LispSymbol CLASS_OBJECT_OF = new LispSymbol("%class-object-of");
+
+	/**
+	 * The function answering whether a value is the class object at a place, which makes
+	 * none: no value is an object not yet made.
+	 */
+	private static final LispSymbol CLASS_IS = new LispSymbol("%class-is");
+
+	/** What {@link #JDK_TYPES} holds once made. */
+	private static final LispSymbol JDK_TYPES_MADE = new LispSymbol("%jdk-types%made");
 
 	/** The class objects the tables test, by their places ({@link #placed}). */
 	private static final LispSymbol CLASS_OBJECTS = new LispSymbol("%class-objects");
@@ -11618,7 +11857,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol each = new LispSymbol("%e");
 			LispSymbol lists = new LispSymbol("%v");
 			LispSymbol at = new LispSymbol("%i");
-			LispVal list = list(CLASS_MEMBERS, call("svref", CLASS_OBJECTS, call("car", each)), integer(0));
+			LispVal list = list(CLASS_MEMBERS, placedObject(call("car", each)), integer(0));
 			LispVal filled = call("while", each, call("setf", call("svref", lists, at), list),
 					call("setq", at, call("+", at, integer(1))), call("setq", each, call("cdr", each)));
 			LispVal gathered = JavaForms.let(each, runtimeCall("line-numbers", LINE, integer(5)),
@@ -11773,7 +12012,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal answer;
 		if (sort == LispSymbol.class) {
 			texts.objectsNamed = true;
-			answer = call("svref", CLASS_OBJECTS, NUMBER);
+			answer = placedObject(NUMBER);
 		}
 		else {
 			answer = call("-", NUMBER, integer(1));

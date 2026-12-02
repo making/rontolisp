@@ -85,7 +85,9 @@ class JavaLoweringTest {
 		// and the classes under it are structures one after another, and a test of a
 		// class with classes under it, a dispatch over many classes and a test of an
 		// interface many implement are each one search over their structures
-		// (%obj-which)
+		// (%obj-which). On a target of one stack each class object is made where it is
+		// first asked for, of a record of a text and its name, by its place: no variable
+		// holds one, and an object's tag finds the place
 		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C")
@@ -143,6 +145,22 @@ class JavaLoweringTest {
 					+ "((RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)) "))
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
 					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"));
+		List<String> asked = Java.read(source.toString(), "Main.java", JavaFiles.NONE, null, true)
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(asked)
+			.noneMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") || form.startsWith("(DEFVAR |Main.C0%class| "))
+			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
+					+ "(VECTOR (|%class-object| 1) (|%class-object| 2) "))
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
+					+ "(|Class.made(int,Class[],String,String[][],Object[][],Object[])| |%p| |%class-objects| \""))
+			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
+			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"Main$C0\" \"Main$C1\" "))
+			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%class-object-of| "
+					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)))")
+			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-PLACES-BY-TAG \"")
+					&& form.endsWith("\" #'|%class-object-name| NIL))"));
 	}
 
 	@Test

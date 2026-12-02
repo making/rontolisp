@@ -840,8 +840,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
-  6,897,783 B, the component 6,852,132 B, the JVM jar 3,917,157 B, `--native` 37,487,504 B
-  (6,907,571, 6,861,920, 3,927,878 and 37,528,536 before the function answering `getClass()`
+  6,725,449 B, the component 6,681,103 B, the JVM jar 3,917,157 B, `--native` 36,637,120 B
+  (6,897,783, 6,852,132 and 37,487,504 before the class objects were made where first asked
+  on a target of one stack, "A class as a value";
+  6,907,571, 6,861,920, 3,927,878 and 37,528,536 before the function answering `getClass()`
   of a class of many classes under it read the tag table, "A class as a value"; 6,921,162,
   6,875,516, 3,927,097 and 37,647,584 before a table's arms of one body were one arm;
   6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
@@ -1000,9 +1002,9 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   derived, +-0; a table's vector of objects as globals +22 ms; the run-time helpers in
   classes of their own -9 ms (only those of no String constant: -23 ms, +21 KB); every method
   of no String constant in a class of its own -45 ms, the base's (+118 KB). Under C1 alone
-  the change is 27 ms faster than the base. The way left: an object made where first asked
-  (`(%class-object place)` read everywhere, `%classes-by-tag` by names, `%jdk-types` when a
-  JDK member is reflected), so a JVM makes only what the program reaches.
+  the change is 27 ms faster than the base. Made where first asked since, on a target of one
+  stack alone ("A class as a value"): a JVM making only the 724 objects a run reaches is still
+  +20-30 ms, each read interpreted some 50 times a form making one.
 - **What a JDK runs of it**: of the 6,459 methods and constructors of the libraries lowered,
   1,236 are among the 1,425 the JDK runs (`jdk-invoked-methods.txt` of the n47 artefacts;
   the other 189 are 95 static initializers and 64 constructors doing nothing, which have no
@@ -1017,6 +1019,18 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   read `Properties` for every program naming `System` and reordered their classes (the shop
   example's bytes). It is added where `Properties` meets `System` (`JavaIntrinsics.named`,
   `meets`).
+- **What is left of its size and start-up, each under 1 % of the module** (2026-12-02): the
+  tables over the class objects (`.todo/n55`), the start function's literals (104 KB of
+  Preview 1, `.todo/n56`), `%jdk-methods`' chain of tests a `br_table` (`.todo/n53`), the
+  arity ladders' shape (`.todo/n52`), the JVM jar's start-up (`.todo/n57`). Not by a static
+  rule: SpEL, ASM's reader and writer and CGLIB (some 1 MB of wasm, none of it run by a JDK
+  for this program) and the resources a computed name carries (Spring's XSDs 140 KB, a DTD
+  23 KB, a `pom.xml` 32 KB) are reached through values the program decides where it runs.
+  The compile (62-65 s, JFR of the main thread: the lowering 33 %, `CompileFrontend.expand`
+  19 %, the wasm backend 41 %) has no method above 3 % of its own; fewer passes are the lever.
+  Wasm's own run is 23 ms of the 0.23 s (guest profile, 100 us: UTF-8 character indexing
+  `FUNC_STR_BUILD` 16 %, `FUNC_STR_CHAR_BYTE_OFFSET` 14, `FUNC_STR_CHAR_COUNT` 13); without
+  wasmtime's cache the start-up is Cranelift's, its largest functions first.
 - **Left**: what CGLIB would need (`proxyBeanMethods = true`), `java.beans` introspection
   (`BeanWrapperImpl`'s property access: a bean with property values), XML configuration.
 
@@ -6769,14 +6783,46 @@ that can ask it; the store into an array is not checked.**
 ## A class as a value (2026-11-20, k30)
 
 **Invariant: a class read as a value is ONE object a type -- `java.lang.Class`, Java source
-of the library --, made before anything of the program runs and holding what the program
-asks of one; a class compared with a class, or asked its name, is still its name and makes
-no object.**
+of the library --, made before anything of the program runs (on a target of one stack, of a
+program making 64 or more, where it is first asked for) and holding what the program asks
+of one; a class compared with a class, or asked its name, is still its name and makes no
+object.**
 
-- **Made once, before the program** (`library/java/lang/Class.java`). Rejected: made at its
-  first read -- two host threads of the JVM or the interpreter could make two, and identity is
-  what `==` and a map read. It holds only what the program reaches of `Class`
+- **Made once, before the program** (`library/java/lang/Class.java`) on the JVM and the
+  interpreter: made at its first read, two host threads could make two, and identity is what
+  `==` and a map read. It holds only what the program reaches of `Class`
   (`JavaClasses.reached`); a session holds all of it and keeps an earlier buffer's object.
+- **Made where first asked for, on a target of one stack** (2026-12-02,
+  `JavaLowering.lazyObjects`, `JavaClassRecords`, `Class.made`; `OBJECTS_LAZY` 64): the
+  forms making each object (some 80 B of wasm, a global, the simple and canonical names
+  literals of their own) are a record a place of one text (some 10 B: a head of three
+  base-64 digits, the places named, a simple name of the name's last characters or the
+  component's and "[]", a canonical name of a member class's rule), the names and the
+  tests of an instance vectors by slices of 256, read by `(%class-object place)`, which
+  every read of an object's variable becomes (`objectsAsked`); `(eq x X%class)` is
+  `(%class-is x place)`, which makes none (`%class-annotation%placed` -15.8 KB of wasm for
+  its 300 comparisons). With no lock: nothing making one waits, so no other body runs
+  meanwhile. The tag table answers places (`%java-places-by-tag`), the
+  JDK's members' types are made where the first is read (`%jdk-types`). A `setf` of a
+  vector's element compiles its value once for each kind of vector it may be: a slice is a
+  `let`'s value (one element `setf` of 256 lambdas made 4 funcIds each, the ladders
+  +65 KB). Measured on `examples/java/spring-di` (Preview 1 / component / `--native`,
+  B): 6,897,783 -> 6,725,449, 6,852,132 -> 6,681,103, 37,487,504 -> 36,637,120; the
+  start-up without wasmtime's cache 1.576 -> 1.550 s and 1.569 -> 1.530 s, with it and
+  `--native` the same (median of 11, in turn); the shiori -52 KB, mustache -12 KB, mvcfn
+  -12 KB, hello-mvcfn -10 KB, every JVM leg and every other leg of the Java examples
+  byte-identical. A run reaches 194 of the 2,072 objects (279 with the classes above, the
+  interfaces and the components they name; 724 once a member of the JDK is reflected).
+  **Not on the JVM, measured**: the same objects there cost the jar's start-up +20-30 ms
+  (0.713 -> 0.743 s; under C1 alone -5 to +17 ms, interpreted +77 ms). A JDK reads a record
+  interpreted, some 15 us an object (each character a few run-time helpers, each `int` op
+  one; a `(Class<?>)` or `(Object[])` cast `%java-array-is`), against 0.3 us for a form
+  making one (JFR, 1 ms: 3 samples in 5 runs under `Class.new` for 2,072), and the helpers
+  it makes hot ask C2 for themselves ("The class objects made from a text before `main`").
+  The jar was 3,917,157 -> 3,739,785 B. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (the lowering
+  for one stack); java-spec's corpus and standalone cases pass on both wasm legs with
+  `OBJECTS_LAZY` 1, every program of a class object made so.
 - **`getClass()`** (`classOfFunction`) of a `StringBuffer` is the `StringBuilder`'s (its
   representation); `getName()` of a lambda's is a run-time error (a lambda is a function, which
   names no class).

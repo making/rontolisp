@@ -471,6 +471,25 @@ Caused by: " text))))
       (setq renamed (cdr (cdr renamed))))
     table))
 
+;; Of each class an object can be of, the place of its class object by the tag of the
+;; objects' structure, where the class objects are made where first asked for: of the
+;; places TEXT lists (a text of numbers) "%struct-" and the binary name NAME answers of
+;; the place; RENAMED holds each other place and its tag after it.
+(defun rontolisp::%java-places-by-tag (text name renamed)
+  (let ((table (make-hash-table :test 'equal))
+        (i 0)
+        (n (truncate (- (length text) 1) (- (char-code (char text 0)) 48))))
+    (declare (type (signed-byte 32) i n))
+    (while (< i n)
+      (let ((place (rontolisp::%java-text-number text i)))
+        (setf (gethash (%string-concat "%struct-" (funcall name place)) table)
+              place))
+      (setq i (+ i 1)))
+    (while renamed
+      (setf (gethash (car (cdr renamed)) table) (car renamed))
+      (setq renamed (cdr (cdr renamed))))
+    table))
+
 ;; The class object of an object whose structure's tag is TAG among TABLE's; NIL for no
 ;; tag, or one of no class there.
 (defun rontolisp::%java-class-of-tag (tag table)
@@ -727,6 +746,20 @@ Caused by: " text))))
       (setq at (+ at 1)))
     (if (> (length text) 0) (setq numbers (cons value numbers)))
     (nreverse numbers)))
+
+;; The objects at the places a text of numbers lists, each what OBJECT answers of its
+;; place: the class objects a table holds, where each is made where first asked for.
+(defun rontolisp::%java-placed-objects (text object)
+  (let ((width (- (char-code (char text 0)) 48)) (i 0))
+    (declare (type (signed-byte 32) width i))
+    (let ((count (truncate (- (length text) 1) width)))
+      (declare (type (signed-byte 32) count))
+      (let ((made (make-array count :initial-element nil)))
+        (while (< i count)
+          (setf (svref made i)
+                (funcall object (rontolisp::%java-text-number text i)))
+          (setq i (+ i 1)))
+        made))))
 
 ;; The line of PLACE among the COUNT of a text of lines; NIL where it is empty or there is
 ;; none.
