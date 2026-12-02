@@ -54,3 +54,12 @@ Measured 2026-11-07 with petalisp (`.kb/asdf.md`, "petalisp"): a compiled JVM cl
 and option (b) is what stands between petalisp and the compile paths: its native backend `compile`s
 forms naming its own macros as it runs -- `petalisp.utilities:with-pinned-objects` in the evaluator
 template, `petalisp.codegen:with-unsafe-optimization` and `bind` in every kernel.
+
+ANSI suite (2026-12-02, suite `ca06bd9`; `.todo/715`, "The compile paths"): option (b) is what the
+chapters that build tests in a top-level `loop` around ``(eval `(deftest ...))`` need. On the
+compile paths each such form ends the run with `The function DEFTEST is undefined` and loses every
+test it would define: 132 in `cons` (`cons-test-05.lsp`: the `c*r` and `first`-`tenth` setters, the
+`.error.no-args`/`.error.excess-args` loops), 66 in `arrays` (`def-adjust-array-test`), and the
+`reader` chapter's `def-set-syntax-from-char-*-trait-test` loops, on the JVM and wasm alike. A
+literal form handed to `eval` is `.todo/n61`'s; these are built at run time, so only a run-time
+expander serves them.

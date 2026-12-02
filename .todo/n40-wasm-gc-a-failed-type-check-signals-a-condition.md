@@ -31,6 +31,6 @@ one contract on all four backends, test first:
 
 Not this item: the ANSI tests that end a wasm run on a VALID program (a two-way `*terminal-io*`
 under the `t` designator, a broadcast stream under the pretty printer, `load` of a string stream,
-a displaced packed `vector-push-extend`, `describe`) are `.todo/n51`'s cause 7. A false declaration
+a displaced packed `vector-push-extend`, `describe`) are `.todo/n66`'s. A false declaration
 traps by policy (`.kb/declarations-type-checks.md`). Outside EH mode a wasm module reads a string
 or symbol argument blind (`symbol-name` of 5 answers `"5"`) so that it keeps its bytes.

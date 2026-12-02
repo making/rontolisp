@@ -2,9 +2,10 @@
 
 Difficulty: Medium
 
-This item is the READING of `ansi-test/results/interpreter.md`: which gap is
-worth closing, in what order, and which todo owns it. The numbers live in that
-report and are not duplicated here -- only the ordering, the owner and the reason.
+This item is the READING of `ansi-test/results/interpreter.md`, and of `wasm.md`
+and `jvm.md` against it ("The compile paths"): which gap is worth closing, in what
+order, and which todo owns it. The numbers live in those reports and are not
+duplicated here -- only the ordering, the owner and the reason.
 
 **Re-measure before you read.** `ansi-test/measure.sh` with no argument rewrites
 the checked-in baseline; pass every chapter name instead and it writes
@@ -88,6 +89,40 @@ may then fail.
   `.todo/904` made those evaluate.)
 - `packages` at 35.2% is partly the DRIVER: it skips every `(in-package ...)`
   (`.todo/739` section 3). Settle 739 before treating that rate as a capability.
+
+## The compile paths (wasm-GC, JVM)
+
+Re-measured 2026-12-02, suite `ca06bd9`, all chapters on each backend (`partial*.md`, the
+checked-in series untouched): interpreter 18,781 / 21,780, wasm 16,229 / 21,569, JVM 16,246 /
+21,573. The tests the interpreter passes and the backend does not, by a diff of passing NAMES
+("How to count"): **2,624 on wasm, 2,604 on the JVM**. Both share the frontend and the `_eval`
+runtime, so the causes and counts nearly coincide; rank on both, measure a fix on both.
+Re-measure with `ANSI_BACKEND=wasm|jvm ansi-test/measure.sh <every chapter>` (`ansi-test/README.md`;
+wasm took 30 minutes, the JVM 25, beside a full test run on the same 64 cores) and bucket from
+`results/logs/*-wasm.log`, `*-jvm.log` and `results/work/*/trace.log`.
+
+| # | cause | wasm | JVM | owner |
+|---|---|---:|---:|---|
+| 1 | a definition made by `eval` (`defstruct-with-tests`, `define-condition-with-tests`, `objects`' `(eval '(defgeneric ...))`): `structures` 918, `conditions` 382, `objects` 125, `environment` 30 (computed names), 17 elsewhere; plus `misc`'s `(compile nil '(lambda ...))` 44 | 1,516 | 1,516 | `.todo/n61` (literal forms compiled ahead; the computed 30 stay out) |
+| 2 | `signals-error` evaluates its form through `_eval`, whose application of a built-in checks no keyword list (about 150 of these) | 230 | 231 | `.todo/n62`; `.todo/n61` makes them direct calls |
+| 3 | the compiled run-time reader (`*read-suppress*` alone 155), plus 84 / 80 tests lost with their forms | 338 | 339 | `.todo/n63` |
+| 4 | a top-level `loop` that `eval`s a built `deftest` (a user macro at run time): `cons` 132, `arrays` 66 | 198 | 198 | `.todo/384` option (b) |
+| 5 | packages made below the top level or at run time (`set-up-packages` alone 53) | 145 | 145 | `.todo/n64` |
+| 6 | refusals of valid programs and compiler crashes (194 / 195 refused tests, 74 lost forms; the `(defparameter x (defmethod ...))` crash costs 118 bisecting compiles of `objects`) | ~55 | ~57 | `.todo/n65` |
+| 7 | the residue: evaluation order, `formatter` through `_eval`, `open` element types, a valid program that ends a wasm run, ... | ~140 | ~125 | `.todo/n66` |
+| 8 | an erroneous program that traps on wasm instead of signalling | 12 | 1 | `.todo/n40` |
+
+**The order.** 1 first: it is 58% of the gap on both backends, and its decision is made --
+`_eval` gets no run-time object system; a literal form is compiled where the program compiles
+(`.todo/n61`, "The decision"), as a literal `defclass` below the top level is hoisted
+(`.kb/clos.md`). 2 is cheap and fixes a silent wrong answer for user programs (`apply` of a
+built-in); land it before 1 so the two effects can be told apart. Then 3, 5 and 4 by size, 6
+before 7 because a refusal costs a whole build, and 8 last (an erroneous program).
+
+**What the driver itself costs**: the `eval`-a-`deftest` loops end a compiled run and the next
+run resumes; a `def-syntax-test` (`reader`) is not recognized as a test, so a trap in one costs a
+form; a refusal that names no position (the `defmethod`-value crash) is bisected. The first two
+are counted above (cause 4, cause 3's lost forms); none changes the ranking.
 
 ## The second instrument: the _Practical Common Lisp_ corpus
 
