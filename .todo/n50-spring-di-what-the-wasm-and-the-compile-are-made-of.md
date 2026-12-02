@@ -5,11 +5,12 @@ Difficulty: High
 `examples/java/spring-di`, measured 2026-12-02 (`.kb/java-frontend.md`, "Spring Framework's
 spring-context", "The tables over the class objects are segmented", "A class as a value";
 `.kb/wasm-function-body-size.md`, "Keeping the dispatch ladder bounded"): Preview 1
-6,921,162 B, the component 6,875,516, the JVM jar 3,927,097, `--native` 37,647,584
+6,907,571 B, the component 6,861,920, the JVM jar 3,927,878, `--native` 37,528,536
 (6,978,027, 6,932,476, 3,947,065 and 38,050,576 before `%class-members`' arms of the JDK's
-classes were lines of a text). Start-up, median of 9 to 15 to its end: the JVM jar 0.69 s
-(a JDK 0.55), Preview 1 0.23 s with wasmtime's cache and 1.72 s without, the component
-0.23 / 1.66 s, `--native` 0.14 s. The compile (Preview 1) 62 s.
+classes were lines of a text and a table's arms of one body one arm). Start-up, median of 9
+to 15 to its end: the JVM jar 0.69-0.72 s (a JDK 0.55), Preview 1 0.24 s with wasmtime's
+cache and 1.57 s without, the component 0.24 / 1.53 s, `--native` 0.14 s. The compile
+(Preview 1) 62 s.
 
 Goal unchanged: the outputs, the compile and the start-up as small as a rule stated against a
 JDK's behaviour allows, every other program byte-identical where it uses none of a change, the
@@ -40,25 +41,25 @@ Left, ranked by what the measurement says each can give (KB of Preview 1's code)
    of the names, `%jdk-types` when a member of the JDK is reflected, made once under a lock
    (threads of the JVM and the interpreter) -- so a JVM makes only what the program reaches.
    Count first how many objects a run of spring-di reaches.
-2. **The arms of one body** (some 41 KB of the tables' printed forms repeat an arm's body:
-   `%class-constructor`'s 247 `Constructor.unknown`, 99 array types' arms of
-   `%class-members`, `%class-annotations`' 39 and 14 alike): the place mapped to a body by a
-   text (`%java-text-placed`), a body once, as `textual` does for literals.
-3. **`%class-members`' constructors of the JDK** (180 arms of `%class-members%placed%rest`,
+2. **`%class-members`' constructors of the JDK** (180 arms of `%class-members%placed%rest`,
    some 26 KB and their makers): the descriptions on the class's line, a maker a number of
    `%jdk-methods`.
+3. **The arms of short bodies alike** (`(vector)`, `(cond)`, a call of one argument: under
+   the 24 characters `JavaLowering.merged` takes, where an `or`'s test costs what the body
+   saves): the place mapped to a body by a text (`%java-text-placed`), each body once, as
+   `textual` does for literals, where the text's bytes are fewer than the tests'.
 4. **The start function** (104 KB: some 9,300 literals built before `main`, 11 B each, and a
    global each): a table of (offset, length) read by `_lit_init` in a loop, gated by the
    count of literals; mind the shake, which takes a dead literal's store, global and bytes
    whole (`.kb/wasm-gc-strings.md`, "A literal is one object").
-5. **The annotation tables** (`%class-annotations` 66 KB, `%class-annotated` 29,
+5. **The annotation tables** (`%class-annotations` 61 KB, `%class-annotated` 29,
    `%class-annotation` 17): the JDK members' marker annotations are only some 240 entries
    (`@IntrinsicCandidate` 72, `@FunctionalInterface` 39+39): their calls as one function
-   each give little; the arms of one body (2) give more.
+   each give little.
 6. **`%jdk-methods`** (58 KB, 1,383 arms of some 42 B): the chain of tests (11 B an arm; a
    dense `case` read by a `br_table`, which the wasm backend does not emit for `case` yet,
    `.todo/n53`), a boolean's `(if x t :false)`, an unboxing.
-7. **`%class-constructor`** (36 KB, a `Constructor.found` and a maker an arm) and the
+7. **`%class-constructor`** (33 KB, a `Constructor.found` and a maker an arm) and the
    `%class-of` functions (18 KB: `Annotation`'s 6.9 KB, `Enum`'s 2.9, `SpelNodeImpl`'s 1.9
    test every class; by the structure's tag past 64 classes, as `Object`'s is).
 8. **The JVM jar's start-up** (0.69 s): ptrace samples of the program's thread put 9.5 % of

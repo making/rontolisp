@@ -840,10 +840,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
-  6,921,162 B, the component 6,875,516 B, the JVM jar 3,927,097 B, `--native` 37,647,584 B
-  (6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
-  arms of the JDK's classes were lines of a text, "The tables over the class objects are
-  segmented"; 7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
+  6,907,571 B, the component 6,861,920 B, the JVM jar 3,927,878 B, `--native` 37,528,536 B
+  (6,921,162, 6,875,516, 3,927,097 and 37,647,584 before a table's arms of one body were one
+  arm; 6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
+  arms of the JDK's classes were lines of a text, both in "The tables over the class objects
+  are segmented"; 7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
   reflective call's arguments were one function's reads, a jar's `.kt` was left out and past
   256 classes a class object told its loader and a computed resource, each in its passage;
   7,575,040, 7,538,495, 4,140,479 and 40,976,872 before a class's test and a
@@ -1485,10 +1486,23 @@ Nobody read GraalVM's or OpenJDK's sources
   compile the same within noise; the other Java examples byte-identical (none has 64).
   java-spec with every such arm a line (the threshold 1): the JDK's answers on the four
   backends. What is left of the table: the JDK's constructors (180 arms, their makers'
-  lambdas) and 99 array types' arms of one body each.
+  lambdas).
+- **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
+  table of 64 arms or more, each but the last testing kinds, an arm answering what the
+  table answers past its arms is left out, and the arms of one body of 24 characters or
+  more are one arm, at the first's place, testing an `or` of their kinds (the kinds are
+  apart, so such arms' order is free): `%class-constructor`'s 247 `Constructor.unknown`,
+  99 array types' members, `%class-annotations`' alike. Measured on spring-di: Preview 1
+  -13,591 B, the component -13,596, `--native` -119,048, the JVM's classes -7,631 (the jar
+  +781: the bodies compressed alike); without wasmtime's cache Preview 1 starts in 1.57 s
+  against 1.67, the component 1.53 against 1.73 (median of 15), the others the same; every
+  other Java example byte-identical. Rejected: every body merged, the shiori's arms of
+  `(cond)` in `%class-method` and `%class-field` too (the component -100 B, the JVM's
+  classes +144): a short body costs no more than the test it adds to the `or`.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records) and
-  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines).
+  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines, the
+  array types' arms of one body).
 
 ## A class's test and a dispatch over many classes are one search (2026-12-01, n50)
 

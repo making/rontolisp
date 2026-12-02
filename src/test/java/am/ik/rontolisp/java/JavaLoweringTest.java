@@ -1367,7 +1367,9 @@ class JavaLoweringTest {
 				.doesNotContain("(AREF "));
 		// Where 64 classes of the JDK or more answer their members, each one's arm is its
 		// line of one text, by the place of its object, read by one arm for all of them;
-		// a class's constructors stay an arm of the rest
+		// a class's constructors stay an arm of the rest. The arms of one body, each
+		// array
+		// type's (Object's public methods), are one arm testing their kinds
 		StringBuilder many = new StringBuilder(
 				"class L17 {\n    public static void main(String[] args) {\n" + "        Class<?>[] all = { ");
 		for (String name : List.of("String", "Integer", "Long", "Double", "Float", "Short", "Byte", "Boolean",
@@ -1385,7 +1387,7 @@ class JavaLoweringTest {
 				"java.util.HashSet", "java.util.Collection", "java.util.Iterator", "java.util.Arrays",
 				"java.util.Collections", "java.util.Comparator", "java.util.ArrayDeque", "java.util.Deque",
 				"java.util.BitSet")) {
-			many.append(name).append(".class, ");
+			many.append(name).append(".class, ").append(name).append("[].class, ");
 		}
 		many.append(
 				"};\n        for (Class<?> type : all) {\n            System.out.println(type.getMethods().length + "
@@ -1397,7 +1399,8 @@ class JavaLoweringTest {
 						+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
-					&& form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll("));
+					&& form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
+					&& form.contains(" ((OR (EQL |%kind| "));
 	}
 
 	@Test

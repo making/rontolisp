@@ -11431,7 +11431,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
 			rewritten.add(list(cl("defun"), inner, list(innerParameters),
-					text != null ? text : textual(byKind(defun.get(3), kinds), texts)));
+					text != null ? text : textual(merged(byKind(defun.get(3), kinds)), texts)));
 		}
 		forms.clear();
 		forms.addAll(rewritten);
@@ -11630,7 +11630,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				integer(placed.size()));
 		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", asked, list(answer), form(restName, parameters))));
 		return List.of(list(cl("defun"), inner, list(parameters), lined),
-				list(cl("defun"), restName, list(parameters), textual(byKind(list(rest), kinds), texts)));
+				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
 	}
 
 	/** The module most classes of the JDK are of, which a line leaves out. */
@@ -11939,6 +11939,85 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		return null;
 	}
+
+	/**
+	 * A table's {@code cond} of {@link #TEXT_TABLE} arms or more, each but the last
+	 * testing kinds, with an arm answering what the table answers past its arms left out,
+	 * and the arms of one body of {@link #MERGED_BODY} characters or more one arm, at the
+	 * first's place, testing an {@code or} of their kinds: the kinds are apart, so the
+	 * order of such arms is free. A body a class (the constructor no class of the
+	 * program's has, an array type's members) was written once an arm; a short one costs
+	 * no more than the test an arm adds to the {@code or}.
+	 */
+	private static LispVal merged(LispVal form) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || !cons.car().equals(cl("cond"))
+				|| cons.toList().size() - 1 < TEXT_TABLE) {
+			return form;
+		}
+		List<LispVal> clauses = cons.toList().subList(1, cons.toList().size());
+		LispVal last = clauses.get(clauses.size() - 1);
+		String otherwise = last instanceof LispCons arm && arm.isProperList() && arm.toList().size() == 2
+				&& arm.car().equals(T) ? arm.toList().get(1).print() : NIL.print();
+		Map<String, List<LispVal>> tests = new HashMap<>();
+		Map<String, LispVal> bodies = new HashMap<>();
+		List<Object> order = new ArrayList<>();
+		boolean changed = false;
+		for (int index = 0; index < clauses.size(); index++) {
+			LispVal each = clauses.get(index);
+			List<LispVal> clause = each instanceof LispCons arm && arm.isProperList() ? arm.toList() : List.of();
+			if (clause.size() != 2 || kindPlaces(clause.get(0)).isEmpty()) {
+				if (index < clauses.size() - 1) {
+					// an arm testing more than a kind: the order of the arms is not free
+					return form;
+				}
+				order.add(each);
+				continue;
+			}
+			String key = clause.get(1).print();
+			if (key.equals(otherwise) || key.equals("(COND)") && otherwise.equals(NIL.print())) {
+				// what the table answers past its arms
+				changed = true;
+				continue;
+			}
+			if (key.length() < MERGED_BODY) {
+				order.add(each);
+				continue;
+			}
+			List<LispVal> alike = tests.get(key);
+			if (alike == null) {
+				alike = new ArrayList<>();
+				tests.put(key, alike);
+				bodies.put(key, clause.get(1));
+				order.add(key);
+			}
+			else {
+				changed = true;
+			}
+			alike.add(clause.get(0));
+		}
+		if (!changed) {
+			return form;
+		}
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (Object each : order) {
+			if (each instanceof String key) {
+				List<LispVal> alike = Objects.requireNonNull(tests.get(key));
+				List<LispVal> test = new ArrayList<>(List.of(cl("or")));
+				test.addAll(alike);
+				arms.add(list(alike.size() == 1 ? alike.get(0) : list(test), Objects.requireNonNull(bodies.get(key))));
+			}
+			else {
+				arms.add((LispVal) each);
+			}
+		}
+		return list(arms);
+	}
+
+	/**
+	 * The fewest characters of a body the arms of a table share that {@link #merged}
+	 * makes one arm of.
+	 */
+	private static final int MERGED_BODY = 24;
 
 	/** A form with each test of the class object asked against one of its kind. */
 	private static LispVal byKind(LispVal form, Map<String, Long> kinds) {
