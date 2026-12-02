@@ -24431,7 +24431,9 @@ cases:
       ;; boxed shadow on the wasm-GC backend, so these pin every way the counter
       ;; can still be observed -- and the shapes the eligibility scan must refuse
       ;; (an assigned counter, a captured one), which fall back to the ordinary
-      ;; let/while expansion.
+      ;; let/while expansion. In a function a count of any other form is one too:
+      ;; tested for a fixnum where the loop starts, any other value taking the
+      ;; expansion, or unboxed with no test where its range is known.
       (print (dotimes (cd-i 5 cd-i)))
       (print (dotimes (cd-i 0 (list :done cd-i))))
       (print (dotimes (cd-i 10) (when (= cd-i 3) (return (* cd-i 100)))))
@@ -24452,6 +24454,35 @@ cases:
       (let ((cd-s 0))
         (dotimes (cd-i 1000) (setq cd-s (+ cd-s (* cd-i cd-i) (- cd-i 2))))
         (print cd-s))
+      (defun cd-sum (cd-n) (let ((cd-s 0)) (dotimes (cd-i cd-n cd-s) (setq cd-s (+ cd-s cd-i)))))
+      (print (list (cd-sum 10) (cd-sum 0) (cd-sum -3) (cd-sum (- (expt 2 70)))
+                   (handler-case (cd-sum "x") (type-error () :type-error))))
+      (defun cd-result (cd-n) (dotimes (cd-i cd-n (list :done cd-i))))
+      (print (list (cd-result 4) (cd-result -2)))
+      (defun cd-return (cd-n) (dotimes (cd-i cd-n :none) (when (= cd-i 3) (return (* cd-i 100)))))
+      (print (list (cd-return 10) (cd-return 2) (cd-return (expt 2 70))))
+      (defun cd-nest (cd-n)
+        (let ((cd-acc nil))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-i) (push (list cd-i cd-j) cd-acc)))
+          (reverse cd-acc)))
+      (print (cd-nest 3))
+      (defun cd-grid (cd-n)
+        (let ((cd-s 0))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-n) (setq cd-s (+ cd-s (* cd-i cd-j) cd-n))))
+          cd-s))
+      (print (list (cd-grid 4) (cd-grid (- (expt 2 70)))))
+      (defun cd-once (cd-v) (let ((cd-k 0)) (dotimes (cd-i (progn (incf cd-k) (length cd-v)) (list cd-i cd-k)))))
+      (print (cd-once "abcd"))
+      (defun cd-outer (cd-i) (let ((cd-s nil)) (dotimes (cd-i cd-i) (push cd-i cd-s)) (list cd-i cd-s)))
+      (print (cd-outer 3))
+      (defun cd-squares (cd-v) (dotimes (cd-i (length cd-v) cd-v) (setf (aref cd-v cd-i) (* cd-i cd-i))))
+      (print (cd-squares (make-array 4 :initial-element 0)))
+      (defun cd-ranged (cd-n)
+        (declare (type (unsigned-byte 40) cd-n))
+        (let ((cd-s 0) (cd-m 3))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-m) (setq cd-s (+ cd-s (* cd-i cd-j)))))
+          cd-s))
+      (print (cd-ranged 7))
     expected: |
       5
       (:DONE 0)
@@ -24462,6 +24493,15 @@ cases:
       (3 3 3)
       :OUTER
       333331000
+      (45 0 0 0 :TYPE-ERROR)
+      ((:DONE 4) (:DONE 0))
+      (300 :NONE 300)
+      ((1 0) (2 0) (2 1))
+      (100 0)
+      (4 1)
+      (3 (2 1 0))
+      #(0 1 4 9)
+      63
   - name: counted-numeric-for
     sbcl: 'extension: rontolisp''s built-in while'
     source: |

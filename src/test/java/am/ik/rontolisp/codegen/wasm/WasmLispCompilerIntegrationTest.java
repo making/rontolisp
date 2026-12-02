@@ -1884,9 +1884,10 @@ class WasmLispCompilerIntegrationTest {
 				(defun widen () (let ((x 2.0d0) (y 0)) (declare (type double-float x y)) (setq x 1) (list x (+ x y) y)))
 				(print (widen))
 				""")).isEqualTo("(1.0 1.0 0.0)");
-		// The benchmark's kernel over 60x60 points: 23.8 M fuel, 50.3 M with every
-		// double boxed and every operation the generic helper's (2026-12-02, wasmtime 51;
-		// the start-up 16.8 M).
+		// The benchmark's kernel over 60x60 points: 19.9 M fuel, 23.8 M with the
+		// dotimes counters over a parameter dual locals, 50.3 M with every double boxed
+		// and every operation the generic helper's (2026-12-02, wasmtime 51; the start-up
+		// 16.8 M).
 		assertThat(compileAndRunWithFuel("""
 				(defun escapes-p (cr ci limit)
 				  (declare (type double-float cr ci) (type fixnum limit))
@@ -1906,7 +1907,7 @@ class WasmLispCompilerIntegrationTest {
 				          (declare (type double-float cr ci))
 				          (unless (escapes-p cr ci 100) (setq count (+ count 1))))))))
 				(print (inside 60))
-				""", 30_000_000L)).isEqualTo("632");
+				""", 21_000_000L)).isEqualTo("632");
 	}
 
 	@Test
@@ -2001,7 +2002,9 @@ class WasmLispCompilerIntegrationTest {
 		// the whole loop, so every closure sees the final value); (8) the binding
 		// shadows an outer lexical of the same name; (9) the counter reads raw inside a
 		// fused tree; (10) it is an ordinary Lisp value as a hash key and a string
-		// index.
+		// index; (11) in a function, a count of another form is tested for a fixnum
+		// where the loop starts, a ratio, a float and a bignum taking the expansion
+		// (ci-spec counted-dotimes pins the rest on every backend).
 		String program = """
 				(print (dotimes (i 5 i)))
 				(print (dotimes (i 0 (list :done i))))
@@ -2025,6 +2028,8 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 3) (setf (gethash i h) (char str i)))
 				  (dotimes (i 3) (push (gethash i h) out))
 				  (print (reverse out)))
+				(defun nd (n) (let ((s nil)) (dotimes (i n (list i s)) (push i s))))
+				(print (list (nd 5/2) (nd 2.5) (nd 3) (nd -1.5) (nd (- (expt 2 70)))))
 				""";
 		String expected = """
 				5
@@ -2036,7 +2041,8 @@ class WasmLispCompilerIntegrationTest {
 				(3 3 3)
 				:OUTER
 				333331000
-				(#\\a #\\b #\\c)""";
+				(#\\a #\\b #\\c)
+				((3 (2 1 0)) (3 (2 1 0)) (3 (2 1 0)) (0 NIL) (0 NIL))""";
 		assertThat(compileAndRun(program)).isEqualTo(expected);
 		// Unlike fusion and the unboxed locals this is not a speed-for-size trade, so
 		// --optimize=size emits it too and must answer the same.

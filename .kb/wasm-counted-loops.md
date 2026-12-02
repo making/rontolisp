@@ -6,7 +6,9 @@ and the eligibility scan is the whole proof that nothing can observe it any othe
 Two entry points, wasm-GC backend only (Preview 1 AND `--component`; interpreter, JVM and
 `--no-gc` keep the `LispMacroExpander.expandDotimes` expansion):
 
-- `WasmDotimesCompiler` — `dotimes` over a LITERAL bound, emitted whole.
+- `WasmDotimesCompiler` — `dotimes`, emitted whole: over a LITERAL bound; at the speed levels
+  also over a count of known range and over any other count tested where the loop starts
+  ("A count of any other form").
 - `WasmCountedLoopCompiler` — a `let` binding a `while` in the body steps, which is what
   `loop`'s numeric `for` head lowers to ([loop-iteration-heads.md](loop-iteration-heads.md));
   `WasmLetCompiler`/`WasmWhileCompiler` still emit the loop, only the REPRESENTATION changes.
@@ -69,15 +71,61 @@ Anything failing falls back to the ordinary representation.
 by flipping it instead of emitting `i32.eqz`, so the head's `(not (> i limit))` becomes one
 bare `i64.gt_s` feeding `br_if`; general win for every `while`/`if` over a negated comparison.
 
-Open: a NON-literal bound (`for i from 0 below (length v)`) cannot reuse this shape — a
-runtime limit needs an entry guard whose failing arm needs a generic loop, i.e. the body
-emitted TWICE, so it would have to be gated on `WasmIntFusionCompiler.speedTradesEnabled`. A
+Open: a NON-literal `loop` head (`for i from 0 below (length v)`) is still a dual local. A
 counted read feeding a float coercion still round-trips through a box
 ([wasm-shared-coercion.md](wasm-shared-coercion.md)).
 
+## A count of any other form (`dotimes`, speed levels)
+
+**Invariant: the counter is counted only where every value it can take is known, and the count
+form is evaluated once, inside the `%block`, before the binding.** Not at `--optimize=size`
+or under `-Drontolisp.debug.norawlocals`: the limit's unbox and a wide counter's boxed reads
+outweigh the generic test and step there (the static shape cost `zlib` and the postgres
+examples 31-36 B).
+
+- **Known range** (`WasmIntFusionCompiler.knownRange`: an exact or counted local, a declared
+  range, a `the`, interval arithmetic over those): one body, the limit unboxed once
+  (`compileKnownRaw`, which traps on a false declaration as every trusted unbox does), the
+  counter over `[0, max(0, hi)]` -- wider than i31 when the range is (its reads box by range,
+  `RawLocal.counted` takes any range).
+- **Anything else** -- `fixnum` included, which proves no bound
+  ([declarations-type-checks.md](declarations-type-checks.md)) -- where the body and result
+  form hold at most `MAX_VERSIONED_CONSES` (64) conses, make no closure (a body compiled twice
+  registers it twice), outside top level and outside a declined copy: `block $dotimes { count;
+  block $generic { br_if $generic (not i31); counted loop over [0, 2^30 - 1]; result; br
+  $dotimes } expansion over the count's value }`. The second copy reads the value through an
+  ordinary local (`__dotimes_countN`) and sets `Ctx.declinesFixnumVersions`, so a nest is
+  copied once per level. A count that is an ordinary local the loop neither rebinds, assigns
+  nor captures is an exact i31 local over the counted copy (the limit's slot), so a nested loop
+  over the same variable takes the known-range shape with no test: matmul's three loops over
+  `n` are two copies, not four.
+- **Why the cap**: what the counter costs an iteration is constant, what the body does grows
+  with it. Bodies seen: mandelbrot's `escapes-p` 54 conses, matmul's outer loop 47; `heat3d`'s
+  innermost 181 (six rank-3 `aref`s), left dual.
+- **The premise, measured** (2026-12-02, wasmtime 51, hand-edited `escapes-p`, 15 alternating
+  runs at load 5-9, medians): as compiled 63 ms; without the snapshot barriers 62; the exit
+  test raw over the bound with no sentinel test 60; the step an unchecked `i64.add` with no
+  sentinel test or generic arm 37; the bound hoisted 37. Keeping the step's check alone, or
+  its shadow store alone, is 37-38: the cost was the generic arm of the dual counter's step,
+  a call that can write the shadow, in the loop.
+- **After** (wasmtime 51 at load 10-13, Node 24.22 at load 30-67, medians): mandelbrot 63 ->
+  34 ms (Node 63 -> 34), 6,499 -> 5,423 B (`escapes-p`'s count is a fixnum at every call, so
+  the ref-type fold drops its expansion copy); matmul 1,003 -> 738 ms (Node 1,863 -> 1,457),
+  9,034 -> 7,251 B. Kernel fuel (`fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`)
+  23.8 -> 19.9 M.
+- **Size** (2026-12-02, bench-report, size-report and the examples that compile alone: 193
+  programs at each level): default +627,912 B (+0.54%), component +0.48%, `--optimize=size`
+  byte-identical; a program whose loops are all literal or none (fib, sieve, clos, bignum,
+  tak, collatz, hello_world, pi_approx) byte-identical at every level. Largest: `llm.lisp`
+  +9.3%, hiragana's `train.lisp` +7.0%, zlib +2.4%; with no cap the default total was +0.96%
+  and heat3d +26%.
+
 ## Tests
-- `WasmLispCompilerIntegrationTest.countedDotimesLoopsMatchTheExpandedLowering` + ci-spec
-  `counted-dotimes`.
+- `WasmLispCompilerIntegrationTest.countedDotimesLoopsMatchTheExpandedLowering` (a ratio, a
+  float and a bignum count through the expansion copy) + ci-spec `counted-dotimes` (in
+  functions: every count tier, a non-number signalling, a `return`, a nest over the counter
+  and over the count variable, a count evaluated once and reading the outer binding of the
+  variable's name, a wide declared range).
 - `WasmLispCompilerIntegrationTest.countedNumericForHeadsMatchTheExpandedLowering` + ci-spec
   `counted-numeric-for` (with the five refusals: assigned, captured, non-integral limit,
   limit at the i31 ceiling, hand-written `let` + `while`). Both also run at `--optimize=size`.

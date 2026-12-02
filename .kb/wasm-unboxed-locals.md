@@ -28,8 +28,9 @@ shadow, INCLUDING nil". Sentinel: a private `TYPE_CELL` in an immutable module g
   `let`/`let*`/`progn` through forEffect overloads (`WasmLetCompiler.compile(cons, ctx, true)`,
   `WasmPrognCompiler.compileForEffect`); otherwise a statement-position `let` tailing in `setf`
   re-reads the just-stored local through `_ub_read` only to DROP it.
-- `counted = true` (`shadowSlot = -1`) is a `dotimes` induction variable over a literal bound: no
-  shadow, guard or fallback, at every optimize level. `.kb/wasm-counted-loops.md`.
+- `counted = true` (`shadowSlot = -1`) is a `dotimes` induction variable over a literal bound (every
+  optimize level), a count of known range or one tested for a fixnum where the loop starts (the
+  speed levels): no shadow, guard or fallback. `.kb/wasm-counted-loops.md`.
 
 ## Eligibility (`WasmLetCompiler`) -- all must hold
 
@@ -151,11 +152,11 @@ body; `-Drontolisp.debug.norawlocals` drops the locals, not the routing.
   fusion's guards failing on a float, `_as_f64`) was most of it on both engines and the
   allocations a quarter on wasmtime, which removes no dead allocation (V8 does). After, at load
   3: 802-882 -> 52-63 ms, Node 545-590 -> 36-40; the module 12,111 -> 6,499 B (`--optimize=size`
-  10,162 -> 5,276, component 13,523 -> 7,969). What is left is the `dotimes` over a parameter
-  bound, a dual local: the raw variant (a bare i64 counter) runs 44-52 ms. `matmul.lisp` 1,150 ->
-  1,013 ms, 9,904 -> 9,034 B: its loop counters are dual locals boxed through `_ub_read` for the
-  rank-2 subscripts, each access checks its rank and bounds by call, and each element is boxed to
-  be read and to be stored. The ci-spec corpus (P1, component, each with `--simd`) prints the
+  10,162 -> 5,276, component 13,523 -> 7,969). Its `dotimes` over a parameter bound is a
+  counted local ([wasm-counted-loops.md](wasm-counted-loops.md), "A count of any other form"),
+  which takes it to 34 ms. `matmul.lisp` 1,150 -> 1,013 ms, 9,904 -> 9,034 B; each rank-2
+  access checks its rank and bounds by call, and each element is boxed to be read and to be
+  stored. The ci-spec corpus (P1, component, each with `--simd`) prints the
   same, 3,470 B smaller.
 - Tests: `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
   (`testsupport/DeclaredFloatProgram` on P1 at default and size and as a component, a store and
