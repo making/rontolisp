@@ -1806,11 +1806,41 @@ arguments :TEST/:TEST-NOT/:KEY/:START/:END/:COUNT/:FROM-END, got: :BOGUS` -- on 
 from a call form and from a first-class call alike, and `:allow-other-keys` suppresses the check per
 CLHS 3.4.1.4.1.1.**
 
-- **One validator, `LispMacroExpander.keywordTailProblem(name, parts, start, allowed)`**, over argument
-  FORMS (`keywordTailError` / `testKeyKeywordTailError`) and over VALUES
-  (`LispEvaluator.requireKeywordTail`, `make-string-output-stream`), so the two cannot disagree. The
-  LEFTMOST `:allow-other-keys` pair decides; a non-literal-nil value counts as true (lenient); an odd
-  tail is malformed whatever the suppression says.
+- **One table and one validator, `macro/BuiltinKeywords`**: a row of keywords per operator (`of`), and
+  `problem(name, parts, start)` over argument FORMS (`LispMacroExpander.keywordTailError`) and over
+  VALUES (`Environment.requireBuiltinKeywords`, every interpreter built-in that reads a tail), so the
+  surfaces cannot disagree on the set, the rule or the text. The LEFTMOST `:allow-other-keys` pair
+  decides; a non-literal-nil value counts as true (lenient); an odd tail is malformed whatever the
+  suppression says. A built-in whose tail a body reads must get a row, or its first-class value takes
+  any tail silently.
+- **First-class values judge the tail by the same row** (2026-12-03). A catalog wrapper whose `&rest`
+  is `kw` and whose operator has a row starts with `(%check-keywords-<row> kw "NAME")`
+  (`BuiltinFunctionWrappers.withKeywordTailChecks`): one checker per distinct row
+  (`BuiltinKeywords.checkerRuntimeWrapper`, ~14), comparing each indicator with `eq` IN CODE and
+  handing an unknown or valueless pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which
+  applies the suppression and builds the text. The interpreter defines the checkers in Java
+  (`Environment`), and `lambdaFor` hands it the checked form. `write-to-string`'s keyed helper checks
+  its own tail. Not covered: `make-array`, `make-hash-table` (neither the call nor the value checks).
+  Pinned by ci-spec `builtin-function-values-check-their-keyword-tails` and the three
+  `...ArgumentShapeErrorsSignalACatchableProgramError` twins.
+  - **Trap: no quoted keyword list.** A first version passed `'(:test :test-not :key)` to one Lisp
+    helper; a quoted symbol makes a wasm-GC module carry symbols as data: `#'sort` taken as a value went
+    3,881 -> 25,948 B (2026-12-03). `eq` against keyword literals costs nothing of the kind.
+  - **Gated on reachability**: only a wrapper the program can reach gets the check -- a name spelled
+    as `#'x` / `'x` (`functionDesignatorNames`, condition reports included), or every wrapper under
+    `eval`, `--dynamic` or a run-time name producer. An unreachable wrapper is still compiled, and its
+    check's strings shift the wasm string table: ungated, `(print (+ 1 2))` changed bytes.
+  - **Cost** (wasm P1 / JVM bytes): a program taking `#'member` as a value +37 / +1,250; `#'sort`
+    +261 / +1,151; `#'member` `#'remove` `#'parse-integer` +741 / +2,161; `examples/console/calc.lisp`
+    (`eval`, every wrapper) 269,474 -> 276,269 (+2.5%) / 430,551 -> 436,283 (+1.3%). The check inline
+    in each wrapper instead cost calc +15.0 KB wasm. A program not taking a keyword built-in as a value
+    is byte-identical on wasm P1, the component and the JVM (the 16 `examples/console` programs and
+    `count-vowels`, 2026-12-03).
+- **Direct calls the expansion used to refuse at compile time** (`fill`, `replace`, `make-list`,
+  `make-string`, `string=`, `string-equal`, `reduce`, `make-sequence`, `adjust-array`, `write-string`'s
+  bounds) now lower a bad tail to the call-time signal like the rest; `(sort x p :bad 1)` names `SORT`,
+  not the `STABLE-SORT` it rewrites to. `adjust-array`'s check drops the wrapper's internal
+  `:%contents-p` pair first.
 - **The expander RETURNS the signal instead of throwing.** `programErrorForm(call, text)` is
   `(%program-error "text")` with the call's position (also the arity checks and
   `LambdaLists.unknownKeyCheck`). Interpreter: `evalConsRareOperator` throws `LispEvalException.ofClass`.

@@ -27128,6 +27128,36 @@ cases:
       (B C D)
       :CHECKED
       (1 NIL)
+  # The same check reaches a built-in taken as a VALUE (funcall of a variable, apply,
+  # eval) and the direct calls whose keyword tail used to be a compile-time error: one
+  # BuiltinKeywords row per operator, the call form's text (.kb/error-handling.md).
+  - name: builtin-function-values-check-their-keyword-tails
+    sbcl: 'implementation-dependent: condition report text'
+    source: |
+      (defvar *ci-fk-member* #'member)
+      (defun ci-fk-report (thunk)
+        (handler-case (funcall thunk) (program-error (c) (princ-to-string c))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil :bad t))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil 1 2))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil :test))))
+      (print (ci-fk-report (lambda () (apply #'assoc nil nil '(1 1)))))
+      (print (ci-fk-report (lambda () (apply #'parse-integer "123" '(:bogus 1)))))
+      (print (ci-fk-report (lambda () (eval '(make-list 5 :bad t)))))
+      (print (ci-fk-report (lambda () (fill (list 1 2) 0 :bad t))))
+      (print (funcall *ci-fk-member* 2 '(1 2 3) :bad t :allow-other-keys t))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* 2 '(1 2) :allow-other-keys nil :bad t))))
+      (print (list (funcall *ci-fk-member* 2 '(1 2 3) :test #'eql) (apply #'parse-integer "123" '(:radix 16))))
+    expected: |
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
+      "MEMBER expects a value after :TEST"
+      "ASSOC expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
+      "PARSE-INTEGER expects keyword arguments :START/:END/:RADIX/:JUNK-ALLOWED, got: :BOGUS"
+      "MAKE-LIST expects keyword arguments :INITIAL-ELEMENT, got: :BAD"
+      "FILL expects keyword arguments :START/:END, got: :BAD"
+      (2 3)
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
+      ((2 3) 291)
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled

@@ -35,7 +35,7 @@ import java.util.Set;
  * non-constant one is a clear error rather than a per-backend divergence);</li>
  * <li>{@code :allow-other-keys} is never a slot and never an error: the LEFTMOST pair
  * naming it decides, and a non-nil value licenses every other unknown slot (the same rule
- * {@code LispMacroExpander.keywordTailProblem} applies to keyword tails);</li>
+ * {@code BuiltinKeywords.problem} applies to keyword tails);</li>
  * <li>a name that is not a defined structure type, and a slot the type does not have
  * (with no licensing {@code :allow-other-keys}), are errors -- the odd-length and
  * non-symbol/string/character-name cases are already reader errors, since the reader can

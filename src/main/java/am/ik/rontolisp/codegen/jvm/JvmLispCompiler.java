@@ -2335,9 +2335,16 @@ public final class JvmLispCompiler implements LispCompiler {
 				closRegistry.conditionReports().values());
 		wrapperExcludes.addAll(linkedWrappers);
 		// A built-in's function value checks what its call checks.
-		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
-			.process(ConcatenateForms.wrappersReadingAliases(am.ik.rontolisp.compiler.FunctionValueWrappers
-				.generate(userDefinedNames, wrapperExcludes, dataCalledNames), closRegistry));
+		// A keyword-taking built-in's value judges its keyword tail as the call does,
+		// where the program can reach it.
+		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
+		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(
+				ConcatenateForms.wrappersReadingAliases(
+						BuiltinFunctionWrappers.withKeywordTailChecks(
+								am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
+										wrapperExcludes, dataCalledNames),
+								name -> anyWrapperReached || designated.contains(name)),
+						closRegistry));
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
@@ -2367,6 +2374,16 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && (LispMacroExpander.programUsesCopyList(program)
 				|| LispMacroExpander.programUsesCopyList(wrappers))) {
 			inject(LispMacroExpander.copyListRuntimeWrapper(), defuns, injectedForms, specialVars);
+		}
+		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
+		// with them where no wrapper is reached.
+		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
+		for (String checker : keywordCheckers) {
+			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedForms,
+					specialVars);
+		}
+		if (!keywordCheckers.isEmpty()) {
+			inject(am.ik.rontolisp.macro.BuiltinKeywords.pairRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
 		// The shared subseq dispatch, once per program that calls subseq -- from its own
 		// source or from a wrapper body just added, which is why this is here and not in

@@ -1451,7 +1451,7 @@ class LispMacroExpanderTest {
 
 	private static @org.jspecify.annotations.Nullable String problemOf(String call) {
 		LispCons cons = (LispCons) LispReader.readAllFromString(call).get(0);
-		return LispMacroExpander.keywordTailProblem("REMOVE", cons.toList(), 3,
+		return BuiltinKeywords.problem("REMOVE", cons.toList(), 3,
 				List.of(LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD));
 	}
 

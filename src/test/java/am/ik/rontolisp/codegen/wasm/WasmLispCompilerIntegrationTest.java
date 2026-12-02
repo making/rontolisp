@@ -24716,6 +24716,10 @@ class WasmLispCompilerIntegrationTest {
 						(print (remove 'a '(a b c a d) :bad t :allow-other-keys t))
 						(print (remove 'a '(a b c a d) :bad1 t :allow-other-keys t :bad2 t :allow-other-keys nil :bad3 t))
 						(print (handler-case (remove 'a '(a b) :allow-other-keys nil :bad t) (program-error (c) :checked)))
+						(defvar *member* #'member)
+						(print (handler-case (funcall *member* 1 '(1 2) :bogus 4) (error (c) (princ-to-string c))))
+						(print (handler-case (funcall *member* 1 '(1 2) :key) (program-error (c) :fc-odd)))
+						(print (funcall *member* 2 '(1 2) :bad t :allow-other-keys t))
 						"""))
 			.isEqualTo("""
 					:PROGRAM-ERROR
@@ -24725,7 +24729,10 @@ class WasmLispCompilerIntegrationTest {
 					:UNKNOWN-KEY
 					(B C D)
 					(B C D)
-					:CHECKED""");
+					:CHECKED
+					"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
+					:FC-ODD
+					(2)""");
 	}
 
 	@Test

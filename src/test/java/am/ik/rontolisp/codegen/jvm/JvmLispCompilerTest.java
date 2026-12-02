@@ -2153,6 +2153,10 @@ class JvmLispCompilerTest {
 						(print (remove 'a '(a b c a d) :allow-other-keys nil))
 						(print (handler-case (remove 'a '(a b) :allow-other-keys nil :bad t) (program-error (c) :checked)))
 						(print (funcall (lambda (x &key y) (list x y)) 1 :z 2 :allow-other-keys t))
+						(defvar *member* #'member)
+						(print (handler-case (funcall *member* 1 '(1 2) :bogus 4) (error (c) (princ-to-string c))))
+						(print (handler-case (funcall *member* 1 '(1 2) :key) (program-error (c) :fc-odd)))
+						(print (funcall *member* 2 '(1 2) :bad t :allow-other-keys t))
 						"""))
 			.isEqualTo("""
 					:PROGRAM-ERROR
@@ -2167,7 +2171,10 @@ class JvmLispCompilerTest {
 					(B C D)
 					(B C D)
 					:CHECKED
-					(1 NIL)""");
+					(1 NIL)
+					"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
+					:FC-ODD
+					(2)""");
 	}
 
 	@Test

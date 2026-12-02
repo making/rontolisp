@@ -14240,6 +14240,16 @@ class LispEvaluatorTest {
 			.isEqualTo(":FC-POS");
 		assertThat(eval("(handler-case (funcall #'find 1 '(1 2) :key) (program-error (c) :fc-odd))").print())
 			.isEqualTo(":FC-ODD");
+		// A built-in whose wrapper or Java body read its keywords itself is judged by
+		// the same row: the program-error, not a simple-error of its own.
+		assertThat(
+				eval("(handler-case (funcall #'parse-integer \"1\" :bogus 4) (error (c) (princ-to-string c)))").print())
+			.isEqualTo("\"PARSE-INTEGER expects keyword arguments :START/:END/:RADIX/:JUNK-ALLOWED, got: :BOGUS\"");
+		assertThat(
+				eval("(handler-case (funcall #'make-sequence 'list 2 :bad t) (program-error (c) :fc-wrapper))").print())
+			.isEqualTo(":FC-WRAPPER");
+		assertThat(eval("(handler-case (make-list 2 :bad t) (program-error (c) :direct))").print())
+			.isEqualTo(":DIRECT");
 		// A wrong argument count is a program-error too, for a lambda, a defun and a
 		// built-in (CLHS 3.5.1.2 / 3.5.1.3).
 		assertThat(eval("(handler-case (funcall (lambda (x) x) 1 2) (program-error (c) :arity))").print())
