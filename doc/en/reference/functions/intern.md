@@ -6,6 +6,8 @@ Returns the symbol named by `string` (no case folding) in `package` -- the **cur
 
 Deviations from Common Lisp: on the compiled backends a package-qualified `intern` into a read/compile-time package builds the symbol's spelling. In a `defpackage` of the compiled program a name it does not export is the internal `PKG::NAME`, `eq` to its double-colon literal, and an exported one `PKG:NAME`; in a built-in package (`uiop`, `bordeaux-threads`, ...) named by a computed designator the build is `PKG:NAME`. A fresh name's second value is that build's status (`:internal`, or `:external` in a built-in package) instead of `nil`. A name the package already reaches answers that symbol instead, as [`find-symbol`](find-symbol.md) does: an import, a re-export, a symbol inherited through `:use` (a standard name through `cl` included), or a member its `defpackage` records (`:shadow`, `:intern`). A package the program creates with [`make-package`](make-package.md) keeps its member table on every backend, and an intern into it records the member exactly as the interpreter does.
 
+A value that is no string signals a `type-error` naming the operator (`INTERN: The value 5 is not of type STRING`). On the wasm-GC backends that needs a program with a catching form; without one the argument is not checked.
+
 ```lisp
 (intern "hello") ; => |hello|
 ```

@@ -5240,8 +5240,7 @@ public final class Environment implements Scope {
 				// (the interpreter used to answer "t"/"nil").
 				case LispTrue ignored -> LispString.symbolName("T");
 				case LispNil ignored -> LispString.symbolName("NIL");
-				default -> throw new LispEvalException(
-						LispNames.SYMBOL_NAME + " expects a symbol, got " + args.get(0).print());
+				default -> throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SYMBOL_NAME);
 			};
 		}));
 		// string: the CL string-designator coercion. A string is returned unchanged, a
@@ -5339,7 +5338,7 @@ public final class Environment implements Scope {
 		// "uninterned" is represented by the same "#:" name prefix gensym uses.
 		env.defineFunction(LispNames.MAKE_SYMBOL, new LispFunction(LispNames.MAKE_SYMBOL, args -> {
 			requireArgCount(LispNames.MAKE_SYMBOL, args, 1);
-			return new LispSymbol("#:" + requireString(LispNames.MAKE_SYMBOL, args.get(0)));
+			return new LispSymbol("#:" + requireStringOperand(LispNames.MAKE_SYMBOL, args.get(0)));
 		}));
 		// intern: symbols compare by name, so interning is just symbol construction. The
 		// name is used verbatim (no case folding, the current package is ignored); a
@@ -5350,12 +5349,12 @@ public final class Environment implements Scope {
 				// ':');
 				// any other package argument stays unsupported (no runtime intern table).
 				if (LispMacroExpander.isKeywordPackageDesignator(args.get(1))) {
-					return new LispSymbol(":" + requireString(LispNames.INTERN, args.get(0)));
+					return new LispSymbol(":" + requireStringOperand(LispNames.INTERN, args.get(0)));
 				}
 				throw new LispEvalException(LispNames.INTERN + " with a non-keyword package argument is not supported");
 			}
 			requireArgCount(LispNames.INTERN, args, 1);
-			return new LispSymbol(requireString(LispNames.INTERN, args.get(0)));
+			return new LispSymbol(requireStringOperand(LispNames.INTERN, args.get(0)));
 		}));
 		// find-symbol: the resolver-less fallback, like intern above -- the
 		// LispEvaluator registration (registry-backed, package-aware) replaces it. It
@@ -5367,7 +5366,7 @@ public final class Environment implements Scope {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.FIND_SYMBOL + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String name = requireString(LispNames.FIND_SYMBOL, args.get(0));
+			String name = requireStringOperand(LispNames.FIND_SYMBOL, args.get(0));
 			boolean known = PackageRegistry.isClSymbol(name) || (!name.isEmpty() && name.charAt(0) == ':')
 					|| env.lookupFunctionOrNull(name) != null || env.hasBinding(name);
 			return known ? new LispSymbol(name) : LispNil.INSTANCE;
@@ -5379,7 +5378,11 @@ public final class Environment implements Scope {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.FIND_SYMBOL + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String name = requireString(LispNames.FIND_SYMBOL, args.get(0));
+			if (!(args.get(0) instanceof LispString)) {
+				// No name, no status: the primary beside it signals its own type-error.
+				return LispNil.INSTANCE;
+			}
+			String name = requireStringOperand(LispNames.FIND_SYMBOL, args.get(0));
 			if (!name.isEmpty() && name.charAt(0) == ':') {
 				return new LispSymbol(LispNames.STATUS_EXTERNAL);
 			}
@@ -5785,6 +5788,18 @@ public final class Environment implements Scope {
 			return str.value();
 		}
 		throw new LispEvalException(name + " expects a string, got: " + val.print());
+	}
+
+	/**
+	 * The string an operator that takes one reads: anything else is the operator's
+	 * {@code STRING} type-error, as each compiled call checks it
+	 * ({@code compiler.OperandArgumentChecks}).
+	 */
+	private static String requireStringOperand(String name, LispVal val) {
+		if (val instanceof LispString str) {
+			return str.value();
+		}
+		throw OperandTypeException.of(val, OperandTypes.Kind.STRING, name);
 	}
 
 	/**
@@ -6511,7 +6526,7 @@ public final class Environment implements Scope {
 				throw new LispEvalException(LispNames.WRITE_STRING + " expects a string");
 			}
 			if (!(args.get(0) instanceof LispString str)) {
-				throw new LispEvalException(LispNames.WRITE_STRING + " expects a string");
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.WRITE_STRING);
 			}
 			// (write-string string [stream] [:start s] [:end e]): the keywords bound
 			// the written substring (a nil :end means the string's length).
@@ -7527,7 +7542,7 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.WRITE_LINE, new LispFunction(LispNames.WRITE_LINE, args -> {
 			requireMinArgCount(LispNames.WRITE_LINE, args, 1);
 			if (!(args.get(0) instanceof LispString str)) {
-				throw new LispEvalException(LispNames.WRITE_LINE + " expects a string");
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.WRITE_LINE);
 			}
 			// (write-line string [stream] [:start s] [:end e]): the keywords bound
 			// the written substring (a nil :end means the string's length), the same
@@ -8714,7 +8729,7 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.READ_FROM_STRING, new LispFunction(LispNames.READ_FROM_STRING, args -> {
 			requireMinArgCount(LispNames.READ_FROM_STRING, args, 1);
 			if (!(args.get(0) instanceof LispString str)) {
-				throw new LispEvalException(LispNames.READ_FROM_STRING + " expects a string");
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.READ_FROM_STRING);
 			}
 			if (env.globals.readSuppressQuery != null && env.globals.readSuppressQuery.getAsBoolean()) {
 				// *read-suppress* (CLHS 2.2): the characters of the datum are consumed
@@ -9096,6 +9111,28 @@ public final class Environment implements Scope {
 							? OperandTypeException.of(x, OperandTypes.Kind.CHARACTER, op.name())
 							: OperandTypeException.of(x, OperandTypes.Kind.CHARACTER);
 				}));
+		// (%check-string x 'op): x when it is a string, else op's STRING type-error --
+		// the prelude's %read-from-string-full checks with it.
+		env.defineFunction(LispNames.CHECK_STRING_INTERNAL, new LispFunction(LispNames.CHECK_STRING_INTERNAL, args -> {
+			requireArgCount(LispNames.CHECK_STRING_INTERNAL, args, 2);
+			LispVal x = args.get(0);
+			if (x instanceof LispString) {
+				return x;
+			}
+			throw args.get(1) instanceof LispSymbol op ? OperandTypeException.of(x, OperandTypes.Kind.STRING, op.name())
+					: OperandTypeException.of(x, OperandTypes.Kind.STRING);
+		}));
+		// (%check-symbol x 'op): x when it is a symbol (nil and t included), else op's
+		// SYMBOL type-error -- the prelude's symbol-package checks with it.
+		env.defineFunction(LispNames.CHECK_SYMBOL_INTERNAL, new LispFunction(LispNames.CHECK_SYMBOL_INTERNAL, args -> {
+			requireArgCount(LispNames.CHECK_SYMBOL_INTERNAL, args, 2);
+			LispVal x = args.get(0);
+			if (x instanceof LispSymbol || x instanceof LispNil || x instanceof LispTrue) {
+				return x;
+			}
+			throw args.get(1) instanceof LispSymbol op ? OperandTypeException.of(x, OperandTypes.Kind.SYMBOL, op.name())
+					: OperandTypeException.of(x, OperandTypes.Kind.SYMBOL);
+		}));
 		env.defineFunction(LispNames.CHAR_UPCASE, new LispFunction(LispNames.CHAR_UPCASE, args -> {
 			requireArgCount(LispNames.CHAR_UPCASE, args, 1);
 			return new LispChar(Character.toUpperCase(requireChar(LispNames.CHAR_UPCASE, args.get(0)).codePoint()));

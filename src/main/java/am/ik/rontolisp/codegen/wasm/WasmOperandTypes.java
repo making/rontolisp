@@ -183,10 +183,14 @@ final class WasmOperandTypes {
 		 * @param spelled whether the program spells a name
 		 * @param streamChecked the operators the program's {@code %check-stream} sites
 		 * name, last in the table: spelling one with no such site names no row
+		 * @param argumentChecked the operators taking a string or a symbol the program's
+		 * {@code %check-string} / {@code %check-symbol} sites name, each to the type its
+		 * check lands ({@code compiler.OperandArgumentChecks}), after them: none is a
+		 * named operator, so a funnel inside one reports as it did
 		 * @return the table
 		 */
 		static Operators place(WasmLispCompiler.StringTable table, java.util.function.Predicate<String> spelled,
-				java.util.Set<String> streamChecked) {
+				java.util.Set<String> streamChecked, java.util.Map<String, OperandTypes.Kind> argumentChecked) {
 			java.util.Set<String> wanted = new java.util.LinkedHashSet<>(
 					java.util.List.of("+", "-", "*", "/", "=", "<", ">", "<=", ">="));
 			for (String op : OperandTypes.operators()) {
@@ -207,6 +211,7 @@ final class WasmOperandTypes {
 				}
 			});
 			wanted.addAll(streamChecked);
+			wanted.addAll(argumentChecked.keySet());
 			java.util.Map<String, Integer> ids = new java.util.HashMap<>();
 			java.nio.ByteBuffer rows = java.nio.ByteBuffer.allocate((wanted.size() + 1) * ROW)
 				.order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -247,6 +252,10 @@ final class WasmOperandTypes {
 				}
 				if (OperandTypes.streamOperators().contains(op) || streamChecked.contains(op)) {
 					rowCodes.add(code(OperandTypes.Kind.STREAM));
+				}
+				OperandTypes.Kind checked = argumentChecked.get(op);
+				if (checked != null) {
+					rowCodes.add(code(checked));
 				}
 			}
 			if (spelled.test(CHARACTER_CHECKED)) {
@@ -309,6 +318,25 @@ final class WasmOperandTypes {
 	}
 
 	/**
+	 * The register's value for a {@code %check-string} / {@code %check-symbol} site
+	 * naming {@code operator}: its row as a named operator ({@link #operatorId}), else
+	 * the row the table holds for it as an operator taking a string or a symbol
+	 * ({@link Operators#place}'s {@code argumentChecked}) -- 0 where it has none and
+	 * outside EH mode.
+	 * @param ctx the emission context
+	 * @param operator the operator the site names, or null
+	 * @return the id
+	 */
+	static int checkSiteOperatorId(WasmLispCompiler.Ctx ctx, @Nullable String operator) {
+		int id = operatorId(ctx, operator);
+		if (id != 0 || operator == null || ctx.operandOpGlobalIndex < 0) {
+			return id;
+		}
+		Integer row = ctx.operandOperators.ids().get(operator);
+		return row == null ? 0 : row;
+	}
+
+	/**
 	 * The row of an operator a {@code %check-stream} site names, or 0 outside EH mode. It
 	 * reads the table directly: these operators are no named operators elsewhere, so a
 	 * funnel inside one of them reports as it always did.
@@ -346,7 +374,19 @@ final class WasmOperandTypes {
 	 * @param kind what the check was for
 	 */
 	static void emitTypeError(WasmLispCompiler.Ctx ctx, int slot, OperandTypes.Kind kind) {
-		setRegister(ctx.writer, ctx.operandOpGlobalIndex, operatorId(ctx));
+		emitTypeError(ctx, slot, kind, operatorId(ctx));
+	}
+
+	/**
+	 * Emits the type-error over the value in {@code slot} under the operator row
+	 * {@code id}: the id into the register, then {@link #emitLanding}. EH mode only.
+	 * @param ctx the emission context
+	 * @param slot the local holding the culprit
+	 * @param kind what the check was for
+	 * @param id the operator's row, 0 for an unnamed report
+	 */
+	static void emitTypeError(WasmLispCompiler.Ctx ctx, int slot, OperandTypes.Kind kind, int id) {
+		setRegister(ctx.writer, ctx.operandOpGlobalIndex, id);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		emitLanding(ctx.writer, kind);
@@ -433,8 +473,8 @@ final class WasmOperandTypes {
 	 * name: the entries a quoted {@code 'vector} shares, as {@code typeNames}
 	 */
 	record Texts(WasmLispCompiler.StringTable.StringEntry valuePrefix,
-			java.util.List<WasmLispCompiler.StringTable.StringEntry> suffixes,
-			java.util.@Nullable List<WasmLispCompiler.StringTable.StringEntry> typeNames,
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> suffixes,
+			java.util.@Nullable List<WasmLispCompiler.StringTable.@Nullable StringEntry> typeNames,
 			WasmLispCompiler.StringTable.StringEntry typeInfix,
 			java.util.Map<String, WasmLispCompiler.StringTable.StringEntry> compoundNames) {
 
@@ -444,9 +484,13 @@ final class WasmOperandTypes {
 		 * @param typeError whether the landings build a {@code type-error}
 		 * @param asyncStreams whether the module carries a stream helper, whose operand
 		 * check builds {@link OperandTypes#ASYNC_STREAM_TYPE} ({@link #emitStreamCheck})
+		 * @param symbolChecked whether a {@code %check-symbol} site can land
+		 * {@code SYMBOL}: its suffix and type symbol are interned only then, so every
+		 * other module keeps its addresses (the entries stay null)
 		 * @return the texts
 		 */
-		static Texts intern(WasmLispCompiler.StringTable table, boolean typeError, boolean asyncStreams) {
+		static Texts intern(WasmLispCompiler.StringTable table, boolean typeError, boolean asyncStreams,
+				boolean symbolChecked) {
 			java.util.Map<String, WasmLispCompiler.StringTable.StringEntry> compoundNames = new java.util.TreeMap<>();
 			for (String name : compoundSymbols(OperandTypes.FILL_POINTER_VECTOR_TYPE, new java.util.ArrayList<>())) {
 				compoundNames.put(name, table.addBodyString(name));
@@ -460,12 +504,28 @@ final class WasmOperandTypes {
 					compoundNames.computeIfAbsent(name, table::addBodyString);
 				}
 			}
-			return new Texts(table.addBodyString("\"" + OperandTypes.VALUE_PREFIX + "\""),
-					TYPES.stream()
-						.map(type -> table.addBodyString("\"" + OperandTypes.TYPE_INFIX + type + "\""))
-						.toList(),
-					typeError ? TYPES.stream().map(table::addBodyString).toList() : null,
+			// In this order: every entry's address follows the ones interned before it.
+			WasmLispCompiler.StringTable.StringEntry valuePrefix = table
+				.addBodyString("\"" + OperandTypes.VALUE_PREFIX + "\"");
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> suffixes = new java.util.ArrayList<>();
+			for (String type : TYPES) {
+				suffixes.add(internsType(type, symbolChecked)
+						? table.addBodyString("\"" + OperandTypes.TYPE_INFIX + type + "\"") : null);
+			}
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> typeNames = null;
+			if (typeError) {
+				typeNames = new java.util.ArrayList<>();
+				for (String type : TYPES) {
+					typeNames.add(internsType(type, symbolChecked) ? table.addBodyString(type) : null);
+				}
+			}
+			return new Texts(valuePrefix, suffixes, typeNames,
 					table.addBodyString("\"" + OperandTypes.TYPE_INFIX + "\""), java.util.Map.copyOf(compoundNames));
+		}
+
+		// SYMBOL's texts only where a check can land it.
+		private static boolean internsType(String type, boolean symbolChecked) {
+			return symbolChecked || !OperandTypes.Kind.SYMBOL.typeName().equals(type);
 		}
 
 		private static java.util.List<String> compoundSymbols(Object type, java.util.List<String> into) {
@@ -695,7 +755,7 @@ final class WasmOperandTypes {
 			w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
 		}
 		else {
-			java.util.List<WasmLispCompiler.StringTable.StringEntry> typeNames = java.util.Objects
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> typeNames = java.util.Objects
 				.requireNonNull(texts.typeNames());
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(MSG_LOCAL);
@@ -709,7 +769,7 @@ final class WasmOperandTypes {
 					w.write(Instruction.I32_LT_S);
 					w.write(Instruction.IF);
 					w.writeRefType(true, Type.EQ.code());
-					strBuild(w, typeNames.get(code(OperandTypes.Kind.INTEGER) - 1));
+					strBuild(w, interned(typeNames, code(OperandTypes.Kind.INTEGER)));
 					i32Const(w, 0);
 					w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 					pushBound(w);
@@ -994,7 +1054,7 @@ final class WasmOperandTypes {
 	 * fall-through.
 	 */
 	private static void emitByCode(WasmWriter w, java.util.SortedSet<Integer> codes,
-			java.util.List<WasmLispCompiler.StringTable.StringEntry> entries) {
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> entries) {
 		java.util.List<Integer> ordered = java.util.List.copyOf(codes);
 		for (int i = 0; i < ordered.size() - 1; i++) {
 			getLocal(w, CODE_LOCAL);
@@ -1002,13 +1062,26 @@ final class WasmOperandTypes {
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF);
 			w.writeRefType(true, Type.EQ.code());
-			strBuild(w, entries.get(ordered.get(i) - 1));
+			strBuild(w, interned(entries, ordered.get(i)));
 			w.write(Instruction.ELSE);
 		}
-		strBuild(w, entries.get(ordered.getLast() - 1));
+		strBuild(w, interned(entries, ordered.getLast()));
 		for (int i = 0; i < ordered.size() - 1; i++) {
 			w.write(Instruction.END);
 		}
+	}
+
+	/**
+	 * The entry of type code {@code code}: interned wherever a row or a landing can land
+	 * that code ({@link Texts#intern}).
+	 */
+	private static WasmLispCompiler.StringTable.StringEntry interned(
+			java.util.List<WasmLispCompiler.StringTable.@Nullable StringEntry> entries, int code) {
+		WasmLispCompiler.StringTable.StringEntry entry = entries.get(code - 1);
+		if (entry == null) {
+			throw new IllegalStateException("type code " + code + " lands where its text was not interned");
+		}
+		return entry;
 	}
 
 	/** Emits {@code i32.load offset=field} of the row in {@link #ROW_LOCAL}. */

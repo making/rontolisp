@@ -25,7 +25,9 @@ a build that never knew about EH -- unless `--report-locations` asks for the unc
   `IndexOutOfBoundsException` (`program-error`) and cast / arithmetic / negative-size failure into
   one first, and only an `UnsupportedOperationException` (a limitation) left raw ("Argument-shape
   errors" below) -- JVM any `RuntimeException`, wasm-GC only `$lisp-cond` throws -- raw traps there
-  (failed ref.cast, `unreachable`) are uncatchable and skip unwind-protect cleanups.
+  (failed ref.cast, `unreachable`) are uncatchable and skip unwind-protect cleanups. So in EH mode
+  each operator checks where its lowering would trap, one family per section below; what still
+  traps is "What still traps in EH mode".
 
 ## Phase 1 -- unwind-protect
 `LispEvaluator.evalUnwindProtect`, `JvmUnwindProtectCompiler` (method exception table),
@@ -1506,6 +1508,90 @@ byte-identical on all four backends (wasm-GC: in EH mode).**
   (`LispEvaluatorTest`, `WasmLispCompilerIntegrationTest`) and
   `compileAndRunSequenceAndAccessorOperatorsNameTheirWrongTypeArgument` (`JvmLispCompilerTest`), and
   `ci-spec.yaml`'s `sequence-and-accessor-operators-name-their-wrong-type-argument`.
+
+## A string or symbol argument is checked
+**Invariant: an operator taking a STRING -- `write-string`, `write-line`, `read-from-string`,
+`intern`, `find-symbol`, `make-symbol` -- or a SYMBOL -- `symbol-name`, `symbol-value`, `set` (and
+a `setf` of `symbol-value`), `boundp`, `makunbound`, `symbol-package` -- handed a value of another
+kind reports `OP: The value X is not of type STRING|SYMBOL` as a catchable `type-error` answering
+the datum and that type, byte-identical on all four backends (wasm-GC: in a module that can catch
+or report a condition).** A symbol and a string share one representation on both compiled
+backends, so the lowerings read one as the other (`(symbol-name "a")` answered `"a"`,
+`(write-string 'foo)` wrote `O`) and anything else trapped on wasm-GC or fell to the JVM's
+`the value is not of the expected type`; the interpreter signalled `simple-error`s. SBCL 2.2.9
+signals a `type-error` for every row.
+
+- **Where: `compiler/OperandArgumentChecks.process`, on the surface forms, just before
+  `expandTopLevelDefinitions`** -- after the user's macros (`CompileFrontend`), before the built-in
+  lowerings, so a call a lowering builds over a value it made (`format`'s write of its text,
+  `write-char`'s `(write-string (string c))`, the print-object routes) is no site. Judged at Pass 2
+  instead (where `BuiltinCallArity` judges), those were checked too: zlib +1,534 B against +69 B.
+  Wraps the argument in `(%check-string x (%unspelled-quote OP))` / `%check-symbol`; skips a
+  `%`-named top-level defun (as `StreamOperandChecks` does; a program's own `%`-named defun is
+  skipped too), a literal of the type and a call answering one. The wrappers go through
+  `processWrappers`.
+- **Two front-end rewrites move a call first.** A stream-less `write-string` / `write-line` in a
+  program with Gray streams that binds `*standard-output*` is a `%gray-write-string-dispatch` call
+  (and its bounds and `write-line` twins), checked as the operator it stands for (the `HELPERS`
+  table, as `StreamOperandChecks` reads them). `CurrentPackageIntern` turns `#'intern` into a
+  lambda binding the value to `%current-package-intern-name`, so a variable is checked whatever its
+  name. Before both, ci-spec's combined program trapped on wasm and gave the JVM's generic report;
+  the case now makes both rewrites itself.
+- **The prelude checks at its own entry** where a function value arrives without a wrapper:
+  `symbol-package`, `%read-from-string-full`. The interpreter defines `%check-string` /
+  `%check-symbol` for them; its built-ins throw `OperandTypeException.of(x, kind, op)`, and
+  `%find-symbol-status` answers nil for a non-string, so `intern`'s status-first lowering leaves the
+  refusal to `intern`.
+- **Every argument form runs first**: a later argument that is neither a constant nor a variable
+  read binds the arguments up to it (`let*` over `__oacN`), so `(set x (incf n))` increments `n`,
+  then reports. A variable read is taken as quiet: an unbound global read after a failed check is
+  the one order this can change.
+- **wasm-GC gate: `ehFormReport || entryReportOnly`** (the EH pre-scan, its retry included). A
+  module that can neither catch nor report keeps its bytes and its blind read: `symbol-name`
+  answers the printed text, `write-string` of a symbol writes part of its name, `intern` of a number
+  traps. Sites are inline (`WasmCharCompiler.compileCheck`, ~50 B). The operator table gets a row
+  only for an operator a site names (`collectCheckedOperators`), and `Kind.SYMBOL`'s texts are
+  interned only then (`Texts.intern`): an EH module without a site keeps its addresses. Wrappers
+  are processed only for a name the program spells, or any where a name resolves at run time --
+  a dead wrapper's check named a row the shaker kept (bench `string` +179 B against +81 B).
+- **JVM**: every program; `%check-symbol` is `_pSymbolp` plus `emitSiteTypeError`, as
+  `%check-string`.
+- Cost (2026-12-02, against 824ffe010): non-EH modules byte-identical -- bench-report's ten (P1,
+  `--component`), size-report's `hello_world`, `pi_approx`, `dom_reactor` at every level, the
+  non-EH examples. EH: bench `string` +81 B (P1; 600,000 checked `write-string`s run in the same
+  time), zlib +69 B at `--optimize=size`, `hello-clack` +1,659 B, `httpbin-ningle` +3,106 B,
+  `dexador-client` +2,392 B (library call sites, a Gray dispatch's included, under 0.1%); an EH
+  module whose sites are dead code moves its addresses at no size. JVM: `string` +63 B,
+  `hello-clack` +1,132 B; zlib's class unchanged.
+- Not covered (the open item): the function-name family (`fboundp`, `fmakunbound`,
+  `symbol-function`, `fdefinition`), `get` / `symbol-plist` / `remprop` (nil on all four), the
+  string designators (`string`, `string-upcase`, ... `simple-error` texts that differ per backend),
+  `progv`.
+- Pinned by `WrongTypeArgumentFixture` (`LispEvaluatorTest`, `JvmLispCompilerTest`,
+  `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and three rows of ci-spec
+  `sequence-and-accessor-operators-name-their-wrong-type-argument`.
+
+## What still traps in EH mode
+Measured 2026-12-02 by handing ~160 operators a value of the wrong type under a `handler-case` on
+all four backends: every one but `code-char` of a non-integer and `class-name` of a non-instance
+signals there now. Still a raw trap or a silent answer in an EH module:
+
+- `code-char` of a non-integer traps (interpreter: unnamed `INTEGER` type-error; JVM generic);
+  `(code-char -1)` answers on all four where SBCL refuses `(MOD 1114112)`.
+- `class-name` of a non-class traps (interpreter: `%OBJ-REF expects an instance`; SBCL:
+  `no-applicable-method`).
+- `(throw tag v)` to no catch: wasm traps, and the interpreter and the JVM do not let a handler
+  catch it either (SBCL: `control-error`).
+- A false declaration ("The false-declaration policy", [declarations-type-checks.md](declarations-type-checks.md)):
+  deliberate.
+- The ANSI suite on wasm-GC (`ansi-test/results/wasm.md`, 2026-12-01): 39 tests ended the run. 30
+  are valid programs that crash -- `*terminal-io*` bound to a two-way stream and written or read
+  through the `t` designator (14), a broadcast stream under the pretty printer (6), `load` of a
+  string stream (7), `vector-push-extend` of a displaced adjustable packed vector (2), `describe`
+  of an instance (1) -- and 9 erroneous ones:
+  `throw` to no catch, `logical-pathname` of a stream (4), `file-length` of a concatenated stream,
+  `(symbol-function)` and `(make-string 10 :initial-element)` through the compiled `eval`, and
+  `make-symbol` of a list (checked now).
 
 ## An out-of-range subscript is a type-error naming its bound
 **Invariant: a subscript outside its dimension reports `OP: The value S is not of type (INTEGER 0

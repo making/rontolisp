@@ -4010,6 +4010,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the expansion adds the definitions that are no defun of its own.
 		Set<String> redefinedDefuns = RedefinedDefuns.names(program);
 		closRegistry.markGenericDefinitions();
+		// A string or symbol argument is checked where the program and its libraries
+		// wrote the call, before the built-in lowerings build calls of their own
+		// (compiler/OperandArgumentChecks) -- in a module that can catch or report a
+		// condition, the one place the check is observable; every other module keeps
+		// its bytes.
+		boolean checksArguments = ehFormReport || entryReportOnly;
+		if (checksArguments) {
+			program = am.ik.rontolisp.compiler.OperandArgumentChecks.process(program);
+		}
 		program = LispMacroExpander.expandTopLevelDefinitions(program, structAccessors, closRegistry,
 				packageResolver::internedSpelling, this.dynamic,
 				entryReportOnly ? SignalMessages.ENTRY_REPORT
@@ -4907,6 +4916,16 @@ public final class WasmLispCompiler implements LispCompiler {
 				closRegistry.conditionReports().values());
 		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(am.ik.rontolisp.compiler.FunctionValueWrappers
 			.generate(userDefinedNames, wrapperExcludes, dataCalledNames), closRegistry);
+		if (checksArguments) {
+			// A built-in's function value checks what its call checks: the wrapper of a
+			// name the program spells, or of any name where one can be resolved at run
+			// time -- every other wrapper is shaken, and its checks would name rows of
+			// the operator table it never reports.
+			final List<LispVal> spelledWrappers = program;
+			boolean anyWrapper = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
+			wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.processWrappers(wrappers,
+					name -> anyWrapper || programUsesSymbol(spelledWrappers, name));
+		}
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
@@ -5324,12 +5343,23 @@ public final class WasmLispCompiler implements LispCompiler {
 		// handler landing pad bakes the class (usedLayoutTags) and forces the instance
 		// representation on.
 		boolean operandTypeErrorPossible = ehMode && hasLandingPad && this.usesInstances;
+		// The operators taking a string or a symbol whose calls an EH-mode module checks
+		// (compiler/OperandArgumentChecks): each the program's check sites name gets a
+		// row, and SYMBOL its texts, so a module with none keeps its addresses.
+		Map<String, am.ik.rontolisp.compiler.OperandTypes.Kind> argumentChecked = new java.util.TreeMap<>();
+		if (ehMode) {
+			program.forEach(form -> am.ik.rontolisp.compiler.OperandArgumentChecks.collectCheckedOperators(form,
+					argumentChecked));
+			wrappers.forEach(form -> am.ik.rontolisp.compiler.OperandArgumentChecks.collectCheckedOperators(form,
+					argumentChecked));
+		}
 		// The _type_err_int/_type_err_num/_type_err_real texts, interned HERE -- before
 		// any body compiles -- because the landing bodies are built after the data
 		// segment's content is fixed. EH mode only: outside it all three bodies are a
 		// bare `unreachable` that cites no bytes.
 		WasmOperandTypes.Texts operandTexts = ehMode ? WasmOperandTypes.Texts.intern(stringTable,
-				operandTypeErrorPossible, this.asyncMode || this.usesP1Streams) : null;
+				operandTypeErrorPossible, this.asyncMode || this.usesP1Streams,
+				argumentChecked.containsValue(am.ik.rontolisp.compiler.OperandTypes.Kind.SYMBOL)) : null;
 		// A program that can resolve ANY name at run time (eval, read, a runtime load,
 		// --dynamic) can reach any built-in through it.
 		boolean resolvesAnyName = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
@@ -5365,7 +5395,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				? stringTable.addBodyString(WasmSubseqCompiler.STRING_LENGTH) : null;
 		final List<LispVal> spelledProgram = program;
 		WasmOperandTypes.Operators operandOperators = ehMode ? WasmOperandTypes.Operators.place(stringTable,
-				name -> programUsesSymbol(spelledProgram, name), streamCheckOperators)
+				name -> programUsesSymbol(spelledProgram, name), streamCheckOperators, argumentChecked)
 				: WasmOperandTypes.Operators.NONE;
 		// The symbols of the type a rank mismatch in _arr_check_rank is not of, interned
 		// HERE for the same reason as operandTexts above: where the table names an

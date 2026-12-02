@@ -4,6 +4,8 @@
 
 Parses and returns one datum from the given string. It reuses the same reader as [`read`](read.md), so on the compiled backends it accepts the same frontend-parity syntax (`#S(...)`, `#(...)`, `#\a`, ratios, radix integers, ... -- with `#.`, `#+`/`#-` and reader labels signaling), and `(read-from-string (prin1-to-string x))` round-trips. The interpreter evaluates a `#.` datum in place (binding `*read-eval*` to `nil` makes it signal, per the standard). An input holding no datum signals `end-of-file`; a malformed datum signals `reader-error`. Both carry a string-input stream over the offending text (`stream-error-stream`). A datum the text ends inside of also signals `end-of-file`, and a `)` that closes nothing, a `.` with nothing before it in a list (`( . a)`) and more than one object after the dot (`(a . b c)`) signal `reader-error`, on every backend. On the compiled backends these two conditions carry no stream (`stream-error-stream` answers `nil`), and the other malformed data (a bad `#x` digit, an unknown character name, ...) signal a catchable `simple-error`. Works on all four backends and is usable as a first-class value (`#'read-from-string`).
 
+A value that is no string signals a `type-error` naming the operator (`READ-FROM-STRING: The value 5 is not of type STRING`). On the wasm-GC backends that needs a program with a catching form; without one the argument is not checked.
+
 ```lisp
 (read-from-string "(+ 1 2)") ; => (+ 1 2)
 ```

@@ -3,13 +3,17 @@ package am.ik.rontolisp;
 /**
  * A program that hands every sequence operator, array accessor (the shape accessors
  * {@code fill-pointer}, {@code vector-push} and their kin included) and hash-table
- * accessor a value that is not the sequence, array or hash table it reads -- directly, as
- * a function value and through the lowerings that rewrite one operator into another --
+ * accessor a value that is not the sequence, array or hash table it reads, and every
+ * operator taking a string or a symbol ({@code write-string}, {@code intern},
+ * {@code symbol-value} and their kin) a value of the other kind or of none -- directly,
+ * as a function value and through the lowerings that rewrite one operator into another --
  * and prints the {@code type-error} each signals: the operator it names, the datum and
- * the expected type ({@code SEQUENCE}, {@code ARRAY}, {@code HASH-TABLE}). Several of
- * them answered silently (nil, the value itself) or refused with a {@code simple-error}
- * or a host cast failure that carried no datum. Shared by the backend suites, so every
- * backend is held to one expected text; {@code ci-spec.yaml}'s
+ * the expected type ({@code SEQUENCE}, {@code ARRAY}, {@code HASH-TABLE}, {@code STRING},
+ * {@code SYMBOL}). Several of them answered silently (nil, the value itself, a symbol's
+ * text for a string), refused with a {@code simple-error} or a host cast failure that
+ * carried no datum, or trapped on wasm-GC. The trace rows pin that every argument form
+ * runs before the check. Shared by the backend suites, so every backend is held to one
+ * expected text; {@code ci-spec.yaml}'s
  * {@code sequence-and-accessor-operators-name-their-wrong-type-argument} pins the same
  * rows on the native binary.
  */
@@ -94,6 +98,30 @@ public final class WrongTypeArgumentFixture {
 			(print (te (lambda () (funcall #'vector-pop *wt-five*))))
 			(print (te (lambda () (funcall #'array-element-type *wt-five*))))
 			(print (te (lambda () (funcall #'adjust-array *wt-five* 3))))
+			(print (te (lambda () (write-string *wt-five*))))
+			(print (te (lambda () (write-line 'wt-symbol))))
+			(print (te (lambda () (read-from-string *wt-five*))))
+			(print (te (lambda () (read-from-string *wt-five* nil nil :start 0))))
+			(print (te (lambda () (intern *wt-five*))))
+			(print (te (lambda () (intern 'wt-symbol :keyword))))
+			(print (te (lambda () (find-symbol *wt-five*))))
+			(print (te (lambda () (make-symbol *wt-five*))))
+			(print (te (lambda () (symbol-name "wt"))))
+			(print (te (lambda () (symbol-value *wt-five*))))
+			(print (te (lambda () (set *wt-five* 1))))
+			(print (te (lambda () (boundp "wt"))))
+			(print (te (lambda () (makunbound *wt-five*))))
+			(print (te (lambda () (symbol-package *wt-five*))))
+			(print (te (lambda () (funcall #'symbol-name *wt-five*))))
+			(print (te (lambda () (mapcar #'make-symbol (list *wt-five*)))))
+			(defvar *wt-trace* nil)
+			(print (te (lambda () (write-string *wt-five* (progn (push :stream *wt-trace*) nil)))))
+			(print (te (lambda () (set *wt-five* (progn (push :value *wt-trace*) 1)))))
+			(print (te (lambda () (intern *wt-five* (progn (push :package *wt-trace*) :keyword)))))
+			(print (reverse *wt-trace*))
+			(print (list (symbol-name 'wt-symbol) (symbol-name nil) (symbol-name (make-symbol (copy-seq "WT")))
+			             (intern (copy-seq "WT-SYMBOL")) (find-symbol "CAR") (boundp :wt) (symbol-value :wt)
+			             (read-from-string (copy-seq "(1 2)")) (with-output-to-string (s) (write-string (copy-seq "ab") s))))
 			(print (list (find 2 (vector 1 2)) (coerce #(1 2) 'list) (sort (vector 3 1 2) #'<) (subseq "abc" 1)
 			             (coerce '(1 2) 'vector) (aref *wt-grid* 1 1) (gethash 1 *wt-table* :none)))
 			(let ((v (make-array 2 :fill-pointer 0 :adjustable t)))
@@ -172,6 +200,27 @@ public final class WrongTypeArgumentFixture {
 			("VECTOR-POP: The value 5 is not of type ARRAY" 5 ARRAY)
 			("ARRAY-ELEMENT-TYPE: The value 5 is not of type ARRAY" 5 ARRAY)
 			("ADJUST-ARRAY: The value 5 is not of type ARRAY" 5 ARRAY)
+			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
+			("WRITE-LINE: The value WT-SYMBOL is not of type STRING" WT-SYMBOL STRING)
+			("READ-FROM-STRING: The value 5 is not of type STRING" 5 STRING)
+			("READ-FROM-STRING: The value 5 is not of type STRING" 5 STRING)
+			("INTERN: The value 5 is not of type STRING" 5 STRING)
+			("INTERN: The value WT-SYMBOL is not of type STRING" WT-SYMBOL STRING)
+			("FIND-SYMBOL: The value 5 is not of type STRING" 5 STRING)
+			("MAKE-SYMBOL: The value 5 is not of type STRING" 5 STRING)
+			("SYMBOL-NAME: The value \\"wt\\" is not of type SYMBOL" "wt" SYMBOL)
+			("SYMBOL-VALUE: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("BOUNDP: The value \\"wt\\" is not of type SYMBOL" "wt" SYMBOL)
+			("MAKUNBOUND: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("SYMBOL-PACKAGE: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("SYMBOL-NAME: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("MAKE-SYMBOL: The value 5 is not of type STRING" 5 STRING)
+			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
+			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("INTERN: The value 5 is not of type STRING" 5 STRING)
+			(:STREAM :VALUE :PACKAGE)
+			("WT-SYMBOL" "NIL" "WT" WT-SYMBOL CAR T :WT (1 2) "ab")
 			(2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
 			(2 2 NIL T CHARACTER NIL 1)""";
 

@@ -1,18 +1,36 @@
 # n40. wasm-GC: a failed type check signals a condition instead of trapping
 
-Difficulty: High
+Difficulty: Medium
 
-On wasm-GC a failed `ref.cast` or an `unreachable` is a raw trap: `handler-case` cannot catch it
-and `unwind-protect` cleanups do not run (`.kb/error-handling.md`, "The three-point catchability
-spectrum"). The interpreter and the JVM signal a `type-error` for the same program, so the
-backends disagree exactly where a program tests its own error handling.
+The premise -- a failed `ref.cast` or an `unreachable` is what a typical program meets when it
+tests its own error handling -- no longer holds in EH mode: built-in casts, `car`/`cdr`, the
+accessors, arithmetic and (since this item) the operators taking a string or a symbol all signal
+the interpreter's `type-error` there (`.kb/error-handling.md`, "A string or symbol argument is
+checked" and "What still traps in EH mode", with the census). What is left, each to be decided as
+one contract on all four backends, test first:
 
-- Measure first: list the trap sites a typical program carries (casts in built-ins, in compiled
-  accessors, in `car`/`cdr` of a non-list, arithmetic on a non-number) and what each costs in
-  bytes today; check what `.kb/error-handling.md` line ~310 ("synthesizes a `simple-error` for any
-  caught RAW trap") already covers in EH mode.
-- Direction: keep the success path as it is and move the failure path out of line -- `br_on_cast_fail`
-  to a shared helper that signals the `type-error` (datum and expected type), so the size cost is
-  one helper per program plus a branch per site, and only in programs that can catch a condition.
-- Programs that use no condition handling must stay byte-identical; a pinned behavior changes on
-  all four backends with its test.
+- `code-char` of a non-integer traps on wasm (interpreter: unnamed `INTEGER` type-error, JVM:
+  `the value is not of the expected type`), and `(code-char -1)` answers on all four where SBCL
+  refuses `(MOD 1114112)`: one range check, `CODE-CHAR: The value X is not of type (INTEGER 0
+  (1114112))`?
+- `class-name` of a non-class traps on wasm (interpreter: `%OBJ-REF expects an instance`, JVM
+  generic; SBCL: `no-applicable-method`, `class-name` being generic).
+- `throw` to a tag no `catch` holds: no backend lets a handler catch it (SBCL: `control-error`).
+- The function-name operators `fboundp`, `fmakunbound`, `symbol-function`, `fdefinition` of a
+  non-name: the compiled backends answer nil or `Not a function: X`, the interpreter a
+  `simple-error` (SBCL: a `type-error` / `Invalid function name`). The type is `(OR SYMBOL (CONS
+  (EQL SETF) (CONS SYMBOL NULL)))`, so the check is no `%check-symbol`.
+- `get`, `symbol-plist`, `remprop` of a non-symbol answer nil on all four (ANSI `get.error.4`,
+  `symbol-plist.error.3`, `remprop.error.4` expect a `type-error`); `progv` of a non-list answers on
+  the compiled backends.
+- The string designators (`string`, `string-upcase`, `string=`, ...): a `simple-error` whose text
+  differs per backend (`STRING-UPCASE expects a string designator, got: 5` / `STRING expects ...,
+  got: 5` / `STRING expects a string designator`).
+- wasm reports an operator unnamed where the program does not spell it (`union` under `MEMBER`,
+  `ldb` under `LOGAND`, `character`, `nth-value` under `NTHCDR`); the other backends name it.
+
+Not this item: the ANSI tests that end a wasm run on a VALID program (a two-way `*terminal-io*`
+under the `t` designator, a broadcast stream under the pretty printer, `load` of a string stream,
+a displaced packed `vector-push-extend`, `describe`) are `.todo/n51`'s cause 7. A false declaration
+traps by policy (`.kb/declarations-type-checks.md`). Outside EH mode a wasm module reads a string
+or symbol argument blind (`symbol-name` of 5 answers `"5"`) so that it keeps its bytes.

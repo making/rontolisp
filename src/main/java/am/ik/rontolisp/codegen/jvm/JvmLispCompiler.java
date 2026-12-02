@@ -1400,6 +1400,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!linkedCompile) {
 			closRegistry.markGenericDefinitions();
 		}
+		// A string or symbol argument is checked where the program and its libraries
+		// wrote the call, before the built-in lowerings build calls of their own
+		// (compiler/OperandArgumentChecks).
+		program = am.ik.rontolisp.compiler.OperandArgumentChecks.process(program);
 		program = LispMacroExpander.expandTopLevelDefinitions(program, structAccessors, closRegistry,
 				packageResolver::internedSpelling, this.dynamic, SignalMessages.RENDERED,
 				this.optimize.eliminatesDeadCode() && !this.dynamic
@@ -2330,8 +2334,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(program,
 				closRegistry.conditionReports().values());
 		wrapperExcludes.addAll(linkedWrappers);
-		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(am.ik.rontolisp.compiler.FunctionValueWrappers
-			.generate(userDefinedNames, wrapperExcludes, dataCalledNames), closRegistry);
+		// A built-in's function value checks what its call checks.
+		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
+			.process(ConcatenateForms.wrappersReadingAliases(am.ik.rontolisp.compiler.FunctionValueWrappers
+				.generate(userDefinedNames, wrapperExcludes, dataCalledNames), closRegistry));
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by

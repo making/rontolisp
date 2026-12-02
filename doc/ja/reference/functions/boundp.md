@@ -8,6 +8,8 @@
 
 関数値(`#'boundp`、たとえば `(mapcar #'boundp names)`)として使うと、全バックエンドで計算されたシンボルの判定になり、実行時に答えます。eval ランタイムが出力に含まれるのは `#'boundp` を名指しするプログラムだけです。
 
+シンボルでない値は、演算子名を付けた `type-error` を通知します(`BOUNDP: The value 5 is not of type SYMBOL`)。wasm-GC バックエンドでは捕捉フォームを含むプログラムの場合に限り、含まなければ引数を検査しません。
+
 ```lisp
 (defvar *level* 7)
 (boundp '*level*) ; => T

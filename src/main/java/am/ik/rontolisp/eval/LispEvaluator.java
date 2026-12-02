@@ -3716,8 +3716,7 @@ public final class LispEvaluator {
 				case LispSymbol sym -> sym.isKeyword() || LispNames.PACKAGE_VAR.equals(sym.name())
 						|| (this.dynamicBindings.isBound(sym.name()) ? this.dynamicBindings.get(sym.name()) != null
 								: this.globalEnv.hasBinding(sym.name())) ? LispTrue.INSTANCE : LispNil.INSTANCE;
-				default ->
-					throw new LispEvalException(LispNames.BOUNDP + " expects a symbol, got " + args.get(0).print());
+				default -> throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.BOUNDP);
 			};
 		}));
 		this.globalEnv.defineFunction(LispNames.SYMBOL_VALUE, new LispFunction(LispNames.SYMBOL_VALUE, args -> {
@@ -3739,8 +3738,7 @@ public final class LispEvaluator {
 					}
 					yield value;
 				}
-				default -> throw new LispEvalException(
-						LispNames.SYMBOL_VALUE + " expects a symbol, got " + args.get(0).print());
+				default -> throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SYMBOL_VALUE);
 			};
 		}));
 		// set: the computed-name counterpart of setq -- it assigns the CURRENT dynamic
@@ -3753,7 +3751,12 @@ public final class LispEvaluator {
 						LispNames.SET + " expects 2 arguments, got " + args.size());
 			}
 			if (!(args.get(0) instanceof LispSymbol sym)) {
-				throw new LispEvalException(LispNames.SET + " expects a symbol, got " + args.get(0).print());
+				// nil and t are symbols, the constants set cannot assign; anything else
+				// is no symbol at all.
+				if (args.get(0) instanceof LispNil || args.get(0) instanceof LispTrue) {
+					throw new LispEvalException(LispNames.SET + " expects a symbol, got " + args.get(0).print());
+				}
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SET);
 			}
 			if (sym.isKeyword() || "NIL".equals(sym.name()) || "T".equals(sym.name())) {
 				throw new LispEvalException(LispNames.SET + " cannot set " + args.get(0).print());
@@ -3829,7 +3832,12 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.MAKUNBOUND, new LispFunction(LispNames.MAKUNBOUND, args -> {
 			requireSingleArg(LispNames.MAKUNBOUND, args);
 			if (!(args.get(0) instanceof LispSymbol sym)) {
-				throw new LispEvalException(LispNames.MAKUNBOUND + " expects a symbol, got " + args.get(0).print());
+				// nil and t are the constants it cannot unbind; anything else is no
+				// symbol at all.
+				if (args.get(0) instanceof LispNil || args.get(0) instanceof LispTrue) {
+					throw new LispEvalException(LispNames.MAKUNBOUND + " expects a symbol, got " + args.get(0).print());
+				}
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.MAKUNBOUND);
 			}
 			if (sym.isKeyword() || sym.name().isEmpty() || LispNames.PACKAGE_VAR.equals(sym.name())) {
 				throw new LispEvalException(LispNames.MAKUNBOUND + " cannot make " + sym.print() + " unbound");
@@ -3926,6 +3934,12 @@ public final class LispEvaluator {
 		// one function rather than a status flag threaded through the spill.
 		this.globalEnv.defineFunction(LispNames.FIND_SYMBOL_STATUS,
 				new LispFunction(LispNames.FIND_SYMBOL_STATUS, args -> {
+					if (!args.isEmpty() && !(args.get(0) instanceof LispString)) {
+						// No name, no status: the primary beside it -- find-symbol, or
+						// intern, whose status is taken first -- signals its own
+						// type-error.
+						return LispNil.INSTANCE;
+					}
 					PackageResolver.Accessible found = findSymbolAccessible(args);
 					return found == null ? LispNil.INSTANCE : new LispSymbol(found.status());
 				}));
@@ -3939,7 +3953,7 @@ public final class LispEvaluator {
 			if (args.size() == 2) {
 				if (LispMacroExpander.isKeywordPackageDesignator(args.get(1))) {
 					if (!(args.get(0) instanceof LispString str)) {
-						throw new LispEvalException(LispNames.INTERN + " expects a string, got " + args.get(0).print());
+						throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.INTERN);
 					}
 					return new LispSymbol(":" + str.value());
 				}
@@ -3948,7 +3962,7 @@ public final class LispEvaluator {
 				// with what a literal defun in that package would have produced
 				// (alexandria's ensure-symbol/format-symbol).
 				if (!(args.get(0) instanceof LispString str)) {
-					throw new LispEvalException(LispNames.INTERN + " expects a string, got " + args.get(0).print());
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.INTERN);
 				}
 				String designator = packageDesignator(LispNames.INTERN, args.get(1));
 				if (this.packageResolver.findPackageName(designator) == null) {
@@ -3960,7 +3974,7 @@ public final class LispEvaluator {
 			}
 			requireSingleArg(LispNames.INTERN, args);
 			if (!(args.get(0) instanceof LispString str)) {
-				throw new LispEvalException(LispNames.INTERN + " expects a string, got " + args.get(0).print());
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.INTERN);
 			}
 			return symbolOfSpelling(this.packageResolver.internSpelling(str.value(), true));
 		}));
@@ -4408,8 +4422,8 @@ public final class LispEvaluator {
 				case LispSymbol sym -> sym.name();
 				case LispTrue ignored -> "T";
 				case LispNil ignored -> "NIL";
-				default -> throw new LispEvalException(
-						LispNames.SYMBOL_PACKAGE + " expects a symbol, got " + args.get(0).print());
+				default ->
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SYMBOL_PACKAGE);
 			};
 			String pkg = this.packageResolver.symbolPackageName(name);
 			return pkg == null ? LispNil.INSTANCE : packageKeyword(pkg);
@@ -19138,7 +19152,7 @@ public final class LispEvaluator {
 	private PackageResolver.@Nullable Accessible findSymbolAccessible(List<LispVal> args) {
 		if (args.size() == 2) {
 			if (!(args.get(0) instanceof LispString str)) {
-				throw new LispEvalException(LispNames.FIND_SYMBOL + " expects a string, got " + args.get(0).print());
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.FIND_SYMBOL);
 			}
 			String designator = packageDesignator(LispNames.FIND_SYMBOL, args.get(1));
 			if (this.packageResolver.findPackageName(designator) == null) {
@@ -19151,7 +19165,7 @@ public final class LispEvaluator {
 		}
 		requireSingleArg(LispNames.FIND_SYMBOL, args);
 		if (!(args.get(0) instanceof LispString str)) {
-			throw new LispEvalException(LispNames.FIND_SYMBOL + " expects a string, got " + args.get(0).print());
+			throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.FIND_SYMBOL);
 		}
 		// intern/find-symbol take the name verbatim under the uppercase-canonical
 		// model -- (find-symbol "car") is NIL, (find-symbol "CAR") names CAR. A

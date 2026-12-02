@@ -113,7 +113,7 @@ invariants and test names is at its resting size.
 
 ## Errors and concurrency
 
-- [error-handling.md](error-handling.md) -- `unwind-protect`, conditions, `handler-case`, restarts, per-backend mechanics; closed and wrong-direction streams; a report rendered where it is read; the uncaught report (`%reporting-uncaught`), `--report-locations` and its cost; `--no-wasi` reports; SIGINT as `rontolisp:interactive-interrupt`
+- [error-handling.md](error-handling.md) -- `unwind-protect`, conditions, `handler-case`, restarts, per-backend mechanics; closed and wrong-direction streams; string and symbol arguments checked, and what still traps in EH mode; a report rendered where it is read; the uncaught report (`%reporting-uncaught`), `--report-locations` and its cost; `--no-wasi` reports; SIGINT as `rontolisp:interactive-interrupt`
 - [async-await.md](async-await.md) -- async-defun/await, futures, asynchronous streams; a body's eager part as a call (its caller's handlers, a handler's exit), an exit crossing a future; withdrawing a component stream read, the component's `%future-race`, `%task-swap` (a frame owned by no task); what a suspend site costs (a local stored at its sites or behind its writes, measured)
 - [threads.md](threads.md) -- `rontolisp:make-thread` and friends; what a thread keeps of its own (the handler and restart stacks, whatever started it); a program's end ending its threads in process (`LispEvaluator.stopThreads`)
 - [mutexes.md](mutexes.md) -- `rontolisp:make-mutex`/`with-mutex`

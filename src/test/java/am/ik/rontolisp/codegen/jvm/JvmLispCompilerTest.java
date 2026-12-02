@@ -15986,12 +15986,13 @@ class JvmLispCompilerTest {
 		// global set, both through shared runtimes cut into segments the JIT still
 		// compiles. Each site used to spell its dispatch inline, ~30 KB a progv over
 		// 300 specials, so the four-site top-level form overflowed the 64 KB method
-		// limit (.kb/dynamic-special-variables.md).
+		// limit (.kb/dynamic-special-variables.md). A computed set's name is checked to
+		// be a symbol at its site (compiler/OperandArgumentChecks), ~20 bytes each.
 		byte[] classBytes = new JvmLispCompiler("Test").compile(am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(am.ik.rontolisp.ProgvSetSiteFixture.SOURCE)));
 		assertThat(codeLengthOf(classBytes, "PVS-FOUR")).isLessThan(1_000);
 		assertThat(ownCallsIn(classBytes, "PVS-FOUR", "$pctPROGV-BIND")).isEqualTo(4);
-		assertThat(codeLengthOf(classBytes, "PVS-SET-FOUR")).isLessThan(300);
+		assertThat(codeLengthOf(classBytes, "PVS-SET-FOUR")).isLessThan(400);
 		assertThat(ownCallsIn(classBytes, "PVS-SET-FOUR", "$pctSET-GLOBAL")).isEqualTo(4);
 		for (String runtime : List.of("$pctPROGV-BIND-NAME", "$pctPROGV-UNBIND-NAME", "$pctGLOBAL-ACCESS")) {
 			List<String> segments = declaredMethodNames(classBytes).stream()

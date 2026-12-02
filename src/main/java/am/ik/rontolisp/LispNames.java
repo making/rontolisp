@@ -2035,10 +2035,22 @@ public final class LispNames {
 	/**
 	 * The {@code %check-string} internal: {@code (%check-string x 'op)} answers {@code x}
 	 * when it is a string and otherwise signals {@code op}'s {@code STRING} type-error.
-	 * Compile path only: {@code %schar-set}'s functional expansion checks a
-	 * {@code (setf char)} / {@code (setf schar)} place's string with it.
+	 * {@code %schar-set}'s functional expansion checks a {@code (setf char)} /
+	 * {@code (setf schar)} place's string with it, a compiled call of an operator that
+	 * takes a string its argument ({@code compiler.OperandArgumentChecks}), and the
+	 * prelude's {@code %read-from-string-full} its text, which is why the interpreter
+	 * defines it too.
 	 */
 	public static final String CHECK_STRING_INTERNAL = "%CHECK-STRING";
+
+	/**
+	 * The {@code %check-symbol} internal: {@code (%check-symbol x 'op)} answers {@code x}
+	 * when it is a symbol (nil included) and otherwise signals {@code op}'s
+	 * {@code SYMBOL} type-error. A call of an operator that takes a symbol checks its
+	 * argument with it ({@code compiler.OperandArgumentChecks}), and so does the
+	 * prelude's {@code symbol-package}; the interpreter defines it for the prelude.
+	 */
+	public static final String CHECK_SYMBOL_INTERNAL = "%CHECK-SYMBOL";
 
 	/**
 	 * The {@code %check-index} internal: {@code (%check-index x 'op)} answers {@code x}

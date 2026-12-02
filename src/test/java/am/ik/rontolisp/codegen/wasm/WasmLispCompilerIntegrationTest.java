@@ -24561,11 +24561,13 @@ class WasmLispCompilerIntegrationTest {
 		// The
 		// JvmLispCompilerTest#compileAndRunSequenceAndAccessorOperatorsNameTheirWrongTypeArgument
 		// twin, through the CLI's front end. EH mode (the program's handler-case): an
-		// operand that is none of a sequence, an array or a hash table lands as the
-		// operator's type-error rather than trapping on a cast.
-		assertThat(compileAndRunProgram(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(
-				am.ik.rontolisp.WrongTypeArgumentFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false)))
-			.isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
+		// operand that is none of a sequence, an array or a hash table, or no string or
+		// symbol where the operator takes one, lands as the operator's type-error rather
+		// than trapping on a cast -- on Preview 1 and the component alike.
+		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess
+			.corpus(am.ik.rontolisp.WrongTypeArgumentFixture.SOURCE, am.ik.rontolisp.reader.Features.WASM, true, false);
+		assertThat(compileAndRunProgram(program)).isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
+		assertThat(compileComponentAndRunProgram(program)).isEqualTo(am.ik.rontolisp.WrongTypeArgumentFixture.EXPECTED);
 	}
 
 	@Test

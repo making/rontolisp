@@ -41,4 +41,32 @@ final class JvmSymbolpCompiler {
 		ctx.body.labelBinding(gotoEndPos);
 	}
 
+	/**
+	 * Pushes the {@code symbolp} result (the {@code t} symbol, or {@code null}) for the
+	 * value held in {@code slot}: nil, or a {@code java.lang.String} that is not
+	 * quote-framed ({@code t} and keywords among them) -- the shared {@code _pSymbolp}
+	 * helper's body.
+	 * @param ctx the compilation context
+	 * @param slot the local holding the value to test
+	 */
+	static void emitSymbolpCheck(JvmLispCompiler.Ctx ctx, int slot) {
+		ctx.body.aload(slot);
+		MethodCode.Label symbol = ctx.body.newLabel();
+		ctx.body.ifnull(symbol);
+		ctx.body.aload(slot).instanceOf(ctx.stringClass);
+		MethodCode.Label notSymbol = ctx.body.newLabel();
+		ctx.body.ifeq(notSymbol);
+		ctx.body.aload(slot).checkcast(ctx.stringClass).iconst_0();
+		ctx.body.invokevirtual(ctx.stringCharAt);
+		JvmEmitHelper.emitIntConst(ctx, 34);
+		ctx.body.if_icmpeq(notSymbol);
+		ctx.body.labelBinding(symbol);
+		JvmEmitHelper.compileTrue(ctx);
+		MethodCode.Label end = ctx.body.newLabel();
+		ctx.body.goto_(end);
+		ctx.body.labelBinding(notSymbol);
+		ctx.body.aconst_null();
+		ctx.body.labelBinding(end);
+	}
+
 }

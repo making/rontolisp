@@ -2543,6 +2543,7 @@ final class JvmExprCompiler {
 			case LispNames.ENDP -> JvmNullPredCompiler.compileEndp(cons, ctx, className);
 			case LispNames.CHECK_LIST_INTERNAL -> JvmNullPredCompiler.compileCheckList(cons, ctx, className);
 			case LispNames.CHECK_STRING_INTERNAL -> JvmCharCompiler.compileCheckString(cons, ctx, className);
+			case LispNames.CHECK_SYMBOL_INTERNAL -> JvmCharCompiler.compileCheckSymbol(cons, ctx, className);
 			case LispNames.CHECK_INDEX_INTERNAL -> JvmCharCompiler.compileCheckIndex(cons, ctx, className);
 			case LispNames.CHECK_DIMENSION_INTERNAL -> JvmArrayCompiler.compileCheckDimension(cons, ctx, className);
 			case LispNames.OPERAND_TYPE_ERROR_INTERNAL -> JvmCharCompiler.compileOperandTypeError(cons, ctx, className);

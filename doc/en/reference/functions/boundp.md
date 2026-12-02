@@ -8,6 +8,8 @@ On the compiled backends a `boundp` of a LITERAL symbol is answered at compile t
 
 As a function value (`#'boundp`, as in `(mapcar #'boundp names)`) it is a computed probe on every backend: the answer comes at run time, and the eval runtime is pulled in only for a program that names `#'boundp`.
 
+A value that is no symbol signals a `type-error` naming the operator (`BOUNDP: The value 5 is not of type SYMBOL`). On the wasm-GC backends that needs a program with a catching form; without one the argument is not checked.
+
 ```lisp
 (defvar *level* 7)
 (boundp '*level*) ; => T

@@ -63,6 +63,15 @@ final class WasmCharCompiler {
 	}
 
 	/**
+	 * Compiles {@code (%check-symbol x 'op)}: {@code x}, which in EH mode lands as
+	 * {@code op}'s {@code SYMBOL} type-error when it is no symbol; outside EH mode no
+	 * check is made (the operator reads it as it always did).
+	 */
+	static void compileCheckSymbol(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		compileCheck(cons, ctx, OperandTypes.Kind.SYMBOL, slot -> WasmSymbolpCompiler.emitSymbolpI32(ctx, slot));
+	}
+
+	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, which in EH mode lands as
 	 * {@code op}'s {@code CHARACTER} type-error when it is no character; outside EH mode
 	 * no check is made (the store's cast traps).
@@ -221,8 +230,8 @@ final class WasmCharCompiler {
 		test.accept(slot);
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		WasmOperandTypes.withOperator(ctx, LispMacroExpander.checkOperator(cons),
-				() -> WasmOperandTypes.emitTypeError(ctx, slot, kind));
+		WasmOperandTypes.emitTypeError(ctx, slot, kind,
+				WasmOperandTypes.checkSiteOperatorId(ctx, LispMacroExpander.checkOperator(cons)));
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);

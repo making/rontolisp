@@ -54,4 +54,41 @@ final class WasmSymbolpCompiler {
 		ctx.writer.write(Instruction.END);
 	}
 
+	/**
+	 * Pushes {@code symbolp} of the value in {@code slot} as an i32: nil, or a string
+	 * struct that is not quote-framed (a symbol's name shares {@code TYPE_STRING} without
+	 * the frame), {@code t} and keywords among them.
+	 * @param ctx the compile context
+	 * @param slot the local holding the value to test
+	 */
+	static void emitSymbolpI32(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.REF_IS_NULL);
+		ctx.writer.write(Instruction.IF, Type.I32.code());
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(1);
+		ctx.writer.write(Instruction.ELSE);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.write(Instruction.IF, Type.I32.code());
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		WasmEmitHelper.emitStrBytesArray(ctx);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(0);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(34); // '"'
+		ctx.writer.write(Instruction.I32_NE);
+		ctx.writer.write(Instruction.ELSE);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(0);
+		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.END);
+	}
+
 }

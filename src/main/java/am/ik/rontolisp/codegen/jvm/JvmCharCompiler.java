@@ -75,6 +75,19 @@ final class JvmCharCompiler {
 	}
 
 	/**
+	 * Compiles {@code (%check-symbol x 'op)}: {@code x}, left on the stack when it is a
+	 * symbol (the shared {@code _pSymbolp} test) and otherwise {@code op}'s
+	 * {@code SYMBOL} type-error ({@link #emitSiteTypeError}).
+	 */
+	static void compileCheckSymbol(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
+		ctx.body.dup();
+		JvmEmitHelper.emitSharedCall(ctx, className, "_pSymbolp", 1,
+				helper -> JvmSymbolpCompiler.emitSymbolpCheck(helper, 0));
+		emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.SYMBOL);
+	}
+
+	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, left on the stack when it is
 	 * a character ({@code int[]}) and otherwise {@code op}'s {@code CHARACTER} type-error
 	 * ({@link #emitSiteTypeError}).

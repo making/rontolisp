@@ -66,7 +66,11 @@ public final class OperandTypes {
 		 */
 		CONS,
 
-		/** A non-string reaching {@code char}/{@code schar} or their {@code setf}. */
+		/**
+		 * A non-string reaching {@code char}/{@code schar} or their {@code setf}, or an
+		 * operator that takes a string ({@code write-string}, {@code intern} and their
+		 * kin; {@code compiler.OperandArgumentChecks}).
+		 */
 		STRING,
 
 		/**
@@ -101,7 +105,15 @@ public final class OperandTypes {
 		 * ({@code close}, {@code get-output-stream-string};
 		 * {@link OperandTypes#streamOperators}).
 		 */
-		STREAM;
+		STREAM,
+
+		/**
+		 * A non-symbol reaching an operator that takes a symbol ({@code symbol-name},
+		 * {@code symbol-value}, {@code set}, {@code boundp} and their kin;
+		 * {@code compiler.OperandArgumentChecks}). Last, so every other kind keeps the
+		 * type code a compiled backend numbers it by.
+		 */
+		SYMBOL;
 
 		/**
 		 * The type's symbol name, as a report and an {@code expected-type} spell it:

@@ -782,9 +782,11 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.STANDARD_NAME_P_INTERNAL,
 				am.ik.rontolisp.macro.LispMacroExpander.standardNameDefinition());
+		// A value that is no symbol is symbol-package's own SYMBOL type-error, here where
+		// a call and the function value both arrive (compiler.OperandArgumentChecks).
 		SOURCES.put(LispNames.SYMBOL_PACKAGE, """
 				(defun symbol-package (symbol)
-				  (let ((home (%symbol-home symbol)))
+				  (let ((home (%symbol-home (%check-symbol symbol 'symbol-package))))
 				    (if (and (eq home :cl-user) (%standard-name-p (symbol-name symbol)))
 				        :cl
 				        home)))
@@ -5612,7 +5614,9 @@ public final class LispPreludeLibrary {
 				""");
 		// read-from-string with more than the string: CL's whole lambda list over the
 		// read scanner above, so the window, the eof handling and the stop index are one
-		// definition on every backend (the one-argument call keeps the built-in). The
+		// definition on every backend (the one-argument call keeps the built-in). A text
+		// that is no string is read-from-string's own type-error, after every argument
+		// form and before the window (compiler.OperandArgumentChecks). The
 		// window is the string stream's subseq -- the bounds refusal %check-bounds also
 		// answers, raised once before anything is read. The index is the start plus the
 		// stream's position. The terminator the scanner leaves is taken here rather than
@@ -5623,7 +5627,8 @@ public final class LispPreludeLibrary {
 				                               &key ((:start %rfs-start) 0) ((:end %rfs-end))
 				                               ((:preserve-whitespace %rfs-preserve)))
 				  (let ((%rfs-value nil) (%rfs-index 0))
-				    (with-input-from-string (%rfs-s %rfs-string :start %rfs-start :end %rfs-end)
+				    (with-input-from-string (%rfs-s (%check-string %rfs-string 'read-from-string)
+				                                    :start %rfs-start :end %rfs-end)
 				      (let ((%rfs-out (make-string-output-stream)) (%rfs-kept 0))
 				        (setq %rfs-value
 				              (if (%rd-datum %rfs-s %rfs-out)
