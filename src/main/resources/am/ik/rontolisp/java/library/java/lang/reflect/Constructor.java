@@ -61,6 +61,57 @@ public final class Constructor<T> extends Executable {
                 maker);
     }
 
+    // the constructors of a class of the JDK the lowering writes as a text, an entry each:
+    // "flags parameters [exceptions]" (AccessibleObject.types, flags); each made through
+    // the lowering's function of the number of its use
+    static Object[] jdkAll(Class<?> declaring, String text, Object[] types, String module, int classFlags) {
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            int use = use(words[0]);
+            Class<?>[] parameterTypes = types(types, words[1]);
+            made[index] = found(declaring, index, parameterTypes, types(types, word(words, 2)),
+                    flags(words[0], classFlags), "", module,
+                    use < 0 ? null : makes0(use, parameterTypes == null ? 0 : parameterTypes.length));
+        }
+        return made;
+    }
+
+    // the function of the arguments (of none where the constructor takes none) making an
+    // instance through the lowering's function of a member's use
+    static native Object makes0(int use, int count);
+
+    // the constructor of no parameter a class object answers, of its line of the
+    // lowering's text: "flags|index|package|top-level", the fields after the flags left
+    // out where they are 0, the package of the class's name and that name, a '-' first
+    // where it makes no instance (no maker)
+    static <T> Constructor<T> lined(Class<T> declaring, String line, Object maker) {
+        String name = declaring.getName();
+        int dot = name.lastIndexOf('.');
+        String packageName = dot < 0 ? "" : name.substring(0, dot);
+        String topLevel = name;
+        int index = 0;
+        int start = line.charAt(0) == '-' ? 1 : 0;
+        int bar = line.indexOf('|');
+        int flags = Integer.parseInt(bar < 0 ? line.substring(start) : line.substring(start, bar));
+        if (bar >= 0) {
+            int next = line.indexOf('|', bar + 1);
+            String written = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+            index = written.isEmpty() ? 0 : Integer.parseInt(written);
+            if (next >= 0) {
+                bar = next;
+                next = line.indexOf('|', bar + 1);
+                packageName = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+                if (next >= 0) {
+                    topLevel = line.substring(next + 1);
+                }
+            }
+        }
+        return new Constructor<>(declaring, index, null, null, flags, packageName, topLevel,
+                start == 0 ? maker : null);
+    }
+
     // a class whose members are not kept: one of a library the program uses, the
     // library's own that is no public class of the JDK, or one of the JDK the program holds
     // only as the type of a member reflection found

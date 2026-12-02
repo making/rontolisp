@@ -72,12 +72,13 @@ class JavaLoweringTest {
 
 	@Test
 	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
-		// the compile passes recurse once per clause of a cond chain: the table of
-		// getDeclaredConstructor is one function a few hundred clauses long, never one a
-		// class. It asks a class object its kind, which holds the object's place among
-		// those the tables test above its eight bits: a literal integer, not a class
-		// object, each arm compares. A table answering a literal of each is a text read
-		// where the program runs, a line a place: getDeclaredMethods' names, and
+		// the compile passes recurse once per clause of a cond chain: the function making
+		// an instance by getDeclaredConstructor's constructor is one function a few
+		// hundred clauses long, never one a class. It asks a class object its kind, which
+		// holds the object's place among those the tables test above its eight bits: a
+		// literal integer, not a class object, each arm compares. A table answering a
+		// literal of each is a text read where the program runs, a line a place:
+		// getDeclaredConstructor's constructors, getDeclaredMethods' names, and
 		// Array.newInstance's names of an array of each class, the object's own names
 		// read off it and its supertypes' arrays by their places. getClass() read as an
 		// Object, or as a class of 64 classes under it, finds the class object by the tag
@@ -124,12 +125,18 @@ class JavaLoweringTest {
 		assertThat(forms)
 			.contains("(DEFUN |%class-constructor| (|%o|) (|%class-constructor%placed| |%o| (|Class.kind| |%o|)))");
 		String table = forms.stream()
-			.filter(form -> form.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) "))
+			.filter(form -> form.startsWith("(DEFUN |%class-constructor%placed%make| (|%kind|) "))
 			.findFirst()
 			.orElseThrow();
 		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
 		assertThat(table).doesNotContain("(EQ |%o| ");
-		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%2| "))
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%make%2| "))
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) (LET ((|%line| "
+						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
+					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
+							+ "(LAMBDA NIL (|%class-constructor%placed%make| |%kind|)))")
+					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
 					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
@@ -1388,9 +1395,9 @@ class JavaLoweringTest {
 					+ "NIL))")
 				.doesNotContain("(AREF "));
 		// Where 64 classes of the JDK or more answer their members, each one's arm is its
-		// line of one text, by the place of its object, read by one arm for all of them;
-		// a class's constructors stay an arm of the rest. The arms of one body, each
-		// array
+		// line of one text, by the place of its object, read by one arm for all of them,
+		// its constructors too where 64 such classes or more have any (one the program
+		// holds made by a number of %jdk-methods). The arms of one body, each array
 		// type's (Object's public methods), are one arm testing their kinds
 		StringBuilder many = new StringBuilder(
 				"class L17 {\n    public static void main(String[] args) {\n" + "        Class<?>[] all = { ");
@@ -1408,7 +1415,11 @@ class JavaLoweringTest {
 				"java.util.ArrayList", "java.util.HashMap", "java.util.List", "java.util.Map", "java.util.Set",
 				"java.util.HashSet", "java.util.Collection", "java.util.Iterator", "java.util.Arrays",
 				"java.util.Collections", "java.util.Comparator", "java.util.ArrayDeque", "java.util.Deque",
-				"java.util.BitSet")) {
+				"java.util.BitSet", "java.util.LinkedList", "java.util.TreeMap", "java.util.TreeSet",
+				"java.util.LinkedHashMap", "java.util.LinkedHashSet", "java.util.IdentityHashMap",
+				"java.util.StringJoiner", "java.util.NoSuchElementException",
+				"java.util.ConcurrentModificationException", "java.util.PriorityQueue", "java.io.IOException",
+				"java.io.UncheckedIOException")) {
 			many.append(name).append(".class, ").append(name).append("[].class, ");
 		}
 		many.append(
@@ -1419,9 +1430,11 @@ class JavaLoweringTest {
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%class-members%placed| (|%o| |%k| |%kind|) "
 						+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"")
-					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)"))
+					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)")
+					&& form.contains("(2 (|java.lang.reflect.Constructor.jdkAll(Class,String,Object[],String,int)| "
+							+ "|%o| (RONTOLISP::%JAVA-LINE-FIELD |%line| 8 \"\") "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
-					&& form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
+					&& !form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
 					&& form.contains(" ((OR (EQL |%kind| "));
 	}
 

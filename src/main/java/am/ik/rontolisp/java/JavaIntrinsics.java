@@ -2648,6 +2648,17 @@ final class JavaIntrinsics {
 		natives.put("java.lang.Class.constructor0(Class)", (lowering, call) -> lowering.classReflection(call, 3));
 		natives.put("java.lang.reflect.Constructor.make0(Object)",
 				(lowering, call) -> lowering.madeCall(call("funcall", call.argument(0))));
+		// a constructor of a class of the JDK: the lowering's function of a number, told
+		// the constructor's use and the count of its parameters
+		natives.put("java.lang.reflect.Constructor.makes0(int,int)", (lowering, call) -> {
+			LispSymbol use = new LispSymbol("%bk");
+			LispSymbol arguments = new LispSymbol("%ba");
+			LispSymbol through = new LispSymbol("%jdk-methods");
+			return list(cl("let"), list(list(use, call.argument(0))),
+					call("if", call("eql", call.argument(1), integer(0)),
+							list(cl("lambda"), JavaForms.NIL, list(through, use, JavaForms.NIL, JavaForms.NIL)),
+							list(cl("lambda"), list(arguments), list(through, use, JavaForms.NIL, arguments))));
+		});
 		natives.put("java.lang.reflect.Constructor.make1(Object,Object[])",
 				(lowering, call) -> lowering.classReflection(call, 19));
 		natives.put("java.lang.reflect.Constructor.raise0(Throwable)",

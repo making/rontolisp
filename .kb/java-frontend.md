@@ -840,8 +840,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
-  6,725,449 B, the component 6,681,103 B, the JVM jar 3,917,157 B, `--native` 36,637,120 B
-  (6,897,783, 6,852,132 and 37,487,504 before the class objects were made where first asked
+  6,624,543 B, the component 6,579,172 B, the JVM jar 3,877,741 B, `--native` 35,427,936 B
+  (6,662,018, 6,616,735, 3,916,051 and 36,075,976 before the constructors were texts, "The
+  constructors are texts too"; 6,725,449, 6,681,103, 3,917,157 and 36,637,120 on an earlier
+  base; 6,897,783, 6,852,132 and 37,487,504 before the class objects were made where first asked
   on a target of one stack, "A class as a value";
   6,907,571, 6,861,920, 3,927,878 and 37,528,536 before the function answering `getClass()`
   of a class of many classes under it read the tag table, "A class as a value"; 6,921,162,
@@ -1503,8 +1505,26 @@ Nobody read GraalVM's or OpenJDK's sources
   component -56,960, the JVM jar -19,968, `--native` -402,992; the start-ups and the
   compile the same within noise; the other Java examples byte-identical (none has 64).
   java-spec with every such arm a line (the threshold 1): the JDK's answers on the four
-  backends. What is left of the table: the JDK's constructors (180 arms, their makers'
-  lambdas).
+  backends.
+- **The constructors are texts too** (2026-12-02): where `%class-members` answers those
+  of 64 classes of the JDK or more (`jdkConstructorsText`, decided after every arm is
+  made, so that a program of fewer makes its class objects in the same order), each
+  class's are `Constructor.jdkAll` of a text, `flags[u use] parameters [exceptions]` an
+  entry, its line's field 8; one the program holds makes an instance through an arm of
+  `%jdk-methods` (`Constructor.makes0`, the use's number). `%class-constructor`'s arms
+  answering a constructor taking nothing are lines `[-]flags|index|package|top-level`
+  (`constructorLines`, `Constructor.lined`: the fields after the flags left out where they
+  are 0, the package of the class's name and that name; '-' no maker), the instance an arm
+  of `%class-constructor%placed%make` by the kind, where `(lambda () (X.new))` was a case
+  of the arity-0 dispatch (some 36 B an arm, now some 23). Measured on spring-di (180 and
+  554 arms): `%class-members` 47,440 -> 14,245 B of wasm, `%class-constructor` 33,051 ->
+  15,758, `%jdk-methods` 57,902 -> 66,707; Preview 1 6,662,018 -> 6,624,543 B, the
+  component 6,616,735 -> 6,579,172, the JVM jar 3,916,051 -> 3,877,741, `--native`
+  36,075,976 -> 35,427,936; the start-ups the same within noise (median of 7, in turn);
+  the other 33 wasm outputs of the Java examples byte-identical. java-spec's corpus and
+  its reflection cases with `TEXT_TABLE` 1 pass on the four backends. What a
+  `%class-constructor%placed%make` arm costs is its test (14 B); a `br_table` by the place
+  is `.todo/n53`'s lever.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or
@@ -1519,8 +1539,8 @@ Nobody read GraalVM's or OpenJDK's sources
   classes +144): a short body costs no more than the test it adds to the `or`.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records) and
-  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines, the
-  array types' arms of one body).
+  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines with
+  their constructors, the array types' arms of one body).
 
 ## A class's test and a dispatch over many classes are one search (2026-12-01, n50)
 

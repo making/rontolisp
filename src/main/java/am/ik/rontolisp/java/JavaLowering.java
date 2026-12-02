@@ -11465,7 +11465,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> innerParameters = new ArrayList<>(parameters);
 			innerParameters.add(KIND);
 			List<LispVal> lined = name.equals(CLASS_MEMBERS)
-					? jdkMembersText(defun.get(3), texts, kinds, inner, innerParameters) : null;
+					? jdkMembersText(defun.get(3), texts, kinds, inner, innerParameters)
+					: name.equals(CLASS_CONSTRUCTOR)
+							? constructorLines(defun.get(3), texts, kinds, inner, innerParameters) : null;
 			if (lined != null) {
 				rewritten.addAll(lined);
 				continue;
@@ -11793,10 +11795,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code examples/java/spring-di}'s module) is the line's fields between '|' -- its
 	 * module, flags and test, its methods' and fields' texts, the places of the classes
 	 * whose lists its public methods are gathered from, the picks and the class above the
-	 * library lacks, and whether it has constructors --, read by one arm of
-	 * {@code NAME%placed} for every class of the JDK; the other arms, and each such
-	 * class's constructors (functions making them), are {@code NAME%placed%rest}'s.
-	 * {@code null} where the table is not of that form or of few such arms.
+	 * library lacks, and its constructors' text ({@link #jdkConstructorsText}) or whether
+	 * it has constructors --, read by one arm of {@code NAME%placed} for every class of
+	 * the JDK; the other arms, and the constructors of each such class not in its text
+	 * (functions making them), are {@code NAME%placed%rest}'s. {@code null} where the
+	 * table is not of that form or of few such arms.
 	 */
 	private @Nullable List<LispVal> jdkMembersText(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
 			List<LispVal> parameters) {
@@ -11819,7 +11822,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			lines.put(Objects.requireNonNull(texts.places.get(((LispSymbol) Objects.requireNonNull(object)).name())),
 					line);
 			shape = members;
-			if (members.constructors() != null && members.constructors().size() > 1) {
+			if (members.constructorText() == null && members.constructors() != null
+					&& members.constructors().size() > 1) {
 				// reached for kind 2 alone: the generic arm answers the others
 				rest.add(list(clause.get(0), list(members.constructors())));
 			}
@@ -11846,7 +11850,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			answer.add(list(integer(1),
 					library(FIELD, "jdkAll", List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
 		}
-		if (shape.constructors() != null) {
+		if (shape.constructorText() != null) {
+			LispVal constructors = runtimeCall("line-field", LINE, integer(8), string(""));
+			answer.add(list(integer(2),
+					library(CONSTRUCTOR, "jdkAll", List.of(RECEIVER, constructors, JDK_TYPES, module, flags))));
+		}
+		else if (shape.constructors() != null) {
 			answer.add(list(integer(2), call("vector")));
 		}
 		if (shape.gathered() != null) {
@@ -11869,13 +11878,98 @@ final class JavaLowering implements JavaEmitter.Context {
 					JavaForms.let(picks, runtimeCall("line-field", LINE, integer(6), NIL), List.of(answered))));
 		}
 		LispSymbol restName = new LispSymbol(inner.name() + "%rest");
-		// a class with constructors answers them by its arm of the rest
+		// a class with constructors not in its line answers them by its arm of the rest
 		LispVal asked = shape.constructors() == null ? LINE : call("and", LINE, call("or", call("/=", kind, integer(2)),
 				call("not", runtimeCall("line-field", LINE, integer(8), NIL))));
 		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
 				integer(placed.size()));
 		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", asked, list(answer), form(restName, parameters))));
 		return List.of(list(cl("defun"), inner, list(parameters), lined),
+				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
+	}
+
+	/**
+	 * {@code %class-constructor}'s arms as lines of one text read where the program runs,
+	 * a line by the place of the class's object, where {@link #TEXT_TABLE} or more answer
+	 * a constructor taking nothing and throwing nothing the program asks: an arm (some 60
+	 * B of wasm, its package and top-level class literals of their own, its function
+	 * making an instance a case of a dispatch) is the line
+	 * {@code flags|index|package|top-level} ({@code Constructor.lined}), the fields after
+	 * the flags left out where they are 0, the package of the class's name and that name,
+	 * a '-' first where no instance is made; the instance an arm of
+	 * {@code NAME%placed%make} by the kind. The other arms are
+	 * {@code NAME%placed%rest}'s. {@code null} where the table is not of that form or of
+	 * few such arms.
+	 */
+	private @Nullable List<LispVal> constructorLines(LispVal body, Texts texts, Map<String, Long> kinds,
+			LispSymbol inner, List<LispVal> parameters) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+			return null;
+		}
+		LispVal found = NIL;
+		for (Method method : this.classes.library(CONSTRUCTOR).methods) {
+			if (method.isStatic && method.name.equals("found")) {
+				found = JavaNames.function(method);
+			}
+		}
+		Map<Long, String> lines = new HashMap<>();
+		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
+		List<LispVal> makes = new ArrayList<>(List.of(cl("cond")));
+		for (LispVal each : cond.toList().subList(1, cond.toList().size())) {
+			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
+					? testedObject(test, texts.places.keySet()) : null;
+			List<LispVal> made = clause.size() == 2 && clause.get(1) instanceof LispCons call && call.isProperList()
+					&& call.car().equals(found) ? call.toList() : List.of();
+			String variable = object instanceof LispSymbol symbol ? symbol.name() : null;
+			List<LispVal> creation = variable != null ? texts.creations.get(variable) : null;
+			List<LispVal> maker = made.size() == 9 && made.get(8) instanceof LispCons lambda && lambda.isProperList()
+					? lambda.toList() : List.of();
+			boolean making = maker.size() == 3 && maker.get(0).equals(cl("lambda")) && maker.get(1) == NIL;
+			if (variable == null || creation == null || !(creation.get(1) instanceof LispString name)
+					|| made.size() != 9 || !made.get(1).equals(RECEIVER) || !(made.get(2) instanceof LispInteger index)
+					|| made.get(3) != NIL || made.get(4) != NIL || !(made.get(5) instanceof LispInteger flags)
+					|| !(made.get(6) instanceof LispString packageName) || !(made.get(7) instanceof LispString topLevel)
+					|| !making && made.get(8) != NIL) {
+				rest.add(each);
+				continue;
+			}
+			int dot = name.value().lastIndexOf('.');
+			String packaged = dot < 0 ? "" : name.value().substring(0, dot);
+			StringBuilder line = new StringBuilder().append(making ? "" : "-").append(flags.value());
+			boolean top = !topLevel.value().equals(name.value());
+			boolean packages = top || !packageName.value().equals(packaged);
+			if (packages || index.value() != 0) {
+				line.append('|').append(index.value() == 0 ? "" : String.valueOf(index.value()));
+			}
+			if (packages) {
+				line.append('|').append(packageName.value());
+			}
+			if (top) {
+				line.append('|').append(topLevel.value());
+			}
+			lines.put(Objects.requireNonNull(texts.places.get(variable)), line.toString());
+			if (making) {
+				makes.add(list(clause.get(0), maker.get(2)));
+			}
+		}
+		if (lines.size() < TEXT_TABLE) {
+			return null;
+		}
+		List<String> placed = new ArrayList<>();
+		for (long place = 1; place <= texts.places.size(); place++) {
+			placed.add(lines.getOrDefault(place, ""));
+		}
+		LispSymbol restName = new LispSymbol(inner.name() + "%rest");
+		LispSymbol makeName = new LispSymbol(inner.name() + "%make");
+		LispVal others = form(restName, parameters);
+		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
+				integer(placed.size()));
+		LispVal maker = list(cl("lambda"), NIL, list(makeName, KIND));
+		LispVal lined = JavaForms.let(LINE, text,
+				List.of(call("if", LINE, library(CONSTRUCTOR, "lined", List.of(RECEIVER, LINE, maker)), others)));
+		return List.of(list(cl("defun"), inner, list(parameters), lined),
+				list(cl("defun"), makeName, list(KIND), merged(byKind(list(makes), kinds))),
 				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
 	}
 
@@ -11917,7 +12011,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				members.test() == -1 ? "" : String.valueOf(members.test()),
 				members.methods() == null ? "" : members.methods(), members.fields() == null ? "" : members.fields(),
 				lists.toString(), picks.toString(), outside,
-				members.constructors() != null && members.constructors().size() > 1 ? "1" : "");
+				members.constructorText() != null ? members.constructorText()
+						: members.constructors() != null && members.constructors().size() > 1 ? "1" : "");
 		for (String field : fields) {
 			if (field.indexOf('|') >= 0) {
 				return null;
@@ -15068,6 +15163,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.jdkMembers.clear();
 		LispSymbol kind = new LispSymbol("%k");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		// the arms of the classes of the JDK, by their places, where constructors are
+		// asked, and how many of the classes have any
+		Map<Integer, JavaClass> constructing = new LinkedHashMap<>();
+		int constructed = 0;
 		Set<JavaType> answered = new HashSet<>();
 		boolean more = true;
 		while (more) {
@@ -15098,6 +15197,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				JavaClass declaration = named.declaration();
 				if (row != null) {
+					if ((kinds & 1 << 2) != 0) {
+						constructing.put(arms.size(), declaration);
+						constructed += row.constructors.isEmpty() ? 0 : 1;
+					}
 					arms.add(list(test, jdkMembers(declaration, row, object.getValue(), kind, kinds, asked, reached,
 							made, inits, forms)));
 					continue;
@@ -15155,6 +15258,10 @@ final class JavaLowering implements JavaEmitter.Context {
 								: list(answer)));
 			}
 		}
+		if (constructed >= TEXT_TABLE) {
+			constructing.forEach((at, declaration) -> arms.set(at,
+					jdkConstructorsText((LispCons) arms.get(at), declaration, asked, reached, made, inits, forms)));
+		}
 		arms.add(list(T, NIL));
 		forms.add(list(cl("defun"), CLASS_MEMBERS, list(RECEIVER, kind), list(arms)));
 	}
@@ -15204,19 +15311,80 @@ final class JavaLowering implements JavaEmitter.Context {
 			answer.add(list(integer(3), gathered.form()));
 		}
 		this.jdkMembers.put(((LispSymbol) object).name(),
-				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, gathered));
+				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, null, gathered));
 		return list(answer);
+	}
+
+	/**
+	 * The arm of a class of the JDK in {@code %class-members} ({@link #jdkMembers}) with
+	 * its constructors a text ({@link #jdkConstructors}), where the table answers those
+	 * of {@link #TEXT_TABLE} such classes or more: below, a constructor made by the forms
+	 * of its arm costs less than the text, its reader and an arm of {@code %jdk-methods}.
+	 * The forms of the arm made them first, so that the class objects are made in the
+	 * order a program of fewer such classes makes them.
+	 */
+	private LispVal jdkConstructorsText(LispCons arm, JavaClass declaration, Asked asked, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		JavaJdkMembers.Type row = Objects.requireNonNull(jdkRow(declaration));
+		List<LispVal> answer = new ArrayList<>(((LispCons) arm.toList().get(1)).toList());
+		LispVal object = ((LispCons) arm.car()).toList().get(2);
+		String text = jdkConstructors(declaration, row, asked, reached, made, inits, forms);
+		for (int at = 2; at < answer.size(); at++) {
+			if (answer.get(at) instanceof LispCons entry && entry.car().equals(integer(2))) {
+				answer.set(at, list(integer(2), library(CONSTRUCTOR, "jdkAll",
+						List.of(object, string(text), JDK_TYPES, string(row.module), integer(jdkFlags(row))))));
+			}
+		}
+		String variable = ((LispSymbol) object).name();
+		JdkMembers members = Objects.requireNonNull(this.jdkMembers.get(variable));
+		this.jdkMembers.put(variable, new JdkMembers(members.methods(), members.fields(), members.module(),
+				members.flags(), members.test(), null, text, members.gathered()));
+		return list(arm.car(), list(answer));
+	}
+
+	/**
+	 * The text of the constructors a class of the JDK declares, as
+	 * {@code Constructor.jdkAll} reads it: an entry each, {@code flags parameters
+	 * exceptions}, the flags with the bit of an abstract class and the use of the
+	 * function making an instance ({@link #jdkUse}), an arm of {@code %jdk-methods} where
+	 * the compiled program holds the library's constructor; the exceptions left out where
+	 * there are none or the program asks none.
+	 */
+	private String jdkConstructors(JavaClass declaration, JavaJdkMembers.Type row, Asked asked, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		boolean isAbstract = (row.modifiers & java.lang.reflect.Modifier.ABSTRACT) != 0;
+		StringBuilder text = new StringBuilder();
+		for (JavaJdkMembers.Member member : row.constructors) {
+			Method implementation = jdkImplementation(declaration, row, member);
+			boolean held = implementation != null && inProgram(declaration, implementation);
+			String use = "";
+			if (held && !isAbstract && (member.parameters().isEmpty() || asked.arguments())) {
+				LispVal maker = jdkMaker(declaration, member, Objects.requireNonNull(implementation));
+				this.jdkArms.used = true;
+				use = "u" + this.jdkArms.number("m" + declaration.binaryName + ".<init>" + member.index(),
+						this.jdkArms.calls, ((LispCons) maker).toList().get(2));
+			}
+			text.append(text.isEmpty() ? "" : ";")
+				.append(member.modifiers() | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0))
+				.append(implementation == null ? "l" : held ? "" : "a")
+				.append(use)
+				.append(' ')
+				.append(jdkPlaces(member.parameters(), true, reached, made, inits, forms))
+				.append(jdkExceptions(member, asked, reached, made, inits, forms));
+		}
+		return text.toString();
 	}
 
 	/**
 	 * What a class of the JDK answers of its members by a kind ({@link #jdkMembers}), its
 	 * arm of {@code %class-members}: its methods' and its fields' texts, its module,
-	 * flags and test, its constructors (the vector making them) and the public methods it
-	 * gathers, each {@code null} where the program asks no member of the kind. Where many
-	 * classes are the JDK's, the arms are lines of one text ({@link #jdkMembersText}).
+	 * flags and test, its constructors (the vector making them, or their text where
+	 * {@link #jdkConstructorsText}) and the public methods it gathers, each {@code null}
+	 * where the program asks no member of the kind. Where many classes are the JDK's, the
+	 * arms are lines of one text ({@link #jdkMembersText}).
 	 */
 	private record JdkMembers(@Nullable String methods, @Nullable String fields, String module, int flags, int test,
-			@Nullable List<LispVal> constructors, @Nullable Gathered gathered) {
+			@Nullable List<LispVal> constructors, @Nullable String constructorText, @Nullable Gathered gathered) {
 	}
 
 	/**
@@ -16164,7 +16332,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * The functions the members of the JDK's classes are used through, each of a number
 	 * the texts write ({@code AccessibleObject.calls0}, {@code reads0}):
 	 * {@code %jdk-tests} of a class's test and a value, whether it is an instance of the
-	 * class; {@code %jdk-methods} of a method's call, a value and the arguments;
+	 * class; {@code %jdk-methods} of a method's call (or a constructor's,
+	 * {@code Constructor.makes0}, the value unused), a value and the arguments;
 	 * {@code %jdk-fields} of a field's use, a value and {@code T} for a read or a list of
 	 * a value written. One function each, with an arm a use: a function a class and a
 	 * dispatcher of the class objects cost the shiori 22 KB of wasm more (2026-11-25).
