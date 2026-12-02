@@ -2146,10 +2146,9 @@ final class JvmExprCompiler {
 						ctx.functions.containsKey(LispNames.COMPILE), ctx.functions.containsKey(LispNames.CONCATENATE)),
 						ctx, className);
 			}
-			case LispNames.MAP_INTO -> JvmExprCompiler.compileExpr(
-					LispMacroExpander.expandMapInto(cons,
-							ctx.functions.containsKey(LispNames.mapIntoRuntime(cons.toList().size() - 3))),
-					ctx, className);
+			case LispNames.MAP_INTO -> JvmExprCompiler.compileExpr(LispMacroExpander.expandMapInto(cons,
+					ctx.functions.containsKey(LispNames.mapIntoRuntime(cons.toList().size() - 3)), ctx.usesArrays), ctx,
+					className);
 			case LispNames.APPEND -> JvmAppendCompiler.compile(cons, ctx, className);
 			case LispNames.EVAL -> JvmEvalCompiler.compile(cons, ctx, className);
 			case LispNames.LOAD -> JvmLoadCompiler.compile(cons, ctx, className);

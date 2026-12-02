@@ -221,7 +221,7 @@
         (cons :named nil) (cons :driver-ends nil) (cons :group-drivers nil)
         (cons :equals-groups nil) (cons :accumulator nil)
         (cons :accumulator-init nil) (cons :accumulator-reverse nil)
-        (cons :termination nil) (cons :into nil)))
+        (cons :termination nil) (cons :into nil) (cons :its nil)))
 
 (defun %eval-loop-piece ()
   (list (cons :binds nil) (cons :steps nil) (cons :syncs nil)
@@ -846,24 +846,36 @@
     (%eval-loop-add state :steps (%eval-loop-set counter (list '- counter 1)))
     (%eval-loop-add state :driver-ends test)))
 
-;; A branch naming the anaphoric it reads the test's value from a place of its own.
+;; A clause naming the anaphoric it reads the test's value from a place of its own. The
+;; entry on :its is (place . named-p), innermost first.
 (defun %eval-loop-conditional (state negate)
   (let* ((test (%eval-loop-next state))
-         (then (%eval-loop-branch state))
-         (else
-          (if (%eval-loop-peek-is state '("ELSE"))
-              (progn
-                (%eval-loop-skip state)
-                (%eval-loop-branch state))
-              nil))
-         (it (%eval-loop-temp state))
-         (then-form (%eval-soft-loop-substitute-it then it))
-         (else-form (%eval-soft-loop-substitute-it else it)))
+         (it (list (%eval-loop-temp state)))
+         (then nil)
+         (else nil))
+    (%eval-loop-put state :its (cons it (%eval-loop-get state :its)))
+    (setq then (%eval-loop-branch state))
+    (if (%eval-loop-peek-is state '("ELSE"))
+        (progn
+          (%eval-loop-skip state)
+          (setq else (%eval-loop-branch state))))
+    (%eval-loop-put state :its (cdr (%eval-loop-get state :its)))
     (if (%eval-loop-peek-is state '("END")) (%eval-loop-skip state))
-    (if (and (eq then-form then) (eq else-form else))
-        (list 'if (if negate (list 'not test) test) then else)
-        (list 'progn (%eval-loop-set it test)
-              (list 'if (if negate (list 'not it) it) then-form else-form)))))
+    (if (cdr it)
+        (list 'progn (%eval-loop-set (car it) test)
+              (list 'if (if negate (list 'not (car it)) (car it)) then else))
+        (list 'if (if negate (list 'not test) test) then else))))
+
+;; The form of a return or accumulation clause: it is the nearest conditional's test only
+;; when it IS that form (CLHS 6.1.6); anywhere else it is an ordinary variable.
+(defun %eval-loop-clause-form (state)
+  (let ((form (%eval-loop-next state)) (it (car (%eval-loop-get state :its))))
+    (if (and it form (symbolp form) (not (keywordp form))
+             (string= (symbol-name form) "IT"))
+        (progn
+          (rplacd it t)
+          (car it))
+        form)))
 
 (defun %eval-loop-branch (state)
   (let ((forms (list (%eval-loop-selectable state))))
@@ -881,7 +893,8 @@
     (cond
      ((%eval-loop-word-in word '("DO" "DOING"))
       (cons 'progn (%eval-loop-forms state)))
-     ((string= word "RETURN") (%eval-loop-exit state (%eval-loop-next state)))
+     ((string= word "RETURN")
+      (%eval-loop-exit state (%eval-loop-clause-form state)))
      ((%eval-loop-word-in word '("WHEN" "IF"))
       (%eval-loop-conditional state nil))
      ((string= word "UNLESS") (%eval-loop-conditional state t))
@@ -901,7 +914,7 @@
   (let* ((kind (%eval-loop-kind word))
          (init (if (member kind '(:sum :count)) 0 nil))
          (reverse (and (member kind '(:collect :append :nconc)) t))
-         (value (%eval-loop-next state))
+         (value (%eval-loop-clause-form state))
          (target nil)
          (tail nil))
     (%eval-loop-skip-type state)
@@ -1061,15 +1074,6 @@
                (if (and (eq head (car tree)) (eq tail (cdr tree)))
                    tree
                    (cons head tail)))))))
-
-(defun %eval-soft-loop-substitute-it (tree it)
-  (%eval-soft-loop-substitute tree '(quote function loop)
-                              (lambda (node)
-                                (if (and node (symbolp node)
-                                         (not (keywordp node))
-                                         (string= (symbol-name node) "IT"))
-                                    it
-                                    nil))))
 
 ;; The epilogue's exit for its marker and for (loop-finish). It is a return, so it stands
 ;; only directly inside this loop's block.

@@ -51,8 +51,9 @@ within the report's own 10%.
 
 ## Native Image E2E (run locally before every push)
 
-`./mvnw test` **skips `CiSpecE2eTest`** (`-Drontolisp.binary` unset), so a stale
-`ci-spec.yaml` expectation only fails in CI. Reproduce it after editing `ci-spec.yaml` or
+`./mvnw test` **skips `CiSpecE2eTest`'s backend legs** (`-Drontolisp.binary` unset), so a stale
+`ci-spec.yaml` expectation only fails in CI. Its SBCL leg runs wherever `sbcl` is on the `PATH`
+([test-execution.md](test-execution.md), "The corpus against SBCL"). Reproduce it after editing `ci-spec.yaml` or
 changing anything that can shift cross-backend output:
 
 ```bash

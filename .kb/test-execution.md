@@ -412,6 +412,33 @@ Moving a method into the corpus, the rules:
   `(set nil 1)`), and output that changes only inside the whole corpus.
 - A YAML `expected` that ends in a blank line needs `|+`; plain `|` drops it.
 
+## The corpus against SBCL
+
+Every backend is compared to the same hand-written `expected`, so an expectation that is itself
+wrong passes on all four. `CiSpecE2eTest#sbcl` runs the corpus under SBCL (one process, in order,
+through `src/test/resources/ci-spec-sbcl.lisp`) and compares each case with its `expected`
+(the interpreter's). It needs no native binary and runs in `./mvnw test` whenever `sbcl` is on the
+`PATH`; CI has none, so it is a local check. About 10 s for the 933 compared cases.
+
+- **A case SBCL legitimately does not match says why in `sbcl:`** and is left out of the run (not
+  run at all, so a case that crashes or hangs SBCL costs nothing). The reason starts with
+  `extension:` (rontolisp-only names, syntax, bundled libraries), `deviation:` (documented; names
+  the page), `implementation-dependent:` (CLHS leaves it open), `SBCL:` (its limit, lock, crash
+  or hang) or `harness:` (the driver's setup). A NEW case either matches SBCL or carries one.
+- **What the driver applies first**, all documented rontolisp behavior: `print` is `prin1` plus a
+  newline, no line breaks (`*print-right-margin*` infinite), `*read-default-float-format*`
+  `double-float`, float traps masked. Each case gets standard streams of its own over `dup`ed
+  descriptors (a standard stream survives `close` in rontolisp) and `*terminal-io*` writes to
+  the captured output. Only a condition that reaches the debugger ends a top-level form
+  (`*invoke-debugger-hook*`): a `handler-case` around each form would also catch a plain `signal`.
+- Pretty-printing code as rontolisp does (a flat `cons` dispatch entry) changed no case; not kept.
+- Measured 2026-12-02 (SBCL 2.2.9, 1,417 cases): 933 match; 484 carry `sbcl:` -- extension 186,
+  deviation 116, implementation-dependent 163, SBCL 13, harness 6. Two expectations were wrong
+  and are fixed: `map-into` stopped at a result's fill pointer, and loop's `it` replaced every
+  `it` inside a conditional's clauses ([sequence-op-runtimes.md](sequence-op-runtimes.md),
+  [loop-iteration-heads.md](loop-iteration-heads.md)).
+- 49 case names repeat in the corpus, so the SBCL leg keys a case by its position.
+
 ## A case that ends the corpus, a case that leaks into the next
 
 The corpus is one program, so a case that ends it -- a `quit`, an uncaught error, an upstream

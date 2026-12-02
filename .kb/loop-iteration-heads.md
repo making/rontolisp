@@ -54,6 +54,17 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
   re-hiding a literal behind a gensym, or a second assignment silently stops it firing — never
   wrong, just slow; re-measure `counted-numeric-for` when touching `parseForNumeric`.
 
+## The anaphoric `it`
+`it` is a conditional's test value only as the WHOLE form of a `return` or accumulation clause
+(CLHS 6.1.6); in a `do` form or a subform it is the variable `it` (`(let ((it 5)) (loop ... when x
+collect (list it)))` is `((5) ...)`). Both expanders resolve it while parsing the clause: the Java
+`LoopExpander.clauseForm` against a stack of per-conditional stand-ins, and `eval-macros.lisp`'s
+`%eval-loop-clause-form` against `:its`. A conditional binds its test variable only when a clause
+named it, so a loop without `it` expands as before. Pinned by
+`LispEvaluatorTest#evalLoopAnaphoricItOutsideClUser`,
+`WasmLispCompilerIntegrationTest#loopExtendedClausesCompileAndRun`, ci-spec
+`loop-anaphoric-it-outside-cl-user` and `eval-runs-the-keyword-clauses-of-loop`.
+
 ## Tests
 `LispEvaluatorTest#evalLoopVariableKeepsLastValueAfterTermination`,
 `#evalLoopRepeatAndWhileAreClauseOrdered`, `#evalLoopSequentialDriverStepping`; ci-spec

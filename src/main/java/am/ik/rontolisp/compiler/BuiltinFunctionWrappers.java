@@ -1500,9 +1500,12 @@ public final class BuiltinFunctionWrappers {
 	// as it was -- so nothing but the list arm moves.
 	//
 	// (lambda (r f &rest seqs)
-	// (let ((__mi_ss (mapcar (lambda (x) (coerce x 'list)) seqs))
-	// (__mi_i 0) (__mi_n (length r)) (__mi_rc r))
-	// (do () ((if (member nil __mi_ss) t (>= __mi_i __mi_n)) r)
+	// (let* ((__mi_ss (mapcar (lambda (x) (coerce x 'list)) seqs))
+	// (__mi_i 0) (__mi_fp (and (vectorp r) (array-has-fill-pointer-p r)))
+	// (__mi_n (if __mi_fp (array-dimension r 0) (length r))) (__mi_rc r))
+	// (if __mi_fp (setf (fill-pointer r) __mi_n) nil)
+	// (do () ((if (member nil __mi_ss) t (>= __mi_i __mi_n))
+	// (if __mi_fp (setf (fill-pointer r) __mi_i) nil) r)
 	// (let ((__mi_v (apply f (mapcar (lambda (x) (car x)) __mi_ss))))
 	// (if (consp __mi_rc) (rplaca __mi_rc __mi_v) (setf (elt r __mi_i) __mi_v)))
 	// (setq __mi_ss (mapcar (lambda (x) (cdr x)) __mi_ss))
@@ -1514,16 +1517,25 @@ public final class BuiltinFunctionWrappers {
 		LispSymbol limit = new LispSymbol("__mi_n");
 		LispSymbol rcur = new LispSymbol("__mi_rc");
 		LispSymbol value = new LispSymbol("__mi_v");
+		LispSymbol fillPointer = new LispSymbol("__mi_fp");
+		LispSymbol r = new LispSymbol("r");
 		LispVal asLists = callV(LispNames.MAPCAR, coerceToListLambda(LispNames.MAP_INTO), new LispSymbol("seqs"));
+		// A result with a fill pointer is filled past it, up to its dimension, and its
+		// fill
+		// pointer ends at the number of elements stored (CLHS map-into): it is opened to
+		// the dimension for the stores and set to the count on the way out.
+		LispVal hasFillPointer = listToCons(List.of(new LispSymbol(LispNames.AND),
+				callV(LispNames.VECTORP, LispMacroExpander.checkedSequenceOf(r, LispNames.MAP_INTO)),
+				callV(LispNames.ARRAY_HAS_FILL_POINTER_P, r)));
 		LispVal bindings = listToCons(
 				List.of(listToCons(List.of(seqs, asLists)), listToCons(List.of(index, new LispInteger(0))),
-						listToCons(List.of(limit,
-								callV(LispNames.LENGTH,
-										LispMacroExpander.checkedSequenceOf(new LispSymbol("r"), LispNames.MAP_INTO)))),
-						listToCons(List.of(rcur, new LispSymbol("r")))));
+						listToCons(List.of(fillPointer, hasFillPointer)),
+						listToCons(List.of(limit, listToCons(List.of(new LispSymbol(LispNames.IF), fillPointer,
+								callV(LispNames.ARRAY_DIMENSION, r, new LispInteger(0)), callV(LispNames.LENGTH, r))))),
+						listToCons(List.of(rcur, r))));
 		LispVal done = listToCons(List.of(new LispSymbol(LispNames.IF), callV(LispNames.MEMBER, LispNil.INSTANCE, seqs),
 				LispTrue.INSTANCE, callV(LispNames.GE, index, limit)));
-		LispVal exit = listToCons(List.of(done, new LispSymbol("r")));
+		LispVal exit = listToCons(List.of(done, setFillPointerIf(fillPointer, r, index), r));
 		LispVal apply = callV(LispNames.APPLY, new LispSymbol("f"),
 				callV(LispNames.MAPCAR, projection(LispNames.CAR), seqs));
 		LispVal storeList = callV(LispNames.RPLACA, rcur, value);
@@ -1537,8 +1549,15 @@ public final class BuiltinFunctionWrappers {
 		LispVal bump = callV(LispNames.SETQ, index, callV(LispNames.ADD, index, new LispInteger(1)));
 		LispVal walk = listToCons(
 				List.of(new LispSymbol(LispNames.DO), LispNil.INSTANCE, exit, store, advance, stepCursor, bump));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.LET), bindings, walk));
+		LispVal body = listToCons(
+				List.of(new LispSymbol(LispNames.LET_STAR), bindings, setFillPointerIf(fillPointer, r, limit), walk));
 		return new WrapperDef(LispNames.MAP_INTO, List.of("r", "f", LispNames.LAMBDA_REST, "seqs"), List.of(body));
+	}
+
+	// (if fp (setf (fill-pointer r) n) nil)
+	private static LispVal setFillPointerIf(LispSymbol fillPointer, LispSymbol r, LispSymbol n) {
+		return listToCons(List.of(new LispSymbol(LispNames.IF), fillPointer,
+				callV(LispNames.SETF, callV(LispNames.FILL_POINTER, r), n), LispNil.INSTANCE));
 	}
 
 	// The bounding-index shape of #'read-sequence / #'write-sequence: the operator reads

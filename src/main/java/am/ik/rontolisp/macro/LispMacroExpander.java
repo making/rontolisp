@@ -1483,6 +1483,16 @@ public final class LispMacroExpander {
 
 		private int gen;
 
+		/**
+		 * A stand-in for the test value of each enclosing {@code when}/{@code if}/
+		 * {@code unless}, innermost last, and the stand-ins a clause named: a conditional
+		 * replaces its own by the variable it keeps the value in.
+		 */
+		private final java.util.Deque<LispSymbol> conditionalTests = new java.util.ArrayDeque<>();
+
+		private final java.util.Set<LispSymbol> namedTests = java.util.Collections
+			.newSetFromMap(new java.util.IdentityHashMap<>());
+
 		private final List<LispVal> bindings = new java.util.ArrayList<>();
 
 		private final List<LispVal> initially = new java.util.ArrayList<>();
@@ -1578,13 +1588,6 @@ public final class LispMacroExpander {
 		private static final java.util.Set<String> EXIT_SKIP_HEADS = java.util.Set.of(LispNames.QUOTE,
 				LispNames.UNSPELLED_QUOTE, LispNames.FUNCTION, LispNames.LAMBDA, LispNames.DEFUN, LispNames.LOOP,
 				LispNames.DO, LispNames.DO_STAR, LispNames.DOLIST, LispNames.DOTIMES, LispNames.BLOCK_INTERNAL);
-
-		/**
-		 * Form heads the anaphoric-{@code it} substitution must not descend into: quoted
-		 * data and nested loops (whose own conditionals define their own {@code it}).
-		 */
-		private static final java.util.Set<String> IT_SKIP_HEADS = java.util.Set.of(LispNames.QUOTE,
-				LispNames.UNSPELLED_QUOTE, LispNames.FUNCTION, LispNames.LOOP);
 
 		LoopExpander(List<LispVal> toks) {
 			this.toks = toks;
@@ -2503,30 +2506,55 @@ public final class LispMacroExpander {
 
 		/**
 		 * Parses a {@code when}/{@code if}/{@code unless} conditional into an if
-		 * statement. When a branch references the anaphoric {@code it}, the raw test
-		 * value is stored in a per-conditional variable that {@code it} is substituted
-		 * with (nested conditionals substitute their own {@code it} first, so each
-		 * {@code it} refers to the nearest enclosing test).
+		 * statement. When one of its clauses names the anaphoric {@code it}, the raw test
+		 * value is stored in a per-conditional variable that clause reads (a nested
+		 * conditional's clauses read their own, so each {@code it} refers to the nearest
+		 * enclosing test).
 		 */
 		private LispVal parseConditional(boolean negate) {
 			LispVal cond = nextForm();
-			LispVal thenStmt = parseConditionalBranch();
+			LispSymbol test = new LispSymbol("IT");
+			conditionalTests.addLast(test);
+			LispVal thenStmt;
 			LispVal elseStmt = LispNil.INSTANCE;
-			if ("else".equals(peekKeyword())) {
-				pos++;
-				elseStmt = parseConditionalBranch();
+			try {
+				thenStmt = parseConditionalBranch();
+				if ("else".equals(peekKeyword())) {
+					pos++;
+					elseStmt = parseConditionalBranch();
+				}
+			}
+			finally {
+				conditionalTests.removeLast();
 			}
 			if ("end".equals(peekKeyword())) {
 				pos++;
 			}
 			LispSymbol itVar = gensym("it");
-			LispVal thenSub = substituteIt(thenStmt, itVar);
-			LispVal elseSub = substituteIt(elseStmt, itVar);
-			if (thenSub == thenStmt && elseSub == elseStmt) {
+			if (!namedTests.contains(test)) {
 				return makeIf(negate ? makeNot(cond) : cond, thenStmt, elseStmt);
 			}
+			java.util.function.Function<LispVal, @Nullable LispVal> named = v -> v == test ? itVar : null;
 			bindings.add(pair(itVar, LispNil.INSTANCE));
-			return makeProgn(List.of(setq(itVar, cond), makeIf(negate ? makeNot(itVar) : itVar, thenSub, elseSub)));
+			return makeProgn(List.of(setq(itVar, cond),
+					makeIf(negate ? makeNot(itVar) : itVar, substituteTree(thenStmt, java.util.Set.of(), named),
+							substituteTree(elseStmt, java.util.Set.of(), named))));
+		}
+
+		/**
+		 * The form of a {@code return} or accumulation clause: the anaphoric {@code it}
+		 * is the nearest enclosing conditional's test value only when it IS that form
+		 * (CLHS 6.1.6); inside any other form, a {@code do} form included, {@code it} is
+		 * an ordinary variable.
+		 */
+		private LispVal clauseForm() {
+			LispVal form = nextForm();
+			if (form instanceof LispSymbol s && namesMember(s, "IT") && !conditionalTests.isEmpty()) {
+				LispSymbol test = conditionalTests.getLast();
+				namedTests.add(test);
+				return test;
+			}
+			return form;
 		}
 
 		/**
@@ -2556,7 +2584,7 @@ public final class LispMacroExpander {
 			pos++;
 			return switch (kw) {
 				case "do", "doing" -> makeProgn(readForms());
-				case "return" -> loopExit(nextForm());
+				case "return" -> loopExit(clauseForm());
 				case "when", "if" -> parseConditional(false);
 				case "unless" -> parseConditional(true);
 				case "collect", "collecting", "append", "appending", "nconc", "nconcing", "sum", "summing", "count",
@@ -2567,7 +2595,7 @@ public final class LispMacroExpander {
 		}
 
 		private LispVal parseAccumulation(String kw) {
-			LispVal value = nextForm();
+			LispVal value = clauseForm();
 			skipOfType();
 			LispSymbol target;
 			LispSymbol tail = null;
@@ -2779,12 +2807,6 @@ public final class LispMacroExpander {
 				return true;
 			}
 			return v instanceof LispCons c && c.car() instanceof LispSymbol head && namesMember(head, "LOOP-FINISH");
-		}
-
-		/** Substitutes the anaphoric {@code it} symbol with the given variable. */
-		private static LispVal substituteIt(LispVal tree, LispSymbol itVar) {
-			return substituteTree(tree, IT_SKIP_HEADS,
-					v -> (v instanceof LispSymbol s && namesMember(s, "IT")) ? itVar : null);
 		}
 
 		/**
@@ -38909,9 +38931,9 @@ public final class LispMacroExpander {
 	 * up to the length of the shortest sequence (the result included), then returns the
 	 * result sequence. Both lists and vectors are supported via
 	 * {@code elt}/{@code length} and the runtime-dispatching {@code (setf (elt ...) ...)}
-	 * place; a result with a fill pointer is filled up to that fill pointer (its
-	 * {@code length}), matching the lite sequence model elsewhere. With no source
-	 * sequences the function is called with no arguments to fill the whole result.
+	 * place. A result with a fill pointer is filled past it, up to its dimension, and its
+	 * fill pointer is set to the number of elements stored (CLHS map-into). With no
+	 * source sequences the function is called with no arguments to fill the whole result.
 	 * @param cons the map-into expression
 	 * @return the expanded expression
 	 */
@@ -38935,6 +38957,20 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandMapInto(LispCons cons, boolean helperPresent) {
+		return expandMapInto(cons, helperPresent, true);
+	}
+
+	/**
+	 * Like {@link #expandMapInto(LispCons, boolean)}, leaving out the fill-pointer arm
+	 * when no array can exist in the program ({@code arraysExist} false), so an
+	 * array-free program names no array operator.
+	 * @param cons the map-into expression
+	 * @param helperPresent whether the program defines this site's
+	 * {@code %map-into-runtime-n}
+	 * @param arraysExist whether an array can exist in this program
+	 * @return the expanded expression
+	 */
+	public static LispVal expandMapInto(LispCons cons, boolean helperPresent, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new UnsupportedOperationException("map-into expects a result sequence and a function");
@@ -38960,7 +38996,7 @@ public final class LispMacroExpander {
 			call.addAll(parts.subList(3, parts.size()));
 			return listToCons(call);
 		}
-		return mapIntoDispatch(resultForm, fnForm, parts.subList(3, parts.size()));
+		return mapIntoDispatch(resultForm, fnForm, parts.subList(3, parts.size()), arraysExist);
 	}
 
 	/**
@@ -38989,13 +39025,14 @@ public final class LispMacroExpander {
 			sources.add(s);
 		}
 		LispVal lambda = listToCons(
-				List.of(new LispSymbol(LispNames.LAMBDA), listToCons(params), mapIntoDispatch(res, fn, sources)));
+				List.of(new LispSymbol(LispNames.LAMBDA), listToCons(params), mapIntoDispatch(res, fn, sources, true)));
 		return listToCons(
 				List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.mapIntoRuntime(sourceCount)), lambda));
 	}
 
 	// The map-into loop shared by the inline site and the %map-into-runtime-n defun.
-	private static LispVal mapIntoDispatch(LispVal resultForm, LispVal fnForm, List<LispVal> sourceForms) {
+	private static LispVal mapIntoDispatch(LispVal resultForm, LispVal fnForm, List<LispVal> sourceForms,
+			boolean arraysExist) {
 		int nSeqs = sourceForms.size();
 
 		LispSymbol resVar = new LispSymbol("__mi_res");
@@ -39017,9 +39054,18 @@ public final class LispMacroExpander {
 
 		// (min (length res) (length s0) ...) -- each length is a single O(n) pass, so
 		// the whole loop below stays O(n) rather than re-walking any list per iteration.
+		// A result with a fill pointer counts its dimension instead, and its fill pointer
+		// becomes the count before the stores, so each (setf (elt ...)) lands inside it.
+		LispSymbol fpVar = new LispSymbol("__mi_fp");
+		if (arraysExist) {
+			bindings.add(listToCons(List.of(fpVar, listToCons(List.of(new LispSymbol(LispNames.AND),
+					callOf(LispNames.VECTORP, resVar), callOf(LispNames.ARRAY_HAS_FILL_POINTER_P, resVar))))));
+		}
 		List<LispVal> minParts = new java.util.ArrayList<>();
 		minParts.add(new LispSymbol(LispNames.MIN));
-		minParts.add(callOf(LispNames.LENGTH, resVar));
+		minParts.add(arraysExist ? makeIf(fpVar,
+				listToCons(List.of(new LispSymbol(LispNames.ARRAY_DIMENSION), resVar, new LispInteger(0))),
+				callOf(LispNames.LENGTH, resVar)) : callOf(LispNames.LENGTH, resVar));
 		for (LispSymbol seqVar : seqVars) {
 			minParts.add(callOf(LispNames.LENGTH, seqVar));
 		}
@@ -39070,7 +39116,13 @@ public final class LispMacroExpander {
 		LispVal endClause = listToCons(List.of(listToCons(List.of(new LispSymbol(LispNames.GE), iVar, nVar)), resVar));
 		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(doBindings), endClause, store));
 
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), loop));
+		if (!arraysExist) {
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), loop));
+		}
+		LispVal setFillPointer = makeIf(fpVar,
+				listToCons(List.of(new LispSymbol(LispNames.SETF), callOf(LispNames.FILL_POINTER, resVar), nVar)),
+				LispNil.INSTANCE);
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), setFillPointer, loop));
 	}
 
 	// (if (consp cur) (car cur) (elt seq i)) -- read the i-th element of a possibly

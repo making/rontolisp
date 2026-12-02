@@ -23,7 +23,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 - 型宣言: `for`/`as`/`with` は `VAR` の直後、残りの節より前に、ANSI のいずれかの綴りによる型宣言を省略可能な要素として受け付けます — `of-type TYPE` の明示形式、または `fixnum`/`float`/`t`/`nil` の単純形式です。rontolisp の loop 展開は型を扱わないため、この宣言は解析されるだけで意味を持ちません。
 - 集約: `collect`、`append`、`nconc`、`sum`、`count`、`maximize`、`minimize`。それぞれ省略可能な `into VAR` を取れます。
 - 終了判定: `thereis EXPR`、`always EXPR`、`never EXPR`。
-- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、本体形式内の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、選択された節では判定値を `it` で参照可能)。
+- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、本体形式内の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、選択された `return` 節や蓄積節の形式として `it` と書くと判定値を参照可能)。
 
 複数の `for` 節は一緒にステップし、最も短いドライバが尽きた時点でループは終了します。これがインデックス付き map の定石です。逐次的な節は順にステップします (後の節の初期化式・ステップ式は直前の節が生成した値を参照でき、最初に尽きたドライバでステップは停止するため、`for x in xs for a = (f x) then (g a x)` は CL と同様に動作します)。
 
@@ -68,10 +68,14 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (let ((s (list 1 2 3))) (loop while s for x = (pop s) collect x)) ; => (1 2 3)
 ```
 
-`when`/`if`/`unless` の内側では、アナフォリックな `it` で判定式の値を参照できます。
+`when`/`if`/`unless` の内側では、`return` 節や蓄積節の形式そのものとして書いたアナフォリックな `it` で判定式の値を参照できます。それ以外の位置(`do` の形式や部分形式)の `it` は通常の変数です。
 
 ```lisp
 (loop for x in '(1 nil 3 nil 5) when x collect it) ; => (1 3 5)
+```
+
+```lisp
+(let ((it 5)) (loop for x in '(1 2) when x collect (list it))) ; => ((5) (5))
 ```
 
 `thereis` は式が最初に非 nil になった値を返します。`always`/`never` は最初の失敗で `nil` に短絡し、正常終了時には `thereis` と併用した場合も `t` を返します。これらによる早期脱出は `return` と同様に `finally` をスキップします。

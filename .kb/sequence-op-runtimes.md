@@ -37,6 +37,12 @@ Builders in `LispMacroExpander`, each the body its `expand*` used to inline:
   a `funcall` of exactly that many arguments, and a list would need `apply` and the spread
   dispatcher. Count read off the call shape (`sequenceOpRuntimeWrappers`), capped at 8
   (`MAX_MAP_INTO_SOURCES`).
+- **A `map-into` result with a fill pointer** counts its dimension, not its length, and its fill
+  pointer becomes the number of elements stored, before the stores (CLHS map-into). The inline
+  lowering carries that arm only when an array can exist (`expandMapInto`'s `arraysExist`, the
+  JVM's `ctx.usesArrays`), so an array-free program names no array operator; the helper and the
+  `#'map-into` wrapper always carry it (both live behind the array gate). Pinned by the
+  `...MapIntoWrapperWalksAListDestination...` tests of the three suites and ci-spec `map-into`.
 - Routing is per site at the compilers' `REPLACE`/`FILL`/`MAP_INTO` cases, on
   `ctx.functions.containsKey(<helper name>)`, so an under-predicting gate costs sharing, never
   correctness.

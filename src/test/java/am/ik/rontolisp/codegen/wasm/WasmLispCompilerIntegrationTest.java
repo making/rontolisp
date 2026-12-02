@@ -5413,6 +5413,8 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRun("(print (loop for x in '(nil nil 7 9) thereis x))")).isEqualTo("7");
 		assertThat(compileAndRun("(print (loop for x in '(1 2 9) always (< x 5)))")).isEqualTo("NIL");
 		assertThat(compileAndRun("(print (loop for x in '(1 nil 3 nil 5) when x collect it))")).isEqualTo("(1 3 5)");
+		assertThat(compileAndRun("(print (let ((it 5)) (loop for x in '(1 2) when x collect (list it))))"))
+			.isEqualTo("((5) (5))");
 		assertThat(compileAndRun(
 				"(print (loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish)) finally (return (length xs))))"))
 			.isEqualTo("3");
@@ -5942,23 +5944,6 @@ class WasmLispCompilerIntegrationTest {
 				(1 "two" (3 4))
 				"sbcl-warnings"
 				:NIE""");
-	}
-
-	void loopAnaphoricItOutsideClUserCompilesAndRuns() throws Exception {
-		// Read outside cl-user the anaphor arrives package-qualified; missing it here
-		// fails at COMPILE time, not at run time.
-		assertThat(compileAndRun("""
-				(defpackage :zzit (:use :cl))
-				(in-package :zzit)
-				(print (list (loop for x in '(nil nil 3 4) when x return it)
-				             (loop for x in '(1 nil 3 nil 5) when x collect it)
-				             (let ((acc nil)) (loop for x in '(1 nil 2) when x do (push it acc)) (nreverse acc))
-				             (loop for x in '(1 nil 3) when x collect it else collect 0)
-				             (loop for x in '(4 nil 6) when x when (* x 10) collect it)
-				             (loop for x in '(1 nil) when x collect (loop for y in '(5 nil 6) when y collect it))
-				             (loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish))
-				                   finally (return (length xs)))))
-				""")).isEqualTo("(3 (1 3 5) (1 2) (1 0 3) (40 60) ((5 6)) 3)");
 	}
 
 	@Test
@@ -8261,7 +8246,15 @@ class WasmLispCompilerIntegrationTest {
 				             (funcall #'map-into (copy-seq "xxxxx") #'char-upcase "abc")
 				             (funcall #'map-into (make-array 6 :fill-pointer 3 :initial-element 0)
 				                      #'1+ '(1 2 3 4 5 6))))
-				""")).isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4))");
+				""")).isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4 5 6 7))");
+		// CLHS map-into: a fill pointer is ignored when counting the iterations, and is
+		// set
+		// to their number afterwards, in call position and as a value alike.
+		assertThat(compileAndRun(
+				"""
+						(print (let ((v (make-array 6 :fill-pointer 3 :initial-element 0)) (w (make-array 6 :fill-pointer 5 :initial-element 0))) (list (map-into v #'1+ '(1 2 3 4 5 6)) (map-into w #'1+ '(1 2)) (fill-pointer w) (funcall #'map-into (make-array 4 :fill-pointer 0) (lambda () 7)))))
+						"""))
+			.isEqualTo("(#(2 3 4 5 6 7) #(2 3) 2 #(7 7 7 7))");
 		assertThat(
 				compileAndRun("(let ((d (list 0 0 0))) (print (list (eq (funcall #'map-into d #'1+ '(1 2 3)) d) d)))"))
 			.isEqualTo("(T (2 3 4))");

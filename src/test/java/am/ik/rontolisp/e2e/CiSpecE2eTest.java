@@ -162,8 +162,14 @@ class CiSpecE2eTest {
 	 */
 	private static final String SIMD_DEGRADE_MARKER = "jdk.incubator.vector is unavailable";
 
-	record Case(String name, String source, @Nullable String expected,
-			@Nullable Map<String, String> expectedByBackend) {
+	/**
+	 * One case of the shared corpus.
+	 *
+	 * @param sbcl why SBCL does not print {@code expected} for this case, or {@code null}
+	 * when it does: the case is then left out of the SBCL run ({@link #sbcl()})
+	 */
+	record Case(String name, String source, @Nullable String expected, @Nullable Map<String, String> expectedByBackend,
+			@Nullable String sbcl) {
 
 		List<String> expectedLines(Backend backend) {
 			String text = null;
@@ -252,6 +258,74 @@ class CiSpecE2eTest {
 			}
 		}
 		return backends.stream();
+	}
+
+	/**
+	 * Runs the corpus under SBCL and checks each case's {@code expected} against what
+	 * SBCL prints, so an expectation that is itself wrong fails here instead of passing
+	 * on all four backends. A case whose output SBCL legitimately does not share (a
+	 * rontolisp extension, a documented deviation, an implementation-dependent printed
+	 * form) says why in its {@code sbcl} key and is left out of the run. The rest run in
+	 * one SBCL process, in order, through {@code ci-spec-sbcl.lisp}, which applies the
+	 * documented printer and reader differences first. Runs whenever {@code sbcl} is on
+	 * the {@code PATH}; it needs no native binary.
+	 */
+	@TestFactory
+	Stream<DynamicNode> sbcl() throws Exception {
+		assumeTrue(onPath("sbcl"), "sbcl not on PATH; skipping the SBCL cross-check");
+		Spec spec = loadSpec();
+		Path dir = Files.createDirectories(workDir.resolve("sbcl"));
+		am.ik.rontolisp.testsupport.CorpusFixtures.stageAll(dir);
+		Path driver = dir.resolve("ci-spec-sbcl.lisp");
+		try (InputStream in = CiSpecE2eTest.class.getResourceAsStream("/ci-spec-sbcl.lisp")) {
+			if (in == null) {
+				throw new IOException("missing test resource: /ci-spec-sbcl.lisp");
+			}
+			Files.write(driver, in.readAllBytes());
+		}
+		StringBuilder cases = new StringBuilder("(\n");
+		for (int i = 0; i < spec.cases().size(); i++) {
+			Case c = spec.cases().get(i);
+			if (c.sbcl() == null) {
+				cases.append('(').append(i).append(" . \"");
+				cases.append(c.source().replace("\\", "\\\\").replace("\"", "\\\""));
+				cases.append("\")\n");
+			}
+		}
+		Path casesFile = dir.resolve("ci-cases.lisp");
+		Files.writeString(casesFile, cases.append(")\n"));
+		Result result = execCapture(withArguments(List.of("sbcl", "--script", driver.toString(), casesFile.toString())),
+				dir);
+		Map<Integer, List<String>> byCase = new java.util.HashMap<>();
+		List<String> current = null;
+		for (String line : splitLines(result.stdout())) {
+			if (line.startsWith("\u0001")) {
+				current = new ArrayList<>();
+				byCase.put(Integer.valueOf(line.substring(1)), current);
+			}
+			else if (current != null) {
+				current.add(line);
+			}
+		}
+		List<DynamicNode> tests = new ArrayList<>();
+		for (int i = 0; i < spec.cases().size(); i++) {
+			Case c = spec.cases().get(i);
+			if (c.sbcl() != null) {
+				continue;
+			}
+			List<String> actual = byCase.get(i);
+			tests.add(dynamicTest(c.name(), () -> {
+				assertThat(actual)
+					.as("case '%s' did not run under SBCL (it ended the process?)%n--- stderr ---%n%s", c.name(),
+							result.stderr())
+					.isNotNull();
+				assertThat(actual)
+					.as("case '%s' under SBCL; when SBCL legitimately differs, say why in the case's sbcl key%n--- source ---%n%s--- end source ---",
+							c.name(), c.source())
+					.containsExactlyElementsOf(c.expectedLines(Backend.INTERPRETER));
+			}));
+		}
+		return tests.stream();
 	}
 
 	/**
@@ -603,7 +677,11 @@ class CiSpecE2eTest {
 	 * standalone case whose whole point is to die.
 	 */
 	private static Result execCapture(List<String> command) throws IOException, InterruptedException {
-		ProcessBuilder pb = new ProcessBuilder(command).directory(workDir.toFile());
+		return execCapture(command, workDir);
+	}
+
+	private static Result execCapture(List<String> command, Path directory) throws IOException, InterruptedException {
+		ProcessBuilder pb = new ProcessBuilder(command).directory(directory.toFile());
 		Process process = pb.start();
 		// A child that reads its standard input sees end of file instead of waiting on a
 		// pipe nobody writes to.

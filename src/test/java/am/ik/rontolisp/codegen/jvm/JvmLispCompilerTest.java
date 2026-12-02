@@ -7713,7 +7713,15 @@ class JvmLispCompilerTest {
 				             (funcall #'map-into (copy-seq "xxxxx") #'char-upcase "abc")
 				             (funcall #'map-into (make-array 6 :fill-pointer 3 :initial-element 0)
 				                      #'1+ '(1 2 3 4 5 6))))
-				""")).isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4))");
+				""")).isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4 5 6 7))");
+		// CLHS map-into: a fill pointer is ignored when counting the iterations, and is
+		// set
+		// to their number afterwards, in call position and as a value alike.
+		assertThat(compileAndRun(
+				"""
+						(print (let ((v (make-array 6 :fill-pointer 3 :initial-element 0)) (w (make-array 6 :fill-pointer 5 :initial-element 0))) (list (map-into v #'1+ '(1 2 3 4 5 6)) (map-into w #'1+ '(1 2)) (fill-pointer w) (funcall #'map-into (make-array 4 :fill-pointer 0) (lambda () 7)))))
+						"""))
+			.isEqualTo("(#(2 3 4 5 6 7) #(2 3) 2 #(7 7 7 7))");
 		assertThat(
 				compileAndRun("(let ((d (list 0 0 0))) (print (list (eq (funcall #'map-into d #'1+ '(1 2 3)) d) d)))"))
 			.isEqualTo("(T (2 3 4))");

@@ -23,7 +23,7 @@ Otherwise it is an **extended loop** built from clauses. The supported clauses a
 - Type declaration: `for`/`as`/`with` accept an optional type spec right after `VAR`, in either ANSI spelling — `of-type TYPE` or the simple bare `fixnum`/`float`/`t`/`nil` — before the rest of the clause. It is parsed and discarded: rontolisp's loop expansion is untyped, so the declaration carries no semantics.
 - Accumulation: `collect`, `append`, `nconc`, `sum`, `count`, `maximize`, `minimize`, each with an optional `into VAR`.
 - Termination tests: `thereis EXPR`, `always EXPR`, `never EXPR`.
-- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` inside body forms, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` in the selected clauses).
+- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` inside body forms, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` as the form of a selected `return` or accumulation clause).
 
 Multiple `for` clauses step together, and the loop ends as soon as the shortest driver is exhausted — the idiomatic indexed map. Sequential clauses step in order (a later clause's init and step forms see the values the earlier clauses just produced, and stepping stops at the first exhausted driver, so `for x in xs for a = (f x) then (g a x)` works as in CL):
 
@@ -68,10 +68,14 @@ A `while`/`until` tests at its textual position: after a `for` it sees that clau
 (let ((s (list 1 2 3))) (loop while s for x = (pop s) collect x)) ; => (1 2 3)
 ```
 
-Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produced:
+Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produced when it is the whole form of a `return` or accumulation clause; anywhere else, a `do` form or a subform, `it` is an ordinary variable:
 
 ```lisp
 (loop for x in '(1 nil 3 nil 5) when x collect it) ; => (1 3 5)
+```
+
+```lisp
+(let ((it 5)) (loop for x in '(1 2) when x collect (list it))) ; => ((5) (5))
 ```
 
 `thereis` returns the first non-nil value of its expression; `always`/`never` short-circuit to `nil` on the first failure and return `t` on normal completion, also beside a `thereis`. Like `return`, an early exit from these skips `finally`:

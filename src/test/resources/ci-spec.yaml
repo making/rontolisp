@@ -1,6 +1,8 @@
 # Single source of truth for the native-binary E2E test.
 # Cases run IN ORDER, concatenated into one program per backend
 # (shared global state). Regenerate is manual; edit cases directly.
+# Each case's expected output is also checked against SBCL when it is on the PATH; a case
+# SBCL legitimately does not match says why in `sbcl:` (.kb/test-execution.md).
 cases:
   - name: arithmetic
     source: |
@@ -230,6 +232,7 @@ cases:
   # parameters, lets, a let* and a captured variable, beside fixnum, which proves no
   # bound. Java's int and long arithmetic, the shape the Java front end lowers to.
   - name: declared-integer-ranges-answer-what-undeclared-code-answers
+    sbcl: 'extension: %mask-signed-field; also a fixnum declaration holding 2^70 is undefined (implementation-dependent)'
     source: |
       (deftype dcli-int32 () '(signed-byte 32))
       (defun dcli-step (h c)
@@ -359,6 +362,7 @@ cases:
       0.0
       0
   - name: packed-integer-vectors
+    sbcl: 'extension: packed array literals'
     source: |
       (let* ((piv-a (make-array 4 :element-type '(unsigned-byte 8) :initial-element 7))
              (piv-stored (setf (aref piv-a 1) 300))
@@ -408,6 +412,7 @@ cases:
       (UNSIGNED-BYTE 8)
       #(1732584193 4023233417 2225363975 255870178 1578413049 1761846468 178639645 2993401642)
   - name: subseq-of-an-adjustable-packed-vector
+    sbcl: 'extension: the rontolisp package'
     # subseq answers a sequence of the SAME KIND (CLHS), and on every backend that now
     # holds for every packed representation: a SIMPLE packed vector (packed-integer-
     # vectors above pins the (unsigned-byte 8) case), a packed float array of either
@@ -576,6 +581,7 @@ cases:
       ((:TYPE-ERROR NIL) (:TYPE-ERROR NIL) (:TYPE-ERROR NIL))
       (:OK :OK :OK)
   - name: make-array-element-type-deftype-alias
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (deftype mae-octet () '(unsigned-byte 8))
       (deftype mae-buffer () 'mae-octet)
@@ -593,6 +599,7 @@ cases:
       (DOUBLE-FLOAT 0.0 T "xxx")
       T
   - name: make-array-unknown-element-type
+    sbcl: 'implementation-dependent: upgraded element type and uninitialized elements (.kb/array-literals.md)'
     source: |
       ;; An :element-type naming no type at all does NOT signal: it upgrades to t and
       ;; fills with nil, through BOTH spellings and on every backend
@@ -620,6 +627,7 @@ cases:
       (BIT T T T)
       (T 5)
   - name: make-array-rank2-initial-contents
+    sbcl: 'deviation: a packed double-float array prints as #d(...) (reference/data-types.md)'
     source: |
       ;; A literal rank >= 2 :initial-contents used to be silently zero-filled
       ;; on the interpreter and refused outright on the compiled backends.
@@ -660,6 +668,7 @@ cases:
       #2A((1 2 3) (4 5 6))
       #3A(((1 2) (3 4)) ((5 6) (7 8)))
   - name: fill-and-over-arity-funcall
+    sbcl: 'deviation: packed (unsigned-byte 8) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (let* ((fl-a (make-array 5 :element-type '(unsigned-byte 8) :initial-element 9))
              (fl-same (eq fl-a (fill fl-a 300 :start 1 :end 4))))
@@ -952,6 +961,7 @@ cases:
   # before the method runs (a nil start included) and reaches it as integers (SBCL's
   # answers; a range refusal prints its class alone, as above).
   - name: gray-stream-bounds-are-checked
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defvar *gwb-nil* nil)
       (defvar *gwb-m1* (read-from-string "-1"))
@@ -1019,6 +1029,7 @@ cases:
   # A write spelling no bound reaches stream-write-string with integer start and end,
   # and write-sequence of a string reaches it once with the range (SBCL's answers).
   - name: gray-stream-unbounded-write-passes-integer-bounds
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defclass gwu-rec (rontolisp:fundamental-character-output-stream)
         ((gwu-log :initform nil)))
@@ -1045,6 +1056,7 @@ cases:
   # The stream operators as function values reach a Gray instance's methods as their
   # calls do, and a stream handle still reaches the built-in (SBCL's answers).
   - name: gray-stream-operators-as-function-values
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defclass gfv-out (rontolisp:fundamental-character-output-stream)
         ((gfv-log :initform nil)))
@@ -1122,6 +1134,7 @@ cases:
   # handle's built-in, and the handle-side pushback the read family taken as values
   # drains (SBCL's answers).
   - name: write-char-write-byte-and-unread-char-as-function-values
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defclass wcv-out (rontolisp:fundamental-character-output-stream)
         ((wcv-log :initform nil)))
@@ -1792,6 +1805,7 @@ cases:
   # expected type (SBCL's internal STRING-OUTPUT-STREAM) and the standard stream a close leaves open
   # (StreamOperandErrorsFixture.PROGRAM).
   - name: nested-require-loads-nothing-when-it-runs
+    sbcl: 'implementation-dependent: the values require returns are implementation-dependent'
     source: |
       ;; queues' make-queue autoloads an unloaded part with a require in a function
       ;; body: a provided module (or asdf) answers its name, an absent one signals.
@@ -1805,6 +1819,7 @@ cases:
     expected: |
       (NRQ-PRESENT ASDF :ABSENT)
   - name: load-and-stream-operators-signal-their-condition
+    sbcl: 'harness: closing *standard-output* closed the driver''s stdout; also SBCL-internal expected-type'
     source: |
       (defvar *soe-1* (read-from-string "1"))
       (defvar *soe-5* (read-from-string "5"))
@@ -1842,6 +1857,7 @@ cases:
   # first class; the streams stay usable. SBCL's answers but for the expected type (SBCL's internal
   # STRING-OUTPUT-STREAM) (OutputStreamStringKindFixture).
   - name: get-output-stream-string-refuses-another-kind-of-stream
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defclass goss-gray-out (rontolisp:fundamental-character-output-stream) ())
       (defvar *goss-out* (make-string-output-stream))
@@ -1881,6 +1897,7 @@ cases:
   # the close, or faults for the with-output-to-string one); the open stream beside it is untouched
   # (OutputStreamStringKindFixture).
   - name: get-output-stream-string-of-a-closed-string-output-stream
+    sbcl: 'implementation-dependent: get-output-stream-string on a closed or out-of-extent stream; SBCL crashes'
     source: |
       (defvar *gcs-type* (list 'and 'string-stream (list 'satisfies 'output-stream-p)))
       (defun gcs-check (stream)
@@ -1947,6 +1964,7 @@ cases:
   # behind the first-class calls at the end, which used to answer "expects 2
   # arguments" to every (apply #'set-difference x y :test f).
   - name: cons-set-and-tree-operators
+    sbcl: 'implementation-dependent: CLHS leaves the element order of nunion/union results open'
     source: |
       (print (nunion (list 1 2 3) (list 2 3 4)))
       (print (nintersection (list 1 2 3) (list 2 3 4) :test #'eql))
@@ -2049,6 +2067,7 @@ cases:
   # answer nil, which is the ABSENT designator (identity / eql), exactly as the literal
   # nil spelling is.
   - name: sequence-designator-order
+    sbcl: 'deviation: a computed nil :test/:test-not is the absent designator, as the literal nil (yaml comment)'
     source: |
       (let ((ci-sdo-log nil))
         (print (count (progn (setq ci-sdo-log (cons 1 ci-sdo-log)) nil)
@@ -2251,6 +2270,7 @@ cases:
   # to 'vector and to 'list). Below the conversion sit the operators that reach it
   # through seqAsListForm.
   - name: sequence-coerce-across-representations
+    sbcl: 'implementation-dependent: type-error-expected-type of a failed coerce (SEQUENCE vs VECTOR/LIST)'
     source: |
       (print (length (coerce (string (code-char 128512)) 'list)))
       (let ((sc-s (make-array 5 :element-type 'character :fill-pointer 2 :initial-element #\z)))
@@ -2288,6 +2308,7 @@ cases:
       "bnn"
       1
   - name: search-and-mismatch-across-representations
+    sbcl: 'implementation-dependent: condition report text and type-error expected-type'
     source: |
       (print (search "bc" "abcd"))
       (print (search "x" "abcd"))
@@ -2368,6 +2389,7 @@ cases:
       NIL
       (NIL 5 397 NIL 399)
   - name: search-over-strings-answers-characters-in-either-representation
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defun ss-row (ss-n ss-h)
         (list (search ss-n ss-h)
@@ -2500,6 +2522,7 @@ cases:
       DONE
       ((NESTED 3) (NESTED 4))
   - name: jvm-typed-numeric-loops
+    sbcl: 'deviation: one float format, 0.0 is a single-float there, #f/#d printing (reference/data-types.md)'
     source: |
       (defun tl-softmax (att scores pos inv)
         (let ((top -1e30) (z 0.0))
@@ -3036,6 +3059,7 @@ cases:
   # pins: -0.0 is = to 0.0, which hides it from arithmetic and leaves it visible
   # only in the printed sign.
   - name: signed-zero-through-a-variable
+    sbcl: 'extension: rontolisp-only packages (linalg:); packed array literals'
     source: |
       (defun signed-zero-pair (x) (list (abs x) (- x)))
       (print (signed-zero-pair -0.0))
@@ -3122,6 +3146,7 @@ cases:
   # for tiny operands. SBCL is not the oracle here: it rounds 1d18 the same way the f64
   # formula did, and signals on every infinite operand. See .kb/linalg-simd.md, mod/rem.
   - name: mod-rem-are-the-exact-float-remainder-at-any-magnitude
+    sbcl: 'deviation: exact float remainder at any magnitude (.kb/linalg-simd.md); infinities are outside CL'
     source: |
       (defun mre-rem (a b) (rem a b))
       (defun mre-mod (a b) (mod a b))
@@ -3160,6 +3185,7 @@ cases:
   # Two integers divide with no ratio made: the signs, round's ties, the i31 and i64
   # edges and bignums, against SBCL.
   - name: the-floor-family-quotient-is-exact-at-any-magnitude
+    sbcl: 'deviation: exact floor-family quotient (case comment, .kb/linalg-simd.md); NaN/Infinity rows impl-dependent'
     source: |
       (defun fq-tr (a b) (multiple-value-bind (q r) (truncate a b) (list q r)))
       (defun fq-fl (a b) (multiple-value-bind (q r) (floor a b) (list q r)))
@@ -3227,6 +3253,7 @@ cases:
   # only floated for the primary value, and the remainder is identical -- so a huge
   # quotient loses precision exactly where CLHS says a float must, not before.
   - name: ffloor-fceiling-ftruncate-fround
+    sbcl: 'deviation: one float format (reference/data-types.md); ffloor 1d300 remainder is exact here'
     source: |
       (defun ff-fl (a b) (multiple-value-bind (q r) (ffloor a b) (list q r)))
       (defun ff-ce (a b) (multiple-value-bind (q r) (fceiling a b) (list q r)))
@@ -3251,6 +3278,7 @@ cases:
   # every row except ffloor/fceiling/ftruncate, which it answers as the infinity itself;
   # rontolisp keeps the f-variants the float of their integer twin, as ECL does.
   - name: rounding-or-decoding-an-infinity-or-a-nan-signals
+    sbcl: 'implementation-dependent: infinities and NaN are outside CLHS; condition report text differs'
     source: |
       (defvar *nf-inf* (/ 1.0 0.0))
       (defvar *nf-nan* (- *nf-inf* *nf-inf*))
@@ -3296,6 +3324,7 @@ cases:
   # and max is (a >= b) ? a : b, IEEE comparisons -- so NaN is the same question as the
   # signed-zero tie and belongs beside it.
   - name: min-max-nan-is-unordered-so-the-right-operand-wins
+    sbcl: 'implementation-dependent: NaN is outside CL; NaN printing differs'
     source: |
       (defun mm-min (a b) (min a b))
       (defun mm-max (a b) (max a b))
@@ -3314,6 +3343,7 @@ cases:
   # runs the same forms with the value literal (the folds see it) and behind a call (they do
   # not), at an undeclared and a double-float-declared site, and the two must print alike.
   - name: no-fold-assumes-real-number-algebra-of-a-float
+    sbcl: 'implementation-dependent: IEEE NaN/Infinity printing and signum/min/max of NaN'
     source: |
       (defun fa-pf (x)
         (list (- x x)
@@ -3467,6 +3497,7 @@ cases:
       NIL
       3
   - name: while-and-dotimes
+    sbcl: 'extension: while'
     source: |
       (print (let ((s 0)) (dotimes (i 5) (setq s (+ s i))) s))
       (print (dotimes (i 3)))
@@ -3655,6 +3686,7 @@ cases:
       :ECASE-SIGNALLED
       :ETYPECASE-SIGNALLED
   - name: type-conversion-float
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (float 42))
       (print (float 3.14))
@@ -3866,6 +3898,12 @@ cases:
                       #'1+ '(1 2 3 4 5 6)))
       (print (length (funcall #'map-into (make-list 20000) (lambda (x) 1) (make-list 20000))))
       (print (car (funcall #'map-into (make-list 20000) #'1+ (make-list 20000 :initial-element 5))))
+      ;; CLHS map-into: a fill pointer is ignored when counting the iterations and set to
+      ;; their number afterwards.
+      (let ((w (make-array 6 :fill-pointer 5 :initial-element 0)))
+        (print (list (map-into (make-array 6 :fill-pointer 3 :initial-element 0) #'1+ '(1 2 3 4 5 6))
+                     (map-into w #'1+ '(1 2)) (fill-pointer w)
+                     (funcall #'map-into (make-array 4 :fill-pointer 0) (lambda () 7)))))
     expected: |
       (11 22 33 0)
       #(10 18 28)
@@ -3881,9 +3919,10 @@ cases:
       NIL
       (2)
       "ABCxx"
-      #(2 3 4)
+      #(2 3 4 5 6 7)
       20000
       6
+      (#(2 3 4 5 6 7) #(2 3) 2 #(7 7 7 7))
   - name: map
     source: |
       (print (map 'list #'+ '(1 2 3) '(10 20 30)))
@@ -4073,6 +4112,7 @@ cases:
       44
       44
   - name: eval-interpreter-jvm-and-wasm-share-the
+    sbcl: 'extension: rontolisp''s built-in while'
     source: |
       (print (eval '(+ 1 2)))
       (print (eval '(* 6 7)))
@@ -4110,6 +4150,7 @@ cases:
       99
       110
   - name: numeric-literals-with-comma-grouping
+    sbcl: 'extension: digit-grouping commas in number literals (reference/data-types.md)'
     source: |
       (print (+ 1,000 100))
       (print 1,234,567)
@@ -4121,6 +4162,7 @@ cases:
       6000
       3001.0
   - name: math-functions-supported-on-every
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (sqrt 16))
       (print (sqrt 6.25))
@@ -4162,6 +4204,7 @@ cases:
       1
       2
   - name: packages-cl-user-default-uses-cl-and-the
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; *package* holds the package KEYWORD find-package answers (so the two are eq),
       ;; and is a genuine dynamic variable: read when the form RUNS, assigned by
@@ -4205,6 +4248,7 @@ cases:
       (:SUITE TEST-B TEST-A "CI-APP/TESTS")
       :CL-USER
   - name: package-defmethod-specializer
+    sbcl: 'extension: string-designator type and keyword class specializer; packages are keywords (reference/packages.md)'
     source: |
       ;; `package` is a defmethod specializer sharing the package TYPE test (a keyword
       ;; naming a registered package), and ranks ahead of keyword/symbol: rove's
@@ -4236,6 +4280,7 @@ cases:
       "suite"
       (:PACKAGE :KEYWORD :SYMBOL :OTHER)
   - name: runtime-class-designator-spellings
+    sbcl: 'deviation: slot lookup matches the base slot name across packages (.kb/clos.md)'
     source: |
       ;; rove's make-reporter names its class by INTERNING it: (make-instance
       ;; (intern (format nil "~A-~A" style '#:reporter) package) ...). The compile
@@ -4266,6 +4311,7 @@ cases:
       T
       5
   - name: type-of-foreign-package-class-name
+    sbcl: 'implementation-dependent: type-of 42 (INTEGER vs SBCL''s ranged integer type)'
     source: |
       ;; type-of peels the %class- / %struct- tag off %class-designator and INTERNS
       ;; the remainder, which for a class defined in another package is already a
@@ -4298,6 +4344,7 @@ cases:
       (CI-TOF-LIB:WIDGET CI-TOF-LIB::GADGET CI-TOF-LIB::POINT)
       (T T T T INTEGER)
   - name: a-package-own-definition-of-while-wins-over-cl
+    sbcl: 'extension: the built-in while macro, and the package of a symbol read before the defmacro'
     source: |
       ;; arnesi's defmacro while, unexported: cl has no while, so the definition
       ;; interns the package's own symbol. A reference read before it stays
@@ -4829,6 +4876,7 @@ cases:
       9
       NIL
   - name: condition-report-printing
+    sbcl: 'implementation-dependent: #<...> condition printing and default report of a condition without :report'
     source: |
       (define-condition ci-rep-lam (error) ((msg :initarg :msg :reader ci-rep-msg))
         (:report (lambda (c s) (format s "ci-rep: ~a" (ci-rep-msg c)))))
@@ -4859,6 +4907,7 @@ cases:
       "#<CI-REP-BARE :V 1>"
       "plain 7"
   - name: no-applicable-method-report
+    sbcl: 'implementation-dependent: no-applicable-method report text'
     source: |
       (defclass ci-nam-box () ((v :initarg :v :reader ci-nam-box-v)))
       (defclass ci-nam-other () ())
@@ -4897,6 +4946,7 @@ cases:
   # the library's lexicals -- a bare OK among them -- are not cl-user's reads: OK
   # still inherits (rove's ok macro was called as an undefined function).
   - name: use-package
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defpackage :ci-use (:use :cl) (:export :ci-use-hello :ok))
       (in-package :ci-use)
@@ -4930,6 +4980,7 @@ cases:
   # names it publishes resolve on every backend, on either side of the definitions it
   # publishes (see export-after-the-definitions below).
   - name: export-and-unexport
+    sbcl: 'deviation: in-package inside a literal progn applies member by member (.kb/packages.md)'
     source: |
       (defpackage :ci-exp (:use :cl))
       (in-package :ci-exp)
@@ -5002,6 +5053,7 @@ cases:
   # table baked in at compile time -- so all four backends must print the same thing.
   # Then a :shadow clause naming a cl symbol by a QUALIFIED designator.
   - name: package-import-and-registry-queries
+    sbcl: 'deviation: packages are keywords (reference/functions/package-use-list.md); use-list order unspecified'
     source: |
       (defpackage :ci-imp-src (:use :cl) (:export :ci-imp-pub))
       (in-package :ci-imp-src)
@@ -5045,6 +5097,7 @@ cases:
   # shared universe. Everything created here is deleted again, so later cases see
   # the registry as they left it.
   - name: runtime-package-api
+    sbcl: 'deviation: packages are keywords (reference/packages.md, packagep.md); non-list :use, report/type-of vary'
     source: |
       (print (make-package :ci-rpkg :use '(:cl) :nicknames '(:ci-rp)))
       (print (find-package :ci-rp))
@@ -5125,6 +5178,7 @@ cases:
   # do-symbols / with-package-iterator walk it. The interpreter keeps the table in
   # its live registry, the compiled backends in the %runtime-packages% entries.
   - name: runtime-package-member-table
+    sbcl: 'implementation-dependent: printing of package objects (keywords, reference/packages.md) and :: vs : prefix'
     source: |
       (let ((p (make-package "CI-MT1" :use nil)))
         (print (multiple-value-list (find-symbol "FOO" p)))
@@ -5240,6 +5294,7 @@ cases:
   # remprop, the plist REMOVER: one prelude defun over the same %symbol-plists store
   # get / (setf get) / symbol-plist share.
   - name: symbol-plist-remprop
+    sbcl: 'implementation-dependent: remprop returns a generalized boolean'
     source: |
       (setf (get 'ci-rp 'a) 1)
       (setf (get 'ci-rp 'b) 2)
@@ -5255,6 +5310,7 @@ cases:
   # specials clack's %load-file rebinds. file-write-date has its own case
   # (file-write-date-and-deleting-an-empty-directory).
   - name: clack-enablement-builtins
+    sbcl: 'implementation-dependent: binding *load-pathname* to a string violates its value type; SBCL enforces it'
     source: |
       (print (substitute-if #\- (lambda (c) (member c '(#\. #\/) :test 'char=)) "lack/mw.backtrace"))
       (print (substitute-if 0 #'oddp '(1 2 3 4 5)))
@@ -5286,6 +5342,7 @@ cases:
   # rl/la are built-in nicknames for rontolisp/linalg; a user defpackage nickname
   # resolves everywhere the canonical name does.
   - name: builtin-package-nicknames
+    sbcl: 'extension: rontolisp-only packages (cn:, la:, rl:)'
     source: |
       (print (gethash "a" (rl:json-parse "{\"a\": 7}")))
       (print (la:to-list (la:from-list '(1 2 3))))
@@ -5299,6 +5356,7 @@ cases:
       (1.0 2.0 3.0)
       42
   - name: async-defun-await-futurep
+    sbcl: 'extension: the rontolisp package'
     source: |
       (rontolisp:async-defun ci-async-add (a b) (print "ci-async-in") (+ a b))
       (print "ci-async-before")
@@ -5328,6 +5386,7 @@ cases:
       42
       "ci-caught"
   - name: await-passes-non-futures-through
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:await 42))
       (print (rontolisp:await nil))
@@ -5337,11 +5396,13 @@ cases:
       NIL
       "ci-await"
   - name: read-all-passes-a-string-through
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:await (rontolisp:read-all "ci-read-all")))
     expected: |
       "ci-read-all"
   - name: read-all-decodes-an-octet-chunk-stream
+    sbcl: 'extension: the rontolisp package'
     # Every HTTP body stream (a fetched reply's :body, a served request's
     # :raw-body) answers OCTET chunks -- what makes a relayed body byte-exact --
     # and read-all is where the bytes become text: the chunks are joined once
@@ -5399,6 +5460,7 @@ cases:
       (65 128512)
       ("hi" (255) NIL (104 255 105))
   - name: stream-new-builds-a-pull-stream-on-every-backend
+    sbcl: 'extension: the rontolisp package'
     # rontolisp::%stream-new is the ONE producer of a stream value that every
     # backend has, and it takes exactly what a stream IS: a read thunk, a close
     # thunk and a drained flag. Nothing is buffered -- read-all pulls chunk by
@@ -5448,6 +5510,7 @@ cases:
       NIL
       1
   - name: stream-verbs-signal-a-type-error-over-a-non-stream
+    sbcl: 'extension: the rontolisp package'
     # rontolisp:stream-read and stream-close of a value that is no stream are the
     # operator's type-error expecting (SATISFIES RONTOLISP:STREAMP) -- in call position,
     # inside an async body and under read-all (signalled at the await, as is any built-in's
@@ -5502,6 +5565,7 @@ cases:
       "STREAM-READ: The value 1 is not of type (SATISFIES RONTOLISP:STREAMP)"
       "STREAM-CLOSE: The value NIL is not of type (SATISFIES RONTOLISP:STREAMP)"
   - name: async-predicates-and-stream-verbs-are-function-values
+    sbcl: 'extension: the rontolisp package'
     # #'rontolisp:streamp, futurep, stream-read and stream-close through funcall, apply,
     # mapcar and a variable, a non-stream the operator's type-error there too. The
     # compiled backends reported each undefined (AsyncStreamOperandFixture.VALUE_PROGRAM).
@@ -5539,6 +5603,7 @@ cases:
       (NIL 1)
       ((:TYPE-ERROR 1 (SATISFIES RONTOLISP:STREAMP)) (:TYPE-ERROR 1 (SATISFIES RONTOLISP:STREAMP)) (:TYPE-ERROR "ab" (SATISFIES RONTOLISP:STREAMP)))
   - name: rontolisp-natives-are-function-values
+    sbcl: 'extension: the rontolisp package'
     # #'rontolisp:make-mutex, mutex-acquire, mutex-release, version and the json-* pair
     # through funcall, apply, mapc/mapcar and a variable. The compiled backends reported
     # each but json-* undefined (RontolispNativeValueFixture.PORTABLE_PROGRAM).
@@ -5559,6 +5624,7 @@ cases:
       (T T)
       ("[1,2]" "\"a\"")
   - name: future-combinators-signal-a-type-error-over-a-non-future
+    sbcl: 'extension: the rontolisp package'
     # rontolisp:then, then*, catch and finally of a first argument that is no future are
     # the operator's type-error expecting (SATISFIES RONTOLISP:FUTUREP); they were a
     # simple-error (AsyncCombinatorOperandFixture). The CL catch special form is unaffected.
@@ -5585,6 +5651,7 @@ cases:
       :THROWN
       21
   - name: async-wrapper-macro-expands-to-async-defun-and-lambda
+    sbcl: 'extension: the rontolisp package'
     source: |
       (rontolisp:async (defun ci-async-wrap-add (a b) (+ a b)))
       (print (rontolisp:futurep (ci-async-wrap-add 1 2)))
@@ -5595,6 +5662,7 @@ cases:
       42
       42
   - name: async-future-survives-a-synchronous-caller
+    sbcl: 'extension: the rontolisp package'
     # A plain defun calling an async function must receive a future, exactly as
     # an async caller would -- the component backend used to splice a one-form
     # async-defun's raw body into the caller (fusion inlining of its rewritten
@@ -5608,6 +5676,7 @@ cases:
       T
       107
   - name: future-as-value-combinators-then-catch-finally-success
+    sbcl: 'extension: the rontolisp package'
     # Exercises then / then* / catch / finally on their SUCCESS channels across
     # every backend byte-identically. The catch / finally error channels are
     # covered by the unit tests (AsyncEvalTest / JvmAsyncCompilerTest /
@@ -5638,6 +5707,7 @@ cases:
       5
       (:CI-CLEANUP)
   - name: await-answers-every-value-of-the-async-body
+    sbcl: 'extension: the rontolisp package'
     # An async body's values reach its awaiter the way a function call's do
     # (.kb/async-await.md, "Multiple values"); AwaitValuesMatrix.PROGRAM, the
     # program the four backend unit tests share.
@@ -5687,6 +5757,7 @@ cases:
       (4 1)
       3
   - name: an-async-bodys-eager-part-is-a-call
+    sbcl: 'extension: the rontolisp package'
     # Before its first suspension an async body sees the handlers and restarts around
     # the call, and a handler's exit leaves the call; only a condition no handler took
     # stays the future's (.kb/async-await.md, "The eager part is a call"). An await of
@@ -5767,6 +5838,7 @@ cases:
       (2 4)
       8
   - name: rationals-common-lisp-ratios
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print 1/3)
       (print (/ 1 2))
@@ -5840,6 +5912,7 @@ cases:
   # until 2026-10-03: (/ 3000000000 7) printed -184995328 there, float of a ratio
   # divided the wrapped components, and a limb-sized one trapped.
   - name: ratio-components-past-the-fixnum-range
+    sbcl: 'implementation-dependent: ratio-to-double rounding; rontolisp ties-to-even, SBCL truncates the subnormal'
     source: |
       (defun wide-ratio-of (a b) (/ a b))
       (print (wide-ratio-of 3000000000 7))
@@ -5869,6 +5942,7 @@ cases:
       3602879701896397/36028797018963968
       3000000000/7
   - name: runtime-read-decimal-token-is-the-nearest-double
+    sbcl: 'SBCL: 2.2.9 reads the subnormal 4.9e-324 as 0.0 instead of the nearest double'
     source: |
       (dolist (s '("0.30000000000000004" "1e-300" "2.2250738585072014e-308" "4.9e-324"
                    "8.98846567431158e307" "6.02214076e23"))
@@ -5912,6 +5986,7 @@ cases:
       list=(1 2 3) tilde=~
       Hi, ALICE!
   - name: format-nil-princ-to-string-prin1-to
+    sbcl: 'implementation-dependent: printed name of a non-standard character'
     source: |
       (princ (format nil "fmt-nil: ~a ~d ~s ~~~%" 'world 42 "str"))
       (print (length (format nil "~a" 12345)))
@@ -5967,6 +6042,7 @@ cases:
       done
       fresh
   - name: format-directive-exponential
+    sbcl: 'deviation: bare ~e prints 6 digits (reference/macros/format.md); SBCL ~E rounding artifacts'
     source: |
       (defun ci-fmt-exp ()
         (format t "~e|~,4e|~e|~,2e|~e~%" pi pi 1234.5 9.999 0.0)
@@ -6050,6 +6126,7 @@ cases:
   # arguments evaluate first, a clause the selector skips reads nothing, and a signal's
   # literal control is no different. A malformed literal control signals at the call.
   - name: format-runtime-control-signals-a-missing-argument
+    sbcl: 'implementation-dependent: format error report text; signal/warn render controls eagerly (.kb/error-handling)'
     source: |
       (defun ci-fmt-missing (c &rest args)
         (handler-case (apply #'format nil c args)
@@ -6201,6 +6278,7 @@ cases:
   # so its report prints the text once: a ~ in it is never a directive, and the
   # format-control of (error "a~~b") is the control the program wrote.
   - name: condition-report-prints-rendered-text-once
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defun ci-rto-te (thunk) (handler-case (funcall thunk) (type-error (e) (princ-to-string e))))
       (print (handler-case (error "a~~b") (error (e) (princ-to-string e))))
@@ -6268,6 +6346,7 @@ cases:
       a #\b Newline z
       foo bar FOO BAR Foo Bar Foo bar
   - name: format-directives-conditional-iteration-jump
+    sbcl: 'deviation: ~g prints the plain float with no ~ee@T padding (reference/macros/format.md)'
     source: |
       (format t "~[a~a~;b~a~:;c~a~]|~:[no~a~;yes~a~]|~@[v=~a~] ~a~%" 1 10 nil 20 nil 30)
       (format t "~#[none~;one ~a~;two ~a ~a~]~%" 5 6)
@@ -6453,6 +6532,7 @@ cases:
       99
       42
   - name: eq-and-eql-floats-ratios-by-value
+    sbcl: 'implementation-dependent: eq on numbers (.kb/eq-numbers.md)'
     source: |
       (print (if (eql 1.5 1.5) 42 99))
       (print (if (eq 1.5 1.5) 42 99))
@@ -6486,6 +6566,7 @@ cases:
       (10 20)
       (1 2 3)
   - name: list-utilities-and-set-operations
+    sbcl: 'implementation-dependent: CLHS leaves the element order of union results open'
     source: |
       (print (identity 42))
       (print (copy-list '(1 2 3)))
@@ -6846,6 +6927,7 @@ cases:
       T
       NIL
   - name: alist-operations
+    sbcl: 'implementation-dependent: pairlis may return its new pairs in either order'
     source: |
       (print '(a . 1))
       (print (assoc 'b '((a . 1) (b . 2) (c . 3))))
@@ -7005,6 +7087,7 @@ cases:
       :GOOD
       :GOOD
   - name: loop-macro-type-spec
+    sbcl: 'harness: double read-default-float-format makes 1.5 no short-float in SBCL'
     # ANSI's for-as-clause is `for var [type-spec] ...`, and type-spec has two
     # spellings: explicit `of-type d-type-spec` and the simple bare
     # fixnum/float/t/nil written straight after the variable -- and, as SBCL's
@@ -7200,6 +7283,7 @@ cases:
   # The exact anchors of exp: exp(0) is 1.0 and sigmoid(0) = 1/(1+exp(0)) is 0.5. The
   # digits of everything else are transcendentals-bit-identical-cross-backend's.
   - name: exp-exact-cross-backend-cases
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (defun sigmoid (x) (/ 1.0 (+ 1.0 (exp (- 0 x)))))
       (print (exp 0))
@@ -7210,6 +7294,7 @@ cases:
   # The exact anchors of log and tanh: log(1) is 0.0, tanh(0) is 0.0, and tanh
   # saturates to exactly +/-1.0 past |x| = 22 (fdlibm's own edge, on every backend).
   - name: log-tanh-exact-cross-backend-cases
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (log 1))
       (print (tanh 0))
@@ -7224,6 +7309,7 @@ cases:
   # sin(pi/2) = 1.0 / cos(pi) = -1.0 on the f64 pi (exact in fdlibm's reduction, the
   # one every backend runs).
   - name: sin-cos-tan-exact-cross-backend-cases
+    sbcl: 'deviation: one float format, so a rational argument gives a double (reference/data-types.md)'
     source: |
       (print (sin 0))
       (print (cos 0))
@@ -7239,6 +7325,7 @@ cases:
   # The exact anchors of the arc/hyperbolic ufuncs (atan/asin/acos/sinh/cosh); the
   # pi/4-class values are transcendentals-bit-identical-cross-backend's.
   - name: arc-hyperbolic-exact-cross-backend-cases
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (atan 0))
       (print (asin 0))
@@ -7255,6 +7342,7 @@ cases:
   # exact unit-circle point; the nonzero values and the plane arms are
   # transcendentals-bit-identical-cross-backend's.
   - name: cis-inverse-hyperbolic-exact-cross-backend-cases
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (cis 0))
       (print (asinh 0))
@@ -7272,6 +7360,7 @@ cases:
   # reach the large-argument trig reduction (1e22), the subnormal log (5e-324), the
   # overflow edges, the plane escapes and the complex arms (.kb/transcendentals.md).
   - name: transcendentals-bit-identical-cross-backend
+    sbcl: 'SBCL: hangs computing exact (expt 2 4294967297); also linalg:/vec: extensions and fdlibm last digits'
     source: |
       (defun tr-show (x) (print x))
       (dolist (x '(0.5 1.0 -2.5 10.0 100.0 1e6 1e22))
@@ -7436,6 +7525,7 @@ cases:
   # exact input, so all four backends print identically -- including the -0.0/0.0
   # tie, where the strict comparison keeps the SECOND operand.
   - name: comparison-select-ufuncs-cross-backend-cases
+    sbcl: 'extension: rontolisp-only packages (linalg:, vec:); packed array literals'
     source: |
       (print (aref (linalg:maximum #d(1.0 5.0 3.0) #d(4.0 2.0 3.0)) 0))
       (print (aref (linalg:minimum #d(1.0 5.0) 4.0) 1))
@@ -7941,6 +8031,7 @@ cases:
       (:READER-ERROR :END-OF-FILE :OTHER-ERROR :OTHER-ERROR)
       (((B 32 C)) (B 10) ((B) 13) ((D)))
   - name: runtime-read-char-literals
+    sbcl: 'implementation-dependent: SBCL prints #\Space as #\ followed by a space'
     source: |
       (print (read-from-string "#\\a"))
       (print (read-from-string "#\\Space"))
@@ -7977,6 +8068,7 @@ cases:
       -255
       347
   - name: runtime-read-vectors-and-arrays
+    sbcl: 'extension: packed array literals'
     source: |
       (print (read-from-string (prin1-to-string #(1 2 3))))
       (print (aref (read-from-string "#(7 8 9)") 1))
@@ -8003,6 +8095,7 @@ cases:
       6
       #S(RDCFG :RETRIES 3 :HOST "h" :TAG NONE)
   - name: runtime-read-symbol-parity-and-comments
+    sbcl: 'deviation: #foo reads as the symbol #FOO (guides/read-load-limitations.md)'
     source: |
       (print (read-from-string "#foo"))
       (print (read-from-string "#|note|# 7"))
@@ -8084,6 +8177,7 @@ cases:
       14
       0
   - name: hash-table-print-syntax
+    sbcl: 'implementation-dependent: #<HASH-TABLE ...> printing'
     source: |
       (defparameter *htp* (make-hash-table :test 'equal))
       (setf (gethash "a" *htp*) 1)
@@ -8108,6 +8202,7 @@ cases:
       #<HASH-TABLE :TEST EQUAL :COUNT 1>
       #<HASH-TABLE :TEST EQUAL :COUNT 0>
   - name: equalp-hash-table-key-fold
+    sbcl: 'implementation-dependent: printed form of a hash table (#<...>)'
     source: |
       (defparameter *htq* (make-hash-table :test 'equalp))
       (setf (gethash "CS" *htq*) 'separator)
@@ -8205,6 +8300,7 @@ cases:
       (20 190 T)
       (T NIL 2)
   - name: hash-table-functions-first-class
+    sbcl: 'deviation: make-hash-table defaults to :test equal (reference/functions/make-hash-table.md)'
     source: |
       (defun ci-ht-fc ()
         (let ((h (funcall #'make-hash-table)))
@@ -8222,6 +8318,7 @@ cases:
       2
       1
   - name: hash-table-identity-test
+    sbcl: 'deviation: default hash-table test is EQUAL (functions/make-hash-table.md); #<HASH-TABLE> printing'
     source: |
       ;; :test 'eq / 'eql key aggregates by identity on every backend: two
       ;; instances with equal slots are two keys, a key mutated after insertion
@@ -8261,6 +8358,7 @@ cases:
       #<HASH-TABLE :TEST EQL :COUNT 0>
       #<HASH-TABLE :TEST EQ :COUNT 0>
   - name: hash-table-computed-test
+    sbcl: 'deviation: make-hash-table defaults to :test equal (functions/make-hash-table.md)'
     source: |
       ;; The :test is decided from its VALUE at run time -- a symbol or one of the
       ;; four function objects -- whether written literally, held in a variable,
@@ -8284,6 +8382,7 @@ cases:
       ((EQUALP 1) (EQUAL NIL) EQ)
       (IDENT NIL EQ)
   - name: eq-eql-on-distinct-equal-strings
+    sbcl: 'implementation-dependent: eq of similar string literals (literal coalescing, CLHS 3.2.4.4)'
     source: |
       ;; Two distinct strings with equal contents are neither eq nor eql (ANSI), on
       ;; every backend: a copy, a simple and a fill-pointer character array, and the
@@ -8314,6 +8413,7 @@ cases:
       (T T)
       (1 NIL 2 NIL 3)
   - name: string-identity-edges-string-and-macro-built-constants
+    sbcl: 'implementation-dependent: coalescing of similar literal strings (CLHS 3.2.4.4; reference/functions/eq.md)'
     source: |
       ;; string of a string is that string (SBCL, CLHS string), on every backend --
       ;; a literal, an allocated copy, and a character vector alike -- while a fresh
@@ -8328,6 +8428,7 @@ cases:
       (T T NIL)
       (T T)
   - name: hash-table-as-hash-key
+    sbcl: 'deviation: equalp compares hash tables by eql (functions/equalp.md); mutated equalp key is unspecified'
     source: |
       ;; A hash table is compared and hashed by identity under every test: filling
       ;; a table after it was stored as a key keeps its entry, a table holding
@@ -8382,6 +8483,7 @@ cases:
     expected: |
       (2500 1000 10000 40)
   - name: arrays-cross-backend
+    sbcl: 'implementation-dependent: reading an uninitialized array element'
     source: |
       (defun ci-mat-sum (m rows cols)
         (let ((s 0))
@@ -8526,6 +8628,7 @@ cases:
       "abc.Z."
 
   - name: fill-pointer-arrays-cross-backend
+    sbcl: 'implementation-dependent: whether a non-expressly-adjustable array is actually adjustable'
     source: |
       (defun ci-copy-array (array &key
                             (element-type (array-element-type array))
@@ -8629,6 +8732,7 @@ cases:
   # opens the same kind of slot and takes the same fill, through the same
   # %array-default-element the compile backends' growth uses.
   - name: opened-slot-fill-cross-backend
+    sbcl: 'implementation-dependent: an element the growth opens is uninitialized; one fill rule (.kb/array-literals.md)'
     source: |
       (defun ci-opened-push (cap n)
         (let ((v (make-array cap :fill-pointer 0 :adjustable t)))
@@ -8680,6 +8784,7 @@ cases:
   # shape readers it goes through (array-rank/array-dimensions/array-total-size/
   # array-displacement, all of them array-dimensions underneath) now accept one everywhere.
   - name: adjusted-copy-element-type-cross-backend
+    sbcl: 'implementation-dependent: uninitialized elements opened by adjust-array'
     source: |
       (defun ci-adjusted-copy-keeps-type ()
         (let* ((s (make-array 3 :element-type 'character :initial-element #\x))
@@ -8720,6 +8825,7 @@ cases:
   # answer, so the #8@ literal in the same program also pins the packed (runtime-helper) path
   # on the JVM. The shape readers over a string are pinned by the case above.
   - name: array-element-type-on-a-string-cross-backend
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-aet-string ()
         (print (list (array-element-type "abc")
@@ -8739,6 +8845,7 @@ cases:
   # displaced view's adjustable-array-p -- SBCL says T for any non-simple array, this
   # reports the :adjustable argument verbatim (.kb/adjustable-arrays.md).
   - name: string-array-shape-readers-cross-backend
+    sbcl: 'implementation-dependent: whether a not expressly adjustable displaced array is actually adjustable'
     source: |
       (defun ci-string-shape (x)
         (list (array-dimensions x) (array-rank x) (array-total-size x)
@@ -8843,6 +8950,7 @@ cases:
       (T 3 (3) T (#(1 2 3 4 5 6) 0))
       (T "wx" T (2) T ("wxyz" 0))
   - name: displaced-string-views-cross-backend
+    sbcl: 'implementation-dependent: modifying a literal through a displaced view (CLHS 3.7.1)'
     source: |
       (defun ci-view-literal () "abcdefgh")
       (defun ci-string-views ()
@@ -8893,6 +9001,7 @@ cases:
       ("Yef" "ZcYefg" "PQ" "abcdefgh")
       (T NIL NIL)
   - name: displaced-fill-pointer-cross-backend
+    sbcl: 'implementation-dependent: whether an array not expressly adjustable is actually adjustable'
     source: |
       (defun ci-displaced-fp ()
         ;; CLHS allows :fill-pointer / :adjustable beside :displaced-to (only
@@ -8949,6 +9058,7 @@ cases:
       ("bcZYX" "abcZYf" T NIL 5 8)
       (3 2 3 2 1 0 :EMPTY :NO-FILL-POINTER :NOT-AN-ARRAY)
   - name: adjust-array-undisplaces-cross-backend
+    sbcl: 'deviation: adjust-array un-displaces a non-adjustable original (functions/adjust-array.md); wrong-type store'
     source: |
       (defun ci-adjust-array-undisplaces ()
         ;; adjust-array on a displaced argument un-displaces it first (SBCL 2.2.9): an
@@ -9072,6 +9182,7 @@ cases:
   # built an IMMUTABLE string and every write took its functional branch. The
   # rest walks what a make-string buffer is actually passed to.
   - name: make-string-mutability-cross-backend
+    sbcl: 'implementation-dependent: make-string initial contents without :initial-element'
     source: |
       (defun ci-make-string-mutability ()
         (let ((s (make-string 4))) (setf (char s 0) #\a) (format t "[~a]~%" s))
@@ -9169,6 +9280,7 @@ cases:
   # eq and a write through one is invisible to the next. This is what PureBuiltinFolder's
   # packed-table fold rests on, and it must hold for every array syntax on every backend.
   - name: array-literal-freshness-cross-backend
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-alit-vec () #(1 2 3))
       (defun ci-alit-rank2 () #2A((1 2) (3 4)))
@@ -9223,6 +9335,7 @@ cases:
       #2A((0 0 0 0 0) (0 7 0 0 0))
       #2A((0 0 0 0 0) (0 0 0 0 0))
   - name: string-literal-write-cross-backend
+    sbcl: 'implementation-dependent: modifying a string literal (CLHS 3.7.1)'
     source: |
       (defun ci-slit () "abc")
       (defun ci-slit-vec () #("abc" "def"))
@@ -9265,6 +9378,7 @@ cases:
   # mutable character vector and a slice answer alike; each operand is evaluated once,
   # the string first (.kb/string-index-cost.md).
   - name: string-code-reads-a-character-s-code-or-minus-one
+    sbcl: 'extension: %string-code is a rontolisp internal'
     source: |
       (defun ci-string-codes (s)
         (let ((out nil))
@@ -9290,6 +9404,7 @@ cases:
       100
       (120 98)
   - name: string-literal-bulk-write-cross-backend
+    sbcl: 'implementation-dependent: modifying a string literal (CLHS 3.7.1; functions/replace.md)'
     source: |
       (defun ci-sbulk () "abc")
       (defun ci-string-literal-bulk-write ()
@@ -9326,6 +9441,7 @@ cases:
   # aref/char/elt use, so a literal write REBINDS the place and leaves the source
   # constant untouched, and a make-string buffer is still written in place.
   - name: row-major-aref-string-cross-backend
+    sbcl: 'implementation-dependent: modifying a literal string (CLHS 3.7.1)'
     source: |
       (defun ci-rmar () "abc")
       (defun ci-rmar-bang (s) (setf (row-major-aref s 0) #\Z) s)
@@ -9373,6 +9489,7 @@ cases:
   # complement to array-literal-freshness-cross-backend above: a BARE array literal is
   # a constructor, the same syntax under quote is a constant.
   - name: quoted-datum-shared-cross-backend
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-qd-list () '(1 2 3))
       (defun ci-qd-vec () '#(1 2 3))
@@ -9421,6 +9538,7 @@ cases:
   # What a #n= label shares or closes reaches the compiled constant, through every
   # aggregate. Nothing here prints a circle.
   - name: reader-label-sharing-and-circles-in-a-constant
+    sbcl: 'extension: packed array literals'
     source: |
       (defstruct ci-lbl-pt x y)
       (defstruct ci-lbl-holder (x '#27=(a #27#)))
@@ -9491,6 +9609,7 @@ cases:
       T
       T
   - name: reader-label-shared-between-quote-sites
+    sbcl: 'extension: packed array literals'
     source: |
       (defstruct ci-lbs-pt x)
       (defmacro ci-lbs-two (x) `(list ',x ',(list x)))
@@ -9745,6 +9864,7 @@ cases:
   # width dispatch; the deftype alias carries the element type through too.
   # See .kb/concatenate-result-families.md.
   - name: concatenate-packed-element-type
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/concatenate.md)'
     source: |
       (deftype ci-byte-vector (&optional (len '*))
         `(simple-array (unsigned-byte 8) (,len)))
@@ -9785,6 +9905,7 @@ cases:
   # %seq-int-vector at run time; the two must agree, element type included.
   # .kb/concatenate-result-families.md.
   - name: coerce-packed-element-type
+    sbcl: 'deviation: coerce to a packed vector masks elements (reference/functions/coerce.md); upgrading differs'
     source: |
       (defun ci-coerce-hide (x) x)
       (defun ci-coerce-packed ()
@@ -9823,6 +9944,7 @@ cases:
   # and every other backend refuses it by name (.kb/bfloat16.md), so it is pinned
   # per backend instead. .kb/concatenate-result-families.md, .kb/vec.md.
   - name: coerce-packed-float-element-type
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-float-hide (x) x)
       (defun ci-coerce-packed-float ()
@@ -9952,6 +10074,7 @@ cases:
   # whose float result is exact and prints identically on every backend (a general
   # inverse would carry roundoff that WASM renders at fewer significant digits).
   - name: linalg-package-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg ()
         (print (linalg:eye 2))
@@ -10032,6 +10155,7 @@ cases:
   # width, matching the mixed-width rule. All values here are exact, so the
   # printed floats are byte-identical on all four backends.
   - name: linalg-broadcasting-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:); packed array literals'
     source: |
       (defun ci-linalg-broadcast ()
         (print (linalg:mul #2A((1 2) (3 4)) #(10 20)))
@@ -10056,6 +10180,7 @@ cases:
   # identity, one argument to +/* is itself and one argument to -// is the negation
   # / reciprocal. They are plain defuns, so #'linalg:+ is a first-class value.
   - name: linalg-operator-aliases-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-ops ()
         (print (linalg:+ #(1 2 3) 10))
@@ -10096,6 +10221,7 @@ cases:
   # coordinate vector. Every sample here differentiates exactly (f = x^2 at integer
   # coordinates), so the printed doubles are byte-identical on all four backends.
   - name: linalg-diff-gradient-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-calculus ()
         (print (linalg:diff #(1 2 4 7 0)))
@@ -10123,6 +10249,7 @@ cases:
   # WasmExpCompiler's underflow clamp (its Horner polynomial used to map -inf to
   # +inf, and the mask came back NaN).
   - name: linalg-rank-n-shapes-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-rank-n-shapes ()
         (print (linalg:expand-dims #(1 2 3) 0))
@@ -10189,6 +10316,7 @@ cases:
   # per-function coverage lives in the LispEvaluatorTest / compiler / SIMD
   # unit tests.
   - name: linalg-axis-rng-indexing-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-axis ()
         (let ((m (linalg:from-list '((1 2 3) (4 5 6)))))
@@ -10229,6 +10357,7 @@ cases:
   # deep-learning-from-scratch convolution examples. All values are
   # integer-exact doubles, so the output is byte-identical everywhere.
   - name: linalg-transpose-axes-pad-im2col-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-cnn ()
         (let ((x (linalg:reshape (linalg:arange 24) '(2 3 4)))
@@ -10265,6 +10394,7 @@ cases:
   # types, and dragging the enclosing subtraction onto the double path rendered
   # "-500.00.0" for -5.0 on the compiled backends.
   - name: format-fixed-decimal-negative-cross-backend
+    sbcl: 'deviation: ~F saturates 1e30 and prints -0.0 unsigned (case comment, .kb/format.md)'
     source: |
       (defun ci-format-neg ()
         (format t "~,4f ~6,1f ~,2f~%" -1.25 -5.0 3.75)
@@ -10299,6 +10429,7 @@ cases:
   # -dimensions/-element-type=double-float), length, row-major-aref, coerce and the
   # array/vector type discriminators all agree byte-for-byte across the four backends.
   - name: packed-float-arrays-cross-backend
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-packed-float ()
         (let ((m #d((1 2 3) (4 5 6))))
@@ -10334,6 +10465,7 @@ cases:
   # a fresh packed vector, reductions a scalar; every value prints byte-for-byte across the
   # four backends (f64-exact inputs, so mean/norm land on exact doubles too).
   - name: vec-kernels-cross-backend
+    sbcl: 'extension: rontolisp-only packages (vec:); packed array literals'
     source: |
       (defun ci-vec ()
         (let ((a #d(1.0 2.0 3.0))
@@ -10389,6 +10521,7 @@ cases:
   # wide/leftover/tail split -- row 1 doubles the last weight and row 2 the first, so a
   # lost tail and a lost head each move a printed integer.
   - name: simd-gemv-below-the-accumulator-gate-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, vec:)'
     source: |
       (defun ci-gate-ramp (n)
         (let ((x (vec:ones n :element-type 'single-float)))
@@ -10412,6 +10545,7 @@ cases:
   # identical to the allocating kernels on every backend, including in-place aliasing
   # (out eq a) for the element-wise ops. vec:matvec-into forbids aliasing out with x.
   - name: vec-destination-passing-kernels
+    sbcl: 'extension: rontolisp-only packages (vec:); packed array literals'
     source: |
       (defun ci-vec-into ()
         (let ((a #d(1.0 2.0 3.0))
@@ -10453,6 +10587,7 @@ cases:
   # complex-extended (last line). The 200-element shapes run the lane loop on the
   # --simd legs (THRESHOLD = 128); the small shapes run the scalar tail.
   - name: vec-sqrt-negative-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, vec:); packed array literals'
     source: |
       (defun ci-vec-sqrt-neg ()
         (print (vec:sqrt #d(-1.0 4.0 -0.0 0.0)))
@@ -10480,6 +10615,7 @@ cases:
   # onto the same kernel, so an accelerated build never runs the alias defun. The
   # values divide exactly, so they print byte-for-byte on all four backends.
   - name: vec-operator-aliases-cross-backend
+    sbcl: 'extension: rontolisp-only packages (vec:); packed array literals'
     source: |
       (defun ci-vec-ops ()
         (let ((a #d(8.0 12.0 20.0))
@@ -10513,6 +10649,7 @@ cases:
   # IllegalArgumentException / trap on nearly every line below. Values are f32-exact
   # (integers, halves, quarters) so all four backends print them identically.
   - name: vec-mixed-width-declines-cross-backend
+    sbcl: 'extension: rontolisp-only packages (vec:); packed array literals'
     source: |
       (defun ci-vec-mixed ()
         (let ((d #d(1.0 2.0 4.0 8.0))
@@ -10570,6 +10707,7 @@ cases:
   # (vec:add #f #f) line below is a cross-backend regression guard alongside the two
   # reductions (dot/sum -> an f64 scalar).
   - name: packed-single-float-cross-backend
+    sbcl: 'extension: rontolisp-only packages (vec:); packed array literals'
     source: |
       (defun ci-packed-single-float ()
         (let ((m #f((1 2 3) (4 5 6))))
@@ -10626,6 +10764,7 @@ cases:
   # fold to an f64 scalar; the last two element-type probes pin width-preservation vs the
   # double default.
   - name: linalg-single-float-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:)'
     source: |
       (defun ci-linalg-single ()
         (print (linalg:zeros '(2 2) :element-type 'single-float))
@@ -10714,6 +10853,7 @@ cases:
   # pinned anywhere that CI can run -- the ones this project has read are gigabytes and
   # outside the repo (.kb/test-execution.md, "Decoded text and the argmax alarm").
   - name: transformer-greedy-decode-text-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, vec:)'
     source: |
       (defparameter *ci-dec-vocab* 32)
       (defparameter *ci-dec-dim* 128)
@@ -10849,6 +10989,7 @@ cases:
   # corpus is concatenated and runs IN ORDER); it pins the recurrence's SHAPE, not any
   # trained DeltaNet's weights.
   - name: gated-delta-rule-greedy-decode-text-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, vec:)'
     source: |
       (defparameter *ci-gdn-heads* 2)
       (defparameter *ci-gdn-head-dim* 64)
@@ -10925,6 +11066,7 @@ cases:
   # percent). The exact prints -- a box's volume and area, its bounds and centroid, the
   # 120.0 prism -- are f32-exact, so they pin the packed single-float printer too.
   - name: geom-solids-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:)'
     source: |
       (defun ci-geom-solids ()
         (let ((b (geom:box '(100 200 300))))
@@ -10987,6 +11129,7 @@ cases:
   # point-reflected box still answers its exact volume. A zero component is
   # refused naming the function and the factor.
   - name: geom-scale-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:)'
     source: |
       (defun ci-geom-face-normal-x (s)
         (let ((m (geom:mesh s)) (nx 0.0))
@@ -11027,6 +11170,7 @@ cases:
   # design), and a PLY with no vertex element refused through the :ply dispatch arm
   # (the PLY/glTF readers proper are the geom-read-ply-gltf-cross-backend case below).
   - name: geom-read-model-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:, linalg:)'
     source: |
       (defun ci-geom-write-obj (path s)
         (with-open-file (out path :direction :output :if-exists :supersede)
@@ -11110,6 +11254,7 @@ cases:
   # scale baked into VERTICES (volume 8000, not 1000) while the translation stays POSE
   # (world-translation), and the big-endian refusal by name.
   - name: geom-read-ply-gltf-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:, linalg:)'
     source: |
       (defun ci-geom-put-str (out s)
         (let ((b (make-array (length s) :element-type '(unsigned-byte 8))))
@@ -11262,6 +11407,7 @@ cases:
   # indicator, three labelled solids the caller places, that replaced the triad the
   # viewer used to draw whether it was asked for or not.
   - name: geom-arrow-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:)'
     source: |
       (defun ci-geom-arrow ()
         (let ((a (geom:arrow :length 200 :sides 24)))
@@ -11300,6 +11446,7 @@ cases:
   # (ci-geom-r3), so a float32 last bit that differs between backends does not fail the
   # case; the pose reads that are exact stay exact prints.
   - name: geom-transforms-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:, linalg:)'
     source: |
       (defun ci-geom-r3 (v scale)
         (list (round (* scale (aref v 0))) (round (* scale (aref v 1))) (round (* scale (aref v 2)))))
@@ -11362,6 +11509,7 @@ cases:
   # from trigonometry (the drilled plate) is ROUNDED like every other trig case
   # here.
   - name: geom-csg-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:, linalg:)'
     source: |
       (defun ci-geom-csg ()
         (let ((a (geom:box 100)) (b (geom:box 100)))
@@ -11413,6 +11561,7 @@ cases:
   # the parent/children cycle into a stack overflow. transform keeps the default
   # slot rendering deliberately (.kb/geom.md, "The printed representation").
   - name: geom-print-object-cross-backend
+    sbcl: 'extension: rontolisp-only packages (geom:)'
     source: |
       (print (geom:box 2 :label "b"))
       (princ (geom:box 2))
@@ -11434,6 +11583,7 @@ cases:
   # instead of a StackOverflowError / exhausted wasm stack, identically on all
   # four backends (.kb/pretty-printer.md, "A cyclic value prints finitely").
   - name: print-cyclic-instance-graph
+    sbcl: 'deviation: a cycle prints as # with *print-circle* nil (.kb/pretty-printer.md); SBCL recurses and crashes'
     source: |
       (defclass ci-cyc () ((next :initform nil :accessor ci-cyc-next)
                            (tag :initarg :tag :reader ci-cyc-tag)))
@@ -11456,6 +11606,7 @@ cases:
   # vector already on the current rendering path prints as "#". Identical on all
   # four backends (.kb/pretty-printer.md, "A cyclic value prints finitely").
   - name: print-cyclic-cons
+    sbcl: 'deviation: a cyclic value prints finitely as # (.kb/pretty-printer.md); SBCL recurses without end'
     source: |
       (let ((cc-x (list 1)))
         (setf (cdr cc-x) cc-x)
@@ -11487,6 +11638,7 @@ cases:
   # adjoint (a scalar bias against a vector activation) and the masked-softmax
   # backward at exactly-representable values.
   - name: torch-fit-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defun ci-torch-fit ()
         (let ((w (torch:tensor '(0.0) :requires-grad t))
@@ -11527,6 +11679,7 @@ cases:
   # are involved, so all four backends follow the same trajectory, and the two
   # predicates say the loss collapsed rather than pinning its last digit.
   - name: torch-nn-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defun ci-torch-sgd (m lr)
         (torch:no-grad
@@ -11618,6 +11771,7 @@ cases:
   # halved and the residual one both started and finished lower -- the point of the
   # experiment -- rather than pinning a last digit.
   - name: torch-optim-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defun ci-torch-ffn (self x)
         (torch:forward (torch:field self :linear2)
@@ -11714,6 +11868,7 @@ cases:
   # resolution, and these rows check the ARITHMETIC, not the default width -- the
   # three cases above print it. TorchGradcheck pins itself the same way.
   - name: torch-gpt-cross-backend
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defun ci-torch-near (a b) (< (abs (- a b)) 1.0e-9))
       (defun ci-torch-gpt ()
@@ -11776,6 +11931,7 @@ cases:
   # bit for bit the torch-op composition it replaced, on every backend, with a
   # second consumer of the input exercising the accumulated-gradient protocol.
   - name: torch-fused-compositions
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defun fz-loss (y) (torch:sum (torch:mul y y)))
       (defparameter *fz-x* (linalg:from-list '((-1.5 0.25 0.75 2.0) (0.1 -0.6 1.3 -2.2) (3.0 -0.05 0.5 -1.0))))
@@ -11858,6 +12014,7 @@ cases:
   # Each line pins the view path against the materialized transpose -- forward
   # and both gradients bit for bit -- then the readers that must stay honest.
   - name: torch-transpose-view
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defparameter *vw-q* (linalg:reshape (linalg:from-list '(0.5 -1.0 2.0 1.5 0.25 -0.75 1.0 -0.5 0.75 -1.25 2.5 0.125)) '(2 2 3)))
       (defparameter *vw-k* (linalg:reshape (linalg:from-list '(1.0 2.0 -1.0 0.5 -0.5 1.5 -2.0 0.25 0.75 1.25 -1.5 0.5)) '(2 2 3)))
@@ -11920,6 +12077,7 @@ cases:
   # materialized step by step -- forward and gradient, bit for bit -- then the
   # readers that must stay honest and the two cases that stay eager.
   - name: torch-attention-views
+    sbcl: 'extension: rontolisp-only packages (linalg:, torch:)'
     source: |
       (defparameter *at-s* (linalg:reshape (linalg:from-list '(0.5 -1.0 2.0 1.5 0.25 -0.75 1.0 -0.5 0.75 -1.25 2.5 0.125 3.0 -2.0 0.5 1.0 -1.5 2.25)) '(2 3 3)))
       (defparameter *at-w* (linalg:reshape (linalg:from-list '(1.0 -2.0 0.5 0.25 3.0 -1.0 2.0 1.5 -0.5 0.75 -1.25 2.5 0.125 3.0 -2.0 0.5 1.0 -1.5)) '(2 3 3)))
@@ -11986,6 +12144,7 @@ cases:
   # for a record instance: reference identity, which is what the tape's visited
   # set and the parameter walk's dedup both rest on.
   - name: torch-record-print-cross-backend
+    sbcl: 'extension: rontolisp-only packages (torch:)'
     source: |
       (defun ci-torch-records ()
         (let ((tn (torch:tensor '(1.0 2.0) :requires-grad t))
@@ -12141,6 +12300,7 @@ cases:
   # ci-my-when / ci-outer come from the defmacro-user-macros case above (cases
   # share global state and run in order).
   - name: gensym-and-macroexpand
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (gensym))
       (print (gensym "ci"))
@@ -12203,6 +12363,7 @@ cases:
   # single-key hash tables) because hash-table iteration order is
   # backend-specific.
   - name: json-parse-and-stringify
+    sbcl: 'extension: the rontolisp package'
     source: |
       (let ((h (rontolisp:json-parse "{\"name\": \"rontolisp\", \"n\": 2}")))
         (print (list (gethash "name" h) (gethash "n" h))))
@@ -12252,6 +12413,7 @@ cases:
   # improper list's error, integers in decimal under *print-base* 16 (jzon's ~D), and
   # nesting past what a recursive walk on any of them would want to hold.
   - name: json-codec-edges
+    sbcl: 'extension: the rontolisp package'
     source: |
       (dolist (input '("" "1 2" "\"abc" "\"\\" "\"\\x\"" "\"\\u12\"" "\"\\u12G4\"" "-" "1." "1e+" ".5"
                        "trux" "[1 2]" "[1,]" "{\"a\" 1}" "{\"a\":1" "{\"a\":1 \"b\":2}" "{1:2}"
@@ -12330,6 +12492,7 @@ cases:
   # every error under json-span's name. The address form is wasm-only
   # (WasmLispCompilerIntegrationTest).
   - name: json-span-and-value
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defun json-span-case (document &rest path)
         (handler-case (multiple-value-list (apply #'rontolisp:json-span document path))
@@ -12439,6 +12602,7 @@ cases:
   # (interpreter/JVM) and the UTF-8 byte-indexed WASM backends, including
   # multi-byte %E3%81%82-style escapes and surrogate-pair code points.
   - name: url-and-query-string-library
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:url-decode "Will+it+work%3F"))
       (print (rontolisp:url-decode "%E3%81%82%E3%81%84"))
@@ -12474,6 +12638,7 @@ cases:
   # as rontolisp:json-parse (a single colon reaches external symbols only and
   # is rejected for internals like rontolisp::%json-parse at read/compile time).
   - name: json-double-colon-qualifier
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp::json-stringify (list 1 2 3)))
       (print (gethash "n" (rontolisp::json-parse "{\"n\": 5}")))
@@ -12490,6 +12655,7 @@ cases:
   # were first stored, on every backend (the plist's / alist's order); the CLOS slot
   # order is fixed by the class definition.
   - name: json-object-building-and-clos
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:json-stringify (rontolisp:plist-hash-table (list :msg "hi" :ok t))))
       (print (rontolisp:hash-table-plist (rontolisp:plist-hash-table (list :a 1))))
@@ -12511,6 +12677,7 @@ cases:
   # table in between, so unlike the *-hash-table pairs above both directions
   # preserve the input order, and duplicate keys survive rather than collapsing.
   - name: alist-plist-conversions
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:alist-plist (list (cons :a 1) (cons :b 2))))
       (print (rontolisp:plist-alist (list :a 1 :b 2)))
@@ -12530,6 +12697,7 @@ cases:
   # different functions. Not hypothetical: alexandria (spliced by half of
   # quicklisp, e.g. (ql:quickload "cl-postgres")) defines its own.
   - name: prelude-splice-vs-same-member-name
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defpackage :ci-prelude-shadow (:use :cl) (:export #:alist-hash-table))
       (in-package :ci-prelude-shadow)
@@ -12544,6 +12712,7 @@ cases:
   # runtime folds string bytes), so runtime-built strings work as hash-table
   # keys and equal partners of interned literals.
   - name: string-equal-content-and-hash-keys
+    sbcl: 'deviation: make-hash-table defaults to :test equal (reference/functions/make-hash-table.md)'
     source: |
       (print (equal (concatenate 'string "a" "b") "ab"))
       (print (equal "ab" 'ab))
@@ -12615,6 +12784,7 @@ cases:
       (1 (2 3))
       (1 (2 3))
   - name: lambda-list-extra-arguments-signal-program-error
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (defun ll-extra-opt (a &optional (b 2)) (list a b))
       (print (ll-extra-opt 1 5))
@@ -12638,6 +12808,7 @@ cases:
       :PROGRAM-ERROR
       :PROGRAM-ERROR
   - name: the-surplus-argument-message
+    sbcl: 'implementation-dependent: wrong-argument-count report text'
     source: |
       (defun ll-four (a &optional b c d e) (list a b c d e))
       (print (handler-case (funcall (lambda (&optional a) a) 1 2 3) (error (e) (princ-to-string e))))
@@ -12651,6 +12822,7 @@ cases:
       "Function expects at most 5 arguments, got 12"
       (1 2 3 4 5)
   - name: a-legal-call-at-the-full-cl-arity-still-runs
+    sbcl: 'implementation-dependent: nil is not a pathname designator for parse-namestring''s default-pathname'
     source: |
       (with-input-from-string (s "ab")
         (print (list (funcall #'read-line s nil :eof) (funcall #'read-line s nil :eof)
@@ -12718,6 +12890,7 @@ cases:
       25
       (T NIL)
   - name: defstruct-accessors-signal-a-type-error-on-a-non-instance
+    sbcl: 'implementation-dependent: report text; order of the instance check vs the new value on a non-instance'
     source: |
       ;; CL's type-error naming the accessor, its setf place or the copier, and
       ;; the struct type -- where the interpreter reported its own primitive, the
@@ -12748,6 +12921,7 @@ cases:
       (NIL T "COPY-CS-TE-PT: The value NIL is not of type CS-TE-PT")
       (#S(CS-TE-PT :X 2 :Y 2) #S(CS-TE-PT :X 2 :Y 2))
   - name: instance-print-syntax-and-identity
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defstruct ips-pt x y)
       (defstruct ips-empty)
@@ -12859,6 +13033,7 @@ cases:
       14
       #S(CI-LIT-PKG::LIT-PT :X CI-LIT-PKG::LIT-FOO)
   - name: make-load-form-literal-object
+    sbcl: 'implementation-dependent: creation form make-load-form-saving-slots returns'
     source: |
       ;; CLHS 3.2.4.4: an object a macro splices into its own expansion is dumped
       ;; through its own make-load-form method, not by structure -- which is the only
@@ -13312,6 +13487,7 @@ cases:
       (:SIMPLE :BIT-VECTOR)
       (:STRING :STRING :TWO-WAY :STREAM :OTHER)
   - name: clos-defmethod-lambda-list-congruence
+    sbcl: 'implementation-dependent: incongruent defmethod error class/report; SBCL''s is no program-error'
     source: |
       ;; CLHS 7.6.4: a method whose lambda list is not congruent with its generic's
       ;; is refused with a program-error where it is added (SBCL's refusals), and is
@@ -13360,6 +13536,7 @@ cases:
       ("Rex" "mixed" "Rex")
       "Max!"
   - name: clos-multiple-inheritance-cpl-slots-and-dispatch
+    sbcl: 'extension: %obj-slots'
     source: |
       (defclass clos-mi-a () ((x :initarg :x :accessor clos-mi-x)))
       (defclass clos-mi-b () ((y :initarg :y :accessor clos-mi-y)))
@@ -13521,6 +13698,7 @@ cases:
       "
       (NIL T NIL)
   - name: pathname-algebra-over-the-flat-namestring
+    sbcl: 'implementation-dependent: pathname host/version, wild-pathname-p true value, SYS host; harness: cwd'
     source: |
       ;; The pathname operators that are pure computation over the namestring, so
       ;; the four backends run ONE prelude definition and must agree exactly.
@@ -13578,6 +13756,7 @@ cases:
       :TYPE-ERROR
       (#P"/opt/ci/src/a/foo.lisp" #P"/opt/ci/doc/readme.txt" "CI-LP:SRC;FOO.LISP" NIL)
   - name: uiop-pathname-algebra
+    sbcl: 'extension: bundled uiop (uiop/pathname.md: *wild* "*", unspecific type nil); SBCL also shows its cwd'
     source: |
       ;; The uiop/pathname family (uiop-pathname.lisp): one Lisp definition per
       ;; member over the flat namestring, so the four backends must answer
@@ -13720,6 +13899,7 @@ cases:
       (CLOS-U-SUB "c" :POOLED T NIL)
       ("#<CLOS-U-SUB d>" "#<CLOS-U-SUB d>|#<CLOS-U-SUB d>")
   - name: clos-print-object-method-defined-below-its-first-use
+    sbcl: 'implementation-dependent: #<...> instance printing'
     source: |
       ;; A print-object method defined BELOW its first use. The
       ;; whole-program registry routes the printer through the generic from the very
@@ -13746,6 +13926,7 @@ cases:
       "default"
       "special"
   - name: with-slots-write-only-unbound-slot-and-missing-slot
+    sbcl: 'extension: allocate-instance of a class name (reference/functions/allocate-instance.md); slot-missing text'
     source: |
       ;; with-slots BINDS, it never reads: a body that only assigns a slot
       ;; declared without an :initform must not signal on entry (fast-io's
@@ -13781,6 +13962,7 @@ cases:
       255
       -1
   - name: file-length-of-a-file-of-a-known-size
+    sbcl: 'deviation: file-length of a non-file stream is nil (reference/functions/file-length.md); SBCL buffers output'
     # file-length is REAL on all four backends: the interpreter and the JVM stat
     # the path the stream was opened with, both WASM backends stat the descriptor
     # through fd_filestat_get (component mode: the adapter's re-encode of
@@ -13940,6 +14122,7 @@ cases:
       #\A
 
   - name: peek-char-pushback-survives-read-line-and-read
+    sbcl: 'deviation: read-line drops one CR before LF (functions/read-line.md)'
     # A peek-char pushback opens the next read-line instead of being dropped, on all
     # four backends: the WASM _read_line drains the one-slot pushback the way
     # _read_char (and the bulk read-sequence character path) does. read
@@ -13986,6 +14169,7 @@ cases:
       (C)
 
   - name: filesystem-write-create-rename-delete-and-probe
+    sbcl: 'implementation-dependent: rename-file defaulted-new-name merge (SBCL merges against the absolute path)'
     # The three write-side operators are REAL on all four backends: the interpreter
     # and the JVM create/remove/move through java.nio, both WASM backends through
     # the path_create_directory / path_unlink_file / path_rename imports (component
@@ -14015,6 +14199,7 @@ cases:
       NIL
       NIL
   - name: file-write-date-and-deleting-an-empty-directory
+    sbcl: 'implementation-dependent: file-write-date of a missing file and delete-file of a directory'
     # file-write-date answers the universal time a file was last written on all four
     # backends (both WASM backends through path_filestat_get, the component adapter's
     # over wasi:filesystem's stat-at) and nil for a missing file; delete-file removes
@@ -14044,6 +14229,7 @@ cases:
       T
       NIL
   - name: a-failed-file-operation-signals-file-error
+    sbcl: 'implementation-dependent: file-error-pathname merged or as given, and report text; harness: cwd'
     # ANSI: open / delete-file / rename-file / truename of a missing file signal
     # file-error, and file-error-pathname answers the designator given (SBCL agrees
     # on every class; it merges the pathname absolute, which rontolisp never does).
@@ -14189,6 +14375,7 @@ cases:
       T
 
   - name: open-direction-io-and-if-exists-overwrite
+    sbcl: 'deviation: open''s :if-exists defaults to :supersede (functions/open.md); later lines follow from it'
     # The two open MODES the existence guard could not express. An :io
     # stream is ONE cursor for reads, writes and file-position, so write + seek to
     # :start + read-line answers what was just written; :if-exists :overwrite writes
@@ -14237,6 +14424,7 @@ cases:
       NIL
 
   - name: stream-operators-clear-input-and-friends
+    sbcl: 'deviation: t counts as a stream (functions/streamp.md, interactive-stream-p.md)'
     # clear-input / file-string-length / interactive-stream-p /
     # stream-external-format / broadcast-stream-streams are prelude Lisp over what
     # every backend already has, so one definition answers on all four.
@@ -14344,6 +14532,7 @@ cases:
       T
       T
   - name: uiop-temporary-files-staging-and-null-streams
+    sbcl: 'harness: SBCL''s *default-pathname-defaults* is #P"" under the driver, so uiop temp files fail'
     # The temporary-file / staging / null-stream half of uiop/stream --
     # call-with-temporary-file over %temp-file-name, with-temporary-file as its
     # wrapper (keep t keeps, the default deletes), tmpize-pathname, and the
@@ -14532,6 +14721,7 @@ cases:
       #<CI-PF-SET of 1 element at 0>
       #<CI-PF-SET of 3 elements at 0>
   - name: read-line-strips-one-trailing-carriage-return
+    sbcl: 'deviation: read-line drops one CR before the newline (reference/functions/read-line.md)'
     source: |
       (with-open-file (out "crlf.dat" :direction :output :element-type '(unsigned-byte 8))
         (write-byte 104 out) (write-byte 105 out) (write-byte 13 out) (write-byte 10 out)
@@ -14543,6 +14733,7 @@ cases:
       "hi"
       T
   - name: read-line-ends-a-line-at-line-feed-alone
+    sbcl: 'deviation: read-line drops one CR before LF or end of input (functions/read-line.md)'
     source: |
       ;; A lone CR is part of the line; one CR before the LF (or the end) is dropped.
       (defun ci-rl-codes (l) (mapcar #'char-code (coerce l 'list)))
@@ -14622,6 +14813,7 @@ cases:
       :ERROR
       (T NIL)
   - name: truename-resolves-symbolic-links
+    sbcl: 'extension: %file-stat and %file-set-times; truename/directory rows depend on the staged symlink fixture'
     # truename resolves every symbolic link in the path over %read-link (both WASM
     # backends through path_readlink, the component adapter's over readlink-at) and
     # takes . and .. out, a .. after a link from where the link LEADS. A relative
@@ -14725,6 +14917,7 @@ cases:
       NIL
       "loaded-by-absolute-path"
   - name: directory-listing-and-uiop-walkers
+    sbcl: 'extension: uiop probe-file* answers the parsed pathname, not SBCL uiop''s absolute one'
     source: |
       ;; The whole matching family over the one %list-directory primitive: ANSI wild
       ;; components, sorted, subdirectories carrying a trailing "/", every entry a
@@ -14809,6 +15002,7 @@ cases:
       "42
       "
   - name: with-input-from-string-read-line-and-read
+    sbcl: 'deviation: read-line eof-error-p defaults to nil (reference/functions/read-line.md); while is an extension'
     source: |
       (with-input-from-string (ss-in "first line
       (1 2 3)
@@ -14855,6 +15049,7 @@ cases:
       "abc12!"
       (A B)
   - name: string-stream-direction-and-file-position
+    sbcl: 'deviation: t is both directions, file-position past end answers nil (input-stream-p.md, file-position.md)'
     source: |
       ; The direction predicates answer the stream's REAL direction: a string
       ; input stream is not an output stream, a file stream answers the direction
@@ -14997,6 +15192,7 @@ cases:
       (#\x NIL T #\x)
       (0 #\a 0 #\a "a")
   - name: sequence-and-alist-test-key-keywords
+    sbcl: 'implementation-dependent: CLHS leaves the element order of union results open'
     source: |
       (print (assoc "b" '(("a" . 1) ("b" . 2)) :test #'string=))
       (print (assoc 2 '((1 . a) (2 . b) (3 . c)) :key (lambda (k) (+ k 1))))
@@ -15057,6 +15253,7 @@ cases:
       T
       T
   - name: sequence-and-set-extensions
+    sbcl: 'implementation-dependent: set-exclusive-or result order'
     source: |
       (print (tree-equal '(1 (2 3)) '(1 (2 3))))
       (print (tree-equal '(1 (2 3)) '(1 (2 4))))
@@ -15135,6 +15332,7 @@ cases:
     expected: |
       3
   - name: reader-feature-conditionals
+    sbcl: 'implementation-dependent: *features* (SBCL takes its #+sbcl branches); rontolisp feature keywords'
     source: |
       #+rontolisp (print :yes)
       #-rontolisp (print :never)
@@ -15163,6 +15361,7 @@ cases:
       (:EARLIER-FORM :COMPUTED-NAME)
       (A 3 C)
   - name: reader-per-backend-features
+    sbcl: 'extension: rontolisp per-backend feature keywords'
     source: |
       (print #+rontolisp-interpreter :interpreter
              #+rontolisp-jvm :jvm
@@ -15175,6 +15374,7 @@ cases:
       wasm: |
         :WASM
   - name: reader-features-variable
+    sbcl: 'implementation-dependent: contents of *features*'
     source: |
       (print (length *features*))
       (print (car *features*))
@@ -15272,6 +15472,7 @@ cases:
       (:STAMP 42)
       42
   - name: declarations-eval-when-check-type-assert
+    sbcl: 'implementation-dependent: check-type expected-type spelling ((MOD 10) vs (INTEGER 0 9))'
     source: |
       (declaim (optimize (speed 3)))
       (proclaim '(special *ci-decl*))
@@ -15382,6 +15583,7 @@ cases:
   # an eval-when there, a macro's expansion included; an empty list names no situation. What
   # one evaluates at compile time is there for the macros after it.
   - name: eval-when-at-top-level-stays-there
+    sbcl: 'harness: SBCL is driven by eval, not compile-file; compile-file plus load prints the same 1..19'
     source: |
       (eval-when (:load-toplevel) (print 1))
       (progn (eval-when (:load-toplevel) (print 2)))
@@ -15468,6 +15670,7 @@ cases:
   # defined after the function, or a subclass after its first call, is seen: the
   # interpreter's arm re-expands.
   - name: check-type-tests-what-typep-tests
+    sbcl: 'deviation: check-type skips undefined specifiers, logical-pathname takes a pathname (macros/check-type.md)'
     source: |
       (defclass ci-ct-foo () ())
       (defclass ci-ct-sub (ci-ct-foo) ())
@@ -15531,6 +15734,7 @@ cases:
   # same set. A random-state is a value of its own; the condition lattice joins
   # simple-error and simple-warning to simple-condition; every function is compiled.
   - name: standard-type-names-answer-literal-and-computed
+    sbcl: 'implementation-dependent: base-char may equal character, so literal strings are base-strings'
     source: |
       (defun ci-stn-computed (value specs) (mapcar (lambda (spec) (typep value spec)) specs))
       (print (list (typep 1 '(mod 5)) (typep 5 '(mod 5)) (typep -1 '(mod 5))
@@ -15591,6 +15795,7 @@ cases:
   # arm (cl-conspack and cl-postgres wrote it as a float32), a single-float method is the
   # more specific one, and coerce and an f/s marker round to the binary32 nearest.
   - name: single-float-is-the-floats-a-binary32-holds
+    sbcl: 'deviation: single-float is the binary32-exact subset of the one float format (reference/data-types.md)'
     source: |
       (defun ci-sfb-id (x) (car (list x)))
       (defgeneric ci-sfb-width (x))
@@ -15633,6 +15838,7 @@ cases:
       (0.10000000149011612 1.5 0.10000000149011612 1.0e10 0.10000000149011612 -0.25 NIL T)
       (T T T NIL)
   - name: declared-array-types-single-arm-access
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (deftype ci-octet-vec (&optional length)
         (let ((length (or length '*)))
@@ -15872,6 +16078,7 @@ cases:
       (:FLET 5)
       (:MACRO 6)
   - name: macrolet-compiler-macro-restart-case
+    sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
     source: |
       ;; macrolet: local macros expanded away (compile path via UserMacroExpander,
       ;; interpreter natively); the body's calls to the locals are expanded.
@@ -16384,6 +16591,7 @@ cases:
       (3)
       (2)
   - name: floor-family-function-object
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       ; The floor family as a FUNCTION object: an optional divisor, and both values
       ; through a funcall, an apply, a variable and a function return (SBCL agrees).
@@ -16559,6 +16767,7 @@ cases:
   # An element past a destructuring pattern is the surplus-argument program-error
   # (LispMacroExpander.destructuringBindings, LambdaLists.destructuringSurplusCheck).
   - name: destructuring-bind-surplus-elements-signal-program-error
+    sbcl: 'implementation-dependent: CLHS requires only an error; SBCL''s arg-count-error is not a program-error'
     source: |
       (print (handler-case (destructuring-bind (a b) '(1 2 3) (list a b)) (program-error () :pe)))
       (print (handler-case (destructuring-bind (a (b c)) '(1 (2 3 4)) (list a b c)) (program-error () :pe)))
@@ -16588,6 +16797,7 @@ cases:
   # A required element the list runs out before is the arity program-error as a
   # lower bound (LambdaLists.destructuringMissingCheck).
   - name: destructuring-bind-missing-elements-signal-program-error
+    sbcl: 'implementation-dependent: CLHS requires only an error; program-error and the report text are free'
     source: |
       (print (handler-case (destructuring-bind (a b) '(1) (list a b)) (program-error () :pe)))
       (print (handler-case (destructuring-bind (a (b c)) '(1 (2)) (list a b c)) (program-error () :pe)))
@@ -16832,6 +17042,7 @@ cases:
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).
   - name: sharp-l-comma-dot-and-hash-table-iterator
+    sbcl: 'extension: #L reader extension'
     source: |
       (print (mapcar #L(* !1 !1) '(1 2 3)))
       (print (funcall #L(list !2 !3) 'a 'b 'c))
@@ -16971,6 +17182,7 @@ cases:
       25
       1
   - name: symbol-runtime-api
+    sbcl: 'implementation-dependent: fboundp generalized boolean and #<...> stream printing'
     source: |
       (print (symbol-name 'foo))
       (print (symbol-name :bar))
@@ -17184,6 +17396,7 @@ cases:
   # macro-function and macroexpand, never by a call. SBCL 2.2.9 agrees but for the words
   # of the refusals.
   - name: setf-macro-function-at-run-time
+    sbcl: 'implementation-dependent: report text; redefining a CL macro-function is undefined (SBCL package lock)'
     source: |
       (defun cw-install (name value) (setf (macro-function name) value))
       (defun cw-listing (form env) (declare (ignore env)) (cons 'list (cdr form)))
@@ -17277,6 +17490,7 @@ cases:
       (:ERROR "setf MACRO-FUNCTION cannot redefine the standard operator WHEN")
       NIL
   - name: setf-symbol-function-and-fdefinition
+    sbcl: 'implementation-dependent: fboundp returns a generalized boolean'
     source: |
       (defun csf-orig (x) (* x 2))
       (setf (symbol-function 'csf-alias) #'csf-orig)
@@ -17382,6 +17596,7 @@ cases:
       1
       (:NEW 5)
   - name: a-defun-written-through-a-computed-name-answers-the-new-definition
+    sbcl: 'implementation-dependent: SBCL binds self-calls in a defun directly (CLHS 3.2.2.3)'
     source: |
       ;; A write through a name the compile cannot read reaches every reference, in a caller
       ;; compiled before it too. The corpus evaluates data, so every function can be written.
@@ -17939,6 +18154,7 @@ cases:
       (1 NIL NIL T NIL T 9 3)
       (:ERR :ERR)
   - name: runtime-package-symbol-ops
+    sbcl: 'deviation: find-package answers a keyword; documentation not stored (find-package.md, documentation.md)'
     source: |
       ;; the postmodern shapes: computed find-package / find-symbol, fmakunbound,
       ;; a string package designator for intern, symbol-package comparison
@@ -18026,6 +18242,7 @@ cases:
       7
       "run:sc"
   - name: split-sequence-residue-features
+    sbcl: 'deviation: docstrings are not stored (macros/documentation.md)'
     source: |
       (defun res-two () (values 40 40))
       (multiple-value-bind (a b) (res-two) (print (+ a b)))
@@ -18066,6 +18283,7 @@ cases:
       RES-VEC-TAG
       NIL
   - name: parse-number-residue-features
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (multiple-value-bind (pn-n pn-pos) (parse-integer "  -42abc" :junk-allowed t)
         (print (list pn-n pn-pos)))
@@ -18778,6 +18996,7 @@ cases:
       0.0
       -0.0
   - name: ieee-float-nan-comparisons
+    sbcl: 'implementation-dependent: NaN is outside CL; NaN printing differs'
     source: |
       (print (= (/ 0.0 0.0) (/ 0.0 0.0)))
       (print (< (/ 0.0 0.0) 1.0))
@@ -18802,6 +19021,7 @@ cases:
       NaN
       1.0
   - name: ieee-float-infinity-nan-printing
+    sbcl: 'implementation-dependent: IEEE Infinity/NaN printing'
     source: |
       (print (/ 1.0 0.0))
       (print (/ -1.0 0.0))
@@ -18819,6 +19039,7 @@ cases:
   # backend (transcendentals-bit-identical-cross-backend prints its digits); this
   # case keeps the rounded print it was written with.
   - name: expt-with-a-runtime-float-or-ratio-exponent
+    sbcl: 'implementation-dependent: printing of IEEE infinity'
     source: |
       (defun give (x) x)
       (print (expt 2 (give 3.0)))
@@ -18859,6 +19080,7 @@ cases:
   # old digit extraction misrendered, tiny/huge magnitudes, denormals, signed
   # zero, infinities, NaN, and the single-float array element width.
   - name: ieee-float-shortest-round-trip-printing
+    sbcl: 'extension: packed array literals'
     source: |
       (print (list 1.21 3.14159 1.0e10 (/ 1.0 3.0) 0.1))
       (print 1d-300)
@@ -18896,6 +19118,7 @@ cases:
   # be unaffected -- this pins that output carrying exports still builds and
   # runs as a command on every backend.
   - name: wasm-export-directive-does-not-disturb-run
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defun ci-sumsq (a b) (* (+ a b) (+ a b)))
       (defun ci-shout (s) (concatenate 'string s "!"))
@@ -18918,6 +19141,7 @@ cases:
   # backends a real GC already reclaims, so it must be observationally a plain progn
   # (same value, same side effects).
   - name: with-arena-is-observationally-a-progn
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:with-arena () 1 2 (+ 1 2)))
       (print (rontolisp:with-arena () (concatenate 'string "ab" "cd")))
@@ -18931,6 +19155,7 @@ cases:
   # $lisp-cond tag; try_table/throw). NOTE: once any case below is present, the
   # whole concatenated program is EH mode (see CiSpecE2eTest.runBackend).
   - name: handler-case-catches-typed-and-plain-errors
+    sbcl: 'deviation: (error "..." args) stores the rendered text as format-control (.kb/error-handling.md)'
     source: |
       (define-condition ci-hc-err (error) ((v :initarg :v :reader ci-hc-err-v)))
       (print (handler-case (error 'ci-hc-err :v 7)
@@ -18968,6 +19193,7 @@ cases:
   # values-list and a producing call (gethash) all spread. Missing values are
   # nil, surplus values are dropped, as in multiple-value-bind.
   - name: handler-case-no-error-multiple-values
+    sbcl: 'deviation: :no-error nil-pads and drops values as multiple-value-bind (.kb/multiple-values.md)'
     source: |
       (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
       (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
@@ -19003,6 +19229,7 @@ cases:
   # specifier naming one match, since the runtime test compares the registry's
   # plain class name by spelling. A built-in error carries its class too.
   - name: interactive-interrupt-condition
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (list (subtypep 'rontolisp:interactive-interrupt 'serious-condition)
                    (subtypep 'rontolisp:interactive-interrupt 'error)
@@ -19069,6 +19296,7 @@ cases:
   # case's expectations must survive -- the signal hook is a no-op without
   # established handlers.
   - name: restart-system
+    sbcl: 'SBCL: compute-restarts also lists SBCL''s toplevel restarts'
     source: |
       (defun ci-rs-f ()
         (restart-case (progn (error "boom") :not-reached)
@@ -19187,6 +19415,7 @@ cases:
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defvar *ci-hbr-seen* nil)
       (defun ci-hbr-main ()
@@ -19348,6 +19577,7 @@ cases:
       5
       (T T)
   - name: lite-builtins-residue
+    sbcl: 'deviation: t is a stream (streamp.md), eager format-control; char-name, class names, %class-designator'
     source: |
       (print (mask-field (byte 4 4) 255))
       (print (scale-float 1.5 3))
@@ -19403,6 +19633,7 @@ cases:
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
+    sbcl: 'extension: %class-slot-defs is a rontolisp internal'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -19495,6 +19726,7 @@ cases:
       (A T NIL)
       (1 99)
   - name: gray-stream-instance-dispatch
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defclass gsd-upcase (rontolisp:fundamental-character-output-stream)
         ((gsd-acc :initform "")))
@@ -19510,6 +19742,7 @@ cases:
     expected: |
       "HELLO!"
   - name: gray-stream-output-protocol-widening
+    sbcl: 'extension: the rontolisp package'
     source: |
       ; The whole OUTPUT protocol reaches a Gray instance, not just the
       ; two write generics. This class defines only stream-write-char -- full
@@ -19565,6 +19798,7 @@ cases:
       "
       gow-past
   - name: gray-stream-binary-round-trip-and-file-position
+    sbcl: 'extension: the rontolisp package'
     source: |
       ; The read side of the Gray protocol: write-byte/read-byte through
       ; a user binary stream class, the :eof -> eof-value translation, and the
@@ -19606,6 +19840,7 @@ cases:
       30
       :GBT-DONE
   - name: gray-stream-input-protocol-widening
+    sbcl: 'extension: the rontolisp package'
     source: |
       ; The whole INPUT protocol reaches a Gray instance. This class
       ; defines only stream-read-char -- the ONE method a character input stream
@@ -19707,6 +19942,7 @@ cases:
       (T NIL)
       (NIL NIL NIL NIL NIL NIL NIL NIL NIL :NO-METHOD (:CLEAR :CLEAR :CLEAR :CLEAR :CLEAR :CLEAR))
   - name: gray-stream-is-a-stream
+    sbcl: 'extension: the rontolisp package'
     source: |
       ; A Gray stream IS a stream in Common Lisp, so streamp and
       ; (typep x 'stream) both answer t for one, and an etypecase that splits
@@ -19737,6 +19973,7 @@ cases:
       :GIS-LISP-STREAM
       (T NIL NIL)
   - name: a-stream-is-a-self-describing-value
+    sbcl: 'deviation: (streamp t) is T (functions/streamp.md); file-stream type of *error-output* impl-dependent'
     source: |
       ; A stream is a VALUE carrying its backend handle and its KIND, not a small
       ; integer: streamp tells one from a file descriptor, and file-stream /
@@ -19802,6 +20039,7 @@ cases:
   # it stands, so a listing answers the state at that point, and every nickname
   # stays out of cl-user: a program with one there prints every symbol the slow way.
   - name: uiop-add-package-local-nickname
+    sbcl: 'extension: reads a symbol through a package-local nickname made by an earlier form of the same form'
     source: |
       (defpackage #:com.example.apn.deep (:use #:cl) (:export #:apn-answer))
       (in-package #:com.example.apn.deep)
@@ -19930,6 +20168,7 @@ cases:
   # A library the compile path picks by the package a symbol spells, reached through a
   # nickname.
   - name: package-local-nickname-of-a-library-spliced-by-name
+    sbcl: 'extension: the rontolisp package and packed array literals'
     source: |
       (defpackage #:pln-library-user (:use #:cl) (:local-nicknames (#:pln-rl #:rontolisp) (#:pln-la #:linalg)))
       (in-package #:pln-library-user)
@@ -19944,6 +20183,7 @@ cases:
   # it runs; the next form then reads in a package only the interpreter has by then (a
   # documented divergence), so it spells its symbols cl:.
   - name: a-package-directive-a-macro-expands-to
+    sbcl: 'extension: reads a symbol in a package an earlier form of the same top-level form makes'
     source: |
       (defpackage #:pln-dir-target (:use #:cl) (:export #:who))
       (in-package #:pln-dir-target)
@@ -19994,6 +20234,7 @@ cases:
   # symbol-package cannot tell cl from cl-user -- both documented divergences
   # with twins in LispEvaluatorTest).
   - name: uiop-package-surgery
+    sbcl: 'extension: rontolisp UIOP shim; reads symbols of a package the same top-level form makes'
     source: |
       (defpackage #:ci-up (:use #:cl) (:export #:up-foo))
       (in-package #:ci-up)
@@ -20061,6 +20302,7 @@ cases:
       "Not (currently) implemented on rontolisp: UIOP/PACKAGE:REHOME-SYMBOL moving a symbol between packages needs symbol identity, and rontolisp has no image to upgrade"
       "Not (currently) implemented on rontolisp: UIOP/PACKAGE:ENSURE-PACKAGE redefining a package at run time is upgrade surgery needing symbol identity, and rontolisp has no image to upgrade -- define the package with uiop:define-package or defpackage instead"
   - name: mutex-primitives
+    sbcl: 'extension: the rontolisp package'
     source: |
       ; The handle is opaque (an integer index interpreted, a ReentrantLock on the
       ; JVM, a constant on WASM), so nothing here prints or orders one -- only the
@@ -20084,6 +20326,7 @@ cases:
       T
       :NESTED
   - name: bt2-thread-api-portable-surface
+    sbcl: 'extension: bundled library (ASDF, bordeaux-threads)'
     source: |
       ; The portable slice of the bordeaux-threads/bt2 thread API: the type
       ; predicate, the not-a-thread error, and the bt2 spellings of the lock
@@ -20177,6 +20420,7 @@ cases:
       (T T NIL T)
       (T T T 1 T NIL NIL K NIL)
   - name: streamp-standard-output-designator
+    sbcl: 'deviation: t counts as a stream (functions/streamp.md)'
     source: |
       (print (streamp t))
       (print (streamp "x"))
@@ -20186,6 +20430,7 @@ cases:
       NIL
       :OK
   - name: function-and-stream-values-print-one-text-on-every-backend
+    sbcl: 'implementation-dependent: printed form of functions and streams (#<...>)'
     source: |
       ;; A named function value prints #<function NAME> with the registered name (bare
       ;; in its own package, PKG: through an export, PKG:: for an internal), an
@@ -20244,6 +20489,7 @@ cases:
       2
       15
   - name: runtime-resolved-designators-are-function-values
+    sbcl: 'implementation-dependent: #<...> printing of a function'
     source: |
       ;; A designator the compiler cannot read still resolves to a FUNCTION value:
       ;; functionp answers t, the value prints its registered name, and funcall
@@ -20612,6 +20858,7 @@ cases:
       3
       (4 3 2 1)
   - name: catch-throw
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; catch/throw: a DYNAMIC non-local exit -- the throw only has to run inside the
       ;; catch's dynamic extent, and the tag is a runtime value compared with eq.
@@ -20669,6 +20916,7 @@ cases:
       6
       :NONE
   - name: code-point-characters-beyond-ascii
+    sbcl: 'implementation-dependent: printed name of a non-standard character'
     source: |
       ;; Latin-1 supplement round-trip through code-char / char-code.
       (print (char-code (code-char 233)))            ; U+00E9
@@ -20800,6 +21048,7 @@ cases:
       97
       T
   - name: character-index-into-a-string-holding-a-surrogate-pair
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The CORRECTNESS half of the invariant above, for the shape that case
       ;; cannot reach: a string whose characters are NOT all one storage unit.
@@ -21114,6 +21363,7 @@ cases:
       "foo"
       ("HELLO, WORLD 123 {|}~" "hello, world 123 @[]^_`" 4 "STREAM TEXT" #\C "")
   - name: eq-on-characters-by-code-point
+    sbcl: 'implementation-dependent: eq on numbers (.kb/eq-numbers.md)'
     source: |
       ;; CL permits (but does not require) eq to return T on two characters that
       ;; are char=. The interpreter (LispChar record equality), the JVM compile
@@ -21151,6 +21401,7 @@ cases:
       T
 
   - name: ironclad-residue-features
+    sbcl: 'extension: packed array literals'
     source: |
       ;; The general (non-library-specific) features the ironclad slice forced.
       ;; defstruct :include -- the parent's slots come first, so its accessors read
@@ -21256,6 +21507,7 @@ cases:
       #(0 0 124 0)
 
   - name: runtime-type-dispatch-and-symbol-designators
+    sbcl: 'implementation-dependent: typep of an undefined type specifier is undefined'
     source: |
       ;; A COMPUTED typep specifier goes through the shared %typep-runtime defun on
       ;; the compile paths (data-table dispatch; the inline per-class expansion
@@ -21298,6 +21550,7 @@ cases:
       NIL
 
   - name: postmodern-language-incidentals
+    sbcl: 'deviation: single-float is a subset of double-float (reference/data-types.md, Float types)'
     source: |
       ;; The language incidentals postmodern proper needs, all of
       ;; which must answer identically on every backend.
@@ -21444,6 +21697,7 @@ cases:
       (1 2 3)
 
   - name: synonym-stream-value
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; A synonym stream is a distinct VALUE, not the nil designator: it is
       ;; true, it is a stream in both directions, close is a no-op t, and it
@@ -21486,6 +21740,7 @@ cases:
       UNDER
 
   - name: error-output-designator
+    sbcl: 'deviation: a standard stream survives close (functions/close.md)'
     source: |
       ;; *error-output* is the process standard ERROR designator
       ;; (the reserved handle 2), NOT the t designator: a diagnostic written
@@ -21541,6 +21796,7 @@ cases:
       (T NIL NIL T)
 
   - name: binary-standard-output
+    sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'
     source: |
       ;; write-byte / write-sequence take the same stream DESIGNATOR every other
       ;; stream operation takes, so raw octets reach the process standard output
@@ -21567,6 +21823,7 @@ cases:
       A65
 
   - name: first-class-print-family-stream-argument
+    sbcl: 'deviation: the reader takes \n in a string as a newline (.kb/core-representation.md)'
     source: |
       ;; The print/read family as a first-class VALUE must carry the optional
       ;; STREAM. The wrapper defun a #' reference compiles to used to drop its
@@ -21617,6 +21874,7 @@ cases:
       DYN|done
 
   - name: postmodern-non-mop-milestone
+    sbcl: 'extension: the rontolisp package; bundled library (postmodern)'
     source: |
       ;; The four language mechanics the non-MOP postmodern build needed on top of
       ;; the earlier ones, each in the shape the library uses it.
@@ -21679,6 +21937,7 @@ cases:
       "TABLE person"
       "person"
   - name: quri-enablement-language-group
+    sbcl: 'extension: the rontolisp package; bundled library (UIOP)'
     source: |
       ;; (setf (getf place indicator) value): rplaca's the existing value cell, or
       ;; conses the pair onto the front and stores it back through the place.
@@ -21919,6 +22178,7 @@ cases:
       3.0
 
   - name: read-sequence-and-write-sequence-over-packed-buffers-move-raw-little-endian-elements
+    sbcl: 'extension: packed array literals'
     source: |
       ;; A PACKED buffer -- a packed float array of any rank, a packed
       ;; (unsigned-byte 8|16|32) vector -- moves as raw little-endian elements in
@@ -22156,6 +22416,7 @@ cases:
       8195
 
   - name: file-character-streams-decode-malformed-utf-8-as-the-jvm-does
+    sbcl: 'implementation-dependent: malformed UTF-8 decoding (.kb/character-sequence-io.md); SBCL signals'
     source: |
       ;; A character stream over a file decodes malformed UTF-8 the way Java's
       ;; decoder does, on every backend: each maximal ill-formed prefix is one
@@ -22301,6 +22562,7 @@ cases:
       (1 2 3)
 
   - name: local-time-enablement-language-group
+    sbcl: 'deviation: *load-pathname*/*load-truename* hold strings (.kb/load-inliner.md, functions/load.md)'
     source: |
       ;; The language features (ql:quickload "local-time") needs, exercised
       ;; without the asdf load -- local-time's own tree lives in the quicklisp
@@ -22352,6 +22614,7 @@ cases:
       :FELL-BACK
       NIL
   - name: find-class-metaobject-substrate
+    sbcl: 'extension: %obj-ref, allocate-instance of a name; class-of narrowness and class printing differ'
     source: |
       ;; The static MOP subset: find-class answers a memoized standard-class
       ;; instance (eq-stable across calls), slot 0 = name, slot 1 = the
@@ -22486,6 +22749,7 @@ cases:
       (CHARACTER BIT T (UNSIGNED-BYTE 8) (UNSIGNED-BYTE 16) (UNSIGNED-BYTE 32))
       (T T T T T T T)
   - name: read-preserving-whitespace-leaves-the-terminator
+    sbcl: 'implementation-dependent: SBCL prints #\Space as #\ followed by a space'
     source: |
       ;; read takes the whitespace ending a datum, read-preserving-whitespace leaves it,
       ;; as a function value too. SBCL 2.2.9 agrees.
@@ -22663,6 +22927,7 @@ cases:
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
   - name: built-in-class-is-a-metaclass
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; built-in-class stands beside standard-class under class: what class-of and
       ;; find-class answer a built-in class for is no standard-class, which is how McCLIM
@@ -22735,6 +23000,7 @@ cases:
       (BICM-D BICM-META :WRITTEN 1 T NIL T T :STANDARD-CLASS)
       (:T-CLASS :BUILT-IN)
   - name: defclass-metaclass-protocol
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; The metaclass protocol (the postmodern dao-class shape): a defclass
       ;; carrying (:metaclass M) instantiates the user metaclass at definition
@@ -22832,6 +23098,7 @@ cases:
       MCP-TYPED
       (A)
   - name: mop-widening-for-mito
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; The mito metaclass shape WITHOUT mito: the defclass driver
       ;; routes through ensure-class-using-class (the user :around fires on
@@ -22993,6 +23260,7 @@ cases:
       :ERROR
       1
   - name: compile-definition-time-method-construction
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; The build-dao-methods idiom (postmodern table.lisp): a
       ;; finalize-inheritance :after hook funcalls (compile nil `(lambda ()
@@ -23031,6 +23299,7 @@ cases:
       "users:row"
       "users:k7"
   - name: defmethod-on-a-builtin-name-keeps-the-builtin
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; A built-in whose name a program defines a method on becomes
       ;; that generic's DEFAULT METHOD. The user method dispatches on instances;
@@ -23060,6 +23329,7 @@ cases:
       T
       T
   - name: a-package-of-its-own-compile-keeps-cls
+    sbcl: 'implementation-dependent: macroexpansion of when and its pretty-printed layout'
     source: |
       ;; coalton-impl/entry shadows compile and defines its own; cl's stays defined, in
       ;; this program and in every case around it that calls it.
@@ -23079,6 +23349,7 @@ cases:
       MACROEXPAND-1
       (IF T 1 NIL)
   - name: a-cons-walk-refuses-the-values-that-are-no-cons
+    sbcl: 'implementation-dependent: condition report text and type-error expected-type'
     source: |
       ;; An instance and a function value are Object[] on the JVM, as a cons is.
       (defclass wnc-cls () ())
@@ -23111,6 +23382,7 @@ cases:
       T
       T
   - name: flexi-streams-external-formats
+    sbcl: 'extension: bundled library (ASDF, flexi-streams)'
     source: |
       ;; The flexi-streams shim's external formats: an object made from a name
       ;; and an eol style selects the wrapper's codec, setf switches it mid
@@ -23157,6 +23429,7 @@ cases:
       (233 "a
       b" :UNENCODABLE "?" :UNSUPPORTED)
   - name: trivia-enablement-language-group
+    sbcl: 'deviation: a defgeneric is no generic-function instance (.kb/clos.md); no structure-class (class-of.md)'
     source: |
       ;; The language features (ql:quickload "trivia") needs,
       ;; exercised without the asdf load -- trivia's own tree lives in the
@@ -23308,6 +23581,7 @@ cases:
       8
       (T NIL T T NIL T)
   - name: mito-core-enablement-language-group
+    sbcl: 'deviation: a random-state carries no generator and prints #<RANDOM-STATE> (make-random-state.md)'
     source: |
       ;; the mito-core enablement batch: general language features
       ;; the verbatim mito-20260101-git core load forced, none mito-specific.
@@ -23518,6 +23792,7 @@ cases:
       "<3>!"
       NIL
   - name: http-clack-environment-shape
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The server-side HTTP value model (http-server.lisp), exercised directly:
       ;; a served request's transport facts go over as the raw tuple and the Clack
@@ -23567,6 +23842,7 @@ cases:
       5
       "hello"
   - name: http-clack-script-name
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; A MOUNTED application (the Servlet war under a context path): the raw
       ;; tuple's eleventh member is the mount point as a RAW prefix of the
@@ -23606,6 +23882,7 @@ cases:
       "/hello"
       ""
   - name: http-reactor-body-source
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The host-driven reactor transport takes a request HEAD (the JSON
       ;; envelope) and a BODY SOURCE, and the source is an abstract Lisp value:
@@ -23762,6 +24039,7 @@ cases:
       "あい"
       "(255 254 65)"
   - name: http-reactor-body-sink
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The RESPONSE body leaves the head the same way the request body did:
       ;; beside the head the transport takes an optional BODY SINK, and every
@@ -23893,6 +24171,7 @@ cases:
       ((227 129) (130 65))
       "あA"
   - name: http-percent-decode
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; Lenient by design: a malformed escape is copied verbatim, "+" is NOT a
       ;; space (that rule belongs to query strings), and a multi-byte UTF-8 code
@@ -23909,6 +24188,7 @@ cases:
       "/bad%2"
       "/bad%zz"
   - name: http-response-normalizer
+    sbcl: 'extension: the rontolisp package; bundled library (flexi-streams)'
     source: |
       ;; Every accepted Clack response form -> the canonical
       ;; (status header-alist body-string) triple, identical on all four backends.
@@ -23995,6 +24275,7 @@ cases:
       (255 254 65)
       "あ"
   - name: http-buffered-body-stream
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The buffered :raw-body construction (the Gray class on the WASM
       ;; backends; the interpreter and the JVM read the same behavior off their
@@ -24044,6 +24325,7 @@ cases:
       CHARACTER
       "あい"
   - name: http-buffered-body-stream-lenient-utf8
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; A byte that leads no valid sequence (#xF8-#xFF, a stray continuation)
       ;; answers its own character from read-char and read-line, as
@@ -24064,6 +24346,7 @@ cases:
       (248 249 250 251 65)
       (128 233)
   - name: source-position-literals
+    sbcl: 'extension: rontolisp-only packages (rl:, rontolisp:)'
     source: |
       ;; rontolisp:current-file / rontolisp:current-line are substituted by the
       ;; READER, so every backend receives a plain string and a plain integer and
@@ -24139,6 +24422,7 @@ cases:
       :OUTER
       333331000
   - name: counted-numeric-for
+    sbcl: 'extension: rontolisp''s built-in while'
     source: |
       ;; `loop`'s numeric `for` head lowers to a let* + while sandwich, and the
       ;; wasm-GC backend gives the induction variable in it the same bare i64
@@ -24185,6 +24469,7 @@ cases:
       6000000000000000000000
       (2 1 0 -1 -2)
   - name: statically-typed-print-arguments
+    sbcl: 'implementation-dependent: printing of NaN and infinities'
     source: |
       ;; princ of a form the compiler can TYPE (a float-contagious arithmetic
       ;; form, a string-valued call) skips the generic value dispatch on the wasm
@@ -24217,6 +24502,7 @@ cases:
       3.0
       3.0
   - name: pure-builtin-literal-fold
+    sbcl: 'extension: %princ-piece/%prin1-piece; masking stores (make-array.md); flet of CL:MAX hits SBCL package lock'
     source: |
       ;; A pure built-in over literal arguments is evaluated by the COMPILER (in
       ;; Java) and the call is deleted, which is what lets the printer / concatenate
@@ -24403,6 +24689,7 @@ cases:
       3
 
   - name: uiop-sub-packages-and-not-implemented-error
+    sbcl: 'extension: bundled uiop shim; SBCL runs the real uiop'
     source: |
       ;; uiop is upstream's 15-sub-package bundle: uiop imports every member from
       ;; the sub-package that defines it, so both spellings name the ONE symbol.
@@ -24510,6 +24797,7 @@ cases:
       (("a" NIL) ("b" NIL) ("c" NIL))
       (1 2)
   - name: uiop-utility-helpers
+    sbcl: 'extension: bundled uiop with one character type'
     source: |
       ;; uiop/utility's portable helpers, the layer everything else in uiop is
       ;; written in. strcat's contract is the one worth pinning: nil is the empty
@@ -24563,6 +24851,7 @@ cases:
       :SW-DONE
       :MUFFLED
   - name: uiop-os-host-identity
+    sbcl: 'extension: uiop host identity derives from rontolisp''s *features*, getenv override, no chdir/hostname'
     source: |
       ;; uiop/os (uiop-os.lisp): every host answer is derived from ONE source,
       ;; upstream's own featurep over *features* -- which differs per backend by
@@ -24628,6 +24917,7 @@ cases:
         :NO-WORKING-DIRECTORY
         "app.exe"
   - name: namestring-halves-nstring-case-and-environment-enquiry
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The string-valued halves of a namestring: complements, split where
       ;; %pathname-split splits it, so they concatenate back to the namestring.
@@ -24674,6 +24964,7 @@ cases:
         "dexador/1.0 (rontolisp <version>); Unix"
         (NIL "WASM32" NIL NIL NIL NIL)
   - name: uiop-image-hooks-and-backtraces
+    sbcl: 'extension: rontolisp''s bundled uiop/image (no backtraces, own hook defaults) differs from SBCL''s real uiop'
     source: |
       ;; uiop/image (uiop-image.lisp), everything but the EXIT half -- which no
       ;; case here can hold: the driver concatenates the cases into ONE program
@@ -24742,6 +25033,7 @@ cases:
       ((:ENTRY 2) T T (:RESTORED :RESTORED))
       (NIL NIL)
   - name: uiop-image-command-line
+    sbcl: 'harness: program arguments differ in the SBCL driver'
     source: |
       ;; The command-line family, and with it the ONE thing nothing else here
       ;; pins: that argument passing itself agrees. The driver runs each backend
@@ -24902,6 +25194,7 @@ cases:
       (FN FN SPA-APP::OWN-FN)
       (SPA-LIB:FN SPA-APP::OWN-FN CAR)
   - name: typed-vector-struct-packs-and-replace-bulk
+    sbcl: 'implementation-dependent: out-of-type store into a typed struct vector; rontolisp masks (.kb/defstruct.md)'
     source: |
       ;; A (:type (vector (unsigned-byte w))) struct is a PACKED vector: stores
       ;; mask to the declared width, the copier is copy-seq, and the accessor
@@ -24958,6 +25251,7 @@ cases:
   # method is SBCL 2.2.9's first two lines, and a method on the generic joins it
   # (in-nomine's :after (t t)).
   - name: describe-and-describe-object
+    sbcl: 'implementation-dependent: describe output format'
     source: |
       (defstruct ci-desc-s a)
       (describe 42)
@@ -24987,6 +25281,7 @@ cases:
       after #\a
 
   - name: print-object-nested
+    sbcl: 'deviation: cycles print finitely (.kb/pretty-printer.md), #d vectors; SBCL exhausts its stack'
     source: |
       ;; The method decides the text wherever the instance SITS -- alone, in a
       ;; list, in a dotted tail, in a vector -- and the walk that makes that true
@@ -25149,6 +25444,7 @@ cases:
       "hello"
 
   - name: wild-pathnames
+    sbcl: 'implementation-dependent: wild-pathname-p returns a generalized boolean'
     source: |
       ;; :wild / :wild-inferiors are the DIRECTORY components CL names * and ** by,
       ;; and :wild is the * of a name or type. Construction, decomposition,
@@ -25340,6 +25636,7 @@ cases:
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
   - name: clos-slot-options-and-metaobject-types
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; The rest of that CLOS surface: :writer in both spellings, the
       ;; shared cell of :allocation :class (per DECLARING class -- a re-declaring
@@ -25406,6 +25703,7 @@ cases:
       (3 T :METHOD :READER :OBJECT :OTHER T (T T) (T T) STANDARD-GENERIC-FUNCTION T)
 
   - name: missing-cl-names
+    sbcl: 'deviation: compile-file-pathname and invoke-debugger signal (compile-file.md, invoke-debugger.md)'
     source: |
       ;; The standard cl names filled in one batch. with-compilation-unit
       ;; is a progn around its body; *load-verbose* / *load-print* are nil on every
@@ -25458,6 +25756,7 @@ cases:
       #<STDNAMES!>
 
   - name: radix-directive-non-number
+    sbcl: 'implementation-dependent: ~R without parameters on a non-integer; SBCL signals format-error'
     source: |
       ;; CLHS 22.3.2: ~D/~B/~O/~X/~R given a non-integer print it as if by ~A in
       ;; decimal. The runtime renderer always did; the static (literal control
@@ -25477,6 +25776,7 @@ cases:
       "GA 1,234,567"
 
   - name: character-names-short-and-unicode
+    sbcl: 'implementation-dependent: character names beyond CLHS 13.1.7 (Vt, Bell, Unicode names)'
     source: |
       ;; #\Vt is the semi-standard name for U+000B (a portable whitespace list is
       ;; written with it); a character with no short name is spelled by its UNICODE
@@ -25495,6 +25795,7 @@ cases:
       :UNKNOWN
 
   - name: cyclic-hash-key
+    sbcl: 'deviation: default hash-table test compares as if by equal (reference/data-types.md, Hash tables)'
     source: |
       ;; A hash table places a key by a DEPTH-CAPPED structural hash and decides it
       ;; with equal, instead of keying on the key's printed text. Three consequences
@@ -25566,6 +25867,7 @@ cases:
       (NIL NIL)
       (1 NIL)
   - name: non-number-arithmetic-operands-are-catchable
+    sbcl: 'implementation-dependent: condition report text and type-of the condition'
     source: |
       ;; A non-number reaching an arithmetic operator signals a CATCHABLE
       ;; type-error on every backend, whose datum is the operand, whose
@@ -25594,6 +25896,7 @@ cases:
       (NIL INTEGER NIL "LOGAND: The value NIL is not of type INTEGER")
       TYPE-ERROR
   - name: division-by-zero-is-a-catchable-condition
+    sbcl: 'implementation-dependent: division-by-zero report text; float division by zero yields infinity in SBCL'
     source: |
       ;; A division by an exact zero through every integer and ratio path, and the
       ;; rounding family and mod/rem by any zero, signal a CATCHABLE
@@ -25704,6 +26007,7 @@ cases:
       (:DIVISION-BY-ZERO "Division by zero" T)
       DIVISION-BY-ZERO
   - name: a-runaway-ash-count-signals-a-simple-error
+    sbcl: 'implementation-dependent: resource limit on a huge ash count; SBCL exhausts the heap'
     source: |
       ;; A left shift by a count no backend can build a result for -- past the int
       ;; range, a bignum count, the int range's own edge -- signals a CATCHABLE
@@ -25741,6 +26045,7 @@ cases:
       (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL)
       (:SIMPLE-ERROR "ASH: shift count too large: 1180591620717411303424" NIL)
   - name: operand-type-errors-name-the-operator-wherever-it-compiles
+    sbcl: 'extension: packed array literals'
     source: |
       ;; A wrong-type operand's report names the same operator on every backend
       ;; wherever the backend compiled it: a condition-position compare, a fused
@@ -25792,6 +26097,7 @@ cases:
   # numeric operators too, a wrong-type argument reports the operator and the type
   # it requires, as a catchable type-error answering both.
   - name: argument-type-errors-name-the-operator-beyond-arithmetic
+    sbcl: 'extension: packed array literals'
     source: |
       (defun ci-at (thunk)
         (handler-case (funcall thunk)
@@ -25832,6 +26138,7 @@ cases:
   # arithmetic and bitwise ones used to answer it unexamined on the compiled
   # backends, the orderings and min/max on all four, and char= trapped on wasm.
   - name: one-argument-calls-check-their-argument
+    sbcl: 'implementation-dependent: type-error report text'
     source: |
       (defun ci-one (thunk)
         (handler-case (funcall thunk)
@@ -25862,6 +26169,7 @@ cases:
       (5 T -0.0 T NIL T)
   # .kb/error-handling.md, "A character built-in checks its argument".
   - name: character-built-ins-check-their-argument
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defun ci-chk (thunk)
         (handler-case (funcall thunk)
@@ -25888,6 +26196,7 @@ cases:
   # an integer or float limit <= 0 is out of range either way. Both report under
   # RANDOM's own registered REAL type, like a non-real limit above.
   - name: random-limit-domain-violations-signal-a-type-error
+    sbcl: 'deviation: random reports expected type REAL (case comment, .kb/error-handling.md); report text'
     source: |
       (defun ci-rand-te (thunk)
         (handler-case (funcall thunk)
@@ -25909,6 +26218,7 @@ cases:
   # .kb/random.md: a bignum limit draws uniformly below it -- every bit of the answer
   # random, not a double scaled up (whose low bits are zero) nor a saturated long.
   - name: random-of-a-bignum-limit-draws-uniformly-below-it
+    sbcl: 'implementation-dependent: condition report text and type-error expected-type'
     source: |
       (defvar *ci-rb-limit* (expt 2 100))
       (defun ci-rb-draws (limit n)
@@ -25937,6 +26247,7 @@ cases:
   # array-total-size-limit, before anything is allocated -- the expected type is
   # (INTEGER 0 (limit)), so the datum and the type are compared, not printed.
   - name: make-array-dimensions-outside-the-limit-signal-a-type-error
+    sbcl: 'implementation-dependent: make-array type-error expected-type and report text'
     source: |
       (defun ci-dim-te (thunk &optional (expected nil expected-p))
         (handler-case (progn (funcall thunk) :no-error)
@@ -25992,6 +26303,7 @@ cases:
   # same way, before anything is consed -- a bignum counted down without end compiled --
   # and after the length and :initial-element forms have run, in that order.
   - name: make-list-length-outside-the-limit-signals-a-type-error
+    sbcl: 'implementation-dependent: type-error expected type and report text'
     source: |
       (defun ci-mkl-te (thunk &optional (expected nil expected-p))
         (handler-case (progn (funcall thunk) :no-error)
@@ -26032,6 +26344,7 @@ cases:
       (-1 :DIMENSION T)
       (:LEN :ELEM)
   - name: cons-accessors-reject-object-arrays-that-are-no-cons
+    sbcl: 'implementation-dependent: type-error report text'
     # An instance, a ratio and a function reference are Object[]s on the JVM, like a
     # cons cell; the list accessors and walks must reject them as consp does.
     source: |
@@ -26074,6 +26387,7 @@ cases:
   # which checks its list's end after the loop) and a string index that is no
   # integer report the operator and the type it requires.
   - name: list-walks-and-string-indices-name-the-operator
+    sbcl: 'implementation-dependent: condition report text and type-error expected-type'
     source: |
       (defun ci-lw (thunk)
         (handler-case (funcall thunk)
@@ -26130,6 +26444,7 @@ cases:
   # (LIST), rplaca/rplacd (CONS), loop's for-in (ENDP) -- reports the operator
   # and the type it requires.
   - name: list-consumers-name-the-operator
+    sbcl: 'implementation-dependent: type-error report text and hash-table printing'
     source: |
       (defun ci-lc (thunk)
         (handler-case (funcall thunk)
@@ -26198,6 +26513,7 @@ cases:
   # one row per mechanism (WrongTypeArgumentFixture holds the backend suites to every
   # operator; the corpus class's constant pool has no room for all of them here).
   - name: sequence-and-accessor-operators-name-their-wrong-type-argument
+    sbcl: 'implementation-dependent: condition report text and expected type'
     source: |
       (defun ci-wt (thunk)
         (handler-case (list :value (funcall thunk))
@@ -26257,6 +26573,7 @@ cases:
       ("ADJUST-ARRAY: The value 5 is not of type ARRAY" 5 ARRAY)
       (2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
   - name: fill-pointer-surface-refuses-a-vector-without-one
+    sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'
     source: |
       (defun ci-fp (thunk)
         (handler-case (list :value (funcall thunk))
@@ -26274,6 +26591,7 @@ cases:
       ("(SETF FILL-POINTER): The value 3 is not of type (INTEGER 0 2)" 3 (INTEGER 0 2))
       (:NOT-A-TYPE-ERROR "VECTOR-POP: there is nothing left to pop")
   - name: list-consumers-beyond-the-first-set-name-the-operator
+    sbcl: 'implementation-dependent: report text; mapcan/mapcon of atoms and dotted lists are undefined'
     source: |
       (defun ci-lcb (thunk)
         (handler-case (funcall thunk)
@@ -26345,6 +26663,7 @@ cases:
   # under (SETF AREF) as its array arm's, row-major-aref's under
   # (SETF ROW-MAJOR-AREF).
   - name: string-accesses-name-the-operator
+    sbcl: 'implementation-dependent: type-error report text, expected types and character name printing'
     source: |
       (defun ci-sa (thunk)
         (handler-case (funcall thunk)
@@ -26390,6 +26709,7 @@ cases:
   # store's CHARACTER type-error; a row-major-aref subscript that is no integer is
   # ROW-MAJOR-AREF's / (SETF ROW-MAJOR-AREF)'s, on every arm.
   - name: string-stores-and-row-major-subscripts-name-the-operator
+    sbcl: 'implementation-dependent: report text, expected type; deviation: float array coerces stores (data-types.md)'
     source: |
       (defun ci-ss (thunk)
         (handler-case (funcall thunk)
@@ -26441,6 +26761,7 @@ cases:
   # and its value form run first, and a JVM typed loop reporting what the boxed path
   # does, with the accumulator it leaves.
   - name: out-of-range-subscripts-are-type-errors-naming-their-bound
+    sbcl: 'implementation-dependent: report text and expected type; SBCL returns NIL for an out-of-range list elt'
     source: |
       (defun ci-oob (thunk)
         (handler-case (funcall thunk)
@@ -26518,6 +26839,7 @@ cases:
       (1 0 0 T)
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3.0)
   - name: a-vector-element-and-a-structure-slot-through-a-parameter
+    sbcl: 'implementation-dependent: report text; aref with wrong subscript count, uninitialized elements'
     # A read and a store of whatever a parameter holds: a general vector with storage of its
     # own, which wasm reads and stores inline, and everything that arm hands on -- a fill
     # pointer, a view, a packed vector, a string, a subscript out of range, wide or no
@@ -26623,6 +26945,7 @@ cases:
       CI-VE-PT-X: The value 42 is not of type CI-VE-PT | CI-VE-PT
       CI-VE-PT-X: The value 1 is not of type CI-VE-PT | CI-VE-PT
   - name: an-if-over-integerp-tests-answers-for-every-tier
+    sbcl: 'implementation-dependent: type-error report text and expected type (ARRAY vs VECTOR)'
     # (if (and (integerp a) (integerp b) ..) then else): wasm compiles it twice at the speed
     # levels, the copy for fixnums over unboxed locals, the copy for anything else as written.
     # In value, test, effect and tail position, down a cond, leaving a block, with a variable
@@ -26686,6 +27009,7 @@ cases:
   # same validator, and :allow-other-keys t -- the LEFTMOST pair -- admits the
   # extra keys (CLHS 3.4.1.4.1.1); the key itself is always accepted.
   - name: argument-shape-errors-signal-program-error
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (print (handler-case (remove 1 '(1 2 3) :bogus 4) (program-error (c) :program-error) (error (c) :plain)))
       (print (handler-case (remove 1 '(1 2 3) :bogus 4) (error (c) (princ-to-string c))))
@@ -26723,6 +27047,7 @@ cases:
   # JVM recognizes the class by the exception's class, not the text, so a user error
   # that merely begins like an arity report stays a plain error.
   - name: wrong-arity-funcall-signals-program-error
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (defun ci-ar-one (x) x)
       (defun ci-ar-rest (x &rest r) (list x r))
@@ -26778,6 +27103,7 @@ cases:
   # its declared words, on all four backends, which share the declaration but not
   # the join.
   - name: twelve-distinct-declared-arity-reports
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defun g53d1 (x) (declare (rontolisp::%arity-report "D1(" ")")) x)
       (defun g53d2 (x) (declare (rontolisp::%arity-report "D2(" ")")) x)
@@ -26808,6 +27134,7 @@ cases:
   # is reachable and named; an eval-built closure without a lambda-list keyword is
   # checked; comparisons chain over every argument instead of ignoring the surplus.
   - name: eval-wrong-arity-signals-program-error
+    sbcl: 'implementation-dependent: wrong-argument-count report text'
     source: |
       (defun ci-ev-one (x) x)
       (print (handler-case (eval '(apply #'car '(1 2))) (program-error (c) (princ-to-string c)) (error (c) :plain)))
@@ -26845,6 +27172,7 @@ cases:
   # through the registry (on wasm a rest-bundled one), and the min/max/-// wrappers
   # require their first argument.
   - name: eval-inline-operators-check-their-argument-count
+    sbcl: 'implementation-dependent: argument-count error report text'
     source: |
       (defun ci-ev-wide (a b c d e f g h i j k) (list a k))
       (print (handler-case (eval '(funcall)) (program-error (c) (princ-to-string c))))
@@ -26882,6 +27210,7 @@ cases:
   # be a type-error on the JVM and a trap on wasm, and a literal variadic target answered
   # (1 . 2).
   - name: builtin-function-values-take-their-keywords
+    sbcl: 'implementation-dependent: arity report text; apply with a non-list last argument is undefined'
     source: |
       (defvar *ci-kw-list* #'list)
       (defun ci-kw-try (thunk)
@@ -26965,6 +27294,7 @@ cases:
   # #'write-to-string binds the printer variables its runtime keyword tail names,
   # rejecting a bad tail with the call position's report.
   - name: helper-wrapped-function-values
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (defun ci-hw-call (f &rest a) (apply f a))
       (defun ci-hw-report (thunk)
@@ -27002,6 +27332,7 @@ cases:
   # A default never sees a LATER parameter, and a list wider than the physical budget
   # keeps its trailing optionals on the rest list (ci-oa-wide, ci-oa-full).
   - name: optional-arguments-travel-as-parameters
+    sbcl: 'implementation-dependent: wrong-argument-count report text'
     source: |
       (defvar *ci-oa-special* :global)
       (defun ci-oa-f (a &optional (b 10 bp) (c (+ a b))) (list a b bp c))
@@ -27072,6 +27403,7 @@ cases:
   # interpreter's program-error. A lambda in call position stays inlined, and a
   # variadic definition past the limit is still refused at compile time.
   - name: lambdas-past-ten-parameters-bundle-like-wide-defuns
+    sbcl: 'implementation-dependent: argument-count error report text'
     source: |
       (defparameter *ci-wl-f* (lambda (a b c d e f g h i j k) k))
       (print (funcall *ci-wl-f* 1 2 3 4 5 6 7 8 9 10 11))
@@ -27106,6 +27438,7 @@ cases:
   # interpreter itself answered (minusp 1 2) and said "Index 1 out of bounds" for (1+).
   # The shape is the operator's standard lambda list, so (< 1 2 3) stays legal.
   - name: direct-builtin-call-wrong-count-signals-program-error
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defun ci-wc-car (x) (car x 2))
       (defun ci-wc-nth (x) (nth x))
@@ -27134,6 +27467,7 @@ cases:
   # direct call reports: the interpreter's Java body spelled its own range ("1 to 2"),
   # the compiled wrapper's &optional surplus check said Function.
   - name: builtin-function-value-wrong-count-reports-the-call-shape
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (defun ci-fv-report (thunk) (handler-case (funcall thunk) (program-error (c) (princ-to-string c))))
       (print (ci-fv-report (lambda () (apply #'floor 7 '(2 3)))))
@@ -27153,6 +27487,7 @@ cases:
   # (conjugate: shadowing it reroutes every call of it in this shared program, and
   # one other case calls it).
   - name: direct-defun-call-wrong-count-signals-program-error
+    sbcl: 'implementation-dependent: report text; a method on cl:conjugate is undefined (SBCL package lock)'
     source: |
       (defun ci-dc-two (a b) (list a b))
       (defun ci-dc-rest (a &rest r) (list a r))
@@ -27185,6 +27520,7 @@ cases:
   # char-name, find-class) -- said Function, the surplus past an &optional tail from
   # inside the callee.
   - name: direct-native-builtin-call-wrong-count-signals-program-error
+    sbcl: 'extension: the rontolisp package'
     source: |
       (defun ci-nb-report (thunk) (handler-case (funcall thunk) (program-error (c) (princ-to-string c))))
       (print (ci-nb-report (lambda () (boundp))))
@@ -27214,6 +27550,7 @@ cases:
   # representation; the JVM used to leak a ClassCastException, wasm-GC trapped, and
   # both compiled applys answered nil.
   - name: applying-a-non-function-signals-its-condition
+    sbcl: 'implementation-dependent: report text for calling a non-function'
     source: |
       (defun ci-nf-try (f)
         (handler-case (funcall f 1)
@@ -27251,6 +27588,7 @@ cases:
   # direct calls of an undefined name, whose compile-time warning the corpus compiles
   # forbid (UndefinedWarnings); the backend suites pin those. SBCL's expected text.
   - name: undefined-function-carries-its-name
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defun ufn-name (thunk)
         (handler-case (funcall thunk)
@@ -27301,6 +27639,7 @@ cases:
   # the compiled backends read NIL there before. The programs of
   # UnboundVariableNameFixture; SBCL's expected text but for the report, rontolisp's.
   - name: unbound-variable-carries-its-name
+    sbcl: 'implementation-dependent: unbound-variable report text'
     source: |
       (defun uvn-name (thunk)
         (handler-case (funcall thunk)
@@ -27542,6 +27881,7 @@ cases:
   # which runs the checked-in SmolLM2 / Qwen / Llama 3 fixtures against the ids the
   # Python `tokenizers` library produced.
   - name: tokenizer-cross-backend
+    sbcl: 'extension: rontolisp-only packages (tokenizer:)'
     source: |
       (defparameter *ci-tok-tokens*
         #("<|endoftext|>" "a" "b" "c" "d" "e" "h" "i" "l" "o" "r" "t" "w" "Ġ" "1" "2"
@@ -27637,6 +27977,7 @@ cases:
   # self-contained program on every backend. Fidelity against a checkpoint written
   # by llama.cpp's own writer is GgufLibraryTest.
   - name: gguf-cross-backend
+    sbcl: 'extension: rontolisp-only packages (gguf:, rontolisp:, tokenizer:)'
     source: |
       (defparameter *ci-gguf-pos* 0)
 
@@ -27822,6 +28163,7 @@ cases:
   # position (a set drops parked input), and walks otherwise: the position
   # advances, the bytes after it read back, the return is n.
   - name: checkpoint-skip-bytes-seeks-past-unwanted-bytes
+    sbcl: 'extension: rontolisp-only packages (checkpoint:)'
     source: |
       (with-open-file (o "ci-skip-bytes.bin" :direction :output :element-type '(unsigned-byte 8)
                          :if-exists :supersede)
@@ -27831,6 +28173,7 @@ cases:
     expected: |
       (4 4 4 5)
   - name: standard-limits-and-boole-constants
+    sbcl: 'implementation-dependent: limits, boole constant values, *gensym-counter*, random-state printing'
     source: |
       (print array-rank-limit)
       (print call-arguments-limit)
@@ -27949,6 +28292,7 @@ cases:
       T
       T
   - name: complex-unary-arithmetic-and-accessors
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (- #c(1 2)))
       (print (/ #c(1 2) 2))
@@ -27991,6 +28335,7 @@ cases:
       T
       0
   - name: real-domain-escape-to-the-plane
+    sbcl: 'implementation-dependent: asin of an infinity is outside CL'
     # log of a negative, asin/acos beyond [-1, 1] and a negative base to a non-integer
     # power answer the complex plane instead of NaN. Every argument arrives through a
     # VARIABLE, which is what makes the answer's TYPE a run-time property the compiled
@@ -28032,6 +28377,7 @@ cases:
       NIL
 
   - name: a-zero-base-to-a-complex-power
+    sbcl: 'implementation-dependent: signed zeros, NaN, zero to a float zero power undefined; one float format'
     # A zero base on the complex expt path: a zero power answers one, a power whose
     # real part is positive answers zero (exact when both operands are), any other
     # power the IEEE NaN parts of exp(w*log z) -- except a complex base to a rational
@@ -28079,6 +28425,7 @@ cases:
       #C(1.5384778027279442 1.2779225526272695)
       #C(1.0 0.0)
   - name: a-complex-base-to-a-rational-power
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     # A complex base to a rational power is SBCL's polar form, |z|^p turned through
     # p*phase(z): a -0.0 part survives and the digits are SBCL's; a zero power is
     # #C(1.0 0.0). The rows are ComplexRationalPowerFixture's.
@@ -28203,6 +28550,7 @@ cases:
       T
       T
   - name: atan2-and-log-base
+    sbcl: 'deviation: one float format, so (atan 3 4) is double precision (reference/data-types.md)'
     # atan's optional second argument is C's atan2 -- the angle of the vector (x, y)
     # over the full circle, which IS the phase of x + yi -- and log's is the base,
     # making the answer the QUOTIENT of the two logarithms. What travels is the
@@ -28262,6 +28610,7 @@ cases:
       #C(2 2)
       #C(0 2)
   - name: complex-arithmetic-through-a-variable
+    sbcl: 'deviation: one float format (reference/data-types.md); report text is implementation-dependent'
     # A complex reaching an operator through a parameter, a global or a designator's
     # argument -- no complex in the call's own text -- answers the complex, and an
     # ordering over one signals REAL. The rows are ComplexThroughAVariableFixture's.
@@ -28312,6 +28661,7 @@ cases:
       "*: The value A is not of type NUMBER"
       :DIVISION-BY-ZERO
   - name: complex-beside-a-float-literal
+    sbcl: 'implementation-dependent: last-digit accuracy of complex exp and type-error report text'
     # A complex reaching an operation that spells a float literal -- the compiled
     # backends' unboxed float path -- answers the complex, an operator that wants a real
     # reports the complex the inner operation computed, and an operation's operands run
@@ -28354,6 +28704,7 @@ cases:
       "*: The value A is not of type NUMBER"
       z "+: The value A is not of type NUMBER"
   - name: fast-paths-keep-the-evaluation-order
+    sbcl: 'implementation-dependent: condition report text and type-error expected-type'
     # An operation applies to its arguments once they are all evaluated: a wrong-typed
     # operand signals after its later operands ran, an inner operation before the outer
     # one's later operands, and nothing evaluated later undoes an earlier application.
@@ -28404,6 +28755,7 @@ cases:
       2
       (7 4.0 2361183241434822606849 514)
   - name: complex-type-system
+    sbcl: 'deviation: one float format (reference/data-types.md); type-of, upgraded-complex-part-type, report text'
     source: |
       (print (typep #c(1 2) 'complex))
       (print (typep #c(1 2) 'real))
@@ -28498,6 +28850,7 @@ cases:
   # complex compares by type and value, never by box identity, so no optimizer that
   # unboxes or re-boxes can change the answer. -0.0 and 0.0 stay distinct, as for eql.
   - name: eq-on-numbers-is-eql
+    sbcl: 'implementation-dependent: eq on numbers; here eq is eql (reference/functions/eq.md)'
     source: |
       (defvar *eqn-n* (length (list 1 2)))
       (defvar *eqn-x* (* 1.5d0 *eqn-n*))
@@ -28521,6 +28874,7 @@ cases:
       (:FOUND :HALF)
       ((3.0) 1)
   - name: top-level-forms-answer-like-defun-bodies
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; Each form at the top level answers what the same form answers inside a
       ;; defun: a special bound by let or progv is what symbol-value reads, ...
@@ -28930,6 +29284,7 @@ cases:
       (7 . 1)
       (:EXTERNAL :EXTERNAL :EXTERNAL)
   - name: find-class-returns-an-eq-stable-class-metaobject
+    sbcl: 'extension: rontolisp internal %obj-ref'
     source: |
       (defclass fc-animal () ((legs :initarg :legs :accessor fc-legs :type integer)))
       (defclass fc-dog (fc-animal) ((name :initarg :name)))
@@ -28941,6 +29296,7 @@ cases:
     expected: |
       (T FC-DOG T T)
   - name: defclass-answers-the-class-object
+    sbcl: 'extension: %obj-ref'
     source: |
       (defmacro dco-struct-like (name &rest slots)
         `(progn (defparameter ,name (defclass ,name () ,(mapcar (lambda (s) (list s :initform 0)) slots)))))
@@ -28955,6 +29311,7 @@ cases:
     expected: |
       (T T 2 0 DCO-ERROR 3)
   - name: find-class-metaobject-carries-effective-slot-definitions
+    sbcl: 'extension: %obj-ref'
     source: |
       (defclass fc-box () ((w :initarg :w :accessor fc-w :type integer) (h :initform 2)))
       (let* ((c (find-class 'fc-box))
@@ -28976,6 +29333,7 @@ cases:
     expected: |
       (42 42 42)
   - name: slot-value-with-a-package-qualified-runtime-slot-name
+    sbcl: 'extension: %obj-ref is a rontolisp internal'
     source: |
       (defpackage :rsn-pkg (:use :cl) (:export #:make-holder))
       (in-package :rsn-pkg)
@@ -29003,6 +29361,7 @@ cases:
     expected: |
       (7 3 T T)
   - name: runtime-subtypep-beside-circular-deftypes
+    sbcl: 'SBCL: hangs on circular deftypes (expansion must terminate, so undefined)'
     source: |
       (deftype sc-self () 'sc-self)
       (deftype sc-ping () '(or sc-pong integer))
@@ -29013,6 +29372,7 @@ cases:
     expected: |
       (NIL T T NIL)
   - name: simple-type-name-subtypep-lattice
+    sbcl: 'implementation-dependent: base-char may equal character, so base-string equals string'
     source: |
       (defun sts (a b) (subtypep a b))
       (print
@@ -29091,6 +29451,7 @@ cases:
       (3 1)
       (3 1)
   - name: a-handler-bind-handler-prints-the-report-of-its-condition
+    sbcl: 'implementation-dependent: type-error report text'
     source: |
       (defun hb-main ()
         (handler-bind ((error (lambda (c) (format t "saw ~a~%" c))))
@@ -29115,6 +29476,7 @@ cases:
     expected: |
       (T T NIL)
   - name: condition-with-no-report-keeps-the-instance-rendering
+    sbcl: 'implementation-dependent: printing of a condition with no :report'
     source: |
       (define-condition cr-bare (error) ((v :initarg :v)))
       (print (princ-to-string (make-condition 'cr-bare :v 1)))
@@ -29274,6 +29636,7 @@ cases:
       (1 2)
       (1 2)
   - name: a-direct-builtin-call-with-a-wrong-count-signals-at-call-time
+    sbcl: 'implementation-dependent: report text; flet of CL:CAR is undefined and hits SBCL''s package lock'
     source: |
       (defun wc-car (x) (car x 2))
       (defun wc-nth (x) (nth x))
@@ -29298,6 +29661,7 @@ cases:
       "ERROR expects at least 1 argument, got 0"
       (T 3 1 T (1 2))
   - name: eval-reports-a-wrong-argument-count-as-the-interpreter-does
+    sbcl: 'implementation-dependent: wrong-argument-count report text'
     source: |
       (defun ev-one (x) x)
       (print (handler-case (eval '(apply #'car '(1 2))) (program-error (c) (princ-to-string c))))
@@ -29326,6 +29690,7 @@ cases:
       ((1 . 2) 10 NIL T NIL T T (1 NIL))
       (10 (3 12))
   - name: eval-checks-the-count-of-the-operators-it-used-to-inline
+    sbcl: 'implementation-dependent: argument-count error report text'
     source: |
       (defun ev-wide (a b c d e f g h i j k) (list a k))
       (print (handler-case (eval '(funcall)) (program-error (c) (princ-to-string c))))
@@ -29355,6 +29720,7 @@ cases:
       "MAX expects at least 1 argument, got 0"
       ((11 22) NIL NIL 0 1 (1 (2 3)) 0 (1 11) (1 11) 16)
   - name: builtin-function-values-take-their-keywords-and-apply-checks-its-list
+    sbcl: 'implementation-dependent: arity report text; apply with a non-list last argument is undefined'
     source: |
       (defvar *kw-list* #'list)
       (defun kw-try (thunk)
@@ -29430,6 +29796,7 @@ cases:
       (9 #0A9)
       (#0A5 5 #0ANIL #0A(1 2) 0)
   - name: row-major-aref-reads-and-writes-a-string
+    sbcl: 'implementation-dependent: modifying a string literal (CLHS 3.7.1)'
     source: |
       (defun %rmar-lit () "abc")
       (print (row-major-aref (%rmar-lit) 1))
@@ -29575,6 +29942,7 @@ cases:
     expected: |
       ""
   - name: with-output-to-string-binding-standard-output-captures-streamless-prints
+    sbcl: 'extension: %make-string-output-stream'
     source: |
       (defun emit-name () (princ "foo") (write-char #\.) (write-string "bar"))
       (princ (with-output-to-string (*standard-output*)
@@ -29600,6 +29968,7 @@ cases:
   # read-delimited-list, and a method specialized on readtable. Only the interpreter's
   # reader reads with one so far, which is why no read here goes through a user macro.
   - name: readtable-objects-and-the-reader-macro-api
+    sbcl: 'implementation-dependent: get-macro-character may answer a function designator (SBCL a symbol)'
     source: |
       (let ((rt (copy-readtable nil)))
         (print (list (readtablep rt) (readtablep 3) (type-of rt) (eq rt *readtable*)))
@@ -29709,6 +30078,7 @@ cases:
   # the readtable, so the wrapped `"` upcases inside a list. The last line calls one
   # outside a read (SBCL 2.2.9 signals there: its read-string needs a read in progress).
   - name: a-standard-reader-macro-function-reads-its-own-character-by-the-standard-syntax
+    sbcl: 'SBCL: a standard reader macro function called outside a read needs SBCL internal read state'
     source: |
       (eval-when (:compile-toplevel :load-toplevel :execute)
         (defvar *ci-rsf-standard* *readtable*)
@@ -29735,6 +30105,7 @@ cases:
   # value form, a ratio specializer, a built-in macro aliased (under a keyword too), a
   # (:type list) struct.
   - name: library-shapes-own-while-go-in-an-exit-value-ratio-macro-alias-list-struct
+    sbcl: 'extension: rontolisp''s built-in while in cl-user'
     source: |
       (defpackage :ci-loops (:use :cl) (:export #:while))
       (in-package :ci-loops)
@@ -29916,6 +30287,7 @@ cases:
       hi
       j
   - name: fresh-line-asks-the-stream-it-is-given
+    sbcl: 'deviation: streams have no column and nothing wraps (.kb/pretty-printer.md); SBCL pretty-breaks lines'
     source: |
       ;; SBCL 2.2.9, row by row. A stream starts at column 0 whatever it is opened on,
       ;; a write of characters moves its line, and an octet, a read and file-position
@@ -30065,6 +30437,7 @@ cases:
       (NIL T NIL)
       ((NIL "x" T "y" NIL NIL NIL NIL) ("x" "y" "z" "w"))
   - name: format-to-a-string-with-a-fill-pointer-beside-the-gray-dispatch
+    sbcl: 'extension: the rontolisp package'
     source: |
       ;; The corpus holds the Gray protocol, so these sites go through its dispatch.
       (defclass fpg-o (rontolisp:fundamental-character-output-stream) ((text :initform nil :accessor fpg-text)))
@@ -30319,6 +30692,7 @@ cases:
     expected: |
       42
   - name: setq-lambda-multiple-functions
+    sbcl: 'SBCL: package lock on SB-ALIEN:DOUBLE, inherited into CL-USER'
     source: |
       (setq double (lambda (x) (* x 2)))
       (setq add1 (lambda (x) (+ x 1)))
@@ -30376,6 +30750,7 @@ cases:
       T
       5
   - name: format-exponential
+    sbcl: 'deviation: ~e defaults to 6 digits (reference/macros/format.md); SBCL''s 10.00e+0 is its own bug'
     source: |
       (format t "~e ~,4e ~e ~,2e ~e" pi pi 1234.5 9.999 0.0)
       (terpri)
@@ -30500,6 +30875,7 @@ cases:
     expected: |
       foobarbaz
   - name: internal-string-concat-copies-bytes
+    sbcl: 'extension: %string-concat'
     source: |
       (print (%string-concat "foo" "bar"))
       (print (%string-concat "" ""))
@@ -30928,6 +31304,7 @@ cases:
       #C(2.0 4.0)
       #C(0 -2)
   - name: complex-sqrt
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (sqrt -1))
       (print (sqrt -4))
@@ -31041,6 +31418,7 @@ cases:
       "in"
       "in"
   - name: while
+    sbcl: 'extension: while'
     source: |
       (print (let ((n 0) (s 0)) (while (< n 5) (setq s (+ s n)) (setq n (+ n 1))) s))
       (print (let ((n 0)) (while nil (setq n 99)) n))
@@ -31398,6 +31776,7 @@ cases:
       NIL
       (NIL NIL)
   - name: union
+    sbcl: 'implementation-dependent: union result order'
     source: |
       (print (union '(1 2 3) '(2 3 4))) (print (union nil '(1 2))) (print (funcall #'union '(a) '(a b)))
     expected: |
@@ -31602,6 +31981,7 @@ cases:
       "s"
       "?"
   - name: widen-and-narrow-float-bits
+    sbcl: 'extension: the rontolisp package'
     source: |
       (let* ((bits (make-array 3 :element-type '(unsigned-byte 16)
                                :initial-contents (list (rontolisp:float16-bits 1.0)
@@ -31785,6 +32165,7 @@ cases:
       -1/2
       2
   - name: ratio-float-contagion
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (/ 1 2.0))
       (print (float 1/2))
@@ -31794,6 +32175,7 @@ cases:
       0.5
       1.0
   - name: ratio-comparison
+    sbcl: 'implementation-dependent: eq on numbers'
     source: |
       (print (if (< 1/3 1/2) 1 0))
       (print (if (= 2/4 1/2) 1 0))
@@ -31846,6 +32228,7 @@ cases:
       -5
       5
   - name: eval-while
+    sbcl: 'extension: while'
     source: |
       (print (eval '(let ((n 0) (s 0)) (while (< n 5) (setq s (+ s n)) (setq n (+ n 1))) s)))
     expected: |
@@ -31862,12 +32245,14 @@ cases:
       16
       3
   - name: string-identity-edges
+    sbcl: 'implementation-dependent: coalescing of similar string literals (CLHS 3.2.4.4)'
     source: |
       (let ((s (copy-seq "ab")))
         (print (list (eq s (string s)) (eq "ab" (string "ab")) (eq s (string "ab")))))
     expected: |
       (T T NIL)
   - name: package-var
+    sbcl: 'deviation: packages are keywords (reference/packages.md)'
     source: |
       (print *package*)
       (print (eq *package* (find-package "CL-USER")))
@@ -31931,6 +32316,7 @@ cases:
       T
       (#\A #\B #\C)
   - name: char-printing
+    sbcl: 'implementation-dependent: prin1 of #\Space may use the name or the character'
     source: |
       (prin1 #\a) (prin1 #\Space) (prin1 #\Newline) (princ #\!)
       (terpri)
@@ -32024,6 +32410,7 @@ cases:
     expected: |
       X
   - name: argument-forms-evaluate-left-to-right
+    sbcl: 'SBCL: package lock on SB-PROFILE:RESET, inherited into CL-USER'
     source: |
       (defun noter (buf pos)
         (lambda (x)
@@ -32105,6 +32492,7 @@ cases:
     expected: |
       (8 8 1 8 102 5)
   - name: a-slot-opened-by-growth-takes-the-element-type-zero
+    sbcl: 'implementation-dependent: uninitialized elements opened by growth (functions/adjust-array.md)'
     source: |
       (defun opened-push (cap n)
         (let ((v (make-array cap :fill-pointer 0 :adjustable t)))
@@ -32133,6 +32521,7 @@ cases:
     expected: |
       (NIL 32 (0.0 0) (32 0.0 NIL))
   - name: replace-on-immutable-string-stays-functional
+    sbcl: 'deviation: replace never writes a string literal (functions/replace.md)'
     source: |
       (defparameter *pad* (make-array 1 :initial-element 0))
       (defparameter *orig* "abc")
@@ -32162,6 +32551,7 @@ cases:
       "Qc"
       ("yyyy" "yyyy")
   - name: a-displaced-view-carries-its-own-fill-pointer-and-adjustable-flag
+    sbcl: 'implementation-dependent: whether a non-expressly-adjustable array is actually adjustable'
     source: |
       (let* ((b (make-array 6 :initial-contents '(10 20 30 40 50 60)))
              (v (make-array 4 :displaced-to b :displaced-index-offset 1 :fill-pointer 2)))
@@ -32197,6 +32587,7 @@ cases:
       (5 8 (NIL 0) #(20 30 100 101 102) #(10 20 30 100 101 60))
       ("bcZYX" "abcZYf" T NIL 5 8)
   - name: adjust-array-undisplaces-a-displaced-argument
+    sbcl: 'implementation-dependent: whether a displaced array not expressly adjustable is actually adjustable'
     source: |
       (let* ((b (make-array 6 :initial-contents '(10 20 30 40 50 60)))
              (v (make-array 4 :displaced-to b :displaced-index-offset 1 :adjustable t)))
@@ -32217,6 +32608,7 @@ cases:
       (NIL #(20 30 40) #(20 30 40 50) (NIL 0) (NIL 0))
       ("bcd" T (NIL 0))
   - name: un-displacing-keeps-the-views-own-element-type
+    sbcl: 'implementation-dependent: wrong-type store and element-type-mismatched displacement are undefined'
     source: |
       (let* ((b (make-array 4 :element-type '(unsigned-byte 8) :adjustable t :initial-element 0))
              (v (make-array 2 :element-type '(unsigned-byte 8) :displaced-to b
@@ -32247,6 +32639,7 @@ cases:
       ((CHARACTER T) CHARACTER T)
       (T T)
   - name: a-displaced-view-answers-its-targets-element-type
+    sbcl: 'deviation: a displaced view answers its target''s element type (functions/make-array.md)'
     source: |
       (let* ((b (make-array 4 :element-type '(unsigned-byte 8) :adjustable t :initial-element 0))
              (v (make-array 2 :element-type '(unsigned-byte 8) :displaced-to b
@@ -32266,6 +32659,7 @@ cases:
       ((UNSIGNED-BYTE 16) (UNSIGNED-BYTE 16))
       (UNSIGNED-BYTE 8)
   - name: a-packed-vector-can-be-a-displacement-target
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (let* ((b (make-array 4 :element-type '(unsigned-byte 8) :initial-element 7))
              (v (make-array 2 :element-type '(unsigned-byte 8) :displaced-to b
@@ -32315,6 +32709,7 @@ cases:
       (7 5 6 (UNSIGNED-BYTE 8) (NIL 0) (7 7 5 7) 3)
       (7 0 (UNSIGNED-BYTE 8) (NIL 0))
   - name: optional-arguments-travel-as-parameters-on-every-call-path
+    sbcl: 'implementation-dependent: arity report text'
     source: |
       (defvar *oa-special* :global)
       (defun oa-f (a &optional (b 10 bp) (c (+ a b))) (list a b bp c))
@@ -32452,6 +32847,7 @@ cases:
     expected: |
       ("<1,2>" "<1,9>" "#<DPF-SET of 1 element at 0>" "#<DPF-SET of 3 elements at 0>")
   - name: package-is-a-defmethod-specializer
+    sbcl: 'deviation: packages are keywords, unknown check-type specifier unchecked (find-package.md, check-type.md)'
     source: |
       (defpackage :rov-suite (:use :cl))
       (defvar *package-suites* (make-hash-table :test 'equal))
@@ -32468,6 +32864,7 @@ cases:
     expected: |
       ("suite" "suite" "suite")
   - name: package-specializer-outranks-keyword-and-symbol
+    sbcl: 'deviation: packages are keywords (reference/packages.md); keyword is no class in CLHS'
     source: |
       (defpackage :psk-pkg (:use :cl))
       (defgeneric psk-kind (x))
@@ -32479,6 +32876,7 @@ cases:
     expected: |
       (:PACKAGE :KEYWORD :SYMBOL :OTHER)
   - name: streamp-accepts-the-standard-output-designator
+    sbcl: 'deviation: t counts as a stream (reference/functions/streamp.md)'
     source: |
       (print (streamp t))
       (print (streamp "x"))
@@ -32513,6 +32911,7 @@ cases:
       1.5
       -0.0
   - name: packed-int-vector-make-array-masks-and-reads-unsigned
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (let* ((a (make-array 4 :element-type '(unsigned-byte 8) :initial-element 7))
              (stored (setf (aref a 1) 300))
@@ -32528,6 +32927,7 @@ cases:
       #(1 4464 3)
       #(4294967295 0)
   - name: rank2-initial-contents-fills-row-major
+    sbcl: 'deviation: packed float arrays print as #d(...) (reference/data-types.md)'
     source: |
       (print (aref (make-array '(2 2) :initial-contents '((1 2) (3 4))) 1 1))
       (print (aref (make-array '(2 3) :initial-contents '((1 2 3) (4 5 6))) 1 0))
@@ -32574,6 +32974,7 @@ cases:
     expected: |
       ("kkk" 1)
   - name: fill-writes-every-element-in-range
+    sbcl: 'deviation: a packed integer store masks to the element width (functions/make-array.md)'
     source: |
       (let* ((a (make-array 5 :element-type '(unsigned-byte 8) :initial-element 9))
              (same (eq a (fill a 300 :start 1 :end 4))))
@@ -32587,6 +32988,7 @@ cases:
       "aazzz"
       #(8 8)
   - name: make-array-element-type-resolves-a-deftype-alias
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/make-array.md)'
     source: |
       (deftype octet () '(unsigned-byte 8))
       (deftype byte-buffer () 'octet)
@@ -32602,6 +33004,7 @@ cases:
       ((UNSIGNED-BYTE 8) 0 #(1 44) DOUBLE-FLOAT 0.0 T "xxx")
       T
   - name: make-array-does-not-signal-on-an-unknown-element-type
+    sbcl: 'implementation-dependent: uninitialized element value and upgraded array element types'
     source: |
       (let ((a (make-array 3 :element-type 'single-flaot)))
         (print (list (array-element-type a) (aref a 0))))
@@ -32617,6 +33020,7 @@ cases:
       (T NIL)
       (BIT T T T)
   - name: packed-int-vector-reader-literal-and-row-major
+    sbcl: 'extension: packed array literals'
     source: |
       (print (list #8@(1 2 300) (array-element-type #32@(1 2))))
       (let ((a #8@(1 2 3)))
@@ -32652,6 +33056,7 @@ cases:
       (0 1)
       6
   - name: make-array-with-a-runtime-element-type-and-initial-contents-packs-a-float-array
+    sbcl: 'deviation: packed float arrays print as #d(...) (reference/data-types.md)'
     source: |
       (defun et-of (x) x)
       (print (make-array 2 :element-type (et-of 'double-float) :initial-contents '(1d0 2d0)))
@@ -32750,6 +33155,7 @@ cases:
       (1 2)
       (HC-CAPTURE :GLOBAL)
   - name: handler-case-no-error-clause-receives-all-values
+    sbcl: 'deviation: :no-error pads missing values and drops extras (.kb/multiple-values.md)'
     source: |
       (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
       (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
@@ -32874,6 +33280,7 @@ cases:
       :UNBOUND
       :SIMPLE
   - name: a-synthesized-built-in-condition-reports-a-rontolisp-message
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (print (handler-case (fill-pointer "abc") (type-error (e) (princ-to-string e))))
       (print (handler-case (fill-pointer 5) (type-error (e) (princ-to-string e))))
@@ -32908,6 +33315,7 @@ cases:
       NIL
       :NO-RESTART
   - name: compute-restarts-lists-innermost-first-and-restart-name-reads
+    sbcl: 'implementation-dependent: SBCL adds its own toplevel restarts'
     source: |
       (print (restart-case
                  (restart-case (mapcar (function restart-name) (compute-restarts))
@@ -33061,6 +33469,7 @@ cases:
       ("seen" 1)
       ("outer" :CAUGHT)
   - name: print-condition-backtrace-prints-the-condition
+    sbcl: 'extension: bundled uiop prints only the condition (uiop/image.md)'
     source: |
       (handler-case (error "boom")
         (error (c) (uiop/image:print-condition-backtrace c :stream *standard-output*)))
@@ -33070,6 +33479,7 @@ cases:
       boom
       boom2
   - name: condition-report-renders-under-princ-but-not-under-prin1
+    sbcl: 'implementation-dependent: #<...> condition printing under prin1'
     source: |
       (define-condition cr-lam (error) ((msg :initarg :msg :reader cr-msg))
         (:report (lambda (c s) (format s "cr-lam: ~a" (cr-msg c)))))
@@ -33146,6 +33556,7 @@ cases:
       :EARLY
       :CLEANED
   - name: unwind-protect-nested-cleanups-innermost-first
+    sbcl: 'SBCL: package lock on setting CL:LOG (undefined per CLHS 11.1.2.1.2)'
     source: |
       (setq log nil)
       (dolist (x '(1))
@@ -33156,6 +33567,7 @@ cases:
     expected: |
       (:OUTER :INNER)
   - name: unwind-protect-return-stays-inside-inner-loop-block
+    sbcl: 'SBCL: package lock on CL:LOG (setting a CL symbol is undefined, CLHS 11.1.2.1.2)'
     source: |
       (setq log nil)
       (unwind-protect
@@ -33196,6 +33608,7 @@ cases:
     expected: |
       :NEVER-STORED
   - name: wrong-arity-through-a-builtin-designator-names-the-operator
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (print (handler-case (funcall #'cons 1) (program-error (c) (princ-to-string c))))
       (print (handler-case (funcall #'car) (program-error (c) (princ-to-string c))))
@@ -33376,6 +33789,7 @@ cases:
       4
       (11 12 13)
   - name: loop-positional-while-until
+    sbcl: 'implementation-dependent: do nil is non-conforming loop syntax (CLHS 6.1.4); accepted as an extension'
     source: |
       (print (loop for x in '(1 2 3 9 4) while (< x 4) collect x))
       (print (let ((n 0)) (loop for i from 1 do (setq n (+ n 1)) while (< i 3)) n))
@@ -33412,15 +33826,16 @@ cases:
       (in-package :zzit)
       (print (list (loop for x in '(nil nil 3 4) when x return it)
                    (loop for x in '(1 nil 3 nil 5) when x collect it)
-                   (let ((acc nil)) (loop for x in '(1 nil 2) when x do (push it acc)) (nreverse acc))
+                   (let ((it :outer) (acc nil)) (loop for x in '(1 nil 2) when x do (push it acc)) acc)
                    (loop for x in '(1 nil 3) when x collect it else collect 0)
                    (loop for x in '(4 nil 6) when x when (* x 10) collect it)
                    (loop for x in '(1 nil) when x collect (loop for y in '(5 nil 6) when y collect it))
                    (loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish))
-                         finally (return (length xs)))))
+                         finally (return (length xs)))
+                   (let ((it 5)) (loop for x in '(1 2) when x collect (list it)))))
       (in-package :cl-user)
     expected: |
-      (3 (1 3 5) (1 2) (1 0 3) (40 60) ((5 6)) 3)
+      (3 (1 3 5) (:OUTER :OUTER) (1 0 3) (40 60) ((5 6)) 3 ((5) (5)))
   - name: loop-across-vector-and-multi-pair-setf
     source: |
       (print (loop for x across #(1 2 3 4 5) collect (* x x)))
@@ -33457,6 +33872,7 @@ cases:
     expected: |
       (0 0 0)
   - name: with-arena-is-a-plain-progn
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:with-arena () 1 2 (+ 1 2)))
       (print (rontolisp:with-arena ()))
@@ -33464,6 +33880,7 @@ cases:
       3
       NIL
   - name: with-input-from-string-reads-lines-and-data
+    sbcl: 'deviation: read-line eof-error-p defaults to nil (reference/functions/read-line.md)'
     source: |
       (with-input-from-string (s "first line
       (1 2 3)
@@ -33632,6 +34049,7 @@ cases:
       hello
       q
   - name: format-general-float
+    sbcl: 'deviation: ~g prints the plain float without the ~ee@T pad (reference/macros/format.md)'
     source: |
       (format t "~g ~g ~g ~g" 1234.5 0.5 0.00012345 0.0)
       (terpri)
@@ -33674,6 +34092,7 @@ cases:
     expected: |
       #(1 2 3)
   - name: concatenate-keeps-the-packed-element-type
+    sbcl: 'deviation: packed (unsigned-byte n) stores mask to the element width (reference/functions/concatenate.md)'
     source: |
       (deftype simple-byte-vector () '(simple-array (unsigned-byte 8) (*)))
       (let ((v (concatenate '(vector (unsigned-byte 8)) #(1) '(2 260))))
@@ -33710,6 +34129,7 @@ cases:
       (#(99 20 30 40) #(10 20 30 40) NIL)
       #(7 8 9)
   - name: concatenate-as-a-function-value-keeps-the-packed-element-type
+    sbcl: 'deviation: concatenate to a packed vector masks elements (reference/functions/concatenate.md)'
     source: |
       (print (array-element-type (apply #'concatenate '(simple-array (unsigned-byte 8) (*))
                                         (list '(1 2) #(3)))))
@@ -33767,6 +34187,7 @@ cases:
       2.0
       1500.0
   - name: sqrt
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (sqrt 16))
       (print (sqrt 2))
@@ -33783,6 +34204,7 @@ cases:
       4
       4
   - name: expt
+    sbcl: 'deviation: an integer exponent past the int range uses pow (.kb/transcendentals.md); SBCL hangs'
     source: |
       (print (expt 2 10))
       (print (expt 3 0))
@@ -33800,6 +34222,7 @@ cases:
       0.0
       0.0
   - name: complex-abs
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (abs #c(3 4)))
       (print (abs 5))
@@ -33807,6 +34230,7 @@ cases:
       5.0
       5
   - name: complex-type-of-and-subtypep
+    sbcl: 'implementation-dependent: type-of a complex'
     source: |
       (print (type-of #c(1 2)))
       (print (typep #c(1 2) (type-of #c(1 2))))
@@ -33830,6 +34254,7 @@ cases:
       T
       T
   - name: complex-signum
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (signum #c(3 4)))
       (print (signum #c(0 0)))
@@ -33856,6 +34281,7 @@ cases:
       12
       0
   - name: time-functions
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (> (get-universal-time) 3786825600))
       (print (integerp (get-internal-real-time)))
@@ -33910,6 +34336,7 @@ cases:
       -1.0
       -1
   - name: transcendental
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (sin 0))
       (print (cos 0))
@@ -33925,6 +34352,7 @@ cases:
       0.0
       0.0
   - name: math-as-first-class
+    sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
       (print (mapcar #'sqrt (list 1 4 9)))
       (print (reduce #'gcd (list 24 36 48)))
@@ -33990,6 +34418,7 @@ cases:
       1
       -1074
   - name: float-of-ratio-is-correctly-rounded
+    sbcl: 'deviation: one float format, float of a ratio is a double (reference/data-types.md)'
     source: |
       (print (= (float (/ 1 8388608)) 1.1920928955078125e-7)) (print (= (float (/ 1 85070591730234615865843651857942052864)) 1.1754943508222875e-38)) (print (= (float (/ 1 3)) 0.3333333333333333)) (print (= (float (/ 1 10)) 0.1)) (print (= (float (/ -1 8388608)) -1.1920928955078125e-7)) (print (float (/ (ash 1 2000) 3)))
       (print (= (float (/ 9007199254740993 (ash 1 53))) 1.0)) (print (= (float (/ 9007199254740995 (ash 1 53))) 1.0000000000000004)) (print (= (float (/ 1 (ash 1 1074))) 4.9406564584124654e-324)) (print (= (/ 1.0 (float (/ -1 (ash 1 2000)))) (/ -1.0 0.0))) (print (= (float (/ 123456789123456789123456789 987654321987654321)) 1.249999988609375e8)) (print (= (float (/ -987654321987654321987654321 123456789123456789)) -8.000000072900001e9))
@@ -34150,6 +34579,7 @@ cases:
       1
       NIL
   - name: mask-field-and-scale-float
+    sbcl: 'SBCL: scale-float of a denormal fails a type check; rontolisp gives the CLHS value'
     source: |
       (print (mask-field (byte 4 4) 255))
       (print (mask-field (byte 8 0) 300))
@@ -34163,6 +34593,7 @@ cases:
       8.98846567431158e307
       0.0
   - name: char-name
+    sbcl: 'deviation: U+XXXX names and nil for graphic characters (functions/char-name.md)'
     source: |
       (print (char-name #\Space))
       (print (char-name #\a))
@@ -34179,6 +34610,7 @@ cases:
     expected: |
       42
   - name: class-designator-keeps-the-tag-view
+    sbcl: 'extension: %class-designator'
     source: |
       (defclass cd-pt () ())
       (defstruct cd-node)
@@ -34189,6 +34621,7 @@ cases:
     expected: |
       (|%class-CD-PT| |%struct-CD-NODE| INTEGER STRING)
   - name: class-slot-defs-accepts-a-class-metaobject-designator
+    sbcl: 'extension: %class-slot-defs and %class-designator are rontolisp internals'
     source: |
       (defclass csm-p () ((name :initarg :name) (age :type integer)))
       (print (list (%class-slot-defs (class-of (make-instance 'csm-p)))
@@ -34197,6 +34630,7 @@ cases:
     expected: |
       (((NAME T) (AGE INTEGER)) ((NAME T) (AGE INTEGER)) NIL)
   - name: identity-hash-keeps-an-aggregates-value-whatever-its-contents-do
+    sbcl: 'extension: rontolisp internal %identity-hash'
     source: |
       (let* ((c (list 1 2)) (v (vector 1)) (f (lambda () 1)) (tb (make-hash-table))
              (hc (%identity-hash c)) (hv (%identity-hash v)))
@@ -34446,6 +34880,7 @@ cases:
     expected: |
       123456789012345678901234567891
   - name: eq-on-distinct-equal-strings-compares-by-identity
+    sbcl: 'deviation: equal string constants coalesce (.kb/hash-tables.md)'
     source: |
       (let* ((a (copy-seq "ab")) (b (copy-seq "ab"))
              (c (make-array 2 :element-type 'character :initial-contents "ab"))
@@ -34481,11 +34916,13 @@ cases:
     expected: |
       42
   - name: array-default-initial-element-is-nil
+    sbcl: 'implementation-dependent: reading an uninitialized array element is undefined'
     source: |
       (print (aref (make-array 3) 2))
     expected: |
       NIL
   - name: a-quoted-datum-is-one-shared-constant-across-evaluations
+    sbcl: 'extension: packed array literals'
     source: |
       (defun %ql () '(1 2 3))
       (print (eq (%ql) (%ql)))
@@ -34547,6 +34984,7 @@ cases:
       3
       (1 (4))
   - name: setf-symbol-function-alias-and-redefinition
+    sbcl: 'implementation-dependent: fboundp returns a generalized boolean'
     source: |
       (defun jsf-orig (x) (* x 2))
       (setf (symbol-function 'jsf-alias) #'jsf-orig)
@@ -34652,6 +35090,7 @@ cases:
       (BASE-OP LOAD-DEP 9 9 9)
       :META
   - name: defclass-multiple-inheritance
+    sbcl: 'extension: rontolisp internal %obj-slots'
     source: |
       (defclass jmi-a () ((x :initarg :x :accessor jmi-x)))
       (defclass jmi-b () ((y :initarg :y :accessor jmi-y)))
@@ -34735,6 +35174,7 @@ cases:
       (:SUB (1 2))
       (:BASE (3))
   - name: defclass-of-a-forward-referenced-superclass
+    sbcl: 'extension: bundled library (closer-mop)'
     source: |
       ;; Methods and subclasses may name a class whose superclass does not exist yet, or
       ;; that superclass itself; only an instance has to wait.
@@ -34912,6 +35352,7 @@ cases:
       (NIL NIL T T)
       (NIL NIL T T T)
   - name: defclass-default-initargs
+    sbcl: 'extension: %obj-ref'
     source: |
       (defclass di-conf () ((host :initarg :host) (port :initarg :port))
         (:default-initargs :host "localhost" :port 8080))
@@ -35011,6 +35452,7 @@ cases:
       4
       (1 2)
   - name: optimize-qualities-and-declaration-identifiers-are-cl-symbols
+    sbcl: 'extension: bundled trivial-cltl2 and ASDF system lookups'
     source: |
       ;; A quality reads as cl's symbol in any package using cl, and
       ;; declaration-information answers each, as serapeum's policy-quality asks it.
@@ -35129,6 +35571,7 @@ cases:
     expected: |
       42
   - name: instance-type-name-follows-the-current-package
+    sbcl: 'deviation: no space after the type when the body is empty (macros/print-unreadable-object.md); #<...> ids'
     # The name an instance leads with is a symbol under prin1 (SBCL 2.2.9 prints the
     # same names, and no slots in #<...>): prove's own suite matches #<MY-CONDITION
     # against what its package prints.
@@ -35183,6 +35626,7 @@ cases:
       (11 2)
       11
   - name: slot-value-on-an-undeclared-slot-signals-at-run-time
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (defclass ms-box () ((a :initform 1)))
       (print (handler-case (slot-value (make-instance 'ms-box) 'nope)
@@ -35234,6 +35678,7 @@ cases:
       ((SO-NL 1 3) 1 T NIL NIL (SO-NL 1 3))
       (#(SO-NV 5) 5 T NIL NIL)
   - name: generics-defined-in-a-top-level-let-close-over-it
+    sbcl: 'deviation: defgeneric returns the name symbol (special-forms/defgeneric.md)'
     source: |
       ;; cl-qrencode's rs-ecc shape: defgeneric beside defmethod in a top-level let.
       ;; A defgeneric captures nothing; its (:method ...) clauses close over the
@@ -35331,6 +35776,7 @@ cases:
       (2 (0) :OUTER T 1)
       (:STORED 5 NIL 2 1)
   - name: negative-zero-literal-keeps-its-sign
+    sbcl: 'implementation-dependent: printing of IEEE infinity'
     source: |
       (print -0.0)
       (print (/ 1.0 -0.0))
@@ -35338,6 +35784,7 @@ cases:
       -0.0
       -Infinity
   - name: mod-corrects-the-sign-without-multiplying-the-operands
+    sbcl: 'SBCL: reads 4.9d-324 as 0.0 and rounds float mod less exactly; infinities are implementation-dependent'
     source: |
       (defun mm (a b) (mod a b)) (print (mm -1.2345678e-296 1d-300))
       (defun mm (a b) (mod a b)) (print (mm 4.9d-324 -0.1))
@@ -35353,6 +35800,7 @@ cases:
       (2.0 -2.0 -0.0 -0.0)
       (3.0 Infinity -Infinity)
   - name: a-ratio-literal-rounds-to-its-exact-quotient
+    sbcl: 'deviation: one float format, so ffloor of a rational is a double (reference/data-types.md)'
     source: |
       (print (list (floor 7/2) (ceiling 7/2) (truncate 7/2) (round 7/2) (round 5/2)))
       (print (list (floor -7/2) (ceiling -7/2) (truncate -7/2) (round -7/2) (round -5/2)))
@@ -35396,6 +35844,7 @@ cases:
       T
       (X . 9)
   - name: character-element-type-above-rank-one-is-a-general-array
+    sbcl: 'implementation-dependent: uninitialized element and type-of; one float format for 0.0'
     source: |
       (let ((b (make-array '(2 2) :element-type 'character :initial-element #\a)))
         (print (list (stringp b) (array-element-type b) (array-dimensions b) (type-of b) (vectorp b)))
@@ -35447,6 +35896,7 @@ cases:
       (#(7 8 9) (UNSIGNED-BYTE 8) 3)
       (NIL NIL)
   - name: packed-int-vector-subseq-copy-seq-replace-preserve-the-packed-type
+    sbcl: 'deviation: a packed integer store masks to the element width (functions/make-array.md)'
     source: |
       (let* ((a (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(9 8 7 6)))
              (s (subseq a 1 3)))
@@ -35483,6 +35933,7 @@ cases:
       T
       (3 2 1)
   - name: array-element-type-on-a-string-answers-character
+    sbcl: 'extension: packed array literals'
     source: |
       (print (array-element-type "abc"))
       (print (array-element-type #(1 2 3)))
@@ -35596,6 +36047,7 @@ cases:
       T
       -1
   - name: ratio-expt
+    sbcl: 'SBCL: hangs on exact (expt 2 4294967297); rontolisp answers Infinity/0.0 (.kb/transcendentals.md)'
     source: |
       (print (expt 1/2 2))
       (print (expt 1/2 -2))
@@ -35666,6 +36118,7 @@ cases:
       x y
       q
   - name: format-general-float
+    sbcl: 'deviation: ~g prints the plain float form without ~ee@T padding (reference/macros/format.md)'
     source: |
       (format t "~g ~g ~g" 0.5 0.00012345 0.0)
       (terpri)
@@ -35690,6 +36143,7 @@ cases:
       1.0
       2.0
   - name: float-of-ratio-is-correctly-rounded
+    sbcl: 'deviation: one float format, (float 1/3) is a double (reference/data-types.md)'
     source: |
       (print (= (float (/ 1 8388608)) 1.1920928955078125e-7)) (print (= (float (/ 1 3)) 0.3333333333333333)) (print (= (float (/ 1 10)) 0.1)) (print (= (float (/ -1 8388608)) -1.1920928955078125e-7)) (print (funcall #'float (/ 1 4)))
     expected: |
@@ -35721,6 +36175,7 @@ cases:
       -52
       6755399441055744
   - name: rationalize
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (rationalize 2.0)) (print (rationalize 100.0)) (print (rationalize 1024.0)) (print (rationalize 0.0)) (print (rationalize 5)) (print (rationalize -7)) (print (rationalize (/ 1 3))) (print (funcall #'rationalize 100.0))
       (print (rationalize 0.1)) (print (rationalize -0.1)) (print (rationalize 1.5)) (print (= (float (rationalize 0.1)) 0.1)) (print (= (float (rationalize 3.141592653589793)) 3.141592653589793))
@@ -35750,6 +36205,7 @@ cases:
       NIL
       T
   - name: wrong-arity-through-a-builtin-designator-names-the-operator
+    sbcl: 'implementation-dependent: argument-count error report text'
     source: |
       (print (handler-case (funcall #'cons 1) (program-error (c) (princ-to-string c))))
       (print (handler-case (funcall #'car) (program-error (c) (princ-to-string c))))
@@ -35771,6 +36227,7 @@ cases:
       "Function expects 1 argument, got 0"
       ((1 . 2) (3 . 4) 5 ((1 . 2)))
   - name: with-input-from-string-in-loop
+    sbcl: 'extension: while; read-line eof-error-p defaults to nil (reference/functions/read-line.md)'
     source: |
       (with-input-from-string (s "a
       b
@@ -35875,6 +36332,7 @@ cases:
     expected: |
       7
   - name: eval-signals-an-unbound-variable-and-an-undefined-function
+    sbcl: 'implementation-dependent: report text; function lookup vs argument evaluation order (CLHS 3.1.2.1.2.3)'
     source: |
       (defun ev-report (form)
         (handler-case (eval form)
@@ -36127,6 +36585,7 @@ cases:
       #C(4 6)
       "x"
   - name: complex-component-smoke
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (complex 1 2))
       (print (+ #c(1 2) 1.5))
@@ -36140,6 +36599,7 @@ cases:
       #C(0.6 0.8)
       T
   - name: complex-type-of-and-subtypep
+    sbcl: 'implementation-dependent: type-of of a complex'
     source: |
       (print (type-of #c(1 2)))
       (print (typep #c(1 2) (type-of #c(1 2))))
@@ -36163,6 +36623,7 @@ cases:
       NIL
       T
   - name: sqrt
+    sbcl: 'deviation: one float format, so sqrt of an integer is a double (reference/data-types.md)'
     source: |
       (print (sqrt 16))
       (print (sqrt 25))
@@ -36211,6 +36672,7 @@ cases:
       1.0
       -1.0
   - name: math-as-first-class
+    sbcl: 'deviation: one float format (reference/data-types.md)'
     source: |
       (print (mapcar #'sqrt (list 1 4 9)))
       (print (reduce #'gcd (list 24 36 48)))
@@ -36222,6 +36684,7 @@ cases:
       256
       5.0
   - name: uiop-package-lookup-half
+    sbcl: 'extension: bundled library (UIOP)'
     source: |
       (print (uiop:find-package* :cl))
       (print (uiop:find-package* :no-such-pkg nil))
@@ -36249,6 +36712,7 @@ cases:
       #:WU-X
       "CAR"
   - name: uiop-package-name-predicates
+    sbcl: 'deviation: packages are keywords (reference/packages.md)'
     source: |
       (print (uiop:symbol-package-name '#:wu-u))
       (print (uiop:standard-common-lisp-symbol-p 'car))
@@ -36276,6 +36740,7 @@ cases:
       T
       "WU--3"
   - name: async-defun-runs-degenerate-synchronous-in-preview1-mode
+    sbcl: 'extension: the rontolisp package'
     source: |
       (rontolisp:async-defun add (a b) (print "in") (+ a b))
       (print "before")
@@ -36307,6 +36772,7 @@ cases:
       57305
       (3 -3 -1 1)
   - name: packed-float-vector-literal-aref-and-print
+    sbcl: 'extension: packed array literals'
     source: |
       (print (aref #d(1.0 2.5 3.0) 1))
       (print #d(1 2 3))
@@ -36314,6 +36780,7 @@ cases:
       2.5
       #d(1.0 2.0 3.0)
   - name: packed-float-matrix-literal-introspection
+    sbcl: 'extension: packed array literals'
     source: |
       (let ((m #d((1 2 3) (4 5 6))))
         (print (list (array-rank m) (array-dimensions m) (aref m 1 2))))
@@ -36322,6 +36789,7 @@ cases:
       (2 (2 3) 6.0)
       #d((1.0 2.0) (3.0 4.0))
   - name: make-array-double-float-rank-two
+    sbcl: 'deviation: double-float arrays coerce stores and print as #d (reference/data-types.md)'
     source: |
       (let ((m (make-array (list 2 2) :element-type 'double-float)))
         (dotimes (i 2) (dotimes (j 2) (setf (aref m i j) (+ (* i 10) j))))
@@ -36329,6 +36797,7 @@ cases:
     expected: |
       #d((0.0 1.0) (10.0 11.0))
   - name: packed-float-row-major-aref-and-element-type
+    sbcl: 'extension: packed array literals'
     source: |
       (print (row-major-aref #d((1 2) (3 4)) 3))
       (print (array-element-type #d(1 2 3)))
@@ -36336,6 +36805,7 @@ cases:
       4.0
       DOUBLE-FLOAT
   - name: packed-float-is-an-array-and-vector
+    sbcl: 'extension: packed array literals'
     source: |
       (print (typecase #d(1 2 3) (array 'arr) (t 'no)))
       (print (typecase #d(1 2 3) (vector 'vec) (t 'no)))
@@ -36343,6 +36813,7 @@ cases:
       ARR
       VEC
   - name: packed-single-float-vector-literal-aref-and-print
+    sbcl: 'extension: packed array literals'
     source: |
       (print (aref #f(1.0 2.5 3.0) 1))
       (print #f(1 2 3))
@@ -36350,6 +36821,7 @@ cases:
       2.5
       #f(1.0 2.0 3.0)
   - name: packed-single-float-matrix-literal-introspection
+    sbcl: 'extension: packed array literals'
     source: |
       (let ((m #f((1 2 3) (4 5 6))))
         (print (list (array-rank m) (array-dimensions m) (aref m 1 2))))
@@ -36358,6 +36830,7 @@ cases:
       (2 (2 3) 6.0)
       #f((1.0 2.0) (3.0 4.0))
   - name: packed-single-float-aref-set-returns-stored-value
+    sbcl: 'extension: packed array literals'
     source: |
       (let ((v #f(1.0 2.0 3.0)))
         (print (setf (aref v 1) 42))
@@ -36366,6 +36839,7 @@ cases:
       42.0
       #f(1.0 42.0 3.0)
   - name: make-array-single-float-rank-two
+    sbcl: 'deviation: packed float array prints as #f(...) and coerces stores (reference/data-types.md)'
     source: |
       (let ((m (make-array (list 2 2) :element-type 'single-float)))
         (dotimes (i 2) (dotimes (j 2) (setf (aref m i j) (+ (* i 10) j))))
@@ -36373,6 +36847,7 @@ cases:
     expected: |
       #f((0.0 1.0) (10.0 11.0))
   - name: packed-single-float-row-major-aref-and-element-type
+    sbcl: 'extension: packed array literals'
     source: |
       (print (row-major-aref #f((1 2) (3 4)) 3))
       (print (array-element-type #f(1 2 3)))
@@ -36380,6 +36855,7 @@ cases:
       4.0
       SINGLE-FLOAT
   - name: packed-single-float-is-an-array-and-vector
+    sbcl: 'extension: packed array literals'
     source: |
       (print (typecase #f(1 2 3) (array 'arr) (t 'no)))
       (print (typecase #f(1 2 3) (vector 'vec) (t 'no)))
@@ -36387,6 +36863,7 @@ cases:
       ARR
       VEC
   - name: single-float-storage-narrows-to-f32
+    sbcl: 'deviation: one float format with f32 #f storage (reference/data-types.md, .kb/format.md)'
     source: |
       (let ((a (make-array 1 :element-type 'single-float)))
         (setf (aref a 0) 0.1)
@@ -36409,6 +36886,7 @@ cases:
     expected: |
       "xyc"
   - name: float16-bits
+    sbcl: 'extension: the rontolisp package'
     source: |
       (print (rontolisp:float16-bits 1.0))
       (print (rontolisp:float16-bits -2.5))
@@ -36431,6 +36909,7 @@ cases:
       (15360 16384)
       (1.0 2.0)
   - name: unbound-slot-signals-unbound-slot
+    sbcl: 'extension: %class-designator; the unbound-slot condition''s slot names are implementation-dependent'
     source: |
       (defclass wu-box () ((a :initarg :a) (b :initform 7)))
       (let ((o (make-instance 'wu-box)))
@@ -36574,6 +37053,7 @@ cases:
       (2 (:WROTE 3))
       11
   - name: float-printer-handles-signed-zero-infinity-nan-and-large-magnitudes
+    sbcl: 'implementation-dependent: printing of infinities and NaN'
     source: |
       (print -0.0)
       (print (* -1.0 0.0))
@@ -36595,6 +37075,7 @@ cases:
       1.0e19
       "Infinity"
   - name: eh-non-number-arithmetic-operands-are-caught-on-the-component-path-too
+    sbcl: 'implementation-dependent: condition report text'
     source: |
       (print (handler-case (+ 1 nil) (error (e) (princ-to-string e))))
       (print (handler-case (* 2 "x") (error (e) (princ-to-string e))))
@@ -36602,6 +37083,7 @@ cases:
       "+: The value NIL is not of type NUMBER"
       "*: The value \"x\" is not of type NUMBER"
   - name: eh-argument-shape-errors-are-caught-on-the-component-path-too
+    sbcl: 'implementation-dependent: program-error report text'
     source: |
       (print (handler-case (remove 1 '(1 2 3) :bogus 4) (program-error (c) (princ-to-string c))))
       (print (remove 'a '(a b c a d) :bad t :allow-other-keys t))
@@ -36644,6 +37126,7 @@ cases:
     expected: |
       (:CAUGHT :OUTER :INNER)
   - name: packed-int-vector-subseq-copy-seq-replace-preserve-the-packed-type
+    sbcl: 'deviation: a packed integer store masks to the element width (functions/make-array.md)'
     source: |
       (let* ((a (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(9 8 7 6)))
              (s (subseq a 1 3)))
@@ -36675,6 +37158,7 @@ cases:
       130
       14.5
   - name: yason-enablement-language-group
+    sbcl: 'extension: the rontolisp package; bundled library (Quicklisp)'
     source: |
       ;; The idioms (ql:quickload "yason") rests on, exercised without the asdf
       ;; load -- yason's tree lives in the quicklisp cache, so the end-to-end run is
@@ -36858,6 +37342,7 @@ cases:
       "5 foo 101"
 
   - name: print-readably-signals-print-not-readable
+    sbcl: 'SBCL: never finishes printing a self-containing hash table; also one float format and #. table spelling'
     source: |
       ;; CLHS 22.1.3.13, SBCL 2.2.9 agrees on every line but the table with an entry, which
       ;; it spells through SB-IMPL::%STUFF-HASH-TABLE, and the table holding itself, which
@@ -37006,6 +37491,7 @@ cases:
       (NIL T)
 
   - name: print-readably-alone-routes-the-printer
+    sbcl: 'implementation-dependent: SBCL prints a base-string readably as #A(...)'
     source: |
       ;; A program naming only the variable carries the signal and no case fold.
       (let ((*print-readably* t))
@@ -37123,6 +37609,7 @@ cases:
       "1[23]4"
       "(1 NIL NIL)"
   - name: read-base-reads-rationals-in-its-radix
+    sbcl: 'deviation: one float format, 1s0 and 1f2 read as doubles (reference/data-types.md)'
     source: |
       ;; CLHS 2.3.1: a rational token reads in *read-base*, ahead of every other reading; a
       ;; trailing dot and a float stay decimal, and a digit past the base makes a symbol.
@@ -37401,6 +37888,7 @@ cases:
       (|m:n| REST)
       (|a:b| COMMON-LISP-USER::|a:b| |p:q| "CCM-P" T)
   - name: eval-expands-the-built-in-macros
+    sbcl: 'implementation-dependent: report text; ctypecase on a non-place and return-from without a block'
     source: |
       (defun em-values (form) (multiple-value-list (eval form)))
       (defun em-report (form)
@@ -37610,6 +38098,7 @@ cases:
       1
       (:ERROR "The function EM-NO-SUCH-MACRO is undefined")
   - name: eval-runs-the-keyword-clauses-of-loop
+    sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
     source: |
       (defun el-report (form)
         (handler-case (eval form)
@@ -37680,6 +38169,7 @@ cases:
       (print (el-report '(loop for x from 1 from 2)))
       (print (el-report '(loop collect 1 thereis 2)))
       (print (eval '(loop for u short-float = 1.5 for v vector = #(1) repeat 1 collect (list u v))))
+      (print (eval '(let ((it 5)) (loop for x in '(1 2) when x collect (list it)))))
     expected: |
       (0 1 2 3)
       (1 3)
@@ -37747,6 +38237,7 @@ cases:
       :ERROR
       :ERROR
       ((1.5 #(1)))
+      ((5) (5))
   - name: eval-binds-macros-in-its-environment
     source: |
       (defun eb-report (form)
@@ -38167,6 +38658,7 @@ cases:
       "
       1
   - name: warn-of-what-is-no-warning-is-a-type-error
+    sbcl: 'implementation-dependent: type-error report text'
     source: |
       (define-condition ci-wnw-e (error) ())
       (define-condition ci-wnw-c (condition) ())
@@ -38234,6 +38726,7 @@ cases:
       MUFFLED
       T
   - name: run-time-condition-designators-of-the-signal-family
+    sbcl: 'implementation-dependent: condition report text and the WARNING: prefix of warn output'
     source: |
       (define-condition ci-rcd-e (error) ((v :initarg :v :initform 41 :reader ci-rcd-v)))
       (define-condition ci-rcd-c (condition) ())
@@ -38431,6 +38924,7 @@ cases:
       (1 0)
       :DONE
   - name: eql-of-a-literal-and-a-literal-evaluated-twice
+    sbcl: 'implementation-dependent: modifying a string literal (CLHS 3.7.1)'
     source: |
       ;; eq and eql of a literal: no object for it, the same answer in value and test position
       (defun lit-kind (x)
@@ -38619,6 +39113,7 @@ cases:
   # gives, its sb-int:closed-stream-error a stream-error and its simple-type-error a type-error
   # over (satisfies output-stream-p) or (satisfies input-stream-p).
   - name: stream-operators-refuse-a-closed-stream
+    sbcl: 'implementation-dependent: #<...> stream printing in the stream-error report'
     source: |
       (defvar *csr-target* nil)
       (defun csr-rows (s)
@@ -38670,6 +39165,7 @@ cases:
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       (T "abc")
   - name: stream-operators-refuse-a-stream-of-the-wrong-direction
+    sbcl: 'implementation-dependent: report text; reading an output stream, clear-input on a file stream'
     source: |
       (defvar *wds-target* nil)
       (defun wds-writers (s)

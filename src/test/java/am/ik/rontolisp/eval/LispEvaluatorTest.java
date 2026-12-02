@@ -4577,10 +4577,15 @@ class LispEvaluatorTest {
 				(in-package :zzit)
 				(list (loop for x in '(nil nil 3 4) when x return it)
 				      (loop for x in '(1 nil 3 nil 5) when x collect it)
-				      (let ((acc nil)) (loop for x in '(1 nil 2) when x do (push it acc)) (nreverse acc))
 				      (loop for x in '(1 nil 3) when x collect it else collect :none)
 				      (loop for x in '(4 nil 6) when x when (* x 10) collect it))
-				""").print()).isEqualTo("(3 (1 3 5) (1 2) (1 :NONE 3) (40 60))");
+				""").print()).isEqualTo("(3 (1 3 5) (1 :NONE 3) (40 60))");
+		// CLHS 6.1.6: it is the anaphor only as the whole form of a return or
+		// accumulation clause; anywhere else, a do form or a subform, it is the variable.
+		assertThat(evalMulti("""
+				(list (let ((it :outer) (acc nil)) (loop for x in '(1 nil 2) when x do (push it acc)) acc)
+				      (let ((it 5)) (loop for x in '(1 2) when x collect (list it))))
+				""").print()).isEqualTo("((:OUTER :OUTER) ((5) (5)))");
 		// A nested loop's conditionals still own their it in a foreign package too.
 		assertThat(evalMulti("""
 				(defpackage :zzit2 (:use :cl))
@@ -6682,7 +6687,16 @@ class LispEvaluatorTest {
 				      (funcall #'map-into (copy-seq "xxxxx") #'char-upcase "abc")
 				      (funcall #'map-into (make-array 6 :fill-pointer 3 :initial-element 0)
 				               #'1+ '(1 2 3 4 5 6)))
-				""").print()).isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4))");
+				""").print())
+			.isEqualTo("((11 22 33 0) #(10 18 28) (42 42 42) (11 22 33) NIL (2) \"ABCxx\" #(2 3 4 5 6 7))");
+		// CLHS map-into: a fill pointer is ignored when counting the iterations, and is
+		// set
+		// to their number afterwards, in call position and as a value alike.
+		assertThat(evalMulti(
+				"""
+						(let ((v (make-array 6 :fill-pointer 3 :initial-element 0)) (w (make-array 6 :fill-pointer 5 :initial-element 0))) (list (map-into v #'1+ '(1 2 3 4 5 6)) (map-into w #'1+ '(1 2)) (fill-pointer w) (funcall #'map-into (make-array 4 :fill-pointer 0) (lambda () 7))))
+						""")
+			.print()).isEqualTo("(#(2 3 4 5 6 7) #(2 3) 2 #(7 7 7 7))");
 		// The destination IS mutated in place, and the same object comes back.
 		assertThat(evalMulti("(let ((d (list 0 0 0))) (list (eq (funcall #'map-into d #'1+ '(1 2 3)) d) d))").print())
 			.isEqualTo("(T (2 3 4))");
