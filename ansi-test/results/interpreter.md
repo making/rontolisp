@@ -2,7 +2,7 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**18,768 / 21,782 tests pass (86.2%)** -- 1,532 fail, 1,482 signal an error.
+**18,780 / 21,782 tests pass (86.2%)** -- 1,520 fail, 1,482 signal an error.
 
 0 top-level forms could not be read, 228 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -26,14 +26,14 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | printer | 2,436 | 1,678 | 519 | 239 | 68.9% | 12 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 8 |
 | reader | 668 | 555 | 71 | 42 | 83.1% | 11 |
-| sequences | 3,287 | 3,128 | 54 | 105 | 95.2% | 8 |
+| sequences | 3,287 | 3,140 | 42 | 105 | 95.5% | 8 |
 | streams | 801 | 701 | 43 | 57 | 87.5% | 8 |
 | strings | 509 | 437 | 54 | 18 | 85.9% | 9 |
 | structures | 1,287 | 1,022 | 70 | 195 | 79.4% | 17 |
 | symbols | 1,145 | 1,091 | 22 | 32 | 95.3% | 8 |
 | system-construction | 77 | 28 | 1 | 48 | 36.4% | 8 |
 | types-and-classes | 626 | 406 | 132 | 88 | 64.9% | 8 |
-| **total** | **21,782** | **18,768** | **1,532** | **1,482** | **86.2%** | **233** |
+| **total** | **21,782** | **18,780** | **1,520** | **1,482** | **86.2%** | **233** |
 
 ## Most frequent failure reasons
 
