@@ -81,9 +81,12 @@ included). One deliberate ANSI deviation, a MISS and never a false match: an ARR
 HASH TABLE, although the `equalp` PREDICATE compares two by count, test and entries (CLHS; the
 prelude's `%equalp-hash-tables`, its LAST entry, and `LispEvaluator.hashTablesEqualp`). Its walk
 sets a flag rather than leave `maphash`, which would put every `equalp` program in wasm-GC's EH
-mode. Measured 2026-12-02 (P1): an `equalp` program with no table is byte-identical (the arm folds
-away); a program carrying a DEAD `equalp` through `%make-hash-table-by-test`'s `#'equalp` (httpbin)
-grows 26 B, the `EQUAL` name its `hash-table-test` interns. The fold only
+mode. Measured 2026-12-02 (P1): an `equalp` program with no table keeps its size, the arm folds
+away, but its bytes move: `%equalp-hash-tables` is compiled before it is found dead, its
+`hash-table-test` interns `EQUAL` (+5 B of data, the same bytes less code), and `equalp`'s `equal`
+arm is a `call` where it was a `return_call`. A program carrying a DEAD `equalp` through
+`%make-hash-table-by-test`'s `#'equalp` (httpbin) grows 26 B the same way. Keeping a dead defun's
+constants out of the module is the fix for both, not done. The fold only
 PLACES the key; the key as first stored is what every reader hands back ("The key read back").
 
 - interpreter `LispEquality.equalpKey` (float arm `LispRatio.ofDouble`, the same decomposition
