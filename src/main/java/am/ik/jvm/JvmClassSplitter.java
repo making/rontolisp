@@ -46,8 +46,9 @@ import org.jspecify.annotations.Nullable;
  * instance method and initializer, a {@code synchronized} method (its monitor is its
  * class) and one that asks {@code MethodHandles.lookup()} (whose answer is its class).
  * Every other method is placed in declaration order, into the main class while it has
- * room and then into {@code <name>$Part1}, {@code <name>$Part2}, ... A method lands
- * wherever it fits and every call to it follows it: a {@code Methodref} naming the
+ * room and then into {@code <name>$Part1}, {@code <name>$Part2}, ..., a method of many
+ * String constants (a table) into parts of its kind ({@link #TABLE_STRINGS}). A method
+ * lands wherever it fits and every call to it follows it: a {@code Methodref} naming the
  * definition's own class and a method that went to a part is re-pointed to that part as
  * the call is written. Fields stay in the main class, so a {@code Fieldref} never
  * changes. The classes lose {@code ACC_PRIVATE} on every member once there is more than
@@ -87,6 +88,16 @@ public final class JvmClassSplitter {
 	 * class's String constants").
 	 */
 	public static final int STRING_LIMIT = 2000;
+
+	/**
+	 * The String constants from which a method is a table -- names, messages, records,
+	 * mostly run once -- placed in classes apart from the code ({@link #place}): a class
+	 * of hot code then holds only the strings of code, which every compile request of its
+	 * methods walks ({@link #STRING_LIMIT}), and like methods sharing a class repeat
+	 * fewer entries (measured on JDK 25: {@code .kb/jvm-method-size-limits.md}, "A
+	 * class's String constants").
+	 */
+	static final int TABLE_STRINGS = 64;
 
 	private static final String METHOD_HANDLES = "java/lang/invoke/MethodHandles";
 
@@ -280,8 +291,10 @@ public final class JvmClassSplitter {
 
 	/**
 	 * Places the kept methods: the main class's fixed part first, then every other method
-	 * in declaration order, into the last class while it has room for the method's
-	 * entries and its String constants.
+	 * in declaration order, into the last class of its kind while it has room for the
+	 * method's entries and its String constants. A method of {@link #TABLE_STRINGS}
+	 * String constants or more is a table and fills the parts of tables; every other
+	 * method is code and fills the main class and then the parts of code.
 	 */
 	private static Placement place(Scan scan, boolean[] keptMethod, boolean[] keptField,
 			Predicate<ClassDefinition.Method> pinned, int budget, int stringLimit) {
@@ -312,24 +325,36 @@ public final class JvmClassSplitter {
 					+ " methods it must keep -- needs " + main.size() + " constant pool entries, past the " + budget
 					+ " one class can give it; no split can make it fit");
 		}
+		// The class each kind of method fills: the code from the main class on, the
+		// tables from a part of their own.
+		int lastCode = 0;
+		int lastTable = -1;
 		for (int m = 0; m < scan.methods.size(); m++) {
 			if (!keptMethod[m] || pinned.test(scan.methods.get(m)) || scan.staysInMain(m)) {
 				continue;
 			}
 			BitSet closure = scan.methodClosure(m);
-			Part last = parts.getLast();
-			if (!last.takes(closure, budget, stringLimit)) {
-				last = new Part(scan, main.name + "$Part" + parts.size());
-				parts.add(last);
-				if (last.sizeWith(closure) > budget) {
+			boolean table = scan.stringsIn(closure) >= TABLE_STRINGS;
+			int last = table ? lastTable : lastCode;
+			if (last < 0 || !parts.get(last).takes(closure, budget, stringLimit)) {
+				Part part = new Part(scan, main.name + "$Part" + parts.size());
+				if (part.sizeWith(closure) > budget) {
 					throw new IllegalStateException(
 							"method " + scan.methods.get(m).name().stringValue() + " alone needs "
-									+ last.sizeWith(closure) + " constant pool entries, past the limit of one class");
+									+ part.sizeWith(closure) + " constant pool entries, past the limit of one class");
 				}
+				last = parts.size();
+				parts.add(part);
 			}
-			last.include(closure);
-			last.holdsMethods = true;
-			owner[m] = parts.size() - 1;
+			parts.get(last).include(closure);
+			parts.get(last).holdsMethods = true;
+			owner[m] = last;
+			if (table) {
+				lastTable = last;
+			}
+			else {
+				lastCode = last;
+			}
 		}
 		for (int m = 0; m < scan.methods.size(); m++) {
 			if (keptMethod[m]) {

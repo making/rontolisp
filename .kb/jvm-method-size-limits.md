@@ -140,9 +140,27 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
 - **Weighed again** (2026-12-02, spring-di at 0.73 s, 3,947,065 B in 22 classes, 64 cores; median
   of 15 in turn): 1,000 strings a class 0.698 s against 0.729, +178 KB (56 classes); 200 a
   class 0.766 s, +705 KB. Three runs of ptrace samples of the program's thread at 2,000: the
-  walk under `Runtime1::counter_overflow` 9.5 % of them, some 60 ms a run. So the limit's
-  optimum moved below 2,000 since its last weighing; not changed (a jar's bytes for its
-  start-up, `.todo/n57`).
+  walk under `Runtime1::counter_overflow` 9.5 % of them, some 60 ms a run.
+- **A table apart from the code** (2026-12-02, `JvmClassSplitter.TABLE_STRINGS` 64,
+  `JvmClassSplitterTest#aTableOfStringsIsPlacedApartFromTheCode`): a method of 64 String
+  constants or more (`_k$N`, `_funName$N`, `_lookup$N`, `_top$N`, the class records) fills
+  parts of tables, the rest the main class and parts of code. The walk is paid per tier-3
+  counter overflow, again while a method waits in C2's queue; spring-di's run-time helpers
+  (`_charRef`, `_eqv`, `_cmp`, ... some 40 of its 60 top-tier requests) shared a class of
+  1,966 strings, 1,796 of them in 9 tables, and now one of 246. Spring-di (64 cores, load
+  4-8; median of 25 in turn): 0.754 -> 0.711 s with the character read below
+  (`characters-code-points.md`), the jar 3,877,599 -> 3,837,514 B (like methods together
+  repeat fewer entries); the walk 82 -> 33 of some 680 ptrace samples of the program's
+  thread (three runs each). A program of one class is written as before.
+- **Weighed with tables apart, not made** (against 64): 16 strings a table the same samples,
+  +39 KB; 32 +21 KB, no sooner in turn; a code limit of 1,000 or 1,500 strings (tables 2,000) 30 and 31
+  samples, +134 / +73 KB; methods of no string in classes of their own 25 samples, +155 KB;
+  the main class only its fixed part 33-49 samples, +57 KB. What is left walks in the classes
+  of the Java library's hot functions (`%JAVA-STRING-HASH`, `%JAVA-MONITOR-*`, accessors),
+  each of some 2,000 strings of code.
+- **The jar's entries stored, not deflated**: 0.712 -> 0.672 s, 3.8 -> 17 MB (class bytes
+  inflated and copied as each class loads, `Resource.getBytes` -> `Arrays.copyOf` 6 % of
+  JFR's samples). Not made.
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as

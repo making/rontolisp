@@ -1896,15 +1896,12 @@ Caused by: " text))))
 ;; empty ones at the end dropped where it is zero. A string it does not occur in is the
 ;; one piece.
 (defun rontolisp::%java-split-text (s text limit)
-  (let ((pieces nil) (count 0) (at 0) (i 0) (n (length s)) (k (length text)))
-    (while (and (<= (+ i k) n) (or (<= limit 0) (< count (- limit 1))))
-      (if (rontolisp::%java-starts-with s text i)
-          (progn
-            (setq pieces (cons (%substring s at i) pieces))
-            (setq count (+ count 1))
-            (setq i (+ i k))
-            (setq at i))
-          (setq i (+ i 1))))
+  (let ((pieces nil) (count 0) (at 0) (i nil) (n (length s)) (k (length text)))
+    (while (and (or (<= limit 0) (< count (- limit 1)))
+                (setq i (search text s :start2 at)))
+      (setq pieces (cons (%substring s at i) pieces))
+      (setq count (+ count 1))
+      (setq at (+ i k)))
     (if (null pieces)
         (rontolisp::%java-list-array (list s))
         (progn
