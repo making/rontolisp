@@ -42,17 +42,20 @@ Left, ranked by what the measurement says each can give (KB of Preview 1's code)
    of the names, `%jdk-types` when a member of the JDK is reflected, made once under a lock
    (threads of the JVM and the interpreter) -- so a JVM makes only what the program reaches.
    Count first how many objects a run of spring-di reaches.
-2. **`%class-members`' constructors of the JDK** (180 arms of `%class-members%placed%rest`,
-   some 26 KB and their makers): the descriptions on the class's line, a maker a number of
-   `%jdk-methods`.
+2. **`%class-members`' constructors of the JDK** (180 arms of `%class-members%placed%rest`;
+   stubbed with what only they reach, Preview 1 -36,397 B, but the makers reach the
+   library's constructors, which `newInstance` needs): the descriptions on the class's line
+   (some 40 B of wasm a constructor, a `Constructor.found` and its types' vector), the
+   makers by the kind where any is held; a maker a number of `%jdk-methods` meets trap (a).
 3. **The arms of short bodies alike** (`(vector)`, `(cond)`, a call of one argument: under
    the 24 characters `JavaLowering.merged` takes, where an `or`'s test costs what the body
    saves): the place mapped to a body by a text (`%java-text-placed`), each body once, as
    `textual` does for literals, where the text's bytes are fewer than the tests'.
 4. **The start function** (104 KB: some 9,300 literals built before `main`, 11 B each, and a
-   global each): a table of (offset, length) read by `_lit_init` in a loop, gated by the
-   count of literals; mind the shake, which takes a dead literal's store, global and bytes
-   whole (`.kb/wasm-gc-strings.md`, "A literal is one object").
+   global each): no loop sets a global by its index, so a table read by `_lit_init` leaves
+   each literal a call and a `global.set` (some 5 B), and a table's entry keeps the bytes
+   of a literal the shake would take whole (`.kb/wasm-gc-strings.md`, "A literal is one
+   object"): some 25-35 KB, gated by the count of literals, made after the shake.
 5. **The annotation tables** (`%class-annotations` 61 KB, `%class-annotated` 29,
    `%class-annotation` 17): the JDK members' marker annotations are only some 240 entries
    (`@IntrinsicCandidate` 72, `@FunctionalInterface` 39+39): their calls as one function
