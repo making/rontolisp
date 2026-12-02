@@ -104,6 +104,26 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   with a body over 256 KB (`.kb/wasm-function-body-size.md`), and the corpus was at 45% of it in
   one body. Not for the engine's sake: `wasmtime compile` of a start function over 100,000
   literals is 2.1 s and 449 MB, linear from 0.22 s and 68 MB over 12,000.
+- **A literal is read from a table** (`am.ik.wasm.WasmLiteralTable`, the last pass of `shakeCore`:
+  after the shake, which takes a dead literal whole and cannot read a table). The start function's
+  leading run of `i32.const off; i32.const len; call _str_lit|_str_build; global.set g`, and the run
+  of each part it hands over to by a call nothing else names, becomes `call N; global.set g`; `N`
+  decodes the next pair from a passive data segment the start function first makes an `(array i8)`
+  of (`array.new_data`; nulled and `data.drop`ped behind the last literal). The builds are pure and
+  the globals distinct, so the pairs go by offset: `len << 1 | (gap != 0)`, then the gap, ULEB128.
+  A literal overlapping the one before (`StringTable.addTailOf`'s shared tail) keeps its four
+  instructions. Answered only where the module is smaller: a few dozen literals and up.
+  `WasmSections.scanInstr` still refuses `array.new_data` / `data.drop` (the shake would not
+  renumber the segment index), so nothing decodes a body after this pass.
+- **Its numbers** (2026-12-02): spring-di's start function was 101,138 bytes of literals, 8,860 at
+  11.4 (offset 4.2, length 2.3, call 2, `global.set` 3); now 6 a literal and 1.5 of table (13,079).
+  Preview 1 module 6,624,543 -> 6,589,810. `wasmtime run -C cache=n -C parallel-compilation=n`:
+  21.26 -> 21.13 s, median of five, within noise. 17,000 literals in two parts 733,980 -> 649,934;
+  zlib `--optimize` 147,826 -> 147,041; `targets.star` 215,752 -> 215,102; `gateway.lisp`
+  `--no-wasi --optimize=size` 71,728 -> 71,529. The bench-report programs, `hello_world`,
+  `pi_approx` and `dom_reactor` byte-identical.
+- Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate);
+  `WasmTreeShakerCorpusTest` (the corpus module carries it and validates).
 - Pin: `WasmLispCompilerIntegrationTest.aLiteralIsOneObjectAndAPieceOfAStringIsNoByteLoop` (fuel over
   10,000 rounds); ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` (a literal in a function
   and in a form that signals); `WasmTreeShakerTest` (`dropsStringsOnlyDeadBodiesInterned`, the empty
