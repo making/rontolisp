@@ -10,7 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
- * The radix depth a paged dispatcher is built to, and the funcId range it accepts.
+ * When a dispatcher is paged, the radix depth it is built to, and the funcId range it
+ * accepts.
  *
  * <p>
  * Both exist because an unreachable bound must fail rather than hang: counting the depth
@@ -74,6 +75,29 @@ class WasmDispatchPagingTest {
 			.isNotNegative();
 		assertThat(indexOf(two, new byte[] { 0x0E })).as("no br_table in the chain").isNegative();
 		assertThat(indexOf(dense, new byte[] { 0x0E, 6 })).as("a six-label br_table").isNotNegative();
+	}
+
+	@Test
+	void aLadderIsFlatUpToItsCaseBound() {
+		// Cranelift compiles a function on one thread, and a flat ladder's time grows
+		// faster than its cases, so one of more cases than the bound would be the longest
+		// compile of a no-cache start-up, however far under the byte gate its body is. A
+		// spread case walks the argument list and costs several times an arity one.
+		assertThat(ladder(1024, false).pages()).as("at the bound, flat").isEmpty();
+		assertThat(ladder(1025, false).pages()).as("past it, paged").hasSize(5);
+		assertThat(ladder(512, true).pages()).as("the spread one at half the bound, flat").isEmpty();
+		assertThat(ladder(513, true).pages()).as("past it, paged").hasSize(3);
+	}
+
+	// A ladder over count lambdas of arity 1: the arity-1 one, or the spread one.
+	private static WasmRuntimeBuilder.DispatchFunctions ladder(int count, boolean spread) {
+		java.util.Set<Integer> all = new java.util.HashSet<>();
+		for (int id = 0; id < count; id++) {
+			all.add(id);
+		}
+		return WasmRuntimeBuilder.buildDispatch(1, List.of(), lambdas(count, all), 0,
+				new WasmLispCompiler.StringTable(0, false, false), false, false, 0, spread, null, 1_000_000, null, -1,
+				false, null, false, -1);
 	}
 
 	// count lambdas, funcIds 0..count-1; those in arityOne take one parameter, the rest

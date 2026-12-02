@@ -2428,15 +2428,25 @@ final class WasmRuntimeBuilder {
 	private static final int DISPATCH_PAGE_SIZE = 1 << DISPATCH_PAGE_BITS;
 
 	/**
-	 * A dispatcher whose single body passes this is paged; every dispatcher under it is
-	 * emitted exactly as it was before paging existed, so a program that is in no danger
-	 * is byte-identical AND keeps its indirect calls one call deep. Half the 256 KiB body
-	 * bound -- the paging is a safety valve, not a layout, and the widest dispatcher any
-	 * shipped example builds is the clack/ningle stack's 72 KB spread one, which stays
-	 * whole. A paged ladder lands at ~105 KB in the worst case, so crossing this gate
-	 * always brings the body back under it.
+	 * A dispatcher whose single body passes this is paged; every dispatcher under it and
+	 * under {@link #DISPATCH_FLAT_MAX_CASES} keeps its indirect calls one call deep. Half
+	 * the 256 KiB body bound -- the paging is a safety valve, not a layout. A paged
+	 * ladder lands at ~105 KB in the worst case, so crossing this gate always brings the
+	 * body back under it.
 	 */
 	private static final int DISPATCH_PAGE_BUDGET_BYTES = 128 * 1024;
+
+	/**
+	 * The most callables an arity dispatcher holds as one body, and twice what the spread
+	 * one does; past it the dispatcher is paged, a leaf holding at most
+	 * {@link #DISPATCH_PAGE_SIZE}. Cranelift compiles a function on one thread, and a
+	 * flat ladder's time grows faster than its cases (wasmtime 51, x86-64: 1,024 arity
+	 * cases ~0.5 s at worst, 5,238 3.3 s; a spread case, which walks the argument list,
+	 * costs several times one), so past this it is the slowest function of a no-cache
+	 * start-up while pages compile in parallel ({@code .kb/wasm-function-body-size.md},
+	 * "Keeping the dispatch ladder bounded").
+	 */
+	private static final int DISPATCH_FLAT_MAX_CASES = 4 * DISPATCH_PAGE_SIZE;
 
 	/**
 	 * One callable a dispatcher can reach: which {@code br_table} slot selects it, which
@@ -2565,8 +2575,10 @@ final class WasmRuntimeBuilder {
 		// `levels == 1` cannot rescue it either, since that means maxFuncId < 256.
 		// Measuring such a body would cost the array to build it -- 16 MB at a funcId of
 		// 2^24, the value one full `./mvnw test` once reached
-		// (`.kb/wasm-function-body-size.md`).
-		if (maxFuncId < DISPATCH_PAGE_BUDGET_BYTES) {
+		// (`.kb/wasm-function-body-size.md`). Past the case bound it is paged whatever
+		// its size; `levels == 1` means at most 256 cases, under the bound.
+		int flatMaxCases = spread ? DISPATCH_FLAT_MAX_CASES / 2 : DISPATCH_FLAT_MAX_CASES;
+		if (maxFuncId < DISPATCH_PAGE_BUDGET_BYTES && targets.size() <= flatMaxCases) {
 			ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter w = new WasmWriter(body);
 			emitDispatchPrologue(w, arity, dispatchArgs, spread, usesEval, probesNamespace, report != null, notFunction,

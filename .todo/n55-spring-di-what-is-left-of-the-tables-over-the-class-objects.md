@@ -9,8 +9,8 @@ first asked: `.kb/java-frontend.md`, "A class as a value"). Each item under 1 % 
    stubbed with what only they reach, Preview 1 -36,397 B, but the makers reach the library's
    constructors, which `newInstance` needs): the descriptions on the class's line of the text
    (some 40 B of wasm a constructor, a `Constructor.found` and its types' vector), the makers
-   by the kind where any is held. A maker a number of `%jdk-methods` meets the arity-1
-   ladder's gate (`.todo/n52`).
+   by the kind where any is held. A maker a number of `%jdk-methods`: the arity-1 ladder
+   (5,238 cases) stays paged while it holds more than 1,024.
 2. **`%class-constructor`** (33 KB, a `Constructor.found` and a maker an arm) and the
    `%class-of` functions of fewer than 64 classes (8 KB: `SpelNodeImpl`'s 1.9 KB,
    `BeansException`'s 1.1, `Converter`'s 0.9, a test each class).

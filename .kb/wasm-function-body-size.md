@@ -185,8 +185,12 @@ so **the body no longer depends on the function count** — one extra call per l
   needing none is byte-for-byte unchanged (`.kb/wasm-callable-arity.md`).
 - **A page's signature is the dispatcher's own**, so no module gains a type entry: the
   page re-reads the funcId off the closure in local 0.
-- **The gate is the emitted body's SIZE, not the callable count**, so the arity ladders on
-  the `funcall`/`mapcar`/`sort` hot path stay one call deep.
+- **Two gates page a ladder: its body past 128 KiB, or more than
+  `DISPATCH_FLAT_MAX_CASES` (1,024) callables, 512 for the spread one** -- every other
+  ladder stays one body, one call deep on the `funcall`/`mapcar`/`sort` path, at every
+  `--optimize` level. Both shrink with the cases, so a ladder `narrowLadders` rebuilds never
+  needs more pages than its first build placed. Pinned by
+  `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound`.
 - **A funcId is always in `[0, defuns + lambdas)`**: one counter hands them out, the
   defuns first (index == funcId), then exactly one per lambda declaration.
   `dispatchTargets` rejects anything else by that bound, because neither dispatcher shape
@@ -201,15 +205,51 @@ so **the body no longer depends on the function count** — one extra call per l
   or a comparison chain (`.kb/optimize-dead-code-elimination.md`, "Sparse arity ladders"), the
   early-out is conservative rather than exact: a sparse ladder past the gate would have been a
   small chain, and is paged instead, which is always correct.
-- **A flat ladder near the gate is the module's slowest function to compile** (2026-12-01,
-  wasmtime 51, 64 cores; `examples/java/spring-di`, maxFuncId ~14,000): Cranelift compiles
-  the functions in parallel, so `wasmtime compile`'s wall time is the largest function's
-  when one stands out. With 1,432 arity-1 lambdas fewer (the class objects' tests as one
-  table), the arity-1 ladder fell under the gate, flat at 104,360 B (paged: 138,712 B): the
-  wall 1.69 -> 3.32 s for the same 40 s of CPU, the no-cache start-up 1.73 -> 2.80 s.
-  Every ladder paged past 16 KiB instead: the dispatchers 267 -> 195 KB, the module -93 KB,
-  the wall 1.61 s. A flat ladder's labels span every funcId, most of them misses. Not
-  changed: the gate keeps the hot path's ladders one call deep (`.todo/n52`).
+- **Why the case bound: a flat ladder's compile is serial and grows faster than its
+  cases** (2026-12-02, wasmtime 51, x86-64, 64 cores). Cranelift compiles the functions
+  in parallel, so `wasmtime compile`'s wall time is the largest function's when one stands
+  out. Each ladder timed alone (every other body `unreachable`, the rest's time taken
+  off): spring-di's arity-0 757 cases 0.37 s, arity-2 304 0.13 s, arity-3/4 (19 cases,
+  ~27 KB of labels) 0 s, arity-1 forced flat (5,238 cases, 146 KB) 3.3 s; hello-mvcfn's
+  arity-1 611 0.11 s, spread 646 0.31 s; `(lambda (x) ..)` x N, arity-1 1,200 / 2,400 /
+  4,800 cases 0.13 / 0.53 / 1.66 s; `(lambda (x &optional y) ..)` x N through `apply`,
+  spread 500 / 1,000 / 2,000 cases 0.45 / 1.25 / 3.06 s. The labels cost nothing; a spread
+  case, walking the argument list, costs several arity cases. The largest other bodies of
+  spring-di (40-62 KB) take 0.25-0.43 s, so 1,024 arity cases and 512 spread ones (~0.5 s
+  at worst) is where a ladder starts to stand out. A body bound does not track this: 63 KB
+  of 757 cases costs 0.37 s, 27 KB of 19 cases nothing.
+- **The trap the bound closes**: spring-di with 1,432 arity-1 lambdas fewer fell under the
+  byte gate, flat at 104 KB, and its no-cache start-up went 1.73 -> 2.80 s (2026-12-01).
+  Shipped examples already in it: of the 230 wasm outputs of `ExamplesE2eTest`, 22 moved
+  and all still pass. `wasmtime compile` wall, before -> after: shiori's component 2.03 ->
+  1.24 s (arity-1 2,865 cases, flat at 74 KB), ring-hello's 1.60 -> 0.60 (spread 1,222 at
+  113 KB), httpbin-jzon's 1.52 -> 0.59, llm 1.14-1.20 -> 0.61-0.63, serve-html's 0.93 ->
+  0.45, mvcfn / guestbook / uploads / spin-postgres / hello-mvcfn components 0.58-0.80 ->
+  0.36-0.60 (spread 646 and the like); the other nine (roman, bundled namespaces, ningle,
+  dexador ..) within noise, other bodies their critical path. Spring-di, the bench programs
+  and the 208 other example outputs are byte-identical.
+- **Why not page every ladder, nor at 256 cases:** a paged dispatch is one `return_call`
+  more, +7 % on a loop doing nothing but `funcall` through a 400-callable ladder (50 M
+  calls, 2,625 -> 2,815 ms, ~4 ns a call), +13 % on one doing nothing but
+  `(apply f (list i))` through a 600-callable spread ladder (20 M calls, 2,129 -> 2,407
+  ms) -- the price the spread bound pays below 1,024. The arity ladders between 256 and
+  1,024 cases are the Java and Clojure programs' (spring-di arity-0 757, hello-mvcfn arity-1 611,
+  yavi 597, Clojure's bundled namespaces arity-1 461 / arity-2 398). What paging them buys:
+  start-up only where one is the critical path, and raw bytes gzip mostly folds --
+  spring-di all paged -61 KB raw / -2.6 KB gzip, paged past 32 KiB instead -51 KB raw /
+  +0.5 KB gzip.
+- **Bytes move either way, under 0.4 %**: paging trades the flat table's holes (2-byte
+  default labels past 127 cases) for a page's prologue and its own tables. The 22 examples:
+  raw -14,232 .. +6,153 B, gzip -3,764 .. +823 B, 18 of them smaller compressed. The Workers
+  (`--optimize=size`, raw / gzip): hello-clack -2,549 / -1,153 B, hello-tiny-routes -2,666 /
+  -2,080, hello-ningle +3,630 / -2,328, hello-mvcfn-one-source -4,459 / +723; their compile
+  time unchanged (1.8-2.1 s, other bodies the critical path).
+- **The smaller shape at `--optimize=size`, measured and not made** (a page costing its
+  body, its size and its type index; a narrowed ladder held to the slots its first build
+  placed): the hello-mvcfn Worker -8,525 B raw / -507 B gzip, ring-hello's -1,662 raw /
+  +86 gzip, compile time unchanged. A Worker's limit is on the compressed size, and what
+  the pages save is labels gzip already folds (the flat holes, 2-byte default labels past
+  127 cases), so the saving is under 0.25 % compressed and can be a loss.
 - **The radix depth is counted from the bit length** (`WasmRuntimeBuilder.dispatchLevels`,
   pinned by `WasmDispatchPagingTest`), never by shifting the id 8 more bits per round:
   Java takes a shift distance mod 32, so the fourth round of such a loop shifts by 0,

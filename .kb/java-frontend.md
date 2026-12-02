@@ -978,8 +978,8 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   (`Class.test0` given the object): the JVM jar -51,955 B, Preview 1 only -2,640 (the arms
   ~45 B each), and the arity-1 ladder fell under the paging gate, flat, which made the
   module's no-cache start-up 1.73 -> 2.80 s ([wasm-function-body-size.md](wasm-function-body-size.md),
-  "Keeping the dispatch ladder bounded"). Removing arity-1 lambdas in bulk meets that gate
-  first (`.todo/n52`).
+  "Keeping the dispatch ladder bounded"). A ladder of more than 1,024 cases is paged since,
+  so removing arity-1 lambdas in bulk no longer flips it.
 - **The class objects made from a text before `main`, measured and not made** (2026-12-02;
   the patch is `item1-class-objects-text.patch` of the n50 artefacts): from 64 objects, every
   object a place in the order made (each after the objects it names), `Class.made` reading a
@@ -1022,10 +1022,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **What is left of its size and start-up, each under 1 % of the module** (2026-12-02): the
   tables over the class objects (`.todo/n55`), the start function's literals (104 KB of
   Preview 1, `.todo/n56`), `%jdk-methods`' chain of tests a `br_table` (`.todo/n53`), the
-  arity ladders' shape (`.todo/n52`), the JVM jar's start-up (`.todo/n57`). Not by a static
-  rule: SpEL, ASM's reader and writer and CGLIB (some 1 MB of wasm, none of it run by a JDK
-  for this program) and the resources a computed name carries (Spring's XSDs 140 KB, a DTD
-  23 KB, a `pom.xml` 32 KB) are reached through values the program decides where it runs.
+  JVM jar's start-up (`.todo/n57`). Not by a static rule: SpEL, ASM's reader and writer and
+  CGLIB (some 1 MB of wasm, none of it run by a JDK for this program) and the resources a
+  computed name carries (Spring's XSDs 140 KB, a DTD 23 KB, a `pom.xml` 32 KB) are reached
+  through values the program decides where it runs.
   The compile (62-65 s, JFR of the main thread: the lowering 33 %, `CompileFrontend.expand`
   19 %, the wasm backend 41 %) has no method above 3 % of its own; fewer passes are the lever.
   Wasm's own run is 23 ms of the 0.23 s (guest profile, 100 us: UTF-8 character indexing
