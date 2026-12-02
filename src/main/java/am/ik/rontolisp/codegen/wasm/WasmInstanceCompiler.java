@@ -625,6 +625,13 @@ final class WasmInstanceCompiler {
 				ctx.writeI64LocalIndex(key);
 				ctx.writer.write(Instruction.I64_CONST);
 				ctx.writer.writeSignedLeb128(split.pivot());
+				if (asI32 && split.below() instanceof am.ik.rontolisp.compiler.NameDispatch.Leaf below
+						&& split.atOrAbove() instanceof am.ik.rontolisp.compiler.NameDispatch.Leaf above
+						&& (runs.get(below.from())[1] >= 0) != (runs.get(above.from())[1] >= 0)) {
+					// Two leaves that disagree: the compare is the answer.
+					ctx.writer.write(runs.get(below.from())[1] >= 0 ? Instruction.I64_LT_U : Instruction.I64_GE_U);
+					return;
+				}
 				ctx.writer.write(Instruction.I64_LT_U);
 				ctx.writer.write(Instruction.IF);
 				writeResultType(ctx, asI32);

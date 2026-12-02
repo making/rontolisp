@@ -1572,6 +1572,15 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void eqlOfAQuotedFixnumCompilesAsTheBareFixnum() {
+		// case quotes its keys: (eql k '3) is (eql k 3), a ref.eq with no boolean
+		// rebuilt around it.
+		String quoted = "(defun f (k) (if (eql k '3) 1 2))\n(print (f (read)))\n";
+		String bare = "(defun f (k) (if (eql k 3) 1 2))\n(print (f (read)))\n";
+		assertThat(compileForSize(quoted)).isEqualTo(compileForSize(bare));
+	}
+
+	@Test
 	void aTopLevelDefinerDoesNotBuildTheNameSymbolItReturns() {
 		// defvar/defparameter/defconstant bind, then return the name -- which _start
 		// drops, so at top level the name is not built at all

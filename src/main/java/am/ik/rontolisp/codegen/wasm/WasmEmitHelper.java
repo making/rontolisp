@@ -1113,7 +1113,7 @@ final class WasmEmitHelper {
 			return true;
 		}
 		WasmExprCompiler.compileExpr(other, ctx);
-		compileIntegerLiteral(((am.ik.rontolisp.LispInteger) literal).value(), ctx);
+		compileIntegerLiteral(((am.ik.rontolisp.LispInteger) unquoted(literal)).value(), ctx);
 		ctx.writer.write(Instruction.REF_EQ);
 		if (negated) {
 			ctx.writer.write(Instruction.I32_EQZ);
@@ -1122,7 +1122,19 @@ final class WasmEmitHelper {
 	}
 
 	private static boolean isComparedWithoutAnObject(LispVal operand) {
-		return literalSymbolName(operand) != null || isI31Literal(operand);
+		return literalSymbolName(operand) != null || isI31Literal(unquoted(operand));
+	}
+
+	/**
+	 * The operand, or what a {@code (quote x)} form quotes ({@code case} quotes its
+	 * keys).
+	 */
+	private static LispVal unquoted(LispVal operand) {
+		if (operand instanceof LispCons quote && quote.car() instanceof LispSymbol head
+				&& LispNames.QUOTE.equals(head.name()) && quote.isProperList() && quote.toList().size() == 2) {
+			return quote.toList().get(1);
+		}
+		return operand;
 	}
 
 	private static boolean isI31Literal(LispVal operand) {
