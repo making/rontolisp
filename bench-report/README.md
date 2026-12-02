@@ -3,7 +3,8 @@
 How fast rontolisp is next to the other Common Lisp implementations, measured
 rather than assumed.
 
-Ten portable ANSI Common Lisp programs, each run on every implementation
+Ten portable ANSI Common Lisp programs in [`programs/`](programs), plus four held-out
+ones in [`heldout/`](heldout), each run on every implementation
 installed on the machine -- SBCL, ECL, ABCL, and rontolisp's interpreter, JVM
 backend and wasm backend. One script measures everything,
 [`results/`](results) holds what it produced, and
@@ -18,6 +19,15 @@ differently loaded GitHub runners differ by more than most real changes do, so a
 nightly job would commit noise every night. Trigger it after a change that is
 expected to move the numbers, and read the run-to-run difference as meaningful
 only past ~10%.
+
+## Held-out programs
+
+Performance work is tuned against `programs/`, so a gain there may be a fit to those ten.
+`heldout/` holds programs (`queens`, `collatz`, `tak`, `words`) written after the tuning and
+not used while tuning; the report lists them in separate tables, and a change is judged on
+both. A program that is used to tune a change moves to `programs/` and a new held-out one
+is written in its place. Every benchmark prints the same `result=... ms=...` line, and its
+expected result is the value SBCL prints.
 
 ## The report
 
@@ -56,9 +66,9 @@ executable jar otherwise. Every other implementation is whatever is on `PATH`;
 one that is missing is reported as `-` in its column rather than dropped, so the
 report can be read for what it did not measure as well.
 
-A full run is ten benchmarks times six implementations times three repetitions,
-which is on the order of twenty minutes -- most of it the rontolisp interpreter
-and the cells that time out. `BENCH_REPS=1` with `BENCH_ONLY=...` is the way to
+A full run is fourteen benchmarks times six implementations times three repetitions,
+which took 12 minutes on a 64-core Linux box (2026-12-02) -- most of it the rontolisp
+interpreter and the cells that time out. `BENCH_REPS=1` with `BENCH_ONLY=...` is the way to
 iterate.
 
 ## Installing the other implementations

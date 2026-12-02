@@ -250,19 +250,42 @@ programs=(
   "list|4800000"
 )
 
+# The held-out set: programs in heldout/, written after the compiler was tuned
+# against programs/ and never looked at while tuning. A change is judged on these
+# too, because a gain on the ten above may be a fit to those ten. Same footer,
+# same EXPECTED rule (the value SBCL prints); reported in its own tables.
+heldout=(
+  "queens|2680"
+  "collatz|156159"
+  "tak|15829689"
+  "words|440400"
+)
+
 if [[ -n "${BENCH_ONLY:-}" ]]; then
   keep=()
+  keep_heldout=()
   for row in "${programs[@]}"; do
     case ",${BENCH_ONLY}," in
       *",${row%%|*},"*) keep+=("$row") ;;
     esac
   done
-  [[ ${#keep[@]} -gt 0 ]] || {
+  for row in "${heldout[@]}"; do
+    case ",${BENCH_ONLY}," in
+      *",${row%%|*},"*) keep_heldout+=("$row") ;;
+    esac
+  done
+  [[ ${#keep[@]} -gt 0 || ${#keep_heldout[@]} -gt 0 ]] || {
     echo "BENCH_ONLY matched no benchmark" >&2
     exit 2
   }
   programs=("${keep[@]}")
+  heldout=("${keep_heldout[@]}")
 fi
+
+# Where each benchmark's source lives.
+declare -A src_dir
+for row in "${programs[@]}"; do src_dir[${row%%|*}]="programs"; done
+for row in "${heldout[@]}"; do src_dir[${row%%|*}]="heldout"; done
 
 # ============================================================================
 # Helpers
@@ -341,10 +364,10 @@ for impl in "${requested[@]}"; do
   fi
   printf '%-14s %s ms\n' "startup:" "${run_ms["$impl|__startup"]:-?}"
 
-  for row in "${programs[@]}"; do
+  for row in "${programs[@]}" "${heldout[@]}"; do
     prog="${row%%|*}"
     expected="${row#*|}"
-    src="$here/programs/$prog.lisp"
+    src="$here/${src_dir[$prog]}/$prog.lisp"
     printf '%-14s ' "$prog:"
 
     t0="$(now_ms)"
@@ -485,6 +508,105 @@ run_cell() {
   fi
 }
 
+# The three tables for one set of benchmarks. $1 heading suffix, $2 source
+# directory, the rest the NAME|EXPECTED rows.
+emit_set() {
+  local suffix="$1" dir="$2"
+  shift 2
+  local set_rows=("$@")
+  echo "## Run time (ms, lower is better)$suffix"
+  echo ""
+  printf '| Benchmark |'
+  for impl in "${requested[@]}"; do printf ' %s |' "$(impl_label "$impl")"; done
+  echo ""
+  printf '| --- |'
+  for _ in "${requested[@]}"; do printf ' ---: |'; done
+  echo ""
+  for row in "${set_rows[@]}"; do
+    prog="${row%%|*}"
+    best="$(row_best_ms "$prog")"
+    printf '| [%s](../%s/%s.lisp) |' "$prog" "$dir" "$prog"
+    for impl in "${requested[@]}"; do printf ' %s |' "$(run_cell "$impl" "$prog" "$best")"; done
+    echo ""
+  done
+  if [[ "$dir" == "programs" ]]; then
+    best="$(row_best_ms __startup)"
+    printf '| **startup** |'
+    for impl in "${requested[@]}"; do printf ' %s |' "$(run_cell "$impl" __startup "$best")"; done
+    echo ""
+  fi
+  echo ""
+  echo "The fastest cell in each row is highlighted."
+  echo ""
+  if [[ "$dir" == "programs" ]]; then
+    echo "\`startup\` is the whole process, wall clock, for a program that computes"
+    echo "nothing. Every other row is the benchmark timing ITSELF -- the program"
+    echo "reads the clock either side of its own work -- so no other row contains it."
+    echo ""
+  fi
+
+  # A ratio table only means something when there is a baseline to divide by.
+  if [[ "${have[sbcl]:-0}" == 1 ]]; then
+    echo "## Relative to SBCL (x, lower is better)$suffix"
+    echo ""
+    printf '| Benchmark |'
+    for impl in "${requested[@]}"; do
+      [[ "$impl" == "sbcl" ]] || printf ' %s |' "$(impl_label "$impl")"
+    done
+    echo ""
+    printf '| --- |'
+    for impl in "${requested[@]}"; do
+      [[ "$impl" == "sbcl" ]] || printf ' ---: |'
+    done
+    echo ""
+    for row in "${set_rows[@]}"; do
+      prog="${row%%|*}"
+      base="${run_ms["sbcl|$prog"]:-}"
+      printf '| %s |' "$prog"
+      for impl in "${requested[@]}"; do
+        [[ "$impl" == "sbcl" ]] && continue
+        mine="${run_ms["$impl|$prog"]:-}"
+        if [[ -n "$base" && -n "$mine" && "$base" -gt 0 ]]; then
+          printf ' %s |' "$(awk -v a="$mine" -v b="$base" 'BEGIN { printf "%.2f", a / b }')"
+        else
+          printf ' %s |' "$(cell "$impl" "$prog")"
+        fi
+      done
+      echo ""
+    done
+    echo ""
+  fi
+
+  echo "## Build time (ms: source to the artifact that was then run)$suffix"
+  echo ""
+  printf '| Benchmark |'
+  for impl in "${requested[@]}"; do printf ' %s |' "$(impl_label "$impl")"; done
+  echo ""
+  printf '| --- |'
+  for _ in "${requested[@]}"; do printf ' ---: |'; done
+  echo ""
+  for row in "${set_rows[@]}"; do
+    prog="${row%%|*}"
+    printf '| %s |' "$prog"
+    for impl in "${requested[@]}"; do
+      if [[ "${have[$impl]}" != 1 ]]; then
+        printf ' - |'
+      elif [[ "$impl" == "rontolisp" ]]; then
+        printf ' n/a |'
+      elif [[ -n "${build_ms["$impl|$prog"]:-}" ]]; then
+        printf ' %s |' "$(commas "${build_ms["$impl|$prog"]}")"
+      else
+        printf ' - |'
+      fi
+    done
+    echo ""
+  done
+  echo ""
+  echo "The rontolisp interpreter has no build column: interpreting the source is"
+  echo "its mode, so there is no artifact between the two."
+  echo ""
+}
+
 f="$results/benchmarks.md"
 {
   echo "# Common Lisp implementation benchmarks"
@@ -512,93 +634,16 @@ f="$results/benchmarks.md"
   done
   echo ""
 
-  echo "## Run time (ms, lower is better)"
-  echo ""
-  printf '| Benchmark |'
-  for impl in "${requested[@]}"; do printf ' %s |' "$(impl_label "$impl")"; done
-  echo ""
-  printf '| --- |'
-  for _ in "${requested[@]}"; do printf ' ---: |'; done
-  echo ""
-  for row in "${programs[@]}"; do
-    prog="${row%%|*}"
-    best="$(row_best_ms "$prog")"
-    printf '| [%s](../programs/%s.lisp) |' "$prog" "$prog"
-    for impl in "${requested[@]}"; do printf ' %s |' "$(run_cell "$impl" "$prog" "$best")"; done
+  emit_set "" "programs" "${programs[@]}"
+  if [[ ${#heldout[@]} -gt 0 ]]; then
+    echo "# Held-out programs"
     echo ""
-  done
-  best="$(row_best_ms __startup)"
-  printf '| **startup** |'
-  for impl in "${requested[@]}"; do printf ' %s |' "$(run_cell "$impl" __startup "$best")"; done
-  echo ""
-  echo ""
-  echo "The fastest cell in each row is highlighted."
-  echo ""
-  echo "\`startup\` is the whole process, wall clock, for a program that computes"
-  echo "nothing. Every other row is the benchmark timing ITSELF -- the program"
-  echo "reads the clock either side of its own work -- so no other row contains it."
-  echo ""
-
-  # A ratio table only means something when there is a baseline to divide by.
-  if [[ "${have[sbcl]:-0}" == 1 ]]; then
-    echo "## Relative to SBCL (x, lower is better)"
+    echo "Programs in [\`../heldout\`](../heldout), written after the compiler was tuned"
+    echo "against the ten above and not used while tuning. A gain that shows only in the"
+    echo "first group may be a fit to those programs; a gain that carries here is not."
     echo ""
-    printf '| Benchmark |'
-    for impl in "${requested[@]}"; do
-      [[ "$impl" == "sbcl" ]] || printf ' %s |' "$(impl_label "$impl")"
-    done
-    echo ""
-    printf '| --- |'
-    for impl in "${requested[@]}"; do
-      [[ "$impl" == "sbcl" ]] || printf ' ---: |'
-    done
-    echo ""
-    for row in "${programs[@]}"; do
-      prog="${row%%|*}"
-      base="${run_ms["sbcl|$prog"]:-}"
-      printf '| %s |' "$prog"
-      for impl in "${requested[@]}"; do
-        [[ "$impl" == "sbcl" ]] && continue
-        mine="${run_ms["$impl|$prog"]:-}"
-        if [[ -n "$base" && -n "$mine" && "$base" -gt 0 ]]; then
-          printf ' %s |' "$(awk -v a="$mine" -v b="$base" 'BEGIN { printf "%.2f", a / b }')"
-        else
-          printf ' %s |' "$(cell "$impl" "$prog")"
-        fi
-      done
-      echo ""
-    done
-    echo ""
+    emit_set " (held out)" "heldout" "${heldout[@]}"
   fi
-
-  echo "## Build time (ms: source to the artifact that was then run)"
-  echo ""
-  printf '| Benchmark |'
-  for impl in "${requested[@]}"; do printf ' %s |' "$(impl_label "$impl")"; done
-  echo ""
-  printf '| --- |'
-  for _ in "${requested[@]}"; do printf ' ---: |'; done
-  echo ""
-  for row in "${programs[@]}"; do
-    prog="${row%%|*}"
-    printf '| %s |' "$prog"
-    for impl in "${requested[@]}"; do
-      if [[ "${have[$impl]}" != 1 ]]; then
-        printf ' - |'
-      elif [[ "$impl" == "rontolisp" ]]; then
-        printf ' n/a |'
-      elif [[ -n "${build_ms["$impl|$prog"]:-}" ]]; then
-        printf ' %s |' "$(commas "${build_ms["$impl|$prog"]}")"
-      else
-        printf ' - |'
-      fi
-    done
-    echo ""
-  done
-  echo ""
-  echo "The rontolisp interpreter has no build column: interpreting the source is"
-  echo "its mode, so there is no artifact between the two."
-  echo ""
   cat "$notes/benchmarks.md"
 } >"$f"
 echo ""
@@ -628,7 +673,7 @@ echo "wrote $f"
   echo "  },"
   echo "  \"benchmarks\": ["
   rows=()
-  for row in "${programs[@]}"; do
+  for row in "${programs[@]}" "${heldout[@]}"; do
     prog="${row%%|*}"
     for impl in "${requested[@]}"; do
       [[ "${have[$impl]}" == 1 ]] || continue
@@ -637,7 +682,7 @@ echo "wrote $f"
       # the same reason the table reads n/a.
       b="${build_ms["$impl|$prog"]:-null}"
       [[ "$impl" == "rontolisp" ]] && b=null
-      rows+=("{\"benchmark\":\"$prog\",\"implementation\":\"$impl\",\"run_ms\":${run_ms["$impl|$prog"]:-null},\"build_ms\":$b,\"status\":\"${cell_note["$impl|$prog"]:-ok}\"}")
+      rows+=("{\"benchmark\":\"$prog\",\"set\":\"${src_dir[$prog]}\",\"implementation\":\"$impl\",\"run_ms\":${run_ms["$impl|$prog"]:-null},\"build_ms\":$b,\"status\":\"${cell_note["$impl|$prog"]:-ok}\"}")
     done
   done
   for ((i = 0; i < ${#rows[@]}; i++)); do

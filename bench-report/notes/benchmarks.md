@@ -194,3 +194,15 @@ startup.
 rontolisp's wasm column runs under wasmtime, and its interpreter column walks
 the AST. Neither has a counterpart among the other three; they are in the table
 because they are what rontolisp also is.
+
+## Held-out programs
+
+[`heldout/`](../heldout) holds four programs (`queens`, `collatz`, `tak`, `words`) that
+were written after the performance work and not used while tuning: backtracking over
+vectors, a fixnum loop, a call-heavy recursion over a special variable, and string and
+alist work. They are reported in their own tables, with the same footer and the same rule
+that the answer is the value SBCL prints. Judge a change on both groups. The JVM backend
+sits at 1.5x to 8.7x SBCL on the held-out four and 1.2x to 7.3x on the ten it was tuned
+against, so the tuned numbers are not an artifact of fitting; the one gap that grew is
+`words`, string and list work, where `string` is also the weakest of the ten. ABCL's
+`collatz` is a `timeout`: the 120 s budget, not a wrong answer.
