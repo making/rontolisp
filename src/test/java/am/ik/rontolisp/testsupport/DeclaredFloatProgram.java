@@ -22,6 +22,11 @@ public final class DeclaredFloatProgram {
 	 * bignum; free declares an outer binding, lambda a lambda's parameter, optional an
 	 * optional one; compare compares a double with a double and with a rational exactly.
 	 * The top-level lets repeat the shapes where a declared binding is an ordinary one.
+	 * The da- functions declare arrays of doubles: stores of a double, an integer and a
+	 * ratio, the product of two matrices, a free declaration over a parameter, ranks 1
+	 * and 3, a setf's value, subscripts out of range reported as the type-errors the
+	 * generic access signals, a name shadowed inside the scope, a captured and an
+	 * assigned parameter.
 	 */
 	public static final String PROGRAM = """
 			(defun df-acc (a b)
@@ -206,6 +211,70 @@ public final class DeclaredFloatProgram {
 			  (incf acc 1.5d0)
 			  (setf acc (* acc 2.0d0))
 			  (print (list acc (* r 2) (round (* k 2)) (sqrt (* k k)))))
+			(defun da-make (n m seed)
+			  (declare (type fixnum n m seed))
+			  (let ((a (make-array (list n m) :element-type 'double-float)) (s seed))
+			    (declare (type (simple-array double-float (* *)) a) (type fixnum s))
+			    (dotimes (i n a)
+			      (dotimes (j m)
+			        (setq s (mod (+ (* s 31) 7) 101))
+			        (setf (aref a i j) (if (evenp s) s (/ s 4)))))))
+			(defun da-mul (a b n)
+			  (declare (type (simple-array double-float (* *)) a b) (type fixnum n))
+			  (let ((c (make-array (list n n) :element-type 'double-float :initial-element 0.0d0)))
+			    (declare (type (simple-array double-float (* *)) c))
+			    (dotimes (i n c)
+			      (dotimes (k n)
+			        (let ((aik (aref a i k)))
+			          (declare (type double-float aik))
+			          (dotimes (j n)
+			            (setf (aref c i j) (+ (aref c i j) (* aik (aref b k j))))))))))
+			(defun da-trace (m n)
+			  (declare (type fixnum n))
+			  (let* ((k 0) (s 0.0d0))
+			    (declare (type (simple-array double-float (* *)) m) (type double-float s))
+			    (dotimes (i n (list k s (aref m 0 (- n 1)) (list (aref m (- n 1) 0))))
+			      (setq s (+ s (aref m i i) (aref m i (- n 1 i))))
+			      (setq k (+ k 1)))))
+			(let ((p (da-mul (da-make 5 5 1) (da-make 5 5 2) 5)))
+			  (print (da-trace p 5))
+			  (print (list (aref p 1 2) (array-dimensions p))))
+			(defun da-vec (v)
+			  (declare (type (simple-array double-float (*)) v))
+			  (let ((s 0.0d0))
+			    (declare (type double-float s))
+			    (dotimes (i (length v)) (setf (aref v i) (* (aref v i) i)) (setq s (+ s (aref v i))))
+			    (list s (setf (aref v 0) 3) (aref v 0) (setf (aref v 1) 1/8) v)))
+			(print (da-vec (make-array 4 :element-type 'double-float :initial-element 1.5d0)))
+			(defun da-cube (c)
+			  (declare (type (simple-array double-float (2 3 4)) c))
+			  (dotimes (i 2) (dotimes (j 3) (dotimes (k 4) (setf (aref c i j k) (+ (* i 100) (* j 10) k 0.5d0)))))
+			  (list (aref c 1 2 3) (aref c 0 1 2) (aref c 1 0 0) (row-major-aref c 23)))
+			(print (da-cube (make-array '(2 3 4) :element-type 'double-float)))
+			(defun da-get (m i j)
+			  (declare (type (simple-array double-float (* *)) m) (type (integer -5 100) i j))
+			  (aref m i j))
+			(defun da-put (v i x)
+			  (declare (type (simple-array double-float (*)) v) (type (integer -5 100) i))
+			  (setf (aref v i) x))
+			(defun da-report (thunk)
+			  (handler-case (funcall thunk)
+			    (type-error (e) (format nil "~a" e))))
+			(let ((m (da-make 2 3 5)) (v (make-array 3 :element-type 'double-float)))
+			  (print (list (da-get m 1 2) (da-report (lambda () (da-get m 2 0))) (da-report (lambda () (da-get m 0 3)))
+			               (da-report (lambda () (da-get m -1 0))) (da-put v 2 4) (da-report (lambda () (da-put v 3 1.0d0)))
+			               (da-report (lambda () (da-put v -1 1.0d0))))))
+			(defun da-shadow (m)
+			  (declare (type (simple-array double-float (* *)) m))
+			  (list (aref m 0 0) (let ((m "str")) (length m)) (aref m 1 1)
+			        (funcall (lambda (m) (length m)) "ab") (funcall (lambda () (aref m 0 1)))))
+			(print (da-shadow (da-make 2 2 9)))
+			(defun da-assigned (m)
+			  (declare (type (simple-array double-float (* *)) m))
+			  (let ((s (aref m 0 0)))
+			    (setq m (da-make 2 2 3))
+			    (list s (aref m 0 0))))
+			(print (da-assigned (da-make 2 2 9)))
 			""";
 
 	/** The interpreter's answers. */
@@ -250,6 +319,13 @@ public final class DeclaredFloatProgram {
 			(9.0 4.5)
 			8.0
 			5.5
-			(5.0 1.0 5 2.5)""";
+			(5.0 1.0 5 2.5)
+			(5 51275.8125 5924.3125 (4098.6875))
+			(5581.6875 (5 5))
+			(9.0 3.0 3.0 0.125 #d(3.0 0.125 3.0 4.5))
+			(123.5 12.5 100.5 123.5)
+			(8.25 "AREF: The value 2 is not of type (INTEGER 0 (2))" "AREF: The value 3 is not of type (INTEGER 0 (3))" "AREF: The value -1 is not of type (INTEGER 0 (2))" 4.0 "(SETF AREF): The value 3 is not of type (INTEGER 0 (3))" "(SETF AREF): The value -1 is not of type (INTEGER 0 (3))")
+			(84.0 3 50.0 2 86.0)
+			(84.0 100.0)""";
 
 }

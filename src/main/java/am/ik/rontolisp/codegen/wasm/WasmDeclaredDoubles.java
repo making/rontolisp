@@ -53,13 +53,14 @@ final class WasmDeclaredDoubles {
 	}
 
 	/**
-	 * Whether a float declaration is in scope: what turns the float sites' raw emission
-	 * on, so a function declaring none compiles as it did.
+	 * Whether a float declaration is in scope, or an array of doubles unpacked
+	 * ({@link WasmDoubleArrayViews}): what turns the float sites' raw emission on, so a
+	 * function declaring neither compiles as it did.
 	 * @param ctx the compile context
 	 * @return whether a declared float is in scope
 	 */
 	static boolean active(WasmLispCompiler.Ctx ctx) {
-		return !ctx.declaredDoubles.isEmpty();
+		return !ctx.declaredDoubles.isEmpty() || !ctx.doubleArrayViews.isEmpty();
 	}
 
 	/**
@@ -97,7 +98,8 @@ final class WasmDeclaredDoubles {
 	}
 
 	/**
-	 * Whether a form's value is a double: a float literal, a declared variable, or
+	 * Whether a form's value is a double: a float literal, a declared variable, an
+	 * element an unpacked array of doubles reads raw ({@link WasmDoubleArrayViews}), or
 	 * {@code + - * / mod rem} over one ({@link WasmLispCompiler#isDefinitelyDouble}).
 	 * @param form the form
 	 * @param ctx the compile context, whose declarations are the ones in scope
@@ -105,14 +107,18 @@ final class WasmDeclaredDoubles {
 	 */
 	static boolean proves(LispVal form, WasmLispCompiler.Ctx ctx) {
 		Set<String> declared = ctx.declaredDoubles;
-		return declared.isEmpty() ? WasmLispCompiler.isDefinitelyDouble(form)
-				: WasmLispCompiler.isDefinitelyDouble(form, declared::contains);
+		if (!active(ctx)) {
+			return WasmLispCompiler.isDefinitelyDouble(form);
+		}
+		return WasmLispCompiler.isDefinitelyDouble(form, leaf -> leaf instanceof LispSymbol sym
+				? declared.contains(sym.name()) : WasmDoubleArrayViews.readsRaw(leaf, ctx));
 	}
 
 	/**
 	 * Pushes a form's value as an {@code f64} when it is a double this class computes
-	 * raw: a float literal, a declared variable, and {@code + - * /} proven a double
-	 * ({@link #proves}) over operands no complex can reach. Emits nothing otherwise.
+	 * raw: a float literal, a declared variable, an element an unpacked array of doubles
+	 * reads raw, and {@code + - * /} proven a double ({@link #proves}) over operands no
+	 * complex can reach. Emits nothing otherwise.
 	 * @param form the form
 	 * @param ctx the compile context
 	 * @return whether the {@code f64} was pushed
@@ -139,6 +145,9 @@ final class WasmDeclaredDoubles {
 		}
 		if (!(form instanceof LispCons cons)) {
 			return false;
+		}
+		if (WasmDoubleArrayViews.tryCompileRaw(cons, ctx)) {
+			return true;
 		}
 		RawSite site = rawSite(cons, ctx);
 		if (site == null) {

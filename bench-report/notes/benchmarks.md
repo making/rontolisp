@@ -77,11 +77,10 @@ declares the types of the variables its inner loops run on. That is ONE source
 read by all six columns and not a hand-tuned variant per implementation: it is
 how performance-sensitive portable Common Lisp is written, and every word of it
 is something an implementation is allowed to trust. What each column DOES with
-it is where they differ -- rontolisp's interpreter and JVM backend ignore
-declarations entirely, and its wasm-GC backend reads them only to pick a rank-1
-array accessor (`.kb/declarations-type-checks.md`), so the rontolisp columns
-measure almost the same code they measured undeclared and the other three do
-not.
+it is where they differ -- rontolisp's interpreter ignores declarations
+entirely, its JVM backend keeps declared floats and integer ranges raw, and its
+wasm-GC backend reads array, integer-range and float declarations, an array of
+doubles included (`.kb/declarations-type-checks.md`).
 
 The same programs with every declaration removed, measured on one machine on
 2026-08-29 (a 64-core Linux box -- not necessarily the machine at the top of

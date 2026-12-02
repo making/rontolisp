@@ -1049,6 +1049,10 @@ final class WasmArrayCompiler {
 	}
 
 	static void compileAref(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		if (WasmDoubleArrayViews.tryCompileBoxedRead(cons, ctx)) {
+			// an array of doubles unpacked where its declaration holds
+			return;
+		}
 		List<LispVal> args = cons.toList();
 		// Every argument form runs before anything is checked, as CL evaluates a call's
 		// arguments: the array expression once into a temp, then each subscript, its type
@@ -2012,6 +2016,10 @@ final class WasmArrayCompiler {
 
 	private static void compileAsetForm(LispCons cons, WasmLispCompiler.Ctx ctx, boolean resultNeeded) {
 		// (%aset array subscript... value)
+		if (WasmDoubleArrayViews.tryCompileStore(cons, ctx, resultNeeded)) {
+			// an array of doubles unpacked where its declaration holds
+			return;
+		}
 		List<LispVal> args = cons.toList();
 		// subscriptCount is the ORIGINAL number of subscripts at this call site (0 for a
 		// bare (%aset a value) -- a rank-0 array holds its one element at row-major

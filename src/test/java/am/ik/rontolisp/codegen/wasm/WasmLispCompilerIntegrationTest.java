@@ -1908,6 +1908,36 @@ class WasmLispCompilerIntegrationTest {
 				          (unless (escapes-p cr ci 100) (setq count (+ count 1))))))))
 				(print (inside 60))
 				""", 21_000_000L)).isEqualTo("632");
+		// An array declared to hold doubles is unpacked where its declaration starts to
+		// hold (.kb/wasm-unboxed-locals.md, "Declared arrays of doubles"): a false
+		// declaration traps there, on the cast or on the rank.
+		String unpacked = """
+				(defun corner (m) (declare (type (simple-array double-float (* *)) m)) (aref m 0 0))
+				(print (corner (make-array '(1 1) :element-type 'double-float)))
+				""";
+		assertThat(compileAndRunExpectTrap(unpacked + "(print (corner (make-array '(1 1) :initial-element 1)))"))
+			.contains("cast failure");
+		assertThat(compileAndRunExpectTrap(unpacked + "(print (corner (make-array 1 :element-type 'double-float)))"))
+			.contains("unreachable");
+		// Their product's 64,000 multiply-adds: 20.9 M fuel, 37.1 M with each element
+		// boxed and each access checking its rank and subscripts by call (2026-12-02,
+		// wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun fill-matrix (m n)
+				  (declare (type (simple-array double-float (* *)) m) (type fixnum n))
+				  (dotimes (i n m) (dotimes (j n) (setf (aref m i j) (+ i (* 0.5d0 j))))))
+				(defun mul (a b n)
+				  (declare (type (simple-array double-float (* *)) a b) (type fixnum n))
+				  (let ((c (make-array (list n n) :element-type 'double-float :initial-element 0.0d0)))
+				    (declare (type (simple-array double-float (* *)) c))
+				    (dotimes (i n c)
+				      (dotimes (k n)
+				        (let ((aik (aref a i k)))
+				          (declare (type double-float aik))
+				          (dotimes (j n) (setf (aref c i j) (+ (aref c i j) (* aik (aref b k j))))))))))
+				(let* ((n 40) (a (fill-matrix (make-array '(40 40) :element-type 'double-float) n)) (c (mul a a n)))
+				  (print (list (aref c 0 0) (aref c 39 39))))
+				""", 22_000_000L)).isEqualTo("(10270.0 78715.0)");
 	}
 
 	@Test

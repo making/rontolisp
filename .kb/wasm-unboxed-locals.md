@@ -154,15 +154,60 @@ body; `-Drontolisp.debug.norawlocals` drops the locals, not the routing.
   3: 802-882 -> 52-63 ms, Node 545-590 -> 36-40; the module 12,111 -> 6,499 B (`--optimize=size`
   10,162 -> 5,276, component 13,523 -> 7,969). Its `dotimes` over a parameter bound is a
   counted local ([wasm-counted-loops.md](wasm-counted-loops.md), "A count of any other form"),
-  which takes it to 34 ms. `matmul.lisp` 1,150 -> 1,013 ms, 9,904 -> 9,034 B; each rank-2
-  access checks its rank and bounds by call, and each element is boxed to be read and to be
-  stored. The ci-spec corpus (P1, component, each with `--simd`) prints the
-  same, 3,470 B smaller.
+  which takes it to 34 ms. `matmul.lisp` 1,150 -> 1,013 ms, 9,904 -> 9,034 B (its accesses:
+  "Declared arrays of doubles" below). The ci-spec corpus (P1, component, each with `--simd`)
+  prints the same, 3,470 B smaller.
 - Tests: `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
   (`testsupport/DeclaredFloatProgram` on P1 at default and size and as a component, a store and
   a parameter trapping, the widening, the kernel's fuel budget: 23.8 M, 50.3 M boxed);
   `JvmLispCompilerTest#declaredFloatLocalsMatchTheUndeclaredEmissionOnBothOptimizeLevels` (the
   same program); ci-spec `declared-float-scalars-answer-what-undeclared-code-answers`.
+
+## Declared arrays of doubles (`WasmDoubleArrayViews`, 2026-12-02)
+
+A variable declared `(simple-array double-float dims)` with the rank spelled
+(`DeclaredArrayTypes.doubleArrayRank`: dims a list of integers and `*`, or the rank) is a
+`TYPE_FARRAY` over a `TYPE_F64ARR` of that rank: simple, so never the general shape a displaced or
+adjustable array takes, and `double-float` upgrades alone (`single-float` has `TYPE_F32ARR`, `float`
+upgrades to `T`). `array`/`vector` of doubles do not qualify: an adjustable one is a true
+declaration of those and the general shape (the existing packed pins trap on it, n69).
+
+- **Unpacked once** where the declaration starts to hold -- a function's entry for its parameters
+  (`functionBodyDoubleArrays`), a `let`'s body for a bound or free declaration (so `let*`'s free
+  one of an outer binding too) -- when the name is an ordinary local (not special, not in a cell:
+  a capture puts it in one), nothing in the scope assigns it (`collectAssignedNames`) and the scope
+  holds an access of that rank: the cast to `TYPE_FARRAY`, the rank against the dims' length
+  (`unreachable`), each dimension into an i64 local, the storage into a `(ref null TYPE_F64ARR)`
+  local -- a run behind the f64 one (`Ctx.writeF64ArrLocalIndex`). A false declaration traps
+  there, not at an access (SBCL checks a parameter's declaration at the entry too).
+- **Not where the scope holds a region** (`WasmLandingPad.containsRegion`): the storage local is a
+  reference no landing pad carries, the moved-object hazard `WasmLandingPad` describes (wasmtime
+  47-49.0.1). Not under `--optimize=size` (matmul 7,188 -> 7,510 B and 894 -> 999 ms: its
+  subscripts are no raw locals there), `--simd` (lane blocks), top level, `--dynamic`, async.
+- **An access** `(aref v s...)` / `(%aset v s... x)` of the declared rank whose every subscript has
+  a `knownRange`: the subscripts raw (`compileKnownRaw`) in order, a store's value through
+  `pushF64` (`_as_f64`'s conversion, so an integer or a ratio stores as the generic store converts
+  it), then each axis `i64.ge_u` against its dimension, a miss the generic access's report (rank 1
+  `_idx_ref`, an axis of a higher rank `_idx_in` against its dimension, both under the site's
+  operator: `AREF` / `(SETF AREF)`); a rank-1 access outside EH mode over a subscript in
+  `[0, 2^31)` keeps the engine's own bound. A read is an f64 `WasmDeclaredDoubles.proves` (so the
+  float sites take it raw, and `active` holds with only a view in scope), boxed where a value is
+  wanted.
+- **The premise, measured** (2026-12-02, wasmtime 51, load 30-40, medians of 7): matmul's
+  `matmul` hand-edited. As compiled 841 ms; the element unboxed on read and store 604; and no rank
+  call 451; and the subscript compared inline 351; every access inline from the variable (its
+  cast, the dims' loads, the compares) 187; the dims and the storage held in locals 56; and no
+  checks 44. The header's loads at every access were the cost, the box a quarter; the dimension
+  checks are cheap once hoisted. An `eqref` storage local cast at each access instead of a typed
+  one: 99 -> 145 ms at load 120.
+- **After** (load 40-47, alternating, medians of 9): matmul 788 -> 56 ms, the hoisted variant's;
+  7,251 -> 7,132 B (component 8,697 -> 8,578). SBCL 12 ms in the bench report.
+- **Byte-identical** without such a declaration (2026-12-02): bench-report, size-report, the
+  examples' `.lisp` and nine Java mains, 193 programs at default, size, off and component; matmul
+  alone differs, and not at size.
+- Tests: `DeclaredFloatProgram`'s `da-` functions (every backend's pin, the reports' text);
+  `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` (the
+  two traps at the unpack, a 40x40 product's fuel: 20.9 M, 37.1 M before; the start-up 16.8 M).
 
 ## The i64 locals run (`buildLocalsAndPatch`)
 
@@ -185,7 +230,9 @@ local, only where `buildLocalsAndPatch` finishes the body: not in an async resum
 
 **The f64 locals are one run behind those** (`writeF64LocalIndex`, slots recorded at
 `Ctx.F64_SLOT_BASE` and up in the same list), declared only in a body that has one. Nothing
-refreshes them at a landing pad: a pad's stale value is a reference's problem.
+refreshes them at a landing pad: a pad's stale value is a reference's problem. The unpacked arrays'
+storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`writeF64ArrLocalIndex`,
+`Ctx.F64ARR_SLOT_BASE`): a reference, so only where no region is ("Declared arrays of doubles").
 
 ## Tests
 

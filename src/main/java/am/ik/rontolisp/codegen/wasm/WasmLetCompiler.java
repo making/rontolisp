@@ -605,6 +605,19 @@ final class WasmLetCompiler {
 		newBoxed.addAll(capturedInLet);
 		ctx.boxedVars = newBoxed;
 
+		// Arrays of doubles the body's head declares, unpacked once the bindings are
+		// made (WasmDoubleArrayViews); an outer one of a name bound here is shadowed.
+		Map<String, WasmDoubleArrayViews.View> savedViews = ctx.doubleArrayViews;
+		int savedNextF64ArrLocal = ctx.nextF64ArrLocal;
+		if (letVarNames.stream().anyMatch(savedViews::containsKey)) {
+			Map<String, WasmDoubleArrayViews.View> views = new HashMap<>(savedViews);
+			views.keySet().removeAll(letVarNames);
+			ctx.doubleArrayViews = views;
+		}
+		if (!async) {
+			WasmDoubleArrayViews.enterLet(bodyExprs, ctx);
+		}
+
 		if (async) {
 			WasmAsyncEmit.compileGuardedProgn(parts.subList(2, parts.size()), ctx);
 			if (forEffect) {
@@ -679,9 +692,11 @@ final class WasmLetCompiler {
 		ctx.declaredIntegers = savedDeclaredIntegers;
 		ctx.declaredDoubles = savedDeclaredDoubles;
 		ctx.f64Locals = savedF64Locals;
+		ctx.doubleArrayViews = savedViews;
 		ctx.arrayLocals = savedArrayLocals;
 		ctx.nextI64Local = savedNextI64Local;
 		ctx.nextF64Local = savedNextF64Local;
+		ctx.nextF64ArrLocal = savedNextF64ArrLocal;
 		ctx.boundSpecials = savedBoundSpecials;
 	}
 

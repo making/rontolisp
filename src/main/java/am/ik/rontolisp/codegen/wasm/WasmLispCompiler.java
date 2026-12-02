@@ -5906,6 +5906,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					defun.bodyExprs, funcCtx);
 			WasmDeclaredDoubles.unboxDeclaredParameters(defun.paramNames.subList(0, defun.required()), defun.bodyExprs,
 					funcCtx);
+			// and a parameter declared an array of doubles unpacked once
+			WasmDoubleArrayViews.enterFunction(defun.bodyExprs, funcCtx);
 
 			// --report-locations: a function read from a file notes where a condition
 			// leaving it happened (an injected runtime body is library code, never).
@@ -6193,6 +6195,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					lambda.paramNames.size() - (lambda.variadic ? 1 : 0) - lambda.optionals);
 			WasmIntFusionCompiler.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 			WasmDeclaredDoubles.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
+			WasmDoubleArrayViews.enterFunction(lambda.bodyExprs, lambdaCtx);
 
 			if (uncaughtLocations != null) {
 				lambdaCtx.ucWrittenIn = uncaughtLocations.lambdaWrittenIn.get(lambda.funcId());
@@ -11322,22 +11325,24 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return true only when val is guaranteed to evaluate to a double
 	 */
 	static boolean isDefinitelyDouble(LispVal val) {
-		return isDefinitelyDouble(val, name -> false);
+		return isDefinitelyDouble(val, leaf -> false);
 	}
 
 	/**
-	 * {@link #isDefinitelyDouble(LispVal)} where the variables a declaration makes floats
-	 * are doubles too ({@link WasmDeclaredDoubles#proves}).
+	 * {@link #isDefinitelyDouble(LispVal)} where what the scope's declarations prove a
+	 * double is one too ({@link WasmDeclaredDoubles#proves}): a variable declared a
+	 * float, an element read of an array declared to hold doubles.
 	 * @param val the expression tree
-	 * @param declared whether a variable is declared a float in the scope compiled
+	 * @param declared whether a variable, or a form that is no arithmetic, is a double by
+	 * the declarations in the scope compiled
 	 * @return true only when val is guaranteed to evaluate to a double
 	 */
-	static boolean isDefinitelyDouble(LispVal val, java.util.function.Predicate<String> declared) {
+	static boolean isDefinitelyDouble(LispVal val, java.util.function.Predicate<LispVal> declared) {
 		if (val instanceof LispDouble) {
 			return true;
 		}
-		if (val instanceof LispSymbol sym) {
-			return declared.test(sym.name());
+		if (val instanceof LispSymbol) {
+			return declared.test(val);
 		}
 		if (val instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
 				&& CONTAGIOUS_ARITHMETIC_FORMS.contains(head.name())) {
@@ -11352,8 +11357,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					return true;
 				}
 			}
+			return false;
 		}
-		return false;
+		return val instanceof LispCons && declared.test(val);
 	}
 
 	/**
@@ -12728,7 +12734,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * locals is byte-identical to the pre-stage-3 emission. A typed scratch local
 	 * ({@link Ctx#writeScratchIndex}) is a run of one behind both, and the {@code f64}
 	 * locals ({@link Ctx#writeF64LocalIndex}) one run behind those, resolved the same
-	 * way.
+	 * way, and the unpacked arrays' data ({@link Ctx#writeF64ArrLocalIndex}) one run
+	 * behind those.
 	 * <p>
 	 * The placeholder is SPLICED OUT rather than overwritten in place, so a resolved
 	 * reference costs the LEB length its index actually needs (one byte below 128)
@@ -12769,10 +12776,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	static byte[] assembleEntry(Ctx ctx, List<Type> leading, int eqLocals, byte[] prologue, byte[] body) {
 		int numI64 = ctx.maxI64Locals;
 		int numF64 = ctx.maxF64Locals;
+		int numF64Arr = ctx.maxF64ArrLocals;
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter writer = new WasmWriter(out);
 		writer.writeUnsignedLeb128(leading.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
-				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0));
+				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0));
 		for (Type type : leading) {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
@@ -12799,6 +12807,12 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeUnsignedLeb128(numF64);
 			writer.write(Type.F64);
 		}
+		// The unpacked arrays' data behind it.
+		int f64ArrAt = f64At + numF64;
+		if (numF64Arr > 0) {
+			writer.writeUnsignedLeb128(numF64Arr);
+			writer.writeRefType(true, TYPE_F64ARR);
+		}
 		writer.write((Object) prologue);
 		int header = out.size();
 		// Per placeholder: its body offset, and the bytes the splice has saved up to and
@@ -12815,7 +12829,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			writer.write((Object) Arrays.copyOfRange(body, cursor, ref[0]));
 			int before = out.size();
-			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]]
+			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]] : ref[1] >= Ctx.F64ARR_SLOT_BASE
+					? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
 					: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE : ctx.nextLocal + ref[1]);
 			saved += Ctx.I64_LOCAL_PLACEHOLDER_WIDTH - (out.size() - before);
 			placeholderAt[r] = ref[0];
@@ -13247,6 +13262,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * {@link #locals}. Each name is in {@link #declaredDoubles} too.
 		 */
 		Map<String, Integer> f64Locals = Map.of();
+
+		/**
+		 * The declared arrays of doubles unpacked where their declaration starts to hold
+		 * ({@link WasmDoubleArrayViews}): name to the locals holding the array's data and
+		 * dimensions. The variable keeps its {@link #locals} slot. Scoped like
+		 * {@link #f64Locals}; empty at top level, under {@code --dynamic} and in an async
+		 * body.
+		 */
+		Map<String, WasmDoubleArrayViews.View> doubleArrayViews = Map.of();
 
 		/**
 		 * Lexical variables in scope that provably hold an ARRAY -- the weaker fact
@@ -15615,6 +15639,37 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		void writeF64LocalIndex(int slot) {
 			this.i64LocalRefs.add(new int[] { this.bodyStream.size(), F64_SLOT_BASE + slot });
+			this.writer.write(0x80, 0x80, 0x00);
+		}
+
+		/**
+		 * The {@code (ref null TYPE_F64ARR)} locals a body holds, an unpacked array's
+		 * data ({@link #doubleArrayViews}): a run declared behind the {@code f64} one,
+		 * its references placeholders in {@link #i64LocalRefs} at
+		 * {@link #F64ARR_SLOT_BASE} and up. Slots are reused once the view's scope ends.
+		 */
+		int nextF64ArrLocal = 0;
+
+		int maxF64ArrLocals = 0;
+
+		/**
+		 * What {@link #i64LocalRefs} records for {@code (ref null TYPE_F64ARR)} slot 0.
+		 */
+		static final int F64ARR_SLOT_BASE = 2 << 24;
+
+		int allocF64ArrTemp() {
+			int slot = this.nextF64ArrLocal++;
+			this.maxF64ArrLocals = Math.max(this.maxF64ArrLocals, this.nextF64ArrLocal);
+			return slot;
+		}
+
+		/**
+		 * Writes a reference to {@code (ref null TYPE_F64ARR)} local {@code slot}, a
+		 * placeholder resolved like {@link #writeI64LocalIndex}'s.
+		 * @param slot the local's slot in the body's run
+		 */
+		void writeF64ArrLocalIndex(int slot) {
+			this.i64LocalRefs.add(new int[] { this.bodyStream.size(), F64ARR_SLOT_BASE + slot });
 			this.writer.write(0x80, 0x80, 0x00);
 		}
 

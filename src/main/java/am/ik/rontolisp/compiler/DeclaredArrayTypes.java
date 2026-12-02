@@ -3,6 +3,7 @@ package am.ik.rontolisp.compiler;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
@@ -142,7 +143,13 @@ public final class DeclaredArrayTypes {
 	 * @return declared variable name to its pin (empty when none declare one)
 	 */
 	public static Map<String, Pin> declared(List<LispVal> bodyExprs, @Nullable ClosRegistry registry) {
-		Map<String, Pin> pins = new LinkedHashMap<>();
+		return declaredBy(bodyExprs, spec -> pinOfSpec(spec, registry));
+	}
+
+	// What a body's leading type declarations prove of each variable they name: the
+	// first non-null answer of ofSpec per name.
+	private static <V> Map<String, V> declaredBy(List<LispVal> bodyExprs, Function<LispVal, @Nullable V> ofSpec) {
+		Map<String, V> found = new LinkedHashMap<>();
 		for (LispVal form : bodyExprs) {
 			if (form instanceof LispString) {
 				continue;
@@ -162,18 +169,18 @@ public final class DeclaredArrayTypes {
 				if (parts.size() < 3) {
 					continue;
 				}
-				Pin pin = pinOfSpec(parts.get(1), registry);
-				if (pin == null) {
+				V answer = ofSpec.apply(parts.get(1));
+				if (answer == null) {
 					continue;
 				}
 				for (int v = 2; v < parts.size(); v++) {
 					if (parts.get(v) instanceof LispSymbol var) {
-						pins.putIfAbsent(var.name(), pin);
+						found.putIfAbsent(var.name(), answer);
 					}
 				}
 			}
 		}
-		return pins;
+		return found;
 	}
 
 	/**
@@ -187,7 +194,13 @@ public final class DeclaredArrayTypes {
 	 * @return declared variable name to its pin (empty when none declare one)
 	 */
 	public static Map<String, Pin> functionBody(List<LispVal> bodyExprs, @Nullable ClosRegistry registry) {
-		Map<String, Pin> pins = new LinkedHashMap<>(declared(bodyExprs, registry));
+		return functionBodyBy(bodyExprs, body -> declared(body, registry));
+	}
+
+	// The declarations of a function body's head and of its sole trailing wrapper's.
+	private static <V> Map<String, V> functionBodyBy(List<LispVal> bodyExprs,
+			Function<List<LispVal>, Map<String, V>> declared) {
+		Map<String, V> found = new LinkedHashMap<>(declared.apply(bodyExprs));
 		for (int i = 0; i < bodyExprs.size(); i++) {
 			LispVal form = bodyExprs.get(i);
 			if (form instanceof LispString || am.ik.rontolisp.SpecialDeclarations.isDeclaration(form)) {
@@ -198,11 +211,79 @@ public final class DeclaredArrayTypes {
 							|| LispNames.BLOCK.equals(plainName(head.name())))
 					&& wrapper.toList().size() >= 3) {
 				List<LispVal> wrapped = wrapper.toList();
-				declared(wrapped.subList(2, wrapped.size()), registry).forEach(pins::putIfAbsent);
+				declared.apply(wrapped.subList(2, wrapped.size())).forEach(found::putIfAbsent);
 			}
 			break;
 		}
-		return pins;
+		return found;
+	}
+
+	/**
+	 * The ranks a body's leading {@code (declare (type spec var...))} forms give arrays
+	 * of doubles ({@link #doubleArrayRank}): variable name to rank, the first declaration
+	 * of a name kept, as {@link #declared} keeps its pins.
+	 * @param bodyExprs the body forms, declarations included
+	 * @param registry the registry holding {@code deftype} expansions, or null
+	 * @return declared variable name to its rank (empty when none declare one)
+	 */
+	public static Map<String, Integer> declaredDoubleArrays(List<LispVal> bodyExprs, @Nullable ClosRegistry registry) {
+		return declaredBy(bodyExprs, spec -> {
+			int rank = doubleArrayRank(spec, registry);
+			return rank > 0 ? rank : null;
+		});
+	}
+
+	/**
+	 * {@link #declaredDoubleArrays} of a function body's head and of its sole trailing
+	 * {@code %fn-block}/{@code block} wrapper's, as {@link #functionBody} reads pins. The
+	 * caller removes special variable names.
+	 * @param bodyExprs the function body forms as lowered
+	 * @param registry the registry holding {@code deftype} expansions, or null
+	 * @return declared variable name to its rank (empty when none declare one)
+	 */
+	public static Map<String, Integer> functionBodyDoubleArrays(List<LispVal> bodyExprs,
+			@Nullable ClosRegistry registry) {
+		return functionBodyBy(bodyExprs, body -> declaredDoubleArrays(body, registry));
+	}
+
+	/**
+	 * The rank of the arrays a type specifier says hold doubles and nothing else beside:
+	 * {@code (simple-array double-float dims)}, through {@code deftype} aliases, whose
+	 * dims name the rank -- a list of dimensions, each an integer or {@code *}, or the
+	 * rank itself. Such an array is the packed float array of doubles at every rank:
+	 * simple, so neither displaced nor adjustable, and of the element type
+	 * {@code double-float} upgrades to alone. 0 for every other specifier, a rank-0
+	 * array's included.
+	 * @param spec the type specifier as written in the declaration
+	 * @param registry the registry holding {@code deftype} expansions, or null
+	 * @return the rank, or 0
+	 */
+	public static int doubleArrayRank(@Nullable LispVal spec, @Nullable ClosRegistry registry) {
+		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(spec, registry);
+		if (!(resolved instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)
+				|| !"SIMPLE-ARRAY".equals(plainName(head.name()))) {
+			return 0;
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 3
+				|| !(LispMacroExpander.resolveElementTypeAlias(parts.get(1), registry) instanceof LispSymbol element)
+				|| !"DOUBLE-FLOAT".equals(plainName(element.name()))) {
+			return 0;
+		}
+		LispVal dims = parts.get(2);
+		if (dims instanceof LispInteger rank) {
+			return rank.value() > 0 && rank.value() <= Integer.MAX_VALUE ? (int) rank.value() : 0;
+		}
+		if (!(dims instanceof LispCons dimList) || !dimList.isProperList()) {
+			return 0;
+		}
+		List<LispVal> each = dimList.toList();
+		for (LispVal dim : each) {
+			if (!(dim instanceof LispInteger || dim instanceof LispSymbol d && "*".equals(plainName(d.name())))) {
+				return 0;
+			}
+		}
+		return each.size();
 	}
 
 	/**
