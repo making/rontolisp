@@ -180,6 +180,10 @@ cases:
       4.5
       (1.5 0.5 1.5 -1.5)
 
+  # A float declaration keeps a binding raw -- a double slot on the JVM, an f64 local on
+  # wasm-GC -- and the arithmetic over it unboxed; a true one answers what undeclared code
+  # answers (.kb/declarations-type-checks.md): the benchmark's kernel, an integer counter
+  # and exact operands beside a declared double, a signed zero, setq's value.
   - name: declared-float-scalars-answer-what-undeclared-code-answers
     source: |
       (defun dclf-declared (a b)
@@ -217,6 +221,39 @@ cases:
       (let* ((dclf-p 1.5d0) (dclf-q (+ dclf-p 1.0d0)))
         (declare (type double-float dclf-p dclf-q))
         (print (+ dclf-p dclf-q)))
+      (defun dclf-escapes-p (cr ci limit)
+        (declare (type double-float cr ci) (type fixnum limit))
+        (let ((zr 0.0d0) (zi 0.0d0))
+          (declare (type double-float zr zi))
+          (dotimes (i limit nil)
+            (let ((zr2 (* zr zr)) (zi2 (* zi zi)))
+              (declare (type double-float zr2 zi2))
+              (when (> (+ zr2 zi2) 4.0d0) (return t))
+              (setq zi (+ (* 2.0d0 zr zi) ci))
+              (setq zr (+ (- zr2 zi2) cr))))))
+      (defun dclf-mandel (n)
+        (let ((inside 0))
+          (dotimes (y n inside)
+            (dotimes (x n)
+              (let ((cr (- (/ (* 3.0d0 x) n) 2.0d0)) (ci (- (/ (* 3.0d0 y) n) 1.5d0)))
+                (declare (type double-float cr ci))
+                (unless (dclf-escapes-p cr ci 50) (setq inside (+ inside 1))))))))
+      (print (dclf-mandel 24))
+      (defun dclf-mixed (x n)
+        (declare (type double-float x))
+        (let ((s 0.0d0))
+          (declare (type double-float s))
+          (dotimes (i n) (setq s (+ s (* x i) (/ i 2))))
+          (list s (+ s n) (+ 1/3 2/3 x) (- 9007199254740993 x) (< s n) (= x 1/2))))
+      (print (dclf-mixed 0.5d0 7))
+      (defun dclf-neg (z) (declare (type double-float z)) (list (- z) (+ z) (/ (- 4.0d0 z)) (= z (- z))))
+      (print (dclf-neg -0.0d0))
+      (defun dclf-setq (m)
+        (declare (type double-float m))
+        (let ((n 0.0d0))
+          (declare (type double-float n))
+          (list (setq m 4.5d0 n (* m 2.0d0)) m (incf n 1.5d0) (let ((m "str")) (length m)) (+ m n))))
+      (print (dclf-setq 2.0d0))
     expected: |
       -9.7
       T
@@ -226,6 +263,10 @@ cases:
       0.5
       3.0
       4.0
+      109
+      (21.0 28.0 1.5 9.007199254740992e15 NIL T)
+      (0.0 -0.0 0.25 T)
+      (9.0 4.5 10.5 3 15.0)
 
   # A declared integer range is taken raw on wasm-GC, with no fallback for the values a
   # declaration rules out (.kb/declarations-type-checks.md): through a deftype, on

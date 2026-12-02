@@ -101,6 +101,19 @@ final class WasmLetCompiler {
 		// (WasmLandingPad).
 		capturedInLet.addAll(WasmLandingPad.regionAssignedVars(bodyExprs, letVarNames, ctx.regionMemo));
 
+		// Float declarations (WasmDeclaredDoubles): the ones the body's head makes, bound
+		// and free, take effect for the body; a bound one read mostly in float arithmetic
+		// keeps its binding in an f64 local, decided before the integer representations
+		// below, which leave it alone.
+		Set<String> declaredFloats = async ? Set.of() : WasmDeclaredDoubles.declared(bodyExprs, ctx);
+		Set<String> f64Bindings = WasmDeclaredDoubles.rawBindings(bindings, bodyExprs, declaredFloats, capturedInLet);
+		int savedNextF64Local = ctx.nextF64Local;
+		Set<String> notIntegerRaw = capturedInLet;
+		if (!f64Bindings.isEmpty()) {
+			notIntegerRaw = new HashSet<>(capturedInLet);
+			notIntegerRaw.addAll(f64Bindings);
+		}
+
 		// Unboxed (dual-representation) locals: a binding that is
 		// never captured or special and has at least one integer-tree-shaped assignment
 		// (its init, or a setq/setf pair in the body) gets an i64 slot + a boxed shadow
@@ -127,7 +140,7 @@ final class WasmLetCompiler {
 		if (!ctx.dynamic && !async && ctx.asyncResume == null
 				&& (!ctx.topLevel || !FreeVarAnalyzer.createsAClosure(bodyExprs))
 				&& !Boolean.getBoolean("rontolisp.debug.norawlocals")) {
-			counted = WasmCountedLoopCompiler.analyze(bindings, bodyExprs, capturedInLet, ctx);
+			counted = WasmCountedLoopCompiler.analyze(bindings, bodyExprs, notIntegerRaw, ctx);
 		}
 		// An EXACT binding (WasmIntFusionCompiler.RawLocal.exact): one whose every
 		// assignment, its init included, answers an integer within a range whatever path
@@ -160,7 +173,7 @@ final class WasmLetCompiler {
 			for (LispVal binding : exactScan.toList()) {
 				List<LispVal> pairList = ((LispCons) binding).toList();
 				String name = ((LispSymbol) pairList.get(0)).name();
-				if (ctx.specialVars.contains(name) || capturedInLet.contains(name) || duplicateNames.contains(name)
+				if (ctx.specialVars.contains(name) || notIntegerRaw.contains(name) || duplicateNames.contains(name)
 						|| counted != null && counted.name().equals(name) || pairList.size() < 2) {
 					continue;
 				}
@@ -215,7 +228,7 @@ final class WasmLetCompiler {
 			for (LispVal binding : rawScan.toList()) {
 				List<LispVal> pairList = ((LispCons) binding).toList();
 				String name = ((LispSymbol) pairList.get(0)).name();
-				if (ctx.specialVars.contains(name) || capturedInLet.contains(name) || duplicateNames.contains(name)
+				if (ctx.specialVars.contains(name) || notIntegerRaw.contains(name) || duplicateNames.contains(name)
 						|| exactRanges.containsKey(name)) {
 					continue;
 				}
@@ -231,6 +244,7 @@ final class WasmLetCompiler {
 			}
 		}
 		Map<String, WasmIntFusionCompiler.RawLocal> rawRegistrations = new HashMap<>();
+		Map<String, Integer> f64Registrations = new HashMap<>();
 
 		// Each dynamic (special) binding established here: {globalIndex, saveSlot}.
 		// Restored
@@ -305,6 +319,13 @@ final class WasmLetCompiler {
 					ctx.boundSpecials.add(name);
 					continue;
 				}
+				if (f64Bindings.contains(name)) {
+					// A declared float's f64 local: the init lands raw.
+					int slot = ctx.allocF64Temp();
+					WasmDeclaredDoubles.compileStore(pairList.get(1), slot, ctx);
+					f64Registrations.put(name, slot);
+					continue;
+				}
 				if (counted != null && counted.name().equals(name)) {
 					// Counted binding: an i64 slot, no ordinary local and no shadow.
 					rawRegistrations.put(name, WasmCountedLoopCompiler.compileBinding(counted, ctx));
@@ -328,7 +349,13 @@ final class WasmLetCompiler {
 					rawRegistrations.put(name, raw);
 					continue;
 				}
-				WasmExprCompiler.compileExpr(pairList.get(1), ctx);
+				if (declaredFloats.contains(name)) {
+					// a declared float no f64 local holds: computed raw, boxed once
+					WasmDeclaredDoubles.compileBoxedValue(pairList.get(1), ctx);
+				}
+				else {
+					WasmExprCompiler.compileExpr(pairList.get(1), ctx);
+				}
 				if (capturedInLet.contains(name)) {
 					// Box in a cell
 					WasmEmitHelper.emitNewCell(ctx);
@@ -408,6 +435,24 @@ final class WasmLetCompiler {
 		}
 		if (newRawLocals != null) {
 			ctx.rawLocals = newRawLocals;
+		}
+		// The float declarations for the body, and its f64 locals: what an outer binding
+		// of a name this let binds was stops answering, whatever the new binding is.
+		Set<String> savedDeclaredDoubles = ctx.declaredDoubles;
+		Map<String, Integer> savedF64Locals = ctx.f64Locals;
+		if (!declaredFloats.isEmpty() || letVarNames.stream().anyMatch(savedDeclaredDoubles::contains)) {
+			Set<String> newDeclaredDoubles = new HashSet<>(savedDeclaredDoubles);
+			newDeclaredDoubles.removeAll(letVarNames);
+			newDeclaredDoubles.addAll(declaredFloats);
+			ctx.declaredDoubles = newDeclaredDoubles;
+		}
+		if (!f64Registrations.isEmpty() || letVarNames.stream().anyMatch(savedF64Locals::containsKey)) {
+			Map<String, Integer> newF64Locals = new HashMap<>(savedF64Locals);
+			newF64Locals.keySet().removeAll(letVarNames);
+			newF64Locals.putAll(f64Registrations);
+			ctx.f64Locals = newF64Locals;
+			// an outer local of the name is not this binding
+			ctx.locals.keySet().removeAll(f64Registrations.keySet());
 		}
 
 		// Declared/derived array kinds for the body: a (declare (type <array-spec> v))
@@ -632,8 +677,11 @@ final class WasmLetCompiler {
 		ctx.rawLocals = savedRawLocals;
 		ctx.declaredArrays = savedDeclaredArrays;
 		ctx.declaredIntegers = savedDeclaredIntegers;
+		ctx.declaredDoubles = savedDeclaredDoubles;
+		ctx.f64Locals = savedF64Locals;
 		ctx.arrayLocals = savedArrayLocals;
 		ctx.nextI64Local = savedNextI64Local;
+		ctx.nextF64Local = savedNextF64Local;
 		ctx.boundSpecials = savedBoundSpecials;
 	}
 

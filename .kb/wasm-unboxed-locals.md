@@ -112,6 +112,57 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
 - **Trap**: a snapshot of an exact (or dual) local in a site that can bail must pass the snapshot
   barrier, or Cranelift rebuilds its pure chain at every later use (`.kb/wasm-int-fusion.md`).
 
+## Declared floats (`WasmDeclaredDoubles`, 2026-12-02)
+
+A `(declare (type double-float ...))` (the float names `DeclaredScalarTypes` reads, the JVM's
+set) holds wherever it is read: `Ctx.declaredDoubles` (bound and free names, scoped like
+`declaredIntegers`, in `WasmShadowedNames`) makes a variable a proven double
+(`WasmLispCompiler.isDefinitelyDouble` with the declared names). A `let` binding or required
+parameter so declared lives in an f64 local (`Ctx.f64Locals`) when nothing captures it (cell,
+landing-pad region), it is bound once in its `let`, and `DeclaredScalarTypes.readMostlyRaw`
+counts more raw uses (an operand of `+ - * /` or a comparison, a store of arithmetic or a
+number, `incf`/`decf`) than boxed reads, each of which allocates. Every level, `--optimize=size`
+included (the raw emission is the smaller); not at top level, under `--dynamic` or in an async
+body; `-Drontolisp.debug.norawlocals` drops the locals, not the routing.
+
+- **The local is the value at every point** (no shadow): a store is the raw value, an integer
+  literal widened at compile time (the JVM's softening), anything else boxed and unboxed through
+  `ref.cast TYPE_FLOAT`, which traps on a false declaration; a parameter unboxes once at the
+  entry the same way. A read anywhere but a raw site is `struct.new`.
+- **Raw sites**: in scope of a declaration, `+ - * /` that proves a double computes raw and boxes
+  once at its root (`tryCompileBoxed`, ahead of the integer fusion), a comparison of two proven
+  doubles pushes both raw, an f64 store takes its value raw. An operand: a literal as its
+  constant, a proven double raw (a nested operation under `compileAsForm`, its operator and line
+  for `--report-locations`), a shadowless integer local through `f64.convert_i64_s` (what
+  `_as_f64` answers for its box), anything else boxed and `_as_f64`. The exact prefix and the
+  evaluation order are `WasmArithCompiler`'s (`compileRawFold`).
+- **The integer side keeps out**: a proven-double operand makes a fusable node a leaf,
+  `isRawAssignShaped` answers false for one, and an f64 binding is no counted, exact or dual
+  candidate. A program declaring no float compiles byte-identical (bench-report, size-report
+  and 177 examples at default, size, off and component, 2026-12-02).
+- **Not taken: f64 parameters and results in a function's signature.** Every call path (the
+  dispatcher, `funcall`, `apply`, cells, `eval`) would carry a second signature; mandelbrot boxes
+  two doubles a point, against an iteration's eight before.
+- **The premise, measured** (2026-12-02, wasmtime 51 / Node 24.22, the host at load 25-50 on 64
+  cores, best of 10 / 5): `bench-report/programs/mandelbrot.lisp`, 6,228,287 iterations, hand-
+  edited `escapes-p` variants. As compiled 1243 / 813 ms; every operation inline over the boxes,
+  the same eight allocations an iteration, 390 / 84; raw f64 with those allocations kept (dead
+  `struct.new`) 411 / 42; raw 52 / 41. So the generic dispatch (the helper calls, the integer
+  fusion's guards failing on a float, `_as_f64`) was most of it on both engines and the
+  allocations a quarter on wasmtime, which removes no dead allocation (V8 does). After, at load
+  3: 802-882 -> 52-63 ms, Node 545-590 -> 36-40; the module 12,111 -> 6,499 B (`--optimize=size`
+  10,162 -> 5,276, component 13,523 -> 7,969). What is left is the `dotimes` over a parameter
+  bound, a dual local: the raw variant (a bare i64 counter) runs 44-52 ms. `matmul.lisp` 1,150 ->
+  1,013 ms, 9,904 -> 9,034 B: its loop counters are dual locals boxed through `_ub_read` for the
+  rank-2 subscripts, each access checks its rank and bounds by call, and each element is boxed to
+  be read and to be stored. The ci-spec corpus (P1, component, each with `--simd`) prints the
+  same, 3,470 B smaller.
+- Tests: `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
+  (`testsupport/DeclaredFloatProgram` on P1 at default and size and as a component, a store and
+  a parameter trapping, the widening, the kernel's fuel budget: 23.8 M, 50.3 M boxed);
+  `JvmLispCompilerTest#declaredFloatLocalsMatchTheUndeclaredEmissionOnBothOptimizeLevels` (the
+  same program); ci-spec `declared-float-scalars-answer-what-undeclared-code-answers`.
+
 ## The i64 locals run (`buildLocalsAndPatch`)
 
 An i64 slot's absolute index is unknowable mid-emission, so references emit as **3-byte fixed-width
@@ -130,6 +181,10 @@ Cranelift does not merge the casts (`.kb/adjustable-arrays.md`, "What an element
 Never live across a call or a branch out of the arm, so one of each serves every site of a body and
 no landing pad carries it (`WasmLandingPad` pushes the `(ref null eq)` locals only). Like an i64
 local, only where `buildLocalsAndPatch` finishes the body: not in an async resume body.
+
+**The f64 locals are one run behind those** (`writeF64LocalIndex`, slots recorded at
+`Ctx.F64_SLOT_BASE` and up in the same list), declared only in a body that has one. Nothing
+refreshes them at a landing pad: a pad's stale value is a reference's problem.
 
 ## Tests
 

@@ -326,13 +326,17 @@ final class WasmSizeChoice {
 
 		/**
 		 * The bytes written since, each i64 reference counted at the width its index will
-		 * have rather than its placeholder's.
+		 * have rather than its placeholder's -- an f64 one's estimated past the i64
+		 * locals and the scratch ones the body names so far.
 		 */
 		int bytesSince(WasmLispCompiler.Ctx ctx) {
 			int bytes = ctx.bodyStream.size() - this.size;
 			for (int r = this.i64Refs; r < ctx.i64LocalRefs.size(); r++) {
 				int slot = ctx.i64LocalRefs.get(r)[1];
-				bytes -= WasmLispCompiler.Ctx.I64_LOCAL_PLACEHOLDER_WIDTH - lebWidth(ctx.nextLocal + Math.max(0, slot));
+				int index = slot >= WasmLispCompiler.Ctx.F64_SLOT_BASE ? ctx.nextLocal + ctx.maxI64Locals
+						+ ctx.usedScratch.size() + slot - WasmLispCompiler.Ctx.F64_SLOT_BASE
+						: ctx.nextLocal + Math.max(0, slot);
+				bytes -= WasmLispCompiler.Ctx.I64_LOCAL_PLACEHOLDER_WIDTH - lebWidth(index);
 			}
 			return bytes;
 		}

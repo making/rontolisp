@@ -143,7 +143,7 @@ final class WasmArithCompiler {
 			if (i > 0) {
 				WasmOperandTypes.emitCall(ctx, stepFunc);
 			}
-		});
+		}, false);
 	}
 
 	/**
@@ -174,6 +174,31 @@ final class WasmArithCompiler {
 	private static void compileFold(List<LispVal> operands, int prefix, WasmLispCompiler.Ctx ctx, int f64Opcode,
 			int ratioFunc) {
 		boolean f64Fold = prefix < operands.size();
+		compileFold(operands, prefix, ctx, f64Opcode, ratioFunc, false);
+		if (f64Fold) {
+			WasmEmitHelper.boxF64(ctx);
+		}
+	}
+
+	/**
+	 * A float site's fold leaving its {@code f64} on the stack, the operands from the
+	 * exact prefix on pushed as {@link WasmDeclaredDoubles#pushF64} pushes them: a proven
+	 * double computed raw, nothing boxed between an operation and the one it is an
+	 * operand of.
+	 * @param operands the operand forms, at least two
+	 * @param prefix the exact prefix's length, below the operand count
+	 * @param ctx the compile context
+	 * @param f64Opcode the operator's {@code f64} instruction
+	 * @param ratioFunc the operator's generic helper
+	 */
+	static void compileRawFold(List<LispVal> operands, int prefix, WasmLispCompiler.Ctx ctx, int f64Opcode,
+			int ratioFunc) {
+		compileFold(operands, prefix, ctx, f64Opcode, ratioFunc, true);
+	}
+
+	private static void compileFold(List<LispVal> operands, int prefix, WasmLispCompiler.Ctx ctx, int f64Opcode,
+			int ratioFunc, boolean raw) {
+		boolean f64Fold = prefix < operands.size();
 		boolean dividing = ratioFunc == WasmLispCompiler.FUNC_RAT_DIV;
 		compileOperands(operands, prefix, i -> FloatFold.stepMayFail(operands, i, dividing), ctx, i -> {
 			if (i == 0) {
@@ -185,10 +210,7 @@ final class WasmArithCompiler {
 			else {
 				WasmOperandTypes.emitCall(ctx, i == prefix - 1 && f64Fold ? stepF64(ratioFunc) : ratioFunc);
 			}
-		});
-		if (f64Fold) {
-			WasmEmitHelper.boxF64(ctx);
-		}
+		}, raw);
 	}
 
 	/** The {@code _rat_*_f64} step of a generic helper. */
@@ -221,19 +243,29 @@ final class WasmArithCompiler {
 	 * @param stepMayFail whether the step after boxed operand {@code i} may signal
 	 * @param ctx the compile context
 	 * @param step what follows each operand on the stack: the fold step, or nothing
+	 * @param raw whether an {@code f64} operand is pushed as
+	 * {@link WasmDeclaredDoubles#pushF64} pushes it rather than compiled boxed and
+	 * converted
 	 */
 	private static void compileOperands(List<LispVal> operands, int boxed, IntPredicate stepMayFail,
-			WasmLispCompiler.Ctx ctx, IntConsumer step) {
+			WasmLispCompiler.Ctx ctx, IntConsumer step, boolean raw) {
 		int count = operands.size();
+		// A proven double's conversion cannot signal: it is a float already.
 		FloatFold.Waiting waiting = FloatFold.waiting(count,
 				i -> !ArgumentOrder.isQuiet(operands.get(i), name -> isQuietVariable(name, ctx)),
-				i -> i < boxed ? i > 0 && stepMayFail.test(i) : !ArgumentOrder.isRealValued(operands.get(i)));
+				i -> i < boxed ? i > 0 && stepMayFail.test(i) : !ArgumentOrder.isRealValued(operands.get(i))
+						&& !WasmDeclaredDoubles.proves(operands.get(i), ctx));
 		int[] slots = new int[count];
 		for (int i = 0; i < count; i++) {
 			if (!waiting.waits(i)) {
-				WasmExprCompiler.compileExpr(operands.get(i), ctx);
-				if (i >= boxed) {
-					WasmEmitHelper.castFloatGetF64(ctx);
+				if (i >= boxed && raw) {
+					WasmDeclaredDoubles.pushF64(operands.get(i), ctx);
+				}
+				else {
+					WasmExprCompiler.compileExpr(operands.get(i), ctx);
+					if (i >= boxed) {
+						WasmEmitHelper.castFloatGetF64(ctx);
+					}
 				}
 				step.accept(i);
 				continue;
@@ -277,7 +309,8 @@ final class WasmArithCompiler {
 		if (ctx.boundSpecials.contains(name)) {
 			return true;
 		}
-		if (ctx.locals.containsKey(name) || ctx.captures.containsKey(name) || ctx.rawLocals.containsKey(name)) {
+		if (ctx.locals.containsKey(name) || ctx.captures.containsKey(name) || ctx.rawLocals.containsKey(name)
+				|| ctx.f64Locals.containsKey(name)) {
 			return true;
 		}
 		return ctx.globalIndices.containsKey(name) && !ctx.dynamic && !ctx.unboundGlobals.contains(name)

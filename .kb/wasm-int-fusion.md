@@ -290,7 +290,8 @@ scratch locals, landing-pad carries), and the winner is written for real.
 - More than **64 ops or 32 expression leaves** (the tree is emitted twice;
   `.kb/wasm-function-body-size.md`).
 - A node whose immediate argument is a literal double (`hasDoubleLiteral` f64 path), ratio or
-  bigint.
+  bigint, or in scope of a float declaration an operand it proves a double
+  ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats").
 - Async resume bodies (`ctx.asyncResume != null`), and a call to an asyncMode
   `rontolisp:async-defun` -- never in `Ctx.inlinableDefuns`, because a call must answer the
   `TYPE_FUTURE` its state machine builds (`.kb/async-await.md`).

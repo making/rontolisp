@@ -355,7 +355,8 @@ final class WasmIntFusionCompiler {
 			am.ik.rontolisp.compiler.DeclaredArrayTypes.Kind kind = pin == null ? null : pin.kind();
 			WasmArrayCompiler.ConstantArray constantArray = kind == null && arrayExpr instanceof LispSymbol sym
 					&& !ctx.locals.containsKey(sym.name()) && !ctx.rawLocals.containsKey(sym.name())
-					&& !ctx.captures.containsKey(sym.name()) ? ctx.constantArrays.get(sym.name()) : null;
+					&& !ctx.f64Locals.containsKey(sym.name()) && !ctx.captures.containsKey(sym.name())
+							? ctx.constantArrays.get(sym.name()) : null;
 			if (constantArray != null) {
 				kind = constantArray.kind();
 			}
@@ -1385,6 +1386,10 @@ final class WasmIntFusionCompiler {
 		if (expr instanceof LispInteger) {
 			return true;
 		}
+		if (WasmDeclaredDoubles.active(ctx) && WasmDeclaredDoubles.proves(expr, ctx)) {
+			// a double a float declaration proves: never stored raw
+			return false;
+		}
 		if (expr instanceof LispSymbol sym) {
 			// An outer unboxed local: the assignment is a raw-to-raw slot copy.
 			return ctx.rawLocals.containsKey(sym.name());
@@ -2276,9 +2281,12 @@ final class WasmIntFusionCompiler {
 		for (int i = 1; i < parts.size(); i++) {
 			// A literal double keeps the node on the existing f64 literal path; any
 			// other non-integer literal (ratio, big integer) would make the fast path
-			// pointless -- the generic compiler owns those shapes.
+			// pointless -- the generic compiler owns those shapes. So does an operand a
+			// float declaration proves a double (WasmDeclaredDoubles), outside an inlined
+			// body, whose symbols are its parameters.
 			if (parts.get(i) instanceof LispDouble || parts.get(i) instanceof am.ik.rontolisp.LispBigInteger
-					|| parts.get(i) instanceof am.ik.rontolisp.LispRatio) {
+					|| parts.get(i) instanceof am.ik.rontolisp.LispRatio || env.isEmpty()
+							&& WasmDeclaredDoubles.active(ctx) && WasmDeclaredDoubles.proves(parts.get(i), ctx)) {
 				return env.isEmpty() ? registerLeaf(exprLeaf(expr, ctx), site) : null;
 			}
 		}

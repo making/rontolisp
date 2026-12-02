@@ -196,7 +196,7 @@ invariants and test names is at its resting size.
 - [wasm-int-fusion.md](wasm-int-fusion.md) -- integer expression-tree fusion keeping raw i64; the order checks with an inline probe; declared leaves, counted shifts, the bitwise operations' signed-field ranges; a leaf defun compiled twice; `--optimize=size` keeping a site fused where that is the smaller emission (`WasmSizeChoice`); the guest profiler's trap
 - [wasm-ref-type-fold.md](wasm-ref-type-fold.md) -- a closed module's `ref.test`/`ref.cast` are decided by its own constructors: the byte-level type-flow fold before the shaker, the call-forwarding redirect, the exact integer export lane, the raw condition compare
 - [wasm-counted-loops.md](wasm-counted-loops.md) -- a loop induction variable as a bare `i64` counter
-- [wasm-unboxed-locals.md](wasm-unboxed-locals.md) -- dual-representation `let` locals, the exact flavour, a declared binding or parameter kept raw where it is read mostly raw
+- [wasm-unboxed-locals.md](wasm-unboxed-locals.md) -- dual-representation `let` locals, the exact flavour, a declared binding or parameter kept raw where it is read mostly raw; declared floats in f64 locals and raw float arithmetic, and what boxing cost mandelbrot (measured)
 - [wasm-callable-arity.md](wasm-callable-arity.md) -- the 10-parameter callable limit as an index origin
 - [wasm-tail-calls.md](wasm-tail-calls.md) -- every tail call is a `return_call` (the dispatcher and `_apply` too): constant stack; the consumed-at-entry flag, the post-passes, the inliner's three rules, the numbers, the crash-reads-as-fast trap
 - [wasm-function-body-size.md](wasm-function-body-size.md) -- no emitted function body may grow without bound

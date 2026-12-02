@@ -167,7 +167,7 @@ final class WasmFixnumVersioning {
 		}
 		String name = variable.name();
 		return ctx.locals.containsKey(name) && !ctx.boxedVars.contains(name) && !ctx.specialVars.contains(name)
-				&& !ctx.rawLocals.containsKey(name) ? name : null;
+				&& !ctx.rawLocals.containsKey(name) && !ctx.f64Locals.containsKey(name) ? name : null;
 	}
 
 	// Counts the conses of a form and collects the symbols it holds; false once the

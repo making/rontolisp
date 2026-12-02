@@ -41,15 +41,16 @@ final class WasmFloatOperands {
 			return false;
 		}
 		for (LispVal operand : operands) {
-			if (mayYieldComplex(operand)) {
+			if (mayYieldComplex(operand, ctx)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static boolean mayYieldComplex(LispVal operand) {
-		return ComplexCapability.mayYieldComplex(operand, name -> false);
+	// A variable a declaration makes a float holds no complex.
+	private static boolean mayYieldComplex(LispVal operand, WasmLispCompiler.Ctx ctx) {
+		return ComplexCapability.mayYieldComplex(operand, ctx.declaredDoubles::contains);
 	}
 
 	/**
@@ -70,7 +71,7 @@ final class WasmFloatOperands {
 			int slot = ctx.allocTemp();
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
-			operands.add(new Operand(form, slot, mayYieldComplex(form)));
+			operands.add(new Operand(form, slot, mayYieldComplex(form, ctx)));
 		}
 		return new Operands(operands);
 	}

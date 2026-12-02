@@ -247,7 +247,8 @@ final class WasmExprCompiler {
 			return -1;
 		}
 		String name = sym.name();
-		if (ctx.specialVars.contains(name) || ctx.rawLocals.containsKey(name) || ctx.boxedVars.contains(name)) {
+		if (ctx.specialVars.contains(name) || ctx.rawLocals.containsKey(name) || ctx.boxedVars.contains(name)
+				|| ctx.f64Locals.containsKey(name)) {
 			return -1;
 		}
 		Integer slot = ctx.locals.get(name);
@@ -269,6 +270,12 @@ final class WasmExprCompiler {
 		// compiles with no such special) -- unless a makunbound can unbind it.
 		if (!ctx.unbindsSpecials && ctx.boundSpecials.contains(name) && ctx.globalIndices.containsKey(name)) {
 			emitRawSpecialRead(ctx, name, java.util.Objects.requireNonNull(ctx.globalIndices.get(name)));
+			return;
+		}
+		// A declared float's f64 local, boxed where a value is wanted.
+		Integer f64Slot = ctx.f64Locals.get(name);
+		if (f64Slot != null) {
+			WasmDeclaredDoubles.emitBoxedRead(f64Slot, ctx);
 			return;
 		}
 		// An unboxed (dual-representation) local: box on demand (an i31 for the fixnum
@@ -470,6 +477,23 @@ final class WasmExprCompiler {
 	 * (not through {@code compileExpr}) can never see a stale marker.
 	 */
 	private static void compileCons(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
+		compileCons(cons, ctx, tail, null);
+	}
+
+	/**
+	 * Runs an emission of a form that does not go through the operator dispatch -- a
+	 * float site's operand computed raw ({@link WasmDeclaredDoubles}) -- under what
+	 * {@link #compileCons} gives every form: its operator, its line, its warnings.
+	 * @param cons the form
+	 * @param ctx the compile context
+	 * @param emission what the form compiles to
+	 */
+	static void compileAsForm(LispCons cons, WasmLispCompiler.Ctx ctx, Runnable emission) {
+		compileCons(cons, ctx, false, emission);
+	}
+
+	private static void compileCons(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail,
+			@org.jspecify.annotations.Nullable Runnable emission) {
 		// The innermost form's operator names a wrong-type operand's report
 		// (WasmOperandTypes): a numeric helper called while compiling THIS form is
 		// called under its operator, one called while compiling an argument form under
@@ -483,7 +507,12 @@ final class WasmExprCompiler {
 		// innermost located form around it (CompileWarnings).
 		LispCons enclosing = SourceProvenance.enterForm(cons);
 		try {
-			compileConsLocated(cons, ctx, tail);
+			if (emission == null) {
+				compileConsLocated(cons, ctx, tail);
+			}
+			else {
+				emission.run();
+			}
 		}
 		catch (RuntimeException ex) {
 			// The innermost cons that came from source names the position; the exception
@@ -1259,7 +1288,8 @@ final class WasmExprCompiler {
 				if (WasmComplexCompiler.hasComplex(cons)) {
 					WasmComplexCompiler.compileArith(cons, ctx, WasmLispCompiler.FUNC_C_ADD);
 				}
-				else if (!WasmIntFusionCompiler.tryCompile(cons, ctx)) {
+				else if (!WasmDeclaredDoubles.tryCompileBoxed(cons, ctx)
+						&& !WasmIntFusionCompiler.tryCompile(cons, ctx)) {
 					WasmArithCompiler.compile(cons, ctx, Instruction.F64_ADD, WasmLispCompiler.FUNC_RAT_ADD);
 				}
 			}
@@ -1267,7 +1297,8 @@ final class WasmExprCompiler {
 				if (WasmComplexCompiler.hasComplex(cons)) {
 					WasmComplexCompiler.compileArith(cons, ctx, WasmLispCompiler.FUNC_C_SUB);
 				}
-				else if (!WasmIntFusionCompiler.tryCompile(cons, ctx)) {
+				else if (!WasmDeclaredDoubles.tryCompileBoxed(cons, ctx)
+						&& !WasmIntFusionCompiler.tryCompile(cons, ctx)) {
 					WasmArithCompiler.compile(cons, ctx, Instruction.F64_SUB, WasmLispCompiler.FUNC_RAT_SUB);
 				}
 			}
@@ -1275,7 +1306,8 @@ final class WasmExprCompiler {
 				if (WasmComplexCompiler.hasComplex(cons)) {
 					WasmComplexCompiler.compileArith(cons, ctx, WasmLispCompiler.FUNC_C_MUL);
 				}
-				else if (!WasmIntFusionCompiler.tryCompile(cons, ctx)) {
+				else if (!WasmDeclaredDoubles.tryCompileBoxed(cons, ctx)
+						&& !WasmIntFusionCompiler.tryCompile(cons, ctx)) {
 					WasmArithCompiler.compile(cons, ctx, Instruction.F64_MUL, WasmLispCompiler.FUNC_RAT_MUL);
 				}
 			}
@@ -1283,7 +1315,7 @@ final class WasmExprCompiler {
 				if (WasmComplexCompiler.hasComplex(cons)) {
 					WasmComplexCompiler.compileArith(cons, ctx, WasmLispCompiler.FUNC_C_DIV);
 				}
-				else {
+				else if (!WasmDeclaredDoubles.tryCompileBoxed(cons, ctx)) {
 					WasmArithCompiler.compile(cons, ctx, Instruction.F64_DIV, WasmLispCompiler.FUNC_RAT_DIV);
 				}
 			}

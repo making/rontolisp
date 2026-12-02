@@ -50,6 +50,7 @@ import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.AwaitValuesMatrix;
 import am.ik.rontolisp.testsupport.CorpusFixtures;
 import am.ik.rontolisp.testsupport.DeclaredArityReportPrograms;
+import am.ik.rontolisp.testsupport.DeclaredFloatProgram;
 import am.ik.rontolisp.testsupport.DeclaredIntegerProgram;
 import am.ik.rontolisp.testsupport.HashTableCopyPrograms;
 import am.ik.rontolisp.testsupport.HashTableKeyPrograms;
@@ -1860,6 +1861,52 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (r 300) (setq s (+ s (runs v 1000))))
 				  (print s))
 				""", 75_000_000L)).isEqualTo("112500");
+		// Declared floats (.kb/wasm-unboxed-locals.md, "Declared floats"): a declared
+		// variable is a raw f64 and the arithmetic over it computes raw, answering what
+		// the interpreter answers, at every level. A false declaration traps where the
+		// declared value meets it -- a store, a parameter's entry -- and an integer
+		// literal widens, as on the JVM.
+		assertThat(compileAndRun(DeclaredFloatProgram.PROGRAM)).isEqualTo(DeclaredFloatProgram.EXPECTED);
+		assertThat(runOptimizeLevel(LispReader.readAllFromString(DeclaredFloatProgram.PROGRAM), OptimizeLevel.SIZE))
+			.isEqualTo(DeclaredFloatProgram.EXPECTED);
+		assertThat(compileComponentAndRun(DeclaredFloatProgram.PROGRAM)).isEqualTo(DeclaredFloatProgram.EXPECTED);
+		assertThat(compileAndRunExpectTrap("""
+				(defun store (n) (let ((x 1.0d0)) (declare (type double-float x)) (setq x (+ n 1)) (* x x)))
+				(print (store 1.5d0))
+				(print (store 1))
+				""")).contains("cast failure");
+		assertThat(compileAndRunExpectTrap("""
+				(defun sq (x) (declare (type double-float x)) (* x x))
+				(print (sq 3.0d0))
+				(print (sq (car (list 3))))
+				""")).contains("cast failure");
+		assertThat(compileAndRun("""
+				(defun widen () (let ((x 2.0d0) (y 0)) (declare (type double-float x y)) (setq x 1) (list x (+ x y) y)))
+				(print (widen))
+				""")).isEqualTo("(1.0 1.0 0.0)");
+		// The benchmark's kernel over 60x60 points: 23.8 M fuel, 50.3 M with every
+		// double boxed and every operation the generic helper's (2026-12-02, wasmtime 51;
+		// the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun escapes-p (cr ci limit)
+				  (declare (type double-float cr ci) (type fixnum limit))
+				  (let ((zr 0.0d0) (zi 0.0d0))
+				    (declare (type double-float zr zi))
+				    (dotimes (i limit nil)
+				      (let ((zr2 (* zr zr)) (zi2 (* zi zi)))
+				        (declare (type double-float zr2 zi2))
+				        (when (> (+ zr2 zi2) 4.0d0) (return t))
+				        (setq zi (+ (* 2.0d0 zr zi) ci))
+				        (setq zr (+ (- zr2 zi2) cr))))))
+				(defun inside (n)
+				  (let ((count 0))
+				    (dotimes (y n count)
+				      (dotimes (x n)
+				        (let ((cr (- (/ (* 3.0d0 x) n) 2.0d0)) (ci (- (/ (* 3.0d0 y) n) 1.5d0)))
+				          (declare (type double-float cr ci))
+				          (unless (escapes-p cr ci 100) (setq count (+ count 1))))))))
+				(print (inside 60))
+				""", 30_000_000L)).isEqualTo("632");
 	}
 
 	@Test

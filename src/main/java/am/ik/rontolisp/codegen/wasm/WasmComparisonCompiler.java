@@ -101,8 +101,8 @@ final class WasmComparisonCompiler {
 	 */
 	private static boolean tryCompileFloatI32(List<LispVal> args, WasmLispCompiler.Ctx ctx, int i32Opcode,
 			int f64Opcode) {
-		boolean leftDouble = WasmLispCompiler.isDefinitelyDouble(args.get(1));
-		boolean rightDouble = WasmLispCompiler.isDefinitelyDouble(args.get(2));
+		boolean leftDouble = WasmDeclaredDoubles.proves(args.get(1), ctx);
+		boolean rightDouble = WasmDeclaredDoubles.proves(args.get(2), ctx);
 		if (leftDouble && rightDouble && WasmFloatOperands.guards(args.subList(1, 3), ctx)) {
 			// Proven doubles -- unless an operand holds a complex the form does not spell
 			// ((* 2.0 z)): then = compares part-wise and an ordering signals, through the
@@ -122,10 +122,17 @@ final class WasmComparisonCompiler {
 			return true;
 		}
 		if (leftDouble && rightDouble) {
-			WasmExprCompiler.compileExpr(args.get(1), ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
-			WasmExprCompiler.compileExpr(args.get(2), ctx);
-			WasmEmitHelper.castFloatGetF64(ctx);
+			if (WasmDeclaredDoubles.active(ctx)) {
+				// In scope of a float declaration each double computes raw.
+				WasmDeclaredDoubles.pushF64(args.get(1), ctx);
+				WasmDeclaredDoubles.pushF64(args.get(2), ctx);
+			}
+			else {
+				WasmExprCompiler.compileExpr(args.get(1), ctx);
+				WasmEmitHelper.castFloatGetF64(ctx);
+				WasmExprCompiler.compileExpr(args.get(2), ctx);
+				WasmEmitHelper.castFloatGetF64(ctx);
+			}
 			ctx.writer.write(f64Opcode);
 			return true;
 		}

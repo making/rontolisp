@@ -96,6 +96,12 @@ final class WasmSetqCompiler {
 		for (int p = 0; p < (parts.size() - 1) / 2; p++) {
 			String name = ((LispSymbol) parts.get(1 + 2 * p)).name();
 			LispVal valueExpr = parts.get(2 + 2 * p);
+			Integer f64Slot = ctx.f64Locals.get(name);
+			if (f64Slot != null) {
+				// A declared float's f64 local: the value lands raw, nothing boxed.
+				WasmDeclaredDoubles.compileStore(valueExpr, f64Slot, ctx);
+				continue;
+			}
 			WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(name);
 			if (raw != null && raw.counted()) {
 				// The one assignment a counted loop variable has: its step, an i64.add
@@ -118,6 +124,12 @@ final class WasmSetqCompiler {
 			// No spill global: nothing can read what an expansion publishes, so the
 			// store is dropped and only the value remains (.kb/multiple-values.md).
 			WasmExprCompiler.compileExpr(valueExpr, ctx);
+			return;
+		}
+		// A declared float's f64 local: raw store, the value boxed as the form's.
+		Integer f64Slot = ctx.f64Locals.get(name);
+		if (f64Slot != null) {
+			WasmDeclaredDoubles.compileStoreAndRead(valueExpr, f64Slot, ctx);
 			return;
 		}
 		// An unboxed (dual-representation) local: raw store, then re-read boxed as the

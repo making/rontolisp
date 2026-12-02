@@ -153,12 +153,13 @@ final class WasmToplevelEmit {
 	 * ({@code WasmLetCompiler}); what matters is the name, never the slot.
 	 */
 	private static Set<String> chunkBoundNames(WasmLispCompiler.Ctx ctx) {
-		if (ctx.locals.isEmpty() && ctx.rawLocals.isEmpty() && ctx.localIntLambdas.isEmpty()
+		if (ctx.locals.isEmpty() && ctx.rawLocals.isEmpty() && ctx.f64Locals.isEmpty() && ctx.localIntLambdas.isEmpty()
 				&& ctx.declaredArrays.isEmpty() && ctx.arrayLocals.isEmpty()) {
 			return Set.of();
 		}
 		Set<String> names = new HashSet<>(ctx.locals.keySet());
 		names.addAll(ctx.rawLocals.keySet());
+		names.addAll(ctx.f64Locals.keySet());
 		names.addAll(ctx.localIntLambdas.keySet());
 		names.addAll(ctx.declaredArrays.keySet());
 		names.addAll(ctx.arrayLocals);

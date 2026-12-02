@@ -13,8 +13,8 @@ import am.ik.rontolisp.compiler.DeclaredArrayTypes;
  * {@link WasmLispCompiler.Ctx} keeps per NAME about the variables in scope, beside
  * {@code Ctx.locals} itself. Each map is keyed on names and consulted by every reader
  * before or beside {@code Ctx.locals}, so a new binding that leaves an outer one's entry
- * in place is read as the outer binding: its raw i64 slot, its declared range or array
- * kind, its cell.
+ * in place is read as the outer binding: its raw i64 or f64 slot, its declared range,
+ * float type or array kind, its cell.
  *
  * <p>
  * {@link #shadow} removes the names from every one of them for the body; {@link #restore}
@@ -25,7 +25,7 @@ import am.ik.rontolisp.compiler.DeclaredArrayTypes;
 record WasmShadowedNames(Map<String, WasmIntFusionCompiler.RawLocal> rawLocals,
 		Map<String, WasmIntFusionCompiler.LocalIntLambda> localIntLambdas,
 		Map<String, WasmIntFusionCompiler.Range> declaredIntegers, Map<String, DeclaredArrayTypes.Pin> declaredArrays,
-		Set<String> arrayLocals, Set<String> boxedVars) {
+		Set<String> arrayLocals, Set<String> boxedVars, Set<String> declaredDoubles, Map<String, Integer> f64Locals) {
 
 	/**
 	 * Removes {@code names} from every name-keyed fact of {@code ctx}, a map copied only
@@ -36,13 +36,15 @@ record WasmShadowedNames(Map<String, WasmIntFusionCompiler.RawLocal> rawLocals,
 	 */
 	static WasmShadowedNames shadow(Collection<String> names, WasmLispCompiler.Ctx ctx) {
 		WasmShadowedNames saved = new WasmShadowedNames(ctx.rawLocals, ctx.localIntLambdas, ctx.declaredIntegers,
-				ctx.declaredArrays, ctx.arrayLocals, ctx.boxedVars);
+				ctx.declaredArrays, ctx.arrayLocals, ctx.boxedVars, ctx.declaredDoubles, ctx.f64Locals);
 		ctx.rawLocals = without(ctx.rawLocals, names);
 		ctx.localIntLambdas = without(ctx.localIntLambdas, names);
 		ctx.declaredIntegers = without(ctx.declaredIntegers, names);
 		ctx.declaredArrays = without(ctx.declaredArrays, names);
 		ctx.arrayLocals = without(ctx.arrayLocals, names);
 		ctx.boxedVars = without(ctx.boxedVars, names);
+		ctx.declaredDoubles = without(ctx.declaredDoubles, names);
+		ctx.f64Locals = without(ctx.f64Locals, names);
 		return saved;
 	}
 
@@ -57,6 +59,8 @@ record WasmShadowedNames(Map<String, WasmIntFusionCompiler.RawLocal> rawLocals,
 		ctx.declaredArrays = this.declaredArrays;
 		ctx.arrayLocals = this.arrayLocals;
 		ctx.boxedVars = this.boxedVars;
+		ctx.declaredDoubles = this.declaredDoubles;
+		ctx.f64Locals = this.f64Locals;
 	}
 
 	private static <V> Map<String, V> without(Map<String, V> map, Collection<String> names) {

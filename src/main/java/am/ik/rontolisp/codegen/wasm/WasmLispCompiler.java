@@ -5847,8 +5847,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			// a declared site emits the single-arm accessor
 			// (.kb/declarations-type-checks.md).
 			funcCtx.declaredArrays = WasmArrayCompiler.functionBodyDeclaredPins(defun.bodyExprs, funcCtx);
-			// and integer ranges, which a fused site takes with no bail
+			// and integer ranges, which a fused site takes with no bail, and floats,
+			// which a
+			// float site takes raw (WasmDeclaredDoubles)
 			funcCtx.declaredIntegers = WasmIntFusionCompiler.functionBodyDeclaredIntegers(defun.bodyExprs, funcCtx);
+			funcCtx.declaredDoubles = WasmDeclaredDoubles.functionBodyDeclared(defun.bodyExprs, funcCtx);
 
 			// Determine which params are captured by nested lambdas, or assigned inside
 			// a landing-pad region (WasmLandingPad): either way they live in a cell.
@@ -5871,6 +5874,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			// from the entry on, as a declared let binding is (WasmLetCompiler).
 			WasmIntFusionCompiler.unboxDeclaredParameters(defun.paramNames.subList(0, defun.required()),
 					defun.bodyExprs, funcCtx);
+			WasmDeclaredDoubles.unboxDeclaredParameters(defun.paramNames.subList(0, defun.required()), defun.bodyExprs,
+					funcCtx);
 
 			// --report-locations: a function read from a file notes where a condition
 			// leaving it happened (an injected runtime body is library code, never).
@@ -6128,6 +6133,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			lambdaCtx.declaredArrays = WasmArrayCompiler.functionBodyDeclaredPins(lambda.bodyExprs, lambdaCtx);
 			lambdaCtx.declaredIntegers = WasmIntFusionCompiler.functionBodyDeclaredIntegers(lambda.bodyExprs,
 					lambdaCtx);
+			lambdaCtx.declaredDoubles = WasmDeclaredDoubles.functionBodyDeclared(lambda.bodyExprs, lambdaCtx);
 
 			// Set up captures mapping (free vars accessed from env cons list)
 			Map<String, Integer> captures = new HashMap<>();
@@ -6153,10 +6159,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 			}
 
-			WasmIntFusionCompiler.unboxDeclaredParameters(
-					lambda.paramNames.subList(0,
-							lambda.paramNames.size() - (lambda.variadic ? 1 : 0) - lambda.optionals),
-					lambda.bodyExprs, lambdaCtx);
+			List<String> lambdaRequired = lambda.paramNames.subList(0,
+					lambda.paramNames.size() - (lambda.variadic ? 1 : 0) - lambda.optionals);
+			WasmIntFusionCompiler.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
+			WasmDeclaredDoubles.unboxDeclaredParameters(lambdaRequired, lambda.bodyExprs, lambdaCtx);
 
 			if (uncaughtLocations != null) {
 				lambdaCtx.ucWrittenIn = uncaughtLocations.lambdaWrittenIn.get(lambda.funcId());
@@ -11278,8 +11284,22 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return true only when val is guaranteed to evaluate to a double
 	 */
 	static boolean isDefinitelyDouble(LispVal val) {
+		return isDefinitelyDouble(val, name -> false);
+	}
+
+	/**
+	 * {@link #isDefinitelyDouble(LispVal)} where the variables a declaration makes floats
+	 * are doubles too ({@link WasmDeclaredDoubles#proves}).
+	 * @param val the expression tree
+	 * @param declared whether a variable is declared a float in the scope compiled
+	 * @return true only when val is guaranteed to evaluate to a double
+	 */
+	static boolean isDefinitelyDouble(LispVal val, java.util.function.Predicate<String> declared) {
 		if (val instanceof LispDouble) {
 			return true;
+		}
+		if (val instanceof LispSymbol sym) {
+			return declared.test(sym.name());
 		}
 		if (val instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
 				&& CONTAGIOUS_ARITHMETIC_FORMS.contains(head.name())) {
@@ -11290,7 +11310,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 			}
 			for (int i = 1; i < parts.size(); i++) {
-				if (isDefinitelyDouble(parts.get(i))) {
+				if (isDefinitelyDouble(parts.get(i), declared)) {
 					return true;
 				}
 			}
@@ -12668,7 +12688,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * for everything past {@code predeclaredSlots} followed by one {@code i64} run, so an
 	 * i64 local's absolute index is {@code ctx.nextLocal + slot}. A body with no i64
 	 * locals is byte-identical to the pre-stage-3 emission. A typed scratch local
-	 * ({@link Ctx#writeScratchIndex}) is a run of one behind both, resolved the same way.
+	 * ({@link Ctx#writeScratchIndex}) is a run of one behind both, and the {@code f64}
+	 * locals ({@link Ctx#writeF64LocalIndex}) one run behind those, resolved the same
+	 * way.
 	 * <p>
 	 * The placeholder is SPLICED OUT rather than overwritten in place, so a resolved
 	 * reference costs the LEB length its index actually needs (one byte below 128)
@@ -12708,10 +12730,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	static byte[] assembleEntry(Ctx ctx, List<Type> leading, int eqLocals, byte[] prologue, byte[] body) {
 		int numI64 = ctx.maxI64Locals;
+		int numF64 = ctx.maxF64Locals;
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter writer = new WasmWriter(out);
-		writer.writeUnsignedLeb128(
-				leading.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0) + ctx.usedScratch.size());
+		writer.writeUnsignedLeb128(leading.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
+				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0));
 		for (Type type : leading) {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
@@ -12732,6 +12755,12 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeRefType(true, scratch.type);
 			scratchAt[scratch.ordinal()] = nextScratch++;
 		}
+		// The f64 run last: its slot 0 is the local after the scratch ones.
+		int f64At = nextScratch;
+		if (numF64 > 0) {
+			writer.writeUnsignedLeb128(numF64);
+			writer.write(Type.F64);
+		}
 		writer.write((Object) prologue);
 		int header = out.size();
 		// Per placeholder: its body offset, and the bytes the splice has saved up to and
@@ -12748,7 +12777,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			writer.write((Object) Arrays.copyOfRange(body, cursor, ref[0]));
 			int before = out.size();
-			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]] : ctx.nextLocal + ref[1]);
+			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]]
+					: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE : ctx.nextLocal + ref[1]);
 			saved += Ctx.I64_LOCAL_PLACEHOLDER_WIDTH - (out.size() - before);
 			placeholderAt[r] = ref[0];
 			savedThrough[r] = saved;
@@ -13161,6 +13191,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * shape does not prove. Scoped exactly like {@link #declaredArrays}.
 		 */
 		Map<String, WasmIntFusionCompiler.Range> declaredIntegers = Map.of();
+
+		/**
+		 * Lexical variables in scope a declaration makes floats
+		 * ({@link am.ik.rontolisp.compiler.DeclaredScalarTypes}), bound and free names
+		 * alike: a float site takes such a variable as an {@code f64} with no test, a
+		 * false declaration trapping on the cast ({@link WasmDeclaredDoubles}). Scoped
+		 * exactly like {@link #declaredIntegers}; empty at top level, under
+		 * {@code --dynamic} and in an async body.
+		 */
+		Set<String> declaredDoubles = Set.of();
+
+		/**
+		 * The declared-float bindings kept in an {@code f64} local: name to the local's
+		 * slot in the body's {@code f64} run ({@link #writeF64LocalIndex}). The local is
+		 * the value at every point -- no shadow -- and a name here has no entry in
+		 * {@link #locals}. Each name is in {@link #declaredDoubles} too.
+		 */
+		Map<String, Integer> f64Locals = Map.of();
 
 		/**
 		 * Lexical variables in scope that provably hold an ARRAY -- the weaker fact
@@ -15501,6 +15549,35 @@ public final class WasmLispCompiler implements LispCompiler {
 			int slot = this.nextI64Local++;
 			this.maxI64Locals = Math.max(this.maxI64Locals, this.nextI64Local);
 			return slot;
+		}
+
+		/**
+		 * The {@code f64} locals a body holds ({@link #f64Locals}): a run declared behind
+		 * the typed scratch locals, its references placeholders in {@link #i64LocalRefs}
+		 * at {@link #F64_SLOT_BASE} and up, resolved where the i64 ones are. Slots are
+		 * reused once the binding's scope ends.
+		 */
+		int nextF64Local = 0;
+
+		int maxF64Locals = 0;
+
+		/** What {@link #i64LocalRefs} records for {@code f64} slot 0. */
+		static final int F64_SLOT_BASE = 1 << 24;
+
+		int allocF64Temp() {
+			int slot = this.nextF64Local++;
+			this.maxF64Locals = Math.max(this.maxF64Locals, this.nextF64Local);
+			return slot;
+		}
+
+		/**
+		 * Writes a reference to {@code f64} local {@code slot}, a placeholder resolved
+		 * like {@link #writeI64LocalIndex}'s.
+		 * @param slot the local's slot in the body's {@code f64} run
+		 */
+		void writeF64LocalIndex(int slot) {
+			this.i64LocalRefs.add(new int[] { this.bodyStream.size(), F64_SLOT_BASE + slot });
+			this.writer.write(0x80, 0x80, 0x00);
 		}
 
 		/**

@@ -183,9 +183,11 @@ the cold run, from a steady-state training run over a `-o app.jar` classpath
 
 ## Tests
 `JvmLispCompilerTest.doubleArithmeticMatchesTheInterpreterOnBothOptimizeLevels` and
-`.declaredFloatLocalsMatchTheUndeclaredEmissionOnBothOptimizeLevels` (twin equality, -0.0, NaN,
-ratio/bignum contagion, the captured/special/shadowed/top-level declines, handler-case shadowing,
-the three pinned UB shapes :STORE-TRAP/:READ-TRAP/literal widening); ci-spec
+`.declaredFloatLocalsMatchTheUndeclaredEmissionOnBothOptimizeLevels` (`testsupport/DeclaredFloatProgram`,
+which wasm-GC runs too -- [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats":
+twin equality, -0.0, NaN, ratio/bignum contagion, the captured/special/shadowed/top-level
+declines, handler-case shadowing; then the three pinned UB shapes :STORE-TRAP/:READ-TRAP/literal
+widening); ci-spec
 `double-arithmetic-unboxed-and-fused` and `declared-float-scalars-answer-what-undeclared-code-answers`
 (true declarations only — a false declaration diverges across backends by policy).
 

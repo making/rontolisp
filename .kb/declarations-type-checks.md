@@ -1,9 +1,10 @@
 # Declarations: no-op semantics, declaration-driven array emission, eval-when, check-type/assert
 
 Declarations are NOT pure no-ops: on wasm-GC a `(declare (type ...))` (or a `defstruct` slot
-`:type`) drives single-arm array-access EMISSION, and an integer range (or a `the` of one) a raw
-value with no fallback ("Declared integer ranges" below); on the JVM a `(declare (type double-float ...))`
-routes arithmetic onto the unboxed IEEE path
+`:type`) drives single-arm array-access EMISSION, an integer range (or a `the` of one) a raw
+value with no fallback ("Declared integer ranges" below) and a float type an f64 local and raw
+float arithmetic ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats"); on the JVM
+a `(declare (type double-float ...))` routes arithmetic onto the unboxed IEEE path
 ([jvm-double-arithmetic.md](jvm-double-arithmetic.md)), an integer range makes a fused leaf a
 cast with no bail and an array type makes a fused read or store take its representation's arm
 ("Declared integer ranges", "On the JVM"). A `special` declaration is semantics on
@@ -18,9 +19,10 @@ representation meets the contradicting value, never a silently coerced or wrong 
 
 - wasm-GC: an uncatchable `ref.cast` TRAP at the access (a checked signal would cost the dispatch
   bytes the feature removes); for an integer range the cast or an `unreachable` at an unbox or a
-  store. JVM: a `checkcast java/lang/Double` (`java/lang/Long` for an integer range) failure,
-  surfaced as a CATCHABLE Lisp error -- catchability is a side effect, not a promise; one
-  softening, an integer LITERAL assigned to a declared float variable widens at compile time.
+  store, for a float the cast at a store, a parameter's entry or a routed read. JVM: a
+  `checkcast java/lang/Double` (`java/lang/Long` for an integer range) failure, surfaced as a
+  CATCHABLE Lisp error -- catchability is a side effect, not a promise. One softening on both:
+  an integer LITERAL assigned to a declared float variable widens at compile time.
   Interpreter and `--no-gc` are the oracle for CORRECTLY-declared programs only.
 - A falsely-declared program DIVERGES across backends (CL: undefined behavior), documented in
   `doc/*/reference/macros/declare.md`. Coercing through `_dbl` was rejected: silently WRONG data,
@@ -486,6 +488,8 @@ specifiers.
   `compileAndRunDeclarations`/`The`/`EvalWhen`/`CheckType`/`Assert`,
   `compileAndRunEvalWhenWrappedDefmacroThroughUserMacroExpander`,
   `declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`; `ChipzE2eTest`.
+- `testsupport/DeclaredFloatProgram`: the true float declarations, on the JVM (both levels, with
+  its false ones) and wasm-GC (P1 at default and size, the component).
 - ci-spec: `declarations-eval-when-check-type-assert`, `check-type-tests-what-typep-tests`,
   `standard-type-names-answer-literal-and-computed`, `declared-array-types-single-arm-access`,
   `declared-float-scalars-answer-what-undeclared-code-answers`,

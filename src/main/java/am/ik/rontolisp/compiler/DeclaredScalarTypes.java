@@ -111,6 +111,90 @@ public final class DeclaredScalarTypes {
 		return names;
 	}
 
+	/**
+	 * Whether a declared float variable is worth keeping raw: its raw uses -- an operand
+	 * of float arithmetic or a comparison, an assignment of arithmetic or of a number
+	 * literal, an {@code incf}/{@code decf} -- outnumber its reads anywhere else (a
+	 * call's argument, a stored value, the value a form answers), each of which boxes the
+	 * raw value again, an allocation. The float twin of
+	 * {@link DeclaredIntegerTypes#readMostlyRaw}: blind to scope and counted over the
+	 * forms as written. A {@code let} binding's scope starts with an assignment of its
+	 * init.
+	 * @param name the variable
+	 * @param scope the forms of its scope
+	 * @return whether its raw uses outnumber its boxed ones
+	 */
+	public static boolean readMostlyRaw(String name, List<LispVal> scope) {
+		int[] uses = new int[2];
+		for (LispVal form : scope) {
+			countUses(name, form, false, uses);
+		}
+		return uses[0] > uses[1];
+	}
+
+	/** Counts {@code name}'s raw uses into {@code uses[0]}, its boxed ones into [1]. */
+	private static void countUses(String name, LispVal form, boolean rawOperand, int[] uses) {
+		if (form instanceof LispSymbol sym) {
+			if (sym.name().equals(name)) {
+				uses[rawOperand ? 0 : 1]++;
+			}
+			return;
+		}
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+			return;
+		}
+		List<LispVal> parts = cons.toList();
+		switch (head.name()) {
+			case LispNames.QUOTE, LispNames.DECLARE -> {
+			}
+			case LispNames.THE -> {
+				if (parts.size() == 3) {
+					countUses(name, parts.get(2), rawOperand, uses);
+				}
+			}
+			case LispNames.SETQ, LispNames.SETF -> {
+				for (int i = 1; i + 1 < parts.size(); i += 2) {
+					if (parts.get(i) instanceof LispSymbol target && target.name().equals(name)) {
+						// arithmetic or a number stored raw
+						LispVal value = parts.get(i + 1);
+						if (value instanceof am.ik.rontolisp.LispDouble || value instanceof am.ik.rontolisp.LispInteger
+								|| isFloatOperation(value)) {
+							uses[0]++;
+						}
+					}
+					else {
+						countUses(name, parts.get(i), false, uses);
+					}
+					countUses(name, parts.get(i + 1), false, uses);
+				}
+			}
+			case LispNames.INCF, LispNames.DECF -> {
+				// (incf x d) reads and stores x raw
+				for (int i = 1; i < parts.size(); i++) {
+					countUses(name, parts.get(i), true, uses);
+				}
+			}
+			default -> {
+				boolean operands = isFloatOperation(cons);
+				for (int i = 1; i < parts.size(); i++) {
+					countUses(name, parts.get(i), operands, uses);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Whether the form is float arithmetic or a comparison, which reads its operands raw.
+	 */
+	private static boolean isFloatOperation(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && switch (head.name()) {
+			case LispNames.ADD, LispNames.SUB, LispNames.MUL, LispNames.DIV, LispNames.EQ, LispNames.LT, LispNames.GT,
+					LispNames.LE, LispNames.GE ->
+				true;
+			default -> false;
+		};
+	}
+
 	private static boolean isDeclareForm(LispVal form) {
 		return form instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
 				&& LispNames.DECLARE.equals(plainName(head.name()));
