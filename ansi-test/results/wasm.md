@@ -4,9 +4,9 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**16,210 / 21,569 tests pass (75.2%)** -- 1,959 fail, 3,167 signal an error, 194 were refused by the compiler, 39 ended the run.
+**16,223 / 21,574 tests pass (75.2%)** -- 1,949 fail, 3,167 signal an error, 194 were refused by the compiler, 41 ended the run.
 
-0 top-level forms could not be read, 307 could not be compiled or ended the run, 13 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 307 could not be compiled or ended the run, 8 did not terminate; every test those forms would have defined is missing from the counts above.
 
 | chapter | tests | pass | fail | error | refused | ended the run | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -25,17 +25,17 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | objects | 848 | 444 | 36 | 351 | 17 | 0 | 52.4% | 66 |
 | packages | 492 | 297 | 77 | 93 | 25 | 0 | 60.4% | 26 |
 | pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 8 |
-| printer | 2,437 | 1,639 | 513 | 264 | 4 | 17 | 67.3% | 19 |
+| printer | 2,440 | 1,640 | 515 | 264 | 4 | 17 | 67.2% | 16 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 9 |
 | reader | 572 | 217 | 203 | 149 | 0 | 3 | 37.9% | 20 |
-| sequences | 3,287 | 3,040 | 150 | 66 | 31 | 0 | 92.5% | 8 |
+| sequences | 3,287 | 3,052 | 138 | 66 | 31 | 0 | 92.9% | 8 |
 | streams | 799 | 655 | 64 | 77 | 2 | 1 | 82.0% | 8 |
 | strings | 509 | 420 | 71 | 9 | 8 | 1 | 82.5% | 9 |
 | structures | 1,394 | 113 | 176 | 1,105 | 0 | 0 | 8.1% | 9 |
-| symbols | 1,142 | 1,089 | 24 | 20 | 7 | 2 | 95.4% | 11 |
+| symbols | 1,144 | 1,089 | 24 | 20 | 7 | 4 | 95.2% | 9 |
 | system-construction | 77 | 20 | 2 | 39 | 9 | 7 | 26.0% | 8 |
 | types-and-classes | 626 | 409 | 115 | 102 | 0 | 0 | 65.3% | 9 |
-| **total** | **21,569** | **16,210** | **1,959** | **3,167** | **194** | **39** | **75.2%** | **320** |
+| **total** | **21,574** | **16,223** | **1,949** | **3,167** | **194** | **41** | **75.2%** | **315** |
 
 ## Gap against the interpreter
 
@@ -49,13 +49,13 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | cons | 1,749 | 1,570 | 179 | 92.9% | 91.2% |
 | objects | 599 | 444 | 155 | 70.8% | 52.4% |
 | packages | 444 | 297 | 147 | 88.8% | 60.4% |
-| sequences | 3,128 | 3,040 | 88 | 95.2% | 92.5% |
 | arrays | 1,328 | 1,251 | 77 | 97.9% | 97.0% |
+| sequences | 3,128 | 3,052 | 76 | 95.2% | 92.9% |
 | streams | 701 | 655 | 46 | 87.5% | 82.0% |
 | data-and-control-flow | 1,277 | 1,233 | 44 | 89.4% | 86.3% |
 | misc | 734 | 692 | 42 | 99.2% | 93.5% |
 | environment | 142 | 103 | 39 | 67.6% | 49.0% |
-| printer | 1,678 | 1,639 | 39 | 68.9% | 67.3% |
+| printer | 1,678 | 1,640 | 38 | 68.9% | 67.2% |
 | eval-and-compile | 259 | 235 | 24 | 84.6% | 73.9% |
 | strings | 437 | 420 | 17 | 85.9% | 82.5% |
 | iteration | 777 | 768 | 9 | 92.2% | 91.1% |
@@ -63,12 +63,12 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | system-construction | 28 | 20 | 8 | 36.4% | 26.0% |
 | pathnames | 144 | 140 | 4 | 67.0% | 65.1% |
 | characters | 233 | 231 | 2 | 90.0% | 89.2% |
-| symbols | 1,091 | 1,089 | 2 | 95.3% | 95.4% |
+| symbols | 1,091 | 1,089 | 2 | 95.3% | 95.2% |
 | hash-tables | 144 | 143 | 1 | 91.7% | 91.1% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | types-and-classes | 406 | 409 | -3 | 64.9% | 65.3% |
-| **total** | **18,768** | **16,210** | **2,558** | **86.2%** | **75.2%** |
+| **total** | **18,768** | **16,223** | **2,545** | **86.2%** | **75.2%** |
 
 ## Most frequent failure reasons
 
