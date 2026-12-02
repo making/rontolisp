@@ -891,7 +891,9 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `immutable` 40 % (a walk of every class per field type, asked again for each type by
   `JavaInitOrder.decide`: one answer a type now), `bodies` 28 % (every class per call site;
   cached by receiver and method while the table's version stands), `JdkArms.number` (the
-  text of every arm's forms per member: compared by key now). `byClass` made one form per
+  text of every arm's forms per member: compared by key now; then a walk of every arm per
+  number for the arm an earlier buffer made of it, found by a map since 2026-12-02: 1.55 %
+  -> 0.25 % of the compile's main thread, the outputs identical). `byClass` made one form per
   call of `getClassLoader()` testing ~2,000 class names nested 2,000 deep -- 600 KB of IR and
   181,424 B of JVM code for `ConfigurationClassEnhancer.enhance`, past the 64 KB limit --:
   above 256 classes (a table's segment) the tests are a function the call sites share.

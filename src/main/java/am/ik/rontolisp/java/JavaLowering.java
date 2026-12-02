@@ -15335,6 +15335,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		/** The classes whose members were numbered, of methods and of fields. */
 		final Set<String> numbered = new HashSet<>();
 
+		/**
+		 * The arm each number is of, by the three maps of arms: a number's arm is found
+		 * where the forms making it change, not by a walk of every arm.
+		 */
+		private final Map<Map<String, JdkArm>, Map<Integer, String>> owners = new IdentityHashMap<>();
+
 		boolean used;
 
 		/**
@@ -15349,6 +15355,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.uses.clear();
 			if (earlier != null) {
 				earlier.copyTo(this.tests, this.calls, this.uses);
+			}
+			this.owners.clear();
+			for (Map<String, JdkArm> arms : List.of(this.tests, this.calls, this.uses)) {
+				Map<Integer, String> owner = new HashMap<>();
+				arms.forEach((text, arm) -> arm.numbers().forEach(number -> owner.put(number, text)));
+				this.owners.put(arms, owner);
 			}
 			this.testOf.clear();
 			this.useOf.clear();
@@ -15375,13 +15387,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			// the arm an earlier buffer made of this number, which this buffer's forms
 			// replace; an arm's key is the text of its forms
 			String text = java.util.Arrays.toString(forms);
-			for (java.util.Iterator<Map.Entry<String, JdkArm>> each = arms.entrySet().iterator(); each.hasNext();) {
-				Map.Entry<String, JdkArm> arm = each.next();
-				if (!text.equals(arm.getKey())) {
-					arm.getValue().numbers().remove(known);
-					if (arm.getValue().numbers().isEmpty()) {
-						each.remove();
-					}
+			Map<Integer, String> owner = this.owners.computeIfAbsent(arms, (made) -> new HashMap<>());
+			String earlier = owner.get(known);
+			JdkArm replaced = earlier == null || earlier.equals(text) ? null : arms.get(earlier);
+			if (replaced != null) {
+				replaced.numbers().remove(known);
+				if (replaced.numbers().isEmpty()) {
+					arms.remove(earlier);
 				}
 			}
 			List<Integer> numbers = arms.computeIfAbsent(text, (made) -> new JdkArm(forms, new ArrayList<>()))
@@ -15390,6 +15402,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				// a class's test, asked by its methods and by its fields
 				numbers.add(known);
 			}
+			owner.put(known, text);
 			return known;
 		}
 

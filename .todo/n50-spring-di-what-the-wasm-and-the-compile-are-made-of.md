@@ -69,10 +69,10 @@ Left, ranked by what the measurement says each can give (KB of Preview 1's code)
    strings a class 0.698 against 0.729 s, +178 KB); JFR: `Jdk14Logger.getLogger` 5.3 %,
    class loading, Commons Logging's configuration file looked up by a walk of the resource
    table, `Long.valueOf`.
-9. **The compile** (62 s, JFR of the main thread: the lowering 35 % -- `lowerReached` 18,
-   `classObjects` 11 --, `CompileFrontend.expand` 18 %, the wasm backend 41 % --
-   `shakeCore` 13, `WasmRefTypeFolder` 7 --; `JdkArms.number` walks every arm per number,
-   1.1 %).
+9. **The compile** (62-65 s, JFR of the main thread: the lowering 33 % -- `lowerReached`
+   17, `classObjects` 11 --, `CompileFrontend.expand` 19 % -- `referencedBySurfaceForm` 8,
+   `LibraryDefunPruner.prune` 8 --, the wasm backend 41 % -- `shakeCore` 12,
+   `WasmRefTypeFolder` 6 --; no method above 3 % of its own).
 10. **Wasm's own run** (guest profile, 100 us: 23 ms of the 0.23 s): UTF-8 character
     indexing (`FUNC_STR_BUILD` 16 %, `FUNC_STR_CHAR_BYTE_OFFSET` 14, `FUNC_STR_CHAR_COUNT` 13),
     the literals. Without the cache the start-up is Cranelift's, in parallel, so its largest
