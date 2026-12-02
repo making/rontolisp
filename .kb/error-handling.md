@@ -603,6 +603,27 @@ throw path. Run time, `function` vs off (x86-64 Linux, bench-report programs): `
 calls. **Re-evaluate if** wasmtime stops spilling across calls inside a try_table -- or if the option is
 meant to stay on in production, in which case the per-call catch is what to replace.
 
+## The cost of a non-local exit: V8 vs wasmtime
+Measured 2026-12-02, x86-64 Linux, wasmtime 51.0.0 vs Node 24.14 (V8, `node:wasi`), one
+`--wasm` Preview 1 module per case compiled once, 1M iterations, best of three, process start-up
+(27 / 71 ms) subtracted. Each iteration dives `d` frames then exits (plain return: no exit).
+ns per iteration, wasmtime / V8:
+
+| exit | d=1 | d=10 | d=100 |
+|---|---|---|---|
+| plain return | 29 / 16 | 98 / 79 | 1515 / 638 |
+| cross-lambda `return-from` | 643 / 399 | 1332 / 666 | 8156 / 2783 |
+| `catch`/`throw` | 651 / 425 | 1256 / 1057 | 7695 / 7363 |
+| `handler-case` + `error` | 710 / 386 | 1342 / 997 | 7816 / 7237 |
+
+- **V8 is never slower than wasmtime**: about 0.6x at shallow depth, 0.95x at d=100 for `catch`
+  and `handler-case`. A throw costs a few hundred ns plus about 65 ns per unwound frame (V8's
+  `return-from`: about 21), so 15-20x a plain return at d=1 on both engines. The premise (V8 an
+  order of magnitude worse) does not hold.
+- **Consequence**: a sentinel-return lowering for exits that cross no foreign frame is not
+  worth its size and blast radius for V8's sake. **Re-evaluate if** a V8 release changes
+  `throw_ref` cost (re-run the four cases above).
+
 ## cerror, signal-operator function values, runtime type dispatch
 - `cerror` has TWO lowerings on the restart-mode gate: outside it `(error datum args...)` (nothing
   could invoke `continue`); in restart mode the REAL `(restart-case (error ...) (continue () ...))`.
