@@ -46,6 +46,10 @@ final class JvmCharCompiler {
 	 */
 	static void compileChar(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
+		// A character built-in that reads this form's code point asked for the code
+		// alone (pushCheckedCode): no character is made of it.
+		boolean codeOnly = ctx.charCodeAsked == cons;
+		ctx.charCodeAsked = null;
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		// An index that is no integer is CHAR's / SCHAR's type-error, named by the
@@ -58,7 +62,12 @@ final class JvmCharCompiler {
 		ctx.body.invokestatic(ctx.wrapForOperator(JvmStringIndexRuntimeBuilder.CHARREF_METHOD,
 				JvmStringIndexRuntimeBuilder.CHARREF_DESC, JvmEmitHelper.selfMethod(ctx, className,
 						JvmStringIndexRuntimeBuilder.CHARREF_METHOD, JvmStringIndexRuntimeBuilder.CHARREF_DESC)));
-		JvmEmitHelper.boxCodePoint(ctx);
+		if (codeOnly) {
+			ctx.charCodeLeft = cons;
+		}
+		else {
+			JvmEmitHelper.boxCodePoint(ctx);
+		}
 	}
 
 	/**
@@ -501,9 +510,27 @@ final class JvmCharCompiler {
 			JvmEmitHelper.emitIntConst(ctx, fold ? Character.toLowerCase(c.codePoint()) : c.codePoint());
 			return;
 		}
-		JvmExprCompiler.compileExpr(arg, ctx, className);
-		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_CHR));
-		JvmEmitHelper.unboxCodePoint(ctx);
+		// (char s i) read for its code: _charRef's int as it stands, where the form made
+		// a character -- an int[1] -- for this operator to check and take the code out
+		// of again. compileChar leaves the code only for the very form asked, so a form
+		// that compiles another way (a program's own CHAR) answers its character.
+		boolean code = false;
+		if (arg instanceof LispCons form && form.car() instanceof LispSymbol head
+				&& (LispNames.CHAR.equals(head.name()) || LispNames.SCHAR.equals(head.name()))) {
+			@Nullable LispCons outer = ctx.charCodeLeft;
+			ctx.charCodeAsked = form;
+			JvmExprCompiler.compileExpr(arg, ctx, className);
+			code = ctx.charCodeLeft == form;
+			ctx.charCodeAsked = null;
+			ctx.charCodeLeft = outer;
+		}
+		else {
+			JvmExprCompiler.compileExpr(arg, ctx, className);
+		}
+		if (!code) {
+			ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_CHR));
+			JvmEmitHelper.unboxCodePoint(ctx);
+		}
 		if (fold) {
 			ctx.body.invokestatic(JvmEmitHelper.characterMethod(ctx, "toLowerCase", "(I)I"));
 		}

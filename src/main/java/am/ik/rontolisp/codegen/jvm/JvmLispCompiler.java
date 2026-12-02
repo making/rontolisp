@@ -8772,6 +8772,15 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		@Nullable String operator;
 
+		/**
+		 * The {@code (char s i)} form a character built-in is about to compile for its
+		 * code point alone, and the one {@code JvmCharCompiler.compileChar} left as a
+		 * code: the hand-over between the two, by the form's identity.
+		 */
+		@Nullable LispCons charCodeAsked;
+
+		@Nullable LispCons charCodeLeft;
+
 		/** The compilation's operator wrappers, or null outside a full compilation. */
 		JvmOperandTypeRuntime.@Nullable Wrappers operandTypeWrappers;
 

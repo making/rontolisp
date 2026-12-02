@@ -12544,11 +12544,17 @@ class JvmLispCompilerTest {
 				""")).isEqualTo("(233 233 128512 128512)\n128512");
 		byte[] site = compileToBytes("""
 				(defun cv-at (s i) (char s i))
+				(defun cv-code (s i) (char= (char s i) #\\a))
 				(print (char-code (cv-at (make-string 2 :initial-element #\\a) 1)))
+				(print (cv-code "ab" 0))
 				""");
 		// The site's call is the operator-named wrapper of _charRef.
 		assertThat(invokedMethodNames(site, "CV-AT")).filteredOn(name -> name.startsWith("_charRef")).hasSize(1);
 		assertThat(invokedMethodNames(site, "CV-AT")).noneMatch(name -> name.startsWith("_strv"));
+		// A character built-in takes the code point _charRef answers as it is: no
+		// character is made to be checked and read back.
+		assertThat(invokedMethodNames(site, "CV-CODE")).anyMatch(name -> name.startsWith("_charRef"))
+			.noneMatch(name -> name.startsWith("_ckChr"));
 		assertThat(ownCallsIn(site, "_charRef", "_rmGet")).isOne();
 		assertThat(ownCallsIn(site, "_charRef", "_cpoff")).isOne();
 	}

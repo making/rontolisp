@@ -2,24 +2,28 @@
 
 Difficulty: Medium
 
-`examples/java/spring-di`'s JVM jar starts in 0.71-0.75 s, a JDK 0.55 s (2026-12-02, median of
-11-15 in turn, a host loaded 3-6). Measured levers, none made:
+`examples/java/spring-di`'s JVM jar starts in 0.71 s, a JDK 0.55 s (2026-12-02, median of 25
+in turn, a host loaded 4-8). Made: tables apart from the code (`.kb/jvm-method-size-limits.md`,
+"A table apart from the code"), a character read for its code unboxed
+(`.kb/characters-code-points.md`), `split` by `search` (`.kb/java-frontend.md`,
+`%java-split-text`): 0.754 -> 0.711 s. Measured and not made: a lower String limit for the code,
+methods of no string apart, the jar's entries stored, the class objects made where first
+asked (numbers in those files). Levers left, measured on the jar as it is now:
 
-- **C2's compile requests walk the String constants of the requesting method's class**
-  (`.kb/jvm-method-size-limits.md`, "A class's String constants"): 1,000 strings a class
-  -31 ms, +178 KB; every method of no String constant in a class of its own -45 ms, +118 KB.
-  A jar's bytes for its start-up: decide the trade, or place the hot run-time helpers apart.
-- **JFR** (1 ms): `Jdk14Logger.getLogger` 5.3 %, class loading, Commons Logging's
-  configuration file looked up by a walk of the resource table, `Long.valueOf`.
-- **The class objects made where first asked** (wasm's since 2026-12-02,
-  `.kb/java-frontend.md`, "A class as a value") cost a JVM +20-30 ms: a record is read
-  interpreted, some 15 us an object against 0.3 for a form making one. On the JVM a
-  character read `(char-code (char s i))` boxes the character in an `int[1]` and reads it
-  back (`_charRef`, `newarray`, `_ckChr`, `Long.valueOf`): a read of a code that skips the
-  box would make every text the run time reads cheaper, the records' among them.
+- **The walk left in classes of code**: 33 of some 680 ptrace samples of the program's
+  thread, in the classes of the Java library's hot run-time functions (`%JAVA-STRING-HASH`,
+  `%JAVA-MONITOR-*`, `%JAVA-VOLATILE`, accessors), each of some 2,000 strings of code. A mark
+  of what the run time is (the spliced libraries' defuns) placing them with the run-time
+  helpers (a class of 246 strings) would need the splitter to take a second predicate;
+  measure its bytes against the 1,000-string code limit's +134 KB for no gain.
+- **Class bytes**: 17 MB of class files inflated and copied as each loads
+  (`Resource.getBytes` -> `Arrays.copyOf` 5 % of JFR's samples; stored entries -40 ms for
+  +13 MB). What the start-up loads and never runs is the lever, not the jar's format.
+- **JFR (1 ms, 5 runs, 514 samples)**: `ResourceTable.search`/`matches`/`number` (Commons
+  Logging's configuration file, a walk of the resource text) 4 %; `LogManager.addLogger`
+  under `Jdk14Logger.getLogger` 4 %; `%class-members%placed` (reflection's member texts) 4 %;
+  `Long.valueOf` 2 %.
 
-Measure in turn with the build before each change, the JVM jar at least 15 runs (its
-start-up moves 30-50 ms where a change makes run-time helpers hot). The probes of the walk
-(ptrace samples of a child JVM's thread, the compile requests against a class's String
-constants, JFR's samples by dispatch) are in
+Measure in turn with the build before each change, the JVM jar at least 25 runs. The probes
+(ptrace samples of the program's thread, JFR's samples by dispatch) are in
 `.todo/artefacts/n50-spring-di-what-the-wasm-and-the-compile-are-made-of/probes/`.

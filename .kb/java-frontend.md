@@ -3593,8 +3593,11 @@ measured programs.
   `replaceFirst` / `split` are lowered where called, so the Unicode tables travel only with a
   pattern that may read them (`regexProviders`). A split by a constant text with no operator,
   or one escaped (`"\\."`), needs no engine (`%java-split-text`): `"to be".split(" ")` is
-  66,664 B of wasm, by a pattern 251,975 B, by one computed at run time 317,580 B. Positions
-  count characters, as `length` and `charAt` do. Pin:
+  66,664 B of wasm, by a pattern 251,975 B, by one computed at run time 317,580 B. Its
+  occurrences are `search`'s (2026-12-02): a `%java-starts-with` at every position made a
+  substring each, 4 % of the JFR samples of spring-di's JVM jar (reflection splitting the JDK's
+  member texts under Commons Logging); -14 ms (0.730 -> 0.716 s, median of 25 in turn), its
+  Preview 1 -357 B. Positions count characters, as `length` and `charAt` do. Pin:
   `regular-expressions-run-on-the-engine-the-front-ends-share`.
 - **`appendReplacement`** as a JDK's, measured: a malformed replacement appends nothing; a
   group number the pattern lacks appends the input before the match and the replacement up to
@@ -6839,7 +6842,10 @@ object.**
   one; a `(Class<?>)` or `(Object[])` cast `%java-array-is`), against 0.3 us for a form
   making one (JFR, 1 ms: 3 samples in 5 runs under `Class.new` for 2,072), and the helpers
   it makes hot ask C2 for themselves ("The class objects made from a text before `main`").
-  The jar was 3,917,157 -> 3,739,785 B. Pinned by
+  The jar was 3,917,157 -> 3,739,785 B. Again with a character read for its code unboxed
+  and tables apart from the code (2026-12-02, `jvm-method-size-limits.md`): +12 ms (0.717 ->
+  0.729 s, median of 25 in turn), 3,837,535 -> 3,703,424 B; and a JVM making them where
+  first asked would need a lock (two host threads, one object). Pinned by
   `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (the lowering
   for one stack); java-spec's corpus and standalone cases pass on both wasm legs with
   `OBJECTS_LAZY` 1, every program of a class object made so.

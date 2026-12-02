@@ -86,6 +86,40 @@ class JvmClassSplitterTest {
 		assertThat(steps).hasSize(CHAIN).doesNotHaveDuplicates();
 	}
 
+	// A method of many strings -- a table -- goes to the parts of tables, so the classes
+	// of the code hold none of its strings, which every compile request of their methods
+	// walks: the code fills the main class past both tables.
+	@Test
+	void aTableOfStringsIsPlacedApartFromTheCode() throws Exception {
+		ConstantPool cp = new ConstantPool();
+		Builder b = new Builder(cp);
+		List<String> code = new ArrayList<>();
+		for (int i = 0; i < 6; i++) {
+			code.add("code" + i);
+			b.method(AccessFlag.ACC_PUBLIC | AccessFlag.ACC_STATIC, "code" + i, "()V",
+					new MethodCode().ldc(cp.stringEntry("code-" + i)).pop().return_());
+			if (i % 3 == 1) {
+				MethodCode table = new MethodCode();
+				for (int s = 0; s < JvmClassSplitter.TABLE_STRINGS; s++) {
+					table.ldc(cp.stringEntry("table-" + i + "-" + s)).pop();
+				}
+				b.method(AccessFlag.ACC_PUBLIC | AccessFlag.ACC_STATIC, "table" + i, "()V", table.return_());
+			}
+		}
+		JvmClassSplitter.Split split = JvmClassSplitter.write(b.build(), null, method -> false, ConstantPool.MAX_INDEX,
+				100, JvmClassSplitter.Target.of(61), false);
+		Map<String, byte[]> classes = classes(split);
+		Class<?> main = new Loader(classes).loadClass("SplitMe");
+		assertThat(declared(main)).containsExactlyInAnyOrderElementsOf(code);
+		assertThat(stringCount(split.mainClass())).isEqualTo(code.size());
+		assertThat(split.parts()).hasSize(2);
+		for (String part : split.parts().keySet()) {
+			for (Method method : new Loader(classes).loadClass(part).getDeclaredMethods()) {
+				assertThat(method.getName()).startsWith("table");
+			}
+		}
+	}
+
 	// A master pool past 65535 -- a program too large for one class -- names entries no
 	// class file can carry at their master index: the writer re-mints each in its class's
 	// own pool.
