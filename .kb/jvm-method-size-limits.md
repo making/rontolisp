@@ -142,7 +142,7 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
   class 0.766 s, +705 KB. Three runs of ptrace samples of the program's thread at 2,000: the
   walk under `Runtime1::counter_overflow` 9.5 % of them, some 60 ms a run. So the limit's
   optimum moved below 2,000 since its last weighing; not changed (a jar's bytes for its
-  start-up, `.todo/n50` item 7).
+  start-up, `.todo/n57`).
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as
