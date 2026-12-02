@@ -5,9 +5,10 @@ Difficulty: High
 `examples/java/spring-di`, measured 2026-12-02 (`.kb/java-frontend.md`, "Spring Framework's
 spring-context", "The tables over the class objects are segmented", "A class as a value";
 `.kb/wasm-function-body-size.md`, "Keeping the dispatch ladder bounded"): Preview 1
-6,907,571 B, the component 6,861,920, the JVM jar 3,927,878, `--native` 37,528,536
+6,897,783 B, the component 6,852,132, the JVM jar 3,917,157, `--native` 37,487,504
 (6,978,027, 6,932,476, 3,947,065 and 38,050,576 before `%class-members`' arms of the JDK's
-classes were lines of a text and a table's arms of one body one arm). Start-up, median of 9
+classes were lines of a text, a table's arms of one body one arm and the `getClass()` of a
+class of many classes under it read by the tag table). Start-up, median of 9
 to 15 to its end: the JVM jar 0.69-0.72 s (a JDK 0.55), Preview 1 0.24 s with wasmtime's
 cache and 1.57 s without, the component 0.24 / 1.53 s, `--native` 0.14 s. The compile
 (Preview 1) 62 s.
@@ -60,8 +61,8 @@ Left, ranked by what the measurement says each can give (KB of Preview 1's code)
    dense `case` read by a `br_table`, which the wasm backend does not emit for `case` yet,
    `.todo/n53`), a boolean's `(if x t :false)`, an unboxing.
 7. **`%class-constructor`** (33 KB, a `Constructor.found` and a maker an arm) and the
-   `%class-of` functions (18 KB: `Annotation`'s 6.9 KB, `Enum`'s 2.9, `SpelNodeImpl`'s 1.9
-   test every class; by the structure's tag past 64 classes, as `Object`'s is).
+   `%class-of` functions of fewer than 64 classes (8 KB: `SpelNodeImpl`'s 1.9 KB,
+   `BeansException`'s 1.1, `Converter`'s 0.9 test each class).
 8. **The JVM jar's start-up** (0.69 s): ptrace samples of the program's thread put 9.5 % of
    them, some 60 ms a run, in C2's compile requests walking the String constants of the
    requesting method's class (`.kb/jvm-method-size-limits.md`, "Weighed again": 1,000

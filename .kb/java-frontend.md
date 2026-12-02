@@ -840,9 +840,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
-  6,907,571 B, the component 6,861,920 B, the JVM jar 3,927,878 B, `--native` 37,528,536 B
-  (6,921,162, 6,875,516, 3,927,097 and 37,647,584 before a table's arms of one body were one
-  arm; 6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
+  6,897,783 B, the component 6,852,132 B, the JVM jar 3,917,157 B, `--native` 37,487,504 B
+  (6,907,571, 6,861,920, 3,927,878 and 37,528,536 before the function answering `getClass()`
+  of a class of many classes under it read the tag table, "A class as a value"; 6,921,162,
+  6,875,516, 3,927,097 and 37,647,584 before a table's arms of one body were one arm;
+  6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
   arms of the JDK's classes were lines of a text, both in "The tables over the class objects
   are segmented"; 7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
   reflective call's arguments were one function's reads, a jar's `.kt` was left out and past
@@ -6794,8 +6796,14 @@ no object.**
   it. Exact by construction: a structure is named by its class, a lambda's (`%lambda`) and
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
-  hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. Pinned by
-  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
+  hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. **The function of
+  another class reads that table** (2026-12-02, `classesTagged`) where 64 classes or more
+  are under it and the program makes the table: an object's structure is of a class under
+  it, or of none (a lambda, a value of the run time's), whose arms come after.
+  spring-di's `Annotation` (169 classes, 6.9 KB of wasm) and `Enum` (2.9 KB): Preview 1
+  -9,788 B, the component -9,788, the JVM's classes -50,422 (jar -10,721), `--native`
+  -41,032; the start-ups the same; every other Java example byte-identical. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (`Main.C0`'s).
 - **The methods a class declares, by name** (`HttpServlet.doOptions` asks every servlet's:
   `.kb/servlet-httpserver.md`): the source's in its order, then the implicit ones of
   JLS 8.9.3 and 8.10.3; `""` for an array or a primitive type (a JDK's answer); refused for an

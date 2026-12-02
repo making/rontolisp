@@ -80,7 +80,8 @@ class JavaLoweringTest {
 		// where the program runs, a line a place: getDeclaredMethods' names, and
 		// Array.newInstance's names of an array of each class, the object's own names
 		// read off it and its supertypes' arrays by their places. getClass() read as an
-		// Object finds the class object by the tag of the object's structure. A class
+		// Object, or as a class of 64 classes under it, finds the class object by the tag
+		// of the object's structure. A class
 		// and the classes under it are structures one after another, and a test of a
 		// class with classes under it, a dispatch over many classes and a test of an
 		// interface many implement are each one search over their structures
@@ -101,7 +102,8 @@ class JavaLoweringTest {
 				+ " ((C0) made).m(); IO.println(all[0].getDeclaredMethods().length + \" \""
 				+ " + all[1].getDeclaredConstructor().newInstance().getClass().getName()"
 				+ " + all[3].getDeclaredConstructor().newInstance().getClass()"
-				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName() + (made instanceof I)); }");
+				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName() + (made instanceof I)"
+				+ " + ((C0) made).getClass()); }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
 			.anyMatch(
@@ -137,6 +139,8 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) "
 					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|))")
+			.anyMatch(form -> form.startsWith("(DEFUN |Main.C0%class-of| (|%o|) (COND "
+					+ "((RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)) "))
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
 					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"));
 	}

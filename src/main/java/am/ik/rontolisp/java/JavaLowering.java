@@ -11186,6 +11186,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		Effects saved = this.effects;
 		this.effects = new Effects();
 		this.taggedClasses = null;
+		// the table Object's function finds an object's class by, which the functions of
+		// the other classes of many classes under them read too
+		long instantiable = deepestFirst.stream()
+			.filter(declaration -> !declaration.isAbstract && isMade(declaration))
+			.count();
+		this.classesTagged = this.classes.classOfs.contains(this.objectType.declaration())
+				&& instantiable >= TEXT_TABLE;
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
 			forms.addAll(classOfFunction(of, deepestFirst));
 		}
@@ -16950,17 +16957,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<LispVal> functions = new ArrayList<>();
 		LispVal instances = list(arms);
-		if (any && arms.size() > TEXT_TABLE) {
+		if ((any || this.classesTagged) && arms.size() > TEXT_TABLE) {
 			// the object of the class an object's structure is of, found by its tag: an
-			// arm
-			// a class was a test of its structure and the class's objects below it
-			List<JavaClass> tagged = new ArrayList<>();
-			for (JavaClass declaration : deepestFirst) {
-				if (!declaration.isAbstract && isMade(declaration)) {
-					tagged.add(declaration);
+			// arm a class was a test of its structure and the class's objects below it.
+			// Object's function makes the table; of another class, an object's structure
+			// is of a class under it or of none (a lambda), the arms after it
+			if (any) {
+				List<JavaClass> tagged = new ArrayList<>();
+				for (JavaClass declaration : deepestFirst) {
+					if (!declaration.isAbstract && isMade(declaration)) {
+						tagged.add(declaration);
+					}
 				}
+				this.taggedClasses = tagged;
 			}
-			this.taggedClasses = tagged;
 			instances = runtimeCall("class-of-tag", list(cl("%obj-tag"), RECEIVER), CLASSES_BY_TAG);
 			arms = new ArrayList<>(List.of(cl("cond"), list(instances)));
 		}
@@ -17011,6 +17021,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * them.
 	 */
 	private @Nullable List<JavaClass> taggedClasses;
+
+	/**
+	 * Whether this pass makes {@link #CLASSES_BY_TAG}, which a class's function answering
+	 * {@code getClass()} reads past {@link #TEXT_TABLE} classes under it.
+	 */
+	private boolean classesTagged;
 
 	/**
 	 * The function answering the class object of an array by the class the run time tells
