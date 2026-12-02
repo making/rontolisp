@@ -1365,6 +1365,39 @@ class JavaLoweringTest {
 					+ "(|%class-members| |L16.Kept%class| 0) (|%class-members| |Object%class| 0)) \"0 0 3 1 3 3 1 5 6 1 8 10\" "
 					+ "NIL))")
 				.doesNotContain("(AREF "));
+		// Where 64 classes of the JDK or more answer their members, each one's arm is its
+		// line of one text, by the place of its object, read by one arm for all of them;
+		// a class's constructors stay an arm of the rest
+		StringBuilder many = new StringBuilder(
+				"class L17 {\n    public static void main(String[] args) {\n" + "        Class<?>[] all = { ");
+		for (String name : List.of("String", "Integer", "Long", "Double", "Float", "Short", "Byte", "Boolean",
+				"Character", "Object", "StringBuilder", "StringBuffer", "Math", "Number", "Thread", "Runnable",
+				"Iterable", "Comparable", "CharSequence", "Enum", "Record", "Throwable", "Exception",
+				"RuntimeException", "Error", "IllegalArgumentException", "IllegalStateException",
+				"NullPointerException", "ArithmeticException", "ClassCastException", "IndexOutOfBoundsException",
+				"UnsupportedOperationException", "ArrayIndexOutOfBoundsException", "StringIndexOutOfBoundsException",
+				"NumberFormatException", "InterruptedException", "CloneNotSupportedException",
+				"ReflectiveOperationException", "ClassNotFoundException", "NoSuchMethodException",
+				"NoSuchFieldException", "IllegalAccessException", "InstantiationException", "SecurityException",
+				"StackTraceElement", "ThreadLocal", "Appendable", "AutoCloseable", "Cloneable", "Readable", "Void",
+				"AssertionError", "OutOfMemoryError", "StackOverflowError", "LinkageError", "VirtualMachineError",
+				"java.util.ArrayList", "java.util.HashMap", "java.util.List", "java.util.Map", "java.util.Set",
+				"java.util.HashSet", "java.util.Collection", "java.util.Iterator", "java.util.Arrays",
+				"java.util.Collections", "java.util.Comparator", "java.util.ArrayDeque", "java.util.Deque",
+				"java.util.BitSet")) {
+			many.append(name).append(".class, ");
+		}
+		many.append(
+				"};\n        for (Class<?> type : all) {\n            System.out.println(type.getMethods().length + "
+						+ "\" \" + type.getDeclaredFields().length + \" \" + type.getConstructors().length);\n        }\n    }\n}\n");
+		List<String> lined = lower(many.toString(), "L17.java");
+		assertThat(lined)
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%class-members%placed| (|%o| |%k| |%kind|) "
+						+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"")
+					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
+					&& form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll("));
 	}
 
 	@Test

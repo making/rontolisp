@@ -2,61 +2,80 @@
 
 Difficulty: High
 
-`examples/java/spring-di`, measured 2026-12-01 (`.kb/java-frontend.md`, "Spring Framework's
-spring-context", "Resources", "The library", "A class as a value";
+`examples/java/spring-di`, measured 2026-12-02 (`.kb/java-frontend.md`, "Spring Framework's
+spring-context", "The tables over the class objects are segmented", "A class as a value";
 `.kb/wasm-function-body-size.md`, "Keeping the dispatch ladder bounded"): Preview 1
-6,978,027 B, the component 6,932,476, the JVM jar 3,947,065, `--native` 38,050,576
-(7,294,582, 7,248,202, 4,092,122 and 39,208,688 before a reflective call's arguments were
-read by one function, a jar's `.kt` was no resource, and past 256 classes a class object
-told its loader and a computed resource). Start-up, median of 9 to its end: the JVM jar
-0.71 s (0.77 before, a JDK 0.55), Preview 1 0.24 s with wasmtime's cache and 1.72 s without,
-the component 0.24 / 1.75 s, `--native` 0.15 s. The compile (Preview 1) 65 s.
+6,921,162 B, the component 6,875,516, the JVM jar 3,927,097, `--native` 37,647,584
+(6,978,027, 6,932,476, 3,947,065 and 38,050,576 before `%class-members`' arms of the JDK's
+classes were lines of a text). Start-up, median of 9 to 15 to its end: the JVM jar 0.69 s
+(a JDK 0.55), Preview 1 0.23 s with wasmtime's cache and 1.72 s without, the component
+0.23 / 1.66 s, `--native` 0.14 s. The compile (Preview 1) 62 s.
 
 Goal unchanged: the outputs, the compile and the start-up as small as a rule stated against a
 JDK's behaviour allows, every other program byte-identical where it uses none of a change, the
 four backends and `--native` printing `Hello, Spring!`. Measure the start-up before and after
 each change (JVM jar, Preview 1 and the component with and without wasmtime's cache,
-`--native`). `--native` needs `rontolisp-native/build.sh` run in the worktree first.
+`--native`), in turn with the same build of the change before, the JVM jar's at least 9 runs:
+its start-up moves 30-50 ms where a change makes run-time helpers hot (`.kb/java-frontend.md`,
+"The class objects made from a text before `main`"). `--native` needs
+`rontolisp-native/build.sh` run in the worktree first.
 
-**Trap first** (`.todo/n52`): the arity-1 dispatch ladder is paged at 138 KB only because it
-is past the 128 KiB gate. A change removing many arity-1 lambdas (the class objects' tests,
-the JDK constructors' makers) can make it flat, which Cranelift compiles on one core: the
-class objects' tests as one table made the no-cache start-up 1.73 -> 2.80 s for -2.6 KB of
-wasm (the JVM jar -52 KB). Settle that item, or keep a cut's arity-1 lambdas, before cutting
-them.
+**Traps first.** (a) `.todo/n52`: the arity-1 dispatch ladder is paged at 138 KB only because
+it is past the 128 KiB gate; removing many arity-1 lambdas (the class objects' tests, the JDK
+constructors' makers) can make it flat, which Cranelift compiles on one core (the class
+objects' tests as one table: no-cache start-up 1.73 -> 2.80 s). (b) A loop a JVM runs at
+start-up over thousands of entries runs interpreted, every array and string access a run-time
+helper, and makes those helpers hot: the class objects made from a text cost the JVM jar
++40-50 ms (`.kb/java-frontend.md`, same passage).
 
 Left, ranked by what the measurement says each can give (KB of Preview 1's code):
 
-1. **The class objects** (2,072 `Class.new` in the top level, 167 KB with what else it holds,
-   their names 2 literals each; their tests 54 KB of lambdas and as many cases of the
-   arity-1 ladder): made from a text by place, each class's name read once.
-2. **`%class-members`'s 303 JDK classes** (stubbed -264 KB: their code 88 KB, their members'
-   texts 130 KB of data, their 462 constructors 40 KB): the arm of a class a line of one
-   text, as `%jdk-named-methods` is; a constructor's maker a number of `%jdk-methods`.
-3. **The start function** (110 KB: some 9,600 literals built before `main`, 22 % of wasm's
-   own run): a table of the ones named once read by a loop (of 10,662 before, 6,301 named
-   once, 1,281 twice).
-4. **The annotation tables** (`%class-annotations` 66 KB, `%class-annotated` 29,
-   `%class-annotation` 17): the JDK members' `@IntrinsicCandidate`, `@Deprecated`,
-   `@CallerSensitive` as a call each.
-5. **`%jdk-methods`** (58 KB, 1,383 arms of some 42 B): the chain of tests (11 B an arm; a
-   dense `case` read by a `br_table`), a boolean's `(if x t :false)`, an unboxing.
-6. **`%class-constructor`** (36 KB, a `Constructor.found` and a maker an arm) and the
+1. **The class objects** (2,072 `Class.new` in the top level, 167 KB, their simple and
+   canonical names 67 KB of data; their tests 54 KB of lambdas). Made from texts before
+   `main` it was Preview 1 -147 KB, `--native` -676 KB, the JVM jar -88 KB, the wasm
+   start-ups 6-41 ms sooner, and the JVM jar's +40-50 ms: measured and not made (the patch is
+   `item1-class-objects-text.patch` of this item's artefacts, applying to the tree it was
+   measured on). The way left: an object made where first asked -- `(%class-object place)`
+   read wherever a variable was (978 of the 2,072 are named by code), `%classes-by-tag` built
+   of the names, `%jdk-types` when a member of the JDK is reflected, made once under a lock
+   (threads of the JVM and the interpreter) -- so a JVM makes only what the program reaches.
+   Count first how many objects a run of spring-di reaches.
+2. **The arms of one body** (some 41 KB of the tables' printed forms repeat an arm's body:
+   `%class-constructor`'s 247 `Constructor.unknown`, 99 array types' arms of
+   `%class-members`, `%class-annotations`' 39 and 14 alike): the place mapped to a body by a
+   text (`%java-text-placed`), a body once, as `textual` does for literals.
+3. **`%class-members`' constructors of the JDK** (180 arms of `%class-members%placed%rest`,
+   some 26 KB and their makers): the descriptions on the class's line, a maker a number of
+   `%jdk-methods`.
+4. **The start function** (104 KB: some 9,300 literals built before `main`, 11 B each, and a
+   global each): a table of (offset, length) read by `_lit_init` in a loop, gated by the
+   count of literals; mind the shake, which takes a dead literal's store, global and bytes
+   whole (`.kb/wasm-gc-strings.md`, "A literal is one object").
+5. **The annotation tables** (`%class-annotations` 66 KB, `%class-annotated` 29,
+   `%class-annotation` 17): the JDK members' marker annotations are only some 240 entries
+   (`@IntrinsicCandidate` 72, `@FunctionalInterface` 39+39): their calls as one function
+   each give little; the arms of one body (2) give more.
+6. **`%jdk-methods`** (58 KB, 1,383 arms of some 42 B): the chain of tests (11 B an arm; a
+   dense `case` read by a `br_table`, which the wasm backend does not emit for `case` yet,
+   `.todo/n53`), a boolean's `(if x t :false)`, an unboxing.
+7. **`%class-constructor`** (36 KB, a `Constructor.found` and a maker an arm) and the
    `%class-of` functions (18 KB: `Annotation`'s 6.9 KB, `Enum`'s 2.9, `SpelNodeImpl`'s 1.9
    test every class; by the structure's tag past 64 classes, as `Object`'s is).
-7. **The JVM jar's start-up** (0.71 s; JFR, 1 ms, 110 samples of the main thread a run):
-   `Jdk14Logger.getLogger` 5.3 %, class loading (`Arrays.copyOf` 4.5 %), Commons Logging's
-   configuration file looked up by a walk of the resource table (3.4 %), `Long.valueOf`
-   2.5 %.
-8. **The compile** (65 s, JFR of the main thread: the lowering 35 % -- `lowerReached` 18,
+8. **The JVM jar's start-up** (0.69 s): ptrace samples of the program's thread put 9.5 % of
+   them, some 60 ms a run, in C2's compile requests walking the String constants of the
+   requesting method's class (`.kb/jvm-method-size-limits.md`, "Weighed again": 1,000
+   strings a class 0.698 against 0.729 s, +178 KB); JFR: `Jdk14Logger.getLogger` 5.3 %,
+   class loading, Commons Logging's configuration file looked up by a walk of the resource
+   table, `Long.valueOf`.
+9. **The compile** (62 s, JFR of the main thread: the lowering 35 % -- `lowerReached` 18,
    `classObjects` 11 --, `CompileFrontend.expand` 18 %, the wasm backend 41 % --
    `shakeCore` 13, `WasmRefTypeFolder` 7 --; `JdkArms.number` walks every arm per number,
    1.1 %).
-9. **Wasm's own run** (guest profile, 100 us: 24 ms of the 0.25 s): UTF-8 character
-   indexing (`FUNC_STR_BUILD` 13 %, `FUNC_STR_CHAR_COUNT` 13, `FUNC_STR_CHAR_BYTE_OFFSET` 13,
-   `FUNC_STR_CHAR_AT` 5), the literals 22 %. Without the cache the start-up is Cranelift's,
-   in parallel, so its largest functions (`.todo/n52`).
-10. **Not by a static rule**: SpEL, ASM's reader and writer and CGLIB (some 1 MB of wasm,
+10. **Wasm's own run** (guest profile, 100 us: 23 ms of the 0.23 s): UTF-8 character
+    indexing (`FUNC_STR_BUILD` 16 %, `FUNC_STR_CHAR_BYTE_OFFSET` 14, `FUNC_STR_CHAR_COUNT` 13),
+    the literals. Without the cache the start-up is Cranelift's, in parallel, so its largest
+    functions (`.todo/n52`).
+11. **Not by a static rule**: SpEL, ASM's reader and writer and CGLIB (some 1 MB of wasm,
     none of it run by a JDK for this program), and the resources a computed name carries
     (Spring's XSDs 140 KB, a DTD 23 KB, a `pom.xml` 32 KB) are reached through values the
     program decides where it runs.

@@ -839,9 +839,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **Warnings**: 101 printed and 217 more, none of which runs: `java.beans`, Kotlin, Reactor,
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
-- **Sizes and times** (2026-12-01, 64 cores, exec jar): the command line writes Preview 1
-  6,978,027 B, the component 6,932,476 B, the JVM jar 3,947,065 B in 22 classes, `--native`
-  38,050,576 B (7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
+- **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
+  6,921,162 B, the component 6,875,516 B, the JVM jar 3,927,097 B, `--native` 37,647,584 B
+  (6,978,027, 6,932,476, 3,947,065 in 22 classes and 38,050,576 before `%class-members`'
+  arms of the JDK's classes were lines of a text, "The tables over the class objects are
+  segmented"; 7,294,582, 7,248,202, 4,092,122 in 24 classes and 39,208,688 before a
   reflective call's arguments were one function's reads, a jar's `.kt` was left out and past
   256 classes a class object told its loader and a computed resource, each in its passage;
   7,575,040, 7,538,495, 4,140,479 and 40,976,872 before a class's test and a
@@ -1468,8 +1470,25 @@ Nobody read GraalVM's or OpenJDK's sources
   are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
   java-spec with every such table a text (the threshold 1): the JDK's lines on the four
   backends.
+- **`%class-members`' arms of the JDK's classes are lines of one text** (2026-12-02,
+  `JavaLowering.jdkMembersText`; `%java-line-field`, `%java-line-number`,
+  `%java-line-numbers` in `java.lisp`): where 64 classes of the JDK or more (`TEXT_TABLE`)
+  answer their members, each one's arm -- `Method.jdkAll` and `Field.jdkAll` of its two
+  texts, its module, flags and test, the lists and the picks of the public methods it
+  gathers -- is its line, by the place of its object, of fields between '|' (`java.base`,
+  a public class's flags and no test left out), which one arm of `%class-members%placed`
+  reads for all of them; the classes of the program, and the constructors of a class of
+  the JDK (a function making each), are `%class-members%placed%rest`'s. An arm was some
+  290 B of wasm and its texts each a literal of its own. Measured on spring-di (303 such
+  classes): `%class-members` 105,442 -> 45,152 B of wasm, Preview 1 -56,865 B, the
+  component -56,960, the JVM jar -19,968, `--native` -402,992; the start-ups and the
+  compile the same within noise; the other Java examples byte-identical (none has 64).
+  java-spec with every such arm a line (the threshold 1): the JDK's answers on the four
+  backends. What is left of the table: the JDK's constructors (180 arms, their makers'
+  lambdas) and 99 array types' arms of one body each.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
-  (the segments, a text of names and of records).
+  (the segments, a text of names and of records) and
+  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines).
 
 ## A class's test and a dispatch over many classes are one search (2026-12-01, n50)
 

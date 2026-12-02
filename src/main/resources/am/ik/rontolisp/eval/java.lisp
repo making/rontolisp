@@ -677,6 +677,57 @@ Caused by: " text))))
       (rontolisp::%java-text-number text (- place 1))
       0))
 
+;; The field INDEX, from 0, of a line of fields between #\| (a class of the JDK's line of
+;; %class-members' text, JavaLowering.jdkMembersText), or DEFAULT where it is empty.
+(defun rontolisp::%java-line-field (line index default)
+  (declare (type (signed-byte 32) index))
+  (let ((start 0) (at 0) (end (length line)) (field 0))
+    (declare (type (signed-byte 32) start at end field))
+    (while (and (< at end)
+                (or (< field index) (/= (char-code (char line at)) 124)))
+      (if (= (char-code (char line at)) 124)
+          (progn
+            (setq field (+ field 1))
+            (setq start (+ at 1))))
+      (setq at (+ at 1)))
+    (if (< start at) (subseq line start at) default)))
+
+;; The number, in decimal, a field of a line holds, or DEFAULT where it is empty.
+(defun rontolisp::%java-line-number (line index default)
+  (let ((text (rontolisp::%java-line-field line index nil))
+        (at 0)
+        (value 0)
+        (sign 1))
+    (declare (type (signed-byte 32) at))
+    (if (null text)
+        default
+        (progn
+          (if (= (char-code (char text 0)) 45)
+              (progn
+                (setq sign -1)
+                (setq at 1)))
+          (while (< at (length text))
+            (setq value (+ (* value 10) (- (char-code (char text at)) 48)))
+            (setq at (+ at 1)))
+          (* sign value)))))
+
+;; The numbers, in decimal between spaces, a field of a line holds, as a list.
+(defun rontolisp::%java-line-numbers (line index)
+  (let ((text (rontolisp::%java-line-field line index ""))
+        (at 0)
+        (value 0)
+        (numbers nil))
+    (declare (type (signed-byte 32) at))
+    (while (< at (length text))
+      (if (= (char-code (char text at)) 32)
+          (progn
+            (setq numbers (cons value numbers))
+            (setq value 0))
+          (setq value (+ (* value 10) (- (char-code (char text at)) 48))))
+      (setq at (+ at 1)))
+    (if (> (length text) 0) (setq numbers (cons value numbers)))
+    (nreverse numbers)))
+
 ;; The line of PLACE among the COUNT of a text of lines; NIL where it is empty or there is
 ;; none.
 (defun rontolisp::%java-text-line (text place count)

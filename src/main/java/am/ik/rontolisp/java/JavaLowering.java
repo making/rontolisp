@@ -11148,6 +11148,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void classObjects(List<LispVal> forms, List<JavaClass> deepestFirst) {
 		this.classInits = List.of();
+		this.jdkMembers.clear();
 		if (this.classes.classValues.isEmpty() && this.classes.classOfs.isEmpty()
 				&& this.classes.nativeReflection.isEmpty() && !this.classes.arraysOfClasses
 				&& this.classes.reached.stream()
@@ -11422,6 +11423,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			rewritten.add(list(cl("defun"), name, defun.get(2), form(inner, passed)));
 			List<LispVal> innerParameters = new ArrayList<>(parameters);
 			innerParameters.add(KIND);
+			List<LispVal> lined = name.equals(CLASS_MEMBERS)
+					? jdkMembersText(defun.get(3), texts, kinds, inner, innerParameters) : null;
+			if (lined != null) {
+				rewritten.addAll(lined);
+				continue;
+			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
 			rewritten.add(list(cl("defun"), inner, list(innerParameters),
 					text != null ? text : textual(byKind(defun.get(3), kinds), texts)));
@@ -11530,6 +11537,147 @@ final class JavaLowering implements JavaEmitter.Context {
 						list(slotAccessor(type, "simpleName"), RECEIVER), list(slotAccessor(type, "name"), RECEIVER),
 						function(CLASS_OBJECT_NAME)),
 				fallback.car());
+	}
+
+	/**
+	 * {@code %class-members}' arms of the classes of the JDK as lines of one text read
+	 * where the program runs, a line by the place of the class's object, where
+	 * {@link #TEXT_TABLE} or more of them are the JDK's: an arm a class (some 290 B of
+	 * wasm and its texts each a literal of its own, 88 KB of
+	 * {@code examples/java/spring-di}'s module) is the line's fields between '|' -- its
+	 * module, flags and test, its methods' and fields' texts, the places of the classes
+	 * whose lists its public methods are gathered from, the picks and the class above the
+	 * library lacks, and whether it has constructors --, read by one arm of
+	 * {@code NAME%placed} for every class of the JDK; the other arms, and each such
+	 * class's constructors (functions making them), are {@code NAME%placed%rest}'s.
+	 * {@code null} where the table is not of that form or of few such arms.
+	 */
+	private @Nullable List<LispVal> jdkMembersText(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
+			List<LispVal> parameters) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+			return null;
+		}
+		Map<Long, String> lines = new HashMap<>();
+		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
+		JdkMembers shape = null;
+		for (LispVal each : cond.toList().subList(1, cond.toList().size())) {
+			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
+					? testedObject(test, texts.places.keySet()) : null;
+			JdkMembers members = object instanceof LispSymbol variable ? this.jdkMembers.get(variable.name()) : null;
+			String line = members == null ? null : jdkMembersLine(members, texts.places);
+			if (members == null || line == null) {
+				rest.add(each);
+				continue;
+			}
+			lines.put(Objects.requireNonNull(texts.places.get(((LispSymbol) Objects.requireNonNull(object)).name())),
+					line);
+			shape = members;
+			if (members.constructors() != null && members.constructors().size() > 1) {
+				// reached for kind 2 alone: the generic arm answers the others
+				rest.add(list(clause.get(0), list(members.constructors())));
+			}
+		}
+		if (lines.size() < TEXT_TABLE || shape == null) {
+			return null;
+		}
+		List<String> placed = new ArrayList<>();
+		for (long place = 1; place <= texts.places.size(); place++) {
+			placed.add(lines.getOrDefault(place, ""));
+		}
+		LispSymbol kind = new LispSymbol("%k");
+		LispVal module = runtimeCall("line-field", LINE, integer(0), string(JDK_MODULE));
+		LispVal flags = runtimeCall("line-number", LINE, integer(1), integer(JDK_PUBLIC));
+		LispVal test = runtimeCall("line-number", LINE, integer(2), integer(-1));
+		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
+		if (shape.methods() != null) {
+			LispVal methods = runtimeCall("line-field", LINE, integer(3), string(""));
+			answer.add(list(integer(0),
+					library(METHOD, "jdkAll", List.of(RECEIVER, methods, JDK_TYPES, module, flags, test))));
+		}
+		if (shape.fields() != null) {
+			LispVal fields = runtimeCall("line-field", LINE, integer(4), string(""));
+			answer.add(list(integer(1),
+					library(FIELD, "jdkAll", List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
+		}
+		if (shape.constructors() != null) {
+			answer.add(list(integer(2), call("vector")));
+		}
+		if (shape.gathered() != null) {
+			// the lists of the classes it gathers from, by their places, then the picks
+			texts.objectsNamed = true;
+			LispSymbol picks = new LispSymbol("%s");
+			LispSymbol outside = new LispSymbol("%u");
+			LispSymbol each = new LispSymbol("%e");
+			LispSymbol lists = new LispSymbol("%v");
+			LispSymbol at = new LispSymbol("%i");
+			LispVal list = list(CLASS_MEMBERS, call("svref", CLASS_OBJECTS, call("car", each)), integer(0));
+			LispVal filled = call("while", each, call("setf", call("svref", lists, at), list),
+					call("setq", at, call("+", at, integer(1))), call("setq", each, call("cdr", each)));
+			LispVal gathered = JavaForms.let(each, runtimeCall("line-numbers", LINE, integer(5)),
+					List.of(JavaForms.let(lists, call("make-array", call("length", each)), List.of(JavaForms.let(at,
+							integer(0), List.of(filled, runtimeCall("gathered", lists, picks, outside)))))));
+			LispVal answered = JavaForms.let(outside, runtimeCall("line-field", LINE, integer(7), NIL),
+					List.of(call("if", picks, gathered, call("vector", outside))));
+			answer.add(list(integer(3),
+					JavaForms.let(picks, runtimeCall("line-field", LINE, integer(6), NIL), List.of(answered))));
+		}
+		LispSymbol restName = new LispSymbol(inner.name() + "%rest");
+		// a class with constructors answers them by its arm of the rest
+		LispVal asked = shape.constructors() == null ? LINE : call("and", LINE, call("or", call("/=", kind, integer(2)),
+				call("not", runtimeCall("line-field", LINE, integer(8), NIL))));
+		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
+				integer(placed.size()));
+		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", asked, list(answer), form(restName, parameters))));
+		return List.of(list(cl("defun"), inner, list(parameters), lined),
+				list(cl("defun"), restName, list(parameters), textual(byKind(list(rest), kinds), texts)));
+	}
+
+	/** The module most classes of the JDK are of, which a line leaves out. */
+	private static final String JDK_MODULE = "java.base";
+
+	/**
+	 * The line of a class of the JDK in {@code %class-members}' text
+	 * ({@link #jdkMembersText}), {@code null} where a field would hold a '|' or a class
+	 * whose list its public methods are gathered from has no place.
+	 */
+	private static @Nullable String jdkMembersLine(JdkMembers members, Map<String, Long> places) {
+		StringBuilder lists = new StringBuilder();
+		StringBuilder picks = new StringBuilder();
+		String outside = "";
+		Gathered gathered = members.gathered();
+		if (gathered != null) {
+			for (LispVal each : gathered.lists.subList(1, gathered.lists.size())) {
+				Long place = ((LispCons) each).toList().get(1) instanceof LispSymbol object ? places.get(object.name())
+						: null;
+				if (place == null) {
+					return null;
+				}
+				lists.append(lists.isEmpty() ? "" : " ").append(place);
+			}
+			for (int[] run : gathered.runs) {
+				picks.append(picks.isEmpty() ? "" : " ")
+					.append(run[0])
+					.append(' ')
+					.append(run[1])
+					.append(' ')
+					.append(run[2]);
+			}
+			outside = gathered.outside == null ? "" : gathered.outside;
+		}
+		// a module, flags and test most classes have are left out, as is what is empty
+		List<String> fields = List.of(members.module().equals(JDK_MODULE) ? "" : members.module(),
+				members.flags() == JDK_PUBLIC ? "" : String.valueOf(members.flags()),
+				members.test() == -1 ? "" : String.valueOf(members.test()),
+				members.methods() == null ? "" : members.methods(), members.fields() == null ? "" : members.fields(),
+				lists.toString(), picks.toString(), outside,
+				members.constructors() != null && members.constructors().size() > 1 ? "1" : "");
+		for (String field : fields) {
+			if (field.indexOf('|') >= 0) {
+				return null;
+			}
+		}
+		return String.join("|", fields);
 	}
 
 	/**
@@ -14592,6 +14740,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void classMembersFunction(int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
+		this.jdkMembers.clear();
 		LispSymbol kind = new LispSymbol("%k");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		Set<JavaType> answered = new HashSet<>();
@@ -14613,7 +14762,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (type instanceof ArrayType) {
 					JavaJdkMembers.Type objects = Objects.requireNonNull(jdkRow(this.objectType.declaration()));
 					arms.add(list(test, call("if", call("eql", kind, integer(3)),
-							jdkPublicMethods(objects, reached, made, inits, forms), call("vector"))));
+							jdkPublicMethods(objects, reached, made, inits, forms).form(), call("vector"))));
 					continue;
 				}
 				if (!(type instanceof ClassType named)) {
@@ -14701,33 +14850,55 @@ final class JavaLowering implements JavaEmitter.Context {
 		if ((kinds & 1 << 1) != 0) {
 			jdkFieldUses(declaration, row);
 		}
-		LispVal test = integer(this.jdkArms.testOf.getOrDefault(declaration, -1));
+		int test = this.jdkArms.testOf.getOrDefault(declaration, -1);
 		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
+		String methods = null;
 		if ((kinds & 1) != 0) {
-			answer.add(list(integer(0),
-					library(METHOD, "jdkAll",
-							List.of(object, string(jdkMethods(declaration, row, asked, reached, made, inits, forms)),
-									JDK_TYPES, string(row.module), integer(jdkFlags(row)), test))));
+			methods = jdkMethods(declaration, row, asked, reached, made, inits, forms);
+			answer.add(list(integer(0), library(METHOD, "jdkAll", List.of(object, string(methods), JDK_TYPES,
+					string(row.module), integer(jdkFlags(row)), integer(test)))));
 		}
+		String fields = null;
 		if ((kinds & 1 << 1) != 0) {
-			answer.add(list(integer(1),
-					library(FIELD, "jdkAll",
-							List.of(object, string(jdkFields(declaration, row, reached, made, inits, forms)), JDK_TYPES,
-									string(row.module), integer(jdkFlags(row)), test))));
+			fields = jdkFields(declaration, row, reached, made, inits, forms);
+			answer.add(list(integer(1), library(FIELD, "jdkAll", List.of(object, string(fields), JDK_TYPES,
+					string(row.module), integer(jdkFlags(row)), integer(test)))));
 		}
+		List<LispVal> constructors = null;
 		if ((kinds & 1 << 2) != 0) {
-			List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
+			constructors = new ArrayList<>(List.of(cl("vector")));
 			for (JavaJdkMembers.Member member : row.constructors) {
 				constructors
 					.add(jdkConstructorObject(declaration, row, member, object, asked, reached, made, inits, forms));
 			}
 			answer.add(list(integer(2), list(constructors)));
 		}
+		Gathered gathered = null;
 		if ((kinds & 1 << 3) != 0) {
-			answer.add(list(integer(3), jdkPublicMethods(row, reached, made, inits, forms)));
+			gathered = jdkPublicMethods(row, reached, made, inits, forms);
+			answer.add(list(integer(3), gathered.form()));
 		}
+		this.jdkMembers.put(((LispSymbol) object).name(),
+				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, gathered));
 		return list(answer);
 	}
+
+	/**
+	 * What a class of the JDK answers of its members by a kind ({@link #jdkMembers}), its
+	 * arm of {@code %class-members}: its methods' and its fields' texts, its module,
+	 * flags and test, its constructors (the vector making them) and the public methods it
+	 * gathers, each {@code null} where the program asks no member of the kind. Where many
+	 * classes are the JDK's, the arms are lines of one text ({@link #jdkMembersText}).
+	 */
+	private record JdkMembers(@Nullable String methods, @Nullable String fields, String module, int flags, int test,
+			@Nullable List<LispVal> constructors, @Nullable Gathered gathered) {
+	}
+
+	/**
+	 * The members of each class of the JDK {@code %class-members} answers, by the
+	 * variable of its class object.
+	 */
+	private final Map<String, JdkMembers> jdkMembers = new HashMap<>();
 
 	/**
 	 * A new vector of the public methods a class of the JDK has, as the JDK's table
@@ -14735,7 +14906,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * answers in full for it ({@link #jdkTabled}) --, then the name of a declaring class
 	 * the library does not have, or {@code NIL}.
 	 */
-	private LispVal jdkPublicMethods(JavaJdkMembers.Type row, Set<String> reached, Map<JavaType, LispVal> made,
+	private Gathered jdkPublicMethods(JavaJdkMembers.Type row, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		Gathered gathered = new Gathered();
 		for (JavaJdkMembers.Member member : row.publicMethods) {
@@ -14746,7 +14917,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			gathered.pick(place, member.index());
 		}
-		return gathered.form();
+		return gathered;
 	}
 
 	/**
@@ -14857,6 +15028,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int MEMBER_LACKING = 1 << 27;
 
 	private static final int MEMBER_ABSENT = 1 << 28;
+
+	/**
+	 * The flags of a public class of the JDK, which its line of {@code %class-members}'
+	 * text leaves out ({@link #jdkMembersText}).
+	 */
+	private static final int JDK_PUBLIC = MEMBER_JDK | MEMBER_VISIBLE;
 
 	/** A vector of the elements after {@code vector}, or {@code NIL} for none. */
 	private static LispVal vector(List<LispVal> elements) {
