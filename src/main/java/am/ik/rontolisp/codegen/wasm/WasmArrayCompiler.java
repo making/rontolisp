@@ -82,6 +82,11 @@ final class WasmArrayCompiler {
 
 	static void compileMake(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
+		LispVal hoisted = am.ik.rontolisp.macro.LispMacroExpander.hoistMakeArrayKeywords(cons);
+		if (hoisted != null) {
+			WasmExprCompiler.compileExpr(hoisted, ctx);
+			return;
+		}
 		if (findKeywordValue(args, LispNames.DISPLACED_TO_KEYWORD) != null) {
 			compileMakeDisplaced(cons, ctx);
 			return;

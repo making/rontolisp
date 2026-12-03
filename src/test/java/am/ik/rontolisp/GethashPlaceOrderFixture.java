@@ -6,7 +6,9 @@ package am.ik.rontolisp;
  * though never stored. The interpreter and the JVM never evaluated the default of a
  * {@code setf} (or of an {@code incf} whose new value is a call); Preview 1 and the
  * component evaluated the value before the table and, in a read, the default before the
- * table. Shared by the backend suites, so every backend is held to one expected text.
+ * table. The keyword and operand rows after them hold the same order for the other
+ * built-ins whose arguments the ANSI suite traces. Shared by the backend suites, so every
+ * backend is held to one expected text.
  */
 public final class GethashPlaceOrderFixture {
 
@@ -43,11 +45,21 @@ public final class GethashPlaceOrderFixture {
 			(print (list (handler-case (setf (gethash 1 (gpo-tr "t" 5)) (gpo-tr "v" 2)) (error () :error)) (gpo-take)))
 			(print (list (handler-case (gethash 1 (gpo-tr "t" 5) (gpo-tr "d" 2)) (error () :error)) (gpo-take)))
 			(print (let ((h (make-hash-table)) (k 1)) (setf (gethash k h k) (progn (setq k 2) k)) (gethash 1 h)))
+			(print (let ((i 0) a b c e) (list (make-array (progn (setf a (incf i)) 5) :initial-element (progn (setf b (incf i)) 'a) :fill-pointer (progn (setf c (incf i)) nil) :element-type (progn (setf e (incf i)) t)) i a b c e)))
+			(print (let ((i 0) a b d e) (list (make-array (progn (setf a (incf i)) 5) :element-type (progn (setf b (incf i)) t) :fill-pointer (progn (setf d (incf i)) nil) :initial-element (progn (setf e (incf i)) 'a)) i a b d e)))
+			(print (let ((i 0) x y) (list (getf (progn (setf x (incf i)) '(a b)) (progn (setf y (incf i)) 'a)) i x y)))
+			(print (let ((i 0) x y z) (list (getf (progn (setf x (incf i)) '(a b)) (progn (setf y (incf i)) 'a) (setf z (incf i))) i x y z)))
+			(print (let ((i 0) x y z w (a (copy-seq #(a a a a)))) (list (fill (progn (setf x (incf i)) a) (progn (setf y (incf i)) 'z) :end (progn (setf z (incf i)) 3) :start (progn (setf w (incf i)) 1)) i x y z w)))
+			(print (let ((i 0) a b c d e f) (list (replace (progn (setf a (incf i)) (list 'a 'b 'c)) (progn (setf b (incf i)) (list 'e 'f)) :end2 (progn (setf c (incf i)) 2) :start2 (progn (setf d (incf i)) 0) :end1 (progn (setf e (incf i)) 3) :start1 (progn (setf f (incf i)) 1)) i a b c d e f)))
+			(print (let ((i 0) a b) (list (logbitp (progn (setf a (incf i)) 2) (progn (setf b (incf i)) #b111010)) i a b)))
+			(print (let ((i 0) x y) (list (constantp (progn (setf x (incf i)) 1) (progn (setf y (incf i)) nil)) i x y)))
 			""";
 
 	/** What {@link #EVALUATION_ORDER} prints, one value per line (SBCL's). */
 	public static final String EVALUATION_ORDER_EXPECTED = String.join("\n", "(2 \"abc\")", "(3 \"abxc\")",
 			"(3 \"abx\")", "(13 \"abxc\")", "((7) \"cabx\")", "(6 \"c\")", "8", "\"x\"", "(2 NIL)", "(T NIL)", "3",
-			"(3 9)", "(:ERROR \"tv\")", "(:ERROR \"td\")", "2");
+			"(3 9)", "(:ERROR \"tv\")", "(:ERROR \"td\")", "2", "(#(A A A A A) 4 1 2 3 4)", "(#(A A A A A) 4 1 2 3 4)",
+			"(B 2 1 2)", "(B 3 1 2 3)", "(#(A Z Z A) 4 1 2 3 4)", "((A E F) 6 1 2 3 4 5 6)", "(NIL 2 1 2)",
+			"(T 2 1 2)");
 
 }

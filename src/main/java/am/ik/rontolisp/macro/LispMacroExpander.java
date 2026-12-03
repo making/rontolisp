@@ -3123,6 +3123,95 @@ public final class LispMacroExpander {
 		return listToCons(parts);
 	}
 
+	private static final Set<String> QUIET_HEADS = Set.of(LispNames.QUOTE, LispNames.FUNCTION, LispNames.GETF,
+			LispNames.IF, LispNames.CAR, LispNames.CDR, LispNames.LENGTH, LispNames.NOT, LispNames.NULL);
+
+	/**
+	 * Whether a form only reads: a literal, a variable, or a call of a reader over such
+	 * forms. Evaluating it before or after another form is unobservable, so a call
+	 * spelling only such forms keeps the expansion it always had.
+	 */
+	public static boolean isQuietForm(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return true;
+		}
+		if (!(cons.car() instanceof LispSymbol head) || !QUIET_HEADS.contains(LispSymbol.memberName(head.name()))) {
+			return false;
+		}
+		if (LispNames.isQuote(head.name()) || LispNames.FUNCTION.equals(head.name())) {
+			return true;
+		}
+		for (LispVal arg = cons.cdr(); arg instanceof LispCons cell; arg = cell.cdr()) {
+			if (!isQuietForm(cell.car())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static final List<String> MAKE_ARRAY_KEYWORDS = List.of(LispNames.ELEMENT_TYPE_KEYWORD,
+			LispNames.INITIAL_ELEMENT_KEYWORD, LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.DISPLACED_TO_KEYWORD,
+			LispNames.DISPLACED_INDEX_OFFSET_KEYWORD, LispNames.FILL_POINTER_KEYWORD, LispNames.ADJUSTABLE_KEYWORD);
+
+	/**
+	 * Binds the argument forms of a {@code make-array} call that spells two or more
+	 * computed keyword values out of the order the backends read them, in the order the
+	 * call wrote them. The backends read the keywords in an order of their own (the
+	 * element type, then the initial element, then the fill pointer), which is observable
+	 * only when more than one value is a call. A call without two such values answers
+	 * null and compiles as before.
+	 * @param cons the {@code make-array} call
+	 * @return {@code (let* ((t1 dims) (t2 value) ...) (make-array t1 :key t2 ...))}, or
+	 * null when the call needs no binding
+	 */
+	public static @Nullable LispVal hoistMakeArrayKeywords(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 6 || parts.size() % 2 != 0) {
+			return null;
+		}
+		int computed = 0;
+		int previous = -1;
+		boolean inOrder = true;
+		for (int i = 2; i < parts.size(); i += 2) {
+			if (!(parts.get(i) instanceof LispSymbol keyword) || !keyword.isKeyword()) {
+				return null;
+			}
+			if (parts.get(i + 1) instanceof LispCons value && !isQuietForm(value)) {
+				computed++;
+				int rank = MAKE_ARRAY_KEYWORDS.indexOf(keyword.name());
+				if (rank < 0) {
+					return null;
+				}
+				inOrder &= rank > previous;
+				previous = rank;
+			}
+		}
+		// The backends evaluate the keyword values in MAKE_ARRAY_KEYWORDS' order, so a
+		// call that spells its computed values in that order needs nothing.
+		if (computed < 2 || inOrder) {
+			return null;
+		}
+		List<LispVal> rewritten = new ArrayList<>(parts);
+		List<LispVal> bindings = new ArrayList<>();
+		// A dimension list of reads and literals stays written out: it keeps the rank the
+		// backends read off it.
+		LispVal dims = parts.get(1);
+		boolean quietDims = dims instanceof LispCons dc && dc.car() instanceof LispSymbol dh
+				&& LispNames.LIST.equals(dh.name())
+				&& dc.toList().stream().skip(1).allMatch(d -> !(d instanceof LispCons));
+		for (int i = 1; i < parts.size(); i += (i == 1 ? 1 : 2)) {
+			int valueIndex = i == 1 ? 1 : i + 1;
+			LispVal form = parts.get(valueIndex);
+			if (KeywordTail.isInertValue(form) || valueIndex == 1 && (quietDims || !(form instanceof LispCons))) {
+				continue;
+			}
+			LispSymbol name = new LispSymbol("__mka_" + valueIndex);
+			bindings.add(listToCons(List.of(name, form)));
+			rewritten.set(valueIndex, name);
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), listToCons(rewritten)));
+	}
+
 	private static LispVal makeLet(String varName, LispVal value, LispVal body) {
 		// (let ((varName value)) body)
 		LispVal binding = listToCons(List.of(new LispSymbol(varName), value));
@@ -7360,8 +7449,12 @@ public final class LispMacroExpander {
 	 * in {@code order}, so binding the values in that order evaluates them in the call's.
 	 */
 	private static boolean keywordsInOrder(List<LispVal> parts, List<String> order) {
+		return keywordsInOrder(parts, order, 2);
+	}
+
+	private static boolean keywordsInOrder(List<LispVal> parts, List<String> order, int start) {
 		int previous = -1;
-		for (int k = 2; k + 1 < parts.size(); k += 2) {
+		for (int k = start; k + 1 < parts.size(); k += 2) {
 			int rank = parts.get(k) instanceof LispSymbol keyword ? order.indexOf(keyword.name()) : -1;
 			if (rank <= previous) {
 				return false;
@@ -8713,8 +8806,15 @@ public final class LispMacroExpander {
 		// ((atom __getf_cur) __getf_dflt)
 		// (if (eql __getf_key (car __getf_cur)) (return (cadr __getf_cur)) nil))
 		LispVal cddrStep = listToCons(List.of(new LispSymbol("CDDR"), cur));
+		// The plist is the first argument, so its init comes first (the do evaluates its
+		// inits in order).
+		LispVal curBinding = listToCons(List.of(cur, parts.get(1), cddrStep));
+		LispVal keyBinding = listToCons(List.of(key, parts.get(2)));
+		// Two calls make the order observable; any other getf keeps the bytes it had.
+		boolean observed = parts.get(1) instanceof LispCons first && !isQuietForm(first)
+				&& parts.get(2) instanceof LispCons second && !isQuietForm(second);
 		List<LispVal> bindingList = new java.util.ArrayList<>(
-				List.of(listToCons(List.of(key, parts.get(2))), listToCons(List.of(cur, parts.get(1), cddrStep))));
+				observed ? List.of(curBinding, keyBinding) : List.of(keyBinding, curBinding));
 		// An omitted default stays the nil literal, so a 2-argument getf expands exactly
 		// as before and existing programs keep their bytes.
 		LispVal dflt = LispNil.INSTANCE;
@@ -13764,6 +13864,11 @@ public final class LispMacroExpander {
 		// The bounds as the caller wrote them -- 0 for an absent start, nil for an absent
 		// end: the call-site shape passes them through, the inline form defaults the
 		// ends below.
+		KeywordTail order = keywordsInOrder(parts, REPLACE_KEYWORDS, 3) || callCount(parts) < 2 ? null
+				: KeywordTail.of(parts, 3, "__rplco");
+		if (order != null) {
+			parts = order.parts();
+		}
 		LispVal[] bounds = { new LispInteger(0), LispNil.INSTANCE, new LispInteger(0), LispNil.INSTANCE };
 		boolean[] spelled = new boolean[4];
 		for (int k = 3; k < parts.size(); k += 2) {
@@ -13787,7 +13892,8 @@ public final class LispMacroExpander {
 		boolean bounded1 = spelled[0] || spelled[1];
 		boolean bounded2 = spelled[2] || spelled[3];
 		if (!bounded1 && !bounded2) {
-			return replaceSite(parts.get(1), parts.get(2), bounds, arraysExist, helperPresent, arrayHelperTarget);
+			return inKeywordOrder(order,
+					replaceSite(parts.get(1), parts.get(2), bounds, arraysExist, helperPresent, arrayHelperTarget));
 		}
 		// A spelled bound is checked as subseq checks a range, once, before anything is
 		// copied: the arguments bind in the order the site evaluates them, each
@@ -13809,7 +13915,7 @@ public final class LispMacroExpander {
 			site.add(checkBoundsOf(seq2, bounds[2], bounds[3]));
 		}
 		site.add(replaceSite(seq1, seq2, bounds, arraysExist, helperPresent, arrayHelperTarget));
-		return listToCons(site);
+		return inKeywordOrder(order, listToCons(site));
 	}
 
 	// The replace site over its six arguments: a helper call, or the dispatch inline.
@@ -14109,6 +14215,13 @@ public final class LispMacroExpander {
 		if (parts.size() < 3 || parts.size() % 2 == 0) {
 			throw new IllegalArgumentException("fill expects (fill sequence item [:start s] [:end e])");
 		}
+		// The bindings below take :start before :end; a call spelling them otherwise, or
+		// one twice, evaluates its forms in its own order first.
+		KeywordTail order = keywordsInOrder(parts, FILL_KEYWORDS, 3) || callCount(parts) < 2 ? null
+				: KeywordTail.of(parts, 3, "__fllo");
+		if (order != null) {
+			parts = order.parts();
+		}
 		LispVal startArg = new LispInteger(0);
 		LispVal endArg = LispNil.INSTANCE;
 		boolean bounded = false;
@@ -14127,7 +14240,8 @@ public final class LispMacroExpander {
 			bounded = true;
 		}
 		if (!bounded) {
-			return fillSite(parts.get(1), parts.get(2), startArg, endArg, helperPresent, arrayHelperTarget);
+			return inKeywordOrder(order,
+					fillSite(parts.get(1), parts.get(2), startArg, endArg, helperPresent, arrayHelperTarget));
 		}
 		// A spelled bound is checked as subseq checks a range, once, before anything is
 		// written (replace's rule).
@@ -14136,9 +14250,31 @@ public final class LispMacroExpander {
 		LispVal item = boundSiteArgument("__fllc_v", parts.get(2), bindings, false);
 		LispVal start = boundSiteArgument("__fllc_a", startArg, bindings, false);
 		LispVal end = boundSiteArgument("__fllc_b", endArg, bindings, false);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings),
-				checkedSequenceOf(seq, LispNames.FILL), checkBoundsOf(seq, start, end),
-				fillSite(seq, item, start, end, helperPresent, arrayHelperTarget)));
+		return inKeywordOrder(order,
+				listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings),
+						checkedSequenceOf(seq, LispNames.FILL), checkBoundsOf(seq, start, end),
+						fillSite(seq, item, start, end, helperPresent, arrayHelperTarget))));
+	}
+
+	private static final List<String> FILL_KEYWORDS = List.of(LispNames.START_KEYWORD, LispNames.END_KEYWORD);
+
+	private static final List<String> REPLACE_KEYWORDS = List.of(LispNames.START1_KEYWORD, LispNames.END1_KEYWORD,
+			LispNames.START2_KEYWORD, LispNames.END2_KEYWORD);
+
+	// How many argument forms of a call are calls: only two of them make an evaluation
+	// order observable, so a call with fewer keeps the expansion it always had.
+	private static int callCount(List<LispVal> parts) {
+		int calls = 0;
+		for (int i = 1; i < parts.size(); i++) {
+			if (parts.get(i) instanceof LispCons form && !isQuietForm(form)) {
+				calls++;
+			}
+		}
+		return calls;
+	}
+
+	private static LispVal inKeywordOrder(@Nullable KeywordTail order, LispVal body) {
+		return order == null ? body : order.wrap(body);
 	}
 
 	// The fill site over its four arguments: a helper call, or the dispatch inline.
@@ -14271,8 +14407,10 @@ public final class LispMacroExpander {
 		}
 		// A quoted constant name ('pi, '+k+) is constant (SBCL answers t): fold the
 		// literal at expansion time.
-		if (parts.get(1) instanceof LispCons qc && qc.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
-				&& qc.cdr() instanceof LispCons qd && qd.car() instanceof LispSymbol s && qd.cdr() instanceof LispNil
+		boolean envObserved = parts.size() == 3 && parts.get(2) instanceof LispCons env && !isQuietForm(env);
+		if (!envObserved && parts.get(1) instanceof LispCons qc && qc.car() instanceof LispSymbol q
+				&& LispNames.QUOTE.equals(q.name()) && qc.cdr() instanceof LispCons qd
+				&& qd.car() instanceof LispSymbol s && qd.cdr() instanceof LispNil
 				&& (ClConstants.isSpelling(s.name()) || constantNames.contains(s.name()))) {
 			return LispTrue.INSTANCE;
 		}
@@ -14289,7 +14427,13 @@ public final class LispMacroExpander {
 			tests.add(fmtCall(LispNames.AND, fmtCall(LispNames.MEMBER, c, quotedSymbolList(List.copyOf(constantNames))),
 					LispTrue.INSTANCE));
 		}
-		return makeLet("__cp", parts.get(1), listToCons(tests));
+		LispVal answer = listToCons(tests);
+		if (envObserved) {
+			// The environment is evaluated, and after the form.
+			return makeLet("__cp", parts.get(1),
+					listToCons(List.of(new LispSymbol(LispNames.PROGN), parts.get(2), answer)));
+		}
+		return makeLet("__cp", parts.get(1), answer);
 	}
 
 	/**
