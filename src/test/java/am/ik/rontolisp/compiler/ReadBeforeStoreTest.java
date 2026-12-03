@@ -31,6 +31,12 @@ class ReadBeforeStoreTest {
 				ReadBeforeStore.collect(program, List.of(), SpecialVarCollector.collect(program), closRegistry));
 	}
 
+	private static String undefined(String source) {
+		List<LispVal> program = LispReader.readAllFromString(source);
+		return String.join(" ",
+				ReadBeforeStore.collectUndefined(program, List.of(), SpecialVarCollector.collect(program)));
+	}
+
 	@Test
 	void aGlobalAssignedBeforeAnythingCanReadItKeepsThePlainVariable() {
 		assertThat(checked("(setq *a* 0) (defun f () *a*) (print (f))")).isEmpty();
@@ -119,6 +125,15 @@ class ReadBeforeStoreTest {
 		// form is a function, not a variable.
 		assertThat(checked("(defvar *s*) (defun f () *s*) (print (f))")).isEmpty();
 		assertThat(checked("(print (counter)) (let ((n 0)) (defun counter () (setq n (+ n 1))))")).isEmpty();
+		// A name read that nothing defines or assigns is a global of its own, its reads
+		// all checked: outside every binding, in a function, a lambda or a top-level
+		// form, a function's name included; a cl symbol is the compilers' own.
+		assertThat(undefined("(defun f (x) (let ((y x)) (list x y *u* f)))"
+				+ " (print (mapcar (lambda (z) (list z *v*)) '(1))) (print *w*) (print car)"))
+			.isEqualTo("*U* F *V* *W*");
+		assertThat(undefined("(defvar *s*) (setq *g* 1) (defun f () (list *s* *g* :k (counter)))"
+				+ " (let ((n 0)) (defun counter () (setq n (+ n 1))))"))
+			.isEmpty();
 	}
 
 }

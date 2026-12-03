@@ -67,8 +67,8 @@ class AnsiChapterRunnerTest {
 	@ParameterizedTest
 	@CsvSource(delimiter = '|',
 			textBlock = """
-					WASM | (labels ((f (n) (1+ (f n)))) (f 0)) | Cannot find variable for closure: X | wasm trap: call stack exhausted
-					JVM  | (uiop:quit 3)                        | Cannot capture variable: X          | the run ended without a message
+					WASM | (labels ((f (n) (1+ (f n)))) (f 0)) | setf does not support place: X | wasm trap: call stack exhausted
+					JVM  | (uiop:quit 3)                        | setf does not support place: X | the run ended without a message
 					""")
 	void aRefusedAndAnEndingDeftestEachCostOneTest(CompiledBackend backend, String ending, String refusal,
 			String reason, @TempDir Path tempDir) throws Exception {

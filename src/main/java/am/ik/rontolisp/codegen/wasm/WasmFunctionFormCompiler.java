@@ -390,7 +390,7 @@ final class WasmFunctionFormCompiler {
 		else if (ctx.dynamic) {
 			WasmDynamicCallCompiler.compileFunctionRef(name, ctx);
 		}
-		else if (ctx.globalIndices.containsKey(name)) {
+		else if (ctx.globalMayHoldFunction(name)) {
 			// A top-level (setq name (lambda ...)) the same way.
 			WasmExprCompiler.compileExpr(new am.ik.rontolisp.LispSymbol(name), ctx);
 		}
@@ -465,7 +465,7 @@ final class WasmFunctionFormCompiler {
 	 */
 	static boolean undefined(String name, WasmLispCompiler.Ctx ctx) {
 		return !ctx.functions.containsKey(name) && !LispNames.isCarCdrComposition(name) && !ctx.dynamic
-				&& !ctx.globalIndices.containsKey(name) && !PackageRegistry.isClFunctionName(name)
+				&& !ctx.globalMayHoldFunction(name) && !PackageRegistry.isClFunctionName(name)
 				&& (!BuiltinFunctionWrappers.isWrappedBuiltin(name)
 						|| BuiltinFunctionWrappers.WASM_UNSUPPORTED.contains(name));
 	}

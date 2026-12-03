@@ -1127,7 +1127,8 @@ class RontoLispCliStreamsTest {
 	void aReferenceToAnUndefinedFunctionWarnsAtTheReferenceOnEveryBackend() throws Exception {
 		// #'name and a quoted designator of a name no definition has compile -- the
 		// first to a signal where it is evaluated, the second to a symbol the
-		// dispatcher looks up when the call runs -- each with its own warning.
+		// dispatcher looks up when the call runs -- each with its own warning, as does
+		// a read of a variable nothing defines.
 		Path file = this.tempDir.resolve("warn.lisp");
 		Files.writeString(file, """
 				(defun ref () #'no-such-ref)
@@ -1140,6 +1141,7 @@ class RontoLispCliStreamsTest {
 				(cl:defun ref () (cl:list (car 1) #'cdr))
 				(cl:defun call (x) (cl:funcall 'cadr x))
 				(cl:print (cl:list (cl:ignore-errors (ref)) (cl:ignore-errors (call 1))))
+				(cl:defun var-ref () (cl:list no-such-var car))
 				""");
 		for (String output : new String[] { "Warn.class", "warn.wasm" }) {
 			PrintStream savedErr = System.err;
@@ -1164,6 +1166,9 @@ class RontoLispCliStreamsTest {
 						"warn.lisp:8:27: warning: the function WARN-NOCL::CAR is undefined; compiled as a call-time error (use CL:CAR)",
 						"warn.lisp:8:35: warning: the function WARN-NOCL::CDR is undefined; compiled as a run-time error (use CL:CDR)",
 						"warn.lisp:9:32: warning: the function WARN-NOCL::CADR is undefined; looked up when the call runs (use CL:CADR)",
+						// A read of a variable nothing defines signals where it runs.
+						"warn.lisp:11:22: warning: the variable WARN-NOCL::NO-SUCH-VAR is undefined; compiled as a run-time unbound-variable",
+						"warn.lisp:11:22: warning: the variable WARN-NOCL::CAR is undefined; compiled as a run-time unbound-variable (use CL:CAR)",
 						"warn.lisp:5:1: warning: DEFCLASS WAITS: the superclass NEVER-DEFINED is never defined, so the class has no instances");
 		}
 	}

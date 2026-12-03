@@ -211,7 +211,7 @@ final class WasmFunctionCallCompiler {
 				WasmExprCompiler.compileExpr(uiopStub, ctx);
 				return;
 			}
-			if (ctx.globalIndices.containsKey(name)) {
+			if (ctx.globalMayHoldFunction(name)) {
 				// A top-level (setq name (lambda ...)) the same way.
 				ctx.tailPosition = tail;
 				WasmExprCompiler.compileExpr(LispMacroExpander.expandCallThroughVariable(cons), ctx);

@@ -9,7 +9,9 @@ package am.ik.rontolisp;
  * type test runs, a lambda {@code mapcar} calls from a function; then each read again
  * after the store, and a global assigned before every read. The compiled backends used to
  * read NIL in place of every signal (the {@code setq} global started as nil), and the
- * arithmetic over it then failed with a type error. The expected text is SBCL's. Shared
+ * arithmetic over it then failed with a type error. Last, reads of names nothing defines
+ * or assigns -- in a function, in a lambda, a function's name read as a variable at the
+ * top level -- which the compiled backends refused. The expected text is SBCL's. Shared
  * by the backend suites, so every backend is held to one expected text;
  * {@code ci-spec.yaml}'s {@code a-global-read-before-its-first-store-signals} runs the
  * program on the native binary.
@@ -53,11 +55,16 @@ public final class ReadBeforeStoreFixture {
 			(setq *rbs-early* 4)
 			(defun rbs-early () *rbs-early*)
 			(print (list (rbs-early) (1+ *rbs-early*)))
+			(defun rbs-never () *rbs-never*)
+			(print (rbs-name #'rbs-never))
+			(print (rbs-name (lambda () (list *rbs-never-top*))))
+			(print (rbs-name (lambda () rbs-never)))
 			""";
 
 	/** What {@link #SOURCE} prints, one value per line. */
 	public static final String EXPECTED = String.join("\n", "(:UNBOUND *RBS-LATE*)", "1", "(:UNBOUND *RBS-TOP*)", "2",
 			"(:UNBOUND *RBS-ASSIGNED*)", "3", "(:UNBOUND *RBS-COUNT*)", "1", "(:UNBOUND *RBS-LIMIT*)", "T",
-			"(:UNBOUND *RBS-SCALE*)", "9", "(4 5)");
+			"(:UNBOUND *RBS-SCALE*)", "9", "(4 5)", "(:UNBOUND *RBS-NEVER*)", "(:UNBOUND *RBS-NEVER-TOP*)",
+			"(:UNBOUND RBS-NEVER)");
 
 }

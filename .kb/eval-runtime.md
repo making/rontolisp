@@ -42,7 +42,8 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   hoisted ([clos.md](clos.md)), a structure too ([defstruct.md](defstruct.md)), a generic or a
   method takes the closure-over-let path, and a `defmacro` in a site's form is defined for the
   walk of the forms after it (as the interpreter's `eval` of it serves the forms it runs after)
-  and answers its name. A `defmacro` below the top level anywhere else is left as it was.
+  and answers its name. A `defmacro` below the top level anywhere else registers at macro time too
+  ([defmacro-backquote.md](defmacro-backquote.md), "A `defmacro` below the top level").
 - Interpreter-side walks (`LispEvaluator.expandAllInterpreted`: a definition's macrolet
   pre-expansion, method combinations) compile nothing ahead; a program with no candidate keeps
   `UserMacroExpander`'s early return (`spellsCandidate`), so it is byte-identical.

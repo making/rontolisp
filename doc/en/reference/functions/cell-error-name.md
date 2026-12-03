@@ -24,7 +24,7 @@ An undefined `(setf name)` function is named by the list `(setf name)`, as writt
   (undefined-function (e) (cell-error-name e))) ; => (SETF CE-NO-SUCH-SETF)
 ```
 
-So does the `unbound-variable` a read of an unbound name signals -- through [`symbol-value`](symbol-value.md), a reference to a special variable declared without a value, or a reference to a global before its first assignment ([`setq`](../special-forms/setq.md)) -- on every backend:
+So does the `unbound-variable` a read of an unbound name signals -- through [`symbol-value`](symbol-value.md), a reference to a special variable declared without a value, a reference to a global before its first assignment ([`setq`](../special-forms/setq.md)), or a reference to a name nothing defines or assigns, which the compiled backends also warn about at compile time -- on every backend:
 
 ```lisp
 (handler-case (symbol-value (intern "CE-NO-SUCH-VARIABLE"))
@@ -35,4 +35,10 @@ So does the `unbound-variable` a read of an unbound name signals -- through [`sy
 (defvar *ce-unset*)
 (handler-case *ce-unset*
   (unbound-variable (e) (cell-error-name e))) ; => *CE-UNSET*
+```
+
+```lisp
+(defun ce-read () ce-nothing-defines)
+(handler-case (ce-read)
+  (unbound-variable (e) (cell-error-name e))) ; => CE-NOTHING-DEFINES
 ```

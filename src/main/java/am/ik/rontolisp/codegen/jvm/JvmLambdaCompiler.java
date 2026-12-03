@@ -15,6 +15,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.DefinedCallArity;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
@@ -109,7 +110,7 @@ final class JvmLambdaCompiler {
 				ctx.body.aaload();
 			}
 			else {
-				throw new UnsupportedOperationException(
+				throw new UndefinedVariableRefusal(
 						"Cannot capture variable: " + freeVar + PackageRegistry.standardNameAdvice(freeVar));
 			}
 			ctx.body.aastore();
