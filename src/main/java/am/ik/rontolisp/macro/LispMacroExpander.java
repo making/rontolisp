@@ -10637,22 +10637,26 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandWithOpenStream(LispCons cons, boolean unwindProtect) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || spec.toList().size() != 2) {
+		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || spec.toList().size() < 2
+				|| spec.toList().size() > 3) {
 			throw new IllegalArgumentException(
 					LispNames.WITH_OPEN_STREAM + " expects a (var stream-form) spec as the first argument");
 		}
 		List<LispVal> specParts = spec.toList();
 		LispVal var = specParts.get(0);
+		// An optional third element is the form that closes the stream: the Gray
+		// rewrite's way of routing the implied close through its dispatch, which a
+		// close call it never saw cannot reach.
+		LispVal closeForm = specParts.size() == 3 ? specParts.get(2) : callOf(LispNames.CLOSE, var);
 		LispVal bodyExpr = prognOrNil(parts.subList(2, parts.size()));
 		LispVal bindings = new LispCons(listToCons(List.of(var, specParts.get(1))), LispNil.INSTANCE);
 		if (unwindProtect) {
-			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings,
-					unwindProtectAround(bodyExpr, callOf(LispNames.CLOSE, var))));
+			return listToCons(
+					List.of(new LispSymbol(LispNames.LET), bindings, unwindProtectAround(bodyExpr, closeForm)));
 		}
 		LispSymbol result = new LispSymbol(WOF_RESULT_VAR);
 		LispVal innerBindings = new LispCons(listToCons(List.of(result, bodyExpr)), LispNil.INSTANCE);
-		LispVal innerLet = listToCons(
-				List.of(new LispSymbol(LispNames.LET), innerBindings, callOf(LispNames.CLOSE, var), result));
+		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET), innerBindings, closeForm, result));
 		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, innerLet));
 	}
 
@@ -12651,7 +12655,7 @@ public final class LispMacroExpander {
 			bindings.add(listToCons(List.of(valueVar, eofValue)));
 		}
 		bindings.add(listToCons(List.of(resultVar, fmtCall(op.name(), streamVar, LispNil.INSTANCE, LispNil.INSTANCE))));
-		LispVal signal = endOfFileSignal();
+		LispVal signal = endOfFileSignal(streamVar);
 		LispVal onEof = staticSignal ? signal
 				: listToCons(List.of(new LispSymbol(LispNames.IF), errpVar, signal, valueVar));
 		LispVal test = listToCons(
@@ -12665,7 +12669,19 @@ public final class LispMacroExpander {
 	 * @return the signalling form
 	 */
 	public static LispVal endOfFileSignal() {
-		return callOf(LispNames.ERROR, quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME));
+		return endOfFileSignal(LispNil.INSTANCE);
+	}
+
+	/**
+	 * {@code (error 'end-of-file :stream stream)}: the signal with the stream
+	 * {@code stream-error-stream} reads back; no stream argument leaves the slot nil.
+	 * @param stream the form of the stream that ended
+	 * @return the signalling form
+	 */
+	public static LispVal endOfFileSignal(LispVal stream) {
+		return stream instanceof LispNil ? callOf(LispNames.ERROR, quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME))
+				: listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME),
+						new LispSymbol(":STREAM"), stream));
 	}
 
 	/**
@@ -18356,8 +18372,10 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar,
 						listToCons(List.of(new LispSymbol(LispNames.CAR), rowVar)))),
 				LispTrue.INSTANCE, makeIf(extVar, viaUse, LispNil.INSTANCE));
-		// (if (null %sp-r) nil BY-RULE)
-		LispVal body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)), LispNil.INSTANCE, byRule);
+		// (if (null %sp-r) (string= %sp-p %sp-c) BY-RULE): a current package the program
+		// never names (one made at run time) has no row, so the rule alone applies
+		LispVal body = makeIf(listToCons(List.of(new LispSymbol(LispNames.NULL), rowVar)),
+				listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), pkgVar, curVar)), byRule);
 		if (!table.excluded().isEmpty()) {
 			body = makeIf(symbolListLookup(symVar, curVar, table.excluded(), stringEq), LispNil.INSTANCE, body);
 		}
@@ -49300,9 +49318,10 @@ public final class LispMacroExpander {
 		}
 		LispSymbol pair = new LispSymbol(prefix + "_p");
 		bindings.add(new MvBinding(pair, mvCall(LispNames.READ_LINE_PAIR_INTERNAL, pairArgs.toArray(LispVal[]::new))));
+		LispVal eofStream = pairArgs.isEmpty() ? LispNil.INSTANCE : pairArgs.get(0);
 		LispVal onEof = isLiteralNil(errorRef) ? valueRef
 				: errorRef instanceof LispSymbol sym && !sym.isKeyword() && !"T".equals(sym.name())
-						? makeIf(errorRef, endOfFileSignal(), valueRef) : endOfFileSignal();
+						? makeIf(errorRef, endOfFileSignal(eofStream), valueRef) : endOfFileSignal(eofStream);
 		LispSymbol line = new LispSymbol(prefix + "_l");
 		bindings.add(new MvBinding(line, makeIf(pair, mvCall(LispNames.CAR, pair), onEof)));
 		values.add(line);

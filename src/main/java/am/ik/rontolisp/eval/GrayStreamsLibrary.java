@@ -834,6 +834,21 @@ public final class GrayStreamsLibrary {
 			dispatchSymbol(WRITE_LINE_DISPATCH, ctx);
 		}
 		List<LispVal> parts = cons.toList();
+		// with-open-stream closes its stream with a close call no source ever spelled,
+		// so the dispatch has to be named in the spec.
+		if (LispNames.WITH_OPEN_STREAM.equals(opName) && parts.size() >= 2
+				&& parts.get(1) instanceof am.ik.rontolisp.LispCons spec && spec.isProperList()
+				&& spec.toList().size() == 2 && !ctx.owned().contains(LispNames.CLOSE)
+				&& streamArgMayBeInstance(spec.toList().get(1))) {
+			LispVal var = spec.toList().get(0);
+			List<LispVal> out = new java.util.ArrayList<>(parts);
+			out.set(1,
+					listOf(var, rewrite(spec.toList().get(1), ctx), listOf(dispatchSymbol(CLOSE_DISPATCH, ctx), var)));
+			for (int i = 2; i < out.size(); i++) {
+				out.set(i, rewrite(parts.get(i), ctx));
+			}
+			return am.ik.rontolisp.LispCons.rebuiltList(cons, out);
+		}
 		if ((parts.size() == 2 || parts.size() == 3)
 				&& (LispNames.WRITE_STRING.equals(opName) || LispNames.WRITE_CHAR.equals(opName))
 				&& mayDispatch(parts, 2, ctx.standardOutput())) {

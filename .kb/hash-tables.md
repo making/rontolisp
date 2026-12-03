@@ -20,7 +20,10 @@ always pass it computed.
   spliced helper is what turns the fold and identity gates on, with no gate change. Selection is a
   surface fact (`mayMakeHashTableWithComputedTest`, also in `LibraryDefunPruner.SYNTHESIZED_ENTRIES`):
   a computed `:test`, or `make-hash-table` anywhere but a call head (the `#'make-hash-table` wrapper
-  passes `(getf kw :test)` through).
+  passes `(getf kw :test)` through). A name a string spells beside a run-time name producer becomes such
+  a `#'make-hash-table` ahead of the selection (`EvalReferences`, `.kb/eval-runtime.md`). The helper's
+  own `make-hash-table` calls stay the built-in under a user method on it
+  (`ShadowedBuiltins.LOWERING_HELPERS`, `.kb/clos.md`).
 
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins and ci-spec `hash-table-computed-test`.

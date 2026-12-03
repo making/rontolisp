@@ -189,7 +189,7 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   uses the home and the colon is single. Divergences for symbols OCCURRING in the program bake per
   package into `extra` (`:import-from`, re-export, late `export`) and `excluded` (`:shadow`, an
   earlier used package exporting the same name, `unexport`); a run-time intern follows the rule
-  alone. A bare spelling has its own lists, below.
+  alone (a current package with no row: bare when it is the symbol's home, `expandSymbolPrintBareP`; pin `internIntoAMissingPackageSignalsACatchablePackageError`). A bare spelling has its own lists, below.
 - Gate: `LispMacroExpander.printsUnderAPackage` — a top-level `in-package` leaving `cl-user`, or
   any other mention of `*package*`. The prelude pulls the renderer for such a program only when a
   `prin1`-style conversion is in reach from the surface (`reachesPrin1FromTheSurface`). **Keying

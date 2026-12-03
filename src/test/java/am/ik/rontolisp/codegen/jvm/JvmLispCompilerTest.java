@@ -3109,7 +3109,11 @@ class JvmLispCompilerTest {
 				         (package-error (e) (list (package-error-package e) (princ-to-string e)))))
 				(print (handler-case (ipe-in nil) (package-error () :caught)))
 				(print (find-package "IPE-NOPKG"))
-				""")).isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL");
+				; a symbol interned at run time prints bare where its home is the current package
+				(let* ((p (make-package "IPE-PR")) (s (intern "ABC" p)))
+				  (print (list (prin1-to-string s) (let ((*package* p)) (prin1-to-string s)))))
+				"""))
+			.isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\n(\"IPE-PR::ABC\" \"ABC\")");
 	}
 
 	@Test
@@ -6285,7 +6289,8 @@ class JvmLispCompilerTest {
 				(handler-case (open *fe-path*) (file-error (e) (princ e) (terpri)))
 				(handler-case (delete-file *fe-path*) (file-error (e) (princ e) (terpri)))
 				(with-input-from-string (s "")
-				  (handler-case (read-char s) (end-of-file (e) (princ e) (terpri))))""")).isEqualTo("""
+				  (handler-case (read-char s)
+				   (end-of-file (e) (princ e) (terpri) (princ (eq (stream-error-stream e) s)))))""")).isEqualTo("""
 				(:FILE-ERROR "ferr-missing/x.txt")
 				(:FILE-ERROR "ferr-missing/x.txt")
 				(:FILE-ERROR "ferr-missing/x.txt")
@@ -6295,7 +6300,8 @@ class JvmLispCompilerTest {
 
 				OPEN: cannot open file ferr-missing/x.txt
 				DELETE-FILE: cannot delete ferr-missing/x.txt
-				end of file""");
+				end of file
+				T""");
 	}
 
 	@Test
@@ -15563,7 +15569,9 @@ class JvmLispCompilerTest {
 					               (file-position b0)
 					               (file-string-length b0 "antidisestablishmentarianism")
 					               (stream-external-format b0))))
-					"""))))).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)");
+					; with-open-stream closes an instance through the Gray dispatch
+					(print (with-open-stream (s (make-broadcast-stream)) 5))
+					"""))))).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)\n5");
 	}
 
 	@Test

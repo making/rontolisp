@@ -17264,8 +17264,11 @@ public final class LispEvaluator {
 		// fbound does not take this step: a package's own symbol that only falls back
 		// to an image function is no definition of that symbol. Neither does a name cl
 		// owns: a package's own CAR (one that uses no cl, or shadows it) is not cl's.
+		// Only a %-helper: any other bare name is a cl-user defun, which is no
+		// definition of another package's symbol of that name.
 		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		if (qualified != null && !PackageRegistry.isClSymbol(qualified.member())) {
+		if (qualified != null && qualified.member().startsWith("%")
+				&& !PackageRegistry.isClSymbol(qualified.member())) {
 			LispVal bare = this.globalEnv.lookupFunctionOrNull(qualified.member());
 			if (bare != null) {
 				return bare;

@@ -6756,7 +6756,11 @@ class WasmLispCompilerIntegrationTest {
 				         (package-error (e) (list (package-error-package e) (princ-to-string e)))))
 				(print (handler-case (ipe-in nil) (package-error () :caught)))
 				(print (find-package "IPE-NOPKG"))
-				""")).isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL");
+				; a symbol interned at run time prints bare where its home is the current package
+				(let* ((p (make-package "IPE-PR")) (s (intern "ABC" p)))
+				  (print (list (prin1-to-string s) (let ((*package* p)) (prin1-to-string s)))))
+				"""))
+			.isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\n(\"IPE-PR::ABC\" \"ABC\")");
 	}
 
 	@Test
@@ -13280,7 +13284,9 @@ class WasmLispCompilerIntegrationTest {
 				               (file-position b0)
 				               (file-string-length b0 "antidisestablishmentarianism")
 				               (stream-external-format b0))))
-				""")).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)");
+				; with-open-stream closes an instance through the Gray dispatch
+				(print (with-open-stream (s (make-broadcast-stream)) 5))
+				""")).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)\n5");
 	}
 
 	@Test
@@ -14054,7 +14060,8 @@ class WasmLispCompilerIntegrationTest {
 			(handler-case (open *fe-path*) (file-error (e) (princ e) (terpri)))
 			(handler-case (delete-file *fe-path*) (file-error (e) (princ e) (terpri)))
 			(with-input-from-string (s "")
-			  (handler-case (read-char s) (end-of-file (e) (princ e) (terpri))))""";
+			  (handler-case (read-char s)
+			    (end-of-file (e) (princ e) (terpri) (princ (eq (stream-error-stream e) s)))))""";
 
 	private static final String FILE_ERROR_EXPECTED = """
 			(:FILE-ERROR "ferr-missing/x.txt")
@@ -14066,7 +14073,8 @@ class WasmLispCompilerIntegrationTest {
 
 			OPEN: cannot open file ferr-missing/x.txt
 			DELETE-FILE: cannot delete ferr-missing/x.txt
-			end of file""";
+			end of file
+			T""";
 
 	@Test
 	void aFailedFileOperationSignalsFileErrorCarryingThePathname() throws Exception {
@@ -26341,6 +26349,19 @@ class WasmLispCompilerIntegrationTest {
 				(defun outer () (defun inner (a b c d e f g h i j k) k) (inner 1 2 3 4 5 6 7 8 9 10 11))
 				(print (outer))
 				""")).isEqualTo("11");
+		// A local call past the extra dispatcher tier takes the apply route, as a funcall
+		// does: sixteen arguments to a flet clause, a labels clause and a recursive one.
+		assertThat(compileAndRun(
+				"""
+						(print (flet ((fw (a b c d e f g h i j k l m n o p) (list p a))) (fw 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)))
+						(print (labels ((lw (n a b c d e f g h i j k l m o p) (if (= n 0) (list p a) (lw (- n 1) a b c d e f g h i j k l m o p))))
+						         (lw 2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)))
+						; a clause with a long body is a definition, not a call
+						(print (flet ((fm (s) (princ 1 s) (princ 2 s) (princ 3 s) (princ 4 s) (princ 5 s) (princ 6 s)
+						                      (princ 7 s) (princ 8 s) (princ 9 s) (princ 0 s) (princ 1 s) 12))
+						         (fm (make-string-output-stream))))
+						"""))
+			.isEqualTo("(16 1)\n(15 1)\n12");
 	}
 
 	@Test

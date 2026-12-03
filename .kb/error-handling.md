@@ -216,6 +216,7 @@ inside a cleanup while another was on its way out read or took the outer one.
 - Compiled: one shared CALL-SITE lowering, `LispMacroExpander.expandReadEofSignal`: call with
   `(nil nil)` eof parameters and test the nil result. Sound for exactly these three operators
   because a successful read never answers nil; runtime helpers keep their throw as a BACKSTOP.
+- The signal carries the stream (`(error 'end-of-file :stream s)`, `expandReadEofSignal`, `lowerReadLine`), so `stream-error-stream` reads it back as on the interpreter. Pin: the `ferr-missing` program's last form in `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest#FILE_ERROR_PROGRAM`.
 - **Two gates easy to miss**: `mayCreateInstances` scans the SOURCE program, so the read family is
   in `constructsInstance`; `#'read-char`/`#'peek-char`/`#'read-byte` are in
   `BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS`.
