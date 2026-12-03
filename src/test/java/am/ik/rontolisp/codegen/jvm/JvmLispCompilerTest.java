@@ -17705,6 +17705,13 @@ class JvmLispCompilerTest {
 			(let ((acc 1))
 			  (dotimes (i 30) (setq acc (+ (* acc 7) (* i 5) (* i i) (- acc i) (* 2 acc) (- i 1) (* acc 3) 1)))
 			  (print acc))
+			(defun elt+1 (v i) (+ (aref v i) 1))
+			(defun read-again (v n)
+			  (let ((k n))
+			    (declare (type (signed-byte 64) k))
+			    (dotimes (j 3) (setq k (+ k 1)))
+			    (if (> (+ (elt+1 v k) k) 9) 'gt 'le)))
+			(print (read-again (vector 1 2 3 4 5 6) 1))
 			""";
 
 	private static final String INT_FUSION_EXPECTED = """
@@ -17761,7 +17768,8 @@ class JvmLispCompilerTest {
 			(114 -9223372036854775808 21 #(21 21 -9223372036854775808 -9223372036854775808))
 			(9223372100777260492 9223372100777260492 T)
 			(70 9223372061296254057 73.5 0.0)
-			2732194531167361584841292640026043""";
+			2732194531167361584841292640026043
+			GT""";
 
 	private static final String RAW_GLOBAL_PROGRAM = """
 			(defparameter s 0)
@@ -17913,7 +17921,9 @@ class JvmLispCompilerTest {
 		// mix32
 		// calls rol32 in no way, and mod32+, its tail, through the tail entry that keeps
 		// a
-		// call through a replaced name proper.
+		// call through a replaced name proper. Read-again's elt+1 does not substitute
+		// (its aref is over parameters), so the leaves its arguments registered are
+		// rolled back -- the shared read of k with them -- and k read again after it.
 		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(INT_FUSION_PROGRAM));
 		byte[] fast = JvmLispCompiler.builder()

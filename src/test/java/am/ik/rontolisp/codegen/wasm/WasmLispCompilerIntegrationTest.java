@@ -1631,7 +1631,9 @@ class WasmLispCompilerIntegrationTest {
 		// (.kb/wasm-bignum.md's narrowest-tier invariant), a float or ratio leaf takes
 		// the generic result, CL mod/rem/ash sign semantics survive the raw path
 		// (including the mod-by-2^k mask and literal-negative-count ash shortcuts),
-		// and the leaves' side effects run exactly once, left to right.
+		// and the leaves' side effects run exactly once, left to right. Read-again's
+		// elt+1 does not substitute, so the leaves its arguments registered are rolled
+		// back -- the shared read of k with them -- and k read again after it.
 		String program = """
 				(print (logand (+ 3 4) 5))
 				(print (logxor (logand 255 170) (logior 15 240)))
@@ -1656,6 +1658,13 @@ class WasmLispCompilerIntegrationTest {
 				(defun rol32 (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
 				(print (rol32 2882400001 8))
 				(print (mod (ash 1 62) 1000000007))
+				(defun elt+1 (v i) (+ (aref (aref v 0) i) 1))
+				(defun read-again (v n)
+				  (let ((k n))
+				    (declare (type (signed-byte 64) k))
+				    (dotimes (j 3) (setq k (+ k 1)))
+				    (if (> (+ (elt+1 v k) k) 9) 'gt 'le)))
+				(print (read-again (vector (vector 1 2 3 4 5 6)) 1))
 				""";
 		assertThat(compileAndRun(program)).isEqualTo("""
 				5
@@ -1676,7 +1685,8 @@ class WasmLispCompilerIntegrationTest {
 				123
 				111
 				3454992811
-				145586002""");
+				145586002
+				GT""");
 	}
 
 	@Test

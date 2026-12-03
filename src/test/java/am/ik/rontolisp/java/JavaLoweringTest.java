@@ -212,7 +212,7 @@ class JavaLoweringTest {
 						}
 						class Rect extends Base {
 						    Rect() { super("rect"); }
-						    public double area() { return 1; }
+						    public double area() { float one = 1; return one; }
 						}
 						class L1 {
 						    static int twice(int x) { return x * 2; }
@@ -254,6 +254,11 @@ class JavaLoweringTest {
 							+ "(|Base.area()%v| |this|))))",
 					"(DEFUN |Circle.new(double)| (|r|) (LET ((|this| (|%make-Circle|))) (|Circle.<init>(double)| "
 							+ "|this| |r|) |this|))",
+					// a variable of a floating type is declared of the float its values
+					// are
+					"(DEFUN |Circle.<init>(double)| (|this| |r|) (DECLARE (TYPE DOUBLE-FLOAT |r|)) (PROGN "
+							+ "(|Base.<init>(String)| |this| \"circle\") (SETF (|Circle.r| |this|) |r|)))",
+					"(DEFUN |Rect.area()| (|this|) (LET ((|one| 1.0)) (DECLARE (TYPE SINGLE-FLOAT |one|)) |one|))",
 					"(DEFUN |Circle.area()| (|this|) (* (* 3.0 (|Circle.r| |this|)) (|Circle.r| |this|)))",
 					"(DEFUN |Rect.new()| NIL (LET ((|this| (|%make-Rect|))) (|Rect.<init>()| |this|) |this|))",
 					"(DEFUN |L1.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD 32 (* "

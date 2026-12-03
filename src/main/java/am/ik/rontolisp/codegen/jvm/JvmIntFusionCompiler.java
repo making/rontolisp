@@ -2355,6 +2355,7 @@ final class JvmIntFusionCompiler {
 		int mark = leaves.size();
 		int eventMark = site.events.size();
 		int celledMark = site.celledCalls.size();
+		Set<String> shared = new HashSet<>(site.sharedRawLeaves.keySet());
 		Map<String, Node> callEnv = new HashMap<>();
 		List<Node> argNodes = new ArrayList<>(params.size());
 		Node substituted = null;
@@ -2382,6 +2383,9 @@ final class JvmIntFusionCompiler {
 			leaves.subList(mark, leaves.size()).clear();
 			site.events.subList(eventMark, site.events.size()).clear();
 			site.celledCalls.subList(celledMark, site.celledCalls.size()).clear();
+			// A shared read made by this attempt went with its leaves: the next read of
+			// the name registers its own.
+			site.sharedRawLeaves.keySet().retainAll(shared);
 			return null;
 		}
 		if (celled != null) {
