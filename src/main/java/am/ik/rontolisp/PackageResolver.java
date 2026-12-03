@@ -5093,9 +5093,11 @@ public final class PackageResolver {
 					boolean rule = clUserSymbolSet.contains(name) ? LispNames.CL_USER_PKG.equals(pkg)
 							: readsCl || !PackageRegistry.isStandardName(name)
 									|| PackageRegistry.isClLambdaListKeyword(name) || LispNames.QUOTE.equals(name);
-					// cl-user's name holding a colon is asked by its own spelling
-					boolean truth = printsBare(clUserSymbolSet.contains(name) && name.indexOf(':') >= 0
-							? LispSymbol.clUserSpelling(name) : name);
+					// cl-user's name holding a colon or starting with a double quote is
+					// asked by its own spelling
+					boolean truth = printsBare(
+							clUserSymbolSet.contains(name) && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
+									? LispSymbol.clUserSpelling(name) : name);
 					if (truth && !rule) {
 						bareExtraHere.add(name);
 					}

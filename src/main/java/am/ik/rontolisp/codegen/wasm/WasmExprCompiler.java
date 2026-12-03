@@ -2202,8 +2202,10 @@ final class WasmExprCompiler {
 			case LispNames.READ_FROM_STRING_RAW_INTERNAL -> WasmReadFromStringCompiler.compile(cons, ctx);
 			case LispNames.READ_FAILURE_INTERNAL -> WasmReadFromStringCompiler.compileFailure(ctx);
 			case LispNames.READ_FROM_STRING_END -> {
-				// Behind the *read-suppress* test where the program can suppress a read.
-				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)) {
+				// Behind the *read-suppress* test where the program can suppress a read,
+				// and the feature-guard arm where it can hand a guard to the scanner.
+				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)
+						|| ctx.functions.containsKey(LispNames.READ_GUARDED_INTERNAL)) {
 					compileExpansion(LispMacroExpander.expandReadFromStringEnd(cons, ctx.functions::containsKey), ctx,
 							tail);
 				}

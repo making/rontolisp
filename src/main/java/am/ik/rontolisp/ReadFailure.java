@@ -30,6 +30,17 @@ public final class ReadFailure {
 	/** The bits that hold the error, whatever the end-of-input bit says. */
 	public static final int ERROR_MASK = 6;
 
+	/**
+	 * A {@code #+}/{@code #-} guard, in a program whose one-argument
+	 * {@code read-from-string} hands such a text to the prelude scanner
+	 * ({@link LispNames#READ_GUARDED_INTERNAL}); every other program's reader signals at
+	 * the guard. A bit of its own, beside the end-of-input bit the enclosing readers add.
+	 */
+	public static final int FEATURE_GUARD = 8;
+
+	/** The report of a {@link #FEATURE_GUARD} where nothing reads it ({@code load}). */
+	public static final String FEATURE_GUARD_MESSAGE = "#+/#- feature conditionals are not supported by the compiled runtime reader";
+
 	/** The report of {@link #UNMATCHED_CLOSE}. */
 	public static final String UNMATCHED_CLOSE_MESSAGE = "Unexpected ')'";
 

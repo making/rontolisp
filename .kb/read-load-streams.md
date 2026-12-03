@@ -8,7 +8,9 @@ interning symbols to shared string offsets.
 **Invariant: the emitted reader has FRONTEND PARITY; anything outside it SIGNALS, never misreads.**
 `buildReadExpr` (JVM) / its WASM twin cover the frontend lexer's whole set: `(` (dotted pairs), `'`,
 `"`, `)`, atoms (symbol / integer / bignum (JVM) / double / ratio / nil / t), and the `#` mirror —
-`#'`, `#\` (the frontend's 9-name table), `#(...)`/`#nA(...)`, `#*`/`#n*`, `#f(`/`#d(` packed float
+`#'`, `#\` (the frontend's 9-name table and `U+` hex, the name `char-name` answers for a character
+with no other; the first character a code point, so a supplementary-plane one reads as itself on the
+JVM too), `#(...)`/`#nA(...)` (`#0A<datum>` without parens), `#*`/`#n*`, `#f(`/`#d(` packed float
 arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME layout),
 `#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`.
 
@@ -33,14 +35,30 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   interpreter's run-time read take as a bare token of the whole name. Limit: `|a:b|::c` splits at its
   first colon, where SBCL looks for the package `a:b`. ci-spec
   `a-colon-inside-a-multiple-escape-is-a-constituent` (SBCL-checked).
-- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`. Only the interpreter's
-  reader refuses `#:a:b` and `#<` (symbols on the compiled one-argument read; `read`'s scanner
-  refuses `#<`).
-- Not read yet (`.todo/n63`): `#.`, `#+`/`#-`, `#n=`/`#n#` signal a catchable error (`#+`/`#-` only in
-  the one-argument `read-from-string`: `read` and the full defun resolve guards in the prelude scanner).
-  The interpreter's runtime read still resolves `#.` (via `Environment.setReadTimeEvalResolver`,
-  gated on `*read-eval*`, `.kb/reader-features.md`) and `#+`/`#-`, and reads labels — one documented
-  interpreter/compiled divergence.
+- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`. An unescaped token
+  `#:` + a name holding another colon is an error on all four (CLHS 2.4.8.5; JVM `_readAtom`, wasm
+  after `_rd_token`, unescaped tokens only).
+- **A `cl-user` name starting with `"` is framed** (`LispSymbol.clUserSpelling`, `CL-USER::"a`): a
+  compiled symbol is a bare string told from a framed string by byte 0, so a bare `"a` WAS a string
+  (`'|"|` and `(read-from-string "\\\"")` were strings on JVM and wasm, and the latter trapped under a
+  package). The readers frame it as they frame `|a:b|`; the one-argument `intern` frames it
+  (JVM `emitEmptyNameSpelling`, wasm `_intern_sym`); the printers print it bare (the JVM arm only
+  where the program reads, interns or spells such a name, `JvmLispCompiler.spellsQuoteName`; wasm's
+  `framedNames` gate). ci-spec `a-colon-inside-a-multiple-escape-is-a-constituent` (SBCL-checked).
+- **`#+`/`#-` in the one-argument `read-from-string`**: where the prelude `%read-guarded` is spliced
+  (the program spells `read-from-string` and names `*features*` or spells `#+`/`#-` in a string
+  literal), the emitted readers record `ReadFailure.FEATURE_GUARD` (8) instead of refusing, and the
+  call site (`expandReadFromStringFailure`, `expandReadFromStringEnd`) hands the text to
+  `%read-guarded` = `%read-from-string-full`, whose scanner resolves every guard and whose
+  emitted-reader read of the rest can no longer meet one. Every other program, and a computed `load`,
+  signals as before. ci-spec `read-skips-a-failed-feature-guard`'s last row. Cost (2026-12-03), a
+  one-call program that names `*features*`: 36,635 -> 102,626 B wasm, 79,589 -> 169,072 B JVM (the
+  scanner and string streams). The reader changes of the same batch: a one-call program without it
+  +347 B wasm / +234 B JVM, a `read` program +522 / +523; a program that neither reads nor interns,
+  byte-identical on P1, component and JVM.
+- Not read yet (`.todo/n63`): `#.`, `#n=`/`#n#` signal a catchable error. The interpreter's runtime
+  read still resolves `#.` (via `Environment.setReadTimeEvalResolver`, gated on `*read-eval*`,
+  `.kb/reader-features.md`) and reads labels — one documented interpreter/compiled divergence.
 - Errors: the readers throw a `simple-error` -- JVM with the frontend's EXACT messages, WASM
   `unreachable`, or in EH mode a catchable throw whose message is STATIC
   (`WasmReadRuntimeBuilder.emitErr`). Where a handler can see the class (`typed`, a landing pad), the
@@ -163,7 +181,8 @@ Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
   `#\x` reads a token. `LispLexer.skipDatumOrConditional` follows the same rules. A `read` program
   grew 90,682 -> 95,293 B wasm with them and the reader changes (2026-12-03).
 - Measured on the ANSI `reader` chapter (2026-12-03, a diff of passing names): JVM 217 -> 432, wasm
-  218 -> 433, interpreter 555 -> 562, none lost. What is left: `.todo/n63`.
+  218 -> 433, interpreter 555 -> 562, none lost; then (feature guards, `"` names, `#0A`, `U+` names,
+  `#:a:b`, a supplementary `#\` literal) JVM 432 -> 461, wasm 433 -> 461, none lost. What is left: `.todo/n63`.
 - **`read` must stay SINGLE-valued**: its prelude body ends in `(values (read-from-string
   %rd-text))`; without that `values` the index rides out of the tail.
 - **The publication is TAIL-position only** (`spillEscapingMvProducers`): publishing on every call

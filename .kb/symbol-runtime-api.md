@@ -180,6 +180,8 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   named); printers print it bare. **The one-argument `intern` does not**, on any
   backend: it takes a colon name as spelled (`internSpellingExact`) because the implementation's
   canonical spellings and `":KW"` go through it, so `(intern "a:b")` is `A`'s `B`.
+- **So is a `cl-user` name starting with `"`** (`CL-USER::"a`): bare, it is a string.
+  `LispSymbol.needsClUserFrame` is the one predicate (`.kb/read-load-streams.md`, "Emitted reader").
 - Limits: `(intern "CL-USER::")` is this symbol, as `(intern "P::X")` is `P::X`. A `(defstruct ||)`
   instance prints `#S( :A 1)` (SBCL `#S(|| :A 1)`): type names print raw on all four. A run-time read
   under another package answers that package's.

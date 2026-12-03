@@ -1734,8 +1734,10 @@ final class JvmExprCompiler {
 			case LispNames.READ_FROM_STRING_RAW_INTERNAL -> JvmReadFromStringCompiler.compile(cons, ctx, className);
 			case LispNames.READ_FAILURE_INTERNAL -> JvmReadFromStringCompiler.compileFailure(ctx, className);
 			case LispNames.READ_FROM_STRING_END -> {
-				// Behind the *read-suppress* test where the program can suppress a read.
-				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)) {
+				// Behind the *read-suppress* test where the program can suppress a read,
+				// and the feature-guard arm where it can hand a guard to the scanner.
+				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)
+						|| ctx.functions.containsKey(LispNames.READ_GUARDED_INTERNAL)) {
 					JvmExprCompiler.compileExpr(
 							LispMacroExpander.expandReadFromStringEnd(cons, ctx.functions::containsKey), ctx,
 							className);

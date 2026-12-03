@@ -7152,6 +7152,17 @@ public final class LispMacroExpander {
 	 * @return the lowered form
 	 */
 	public static LispVal expandReadFromStringFailure(LispCons cons, boolean typed) {
+		return expandReadFromStringFailure(cons, typed, false);
+	}
+
+	/**
+	 * {@link #expandReadFromStringFailure(LispCons, boolean)}, and where
+	 * {@code featureGuards} a text whose datum holds a {@code #+}/{@code #-} guard -- the
+	 * reader records {@link ReadFailure#FEATURE_GUARD} -- answers what the prelude
+	 * {@code %read-guarded} reads of it: the text is bound once and the arm sits ahead of
+	 * the error arms.
+	 */
+	private static LispVal expandReadFromStringFailure(LispCons cons, boolean typed, boolean featureGuards) {
 		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
 		// Typed, the conditions carry a stream over the text, as the interpreter's do
 		// (CLHS 23.2: a read-from-string reads from one), and the simple-error the reader
@@ -7164,18 +7175,27 @@ public final class LispMacroExpander {
 						new LispSymbol(":STREAM"), stream))
 				: callOf(LispNames.ERROR_INTERNAL, new LispString(ClosRegistry.END_OF_FILE_MESSAGE));
 		LispVal errorBits = callOf(LispNames.LOGAND, failure, new LispInteger(ReadFailure.ERROR_MASK));
-		LispVal dispatch = makeIf(callOf(LispNames.EQL, failure, new LispInteger(0)), new LispSymbol(RFS_VALUE_VAR),
-				makeIf(callOf(LispNames.EQL, failure, new LispInteger(ReadFailure.END_OF_INPUT)), endOfFile, makeIf(
-						callOf(LispNames.EQL, errorBits, new LispInteger(ReadFailure.NOTHING_BEFORE_DOT)),
+		LispVal failed = makeIf(callOf(LispNames.EQL, failure, new LispInteger(ReadFailure.END_OF_INPUT)), endOfFile,
+				makeIf(callOf(LispNames.EQL, errorBits, new LispInteger(ReadFailure.NOTHING_BEFORE_DOT)),
 						readerError(ReadFailure.NOTHING_BEFORE_DOT_MESSAGE, stream),
 						makeIf(callOf(LispNames.EQL, errorBits, new LispInteger(ReadFailure.MORE_THAN_ONE_AFTER_DOT)),
 								readerError(ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE, stream),
-								readerError(ReadFailure.UNMATCHED_CLOSE_MESSAGE, stream)))));
+								readerError(ReadFailure.UNMATCHED_CLOSE_MESSAGE, stream))));
+		if (featureGuards) {
+			failed = makeIf(featureGuarded(failure),
+					callOf(LispNames.VALUES, callOf(LispNames.READ_GUARDED_INTERNAL, textVar)), failed);
+		}
+		LispVal dispatch = makeIf(callOf(LispNames.EQL, failure, new LispInteger(0)), new LispSymbol(RFS_VALUE_VAR),
+				failed);
 		LispVal inner = makeLet(RFS_FAILURE_VAR, listToCons(List.of(new LispSymbol(LispNames.READ_FAILURE_INTERNAL))),
 				dispatch);
 		if (!typed) {
 			return SourceProvenance.inherit(cons,
-					makeLet(RFS_VALUE_VAR, callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, text), inner));
+					featureGuards
+							? makeLet(RFS_TEXT_VAR, text,
+									makeLet(RFS_VALUE_VAR, callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, textVar),
+											inner))
+							: makeLet(RFS_VALUE_VAR, callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, text), inner));
 		}
 		LispSymbol caught = new LispSymbol(RFS_CONDITION_VAR);
 		LispVal reraise = listToCons(List.of(new LispSymbol(LispNames.ERROR),
@@ -7186,6 +7206,12 @@ public final class LispMacroExpander {
 				callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, textVar),
 				listToCons(List.of(new LispSymbol("SIMPLE-ERROR"), listToCons(List.of(caught)), reraise))));
 		return SourceProvenance.inherit(cons, makeLet(RFS_TEXT_VAR, text, makeLet(RFS_VALUE_VAR, guarded, inner)));
+	}
+
+	/** Whether the recorded failure is {@link ReadFailure#FEATURE_GUARD}'s. */
+	private static LispVal featureGuarded(LispVal failure) {
+		return callOf(LispNames.EQL, callOf(LispNames.LOGAND, failure, new LispInteger(ReadFailure.FEATURE_GUARD)),
+				new LispInteger(ReadFailure.FEATURE_GUARD));
 	}
 
 	/** The {@code reader-error} arm of {@link #expandReadFromStringFailure}. */
@@ -7210,7 +7236,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandReadFromStringFailure(LispCons cons, boolean typed,
 			java.util.function.Predicate<String> definedFunction) {
-		LispVal read = expandReadFromStringFailure(cons, typed);
+		LispVal read = expandReadFromStringFailure(cons, typed, definedFunction.test(LispNames.READ_GUARDED_INTERNAL));
 		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
 			return read;
 		}
@@ -7231,6 +7257,14 @@ public final class LispMacroExpander {
 	public static LispVal expandReadFromStringEnd(LispCons cons, java.util.function.Predicate<String> definedFunction) {
 		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
 		LispVal raw = callOf(LispNames.READ_FROM_STRING_END_RAW_INTERNAL, text);
+		if (definedFunction.test(LispNames.READ_GUARDED_INTERNAL)) {
+			// a feature guard's index is the scanner's
+			raw = makeLet(RFS_VALUE_VAR, raw,
+					makeIf(featureGuarded(listToCons(List.of(new LispSymbol(LispNames.READ_FAILURE_INTERNAL)))),
+							listToCons(List.of(new LispSymbol(LispNames.NTH_VALUE), new LispInteger(1),
+									callOf(LispNames.READ_GUARDED_INTERNAL, text))),
+							new LispSymbol(RFS_VALUE_VAR)));
+		}
 		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
 			return SourceProvenance.inherit(cons, raw);
 		}
@@ -16177,7 +16211,7 @@ public final class LispMacroExpander {
 	 */
 	private static String builtSpelling(String pkg, LispString name, BakedSymbolAccess access) {
 		return LispNames.CL_USER_PKG.equalsIgnoreCase(pkg)
-				? name.value().indexOf(':') < 0 ? name.value() : LispSymbol.clUserSpelling(name.value())
+				? name.value().isEmpty() ? name.value() : LispSymbol.clUserSpelling(name.value())
 				: builtQualifier(pkg, name, access) + name.value();
 	}
 

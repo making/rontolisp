@@ -1923,6 +1923,13 @@ public final class LispLexer {
 					skipDatum();
 					return true;
 				}
+				// #0A<datum>: a rank-0 array is the one datum behind the A, parens or not
+				if ((sub == 'A' || sub == 'a') && afterArg > this.pos + 1
+						&& this.input.substring(this.pos + 1, afterArg).chars().allMatch(d -> d == '0')) {
+					this.pos = afterArg + 1;
+					skipDatum();
+					return true;
+				}
 			}
 			if (next == '\'') {
 				this.pos += 2;
