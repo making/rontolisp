@@ -4234,7 +4234,11 @@ public final class LispMacroExpander {
 	private static LispVal expandSetf(LispCons cons, java.util.Map<String, Integer> structAccessors,
 			ClosRegistry closRegistry, boolean stringsExist, boolean setfFunctions) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() > 3) {
+		if (parts.size() == 1) {
+			// (setf) stores nothing and answers nil (CLHS).
+			return LispNil.INSTANCE;
+		}
+		if (parts.size() != 3) {
 			if (parts.size() % 2 == 0) {
 				throw new IllegalArgumentException("setf: odd number of arguments: " + cons.print());
 			}
@@ -28779,12 +28783,22 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal staticMethodCall(String operator, ClosRegistry.GenericInfo generic, String key,
 			ClosRegistry.MethodInfo method, LispVal function, ClosRegistry closRegistry) {
-		LispVal qualifiers = generic.methodCombinationExpander() != null
+		LispVal lambdaList = generic.methodLambdaLists().get(key);
+		return mvCall(operator, quotedData(methodQualifiers(generic, method)),
+				methodSpecializersForm(method, closRegistry), function,
+				quotedData(lambdaList == null ? LispNil.INSTANCE : lambdaList), new LispString(key));
+	}
+
+	/**
+	 * A method's qualifiers, as {@code method-qualifiers} answers them.
+	 * @param generic its generic
+	 * @param method the method
+	 * @return the qualifier list
+	 */
+	public static LispVal methodQualifiers(ClosRegistry.GenericInfo generic, ClosRegistry.MethodInfo method) {
+		return generic.methodCombinationExpander() != null
 				? generic.methodQualifiers().getOrDefault(method.functionName(), LispNil.INSTANCE)
 				: method.isPrimary() ? LispNil.INSTANCE : listToCons(List.of(new LispSymbol(method.qualifier())));
-		LispVal lambdaList = generic.methodLambdaLists().get(key);
-		return mvCall(operator, quotedData(qualifiers), methodSpecializersForm(method, closRegistry), function,
-				quotedData(lambdaList == null ? LispNil.INSTANCE : lambdaList), new LispString(key));
 	}
 
 	private static LispVal methodSpecializersForm(ClosRegistry.MethodInfo method, ClosRegistry closRegistry) {
@@ -28817,6 +28831,35 @@ public final class LispMacroExpander {
 		ClosRegistry.GenericInfo generic = closRegistry.findGeneric(name.name());
 		String key = generic == null ? null : generic.lastMethodKey();
 		return key == null ? null : staticMethodAdded(java.util.Objects.requireNonNull(generic), key, closRegistry);
+	}
+
+	/**
+	 * The form answering the metaobject of the method a just-expanded {@code defmethod}
+	 * defined -- the {@code defmethod}'s value (CLHS), the one
+	 * {@code compute-applicable-methods} answers for it -- on a generic naming no
+	 * metaobject class (whose {@link #staticMethodAdded} form answers it); null for such
+	 * a generic or a refused method.
+	 * @param defmethod the defmethod form, its setf name normalized
+	 * @param closRegistry the registry
+	 * @return the form, or null
+	 */
+	public static @Nullable LispVal staticMethodObject(LispCons defmethod, ClosRegistry closRegistry) {
+		if (!(defmethod.toList().get(1) instanceof LispSymbol name)) {
+			return null;
+		}
+		ClosRegistry.GenericInfo generic = closRegistry.findGeneric(name.name());
+		String key = generic == null ? null : generic.lastMethodKey();
+		if (generic == null || key == null || generic.genericFunctionClass() != null || generic.methodClass() != null) {
+			return null;
+		}
+		ClosRegistry.MethodInfo method = generic.methods().get(key);
+		if (method == null) {
+			return null;
+		}
+		return staticMethodCall("%GF-STATIC-METHOD", generic, key, method,
+				closRegistry.isNestedMethodFunction(method.functionName()) ? new LispSymbol(method.functionName())
+						: functionRef(method.functionName()),
+				closRegistry);
 	}
 
 	/**
@@ -32137,7 +32180,13 @@ public final class LispMacroExpander {
 					// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form
 					// itself is untouched and still defines the global.
 					registerDefconstant((LispCons) form, closRegistry);
-					out.add(form);
+					if (holdsNestedMethodDefinition(form)) {
+						expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
+								structAccessors);
+					}
+					else {
+						out.add(form);
+					}
 				}
 				else if (holdsNestedMethodDefinition(form)) {
 					// The closure-over-let method idiom (cl-ppcre's
@@ -33588,16 +33637,17 @@ public final class LispMacroExpander {
 			List<LispVal> body = new java.util.ArrayList<>(parts.subList(0, 2));
 			for (LispVal rawBodyForm : parts.subList(2, parts.size())) {
 				if (!isNamedForm(rawBodyForm, LispNames.DEFMETHOD)) {
-					body.add(rewriteNestedDefmethods(rawBodyForm, closRegistry, generics, structAccessors, hoisted));
+					body.add(rewriteNestedDefmethods(rawBodyForm, closRegistry, generics, structAccessors, hoisted,
+							false));
 					continue;
 				}
-				body.add(expandNestedDefmethod((LispCons) rawBodyForm, closRegistry, structAccessors, generics,
-						hoisted));
+				body.add(expandNestedDefmethod((LispCons) rawBodyForm, closRegistry, structAccessors, generics, hoisted,
+						false));
 			}
 			rebuilt = listToCons(body);
 		}
 		else {
-			rebuilt = rewriteNestedDefmethods(form, closRegistry, generics, structAccessors, hoisted);
+			rebuilt = rewriteNestedDefmethods(form, closRegistry, generics, structAccessors, hoisted, false);
 		}
 		// A synthesized system default (the instance-initialization or print-object
 		// default primary) is position-independent: it closes over nothing, so it is
@@ -33630,16 +33680,21 @@ public final class LispMacroExpander {
 	 * where it stood ({@link #splitNestedMethodExpansion}). Under the generic-function
 	 * protocol a generic naming its metaobject classes hears of the method there, as of a
 	 * top-level one ({@link #staticMethodAdded}), through the variable the nested body is
-	 * held in: contextl's layer GC clears its caches from {@code add-method}.
+	 * held in: contextl's layer GC clears its caches from {@code add-method}. Under the
+	 * protocol a method whose value is used answers its metaobject, as CLHS's
+	 * {@code defmethod} does ({@link #staticMethodObject}); with no protocol nothing can
+	 * read one.
 	 * @param cons the defmethod
 	 * @param closRegistry the registry
 	 * @param structAccessors mutated: a setf method's place
 	 * @param generics mutated: the method's generic
 	 * @param hoisted mutated: synthesized system defaults for top-level emission
+	 * @param valueUsed whether the form's value can be used ({@link #effectBodyStart})
 	 * @return what stands where the method stood
 	 */
 	private static LispVal expandNestedDefmethod(LispCons cons, ClosRegistry closRegistry,
-			java.util.Map<String, Integer> structAccessors, List<String> generics, List<LispVal> hoisted) {
+			java.util.Map<String, Integer> structAccessors, List<String> generics, List<LispVal> hoisted,
+			boolean valueUsed) {
 		LispCons normalized = normalizeSetfMethodForm(cons, structAccessors);
 		String name = ((LispSymbol) normalized.toList().get(1)).name();
 		ClosRegistry.GenericInfo before = closRegistry.findGeneric(name);
@@ -33649,6 +33704,9 @@ public final class LispMacroExpander {
 		LispVal inPlace = splitNestedMethodExpansion(expandDefmethod(normalized, closRegistry, true), hoisted);
 		generics.add(ClosRegistry.normalize(name));
 		LispVal added = closRegistry.gfProtocol() ? staticMethodAdded(normalized, closRegistry) : null;
+		if (added == null && valueUsed && closRegistry.gfProtocol()) {
+			added = staticMethodObject(normalized, closRegistry);
+		}
 		return added == null ? inPlace : makeProgn(List.of(inPlace, added));
 	}
 
@@ -33718,7 +33776,12 @@ public final class LispMacroExpander {
 	// level instead (see splitNestedMethodExpansion). The method-body defun inside
 	// compiles to a global-closure setq exactly like the direct-member case.
 	private static LispVal rewriteNestedDefmethods(LispVal form, ClosRegistry closRegistry, List<String> generics,
-			java.util.Map<String, Integer> structAccessors, List<LispVal> hoisted) {
+			java.util.Map<String, Integer> structAccessors, List<LispVal> hoisted, boolean valueUsed) {
+		int bodyStart = effectBodyStart(form);
+		// The last body form is the value, but for an iteration's or a tagbody's.
+		int last = bodyStart < 0 || isNamedForm(form, LispNames.TAGBODY) || isNamedForm(form, LispNames.DOLIST)
+				|| isNamedForm(form, LispNames.DOTIMES) ? -1 : properLength(form) - 1;
+		int[] index = { 0 };
 		return LispTrees.rebuildSpine(form, node -> {
 			if (!(node instanceof LispCons cons)) {
 				return node;
@@ -33729,15 +33792,47 @@ public final class LispMacroExpander {
 					return node;
 				}
 				if (LispNames.DEFMETHOD.equals(member) && isMethodDefinitionShape(cons, true)) {
-					return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted);
+					return expandNestedDefmethod(cons, closRegistry, structAccessors, generics, hoisted, valueUsed);
 				}
 				if (LispNames.DEFGENERIC.equals(member) && isMethodDefinitionShape(cons, false)) {
 					return expandNestedDefgeneric(cons, closRegistry, generics, structAccessors, hoisted);
 				}
 			}
 			return null;
-		}, car -> rewriteNestedDefmethods(car, closRegistry, generics, structAccessors, hoisted),
-				(cell, car, cdr) -> new LispCons(car, cdr));
+		}, car -> {
+			int at = index[0]++;
+			boolean used = bodyStart < 0 || at < bodyStart || at == last && valueUsed;
+			return rewriteNestedDefmethods(car, closRegistry, generics, structAccessors, hoisted, used);
+		}, (cell, car, cdr) -> new LispCons(car, cdr));
+	}
+
+	/**
+	 * Where the forms evaluated for effect begin in a form whose value is its last body
+	 * form's (or none's): {@code progn}, {@code locally}, the binding forms,
+	 * {@code when}, {@code unless}, {@code block}, {@code eval-when}; {@code tagbody},
+	 * {@code dolist} and {@code dotimes}, whose body's values are all discarded. -1 for
+	 * any other form, every element of which counts as used.
+	 */
+	private static int effectBodyStart(LispVal form) {
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
+			return -1;
+		}
+		return switch (memberOf(op.name())) {
+			case LispNames.PROGN, LispNames.LOCALLY, LispNames.TAGBODY -> 1;
+			case LispNames.LET, LispNames.LET_STAR, LispNames.FLET, LispNames.LABELS, LispNames.MACROLET,
+					LispNames.SYMBOL_MACROLET, LispNames.WHEN, LispNames.UNLESS, LispNames.BLOCK, LispNames.EVAL_WHEN,
+					LispNames.DOLIST, LispNames.DOTIMES ->
+				2;
+			default -> -1;
+		};
+	}
+
+	private static int properLength(LispVal form) {
+		int length = 0;
+		for (LispVal node = form; node instanceof LispCons cell; node = cell.cdr()) {
+			length++;
+		}
+		return length;
 	}
 
 	/**

@@ -44,6 +44,9 @@ final class JvmHandlerCaseCompiler {
 	}
 
 	static void compile(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		if (ctx.deadCode()) {
+			return;
+		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException(LispNames.HANDLER_CASE + " expects an expression");
@@ -208,6 +211,9 @@ final class JvmHandlerCaseCompiler {
 	 * semantics are unchanged) and has no cleanup, so it pushes no {@code UnwindScope}.
 	 */
 	static void compileGuard(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		if (ctx.deadCode()) {
+			return;
+		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2) {
 			throw new IllegalArgumentException(LispNames.HB_GUARD_INTERNAL + " expects a body: " + cons.print());

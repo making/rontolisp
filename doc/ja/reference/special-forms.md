@@ -19,7 +19,7 @@
 | `defmacro` | `(defmacro name (params...) body...)` | ユーザーマクロを定義します。呼び出しは展開され(本体は未評価の引数フォームを束縛して実行)、展開形が評価されます。`&rest`/`&body` をサポートします。名前を返します |
 | `defclass` | `(defclass name (super?) ((slot options...)...))` | クラスを定義します(静的 CLOS サブセット: 単一継承、`:initarg`/`:initform`/`:reader`/`:accessor` スロットオプション)。名前を返します |
 | `defgeneric` | `(defgeneric name (param...))` | 第 1 引数でディスパッチする総称関数を定義します。名前を返します |
-| `defmethod` | `(defmethod name (param...) body...)` | 総称関数にメソッドを追加します。第 1 引数に `(var (eql literal))`・クラス・組み込み型の specializer を付けられます。名前を返します |
+| `defmethod` | `(defmethod name (param...) body...)` | 総称関数にメソッドを追加します。第 1 引数に `(var (eql literal))`・クラス・組み込み型の specializer を付けられます。メソッドのメタオブジェクトを返します |
 | `defvar` | `(defvar name value?)` | グローバル変数を定義してスペシャル宣言します。`name` がまだ束縛されていない場合のみ `value` を束縛します(冪等)。`value` がなければ未束縛のままにします。名前を返します |
 | `defparameter` | `(defparameter name value)` | グローバル変数を定義してスペシャル宣言します。`name` がすでに束縛されていても **常に** `value` を(再)束縛します。名前を返します |
 | `defconstant` | `(defconstant name value)` | `defparameter` と同様(rontolispは定数性を強制しません)。名前を返します |
