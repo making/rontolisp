@@ -48,6 +48,7 @@ generic, else -> built-in" plus the `:eof` translation, shared by both seams.
   of `%obj-p`; predicate dispatchers pass the ORIGINAL designator to the built-in. An instance that
   is no stream is `close`'s and `open-stream-p`'s `type-error`. ci-spec
   `close-of-an-instance-that-is-no-stream`.
+- `with-open-stream` closes with a call no source spelled, so the Gray rewrite gives its spec a third element, the close form (`(var stream (%gray-close-dispatch var))`); `expandWithOpenStream` uses it in place of `(close var)`. Pin: the composite-stream tests (`compileAndRunCompositeStreamTypeNames`, `compositeStreamClassesAreTypeNames`: `(with-open-stream (s (make-broadcast-stream)) ..)` was a cast failure).
 - `%gray-fresh-line-dispatch` answers what `stream-fresh-line` answers (SBCL): t when it wrote.
 
 ## `clear-input`

@@ -6756,7 +6756,11 @@ class WasmLispCompilerIntegrationTest {
 				         (package-error (e) (list (package-error-package e) (princ-to-string e)))))
 				(print (handler-case (ipe-in nil) (package-error () :caught)))
 				(print (find-package "IPE-NOPKG"))
-				""")).isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL");
+				; a symbol interned at run time prints bare where its home is the current package
+				(let* ((p (make-package "IPE-PR")) (s (intern "ABC" p)))
+				  (print (list (prin1-to-string s) (let ((*package* p)) (prin1-to-string s)))))
+				"""))
+			.isEqualTo(":CAUGHT\n(:IPE-NOPKG \"No such package: IPE-NOPKG\")\n:CAUGHT\nNIL\n(\"IPE-PR::ABC\" \"ABC\")");
 	}
 
 	@Test
@@ -13280,7 +13284,9 @@ class WasmLispCompilerIntegrationTest {
 				               (file-position b0)
 				               (file-string-length b0 "antidisestablishmentarianism")
 				               (stream-external-format b0))))
-				""")).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)");
+				; with-open-stream closes an instance through the Gray dispatch
+				(print (with-open-stream (s (make-broadcast-stream)) 5))
+				""")).isEqualTo("(T T T T T NIL NIL NIL T T NIL)\n(0 0 1 :DEFAULT)\n5");
 	}
 
 	@Test

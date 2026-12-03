@@ -1049,6 +1049,7 @@ Pinned by `makeSynonymStreamResolvesTheNamedVariable`/`makeSynonymStreamIsAStrea
 `loadFile` binds them per file (a COMPONENT by its resolved path, a plain `load` by its spelling;
 nothing absolutizes); the compile paths ASSIGN them per SPLICED file from `LoadInliner`'s
 `%begin-file` brackets, so the value agrees byte for byte and equals `asdf:component-pathname`.
+The entry file counts as loaded: a compiled program answers its source path, not nil. The ANSI tests `load-pathname.1`/`load-truename.1` assume a non-loading run and the suite's drivers remove them when `*load-pathname*` is set, so they are not a gap.
 **Established at READ time too** (`loadFile` before its read, `UserMacroExpander` around the spliced
 forms): otherwise a `#.` reading `*load-truename*` answers nil, since the bracket's `setq` runs long
 after the datum resolves. Mechanics/gate/tests `.kb/load-inliner.md`; the family `.kb/asdf.md`.
