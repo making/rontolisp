@@ -38442,8 +38442,7 @@ public final class LispMacroExpander {
 		LispSymbol ndl = new LispSymbol("__adj_ndl");
 		LispSymbol fp = new LispSymbol("__adj_fp");
 		// the carried-over fill pointer: the explicit expression, else the array's own
-		LispVal fpInit = fpExpr != null ? fpExpr : makeIf(callOf(LispNames.ARRAY_HAS_FILL_POINTER_P, a),
-				callOf(LispNames.FILL_POINTER, a), LispNil.INSTANCE);
+		LispVal fpInit = adjustedFillPointer(fpExpr, a);
 		List<LispVal> baseBindings = List.of(listToCons(List.of(a, source)), listToCons(List.of(nd, parts.get(2))),
 				listToCons(List.of(ndl,
 						makeIf(callOf(LispNames.LISTP, nd), nd, mvCall(LispNames.CONS, nd, LispNil.INSTANCE)))),
@@ -38514,8 +38513,7 @@ public final class LispMacroExpander {
 						new LispSymbol(LispNames.DISPLACED_TO_KEYWORD), src)));
 		LispVal undisplaced = makeIf(callOf(LispNames.ADJUSTABLE_ARRAY_P, src), callOf(LispNames.ARRAY_UNDISPLACE, src),
 				makeIf(callOf(LispNames.ARRAY_DISP_TARGET, src), undisplacedView, src));
-		LispVal srcFpInit = fpExpr != null ? fpExpr : makeIf(callOf(LispNames.ARRAY_HAS_FILL_POINTER_P, src),
-				callOf(LispNames.FILL_POINTER, src), LispNil.INSTANCE);
+		LispVal srcFpInit = adjustedFillPointer(fpExpr, src);
 		List<LispVal> bindings = new java.util.ArrayList<>(List.of(listToCons(List.of(src, source)),
 				listToCons(List.of(a, undisplaced)), listToCons(List.of(nd, parts.get(2))),
 				listToCons(List.of(ndl,
@@ -38535,6 +38533,21 @@ public final class LispMacroExpander {
 				newArr);
 		return listToCons(
 				List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), rankCheck, copyLoop, result));
+	}
+
+	// The fill pointer an adjustment carries: an explicit :fill-pointer (t, or an index)
+	// wins, while an absent one and a nil one (CLHS: nil leaves it as it was) keep the
+	// array's own.
+	private static LispVal adjustedFillPointer(@Nullable LispVal fpExpr, LispSymbol array) {
+		LispVal own = makeIf(callOf(LispNames.ARRAY_HAS_FILL_POINTER_P, array), callOf(LispNames.FILL_POINTER, array),
+				LispNil.INSTANCE);
+		if (fpExpr == null || fpExpr instanceof LispNil) {
+			return own;
+		}
+		if (fpExpr instanceof LispInteger || fpExpr instanceof LispTrue) {
+			return fpExpr;
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.OR), fpExpr, own));
 	}
 
 	/**

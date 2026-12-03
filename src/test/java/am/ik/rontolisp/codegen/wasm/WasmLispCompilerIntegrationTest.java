@@ -8347,12 +8347,16 @@ class WasmLispCompilerIntegrationTest {
 						+ " :initial-contents (list \"ab\" \"cd\"))))",
 				"(print (let ((n 2)) (make-array n :element-type 'character :initial-contents \"ab\")))",
 				"(print (adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))",
-				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))");
+				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))",
+				"(print (let ((v (make-array 5 :initial-contents '(a b c d e) :fill-pointer 3)))"
+						+ " (list (fill-pointer (adjust-array v 4 :fill-pointer nil))"
+						+ " (fill-pointer (funcall #'adjust-array v 4 :fill-pointer nil))"
+						+ " (array-has-fill-pointer-p (adjust-array (make-array 5) 4 :fill-pointer nil)))))");
 		List<String> expected = List.of("#2A((1 2 3) (4 5 6))", "#3A(((1 2) (3 4)) ((5 6) (7 8)))",
 				"#2A((#\\a #\\b) (#\\c #\\d))", shapeMessage(1, 2, 3), shapeMessage(0, 1, 2), shapeMessage(1, 4, 3),
 				shapeMessage(2, 1, 2), "#0A5", "#(#\\a #\\b #\\c)", "#2A((1 2) (3 4))", shapeMessage(1, 1, 2), "T",
 				"#2A((#\\a #\\b) (#\\c #\\d))", "#2A((#\\a #\\b) (#\\c #\\d))", "\"ab\"", "#2A((1 2 3) (4 5 6))",
-				"#2A((1 2 3) (4 5 6))");
+				"#2A((1 2 3) (4 5 6))", "(3 3 NIL)");
 		assertThat(compileAndRunPrelude(source).lines().map(String::strip).filter(l -> !l.isEmpty()).toList())
 			.isEqualTo(expected);
 		assertThat(compileAndRunComponent(source).lines().map(String::strip).filter(l -> !l.isEmpty()).toList())
