@@ -2208,7 +2208,8 @@ final class WasmExprCompiler {
 				// Behind the *read-suppress* test where the program can suppress a read,
 				// and the feature-guard arm where it can hand a guard to the scanner.
 				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)
-						|| ctx.functions.containsKey(LispNames.READ_GUARDED_INTERNAL)) {
+						|| ctx.functions.containsKey(LispNames.READ_GUARDED_INTERNAL)
+						|| ctx.functions.containsKey(LispNames.RTR_END_OF)) {
 					compileExpansion(LispMacroExpander.expandReadFromStringEnd(cons, ctx.functions::containsKey), ctx,
 							tail);
 				}

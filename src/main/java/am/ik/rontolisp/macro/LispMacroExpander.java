@@ -7340,7 +7340,8 @@ public final class LispMacroExpander {
 	 * was spliced into, which happens where the program names the variable and reads.
 	 * There the read tests the variable first, and a suppressed one scans the datum
 	 * ({@code %read-suppressed}, which signals over malformed text) and answers nil (CLHS
-	 * 2.2).
+	 * 2.2). In a program that can change a readtable the whole of it is the read of a
+	 * plain one: {@code (if (%rt-plain-p) <it> (%rtr-read-from-string s))}.
 	 * @param cons the one-argument read-from-string call
 	 * @param typed whether the signal may carry an instance
 	 * @param definedFunction whether the program defines the named function
@@ -7349,19 +7350,47 @@ public final class LispMacroExpander {
 	public static LispVal expandReadFromStringFailure(LispCons cons, boolean typed,
 			java.util.function.Predicate<String> definedFunction) {
 		LispVal read = expandReadFromStringFailure(cons, typed, guardedRead(definedFunction));
-		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
+		boolean suppressible = definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL);
+		boolean readtables = readsWithTheReadtable(definedFunction);
+		if (!suppressible && !readtables) {
 			return read;
 		}
 		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
-		return SourceProvenance.inherit(cons, makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR),
-				makeProgn(List.of(callOf(LispNames.READ_SUPPRESSED_INTERNAL, text), LispNil.INSTANCE)), read));
+		if (suppressible) {
+			read = makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR),
+					makeProgn(List.of(callOf(LispNames.READ_SUPPRESSED_INTERNAL, text), LispNil.INSTANCE)), read);
+		}
+		if (readtables) {
+			// A program that can change a readtable: everything above is the read of a
+			// plain one, and any other reads through the readtable reader -- the
+			// suppressed read too, whose scan above delimits by the standard syntax.
+			read = makeIf(plainReadtableTest(), read, callOf(LispNames.RTR_READ_FROM_STRING, text));
+		}
+		return SourceProvenance.inherit(cons, read);
+	}
+
+	/** {@code (%rt-plain-p)}: whether the current readtable reads as the standard one. */
+	private static LispVal plainReadtableTest() {
+		return listToCons(List.of(new LispSymbol(LispNames.RT_PLAIN_P_INTERNAL)));
+	}
+
+	/**
+	 * Whether the program defines the readtable reader's entries a one-argument
+	 * {@code read-from-string} reads through under a readtable that is not plain: a
+	 * program that can change a readtable and makes such a read
+	 * ({@code .kb/readtables.md}, "The run-time reader").
+	 */
+	private static boolean readsWithTheReadtable(java.util.function.Predicate<String> definedFunction) {
+		return definedFunction.test(LispNames.RT_PLAIN_P_INTERNAL)
+				&& definedFunction.test(LispNames.RTR_READ_FROM_STRING) && definedFunction.test(LispNames.RTR_END_OF);
 	}
 
 	/**
 	 * Lowers {@code (%read-from-string-end s)}, the stop index, for a compiled backend:
 	 * the runtime reader's own index, behind the {@code *read-suppress*} test where
 	 * {@link #expandReadFromStringFailure(LispCons, boolean, java.util.function.Predicate)}
-	 * puts one -- a suppressed read's index is the scan's.
+	 * puts one -- a suppressed read's index is the scan's -- and behind the readtable's
+	 * where that puts one.
 	 * @param cons the call
 	 * @param definedFunction whether the program defines the named function
 	 * @return the lowered form
@@ -7377,11 +7406,15 @@ public final class LispMacroExpander {
 					listToCons(List.of(new LispSymbol(LispNames.NTH_VALUE), new LispInteger(1), guarded.apply(text))),
 					new LispSymbol(RFS_VALUE_VAR)));
 		}
-		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
-			return SourceProvenance.inherit(cons, raw);
+		if (definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
+			raw = makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR), callOf(LispNames.READ_SUPPRESSED_INTERNAL, text),
+					raw);
 		}
-		return SourceProvenance.inherit(cons, makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR),
-				callOf(LispNames.READ_SUPPRESSED_INTERNAL, text), raw));
+		if (readsWithTheReadtable(definedFunction)) {
+			// the index the readtable reader kept of the read just made
+			raw = makeIf(plainReadtableTest(), raw, callOf(LispNames.RTR_END_OF, text));
+		}
+		return SourceProvenance.inherit(cons, raw);
 	}
 
 	/**

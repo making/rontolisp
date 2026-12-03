@@ -1150,6 +1150,18 @@ class LispEvaluatorTest {
 				        (setf (readtable-case *readtable*) :preserve)
 				        (symbol-name (read-from-string "fooBar"))))
 				""").print()).isEqualTo("(#?FOO (FOO |foo| |Foo|) \"fooBar\")");
+		// A read that is no string stream's call -- a file stream's, a function value's
+		// -- reads with the readtable too: the prelude's reader, which every run-time
+		// read outside a reader macro function of the source reader goes through.
+		Path data = dir.resolve("data.txt");
+		Files.writeString(data, "#?a [b (c)] ! tail");
+		assertThat(evalMulti(readtable + """
+				(let ((*readtable* *rt*))
+				  (list (with-open-file (in "%s")
+				          (list (read in) (read in) (read in) (read in nil :eof)))
+				        (with-input-from-string (s "#?x y") (list (funcall #'read s) (read-char s)))))
+				""".formatted(data.toString().replace("\\", "\\\\"))).print())
+			.isEqualTo("(((:Q NIL A) (B (C)) TAIL :EOF) ((:Q NIL X) #\\y))");
 		// load reads form at a time: a form that installs the readtable changes how the
 		// rest of the file reads, a reader function runs in source order, a symbol it
 		// reads is the current package's, and the file's readtable dies with the load.

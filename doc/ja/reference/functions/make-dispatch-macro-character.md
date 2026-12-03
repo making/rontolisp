@@ -4,7 +4,7 @@
 
 `char` を空のディスパッチテーブルを持つディスパッチマクロ文字にし、`t` を返します。テーブルは [`set-dispatch-macro-character`](set-dispatch-macro-character.md) で埋めます。`non-terminating-p` が真なら `char` はトークンの途中に現れてもかまいません。4つのバックエンドすべてで動作します。
 
-ソースはすべてのバックエンドで現在のリードテーブルを使って読みます。インタプリタはプログラムとロードするファイルをフォーム単位で読み、コンパイルパスはコンパイル時の `eval-when` が残したリードテーブルで各フォームを読みます。実行時には、インタプリタの `read-from-string` と文字列ストリームに対する `read` / `read-delimited-list` がリードテーブルに従います。コンパイル済みバックエンドの実行時リーダーは標準の構文で読みます([リードテーブル](../../guides/readtables.md))。
+ソースはすべてのバックエンドで現在のリードテーブルを使って読みます。インタプリタはプログラムとロードするファイルをフォーム単位で読み、コンパイルパスはコンパイル時の `eval-when` が残したリードテーブルで各フォームを読みます。実行時の `read`・`read-preserving-whitespace`・`read-delimited-list`・`read-from-string` も、4つのバックエンドすべてで、どの文字ストリームからでも現在のリードテーブルで読みます([リードテーブル](../../guides/readtables.md))。
 
 ```lisp
 (let ((*readtable* (copy-readtable nil)))

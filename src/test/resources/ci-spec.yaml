@@ -30550,6 +30550,111 @@ cases:
       "PLAIN"
       (SYM 'SYM (1 ("A" . "B") NIL) (A 4 5 6 "C"))
       ("abc" #\Space)
+  # A run-time read reads with the readtable current when it reads, on every backend
+  # (.kb/readtables.md, "The run-time reader"): macro characters, terminating and not, a
+  # function answering no value, dispatch characters and # sub-characters, the standard
+  # functions under other characters, a character made a constituent, whitespace or an
+  # escape, the case, the stop index, and the one whitespace character the outermost read
+  # takes. The compiled backends read these with the prelude's reader; a token goes to the
+  # emitted reader as text.
+  - name: runtime-reads-honor-the-current-readtable
+    source: |
+      (defmacro ci-rr-try (&body body)
+        `(handler-case (progn ,@body)
+           (end-of-file () :end-of-file)
+           (reader-error () :reader-error)
+           (error () :error)))
+      (defun ci-rr-all (text)
+        (ci-rr-try (with-input-from-string (s text)
+                     (let ((items nil))
+                       (do ((x (read s nil s) (read s nil s))) ((eq x s) (nreverse items))
+                         (setq items (cons x items)))))))
+      (defvar *ci-rr-table* (copy-readtable nil))
+      (set-macro-character #\! (lambda (s c) (declare (ignore c)) (list :bang (read s t nil t))) nil *ci-rr-table*)
+      (set-macro-character #\? (lambda (s c) (declare (ignore s c)) :what) t *ci-rr-table*)
+      (set-macro-character #\] (get-macro-character #\)) nil *ci-rr-table*)
+      (set-macro-character #\[ (lambda (s c) (declare (ignore c)) (cons :vec (read-delimited-list #\] s t))) nil *ci-rr-table*)
+      (set-macro-character #\% (lambda (s c) (declare (ignore c)) (read-line s) (values)) nil *ci-rr-table*)
+      (set-dispatch-macro-character #\# #\? (lambda (s c n) (declare (ignore c)) (list :q n (read s t nil t))) *ci-rr-table*)
+      (set-dispatch-macro-character #\# #\! (get-dispatch-macro-character #\# #\') *ci-rr-table*)
+      (make-dispatch-macro-character #\$ t *ci-rr-table*)
+      (set-dispatch-macro-character #\$ #\k (lambda (s c n) (declare (ignore c)) (list :k n (read-char s))) *ci-rr-table*)
+      (set-syntax-from-char #\{ #\( *ci-rr-table*)
+      (set-syntax-from-char #\~ #\' *ci-rr-table*)
+      (set-syntax-from-char #\^ #\" *ci-rr-table*)
+      (set-syntax-from-char #\& #\; *ci-rr-table*)
+      (set-syntax-from-char #\@ #\Space *ci-rr-table*)
+      (set-syntax-from-char #\; #\a *ci-rr-table*)
+      (set-syntax-from-char #\= #\\ *ci-rr-table*)
+      (set-syntax-from-char #\/ #\| *ci-rr-table*)
+      ;; Macro characters, terminating and not, a function answering no value, a dispatch
+      ;; character of the program's and a sub-character of #, the standard # syntax beside them.
+      (print (let ((*readtable* *ci-rr-table*))
+               (ci-rr-all "!x (a !b) a!b ?x a?b [1 !2 (3)] [] % gone
+       after")))
+      (print (let ((*readtable* *ci-rr-table*))
+               (ci-rr-all "#?x #3?(a b) $kz $12Ka a$kb #(1 !2) #2(!a) #'car #!cdr #\\a #\\! #xFF #b101 #3r12 #*101 #+(or) !skip kept #-(or) !in #| c |# z")))
+      ;; Standard functions under other characters, a standard character made a constituent,
+      ;; the escapes under other characters, the consing dot.
+      (print (let ((*readtable* *ci-rr-table*))
+               (ci-rr-all "{a b) {a . b) ~q ^str^ ^a\\^b^ a@b &c
+       x;y \"s]\" (1 . 2) (1 2 . 3) () 'q =ab=c /a b/ a/b c/d")))
+      (print (let ((*readtable* *ci-rr-table*))
+               (list (ci-rr-all "(a . b c)") (ci-rr-all "( . b)") (ci-rr-all "(a . )") (ci-rr-all "(a") (ci-rr-all ")")
+                     (ci-rr-all "]") (ci-rr-all "$z") (ci-rr-all "\"abc") (ci-rr-all "/ab") (ci-rr-all "a="))))
+      ;; A character of the invalid constituent trait joins no token unless it is escaped.
+      (print (let ((*readtable* (copy-readtable *ci-rr-table*)))
+               (set-syntax-from-char #\Tab #\a)
+               (list (ci-rr-all (coerce (list #\a (code-char 8) #\b) 'string))
+                     (ci-rr-all (coerce (list #\a #\Tab #\b) 'string))
+                     (mapcar (lambda (x) (length (symbol-name x)))
+                             (ci-rr-all (coerce (list #\a #\\ #\Tab #\b #\Space #\c) 'string))))))
+      ;; The stop index and the whitespace behind a datum: a recursive read leaves it, the
+      ;; outermost takes one.
+      (print (let ((*readtable* *ci-rr-table*))
+               (list (multiple-value-list (read-from-string "!x  y"))
+                     (multiple-value-list (read-from-string "[1 2]z"))
+                     (multiple-value-list (read-from-string "abc def" t nil :start 4))
+                     (multiple-value-list (read-from-string "!a b" t nil :preserve-whitespace t))
+                     (multiple-value-list (read-from-string "" nil :eof))
+                     (with-input-from-string (s "!a b") (list (read-preserving-whitespace s) (char= (read-char s) #\Space)))
+                     (with-input-from-string (s "!a  b") (list (read s) (char= (read-char s) #\Space)))
+                     (with-input-from-string (s "x@@y") (list (read s) (read-char s)))
+                     (with-input-from-string (s "1 2 ] 3") (list (read-delimited-list #\] s) (read s))))))
+      (print (let ((*readtable* *ci-rr-table*))
+               (list (read-from-string "12") (read-from-string "-1.5e2") (read-from-string "+7.") (read-from-string "1+")
+                     (read-from-string "|a b|") (read-from-string "a\\!b") (read-from-string "cl:car") (read-from-string ":k")
+                     (read-from-string "\"a!b\"") (read-from-string "#\\!")
+                     (let ((*read-suppress* t)) (multiple-value-list (read-from-string "[1 !2] z"))))))
+      ;; The case of the readtable: a number stays one, an escape keeps its character.
+      (print (mapcar (lambda (mode)
+                       (let ((*readtable* (copy-readtable nil)))
+                         (setf (readtable-case *readtable*) mode)
+                         (list (mapcar #'symbol-name (ci-rr-all "abc ABC Abc a\\bC |x|Y"))
+                               (ci-rr-all "12 1e2 1E2 #xfF #XFf -7/14")
+                               (eq (read-from-string (if (eq mode :upcase) "car" "CAR"))
+                                   (if (member mode '(:upcase :preserve)) 'car (read-from-string "|car|")))
+                               (keywordp (read-from-string ":Kw")) (symbol-name (read-from-string "#:Un")))))
+                     '(:upcase :downcase :preserve :invert)))
+      ;; A function the readtable holds calls the standard one it replaced.
+      (print (let ((*readtable* (copy-readtable nil)))
+               (set-macro-character #\" (let ((fn (get-macro-character #\" nil)))
+                                          (lambda (s c) (string-upcase (funcall fn s c)))))
+               (set-macro-character #\( (let ((fn (get-macro-character #\( nil)))
+                                          (lambda (s c) (cons :list (funcall fn s c)))))
+               (ci-rr-all "\"abc\" (\"d\" (e))")))
+      (print (list (ci-rr-all "!x a!b [1]") (eq *readtable* *ci-rr-table*)))
+    expected: |
+      ((:BANG X) (A (:BANG B)) A (:BANG B) :WHAT X A?B (:VEC 1 (:BANG 2) (3)) (:VEC) AFTER)
+      ((:Q NIL X) (:Q 3 (A B)) (:K NIL #\z) (:K 12 #\a) A$KB #(1 (:BANG 2)) #((:BANG A) (:BANG A)) #'CAR #'CDR #\a #\! 255 5 5 #*101 KEPT (:BANG IN) Z)
+      ((A B) (A . B) 'Q "str" "a^b" A B |X;Y| "s]" (1 . 2) (1 2 . 3) NIL 'Q |aBc| |a b| |Ab cD|)
+      (:READER-ERROR :READER-ERROR :READER-ERROR :END-OF-FILE :READER-ERROR :READER-ERROR :READER-ERROR :END-OF-FILE :END-OF-FILE :END-OF-FILE)
+      (:READER-ERROR :READER-ERROR (3 1))
+      (((:BANG X) 3) ((:VEC 1 2) 5) (DEF 7) ((:BANG A) 2) (:EOF 0) ((:BANG A) T) ((:BANG A) T) (X #\@) ((1 2) 3))
+      (12 -150.0 7 1+ |a b| A!B CAR :K "a!b" #\! (NIL 7))
+      ((("ABC" "ABC" "ABC" "AbC" "xY") (12 100.0 100.0 255 255 -1/2) T T "UN") (("abc" "abc" "abc" "abc" "xy") (12 100.0 100.0 255 255 -1/2) T T "un") (("abc" "ABC" "Abc" "abC" "xY") (12 100.0 100.0 255 255 -1/2) T T "Un") (("ABC" "abc" "Abc" "abC" "xy") (12 100.0 100.0 255 255 -1/2) T T "Un"))
+      ("ABC" (:LIST "D" (:LIST E)))
+      ((!X A!B [1]) NIL)
   # Shapes parenscript, jonathan, rutils (cl-redis) and trivia (typo) load through: a
   # package's own `while` beside rontolisp's, a go and a block's exit in a return-from's
   # value form, a ratio specializer, a built-in macro aliased (under a keyword too), a

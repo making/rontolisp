@@ -229,9 +229,11 @@ Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
 - Measured on the ANSI `reader` chapter (2026-12-03, a diff of passing names): JVM 217 -> 432, wasm
   218 -> 433, interpreter 555 -> 562, none lost; then (feature guards, `"` names, `#0A`, `U+` names,
   `#:a:b`, a supplementary `#\` literal) JVM 432 -> 461, wasm 433 -> 461; then (`#C`, labels, `#.`,
-  a colon-leading uninterned name) JVM and wasm 461 -> 478, interpreter 562, none lost. What is left
-  is the readtable's: `set-syntax-from-char` traits an `eval`ed macro builds (`.todo/384`, 80) and a
-  non-standard readtable (`.todo/h77`, 4).
+  a colon-leading uninterned name) JVM and wasm 461 -> 478, interpreter 562, none lost; then
+  (2026-12-04, the readtable reader, [readtables.md](readtables.md)) JVM and wasm 478 -> 490,
+  interpreter 562 -> 573, none lost. What the interpreter passes and the backends do not is the 87
+  `set-syntax-from-char` trait tests an `eval`ed macro builds (`.todo/384`), nothing else; the
+  backends pass `read-symbol.11`-`.13` and `.25` where the interpreter does not.
 - **`read` must stay SINGLE-valued**: its prelude body ends in `(values (read-from-string
   %rd-text))`; without that `values` the index rides out of the tail.
 - **The publication is TAIL-position only** (`spillEscapingMvProducers`): publishing on every call

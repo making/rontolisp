@@ -5188,8 +5188,9 @@ public final class LispPreludeLibrary {
 		// :macro :single-escape :multiple-escape, FN the macro function, SUBS a dispatch
 		// character's table (sub-char -> (FN . STD-SUB)), and STD the standard character
 		// whose standard function FN is -- the mark the interpreter's reader acts on
-		// natively, where any other function is called. One definition on every backend;
-		// only the interpreter's reader consults the table so far.
+		// natively, where any other function is called. One definition on every backend:
+		// the interpreter's reader consults the table for source, the readtable reader
+		// below (%rtr-) for every run-time read.
 		SOURCES.put(LispNames.RT_MAKE_INTERNAL, """
 				(defun %rt-make ()
 				  (%obj-new '%READTABLE :upcase (make-hash-table)))
@@ -5246,9 +5247,10 @@ public final class LispPreludeLibrary {
 		// datum it starts by STD's standard syntax -- a plain read would dispatch to
 		// whatever the current readtable installed under the character, a function that
 		// may be the one calling this (pythonic-string-reader's `"` falls back to the
-		// standard one). The read is %rt-read-as: the compiled backends' runtime read
-		// ignores *readtable*, and the interpreter serves a string stream under a
-		// non-standard one natively, reading that one character by STD.
+		// standard one). The read is %rt-read-as: a plain read under a plain readtable,
+		// what STD does (%rtr-standard) under any other in a program that can change one
+		// (READTABLE_ARMS); the source reader of the interpreter reads its own text
+		// natively in front of both, that one character by STD.
 		SOURCES.put(LispNames.RT_CALL_STANDARD_INTERNAL, """
 				(defun %rt-call-standard (stream char std)
 				  (cond ((char= std #\\;) (read-line stream nil nil) (values))
@@ -5262,8 +5264,9 @@ public final class LispPreludeLibrary {
 				  (read-preserving-whitespace stream t nil t))
 				""");
 		// The standard dispatch table of #, made once: the CLHS 2.4.8 sub-characters plus
-		// the ones this reader adds (#f( #d( #L #N@). A standard sub-function cannot be
-		// called directly; it exists to be compared and copied.
+		// the ones this reader adds (#f( #d( #L #N@). A standard sub-function is compared
+		// and copied; called, it signals here, and does what it stands for in a program
+		// that reads with a readtable (READTABLE_SOURCES).
 		SOURCES.put(LispNames.RT_STD_SUBS_INTERNAL, """
 				(defvar %rt-std-subs nil)
 				(defun %rt-std-subs ()
@@ -5320,7 +5323,8 @@ public final class LispPreludeLibrary {
 		// readtable holds for it. One object, so get-macro-character answers EQ functions
 		// for # in every readtable -- named-readtables' merge compares them with EQ, and
 		// a dispatch character made by make-dispatch-macro-character must not conflict
-		// with the standard one.
+		// with the standard one. A sub-character the readtable holds no function for is a
+		// reader-error (CLHS 2.4.8).
 		SOURCES.put(LispNames.RT_DISPATCHER_INTERNAL, """
 				(defvar %rt-dispatcher nil)
 				(defun %rt-dispatcher ()
@@ -5334,7 +5338,11 @@ public final class LispPreludeLibrary {
 				                (let ((fn (get-dispatch-macro-character char sub)))
 				                  (if fn
 				                      (funcall fn stream sub arg)
-				                      (error "no dispatch function defined for ~S ~S" char sub))))))))
+				                      (error 'reader-error
+				                             :format-control (%text-control
+				                                              (concatenate 'string "no dispatch function defined for "
+				                                                           (string char) (string sub)))
+				                             :stream stream))))))))
 				""");
 		SOURCES.put(LispNames.COPY_READTABLE, """
 				(defun copy-readtable (&optional (from-readtable *readtable*) to-readtable)
@@ -5893,6 +5901,563 @@ public final class LispPreludeLibrary {
 				                  :format-control (%text-control "can't read #. while *READ-EVAL* is NIL")
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
 				"""));
+		// The readtable reader (.kb/readtables.md, "The run-time reader"): CLHS 2.2's
+		// reader
+		// algorithm over the readtable VALUE, in rontolisp, for every run-time read under
+		// a
+		// readtable that does not read as the standard one. The emitted readers and the
+		// scanner above read the standard syntax only; a token, and a datum only the
+		// standard syntax builds, goes back to them as text.
+		//
+		// %rt-plain-p: whether *readtable* reads as the standard one -- no entry, or
+		// (named-readtables' refill) only the standard entries, in the :upcase case.
+		SOURCES.put(LispNames.RT_PLAIN_P_INTERNAL, """
+				(defun %rt-plain-p ()
+				  (let ((%rr-rt *readtable*))
+				    (or (not (%obj-is %rr-rt '%READTABLE))
+				        (and (eq (%obj-ref %rr-rt 0) :upcase)
+				             (or (= (hash-table-count (%obj-ref %rr-rt 1)) 0)
+				                 (let ((%rr-plain t))
+				                   (maphash (lambda (%rr-c %rr-e)
+				                              (unless (%rt-standard-entry-p %rr-c %rr-e) (setq %rr-plain nil)))
+				                            (%obj-ref %rr-rt 1))
+				                   %rr-plain))))))
+				""");
+		// Whether an entry is the standard syntax of its character: the standard function
+		// under its own character, # with every standard sub-function and no other.
+		SOURCES.put(LispNames.RT_STANDARD_ENTRY_P_INTERNAL, """
+				(defun %rt-standard-entry-p (%rr-c %rr-e)
+				  (cond ((not (eq (first %rr-e) :macro)) (eq (first %rr-e) (%rtr-std-kind %rr-c)))
+				        ((fourth %rr-e)
+				         (and (char= %rr-c #\\#) (third %rr-e)
+				              (= (hash-table-count (fourth %rr-e)) (hash-table-count (%rt-std-subs)))
+				              (let ((%rr-same t))
+				                (maphash (lambda (%rr-k %rr-v) (unless (eql (cdr %rr-v) %rr-k) (setq %rr-same nil)))
+				                         (fourth %rr-e))
+				                %rr-same)))
+				        (t (and (eql (fifth %rr-e) %rr-c) (not (third %rr-e))))))
+				""");
+		// The standard syntax type of a character (CLHS 2.1.4).
+		SOURCES.put(LispNames.RTR_STD_KIND, """
+				(defun %rtr-std-kind (%rr-c)
+				  (cond ((or (char= %rr-c #\\Space) (char= %rr-c #\\Newline) (char= %rr-c #\\Tab)
+				             (char= %rr-c #\\Return) (char= %rr-c #\\Page))
+				         :whitespace)
+				        ((or (char= %rr-c #\\() (char= %rr-c #\\)) (char= %rr-c #\\') (char= %rr-c #\\")
+				             (char= %rr-c #\\;) (char= %rr-c #\\`) (char= %rr-c #\\,) (char= %rr-c #\\#))
+				         :macro)
+				        ((char= %rr-c #\\\\) :single-escape)
+				        ((char= %rr-c #\\|) :multiple-escape)
+				        (t :constituent)))
+				""");
+		// What the standard syntax reads of a WHOLE text: the hand-over to the emitted
+		// reader. A text it stops inside of is refused, never read in part.
+		SOURCES.put(LispNames.RTR_STANDARD_TEXT, """
+				(defun %rtr-standard-text (%rr-text %rr-s)
+				  (let ((%rr-v (let ((*readtable* (%rt-standard)))
+				                 (multiple-value-list (read-from-string %rr-text)))))
+				    (if (= (cadr %rr-v) (length %rr-text))
+				        (car %rr-v)
+				        (error 'reader-error
+				               :format-control (%text-control (concatenate 'string "the standard syntax does not read "
+				                                                           %rr-text))
+				               :stream %rr-s))))
+				""");
+		// A datum only the standard syntax builds (a structure, a complex, an array, #.,
+		// a
+		// backquote template) was delimited by the standard syntax, and reads as written
+		// only where the readtable changes none of its characters and its case converts
+		// none of its letters another way: anything else is refused, never misread. The
+		// characters before START (the dispatch that was read already) are not judged,
+		// and
+		// of a string only what escapes inside it.
+		SOURCES.put(LispNames.RTR_CHECK_STANDARD,
+				"""
+						(defun %rtr-check-standard (%rr-text %rr-start %rr-s)
+						  (let ((%rr-table (%obj-ref *readtable* 1)) (%rr-mode (%obj-ref *readtable* 0))
+						        (%rr-plain t) (%rr-string nil) (%rr-skip nil))
+						    (do ((%rr-i %rr-start (+ %rr-i 1))) ((>= %rr-i (length %rr-text)) nil)
+						      (let* ((%rr-c (char %rr-text %rr-i)) (%rr-e (gethash %rr-c %rr-table)))
+						        (cond (%rr-skip (setq %rr-skip nil))
+						              (%rr-string
+						               (cond ((and %rr-e (not (%rt-standard-entry-p %rr-c %rr-e))
+						                           (or (eq (first %rr-e) :single-escape) (char= %rr-c #\\\\) (char= %rr-c #\\")))
+						                      (setq %rr-plain nil))
+						                     ((char= %rr-c #\\\\) (setq %rr-skip t))
+						                     ((char= %rr-c #\\") (setq %rr-string nil))
+						                     (t nil)))
+						              ((or (and %rr-e (not (%rt-standard-entry-p %rr-c %rr-e)))
+						                   (and (upper-case-p %rr-c) (or (eq %rr-mode :invert) (eq %rr-mode :downcase)))
+						                   (and (lower-case-p %rr-c) (or (eq %rr-mode :preserve) (eq %rr-mode :downcase))))
+						               (setq %rr-plain nil))
+						              ((char= %rr-c #\\\\) (setq %rr-skip t))
+						              ((char= %rr-c #\\") (setq %rr-string t))
+						              (t nil))))
+						    (unless %rr-plain
+						      (error 'reader-error
+						             :format-control (%text-control (concatenate 'string "the current readtable changes the syntax of "
+						                                                         %rr-text
+						                                                         ", which the run-time reader reads by the standard syntax alone"))
+						             :stream %rr-s))))
+						""");
+		// One object a reader macro reads for itself: the end of the stream is an error.
+		SOURCES.put(LispNames.RTR_INNER, """
+				(defun %rtr-inner (%rr-s)
+				  (let ((%rr-v (%rtr-object %rr-s nil)))
+				    (if %rr-v (car %rr-v) (error 'end-of-file :stream %rr-s))))
+				""");
+		// CLHS 2.2 steps 1 to 7: a one-element list holding the next object, nil at the
+		// end
+		// of the stream, :close at the character that closes the list being read (CLOSE
+		// is t
+		// for a standard list, which a character holding the standard right parenthesis
+		// closes, or the delimiter character of read-delimited-list), :dot at a consing
+		// dot.
+		// A macro function answering no value is a comment: the loop goes on.
+		SOURCES.put(LispNames.RTR_OBJECT,
+				"""
+						(defun %rtr-object (%rr-s %rr-close)
+						  (do () (nil)
+						    (let ((%rr-c (read-char %rr-s nil nil)))
+						      (if (null %rr-c)
+						          (return nil)
+						          (let* ((%rr-e (gethash %rr-c (%obj-ref *readtable* 1)))
+						                 (%rr-k (if %rr-e (first %rr-e) (%rtr-std-kind %rr-c))))
+						            (cond ((eq %rr-k :whitespace) nil)
+						                  ((and %rr-close
+						                        (if (eq %rr-close t)
+						                            (and (eq %rr-k :macro) (eql (if %rr-e (fifth %rr-e) %rr-c) #\\)))
+						                            (char= %rr-c %rr-close)))
+						                   (return :close))
+						                  ((eq %rr-k :macro)
+						                   (let ((%rr-v (%rtr-macro %rr-s %rr-c %rr-e)))
+						                     (when %rr-v (return %rr-v))))
+						                  (t (return (%rtr-token %rr-s %rr-c %rr-k (eq %rr-close t))))))))))
+						(defun %rtr-macro (%rr-s %rr-c %rr-e)
+						  (cond ((if %rr-e (fourth %rr-e) (char= %rr-c #\\#))
+						         (%rtr-dispatch %rr-s %rr-c (if %rr-e (fourth %rr-e) (%rt-std-subs))))
+						        ((if %rr-e (fifth %rr-e) t)
+						         (%rtr-standard %rr-s %rr-c (if %rr-e (fifth %rr-e) %rr-c)))
+						        (t (let ((%rr-v (multiple-value-list (funcall (second %rr-e) %rr-s %rr-c))))
+						             (if %rr-v (list (car %rr-v)) nil)))))
+						(defun %rtr-dispatch (%rr-s %rr-c %rr-subs)
+						  (let ((%rr-arg nil) (%rr-back 2) (%rr-d (read-char %rr-s nil nil)))
+						    (do () ((not (and %rr-d (digit-char-p %rr-d))))
+						      (setq %rr-arg (+ (* (or %rr-arg 0) 10) (digit-char-p %rr-d)))
+						      (setq %rr-back (+ %rr-back 1))
+						      (setq %rr-d (read-char %rr-s nil nil)))
+						    (if (null %rr-d)
+						        (error 'end-of-file :stream %rr-s)
+						        (let ((%rr-f (gethash (char-upcase %rr-d) %rr-subs)))
+						          (cond ((null %rr-f)
+						                 (error 'reader-error
+						                        :format-control (%text-control (concatenate 'string "no dispatch function defined for "
+						                                                                    (string %rr-c) (string %rr-d)))
+						                        :stream %rr-s))
+						                ((cdr %rr-f) (%rtr-sharp %rr-s (cdr %rr-f) %rr-arg %rr-back))
+						                (t (let ((%rr-v (multiple-value-list (funcall (car %rr-f) %rr-s %rr-d %rr-arg))))
+						                     (if %rr-v (list (car %rr-v)) nil))))))))
+						""");
+		// What the standard macro function of STD does for the character C that holds it,
+		// as a list of its values: a list, a quotation, a comment, a string closed by the
+		// character that opened it. A backquote template and a comma are the standard
+		// syntax's (%rtr-template).
+		SOURCES.put(LispNames.RTR_STANDARD, """
+				(defun %rtr-standard (%rr-s %rr-c %rr-std)
+				  (cond ((char= %rr-std #\\()
+				         (let ((%rr-l (%rtr-list %rr-s t))) (list (if *read-suppress* nil %rr-l))))
+				        ((char= %rr-std #\\')
+				         (let ((%rr-x (%rtr-inner %rr-s))) (list (if *read-suppress* nil (list 'quote %rr-x)))))
+				        ((char= %rr-std #\\;) (%rd-skip-line %rr-s) nil)
+				        ((char= %rr-std #\\") (list (%rtr-string %rr-s %rr-c)))
+				        ((char= %rr-std #\\))
+				         (error 'reader-error :format-control "Unexpected ')'" :stream %rr-s))
+				        (t (unread-char %rr-c %rr-s)
+				           (list (%rtr-template %rr-s %rr-std)))))
+				(defun %rtr-string (%rr-s %rr-close)
+				  (let ((%rr-out (make-string-output-stream)) (%rr-table (%obj-ref *readtable* 1)))
+				    (do ((%rr-c (read-char %rr-s nil nil) (read-char %rr-s nil nil))) (nil)
+				      (cond ((null %rr-c) (error 'end-of-file :stream %rr-s))
+				            ((char= %rr-c %rr-close)
+				             (return (if *read-suppress* nil (get-output-stream-string %rr-out))))
+				            ((eq (let ((%rr-e (gethash %rr-c %rr-table)))
+				                   (if %rr-e (first %rr-e) (%rtr-std-kind %rr-c)))
+				                 :single-escape)
+				             (let ((%rr-d (read-char %rr-s nil nil)))
+				               (if (null %rr-d) (error 'end-of-file :stream %rr-s) (write-char %rr-d %rr-out))))
+				            (t (write-char %rr-c %rr-out))))))
+				""");
+		// A datum the standard syntax alone reads at run time, from the character at the
+		// stream on, which reads as STD: the scanner delimits it, and it must hold
+		// nothing
+		// the readtable changes. The interpreter reads a string stream with its own
+		// reader
+		// in front of this, a reader macro inside the template included.
+		SOURCES.put(LispNames.RTR_TEMPLATE, """
+				(defun %rtr-template (%rr-s %rr-std)
+				  (read-char %rr-s)
+				  (let ((%rr-out (make-string-output-stream)))
+				    (%rd-dispatch %rr-std %rr-s %rr-out)
+				    (let ((%rr-text (get-output-stream-string %rr-out)))
+				      (cond (*read-suppress* nil)
+				            (t (%rtr-check-standard %rr-text 0 %rr-s)
+				               (%rtr-standard-text %rr-text %rr-s))))))
+				""");
+		// The objects up to the closing character (%rtr-object's CLOSE), the consing dot
+		// of
+		// a standard list included (CLHS 2.4.1).
+		SOURCES.put(LispNames.RTR_LIST,
+				"""
+						(defun %rtr-list (%rr-s %rr-close)
+						  (let ((%rr-head nil) (%rr-tail nil))
+						    (do ((%rr-v (%rtr-object %rr-s %rr-close) (%rtr-object %rr-s %rr-close))) (nil)
+						      (cond ((null %rr-v) (error 'end-of-file :stream %rr-s))
+						            ((eq %rr-v :close) (return %rr-head))
+						            ((eq %rr-v :dot)
+						             (when (null %rr-head)
+						               (error 'reader-error :format-control "Nothing appears before '.' in list" :stream %rr-s))
+						             (let ((%rr-w (%rtr-object %rr-s %rr-close)))
+						               (cond ((null %rr-w) (error 'end-of-file :stream %rr-s))
+						                     ((not (consp %rr-w))
+						                      (error 'reader-error :format-control "Nothing appears after '.' in list" :stream %rr-s))
+						                     (t (rplacd %rr-tail (car %rr-w)))))
+						             (let ((%rr-w (%rtr-object %rr-s %rr-close)))
+						               (cond ((null %rr-w) (error 'end-of-file :stream %rr-s))
+						                     ((eq %rr-w :close) (return %rr-head))
+						                     (t (error 'reader-error :format-control "More than one object follows '.' in list"
+						                               :stream %rr-s)))))
+						            (t (let ((%rr-cell (list (car %rr-v))))
+						                 (if %rr-tail (rplacd %rr-tail %rr-cell) (setq %rr-head %rr-cell))
+						                 (setq %rr-tail %rr-cell)))))))
+						""");
+		// What the standard dispatch function of the sub-character STD does (CLHS 2.4.8),
+		// as a list of its values. A function quotation, a vector, a label and its
+		// reference, a comment and a feature guard are built here, their objects read
+		// with
+		// the readtable; a character, an uninterned symbol, a rational in a radix and a
+		// bit
+		// vector are tokens handed to the standard syntax (%rtr-sharp-text); everything
+		// else is a datum only the standard syntax builds (%rtr-sharp-datum). BACK counts
+		// the characters read since the dispatch character, itself included. A label
+		// names
+		// its object before the object is read, so a reference inside it closes a circle:
+		// the placeholder it answered is replaced once the object is whole.
+		SOURCES.put(LispNames.RTR_SHARP,
+				"""
+						(defvar %rtr-keywords nil)
+						(defvar %rtr-labels nil)
+						(defun %rtr-sharp (%rr-s %rr-std %rr-arg %rr-back)
+						  (cond ((char= %rr-std #\\')
+						         (let ((%rr-x (%rtr-inner %rr-s))) (list (if *read-suppress* nil (list 'function %rr-x)))))
+						        ((char= %rr-std #\\()
+						         (let ((%rr-l (%rtr-list %rr-s t)))
+						           (list (if *read-suppress* nil (%rtr-vector %rr-l %rr-arg %rr-s)))))
+						        ((char= %rr-std #\\|) (%rd-block-comment %rr-s) nil)
+						        ((or (char= %rr-std #\\+) (char= %rr-std #\\-))
+						         (let ((%rr-hold (%rd-featurep (let ((%rtr-keywords t) (*read-suppress* nil)) (%rtr-inner %rr-s)))))
+						           (if (if (char= %rr-std #\\+) %rr-hold (not %rr-hold))
+						               (list (%rtr-inner %rr-s))
+						               (progn (let ((*read-suppress* t)) (%rtr-inner %rr-s)) nil))))
+						        ((and (or (char= %rr-std #\\=) (char= %rr-std #\\#)) %rr-arg (not *read-suppress*))
+						         (list (%rtr-label %rr-s %rr-arg (char= %rr-std #\\=))))
+						        ((or (char= %rr-std #\\<) (char= %rr-std #\\)) (%rd-whitespace-p %rr-std))
+						         (error 'reader-error :format-control "Illegal sharp macro character" :stream %rr-s))
+						        ((or (char= %rr-std #\\\\) (char= %rr-std #\\:) (char= %rr-std #\\B) (char= %rr-std #\\O)
+						             (char= %rr-std #\\X) (char= %rr-std #\\R) (char= %rr-std #\\*))
+						         (list (%rtr-sharp-text %rr-s %rr-std %rr-arg)))
+						        (t (list (%rtr-sharp-datum %rr-s %rr-std %rr-arg %rr-back)))))
+						(defun %rtr-vector (%rr-l %rr-arg %rr-s)
+						  (let ((%rr-n (length %rr-l)))
+						    (cond ((null %rr-arg) (make-array %rr-n :initial-contents %rr-l))
+						          ((or (> %rr-n %rr-arg) (and (= %rr-n 0) (> %rr-arg 0)))
+						           (error 'reader-error :format-control "the length of the vector does not fit its elements"
+						                  :stream %rr-s))
+						          (t (let ((%rr-v (make-array %rr-arg :initial-element (car (last %rr-l)))))
+						               (do ((%rr-i 0 (+ %rr-i 1)) (%rr-x %rr-l (cdr %rr-x))) ((null %rr-x) %rr-v)
+						                 (setf (aref %rr-v %rr-i) (car %rr-x))))))))
+						(defun %rtr-label (%rr-s %rr-n %rr-define)
+						  (let ((%rr-entry (dolist (%rr-e %rtr-labels nil) (when (= (car %rr-e) %rr-n) (return %rr-e)))))
+						    (cond ((not %rr-define)
+						           (when (null %rr-entry)
+						             (error 'reader-error :format-control "a reader label is referenced before it is defined"
+						                    :stream %rr-s))
+						           (when (eq (cadr %rr-entry) (fourth %rr-entry)) (rplaca (cddr %rr-entry) t))
+						           (cadr %rr-entry))
+						          (%rr-entry
+						           (error 'reader-error :format-control "a reader label is defined twice" :stream %rr-s))
+						          (t (let* ((%rr-hole (list nil)) (%rr-new (list %rr-n %rr-hole nil %rr-hole)))
+						               (setq %rtr-labels (cons %rr-new %rtr-labels))
+						               (let ((%rr-x (%rtr-inner %rr-s)))
+						                 (when (eq %rr-x %rr-hole)
+						                   (error 'reader-error :format-control "a reader label is defined as itself" :stream %rr-s))
+						                 (rplaca (cdr %rr-new) %rr-x)
+						                 (when (caddr %rr-new) (%rtr-patch %rr-x %rr-hole %rr-x (make-hash-table :test 'eq)))
+						                 %rr-x))))))
+						(defun %rtr-patch (%rr-x %rr-hole %rr-object %rr-seen)
+						  (cond ((consp %rr-x)
+						         (do ((%rr-c %rr-x (cdr %rr-c))) ((or (not (consp %rr-c)) (gethash %rr-c %rr-seen)) nil)
+						           (setf (gethash %rr-c %rr-seen) t)
+						           (if (eq (car %rr-c) %rr-hole)
+						               (rplaca %rr-c %rr-object)
+						               (%rtr-patch (car %rr-c) %rr-hole %rr-object %rr-seen))
+						           (when (eq (cdr %rr-c) %rr-hole) (rplacd %rr-c %rr-object))))
+						        ((and (simple-vector-p %rr-x) (not (gethash %rr-x %rr-seen)))
+						         (setf (gethash %rr-x %rr-seen) t)
+						         (dotimes (%rr-i (length %rr-x))
+						           (if (eq (svref %rr-x %rr-i) %rr-hole)
+						               (setf (svref %rr-x %rr-i) %rr-object)
+						               (%rtr-patch (svref %rr-x %rr-i) %rr-hole %rr-object %rr-seen))))
+						        (t nil)))
+						""");
+		// A # token handed to the standard syntax as text: a character (the one behind
+		// the
+		// backslash, then the rest of its name), an uninterned symbol (a token in the
+		// readtable's case), a rational in a radix and a bit vector (a token as written).
+		SOURCES.put(LispNames.RTR_SHARP_TEXT, """
+				(defun %rtr-sharp-text (%rr-s %rr-std %rr-arg)
+				  (let ((%rr-out (make-string-output-stream)))
+				    (write-char #\\# %rr-out)
+				    (when %rr-arg (%rtr-write-decimal %rr-arg %rr-out))
+				    (write-char %rr-std %rr-out)
+				    (cond ((char= %rr-std #\\\\)
+				           (let ((%rr-c (read-char %rr-s nil nil)))
+				             (if (null %rr-c) (error 'end-of-file :stream %rr-s) (write-char %rr-c %rr-out)))
+				           (%rtr-raw-token %rr-s %rr-out))
+				          ((char= %rr-std #\\:)
+				           (write-string (%rtr-token-text (%rtr-token-items %rr-s nil nil) nil nil %rr-s) %rr-out))
+				          (t (%rtr-raw-token %rr-s %rr-out)))
+				    (let ((%rr-text (get-output-stream-string %rr-out)))
+				      (if *read-suppress* nil (%rtr-standard-text %rr-text %rr-s)))))
+				(defun %rtr-raw-token (%rr-s %rr-out)
+				  (do ((%rr-c (read-char %rr-s nil nil) (read-char %rr-s nil nil))) (nil)
+				    (cond ((null %rr-c) (return nil))
+				          ((let* ((%rr-e (gethash %rr-c (%obj-ref *readtable* 1)))
+				                  (%rr-k (if %rr-e (first %rr-e) (%rtr-std-kind %rr-c))))
+				             (or (eq %rr-k :whitespace)
+				                 (and (eq %rr-k :macro) (not (if %rr-e (third %rr-e) (char= %rr-c #\\#))))))
+				           (unread-char %rr-c %rr-s)
+				           (return nil))
+				          (t (write-char %rr-c %rr-out)))))
+				""");
+		// The decimal digits of a dispatch argument, whatever *print-base* is.
+		SOURCES.put(LispNames.RTR_WRITE_DECIMAL, """
+				(defun %rtr-write-decimal (%rr-n %rr-out)
+				  (when (>= %rr-n 10) (%rtr-write-decimal (floor %rr-n 10) %rr-out))
+				  (write-char (digit-char (mod %rr-n 10)) %rr-out))
+				""");
+		// A # datum only the standard syntax builds at run time -- a structure, a
+		// complex,
+		// an array, a pathname, #., a packed float array -- from the stream on, BACK
+		// characters behind the dispatch character: the scanner delimits it, and it must
+		// hold nothing the readtable changes (%rtr-check-standard). The interpreter reads
+		// a
+		// string stream with its own reader in front of this, a reader macro inside the
+		// datum included.
+		SOURCES.put(LispNames.RTR_SHARP_DATUM, """
+				(defun %rtr-sharp-datum (%rr-s %rr-std %rr-arg %rr-back)
+				  (declare (ignore %rr-back))
+				  (let ((%rr-out (make-string-output-stream)) (%rr-head 2))
+				    (write-char #\\# %rr-out)
+				    (when %rr-arg
+				      (%rtr-write-decimal %rr-arg %rr-out)
+				      (do ((%rr-n %rr-arg (floor %rr-n 10))) ((< %rr-n 10) (setq %rr-head (+ %rr-head 1)))
+				        (setq %rr-head (+ %rr-head 1))))
+				    (write-char %rr-std %rr-out)
+				    (cond ((or (char= %rr-std #\\.) (char= %rr-std #\\=) (and (char= %rr-std #\\A) (eql %rr-arg 0)))
+				           (or (%rd-datum %rr-s %rr-out) (error 'end-of-file :stream %rr-s)))
+				          ((char= %rr-std #\\#) nil)
+				          (t (%rd-token-rest %rr-s %rr-out)
+				             (let ((%rr-e (read-char %rr-s nil nil)))
+				               (cond ((null %rr-e) nil)
+				                     ((char= %rr-e #\\() (write-char %rr-e %rr-out) (%rd-list %rr-s %rr-out))
+				                     ((char= %rr-e #\\") (write-char %rr-e %rr-out) (%rd-string %rr-s %rr-out))
+				                     (t (unread-char %rr-e %rr-s))))))
+				    (let ((%rr-text (get-output-stream-string %rr-out)))
+				      (cond (*read-suppress* nil)
+				            (t (%rtr-check-standard %rr-text %rr-head %rr-s)
+				               (%rtr-standard-text %rr-text %rr-s))))))
+				""");
+		// CLHS 2.2 step 10: the token the character C of syntax type K starts, as a
+		// one-element list -- or :dot for a consing dot where the list being read takes
+		// one.
+		SOURCES.put(LispNames.RTR_TOKEN, """
+				(defvar %rtr-keywords nil)
+				(defun %rtr-token (%rr-s %rr-c %rr-k %rr-dot-ok)
+				  (let ((%rr-items (%rtr-token-items %rr-s %rr-c %rr-k)))
+				    (cond (*read-suppress* (list nil))
+				          ((and %rr-dot-ok %rr-items (null (cdr %rr-items)) (eql (car %rr-items) #\\.)) :dot)
+				          (t (list (%rtr-standard-text (%rtr-token-text %rr-items t %rtr-keywords %rr-s) %rr-s))))))
+				""");
+		// CLHS 2.2 steps 8 and 9: the characters of a token, an unescaped one as itself,
+		// an
+		// escaped one in a list, :bar where a multiple escape opens (so an empty || still
+		// says an escape was read). C and K are the first character and its syntax type,
+		// or
+		// nil where the token starts at the stream. A terminating macro character and a
+		// whitespace character end the token and stay in the stream.
+		SOURCES.put(LispNames.RTR_TOKEN_ITEMS, """
+				(defun %rtr-token-items (%rr-s %rr-c %rr-k)
+				  (let ((%rr-items nil) (%rr-multi nil) (%rr-first (if %rr-c t nil)) (%rr-nonterm nil)
+				        (%rr-table (%obj-ref *readtable* 1)))
+				    (do () (nil)
+				      (when (not %rr-first)
+				        (setq %rr-c (read-char %rr-s nil nil))
+				        (when %rr-c
+				          (let ((%rr-e (gethash %rr-c %rr-table)))
+				            (setq %rr-k (if %rr-e (first %rr-e) (%rtr-std-kind %rr-c)))
+				            (setq %rr-nonterm (if %rr-e (third %rr-e) (char= %rr-c #\\#))))))
+				      (setq %rr-first nil)
+				      (cond ((null %rr-c)
+				             (if %rr-multi (error 'end-of-file :stream %rr-s) (return nil)))
+				            (%rr-multi
+				             (cond ((eq %rr-k :multiple-escape) (setq %rr-multi nil))
+				                   ((eq %rr-k :single-escape)
+				                    (let ((%rr-d (read-char %rr-s nil nil)))
+				                      (if (null %rr-d)
+				                          (error 'end-of-file :stream %rr-s)
+				                          (setq %rr-items (cons (list %rr-d) %rr-items)))))
+				                   (t (setq %rr-items (cons (list %rr-c) %rr-items)))))
+				            ((eq %rr-k :single-escape)
+				             (let ((%rr-d (read-char %rr-s nil nil)))
+				               (if (null %rr-d)
+				                   (error 'end-of-file :stream %rr-s)
+				                   (setq %rr-items (cons (list %rr-d) %rr-items)))))
+				            ((eq %rr-k :multiple-escape) (setq %rr-multi t) (setq %rr-items (cons :bar %rr-items)))
+				            ((or (eq %rr-k :constituent) (and (eq %rr-k :macro) %rr-nonterm))
+				             (setq %rr-items (cons %rr-c %rr-items)))
+				            (t (unread-char %rr-c %rr-s) (return nil))))
+				    (nreverse %rr-items)))
+				""");
+		// A token as text the standard syntax reads to the object the readtable means: an
+		// unescaped character in the readtable's case (:invert decides over the whole
+		// token), and behind a backslash wherever the standard syntax would fold it or
+		// take it for anything but a constituent; an escaped one behind a backslash. A
+		// token
+		// that is a number keeps its letters bare, as the standard syntax needs them: a
+		// float with an exponent marker, or a rational of a read base past ten, which the
+		// standard reader itself names by what it makes of "10". KEYWORD homes a token of
+		// no package marker in the keyword package (a feature expression's). An unescaped
+		// whitespace character, Backspace or Rubout has the invalid constituent trait
+		// (CLHS
+		// 2.1.4.2): a reader-error.
+		SOURCES.put(LispNames.RTR_TOKEN_TEXT,
+				"""
+						(defvar %rtr-base nil)
+						(defun %rtr-token-text (%rr-items %rr-numbers %rr-keyword %rr-s)
+						  (let ((%rr-mode (%obj-ref *readtable* 0))
+						        (%rr-escaped nil) (%rr-colon nil) (%rr-upper nil) (%rr-lower nil) (%rr-wrote nil)
+						        (%rr-out (make-string-output-stream)))
+						    (dolist (%rr-i %rr-items)
+						      (cond ((not (characterp %rr-i)) (setq %rr-escaped t))
+						            ((char= %rr-i #\\:) (setq %rr-colon t))
+						            ((upper-case-p %rr-i) (setq %rr-upper t))
+						            ((lower-case-p %rr-i) (setq %rr-lower t))
+						            ((or (eq (%rtr-std-kind %rr-i) :whitespace) (char= %rr-i #\\Backspace) (char= %rr-i #\\Rubout))
+						             (error 'reader-error :format-control "a character of the invalid constituent trait in a token"
+						                    :stream %rr-s))
+						            (t nil)))
+						    (when (eq %rr-mode :invert)
+						      (setq %rr-mode (cond ((and %rr-upper %rr-lower) :preserve) (%rr-upper :downcase) (t :upcase))))
+						    (when (and (not (eq %rr-mode :upcase)) %rr-numbers (not %rr-escaped) (not %rr-colon)
+						               (%rtr-numeric-p %rr-items))
+						      (setq %rr-mode :upcase))
+						    (when (and %rr-keyword (not %rr-colon)) (write-char #\\: %rr-out))
+						    (dolist (%rr-i %rr-items)
+						      (cond ((eq %rr-i :bar) nil)
+						            ((consp %rr-i) (setq %rr-wrote t) (write-char #\\\\ %rr-out) (write-char (car %rr-i) %rr-out))
+						            (t (let ((%rr-c (cond ((eq %rr-mode :upcase) (char-upcase %rr-i))
+						                                  ((eq %rr-mode :downcase) (char-downcase %rr-i))
+						                                  (t %rr-i))))
+						                 (setq %rr-wrote t)
+						                 (when (or (lower-case-p %rr-c) (> (char-code %rr-c) 126)
+						                           (not (eq (%rtr-std-kind %rr-c) :constituent)))
+						                   (write-char #\\\\ %rr-out))
+						                 (write-char %rr-c %rr-out)))))
+						    (when (and %rr-escaped (not %rr-wrote)) (write-string "||" %rr-out))
+						    (get-output-stream-string %rr-out)))
+						(defun %rtr-numeric-p (%rr-items)
+						  (let ((%rr-cs %rr-items) (%rr-digits 0))
+						    (when (and %rr-cs (or (char= (car %rr-cs) #\\+) (char= (car %rr-cs) #\\-)))
+						      (setq %rr-cs (cdr %rr-cs)))
+						    (or
+						     (let ((%rr-x %rr-cs))
+						       (do () ((not (and %rr-x (digit-char-p (car %rr-x)))))
+						         (setq %rr-digits (+ %rr-digits 1))
+						         (setq %rr-x (cdr %rr-x)))
+						       (when (and %rr-x (char= (car %rr-x) #\\.))
+						         (setq %rr-x (cdr %rr-x))
+						         (do () ((not (and %rr-x (digit-char-p (car %rr-x)))))
+						           (setq %rr-digits (+ %rr-digits 1))
+						           (setq %rr-x (cdr %rr-x))))
+						       (and (> %rr-digits 0) %rr-x
+						            (member (char-upcase (car %rr-x)) '(#\\E #\\S #\\F #\\D #\\L))
+						            (progn
+						              (setq %rr-x (cdr %rr-x))
+						              (when (and %rr-x (or (char= (car %rr-x) #\\+) (char= (car %rr-x) #\\-)))
+						                (setq %rr-x (cdr %rr-x)))
+						              (and %rr-x
+						                   (dolist (%rr-d %rr-x t) (unless (digit-char-p %rr-d) (return nil)))))))
+						     (let ((%rr-base (or %rtr-base
+						                         (setq %rtr-base
+						                               (let ((%rr-b (%rtr-standard-text "10" nil))) (if (integerp %rr-b) %rr-b 10)))))
+						           (%rr-slash nil) (%rr-run 0) (%rr-ok t))
+						       (and (> %rr-base 10) %rr-cs
+						            (progn
+						              (dolist (%rr-d %rr-cs)
+						                (cond ((digit-char-p %rr-d %rr-base) (setq %rr-run (+ %rr-run 1)))
+						                      ((and (char= %rr-d #\\/) (not %rr-slash) (> %rr-run 0))
+						                       (setq %rr-slash t) (setq %rr-run 0))
+						                      (t (setq %rr-ok nil))))
+						              (and %rr-ok (> %rr-run 0))))))))
+						""");
+		// read and read-preserving-whitespace under a readtable that is not plain: one
+		// object, and behind the outermost read's the one whitespace character read takes
+		// (CLHS 23.2). A recursive read leaves it, and shares the labels of the read it
+		// is
+		// part of. Under *read-suppress* the object is read and nil answered (CLHS 2.2).
+		SOURCES.put(LispNames.RTR_READ, """
+				(defvar %rtr-base nil)
+				(defvar %rtr-labels nil)
+				(defun %rtr-read (%rr-s %rr-eof-error-p %rr-eof-value %rr-recursive-p %rr-preserve)
+				  (let ((%rr-v (if %rr-recursive-p
+				                   (%rtr-object %rr-s nil)
+				                   (let ((%rtr-base nil) (%rtr-labels nil)) (%rtr-object %rr-s nil)))))
+				    (cond ((null %rr-v)
+				           (if %rr-eof-error-p (error 'end-of-file :stream %rr-s) %rr-eof-value))
+				          (t (unless (or %rr-recursive-p %rr-preserve)
+				               (let ((%rr-c (read-char %rr-s nil nil)))
+				                 (when (and %rr-c
+				                            (not (eq (let ((%rr-e (gethash %rr-c (%obj-ref *readtable* 1))))
+				                                       (if %rr-e (first %rr-e) (%rtr-std-kind %rr-c)))
+				                                     :whitespace)))
+				                   (unread-char %rr-c %rr-s))))
+				             (if *read-suppress* nil (car %rr-v))))))
+				""");
+		// read-from-string under a readtable that is not plain: the datum, with the text
+		// and the stop index kept for the call's second value (%rtr-end-of) -- reading
+		// again
+		// for it would run the reader macro functions twice.
+		SOURCES.put(LispNames.RTR_READ_FROM_STRING,
+				"""
+						(defvar %rtr-last nil)
+						(defun %rtr-read-from-string (%rr-string &optional (%rr-eof-error-p t) %rr-eof-value (%rr-start 0) %rr-end
+						                              %rr-preserve)
+						  (let ((%rr-value nil))
+						    (with-input-from-string (%rr-s (%check-string %rr-string 'read-from-string) :start %rr-start :end %rr-end)
+						      (setq %rr-value (%rtr-read %rr-s %rr-eof-error-p %rr-eof-value nil %rr-preserve))
+						      (setq %rtr-last (cons %rr-string (+ %rr-start (file-position %rr-s)))))
+						    %rr-value))
+						""");
+		// The stop index of the read of TEXT just made -- or of a read made for it, where
+		// another text was read since.
+		SOURCES.put(LispNames.RTR_END_OF, """
+				(defvar %rtr-last nil)
+				(defun %rtr-end-of (%rr-text)
+				  (unless (and %rtr-last (eq (car %rtr-last) %rr-text))
+				    (%rtr-read-from-string %rr-text))
+				  (cdr %rtr-last))
+
+				""");
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
@@ -5917,6 +6482,63 @@ public final class LispPreludeLibrary {
 				                              (setq %eqp-same nil)))))
 				                      a)
 				             %eqp-same))))
+				""");
+	}
+
+	/**
+	 * What a read entry does under a readtable that is not plain, per entry, in a program
+	 * that can change a readtable and read ({@link #honorsReadtables}) and on the
+	 * interpreter. The entry's own defun keeps its lambda list and its leading forms; its
+	 * LAST body form becomes the arm of a plain readtable --
+	 * {@code (if (%rt-plain-p) <that form> <this arm>)} -- so the standard read has one
+	 * definition, and a program that changes no readtable is spliced {@link #SOURCES}'s
+	 * form untouched ({@code .kb/readtables.md}, "The run-time reader"). The arm spells
+	 * the defun's parameters.
+	 */
+	private static final Map<String, String> READTABLE_ARMS = new LinkedHashMap<>();
+
+	/**
+	 * The entries such a program gets whole in another form: the standard {@code #}
+	 * sub-functions, which there do what they stand for when called.
+	 */
+	private static final Map<String, String> READTABLE_SOURCES = new LinkedHashMap<>();
+
+	static {
+		READTABLE_ARMS.put(LispNames.READ,
+				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
+		READTABLE_ARMS.put(LispNames.READ_PRESERVING_WHITESPACE,
+				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p t)");
+		// A recursive call shares the labels of the read it is part of.
+		READTABLE_ARMS.put(LispNames.READ_DELIMITED_LIST, """
+				(let ((%rr-l (if recursive-p
+				                 (%rtr-list (or stream *standard-input*) char)
+				                 (let ((%rtr-base nil) (%rtr-labels nil))
+				                   (%rtr-list (or stream *standard-input*) char)))))
+				  (if *read-suppress* nil %rr-l))
+				""");
+		READTABLE_ARMS.put(LispNames.READ_FROM_STRING_FULL_INTERNAL, """
+				(values (%rtr-read-from-string %rfs-string %rfs-eof-error-p %rfs-eof-value
+				                               %rfs-start %rfs-end %rfs-preserve)
+				        (%rtr-end-of %rfs-string))
+				""");
+		// The standard macro function a function of the readtable calls: the character
+		// it gave back, read by what STD does (a plain read would call the caller again).
+		READTABLE_ARMS.put(LispNames.RT_READ_AS_INTERNAL,
+				"(values-list (%rtr-standard stream (read-char stream) std))");
+		READTABLE_SOURCES.put(LispNames.RT_STD_SUBS_INTERNAL, """
+				(defvar %rt-std-subs nil)
+				(defun %rt-std-subs ()
+				  (or %rt-std-subs
+				      (let ((table (make-hash-table)))
+				        (dolist (c (append (coerce "\\\\'(*:.BOXRCASP=#+-|<)FDL@" 'list)
+				                           (list #\\Space #\\Tab #\\Newline #\\Page #\\Return)))
+				          (setf (gethash c table)
+				                (cons (let ((sub c))
+				                        (lambda (stream char arg)
+				                          (declare (ignore char))
+				                          (values-list (%rtr-sharp stream sub arg nil))))
+				                      c)))
+				        (setq %rt-std-subs table))))
 				""");
 	}
 
@@ -6075,6 +6697,112 @@ public final class LispPreludeLibrary {
 		});
 	}
 
+	private static final Map<String, List<LispVal>> READTABLE_CACHE = new ConcurrentHashMap<>();
+
+	/**
+	 * {@link #formsFor(String)} for a program that reads with the readtable current when
+	 * it reads: an entry {@link #READTABLE_ARMS} or {@link #READTABLE_SOURCES} names in
+	 * that form, any other as it is.
+	 * @param name a prelude function name (bare)
+	 * @param readtables whether the forms are such a program's, or the interpreter's
+	 * @return the library forms
+	 */
+	public static List<LispVal> formsFor(String name, boolean readtables) {
+		String key = member(name);
+		String whole = READTABLE_SOURCES.get(key);
+		String armSource = READTABLE_ARMS.get(key);
+		if (!readtables || whole == null && armSource == null) {
+			return formsFor(name);
+		}
+		return READTABLE_CACHE.computeIfAbsent(key, n -> {
+			if (whole != null) {
+				return List.copyOf(LispReader.readAllFromString(whole, Features.INTERPRETER));
+			}
+			LispVal arm = LispReader.readAllFromString(String.valueOf(armSource), Features.INTERPRETER).get(0);
+			List<LispVal> forms = new ArrayList<>();
+			for (LispVal form : formsFor(n)) {
+				forms.add(n.equals(member(String.valueOf(defunName(form)))) ? underAPlainReadtable(form, arm) : form);
+			}
+			return List.copyOf(forms);
+		});
+	}
+
+	/**
+	 * {@code (defun name lambda-list form... last)} as {@code (defun name lambda-list
+	 * form... (if (%rt-plain-p) last arm))}, without the declarations: the arm names
+	 * parameters the standard body ignores.
+	 */
+	private static LispVal underAPlainReadtable(LispVal defun, LispVal arm) {
+		List<LispVal> parts = new ArrayList<>(((LispCons) defun).toList());
+		parts.removeIf(part -> part instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.DECLARE.equals(head.name()));
+		LispVal last = parts.remove(parts.size() - 1);
+		parts.add(
+				listOf(new LispSymbol(LispNames.IF), listOf(new LispSymbol(LispNames.RT_PLAIN_P_INTERNAL)), last, arm));
+		return listOf(parts.toArray(LispVal[]::new));
+	}
+
+	private static LispVal listOf(LispVal... items) {
+		LispVal list = LispNil.INSTANCE;
+		for (int i = items.length - 1; i >= 0; i--) {
+			list = new LispCons(items[i], list);
+		}
+		return list;
+	}
+
+	/**
+	 * Whether a program can change a readtable and read at run time: it names an operator
+	 * that changes one -- {@code readtable-case} only as a place a {@code setf} stores
+	 * into, since a program that merely asks the case changes nothing -- and one that
+	 * reads. Only there can a read meet a readtable that is not plain, so only there are
+	 * the reads spliced in the form that tests it ({@link #formsFor(String, boolean)})
+	 * and the readtable reader with them.
+	 * @param spelled the names the program's symbols spell
+	 * @return whether its reads honor the readtable
+	 */
+	static boolean honorsReadtables(Spellings spelled) {
+		if (!spelled.spellsAny(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE,
+				LispNames.READ_DELIMITED_LIST)) {
+			return false;
+		}
+		if (spelled.spellsAny(LispNames.SET_MACRO_CHARACTER, LispNames.MAKE_DISPATCH_MACRO_CHARACTER,
+				LispNames.SET_DISPATCH_MACRO_CHARACTER, LispNames.SET_SYNTAX_FROM_CHAR)) {
+			return true;
+		}
+		if (spelled.spells(LispNames.READTABLE_CASE)) {
+			for (LispVal form : spelled.program) {
+				if (storesTheReadtableCase(form, spelled.canonical)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a {@code setf} or {@code psetf} form anywhere in {@code form} holds
+	 * {@code readtable-case} as a place's head, or the form spells the function name
+	 * {@code (setf readtable-case)}.
+	 */
+	private static boolean storesTheReadtableCase(LispVal form, boolean canonical) {
+		LispVal cur = form;
+		boolean stores = cur instanceof LispCons head && head.car() instanceof LispSymbol op
+				&& (matches(op.name(), LispNames.SETF, canonical) || matches(op.name(), LispNames.PSETF, canonical));
+		while (cur instanceof LispCons cons) {
+			LispVal item = cons.car();
+			if (stores && (item instanceof LispSymbol sym && matches(sym.name(), LispNames.READTABLE_CASE, canonical)
+					|| item instanceof LispCons place && place.car() instanceof LispSymbol accessor
+							&& matches(accessor.name(), LispNames.READTABLE_CASE, canonical))) {
+				return true;
+			}
+			if (storesTheReadtableCase(item, canonical)) {
+				return true;
+			}
+			cur = cons.cdr();
+		}
+		return false;
+	}
+
 	/**
 	 * Returns whether {@code name} is the function a prelude entry defines: the entry's
 	 * own symbol ({@link #definedName}), not merely one of its member name. A package's
@@ -6160,6 +6888,9 @@ public final class LispPreludeLibrary {
 		}
 		Map<String, Boolean> usedByProgram = new java.util.HashMap<>();
 		Spellings spelled = new Spellings(resolved, canonical, programNames);
+		// A program that can change a readtable and read gets its reads in the form
+		// that tests the readtable; every other one the forms it always had.
+		boolean readtables = honorsReadtables(spelled);
 		Map<String, Spellings> pulledSpellings = new java.util.HashMap<>();
 		java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
 		boolean grew = true;
@@ -6189,10 +6920,10 @@ public final class LispPreludeLibrary {
 					// %stream-target and whose bounded write-string checks through
 					// %check-sequence-bounds: those edges are the protocol, not a
 					// spelling.
-					used = used || entryMemberNames(pulled).contains(member(name))
+					used = used || entryMemberNames(pulled, readtables).contains(member(name))
 							|| (PULLED_SURFACE_ENTRIES.contains(name) && referencedBySurfaceForm(name,
 									pulledSpellings.computeIfAbsent(pulled,
-											key -> new Spellings(formsFor(key), false))))
+											key -> new Spellings(formsFor(key, readtables), false))))
 							|| ((LispNames.STREAM_TARGET.equals(name)
 									|| LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(name))
 									&& GrayStreamsLibrary.usesProtocol(formsFor(pulled)));
@@ -6210,7 +6941,7 @@ public final class LispPreludeLibrary {
 		// Emit in SOURCES order, not discovery order, so the spliced prefix stays stable.
 		for (String name : SOURCES.keySet()) {
 			if (referenced.contains(name)) {
-				out.addAll(formsFor(name));
+				out.addAll(formsFor(name, readtables));
 			}
 		}
 		out.addAll(program);
@@ -6306,6 +7037,14 @@ public final class LispPreludeLibrary {
 				}
 			}
 			return false;
+		}
+		// The readtable reader's entries the one-argument read-from-string lowering
+		// calls from inside the expression compilers
+		// (LispMacroExpander.expandReadFromStringFailure, expandReadFromStringEnd): in a
+		// program that can change a readtable and makes such a read.
+		if (LispNames.RT_PLAIN_P_INTERNAL.equals(entry) || LispNames.RTR_READ_FROM_STRING.equals(entry)
+				|| LispNames.RTR_END_OF.equals(entry)) {
+			return spelled.spells(LispNames.READ_FROM_STRING) && honorsReadtables(spelled);
 		}
 		// %read-suppressed: the compilers test *read-suppress* around a one-argument
 		// read-from-string, and call it, where the program names the variable
@@ -6775,6 +7514,17 @@ public final class LispPreludeLibrary {
 	private static java.util.Set<String> entryMemberNames(String entry) {
 		return ENTRY_MEMBER_NAMES.computeIfAbsent(member(entry), n -> symbolNames(formsFor(n), false));
 	}
+
+	/** {@link #entryMemberNames(String)} of the form a program gets the entry in. */
+	private static java.util.Set<String> entryMemberNames(String entry, boolean readtables) {
+		String key = member(entry);
+		if (!readtables || !(READTABLE_ARMS.containsKey(key) || READTABLE_SOURCES.containsKey(key))) {
+			return entryMemberNames(entry);
+		}
+		return READTABLE_MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n, true), false));
+	}
+
+	private static final Map<String, java.util.Set<String>> READTABLE_MEMBER_NAMES = new ConcurrentHashMap<>();
 
 	/**
 	 * The name of every symbol anywhere in the program -- exactly what

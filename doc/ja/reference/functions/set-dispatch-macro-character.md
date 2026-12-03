@@ -4,7 +4,7 @@
 
 ディスパッチマクロ文字 `disp-char` の下の `sub-char`(大文字小文字を区別しません)のリーダー関数を `function` にし、`t` を返します。リーダーは `disp-char`、省略可能な10進数の引数、`sub-char` を読むと `(function stream sub-char argument)` を呼びます(数字がなければ `argument` は `nil`)。関数が返す値がデータムです。`sub-char` が10進数字ならエラーを通知します。4つのバックエンドすべてで動作します。
 
-ソースはすべてのバックエンドで現在のリードテーブルを使って読みます。インタプリタはプログラムとロードするファイルをフォーム単位で読み、コンパイルパスはコンパイル時の `eval-when` が残したリードテーブルで各フォームを読みます。実行時には、インタプリタの `read-from-string` と文字列ストリームに対する `read` / `read-delimited-list` がリードテーブルに従います。コンパイル済みバックエンドの実行時リーダーは標準の構文で読みます([リードテーブル](../../guides/readtables.md))。
+ソースはすべてのバックエンドで現在のリードテーブルを使って読みます。インタプリタはプログラムとロードするファイルをフォーム単位で読み、コンパイルパスはコンパイル時の `eval-when` が残したリードテーブルで各フォームを読みます。実行時の `read`・`read-preserving-whitespace`・`read-delimited-list`・`read-from-string` も、4つのバックエンドすべてで、どの文字ストリームからでも現在のリードテーブルで読みます([リードテーブル](../../guides/readtables.md))。
 
 ```lisp
 (let ((*readtable* (copy-readtable nil)))

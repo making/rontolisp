@@ -123,6 +123,42 @@ class LispPreludeLibraryTest {
 		}
 	}
 
+	// The readtable reader (.kb/readtables.md, "The run-time reader") is a program's
+	// only where it can change a readtable AND read: such a program's reads test the
+	// readtable first, and every other program keeps the reads it had -- spliced as
+	// before, byte for byte.
+	@Test
+	void theReadtableReaderIsSplicedOnlyWhereAProgramCanChangeAReadtableAndRead() {
+		String mutator = "(set-macro-character #\\! (lambda (s c) (declare (ignore s c)) 1))";
+		for (String plain : List.of("(print (read-from-string \"a\"))", "(print (read))",
+				"(print (read-from-string \"a\" nil))", "(print (read-delimited-list #\\] *standard-input*))",
+				"(print (list (copy-readtable) (get-macro-character #\\()))",
+				"(print (list (readtable-case *readtable*) (read-from-string \"a\")))", mutator)) {
+			assertThat(splicedNames(plain)).as(plain)
+				.doesNotContain("%RT-PLAIN-P", "%RTR-READ", "%RTR-READ-FROM-STRING", "%RTR-OBJECT");
+		}
+		assertThat(splicedNames(mutator + "(print (read-from-string \"a\"))")).as("the one-argument call")
+			.contains("%RT-PLAIN-P", "%RTR-READ-FROM-STRING", "%RTR-END-OF", "%RTR-READ", "%RTR-OBJECT", "%RTR-TOKEN");
+		for (String reading : List.of("(print (read))", "(print (read-preserving-whitespace))",
+				"(print (read-delimited-list #\\] *standard-input*))", "(print (read-from-string \"a\" nil))")) {
+			for (String changing : List.of(mutator, "(make-dispatch-macro-character #\\$)",
+					"(set-dispatch-macro-character #\\# #\\? #'list)", "(set-syntax-from-char #\\[ #\\()",
+					"(setf (readtable-case *readtable*) :invert)")) {
+				assertThat(splicedNames(changing + reading)).as(changing + reading)
+					.contains("%RT-PLAIN-P", "%RTR-READ", "%RTR-OBJECT", "%RTR-TOKEN");
+			}
+		}
+		// the read a plain program has is the standard scan alone
+		assertThat(printed(LispPreludeLibrary.process(LispReader.readAllFromString("(print (read))"))))
+			.doesNotContain("%RT-PLAIN-P");
+		assertThat(printed(LispPreludeLibrary.process(LispReader.readAllFromString(mutator + "(print (read))"))))
+			.contains("%RT-PLAIN-P");
+	}
+
+	private static String printed(List<LispVal> forms) {
+		return forms.stream().map(LispVal::print).collect(java.util.stream.Collectors.joining("\n"));
+	}
+
 	// The two %make-array-et* helpers turn a RUNTIME :element-type designator back into
 	// literal spellings, one arm per specialized code, because every backend but the
 	// interpreter decides an array's representation from the literal designator at the
