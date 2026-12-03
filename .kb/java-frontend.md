@@ -6297,7 +6297,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   7,945,840 over one runner. Byte-identical: a Java server that reads no field (its `.class`,
   component, reactor and `--native`), a Lisp `http-handler` and a Lisp `%http-serve` program
   (component, `.class`, reactor, Preview 1, `--native`), a Java program of no server; the
-  travelling `RontoHttpClack`, `RontoHttpServer` and its `Reply` gained the fields. Pinned by
+  travelling `RontoHttpClack`, `RontoHttpServer` and its `Reply` gained the fields (722 B
+  beside every served `.class`). Pinned by
   `java-http-server-spec.yaml` `the-request-as-a-handler-reads-it-and-fields-both-ways` (the
   client sends `X-Probe` under two spellings, so on two lines, the second value with a comma:
   `[p1, p2, p3] 2 p1`; the reactor `1 p1, p2, p3`) and `serve.rs`'s
