@@ -69,6 +69,22 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   (`find-class` of a class pends until it runs); a site the compiler compiles to a run-time
   error `_eval` did not have (a `go` out of a local function inside an `&optional` default,
   ANSI MISC.277/311/313) is not refused, so it is no rerun.
+- **Measured** (2026-12-03, ANSI `ca06bd9`, every chapter, passing names against the parent
+  commit): wasm 16,464 -> 17,868 passing tests (1,416 more, 12 fewer), the JVM 16,478 -> 17,882
+  (1,413, 9). `structures` 113 -> 996 and `conditions` 218 -> 600 on both, `objects` 444 -> 541
+  wasm / 540 JVM, `misc` 692 -> 724 / 690 -> 722, `data-and-control-flow` +11 (`signals-error`
+  forms with a keyword in an `flet`), `reader` +1 (`#S` of a structure a site defines). Fewer:
+  `misc.277`/`.311`/`.313` (a `go` out of a local function inside an `&optional` default,
+  compiled to a run-time error the compiled `eval` did not have); on `objects` what a site
+  defines is there from the start, so a method on `class-name` shadows it for every class (5) and,
+  on wasm, a slot name a site's class adds sends `slot-value` of another class's missing slot to
+  the wrong position (2; `.todo/n71`); `printer`'s `random` tests swing by one or two.
+- **Size**: `(eval '(defstruct point x (y 2)))` and a use, 431,561 -> 13,797 B JVM / 274,139 ->
+  3,948 wasm / 276,116 -> 5,115 component (the program no longer carries the compiled `eval`);
+  `(funcall (compile nil '(lambda (&optional (a 7)) a)))`, 616,970 -> 8,366 / 479,254 -> 686 /
+  481,860 -> 1,829; `(eval '(defclass ...))` and a use, 431,590 -> 81,516 / 274,097 -> 26,827. A
+  program with no site is byte-identical: the 261 example, size-report and bench programs, `.class`
+  and `.wasm` (the exit clear of `.kb/multiple-values.md` aside).
 - Pinned by ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
   `JvmSourceCompilerTest.aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval`,
   `JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.

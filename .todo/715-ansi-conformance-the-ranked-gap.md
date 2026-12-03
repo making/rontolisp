@@ -103,8 +103,8 @@ wasm took 30 minutes, the JVM 25, beside a full test run on the same 64 cores) a
 
 | # | cause | wasm | JVM | owner |
 |---|---|---:|---:|---|
-| 1 | a definition made by `eval` (`defstruct-with-tests`, `define-condition-with-tests`, `objects`' `(eval '(defgeneric ...))`): `structures` 918, `conditions` 382, `objects` 125, `environment` 30 (computed names), 17 elsewhere; plus `misc`'s `(compile nil '(lambda ...))` 44 | 1,516 | 1,516 | `.todo/n61` (literal forms compiled ahead; the computed 30 stay out) |
-| 2 | `signals-error` evaluates its form through `_eval`, whose application of a built-in checks no keyword list (about 150 of these) | 230 | 231 | `.todo/n62`; `.todo/n61` makes them direct calls |
+| 1 | a definition made by `eval` (`defstruct-with-tests`, `define-condition-with-tests`, `objects`' `(eval '(defgeneric ...))`): `structures` 918, `conditions` 382, `objects` 125, `environment` 30 (computed names), 17 elsewhere; plus `misc`'s `(compile nil '(lambda ...))` 44 | 1,516 | 1,516 | closed 2026-12-03: a literal form the compiled `eval` cannot run is compiled ahead (`.kb/eval-runtime.md`, "Literal forms compiled ahead"), measured as a name diff over every chapter: wasm 16,464 -> 17,868 (+1,416 / -12), JVM 16,478 -> 17,882 (+1,413 / -9); `structures` 113 -> 996, `conditions` 218 -> 600, `objects` 444 -> 541 / 540, `misc` 692 -> 724 / 690 -> 722; what is left, `.todo/n71`; the computed 30 stay out |
+| 2 | `signals-error` evaluates its form through `_eval`, whose application of a built-in checks no keyword list (about 150 of these) | 230 | 231 | `.todo/n62` (done); a literal form the compiled `eval` runs stays its own, so these stay `_eval`'s |
 | 3 | the compiled run-time reader (`*read-suppress*` alone 155), plus 84 / 80 tests lost with their forms | 338 | 339 | `.todo/n63` |
 | 4 | a top-level `loop` that `eval`s a built `deftest` (a user macro at run time): `cons` 132, `arrays` 66 | 198 | 198 | `.todo/384` option (b) |
 | 5 | packages made below the top level or at run time (`set-up-packages` alone 53) | 145 | 145 | `.todo/n64` |
@@ -112,12 +112,8 @@ wasm took 30 minutes, the JVM 25, beside a full test run on the same 64 cores) a
 | 7 | the residue: evaluation order, `formatter` through `_eval`, `open` element types, a valid program that ends a wasm run, ... | ~140 | ~125 | `.todo/n66` |
 | 8 | an erroneous program that traps on wasm instead of signalling | 12 | 1 | `.todo/n40` |
 
-**The order.** 1 first: it is 58% of the gap on both backends, and its decision is made --
-`_eval` gets no run-time object system; a literal form is compiled where the program compiles
-(`.todo/n61`, "The decision"), as a literal `defclass` below the top level is hoisted
-(`.kb/clos.md`). 2 is cheap and fixes a silent wrong answer for user programs (`apply` of a
-built-in); land it before 1 so the two effects can be told apart. Then 3, 5 and 4 by size, 6
-before 7 because a refusal costs a whole build, and 8 last (an erroneous program).
+**The order.** 1 and 2 are done (2026-12-03). Then 3, 5 and 4 by size, 6 before 7 because a
+refusal costs a whole build, and 8 last (an erroneous program).
 
 **What the driver itself costs**: the `eval`-a-`deftest` loops end a compiled run and the next
 run resumes; a `def-syntax-test` (`reader`) is not recognized as a test, so a trap in one costs a

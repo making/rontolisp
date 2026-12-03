@@ -130,7 +130,9 @@ SELECTIVE -- an unconditional spill would tax the hottest built-ins on every cal
   **Trap**: without either, a `return-from` out of an `flet`, or the normal exit of its block,
   passes on what the caller's arguments published (`(funcall (values f nil nil) 1)` answered
   `(-2 NIL NIL)`: 44 ANSI `misc` tests once their `compile` was compiled ahead). Pinned by ci-spec
-  `a-return-out-of-a-dotimes-answers-its-values-from-a-function-tail`.
+  `a-return-out-of-a-dotimes-answers-its-values-from-a-function-tail`. Cost (2026-12-03): 75 of
+  the 261 example, size-report and bench programs change (147 of their `.class`/`.wasm` outputs,
+  +121,656 B over 225 MB, at most +9,038 on a 2.9 MB class part).
 
 ## The floor family as a function object
 **Invariant: `#'floor`/`#'ceiling`/`#'round`/`#'truncate` and the `f` twins take the optional
