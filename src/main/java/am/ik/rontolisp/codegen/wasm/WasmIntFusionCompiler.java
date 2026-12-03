@@ -2497,6 +2497,7 @@ final class WasmIntFusionCompiler {
 		int mark = leaves.size();
 		int eventMark = site.events.size();
 		int celledMark = site.celledCalls.size();
+		java.util.Set<String> shared = new java.util.HashSet<>(site.sharedRawLeaves.keySet());
 		java.util.Map<String, Node> callEnv = new java.util.HashMap<>();
 		List<Node> argNodes = new ArrayList<>(params.size());
 		Node substituted = null;
@@ -2533,6 +2534,9 @@ final class WasmIntFusionCompiler {
 			leaves.subList(mark, leaves.size()).clear();
 			site.events.subList(eventMark, site.events.size()).clear();
 			site.celledCalls.subList(celledMark, site.celledCalls.size()).clear();
+			// A shared read made by this attempt went with its leaves: the next read of
+			// the name registers its own.
+			site.sharedRawLeaves.keySet().retainAll(shared);
 			return null;
 		}
 		if (celled != null) {

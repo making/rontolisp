@@ -56,7 +56,11 @@ count) is made opaque. This backend's own:
   `eligibleLocalLambda` must skip leading `(declare ...)` inside the flet lowering's
   `(block name ...)` (via `singleBodyExpr`), or a declared flet param silently demotes to
   per-iteration funcall dispatch; **`substituteCall` ROLLS BACK leaves registered by a failed
-  attempt**, or a side-effecting argument evaluates twice.
+  attempt**, or a side-effecting argument evaluates twice -- and the shared raw reads
+  (`sharedRawLeaves`) made with them, or a later read of the name took a leaf no longer
+  registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
+  the JVM. Pinned by the `read-again` lines of both backends'
+  `fusedIntegerExpressionTreesMatchTheGenericPath`.
 - **A settled defun tail is still a substitutable body.** Any multiple-value operator settles
   every defun tail (`LispMacroExpander.settleDefunTails`, [multiple-values.md](multiple-values.md)),
   wrapping it in a `%mv-spill` clear; `inlinableBody` reads through
