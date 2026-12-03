@@ -4340,7 +4340,7 @@ public final class JvmLispCompiler implements LispCompiler {
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
 						readHome == null ? null
 								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
-						functions.containsKey(LispNames.READ_GUARDED_INTERNAL))
+						functions.containsKey(LispNames.READ_GUARDED_INTERNAL), usesComplex)
 				.methods();
 		}
 		final List<JvmReadRuntimeBuilder.ReadMethod> readMethodsFinal = readMethods;

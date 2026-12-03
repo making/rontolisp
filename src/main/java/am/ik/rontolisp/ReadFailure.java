@@ -41,6 +41,12 @@ public final class ReadFailure {
 	/** The report of a {@link #FEATURE_GUARD} where nothing reads it ({@code load}). */
 	public static final String FEATURE_GUARD_MESSAGE = "#+/#- feature conditionals are not supported by the compiled runtime reader";
 
+	/** The report of a {@code #C} that is not a list of two reals. */
+	public static final String COMPLEX_PARTS_MESSAGE = "#C must hold exactly two real numbers";
+
+	/** The report of {@code #C} in a program no complex can exist in. */
+	public static final String COMPLEX_RUNTIME_MESSAGE = "#C complex literals need the complex runtime, which this artifact was compiled without";
+
 	/** The report of {@link #UNMATCHED_CLOSE}. */
 	public static final String UNMATCHED_CLOSE_MESSAGE = "Unexpected ')'";
 

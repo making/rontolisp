@@ -7975,9 +7975,18 @@ cases:
       (print (mapcar #'read-from-string (list "#x-1/1c" "#b+101" "#B-0/10" "#17R11" "#3R10/11" "#36rZZ")))
       (print (mapcar (lambda (s) (let ((v (read-from-string s))) (list v (simple-bit-vector-p v))))
                      (list "#5*010" "#0*" "#10*01" "#2*1")))
+      ;; #C(real imag), canonical: an exact zero imaginary part is the real
+      (print (mapcar #'read-from-string
+                     (list "#c(1 2)" "#C(1 0)" "#c(-1/2 1)" "#C(1.5 -0.0)" "(a #c(0 1) b)" "#(#c(3 4))")))
+      (print (multiple-value-list (read-from-string "#c(1 1) x")))
+      (print (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error)))
+                     (list "#c(1 2 3)" "#c(1)" "#c()" "#c(a 1)")))
     expected: |
       (-1/28 5 0 18 3/4 1295)
       ((#*01000 T) (#* T) (#*0111111111 T) (#*11 T))
+      (#C(1 2) 1 #C(-1/2 1) #C(1.5 -0.0) (A #C(0 1) B) #(#C(3 4)))
+      (#C(1 1) 8)
+      (:READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR)
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))

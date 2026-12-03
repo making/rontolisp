@@ -301,6 +301,13 @@ final class JvmReadRuntimeBuilder {
 	 */
 	private final boolean featureGuards;
 
+	/**
+	 * {@code _ccomplex}, the canonical constructor {@code #C(re im)} reads through, in a
+	 * complex-capable program ({@code ComplexCapability}); null elsewhere, where
+	 * {@code #C(} signals.
+	 */
+	private final @Nullable MethodRefEntry complex;
+
 	private final @Nullable MethodRefEntry readBaseNow;
 
 	private final MethodRefEntry rdRational;
@@ -312,8 +319,10 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			boolean featureGuards) {
+			boolean featureGuards, boolean complexReads) {
 		this.featureGuards = featureGuards;
+		this.complex = complexReads ? cp.methodRef(thisClass, JvmComplexRuntimeBuilder.COMPLEX,
+				JvmComplexRuntimeBuilder.descFor(JvmComplexRuntimeBuilder.COMPLEX)) : null;
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
@@ -445,10 +454,10 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
-			boolean featureGuards) {
+			boolean featureGuards, boolean complexReads) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome, featureGuards);
+				pathnameLayout, readBaseVar, readHome, featureGuards, complexReads);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -2528,6 +2537,7 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readArrayN);
 		a.areturn();
 		a.labelBinding(notVec);
+		emitComplexArm(a, atom);
 		// "#S(" / "#s(" -> structure literal ("#S" without the paren is a symbol)
 		a.iload(0);
 		a.loadConstant('S');
@@ -2895,6 +2905,96 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readAtom);
 		a.areturn();
 		return a;
+	}
+
+	/**
+	 * "#C(" / "#c(": a complex over the list behind the C (CLHS 2.4.11) -- two reals,
+	 * canonicalized by {@code _ccomplex} as the frontend's {@code LispComplex.valueOf} --
+	 * where the program is complex-capable; elsewhere no complex can exist and the arm
+	 * signals. "#C" without the paren is a symbol, as in the frontend. Locals: c2 = 0,
+	 * the list and the real part = 3, its tail and the imaginary part = 4.
+	 */
+	private void emitComplexArm(MethodCode a, MethodCode.Label atom) {
+		MethodCode.Label open = a.newLabel();
+		MethodCode.Label notComplex = a.newLabel();
+		a.iload(0);
+		a.loadConstant('C');
+		a.if_icmpeq(open);
+		a.iload(0);
+		a.loadConstant('c');
+		a.if_icmpne(notComplex);
+		a.labelBinding(open);
+		branchIfPosPlusGeLen(a, 2, atom);
+		charAtPosPlus(a, 2);
+		a.loadConstant('(');
+		a.if_icmpne(atom);
+		advance(a);
+		advance(a);
+		MethodRefEntry ccomplex = this.complex;
+		if (ccomplex == null) {
+			err(a, ReadFailure.COMPLEX_RUNTIME_MESSAGE);
+			a.aconst_null();
+			a.areturn();
+			a.labelBinding(notComplex);
+			return;
+		}
+		MethodCode.Label failed = a.newLabel();
+		MethodCode.Label bad = a.newLabel();
+		a.invokestatic(this.readExpr);
+		a.astore(3);
+		a.getstatic(this.readFail);
+		a.ifne(failed);
+		a.aload(3);
+		a.invokestatic(this.rdConsp);
+		a.ifeq(bad);
+		a.aload(3);
+		a.checkcast(this.objectArrayClass);
+		a.loadConstant(1);
+		a.aaload();
+		a.astore(4);
+		a.aload(4);
+		a.invokestatic(this.rdConsp);
+		a.ifeq(bad);
+		a.aload(4);
+		a.checkcast(this.objectArrayClass);
+		a.loadConstant(1);
+		a.aaload();
+		a.ifnonnull(bad);
+		a.aload(3);
+		a.checkcast(this.objectArrayClass);
+		a.loadConstant(0);
+		a.aaload();
+		a.astore(3);
+		a.aload(4);
+		a.checkcast(this.objectArrayClass);
+		a.loadConstant(0);
+		a.aaload();
+		a.astore(4);
+		emitRequireReal(a, 3, bad);
+		emitRequireReal(a, 4, bad);
+		a.aload(3);
+		a.aload(4);
+		a.invokestatic(ccomplex);
+		a.areturn();
+		a.labelBinding(bad);
+		err(a, ReadFailure.COMPLEX_PARTS_MESSAGE);
+		a.labelBinding(failed);
+		a.aconst_null();
+		a.areturn();
+		a.labelBinding(notComplex);
+	}
+
+	/** Branches to {@code bad} unless local {@code slot} holds a real number. */
+	private void emitRequireReal(MethodCode a, int slot, MethodCode.Label bad) {
+		MethodCode.Label real = a.newLabel();
+		for (ClassEntry type : List.of(this.longClass, this.doubleClass, this.bigIntegerClass,
+				this.bigIntegerArrayClass)) {
+			a.aload(slot);
+			a.instanceOf(type);
+			a.ifne(real);
+		}
+		a.goto_(bad);
+		a.labelBinding(real);
 	}
 
 	// _readCharLit: cursor just past "#\". The first character (a code point, so a

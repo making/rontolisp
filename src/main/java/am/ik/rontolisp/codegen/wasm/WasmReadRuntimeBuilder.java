@@ -75,7 +75,7 @@ final class WasmReadRuntimeBuilder {
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
 			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
 			Msg msgDots, Msg msgComma, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
-			boolean featureGuards) {
+			boolean featureGuards, boolean complexReads, Msg msgComplex) {
 	}
 
 	/**
@@ -119,12 +119,14 @@ final class WasmReadRuntimeBuilder {
 	 * @param featureGuards whether a {@code #+}/{@code #-} guard is recorded
 	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
 	 * scanner rather than refused: the program defines {@code %read-guarded}
+	 * @param complexReads whether {@code #C(re im)} reads as a complex: the program is
+	 * complex-capable ({@code ComplexCapability}); elsewhere it signals
 	 * @return the reader context
 	 */
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, ReadBaseVar readBase, int readHome,
-			boolean featureGuards) {
+			boolean featureGuards, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -233,7 +235,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, "Package marker in uninterned symbol"), readBase,
-				readHome, featureGuards);
+				readHome, featureGuards, complexReads,
+				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE));
 	}
 
 	private static Msg msg(WasmLispCompiler.StringTable st, String text) {
@@ -1719,6 +1722,8 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		end(w);
 
+		emitComplexArm(w, ctx, CAR, CDR, C2);
+
 		// "#S(" / "#s(" -> structure literal ("#S" without the paren is a symbol)
 		getLocal(w, C2);
 		i32(w, 'S');
@@ -1992,6 +1997,95 @@ final class WasmReadRuntimeBuilder {
 			emitErr(w, ctx, ctx.msgFeature());
 		}
 		end(w);
+	}
+
+	/**
+	 * "#C(" / "#c(": a complex over the list behind the C (CLHS 2.4.11) -- two reals,
+	 * canonicalized by {@code _ccomplex} -- where the program is complex-capable;
+	 * elsewhere the arm signals. "#C" without the paren is a symbol, as in the frontend.
+	 */
+	private static void emitComplexArm(WasmWriter w, ReadCtx ctx, int CAR, int CDR, int C2) {
+		getLocal(w, C2);
+		i32(w, 'C');
+		w.write(Instruction.I32_EQ);
+		getLocal(w, C2);
+		i32(w, 'c');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_OR);
+		cursorPlusLtEnd(w, 2);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		byteAtCursorPlus(w, 2);
+		i32(w, '(');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		advanceCursor(w);
+		advanceCursor(w);
+		if (!ctx.complexReads()) {
+			emitErr(w, ctx, ctx.msgComplex());
+		}
+		else {
+			call(w, WasmLispCompiler.FUNC_READ_EXPR);
+			setLocal(w, CAR);
+			// a recorded failure unwinds as it is
+			loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+			ifVoid(w);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+			end(w);
+			// (re im): a cons whose tail is a cons ending the list
+			getLocal(w, CAR);
+			refTest(w, WasmLispCompiler.TYPE_CONS);
+			ifVoid(w);
+			getLocal(w, CAR);
+			refCast(w, WasmLispCompiler.TYPE_CONS);
+			structGet(w, WasmLispCompiler.TYPE_CONS, 1);
+			setLocal(w, CDR);
+			getLocal(w, CDR);
+			refTest(w, WasmLispCompiler.TYPE_CONS);
+			ifVoid(w);
+			getLocal(w, CDR);
+			refCast(w, WasmLispCompiler.TYPE_CONS);
+			structGet(w, WasmLispCompiler.TYPE_CONS, 1);
+			w.write(Instruction.REF_IS_NULL);
+			ifVoid(w);
+			getLocal(w, CAR);
+			refCast(w, WasmLispCompiler.TYPE_CONS);
+			structGet(w, WasmLispCompiler.TYPE_CONS, 0);
+			setLocal(w, CAR);
+			getLocal(w, CDR);
+			refCast(w, WasmLispCompiler.TYPE_CONS);
+			structGet(w, WasmLispCompiler.TYPE_CONS, 0);
+			setLocal(w, CDR);
+			emitTestReal(w, CAR);
+			emitTestReal(w, CDR);
+			w.write(Instruction.I32_AND);
+			ifVoid(w);
+			getLocal(w, CAR);
+			getLocal(w, CDR);
+			call(w, WasmLispCompiler.FUNC_C_COMPLEX);
+			w.write(Instruction.RETURN);
+			end(w);
+			end(w);
+			end(w);
+			end(w);
+			emitErr(w, ctx, ctx.msgComplex());
+		}
+		end(w);
+		end(w);
+	}
+
+	/** Pushes 1 when local {@code slot} holds a real number, else 0. */
+	private static void emitTestReal(WasmWriter w, int slot) {
+		int[] types = { Type.I31.code(), WasmLispCompiler.TYPE_BIGNUM, WasmLispCompiler.TYPE_BIGINT,
+				WasmLispCompiler.TYPE_RATIO, WasmLispCompiler.TYPE_FLOAT };
+		for (int i = 0; i < types.length; i++) {
+			getLocal(w, slot);
+			refTest(w, types[i]);
+			if (i > 0) {
+				w.write(Instruction.I32_OR);
+			}
+		}
 	}
 
 	private static void emitPackedDispatch(WasmWriter w, char lower, char upper, int single, int C2) {

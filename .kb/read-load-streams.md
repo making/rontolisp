@@ -12,7 +12,16 @@ interning symbols to shared string offsets.
 with no other; the first character a code point, so a supplementary-plane one reads as itself on the
 JVM too), `#(...)`/`#nA(...)` (`#0A<datum>` without parens), `#*`/`#n*`, `#f(`/`#d(` packed float
 arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME layout),
-`#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`.
+`#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`, `#C(re im)`.
+
+- **`#C(` builds a complex only in a complex-capable program** (`ComplexCapability`, which admits a
+  program that reads and spells `#c`/`#C` in a string literal): JVM `emitComplexArm` over `_ccomplex`,
+  wasm `emitComplexArm` over `FUNC_C_COMPLEX`; anything but a list of two reals signals
+  `ReadFailure.COMPLEX_PARTS_MESSAGE` (static, where the frontend names the count or the parts). In
+  any other program it signals `COMPLEX_RUNTIME_MESSAGE` instead of reading the symbol `#C`. `#C`
+  before whitespace stays a symbol, as in the frontend (SBCL reads `#c (1 1)`). Cost (2026-12-03) in
+  a reading program that cannot hold a complex: about +140 B wasm, +160 B class. ci-spec
+  `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
 
 - **A radix token is a rational** (`[sign] digits [/ digits]`, CLHS 2.4.8.7-10): JVM `_readRadix` takes
   the token to its delimiter and asks `_rdRational`/`_rdInBase` (emitted in every reading class
