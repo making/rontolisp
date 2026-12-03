@@ -5481,10 +5481,14 @@ public final class LispPreludeLibrary {
 				""");
 		// A dispatch: an infix decimal argument (CLHS 2.4), then the sub-character. #<,
 		// #) and # followed by whitespace are reader errors (CLHS 2.4.9), and #n# names a
-		// label: nothing follows it. Where %rd-marks is bound (%read-guarded), a label
-		// and -- with an evaluator in it -- a #. are written as marker lists the emitted
-		// reader reads and %rd-unmark resolves: (%rd-label= "n" datum), (%rd-label#
-		// "n"), (%rd-eval datum). The label is a string, whatever *read-base* says.
+		// label: nothing follows it. Where %rd-marks is bound (%read-guarded, to a cons
+		// of t or :read-eval and a count), a label and -- with an evaluator in it -- a #.
+		// are written as marker lists the emitted reader reads and %rd-unmark resolves:
+		// (%rd-label= k "n" datum), (%rd-label# k "n"), (%rd-eval k datum), k the
+		// marker's ordinal in the text, which orders a structure's slots by their text.
+		// The label is a string, and the ordinal a decimal integer with a trailing dot,
+		// whatever *read-base* says. A local function taking arguments here would make
+		// every program that reads keep each built-in callable by name on the JVM.
 		SOURCES.put(LispNames.RD_SHARP, """
 				(defvar %rd-marks nil)
 				(defun %rd-sharp (%rd-s %rd-out)
@@ -5503,22 +5507,22 @@ public final class LispPreludeLibrary {
 				         (error 'reader-error :format-control "Illegal sharp macro character"
 				                              :stream (or %rd-s *standard-input*)))
 				        ((char= %rd-d #\\\\) (%rd-head) (%rd-char-literal %rd-s %rd-out))
-				        ((and %rd-marks %rd-arg (char= %rd-d #\\#))
-				         (write-string "(cl-user::%rd-label# \\"" %rd-out)
-				         (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
-				         (write-string "\\")" %rd-out)
-				         t)
-				        ((or (and %rd-marks %rd-arg (char= %rd-d #\\=))
-				             (and (eq %rd-marks :read-eval) (char= %rd-d #\\.)))
-				         (if (char= %rd-d #\\.)
-				             (write-string "(cl-user::%rd-eval " %rd-out)
-				             (progn
-				               (write-string "(cl-user::%rd-label= \\"" %rd-out)
-				               (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
-				               (write-string "\\" " %rd-out)))
-				         (or (%rd-datum %rd-s %rd-out)
-				             (error 'end-of-file :stream (or %rd-s *standard-input*)))
-				         (write-char #\\) %rd-out)
+				        ((or (and %rd-marks %rd-arg (or (char= %rd-d #\\#) (char= %rd-d #\\=)))
+				             (and (eq (car %rd-marks) :read-eval) (char= %rd-d #\\.)))
+				         (write-string (cond ((char= %rd-d #\\#) "(cl-user::%rd-label# ")
+				                             ((char= %rd-d #\\=) "(cl-user::%rd-label= ")
+				                             (t "(cl-user::%rd-eval "))
+				                       %rd-out)
+				         (write-string (%princ-to-string (setf (cdr %rd-marks) (+ (cdr %rd-marks) 1))) %rd-out)
+				         (write-string ". " %rd-out)
+				         (unless (char= %rd-d #\\.)
+				           (write-char #\\" %rd-out)
+				           (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+				           (write-string (if (char= %rd-d #\\#) "\\")" "\\" ") %rd-out))
+				         (unless (char= %rd-d #\\#)
+				           (or (%rd-datum %rd-s %rd-out)
+				               (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				           (write-char #\\) %rd-out))
 				         t)
 				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)
 				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))
@@ -5817,12 +5821,14 @@ public final class LispPreludeLibrary {
 		// site hands the text here, where read's scanner resolves every guard and the
 		// emitted reader reads what is left. Answers the datum and the stop index.
 		// A label -- and a #. in the evaluating twin below -- is scanned into a marker
-		// list
-		// (%rd-sharp) and resolved here once the datum is read: a label names the datum
-		// it marks before that datum's own walk, so a reference inside it closes a circle
-		// (CLHS 2.4.8.15-16), and a node a reference resolved to is not walked again.
-		// Conses, and the elements of an array that is no string or bit vector, are
-		// walked; a structure's slots are not.
+		// list (%rd-sharp) and resolved here once the datum is read: a label names the
+		// datum it marks before that datum's own walk, so a reference inside it closes a
+		// circle (CLHS 2.4.8.15-16), and a node a reference resolved to is not walked
+		// again. Conses, the elements of an array that is no string or bit vector, and a
+		// structure's slots are walked; the slots in the order of their text (the
+		// ordinal of each one's first marker), not the layout's, so a label is defined
+		// and a #. runs as the text has them. A program that holds no instance compiles
+		// %obj-p to nil.
 		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", "t", ""));
 		// %rd-evaluate: %read-guarded's twin for a program that may read a #. -- the same
 		// walk, spelled apart and with the arm that evaluates, so that no other program
@@ -5832,7 +5838,7 @@ public final class LispPreludeLibrary {
 		// *read-eval* false refuses it (CLHS 2.4.8.6).
 		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", ":read-eval", """
 				    ((eq (car %rdr-m) '%rd-eval)
-				     (let ((%rdr-form (%rd-unmark (cadr %rdr-m) %rdr-tbl)))
+				     (let ((%rdr-form (%rd-unmark (car (cddr %rdr-m)) %rdr-tbl)))
 				       (if *read-eval*
 				           (eval %rdr-form)
 				           (error 'reader-error
@@ -5874,7 +5880,8 @@ public final class LispPreludeLibrary {
 	 * {@code %rd-evaluate} share it, each with helpers of its own names, so neither entry
 	 * needs the other.
 	 * @param name the defun the call site calls
-	 * @param marks what {@code %rd-marks} is bound to
+	 * @param marks what {@code %rd-marks} is bound to the car of, the marker count its
+	 * cdr
 	 * @param evalArm the {@code %rd-eval} clause, or empty
 	 * @return the entry's source
 	 */
@@ -5883,7 +5890,7 @@ public final class LispPreludeLibrary {
 		return """
 				(defvar %rd-marks nil)
 				(defun NAME (%rgu-text)
-				  (let ((%rgu-read (let ((%rd-marks MARKS))
+				  (let ((%rgu-read (let ((%rd-marks (cons MARKS 0)))
 				                     (multiple-value-list (%read-from-string-full %rgu-text)))))
 				    (values (%rd-unmark (car %rgu-read) (list nil %rgu-text)) (cadr %rgu-read))))
 				(defun %rd-mark-p (%rdm-x)
@@ -5905,40 +5912,71 @@ public final class LispPreludeLibrary {
 				     (dotimes (%rdu-i (array-total-size %rdu-x) %rdu-x)
 				       (setf (row-major-aref %rdu-x %rdu-i)
 				             (%rd-unmark (row-major-aref %rdu-x %rdu-i) %rdu-tbl))))
+				    ((%obj-p %rdu-x)
+				     (let ((%rdu-o nil) (%rdu-i 0))
+				       (dolist (%rdu-v (%obj-slots %rdu-x))
+				         (let ((%rdu-p (%rd-first %rdu-v)))
+				           (when %rdu-p
+				             (setq %rdu-o (%rd-ordered (list %rdu-p %rdu-i %rdu-v) %rdu-o))))
+				         (setq %rdu-i (+ %rdu-i 1)))
+				       (dolist (%rdu-e %rdu-o %rdu-x)
+				         (%obj-set %rdu-x (cadr %rdu-e) (%rd-unmark (car (cddr %rdu-e)) %rdu-tbl)))))
 				    (t %rdu-x)))
+				(defun %rd-first (%rdf-x)
+				  (cond
+				    ((%rd-mark-p %rdf-x) (cadr %rdf-x))
+				    ((consp %rdf-x)
+				     (do ((%rdf-c %rdf-x (cdr %rdf-c))) ((not (consp %rdf-c)) nil)
+				       (when (%rd-mark-p %rdf-c) (return (cadr %rdf-c)))
+				       (let ((%rdf-p (%rd-first (car %rdf-c)))) (when %rdf-p (return %rdf-p)))))
+				    ((and (arrayp %rdf-x) (not (stringp %rdf-x)) (not (bit-vector-p %rdf-x)))
+				     (dotimes (%rdf-i (array-total-size %rdf-x) nil)
+				       (let ((%rdf-p (%rd-first (row-major-aref %rdf-x %rdf-i)))) (when %rdf-p (return %rdf-p)))))
+				    (t
+				     (let ((%rdf-m nil))
+				       (dolist (%rdf-v (%obj-slots %rdf-x) %rdf-m)
+				         (let ((%rdf-p (%rd-first %rdf-v)))
+				           (when (and %rdf-p (or (null %rdf-m) (< %rdf-p %rdf-m))) (setq %rdf-m %rdf-p))))))))
+				(defun %rd-ordered (%rdo-e %rdo-l)
+				  (if (or (null %rdo-l) (< (car %rdo-e) (car (car %rdo-l))))
+				      (cons %rdo-e %rdo-l)
+				      (cons (car %rdo-l) (%rd-ordered %rdo-e (cdr %rdo-l)))))
 				(defun %rd-resolve (%rdr-m %rdr-tbl)
 				  (cond
 				    ((eq (car %rdr-m) '%rd-label#)
-				     (let ((%rdr-e (%rd-label-entry (cadr %rdr-m) (car %rdr-tbl))))
+				     (let ((%rdr-e (%rd-label-entry (car (cddr %rdr-m)) (car %rdr-tbl))))
 				       (if %rdr-e
 				           (cdr %rdr-e)
 				           (error 'reader-error
 				                  :format-control (%text-control
-				                                   (concatenate 'string "#" (cadr %rdr-m)
+				                                   (concatenate 'string "#" (car (cddr %rdr-m))
 				                                                "# references an undefined reader label"))
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
 				EVAL-ARM    (t
 				     (let ((%rdr-names nil) (%rdr-d %rdr-m))
 				       (do () ((not (and (consp %rdr-d) (eq (car %rdr-d) '%rd-label=))))
-				         (when (or (dolist (%rdr-n %rdr-names nil) (when (string= %rdr-n (cadr %rdr-d)) (return t)))
-				                   (%rd-label-entry (cadr %rdr-d) (car %rdr-tbl)))
+				         (when (or (dolist (%rdr-n %rdr-names nil) (when (string= %rdr-n (car (cddr %rdr-d))) (return t)))
+				                   (%rd-label-entry (car (cddr %rdr-d)) (car %rdr-tbl)))
 				           (error 'reader-error
 				                  :format-control (%text-control
-				                                   (concatenate 'string "Multiply defined label: #" (cadr %rdr-d) "="))
+				                                   (concatenate 'string "Multiply defined label: #" (car (cddr %rdr-d)) "="))
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))
-				         (setq %rdr-names (cons (cadr %rdr-d) %rdr-names))
-				         (setq %rdr-d (car (cddr %rdr-d))))
+				         (setq %rdr-names (cons (car (cddr %rdr-d)) %rdr-names))
+				         (setq %rdr-d (car (cdddr %rdr-d))))
 				       (let ((%rdr-v (if (%rd-mark-p %rdr-d) (%rd-resolve %rdr-d %rdr-tbl) %rdr-d)))
 				         (dolist (%rdr-n %rdr-names)
 				           (rplaca %rdr-tbl (cons (cons %rdr-n %rdr-v) (car %rdr-tbl))))
 				         (if (%rd-mark-p %rdr-d) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))))))
-				""".replace("EVAL-ARM", evalArm.stripTrailing().isEmpty() ? "" : evalArm.stripTrailing() + "\n")
+				"""
+			.replace("EVAL-ARM", evalArm.stripTrailing().isEmpty() ? "" : evalArm.stripTrailing() + "\n")
 			.replace("NAME", name)
 			.replace("MARKS", marks)
 			.replace("%rd-mark-p", "%rd-mark-p" + suffix)
 			.replace("%rd-unmark", "%rd-unmark" + suffix)
 			.replace("%rd-resolve", "%rd-resolve" + suffix)
-			.replace("%rd-label-entry", "%rd-label-entry" + suffix);
+			.replace("%rd-label-entry", "%rd-label-entry" + suffix)
+			.replace("%rd-first", "%rd-first" + suffix)
+			.replace("%rd-ordered", "%rd-ordered" + suffix);
 	}
 
 	private static final Map<String, List<LispVal>> CACHE = new ConcurrentHashMap<>();
