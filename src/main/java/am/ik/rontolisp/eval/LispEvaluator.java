@@ -5930,10 +5930,11 @@ public final class LispEvaluator {
 	 */
 	@Nullable ReadSyntax currentReadSyntax(java.util.function.UnaryOperator<ReadSyntax.Result> check) {
 		return ReadtableSyntax.of(currentSpecialValue(LispNames.READTABLE_VAR),
-				currentSpecialValue(LispNames.READ_BASE_VAR), (function, input, offset, arguments, templateDepth) -> {
+				currentSpecialValue(LispNames.READ_BASE_VAR),
+				(function, input, offset, arguments, templateDepth, suppressed) -> {
 					ReadSyntax.Result result;
 					try {
-						result = callReaderMacro(function, input, offset, arguments, templateDepth);
+						result = callReaderMacro(function, input, offset, arguments, templateDepth, suppressed);
 					}
 					catch (ReadSyntax.Refusal refusal) {
 						throw refusal;
@@ -5941,7 +5942,8 @@ public final class LispEvaluator {
 					catch (RuntimeException ex) {
 						throw new ReadSyntax.Refusal("the reader macro function signalled: " + ex.getMessage(), ex);
 					}
-					return check.apply(respelledForResolver(result));
+					// What a skipped datum's function answered is dropped, not judged.
+					return suppressed ? result : check.apply(respelledForResolver(result));
 				});
 	}
 
@@ -5953,8 +5955,8 @@ public final class LispEvaluator {
 	private @Nullable ReadSyntax sourceReadSyntax() {
 		return ReadtableSyntax.of(currentSpecialValue(LispNames.READTABLE_VAR),
 				currentSpecialValue(LispNames.READ_BASE_VAR),
-				(function, input, offset, arguments, templateDepth) -> respelledForResolver(
-						callReaderMacro(function, input, offset, arguments, templateDepth)));
+				(function, input, offset, arguments, templateDepth, suppressed) -> respelledForResolver(
+						callReaderMacro(function, input, offset, arguments, templateDepth, suppressed)));
 	}
 
 	/**
@@ -5991,15 +5993,19 @@ public final class LispEvaluator {
 	/**
 	 * Calls a reader macro function over the text being read: a string input stream
 	 * positioned where the macro character left the text is its first argument, and where
-	 * the function left that stream is where the read goes on.
+	 * the function left that stream is where the read goes on. A datum a failed feature
+	 * guard skips is read with {@code *read-suppress*} true ({@code suppressed}).
 	 */
 	private ReadSyntax.Result callReaderMacro(LispVal function, String input, int offset, List<LispVal> arguments,
-			int templateDepth) {
+			int templateDepth, boolean suppressed) {
 		StringStreamTable table = this.globalEnv.stringStreams();
 		LispVal stream = table.open(input, offset);
 		int enclosingDepth = this.readerMacroTemplateDepth;
 		this.readerMacroTemplateDepth = templateDepth;
 		this.readerMacroCalls++;
+		if (suppressed) {
+			this.dynamicBindings.push(LispNames.READ_SUPPRESS_VAR, LispTrue.INSTANCE);
+		}
 		try {
 			List<LispVal> args = new ArrayList<>(arguments.size() + 1);
 			args.add(stream);
@@ -6011,6 +6017,9 @@ public final class LispEvaluator {
 			return new ReadSyntax.Result(values.isEmpty() ? null : values.get(0), end);
 		}
 		finally {
+			if (suppressed) {
+				this.dynamicBindings.pop(LispNames.READ_SUPPRESS_VAR);
+			}
 			this.readerMacroCalls--;
 			this.readerMacroTemplateDepth = enclosingDepth;
 			table.close(stream);

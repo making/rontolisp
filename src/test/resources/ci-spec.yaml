@@ -30486,6 +30486,11 @@ cases:
       ;; puri's #u tests *read-suppress*: the reader variables are bound on every backend.
       (defun ci-rt-suppress-p () *read-suppress*)
       (print (list #u"http://x/" (ci-rt-suppress-p) (let ((*read-suppress* t)) (ci-rt-suppress-p)) *read-eval*))
+      ;; A failed feature guard skips the datum a reader macro reads -- its function runs
+      ;; under *read-suppress* and what it answers is dropped -- past a function that
+      ;; answers no value.
+      (print (list #+(or) !skipped :kept #-(or) !in #+(or) [1 2 3] #+(and) [4 5] '(a #+(or) !x b)
+                   #+(or) #?"gone" #3?(+ 1 1) #+(or) % dropped :stays #+(or) #u"http://y/" :last))
       (eval-when (:compile-toplevel :load-toplevel :execute)
         (setf (readtable-case *readtable*) :invert))
       (defparameter *ci-rt-inverted* (list 'foo 'FOO 'Foo))
@@ -30498,6 +30503,7 @@ cases:
       ((5 6 7) (:Q NIL 6) (:BANG 5))
       ((3 10))
       ((:URI "http://x/") NIL T T)
+      (:KEPT (:BANG IN) (4 5) (A B) (:Q 3 2) :STAYS :LAST)
       ((FOO |foo| |Foo|) !FOO "[X]" T)
   - name: a-reader-macro-reads-into-the-compiling-image
     source: |

@@ -183,12 +183,19 @@ honored or signalled, never misread.**
   other than 10 makes a view of an empty table, so every path above reads with it, the source
   reads and the image's included (`LispLexer.lexRationalInReadBase`,
   [read-load-streams.md](read-load-streams.md) "`*read-base*`").
+- **A failed `#+`/`#-` skips by the readtable at the datum's first character**
+  (`skipBySyntax`, 2026-12-04): a function of the program is CALLED with `*read-suppress*` true
+  and its value dropped (`Invoker.call`'s `suppressed`; no value = keep skipping), a standard
+  function under another character skips what it reads, a readtable's own closing character
+  closes a skipped list (`standardCharAt`). Before, the raw skip took a macro character for
+  the end of a token and skipped NOTHING: `#+(or) !x y` read the macro's datum on all four,
+  the guard silently ignored. Inside a skipped list the walk stays raw. A comment under
+  another character ends through its newline (`skipCommentFrom`): a comment character that is
+  Newline never ended (the ANSI `set-syntax-from-char.semicolon` hang).
 - Not honored by this reader (source, and the reads of its own reader macro functions;
   `.todo/h77`): escape syntax under another character (a constituent there), a whitespace
   character made a constituent (no `reader-error`), `#` syntax under another character
-  (refused), a `#+`/`#-` skip over a reader macro's datum (`#+(or) !x y` answers the macro's
-  value), a comment character that is Newline (the scan does not end), the REPL / playground
-  (whole-buffer reads).
+  (refused), the REPL / playground (whole-buffer reads).
 
 ## The compile paths' read (`eval/ReadTimeImage`, since h57)
 - The compile path read a whole file before `UserMacroExpander` evaluated anything, so no
@@ -309,7 +316,8 @@ SBCL-checked); `LispPreludeLibraryTest#theReadtableReaderIsSplicedOnlyWhereAProg
 ci-spec `readtable-objects-and-the-reader-macro-api` (the API, all four backends) and
 `source-reads-with-the-readtable-an-eval-when-installs` (source reading on all four: macro and
 dispatch characters, a no-value comment, a remapped `)`, `read-delimited-list`, the case, the
-restore, a template's commas read by a reader macro, `,,` across a nested template);
+restore, a template's commas read by a reader macro, `,,` across a nested template, a failed
+feature guard over a reader macro's datum);
 `LispEvaluatorTest.theReaderHonorsTheCurrentReadtable` (the interpreter's run-time
 reads -- a template's commas, one outside every template signalling -- and form-at-a-time
 `load`, homed symbols);
