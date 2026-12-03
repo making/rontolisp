@@ -20588,6 +20588,11 @@ standalone:
               Deprecated deprecated = boxed.getAnnotation(Deprecated.class);
               System.out.println(deprecated.annotationType() + " " + deprecated.forRemoval() + " " + deprecated.hashCode() + " "
                       + deprecated.equals(Thread.class.getMethod("getId").getAnnotation(Deprecated.class)));
+              // a parameter's and a field's of the JDK, and a member's of none
+              System.out.println(Arrays.deepToString(java.util.WeakHashMap.class.getMethod("put", Object.class, Object.class)
+                      .getParameterAnnotations()) + " " + Arrays.toString(java.math.BigDecimal.class.getField("ROUND_UP").getAnnotations())
+                      + " " + Arrays.toString(Integer.class.getMethod("byteValue").getAnnotations()) + " "
+                      + Arrays.deepToString(Integer.class.getMethod("compare", int.class, int.class).getParameterAnnotations()));
               System.out.println(Classes.class.getPackage() + "|" + Classes.class.getPackage().getName() + " " + String.class.getPackage() + " "
                       + int.class.getPackage() + " " + (Classes.class.getPackage() == Box.class.getPackage()) + " " + Arrays.toString(Classes.class.getPackage().getAnnotations()));
           }
@@ -21192,6 +21197,7 @@ standalone:
       int y [@Classes.Component()] [@Classes.Members()] [@Classes.Members()]
       @java.lang.FunctionalInterface() [@java.lang.FunctionalInterface()] [@jdk.internal.ValueBased()] [@java.lang.Deprecated(forRemoval=false, since="9")] 9 true [@java.lang.SafeVarargs()] [@jdk.internal.vm.annotation.IntrinsicCandidate()] [] [@java.lang.annotation.Documented(), @java.lang.annotation.Retention(RUNTIME), @java.lang.annotation.Target({ANNOTATION_TYPE})] [@java.lang.annotation.Retention(RUNTIME), @java.lang.annotation.Repeatable(Classes.Roles.class)]
       interface java.lang.Deprecated false 2011250759 false
+      [[@jdk.internal.RequiresIdentity()], []] [@java.lang.Deprecated(forRemoval=false, since="9")] [] [[], []]
       package | package java.lang null true []
       plain @Classes.Use(0) java.lang.String {T java.lang.String} []
       twice @Classes.Uses({@Classes.Use(1), @Classes.Use(2)}) int {T int} []
