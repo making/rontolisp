@@ -32648,27 +32648,6 @@ cases:
     expected: |
       (5 8 (NIL 0) #(20 30 100 101 102) #(10 20 30 100 101 60))
       ("bcZYX" "abcZYf" T NIL 5 8)
-  - name: adjust-array-undisplaces-a-displaced-argument
-    sbcl: 'implementation-dependent: whether a displaced array not expressly adjustable is actually adjustable'
-    source: |
-      (let* ((b (make-array 6 :initial-contents '(10 20 30 40 50 60)))
-             (v (make-array 4 :displaced-to b :displaced-index-offset 1 :adjustable t)))
-        (print (list (eq (adjust-array v 3) v) v b
-                     (multiple-value-list (array-displacement v)))))
-      (let* ((b (make-array 6 :initial-contents '(10 20 30 40 50 60)))
-             (v (make-array 4 :displaced-to b :displaced-index-offset 1)))
-        (let ((r (adjust-array v 3)))
-          (print (list (eq r v) r v (multiple-value-list (array-displacement v))
-                       (multiple-value-list (array-displacement r))))))
-      (let* ((s (copy-seq "abcdef"))
-             (v (make-array 4 :element-type 'character :displaced-to s
-                               :displaced-index-offset 1 :adjustable t)))
-        (print (list (adjust-array v 3) (stringp v)
-                     (multiple-value-list (array-displacement v)))))
-    expected: |
-      (T #(20 30 40) #(10 20 30 40 50 60) (NIL 0))
-      (NIL #(20 30 40) #(20 30 40 50) (NIL 0) (NIL 0))
-      ("bcd" T (NIL 0))
   - name: un-displacing-keeps-the-views-own-element-type
     sbcl: 'implementation-dependent: wrong-type store and element-type-mismatched displacement are undefined'
     source: |

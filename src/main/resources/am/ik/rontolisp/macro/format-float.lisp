@@ -16,11 +16,7 @@
 ;;; zeros, a = 0.digits x 10^n. The printed text is d.ddd or d.ddde[-]x, always
 ;;; with a point.
 (defun %fmt-float-digits (a)
-  (let* ((s (%princ-piece a))
-         (len (length s))
-         (e 0)
-         (dot 0)
-         (x 0))
+  (let* ((s (%princ-piece a)) (len (length s)) (e 0) (dot 0) (x 0))
     (declare (type (integer 0 4096) len e dot) (type (integer -4096 4096) x))
     (while (and (< e len) (not (char= (char s e) #\e)))
       (if (char= (char s e) #\.) (setq dot e))
@@ -55,7 +51,7 @@
 (defun %fmt-float-exp-suffix (e expdigits marker)
   (let ((eabs (%princ-piece (if (< e 0) (- 0 e) e))))
     (%string-concat (%string-concat (string marker) (if (< e 0) "-" "+"))
-                    (%string-concat (%fmt-float-zeros (- expdigits (length eabs))) eabs))))
+     (%string-concat (%fmt-float-zeros (- expdigits (length eabs))) eabs))))
 
 ;;; The digits with ip of them before the point -- ip <= 0 puts -ip zeros after
 ;;; it -- as (integer-part . fraction).
@@ -73,9 +69,10 @@
 (defun %fmt-float-text (dg ip places neg at suffix)
   (let* ((p (%fmt-float-split dg ip))
          (fr (cdr p))
-         (fr2 (if places
-                  (%string-concat fr (%fmt-float-zeros (- places (length fr))))
-                  (if (= (length fr) 0) "0" fr))))
+         (fr2
+          (if places
+              (%string-concat fr (%fmt-float-zeros (- places (length fr))))
+              (if (= (length fr) 0) "0" fr))))
     (%string-concat (%string-concat (if neg "-" (if at "+" "")) (car p))
                     (%string-concat "." (%string-concat fr2 suffix)))))
 
@@ -90,13 +87,12 @@
       (let* ((v (* x 1.0)) (neg (< v 0.0)) (a (if neg (- 0.0 v) v)))
         (cond ((= a 0.0)
                (%fmt-float-text "0" 1 nil nil at
-                                (%fmt-float-exp-suffix (- 1 k) expdigits marker)))
+                (%fmt-float-exp-suffix (- 1 k) expdigits marker)))
               ((not (%fmt-float-finite-p a)) (%princ-piece v))
               (t
                (let ((dn (%fmt-float-digits a)))
                  (%fmt-float-text (car dn) k nil neg at
-                                  (%fmt-float-exp-suffix (- (cdr dn) k) expdigits
-                                                         marker))))))))
+                  (%fmt-float-exp-suffix (- (cdr dn) k) expdigits marker))))))))
 
 ;;; ~G without parameters (CLHS 22.3.3.3): n is the exponent with
 ;;; 10^(n-1) <= |x| < 10^n, q the digit count, d = (max q (min n 7)) and
