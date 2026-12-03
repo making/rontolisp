@@ -32,8 +32,13 @@ import org.jspecify.annotations.Nullable;
  * state, before which {@code find-class} answers no class.
  *
  * <p>
- * Its initforms are inlined into top-level constructors, so a class whose initform refers
- * to a variable a form around it binds is refused.
+ * A {@code defstruct} there is hoisted the same way ({@code .kb/defstruct.md}, "Below the
+ * top level"): its functions are top-level definitions, so nothing runs where it stood,
+ * and it answers its name.
+ *
+ * <p>
+ * Initforms are inlined into top-level constructors, so a class or a structure whose
+ * initform refers to a variable a form around it binds is refused.
  */
 final class NestedClassDefinitions {
 
@@ -74,8 +79,10 @@ final class NestedClassDefinitions {
 	 * @param ids each hoisted definition (by identity) to the id its marker carries
 	 * @param marked the forms holding a marker, by identity
 	 * @param classNames the normalized names of the classes defined below the top level
+	 * @param containers each hoisted definition (by identity) to the form it stood in
 	 */
-	record Split(List<LispVal> program, Map<LispVal, Integer> ids, Set<LispVal> marked, Set<String> classNames) {
+	record Split(List<LispVal> program, Map<LispVal, Integer> ids, Set<LispVal> marked, Set<String> classNames,
+			Map<LispVal, LispVal> containers) {
 	}
 
 	/**
@@ -91,11 +98,26 @@ final class NestedClassDefinitions {
 		NestedClassDefinitions state = new NestedClassDefinitions();
 		List<LispVal> out = null;
 		Set<LispVal> marked = Collections.newSetFromMap(new IdentityHashMap<>());
+		Map<LispVal, LispVal> containers = new IdentityHashMap<>();
+		List<RuntimeException> siteFailures = new ArrayList<>();
 		for (int i = 0; i < program.size(); i++) {
 			LispVal form = program.get(i);
 			int before = state.hoisted.size();
-			LispVal rewritten = walksBelow(form) && holdsClassDefinition(form) ? state.walk(form, Set.of(), false)
-					: form;
+			LispVal rewritten;
+			try {
+				rewritten = walksBelow(form) && holdsClassDefinition(form) ? state.walk(form, Set.of(), false) : form;
+			}
+			catch (RuntimeException ex) {
+				// A definition a form handed to eval holds is left to the compiled eval
+				// when it is refused here (CompiledAheadSite); the split goes on past it,
+				// to find every other one in this compile.
+				RuntimeException failure = CompiledAheadSite.markCalls(CompiledAheadSite.markForm(ex, form), form);
+				if (CompiledAheadSite.sites(failure).isEmpty()) {
+					throw CompiledAheadSite.gather(failure, siteFailures);
+				}
+				siteFailures.add(failure);
+				rewritten = form;
+			}
 			if (rewritten == form) {
 				if (out != null) {
 					out.add(form);
@@ -105,11 +127,17 @@ final class NestedClassDefinitions {
 			if (out == null) {
 				out = new ArrayList<>(program.subList(0, i));
 			}
-			out.addAll(state.hoisted.subList(before, state.hoisted.size()));
+			for (LispVal definition : state.hoisted.subList(before, state.hoisted.size())) {
+				out.add(definition);
+				containers.put(definition, rewritten);
+			}
 			out.add(rewritten);
 			marked.add(rewritten);
 		}
-		return new Split(out == null ? program : out, state.ids, marked, state.classNames);
+		if (!siteFailures.isEmpty()) {
+			throw CompiledAheadSite.gather(siteFailures.get(0), siteFailures);
+		}
+		return new Split(out == null ? program : out, state.ids, marked, state.classNames, containers);
 	}
 
 	/**
@@ -152,7 +180,7 @@ final class NestedClassDefinitions {
 		}
 		return switch (head.name()) {
 			case LispNames.DEFCLASS, LispNames.DEFINE_CONDITION, LispNames.DEFSTRUCT, LispNames.DEFTYPE,
-					LispNames.DEFMACRO ->
+					LispNames.DEFMACRO, LispNames.STRUCT_DEFINITION ->
 				false;
 			default -> !LispNames.isQuote(head.name());
 		};
@@ -172,6 +200,9 @@ final class NestedClassDefinitions {
 	 * {@code case} clause or data spells with the operator's name.
 	 */
 	private static boolean isClassDefinition(LispCons cons) {
+		if (isStructDefinition(cons)) {
+			return true;
+		}
 		if (!(cons.car() instanceof LispSymbol head)
 				|| !(LispNames.DEFCLASS.equals(head.name()) || LispNames.DEFINE_CONDITION.equals(head.name()))
 				|| !cons.isProperList()) {
@@ -180,6 +211,22 @@ final class NestedClassDefinitions {
 		List<LispVal> parts = cons.toList();
 		return parts.size() >= 4 && parts.get(1) instanceof LispSymbol name && !name.isKeyword()
 				&& isProperListOf(parts.get(2), true) && isProperListOf(parts.get(3), false);
+	}
+
+	/**
+	 * Whether the cons is a {@code defstruct} of the definition's shape: a name, or a
+	 * name and options, ahead of the slots.
+	 */
+	private static boolean isStructDefinition(LispCons cons) {
+		return cons.car() instanceof LispSymbol head && LispNames.DEFSTRUCT.equals(head.name()) && cons.isProperList()
+				&& cons.cdr() instanceof LispCons rest && structName(rest.car()) != null;
+	}
+
+	/** The name a {@code defstruct}'s name-and-options part gives, or null. */
+	private static @Nullable LispSymbol structName(LispVal nameAndOptions) {
+		LispVal name = nameAndOptions instanceof LispCons header && header.isProperList() ? header.car()
+				: nameAndOptions;
+		return name instanceof LispSymbol symbol && !symbol.isKeyword() && !(name instanceof LispNil) ? symbol : null;
 	}
 
 	private static boolean isProperListOf(LispVal list, boolean symbols) {
@@ -386,6 +433,9 @@ final class NestedClassDefinitions {
 	 * value where it is used.
 	 */
 	private LispVal hoist(LispCons definition, Set<String> bound, boolean used) {
+		if (isStructDefinition(definition)) {
+			return hoistStruct(definition, bound, used);
+		}
 		String captured = capturedVariable(definition, bound);
 		List<LispVal> parts = definition.toList();
 		LispSymbol name = (LispSymbol) parts.get(1);
@@ -409,6 +459,34 @@ final class NestedClassDefinitions {
 		LispVal value = LispNames.DEFCLASS.equals(operator)
 				? new LispCons(new LispSymbol(LispNames.FIND_CLASS), new LispCons(quoted, LispNil.INSTANCE)) : quoted;
 		return listOf(LispNames.PROGN, List.of(marker, value));
+	}
+
+	/**
+	 * Hoists one structure definition: what it defines are top-level functions, so
+	 * nothing is left where it stood but its name, where its value is used.
+	 */
+	private LispVal hoistStruct(LispCons definition, Set<String> bound, boolean used) {
+		LispSymbol name = java.util.Objects.requireNonNull(structName(((LispCons) definition.cdr()).car()));
+		if (!bound.isEmpty()) {
+			List<LispVal> parts = definition.toList();
+			for (LispVal slot : parts.subList(2, parts.size())) {
+				String mentioned = slot instanceof LispCons spec && spec.cdr() instanceof LispCons initform
+						? mentionedVariable(initform.car(), bound) : null;
+				if (mentioned != null) {
+					throw SourceProvenance.noteFailure(definition,
+							new UnsupportedOperationException(LispNames.DEFSTRUCT + " " + name.name()
+									+ ": a structure defined below the top level refers in an initform to " + mentioned
+									+ ", which a form around it binds; the compile paths inline initforms into"
+									+ " top-level constructors, so only the interpreter supports that"));
+				}
+			}
+		}
+		this.hoisted.add(definition);
+		if (!used) {
+			return LispNil.INSTANCE;
+		}
+		return SourceProvenance.inherit(definition,
+				new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)));
 	}
 
 	/**

@@ -871,12 +871,31 @@ public final class LambdaLists {
 	 * @return the rewritten forms
 	 */
 	public static List<LispVal> desugarProgram(List<LispVal> program, int maxParams, Set<String> specials) {
+		return desugarProgram(program, maxParams, specials, (form, failure) -> failure);
+	}
+
+	/**
+	 * {@link #desugarProgram(List, int, Set)}, telling a failure the top-level form it
+	 * came from.
+	 * @param program the top-level forms
+	 * @param maxParams the most physical parameters the backend lets a function take
+	 * @param specials the special variables the program declares
+	 * @param onFailure what a failure on a form becomes
+	 * @return the rewritten forms
+	 */
+	public static List<LispVal> desugarProgram(List<LispVal> program, int maxParams, Set<String> specials,
+			java.util.function.BiFunction<LispVal, RuntimeException, RuntimeException> onFailure) {
 		List<LispVal> out = new ArrayList<>(program.size() + 2);
 		if (program.stream().anyMatch(LambdaLists::spellsKey)) {
 			out.addAll(runtimeDefuns());
 		}
 		for (LispVal form : program) {
-			out.add(desugar(form, maxParams, specials));
+			try {
+				out.add(desugar(form, maxParams, specials));
+			}
+			catch (RuntimeException ex) {
+				throw onFailure.apply(form, ex);
+			}
 		}
 		return out;
 	}

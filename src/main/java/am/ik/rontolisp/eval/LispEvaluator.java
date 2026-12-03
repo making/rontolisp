@@ -1608,6 +1608,13 @@ public final class LispEvaluator {
 	@Nullable private List<LispVal> compiledTemplateSink;
 
 	/**
+	 * The literal forms the compile path's walk compiles ahead when this evaluator is its
+	 * MACRO-TIME evaluator ({@link CompiledAheadForms}). Null on a live interpreter and
+	 * on the read-time image, whose walk compiles nothing.
+	 */
+	@Nullable private CompiledAheadForms compiledAheadForms;
+
+	/**
 	 * The program's output stream, wrapped so expansion-time output can be silenced; see
 	 * {@link MutablePrintStream}.
 	 */
@@ -1773,6 +1780,31 @@ public final class LispEvaluator {
 	 */
 	public void setCompiledTemplateSink(List<LispVal> sink) {
 		this.compiledTemplateSink = sink;
+	}
+
+	/**
+	 * Attaches the forms the compile path's walk compiles ahead -- see
+	 * {@link #compiledAheadForms}.
+	 * @param forms the walk's literal forms
+	 */
+	void setCompiledAheadForms(CompiledAheadForms forms) {
+		this.compiledAheadForms = forms;
+	}
+
+	/**
+	 * The forms the compile path's walk compiles ahead, or null where it compiles none.
+	 * @return the forms, or null
+	 */
+	@Nullable CompiledAheadForms compiledAheadForms() {
+		return this.compiledAheadForms;
+	}
+
+	/**
+	 * Whether a {@code macrolet} the walk is in has macros of its own in force.
+	 * @return whether a local macro is in scope
+	 */
+	boolean inLocalMacroScope() {
+		return this.localMacroDepth > 0;
 	}
 
 	/** The package-stripped member of a possibly qualified name. */
@@ -11197,7 +11229,7 @@ public final class LispEvaluator {
 		List<LispVal> expanded = new java.util.ArrayList<>(parts.subList(0, lambdaList + 1));
 		boolean changed = false;
 		for (LispVal form : parts.subList(lambdaList + 1, parts.size())) {
-			LispVal expansion = UserMacroExpander.expandAll(form, this);
+			LispVal expansion = expandAllInterpreted(form);
 			changed = changed || expansion != form;
 			expanded.add(expansion);
 		}
@@ -13464,7 +13496,7 @@ public final class LispEvaluator {
 			// defining package (a macro-time (intern ...) must home there, not in the
 			// caller's package -- ironclad's finalize-registers name synthesis), and the
 			// baked body no longer needs the local macros at call time.
-			LispVal expanded = UserMacroExpander.expandAll(cons, this);
+			LispVal expanded = expandAllInterpreted(cons);
 			if (expanded instanceof LispCons expandedCons) {
 				cons = expandedCons;
 			}
@@ -14826,7 +14858,7 @@ public final class LispEvaluator {
 		}
 		LispVal form = apply(function, List.of(args.get(0), args.get(1), valueList(methods), args.get(3)),
 				this.globalEnv);
-		return UserMacroExpander.expandAll(MethodCombinations.replaced(form, defuns), this);
+		return expandAllInterpreted(MethodCombinations.replaced(form, defuns));
 	}
 
 	/**
@@ -16044,6 +16076,15 @@ public final class LispEvaluator {
 	java.util.Map<String, LispVal> symbolMacroScope() {
 		java.util.Map<String, LispVal> scope = this.symbolMacroWalkScope.get();
 		return scope != null ? scope : this.globalSymbolMacros;
+	}
+
+	/**
+	 * The global symbol macros: what {@link #symbolMacroScope()} answers in the null
+	 * lexical environment.
+	 * @return the table; never to be written
+	 */
+	java.util.Map<String, LispVal> globalSymbolMacroScope() {
+		return this.globalSymbolMacros;
 	}
 
 	/**
@@ -18055,7 +18096,23 @@ public final class LispEvaluator {
 	 * under whatever package its caller is in.
 	 */
 	private LispVal expandAllAtSite(LispVal form, Environment env) {
-		return inSitePackage(env, () -> UserMacroExpander.expandAll(form, this));
+		return inSitePackage(env, () -> expandAllInterpreted(form));
+	}
+
+	/**
+	 * {@link UserMacroExpander#expandAll} of a form this evaluator is about to run: what
+	 * the walk makes of it is run here and never joins a compiled program, so it compiles
+	 * nothing ahead ({@link #compiledAheadForms}).
+	 */
+	private LispVal expandAllInterpreted(LispVal form) {
+		CompiledAheadForms ahead = this.compiledAheadForms;
+		this.compiledAheadForms = null;
+		try {
+			return UserMacroExpander.expandAll(form, this);
+		}
+		finally {
+			this.compiledAheadForms = ahead;
+		}
 	}
 
 	private LispVal inSitePackage(Environment env, java.util.function.Supplier<LispVal> expansion) {

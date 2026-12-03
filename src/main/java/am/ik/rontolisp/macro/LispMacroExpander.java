@@ -31537,6 +31537,7 @@ public final class LispMacroExpander {
 			java.util.function.@org.jspecify.annotations.Nullable BinaryOperator<String> spelling, boolean dynamic,
 			SignalMessages signalMessages, @org.jspecify.annotations.Nullable DispatchNarrower narrower) {
 		program = withoutMethodCombinationMarkers(program, closRegistry);
+		CompiledAheadSite.startDeriving();
 		// The one whole-program pass both compilers already run, so the pure-builtin fold
 		// and the load-time-value hoist ride along instead of needing their own
 		// registration in every pipeline. The fold goes FIRST: a folded
@@ -31791,148 +31792,183 @@ public final class LispMacroExpander {
 		// by its marker's id: filled at the definition, which precedes its form.
 		java.util.Map<Integer, List<LispVal>> nestedRuns = new java.util.HashMap<>();
 		int formIndex = -1;
+		// The failures of the definitions a form handed to eval became: the walk goes on
+		// past them, so one compile finds every one the next leaves to the compiled eval
+		// (CompiledAheadSite).
+		List<RuntimeException> siteFailures = new java.util.ArrayList<>();
 		for (LispVal rawForm : program) {
-			formIndex++;
-			closRegistry.definitionPosition(out.size());
-			// Fold this form's #S(...) literals against the registry as it stands BEFORE
-			// the form is processed, so the defstruct must precede the literal -- CL's
-			// read-time rule, which a whole-program fold after the walk would silently
-			// relax.
-			LispVal form = StructLiteralFolder.fold(rawForm, closRegistry);
-			if (nestedClasses.marked().contains(rawForm)) {
-				form = NestedClassDefinitions.substitute(form, nestedRuns);
-			}
-			Integer nestedId = nestedClasses.ids().get(rawForm);
-			int definitionStart = out.size();
-			if (isSetfFunctionDefun(form)) {
-				// (defun (setf name) ...) -> a plain (defun %setf-name ...); register the
-				// place so (setf (name ...) v) expands to a call through the writer
-				// defun.
-				out.add(rewriteSetfFunctionDefun((LispCons) form, structAccessors));
-			}
-			else if (isDefstructForm(form)) {
-				// Plain defuns, plus -- for a (:print-object ...) / (:print-function ...)
-				// struct -- a synthesized print-object defmethod, which needs the same
-				// registration + dispatcher placement a top-level defmethod gets.
-				for (LispVal generated : expandDefstruct((LispCons) form, structAccessors, closRegistry, spelling,
-						signalMessages != SignalMessages.LAZY)) {
-					addExpandedDefinition(generated, out, closRegistry, dispatcherSlots, placedDispatchers);
+			// A failure is placed at the form it came from when nothing inside placed it.
+			try {
+				formIndex++;
+				closRegistry.definitionPosition(out.size());
+				// Fold this form's #S(...) literals against the registry as it stands
+				// BEFORE the form is processed, so the defstruct must precede the literal
+				// -- CL's read-time rule, which a whole-program fold after the walk would
+				// silently relax.
+				LispVal form = StructLiteralFolder.fold(rawForm, closRegistry);
+				if (nestedClasses.marked().contains(rawForm)) {
+					form = NestedClassDefinitions.substitute(form, nestedRuns);
 				}
-			}
-			else if (structDefinitionPayload(form) instanceof LispCons structPayload) {
-				// A bundled-library defstruct the CLI expanded AHEAD of its tree-shaker
-				// (LibraryDefunPruner): the generated defuns already ride in the program
-				// -- each pruned individually -- so only the expansion's REGISTRATION
-				// side effects are re-run here, against THIS compilation's registries.
-				// The regenerated forms are discarded (the stream carries the kept
-				// subset; a (:print-object ...) struct's synthesized defmethod rides the
-				// stream too and registers through the defmethod arm above).
-				expandDefstruct(structPayload, structAccessors, closRegistry, spelling,
-						signalMessages != SignalMessages.LAZY);
-			}
-			else if (isNamedForm(form, LispNames.DEFCLASS)) {
-				// The expansion mixes plain defuns (constructor) with synthesized
-				// reader/writer defmethods; the methods go through the same
-				// expansion + dispatcher placement as a top-level defmethod.
-				addExpandedClass(expandDefclass((LispCons) form, closRegistry, structAccessors), out, closRegistry,
-						structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
-				List<LispVal> defined = classDefinedForms((LispCons) form, runtimeSetfFindClass, pendingClasses);
-				if (formIndex == lastTrackedRedefinition) {
-					// No definition left to update the instances made so far.
-					defined.add(listToCons(List.of(new LispSymbol(END_INSTANCE_TRACKING))));
+				Integer nestedId = nestedClasses.ids().get(rawForm);
+				int definitionStart = out.size();
+				if (isSetfFunctionDefun(form)) {
+					// (defun (setf name) ...) -> a plain (defun %setf-name ...); register
+					// the place so (setf (name ...) v) expands to a call through the
+					// writer defun.
+					out.add(rewriteSetfFunctionDefun((LispCons) form, structAccessors));
 				}
-				placeClassDefinitionRuns(nestedId, out, definitionStart, defined, nestedRuns);
-			}
-			else if (isNamedForm(form, LispNames.DEFINE_CONDITION)) {
-				// A condition type is an ordinary CLOS-subset class over the built-in
-				// condition hierarchy; the :report form is registered for the
-				// error/signal/warn message building.
-				addExpandedClass(
-						expandDefclass((LispCons) defineConditionToDefclass((LispCons) form, closRegistry),
-								closRegistry, structAccessors),
-						out, closRegistry, structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
-				placeClassDefinitionRuns(nestedId, out, definitionStart,
-						classDefinedForms((LispCons) form, false, pendingClasses), nestedRuns);
-			}
-			else if (isNamedForm(form, LispNames.DEFGENERIC)) {
-				List<LispVal> methodDefuns = new java.util.ArrayList<>();
-				String generic = registerCompiledDefgeneric((LispCons) form, closRegistry, structAccessors,
-						methodDefuns, false);
-				out.addAll(methodDefuns);
-				if (placedDispatchers.add(generic)) {
-					dispatcherSlots.put(out.size(), generic);
+				else if (isDefstructForm(form)) {
+					// Plain defuns, plus -- for a (:print-object ...) / (:print-function
+					// ...) struct -- a synthesized print-object defmethod, which needs
+					// the same registration + dispatcher placement a top-level defmethod
+					// gets.
+					for (LispVal generated : expandDefstruct((LispCons) form, structAccessors, closRegistry, spelling,
+							signalMessages != SignalMessages.LAZY)) {
+						addExpandedDefinition(generated, out, closRegistry, dispatcherSlots, placedDispatchers);
+					}
+				}
+				else if (structDefinitionPayload(form) instanceof LispCons structPayload) {
+					// A bundled-library defstruct the CLI expanded AHEAD of its
+					// tree-shaker (LibraryDefunPruner): the generated defuns already ride
+					// in the program -- each pruned individually -- so only the
+					// expansion's REGISTRATION side effects are re-run here, against THIS
+					// compilation's registries. The regenerated forms are discarded (the
+					// stream carries the kept subset; a (:print-object ...) struct's
+					// synthesized defmethod rides the stream too and registers through
+					// the defmethod arm above).
+					expandDefstruct(structPayload, structAccessors, closRegistry, spelling,
+							signalMessages != SignalMessages.LAZY);
+				}
+				else if (isNamedForm(form, LispNames.DEFCLASS)) {
+					// The expansion mixes plain defuns (constructor) with synthesized
+					// reader/writer defmethods; the methods go through the same expansion
+					// + dispatcher placement as a top-level defmethod.
+					addExpandedClass(expandDefclass((LispCons) form, closRegistry, structAccessors), out, closRegistry,
+							structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
+					List<LispVal> defined = classDefinedForms((LispCons) form, runtimeSetfFindClass, pendingClasses);
+					if (formIndex == lastTrackedRedefinition) {
+						// No definition left to update the instances made so far.
+						defined.add(listToCons(List.of(new LispSymbol(END_INSTANCE_TRACKING))));
+					}
+					placeClassDefinitionRuns(nestedId, out, definitionStart, defined, nestedRuns);
+				}
+				else if (isNamedForm(form, LispNames.DEFINE_CONDITION)) {
+					// A condition type is an ordinary CLOS-subset class over the built-in
+					// condition hierarchy; the :report form is registered for the
+					// error/signal/warn message building.
+					addExpandedClass(
+							expandDefclass((LispCons) defineConditionToDefclass((LispCons) form, closRegistry),
+									closRegistry, structAccessors),
+							out, closRegistry, structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
+					placeClassDefinitionRuns(nestedId, out, definitionStart,
+							classDefinedForms((LispCons) form, false, pendingClasses), nestedRuns);
+				}
+				else if (isNamedForm(form, LispNames.DEFGENERIC)) {
+					List<LispVal> methodDefuns = new java.util.ArrayList<>();
+					String generic = registerCompiledDefgeneric((LispCons) form, closRegistry, structAccessors,
+							methodDefuns, false);
+					out.addAll(methodDefuns);
+					if (placedDispatchers.add(generic)) {
+						dispatcherSlots.put(out.size(), generic);
+						out.add(LispNil.INSTANCE);
+					}
+					else if (closRegistry.marksGenericDefinitions()) {
+						out.add(genericDefinedAgain(generic));
+					}
+					if (gfProtocol) {
+						out.addAll(genericProtocolForms(closRegistry.findGeneric(generic),
+								((LispCons) form).toList().get(1), closRegistry));
+					}
+				}
+				else if (isNamedForm(form, LispNames.DEFMETHOD)) {
+					LispCons method = normalizeSetfMethodForm((LispCons) form, structAccessors);
+					ClosRegistry.GenericInfo before = method.toList().get(1) instanceof LispSymbol named
+							? closRegistry.findGeneric(named.name()) : null;
+					if (before != null) {
+						before.methodDefined(null, LispNil.INSTANCE);
+					}
+					addExpandedDefinition(method, out, closRegistry, dispatcherSlots, placedDispatchers);
+					if (gfProtocol) {
+						LispVal added = staticMethodAdded(method, closRegistry);
+						if (added != null) {
+							out.add(added);
+						}
+					}
+				}
+				else if (isNamedForm(form, LispNames.DEFTYPE)) {
+					// Register a zero-parameter deftype so a later typep/typecase
+					// resolves its name; the form itself is a runtime no-op (replaced by
+					// nil).
+					out.add(expandDeftype((LispCons) form, closRegistry));
+				}
+				else if (deftypeInstanceDeclamation(form) instanceof LispCons instance) {
+					// What one compound specifier headed by a parameterized deftype
+					// expands to, computed by the macro pass's evaluator: registered
+					// here, before any type test reads it, and a runtime no-op like the
+					// deftype itself.
+					List<LispVal> payload = instance.toList();
+					if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
+						closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
+					}
 					out.add(LispNil.INSTANCE);
 				}
-				else if (closRegistry.marksGenericDefinitions()) {
-					out.add(genericDefinedAgain(generic));
+				else if (isSetfFindClassForm(form)) {
+					// (setf (find-class 'alias) (find-class 'target)): the alias must
+					// join the registry HERE, in the definition walk, so it is in the
+					// class table emitted below -- expanding it later, during expression
+					// compilation, would register it after the table is frozen. The form
+					// is replaced by its value (the target's metaobject), like the
+					// interpreter's.
+					out.add(expandSetf((LispCons) form, structAccessors, closRegistry));
 				}
-				if (gfProtocol) {
-					out.addAll(genericProtocolForms(closRegistry.findGeneric(generic),
-							((LispCons) form).toList().get(1), closRegistry));
+				else if (isNamedForm(form, LispNames.DEFCONSTANT)) {
+					// Record the value before the form is emitted so a LATER defmethod's
+					// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form
+					// itself is untouched and still defines the global.
+					registerDefconstant((LispCons) form, closRegistry);
+					out.add(form);
 				}
-			}
-			else if (isNamedForm(form, LispNames.DEFMETHOD)) {
-				LispCons method = normalizeSetfMethodForm((LispCons) form, structAccessors);
-				ClosRegistry.GenericInfo before = method.toList().get(1) instanceof LispSymbol named
-						? closRegistry.findGeneric(named.name()) : null;
-				if (before != null) {
-					before.methodDefined(null, LispNil.INSTANCE);
+				else if (holdsNestedMethodDefinition(form)) {
+					// The closure-over-let method idiom (cl-ppcre's
+					// build-replacement-template capturing reg-scanner): each defmethod
+					// (and defgeneric) in the let's body is registered and expanded in
+					// place, so its method-body defun stays INSIDE the let and compiles
+					// to (setq name (lambda ...)) -- a global closure the dispatcher
+					// (placed at top level, after the let) reaches through the
+					// call-through-variable fallback. A definition under a conditional,
+					// in a loop or in a function body takes the same path (snooze's
+					// (unless (find-resource 'r) (defgeneric r ...))).
+					expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
+							structAccessors);
 				}
-				addExpandedDefinition(method, out, closRegistry, dispatcherSlots, placedDispatchers);
-				if (gfProtocol) {
-					LispVal added = staticMethodAdded(method, closRegistry);
-					if (added != null) {
-						out.add(added);
+				else {
+					out.add(form);
+				}
+				// What a definition a site's function holds expands to is the site's too.
+				String origin = CompiledAheadSite
+					.definedName(nestedClasses.containers().getOrDefault(rawForm, rawForm));
+				if (CompiledAheadSite.siteOf(origin) != null) {
+					for (LispVal generated : out.subList(definitionStart, out.size())) {
+						CompiledAheadSite.derive(CompiledAheadSite.definedName(generated), origin);
 					}
 				}
 			}
-			else if (isNamedForm(form, LispNames.DEFTYPE)) {
-				// Register a zero-parameter deftype so a later typep/typecase resolves
-				// its name; the form itself is a runtime no-op (replaced by nil).
-				out.add(expandDeftype((LispCons) form, closRegistry));
-			}
-			else if (deftypeInstanceDeclamation(form) instanceof LispCons instance) {
-				// What one compound specifier headed by a parameterized deftype expands
-				// to, computed by the macro pass's evaluator: registered here, before
-				// any type test reads it, and a runtime no-op like the deftype itself.
-				List<LispVal> payload = instance.toList();
-				if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
-					closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
+			catch (RuntimeException ex) {
+				RuntimeException failure = SourceProvenance
+					.noteFailure(rawForm,
+							CompiledAheadSite.markCalls(
+									CompiledAheadSite.mark(ex,
+											CompiledAheadSite.definedName(
+													nestedClasses.containers().getOrDefault(rawForm, rawForm))),
+									rawForm));
+				if (CompiledAheadSite.sites(failure).isEmpty()) {
+					throw CompiledAheadSite.gather(failure, siteFailures);
 				}
-				out.add(LispNil.INSTANCE);
+				siteFailures.add(failure);
 			}
-			else if (isSetfFindClassForm(form)) {
-				// (setf (find-class 'alias) (find-class 'target)): the alias must join
-				// the registry HERE, in the definition walk, so it is in the class table
-				// emitted below -- expanding it later, during expression compilation,
-				// would register it after the table is frozen. The form is replaced by
-				// its value (the target's metaobject), like the interpreter's.
-				out.add(expandSetf((LispCons) form, structAccessors, closRegistry));
-			}
-			else if (isNamedForm(form, LispNames.DEFCONSTANT)) {
-				// Record the value before the form is emitted so a LATER defmethod's
-				// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form itself
-				// is untouched and still defines the global.
-				registerDefconstant((LispCons) form, closRegistry);
-				out.add(form);
-			}
-			else if (holdsNestedMethodDefinition(form)) {
-				// The closure-over-let method idiom (cl-ppcre's
-				// build-replacement-template capturing reg-scanner): each defmethod (and
-				// defgeneric) in the let's body is registered and expanded in place, so
-				// its
-				// method-body defun stays INSIDE the let and compiles to (setq name
-				// (lambda ...)) -- a global closure the dispatcher (placed at top
-				// level, after the let) reaches through the call-through-variable
-				// fallback. A definition under a conditional, in a loop or in a function
-				// body takes the same path (snooze's (unless (find-resource 'r)
-				// (defgeneric r ...))).
-				expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
-						structAccessors);
-			}
-			else {
-				out.add(form);
-			}
+		}
+		if (!siteFailures.isEmpty()) {
+			throw CompiledAheadSite.gather(siteFailures.get(0), siteFailures);
 		}
 		closRegistry.definitionPosition(-1);
 		warnAboutNeverDefinedSuperclasses(out, closRegistry);

@@ -17,6 +17,7 @@ import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.compiler.OptimizeLevel;
+import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SocketsLibrary;
 import am.ik.rontolisp.eval.SourceLanguage;
@@ -380,21 +381,23 @@ public final class WasmSourceCompiler {
 			DistClient dists = DistClient.createDefault(this.dists);
 			return CompileDiagnostics.recording(dists, () -> {
 				try (JavaClassPath classPath = JavaClassPath.of(List.of())) {
-					CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
-						.source(source)
-						.entryFile(entryFile)
-						.sourceLanguage(this.sourceLanguage)
-						.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
-							.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies))
-						.systemPath(this.systemPath)
-						.dists(dists)
-						.declaredFeatures(this.features)
-						.javaClassLoader(classPath.classLoader())
-						.javaClassLookup(classPath.classFiles())
-						.javaClassPath(classPath::add)
-						.options(frontendOptions(this.baseDir).build())
-						.build());
-					Result compiled = compileProgram(frontend);
+					// A compile failing on a literal form compiled ahead runs again with
+					// it left to the compiled eval (CompiledAheadForms).
+					Result compiled = CompiledAheadForms
+						.compiling(() -> compileProgram(CompileFrontend.run(CompileFrontend.Request.builder()
+							.source(source)
+							.entryFile(entryFile)
+							.sourceLanguage(this.sourceLanguage)
+							.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
+								.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies))
+							.systemPath(this.systemPath)
+							.dists(dists)
+							.declaredFeatures(this.features)
+							.javaClassLoader(classPath.classLoader())
+							.javaClassLookup(classPath.classFiles())
+							.javaClassPath(classPath::add)
+							.options(frontendOptions(this.baseDir).build())
+							.build())));
 					CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
 					return compiled;
 				}

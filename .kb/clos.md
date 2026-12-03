@@ -244,7 +244,9 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
   `setq`): the closure-over-let idiom (cl-qrencode's `rs-ecc.lisp`), a top-level `flet`/`labels`
   (eclector's `messages-english.lisp`, needed by coalton), a conditional, a loop, a function body.
   ci-spec `generics-defined-in-a-top-level-let-close-over-it`. A `defclass` there is hoisted ("A
-  class defined below the top level"); a `defstruct` below the top level stays refused.
+  class defined below the top level"), and so is a `defstruct` ([defstruct.md](defstruct.md),
+  "Below the top level"). A literal form handed to `eval` that defines any of them is compiled
+  ahead into such a position ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead").
 - **`defclass` answers the class object** (CLHS); `define-condition` answers the NAME (CLHS;
   `DocExamplesTest` on `define-condition.md` catches the slip). On the compile paths
   `LispMacroExpander.flattenTopLevel` splits a top-level `(defparameter|defvar NAME (defclass C ...))`

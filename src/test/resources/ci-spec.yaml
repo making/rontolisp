@@ -35874,6 +35874,59 @@ cases:
       ((0) 10 (1 20) NIL NCD-VALUED)
       (:BECAUSE (:BASE 10) (:EQL :NCD-TAG) :NO-METHOD :NOT-YET)
       ((:STRING "s") NCD-LATER)
+  - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
+    source: |
+      ;; A literal form handed to eval that the compiled eval cannot run, and a literal
+      ;; lambda handed to compile, are compiled with the program, where the call stands
+      ;; and in the null lexical environment: a structure, a class, a condition, a
+      ;; generic function and its method, a macro, a lambda list with keywords. A
+      ;; defstruct below the top level is a definition of the program too.
+      (print (eval '(defstruct lfa-point x (y 2))))
+      (print (list (lfa-point-y (make-lfa-point :x 1)) (typep (make-lfa-point) 'lfa-point)))
+      (print (class-name (eval '(defclass lfa-c () ((v :initarg :v :reader lfa-c-v))))))
+      (print (lfa-c-v (make-instance 'lfa-c :v 5)))
+      (print (eval '(define-condition lfa-err (error) ((v :initarg :v :reader lfa-err-v)))))
+      (print (handler-case (error 'lfa-err :v 9) (lfa-err (e) (lfa-err-v e))))
+      (eval '(defgeneric lfa-gf (x)))
+      (eval '(defmethod lfa-gf ((x integer)) (* x 2)))
+      (print (lfa-gf 21))
+      (print (eval '(defmacro lfa-twice (x) `(list ,x ,x))))
+      (print (eval '(lfa-twice 4)))
+      (defmacro lfa-define (name)
+        `(eval-when (:load-toplevel :compile-toplevel :execute)
+           (handler-case (progn (eval '(defstruct ,name a)) :defined) (error () :failed))))
+      (print (lfa-define lfa-s))
+      (print (lfa-s-a (make-lfa-s :a 3)))
+      (print (funcall (compile nil '(lambda (&optional (a 7) &key (b 1)) (list a b)))))
+      (print (funcall (compile nil '(lambda (&optional (a 7) &key (b 1)) (list a b))) 1 :b 2))
+      (print (multiple-value-list (compile 'lfa-named '(lambda (a &rest r) (list a r)))))
+      (print (lfa-named 1 2 3))
+      (print (eval '(funcall (lambda (&key (k 3)) k))))
+      (defvar *lfa-x* 10)
+      (setq lfa-global 10)
+      (print (let ((*lfa-x* 5) (lfa-global 6))
+               (eval '(funcall (lambda (&optional (a *lfa-x*) (b lfa-global)) (list a b))))))
+      (defun lfa-define-nested () (defstruct lfa-nested (n 4)))
+      (print (list (lfa-define-nested) (lfa-nested-n (make-lfa-nested))))
+    expected: |
+      LFA-POINT
+      (2 T)
+      LFA-C
+      5
+      LFA-ERR
+      9
+      42
+      LFA-TWICE
+      (4 4)
+      :DEFINED
+      3
+      (7 1)
+      (1 2)
+      (LFA-NAMED NIL NIL)
+      (1 (2 3))
+      3
+      (5 10)
+      (LFA-NESTED 4)
   - name: defvar-below-the-top-level-binds-only-while-unbound
     source: |
       ;; A defvar binds only while its variable is unbound: below the top level (a

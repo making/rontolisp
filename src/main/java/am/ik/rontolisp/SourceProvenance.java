@@ -367,6 +367,25 @@ public final class SourceProvenance {
 	}
 
 	/**
+	 * {@link #inheritWhenCompiling}, falling back to the innermost located form entered
+	 * ({@link #enterForm}) when {@code original} has no position of its own: a cell a
+	 * pass moves OUT of the form it stood in -- to the top level, where nothing encloses
+	 * it -- keeps the place a warning about it would have had there.
+	 * @param original the cons the rewrite stands for
+	 * @param rewritten what replaced it
+	 */
+	public static void inheritPlaced(LispCons original, LispCons rewritten) {
+		State state = STATE.get();
+		if (state == null) {
+			return;
+		}
+		Position position = position(state, original);
+		if (position != null) {
+			state.positions.putIfAbsent(rewritten, position);
+		}
+	}
+
+	/**
 	 * The recorded location of a form, or {@code null} when it is not a cons, was not
 	 * read from source (a macro built it), or this thread is not recording.
 	 * @param form the form to locate

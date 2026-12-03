@@ -36,7 +36,7 @@ invariants and test names is at its resting size.
 - [multiple-values.md](multiple-values.md) -- `values`/`multiple-value-bind`/`-list`/`-call`/`nth-value` as a syntactic lowering
 - [declarations-type-checks.md](declarations-type-checks.md) -- `declare`/`declaim`/`proclaim`/`the`: no-ops but where a backend trusts one (array kinds and integer ranges on wasm-GC, double-floats and integer ranges on the JVM); `eval-when` by its position; runtime type checks; `single-float` as the binary32 subset of the one float format
 - [dynamic-late-binding.md](dynamic-late-binding.md) -- `--dynamic` late-binding fallback
-- [eval-runtime.md](eval-runtime.md) -- runtime `eval` interpreter embedded in compiled output: non-forms, unbound variables, undefined functions, the built-in macros (`eval-macros.lisp`), `loop`, restarts, `(setf name)` places, what a form can reach (`EvalReferences`)
+- [eval-runtime.md](eval-runtime.md) -- runtime `eval` interpreter embedded in compiled output: a literal form it cannot run compiled ahead with the program (and its compile rerun without a refused site), non-forms, unbound variables, undefined functions, the built-in macros (`eval-macros.lisp`), `loop`, restarts, `(setf name)` places, what a form can reach (`EvalReferences`)
 - [interpreter-expansion-memo.md](interpreter-expansion-memo.md) -- the interpreter expands a built-in macro once per call site; which arms re-expand; the weak identity memos (`FormMemo`); what keeps a user macro site's expansion valid; the call-site note on a head symbol
 - [interpreter-compiled-bodies.md](interpreter-compiled-bodies.md) -- a lambda called twice runs its body as a compiled closure tree; why not the JVM backend's bytecode or a class per body (numbers); guards and epochs, what stays walked, frames and tail stepping, depth numbers
 
@@ -65,7 +65,7 @@ invariants and test names is at its resting size.
 
 - [symbol-runtime-api.md](symbol-runtime-api.md) -- symbol/package runtime API, accessibility second value, string designators, the empty name, `fmakunbound`, a function redefined by name, `eval` or `load` (a constant-time cell per name)
 - [packages.md](packages.md) -- the `cl`/`cl-user`/`rontolisp` package system, a standard name in a package not using `cl`, `defpackage` over an existing package, package-local nicknames, `*package*` as dynamic, what the compile image did to packages reaching the compiled program, `make-package`
-- [defstruct.md](defstruct.md) -- `defstruct` as plain defuns, setf accessor registry, `:include`, `:type (vector ...)`
+- [defstruct.md](defstruct.md) -- `defstruct` as plain defuns, one below the top level hoisted, setf accessor registry, `:include`, `:type (vector ...)`
 - [instance-syntax.md](instance-syntax.md) -- the one instance value model behind defstruct/CLOS/conditions, `%obj-*`, `#S(...)`/`#<...>`, `equal` on a structure or CLOS instance as identity
 - [clos.md](clos.md) -- static CLOS subset: registry, dispatcher generation (`DispatchChain`), initialization protocol, runtime `typep`, forward-referenced superclasses, definition order, definitions below the top level, the MOP, contextl, instance updating, precompiled `compile` definitions
 - [characters-code-points.md](characters-code-points.md) -- character = Unicode code point on every backend

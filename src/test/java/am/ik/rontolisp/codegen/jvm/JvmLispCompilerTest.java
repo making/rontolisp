@@ -15212,10 +15212,12 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileNestedDefstructFails() {
-		assertThatThrownBy(() -> compileAndRun("(defun f () (defstruct point x y)) (f)"))
+	void aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt() throws Exception {
+		assertThat(compileAndRun("(defun f () (defstruct point x (y 2))) (print (f)) (print (point-y (make-point)))"))
+			.isEqualTo("POINT\n2");
+		assertThatThrownBy(() -> compileAndRun("(let ((d 1)) (defstruct point2 (x d)))"))
 			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("DEFSTRUCT is only supported as a top-level form");
+			.hasMessageContaining("a structure defined below the top level refers in an initform to D");
 	}
 
 	@Test

@@ -28,6 +28,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -4187,7 +4188,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// bound dynamically where Pass 1 and Pass 2 extract the function
 		// (LambdaLists.toNative), against the full set collected below.
 		program = LambdaLists.desugarProgram(program, LambdaLists.MAX_PHYSICAL_PARAMS,
-				SpecialVarCollector.collectDeclared(program));
+				SpecialVarCollector.collectDeclared(program),
+				(form, failure) -> CompiledAheadSite.markForm(failure, form));
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
 		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures);
@@ -5939,11 +5941,18 @@ public final class WasmLispCompiler implements LispCompiler {
 			// table in a program that can name a variable at run time, compiles
 			// twice: on those facts, and without them (WasmLeafVersioning).
 			WasmLeafVersioning.Assumptions assumptions = WasmLeafVersioning.assumptions(defun.bodyExprs, funcCtx);
-			if (assumptions.isEmpty()) {
-				compileDefunBody(defun.bodyExprs, funcCtx);
+			try {
+				if (assumptions.isEmpty()) {
+					compileDefunBody(defun.bodyExprs, funcCtx);
+				}
+				else {
+					WasmLeafVersioning.compile(assumptions, () -> compileDefunBody(defun.bodyExprs, funcCtx), funcCtx);
+				}
 			}
-			else {
-				WasmLeafVersioning.compile(assumptions, () -> compileDefunBody(defun.bodyExprs, funcCtx), funcCtx);
+			catch (RuntimeException ex) {
+				// A literal form compiled ahead is left to the compiled eval when its
+				// function fails (CompiledAheadSite).
+				throw CompiledAheadSite.mark(ex, defun.name);
 			}
 			WasmUncaughtLocations.close(funcCtx);
 			funcWriter.write(Instruction.END);

@@ -127,7 +127,8 @@ public final class UserMacroExpander {
 				&& program.stream().noneMatch(UserMacroExpander::usesDefineSymbolMacro)
 				&& program.stream().noneMatch(UserMacroExpander::usesReadEvalMarker)
 				&& program.stream().noneMatch(UserMacroExpander::isParameterizedDeftype)
-				&& program.stream().noneMatch(UserMacroExpander::holdsMetaclassDefclass) && !asksWhatWasRead) {
+				&& program.stream().noneMatch(UserMacroExpander::holdsMetaclassDefclass) && !asksWhatWasRead
+				&& program.stream().noneMatch(CompiledAheadForms::spellsCandidate)) {
 			return program;
 		}
 		Session session = new Session(false, features);
@@ -216,9 +217,14 @@ public final class UserMacroExpander {
 
 		private final Set<String> templateKeys = new java.util.HashSet<>();
 
+		// The literal forms the walk compiles ahead: each site's function joins the
+		// program ahead of the form it stood in (emit). None in a shallow session.
+		@Nullable private final CompiledAheadForms aheadForms;
+
 		// The emitted program. A form joins it through emit, which hands over first what
-		// code did to the packages; only finish's tables, written once the forms are in,
-		// add to it directly.
+		// code did to the packages and the functions of the sites its walk compiled
+		// ahead; only finish's tables, written once the forms are in, add to it
+		// directly.
 		private final List<LispVal> result = new ArrayList<>();
 
 		// Every top-level form as this pass RESOLVED it (canonical spellings), whatever
@@ -294,6 +300,10 @@ public final class UserMacroExpander {
 			this.macroEval.setDeclaredFeatures(features.declaredNames());
 			this.macroEval.setMopEvalSpliceSink(this.mopSplice);
 			this.macroEval.setCompiledTemplateSink(this.templateCaptures);
+			this.aheadForms = shallow ? null : new CompiledAheadForms();
+			if (this.aheadForms != null) {
+				this.macroEval.setCompiledAheadForms(this.aheadForms);
+			}
 			this.seenModifications = this.macroEval.packageResolver().packageModifications();
 			this.seenPackages.putAll(this.macroEval.packageResolver().packageRecords());
 			if (!shallow) {
@@ -371,7 +381,22 @@ public final class UserMacroExpander {
 		 */
 		private void emit(LispVal form) {
 			emitPackages();
+			emitCompiledAhead();
 			this.result.add(form);
+		}
+
+		/**
+		 * Adds the functions of the sites the walk compiled ahead since the last form
+		 * ({@link CompiledAheadForms}), ahead of the form their calls stand in.
+		 */
+		private void emitCompiledAhead() {
+			if (this.aheadForms == null) {
+				return;
+			}
+			for (LispVal definition : this.aheadForms.drain()) {
+				this.canonicalForms.add(definition);
+				this.result.add(emitted(definition));
+			}
 		}
 
 		/** Adds the markers {@link #emit} puts in front of a form, when there are any. */
@@ -798,6 +823,10 @@ public final class UserMacroExpander {
 				// own.
 				SourceProvenance.enterTopLevelForm(result.get(i));
 				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval));
+			}
+			// What a form left that emitted nothing: its calls went with it.
+			if (this.aheadForms != null) {
+				this.aheadForms.drain();
 			}
 			emitPackages();
 			emitMacroGeneratedDeftypes(macroEval, result);
@@ -2566,6 +2595,13 @@ public final class UserMacroExpander {
 			return form;
 		}
 		if (cons.car() instanceof LispSymbol sym) {
+			CompiledAheadForms ahead = macroEval.compiledAheadForms();
+			if (ahead != null && !topLevel && LispNames.DEFMACRO.equals(sym.name())) {
+				LispVal name = ahead.defineNestedMacro(cons, macroEval);
+				if (name != null) {
+					return name;
+				}
+			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())
 					|| isExpansionTimeDefinition(cons)) {
@@ -2584,6 +2620,14 @@ public final class UserMacroExpander {
 				macroEval.markNotinlineCalls(cons);
 			}
 			List<LispVal> parts = cons.toList();
+			// A literal form handed to eval or compile that the compiled eval cannot run
+			// is compiled with the program (CompiledAheadForms).
+			if (ahead != null && (LispNames.EVAL.equals(sym.name()) || LispNames.COMPILE.equals(sym.name()))) {
+				LispVal compiled = ahead.rewrite(cons, parts, macroEval);
+				if (compiled != null) {
+					return compiled;
+				}
+			}
 			if (!macroEval.symbolMacroScope().isEmpty()) {
 				LispVal scoped = expandBinderOfSymbolMacroName(cons, parts, sym.name(), macroEval);
 				if (scoped != null) {

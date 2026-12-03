@@ -8,4 +8,4 @@ Evaluates a form -- typically a list produced by `read`, `read-from-string`, or 
 (eval '(+ 1 2)) ; => 3
 ```
 
-Quoting the form keeps it unevaluated until `eval` runs it; `(eval (read-from-string "(* 6 7)"))` returns `42`.
+Quoting the form keeps it unevaluated until `eval` runs it; `(eval (read-from-string "(* 6 7)"))` returns `42`. A quoted form that defines a structure, a class, a generic function, a method or a macro, binds parameters with a lambda-list keyword, or calls a macro of the program is [compiled with the program](../../guides/eval-limitations.md#literal-forms-compiled-ahead) instead, since the compiled runtime could not run it.

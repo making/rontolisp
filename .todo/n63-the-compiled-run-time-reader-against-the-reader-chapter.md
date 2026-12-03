@@ -26,7 +26,8 @@ Lost forms (wasm only): `def-syntax-test read-symbol.11`-`.13` and `syntax.lsp` 
 with `out of bounds array access` (reading `\c` for every standard character); they are
 `def-syntax-test`s, which the driver does not recognize as tests, so each costs a form.
 
-Owner boundaries: a non-standard `*readtable*` is `.todo/h77` item 1; `#S` of a structure the program
-defines at run time needs `.todo/n61`. The rest is this item. Each shape is one contract on the
+Owner boundaries: a non-standard `*readtable*` is `.todo/h77` item 1; `#S` of a structure a form built at
+run time defines needs a run-time `defstruct` (a literal one is compiled ahead: `.kb/eval-runtime.md`,
+"Literal forms compiled ahead"). The rest is this item. Each shape is one contract on the
 interpreter, JVM, P1 and component (ci-spec first); the readers' sizes measured, a program that
 does not read at run time byte-identical.
