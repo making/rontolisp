@@ -3286,11 +3286,12 @@ public final class BuiltinFunctionWrappers {
 			// (apply #'make-hash-table initargs) is how alexandria's
 			// alist-hash-table/plist-hash-table construct -- and passes their :test
 			// through as a computed one, which the make-hash-table compilers lower onto
-			// %make-hash-table-by-test (.kb/hash-tables.md). Every other initarg is
+			// %make-hash-table-by-test (.kb/hash-tables.md). The tail is its keyword
+			// tail, judged by the row (withKeywordTailChecks); the other initargs are
 			// ignored, as at a call site.
-			new WrapperDef(LispNames.MAKE_HASH_TABLE, List.of(LispNames.LAMBDA_REST, "initargs"),
+			new WrapperDef(LispNames.MAKE_HASH_TABLE, List.of(LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM),
 					List.of(callV(LispNames.MAKE_HASH_TABLE, new LispSymbol(LispNames.TEST_KEYWORD),
-							callV(LispNames.GETF, new LispSymbol("initargs"),
+							callV(LispNames.GETF, new LispSymbol(KEYWORD_TAIL_PARAM),
 									new LispSymbol(LispNames.TEST_KEYWORD))))),
 			binaryOptionalThird(LispNames.GETHASH), binary(LispNames.REMHASH), unary(LispNames.CLRHASH),
 			unary(LispNames.HASH_TABLE_COUNT), unary(LispNames.HASH_TABLE_P), binary(LispNames.MAPHASH),

@@ -2234,6 +2234,15 @@ public final class LispNames {
 	/** The {@code :displaced-index-offset} keyword accepted by {@code make-array}. */
 	public static final String DISPLACED_INDEX_OFFSET_KEYWORD = ":DISPLACED-INDEX-OFFSET";
 
+	/** The {@code :size} keyword of {@code make-hash-table}. */
+	public static final String SIZE_KEYWORD = ":SIZE";
+
+	/** The {@code :rehash-size} keyword of {@code make-hash-table}. */
+	public static final String REHASH_SIZE_KEYWORD = ":REHASH-SIZE";
+
+	/** The {@code :rehash-threshold} keyword of {@code make-hash-table}. */
+	public static final String REHASH_THRESHOLD_KEYWORD = ":REHASH-THRESHOLD";
+
 	/**
 	 * The {@code adjust-array} built-in function: resize an array preserving the elements
 	 * at common subscripts. Adjusts an {@code :adjustable} array in place (returning it),

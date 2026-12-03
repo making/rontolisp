@@ -381,7 +381,7 @@ page.
 | `symbol-function` | `(symbol-function 'car)` | Return the function named by a symbol (a runtime-computed symbol resolves late to the same function value) |
 | `identity` | `(identity 42)` | `42` (return the argument unchanged) |
 | `constantly` | `(mapcar (constantly 7) '(a b c))` | `(7 7 7)` (a function of any arguments answering one fixed value) |
-| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | Create an empty hash table. `:test` is accepted but informational (see the note below); other keywords such as `:size` are ignored |
+| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | Create an empty hash table. `:test` is accepted but informational (see the note below); `:size`, `:rehash-size` and `:rehash-threshold` are ignored, any other keyword is a `program-error` |
 | `gethash` | `(gethash key table)`, `(gethash key table default)` | Return the value stored under `key`, or `default` (nil if omitted) when absent |
 | `(setf (gethash key table) v)` | `(setf (gethash "a" h) 1)` | Store `v` under `key`; works with `incf`/`decf`/`push` on the place |
 | `remhash` | `(remhash key table)` | Remove the entry for `key`; returns `t` if one was removed, else `nil` |

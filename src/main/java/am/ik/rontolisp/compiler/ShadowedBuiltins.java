@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
@@ -388,8 +389,19 @@ public final class ShadowedBuiltins {
 							new LispString(BuiltinCallArity.operator(builtin) + " expects :insecure, got: ~S"),
 							args.get(2)));
 		}
-		List<LispVal> call = new ArrayList<>(1 + args.size());
-		call.add(new LispSymbol(alias != null && alias.getValue().accepts(args.size()) ? alias.getKey() : builtin));
+		String head = alias != null && alias.getValue().accepts(args.size()) ? alias.getKey() : builtin;
+		List<LispVal> call = new ArrayList<>(2 + args.size());
+		// A parameter in a keyword position is no literal keyword: a direct call would be
+		// judged by the operator's row at compile time and rejected, so the arm applies
+		// the function value, which judges the tail it is handed.
+		if (head.equals(builtin) && BuiltinKeywords.of(builtin) != null && args.size() > positionalCount(builtin)) {
+			call.add(new LispSymbol(LispNames.APPLY));
+			call.add(listOf(new LispSymbol(LispNames.FUNCTION), new LispSymbol(builtin)));
+			call.addAll(args);
+			call.add(LispNil.INSTANCE);
+			return consList(call);
+		}
+		call.add(new LispSymbol(head));
 		call.addAll(args);
 		return consList(call);
 	}
@@ -409,7 +421,7 @@ public final class ShadowedBuiltins {
 
 	// The parameters of a wrapper's lambda list before its &rest: how many arguments an
 	// unbounded built-in takes positionally ((s &optional st &rest kw) is 2).
-	private static int positionalCount(String builtin) {
+	static int positionalCount(String builtin) {
 		LispVal lambda = BuiltinFunctionWrappers.lambdaFor(builtin);
 		int count = 0;
 		if (lambda instanceof LispCons lambdaCons && lambdaCons.cdr() instanceof LispCons listCell) {

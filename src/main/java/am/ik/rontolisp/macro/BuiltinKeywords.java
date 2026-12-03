@@ -106,6 +106,13 @@ public final class BuiltinKeywords {
 				LispNames.RADIX_KEYWORD, LispNames.JUNK_ALLOWED_KEYWORD));
 		rows.put(LispNames.REDUCE, List.of(LispNames.KEY_KEYWORD, LispNames.FROM_END_KEYWORD, LispNames.START_KEYWORD,
 				LispNames.END_KEYWORD, LispNames.INITIAL_VALUE_KEYWORD));
+		// CLHS's lambda lists alone: an implementation's own keyword (SBCL's :weakness,
+		// :synchronized) reaches these only behind its feature (.kb/error-handling.md).
+		rows.put(LispNames.MAKE_ARRAY, List.of(LispNames.ELEMENT_TYPE_KEYWORD, LispNames.INITIAL_ELEMENT_KEYWORD,
+				LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.ADJUSTABLE_KEYWORD, LispNames.FILL_POINTER_KEYWORD,
+				LispNames.DISPLACED_TO_KEYWORD, LispNames.DISPLACED_INDEX_OFFSET_KEYWORD));
+		rows.put(LispNames.MAKE_HASH_TABLE, List.of(LispNames.TEST_KEYWORD, LispNames.SIZE_KEYWORD,
+				LispNames.REHASH_SIZE_KEYWORD, LispNames.REHASH_THRESHOLD_KEYWORD));
 		rows.put(LispNames.ADJUST_ARRAY,
 				List.of(LispNames.ELEMENT_TYPE_KEYWORD, LispNames.INITIAL_ELEMENT_KEYWORD,
 						LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.FILL_POINTER_KEYWORD,

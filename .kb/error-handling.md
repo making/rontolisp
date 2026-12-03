@@ -1825,7 +1825,7 @@ CLHS 3.4.1.4.1.1.**
   handing an unknown or valueless pair to the shared `%check-keyword-pair` (`pairRuntimeWrapper`), which
   applies the suppression and builds the text. The interpreter defines the checkers in Java
   (`Environment`), and `lambdaFor` hands it the checked form. `write-to-string`'s keyed helper checks
-  its own tail. Not covered: `make-array`, `make-hash-table` (neither the call nor the value checks).
+  its own tail.
   Pinned by ci-spec `builtin-function-values-check-their-keyword-tails` and the three
   `...ArgumentShapeErrorsSignalACatchableProgramError` twins.
   - **Trap: no quoted keyword list.** A first version passed `'(:test :test-not :key)` to one Lisp
@@ -1846,6 +1846,20 @@ CLHS 3.4.1.4.1.1.**
   bounds) now lower a bad tail to the call-time signal like the rest; `(sort x p :bad 1)` names `SORT`,
   not the `STABLE-SORT` it rewrites to. `adjust-array`'s check drops the wrapper's internal
   `:%contents-p` pair first.
+- **`make-array` and `make-hash-table` have rows but no expansion every backend goes through**: the
+  compilers lower them reading only the literal keywords they know (a computed indicator used to build
+  the default array silently). Their DIRECT call is judged in `BuiltinCallArity.wrongCountSignal`
+  after the count (`CALL_CHECKED_KEYWORD_TAILS`), so a computed indicator is rejected statically
+  there like every other row's; the interpreter reaches that method only for a wrong count, and its
+  Java built-ins check the VALUES (`requireBuiltinKeywords`), so interpreted a computed indicator works.
+  Rows are CLHS's lambda lists only: every quicklisp-cache use of `:weakness`, `:weak`,
+  `:synchronized` and the like sits behind its implementation's feature or in an SBCL-only file
+  (hu.dwim.util's `source.lisp`), and trivial-garbage's shim drops `:weakness` itself (2026-12-03).
+  Bytes (2026-12-03, 68 examples): a program calling them with good tails is byte-identical on wasm
+  P1, the component and the JVM (sieve, word-frequency, contact-book, l-system, examples/ml ...);
+  one where every wrapper is reached (`eval`, `read-from-string`: calc, the httpbin/clack family,
+  llm) gains the two rows' checks as their wrappers are present -- calc JVM 436,585 -> 437,547, wasm
+  unchanged (no array or hash wrapper there).
 - **The expander RETURNS the signal instead of throwing.** `programErrorForm(call, text)` is
   `(%program-error "text")` with the call's position (also the arity checks and
   `LambdaLists.unknownKeyCheck`). Interpreter: `evalConsRareOperator` throws `LispEvalException.ofClass`.

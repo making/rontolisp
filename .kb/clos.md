@@ -342,7 +342,10 @@ byte-identical.
   are pre-expanded — side effect: such a WASM module is always in EH mode.
 - **The forwarder takes the whole tail**: one direct lowered call per count the built-in's
   `BuiltinCallArity` accepts, `apply` of the wrapper past the positional counts, a run-time
-  `%program-error` otherwise (so no static warning fires for a count no call site passes). A
+  `%program-error` otherwise (so no static warning fires for a count no call site passes). A count
+  whose parameters reach a keyword-row operator's keyword tail applies the wrapper instead (`(apply
+  #'fill p0 p1 p2 p3 nil)`): a parameter there is no literal keyword, so a direct call was rejected
+  at compile time by the row. A
   backend alias is called only inside its `WasmSocketsRewrite.ARITIES` range
   (`ShadowedBuiltins.BuiltinAlias`). Pinned by `MethodedBuiltinTailFixture` on three backends and
   `ShadowedBuiltinsTest.everyForwarderCallsItsBuiltinWithACountTheCallShapeAccepts`. Residual: a
