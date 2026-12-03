@@ -1871,6 +1871,66 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (r 300) (setq s (+ s (runs v 1000))))
 				  (print s))
 				""", 75_000_000L)).isEqualTo("112500");
+		// A declared variable that is the subscript of a general vector is read raw, and
+		// where its assignments would make it a dual local read raw no less than boxed,
+		// its subscripts counted, it is an exact one. A heap's sift, the Java shape of
+		// PriorityQueue's, over ten sorts of 2,000 elements: 70.8 M fuel, 79.4 M with
+		// child a dual local asked through _ub_read at each subscript (2026-12-03,
+		// wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun sift (held k size)
+				  (declare (type (or null (simple-array t (*))) held) (type (signed-byte 32) k size))
+				  (let ((x (aref held k)) (half (logand (ash size -1) 2147483647)))
+				    (declare (type (signed-byte 32) half))
+				    (block out
+				      (while (< k half)
+				        (let ((child (%mask-signed-field 32 (+ (%mask-signed-field 32 (* 2 k)) 1))))
+				          (declare (type (signed-byte 32) child))
+				          (let ((below (aref held child)))
+				            (let ((right (%mask-signed-field 32 (+ child 1))))
+				              (declare (type (signed-byte 32) right))
+				              (if (if (< right size) (> (aref held right) below) nil)
+				                  (progn (setq child right) (setq below (aref held child)))))
+				            (if (>= x below) (return-from out nil))
+				            (%aset held k below)
+				            (setq k child)))))
+				    (%aset held k x)))
+				(let ((v (make-array 2000 :initial-element 0)) (seed 42) (sum 0))
+				  (dotimes (round 10)
+				    (dotimes (i 2000)
+				      (setq seed (logand (+ (* seed 1103515245) 12345) 2147483647))
+				      (setf (aref v i) (ash seed -8)))
+				    (let ((i 999))
+				      (while (>= i 0) (sift v i 2000) (setq i (- i 1))))
+				    (let ((n 2000))
+				      (while (> n 1)
+				        (setq n (- n 1))
+				        (let ((top (aref v 0)))
+				          (setf (aref v 0) (aref v n))
+				          (setf (aref v n) top)
+				          (sift v 0 n))))
+				    (dotimes (i 2000) (setq sum (logand (+ (* sum 31) (aref v i)) 1073741823))))
+				  (print (list (aref v 0) (aref v 1999) sum (<= (aref v 0) (aref v 1) (aref v 2)))))
+				""", 75_000_000L)).isEqualTo("(4650 8384454 451564723 T)");
+		// A boxed value stored into a declared slot is checked against the range in the
+		// arm of each representation that does not prove it: a fixnum into a 32-bit slot
+		// by nothing. 3,000 walks of a list of 1,000: 92.0 M fuel, 110.0 M with the
+		// range checked after the unbox (2026-12-03, wasmtime 51).
+		assertThat(compileAndRunWithFuel("""
+				(defun total (items)
+				  (let ((s 0))
+				    (declare (type (signed-byte 32) s))
+				    (while items
+				      (let ((x (car items)))
+				        (declare (type (signed-byte 32) x))
+				        (setq s (%mask-signed-field 32 (+ s x x))))
+				      (setq items (cdr items)))
+				    s))
+				(let ((items nil) (s 0))
+				  (dotimes (k 1000) (setq items (cons (* k 3) items)))
+				  (dotimes (r 3000) (setq s (logand (+ s (total items)) 1073741823)))
+				  (print s))
+				""", 101_000_000L)).isEqualTo("401065408");
 		// Declared floats (.kb/wasm-unboxed-locals.md, "Declared floats"): a declared
 		// variable is a raw f64 and the arithmetic over it computes raw, answering what
 		// the interpreter answers, at every level. A false declaration traps where the

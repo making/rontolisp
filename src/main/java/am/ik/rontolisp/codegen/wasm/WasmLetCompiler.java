@@ -210,8 +210,18 @@ final class WasmLetCompiler {
 					scope.add(new LispCons(new LispSymbol(LispNames.SETQ), new LispCons(pairList.get(0),
 							new LispCons(pairList.get(1), am.ik.rontolisp.LispNil.INSTANCE))));
 					scope.addAll(bodyExprs);
+					// read mostly raw, or what would be a dual local read raw no less
+					// often than boxed, its subscripts raw reads: the declaration makes
+					// every store one the slot takes, and a boxed read of the slot is a
+					// box in line where the dual one's is a call, at each subscript too
+					boolean shaped = WasmIntFusionCompiler.isRawAssignShaped(pairList.get(1), ctx);
+					for (LispVal value : assigned) {
+						shaped = shaped || WasmIntFusionCompiler.isRawAssignShaped(value, ctx);
+					}
 					range = am.ik.rontolisp.compiler.DeclaredIntegerTypes.readMostlyRaw(name, scope)
-							? new WasmIntFusionCompiler.Range(declared.lo(), declared.hi()) : null;
+							|| shaped && am.ik.rontolisp.compiler.DeclaredIntegerTypes.usedRaw(name, bodyExprs)
+									&& am.ik.rontolisp.compiler.DeclaredIntegerTypes.readNoLessRaw(name, scope)
+											? new WasmIntFusionCompiler.Range(declared.lo(), declared.hi()) : null;
 					if (range != null) {
 						checkedExact.add(name);
 					}

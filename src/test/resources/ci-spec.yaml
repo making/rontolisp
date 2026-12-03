@@ -271,9 +271,11 @@ cases:
   # A declared integer range is taken raw on wasm-GC, with no fallback for the values a
   # declaration rules out (.kb/declarations-type-checks.md): through a deftype, on
   # parameters, lets, a let* and a captured variable, beside fixnum, which proves no
-  # bound. Java's int and long arithmetic, the shape the Java front end lowers to.
+  # bound. Java's int and long arithmetic, the shape the Java front end lowers to. A
+  # declared variable as the subscript of a general vector is read raw: a heap's sift,
+  # whose child is assigned a sum and another variable, and a read past either end.
   - name: declared-integer-ranges-answer-what-undeclared-code-answers
-    sbcl: 'extension: %mask-signed-field; also a fixnum declaration holding 2^70 is undefined (implementation-dependent)'
+    sbcl: 'extension: %mask-signed-field, while and %aset; also a fixnum declaration holding 2^70 is undefined (implementation-dependent)'
     source: |
       (deftype dcli-int32 () '(signed-byte 32))
       (defun dcli-step (h c)
@@ -303,6 +305,30 @@ cases:
         (list (%mask-signed-field 32 (the (integer -2147483648 2147483648) (truncate a b)))
               (%mask-signed-field 64 (truncate c b)) (truncate c b) (+ 1 (truncate c 7))))
       (defun dcli-qf (x) (+ 6 (truncate x 2)))
+      (defun dcli-sift (held k size)
+        (declare (type (or null (simple-array t (*))) held) (type (signed-byte 32) k size))
+        (let ((x (aref held k)) (half (logand (ash size -1) 2147483647)))
+          (declare (type (signed-byte 32) half))
+          (block out
+            (while (< k half)
+              (let ((child (%mask-signed-field 32 (+ (%mask-signed-field 32 (* 2 k)) 1))))
+                (declare (type (signed-byte 32) child))
+                (let ((below (aref held child)))
+                  (let ((right (%mask-signed-field 32 (+ child 1))))
+                    (declare (type (signed-byte 32) right))
+                    (if (if (< right size) (> (aref held right) below) nil)
+                        (progn (setq child right) (setq below (aref held child)))))
+                  (if (>= x below) (return-from out nil))
+                  (%aset held k below)
+                  (setq k child)))))
+          (%aset held k x)
+          k))
+      (defun dcli-pick (v i)
+        (declare (type (or null (simple-array t (*))) v) (type (signed-byte 32) i))
+        (let ((j (%mask-signed-field 32 (+ i 1))) (last i))
+          (declare (type (signed-byte 32) j last))
+          (setq last (length v))
+          (list (aref v i) (aref v j) last (aref v (%mask-signed-field 32 (- last 1))))))
       (print (dcli-hash "the quick brown fox jumps over the lazy dog"))
       (print (dcli-lanes 9223372036854775807 3))
       (print (dcli-lanes -9223372036854775808 63))
@@ -317,6 +343,23 @@ cases:
       (print (dcli-quot 7 -2 -7))
       (print (handler-case (dcli-quot 1 0 1) (division-by-zero () :zero)))
       (print (list (dcli-qf 7.5) (dcli-qf 7/2) (dcli-qf (expt 2 70))))
+      (let ((dcli-v (vector 5 3 8 1 9 2 7 4 6 0 (expt 2 40) 3/2)))
+        (print (list (dcli-sift dcli-v 0 10) dcli-v))
+        (let ((dcli-i 4))
+          (loop while (>= dcli-i 0) do (dcli-sift dcli-v dcli-i 10) (setq dcli-i (- dcli-i 1))))
+        (let ((dcli-n 10))
+          (loop while (> dcli-n 1)
+                do (setq dcli-n (- dcli-n 1))
+                   (let ((dcli-top (aref dcli-v 0)))
+                     (setf (aref dcli-v 0) (aref dcli-v dcli-n))
+                     (setf (aref dcli-v dcli-n) dcli-top)
+                     (dcli-sift dcli-v 0 dcli-n))))
+        (print dcli-v)
+        (print (dcli-pick dcli-v 0))
+        (print (dcli-pick dcli-v 10))
+        (print (handler-case (dcli-pick dcli-v 11) (error () :out)))
+        (print (handler-case (dcli-pick dcli-v -1) (error () :out)))
+        (print (handler-case (dcli-pick nil 0) (error () :nil))))
     expected: |
       -2082818701
       (2859235813007982803 357404476625997850 4427142430354310808 T)
@@ -328,6 +371,13 @@ cases:
       (-3 3 3 0)
       :ZERO
       (9 7 590295810358705651718)
+      (6 #(8 3 7 1 9 2 5 4 6 0 1099511627776 3/2))
+      #(0 1 2 3 4 5 6 7 8 9 1099511627776 3/2)
+      (0 1 12 3/2)
+      (1099511627776 3/2 12 3/2)
+      :OUT
+      :OUT
+      :NIL
 
   - name: fused-integer-expression-trees
     source: |
