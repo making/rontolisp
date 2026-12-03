@@ -18630,6 +18630,8 @@ class WasmLispCompilerIntegrationTest {
 				;; texts the program does not spell, so it cannot know it reads them
 				(print (try (concatenate 'string "#" ".(+ 1 2)")))
 				(print (try (concatenate 'string "#1" "=(a b)")))
+				;; a backquote template is the frontend's: no symbol named by a backquote
+				(print (try "`(a ,b)"))
 				""")).isEqualTo("""
 				"Unknown character name after #\\\\"
 				"Invalid digits after #x/#o/#b/#R"
@@ -18639,6 +18641,7 @@ class WasmLispCompilerIntegrationTest {
 				"Division by zero in ratio literal"
 				"#. read-time evaluation is not supported"
 				"reader labels (#N=/#N#) are not supported by the compiled runtime reader"
+				"backquote templates are not supported by the compiled runtime reader"
 				""".trim());
 	}
 

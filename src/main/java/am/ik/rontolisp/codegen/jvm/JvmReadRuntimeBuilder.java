@@ -1160,6 +1160,16 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpne(notComma);
 		err(a, "Comma not inside a backquote");
 		a.labelBinding(notComma);
+		// A backquote where a datum starts is a template, which only the frontend
+		// expands: refused, where the token scan would answer a symbol named by it.
+		MethodCode.Label notBackquote = a.newLabel();
+		a.aload(3);
+		a.loadConstant(0);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant('`');
+		a.if_icmpne(notBackquote);
+		err(a, ReadFailure.BACKQUOTE_MESSAGE);
+		a.labelBinding(notBackquote);
 		// An uninterned symbol has no package: a package marker in its name is an error
 		// (CLHS 2.4.8.5).
 		MethodCode.Label notUninterned = a.newLabel();
