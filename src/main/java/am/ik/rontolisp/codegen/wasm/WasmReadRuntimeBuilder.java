@@ -74,7 +74,8 @@ final class WasmReadRuntimeBuilder {
 			Msg msgRank, Msg msgRagged, Msg msgNested, Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature,
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
 			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
-			Msg msgDots, Msg msgComma, ReadBaseVar readBase, int readHome) {
+			Msg msgDots, Msg msgComma, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
+			boolean featureGuards) {
 	}
 
 	/**
@@ -115,11 +116,15 @@ final class WasmReadRuntimeBuilder {
 	 * @param readHome the module function index of {@code %read-home}, which a symbol
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
+	 * @param featureGuards whether a {@code #+}/{@code #-} guard is recorded
+	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
+	 * scanner rather than refused: the program defines {@code %read-guarded}
 	 * @return the reader context
 	 */
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
-			ClosRegistry registry, Map<String, Integer> layoutAddresses, ReadBaseVar readBase, int readHome) {
+			ClosRegistry registry, Map<String, Integer> layoutAddresses, ReadBaseVar readBase, int readHome,
+			boolean featureGuards) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -216,7 +221,7 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Invalid array rank"), msg(st, "ragged array contents"),
 				msg(st, "expected a nested list in array contents"), msg(st, "array contents must be proper lists"),
 				msg(st, "packed float array: expected a number"), msg(st, "#. read-time evaluation is not supported"),
-				msg(st, "#+/#- feature conditionals are not supported by the compiled runtime reader"),
+				msg(st, ReadFailure.FEATURE_GUARD_MESSAGE),
 				msg(st, "reader labels (#N=/#N#) are not supported by the compiled runtime reader"),
 				msg(st, "#S: not a defined structure type"),
 				msg(st, "#S: the name names a class; #S reads defstruct types only"),
@@ -227,7 +232,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Division by zero in ratio literal"),
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
-				msg(st, "Comma not inside a backquote"), readBase, readHome);
+				msg(st, "Comma not inside a backquote"), msg(st, "Package marker in uninterned symbol"), readBase,
+				readHome, featureGuards);
 	}
 
 	private static Msg msg(WasmLispCompiler.StringTable st, String text) {
@@ -1120,6 +1126,43 @@ final class WasmReadRuntimeBuilder {
 		ifVoid(w);
 		emitErr(w, ctx, ctx.msgComma());
 		end(w);
+		// An uninterned symbol has no package: a package marker in its name is an error
+		// (CLHS 2.4.8.5). The token starts "#:" and holds another colon.
+		getLocal(w, LEN);
+		i32(w, 2);
+		w.write(Instruction.I32_GT_S);
+		ifVoid(w);
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD16_U, 0x00, 0x00);
+		i32(w, '#' | ':' << 8);
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		i32(w, 2);
+		setLocal(w, POS);
+		block(w);
+		loop(w);
+		getLocal(w, POS);
+		getLocal(w, LEN);
+		w.write(Instruction.I32_GE_S);
+		brIf(w, 1);
+		getLocal(w, START);
+		getLocal(w, POS);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, ':');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgUninternedMarker());
+		end(w);
+		getLocal(w, POS);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, POS);
+		br(w, 0);
+		end(w); // loop
+		end(w); // block
+		end(w);
+		end(w);
 		i32(w, 0);
 		setLocal(w, POS);
 		block(w);
@@ -1145,11 +1188,17 @@ final class WasmReadRuntimeBuilder {
 		end(w); // loop
 		end(w); // block
 		end(w);
-		// Colons all escaped (|a:b|): that member of the current package, cl-user's
-		// spelling of which keeps its qualifier (LispSymbol.clUserSpelling)
+		// Colons all escaped (|a:b|), or none and a name starting with a double quote
+		// (\"): that member of the current package, cl-user's spelling of which keeps its
+		// qualifier (LispSymbol.clUserSpelling)
 		getLocal(w, COLONS);
 		i32(w, 1);
 		w.write(Instruction.I32_EQ);
+		getLocal(w, COLONS);
+		w.write(Instruction.I32_EQZ);
+		emitLeadsWithQuote(w, START, LEN);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_OR);
 		ifVoid(w);
 		emitFramedClUserSymbol(w, ctx, START, LEN, OFF);
 		if (home) {
@@ -1164,10 +1213,12 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, START);
 		setLocal(w, TOKEN);
 		emitDropStandardQualifier(w, START, LEN, OFF, POS);
-		// cl-user::|b:c| keeps the qualifier too
+		// cl-user::|b:c| and cl-user::\"c keep the qualifier too
 		getLocal(w, COLONS);
 		i32(w, 1);
 		w.write(Instruction.I32_AND);
+		emitLeadsWithQuote(w, START, LEN);
+		w.write(Instruction.I32_OR);
 		getLocal(w, START);
 		getLocal(w, TOKEN);
 		w.write(Instruction.I32_NE);
@@ -1320,10 +1371,26 @@ final class WasmReadRuntimeBuilder {
 	}
 
 	/**
+	 * Pushes whether the name at (START, LEN) starts with a double quote, which a bare
+	 * spelling would make a string ({@link LispSymbol#clUserSpelling}).
+	 */
+	private static void emitLeadsWithQuote(WasmWriter w, int START, int LEN) {
+		getLocal(w, LEN);
+		i32(w, 0);
+		w.write(Instruction.I32_GT_S);
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, '"');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+	}
+
+	/**
 	 * Pushes the {@code cl-user} symbol named by the bytes at (START, LEN), a name
-	 * holding a colon, spelled {@link LispSymbol#CL_USER_EMPTY_NAME} followed by the
-	 * name: the spelling is assembled in the scratch at {@code HEAP_PTR}, which
-	 * {@code _intern} copies on a miss, as {@code _intern_sym} does. Clobbers OFF.
+	 * holding a colon or starting with a double quote, spelled
+	 * {@link LispSymbol#CL_USER_EMPTY_NAME} followed by the name: the spelling is
+	 * assembled in the scratch at {@code HEAP_PTR}, which {@code _intern} copies on a
+	 * miss, as {@code _intern_sym} does. Clobbers OFF.
 	 */
 	private static void emitFramedClUserSymbol(WasmWriter w, ReadCtx ctx, int START, int LEN, int OFF) {
 		int prefix = LispSymbol.CL_USER_EMPTY_NAME.length();
@@ -1791,7 +1858,8 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, PROBE);
 		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		setLocal(w, C2);
-		// 'A'/'a' + '('
+		// 'A'/'a' + '(', or #0A<datum>: a rank-0 array takes the one datum behind the
+		// A, parens or not
 		getLocal(w, C2);
 		i32(w, 'A');
 		w.write(Instruction.I32_EQ);
@@ -1799,12 +1867,24 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 'a');
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
+		ifVoid(w);
+		getLocal(w, RANK);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
+		storeMem32(w, CURSOR, () -> {
+			getLocal(w, PROBE);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		i32(w, 0);
+		call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
+		w.write(Instruction.RETURN);
+		end(w);
 		getLocal(w, PROBE);
 		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		loadMem32(w, END_ADDR);
 		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.I32_AND);
 		ifVoid(w);
 		getLocal(w, PROBE);
 		i32(w, 1);
@@ -1822,6 +1902,7 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, RANK);
 		call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
 		w.write(Instruction.RETURN);
+		end(w);
 		end(w);
 		end(w);
 		// 'R' / 'r' -> a rational in radix n (CLHS 2.4.8.10)
@@ -1892,7 +1973,8 @@ final class WasmReadRuntimeBuilder {
 		emitErr(w, ctx, ctx.msgReadEval());
 		end(w);
 
-		// "#+" / "#-" need the feature set at read time; same permanent limit
+		// "#+" / "#-" need the feature set at read time: recorded for the call site to
+		// hand to the prelude scanner where the program has it, else refused
 		getLocal(w, C2);
 		i32(w, '+');
 		w.write(Instruction.I32_EQ);
@@ -1901,7 +1983,14 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
 		ifVoid(w);
-		emitErr(w, ctx, ctx.msgFeature());
+		if (ctx.featureGuards()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			emitErr(w, ctx, ctx.msgFeature());
+		}
 		end(w);
 	}
 
@@ -3576,6 +3665,14 @@ final class WasmReadRuntimeBuilder {
 	private static void emitLoadFailCheck(WasmWriter w, ReadCtx ctx) {
 		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
 		ifVoid(w);
+		if (ctx.featureGuards()) {
+			loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+			i32(w, ReadFailure.FEATURE_GUARD);
+			w.write(Instruction.I32_AND);
+			ifVoid(w);
+			emitErr(w, ctx, ctx.msgFeature());
+			end(w);
+		}
 		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
 		i32(w, 1);
 		w.write(Instruction.I32_EQ);
@@ -4079,6 +4176,79 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // name loop
 		end(w); // name block
+		// U+ and hex digits: the name char-name answers for a character with no other
+		getLocal(w, B0);
+		i32(w, 2);
+		w.write(Instruction.I32_GT_S);
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD16_U, 0x00, 0x00);
+		i32(w, 0x20);
+		w.write(Instruction.I32_OR);
+		i32(w, 'u' | '+' << 8);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		i32(w, 0);
+		setLocal(w, FIRST);
+		i32(w, 2);
+		setLocal(w, K);
+		block(w);
+		loop(w);
+		getLocal(w, K);
+		getLocal(w, B0);
+		w.write(Instruction.I32_GE_S);
+		ifVoid(w);
+		getLocal(w, FIRST);
+		structNew(w, WasmLispCompiler.TYPE_CHAR);
+		w.write(Instruction.RETURN);
+		end(w);
+		getLocal(w, START);
+		getLocal(w, K);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		setLocal(w, BYTE);
+		// IDX = the digit's value: 0-9, then a-f / A-F folded by | 0x20
+		getLocal(w, BYTE);
+		i32(w, '0');
+		w.write(Instruction.I32_SUB);
+		setLocal(w, IDX);
+		getLocal(w, IDX);
+		i32(w, 9);
+		w.write(Instruction.I32_GT_U);
+		ifVoid(w);
+		getLocal(w, BYTE);
+		i32(w, 0x20);
+		w.write(Instruction.I32_OR);
+		i32(w, 'a' - 10);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, IDX);
+		getLocal(w, IDX);
+		i32(w, 10);
+		w.write(Instruction.I32_LT_U);
+		getLocal(w, IDX);
+		i32(w, 15);
+		w.write(Instruction.I32_GT_U);
+		w.write(Instruction.I32_OR);
+		brIf(w, 3); // no hex digit
+		end(w);
+		getLocal(w, FIRST);
+		i32(w, 4);
+		w.write(Instruction.I32_SHL);
+		getLocal(w, IDX);
+		w.write(Instruction.I32_OR);
+		setLocal(w, FIRST);
+		getLocal(w, FIRST);
+		i32(w, Character.MAX_CODE_POINT);
+		w.write(Instruction.I32_GT_U);
+		brIf(w, 2);
+		getLocal(w, K);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, K);
+		br(w, 0);
+		end(w); // loop
+		end(w); // block
+		end(w);
 		emitErr(w, ctx, ctx.msgCharName());
 		w.write(Instruction.END);
 		return body.toByteArray();
@@ -4756,7 +4926,8 @@ final class WasmReadRuntimeBuilder {
 
 	// _rd_arrayn (rank) -> value: cursor just past the opening '('; reads the grouped
 	// contents as a list, computes/validates dims like the frontend, and builds the
-	// general runtime array. #( is rank 1.
+	// general runtime array. #( is rank 1. Rank 0: the cursor is past the A, and the
+	// one datum there is the element (no dimensions).
 	static byte[] buildRdArrayNBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -4767,10 +4938,18 @@ final class WasmReadRuntimeBuilder {
 		w.write(Type.I32);
 		final int RANK = 0, ROWS = 1, DIMS = 2, DATA = 3, TOTAL = 4, D = 5;
 		getLocal(w, RANK);
-		i32(w, 1);
-		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
-		emitErr(w, ctx, ctx.msgRank());
+		emitNull(w);
+		i32(w, 0);
+		arrayNew(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
+		setLocal(w, DIMS);
+		call(w, WasmLispCompiler.FUNC_READ_EXPR);
+		i32(w, 1);
+		arrayNew(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
+		setLocal(w, DATA);
+		emitGeneralArrayCell(w, DIMS, DATA, ctx);
+		w.write(Instruction.RETURN);
 		end(w);
 		call(w, WasmLispCompiler.FUNC_READ_LIST);
 		setLocal(w, ROWS);

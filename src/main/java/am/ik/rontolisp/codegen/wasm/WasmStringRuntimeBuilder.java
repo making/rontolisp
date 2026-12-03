@@ -716,7 +716,8 @@ final class WasmStringRuntimeBuilder {
 		WasmEmitHelper.emitStrBytesArray(w);
 		set(w, arr);
 		if (framedNames) {
-			// bytes[from, from + 9) = "CL-USER::" and the member empty or holding a colon
+			// bytes[from, from + 9) = "CL-USER::" and the member empty, starting with a
+			// double quote or holding a colon
 			// -> from = prefixEnd = from + 9, found = 1: the member alone, with no prefix
 			// for the arms below to find in it.
 			int prefix = LispSymbol.CL_USER_EMPTY_NAME.length();
@@ -747,6 +748,16 @@ final class WasmStringRuntimeBuilder {
 			get(w, to);
 			w.write(Instruction.I32_EQ);
 			set(w, found);
+			// a member starting with a double quote
+			get(w, idx);
+			get(w, to);
+			w.write(Instruction.I32_LT_U);
+			w.write(Instruction.IF, 0x40);
+			arrGetLocal(w, arr, idx);
+			i32(w, '"');
+			w.write(Instruction.I32_EQ);
+			set(w, found);
+			w.write(Instruction.END);
 			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.LOOP, 0x40);
 			get(w, idx);

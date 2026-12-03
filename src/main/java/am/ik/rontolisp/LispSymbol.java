@@ -86,21 +86,33 @@ public final class LispSymbol implements LispVal {
 
 	/**
 	 * Returns the canonical spelling of a {@code cl-user} member: bare, except the empty
-	 * name and a name holding a colon, which a bare spelling would read as a package
-	 * marker ({@code |a:b|}). Those two carry the qualifier, and print as a bare spelling
-	 * does ({@link #framedClUserMember}).
+	 * name, a name holding a colon, which a bare spelling would read as a package marker
+	 * ({@code |a:b|}), and a name starting with a double quote, which a bare spelling
+	 * would make a string ({@code |"a|}). Those carry the qualifier, and print as a bare
+	 * spelling does ({@link #framedClUserMember}).
 	 * @param member the member name
 	 * @return the member itself, or {@link #CL_USER_EMPTY_NAME} followed by it
 	 */
 	public static String clUserSpelling(String member) {
-		return member.isEmpty() || member.indexOf(':') >= 0 ? CL_USER_EMPTY_NAME + member : member;
+		return needsClUserFrame(member) ? CL_USER_EMPTY_NAME + member : member;
+	}
+
+	/**
+	 * Whether a {@code cl-user} member name cannot be spelled bare
+	 * ({@link #clUserSpelling}).
+	 * @param member the member name
+	 * @return whether it is empty, holds a colon or starts with a double quote
+	 */
+	public static boolean needsClUserFrame(String member) {
+		return member.isEmpty() || member.charAt(0) == '"' || member.indexOf(':') >= 0;
 	}
 
 	/**
 	 * The member of a {@code cl-user} symbol {@link #clUserSpelling} had to qualify: the
-	 * empty name or a name holding a colon behind {@link #CL_USER_EMPTY_NAME}. Every
-	 * reader of a member name and of a home answers it as it answers {@code P::|a:b|};
-	 * the printers ask this, since it prints as a bare spelling does.
+	 * empty name, a name holding a colon or one starting with a double quote behind
+	 * {@link #CL_USER_EMPTY_NAME}. Every reader of a member name and of a home answers it
+	 * as it answers {@code P::|a:b|}; the printers ask this, since it prints as a bare
+	 * spelling does.
 	 * @param name the stored symbol name
 	 * @return the member, or {@code null} for any other spelling
 	 */
@@ -109,7 +121,7 @@ public final class LispSymbol implements LispVal {
 			return null;
 		}
 		String member = name.substring(CL_USER_EMPTY_NAME.length());
-		return member.isEmpty() || member.indexOf(':') >= 0 ? member : null;
+		return needsClUserFrame(member) ? member : null;
 	}
 
 	/**

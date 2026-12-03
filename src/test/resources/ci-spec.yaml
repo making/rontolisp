@@ -7931,6 +7931,8 @@ cases:
                (read-from-string (copy-seq "#| c |# x")) (read-from-string (copy-seq " \"a\\\\\" ")))
       (rfm-row (read-from-string (copy-seq "#*012")) (read-from-string (copy-seq "#2*011"))
                (read-from-string (copy-seq "#xg")) (read-from-string (copy-seq "#1* X")))
+      (rfm-row (read-from-string (copy-seq "#:a:b")) (read-from-string (copy-seq "#:a::b"))
+               (symbol-name (read-from-string (copy-seq "#:|a:b|"))) (symbol-name (read-from-string (copy-seq "#:a\\:b"))))
       (print (list (handler-case (read-from-string (copy-seq "(a")) (end-of-file (c) (streamp (stream-error-stream c))))
                    (handler-case (read-from-string (copy-seq ")")) (reader-error (c) (streamp (stream-error-stream c))))
                    (handler-case (read-from-string (copy-seq "#xg")) (reader-error (c) (streamp (stream-error-stream c))))))
@@ -7947,6 +7949,7 @@ cases:
       (((A . B) 7) ((A B . C) 9) ((A .B) 6) ((A B) 10))
       ((A 1) ((A) 4) (X 9) ("a\\" 7))
       ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
+      ((:READER-ERROR T T) (:READER-ERROR T T) ("a:b") ("A:B"))
       (T T T)
   # *read-suppress* (CLHS 2.2): one datum's characters are consumed and nothing is built,
   # so what no real read accepts passes; what no datum is still signals. read consumes
@@ -8157,6 +8160,10 @@ cases:
                (read-from-string "#+nope a b  c" nil nil :preserve-whitespace t)
                (read-from-string "#+nope a (b) c" nil nil)
                (rfg-reads "#+nope a #+nope (c) #-nope d" 1))
+      (rfg-row (read-from-string "#+nope (a b) c d")
+               (read-from-string "(a #-nope b #+nope c d)")
+               (rfg-on (lambda () (read-from-string "#+rfg-on #+nope a b c")))
+               (read-from-string "(a #+nope)"))
     expected: |
       ((C) ((B C :EOF)) ((:EOF)) (((X Z) #(1 3))))
       ((C 15) (:EOF 8) ((A B D) 23) (C 28))
@@ -8166,6 +8173,7 @@ cases:
       (((1)) ((1)) ((2)) ((1)))
       (:READER-ERROR :END-OF-FILE :OTHER-ERROR :OTHER-ERROR)
       (((B 32 C)) (B 10) ((B) 13) ((D)))
+      ((C 15) ((A B D) 23) (B 20) :READER-ERROR)
   - name: runtime-read-char-literals
     sbcl: 'implementation-dependent: SBCL prints #\Space as #\ followed by a space'
     source: |
@@ -8174,12 +8182,18 @@ cases:
       (print (read-from-string (prin1-to-string #\Newline)))
       (print (char-code (read-from-string "#\\A")))
       (print (read-from-string "#\\("))
+      ;; U+ and hex digits: the name char-name answers for a character with no other
+      (print (list (char-code (read-from-string "#\\U+0001")) (char-code (read-from-string "#\\u+1f600"))
+                   (eql (read-from-string (concatenate 'string "#\\" (char-name (code-char 1)))) (code-char 1))
+                   (handler-case (read-from-string "#\\U+110000") (reader-error () :reader-error))
+                   (char-code (read-from-string (concatenate 'string "#\\" (string (code-char 128512)) " x")))))
     expected: |
       #\a
       #\Space
       #\Newline
       65
       #\(
+      (1 128512 T :READER-ERROR 128512)
   - name: runtime-read-ratios-and-radix
     source: |
       (print (read-from-string "1/3"))
@@ -8690,11 +8704,18 @@ cases:
           (print (list (aref z) z)))
         (print (list #0A5 (aref #0A5) #0ANIL #0A(1 2) (array-rank #0A(1 2)))))
       (ci-rank-zero)
+      ;; read at run time: the one datum behind the A, parens or not
+      (print (let ((v (read-from-string (copy-seq "#0anil"))) (w (read-from-string (copy-seq "#0A(1 2)"))))
+               (list v (array-rank v) (typep v 'simple-array) (aref w)
+                     (multiple-value-list (read-from-string (copy-seq "#0a 5 x"))))))
+      (print (with-input-from-string (s "#0a 5 #0A(1) x") (list (read s) (read s) (read s))))
     expected: |
       (0 NIL 1 5 5 0)
       #0A7
       (9 #0A9)
       (#0A5 5 #0ANIL #0A(1 2) 0)
+      (#0ANIL 0 T (1 2) (#0A5 6))
+      (#0A5 #0A(1) X)
   # row-major-aref (flat access independent of rank, + its setf place) and
   # array-row-major-index (the Horner-fold expansion over array-dimensions).
   - name: row-major-aref-cross-backend
@@ -38252,10 +38273,19 @@ cases:
       (print (list :|a:b| (make-symbol "a:b") (read-from-string ":|k:w|") (read-from-string "#:|u:v|")))
       (print (list (read-from-string "(|?:| . 12)") (let ((*print-case* :downcase)) (prin1-to-string '(|A:B| abc)))))
       (print (with-input-from-string (s "|m:n| rest") (list (read s) (read s))))
+      ;; a name starting with a double quote is a symbol too, however it is made
+      (print (ccm-show '|"|))
+      (print (ccm-show (read-from-string "\\\"")))
+      (print (ccm-show (read-from-string "|\"a|")))
+      (print (ccm-show (intern "\"b")))
+      (print (list (eq '|"| (read-from-string "\\\"")) (eq '|"| (find-symbol "\"")) (eq '|"b| (intern "\"b" :cl-user))
+                   (stringp '|"|) (string '|"c|) (make-symbol "\"d")))
       (in-package :ccm-p)
       (print (list '|a:b| 'cl-user::|a:b| (read-from-string "|p:q|")
                    (package-name (symbol-package (read-from-string "|p:q|")))
                    (eq (read-from-string "|p:q|") '|p:q|)))
+      (print (list '|"e| 'cl-user::|"| (read-from-string "\\\"f")
+                   (package-name (symbol-package (read-from-string "\\\"f")))))
       (in-package :cl-user)
     expected: |
       ("a:b" "COMMON-LISP-USER" "|a:b|" "a:b" T)
@@ -38271,7 +38301,13 @@ cases:
       (:|a:b| #:|a:b| :|k:w| #:|u:v|)
       ((|?:| . 12) "(|A:B| abc)")
       (|m:n| REST)
+      ("\"" "COMMON-LISP-USER" "|\"|" "\"" T)
+      ("\"" "COMMON-LISP-USER" "|\"|" "\"" T)
+      ("\"a" "COMMON-LISP-USER" "|\"a|" "\"a" T)
+      ("\"b" "COMMON-LISP-USER" "|\"b|" "\"b" T)
+      (T T T NIL "\"c" #:|"d|)
       (|a:b| COMMON-LISP-USER::|a:b| |p:q| "CCM-P" T)
+      (|"e| COMMON-LISP-USER::|"| |"F| "CCM-P")
   - name: eval-expands-the-built-in-macros
     sbcl: 'implementation-dependent: report text; ctypecase on a non-place and return-from without a block'
     source: |

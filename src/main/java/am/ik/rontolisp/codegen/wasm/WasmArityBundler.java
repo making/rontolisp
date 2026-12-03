@@ -468,46 +468,15 @@ final class WasmArityBundler {
 	static List<LispVal> spreadOverArityFuncalls(List<LispVal> program, int ceiling) {
 		List<LispVal> out = new ArrayList<>(program.size());
 		boolean changed = false;
-		Set<String> locals = new HashSet<>();
 		for (LispVal form : program) {
-			collectLocalFunctionNames(form, locals);
-		}
-		for (LispVal form : program) {
-			LispVal rewritten = spread(form, ceiling, locals);
+			LispVal rewritten = spread(form, ceiling);
 			changed |= rewritten != form;
 			out.add(rewritten);
 		}
 		return changed ? out : program;
 	}
 
-	/**
-	 * Records the name of every {@code flet} / {@code labels} clause, scope-blind, quoted
-	 * data skipped: a call of such a name is lowered to a {@code funcall} after this pass
-	 * ran, so a call past the ceiling has to be spread here.
-	 */
-	private static void collectLocalFunctionNames(LispVal form, Set<String> out) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
-			return;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			if (LispNames.isQuote(head.name())) {
-				return;
-			}
-			if ((LispNames.FLET.equals(head.name()) || LispNames.LABELS.equals(head.name()))
-					&& cons.cdr() instanceof LispCons clauses) {
-				for (LispVal clause = clauses.car(); clause instanceof LispCons cell; clause = cell.cdr()) {
-					if (cell.car() instanceof LispCons def && def.car() instanceof LispSymbol name) {
-						out.add(name.name());
-					}
-				}
-			}
-		}
-		for (LispVal node = form; node instanceof LispCons cell; node = cell.cdr()) {
-			collectLocalFunctionNames(cell.car(), out);
-		}
-	}
-
-	private static LispVal spread(LispVal form, int ceiling, Set<String> locals) {
+	private static LispVal spread(LispVal form, int ceiling) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -518,22 +487,13 @@ final class WasmArityBundler {
 		List<LispVal> parts = cons.toList();
 		List<LispVal> out = new ArrayList<>(parts.size());
 		for (LispVal part : parts) {
-			out.add(spread(part, ceiling, locals));
+			out.add(spread(part, ceiling));
 		}
 		if (cons.car() instanceof LispSymbol op && LispNames.FUNCALL.equals(op.name()) && out.size() - 2 > ceiling) {
 			List<LispVal> listParts = new ArrayList<>();
 			listParts.add(new LispSymbol(LispNames.LIST));
 			listParts.addAll(out.subList(2, out.size()));
 			return listToCons(List.of(new LispSymbol(LispNames.APPLY), out.get(1), listToCons(listParts)));
-		}
-		if (cons.car() instanceof LispSymbol op && locals.contains(op.name()) && out.size() - 1 > ceiling) {
-			// A call of a local function, which Pass 2 lowers to a funcall of its
-			// closure.
-			List<LispVal> listParts = new ArrayList<>();
-			listParts.add(new LispSymbol(LispNames.LIST));
-			listParts.addAll(out.subList(1, out.size()));
-			return listToCons(List.of(new LispSymbol(LispNames.APPLY),
-					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), op)), listToCons(listParts)));
 		}
 		return LispCons.rebuiltList(cons, out);
 	}
