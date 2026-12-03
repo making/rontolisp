@@ -8,9 +8,19 @@ interning symbols to shared string offsets.
 **Invariant: the emitted reader has FRONTEND PARITY; anything outside it SIGNALS, never misreads.**
 `buildReadExpr` (JVM) / its WASM twin cover the frontend lexer's whole set: `(` (dotted pairs), `'`,
 `"`, `)`, atoms (symbol / integer / bignum (JVM) / double / ratio / nil / t), and the `#` mirror —
-`#'`, `#\` (the frontend's 9-name table), `#(...)`/`#nA(...)`, `#*`, `#f(`/`#d(` packed float arrays
-(`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME layout), `#x`/`#o`/`#b`,
-nesting `#|...|#`.
+`#'`, `#\` (the frontend's 9-name table), `#(...)`/`#nA(...)`, `#*`/`#n*`, `#f(`/`#d(` packed float
+arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME layout),
+`#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`.
+
+- **A radix token is a rational** (`[sign] digits [/ digits]`, CLHS 2.4.8.7-10): JVM `_readRadix` takes
+  the token to its delimiter and asks `_rdRational`/`_rdInBase` (emitted in every reading class
+  since); wasm `_rd_radix` parses it in one pass, `0-9a-zA-Z` against the radix. `#n*` (CLHS 2.4.8.4):
+  fewer bits repeat the last, more or none with n > 0 and a constituent behind the bits are errors;
+  wasm `_rd_bits` starts AT the `#` and reads n itself, so its `()` signature, and every non-reading
+  module, stays as it was. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
+- **A token of dots alone and a leading `,` are errors** (CLHS 2.3.3, 2.4.7; the runtime reader
+  resolves no backquote): JVM `_readAtom`, wasm `_read_expr` after `_rd_token`, unescaped tokens only.
+  A `,` inside a token stays the decimal grouping.
 
 - **Escapes** (`\c`, `|...|`, CLHS 2.1.4.6-7): a token holding one is a symbol, upcased only where
   unescaped, so what `prin1` prints reads back. A text ending inside one records end-of-file. The
@@ -23,21 +33,22 @@ nesting `#|...|#`.
   interpreter's run-time read take as a bare token of the whole name. Limit: `|a:b|::c` splits at its
   first colon, where SBCL looks for the package `a:b`. ci-spec
   `a-colon-inside-a-multiple-escape-is-a-constituent` (SBCL-checked).
-- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`, `#16r1f` -> a symbol.
-  Only the interpreter's reader refuses `..`/`...`, `#:a:b`, `#<`, a `#n*` over/under-fill and a
-  constituent behind `#*` bits (symbols on the compiled readers); its `#n*` repeat-last-bit fill has
-  no compiled twin.
-- PERMANENT limits: `#.`, `#+`/`#-`, `#n=`/`#n#` signal a catchable error (`#+`/`#-` only in the
-  one-argument `read-from-string`: `read` and the full defun resolve guards in the prelude scanner).
+- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`. Only the interpreter's
+  reader refuses `#:a:b` and `#<` (symbols on the compiled one-argument read; `read`'s scanner
+  refuses `#<`).
+- Not read yet (`.todo/n63`): `#.`, `#+`/`#-`, `#n=`/`#n#` signal a catchable error (`#+`/`#-` only in
+  the one-argument `read-from-string`: `read` and the full defun resolve guards in the prelude scanner).
   The interpreter's runtime read still resolves `#.` (via `Environment.setReadTimeEvalResolver`,
   gated on `*read-eval*`, `.kb/reader-features.md`) and `#+`/`#-`, and reads labels — one documented
   interpreter/compiled divergence.
-- Errors: JVM `simple-error` with the frontend's EXACT messages; WASM `unreachable`, or in EH mode a
-  catchable throw whose message is STATIC (`WasmReadRuntimeBuilder.emitErr`). The interpreter signals
-  TYPED `reader-error` / `end-of-file` carrying the stream (from `LispReadException.isEndOfFile`, in
-  `LispEvaluator.foldStructLiteralsOf`); only a clause naming the type sees the difference. Running
-  out, a stray `)` and a malformed dotted list are typed on every backend ("The one-argument
-  `read-from-string` refuses malformed text").
+- Errors: the readers throw a `simple-error` -- JVM with the frontend's EXACT messages, WASM
+  `unreachable`, or in EH mode a catchable throw whose message is STATIC
+  (`WasmReadRuntimeBuilder.emitErr`). Where a handler can see the class (`typed`, a landing pad), the
+  call site's lowering takes that `simple-error` around `%read-from-string-raw` and signals a
+  `reader-error` with its control and arguments, and every condition it signals carries a
+  `make-string-input-stream` over the text (`expandReadFromStringFailure`): typed on all four, as the
+  interpreter's (`LispReadException.isEndOfFile`, `LispEvaluator.foldStructLiteralsOf`). Cost
+  (2026-12-03): a typed one-call program 53,683 -> 55,165 B wasm, 75,453 -> 77,759 B JVM.
 - `#S`: an omitted slot takes a nil initform, re-reads a baked `EmittedReaderInitforms` constant text,
   or signals — never a silently wrong value. WASM decimal floats are the double nearest the token
   (`.kb/wasm-bignum.md`, "The runtime reader's decimal floats").
@@ -121,8 +132,7 @@ Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
 `WasmLispCompilerIntegrationTest#read*`, ci-spec `read-stream-datum-by-datum`.
 
 ## `read-from-string` answers the STOP INDEX, and honors `*read-suppress*`
-**Invariant: the second value exists on ALL FOUR backends; the suppressed MODE is the
-interpreter's alone.**
+**Invariant: the second value and the suppressed mode exist on ALL FOUR backends.**
 - The index is `%read-from-string-end`, emitted ONLY by the multiple-value lowering of a
   `read-from-string` producer (`LispMacroExpander.isMvProducerForm`), so a plain call pays nothing.
   The interpreter's `LispLexer.datumEnd` is a RAW-CHARACTER scan, so it answers for text the parse
@@ -133,11 +143,27 @@ interpreter's alone.**
 - CLHS 23.2 decides the last character, for ANY datum (SBCL-verified): a whitespace terminator is
   CONSUMED, a terminating macro character given back. `"(1 2) x"` -> 6, `"\"str\" x"` -> 6.
 - `*read-suppress*` (CLHS 2.2): the datum is consumed and NOTHING parsed, so an unknown package, a
-  bogus character name and an out-of-range digit pass. The interpreter's built-in reads it through
+  bogus character name and an out-of-range digit pass; what no datum is (a stray `)`, `#<`, `#)`, `#`
+  before whitespace, no datum at all) still signals. The interpreter's built-in reads it through
   `Environment.setReadSuppressQuery` (the built-in holds the GLOBAL environment; the binding is
-  dynamic). The VARIABLE exists on all four: a program naming it or `*read-eval*` gets a `defvar`
-  (`LispMacroExpander.PRINTER_MODE_VARS`), so puri's `#u` compiles; ci-spec
-  `source-reads-with-the-readtable-an-eval-when-installs`.
+  dynamic) and scans with `LispLexer.datumEnd`, which signals. The VARIABLE exists on all four: a
+  program naming it or `*read-eval*` gets a `defvar` (`LispMacroExpander.PRINTER_MODE_VARS`), so
+  puri's `#u` compiles; ci-spec `source-reads-with-the-readtable-an-eval-when-installs`.
+- Compiled: a program that names the variable and reads gets the prelude `%read-suppressed` (selected
+  by `referencedBySurfaceForm`, rooted in `LibraryDefunPruner.SYNTHESIZED_ENTRIES`), and the presence
+  of that defun is the compilers' gate: the one-argument call tests the variable and scans
+  (`expandReadFromStringFailure` with `definedFunction`), and `%read-from-string-end` becomes
+  `(if *read-suppress* (%read-suppressed s) (%read-from-string-end-raw s))`. Any other program is
+  byte-identical. `%read-suppressed` binds the variable to nil for the scan, so a `#+` guard reads its
+  feature expression; `read`'s own scan under a true variable does not, so there every guard fails, on
+  all four (the interpreter's `%rd-feature` read answers nil too). Cost (2026-12-03): the scanner and
+  string streams, a one-call program 33,820 -> 97,105 B wasm, 74,862 -> 156,883 B JVM.
+- The scan (`%rd-sharp`, shared with `read`): an infix argument then the sub-character; `#n'`,
+  `#n.`, `#n=` take a datum, `#n#` ends; `#<`, `#)` and `#` before whitespace are `reader-error`;
+  `#\x` reads a token. `LispLexer.skipDatumOrConditional` follows the same rules. A `read` program
+  grew 90,682 -> 95,293 B wasm with them and the reader changes (2026-12-03).
+- Measured on the ANSI `reader` chapter (2026-12-03, a diff of passing names): JVM 217 -> 432, wasm
+  218 -> 433, interpreter 555 -> 562, none lost. What is left: `.todo/n63`.
 - **`read` must stay SINGLE-valued**: its prelude body ends in `(values (read-from-string
   %rd-text))`; without that `values` the index rides out of the tail.
 - **The publication is TAIL-position only** (`spillEscapingMvProducers`): publishing on every call
@@ -147,7 +173,8 @@ interpreter's alone.**
 
 Pinned by `LispEvaluatorTest#readFromStringAnswersTheStopIndexAsItsSecondValue`,
 `#aDiscardedReadFromStringLeavesNoSecondValueBehind`,
-`#readSuppressConsumesTheDatumAndAnswersNil`,
+`#readSuppressConsumesTheDatumAndAnswersNil`, ci-spec `read-suppress-consumes-one-datum`
+(SBCL-checked),
 `JvmLispCompilerTest#compileReadFromStringStopIndex`,
 `WasmLispCompilerIntegrationTest#readFromStringStopIndex`, ci-spec
 `read-from-string-stop-index`.
@@ -189,7 +216,7 @@ appears before '.' in list` and `More than one object follows '.' in list`, on a
 - The call site signals (`LispMacroExpander.expandReadFromStringFailure`): typed behind a landing pad,
   plain `%error` with the same text otherwise (the `lowerParseError` split).
   `READ_FROM_STRING_FAILURE_SITES` stands in for both tags in `conditionNarrowing` / `usedLayoutTags`.
-  The conditions carry no stream on the compiled backends.
+  Typed, the conditions carry a string-input stream over the text (above, "Errors").
 - Runtime `load` (`_load`, both backends) reads the same record after each form and refuses the bad
   one before evaluating it, after the forms before it ran (SBCL's order).
 - The interpreter's `load` reads a Common Lisp file FORM AT A TIME (`SourceLanguage.readForms`,

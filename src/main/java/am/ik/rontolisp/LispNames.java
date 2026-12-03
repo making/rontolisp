@@ -10184,11 +10184,11 @@ public final class LispNames {
 	 * exactly the characters a real read would) but yields {@code nil} and suppresses
 	 * every error the datum would otherwise signal (CLHS 2.2). Seeded {@code nil} and
 	 * proclaimed special on the interpreter, honored by the runtime {@code read} /
-	 * {@code read-from-string} built-ins through {@code LispReader.datumEnd}. The
-	 * compiled runtime readers have no suppressed mode (see
-	 * {@code .kb/read-load-streams.md}); a compiled program that names the variable gets
-	 * a {@code defvar} of it ({@code nil}), which a reader macro such as puri's
-	 * {@code #u} tests.
+	 * {@code read-from-string} built-ins through {@code LispLexer.datumEnd}. A compiled
+	 * program that names the variable gets a {@code defvar} of it ({@code nil}), which a
+	 * reader macro such as puri's {@code #u} tests, and, where it reads, the prelude
+	 * {@link #READ_SUPPRESSED_INTERNAL} its reads test the variable for (see
+	 * {@code .kb/read-load-streams.md}).
 	 */
 	public static final String READ_SUPPRESS_VAR = "*READ-SUPPRESS*";
 
@@ -10590,6 +10590,24 @@ public final class LispNames {
 	 * {@link #READ_FAILURE_INTERNAL}. Only that lowering emits it.
 	 */
 	public static final String READ_FROM_STRING_RAW_INTERNAL = "%READ-FROM-STRING-RAW";
+
+	/**
+	 * {@code (%read-from-string-end-raw s)}: the compiled backends' stop index of the
+	 * runtime reader's parse, which {@link #READ_FROM_STRING_END} lowers to. A program
+	 * that names {@code *read-suppress*} lowers it behind the variable's test
+	 * ({@code LispMacroExpander.expandReadFromStringEnd}); every other program reaches
+	 * this directly.
+	 */
+	public static final String READ_FROM_STRING_END_RAW_INTERNAL = "%READ-FROM-STRING-END-RAW";
+
+	/**
+	 * {@code (%read-suppressed s)}: the prelude defun a compiled one-argument
+	 * {@code read-from-string} calls under a true {@code *read-suppress*} (CLHS 2.2): it
+	 * scans one datum of the string with the {@code read} scanner, building nothing, and
+	 * answers the stop index; malformed text signals as the scan does. Spliced only into
+	 * a program that names the variable and reads.
+	 */
+	public static final String READ_SUPPRESSED_INTERNAL = "%READ-SUPPRESSED";
 
 	/**
 	 * {@code (%read-failure)}: how the compiled backends' runtime reader's last

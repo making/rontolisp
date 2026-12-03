@@ -27769,8 +27769,17 @@ class LispEvaluatorTest {
 				        (multiple-value-list (read-from-string "#\\boguscharname"))
 				        (multiple-value-list (read-from-string "#0\\ "))
 				        (multiple-value-list (read-from-string "(1 .. 2 . 3)"))
-				        (multiple-value-list (read-from-string "#*73298723497132"))))
-				""").print()).isEqualTo("((NIL 24) (NIL 6) (NIL 15) (NIL 4) (NIL 12) (NIL 16))");
+				        (multiple-value-list (read-from-string "#*73298723497132"))
+				        (multiple-value-list (read-from-string "#0'F"))
+				        (multiple-value-list (read-from-string "#1#foo"))))
+				""").print()).isEqualTo("((NIL 24) (NIL 6) (NIL 15) (NIL 4) (NIL 12) (NIL 16) (NIL 4) (NIL 3))");
+		// What no datum is still signals, with or without the stop index asked for
+		// (CLHS 2.4.9: #<, #) and # before whitespace).
+		assertThat(evalMulti("""
+				(let ((*read-suppress* t))
+				  (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error)))
+				          (list "')" "#<" "# " "#)")))
+				""").print()).isEqualTo("(:READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR)");
 		// The binding is DYNAMIC, so it reaches the read behind a call, and nil again
 		// outside it.
 		assertThat(evalMulti("""

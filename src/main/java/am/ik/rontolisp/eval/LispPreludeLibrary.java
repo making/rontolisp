@@ -5362,41 +5362,47 @@ public final class LispPreludeLibrary {
 				       (%rd-token-rest %rd-s %rd-out)
 				       t)))
 				""");
+		// A dispatch: an infix decimal argument (CLHS 2.4), then the sub-character. #<,
+		// #) and # followed by whitespace are reader errors (CLHS 2.4.9), and #n# names a
+		// label: nothing follows it.
 		SOURCES.put(LispNames.RD_SHARP, """
 				(defun %rd-sharp (%rd-s %rd-out)
-				  (let ((%rd-d (read-char %rd-s nil nil)))
-				    (cond
-				      ((null %rd-d) (error 'end-of-file :stream (or %rd-s *standard-input*)))
-				      ((char= %rd-d #\\|) (%rd-block-comment %rd-s) (%rd-datum %rd-s %rd-out))
-				      ((char= %rd-d #\\\\)
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-char-literal %rd-s %rd-out))
-				      ((char= %rd-d #\\')
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (or (%rd-datum %rd-s %rd-out)
-				           (error 'end-of-file :stream (or %rd-s *standard-input*))))
-				      ((char= %rd-d #\\()
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-list %rd-s %rd-out) t)
-				      ((or (char= %rd-d #\\+) (char= %rd-d #\\-))
-				       (if (%rd-guard %rd-d %rd-s)
-				           (or (%rd-datum %rd-s %rd-out)
-				               (error 'end-of-file :stream (or %rd-s *standard-input*)))
-				           (%rd-datum %rd-s %rd-out)))
-				      ((char= %rd-d #\\.)
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (or (%rd-datum %rd-s %rd-out)
-				           (error 'end-of-file :stream (or %rd-s *standard-input*))))
-				      (t
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-token-rest %rd-s %rd-out)
-				       (let ((%rd-e (read-char %rd-s nil nil)))
-				         (cond ((null %rd-e) t)
-				               ((char= %rd-e #\\()
-				                (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
-				               ((char= %rd-e #\\")
-				                (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
-				               (t (unread-char %rd-e %rd-s) t)))))))
+				  (let ((%rd-d (read-char %rd-s nil nil)) (%rd-arg nil))
+				    (do () ((not (and %rd-d (digit-char-p %rd-d))))
+				      (setq %rd-arg (cons %rd-d %rd-arg))
+				      (setq %rd-d (read-char %rd-s nil nil)))
+				    (flet ((%rd-head ()
+				             (write-char #\\# %rd-out)
+				             (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+				             (write-char %rd-d %rd-out)))
+				      (cond
+				        ((null %rd-d) (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				        ((char= %rd-d #\\|) (%rd-block-comment %rd-s) (%rd-datum %rd-s %rd-out))
+				        ((or (char= %rd-d #\\<) (char= %rd-d #\\)) (%rd-whitespace-p %rd-d))
+				         (error 'reader-error :format-control "Illegal sharp macro character"
+				                              :stream (or %rd-s *standard-input*)))
+				        ((char= %rd-d #\\\\) (%rd-head) (%rd-char-literal %rd-s %rd-out))
+				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=))
+				         (%rd-head)
+				         (or (%rd-datum %rd-s %rd-out)
+				             (error 'end-of-file :stream (or %rd-s *standard-input*))))
+				        ((char= %rd-d #\\() (%rd-head) (%rd-list %rd-s %rd-out) t)
+				        ((char= %rd-d #\\#) (%rd-head) t)
+				        ((or (char= %rd-d #\\+) (char= %rd-d #\\-))
+				         (if (%rd-guard %rd-d %rd-s)
+				             (or (%rd-datum %rd-s %rd-out)
+				                 (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				             (%rd-datum %rd-s %rd-out)))
+				        (t
+				         (%rd-head)
+				         (%rd-token-rest %rd-s %rd-out)
+				         (let ((%rd-e (read-char %rd-s nil nil)))
+				           (cond ((null %rd-e) t)
+				                 ((char= %rd-e #\\()
+				                  (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
+				                 ((char= %rd-e #\\")
+				                  (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
+				                 (t (unread-char %rd-e %rd-s) t))))))))
 				""");
 		// #+ / #- resolved by the scanner itself, against the live *features*: a guard
 		// that fails skips the form behind it and the scan goes on to the next datum
@@ -5566,7 +5572,7 @@ public final class LispPreludeLibrary {
 				    (if (null %rd-c)
 				        (error 'end-of-file :stream (or %rd-s *standard-input*))
 				        (progn (write-char %rd-c %rd-out)
-				               (when (alpha-char-p %rd-c) (%rd-token-rest %rd-s %rd-out))
+				               (%rd-token-rest %rd-s %rd-out)
 				               t))))
 				""");
 		SOURCES.put(LispNames.RD_BLOCK_COMMENT, """
@@ -5643,6 +5649,24 @@ public final class LispPreludeLibrary {
 				                    (if %rfs-eof-error-p (error 'end-of-file :stream %rfs-s) %rfs-eof-value))))
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
+				""");
+		// The compiled one-argument read-from-string under a true *read-suppress* (CLHS
+		// 2.2): read's scan over the string, which delimits and builds nothing, so a
+		// token
+		// no real read accepts passes; the stop index is its answer. The variable is
+		// false
+		// during the scan so that a #+/#- guard reads its feature expression.
+		SOURCES.put(LispNames.READ_SUPPRESSED_INTERNAL, """
+				(defun %read-suppressed (%rsu-text)
+				  (with-input-from-string (%rsu-s %rsu-text)
+				    (let ((%rsu-out (make-string-output-stream)) (%rsu-kept 0) (*read-suppress* nil))
+				      (unless (%rd-datum %rsu-s %rsu-out)
+				        (error 'end-of-file :stream %rsu-s))
+				      (let ((%rsu-c (read-char %rsu-s nil nil)))
+				        (when (and %rsu-c (not (%rd-whitespace-p %rsu-c)))
+				          (setq %rsu-kept 1)))
+				      (close %rsu-out)
+				      (- (file-position %rsu-s) %rsu-kept))))
 				""");
 	}
 
@@ -5925,6 +5949,15 @@ public final class LispPreludeLibrary {
 				}
 			}
 			return false;
+		}
+		// %read-suppressed: the compilers test *read-suppress* around a one-argument
+		// read-from-string, and call it, where the program names the variable
+		// (LispMacroExpander.expandReadFromStringFailure); read and its relatives reach
+		// the
+		// one-argument call from inside the prelude.
+		if (LispNames.READ_SUPPRESSED_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.READ_SUPPRESS_VAR) && spelled.spellsAny(LispNames.READ_FROM_STRING,
+					LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST);
 		}
 		if (LispNames.WRITE_TO_STRING_KEYED_INTERNAL.equals(entry)) {
 			for (LispVal form : program) {

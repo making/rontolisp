@@ -7868,6 +7868,11 @@ cases:
                (read-from-string (copy-seq "(a .b)")) (read-from-string (copy-seq "(a . (b) )")))
       (rfm-row (read-from-string (copy-seq "a)")) (read-from-string (copy-seq "(a) )"))
                (read-from-string (copy-seq "#| c |# x")) (read-from-string (copy-seq " \"a\\\\\" ")))
+      (rfm-row (read-from-string (copy-seq "#*012")) (read-from-string (copy-seq "#2*011"))
+               (read-from-string (copy-seq "#xg")) (read-from-string (copy-seq "#1* X")))
+      (print (list (handler-case (read-from-string (copy-seq "(a")) (end-of-file (c) (streamp (stream-error-stream c))))
+                   (handler-case (read-from-string (copy-seq ")")) (reader-error (c) (streamp (stream-error-stream c))))
+                   (handler-case (read-from-string (copy-seq "#xg")) (reader-error (c) (streamp (stream-error-stream c))))))
     expected: |
       ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
       ((:EOF T NIL) (:EOF T NIL) (:EOF T NIL) (:EOF T NIL))
@@ -7880,6 +7885,35 @@ cases:
       ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
       (((A . B) 7) ((A B . C) 9) ((A .B) 6) ((A B) 10))
       ((A 1) ((A) 4) (X 9) ("a\\" 7))
+      ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
+      (T T T)
+  # *read-suppress* (CLHS 2.2): one datum's characters are consumed and nothing is built,
+  # so what no real read accepts passes; what no datum is still signals. read consumes
+  # the same characters.
+  - name: read-suppress-consumes-one-datum
+    source: |
+      (print (let ((*read-suppress* t))
+               (mapcar (lambda (s) (multiple-value-list (read-from-string s)))
+                       (list "#c(1 2) x" "nonexistent-package::foo" "#1#foo" "(1 .. 2 . 3)" "#2a((a)(b c)) x"
+                             "#\\boguscharname" "#x12/17/21" "#.(no-such-function)"))))
+      (print (let ((*read-suppress* t))
+               (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error) (end-of-file () :eof)))
+                       (list "')" "#<" "#)" ""))))
+      (print (with-input-from-string (s "#c(1 2) next") (list (let ((*read-suppress* t)) (read s)) (read s))))
+    expected: |
+      ((NIL 8) (NIL 24) (NIL 3) (NIL 12) (NIL 14) (NIL 15) (NIL 10) (NIL 20))
+      (:READER-ERROR :READER-ERROR :READER-ERROR :EOF)
+      (NIL NEXT)
+  # A rational in a radix (#x, #o, #b, #nR: a sign and a ratio too) and a bit vector of
+  # a length (#n*: fewer bits repeat the last one).
+  - name: runtime-read-sharp-radix-and-bit-vector-length
+    source: |
+      (print (mapcar #'read-from-string (list "#x-1/1c" "#b+101" "#B-0/10" "#17R11" "#3R10/11" "#36rZZ")))
+      (print (mapcar (lambda (s) (let ((v (read-from-string s))) (list v (simple-bit-vector-p v))))
+                     (list "#5*010" "#0*" "#10*01" "#2*1")))
+    expected: |
+      (-1/28 5 0 18 3/4 1295)
+      ((#*01000 T) (#* T) (#*0111111111 T) (#*11 T))
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))

@@ -1725,13 +1725,27 @@ final class JvmExprCompiler {
 				}
 				else {
 					// Malformed text signals (expandReadFromStringFailure).
-					JvmExprCompiler.compileExpr(LispMacroExpander.expandReadFromStringFailure(cons,
-							ctx.hasLandingPad && ctx.mayUseInstances), ctx, className);
+					JvmExprCompiler.compileExpr(
+							LispMacroExpander.expandReadFromStringFailure(cons,
+									ctx.hasLandingPad && ctx.mayUseInstances, ctx.functions::containsKey),
+							ctx, className);
 				}
 			}
 			case LispNames.READ_FROM_STRING_RAW_INTERNAL -> JvmReadFromStringCompiler.compile(cons, ctx, className);
 			case LispNames.READ_FAILURE_INTERNAL -> JvmReadFromStringCompiler.compileFailure(ctx, className);
-			case LispNames.READ_FROM_STRING_END -> JvmReadFromStringCompiler.compileEnd(cons, ctx, className);
+			case LispNames.READ_FROM_STRING_END -> {
+				// Behind the *read-suppress* test where the program can suppress a read.
+				if (ctx.functions.containsKey(LispNames.READ_SUPPRESSED_INTERNAL)) {
+					JvmExprCompiler.compileExpr(
+							LispMacroExpander.expandReadFromStringEnd(cons, ctx.functions::containsKey), ctx,
+							className);
+				}
+				else {
+					JvmReadFromStringCompiler.compileEnd(cons, ctx, className);
+				}
+			}
+			case LispNames.READ_FROM_STRING_END_RAW_INTERNAL ->
+				JvmReadFromStringCompiler.compileEnd(cons, ctx, className);
 			// A string=/string-equal call with the bounding-index keywords is lowered
 			// onto subseq first, so the intrinsic below always sees two strings.
 			case LispNames.STRING_EQ -> {

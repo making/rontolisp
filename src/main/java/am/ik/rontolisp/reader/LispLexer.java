@@ -1894,9 +1894,9 @@ public final class LispLexer {
 				return true;
 			}
 			// #<n>\x -- the infix numeric argument the standard allows on every dispatch
-			// macro character. Only #\ needs it spelled out here: the fall-through token
-			// walk below already carries the digits of #0(, #2A( and friends, but a
-			// backslash is a token character, so #0\Space would end at the backslash.
+			// macro character. The fall-through token walk below carries the digits of
+			// #0(, #2A( and friends; a backslash is a token character, so #0\Space would
+			// end at the backslash, and the sub-characters below end or take a datum.
 			int afterArg = this.pos + 1;
 			while (afterArg < this.input.length() && isDigit(this.input.charAt(afterArg))) {
 				afterArg++;
@@ -1904,6 +1904,25 @@ public final class LispLexer {
 			if (afterArg > this.pos + 1 && afterArg < this.input.length() && this.input.charAt(afterArg) == '\\') {
 				skipCharLiteralRaw(afterArg);
 				return true;
+			}
+			if (afterArg < this.input.length()) {
+				char sub = this.input.charAt(afterArg);
+				// CLHS 2.4.9: #<, #) and # before whitespace are reader errors, also
+				// where nothing is built (*read-suppress*, a failed guard's form).
+				if (sub == '<' || sub == ')' || Character.isWhitespace(sub)) {
+					throw err("Illegal sharp macro character: " + sub);
+				}
+				// #n# refers to a label and ends there; #n= labels the datum after it,
+				// and #n' and #n. take a datum too, the argument ignored.
+				if (sub == '#') {
+					this.pos = afterArg + 1;
+					return true;
+				}
+				if (sub == '=' || sub == '\'' || sub == '.') {
+					this.pos = afterArg + 1;
+					skipDatum();
+					return true;
+				}
 			}
 			if (next == '\'') {
 				this.pos += 2;

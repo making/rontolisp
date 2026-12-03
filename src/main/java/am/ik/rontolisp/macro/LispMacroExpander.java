@@ -7116,6 +7116,10 @@ public final class LispMacroExpander {
 
 	private static final String RFS_FAILURE_VAR = "__rfs_failure";
 
+	private static final String RFS_TEXT_VAR = "__rfs_text";
+
+	private static final String RFS_CONDITION_VAR = "__rfs_condition";
+
 	/**
 	 * Lowers the one-argument {@code read-from-string} for a compiled backend so that
 	 * text holding no complete datum SIGNALS as the interpreter's reader does: the
@@ -7140,36 +7144,98 @@ public final class LispMacroExpander {
 	 * ({@code typed}) the arms are typed signals compiled like any other, so in restart
 	 * mode the handlers run at the signal point; without one nothing can observe the
 	 * class and the plain {@code %error} channel prints the identical top-level line.
+	 * Typed, the text is bound once, the raw read sits in a {@code handler-case} that
+	 * turns the reader's {@code simple-error} into a {@code reader-error} with its text,
+	 * and every signal carries {@code :stream (make-string-input-stream text)}.
 	 * @param cons the one-argument read-from-string call
 	 * @param typed whether the signal may carry an instance
 	 * @return the lowered form
 	 */
 	public static LispVal expandReadFromStringFailure(LispCons cons, boolean typed) {
 		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
+		// Typed, the conditions carry a stream over the text, as the interpreter's do
+		// (CLHS 23.2: a read-from-string reads from one), and the simple-error the reader
+		// itself signals over a malformed token is a reader-error with its text.
+		LispSymbol textVar = new LispSymbol(RFS_TEXT_VAR);
+		LispVal stream = typed ? callOf(LispNames.MAKE_STRING_INPUT_STREAM, textVar) : null;
 		LispSymbol failure = new LispSymbol(RFS_FAILURE_VAR);
-		LispVal endOfFile = typed ? endOfFileSignal()
+		LispVal endOfFile = typed
+				? listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME),
+						new LispSymbol(":STREAM"), stream))
 				: callOf(LispNames.ERROR_INTERNAL, new LispString(ClosRegistry.END_OF_FILE_MESSAGE));
 		LispVal errorBits = callOf(LispNames.LOGAND, failure, new LispInteger(ReadFailure.ERROR_MASK));
 		LispVal dispatch = makeIf(callOf(LispNames.EQL, failure, new LispInteger(0)), new LispSymbol(RFS_VALUE_VAR),
 				makeIf(callOf(LispNames.EQL, failure, new LispInteger(ReadFailure.END_OF_INPUT)), endOfFile, makeIf(
 						callOf(LispNames.EQL, errorBits, new LispInteger(ReadFailure.NOTHING_BEFORE_DOT)),
-						readerError(ReadFailure.NOTHING_BEFORE_DOT_MESSAGE, typed),
+						readerError(ReadFailure.NOTHING_BEFORE_DOT_MESSAGE, stream),
 						makeIf(callOf(LispNames.EQL, errorBits, new LispInteger(ReadFailure.MORE_THAN_ONE_AFTER_DOT)),
-								readerError(ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE, typed),
-								readerError(ReadFailure.UNMATCHED_CLOSE_MESSAGE, typed)))));
+								readerError(ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE, stream),
+								readerError(ReadFailure.UNMATCHED_CLOSE_MESSAGE, stream)))));
 		LispVal inner = makeLet(RFS_FAILURE_VAR, listToCons(List.of(new LispSymbol(LispNames.READ_FAILURE_INTERNAL))),
 				dispatch);
-		return SourceProvenance.inherit(cons,
-				makeLet(RFS_VALUE_VAR, callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, text), inner));
+		if (!typed) {
+			return SourceProvenance.inherit(cons,
+					makeLet(RFS_VALUE_VAR, callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, text), inner));
+		}
+		LispSymbol caught = new LispSymbol(RFS_CONDITION_VAR);
+		LispVal reraise = listToCons(List.of(new LispSymbol(LispNames.ERROR),
+				quoteOf(ClosRegistry.READER_ERROR_CLASS_NAME), new LispSymbol(":FORMAT-CONTROL"),
+				callOf(LispNames.SIMPLE_CONDITION_FORMAT_CONTROL, caught), new LispSymbol(":FORMAT-ARGUMENTS"),
+				callOf(LispNames.SIMPLE_CONDITION_FORMAT_ARGUMENTS, caught), new LispSymbol(":STREAM"), stream));
+		LispVal guarded = listToCons(List.of(new LispSymbol(LispNames.HANDLER_CASE),
+				callOf(LispNames.READ_FROM_STRING_RAW_INTERNAL, textVar),
+				listToCons(List.of(new LispSymbol("SIMPLE-ERROR"), listToCons(List.of(caught)), reraise))));
+		return SourceProvenance.inherit(cons, makeLet(RFS_TEXT_VAR, text, makeLet(RFS_VALUE_VAR, guarded, inner)));
 	}
 
 	/** The {@code reader-error} arm of {@link #expandReadFromStringFailure}. */
-	private static LispVal readerError(String message, boolean typed) {
-		return typed
-				? listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.READER_ERROR_CLASS_NAME),
-						new LispSymbol(":FORMAT-CONTROL"),
-						callOf(LispNames.TEXT_CONTROL_INTERNAL, new LispString(message))))
+	private static LispVal readerError(String message, @Nullable LispVal stream) {
+		return stream != null ? listToCons(List.of(new LispSymbol(LispNames.ERROR),
+				quoteOf(ClosRegistry.READER_ERROR_CLASS_NAME), new LispSymbol(":FORMAT-CONTROL"),
+				callOf(LispNames.TEXT_CONTROL_INTERNAL, new LispString(message)), new LispSymbol(":STREAM"), stream))
 				: callOf(LispNames.ERROR_INTERNAL, new LispString(message));
+	}
+
+	/**
+	 * {@link #expandReadFromStringFailure(LispCons, boolean)} in a program that may read
+	 * under a true {@code *read-suppress*} -- one the prelude {@code %read-suppressed}
+	 * was spliced into, which happens where the program names the variable and reads.
+	 * There the read tests the variable first, and a suppressed one scans the datum
+	 * ({@code %read-suppressed}, which signals over malformed text) and answers nil (CLHS
+	 * 2.2).
+	 * @param cons the one-argument read-from-string call
+	 * @param typed whether the signal may carry an instance
+	 * @param definedFunction whether the program defines the named function
+	 * @return the lowered form
+	 */
+	public static LispVal expandReadFromStringFailure(LispCons cons, boolean typed,
+			java.util.function.Predicate<String> definedFunction) {
+		LispVal read = expandReadFromStringFailure(cons, typed);
+		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
+			return read;
+		}
+		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
+		return SourceProvenance.inherit(cons, makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR),
+				makeProgn(List.of(callOf(LispNames.READ_SUPPRESSED_INTERNAL, text), LispNil.INSTANCE)), read));
+	}
+
+	/**
+	 * Lowers {@code (%read-from-string-end s)}, the stop index, for a compiled backend:
+	 * the runtime reader's own index, behind the {@code *read-suppress*} test where
+	 * {@link #expandReadFromStringFailure(LispCons, boolean, java.util.function.Predicate)}
+	 * puts one -- a suppressed read's index is the scan's.
+	 * @param cons the call
+	 * @param definedFunction whether the program defines the named function
+	 * @return the lowered form
+	 */
+	public static LispVal expandReadFromStringEnd(LispCons cons, java.util.function.Predicate<String> definedFunction) {
+		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
+		LispVal raw = callOf(LispNames.READ_FROM_STRING_END_RAW_INTERNAL, text);
+		if (!definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
+			return SourceProvenance.inherit(cons, raw);
+		}
+		return SourceProvenance.inherit(cons, makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR),
+				callOf(LispNames.READ_SUPPRESSED_INTERNAL, text), raw));
 	}
 
 	/**

@@ -10,8 +10,10 @@ package am.ik.rontolisp;
  * quote, a dotted tail, a vector, a block comment, a character literal, an array) are an
  * {@code end-of-file}, and a dotted list with nothing before the dot or more than one
  * object after it is a {@code reader-error} -- in call position, first class, under
- * {@code handler-case}, {@code handler-bind} and {@code ignore-errors}. The last row is
- * text whose first datum is complete, whatever follows it.</li>
+ * {@code handler-case}, {@code handler-bind} and {@code ignore-errors}. A row is text
+ * whose first datum is complete, whatever follows it; then a malformed token (a bit
+ * vector, a radix digit) is a {@code reader-error} too, and the conditions carry a
+ * stream.</li>
  * <li>{@link #RESTART_PROGRAM}: a {@code handler-bind} handler runs at the signal point,
  * where the restarts around the call are still established.</li>
  * <li>{@link #REPORT_PROGRAM}: what the two conditions report.</li>
@@ -55,6 +57,11 @@ public final class ReadFromStringMalformedFixture {
 			         (read-from-string (copy-seq "(a .b)")) (read-from-string (copy-seq "(a . (b) )")))
 			(rfm-row (read-from-string (copy-seq "a)")) (read-from-string (copy-seq "(a) )"))
 			         (read-from-string (copy-seq "#| c |# x")) (read-from-string (copy-seq " \\"a\\\\\\\\\\" ")))
+			(rfm-row (read-from-string (copy-seq "#*012")) (read-from-string (copy-seq "#2*011"))
+			         (read-from-string (copy-seq "#xg")) (read-from-string (copy-seq "#1* X")))
+			(print (list (handler-case (read-from-string (copy-seq "(a")) (end-of-file (c) (streamp (stream-error-stream c))))
+			             (handler-case (read-from-string (copy-seq ")")) (reader-error (c) (streamp (stream-error-stream c))))
+			             (handler-case (read-from-string (copy-seq "#xg")) (reader-error (c) (streamp (stream-error-stream c))))))
 			""";
 
 	/** What {@link #PROGRAM} prints (sbcl's answers). */
@@ -66,7 +73,8 @@ public final class ReadFromStringMalformedFixture {
 			"((:READER-ERROR T T) (:EOF T NIL) (:EOF T NIL) (:READER-ERROR T T))", "(:HANDLER-BIND T)",
 			"(:IGNORE-ERRORS T)", "((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))",
 			"((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))",
-			"(((A . B) 7) ((A B . C) 9) ((A .B) 6) ((A B) 10))", "((A 1) ((A) 4) (X 9) (\"a\\\\\" 7))");
+			"(((A . B) 7) ((A B . C) 9) ((A .B) 6) ((A B) 10))", "((A 1) ((A) 4) (X 9) (\"a\\\\\" 7))",
+			"((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))", "(T T T)");
 
 	/** One line per probe. */
 	public static final String RESTART_PROGRAM = """
