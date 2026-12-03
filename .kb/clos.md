@@ -337,7 +337,10 @@ byte-identical.
   never mistaken for it), renamed `%<name>--dispatch`; `%<name>--builtin` is a forwarder
   (`ShadowedBuiltins.forwarderDefun`); call sites and `#'name` are rewritten. The walk
   (`compiler.CallSiteWalk`, shared with the Gray and socket rewrites) skips the generated defuns
-  (rewriting the forwarder's fallback would recurse) and keeps a PLACE's head (`(setf (gethash k h)
+  (rewriting the forwarder's fallback would recurse), keeps the built-in's own calls in the prelude
+  helpers its lowering routes a run-time argument through (`LOWERING_HELPERS`: `%make-hash-table-by-test`,
+  `%make-array-et`, `%make-array-et-fp`; rewritten, a methoded `make-hash-table` with `:test` or
+  `make-array` with a computed `:element-type` recursed forever on the JVM and wasm) and keeps a PLACE's head (`(setf (gethash k h)
   v)` of a methoded `gethash` failed the compile). When `close` is shadowed, `with-open-file` & co
   are pre-expanded — side effect: such a WASM module is always in EH mode.
 - **The forwarder takes the whole tail**: one direct lowered call per count the built-in's

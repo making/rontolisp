@@ -39729,6 +39729,14 @@ standalone:
       (print (fboundp (intern "CLOSE")))
       (print (handler-case (funcall (intern "CLOSE") 1) (type-error () :type-error)))
       (print (handler-case (funcall (intern "CLOSE")) (program-error (c) (princ-to-string c))))
+      ;; The built-in's fallback reaches the helper a computed :test or :element-type
+      ;; lowers onto, which makes the object itself rather than dispatch again.
+      (defmethod make-hash-table ((x lrn-c) &rest r) (list :mine (length r)))
+      (defmethod make-array ((x lrn-c) &rest r) (list :mine (length r)))
+      (defun lrn-et () (if (> (length (list 1)) 0) 'fixnum 'character))
+      (print (list (make-hash-table *lrn*) (hash-table-test (make-hash-table :test 'eql))
+                   (hash-table-test (funcall (intern "MAKE-HASH-TABLE") :test 'eq))))
+      (print (list (make-array *lrn* 1) (make-array 2 :element-type (lrn-et) :initial-element 1)))
     stdout: |
       :CLOSED
       :CLOSED
@@ -39739,6 +39747,19 @@ standalone:
       T
       :TYPE-ERROR
       "CLOSE expects at least 1 argument, got 0"
+      ((:MINE 0) EQL EQ)
+      ((:MINE 1) #(1 1))
+  - name: a-gated-built-in-answers-a-name-a-string-spells
+    source: |
+      ;; Standalone: no hash-table or array operator is written, so the hash and array
+      ;; built-ins are reached only by the names the strings spell.
+      (print (hash-table-test (funcall (read-from-string "make-hash-table") :test 'eql)))
+      (print (funcall (read-from-string "make-array") 2 :initial-element 5))
+      (print (hash-table-test (funcall (intern "MAKE-HASH-TABLE") :test 'eq)))
+    stdout: |
+      EQL
+      #(5 5)
+      EQ
   - name: a-defun-written-through-a-name-held-as-a-value
     source: |
       ;; Standalone: nothing here evaluates data, so a function can be written only by a name

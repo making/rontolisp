@@ -2,6 +2,7 @@ package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -9,6 +10,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
@@ -41,6 +43,14 @@ import org.jspecify.annotations.Nullable;
  * spliced ASDF system does not count here: a library's own {@code eval} of what it reads
  * (a feature probe, a config file) is no reason to put every wrapper in every program
  * using the library, and most such definitions are pruned later.</li>
+ * <li>A program that can turn a string into a name at run time
+ * ({@link RuntimeNameProducers}) references the gated built-ins its strings spell: a
+ * string that is the name as {@code intern} takes it, case and all, and each token, case
+ * folded, of the text a literal {@code read-from-string} reads. Such a built-in's
+ * function value exists only where its gate opens, and the {@code make-hash-table}
+ * wrapper honours its {@code :test} only beside the helper a {@code #'make-hash-table}
+ * selects. An ungated built-in needs nothing here: the registry's own probes read the
+ * string spellings.</li>
  * </ul>
  */
 public final class EvalReferences {
@@ -66,6 +76,13 @@ public final class EvalReferences {
 	private static final Set<String> GATED_OPERATORS = gatedOperators();
 
 	/**
+	 * What a string can name beside a run-time name producer: the built-ins whose
+	 * function value a gate holds out unless the program names them -- the operators a
+	 * form can reach, and the hash-table and array groups.
+	 */
+	private static final Set<String> STRING_NAMED = stringNamed();
+
+	/**
 	 * What runs a definition it is handed, where nothing was precompiled, by evaluating
 	 * it. Its forms are the program's own data as those of {@code eval} are, but it is no
 	 * reason to count forms it reads: {@code read-from-string} beside a {@code coerce}
@@ -80,6 +97,14 @@ public final class EvalReferences {
 		gated.addAll(BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS);
 		gated.removeIf((name) -> PackageRegistry.splitQualified(name) != null);
 		return Set.copyOf(gated);
+	}
+
+	private static Set<String> stringNamed() {
+		Set<String> named = new TreeSet<>(GATED_OPERATORS);
+		named.addAll(BuiltinFunctionWrappers.HASH_FUNCTIONS);
+		named.addAll(BuiltinFunctionWrappers.ARRAY_FILL_POINTER_FUNCTIONS);
+		named.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
+		return Set.copyOf(named);
 	}
 
 	private EvalReferences() {
@@ -111,7 +136,10 @@ public final class EvalReferences {
 		}
 		boolean readForms = user.loads
 				|| user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(userForms));
-		if (!readForms && !user.evaluates && !library.evaluates && !user.compiles && !library.compiles) {
+		Set<String> stringNamed = !user.stringNamed.isEmpty() && (RuntimeNameProducers.anyNameResolvable(userForms)
+				|| RuntimeNameProducers.anySymbolBuilder(userForms)) ? user.stringNamed : Set.of();
+		if (!readForms && !user.evaluates && !library.evaluates && !user.compiles && !library.compiles
+				&& stringNamed.isEmpty()) {
 			return program;
 		}
 		Set<String> spelled = new TreeSet<>(user.spelled);
@@ -133,6 +161,7 @@ public final class EvalReferences {
 		if (readForms) {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 		}
+		operators.addAll(stringNamed);
 		if (operators.isEmpty() && rows.forms().isEmpty() && !readForms) {
 			return program;
 		}
@@ -178,6 +207,9 @@ public final class EvalReferences {
 
 		final Set<String> spelled = new TreeSet<>();
 
+		/** The built-ins ({@link #STRING_NAMED}) a string spells. */
+		final Set<String> stringNamed = new TreeSet<>();
+
 		/** The names a quoted {@code let} or {@code let*} binds. */
 		final Set<String> boundInData = new TreeSet<>();
 
@@ -209,6 +241,10 @@ public final class EvalReferences {
 
 		/** Walks code: the head of every list, and the data of a {@code quote}. */
 		void code(LispVal form) {
+			if (form instanceof LispString string) {
+				nameIn(string.value());
+				return;
+			}
 			if (form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
 					&& definition.cdr() instanceof LispCons rest) {
 				String name = standardName(definer);
@@ -237,6 +273,12 @@ public final class EvalReferences {
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(name);
 					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name);
 					this.reads = this.reads || LispNames.READ.equals(name) || LispNames.READ_FROM_STRING.equals(name);
+					if (LispNames.READ_FROM_STRING.equals(name) && cons.cdr() instanceof LispCons argument
+							&& argument.car() instanceof LispString text) {
+						for (String token : text.value().split("[\\s()'`,\"#;|]+")) {
+							nameIn(token.toUpperCase(Locale.ROOT));
+						}
+					}
 					this.loads = this.loads || LispNames.LOAD.equals(name);
 				}
 				else {
@@ -250,7 +292,10 @@ public final class EvalReferences {
 		 * Walks quoted data: a symbol that stands alone or heads a list spells a call.
 		 */
 		void datum(LispVal datum) {
-			if (datum instanceof LispSymbol symbol) {
+			if (datum instanceof LispString string) {
+				nameIn(string.value());
+			}
+			else if (datum instanceof LispSymbol symbol) {
 				spell(symbol);
 				loopWord(symbol);
 			}
@@ -268,7 +313,8 @@ public final class EvalReferences {
 				}
 				LispVal cursor = list;
 				while (cursor instanceof LispCons cons) {
-					if (cons.car() instanceof LispCons || cons.car() instanceof LispArray) {
+					if (cons.car() instanceof LispCons || cons.car() instanceof LispArray
+							|| cons.car() instanceof LispString) {
 						datum(cons.car());
 					}
 					cursor = cons.cdr();
@@ -311,6 +357,20 @@ public final class EvalReferences {
 					this.boundInData.add(name.name());
 				}
 				cursor = cons.cdr();
+			}
+		}
+
+		/**
+		 * The built-in a text names as one symbol's spelling, an optional {@code cl:}
+		 * qualifier included.
+		 */
+		private void nameIn(String text) {
+			if (text.isEmpty()) {
+				return;
+			}
+			String name = standardName(new LispSymbol(text));
+			if (name != null && STRING_NAMED.contains(name)) {
+				this.stringNamed.add(name);
 			}
 		}
 

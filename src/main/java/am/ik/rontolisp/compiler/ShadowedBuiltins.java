@@ -43,8 +43,10 @@ import am.ik.rontolisp.macro.LispMacroExpander;
  * rewrites the program's call sites and {@code (function name)} references onto the
  * dispatcher. The walker skips the two generated defuns (rewriting the forwarder's
  * fallback call into the dispatch again would recurse forever -- the
- * {@code GrayStreamsLibrary.DISPATCH_DEFUNS} rule), quoted data, macro-definition bodies,
- * and every non-evaluated binding position it knows ({@code let}/{@code lambda} families,
+ * {@code GrayStreamsLibrary.DISPATCH_DEFUNS} rule; for the same reason it leaves the
+ * built-in's own calls in the prelude helpers its lowering routes through,
+ * {@link #LOWERING_HELPERS}), quoted data, macro-definition bodies, and every
+ * non-evaluated binding position it knows ({@code let}/{@code lambda} families,
  * {@code case}/{@code handler-case} clause heads), and keeps the head of a place
  * ({@code setf}, {@code incf}, {@code push}, ...). When {@code close} is shadowed, the
  * {@code with-open-*}/{@code with-*-to-string} forms are pre-expanded so their implicit
@@ -60,6 +62,15 @@ import am.ik.rontolisp.macro.LispMacroExpander;
 public final class ShadowedBuiltins {
 
 	private static final String INSECURE_KEYWORD = ":INSECURE";
+
+	/**
+	 * The prelude helpers a built-in's lowering calls for an argument known only at run
+	 * time, each making the object with the built-in itself: the forwarder's fallback
+	 * reaches them, so their calls of the built-in must not dispatch again.
+	 */
+	private static final Map<String, Set<String>> LOWERING_HELPERS = Map.of(LispNames.MAKE_HASH_TABLE,
+			Set.of(LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL), LispNames.MAKE_ARRAY,
+			Set.of(LispNames.MAKE_ARRAY_ET_INTERNAL, LispNames.MAKE_ARRAY_ET_FP_INTERNAL));
 
 	/** The built-ins whose keyword/value pair is {@code :insecure v}. */
 	private static final Set<String> INSECURE_TAKING = Set.of(
@@ -204,10 +215,35 @@ public final class ShadowedBuiltins {
 				out.add(LispMacroExpander.shadowedBuiltinDispatcher(replaced, closRegistry));
 			}
 			else {
-				out.add(rewrite(form, callHeads, closeShadowed));
+				out.add(rewrite(form, withoutLoweredBuiltin(form, callHeads, builtinAliases), closeShadowed));
 			}
 		}
 		return out;
+	}
+
+	// The call heads to rewrite in one top-level form: all of them, but in a lowering
+	// helper of a shadowed built-in, the built-in's own spellings.
+	private static Map<String, String> withoutLoweredBuiltin(LispVal form, Map<String, String> callHeads,
+			Map<String, BuiltinAlias> builtinAliases) {
+		if (!(form instanceof LispCons defun && defun.car() instanceof LispSymbol op
+				&& LispNames.DEFUN.equals(op.name()) && defun.cdr() instanceof LispCons named
+				&& named.car() instanceof LispSymbol name)) {
+			return callHeads;
+		}
+		for (Map.Entry<String, Set<String>> helpers : LOWERING_HELPERS.entrySet()) {
+			String builtin = helpers.getKey();
+			if (callHeads.containsKey(builtin) && helpers.getValue().contains(name.name())) {
+				Map<String, String> kept = new LinkedHashMap<>(callHeads);
+				kept.remove(builtin);
+				builtinAliases.forEach((alias, target) -> {
+					if (target.builtin().equals(builtin)) {
+						kept.remove(alias);
+					}
+				});
+				return kept;
+			}
+		}
+		return callHeads;
 	}
 
 	// Each registered generic colliding with a lowered built-in -> its dispatcher's name.
