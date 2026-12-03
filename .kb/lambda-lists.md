@@ -234,8 +234,15 @@ inline `((lambda ...) ...)`.** The interpreter's answers are unchanged.
 - **Budget** `LambdaLists.MAX_PHYSICAL_PARAMS` = 10 physical params (env not counted), both
   backends (`WasmLispCompiler.MAX_CALLABLE_ARITY` may not be lower -- a static check says
   so). Optionals past it are stepped off the rest list as the interpreter steps them, so
-  `(p1 .. p9 &optional a)` keeps the old shape. Past 10 the JVM would be fine, but a
+  `(p1 .. p9 &optional a)` keeps the old shape. Past 10 the JVM would be fine, but wasm's
   SPREAD case walks every param from the list head: O(P^2) per case.
+- **The JVM's two list walks** (a spread case, a literal `apply`: `JvmPhysicalArgs.emitWalk`)
+  take the list down the stack once, `dup`/`_car`/`swap`/`_cdr` a parameter: no branch, so
+  no stack-map frame a parameter, where inline null tests from the head grew with P^2
+  (2026-12-03). spring-di's jar: code 4,234,520 -> 4,166,799 B, frames 217,789 ->
+  207,008, start-up within noise (0.739 -> 0.729 s, median of 30 in turn). Pin:
+  `JvmLispCompilerTest#compileAndRunWrongArityThroughAFunctionValueSignalsProgramError`
+  (widths 2 and 6, the same frames).
 - **The marker.** JVM: `_unsupp()` -> the `_unsupplied` field, created on first read by
   the `synchronized` `_unsuppInit()` (`JvmUnsupplied`); `_optArg(cell)` reads an optional
   out of an argument list (`car`, or the marker at the end) branch-free -- inline, each

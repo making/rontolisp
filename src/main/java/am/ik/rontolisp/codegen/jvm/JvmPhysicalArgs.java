@@ -1,7 +1,12 @@
 package am.ik.rontolisp.codegen.jvm;
 
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.MethodRefEntry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import am.ik.jvm.MethodCode;
 
@@ -89,49 +94,55 @@ final class JvmPhysicalArgs {
 
 	/**
 	 * Emits the physical arguments of a call to {@code fi} read out of the argument LIST
-	 * in {@code listSlot}: each required parameter its element, each physical optional
-	 * its element or -- past the end of the list -- the marker, and the rest list the
-	 * tail past them. Each element is re-walked from the head, so nothing but the list
-	 * slot is live. The count has been judged already ({@code _arityChk}); a required
-	 * parameter past the end binds nil, like the {@code car}/{@code cdr} it is.
+	 * in {@code listSlot} ({@link #emitWalk}).
 	 * @param ctx the compilation context
 	 * @param className the class being emitted
 	 * @param fi the callee
 	 * @param listSlot the local holding the argument list
 	 */
 	static void emitFromList(JvmLispCompiler.Ctx ctx, String className, JvmLispCompiler.FunctionInfo fi, int listSlot) {
-		int positional = fi.positional();
-		for (int i = 0; i < positional; i++) {
+		ClassEntry owner = ctx.cp.classEntry(className);
+		if (fi.positional() > 0 || fi.variadic()) {
 			ctx.body.aload(listSlot);
-			for (int step = 0; step < i; step++) {
-				emitNullSafeCell(ctx, 1);
-			}
-			if (i < fi.required()) {
-				emitNullSafeCell(ctx, 0);
-			}
-			else {
-				// cell == null ? UNSUPPLIED : car(cell)
-				ctx.body.invokestatic(ctx.unsupplied.optArgRef(ctx.cp, ctx.cp.classEntry(className)));
-			}
 		}
-		if (fi.variadic()) {
-			ctx.body.aload(listSlot);
-			for (int step = 0; step < positional; step++) {
-				emitNullSafeCell(ctx, 1);
-			}
-		}
+		emitWalk(ctx.body, fi,
+				JvmOperandTypeRuntime.self(ctx.cp, owner, JvmOperandTypeRuntime.CAR, JvmOperandTypeRuntime.FIELD_DESC),
+				JvmOperandTypeRuntime.self(ctx.cp, owner, JvmOperandTypeRuntime.CDR, JvmOperandTypeRuntime.FIELD_DESC),
+				fi.positional() > fi.required() ? ctx.unsupplied.optArgRef(ctx.cp, owner) : null);
 	}
 
-	// Replaces the cons on the stack with its car (field 0) or cdr (field 1); nil
-	// passes through, like the car/cdr built-ins.
-	private static void emitNullSafeCell(JvmLispCompiler.Ctx ctx, int field) {
-		ctx.body.dup();
-		MethodCode.Label ifNullPos = ctx.body.newLabel();
-		ctx.body.ifnull(ifNullPos);
-		ctx.body.checkcast(ctx.objectArrayClass);
-		ctx.body.loadConstant(field);
-		ctx.body.aaload();
-		ctx.body.labelBinding(ifNullPos);
+	/**
+	 * Replaces the argument list on the stack -- pushed by the caller when {@code fi}
+	 * takes a parameter -- with the physical arguments of a call to {@code fi}: each
+	 * required parameter its element, each physical optional its element or, past the end
+	 * of the list, the marker ({@code optArg}), and for a variadic callee the tail past
+	 * them, which IS its rest parameter. The count has been judged already
+	 * ({@code _arityChk}); a required parameter past the end binds nil, like the
+	 * {@code car}/{@code cdr} it is. The list walks down the stack once
+	 * ({@code dup, car, swap, cdr}) through calls, not inline null tests: a parameter is
+	 * a few bytes and no branch, where each re-walked from the head made the bytes and
+	 * the stack-map frames of a case grow with the square of its parameters.
+	 * @param code the method being emitted
+	 * @param fi the callee
+	 * @param car the class's {@code _car}
+	 * @param cdr the class's {@code _cdr}
+	 * @param optArg the class's {@code _optArg}, or {@code null} for a callee with no
+	 * physical optional
+	 */
+	static void emitWalk(MethodCode code, JvmLispCompiler.FunctionInfo fi, MethodRefEntry car, MethodRefEntry cdr,
+			@Nullable MethodRefEntry optArg) {
+		int positional = fi.positional();
+		for (int i = 0; i < positional; i++) {
+			boolean last = i == positional - 1 && !fi.variadic();
+			if (!last) {
+				code.dup();
+			}
+			code.invokestatic(i < fi.required() ? car : Objects.requireNonNull(optArg));
+			if (!last) {
+				code.swap();
+				code.invokestatic(cdr);
+			}
+		}
 	}
 
 }

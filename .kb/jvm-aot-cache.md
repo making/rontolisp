@@ -10,8 +10,9 @@ changed. `.kb/jvm-double-arithmetic.md` defers here.
 ## What it holds
 `-XX:AOTCache` (Leyden, superseding AppCDS) holds loaded/linked classes (JEP 483) and
 METHOD PROFILES (JEP 515), no compiled code. Product flags: `AOTCache`, `AOTCacheOutput`,
-`AOTClassLinking`, `AOTConfiguration`, `AOTMode`. The class half buys nothing here; the
-profile half buys all of it.
+`AOTClassLinking`, `AOTConfiguration`, `AOTMode`. The class half buys nothing for the
+benchmarks; the profile half buys all of it (for a program loading many classes, the
+reverse: below).
 
 ## Constraints
 - **A directory classpath cannot be trained** (`Cannot have non-empty directory in
@@ -30,6 +31,15 @@ profile half buys all of it.
 
 The finding lands as a labelled side table in `bench-report/notes/benchmarks.md`; the
 run-time table keeps measuring one cold run of a `.class`.
+
+## A program its classes' loading dominates
+The class half is all of it where a start-up is loading classes (2026-12-03,
+`examples/java/spring-di`'s jar, GraalVM 25.0.5.1, median of 25 in turn): the two-step
+flow 0.720 -> 0.305 s, a 33 MB cache; with the profiles not replayed
+(`-XX:+UnlockDiagnosticVMOptions -XX:-AOTReplayTraining`) the same. Its training run is the
+program itself. The one-command flow's cache, rejected in part on GraalVM, still gave
+0.36 s. Why the compiler cannot get there: [jvm-method-size-limits.md](jvm-method-size-limits.md),
+"A layout by what runs".
 
 ## CLI startup
 A cache over the exec jar cuts startup several-fold and DOES transfer across workloads
