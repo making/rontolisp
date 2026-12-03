@@ -34,7 +34,7 @@ is left, measured the same day:
    reader could, the expansion written in Lisp to match `LispReader`'s). A computed `load`
    (`_load` reads by the emitted reader).
 4. **A program that changes a readtable and reads carries every built-in of two and three
-   arguments callable by name** (wasm 40 KB -> 423 KB for the smallest one, numbers in
+   arguments callable by name** (wasm 40 KB -> 418 KB for the smallest one, numbers in
    `.kb/readtables.md`): the reader's `funcall` of a macro function is a `funcall` of a
    run-time value in a program that reads. A call form whose callee is a function object or a
    name the program spells -- never a name out of `read` -- would leave the ladders as a
@@ -51,8 +51,9 @@ is left, measured the same day:
 6. The compile paths' image is a second macro-time pass over the program (24.1 s vs 23.3 s
    for the ci-spec corpus, 2026-10-31, not re-measured): worth removing only if a
    readtable-heavy library makes it show.
-7. A compile of any program that reaches the eval runtime prints `warning:
-   WITH-PACKAGE-ITERATOR expects at least one symbol type; compiled as a call-time
-   program-error` (seen 2026-12-04 on a three-line `handler-case` + `eval` program and on
-   every Quicklisp probe): a library form of ours, not the program's. Find it and give it a
-   symbol type or keep the warning off library code.
+7. On the interpreter the prelude's reader is interpreted: 1 ms for a 50-character list
+   against 0.1 ms through the source reader, which only a `read-from-string` of a text the
+   readtable changes nothing of still takes. A `read` off a string stream could take it
+   too once the source reader's recursive read leaves the whitespace behind its datum
+   (item 5), and a read with a reader macro in it once that reader answers the stop index
+   SBCL does (`"[1 2]z"` was 3, not 5, before the prelude took the read).
