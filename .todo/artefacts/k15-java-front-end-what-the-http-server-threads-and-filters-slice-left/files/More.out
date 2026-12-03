@@ -1,0 +1,28 @@
+--- a relative directory that exists
+java.lang.IllegalArgumentException: Path is not absolute: 
+--- the type of each extension
+txt=text/plain; text=text/plain; htm=text/html; html=text/html; xhtml=application/octet-stream; css=text/css; js=text/javascript; mjs=application/octet-stream; json=application/json; xml=application/xml; csv=text/csv; md=text/markdown; java=text/plain; c=text/plain; h=text/plain; py=text/plain; sh=application/x-shar; png=image/png; jpg=image/jpeg; jpeg=image/jpeg; gif=image/gif; svg=image/svg+xml; ico=application/octet-stream; bmp=image/bmp; webp=image/webp; tif=image/tiff; tiff=image/tiff; pdf=application/pdf; zip=application/zip; gz=application/gzip; tar=application/x-tar; jar=application/java-archive; wasm=application/wasm; class=application/octet-stream; bin=application/octet-stream; exe=application/octet-stream; mp3=audio/mpeg; mp4=video/mp4; wav=audio/x-wav; ogg=audio/ogg; webm=video/webm; avi=application/x-troff-msvideo; mov=video/quicktime; mpeg=video/mpeg; woff=application/octet-stream; woff2=application/octet-stream; ttf=application/octet-stream; otf=application/octet-stream; doc=application/msword; rtf=application/rtf; ps=application/postscript; yaml=application/octet-stream; yml=application/octet-stream; toml=application/octet-stream; properties=application/octet-stream; log=application/octet-stream; TXT=text/plain; Html=text/html; 
+two.tar.gz=application/gzip
+--- entries that cannot be read
+a file of no permission: HTTP/1.1 404 Not Found
+a directory of no permission: HTTP/1.1 404 Not Found; a file in it: HTTP/1.1 404 Not Found
+a directory whose index is hidden: HTTP/1.1 200 OK text/html; charset=UTF-8
+a directory whose index is a link: HTTP/1.1 200 OK text/html
+--- marks in names
+<li><a href="%F0%9F%98%80.txt">😀.txt</a></li>
+<li><a href="q%22u'o%23t%3Fe%2525.txt">q&quot;u&#x27;o#t?e%25.txt</a></li>
+HTTP/1.1 404 Not Found <p>&#x2F;a&lt;b&gt;&amp;&quot;&#x27;x</p>
+a slash written %2F: HTTP/1.1 200 OK
+a redirect asked by HEAD: HTTP/1.1 301 Moved Permanently /order/
+--- the order of a listing, and the order Files.list gives
+[z.txt, b, é, 10, 9, B, a, C] as Files.list
+--- a context that is not the root
+GET /files/f.txt -> HTTP/1.1 200 OK text/plain
+GET /files -> HTTP/1.1 301 Moved Permanently to /files/
+GET /files/ -> HTTP/1.1 200 OK text/html; charset=UTF-8
+GET /filesf.txt -> HTTP/1.1 404 Not Found text/html; charset=UTF-8
+GET /files/order -> HTTP/1.1 301 Moved Permanently to /files/order/
+GET /slash/f.txt -> HTTP/1.1 200 OK text/plain
+GET /slash/order -> HTTP/1.1 301 Moved Permanently to /slash/order/
+GET /slash -> HTTP/1.1 404 Not Found text/html
+<h1>Directory listing for &#x2F;files&#x2F;order&#x2F;</h1>

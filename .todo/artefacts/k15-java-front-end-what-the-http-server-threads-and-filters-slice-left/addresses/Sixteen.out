@@ -1,0 +1,33 @@
+::1 -> Inet6Address /0:0:0:0:0:0:0:1 host address 0:0:0:0:0:0:0:1 octets 16 loopback true any false link false site false multicast false hash 1
+[::1] -> Inet6Address /0:0:0:0:0:0:0:1 host address 0:0:0:0:0:0:0:1 octets 16 loopback true any false link false site false multicast false hash 1
+:: -> Inet6Address /0:0:0:0:0:0:0:0 host address 0:0:0:0:0:0:0:0 octets 16 loopback false any true link false site false multicast false hash 0
+0:0:0:0:0:0:0:1 -> Inet6Address /0:0:0:0:0:0:0:1 host address 0:0:0:0:0:0:0:1 octets 16 loopback true any false link false site false multicast false hash 1
+2001:db8::8:800:200c:417a -> Inet6Address /2001:db8:0:0:8:800:200c:417a host address 2001:db8:0:0:8:800:200c:417a octets 16 loopback false any false link false site false multicast false hash 1075140146
+2001:DB8:0:0:8:800:200C:417A -> Inet6Address /2001:db8:0:0:8:800:200c:417a host address 2001:db8:0:0:8:800:200c:417a octets 16 loopback false any false link false site false multicast false hash 1075140146
+fe80::1 -> Inet6Address /fe80:0:0:0:0:0:0:1 host address fe80:0:0:0:0:0:0:1 octets 16 loopback false any false link true site false multicast false hash -41943039
+fe80::1%1 -> Inet6Address /fe80:0:0:0:0:0:0:1%1 host address fe80:0:0:0:0:0:0:1%1 octets 16 loopback false any false link true site false multicast false hash -41943039
+fe80::1%lo -> java.net.UnknownHostException: no scope_id found
+fe80::1%nosuchif -> java.net.UnknownHostException: no such interface nosuchif
+fec0::1 -> Inet6Address /fec0:0:0:0:0:0:0:1 host address fec0:0:0:0:0:0:0:1 octets 16 loopback false any false link false site true multicast false hash -37748735
+ff02::1 -> Inet6Address /ff02:0:0:0:0:0:0:1 host address ff02:0:0:0:0:0:0:1 octets 16 loopback false any false link false site false multicast true hash -16646143
+::ffff:1.2.3.4 -> Inet4Address /1.2.3.4 host address 1.2.3.4 octets 4 loopback false any false link false site false multicast false hash 16909060
+::1.2.3.4 -> Inet6Address /0:0:0:0:0:0:102:304 host address 0:0:0:0:0:0:102:304 octets 16 loopback false any false link false site false multicast false hash 16909060
+::ffff:102:304 -> Inet4Address /1.2.3.4 host address 1.2.3.4 octets 4 loopback false any false link false site false multicast false hash 16909060
+1:: -> Inet6Address /1:0:0:0:0:0:0:0 host address 1:0:0:0:0:0:0:0 octets 16 loopback false any false link false site false multicast false hash 65536
+1:2:3:4:5:6:7:8 -> Inet6Address /1:2:3:4:5:6:7:8 host address 1:2:3:4:5:6:7:8 octets 16 loopback false any false link false site false multicast false hash 1048596
+1:2:3:4:5:6:7 -> java.net.UnknownHostException: 1:2:3:4:5:6:7: invalid IPv6 address literal
+1:2:3:4:5:6:7:8:9 -> java.net.UnknownHostException: 1:2:3:4:5:6:7:8:9: invalid IPv6 address literal
+:::1 -> java.net.UnknownHostException: :::1: invalid IPv6 address literal
+12345::1 -> java.net.UnknownHostException: 12345::1: invalid IPv6 address literal
+::g -> java.net.UnknownHostException: ::g: invalid IPv6 address literal
+[::1 -> java.net.UnknownHostException: [::1: invalid IPv6 address literal
+::1] -> java.net.UnknownHostException: ::1]: invalid IPv6 address literal
+1.2.3.4 -> Inet4Address /1.2.3.4 host address 1.2.3.4 octets 4 loopback false any false link false site false multicast false hash 16909060
+[1.2.3.4] -> java.net.UnknownHostException: [1.2.3.4]: invalid IPv6 address literal
+sixteen octets: /0:0:0:0:0:0:0:1; with a name: named/0:0:0:0:0:0:0:1; mapped: Inet4Address /1.2.3.4
+five octets: java.net.UnknownHostException: addr is of illegal length
+equal: true true true
+socket address: /[0:0:0:0:0:0:0:1]:80 0:0:0:0:0:0:0:1 ::1/<unresolved>:80 /[0:0:0:0:0:0:0:1]:80
+local host: a Inet4Address, its name a name, loopback false
+a name of no address: java.net.UnknownHostException: no-such-host.invalid: Name or service not known
+all of localhost: [localhost/127.0.0.1]

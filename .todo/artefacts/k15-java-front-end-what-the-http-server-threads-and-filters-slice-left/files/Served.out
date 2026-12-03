@@ -1,0 +1,665 @@
+--- the factories' refusals
+handler of a relative path: java.lang.IllegalArgumentException: Path does not exist: relative
+handler of null: java.lang.NullPointerException
+handler of a file: java.lang.IllegalArgumentException: Path is not a directory: <root>/plain.txt
+handler of nothing there: java.lang.IllegalArgumentException: Path does not exist: <root>/absent
+handler of a directory: another class
+server of a null address: java.lang.NullPointerException
+server of a null level: java.lang.NullPointerException
+server of a relative path: java.lang.IllegalArgumentException: Path does not exist: relative
+filter of a null stream: java.lang.NullPointerException
+filter of a null level: java.lang.NullPointerException
+filter of NONE: java.lang.IllegalArgumentException: Not a valid outputLevel: NONE
+filter of INFO describes itself: HttpExchange OutputFilter (outputLevel: INFO)
+filter of VERBOSE describes itself: HttpExchange OutputFilter (outputLevel: VERBOSE)
+levels: [NONE, INFO, VERBOSE]
+server before start: address true executor null
+--- the answers
+=== GET /plain.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== HEAD /plain.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+
+=== GET /page.html
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/html
+Content-length: 12
+
+<p>page</p>
+
+=== GET /data.json
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: application/json
+Content-length: 3
+
+{}
+
+=== GET /style.css
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/css
+Content-length: 5
+
+p {}
+
+=== GET /code.js
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/javascript
+Content-length: 2
+
+1
+
+=== GET /image.png
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: image/png
+Content-length: 4
+
+�PNG
+=== GET /octets.bin
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: application/octet-stream
+Content-length: 4
+
+<4 octets: 000102ff>
+
+=== GET /noextension
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: application/octet-stream
+Content-length: 5
+
+bare
+
+=== GET /odd.zzz
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: application/octet-stream
+Content-length: 4
+
+odd
+
+=== GET /empty.txt
+HTTP/1.1 200 OK
+Date: <now>
+Transfer-encoding: chunked
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/plain
+
+0
+
+
+=== GET /.hidden
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 130
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;.hidden</p>
+</body>
+</html>
+
+=== GET /.dot/in.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 139
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;.dot&#x2F;in.txt</p>
+</body>
+</html>
+
+=== GET /.dot/
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 133
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;.dot&#x2F;</p>
+</body>
+</html>
+
+=== GET /link.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 131
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;link.txt</p>
+</body>
+</html>
+
+=== GET /linked/inner.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 144
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;linked&#x2F;inner.txt</p>
+</body>
+</html>
+
+=== GET /a%20b&%3Cc%3E.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/plain
+Content-length: 7
+
+spaced
+
+=== GET /%C3%A9.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/plain
+Content-length: 7
+
+accent
+
+=== GET /absent.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 133
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;absent.txt</p>
+</body>
+</html>
+
+=== HEAD /absent.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 133
+
+
+=== GET /sub
+HTTP/1.1 301 Moved Permanently
+Date: <now>
+Content-length: 0
+Location: /sub/
+
+
+=== GET /sub?q=1
+HTTP/1.1 301 Moved Permanently
+Date: <now>
+Content-length: 0
+Location: /sub/?q=1
+
+
+=== GET /sub/
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 186
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>Directory listing for &#x2F;sub&#x2F;</h1>
+<ul>
+<li><a href="inner.txt">inner.txt</a></li>
+</ul>
+</body>
+</html>
+
+=== HEAD /sub/
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 186
+
+
+=== GET /sub/inner.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/plain
+Content-length: 6
+
+inner
+
+=== GET /indexed/
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/html
+Content-length: 18
+
+<p>index html</p>
+
+=== GET /indexed
+HTTP/1.1 301 Moved Permanently
+Date: <now>
+Content-length: 0
+Location: /indexed/
+
+
+=== GET /htm/
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/html
+Content-length: 16
+
+<p>only htm</p>
+
+=== GET /vide/
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 144
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>Directory listing for &#x2F;vide&#x2F;</h1>
+<ul>
+</ul>
+</body>
+</html>
+
+=== GET /
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 828
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>Directory listing for &#x2F;</h1>
+<ul>
+<li><a href="image.png">image.png</a></li>
+<li><a href="htm/">htm&#x2F;</a></li>
+<li><a href="sub/">sub&#x2F;</a></li>
+<li><a href="octets.bin">octets.bin</a></li>
+<li><a href="indexed/">indexed&#x2F;</a></li>
+<li><a href="data.json">data.json</a></li>
+<li><a href="empty.txt">empty.txt</a></li>
+<li><a href="%C3%A9.txt">é.txt</a></li>
+<li><a href="vide/">vide&#x2F;</a></li>
+<li><a href="a%20b&%3Cc%3E.txt">a b&amp;&lt;c&gt;.txt</a></li>
+<li><a href="odd.zzz">odd.zzz</a></li>
+<li><a href="plain.txt">plain.txt</a></li>
+<li><a href="noextension">noextension</a></li>
+<li><a href="page.html">page.html</a></li>
+<li><a href="code.js">code.js</a></li>
+<li><a href="style.css">style.css</a></li>
+</ul>
+</body>
+</html>
+
+=== HEAD /
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 828
+
+
+=== GET /plain.txt?q=1
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt/
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 138
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;plain.txt&#x2F;</p>
+</body>
+</html>
+
+=== GET /../plain.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 140
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;..&#x2F;plain.txt</p>
+</body>
+</html>
+
+=== GET /sub/../plain.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 149
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;sub&#x2F;..&#x2F;plain.txt</p>
+</body>
+</html>
+
+=== GET /sub/%2e%2e/plain.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 149
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;sub&#x2F;..&#x2F;plain.txt</p>
+</body>
+</html>
+
+=== GET /%2e%2e/plain.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 140
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;..&#x2F;plain.txt</p>
+</body>
+</html>
+
+=== GET /./plain.txt
+HTTP/1.1 404 Not Found
+Date: <now>
+Content-type: text/html; charset=UTF-8
+Content-length: 139
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>File not found</h1>
+<p>&#x2F;.&#x2F;plain.txt</p>
+</body>
+</html>
+
+=== GET //plain.txt
+HTTP/1.1 400 Bad Request
+Content-Length: 39
+Content-Type: text/html
+Connection: close
+
+<h1>400 Bad Request</h1>Bad request URI
+=== GET /sub//inner.txt
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Thu, 3 Dec 2026 22:31:25 GMT
+Content-type: text/plain
+Content-length: 6
+
+inner
+
+=== POST /plain.txt Content-Length: 0
+HTTP/1.1 405 Method Not Allowed
+Date: <now>
+Allow: HEAD, GET
+Content-length: 0
+
+
+=== PUT /plain.txt Content-Length: 0
+HTTP/1.1 405 Method Not Allowed
+Date: <now>
+Allow: HEAD, GET
+Content-length: 0
+
+
+=== DELETE /plain.txt
+HTTP/1.1 405 Method Not Allowed
+Date: <now>
+Allow: HEAD, GET
+Content-length: 0
+
+
+=== OPTIONS /plain.txt
+HTTP/1.1 405 Method Not Allowed
+Date: <now>
+Allow: HEAD, GET
+Content-length: 0
+
+
+=== TRACE /plain.txt
+HTTP/1.1 405 Method Not Allowed
+Date: <now>
+Allow: HEAD, GET
+Content-length: 0
+
+
+=== GET /plain.txt If-Modified-Since: Sun, 09 Sep 2001 01:46:40 GMT
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt If-Modified-Since: Sun, 09 Sep 2001 01:46:39 GMT
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt If-Modified-Since: Mon, 10 Sep 2001 01:46:40 GMT
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt If-Modified-Since: nonsense
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt If-None-Match: *
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /plain.txt Range: bytes=0-3
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/plain
+Content-length: 11
+
+plain text
+
+=== GET /sub/ If-Modified-Since: Mon, 10 Sep 2001 01:46:40 GMT
+HTTP/1.1 200 OK
+Date: <now>
+Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+Content-type: text/html; charset=UTF-8
+Content-length: 186
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+</head>
+<body>
+<h1>Directory listing for &#x2F;sub&#x2F;</h1>
+<ul>
+<li><a href="inner.txt">inner.txt</a></li>
+</ul>
+</body>
+</html>
+
+--- the output filter's lines
+=== INFO
+127.0.0.1 - - [<when>] "GET /plain.txt?q=1 HTTP/1.1" 200 -
+127.0.0.1 - - [<when>] "GET /absent HTTP/1.1" 404 -
+127.0.0.1 - - [<when>] "POST /plain.txt HTTP/1.1" 405 -
+127.0.0.1 - - [<when>] "HEAD /sub/ HTTP/1.1" 200 -
+
+=== VERBOSE
+127.0.0.1 - - [<when>] "GET /plain.txt?q=1 HTTP/1.1" 200 -
+Resource requested: <root>/plain.txt
+> Connection: close
+> Host: probe
+> X-a: 1, 2
+>
+< Date: <now>
+< Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+< Content-type: text/plain
+< Content-length: 11
+<
+127.0.0.1 - - [<when>] "GET /absent HTTP/1.1" 404 -
+Resource requested: could not resolve request URI path
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-type: text/html; charset=UTF-8
+< Content-length: 129
+<
+127.0.0.1 - - [<when>] "POST /plain.txt HTTP/1.1" 405 -
+Resource requested: could not resolve request URI path
+> Connection: close
+> Host: probe
+> Content-length: 0
+>
+< Date: <now>
+< Allow: HEAD, GET
+< Content-length: 0
+<
+127.0.0.1 - - [<when>] "HEAD /sub/ HTTP/1.1" 200 -
+Resource requested: <root>/sub
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+< Content-type: text/html; charset=UTF-8
+< Content-length: 186
+<
+
