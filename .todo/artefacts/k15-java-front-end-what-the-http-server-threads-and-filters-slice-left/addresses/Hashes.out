@@ -1,0 +1,7 @@
+one octet 1 at each place: 1000000 10000 100 1 1000000 10000 100 1 1000000 10000 100 1 1000000 10000 100 1
+one octet 0x80 at each place: 80000000 ff800000 ffff8000 ffffff80 80000000 ff800000 ffff8000 ffffff80 80000000 ff800000 ffff8000 ffffff80 80000000 ff800000 ffff8000 ffffff80
+0xff and 0x01 at the lowest octet of two groups of four: 0
+0xff at the lowest octet of each group of four: fffffffc
+fe then ff fifteen times: fafbfbfc
+2001:db8::8:800:200c:417a: 40155632
+a scope: -41943039 against -41943039 and -41943039

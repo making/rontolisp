@@ -13,8 +13,9 @@ the table of its `README.md`; summary in `.kb/java-frontend.md`, "com.sun.net.ht
 the three factories' refusals, a file's head, `HEAD`, the redirect of a directory, the index
 files, the listing (entries in `Files.list`'s order, hidden entries and links left out, the
 `href` percent-encoded and the text escaped), the 404 page, 405 with `Allow: HEAD, GET`, a
-context below the root, 59 extensions' types, the output filter's `INFO` line and `VERBOSE`
-block. `If-Modified-Since` and `Range` are not read.
+context below the root, the type of every extension the host's registry of media types
+names, the output filter's `INFO` line and `VERBOSE` block. `If-Modified-Since` and `Range`
+are not read.
 
 ## What to make
 
@@ -39,14 +40,16 @@ formatter costs" states.
 
 ## Open
 
-- The type of a name is a JDK's table (`More.out` holds 59 answers); what a JDK answers for
-  an extension the probe did not ask is not known, and the table is not to be read off a
-  JDK's files (`.kb/java-frontend-provenance.md`, rule 1): ask more extensions, or state the
-  ones the library knows.
+- The type of a name is a JDK's answer for its last extension: `Rest.out` holds it for the
+  1,536 extensions of this host's `/etc/mime.types` (Debian's `media-types`, read by the
+  probe as it runs), 114 typed and the others `application/octet-stream`, as an extension
+  of no entry is. The table is the library's to write from those answers; it is not to be
+  read off a JDK's files (`.kb/java-frontend-provenance.md`, rule 1), and an extension
+  outside that registry was not asked.
 - The listing's order is the directory's on each host (`Files.list`): a corpus case can pin
   a listing of one entry, or a sorted reading of it.
-- `Path is not absolute: ` of an existing relative directory printed nothing after the
-  colon for `Path.of(".")` (`More.out`): ask a relative path of a name.
+- `Path is not absolute: ` names the path as given (`k15-relative-directory`, `Rest.out`);
+  for `Path.of(".")` nothing follows the colon (`More.out`).
 
 ## Done when
 

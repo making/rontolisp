@@ -6304,11 +6304,12 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   `a_kept_alive_connection_carries_requests_and_their_bodies_both_framings`.
 - **Not made**: `HttpsServer` (`.todo/050`); `SimpleFileServer` (`.todo/n78`: what a JDK 25
   answers is measured -- the refusals, a file's head, the redirect and the listing of a
-  directory, the 404 page, 405, 59 extensions' types, the output filter's lines -- and a
-  component under `wasmtime serve` and a reactor have no files to serve); a name looked up,
+  directory, the 404 page, 405, the type of each of the 1,536 extensions of a host's
+  `/etc/mime.types` (114 typed), the output filter's lines -- and a component under
+  `wasmtime serve` and a reactor have no files to serve); a name looked up,
   `InetAddress.getLocalHost` and an address of sixteen octets (`.todo/n79`: a JDK 25's
-  answers for the addresses measured; no target-independent name service, and no
-  name-resolution primitive: [tcp-sockets.md](tcp-sockets.md)).
+  answers for the addresses measured, their hash code's rule included; no name service the
+  targets share and no name-resolution primitive: [tcp-sockets.md](tcp-sockets.md)).
   `--native` and a reactor send a body whole: the runner frames a response by its length
   ([http-server.md](http-server.md), "--native: the runner's server"), the envelope's body is
   one JSON string. **A second server stays refused by name** (decided k15): under `wasmtime

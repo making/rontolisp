@@ -18,9 +18,10 @@ has and the subset lacks, what a JDK 25.0.5.1 answers for each measured 2026-12-
   `Inet4Address`, `::1.2.3.4` is not; a scope by number is kept in the text (`%1`), one by
   a name that is no interface is an `UnknownHostException` (`no such interface nosuchif`,
   `no scope_id found`); a text that is no address `<text>: invalid IPv6 address literal`;
-  the hash code is that of the last four octets where the others are zero (`::1` 1,
-  `1:2:3:4:5:6:7:8` 1048596: ask more before stating a rule); an `InetSocketAddress` prints
-  `/[0:0:0:0:0:0:0:1]:80`. The library has one class and no `Inet4Address` /
+  the hash code its answers fit (`Hashes.java`, `Hashes.out` beside it: one octet set at a
+  time, a few together) is the sum, in an `int`, of each octet read as a `byte` and shifted
+  left by 24, 16, 8 and 0 bits by its place in its group of four, a scope not counted; an
+  `InetSocketAddress` prints `/[0:0:0:0:0:0:0:1]:80`. The library has one class and no `Inet4Address` /
   `Inet6Address`. Also to measure: whether each transport binds and connects to such an
   address (`rontolisp:tcp-*`; the component takes the first IPv4 address of a name and
   answers nil for a name of IPv6 addresses alone, `.kb/tcp-sockets.md`, "Addresses").

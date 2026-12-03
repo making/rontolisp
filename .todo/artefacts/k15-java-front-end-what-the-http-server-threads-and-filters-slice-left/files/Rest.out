@@ -1,0 +1,83 @@
+a relative directory of a name: java.lang.IllegalArgumentException: Path is not absolute: k15-relative-directory
+the filter of a server made with INFO wrote 1536 lines on the standard output for 1536 requests
+--- the types of the 1536 extensions of /etc/mime.types: 1422 are application/octet-stream, the others
+application/gzip: gz
+application/java-archive: jar
+application/json: json
+application/msword: doc
+application/oda: oda
+application/pdf: pdf
+application/postscript: ai eps ps
+application/rtf: rtf
+application/vnd.ms-excel: xls
+application/vnd.ms-powerpoint: ppt
+application/vnd.oasis.opendocument.presentation: odp
+application/vnd.oasis.opendocument.spreadsheet: ods
+application/vnd.oasis.opendocument.text: odt
+application/vnd.openxmlformats-officedocument.presentationml.presentation: pptx
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: xlsx
+application/vnd.openxmlformats-officedocument.wordprocessingml.document: docx
+application/vnd.rar: rar
+application/wasm: wasm
+application/x-7z-compressed: 7z
+application/x-bcpio: bcpio
+application/x-cpio: cpio
+application/x-dvi: dvi
+application/x-gtar: gtar
+application/x-hdf: hdf
+application/x-latex: latex
+application/x-netcdf: cdf nc
+application/x-shar: sh shar
+application/x-sv4cpio: sv4cpio
+application/x-sv4crc: sv4crc
+application/x-tar: tar
+application/x-tex: tex
+application/x-texinfo: texi texinfo
+application/x-troff: roff t tr
+application/x-troff-man: man
+application/x-troff-me: me
+application/x-troff-ms: ms
+application/x-troff-msvideo: avi
+application/x-ustar: ustar
+application/x-wais-source: src
+application/xml: xml
+application/zip: zip
+audio/aac: aac
+audio/basic: au snd
+audio/flac: flac
+audio/mp4: m4a
+audio/mpeg: mp2 mp3
+audio/ogg: oga ogg opus spx
+audio/x-aiff: aif aifc aiff
+audio/x-wav: wav
+image/bmp: bmp
+image/gif: gif
+image/ief: ief
+image/jpeg: jfif jpe jpeg jpg
+image/png: png
+image/svg+xml: svg svgz
+image/tiff: tif tiff
+image/vnd.fpx: fpx
+image/webp: webp
+image/x-cmu-rast: ras
+image/x-portable-anymap: pnm
+image/x-portable-bitmap: pbm
+image/x-portable-graymap: pgm
+image/x-portable-pixmap: ppm
+image/x-rgb: rgb
+image/x-xbitmap: xbm xpm
+image/x-xwindowdump: xwd
+text/css: css
+text/csv: csv
+text/html: htm html
+text/javascript: js
+text/markdown: markdown md
+text/plain: c c++ cc h java pl py text txt
+text/tab-separated-values: tsv
+text/x-setext: etx
+video/mp4: m4v mp4
+video/mpeg: mpe mpeg mpg
+video/ogg: ogv
+video/quicktime: mov qt
+video/webm: webm
+video/x-sgi-movie: movie

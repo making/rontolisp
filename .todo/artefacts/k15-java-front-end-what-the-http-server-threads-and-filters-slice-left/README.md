@@ -54,12 +54,12 @@ sends a field twice by naming it under two spellings.
 
 ## files/: what a JDK's SimpleFileServer answers
 
-`Served.java` (`Served.out`, raw sockets against a directory the program makes) and
-`More.java` (`More.out`), JDK 25.0.5.1 on Linux:
+`Served.java` (`Served.out`, raw sockets against a directory the program makes),
+`More.java` (`More.out`) and `Rest.java` (`Rest.out`), JDK 25.0.5.1 on Linux:
 
 | Asked | JDK |
 |---|---|
-| `createFileHandler` / `createFileServer` of a relative path | `IllegalArgumentException`: `Path is not absolute: ..` where it exists, `Path does not exist: ..` where it does not |
+| `createFileHandler` / `createFileServer` of a relative path | `IllegalArgumentException`: `Path is not absolute: k15-relative-directory` where it exists (nothing after the colon for `.`), `Path does not exist: relative` where it does not |
 | .. of a file, of nothing there, of `null` | `Path is not a directory: ..`, `Path does not exist: ..`, `NullPointerException` |
 | `createOutputFilter` of `NONE`, of a `null` | `IllegalArgumentException: Not a valid outputLevel: NONE`, `NullPointerException`; its `description()` is `HttpExchange OutputFilter (outputLevel: INFO)` |
 | `GET` of a file | 200, `Last-modified` (`Sun, 9 Sep 2001 01:46:40 GMT`: the day with no leading zero), `Content-type`, `Content-length`, the octets; an empty file goes in chunks (`Transfer-encoding: chunked`, the last chunk alone) |
@@ -71,8 +71,8 @@ sends a field twice by naming it under two spellings.
 | any other method | 405, `Allow: HEAD, GET`, `Content-length: 0` |
 | `If-Modified-Since`, `If-None-Match`, `Range` | not read: 200 and the whole file |
 | a context that is not the root (`/files`) | the path below the context: `/files/f.txt` is `f.txt`, `/files` a 301 to `/files/`, `/filesf.txt` a 404; a listing's heading is the whole path asked |
-| the type of a name | by its last extension, whatever its case: 59 answers in `More.out` (`md` `text/markdown`, `js` `text/javascript`, `sh` `application/x-shar`, `avi` `application/x-troff-msvideo`, `wasm` `application/wasm`; `mjs`, `ico`, `woff`, `yaml` and no extension `application/octet-stream`) |
-| the output filter, `INFO` | `127.0.0.1 - - [03/Dec/2026:22:17:52 +0000] "GET /plain.txt?q=1 HTTP/1.1" 200 -` once the exchange ended |
+| the type of a name | by its last extension, whatever its case (`More.out`: `md` `text/markdown`, `js` `text/javascript`, `sh` `application/x-shar`, `avi` `application/x-troff-msvideo`, `wasm` `application/wasm`; `mjs`, `ico`, `woff`, `yaml` and no extension `application/octet-stream`). `Rest.out`: every extension this host's `/etc/mime.types` names (Debian's `media-types`; 1,536, read as the probe runs), 114 of them typed, the others `application/octet-stream` |
+| the output filter, `INFO` | `127.0.0.1 - - [03/Dec/2026:22:17:52 +0000] "GET /plain.txt?q=1 HTTP/1.1" 200 -` once the exchange ended; a server made with a level writes them on the standard output (`Rest.out`) |
 | .. `VERBOSE` | that line, `Resource requested: <the file's path>` (`could not resolve request URI path` for a refusal), the request's fields each after `> ` with its values joined by `, `, a line `>`, the response's each after `< `, a line `<` |
 
 Nothing on standard error from either program. What each target's files allow: the
@@ -92,7 +92,11 @@ interface is an `UnknownHostException` (`no such interface nosuchif`; `%lo`: `no
 found`); seven or nine groups, `:::1`, `12345::1`, `::g`, `[::1`, `::1]` and `[1.2.3.4]` are
 `<text>: invalid IPv6 address literal`; five octets `addr is of illegal length`. The hash
 codes it printed: `::1` 1, `::` 0, `1::` 65536, `1:2:3:4:5:6:7:8` 1048596,
-`2001:db8::8:800:200c:417a` 1075140146. An `InetSocketAddress` of `::1` prints
+`2001:db8::8:800:200c:417a` 1075140146; `Hashes.java` (`Hashes.out`) sets one octet at a
+time: each octet, read as a `byte`, counts shifted left by 24, 16, 8 or 0 bits by its place
+in its group of four, the sixteen summed in an `int` (0x80 in a lowest place is
+`ffffff80`, `0xff` and `0x01` in two lowest places 0), and a scope does not count. An
+`InetSocketAddress` of `::1` prints
 `/[0:0:0:0:0:0:0:1]:80`, unresolved `::1/<unresolved>:80`. The local host here is an
 `Inet4Address` under the machine's name, no loopback address; a name of no address is
 `UnknownHostException: no-such-host.invalid: Name or service not known`, the host's words.
