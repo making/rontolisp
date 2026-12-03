@@ -4,6 +4,8 @@
 
 The function value of a function name: a symbol, like [`symbol-function`](symbol-function.md), or a `(setf name)` list naming the function `(defun (setf name) ...)` defines. An undefined name signals `undefined-function`, whose `cell-error-name` is the name, list included.
 
+A value that is no function name signals a `type-error` naming the operator (`FDEFINITION: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))`), as [`fboundp`](fboundp.md) does.
+
 A quoted symbol literal (`(fdefinition 'car)`) resolves at compile time in the compilers; a runtime-computed symbol resolves late through the compiled name registry and answers the same function value -- like [`symbol-function`](symbol-function.md), with no deviations. A quoted `(setf name)` list is `#'(setf name)` on every backend. A list built at run time is taken too; on the compiled backends its function resolves where the program spells its place symbol, as a computed symbol resolves where the program spells it.
 
 ```lisp

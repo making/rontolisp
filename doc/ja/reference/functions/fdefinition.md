@@ -4,6 +4,8 @@
 
 関数名の関数値を返します。関数名はシンボル ([`symbol-function`](symbol-function.md) と同じ) か、`(defun (setf name) ...)` が定義する関数を指す `(setf name)` リストです。未定義の名前は `undefined-function` を通知し、その `cell-error-name` はリストも含めて名前そのものです。
 
+関数名でない値は、[`fboundp`](fboundp.md) と同じく演算子名を付けた `type-error` を通知します(`FDEFINITION: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))`)。
+
 クォートされたシンボルリテラル (`(fdefinition 'car)`) はコンパイラではコンパイル時に解決されます。実行時に計算されたシンボルはコンパイル済み名前レジストリを通じて遅延解決され、同じ関数値を返します — [`symbol-function`](symbol-function.md) と同じで、相違点はありません。クォートされた `(setf name)` リストは全バックエンドで `#'(setf name)` と同じです。実行時に組み立てたリストも受け付けます。コンパイルバックエンドでは、計算されたシンボルがプログラム中に綴られていれば解決されるのと同じく、place のシンボルがプログラム中に綴られていればその関数が解決されます。
 
 ```lisp

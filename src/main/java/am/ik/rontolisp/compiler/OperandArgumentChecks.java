@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
@@ -49,12 +50,25 @@ public final class OperandArgumentChecks {
 
 	/**
 	 * What a call head checks: the operator its report names and the type of its first
-	 * argument.
+	 * argument -- a kind {@code %check-string} / {@code %check-symbol} tests, or a
+	 * compound type an inline test refuses with {@code %operand-type-error}.
 	 *
 	 * @param operator the reported name
-	 * @param kind {@link OperandTypes.Kind#STRING} or {@link OperandTypes.Kind#SYMBOL}
+	 * @param kind {@link OperandTypes.Kind#STRING} or {@link OperandTypes.Kind#SYMBOL},
+	 * or null for a compound type
+	 * @param type {@link OperandTypes#FUNCTION_NAME_TYPE}, or {@link #checkedCodePoint}'s
+	 * {@link OperandTypes#CODE_POINT_TYPE}; null for a kind
 	 */
-	private record Check(String operator, OperandTypes.Kind kind) {
+	private record Check(String operator, OperandTypes.@Nullable Kind kind, @Nullable List<Object> type) {
+
+		Check(String operator, OperandTypes.Kind kind) {
+			this(operator, kind, null);
+		}
+
+		Check(String operator, List<Object> type) {
+			this(operator, null, type);
+		}
+
 	}
 
 	/**
@@ -115,7 +129,11 @@ public final class OperandArgumentChecks {
 				Map.entry(LispNames.SYMBOL_NAME, new Check(LispNames.SYMBOL_NAME, symbol)),
 				Map.entry(LispNames.SYMBOL_VALUE, new Check(LispNames.SYMBOL_VALUE, symbol)),
 				Map.entry(LispNames.SET, SET_CHECK), Map.entry(LispNames.BOUNDP, new Check(LispNames.BOUNDP, symbol)),
-				Map.entry(LispNames.MAKUNBOUND, new Check(LispNames.MAKUNBOUND, symbol)));
+				Map.entry(LispNames.MAKUNBOUND, new Check(LispNames.MAKUNBOUND, symbol)),
+				Map.entry(LispNames.SYMBOL_FUNCTION, new Check(LispNames.SYMBOL_FUNCTION, symbol)),
+				Map.entry(LispNames.FBOUNDP, new Check(LispNames.FBOUNDP, OperandTypes.FUNCTION_NAME_TYPE)),
+				Map.entry(LispNames.FMAKUNBOUND, new Check(LispNames.FMAKUNBOUND, OperandTypes.FUNCTION_NAME_TYPE)),
+				Map.entry(LispNames.FDEFINITION, new Check(LispNames.FDEFINITION, OperandTypes.FUNCTION_NAME_TYPE)));
 	}
 
 	/**
@@ -216,7 +234,7 @@ public final class OperandArgumentChecks {
 	 */
 	private static @Nullable LispVal checkedCall(LispCons call, Check check) {
 		List<LispVal> parts = call.toList();
-		if (parts.size() < 2 || passes(parts.get(1), check.kind())) {
+		if (parts.size() < 2 || passes(parts.get(1), check)) {
 			return null;
 		}
 		int last = 0;
@@ -246,6 +264,37 @@ public final class OperandArgumentChecks {
 	// A form that may be evaluated after the check: a constant, or a variable read.
 	private static boolean isQuiet(LispVal form) {
 		return form instanceof LispSymbol || ArgumentOrder.isOrderIndependent(form);
+	}
+
+	/**
+	 * {@code code-char}'s argument checked as the JVM backend compiles it: the value when
+	 * it is an integer in {@code [0, char-code-limit)}, else {@code CODE-CHAR}'s
+	 * {@link OperandTypes#CODE_POINT_TYPE} type-error. wasm-GC tests the same inline in
+	 * EH mode ({@code WasmCharCompiler.compileCodeChar}).
+	 * @param form the argument form
+	 * @return the checked form, or {@code form} itself when it is a code point literal
+	 */
+	public static LispVal checkedCodePoint(LispVal form) {
+		if (form instanceof LispInteger code && code.value() >= 0 && code.value() < OperandTypes.CHAR_CODE_LIMIT) {
+			return form;
+		}
+		return checkOf(new Check(LispNames.CODE_CHAR, OperandTypes.CODE_POINT_TYPE), form);
+	}
+
+	// A form whose value the check cannot refuse.
+	private static boolean passes(LispVal form, Check check) {
+		if (check.type() == OperandTypes.FUNCTION_NAME_TYPE) {
+			return passes(form, OperandTypes.Kind.SYMBOL) || isQuotedSetfName(form);
+		}
+		return passes(form, java.util.Objects.requireNonNull(check.kind()));
+	}
+
+	// '(setf name): a function name whatever its symbol.
+	private static boolean isQuotedSetfName(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.isQuote(op.name())
+				&& cons.cdr() instanceof LispCons body && body.car() instanceof LispCons name && name.isProperList()
+				&& name.toList().size() == 2 && name.car() instanceof LispSymbol head
+				&& LispNames.SETF.equals(head.name()) && name.toList().get(1) instanceof LispSymbol;
 	}
 
 	// A form whose value no check of the kind can refuse: a literal of the kind, or a
@@ -282,12 +331,67 @@ public final class OperandArgumentChecks {
 	}
 
 	// (%check-string form (%unspelled-quote OP)): the operator is read where the check
-	// compiles, never evaluated, so it spells no designator.
+	// compiles, never evaluated, so it spells no designator. A compound type is tested
+	// inline: (let ((__oacv form)) (if TEST __oacv (%operand-type-error __oacv OP
+	// TYPE))),
+	// the operator and the type unspelled as well.
 	private static LispVal checkOf(Check check, LispVal form) {
+		LispVal operator = unspelled(new LispSymbol(check.operator()));
+		List<Object> type = check.type();
+		if (type != null) {
+			LispSymbol held = new LispSymbol(TEMP_PREFIX + "v");
+			LispVal test = type == OperandTypes.CODE_POINT_TYPE ? codePointTest(held) : functionNameTest(held);
+			LispVal signal = list(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), held, operator,
+					unspelled(typeForm(type))));
+			return list(List.of(ReaderSymbols.LET, list(List.of(list(List.of(held, form)))),
+					list(List.of(ReaderSymbols.IF, test, held, signal))));
+		}
 		String internal = check.kind() == OperandTypes.Kind.STRING ? LispNames.CHECK_STRING_INTERNAL
 				: LispNames.CHECK_SYMBOL_INTERNAL;
-		return list(List.of(new LispSymbol(internal), form,
-				list(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(check.operator())))));
+		return list(List.of(new LispSymbol(internal), form, operator));
+	}
+
+	// (if (integerp v) (if (< v char-code-limit) (>= v 0)))
+	private static LispVal codePointTest(LispSymbol v) {
+		return list(List.of(ReaderSymbols.IF, call(LispNames.INTEGERP, v),
+				list(List.of(ReaderSymbols.IF, call(LispNames.LT, v, new LispInteger(OperandTypes.CHAR_CODE_LIMIT)),
+						call(LispNames.GE, v, new LispInteger(0))))));
+	}
+
+	// (if (symbolp v) t (if (consp v) (if (eq (car v) 'setf) (if (consp (cdr v))
+	// (if (symbolp (car (cdr v))) (null (cdr (cdr v))))))))
+	private static LispVal functionNameTest(LispSymbol v) {
+		LispVal rest = call(LispNames.CDR, v);
+		LispVal tail = list(List.of(ReaderSymbols.IF, call(LispNames.SYMBOLP, call(LispNames.CAR, rest)),
+				call(LispNames.NULL, call(LispNames.CDR, rest))));
+		LispVal setfHead = list(List.of(ReaderSymbols.IF,
+				call(LispNames.EQ_GENERAL, call(LispNames.CAR, v), unspelled(new LispSymbol(LispNames.SETF))),
+				list(List.of(ReaderSymbols.IF, call(LispNames.CONSP, rest), tail))));
+		return list(List.of(ReaderSymbols.IF, call(LispNames.SYMBOLP, v), LispTrue.INSTANCE,
+				list(List.of(ReaderSymbols.IF, call(LispNames.CONSP, v), setfHead))));
+	}
+
+	// A compound type as the list it spells: a name a symbol, a number an integer.
+	private static LispVal typeForm(Object type) {
+		if (type instanceof List<?> elements) {
+			List<LispVal> out = new ArrayList<>();
+			for (Object element : elements) {
+				out.add(typeForm(java.util.Objects.requireNonNull(element)));
+			}
+			return list(out);
+		}
+		return type instanceof Long n ? new LispInteger(n) : new LispSymbol((String) type);
+	}
+
+	private static LispVal unspelled(LispVal datum) {
+		return list(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), datum));
+	}
+
+	private static LispVal call(String operator, LispVal... arguments) {
+		List<LispVal> parts = new ArrayList<>();
+		parts.add(new LispSymbol(operator));
+		parts.addAll(List.of(arguments));
+		return list(parts);
 	}
 
 	private static LispVal list(List<LispVal> elements) {
@@ -335,7 +439,7 @@ public final class OperandArgumentChecks {
 			LispVal value = CallSiteWalk.walk(parts.get(2), this);
 			Check check = SET_CHECK;
 			LispVal checkedSymbol;
-			if (passes(symbol, check.kind())) {
+			if (passes(symbol, check)) {
 				checkedSymbol = symbol;
 			}
 			else if (isQuiet(value)) {

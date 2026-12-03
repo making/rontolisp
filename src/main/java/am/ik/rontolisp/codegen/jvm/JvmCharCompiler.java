@@ -311,7 +311,8 @@ final class JvmCharCompiler {
 	/** {@code (code-char n)}: the character with the given code point. */
 	static void compileCodeChar(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
-		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		JvmExprCompiler.compileExpr(am.ik.rontolisp.compiler.OperandArgumentChecks.checkedCodePoint(args.get(1)), ctx,
+				className);
 		JvmEmitHelper.unboxLong(ctx);
 		ctx.body.l2i();
 		JvmEmitHelper.boxCodePoint(ctx);
