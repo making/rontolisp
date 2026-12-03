@@ -31,10 +31,12 @@ public final class ReadFailure {
 	public static final int ERROR_MASK = 6;
 
 	/**
-	 * A {@code #+}/{@code #-} guard, in a program whose one-argument
-	 * {@code read-from-string} hands such a text to the prelude scanner
-	 * ({@link LispNames#READ_GUARDED_INTERNAL}); every other program's reader signals at
-	 * the guard. A bit of its own, beside the end-of-input bit the enclosing readers add.
+	 * A {@code #+}/{@code #-} guard or a {@code #n=}/{@code #n#} label (and a {@code #.}
+	 * where the program defines {@link LispNames#RD_EVALUATE_INTERNAL}), in a program
+	 * whose one-argument {@code read-from-string} hands such a text to the prelude
+	 * scanner ({@link LispNames#READ_GUARDED_INTERNAL}); every other program's reader
+	 * signals at it. A bit of its own, beside the end-of-input bit the enclosing readers
+	 * add.
 	 */
 	public static final int FEATURE_GUARD = 8;
 

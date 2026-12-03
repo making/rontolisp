@@ -75,7 +75,7 @@ final class WasmReadRuntimeBuilder {
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
 			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
 			Msg msgDots, Msg msgComma, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
-			boolean featureGuards, boolean complexReads, Msg msgComplex) {
+			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex) {
 	}
 
 	/**
@@ -119,6 +119,8 @@ final class WasmReadRuntimeBuilder {
 	 * @param featureGuards whether a {@code #+}/{@code #-} guard is recorded
 	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
 	 * scanner rather than refused: the program defines {@code %read-guarded}
+	 * @param readEval whether a {@code #.} is recorded the same way: the program defines
+	 * the evaluator {@code %rd-evaluate} too
 	 * @param complexReads whether {@code #C(re im)} reads as a complex: the program is
 	 * complex-capable ({@code ComplexCapability}); elsewhere it signals
 	 * @return the reader context
@@ -126,7 +128,7 @@ final class WasmReadRuntimeBuilder {
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, ReadBaseVar readBase, int readHome,
-			boolean featureGuards, boolean complexReads) {
+			boolean featureGuards, boolean readEval, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -235,7 +237,7 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, "Package marker in uninterned symbol"), readBase,
-				readHome, featureGuards, complexReads,
+				readHome, featureGuards, readEval, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE));
 	}
 
@@ -1832,6 +1834,13 @@ final class WasmReadRuntimeBuilder {
 		i32(w, '9');
 		w.write(Instruction.I32_GT_S);
 		brIf(w, 1);
+		// a rank past 20000 cannot denote a real array, so the accumulator stops there
+		// (it cannot wrap into a small, wrong rank) while the digits run on: the byte
+		// behind them decides, and a label's number may be any size
+		getLocal(w, RANK);
+		i32(w, 20000);
+		w.write(Instruction.I32_LE_S);
+		ifVoid(w);
 		getLocal(w, RANK);
 		i32(w, 10);
 		w.write(Instruction.I32_MUL);
@@ -1840,13 +1849,6 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_SUB);
 		w.write(Instruction.I32_ADD);
 		setLocal(w, RANK);
-		// a rank this large cannot denote a real array; stopping keeps the i32
-		// accumulator from wrapping into a small (wrong) rank
-		getLocal(w, RANK);
-		i32(w, 20000);
-		w.write(Instruction.I32_GT_S);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgRank());
 		end(w);
 		getLocal(w, PROBE);
 		i32(w, 1);
@@ -1873,6 +1875,7 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
 		ifVoid(w);
+		emitRankCheck(w, ctx, RANK);
 		getLocal(w, RANK);
 		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
@@ -1943,6 +1946,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, '*');
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
+		emitRankCheck(w, ctx, RANK);
 		call(w, WasmLispCompiler.FUNC_RD_BITS);
 		w.write(Instruction.RETURN);
 		end(w);
@@ -1955,7 +1959,14 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
 		ifVoid(w);
-		emitErr(w, ctx, ctx.msgLabels());
+		if (ctx.featureGuards()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			emitErr(w, ctx, ctx.msgLabels());
+		}
 		end(w);
 		end(w);
 		// the scan clobbered C2; neutralize it so no later dispatch case can fire on a
@@ -1975,7 +1986,14 @@ final class WasmReadRuntimeBuilder {
 		i32(w, '.');
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
-		emitErr(w, ctx, ctx.msgReadEval());
+		if (ctx.readEval()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			emitErr(w, ctx, ctx.msgReadEval());
+		}
 		end(w);
 
 		// "#+" / "#-" need the feature set at read time: recorded for the call site to
@@ -1996,6 +2014,18 @@ final class WasmReadRuntimeBuilder {
 		else {
 			emitErr(w, ctx, ctx.msgFeature());
 		}
+		end(w);
+	}
+
+	/**
+	 * Signals {@code msgRank} when the saturated argument in {@code rank} passed 20000.
+	 */
+	private static void emitRankCheck(WasmWriter w, ReadCtx ctx, int rank) {
+		getLocal(w, rank);
+		i32(w, 20000);
+		w.write(Instruction.I32_GT_S);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgRank());
 		end(w);
 	}
 

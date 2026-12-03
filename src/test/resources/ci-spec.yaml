@@ -7987,6 +7987,40 @@ cases:
       (#C(1 2) 1 #C(-1/2 1) #C(1.5 -0.0) (A #C(0 1) B) #(#C(3 4)))
       (#C(1 1) 8)
       (:READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR)
+  # #n=/#n# and #. on the compiled run-time readers: the text goes to read's scanner, which
+  # writes them as marker lists the emitted reader reads and %read-guarded resolves.
+  - name: runtime-read-labels-and-read-time-evaluation
+    source: |
+      (let ((x (read-from-string "(#1=(17) #1#)"))) (print (list x (eq (car x) (cadr x)))))
+      (let ((x (read-from-string "#1=(a b . #1#)"))) (print (list (car x) (cadr x) (eq (cddr x) x))))
+      (let ((x (read-from-string "#1=#(a b #1#)"))) (print (list (aref x 0) (eq (aref x 2) x))))
+      (let ((x (read-from-string "((#1=#2=(:x)) #1# #2#)"))) (print (list x (eq (caar x) (cadr x)) (eq (caar x) (caddr x)))))
+      (let ((x (read-from-string "(#123456789123456789=(17) #123456789123456789#)"))) (print (eq (car x) (cadr x))))
+      (let ((a (read-from-string "#2a((#1=(1) #1#) (2 3))"))) (print (list a (eq (aref a 0 0) (aref a 0 1)))))
+      (print (multiple-value-list (read-from-string "(#1=a #1# '#1#) rest")))
+      (print (with-input-from-string (s "#1=(x . #1#) (#2=y #2#)") (let ((v (read s))) (list (eq (cdr v) v) (read s)))))
+      (print (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error) (end-of-file () :eof)))
+                     (list "(#1# x)" "#1=" "(#1=a #1=b)")))
+      (print (multiple-value-list (read-from-string "#.(+ 1 2)")))
+      (print (read-from-string "(a #.(list 1 2) . #.(car '(b)))"))
+      (print (mapcar (lambda (s) (handler-case (let ((*read-eval* nil)) (read-from-string s))
+                                   (reader-error () :reader-error) (end-of-file () :eof)))
+                     (list "#.1" "#.")))
+      (print (with-input-from-string (s "(#.(* 2 3) x)") (read s)))
+    expected: |
+      (((17) (17)) T)
+      (A B T)
+      (A T)
+      ((((:X)) (:X) (:X)) T T)
+      T
+      (#2A(((1) (1)) (2 3)) T)
+      ((A A 'A) 16)
+      (T (Y Y))
+      (:READER-ERROR :EOF :READER-ERROR)
+      (3 9)
+      (A (1 2) . B)
+      (:READER-ERROR :EOF)
+      (6 X)
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))
