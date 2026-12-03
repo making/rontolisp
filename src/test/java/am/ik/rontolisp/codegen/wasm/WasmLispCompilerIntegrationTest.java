@@ -26341,6 +26341,19 @@ class WasmLispCompilerIntegrationTest {
 				(defun outer () (defun inner (a b c d e f g h i j k) k) (inner 1 2 3 4 5 6 7 8 9 10 11))
 				(print (outer))
 				""")).isEqualTo("11");
+		// A local call past the extra dispatcher tier takes the apply route, as a funcall
+		// does: sixteen arguments to a flet clause, a labels clause and a recursive one.
+		assertThat(compileAndRun(
+				"""
+						(print (flet ((fw (a b c d e f g h i j k l m n o p) (list p a))) (fw 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)))
+						(print (labels ((lw (n a b c d e f g h i j k l m o p) (if (= n 0) (list p a) (lw (- n 1) a b c d e f g h i j k l m o p))))
+						         (lw 2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)))
+						; a clause with a long body is a definition, not a call
+						(print (flet ((fm (s) (princ 1 s) (princ 2 s) (princ 3 s) (princ 4 s) (princ 5 s) (princ 6 s)
+						                      (princ 7 s) (princ 8 s) (princ 9 s) (princ 0 s) (princ 1 s) 12))
+						         (fm (make-string-output-stream))))
+						"""))
+			.isEqualTo("(16 1)\n(15 1)\n12");
 	}
 
 	@Test

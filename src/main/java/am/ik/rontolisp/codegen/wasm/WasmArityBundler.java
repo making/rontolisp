@@ -469,14 +469,20 @@ final class WasmArityBundler {
 		List<LispVal> out = new ArrayList<>(program.size());
 		boolean changed = false;
 		for (LispVal form : program) {
-			LispVal rewritten = spread(form, ceiling);
+			LispVal rewritten = spread(form, ceiling, Set.of());
 			changed |= rewritten != form;
 			out.add(rewritten);
 		}
 		return changed ? out : program;
 	}
 
-	private static LispVal spread(LispVal form, int ceiling) {
+	/**
+	 * Rewrites a funcall past the ceiling, and a call of a {@code flet} / {@code labels}
+	 * name in scope (lowered to a funcall only in Pass 2, after this scan). A clause
+	 * {@code (name params . body)} is a definition, never a call, and {@code flet}'s
+	 * clauses do not see their own names.
+	 */
+	private static LispVal spread(LispVal form, int ceiling, Set<String> locals) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -486,14 +492,60 @@ final class WasmArityBundler {
 		}
 		List<LispVal> parts = cons.toList();
 		List<LispVal> out = new ArrayList<>(parts.size());
+		if (cons.car() instanceof LispSymbol head
+				&& (LispNames.FLET.equals(head.name()) || LispNames.LABELS.equals(head.name())) && parts.size() >= 2
+				&& parts.get(1) instanceof LispCons clauseList && clauseList.isProperList()) {
+			return spreadLocalFunctions(cons, parts, ceiling, locals);
+		}
 		for (LispVal part : parts) {
-			out.add(spread(part, ceiling));
+			out.add(spread(part, ceiling, locals));
 		}
 		if (cons.car() instanceof LispSymbol op && LispNames.FUNCALL.equals(op.name()) && out.size() - 2 > ceiling) {
 			List<LispVal> listParts = new ArrayList<>();
 			listParts.add(new LispSymbol(LispNames.LIST));
 			listParts.addAll(out.subList(2, out.size()));
 			return listToCons(List.of(new LispSymbol(LispNames.APPLY), out.get(1), listToCons(listParts)));
+		}
+		if (cons.car() instanceof LispSymbol op && locals.contains(op.name()) && out.size() - 1 > ceiling) {
+			List<LispVal> listParts = new ArrayList<>();
+			listParts.add(new LispSymbol(LispNames.LIST));
+			listParts.addAll(out.subList(1, out.size()));
+			return listToCons(List.of(new LispSymbol(LispNames.APPLY),
+					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), op)), listToCons(listParts)));
+		}
+		return LispCons.rebuiltList(cons, out);
+	}
+
+	private static LispVal spreadLocalFunctions(LispCons cons, List<LispVal> parts, int ceiling, Set<String> locals) {
+		boolean labels = LispNames.LABELS.equals(((LispSymbol) parts.get(0)).name());
+		List<LispVal> clauses = ((LispCons) parts.get(1)).toList();
+		Set<String> inner = new HashSet<>(locals);
+		for (LispVal clause : clauses) {
+			if (clause instanceof LispCons def && def.car() instanceof LispSymbol name) {
+				inner.add(name.name());
+			}
+		}
+		Set<String> clauseScope = labels ? inner : locals;
+		List<LispVal> newClauses = new ArrayList<>(clauses.size());
+		for (LispVal clause : clauses) {
+			if (clause instanceof LispCons def && def.isProperList() && def.car() instanceof LispSymbol) {
+				List<LispVal> clauseParts = def.toList();
+				List<LispVal> rebuilt = new ArrayList<>(clauseParts.size());
+				rebuilt.add(clauseParts.get(0));
+				for (int i = 1; i < clauseParts.size(); i++) {
+					rebuilt.add(spread(clauseParts.get(i), ceiling, clauseScope));
+				}
+				newClauses.add(LispCons.rebuiltList(def, rebuilt));
+			}
+			else {
+				newClauses.add(clause);
+			}
+		}
+		List<LispVal> out = new ArrayList<>(parts.size());
+		out.add(parts.get(0));
+		out.add(LispCons.rebuiltList((LispCons) parts.get(1), newClauses));
+		for (int i = 2; i < parts.size(); i++) {
+			out.add(spread(parts.get(i), ceiling, inner));
 		}
 		return LispCons.rebuiltList(cons, out);
 	}
