@@ -118,14 +118,16 @@ honored or signalled, never misread.**
   shortened: the source reader's recursive read takes the whitespace behind its datum.
 - **Cost** (2026-12-04, wasm P1 / JVM class, before -> after): a program that changes no
   readtable is byte-identical on P1, component and JVM; one that reads at run time +98 B / +91
-  B (the backquote refusal below). A gated program pays the `funcall` of a run-time value with
-  two and three arguments in a program that reads, which keeps every built-in of those arities
-  callable by name ([error-handling.md](error-handling.md)): `(set-macro-character ...)` +
-  `(read-from-string ...)` alone 40,415 -> 422,706 / 82,868 -> 531,730; with a one-argument
-  `funcall` already there 153,537 -> 421,176 / 453,612 -> 512,003; a `(setf readtable-case)` +
-  `read-from-string` 210,880 -> 425,736 / 400,180 -> 534,151; `examples/asdf/ironclad-demo.lisp`
-  (its `#@` readtable is current while its files load) 1,664,091 -> 1,728,417 wasm (+3.9%),
-  426,143 -> 438,137 B jar.
+  B (the backquote refusal below); one that names the readtable API without changing one and
+  reading +762 B / +445 B (with the dispatcher's `reader-error`). A gated program pays the
+  `funcall` of a run-time value with two and three arguments in a program that reads, which
+  keeps every built-in of those arities callable by name ([error-handling.md](error-handling.md)):
+  `(set-macro-character ...)` + `(read-from-string ...)` alone 40,415 -> 418,056 / 82,868 ->
+  531,762; with a one-argument `funcall` already there 153,537 -> 416,480 / 453,612 -> 512,051; a
+  `(setf readtable-case)` + `read-from-string` 210,880 -> 420,994 / 400,180 -> 534,197;
+  `examples/asdf/ironclad-demo.lisp` (its `#@` readtable is current while its files load)
+  1,663,545 -> 1,702,146 B wasm (+2.3%), 426,142 -> 438,102 B jar. Speed, 2,000 reads of a
+  50-character list under a readtable: JVM 0.11 ms each, wasm 0.05 ms, the interpreter 1 ms.
 - **A backquote where a datum starts is refused by the emitted readers** under every readtable
   (`ReadFailure.BACKQUOTE_MESSAGE`; JVM `_readAtom`, wasm `_read_expr`): the token scan answered
   the symbol `` |`| `` and left the rest. The interpreter expands it.
