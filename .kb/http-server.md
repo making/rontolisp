@@ -61,7 +61,9 @@ beside the program's sockets (pinned by `tcp::tests`'s
   (SSE), the reactor's limit too. The runner drops a handler's
   content-length/transfer-encoding/connection fields.
 - Envelope keys for a host that owns a socket: `protocol`, `local-addr`, `local-port`,
-  `remote-port` (`ReactorEnvelope.REQUEST_KEYS`; a Worker has none).
+  `remote-port` (`ReactorEnvelope.REQUEST_KEYS`; a Worker has none). `headers` joins a
+  repeated field's values with `, ` in arrival order; such a head also has `fields` ("A
+  request's fields apart" below).
 - **Serving in steps**: `%http-serve-step server limit` serves one request within `limit` ms
   (nil: for ever) and answers whether it did, for an adapter with its own scheduler (the Java
   subset's threads on one stack, `.kb/java-frontend.md`, "com.sun.net.httpserver", whose timed
@@ -118,7 +120,8 @@ Servlet 6, deployed unmodified. `RontoHttpServlet` + `RontoHttpServletInitialize
   itself gets `""`, not `/`.
 - `:SERVER-PORT` from `Host` = last colon followed only by digits (IPv6 literals survive).
 - `:REMOTE-ADDR`/`:REMOTE-PORT` nil on the component (`wasi:http@0.3.0` has no peer accessor).
-- `:HEADERS` equal hash table, lowercased, repeats joined `", "`, never nil.
+- `:HEADERS` equal hash table, lowercased, repeats joined `", "`, never nil. An adapter that
+  has to tell the values apart asks the transport ("A request's fields apart" below).
 - **The UTF-8 decoder is a RANGE decoder** (`%http-utf8-complete-end` finds where a CHUNKED
   source may cut, `.kb/clack.md`); lenient: an invalid lead byte or truncated sequence answers
   its own chars.
@@ -262,6 +265,30 @@ handler of a taken exchange cuts at once.
 - Pinned by `FetchSpecE2eTest#javaHttpServer` (`/stream`, `/committed`) and
   `HttpHandlerTest#stoppableSeamServesJoinsAndStops` (a held handler's cut, then a draining
   stop under 5 s).
+
+## A request's fields apart (the two-step serve)
+**`(rontolisp::%http-serve-fields env responder)` answers a request's fields as they were
+sent, `((name . value) ...)` with a pair for each value of a field sent more than once; no
+program that does not name it carries anything of it.** Clack's `:headers` joins such values
+(its contract), and a JDK's `HttpExchange` keeps them apart, so the Java subset's server asks.
+- **The socket legs**: `%http-server-fields reply`, the list `RontoHttpServer.dispatch` read
+  the request into, kept in the `Reply` (no copy; the JDK server's names, `X-probe`).
+- **One stack**: the environment's `:fields`, the alist of the raw tuple `%http-make-env`
+  builds the table from -- the host's own under `wasmtime serve`, a reactor's envelope's
+  object (joined by its host already). `--native`: the runner's head has a member `fields`,
+  every field a pair `[name, value]` as it arrived, **only when a name repeats** (so every
+  other head is the bytes it was), and `%http-serve-apart` puts them into the tuple; it is
+  no key of the reactor envelope (`ReactorEnvelope.REQUEST_KEYS`), the native leg reads it.
+- **Who carries it**: the function, the key and the native leg's read are under the reader
+  feature `rontolisp-fields-apart`, which is the libraries' read's alone
+  (`HttpServeLibrary.serving`: the target's features plus it where the program names
+  `%http-serve-fields`, asked before the splice, whose own defun names it; the interpreter
+  always). No target has it and no program's `*features*` lists it. Why not a 16th key of
+  the environment: every served program of every language would build the fields a second
+  time per request, for one adapter. Trap, measured: the defun spliced unconditionally
+  changed a Lisp `%http-serve` program's bytes on every target (the library's defuns reach
+  the backend, which shakes bodies, not what they intern: reactor +27 B).
+- Pins and sizes: [java-frontend.md](java-frontend.md), "com.sun.net.httpserver".
 
 ## A binary response body is byte-exact — everywhere but one named place
 **An `(unsigned-byte 8)` response body reaches the wire as the octets it holds, on every

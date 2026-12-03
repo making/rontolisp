@@ -2947,7 +2947,10 @@ final class JavaIntrinsics {
 		natives.put(serving + "method0(Object)", runtime("http-method"));
 		natives.put(serving + "target0(Object)", runtime("http-target"));
 		natives.put(serving + "protocol0(Object)", runtime("http-protocol"));
-		natives.put(serving + "fields0(Object)", runtime("http-request-fields"));
+		// the transport's own account of the fields (http-serve.lisp): naming it is what
+		// has a one-stack transport keep them apart for this program
+		natives.put(serving + "fields0(Object,Object)", (lowering, call) -> runtimeCall("http-request-fields",
+				list(new LispSymbol("RONTOLISP::%HTTP-SERVE-FIELDS"), call.argument(0), call.argument(1))));
 		natives.put(serving + "body0(Object)", runtime("http-request-body"));
 		natives.put(serving + "end0(Object,boolean)", runtime("http-end"));
 		natives.put(serving + "respond0(Object,int,String[],byte[])", runtime("http-respond"));

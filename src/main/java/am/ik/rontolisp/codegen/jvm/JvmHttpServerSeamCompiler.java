@@ -48,6 +48,7 @@ final class JvmHttpServerSeamCompiler {
 	private static int replies(String member) {
 		return switch (member) {
 			case LispNames.HTTP_SERVER_TAKE, LispNames.HTTP_SERVER_REPLY -> 0;
+			case LispNames.HTTP_SERVER_FIELDS -> 1;
 			case LispNames.HTTP_SERVER_HEAD -> 4;
 			case LispNames.HTTP_SERVER_WRITE, LispNames.HTTP_SERVER_FINISH, LispNames.HTTP_SERVER_HOLD -> 2;
 			default -> -1;
@@ -70,6 +71,7 @@ final class JvmHttpServerSeamCompiler {
 				case LispNames.HTTP_SERVER_TAKE -> "replyTake";
 				case LispNames.HTTP_SERVER_REPLY -> "replyDispatching";
 				case LispNames.HTTP_SERVER_HEAD -> "replyHead";
+				case LispNames.HTTP_SERVER_FIELDS -> "replyFields";
 				case LispNames.HTTP_SERVER_WRITE -> "replyWrite";
 				case LispNames.HTTP_SERVER_HOLD -> "replyHold";
 				default -> "replyFinish";

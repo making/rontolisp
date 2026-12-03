@@ -4805,6 +4805,21 @@ public final class LispEvaluator {
 					responseHeaders(args.get(2)), isTruthy(args.get(3)));
 			return LispNil.INSTANCE;
 		}));
+		String httpServerFieldsName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.HTTP_SERVER_FIELDS);
+		this.globalEnv.defineFunction(httpServerFieldsName, new LispFunction(httpServerFieldsName, args -> {
+			if (args.size() != 1) {
+				throw new LispEvalException(LispNames.HTTP_SERVER_FIELDS + " expects (reply)");
+			}
+			List<RontoHttpServer.Header> fields = RontoHttpServer
+				.fields(httpServerReply(LispNames.HTTP_SERVER_FIELDS, args));
+			LispVal alist = LispNil.INSTANCE;
+			for (int i = fields.size() - 1; i >= 0; i--) {
+				RontoHttpServer.Header field = fields.get(i);
+				alist = new LispCons(new LispCons(new LispString(field.name()), new LispString(field.value())), alist);
+			}
+			return alist;
+		}));
 		String httpServerHoldName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_HOLD);
 		this.globalEnv.defineFunction(httpServerHoldName, new LispFunction(httpServerHoldName, args -> {
@@ -17730,7 +17745,10 @@ public final class LispEvaluator {
 				synchronized (this.libraryLoadLock) {
 					if (!this.httpServeLoaded) {
 						this.httpServeLoaded = true;
-						for (LispVal form : HttpServeLibrary.forms(Features.INTERPRETER)) {
+						// with the function an adapter tells a request's fields apart by:
+						// what is loaded costs a running program nothing it would save
+						for (LispVal form : HttpServeLibrary
+							.forms(Features.INTERPRETER.with(List.of(HttpServeLibrary.FIELDS_APART)))) {
 							eval(form, this.globalEnv);
 						}
 					}

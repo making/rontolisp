@@ -8836,6 +8836,14 @@ public final class LispNames {
 	public static final String HTTP_SERVER_HOLD = "%HTTP-SERVER-HOLD";
 
 	/**
+	 * The internal {@code rontolisp::%http-server-fields} function: the fields of a
+	 * reply's request as they were sent, {@code ((name . value) ...)} with a pair for
+	 * each value of a field sent more than once -- what Clack's {@code :headers} joins.
+	 * See {@link #HTTP_SERVER_TAKE}.
+	 */
+	public static final String HTTP_SERVER_FIELDS = "%HTTP-SERVER-FIELDS";
+
+	/**
 	 * The internal {@code rontolisp::%http-server-write} function: octets of a taken
 	 * exchange's body. See {@link #HTTP_SERVER_TAKE}.
 	 */

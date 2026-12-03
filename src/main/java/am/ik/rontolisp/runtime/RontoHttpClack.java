@@ -236,6 +236,24 @@ public final class RontoHttpClack {
 	}
 
 	/**
+	 * {@code rontolisp::%http-server-fields}: the fields of a reply's request as they
+	 * were sent, the {@code (name . value)} alist of quoted strings in the JVM runtime
+	 * representation ({@link RontoHttpServer#fields}).
+	 * @param reply the reply
+	 * @return the alist, nil for a request of no field
+	 */
+	@SuppressWarnings("NullAway")
+	public static Object replyFields(Object reply) {
+		List<RontoHttpServer.Header> fields = RontoHttpServer.fields(reply);
+		Object alist = null;
+		for (int i = fields.size() - 1; i >= 0; i--) {
+			RontoHttpServer.Header field = fields.get(i);
+			alist = new Object[] { new Object[] { quote(field.name()), quote(field.value()) }, alist };
+		}
+		return alist;
+	}
+
+	/**
 	 * {@code rontolisp::%http-server-write}: octets of a reply's body, or a rendered
 	 * string's UTF-8 encoding.
 	 * @param reply the reply

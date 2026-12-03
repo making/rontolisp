@@ -5044,12 +5044,14 @@ Caused by: " text))))
       (vector (getf env :server-name) (getf env :server-port))
       (vector (getf env :remote-addr) (getf env :remote-port))))
 
-;; The request fields, an array of names and values in turn: the environment's table,
-;; names in lower case, a field sent more than once one value.
-(defun rontolisp::%java-http-request-fields (env)
+;; The request fields, an array of names and values in turn, of the transport's own
+;; account of them (http-serve.lisp's %http-serve-fields): a field sent more than once
+;; is a name and a value for each time, where the transport tells them apart.
+(defun rontolisp::%java-http-request-fields (fields)
   (let ((flat nil))
-    (maphash (lambda (name value) (setq flat (cons value (cons name flat))))
-             (getf env :headers))
+    (while fields
+      (setq flat (cons (cdr (car fields)) (cons (car (car fields)) flat)))
+      (setq fields (cdr fields)))
     (coerce (reverse flat) 'simple-vector)))
 
 ;; The request body's octets: the transport's buffered body read to its end, none

@@ -60,7 +60,23 @@ public final class HttpServeLibrary {
 	/** The port a begun server bound: {@code (server)}. */
 	public static final String PORT = "RONTOLISP::%HTTP-SERVE-PORT";
 
-	private static final Set<String> ENTRY_POINTS = Set.of(SERVE, STOP, BEGIN, RUN, PORT);
+	/**
+	 * A request's fields as they were sent: {@code (env responder)}, a pair for each
+	 * value of a field sent more than once.
+	 */
+	public static final String FIELDS = "RONTOLISP::%HTTP-SERVE-FIELDS";
+
+	/**
+	 * The feature the serving libraries are read with for a program that names
+	 * {@link #FIELDS}: {@code http-serve.lisp} then has the function, and a one-stack
+	 * transport keeps a request's fields apart in its environment. It is the library
+	 * read's alone -- no target has it and no program's {@code *features*} lists it -- so
+	 * every other served program is built as before; the interpreter reads the library
+	 * with it.
+	 */
+	public static final String FIELDS_APART = "rontolisp-fields-apart";
+
+	private static final Set<String> ENTRY_POINTS = Set.of(SERVE, STOP, BEGIN, RUN, PORT, FIELDS);
 
 	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
@@ -96,10 +112,39 @@ public final class HttpServeLibrary {
 	 * library for.
 	 * @param symbolName the symbol name, in its canonical spelling
 	 * @return {@code true} for {@link #SERVE}, {@link #STOP} and the two-step serve's
-	 * {@link #BEGIN}, {@link #RUN} and {@link #PORT}
+	 * {@link #BEGIN}, {@link #RUN}, {@link #PORT} and {@link #FIELDS}
 	 */
 	public static boolean isServeFunction(String symbolName) {
 		return ENTRY_POINTS.contains(symbolName);
+	}
+
+	/**
+	 * The features the serving libraries ({@code http-serve.lisp},
+	 * {@code http-server.lisp}) are read with for a program: the target's, and
+	 * {@link #FIELDS_APART} where the program names {@link #FIELDS}. Asked before the
+	 * library is spliced, whose own definition names it.
+	 * @param program the top-level forms, the library not yet among them
+	 * @param features the target's reader features
+	 * @return the features to read the serving libraries with
+	 */
+	public static Features serving(List<LispVal> program, Features features) {
+		for (LispVal form : program) {
+			if (names(form, FIELDS)) {
+				return features.with(List.of(FIELDS_APART));
+			}
+		}
+		return features;
+	}
+
+	private static boolean names(LispVal form, String name) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (names(cons.car(), name)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return rest instanceof LispSymbol symbol && name.equals(symbol.name());
 	}
 
 	/**

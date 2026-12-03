@@ -6248,11 +6248,20 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
 - **A handler that sends a request through the client** leaves its instance to the host
   under `wasmtime serve`, and its turn to the others in a `--native` module, whose `main`
   may ask its own server ("A reply waited for among the threads on --native").
-- **Sizes** (k11): a request a thread took the `hello` server's component from 374,807 to
-  432,210 B (+15%; `--native` 7,199,696 -> 8,046,832): 17 KB eight more resume bodies, 9 KB
-  the monitors, 4 KB the scheduler. Every served program pays it: the hand-over to an
-  executor is what reaches `wait`. Not measured: a plain call of the handler in a program
-  none of whose threads can wait (`.todo/k15`).
+- **What a request as a thread costs on wasm** (measured 2026-12-04, wasmtime 51.0.0,
+  `-Drontolisp.java.resumable`, `-Drontolisp.wasm.debug-func-sizes`; in 2026-11 it was +57,403 B,
+  +15%, of a one-context server's component, 17 KB of it eight resume bodies). Of a program
+  whose handlers do not wait no function is resumable any more -- a one-context server 0 of
+  197, `examples/java/http/Server.java` 0 of 338: the analysis that reads what a receiver may
+  be took the resume bodies out ("What made functions resumable that cannot suspend", "What a
+  receiver may be"). What is left in the one-context server's component (399,737 B): the
+  scheduler 5,253 B, the monitors 3,547 B, and 6,167 B of resume bodies more than a Lisp
+  `http-handler` component of the same `:raw-body` mode has (12,534 against 6,367) -- 14,967
+  B, 3.7%, at most; the holder and its queue stay under any lowering, since an exchange
+  outlives its handler. **Decided: a handler is not called plainly where no thread can wait.**
+  It would take at most 3.7% out of the smallest server and nothing out of one whose handlers
+  wait, for a second request path on each one-stack leg (a component, `--native`, a reactor,
+  `--host-timer`).
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer` (`java-http-server-spec.yaml`, each program
   under the JDK and on the interpreter, the JVM, `--native` and `wasmtime serve`; `/stream`
   reads `seen` on the JDK, the interpreter, the JVM and the component, `unseen` where the
@@ -6272,8 +6281,34 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   (`Headers.of("Allow", "GET")` resolved to `Map.of`): `JavaLowering.methods` leaves it to
   its interface; `java-spec.yaml`
   `an-interface-has-defaults-static-and-private-methods-and-constants`.
-- **Not made** (`.todo/k15`): the values of a field sent twice (JDK 25: `[1, 2]` for two
-  lines, one value for `a, b`); `HttpsServer` (`.todo/050`), `SimpleFileServer`; name lookup.
+- **A request's fields are the transport's own account of them, a field sent more than once
+  a value for each time** (2026-12-04; JDK 25: `X-A: 1` and `x-a: 2` are `[1, 2]`, `X-B: a,
+  b` one value). Clack's `:headers` joins them, so `fields0(env, responder)` lowers to
+  `(%java-http-request-fields (%http-serve-fields env responder))`
+  ([http-server.md](http-server.md), "A request's fields apart"): the reply's on the socket
+  legs, the host's under `wasmtime serve` (51.0.0 hands a field sent twice as two entries, as
+  `wasi:http`'s `copy-all` states), the runner's in a `--native` module. A reactor's host has
+  joined them (the fetch standard's `Headers`): one value there (`deviations.md`).
+  Rejected: a key of Clack's environment (the fields a second time for every request of
+  every served program of every language, for one adapter); cutting the joined value at its
+  commas (a `Date` holds one). Sizes (B, before -> after, `examples/java/http/Server.java`,
+  which reads a field): `.class` 367,738 -> 367,232, component 465,006 -> 463,851, reactor
+  555,261 -> 554,524 (the walk of the table and its lambda went), `--native` 7,929,384 ->
+  7,945,840 over one runner. Byte-identical: a Java server that reads no field (its `.class`,
+  component, reactor and `--native`), a Lisp `http-handler` and a Lisp `%http-serve` program
+  (component, `.class`, reactor, Preview 1, `--native`), a Java program of no server; the
+  travelling `RontoHttpClack`, `RontoHttpServer` and its `Reply` gained the fields. Pinned by
+  `java-http-server-spec.yaml` `the-request-as-a-handler-reads-it-and-fields-both-ways` (the
+  client sends `X-Probe` under two spellings, so on two lines, the second value with a comma:
+  `[p1, p2, p3] 2 p1`; the reactor `1 p1, p2, p3`) and `serve.rs`'s
+  `a_kept_alive_connection_carries_requests_and_their_bodies_both_framings`.
+- **Not made**: `HttpsServer` (`.todo/050`); `SimpleFileServer` (`.todo/n78`: what a JDK 25
+  answers is measured -- the refusals, a file's head, the redirect and the listing of a
+  directory, the 404 page, 405, 59 extensions' types, the output filter's lines -- and a
+  component under `wasmtime serve` and a reactor have no files to serve); a name looked up,
+  `InetAddress.getLocalHost` and an address of sixteen octets (`.todo/n79`: a JDK 25's
+  answers for the addresses measured; no target-independent name service, and no
+  name-resolution primitive: [tcp-sockets.md](tcp-sockets.md)).
   `--native` and a reactor send a body whole: the runner frames a response by its length
   ([http-server.md](http-server.md), "--native: the runner's server"), the envelope's body is
   one JSON string. **A second server stays refused by name** (decided k15): under `wasmtime

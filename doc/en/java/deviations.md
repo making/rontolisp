@@ -1060,7 +1060,9 @@ to `ctx.waitUntil`, so it lasts as long as the platform keeps the Worker. What t
 program prints is discarded unless the build says `--host-output`, which makes it the
 Worker's log, the report of what ended the instance included. The host's `Request` tells a handler neither its peer nor its
 port, as `wasi:http`, and takes no `TRACE` request. Its `Headers` join the values of a
-response field set more than once with `, ` (`Set-Cookie` apart).
+field with `, `: a response field set more than once goes out as one line (`Set-Cookie`
+apart), and a request field sent more than once is one value to a handler, where every
+other target keeps the values apart as a JDK does.
 
 **A handler runs on the executor's thread, and an exchange outlives it as a JDK's does.**
 With no executor the thread that takes the requests runs the handlers one at a time, named
@@ -1092,9 +1094,9 @@ delay has passed, and for all of it when a handler calls it before answering its
 the exchanges still in hand are cut. A request whose handler threw is no longer in hand,
 where a JDK's `stop` waits its whole delay once a handler threw.
 
-**The request is whole before the handler runs**: its body is read in, and a field sent
-more than once is one value, the values joined by `, `. A write after the end of a body in
-chunks is an `IOException` saying `stream closed`, where a JDK throws a class of its own.
+**The request is whole before the handler runs**: its body is read in. A write after the
+end of a body in chunks is an `IOException` saying `stream closed`, where a JDK throws a
+class of its own.
 
 **No name is looked up.** `InetAddress.getByName` and an `InetSocketAddress` of a host
 take an address written in numbers and `localhost`; any other name is an

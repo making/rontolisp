@@ -1181,6 +1181,7 @@ public final class PackageRegistry {
 		rontolispSymbols.add(LispNames.HTTP_SERVER_REPLY);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_HEAD);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_HOLD);
+		rontolispSymbols.add(LispNames.HTTP_SERVER_FIELDS);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_WRITE);
 		rontolispSymbols.add(LispNames.HTTP_SERVER_FINISH);
 		// Internal: the thread name and condition variables behind the bordeaux-threads
