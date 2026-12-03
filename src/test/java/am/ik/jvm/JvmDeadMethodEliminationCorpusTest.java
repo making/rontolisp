@@ -169,11 +169,11 @@ class JvmDeadMethodEliminationCorpusTest {
 
 	private static Compiled compileCorpus(String source, OptimizeLevel level) {
 		return am.ik.rontolisp.cli.CompileFrontendAccess.compileCorpus(source, am.ik.rontolisp.reader.Features.JVM,
-				false, false, program -> compile(program, level));
+				false, false, program -> compile(source, program, level));
 	}
 
-	private static Compiled compile(List<LispVal> program, OptimizeLevel level) {
-		return am.ik.rontolisp.testsupport.UndefinedWarnings.forbid(() -> {
+	private static Compiled compile(String source, List<LispVal> program, OptimizeLevel level) {
+		return am.ik.rontolisp.testsupport.UndefinedWarnings.forbid(source, () -> {
 			JvmLispCompiler compiler = JvmLispCompiler.builder().className("Test").optimize(level).build();
 			byte[] main = compiler.compile(program);
 			return new Compiled(main, compiler.runtimeClassFiles());
