@@ -97,7 +97,7 @@
 ;; centre a string vertically in the rectangle it was given: an NSTextField draws
 ;; its string at the TOP of its own frame, so a label handed a tall rectangle
 ;; would otherwise hang from the ceiling.
-(defvar appkit::*line-heights* (make-hash-table))
+(defvar appkit::*line-heights* (make-hash-table :test 'equal))
 
 (defun appkit::%line-height (fnt)
   (or (gethash fnt appkit::*line-heights*)

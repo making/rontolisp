@@ -181,7 +181,7 @@
     ((sequence vector) (vector))
     (array (make-array nil))
     (bit-vector (make-array 0 :element-type 'bit))
-    (hash-table (make-hash-table))
+    (hash-table (make-hash-table :test 'equal))
     (function #'identity)
     (stream *standard-output*)
     (pathname (pathname ""))

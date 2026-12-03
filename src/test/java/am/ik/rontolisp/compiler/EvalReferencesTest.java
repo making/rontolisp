@@ -57,6 +57,10 @@ class EvalReferencesTest {
 		// The text read-from-string reads is read token by token.
 		assertThat(references("(eval (read-from-string \"(cl:make-hash-table :test 'eql)\"))"))
 			.contains("MAKE-HASH-TABLE");
+		// make-hash-table reads its :test only beside the helper a reference selects, so
+		// a form spelling it as data, and any form read at run time, references it too.
+		assertThat(references("(eval '(make-hash-table :test 'eq))")).containsExactly("MAKE-HASH-TABLE");
+		assertThat(references("(eval (read))")).contains("MAKE-HASH-TABLE");
 	}
 
 	@Test

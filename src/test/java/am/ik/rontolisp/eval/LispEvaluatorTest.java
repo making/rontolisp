@@ -15393,10 +15393,10 @@ class LispEvaluatorTest {
 	@Test
 	void hashTablePrintsAsUnreadableTagWithCount() {
 		// A hash table prints as SBCL's unreadable tag MINUS the identity hash -- the
-		// test (always EQUAL, the one lookup actually implements) and the live entry
-		// count, with no entry content and nothing that varies between runs -- through
-		// every printer, and identically on all four backends (pinned end-to-end by the
-		// ci-spec case hash-table-print-syntax).
+		// test lookup implements and the live entry count, with no entry content and
+		// nothing that varies between runs -- through every printer, and identically on
+		// all four backends (pinned end-to-end by the ci-spec case
+		// hash-table-print-syntax).
 		LispVal result = evalMulti("""
 				(defparameter *h* (make-hash-table :test 'equal))
 				(setf (gethash "a" *h*) 1)
@@ -15496,7 +15496,7 @@ class LispEvaluatorTest {
 				      (htt-probe (apply #'make-hash-table (list :size 4 :test #'equalp)))
 				      (hash-table-test (htt-make (hash-table-test (htt-make 'eq)))))
 				""");
-		assertThat(result.print()).isEqualTo("(EQUALP EQUAL EQUAL \"#<HASH-TABLE :TEST EQUALP :COUNT 1>\" (EQUALP 1) "
+		assertThat(result.print()).isEqualTo("(EQUALP EQUAL EQL \"#<HASH-TABLE :TEST EQUALP :COUNT 1>\" (EQUALP 1) "
 				+ "(EQUALP 1) (EQ NIL) (EQL NIL) (EQUAL NIL) (EQUALP 1) EQ)");
 	}
 
@@ -15565,10 +15565,11 @@ class LispEvaluatorTest {
 
 	@Test
 	void anEqlHashTableKeysNumbersByValueButAggregatesByIdentity() {
-		// :test 'eql compares numbers by type and value but aggregates by identity: a
-		// freshly built cons with equal contents is a MISS.
+		// A table made with no :test is an eql one: it compares numbers by type and
+		// value but aggregates by identity, so a freshly built cons with equal contents
+		// is a MISS.
 		LispVal result = evalMulti("""
-				(defparameter *e* (make-hash-table :test 'eql))
+				(defparameter *e* (make-hash-table))
 				(setf (gethash 1.5d0 *e*) 'one-half)
 				(setf (gethash 1 *e*) 'one)
 				(let ((a (list 1)) (b (list 1)))
@@ -15624,11 +15625,12 @@ class LispEvaluatorTest {
 		LispVal result = evalMulti("""
 				(list (princ-to-string (make-hash-table :test 'eq))
 				      (princ-to-string (make-hash-table :test 'eql))
-				      (princ-to-string (make-hash-table))
-				      (princ-to-string (make-hash-table :test 'equalp)))
+				      (princ-to-string (make-hash-table :test 'equal))
+				      (princ-to-string (make-hash-table :test 'equalp))
+				      (princ-to-string (make-hash-table)))
 				""");
 		assertThat(result.print()).isEqualTo(
-				"(\"#<HASH-TABLE :TEST EQ :COUNT 0>\" \"#<HASH-TABLE :TEST EQL :COUNT 0>\" \"#<HASH-TABLE :TEST EQUAL :COUNT 0>\" \"#<HASH-TABLE :TEST EQUALP :COUNT 0>\")");
+				"(\"#<HASH-TABLE :TEST EQ :COUNT 0>\" \"#<HASH-TABLE :TEST EQL :COUNT 0>\" \"#<HASH-TABLE :TEST EQUAL :COUNT 0>\" \"#<HASH-TABLE :TEST EQUALP :COUNT 0>\" \"#<HASH-TABLE :TEST EQL :COUNT 0>\")");
 	}
 
 	@Test
@@ -18648,17 +18650,17 @@ class LispEvaluatorTest {
 	// vector key is compared by identity -- which is what equal does to a vector.
 	void hashTableCyclicDeepAndVectorKeys() {
 		assertThat(evalMulti("""
-				(let ((h (make-hash-table)) (k (list 1 2)))
+				(let ((h (make-hash-table :test 'equal)) (k (list 1 2)))
 				  (setf (cdr (last k)) k)
 				  (setf (gethash k h) :cyclic)
 				  (list (gethash k h) (hash-table-count h)))""").print()).isEqualTo("(:CYCLIC 1)");
 		assertThat(evalMulti("""
-				(let ((h (make-hash-table)) (deep (loop for i from 1 to 200 collect i)))
+				(let ((h (make-hash-table :test 'equal)) (deep (loop for i from 1 to 200 collect i)))
 				  (setf (gethash deep h) :deep)
 				  (list (gethash (loop for i from 1 to 200 collect i) h)
 				        (gethash (loop for i from 1 to 199 collect i) h)))""").print()).isEqualTo("(:DEEP NIL)");
 		assertThat(evalMulti("""
-				(let ((h (make-hash-table)) (v (vector 1 2)))
+				(let ((h (make-hash-table :test 'equal)) (v (vector 1 2)))
 				  (setf (gethash v h) :self)
 				  (list (gethash v h) (gethash (vector 1 2) h)))""").print()).isEqualTo("(:SELF NIL)");
 	}
@@ -20436,7 +20438,7 @@ class LispEvaluatorTest {
 				"""
 						("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
 						("LENGTH: The value FOO is not of type SEQUENCE" FOO SEQUENCE)
-						("LENGTH: The value #<HASH-TABLE :TEST EQUAL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQUAL :COUNT 0> SEQUENCE)
+						("LENGTH: The value #<HASH-TABLE :TEST EQL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQL :COUNT 0> SEQUENCE)
 						("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
 						(0 2 2 3)
 						("LAST: The value 5 is not of type LIST" 5 LIST)

@@ -33215,9 +33215,11 @@ public final class LispMacroExpander {
 	/**
 	 * Whether the program can build a hash table whose aggregates key by identity, i.e.
 	 * whether any {@code (make-hash-table ... :test 'eq ...)} or {@code :test 'eql} form
-	 * is written in it. The gate both compiled backends switch the identity comparison
-	 * and placement on with, beside {@link #programMakesEqualpHashTable}: a program with
-	 * no such form is emitted exactly as it was before identity tables existed.
+	 * is written in it, or a {@code make-hash-table} form with no {@code :test}, which
+	 * makes an {@code eql} table ({@link LispHashTable#DEFAULT_TEST}). The gate both
+	 * compiled backends switch the identity comparison and placement on with, beside
+	 * {@link #programMakesEqualpHashTable}: a program whose every table names
+	 * {@code equal} or {@code equalp} carries none of it.
 	 * @param forms the program to scan
 	 * @return whether an {@code eq} or {@code eql} table can exist in this program
 	 */
@@ -33282,9 +33284,10 @@ public final class LispMacroExpander {
 	/**
 	 * Answers the test code ({@link LispHashTable#TEST_EQUAL} and friends) one
 	 * {@code (make-hash-table ...)} form asks for, read from the SOURCE: a literal
-	 * {@code :test} ({@code 'eq} or {@code #'eq} and the same for the other three tests).
-	 * A computed one answers {@code equal} here; the compiled backends lower that site
-	 * first ({@link #lowerComputedTestMakeHashTable}).
+	 * {@code :test} ({@code 'eq} or {@code #'eq} and the same for the other three tests),
+	 * and {@link LispHashTable#DEFAULT_TEST} for a form with none. A computed one answers
+	 * {@code equal} here; the compiled backends lower that site first
+	 * ({@link #lowerComputedTestMakeHashTable}).
 	 * @param form the {@code make-hash-table} call
 	 * @return the test code
 	 */
@@ -33295,7 +33298,7 @@ public final class LispMacroExpander {
 				return LispHashTable.testCodeFor(designatedTestName(parts.get(i + 1)));
 			}
 		}
-		return LispHashTable.TEST_EQUAL;
+		return LispHashTable.DEFAULT_TEST;
 	}
 
 	private static String designatedTestName(LispVal test) {
@@ -48108,12 +48111,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * {@code (%obj-new '%readtable :upcase (make-hash-table))}: a fresh standard
-	 * readtable, what {@code *readtable*} starts as on the compile paths.
+	 * {@code (%obj-new '%readtable :upcase (make-hash-table :test 'equal))}: a fresh
+	 * standard readtable, what {@code *readtable*} starts as on the compile paths.
 	 */
 	private static LispVal freshStandardReadtable() {
 		return listToCons(List.of(new LispSymbol(LispNames.OBJ_NEW), quoteOf(LispLayout.READTABLE_TAG),
-				new LispSymbol(":UPCASE"), listToCons(List.of(new LispSymbol(LispNames.MAKE_HASH_TABLE)))));
+				new LispSymbol(":UPCASE"), listToCons(List.of(new LispSymbol(LispNames.MAKE_HASH_TABLE),
+						new LispSymbol(LispNames.TEST_KEYWORD), quoteOf(LispNames.EQUAL)))));
 	}
 
 	/**

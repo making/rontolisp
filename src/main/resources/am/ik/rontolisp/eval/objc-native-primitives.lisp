@@ -326,7 +326,7 @@
   nil)
 
 ;; Method index -> the function a defined method runs: (lambda (self raw-args) raw).
-(defvar objc::*methods* (make-hash-table))
+(defvar objc::*methods* (make-hash-table :test 'equal))
 
 (defvar objc::*method-count* 0)
 

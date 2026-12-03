@@ -63,11 +63,11 @@
 (defvar objc::*lisp-class-by-objc-name* (make-hash-table :test 'equal))
 
 ;; The addresses of the Objective-C classes this program realized.
-(defvar objc::*own-classes* (make-hash-table))
+(defvar objc::*own-classes* (make-hash-table :test 'equal))
 
 ;; Object address -> the standard-objc-object made for it. Strong, as LispWorks'
 ;; own: the object is removed when its reference count reaches zero (-dealloc).
-(defvar objc::*lisp-objects* (make-hash-table))
+(defvar objc::*lisp-objects* (make-hash-table :test 'equal))
 
 ;; Every method definition, newest first.
 (defvar objc::*method-defs* nil)

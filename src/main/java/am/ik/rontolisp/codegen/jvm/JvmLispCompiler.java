@@ -2134,10 +2134,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		// every table is one.
 		boolean usesEqualpHashTables = LispMacroExpander.programMakesEqualpHashTable(program)
 				|| forcedGroups.contains(GROUP_HASH_EQUALP);
-		// A table whose aggregates key by identity: the makers, the test reader and
-		// the test-dispatched comparison/placement ride on their own gate, so a
-		// program that writes no :test 'eq or :test 'eql is emitted exactly as it was
-		// before identity tables existed.
+		// A table whose aggregates key by identity -- one made with :test 'eq or 'eql,
+		// or with no :test at all: the makers, the test reader and the test-dispatched
+		// comparison/placement ride on their own gate, so a program whose every table
+		// names equal or equalp carries none of them.
 		boolean usesIdentityHashTables = LispMacroExpander.programMakesIdentityHashTable(program)
 				|| forcedGroups.contains(GROUP_HASH_IDENTITY);
 		boolean usesHashTables = programUsesAnyHashOp(program) || forcedGroups.contains(GROUP_HASH) || usesHttpHandler
@@ -9415,11 +9415,12 @@ public final class JvmLispCompiler implements LispCompiler {
 
 		/**
 		 * True when the identity-table helpers are emitted for this program, i.e. when
-		 * its source writes {@code (make-hash-table :test 'eq)} or
-		 * {@code (make-hash-table :test 'eql)} somewhere. Gates the makers, the test
-		 * reader and the test-dispatched comparison/placement: with no identity table in
-		 * the program those are calls to helpers that were never generated, and the
-		 * {@code equal} behavior is the true one.
+		 * its source writes {@code (make-hash-table :test 'eq)},
+		 * {@code (make-hash-table :test 'eql)} or a {@code make-hash-table} with no
+		 * {@code :test} somewhere. Gates the makers, the test reader and the
+		 * test-dispatched comparison/placement: with no identity table in the program
+		 * those are calls to helpers that were never generated, and the {@code equal}
+		 * behavior is the true one.
 		 */
 		boolean usesIdentityHashTables = false;
 

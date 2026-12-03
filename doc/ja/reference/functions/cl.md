@@ -381,13 +381,13 @@
 | `symbol-function` | `(symbol-function 'car)` | シンボルが指す関数を返します(実行時に計算されたシンボルは遅延解決で同じ関数値を返します) |
 | `identity` | `(identity 42)` | `42`(引数をそのまま返します) |
 | `constantly` | `(mapcar (constantly 7) '(a b c))` | `(7 7 7)`(引数を何個受け取っても 1 つの固定値を返す関数) |
-| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | 空のハッシュテーブルを作成します。`:test` は受け付けられますが情報的なものです(下記の注記を参照)。`:size`、`:rehash-size`、`:rehash-threshold` は無視され、それ以外のキーワードは `program-error` です |
+| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | 空のハッシュテーブルを作成します。`:test` は `eql`(既定)・`eq`・`equal`・`equalp` のいずれかです。`:size`、`:rehash-size`、`:rehash-threshold` は無視され、それ以外のキーワードは `program-error` です |
 | `gethash` | `(gethash key table)`, `(gethash key table default)` | `key` に格納された値、なければ `default`(省略時はnil)を返します |
 | `(setf (gethash key table) v)` | `(setf (gethash "a" h) 1)` | `key` の下に `v` を格納します。placeに対する `incf`/`decf`/`push` と組み合わせて使えます |
 | `remhash` | `(remhash key table)` | `key` のエントリを削除します。削除されたら `t`、そうでなければ `nil` を返します |
 | `clrhash` | `(clrhash table)` | すべてのエントリを削除します。テーブルを返します |
 | `hash-table-count` | `(hash-table-count table)` | エントリ数 |
-| `hash-table-test` | `(hash-table-test table)` | 検索が実装しているテスト。畳み込むテーブルは `EQUALP`、同一性のテーブルは `EQL`・`EQ`、それ以外は `EQUAL` |
+| `hash-table-test` | `(hash-table-test table)` | 検索が実装しているテスト。同一性のテーブルは `EQL`(既定)か `EQ`、ほかは `EQUAL`、畳み込むテーブルは `EQUALP` |
 | `hash-table-size` | `(hash-table-size table)` | 格納数 (rontolisp のテーブルは独自の容量を持たない) |
 | `hash-table-rehash-size` | `(hash-table-rehash-size table)` | 標準の既定値 `1.5` (拡張はホスト側のマップに任せている) |
 | `hash-table-rehash-threshold` | `(hash-table-rehash-threshold table)` | 標準の既定値 `1.0` |

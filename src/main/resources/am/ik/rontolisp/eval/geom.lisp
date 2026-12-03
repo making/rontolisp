@@ -2096,7 +2096,7 @@
                      (gethash "nodes" (aref scenes (geom::%jn j "scene" 0)))
                      'list)
                     ;; no scene: every node no other node names as a child
-                    (let ((childp (make-hash-table)) (all '()))
+                    (let ((childp (make-hash-table :test 'equal)) (all '()))
                       (dotimes (i (length nodes))
                         (let ((kids (gethash "children" (aref nodes i))))
                           (when kids

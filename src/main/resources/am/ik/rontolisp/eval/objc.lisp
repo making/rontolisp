@@ -148,13 +148,13 @@
   (format stream "#<autorelease-pool ~a>"
           (length (objc::%pool-pointers object))))
 
-(defvar objc::*classes* (make-hash-table))
+(defvar objc::*classes* (make-hash-table :test 'equal))
 
 (defvar objc::*classes-by-name* (make-hash-table :test 'equal))
 
 (defvar objc::*selectors* (make-hash-table :test 'equal))
 
-(defvar objc::*selectors-by-address* (make-hash-table))
+(defvar objc::*selectors-by-address* (make-hash-table :test 'equal))
 
 (defvar objc::*autorelease-pools* nil)
 

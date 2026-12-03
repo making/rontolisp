@@ -1423,7 +1423,7 @@ class JvmLispCompilerTest {
 				"""
 						("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
 						("LENGTH: The value FOO is not of type SEQUENCE" FOO SEQUENCE)
-						("LENGTH: The value #<HASH-TABLE :TEST EQUAL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQUAL :COUNT 0> SEQUENCE)
+						("LENGTH: The value #<HASH-TABLE :TEST EQL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQL :COUNT 0> SEQUENCE)
 						("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
 						(0 2 2 3)
 						("LAST: The value 5 is not of type LIST" 5 LIST)
@@ -11424,7 +11424,7 @@ class JvmLispCompilerTest {
 				(let ((a (make-hash-table)) (b (make-hash-table)))
 				  (print (list (eq a b) (eql a b) (equal a b) (equalp a b) (eq a a)))
 				  (dolist (test (list (make-hash-table :test 'eq) (make-hash-table :test 'eql)
-				                      (make-hash-table) (make-hash-table :test 'equalp)))
+				                      (make-hash-table :test 'equal) (make-hash-table :test 'equalp)))
 				    (let ((k (make-hash-table)))
 				      (setf (gethash k test) 'found)
 				      (print (gethash (make-hash-table) test))
@@ -12839,15 +12839,15 @@ class JvmLispCompilerTest {
 	// vector key is compared by identity -- which is what equal does to a vector.
 	void compileHashTableCyclicDeepAndVectorKeys() throws Exception {
 		assertThat(compileAndRun("""
-				(let ((h (make-hash-table)) (k (list 1 2)))
+				(let ((h (make-hash-table :test 'equal)) (k (list 1 2)))
 				  (setf (cdr (last k)) k)
 				  (setf (gethash k h) :cyclic)
 				  (print (list (gethash k h) (hash-table-count h))))
-				(let ((h (make-hash-table)) (deep (loop for i from 1 to 200 collect i)))
+				(let ((h (make-hash-table :test 'equal)) (deep (loop for i from 1 to 200 collect i)))
 				  (setf (gethash deep h) :deep)
 				  (print (list (gethash (loop for i from 1 to 200 collect i) h)
 				               (gethash (loop for i from 1 to 199 collect i) h))))
-				(let ((h (make-hash-table)) (v (vector 1 2)))
+				(let ((h (make-hash-table :test 'equal)) (v (vector 1 2)))
 				  (setf (gethash v h) :self)
 				  (print (list (gethash v h) (gethash (vector 1 2) h))))
 				""")).isEqualTo("(:CYCLIC 1)\n(:DEEP NIL)\n(:SELF NIL)");
@@ -13033,19 +13033,20 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	// An eql table compares numbers by type and value but aggregates by identity: a
-	// freshly built cons with equal contents is a MISS -- on every backend
+	// A table made with no :test is an eql one, and nothing else in the program opens
+	// the identity gate: it compares numbers by type and value but aggregates by
+	// identity, so a freshly built cons with equal contents is a MISS -- on every backend
 	// (.kb/hash-tables.md).
 	void compileEqlHashTableKeysNumbersByValueButAggregatesByIdentity() throws Exception {
 		assertThat(compileAndRun("""
-				(let ((h (make-hash-table :test 'eql)))
+				(let ((h (make-hash-table)))
 				  (setf (gethash 1.5 h) 'one-half)
 				  (setf (gethash 1 h) 'one)
 				  (let ((a (list 1)) (b (list 1)))
 				    (setf (gethash a h) 'ay)
 				    (print (list (gethash 1.5 h) (gethash 1 h) (gethash a h) (gethash b h nil)
 				                 (hash-table-count h) (hash-table-test h)))))
-				(let ((h (make-hash-table :test 'eql)))
+				(let ((h (make-hash-table :size 4)))
 				  (setf (gethash "k" h) 1)
 				  (remhash "k" h)
 				  (print (list (hash-table-count h) (gethash "k" h nil)))

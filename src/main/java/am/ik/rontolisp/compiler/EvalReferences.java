@@ -37,7 +37,8 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>A program whose forms are its own data references the gated operators that data
  * spells: the head of a quoted list at any depth, or a quoted symbol, which is how
- * {@code (list 'typep x ''integer)} spells one.</li>
+ * {@code (list 'typep x ''integer)} spells one. {@code make-hash-table} counts as one:
+ * its wrapper reads a {@code :test} only beside the helper its reference selects.</li>
  * <li>A program that can evaluate a form it reads or builds at run time can reach any
  * name, so it references all of them, but for {@link #NOT_REFERENCED_FOR_READ_FORMS}. A
  * spliced ASDF system does not count here: a library's own {@code eval} of what it reads
@@ -96,6 +97,10 @@ public final class EvalReferences {
 		Set<String> gated = new TreeSet<>(BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS);
 		gated.addAll(BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS);
 		gated.removeIf((name) -> PackageRegistry.splitQualified(name) != null);
+		// Its wrapper comes with any hash-table operator, but makes the table its :test
+		// asks for -- an eql one with none -- only beside the helper a #'make-hash-table
+		// selects; without the reference a form's table is an equal one whatever it asks.
+		gated.add(LispNames.MAKE_HASH_TABLE);
 		return Set.copyOf(gated);
 	}
 

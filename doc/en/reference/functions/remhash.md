@@ -2,7 +2,7 @@
 
 `(remhash key table)`
 
-Removes the entry for `key` from `table`. Returns `t` if an entry was present and removed, or `nil` if the key was not found. Keys are matched structurally, the same way `gethash` looks them up.
+Removes the entry for `key` from `table`. Returns `t` if an entry was present and removed, or `nil` if the key was not found. Keys are matched by the table's test, the same way `gethash` looks them up.
 
 ```lisp
 (let ((h (make-hash-table)))

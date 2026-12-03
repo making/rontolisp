@@ -2045,12 +2045,12 @@ public final class LispPreludeLibrary {
 		// by name), and the two that touch the table carry their own copy of its defvar
 		// -- defvar assigns only when unbound, the %symbol-plists precedent.
 		SOURCES.put(LispNames.FILE_STREAM_ENTRY_INTERNAL, """
-				(defvar %file-stream-types (make-hash-table))
+				(defvar %file-stream-types (make-hash-table :test 'equal))
 				(defun %file-stream-entry (%fse-s)
 				  (gethash (%stream-target %fse-s) %file-stream-types))
 				""");
 		SOURCES.put(LispNames.FILE_STREAM_REGISTER_INTERNAL, """
-				(defvar %file-stream-types (make-hash-table))
+				(defvar %file-stream-types (make-hash-table :test 'equal))
 				(defun %file-stream-register (%fsr-s %fsr-n %fsr-signed %fsr-spec)
 				  (setf (gethash (%obj-ref %fsr-s 0) %file-stream-types) (list %fsr-n %fsr-signed %fsr-spec))
 				  %fsr-s)
@@ -2058,7 +2058,7 @@ public final class LispPreludeLibrary {
 		// Closing a SYNONYM closes the synonym, not its target, so only an open stream
 		// value (or a raw handle, which the Gray close dispatcher can pass) forgets.
 		SOURCES.put(LispNames.FILE_STREAM_FORGET_INTERNAL, """
-				(defvar %file-stream-types (make-hash-table))
+				(defvar %file-stream-types (make-hash-table :test 'equal))
 				(defun %file-stream-forget (%fsf-s)
 				  (if (%obj-is %fsf-s '%STREAM)
 				      (remhash (%obj-ref %fsf-s 0) %file-stream-types)
@@ -5192,7 +5192,7 @@ public final class LispPreludeLibrary {
 		// only the interpreter's reader consults the table so far.
 		SOURCES.put(LispNames.RT_MAKE_INTERNAL, """
 				(defun %rt-make ()
-				  (%obj-new '%READTABLE :upcase (make-hash-table)))
+				  (%obj-new '%READTABLE :upcase (make-hash-table :test 'equal)))
 				""");
 		// A random-state is a value of the fixed LispLayout.RANDOM_STATE layout and
 		// carries
@@ -5268,7 +5268,7 @@ public final class LispPreludeLibrary {
 				(defvar %rt-std-subs nil)
 				(defun %rt-std-subs ()
 				  (or %rt-std-subs
-				      (let ((table (make-hash-table)))
+				      (let ((table (make-hash-table :test 'equal)))
 				        (dolist (c (append (coerce "\\\\'(*:.BOXRCASP=#+-|<)FDL@" 'list)
 				                           (list #\\Space #\\Tab #\\Newline #\\Page #\\Return)))
 				          (setf (gethash c table)
@@ -5304,7 +5304,7 @@ public final class LispPreludeLibrary {
 				(defun %rt-copy-entry (e)
 				  (list (first e) (second e) (third e)
 				        (when (fourth e)
-				          (let ((copy (make-hash-table)))
+				          (let ((copy (make-hash-table :test 'equal)))
 				            (maphash (lambda (k v) (setf (gethash k copy) v)) (fourth e))
 				            copy))
 				        (fifth e)))
@@ -5340,7 +5340,7 @@ public final class LispPreludeLibrary {
 				(defun copy-readtable (&optional (from-readtable *readtable*) to-readtable)
 				  (let ((from (%rt-designator from-readtable))
 				        (to (or to-readtable (%rt-make)))
-				        (chars (make-hash-table)))
+				        (chars (make-hash-table :test 'equal)))
 				    (maphash (lambda (k v) (setf (gethash k chars) (%rt-copy-entry v))) (%obj-ref from 1))
 				    (%obj-set to 0 (%obj-ref from 0))
 				    (%obj-set to 1 chars)
@@ -5375,7 +5375,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.MAKE_DISPATCH_MACRO_CHARACTER, """
 				(defun make-dispatch-macro-character (char &optional non-terminating-p (readtable *readtable*))
 				  (setf (gethash char (%obj-ref readtable 1))
-				        (list :macro (%rt-dispatcher) (if non-terminating-p t nil) (make-hash-table) nil))
+				        (list :macro (%rt-dispatcher) (if non-terminating-p t nil) (make-hash-table :test 'equal) nil))
 				  t)
 				""");
 		SOURCES.put(LispNames.GET_DISPATCH_MACRO_CHARACTER, """

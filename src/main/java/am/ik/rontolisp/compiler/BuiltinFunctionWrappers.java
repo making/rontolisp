@@ -74,10 +74,8 @@ public final class BuiltinFunctionWrappers {
 	 * any hash-table operator, so the wrapper and its helpers stay gated together (see
 	 * the {@code wrapperExcludes} handling in {@code Jvm/WasmLispCompiler}).
 	 * {@code %puthash} is internal and intentionally excluded; {@code make-hash-table}
-	 * takes keyword arguments and is exposed here only as the DEFAULT table -- it accepts
-	 * the initargs as a {@code &rest} tail and drops them, rather than declaring itself
-	 * nullary, so {@code (apply #'make-hash-table initargs)} is not a wrong argument
-	 * count.
+	 * takes its initargs as a {@code &rest} tail, reads their {@code :test} and drops the
+	 * rest, so {@code (apply #'make-hash-table initargs)} is not a wrong argument count.
 	 */
 	public static final Set<String> HASH_FUNCTIONS = Set.of(LispNames.MAKE_HASH_TABLE, LispNames.GETHASH,
 			LispNames.REMHASH, LispNames.CLRHASH, LispNames.HASH_TABLE_COUNT, LispNames.HASH_TABLE_P,
@@ -3286,13 +3284,14 @@ public final class BuiltinFunctionWrappers {
 			// (apply #'make-hash-table initargs) is how alexandria's
 			// alist-hash-table/plist-hash-table construct -- and passes their :test
 			// through as a computed one, which the make-hash-table compilers lower onto
-			// %make-hash-table-by-test (.kb/hash-tables.md). The tail is its keyword
-			// tail, judged by the row (withKeywordTailChecks); the other initargs are
-			// ignored, as at a call site.
-			new WrapperDef(LispNames.MAKE_HASH_TABLE, List.of(LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM),
-					List.of(callV(LispNames.MAKE_HASH_TABLE, new LispSymbol(LispNames.TEST_KEYWORD),
-							callV(LispNames.GETF, new LispSymbol(KEYWORD_TAIL_PARAM),
-									new LispSymbol(LispNames.TEST_KEYWORD))))),
+			// %make-hash-table-by-test (.kb/hash-tables.md); with none among them the
+			// test is eql, the default of a call site (LispHashTable.DEFAULT_TEST). The
+			// tail is its keyword tail, judged by the row (withKeywordTailChecks); the
+			// other initargs are ignored, as at a call site.
+			new WrapperDef(LispNames.MAKE_HASH_TABLE, List.of(LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM), List.of(callV(
+					LispNames.MAKE_HASH_TABLE, new LispSymbol(LispNames.TEST_KEYWORD),
+					callV(LispNames.GETF, new LispSymbol(KEYWORD_TAIL_PARAM), new LispSymbol(LispNames.TEST_KEYWORD),
+							callV(LispNames.QUOTE, new LispSymbol(LispNames.EQL)))))),
 			binaryOptionalThird(LispNames.GETHASH), binary(LispNames.REMHASH), unary(LispNames.CLRHASH),
 			unary(LispNames.HASH_TABLE_COUNT), unary(LispNames.HASH_TABLE_P), binary(LispNames.MAPHASH),
 			// #'aref: variadic (CL aref takes one subscript per dimension) -- fold the
