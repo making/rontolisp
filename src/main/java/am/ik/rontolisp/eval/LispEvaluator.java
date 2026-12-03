@@ -10986,18 +10986,14 @@ public final class LispEvaluator {
 	private final Map<LispVal, LispVal> staticMethodObjects = new IdentityHashMap<>();
 
 	/**
-	 * The metaobjects {@code defmethod} answered before the generic-function protocol had
-	 * loaded, by method function, each with the form making it whole: nothing but the
-	 * protocol reads one, so it holds only its qualifiers until the load fills it
-	 * ({@link #staticMethodObject}). Guarded by {@link #libraryLoadLock}.
+	 * The metaobjects {@code defmethod} answered, by method function, until the protocol
+	 * asks for one ({@link #staticMethodObject}), which fills it: until then it holds
+	 * what needs no evaluation, its qualifiers, lambda list and key. Making it whole
+	 * where the {@code defmethod} runs would evaluate the protocol's code there, and in
+	 * the macro-time evaluator that moves the expansion counters a compiled program's
+	 * names are made of. Guarded by {@link #libraryLoadLock}.
 	 */
-	private final Map<LispVal, Map.Entry<LispInstance, LispVal>> pendingMethodObjects = new IdentityHashMap<>();
-
-	/**
-	 * Whether the generic-function protocol has finished loading: its own
-	 * {@code defmethod}s run before it has, and their metaobjects wait like any other.
-	 */
-	private volatile boolean gfProtocolLoaded;
+	private final Map<LispVal, LispInstance> pendingMethodObjects = new IdentityHashMap<>();
 
 	/** The hook mop-protocol.lisp's ensure-class-using-class changes a metaclass by. */
 	private static final String MOP_CHANGE_METACLASS = "%MOP-CHANGE-METACLASS";
@@ -11319,10 +11315,6 @@ public final class LispEvaluator {
 			eval(LispMacroExpander.classKeyRanksForm(), this.globalEnv);
 			this.globalEnv.defineFunction(GF_STATIC_METHOD,
 					new LispFunction(GF_STATIC_METHOD, args -> staticMethodObject(args)));
-			for (Map.Entry<LispInstance, LispVal> pending : List.copyOf(this.pendingMethodObjects.values())) {
-				eval(pending.getValue(), this.globalEnv);
-			}
-			this.gfProtocolLoaded = true;
 			for (ClosRegistry.GenericInfo generic : List.copyOf(this.closRegistry.generics().values())) {
 				regenerateDispatcher(generic.name(), this.globalEnv);
 			}
@@ -11331,9 +11323,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The interpreter's {@code %gf-static-method}: a method's metaobject, one per method
-	 * function, made by the protocol's {@code %gf-static-metaobject}; a metaobject
-	 * {@code defmethod} answered before the protocol loaded is filled from it and
-	 * answered in its place.
+	 * function, made by the protocol's {@code %gf-static-metaobject}; the metaobject a
+	 * {@code defmethod} answered is filled from it and answered in its place.
 	 * @param args the qualifiers, specializers, function, lambda list and key
 	 * @return the metaobject
 	 */
@@ -11351,9 +11342,8 @@ public final class LispEvaluator {
 					this.globalEnv));
 			made.addAll(args);
 			LispVal method = applyGlobal(this.globalEnv.lookupFunction(GF_STATIC_METAOBJECT), made);
-			Map.Entry<LispInstance, LispVal> pending = this.pendingMethodObjects.remove(function);
-			if (pending != null && method instanceof LispInstance whole) {
-				LispInstance answered = pending.getKey();
+			LispInstance answered = this.pendingMethodObjects.remove(function);
+			if (answered != null && method instanceof LispInstance whole) {
 				answered.becomeLayout(whole.layout());
 				for (int i = 0; i < whole.slotCount(); i++) {
 					answered.setSlot(i, whole.slot(i));
@@ -11366,29 +11356,35 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * What a {@code defmethod} answers: its method's metaobject (CLHS), made by the
-	 * generic-function protocol when it has loaded, else held until it has
-	 * ({@link #pendingMethodObjects}); the generic's name for a method the protocol has
-	 * no metaobject of here.
+	 * What a {@code defmethod} answers: its method's metaobject (CLHS), the one
+	 * {@code compute-applicable-methods} answers ({@link #pendingMethodObjects}); the
+	 * generic's name for a method the protocol has no metaobject of here.
 	 */
 	private LispVal definedMethodObject(LispCons defmethod) {
 		LispVal form = LispMacroExpander.staticMethodObject(defmethod, this.closRegistry);
 		ClosRegistry.GenericInfo generic = this.closRegistry
 			.findGeneric(((LispSymbol) defmethod.toList().get(1)).name());
-		if (form == null || generic == null) {
+		String key = generic == null ? null : generic.lastMethodKey();
+		if (form == null || generic == null || key == null) {
 			return defmethod.toList().get(1);
 		}
+		// The form is (%gf-static-method qualifiers specializers function lambda-list
+		// key).
+		List<LispVal> parts = ((LispCons) form).toList();
+		LispVal function = eval(parts.get(3), this.globalEnv);
+		LispInstance method = this.closRegistry.methodObject(LispMacroExpander.methodQualifiers(generic,
+				java.util.Objects.requireNonNull(generic.methods().get(key))));
+		java.util.List<String> slots = ClosRegistry.METHOD_SLOTS;
+		method.setSlot(slots.indexOf("LAMBDA-LIST"), eval(parts.get(4), this.globalEnv));
+		method.setSlot(slots.indexOf("%STATIC-KEY"), parts.get(5));
 		synchronized (this.libraryLoadLock) {
-			if (this.gfProtocolLoaded) {
-				return eval(form, this.globalEnv);
+			LispVal known = this.staticMethodObjects.get(function);
+			if (known != null) {
+				return known;
 			}
-			// The form is (%gf-static-method qualifiers specializers function ...).
-			LispVal function = eval(((LispCons) form).toList().get(3), this.globalEnv);
-			LispInstance pending = this.closRegistry.methodObject(LispMacroExpander.methodQualifiers(generic,
-					java.util.Objects.requireNonNull(generic.methods().get(generic.lastMethodKey()))));
-			this.pendingMethodObjects.put(function, Map.entry(pending, form));
-			return pending;
+			this.pendingMethodObjects.put(function, method);
 		}
+		return method;
 	}
 
 	private void ensureDynamicClassesLoaded() {

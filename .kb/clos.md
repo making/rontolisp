@@ -1011,11 +1011,15 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `tagbody`'s or `dolist`'s body and the top level discard it), so every other program is
   byte-identical; without the gate a compiled `defmethod`'s value is the method function, which
   nothing can tell apart but `print`. Interpreter: every `defmethod` answers one
-  (`LispEvaluator.definedMethodObject`); before the protocol has loaded it is a `standard-method`
-  holding only its qualifiers, filled at the load (`pendingMethodObjects`), since loading the
-  protocol at every `defmethod` would give every interpreted CLOS program the run-time dispatch arm.
-  The interpreter's `%gf-static-method` memo is an identity map (`staticMethodObjects`), not the
-  runtime's list, which a program of thousands of methods would search per method. The suite's
+  (`LispEvaluator.definedMethodObject`), a `standard-method` holding what needs no evaluation
+  (qualifiers, lambda list, key), filled when the protocol's `%gf-static-method` first asks for
+  that method (`pendingMethodObjects`). Residual: until then its `method-specializers` and
+  `method-function` answer nil. **Trap: no Lisp evaluation at the `defmethod`.** Loading the
+  protocol there gives every interpreted CLOS program the run-time dispatch arm, and evaluating its
+  code moves the macro-time evaluator's expansion counters (`__mvN`), so a compiled program that
+  names `method-qualifiers` and defines methods at macro time (ci-spec's
+  `define-method-combination` and metaclass cases together) changed bytes. The interpreter's
+  `%gf-static-method` memo is an identity map (`staticMethodObjects`), not the runtime's list. The suite's
   `(defparameter *m* (defmethod ...))` (`objects`, `find-method`, `compute-applicable-methods`)
   was a refusal naming no position until 2026-12-03 (the method body's global was missing: a
   `defun` in a definer's initform, [core-representation.md](core-representation.md)).
