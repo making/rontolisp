@@ -9055,7 +9055,11 @@ public final class Environment implements Scope {
 		}));
 		env.defineFunction(LispNames.CODE_CHAR, new LispFunction(LispNames.CODE_CHAR, args -> {
 			requireArgCount(LispNames.CODE_CHAR, args, 1);
-			return new LispChar((int) asLong(args.get(0)));
+			if (args.get(0) instanceof LispInteger code && code.value() >= 0
+					&& code.value() < OperandTypes.CHAR_CODE_LIMIT) {
+				return new LispChar((int) code.value());
+			}
+			throw OperandTypeException.notOfType(args.get(0), OperandTypes.CODE_POINT_TYPE, LispNames.CODE_CHAR);
 		}));
 		env.defineFunction(LispNames.CHAR_EQ,
 				new LispFunction(LispNames.CHAR_EQ, args -> charCompareChain(LispNames.CHAR_EQ, args, 0, 0)));

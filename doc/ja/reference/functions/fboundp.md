@@ -4,6 +4,8 @@
 
 `function-name` が呼び出せる・展開できるものを指すとき `t` を返します: 関数(組み込みまたは `defun`)、マクロ(組み込みまたは `defmacro`)、特殊形式、`cadr` のような `car`/`cdr` 合成です。マクロと特殊オペレータにも真を返す Common Lisp の `fboundp` と一致します。`(setf name)` リストも、クォートされたものも実行時に組み立てたものも関数名で、`(setf name)` 関数が定義されていれば `t` です。
 
+関数名でない値は、演算子名を付けた `type-error` を通知します(`FBOUNDP: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))`)。期待型はそのリストです。wasm-GC バックエンドでは捕捉フォームを含むプログラムの場合に限り、含まなければ引数を検査しません。
+
 コンパイルバックエンドでは、**リテラル**のクォートされた引数はコンパイル時に決定されます。計算された引数は実行時に関数、次に [`special-operator-p`](special-operator-p.md) と [`macro-function`](macro-function.md) と照合されるので、`(fboundp (intern "COND"))` はどのバックエンドでも `t` です。プログラム自身の `defmacro` も同じです。
 
 rontolisp が実装する標準関数は、最初の呼び出しより前から `t` を返します。Lisp で定義され初回使用時に読み込まれるもの(`alphanumericp`、`equalp`、`string<`、`uiop` の関数)も同じです。実装のない標準名(`invalid-method-error`)は `nil` です。コンパイルバックエンドの計算された引数は、プログラムが持つ関数にだけ `t` を返します。計算された指示子を呼び出せるプログラムは、クォートしたデータに書いた組み込み(`'((aref x) (cadr x))`)を持つので、データとして持つ `aref`、`typep`、`car`/`cdr` 合成は `t` を返し、`funcall` で呼べます。実行時に作った名前がそうした組み込みに届くのは、プログラムがその名前を `#'aref`、データ、または文字列リテラルで書いている場合です。文字列リテラルは、`intern` が受け取る綴りのもの(`(intern "AREF")`)か、リテラルの `read-from-string` が読むテキスト(`(read-from-string "aref")`)です。計算した部品から組み立てた名前は届きません。

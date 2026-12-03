@@ -866,7 +866,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.SYMBOL_PLIST, """
 				(defvar %symbol-plists nil)
 				(defun symbol-plist (symbol)
-				  (cdr (assoc symbol %symbol-plists)))
+				  (cdr (assoc (%check-symbol symbol (%unspelled-quote symbol-plist)) %symbol-plists)))
 				""");
 		// remprop: the plist REMOVER, over the same store -- its own copy of the
 		// defvar for the same reason symbol-plist carries one (a program may drop a
@@ -875,7 +875,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.REMPROP, """
 				(defvar %symbol-plists nil)
 				(defun remprop (symbol indicator)
-				  (let ((entry (assoc symbol %symbol-plists)))
+				  (let ((entry (assoc (%check-symbol symbol (%unspelled-quote remprop)) %symbol-plists)))
 				    (if entry
 				        (do ((prev nil tail)
 				             (tail (cdr entry) (cddr tail)))
@@ -890,7 +890,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.GET, """
 				(defvar %symbol-plists nil)
 				(defun get (symbol indicator &optional default)
-				  (let ((entry (assoc symbol %symbol-plists)))
+				  (let ((entry (assoc (%check-symbol symbol (%unspelled-quote get)) %symbol-plists)))
 				    (if entry
 				        (do ((tail (cdr entry) (cddr tail)))
 				            ((null tail) default)
@@ -898,7 +898,7 @@ public final class LispPreludeLibrary {
 				            (return (car (cdr tail)))))
 				        default)))
 				(defun (setf get) (new-value symbol indicator)
-				  (let ((entry (assoc symbol %symbol-plists)))
+				  (let ((entry (assoc (%check-symbol symbol (%unspelled-quote get)) %symbol-plists)))
 				    (unless entry
 				      (setq entry (cons symbol nil))
 				      (setq %symbol-plists (cons entry %symbol-plists)))
