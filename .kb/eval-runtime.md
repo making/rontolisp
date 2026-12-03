@@ -256,6 +256,15 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   variable (`PackageRegistry.standardVariableNames`); an ASDF system's forms do not count for this, so a
   library's feature probe does not grow every program using it. Pinned standalone by
   `eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+- A program that can turn a string into a name (`RuntimeNameProducers`: a data evaluator or a symbol
+  builder) references the GATED built-ins its strings spell (`EvalReferences.STRING_NAMED`: the operators
+  above plus the hash-table and array groups): a string literal that is the name as `intern` takes it,
+  case-exact, and each token, case folded, of a literal `read-from-string`'s text. Ungated built-ins need
+  nothing: the registry probes read string spellings (`DesignatorSpellings`). Case-exact because the
+  early splices (`sockets.lisp`'s `"peek-char"` operation names) count as user forms: case folded, a
+  clack component gained `#'peek-char` and four more read wrappers, +4.4 KB. A lowercase name read through
+  a variable (`(read-from-string s)`) is not seen. Pinned by `EvalReferencesTest` and ci-spec standalone
+  `a-gated-built-in-answers-a-name-a-string-spells`.
 - Left out: the `rontolisp:` natives, which refuse the compile on the backends without them; `sleep` (on
   `--component` it switches the whole module to async mode) and `load` (`LibraryDefunPruner` bails on a
   surviving one, keeping every library definition) unless the program names them; and `--no-gc`, which has

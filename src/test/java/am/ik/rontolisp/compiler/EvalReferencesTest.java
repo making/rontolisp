@@ -27,10 +27,36 @@ class EvalReferencesTest {
 		return names;
 	}
 
+	private static Set<String> references(String source) {
+		Set<String> names = new TreeSet<>();
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString(source))) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.FUNCTION.equals(head.name()) && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name) {
+				names.add(name.name());
+			}
+		}
+		return names;
+	}
+
 	@Test
 	void aProgramWhoseFormsSpellNoMacroCarriesNoTable() {
 		List<LispVal> program = LispReader.readAllFromString("(print (eval '(+ 1 2)))");
 		assertThat(EvalReferences.process(program)).isSameAs(program);
+		// A string spelling a built-in is no name where nothing turns a string into one.
+		program = LispReader.readAllFromString("(print \"make-hash-table\")");
+		assertThat(EvalReferences.process(program)).isSameAs(program);
+	}
+
+	@Test
+	void aBuiltInAStringSpellsBesideANameProducerIsReferenced() {
+		assertThat(references("(funcall (read-from-string \"make-hash-table\") :test 'eql)"))
+			.containsExactly("MAKE-HASH-TABLE");
+		// intern keeps a string's case, so "aref" names |aref|, no built-in.
+		assertThat(references("(funcall (intern \"MAKE-ARRAY\") 2) (print \"aref\")")).containsExactly("MAKE-ARRAY");
+		// The text read-from-string reads is read token by token.
+		assertThat(references("(eval (read-from-string \"(cl:make-hash-table :test 'eql)\"))"))
+			.contains("MAKE-HASH-TABLE");
 	}
 
 	@Test
