@@ -20986,6 +20986,22 @@ cases:
            (return (cons :later acc))))
       (print (clg-prog :plain))
       (print (clg-prog :jump))
+      ;; A lambda-list default is a form of the local function's own: a go out of it
+      ;; reaches the tagbody around the function, and a go to a tagbody inside it
+      ;; from a function nested there reaches that one.
+      (defun clg-default (k)
+        (block nil
+          (tagbody
+             (flet ((clg-f (&optional (a (if (eq k :opt) (go out) :a))
+                            &key (b (if (eq k :key) (go out) :b))
+                            &aux (c (if (eq k :aux) (go out) :c)))
+                      (list a b c)))
+               (return (clg-f)))
+           out
+             (return k))))
+      (print (list (clg-default :none) (clg-default :opt) (clg-default :key) (clg-default :aux)))
+      (print (funcall (lambda (&optional (x (tagbody (flet ((clg-g () (go t1))) (clg-g) (print :never)) t1)))
+                        (list x))))
     expected: |
       :OK
       no-error:OK
@@ -20993,6 +21009,8 @@ cases:
       (2 (1 (0 NIL)))
       (:EARLY)
       (:LATER)
+      ((:A :B :C) :OPT :KEY :AUX)
+      (NIL)
   - name: integer-tagbody-tag
     source: |
       ;; CLHS 5.3: a tagbody tag is an integer or a symbol, compared with eql -- the
@@ -21054,6 +21072,12 @@ cases:
       (defun ct-probe (xs)
         (list :after (catch 1 (mapcar #'(lambda (x) (if (evenp x) (return-from ct-probe :exited) x)) xs))))
       (print (ct-probe '(1 2)))
+      ;; A return-from or return inside a catch to a block in tail position is no tail
+      ;; call: the callee's throw must still find the catch.
+      (defun ct-throws () (throw 'ct-tail 1))
+      (defun ct-tail-from () (block ct-b (catch 'ct-tail (return-from ct-b (ct-throws))) 2))
+      (defun ct-tail-return () (block nil (catch 'ct-tail (return (ct-throws))) 3))
+      (print (list (ct-tail-from) (ct-tail-return)))
       ;; A catch body containing an await: on the component backend the region is part
       ;; of the state machine, so the resume must land back inside the catch.
       (rontolisp:async-defun ct-async-inner (x) (* x 2))
@@ -21077,6 +21101,7 @@ cases:
       (1 3)
       NIL
       :EXITED
+      (2 3)
       6
       :NONE
   - name: code-point-characters-beyond-ascii

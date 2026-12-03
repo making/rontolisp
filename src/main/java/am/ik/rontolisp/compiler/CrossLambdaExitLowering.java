@@ -57,10 +57,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Covered boundaries: explicit {@code (lambda ...)} forms and {@code flet}/{@code labels}
- * local-function definition bodies (which macro-expand into lambdas -- their bodies count
- * as one lambda level deeper). Covered exits: a named {@code return-from} and a plain
- * {@code (return [value])}, whose establishing point is the nearest nil-block boundary --
- * a loop macro ({@code loop}/{@code do}/{@code do*}/{@code dotimes}/{@code dolist}/
+ * local-function definition bodies (which macro-expand into lambdas -- their bodies, and
+ * their lambda lists' init forms, count as one lambda level deeper). Covered exits: a
+ * named {@code return-from} and a plain {@code (return [value])}, whose establishing
+ * point is the nearest nil-block boundary -- a loop macro
+ * ({@code loop}/{@code do}/{@code do*}/{@code dotimes}/{@code dolist}/
  * {@code prog}/{@code prog*}), the internal {@code %block}, or {@code (block nil ...)} --
  * with named blocks in between transparent, mirroring the interpreter's signal
  * transparency (cl-postgres' {@code message-case} does {@code (return)} out of a
@@ -303,12 +304,43 @@ public final class CrossLambdaExitLowering {
 			}
 			List<LispVal> out = new ArrayList<>(parts.size());
 			out.add(parts.get(0));
-			out.add(parts.get(1));
+			out.add(transformLambdaList(parts.get(1), lambdaDepth + 1));
 			for (int i = 2; i < parts.size(); i++) {
 				out.add(transform(parts.get(i), lambdaDepth + 1));
 			}
 			// Identity-preserving, like structural(): a lambda with no cross-lambda exit
 			// in it keeps the cons SourceProvenance keyed its position on.
+			return LispCons.rebuiltList(cons, out);
+		}
+
+		// The init forms of an &optional, &key or &aux parameter run inside the
+		// function the lambda list belongs to (LambdaLists.desugarProgram moves them
+		// into its body after this pass), so they are walked at the body's depth: a go
+		// or return-from in one crosses the function boundary like one in the body.
+		private LispVal transformLambdaList(LispVal lambdaList, int bodyDepth) {
+			if (!(lambdaList instanceof LispCons cons) || !cons.isProperList()) {
+				return lambdaList;
+			}
+			List<LispVal> params = cons.toList();
+			List<LispVal> out = new ArrayList<>(params.size());
+			boolean defaulted = false;
+			for (LispVal param : params) {
+				if (param instanceof LispSymbol sym && sym.name().startsWith("&")) {
+					String name = sym.name();
+					defaulted = LispNames.LAMBDA_OPTIONAL.equals(name) || LispNames.LAMBDA_KEY.equals(name)
+							|| LispNames.LAMBDA_AUX.equals(name);
+					out.add(param);
+				}
+				else if (defaulted && param instanceof LispCons spec && spec.isProperList()
+						&& spec.cdr() instanceof LispCons initCell) {
+					List<LispVal> specParts = spec.toList();
+					specParts.set(1, transform(initCell.car(), bodyDepth));
+					out.add(LispCons.rebuiltList(spec, specParts));
+				}
+				else {
+					out.add(param);
+				}
+			}
 			return LispCons.rebuiltList(cons, out);
 		}
 
@@ -629,7 +661,7 @@ public final class CrossLambdaExitLowering {
 				}
 				List<LispVal> outDef = new ArrayList<>(dp.size());
 				outDef.add(dp.get(0)); // name
-				outDef.add(dp.get(1)); // lambda list
+				outDef.add(transformLambdaList(dp.get(1), lambdaDepth + 1));
 				for (int i = 2; i < dp.size(); i++) {
 					outDef.add(transform(dp.get(i), lambdaDepth + 1));
 				}

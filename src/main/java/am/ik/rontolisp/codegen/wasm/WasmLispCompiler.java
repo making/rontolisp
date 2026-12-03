@@ -14434,6 +14434,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean tailPosition;
 
 		/**
+		 * The {@code catch}/{@code %nlx-catch} regions around the form being compiled. A
+		 * {@code return_call} would leave the region's {@code try_table} before the
+		 * callee runs, so a throw the callee makes would pass the catch by: inside one, a
+		 * {@code return-from} or {@code return} to a block in tail position compiles its
+		 * value as a plain call.
+		 */
+		int catchRegions;
+
+		/**
 		 * Monotonic counter for the {@code %await$N} hoist bindings
 		 * ({@code WasmAwaitNormalizer}); per body, purely for name uniqueness.
 		 */
