@@ -3,9 +3,11 @@ package am.ik.rontolisp.cli;
 import java.io.FileNotFoundException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.JavaClassLookup;
+import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
@@ -89,6 +91,24 @@ public final class CompileFrontendAccess {
 			.expand(new CompileFrontend.Loaded(loaded, features),
 					CompileFrontend.Options.builder().wasm(wasm).noWasi(noWasi).build())
 			.program();
+	}
+
+	/**
+	 * Compiles the corpus as the CLI does: the front end and a backend run together, and
+	 * run again with a literal form compiled ahead left to the compiled {@code eval} when
+	 * the compile fails on it ({@link CompiledAheadForms#compiling}). A corpus case that
+	 * hands {@code eval} a definition the compilers refuse is a program the CLI builds.
+	 * @param <T> what the backend answers
+	 * @param source the corpus program text
+	 * @param features the target feature set
+	 * @param wasm whether the target is a {@code .wasm} output
+	 * @param noWasi {@code --no-wasi}
+	 * @param backend the backend's compile of the expanded forms
+	 * @return what the last run of the backend answered
+	 */
+	public static <T> T compileCorpus(String source, Features features, boolean wasm, boolean noWasi,
+			Function<List<LispVal>, T> backend) {
+		return CompiledAheadForms.compiling(() -> backend.apply(corpus(source, features, wasm, noWasi)));
 	}
 
 	/**

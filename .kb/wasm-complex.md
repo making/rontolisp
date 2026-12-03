@@ -321,8 +321,8 @@ implementations, changed together. What is this backend's alone:
 - Exact parts are exact at any magnitude, like real ratio arithmetic (the
   ratio components became exact integers 2026-10-03, `.kb/wasm-bignum.md`,
   "Ratios"; they wrapped past i32 before).
-- The emitted `eval` and the runtime reader have no `#C` arm (the JVM twin
-  neither); `mod`/`rem`/`gcd`/`lcm`/`isqrt`/`signum` and the rounding family
+- The emitted `eval` has no `#C` arm (the JVM twin neither); the runtime reader reads `#C(` in a
+  complex-capable program (`.kb/read-load-streams.md`); `mod`/`rem`/`gcd`/`lcm`/`isqrt`/`signum` and the rounding family
   treat a complex like any other mistyped operand. `signum` is 754's audit.
 
 Pinning tests: `WasmLispCompilerIntegrationTest#compileAndRunComplex*`

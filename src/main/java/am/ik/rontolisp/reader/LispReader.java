@@ -321,7 +321,7 @@ public final class LispReader {
 		// claims its positions.
 		LispReader reader = new LispReader(tokens, features, input, file, false);
 		while (reader.pos < reader.tokens.size()) {
-			LispVal form = reader.readExpr();
+			LispVal form = reader.readTopLevel();
 			if (predicate.test(form)) {
 				return form;
 			}
@@ -447,7 +447,7 @@ public final class LispReader {
 		List<LispVal> result = new ArrayList<>();
 		while (reader.pos < reader.tokens.size()) {
 			try {
-				result.add(reader.readExpr());
+				result.add(reader.readTopLevel());
 			}
 			catch (LispReadException ex) {
 				// A form that ran past the last token was cut off by the lexer's error,
@@ -534,7 +534,7 @@ public final class LispReader {
 		List<LispVal> result = new ArrayList<>();
 		try {
 			while (reader.pos < reader.tokens.size()) {
-				result.add(reader.readExpr());
+				result.add(reader.readTopLevel());
 			}
 		}
 		catch (RuntimeException ex) {
@@ -576,7 +576,7 @@ public final class LispReader {
 		LispReader reader = new LispReader(tokens, features, "", null, false);
 		List<LispVal> result = new ArrayList<>();
 		while (reader.pos < reader.tokens.size()) {
-			result.add(reader.readExpr());
+			result.add(reader.readTopLevel());
 		}
 		return result;
 	}
@@ -734,9 +734,7 @@ public final class LispReader {
 
 		private LispVal readBuffered() {
 			this.reader.append(this.buffer);
-			// Reader labels are scoped to the outermost read (CLHS 2.4.8.15).
-			this.reader.labels.clear();
-			return this.reader.readExpr();
+			return this.reader.readTopLevel();
 		}
 
 		/**
@@ -783,6 +781,12 @@ public final class LispReader {
 	 * error about that element points anyway.
 	 * @return the datum
 	 */
+	// One top-level datum: the reader labels are scoped to it (CLHS 2.4.8.15).
+	private LispVal readTopLevel() {
+		this.labels.clear();
+		return readExpr();
+	}
+
 	private LispVal readExpr() {
 		if (this.unit == null && this.runtimeFile == null) {
 			return readDatum();
@@ -880,6 +884,7 @@ public final class LispReader {
 				// cell stands for the label while the datum is read and every reference
 				// to it is patched to the finished object afterwards. The placeholder is
 				// compared by IDENTITY, so it can never collide with a datum of its own.
+				refuseRelabel(def);
 				LispCons placeholder = new LispCons(LispNil.INSTANCE, LispNil.INSTANCE);
 				this.labels.put(def.label(), placeholder);
 				LispVal datum = readExpr();
@@ -1932,9 +1937,17 @@ public final class LispReader {
 		}
 	}
 
+	// One read defines a label once (CLHS 2.4.8.15).
+	private void refuseRelabel(Token.LabelDef def) {
+		if (this.labels.containsKey(def.label())) {
+			throw err("Multiply defined label: #" + def.label() + "=");
+		}
+	}
+
 	// The raw twin of readExpr's #n=. A template expands by being walked, so one holding
 	// itself has no expansion: a reference to the label inside its datum is refused.
 	private LispVal readRawLabel(Token.LabelDef def) {
+		refuseRelabel(def);
 		LispCons placeholder = new LispCons(LispNil.INSTANCE, LispNil.INSTANCE);
 		this.labels.put(def.label(), placeholder);
 		LispVal datum = readRawTemplate();

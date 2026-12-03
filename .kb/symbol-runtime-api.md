@@ -185,6 +185,12 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
 - Limits: `(intern "CL-USER::")` is this symbol, as `(intern "P::X")` is `P::X`. A `(defstruct ||)`
   instance prints `#S( :A 1)` (SBCL `#S(|| :A 1)`): type names print raw on all four. A run-time read
   under another package answers that package's.
+- **A keyword or uninterned name starting with a colon** (`:|:x|` = `::x`, `#:|:x|` = `#::x`): the
+  compiled princ scan ("after the first colon, and a second one right behind it") took that colon
+  for a qualifier's second, so `symbol-name` answered `"x"`. Where `MarkerColonNames` admits the
+  program (a literal so spelled, or a read, `make-symbol`, `copy-symbol`, `gensym`, `intern`), JVM
+  `_lispToDisplayString` and wasm `_princ_val` skip a second colon only behind a qualifier: +21 B
+  class, +27 B wasm (2026-12-03); every other program byte-identical.
 - Pinned by ci-spec `the-empty-name-is-a-symbol-like-any-other`,
   `a-colon-inside-a-multiple-escape-is-a-constituent`.
 

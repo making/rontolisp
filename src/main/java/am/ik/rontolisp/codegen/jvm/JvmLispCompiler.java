@@ -22,6 +22,7 @@ import java.util.TreeMap;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
+import am.ik.rontolisp.compiler.MarkerColonNames;
 import am.ik.rontolisp.compiler.ToplevelStatements;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
@@ -4339,7 +4340,8 @@ public final class JvmLispCompiler implements LispCompiler {
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
 						readHome == null ? null
 								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
-						functions.containsKey(LispNames.READ_GUARDED_INTERNAL))
+						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
+						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex)
 				.methods();
 		}
 		final List<JvmReadRuntimeBuilder.ReadMethod> readMethodsFinal = readMethods;
@@ -4635,7 +4637,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				consToDisplayStringMethod, nilStr, funcPrint, stringCharAt, stringLength, stringSubstring,
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
-				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex);
+				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
 		@Nullable MethodCode instCode = usesInstances
 				? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass, mainCtx.layoutPool.stringArrayClass(cp),
 						stringBuilderClass, sbInitStr, sbAppendStr, sbToString, objectEquals, lispToStringMethod,

@@ -44,6 +44,7 @@ import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
+import am.ik.rontolisp.compiler.MarkerColonNames;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.ToplevelStatements;
 import am.ik.rontolisp.compiler.BoundaryType;
@@ -7368,7 +7369,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] princValBody = WasmRuntimeBuilder.buildPrincValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, renderPathGlobalIndex, renderDepthGlobalIndex,
-				this.charvecPossible, this.usesIdentityHashTables);
+				this.charvecPossible, this.usesIdentityHashTables, MarkerColonNames.mayHold(program));
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to (funcId, arity). Because the string table
@@ -7774,7 +7775,8 @@ public final class WasmLispCompiler implements LispCompiler {
 								dynSlots.getOrDefault(LispNames.READ_BASE_VAR, -1)),
 						functions.containsKey(LispNames.READ_HOME_INTERNAL)
 								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1,
-						functions.containsKey(LispNames.READ_GUARDED_INTERNAL));
+						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
+						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
 				readListBody = WasmReadRuntimeBuilder.buildReadListBody(readCtx);
 				// FUNC_READ is a RETIRED index: read is prelude rontolisp over read-char

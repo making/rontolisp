@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -14,11 +15,12 @@ import am.ik.rontolisp.macro.LispMacroExpander;
 /**
  * Whether a program may observe a complex value at run time: the one gate both compiled
  * backends read before emitting anything that tests a value for one. A complex exists
- * only through a {@code #C} literal, a {@code complex}/{@code conjugate} call, a real
- * argument leaving the real domain of {@code sqrt}, {@code cis}, the inverse hyperbolics
- * or a call {@link LispMacroExpander#escapesToComplex} cannot rule out, or a designator
- * of one of the constructors -- so a program that spells none of them compiles exactly as
- * if complex numbers did not exist (`.kb/jvm-complex.md`, `.kb/wasm-complex.md`). The JVM
+ * only through a {@code #C} literal (or one a run-time read meets in a string the program
+ * spells), a {@code complex}/{@code conjugate} call, a real argument leaving the real
+ * domain of {@code sqrt}, {@code cis}, the inverse hyperbolics or a call
+ * {@link LispMacroExpander#escapesToComplex} cannot rule out, or a designator of one of
+ * the constructors -- so a program that spells none of them compiles exactly as if
+ * complex numbers did not exist (`.kb/jvm-complex.md`, `.kb/wasm-complex.md`). The JVM
  * reads it as its {@code _c*} group gate, the WASM backend as the gate of the holder arms
  * in its generic arithmetic and the complex block.
  */
@@ -46,7 +48,32 @@ public final class ComplexCapability {
 				|| mentions(program, LispNames.ACOSH) || mentions(program, LispNames.ATANH)
 				|| designates(program, closRegistry, LispNames.COMPLEX)
 				|| designates(program, closRegistry, LispNames.CONJUGATE)
-				|| designates(program, closRegistry, LispNames.PHASE);
+				|| designates(program, closRegistry, LispNames.PHASE) || readsComplexSyntax(program);
+	}
+
+	/**
+	 * Whether the program reads at run time and spells {@code #C} in a string literal:
+	 * the emitted readers build a complex only in a complex-capable program and refuse
+	 * {@code #C} elsewhere, so a program that may read one from text it holds is made
+	 * one.
+	 */
+	private static boolean readsComplexSyntax(List<LispVal> program) {
+		return mentions(program, LispNames.READ_FROM_STRING)
+				&& program.stream().anyMatch(ComplexCapability::spellsSharpC);
+	}
+
+	private static boolean spellsSharpC(LispVal val) {
+		while (val instanceof LispCons cons) {
+			if (spellsSharpC(cons.car())) {
+				return true;
+			}
+			val = cons.cdr();
+		}
+		if (val instanceof LispString string) {
+			String text = string.value();
+			return text.contains("#c") || text.contains("#C");
+		}
+		return false;
 	}
 
 	/**

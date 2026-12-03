@@ -54,7 +54,7 @@ in generated helpers so nothing duplicates `_rat`/`_norm`/`_dbl`.
   (`emitPolarOf`, shared with the real escape) are one rule; `ComplexRationalPowerFixture`
   pins it.
 - Gated `GROUP_COMPLEX` (`JvmComplexRuntimeBuilder`, only when
-  `mayCreateComplex`: a `#C` literal, a `complex`/`conjugate` call, a `sqrt`
+  `mayCreateComplex`: a `#C` literal (or a read of one a string literal spells), a `complex`/`conjugate` call, a `sqrt`
   mention, or a `#'complex`/`#'conjugate`/`#'phase` designator -- plus
   `mayEscapeToComplex`, the per-CALL gate below): `_ccomplex`
   (canonicalize), `_cadd`/`_csub`/`_cmul`/`_cdiv` (exact-or-float over

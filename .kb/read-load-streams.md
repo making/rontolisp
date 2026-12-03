@@ -12,7 +12,16 @@ interning symbols to shared string offsets.
 with no other; the first character a code point, so a supplementary-plane one reads as itself on the
 JVM too), `#(...)`/`#nA(...)` (`#0A<datum>` without parens), `#*`/`#n*`, `#f(`/`#d(` packed float
 arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME layout),
-`#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`.
+`#x`/`#o`/`#b`/`#nR`, nesting `#|...|#`, `#C(re im)`.
+
+- **`#C(` builds a complex only in a complex-capable program** (`ComplexCapability`, which admits a
+  program that reads and spells `#c`/`#C` in a string literal): JVM `emitComplexArm` over `_ccomplex`,
+  wasm `emitComplexArm` over `FUNC_C_COMPLEX`; anything but a list of two reals signals
+  `ReadFailure.COMPLEX_PARTS_MESSAGE` (static, where the frontend names the count or the parts). In
+  any other program it signals `COMPLEX_RUNTIME_MESSAGE` instead of reading the symbol `#C`. `#C`
+  before whitespace stays a symbol, as in the frontend (SBCL reads `#c (1 1)`). Cost (2026-12-03) in
+  a reading program that cannot hold a complex: about +140 B wasm, +160 B class. ci-spec
+  `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
 
 - **A radix token is a rational** (`[sign] digits [/ digits]`, CLHS 2.4.8.7-10): JVM `_readRadix` takes
   the token to its delimiter and asks `_rdRational`/`_rdInBase` (emitted in every reading class
@@ -56,9 +65,35 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   scanner and string streams). The reader changes of the same batch: a one-call program without it
   +347 B wasm / +234 B JVM, a `read` program +522 / +523; a program that neither reads nor interns,
   byte-identical on P1, component and JVM.
-- Not read yet (`.todo/n63`): `#.`, `#n=`/`#n#` signal a catchable error. The interpreter's runtime
-  read still resolves `#.` (via `Environment.setReadTimeEvalResolver`, gated on `*read-eval*`,
-  `.kb/reader-features.md`) and reads labels — one documented interpreter/compiled divergence.
+- **`#n=`/`#n#` and `#.` take the guards' route.** Where `%read-guarded` is spliced (also selected by
+  `*print-circle*`, or a label or `#.` spelled in a string literal), the readers record bit 8 at a
+  label; at `#.` only where its twin `%rd-evaluate` is spliced too (`#.` spelled in a string
+  literal; it brings `eval`), and then the call site calls the twin instead. Both bind the special
+  `%rd-marks` (t, or `:read-eval`) around the scan, and `%rd-sharp` writes
+  `(cl-user::%rd-label= "n" datum)`, `(cl-user::%rd-label# "n")`, `(cl-user::%rd-eval datum)` --
+  marker lists the emitted reader reads -- which `%rd-unmark` resolves on the datum: a label names
+  its datum before that datum's walk (a circle closes), a resolved node is not walked again, so the
+  walk never meets a cycle. The form of a `#.` runs after the scan, outside the binding, so a read it
+  makes is an ordinary one. Conses and arrays are walked; a `#S` slot is not (a reference there stays
+  its marker list, `.todo/n74`). `%rd-list` hands a `#` with an argument or `#.` at a token start to `%rd-sharp`,
+  which also fixed `read` of `(#1=a #1#)`: the old character scan took `#)` as a dispatch and ran
+  to end-of-file, on all four. A digit argument past 20000 is saturated, not refused, so the
+  dispatch character decides and `#123456789123456789=` is a label. The interpreter refuses a
+  relabel within one top-level datum (`LispReader.refuseRelabel`; labels are cleared per top-level
+  datum, `readTopLevel`). ci-spec `runtime-read-labels-and-read-time-evaluation` (SBCL-checked).
+- **Traps met building it** (2026-12-03, JVM): in a program that reads, a `funcall` of a computed
+  function, or an `assoc`/`member` with `:test #'equal` (its runtime funcalls the test), keeps
+  every built-in callable by name (`.kb/error-handling.md`): +400 KB class. So does any symbol whose
+  member name is `EVAL`, a keyword `:eval` included (the eval gate matches member names). And a
+  `format-arguments` report pulls the run-time `format` interpreter (+400 KB wasm): the prelude
+  reports through `%text-control` of a built string. Hence the twin, not an evaluator argument.
+- Cost (2026-12-03, before -> after): a one-call program that names `*features*` 102,626 ->
+  122,208 B wasm, 169,286 -> 192,337 B class (the walk, its reports, the array accessors); a `read`
+  program 79,305 -> 79,763 B wasm, 158,142 -> 169,104 B class (`%rd-sharp`, now called from
+  `%rd-list` too, is a method beside its inlined copy); a one-call program 36,607 -> 36,800 B wasm,
+  79,152 -> 79,348 B class (with the colon-name printer arm and the `#C` refusal); `(read-from-string
+  "#.(+ 1 2)")` 550,561 B wasm, 644,851 B class (the eval runtime). A program that neither reads nor
+  interns, byte-identical on P1, component and JVM.
 - Errors: the readers throw a `simple-error` -- JVM with the frontend's EXACT messages, WASM
   `unreachable`, or in EH mode a catchable throw whose message is STATIC
   (`WasmReadRuntimeBuilder.emitErr`). Where a handler can see the class (`typed`, a landing pad), the
@@ -182,7 +217,10 @@ Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
   grew 90,682 -> 95,293 B wasm with them and the reader changes (2026-12-03).
 - Measured on the ANSI `reader` chapter (2026-12-03, a diff of passing names): JVM 217 -> 432, wasm
   218 -> 433, interpreter 555 -> 562, none lost; then (feature guards, `"` names, `#0A`, `U+` names,
-  `#:a:b`, a supplementary `#\` literal) JVM 432 -> 461, wasm 433 -> 461, none lost. What is left: `.todo/n63`.
+  `#:a:b`, a supplementary `#\` literal) JVM 432 -> 461, wasm 433 -> 461; then (`#C`, labels, `#.`,
+  a colon-leading uninterned name) JVM and wasm 461 -> 478, interpreter 562, none lost. What is left
+  is the readtable's: `set-syntax-from-char` traits an `eval`ed macro builds (`.todo/384`, 80) and a
+  non-standard readtable (`.todo/h77`, 4).
 - **`read` must stay SINGLE-valued**: its prelude body ends in `(values (read-from-string
   %rd-text))`; without that `values` the index rides out of the tail.
 - **The publication is TAIL-position only** (`spillEscapingMvProducers`): publishing on every call

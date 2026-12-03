@@ -10670,6 +10670,15 @@ public final class LispNames {
 	public static final String READ_GUARDED_INTERNAL = "%READ-GUARDED";
 
 	/**
+	 * {@code (%rd-evaluate s)}: {@link #READ_GUARDED_INTERNAL}'s twin that also evaluates
+	 * a {@code #.} (under a true {@code *read-eval*}, else a {@code reader-error}); the
+	 * call site hands it the text in place of {@code %read-guarded}. Spliced only into a
+	 * program that reads and spells {@code #.} in a string literal; its presence is the
+	 * emitted readers' and the call site's gate for {@code #.}.
+	 */
+	public static final String RD_EVALUATE_INTERNAL = "%RD-EVALUATE";
+
+	/**
 	 * {@code (%read-failure)}: how the compiled backends' runtime reader's last
 	 * {@code read-from-string} parse ended -- 0 with a datum, 1 when the text ran out
 	 * before one was complete (or held none), 2 or more at a {@code )} that closed

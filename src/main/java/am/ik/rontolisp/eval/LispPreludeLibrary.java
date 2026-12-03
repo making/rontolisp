@@ -5529,8 +5529,12 @@ public final class LispPreludeLibrary {
 				""");
 		// A dispatch: an infix decimal argument (CLHS 2.4), then the sub-character. #<,
 		// #) and # followed by whitespace are reader errors (CLHS 2.4.9), and #n# names a
-		// label: nothing follows it.
+		// label: nothing follows it. Where %rd-marks is bound (%read-guarded), a label
+		// and -- with an evaluator in it -- a #. are written as marker lists the emitted
+		// reader reads and %rd-unmark resolves: (%rd-label= "n" datum), (%rd-label#
+		// "n"), (%rd-eval datum). The label is a string, whatever *read-base* says.
 		SOURCES.put(LispNames.RD_SHARP, """
+				(defvar %rd-marks nil)
 				(defun %rd-sharp (%rd-s %rd-out)
 				  (let ((%rd-d (read-char %rd-s nil nil)) (%rd-arg nil))
 				    (do () ((not (and %rd-d (digit-char-p %rd-d))))
@@ -5547,6 +5551,23 @@ public final class LispPreludeLibrary {
 				         (error 'reader-error :format-control "Illegal sharp macro character"
 				                              :stream (or %rd-s *standard-input*)))
 				        ((char= %rd-d #\\\\) (%rd-head) (%rd-char-literal %rd-s %rd-out))
+				        ((and %rd-marks %rd-arg (char= %rd-d #\\#))
+				         (write-string "(cl-user::%rd-label# \\"" %rd-out)
+				         (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+				         (write-string "\\")" %rd-out)
+				         t)
+				        ((or (and %rd-marks %rd-arg (char= %rd-d #\\=))
+				             (and (eq %rd-marks :read-eval) (char= %rd-d #\\.)))
+				         (if (char= %rd-d #\\.)
+				             (write-string "(cl-user::%rd-eval " %rd-out)
+				             (progn
+				               (write-string "(cl-user::%rd-label= \\"" %rd-out)
+				               (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+				               (write-string "\\" " %rd-out)))
+				         (or (%rd-datum %rd-s %rd-out)
+				             (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				         (write-char #\\) %rd-out)
+				         t)
 				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)
 				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))
 				                  (dolist (%rd-z %rd-arg t) (unless (char= %rd-z #\\0) (return nil)))))
@@ -5683,6 +5704,10 @@ public final class LispPreludeLibrary {
 				                   ((char= %rd-d #\\()
 				                    (write-char %rd-c %rd-out) (write-char %rd-d %rd-out)
 				                    (setq %rd-depth (+ %rd-depth 1))
+				                    t)
+				                   ((and %rd-at (or (digit-char-p %rd-d) (char= %rd-d #\\.)))
+				                    (unread-char %rd-d %rd-s)
+				                    (%rd-sharp %rd-s %rd-out)
 				                    t)
 				                   ((and %rd-at (or (char= %rd-d #\\+) (char= %rd-d #\\-)))
 				                    (write-char #\\Space %rd-out)
@@ -5839,10 +5864,29 @@ public final class LispPreludeLibrary {
 		// the emitted reader records the guard (ReadFailure.FEATURE_GUARD) and the call
 		// site hands the text here, where read's scanner resolves every guard and the
 		// emitted reader reads what is left. Answers the datum and the stop index.
-		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, """
-				(defun %read-guarded (%rgu-text)
-				  (%read-from-string-full %rgu-text))
-				""");
+		// A label -- and a #. in the evaluating twin below -- is scanned into a marker
+		// list
+		// (%rd-sharp) and resolved here once the datum is read: a label names the datum
+		// it marks before that datum's own walk, so a reference inside it closes a circle
+		// (CLHS 2.4.8.15-16), and a node a reference resolved to is not walked again.
+		// Conses, and the elements of an array that is no string or bit vector, are
+		// walked; a structure's slots are not.
+		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", "t", ""));
+		// %rd-evaluate: %read-guarded's twin for a program that may read a #. -- the same
+		// walk, spelled apart and with the arm that evaluates, so that no other program
+		// carries eval or a funcall of a computed function (which, in a program that
+		// reads, keeps every built-in callable by name). The form runs after the scan,
+		// outside the binding of %rd-marks, so a read it makes is an ordinary one;
+		// *read-eval* false refuses it (CLHS 2.4.8.6).
+		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", ":read-eval", """
+				    ((eq (car %rdr-m) '%rd-eval)
+				     (let ((%rdr-form (%rd-unmark (cadr %rdr-m) %rdr-tbl)))
+				       (if *read-eval*
+				           (eval %rdr-form)
+				           (error 'reader-error
+				                  :format-control (%text-control "can't read #. while *READ-EVAL* is NIL")
+				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
+				"""));
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
@@ -5868,6 +5912,81 @@ public final class LispPreludeLibrary {
 				                      a)
 				             %eqp-same))))
 				""");
+	}
+
+	/**
+	 * The source of a read that hands a text to {@code read}'s scanner with
+	 * {@code %rd-marks} bound and resolves the marker lists the scanner wrote: the
+	 * labels, and whatever {@code evalArm} -- a {@code cond} clause of
+	 * {@code %rd-resolve} -- adds. {@code %read-guarded} and its evaluating twin
+	 * {@code %rd-evaluate} share it, each with helpers of its own names, so neither entry
+	 * needs the other.
+	 * @param name the defun the call site calls
+	 * @param marks what {@code %rd-marks} is bound to
+	 * @param evalArm the {@code %rd-eval} clause, or empty
+	 * @return the entry's source
+	 */
+	private static String guardedRead(String name, String marks, String evalArm) {
+		String suffix = evalArm.isEmpty() ? "" : "-e";
+		return """
+				(defvar %rd-marks nil)
+				(defun NAME (%rgu-text)
+				  (let ((%rgu-read (let ((%rd-marks MARKS))
+				                     (multiple-value-list (%read-from-string-full %rgu-text)))))
+				    (values (%rd-unmark (car %rgu-read) (list nil %rgu-text)) (cadr %rgu-read))))
+				(defun %rd-mark-p (%rdm-x)
+				  (and (consp %rdm-x)
+				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval))))
+				(defun %rd-label-entry (%rdl-name %rdl-alist)
+				  (dolist (%rdl-e %rdl-alist nil)
+				    (when (string= (car %rdl-e) %rdl-name) (return %rdl-e))))
+				(defun %rd-unmark (%rdu-x %rdu-tbl)
+				  (cond
+				    ((%rd-mark-p %rdu-x) (%rd-resolve %rdu-x %rdu-tbl))
+				    ((consp %rdu-x)
+				     (do ((%rdu-c %rdu-x (cdr %rdu-c))) ((not (consp %rdu-c)) %rdu-x)
+				       (rplaca %rdu-c (%rd-unmark (car %rdu-c) %rdu-tbl))
+				       (when (%rd-mark-p (cdr %rdu-c))
+				         (rplacd %rdu-c (%rd-resolve (cdr %rdu-c) %rdu-tbl))
+				         (return %rdu-x))))
+				    ((and (arrayp %rdu-x) (not (stringp %rdu-x)) (not (bit-vector-p %rdu-x)))
+				     (dotimes (%rdu-i (array-total-size %rdu-x) %rdu-x)
+				       (setf (row-major-aref %rdu-x %rdu-i)
+				             (%rd-unmark (row-major-aref %rdu-x %rdu-i) %rdu-tbl))))
+				    (t %rdu-x)))
+				(defun %rd-resolve (%rdr-m %rdr-tbl)
+				  (cond
+				    ((eq (car %rdr-m) '%rd-label#)
+				     (let ((%rdr-e (%rd-label-entry (cadr %rdr-m) (car %rdr-tbl))))
+				       (if %rdr-e
+				           (cdr %rdr-e)
+				           (error 'reader-error
+				                  :format-control (%text-control
+				                                   (concatenate 'string "#" (cadr %rdr-m)
+				                                                "# references an undefined reader label"))
+				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
+				EVAL-ARM    (t
+				     (let ((%rdr-names nil) (%rdr-d %rdr-m))
+				       (do () ((not (and (consp %rdr-d) (eq (car %rdr-d) '%rd-label=))))
+				         (when (or (dolist (%rdr-n %rdr-names nil) (when (string= %rdr-n (cadr %rdr-d)) (return t)))
+				                   (%rd-label-entry (cadr %rdr-d) (car %rdr-tbl)))
+				           (error 'reader-error
+				                  :format-control (%text-control
+				                                   (concatenate 'string "Multiply defined label: #" (cadr %rdr-d) "="))
+				                  :stream (make-string-input-stream (cadr %rdr-tbl))))
+				         (setq %rdr-names (cons (cadr %rdr-d) %rdr-names))
+				         (setq %rdr-d (car (cddr %rdr-d))))
+				       (let ((%rdr-v (if (%rd-mark-p %rdr-d) (%rd-resolve %rdr-d %rdr-tbl) %rdr-d)))
+				         (dolist (%rdr-n %rdr-names)
+				           (rplaca %rdr-tbl (cons (cons %rdr-n %rdr-v) (car %rdr-tbl))))
+				         (if (%rd-mark-p %rdr-d) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))))))
+				""".replace("EVAL-ARM", evalArm.stripTrailing().isEmpty() ? "" : evalArm.stripTrailing() + "\n")
+			.replace("NAME", name)
+			.replace("MARKS", marks)
+			.replace("%rd-mark-p", "%rd-mark-p" + suffix)
+			.replace("%rd-unmark", "%rd-unmark" + suffix)
+			.replace("%rd-resolve", "%rd-resolve" + suffix)
+			.replace("%rd-label-entry", "%rd-label-entry" + suffix);
 	}
 
 	private static final Map<String, List<LispVal>> CACHE = new ConcurrentHashMap<>();
@@ -6162,15 +6281,31 @@ public final class LispPreludeLibrary {
 		// %read-guarded: the compilers hand it a one-argument read-from-string's text
 		// that holds a feature guard; a program that names *features* or spells a guard
 		// in a string literal can read one.
+		// A label is read the same way in a program that spells one in a string literal
+		// or names *print-circle* (it can print one to read back), and a #. in one that
+		// spells it in a string literal, which %rd-evaluate is selected by.
 		if (LispNames.READ_GUARDED_INTERNAL.equals(entry)) {
 			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
 				return false;
 			}
-			if (spelled.spells(LispNames.FEATURES_VAR)) {
+			if (spelled.spells(LispNames.FEATURES_VAR) || spelled.spells(LispNames.PRINT_CIRCLE_VAR)) {
 				return true;
 			}
 			for (LispVal form : program) {
-				if (spellsFeatureGuard(form)) {
+				if (spellsFeatureGuard(form) || spellsLabel(form) || spellsSharpDot(form)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		// %rd-evaluate: the evaluator a one-argument read-from-string hands %read-guarded
+		// in a program that spells #. in a string literal; it brings eval.
+		if (LispNames.RD_EVALUATE_INTERNAL.equals(entry)) {
+			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
+				return false;
+			}
+			for (LispVal form : program) {
+				if (spellsSharpDot(form)) {
 					return true;
 				}
 			}
@@ -6511,6 +6646,42 @@ public final class LispPreludeLibrary {
 			form = cons.cdr();
 		}
 		return form instanceof LispString && spellsFeatureGuard(form);
+	}
+
+	/**
+	 * Whether a string literal in the form spells a reader label, {@code #n=} or
+	 * {@code #n#}.
+	 */
+	private static boolean spellsLabel(LispVal form) {
+		return anyString(form, LispPreludeLibrary::holdsLabel);
+	}
+
+	/** Whether a string literal in the form spells {@code #.}. */
+	private static boolean spellsSharpDot(LispVal form) {
+		return anyString(form, text -> text.contains("#."));
+	}
+
+	private static boolean holdsLabel(String text) {
+		for (int i = text.indexOf('#'); i >= 0; i = text.indexOf('#', i + 1)) {
+			int j = i + 1;
+			while (j < text.length() && Character.isDigit(text.charAt(j))) {
+				j++;
+			}
+			if (j > i + 1 && j < text.length() && (text.charAt(j) == '=' || text.charAt(j) == '#')) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean anyString(LispVal form, java.util.function.Predicate<String> test) {
+		while (form instanceof LispCons cons) {
+			if (anyString(cons.car(), test)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispString text && test.test(text.value());
 	}
 
 	/** Whether the form calls {@code name} with more than one argument anywhere. */
