@@ -6219,7 +6219,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, int renderPathGlobalIndex, int renderDepthGlobalIndex,
-			boolean charvecPossible, boolean identityHash) {
+			boolean charvecPossible, boolean identityHash, boolean markerColonNames) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6432,11 +6432,40 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(3);
 		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(7);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
-		w.write(Instruction.I32_GT_S);
+		if (markerColonNames) {
+			// A keyword's ':' or an uninterned "#:" is a marker the whole name follows,
+			// a colon it starts with included (MarkerColonNames): only a qualifier's
+			// colon takes a second one -- start > 2, or start == 2 behind no '#'.
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(7);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(2);
+			w.write(Instruction.I32_GT_S);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(7);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(2);
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			WasmEmitHelper.emitStrBytesArray(w);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128('#');
+			w.write(Instruction.I32_NE);
+			w.write(Instruction.I32_AND);
+			w.write(Instruction.I32_OR);
+		}
+		else {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(7);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(0);
+			w.write(Instruction.I32_GT_S);
+		}
 		w.write(Instruction.I32_AND);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.GET_LOCAL);

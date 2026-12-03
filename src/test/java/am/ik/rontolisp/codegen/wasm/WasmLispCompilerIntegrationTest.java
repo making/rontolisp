@@ -18627,8 +18627,9 @@ class WasmLispCompilerIntegrationTest {
 				(print (try "#S(RDPT :Z 1)"))
 				(print (try "#2A((1 2) (3))"))
 				(print (try "1/0"))
-				(print (try "#.(+ 1 2)"))
-				(print (try "#1=(a b)"))
+				;; texts the program does not spell, so it cannot know it reads them
+				(print (try (concatenate 'string "#" ".(+ 1 2)")))
+				(print (try (concatenate 'string "#1" "=(a b)")))
 				""")).isEqualTo("""
 				"Unknown character name after #\\\\"
 				"Invalid digits after #x/#o/#b/#R"

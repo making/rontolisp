@@ -7975,9 +7975,52 @@ cases:
       (print (mapcar #'read-from-string (list "#x-1/1c" "#b+101" "#B-0/10" "#17R11" "#3R10/11" "#36rZZ")))
       (print (mapcar (lambda (s) (let ((v (read-from-string s))) (list v (simple-bit-vector-p v))))
                      (list "#5*010" "#0*" "#10*01" "#2*1")))
+      ;; #C(real imag), canonical: an exact zero imaginary part is the real
+      (print (mapcar #'read-from-string
+                     (list "#c(1 2)" "#C(1 0)" "#c(-1/2 1)" "#C(1.5 -0.0)" "(a #c(0 1) b)" "#(#c(3 4))")))
+      (print (multiple-value-list (read-from-string "#c(1 1) x")))
+      (print (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error)))
+                     (list "#c(1 2 3)" "#c(1)" "#c()")))
     expected: |
       (-1/28 5 0 18 3/4 1295)
       ((#*01000 T) (#* T) (#*0111111111 T) (#*11 T))
+      (#C(1 2) 1 #C(-1/2 1) #C(1.5 -0.0) (A #C(0 1) B) #(#C(3 4)))
+      (#C(1 1) 8)
+      (:READER-ERROR :READER-ERROR :READER-ERROR)
+  # #n=/#n# and #. on the compiled run-time readers: the text goes to read's scanner, which
+  # writes them as marker lists the emitted reader reads and %read-guarded resolves.
+  - name: runtime-read-labels-and-read-time-evaluation
+    source: |
+      (let ((x (read-from-string "(#1=(17) #1#)"))) (print (list x (eq (car x) (cadr x)))))
+      (let ((x (read-from-string "#1=(a b . #1#)"))) (print (list (car x) (cadr x) (eq (cddr x) x))))
+      (let ((x (read-from-string "#1=#(a b #1#)"))) (print (list (aref x 0) (eq (aref x 2) x))))
+      (let ((x (read-from-string "((#1=#2=(:x)) #1# #2#)"))) (print (list x (eq (caar x) (cadr x)) (eq (caar x) (caddr x)))))
+      (let ((x (read-from-string "(#123456789123456789=(17) #123456789123456789#)"))) (print (eq (car x) (cadr x))))
+      (let ((a (read-from-string "#2a((#1=(1) #1#) (2 3))"))) (print (list a (eq (aref a 0 0) (aref a 0 1)))))
+      (print (multiple-value-list (read-from-string "(#1=a #1# '#1#) rest")))
+      (print (with-input-from-string (s "#1=(x . #1#) (#2=y #2#)") (let ((v (read s))) (list (eq (cdr v) v) (read s)))))
+      (print (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error) (end-of-file () :eof)))
+                     (list "(#1# x)" "#1=" "(#1=a #1=b)")))
+      (print (multiple-value-list (read-from-string "#.(+ 1 2)")))
+      (print (read-from-string "(a #.(list 1 2) . #.(car '(b)))"))
+      (print (mapcar (lambda (s) (handler-case (let ((*read-eval* nil)) (read-from-string s))
+                                   (reader-error () :reader-error) (end-of-file () :eof)))
+                     (list "#.1" "#.")))
+      (print (with-input-from-string (s "(#.(* 2 3) x)") (read s)))
+    expected: |
+      (((17) (17)) T)
+      (A B T)
+      (A T)
+      ((((:X)) (:X) (:X)) T T)
+      T
+      (#2A(((1) (1)) (2 3)) T)
+      ((A A 'A) 16)
+      (T (Y Y))
+      (:READER-ERROR :EOF :READER-ERROR)
+      (3 9)
+      (A (1 2) . B)
+      (:READER-ERROR :EOF)
+      (6 X)
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))
@@ -38316,6 +38359,12 @@ cases:
                    (eq (intern "c:d" :cl-user) '|c:d|) (multiple-value-list (find-symbol "e:f" :ccm-p))))
       (print (list (eq '|a:b| (read-from-string "|a:b|")) (eq '|a:b| 'a\:b) (keywordp '|:x|) (keywordp :|a:b|)))
       (print (list :|a:b| (make-symbol "a:b") (read-from-string ":|k:w|") (read-from-string "#:|u:v|")))
+      ;; an uninterned or keyword name starting with a colon keeps it: only the #: or : is a marker
+      (print (list (symbol-name (make-symbol ":x")) (princ-to-string (make-symbol ":x"))
+                   (symbol-name (read-from-string "#:|:y|")) (string (copy-symbol (make-symbol ":")))
+                   (symbol-name '#:|:z|) (make-symbol ":x") (char (string (gensym ":")) 0)))
+      (print (list (symbol-name :|:k|) (princ-to-string :|:k|) (symbol-name (intern ":j" :keyword))
+                   (symbol-name (read-from-string ":|:w|")) (keywordp (intern ":j" :keyword))))
       (print (list (read-from-string "(|?:| . 12)") (let ((*print-case* :downcase)) (prin1-to-string '(|A:B| abc)))))
       (print (with-input-from-string (s "|m:n| rest") (list (read s) (read s))))
       ;; a name starting with a double quote is a symbol too, however it is made
@@ -38344,6 +38393,8 @@ cases:
       (("c:d" "COMMON-LISP-USER" "|c:d|" "c:d" T) ("e:f" "CCM-P" "CCM-P::|e:f|" "e:f" T) T (CCM-P::|e:f| :INTERNAL))
       (T NIL NIL T)
       (:|a:b| #:|a:b| :|k:w| #:|u:v|)
+      (":x" ":x" ":y" ":" ":z" #:|:x| #\:)
+      (":k" ":k" ":j" ":w" T)
       ((|?:| . 12) "(|A:B| abc)")
       (|m:n| REST)
       ("\"" "COMMON-LISP-USER" "|\"|" "\"" T)
