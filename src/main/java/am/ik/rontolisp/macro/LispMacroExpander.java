@@ -20575,7 +20575,7 @@ public final class LispMacroExpander {
 		String home = internPackage != null ? internPackage : qn == null ? LispNames.CL_USER_PKG : qn.pkg();
 		java.util.function.UnaryOperator<String> inPackage = member -> spelling != null ? spelling.apply(home, member)
 				: LispNames.CL_USER_PKG.equals(home) ? member : PackageRegistry.qualifyInternal(home, member);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		String structTag = LispLayout.STRUCT_TAG_PREFIX + structName;
 		List<LispSymbol> slotSyms = new java.util.ArrayList<>();
@@ -20619,17 +20619,20 @@ public final class LispMacroExpander {
 					}
 				}
 				if (slotOptionReadOnly(specParts)) {
-					PackageRegistry.QualifiedName roQn = PackageRegistry.splitQualified(s.name());
-					readOnlySlots.add(roQn == null ? s.name() : roQn.member());
+					readOnlySlots.add(structMemberName(s.name()));
 				}
 			}
 			else {
 				throw new IllegalArgumentException(
 						LispNames.DEFSTRUCT + " expects a slot name or (name default), got " + spec.print());
 			}
-			PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(slot.name());
+			if (slot.isKeyword()) {
+				// A slot named by a keyword is the slot of that name; the constructor's
+				// parameter cannot be the keyword itself.
+				slot = new LispSymbol(structMemberName(slot.name()));
+			}
 			slotSyms.add(slot);
-			slotBases.add(slotQn == null ? slot.name() : slotQn.member());
+			slotBases.add(structMemberName(slot.name()));
 			slotDefaults.add(dflt);
 			slotTypes.add(slotType);
 		}
@@ -21276,7 +21279,7 @@ public final class LispMacroExpander {
 		}
 		String structName = nameSym.name();
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		List<String> defined = new java.util.ArrayList<>(prunerSpellings(structName));
 		if (defaultConstructor) {
@@ -21302,8 +21305,7 @@ public final class LispMacroExpander {
 			LispSymbol slot = spec instanceof LispSymbol s ? s
 					: spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s ? s : null;
 			if (slot != null) {
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(slot.name());
-				ownSlotBases.add(slotQn == null ? slot.name() : slotQn.member());
+				ownSlotBases.add(structMemberName(slot.name()));
 			}
 		}
 		List<String> instantiators = new java.util.ArrayList<>(prunerSpellings(structName));
@@ -21315,6 +21317,18 @@ public final class LispMacroExpander {
 		}
 		return new StructDefinedNames(structName, includeParent, List.copyOf(ownSlotBases), List.copyOf(defined),
 				List.copyOf(instantiators), concName, internPackage);
+	}
+
+	/**
+	 * The name a structure or slot name contributes to the names derived from it: the
+	 * symbol's name without its package qualifier, or without the colon of a keyword
+	 * ({@code (defstruct :kst :a)} defines {@code MAKE-KST} and {@code KST-A}).
+	 * @param name the symbol name as written (resolved spelling)
+	 * @return the member name
+	 */
+	static String structMemberName(String name) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn != null ? qn.member() : name.startsWith(":") ? name.substring(1) : name;
 	}
 
 	/**
@@ -21453,7 +21467,7 @@ public final class LispMacroExpander {
 		}
 		String structName = nameSym.name();
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		if (!explicitConstructor && !suppressConstructor) {
 			constructors
@@ -21466,15 +21480,12 @@ public final class LispMacroExpander {
 		}
 		for (LispVal spec : slotSpecs) {
 			if (spec instanceof LispSymbol s) {
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(s.name());
-				ownSlots
-					.add(new StructSlotFlow.SlotFlow(slotQn == null ? s.name() : slotQn.member(), LispNil.INSTANCE));
+				ownSlots.add(new StructSlotFlow.SlotFlow(structMemberName(s.name()), LispNil.INSTANCE));
 			}
 			else if (spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s
 					&& specCons.isProperList()) {
 				List<LispVal> specParts = specCons.toList();
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(s.name());
-				ownSlots.add(new StructSlotFlow.SlotFlow(slotQn == null ? s.name() : slotQn.member(),
+				ownSlots.add(new StructSlotFlow.SlotFlow(structMemberName(s.name()),
 						specParts.size() > 1 ? specParts.get(1) : LispNil.INSTANCE));
 			}
 			else {

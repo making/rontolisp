@@ -226,7 +226,7 @@ final class NestedClassDefinitions {
 	private static @Nullable LispSymbol structName(LispVal nameAndOptions) {
 		LispVal name = nameAndOptions instanceof LispCons header && header.isProperList() ? header.car()
 				: nameAndOptions;
-		return name instanceof LispSymbol symbol && !symbol.isKeyword() && !(name instanceof LispNil) ? symbol : null;
+		return name instanceof LispSymbol symbol && !(name instanceof LispNil) ? symbol : null;
 	}
 
 	private static boolean isProperListOf(LispVal list, boolean symbols) {
