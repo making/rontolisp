@@ -1456,6 +1456,10 @@ public final class UserMacroExpander {
 		if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
 			return form;
 		}
+		if (cons.car() instanceof LispSymbol head && LispNames.SETF.equals(memberName(head.name()))
+				&& cons.isProperList()) {
+			return foldSetfValues(cons, macroEval);
+		}
 		if (cons.car() instanceof LispSymbol op && LispNames.FBOUNDP.equals(memberName(op.name()))
 				&& cons.cdr() instanceof LispCons argCell && argCell.cdr() instanceof LispNil
 				&& argCell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol q
@@ -1473,6 +1477,46 @@ public final class UserMacroExpander {
 			return SourceProvenance.inherit(cons, OperatorFunctions.call(argCell.car()));
 		}
 		return null;
+	}
+
+	/**
+	 * {@link #foldMacroFboundp} over a {@code setf}: its values as any form, and a place
+	 * that is {@code (symbol-function ...)} or {@code (fdefinition ...)} kept under its
+	 * accessor -- it is stored into, not asked, and {@code (%operator-function 'name)} is
+	 * no place. A name that became a macro by then leaves such a place behind (rutils'
+	 * {@code abbr} expands to both a {@code macro-function} and an {@code fdefinition}
+	 * arm, and the first one ran at compile time).
+	 */
+	private static LispVal foldSetfValues(LispCons setf, LispEvaluator macroEval) {
+		List<LispVal> parts = setf.toList();
+		List<LispVal> folded = new ArrayList<>(parts.size());
+		folded.add(parts.get(0));
+		boolean changed = false;
+		for (int i = 1; i < parts.size(); i++) {
+			LispVal part = parts.get(i);
+			LispVal result;
+			if (i % 2 == 1 && part instanceof LispCons place && place.isProperList()
+					&& place.car() instanceof LispSymbol accessor
+					&& (LispNames.SYMBOL_FUNCTION.equals(memberName(accessor.name()))
+							|| LispNames.FDEFINITION.equals(memberName(accessor.name())))) {
+				List<LispVal> operands = place.toList();
+				List<LispVal> kept = new ArrayList<>(operands.size());
+				kept.add(operands.get(0));
+				boolean operandChanged = false;
+				for (int j = 1; j < operands.size(); j++) {
+					LispVal operand = foldMacroFboundp(operands.get(j), macroEval);
+					operandChanged |= operand != operands.get(j);
+					kept.add(operand);
+				}
+				result = operandChanged ? LispCons.rebuiltList(place, kept) : place;
+			}
+			else {
+				result = foldMacroFboundp(part, macroEval);
+			}
+			changed |= result != part;
+			folded.add(result);
+		}
+		return changed ? LispCons.rebuiltList(setf, folded) : setf;
 	}
 
 	/**

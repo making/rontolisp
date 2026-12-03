@@ -58,7 +58,7 @@ At run time, [`read`](../reference/functions/read.md), `read-preserving-whitespa
 ; => (|Port| #(8080 8443))
 ```
 
-So libraries that read their own source through a readtable load: named-readtables, cl-interpol (`#?"Hello, ${name}"`) and cl-csv on all four backends, jonathan (through cl-syntax) on the interpreter and the JVM, and cl-annot (`@export`) and rutils on the interpreter.
+So libraries that read their own source through a readtable load on all four backends: named-readtables, cl-interpol (`#?"Hello, ${name}"`), cl-csv, jonathan (through cl-syntax), cl-annot (`@export`), parenscript and rutils.
 
 ## Limits
 

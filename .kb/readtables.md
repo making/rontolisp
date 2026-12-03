@@ -302,12 +302,15 @@ honored or signalled, never misread.**
   member, [packages.md](packages.md)), and parenscript's `ps` (h74: its `loop` pattern
   `(var p)`, [flet-labels.md](flet-labels.md)) -- verified by hand, no test (the Quicklisp
   cache).
-  Still stopping, none of it in the reader (`.todo/h77`): rutils -- past `(block :+ ...)` since h74
-  ([do-return-block.md](do-return-block.md)) and, since 2026-12-04, past `merge-hash-tables-with`'s
-  free `v` (it calls `dotable` before `hash-table.lisp` defines it; a warning and a run-time
-  `unbound-variable` now, as SBCL) -- at `setf does not support place: %OPERATOR-FUNCTION` (the JVM,
-  measured); and `rutils:flatten` is not external there (`rutils.lisp` re-exports by a computed
-  `dolist`).
+  rutils runs on all four since 2026-12-04 (`flatten`, `split-sequence`, `mapcat`, `aif`, the
+  interpreter's output): what stopped it last was `abbr`'s `(setf (fdefinition 'short) ...)` arm
+  once `short` was a macro -- `UserMacroExpander.foldMacroFboundp` made the place an
+  `(%operator-function 'short)`, which `setf` refuses; a place keeps its accessor now
+  (`foldSetfValues`, ci-spec `setf-macro-function-at-run-time`). Before it, a keyword-named
+  block (h74, [do-return-block.md](do-return-block.md)) and `merge-hash-tables-with`'s free `v` (it
+  calls `dotable` before `hash-table.lisp` defines it; a warning and a run-time
+  `unbound-variable`, as SBCL). Re-measured the same day, all four, output = the
+  interpreter's: cl-interpol, cl-csv, jonathan, cl-annot, parenscript.
 
 ## Tests
 ci-spec `runtime-reads-honor-the-current-readtable` (the run-time reader on all four,

@@ -17690,18 +17690,23 @@ cases:
         (funcall (first *cw-restores*) 'cw-restored saved)
         (print (eq saved (macro-function 'cw-restored))))
       ;; A form that runs at compile time and stays in the program, as rutils' abbr does:
-      ;; the macro is there for the forms after it, the kept form runs.
+      ;; the macro is there for the forms after it, the kept form runs. Its other arm
+      ;; names the abbreviation as a function's: a place still, once it is a macro.
       (defmacro cw-long (x) `(list :long ,x))
       (defmacro cw-abbr (short long)
         `(eval-when (:compile-toplevel :load-toplevel :execute)
            (handler-bind ((warning #'muffle-warning))
              (cond ((macro-function ',long)
-                    (setf (macro-function ',short) (macro-function ',long)))))))
+                    (setf (macro-function ',short) (macro-function ',long)))
+                   ((fboundp ',long)
+                    (setf (fdefinition ',short) (fdefinition ',long)))))))
       (cw-abbr cw-short cw-long)
       (cw-abbr cw-add1 incf)
       (cw-abbr :cw-add2 incf)
+      (cw-abbr cw-first car)
       (print (cw-short 1))
       (print (let ((n 1)) (cw-add1 n) (:cw-add2 n 5) n))
+      (print (cw-first '(1 2)))
       (print (functionp (macro-function 'cw-short)))
       (defun cw-alias () (setf (macro-function 'cw-aliased) (macro-function 'cw-long)))
       (print (functionp (cw-alias)))
@@ -17731,6 +17736,7 @@ cases:
       T
       (:LONG 1)
       7
+      1
       T
       T
       (:TYPE-ERROR "setf MACRO-FUNCTION expects a function, got 5")

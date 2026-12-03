@@ -58,7 +58,7 @@ $ rontolisp keep.lisp -o keep.wasm && wasmtime run keep.wasm
 ; => (|Port| #(8080 8443))
 ```
 
-そのため、自分のソースをリードテーブル経由で読むライブラリがロードできます。named-readtables・cl-interpol(`#?"Hello, ${name}"`)・cl-csv は4つのバックエンドすべてで、jonathan(cl-syntax 経由)はインタプリタと JVM で、cl-annot(`@export`)と rutils はインタプリタでロードできます。
+そのため、自分のソースをリードテーブル経由で読むライブラリが、4つのバックエンドすべてでロードできます。named-readtables、cl-interpol(`#?"Hello, ${name}"`)、cl-csv、jonathan(cl-syntax 経由)、cl-annot(`@export`)、parenscript、rutils です。
 
 ## 制限
 
