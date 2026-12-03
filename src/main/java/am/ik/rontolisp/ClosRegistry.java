@@ -3143,6 +3143,9 @@ public final class ClosRegistry {
 	/** Struct name to the base names of its {@code :read-only} slots. */
 	private final Map<String, Set<String>> structReadOnlySlots = new LinkedHashMap<>();
 
+	/** Struct name (normalized) to the layout of a {@code :type} structure. */
+	private final Map<String, TypedStructLayout> typedStructs = new LinkedHashMap<>();
+
 	/**
 	 * Alias name (normalized) to the CANONICAL name of the class it names -- what
 	 * {@code (setf (find-class 'alias) (find-class 'target))} registers. The target is
@@ -3453,6 +3456,50 @@ public final class ClosRegistry {
 			exact = this.structSlotTypes.get(qn.member());
 		}
 		return exact == null ? Map.of() : exact;
+	}
+
+	/**
+	 * The elements of a {@code :type} structure, the shape a structure including it
+	 * starts from. It is no type: its instances are plain lists or vectors.
+	 *
+	 * @param list whether the representation is a list rather than a vector
+	 * @param cells per element, null for the next slot, else the form the constructor
+	 * stores there (the {@code :initial-offset} padding, the name of a {@code :named}
+	 * structure)
+	 * @param slotNames the slots' base names, inherited ones first
+	 * @param initforms the slots' initforms, in slot order
+	 */
+	public record TypedStructLayout(boolean list, List<@Nullable LispVal> cells, List<String> slotNames,
+			List<LispVal> initforms) {
+
+		public TypedStructLayout {
+			cells = Collections.unmodifiableList(new java.util.ArrayList<>(cells));
+			slotNames = List.copyOf(slotNames);
+			initforms = List.copyOf(initforms);
+		}
+
+	}
+
+	/**
+	 * Registers a {@code :type} structure's layout.
+	 * @param structName the struct name as spelled
+	 * @param layout its layout
+	 */
+	public void registerTypedStruct(String structName, TypedStructLayout layout) {
+		this.typedStructs.put(normalize(structName), layout);
+	}
+
+	/**
+	 * The layout of a {@code :type} structure, or null for a name that names none.
+	 * @param structName the struct name as spelled
+	 * @return the layout, or null
+	 */
+	public @Nullable TypedStructLayout findTypedStruct(String structName) {
+		TypedStructLayout exact = this.typedStructs.get(normalize(structName));
+		if (exact == null && PackageRegistry.splitQualified(structName) instanceof PackageRegistry.QualifiedName qn) {
+			exact = this.typedStructs.get(qn.member());
+		}
+		return exact;
 	}
 
 	/**

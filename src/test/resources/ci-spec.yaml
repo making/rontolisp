@@ -35972,6 +35972,18 @@ cases:
       (defun so-kn-nested () (defstruct :so-kd y) (make-so-kd :y 3))
       (let ((d (so-kn-nested)))
         (print (list (so-kn-x (make-so-kn :x 7)) (so-kd-y d) (typep (make-so-kn) :so-kn))))
+      ;; :initial-offset leaves elements ahead of a :type structure's own, and :include
+      ;; of a :type structure starts from its elements.
+      (defstruct (so-io (:type list) (:initial-offset 2)) a b)
+      (defstruct (so-ic (:type list) (:initial-offset 1) (:include so-io (b 9)) :named) c)
+      (let ((c (make-so-ic :a 1 :c 3)))
+        (setf (so-io-a c) 4)
+        (print (list (make-so-io :a 1 :b 2) c (so-ic-a c) (so-ic-b c) (so-ic-c c) (so-ic-p c))))
+      (defstruct (so-iv (:type vector) :named (:initial-offset 1)) x)
+      (defstruct (so-iw (:type vector) :named (:include so-iv)) y)
+      (let ((w (make-so-iw :x 1 :y 2)))
+        (print (list (make-so-iv :x 5) w (so-iw-p w) (so-iv-p w) (so-iv-x w) (so-iw-y w))))
+      (print (handler-case (eval '(defstruct (so-bad (:initial-offset 1)) a)) (error () :caught)))
     expected: |
       (A T NIL)
       (1 99)
@@ -35983,6 +35995,9 @@ cases:
       (#(SO-NV 5) 5 T NIL NIL)
       (5 2 T #S(SO-KS :A 5 :B 2))
       (7 3 T)
+      ((NIL NIL 1 2) (NIL NIL 4 9 NIL SO-IC 3) 4 9 3 T)
+      (#(0 SO-IV 5) #(0 SO-IV 1 SO-IW 2) T T 1 2)
+      :CAUGHT
   - name: generics-defined-in-a-top-level-let-close-over-it
     sbcl: 'deviation: defgeneric returns the name symbol (special-forms/defgeneric.md)'
     source: |
