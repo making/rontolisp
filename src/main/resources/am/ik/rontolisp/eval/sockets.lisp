@@ -69,7 +69,7 @@
 ;;; listener), out-fill = its byte count, flushing = whether a flush has a piece in
 ;;; flight, paced = whether each piece waits first (a TLS entry).
 
-(defvar rontolisp::*sock-table* (make-hash-table))
+(defvar rontolisp::*sock-table* (make-hash-table :test 'equal))
 (defvar rontolisp::*sock-next-fd* 200)
 
 ;; The entries holding buffered output, flushed together whenever the program

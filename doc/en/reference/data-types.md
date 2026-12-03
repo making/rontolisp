@@ -18,7 +18,7 @@
 | Cons | `(1 2 3)`, `(a . 1)` | Linked list built from cons cells; `(a . b)` is dotted-pair notation for a single cell |
 | Function | `#'car`, `(lambda (x) x)` | Function object obtained via `#'`/`function`/`lambda` |
 | Array | `#(1 2 3)`, `#2A((1 2) (3 4))`, `#0A5` | Fixed-size array of any rank (rank 1 = vector, rank 0 = a boxed scalar); `#(...)`, `#nA(...)` and `#0A<datum>` are self-evaluating array literals |
-| Hash table | `(make-hash-table)` | Mutable key/value table with structural (`equal`) keys |
+| Hash table | `(make-hash-table)` | Mutable key/value table; keys compare by `eql` unless `:test` names `eq`, `equal` or `equalp` |
 | Structure | `#S(POINT :X 1 :Y 2)` | An instance of a [`defstruct`](special-forms/defstruct.md) type. `#S(...)` is both how an instance prints and a self-evaluating literal that reads back into one; the `defstruct` must appear in an earlier top-level form |
 
 Numeric literals may use `,` as a grouping separator between digits in the
@@ -488,9 +488,14 @@ reproduces the file byte for byte.
 
 `make-hash-table`, `gethash`, `(setf (gethash ...))`, `remhash`, `clrhash`,
 `hash-table-count`, `hash-table-p` and `maphash` work in all three backends.
-Keys are compared structurally (as if by `equal`): a list key like `(list r c)`
-matches an equal list, and numbers, symbols, characters and strings match by
-value, while a structure or CLOS instance matches only itself. `:test 'equalp` widens that: such a table FOLDS each key before placing
+The table's `:test` decides which keys are one key, and the default is `eql`, as
+in ANSI Common Lisp. An `eql` or `eq` table keys aggregates (conses, vectors,
+strings, instances) by identity and every other value by value: a number, a
+symbol or a character finds its entry, a freshly built list or string with the
+same contents does not. A `:test 'equal` table compares keys structurally: a list
+key like `(list r c)` matches an equal list, and numbers, symbols, characters and
+strings match by value, while a structure or CLOS instance matches only itself.
+`:test 'equalp` widens that: such a table FOLDS each key before placing
 it, so `"CS"`, `"Cs"` and `"cs"` are one key, `#\a` and `#\A` are one key, a
 float and the rational it equals are one key (`1` and `1.0`, `1/2` and `0.5`),
 a list of them folds element-wise, and a structure or CLOS instance folds slot by slot. An array deliberately does not fold (a
@@ -501,24 +506,30 @@ key: `maphash` hands back each key as it was first stored, `"cs"` for an entry
 written under `"cs"` and then under `"CS"`, and `0.5` for one written under `0.5`.
 Storing under a key the table already has replaces the value and keeps the key, under
 every test.
-An `eql` or `eq` table keys aggregates (conses, vectors, strings, instances) by
-identity and every other value by value. `maphash` walks the entries in insertion order
+`maphash` walks the entries in insertion order
 on every backend (a key removed and stored again comes last); ANSI leaves the order
 unspecified, so portable code should not depend on it. A table itself prints
 as SBCL's unreadable tag minus its trailing identity hash --
-`#<HASH-TABLE :TEST EQUAL :COUNT n>`, the same text on every backend, with no
-entry content. `:TEST` is the test lookup actually implements, i.e. `EQUALP` for
-a folding table and `EQUAL` for every other one -- the same answer
+`#<HASH-TABLE :TEST EQL :COUNT n>`, the same text on every backend, with no
+entry content. `:TEST` is the test lookup actually implements -- the same answer
 `hash-table-test` gives; `:COUNT` is the live entry count, the same number
 `hash-table-count` returns.
-A key is placed by a depth-capped structural hash and then decided by `equal`, so
-lookup does not depend on the size of the key's printed form and a key whose
-structure is CYCLIC is usable -- stored and retrieved under the same object:
+An `equal` table places a key by a depth-capped structural hash and then decides
+it by `equal`, so lookup does not depend on the size of the key's printed form and
+a key whose structure is CYCLIC is usable -- stored and retrieved under the same
+object.
 
 ```lisp
 (let ((h (make-hash-table)))
   (setf (gethash 'a h) 1)
-  (princ-to-string h))                      ; => "#<HASH-TABLE :TEST EQUAL :COUNT 1>"
+  (princ-to-string h))                      ; => "#<HASH-TABLE :TEST EQL :COUNT 1>"
+```
+
+```lisp
+(let ((h (make-hash-table)) (q (make-hash-table :test 'equal)))
+  (setf (gethash (list 1 2) h) 'a)
+  (setf (gethash (list 1 2) q) 'a)
+  (list (gethash (list 1 2) h) (gethash (list 1 2) q))) ; => (NIL A)
 ```
 
 ```lisp

@@ -27,8 +27,9 @@
 ;;   curl -X POST -d '{"key":"greeting","value":"hello"}' http://127.0.0.1:8080/
 ;;   curl 'http://127.0.0.1:8080/?key=greeting'
 
-;; The in-memory store; string keys work as hash keys on every backend.
-(defvar *store* (make-hash-table))
+;; The in-memory store; an equal table, so a key string parsed from a request
+;; finds the entry another request stored.
+(defvar *store* (make-hash-table :test 'equal))
 
 ;; --- request helpers --------------------------------------------------------
 

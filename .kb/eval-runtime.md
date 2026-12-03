@@ -258,6 +258,9 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
 - A program whose forms are its own data references the gated operators that data spells: the head of a
   quoted list at any depth, or a quoted symbol (`(list 'typep x ''integer)`). Pinned standalone by ci-spec
   `eval-reaches-a-gated-operator-its-forms-spell`: the corpus program reads forms, so it would not show it.
+- `make-hash-table` is one of them although its wrapper comes with any hash operator: the wrapper makes
+  the table a form's `:test` asks for (`eql` with none) only beside the helper its reference selects
+  (`.kb/hash-tables.md`, "The four tests").
 - A program that can evaluate what it reads or builds at run time (`load`, or `eval` beside `read`,
   `read-from-string` or a `RuntimeNameProducers` symbol builder) references all of them and every standard
   variable (`PackageRegistry.standardVariableNames`); an ASDF system's forms do not count for this, so a

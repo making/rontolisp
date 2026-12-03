@@ -310,7 +310,7 @@
 ;;; milliseconds, or nil, which the runner's socket keeps too: a thread of the
 ;;; Java subset waits for it.
 
-(defvar rontolisp::*sock-table* (make-hash-table))
+(defvar rontolisp::*sock-table* (make-hash-table :test 'equal))
 (defvar rontolisp::*sock-next-fd* 200)
 
 ;; The raw handle a stream designator names: an OPEN stream is a VALUE carrying

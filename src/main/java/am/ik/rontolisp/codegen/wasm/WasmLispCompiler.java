@@ -1015,11 +1015,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	private boolean usesEqualpHashTables;
 
 	/**
-	 * Whether the program writes {@code (make-hash-table :test 'eq)} or
-	 * {@code (make-hash-table :test 'eql)} somewhere. Beside
-	 * {@link #usesEqualpHashTables}: a program with neither keeps its exact bytes -- the
-	 * header count is the plain entry count and no site emits a test -- while a program
-	 * with either tags the count with the two-bit test code every count read agrees on.
+	 * Whether the program writes {@code (make-hash-table :test 'eq)},
+	 * {@code (make-hash-table :test 'eql)} or a {@code make-hash-table} with no
+	 * {@code :test} somewhere. Beside {@link #usesEqualpHashTables}: a program with
+	 * neither keeps its exact bytes -- the header count is the plain entry count and no
+	 * site emits a test -- while a program with either tags the count with the two-bit
+	 * test code every count read agrees on.
 	 */
 	private boolean usesIdentityHashTables;
 

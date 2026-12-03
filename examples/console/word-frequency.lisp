@@ -29,7 +29,10 @@
 
 (defun word-frequency (text)
   "Count word occurrences in TEXT, returning a hash table of word -> count."
-  (let ((freq (make-hash-table)) (len (length text)) (pos 0) (done nil))
+  (let ((freq (make-hash-table :test 'equal))
+        (len (length text))
+        (pos 0)
+        (done nil))
     (while (and (not done) (< pos len))
       ;; Skip non-alpha characters
       (while (and (< pos len) (not (alpha-char-p (char text pos))))

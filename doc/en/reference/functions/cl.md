@@ -381,13 +381,13 @@ page.
 | `symbol-function` | `(symbol-function 'car)` | Return the function named by a symbol (a runtime-computed symbol resolves late to the same function value) |
 | `identity` | `(identity 42)` | `42` (return the argument unchanged) |
 | `constantly` | `(mapcar (constantly 7) '(a b c))` | `(7 7 7)` (a function of any arguments answering one fixed value) |
-| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | Create an empty hash table. `:test` is accepted but informational (see the note below); `:size`, `:rehash-size` and `:rehash-threshold` are ignored, any other keyword is a `program-error` |
+| `make-hash-table` | `(make-hash-table)`, `(make-hash-table :test 'equal)` | Create an empty hash table. `:test` is `eql` (the default), `eq`, `equal` or `equalp`; `:size`, `:rehash-size` and `:rehash-threshold` are ignored, any other keyword is a `program-error` |
 | `gethash` | `(gethash key table)`, `(gethash key table default)` | Return the value stored under `key`, or `default` (nil if omitted) when absent |
 | `(setf (gethash key table) v)` | `(setf (gethash "a" h) 1)` | Store `v` under `key`; works with `incf`/`decf`/`push` on the place |
 | `remhash` | `(remhash key table)` | Remove the entry for `key`; returns `t` if one was removed, else `nil` |
 | `clrhash` | `(clrhash table)` | Remove all entries; returns the table |
 | `hash-table-count` | `(hash-table-count table)` | The number of entries |
-| `hash-table-test` | `(hash-table-test table)` | The test lookup implements: `EQUALP` for a folding table, `EQL`/`EQ` for an identity table, `EQUAL` for every other |
+| `hash-table-test` | `(hash-table-test table)` | The test lookup implements: `EQL` (the default) or `EQ` for an identity table, `EQUAL`, or `EQUALP` for a folding table |
 | `hash-table-size` | `(hash-table-size table)` | The entry count (a rontolisp table has no separate capacity) |
 | `hash-table-rehash-size` | `(hash-table-rehash-size table)` | The standard default `1.5` (growth belongs to the host map) |
 | `hash-table-rehash-threshold` | `(hash-table-rehash-threshold table)` | The standard default `1.0` |

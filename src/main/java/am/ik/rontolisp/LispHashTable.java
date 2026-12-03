@@ -63,9 +63,17 @@ public final class LispHashTable implements LispVal {
 	public static final int TEST_EQ = 3;
 
 	/**
+	 * The test of a table {@code make-hash-table} makes with no {@code :test}:
+	 * {@code eql}, as in ANSI Common Lisp. The interpreter's built-in and the compile
+	 * paths' reading of a call site ({@code LispMacroExpander.hashTableTestCode}) both
+	 * answer it, and the {@code #'make-hash-table} wrapper spells the same default.
+	 */
+	public static final int DEFAULT_TEST = TEST_EQL;
+
+	/**
 	 * Answers the test code for a {@code :test} name: {@code eq} and {@code eql} key by
-	 * identity, {@code equalp} folds its keys, and {@code equal} -- like anything else,
-	 * including no test at all -- places structurally.
+	 * identity, {@code equalp} folds its keys, and {@code equal} -- like any other name
+	 * -- places structurally. No {@code :test} at all is {@link #DEFAULT_TEST}.
 	 * @param testName the test name as written ({@code EQ}, {@code EQL}, {@code EQUAL},
 	 * {@code EQUALP})
 	 * @return the test code
@@ -148,8 +156,9 @@ public final class LispHashTable implements LispVal {
 	}
 
 	/**
-	 * Creates an empty {@code equal} hash table -- the structural placement every table
-	 * without a test uses.
+	 * Creates an empty {@code equal} hash table: the table the implementation makes for
+	 * itself (a Clojure map, a request's headers), never {@code make-hash-table}'s, whose
+	 * default is {@link #DEFAULT_TEST}.
 	 */
 	public LispHashTable() {
 		this(TEST_EQUAL);

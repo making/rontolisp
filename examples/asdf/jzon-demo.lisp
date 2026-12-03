@@ -34,7 +34,7 @@
 ;; Stringify renders JSON text; :pretty adds newlines and indentation.
 (write-string (jzon:stringify #(1 2 3)))
 (terpri)
-(let ((table (make-hash-table)))
+(let ((table (make-hash-table :test 'equal)))
   (setf (gethash "a" table) 1)
   (write-string (jzon:stringify table))
   (terpri))

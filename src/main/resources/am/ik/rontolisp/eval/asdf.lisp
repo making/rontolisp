@@ -309,7 +309,7 @@
                              :absolute-pathname root
                              :version version
                              :sideway deps))))
-         (plan (make-hash-table)))
+         (plan (make-hash-table :test 'equal)))
     (setf (slot-value sys '%relative) root)
     (setf (slot-value sys '%source-directory) dir)
     (setf (slot-value sys '%plan) plan)
