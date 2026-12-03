@@ -41969,6 +41969,11 @@ standalone:
       :PERR
       T
       T
+      :PERR
+      T
+      :PERR
+      T
+      T
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)
@@ -41984,11 +41989,6 @@ standalone:
       NIL
       :PERR
       :PERR
-      :PERR
-      T
-      :PERR
-      T
-      T
   # A restart-case inside a lambda, in a program with no multiple-value operator
   # and so no %mv-spill global: the expansion's read of the channel is nil there,
   # never a variable the lambda captures.
