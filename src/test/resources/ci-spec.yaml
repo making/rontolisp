@@ -4182,6 +4182,14 @@ cases:
       6
       -5
       1/2
+  - name: eval-of-a-formatter
+    source: |
+      (let (rest)
+        (print (list (with-output-to-string (s)
+                       (setq rest (funcall (eval '(formatter "~A-~A")) s 1 2 3)))
+                     rest)))
+    expected: |
+      ("1-2" (3))
   - name: eval-resolves-top-level-global-bindings
     source: |
       (defun ct-make-adder (n) (lambda (x) (+ x n)))
@@ -41935,6 +41943,56 @@ standalone:
     stdout: |
       NIL
       (:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")
+  - name: runtime-package-export-unexport-unintern-checks
+    source: |
+      (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
+      (print (perr (lambda () (unexport 'ci-chk-a (make-package "CI-CHK-X" :use nil)))))
+      (print (perr (lambda () (export 'ci-chk-a (make-package "CI-CHK-Y" :use nil)))))
+      (make-package "CI-CHK-T1" :use nil)
+      (make-package "CI-CHK-T2" :use '("CI-CHK-T1"))
+      (export (intern "X" "CI-CHK-T2") "CI-CHK-T2")
+      (print (perr (lambda () (export (intern "X" "CI-CHK-T1") "CI-CHK-T1"))))
+      (print (perr (lambda () (export (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+      (print (perr (lambda () (unexport (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+      (let* ((g1 (make-package "CI-CHK-G1" :use nil))
+             (g2 (make-package "CI-CHK-G2" :use nil))
+             (h (make-package "CI-CHK-H" :use (list g1 g2))))
+        (shadow "FOO" h)
+        (export (intern "FOO" g1) g1)
+        (export (intern "FOO" g2) g2)
+        (print (perr (lambda () (unintern (find-symbol "FOO" h) h))))
+        (print (perr (lambda () (unintern (intern "BAR" h) h)))))
+      (defpackage "CI-CHK-A" (:use) (:export "FOO"))
+      (defpackage "CI-CHK-B" (:use "CI-CHK-A") (:export "BAR"))
+      (print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
+      (print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
+      (print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+    stdout: |
+      :PERR
+      :PERR
+      :PERR
+      T
+      T
+  - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
+    source: |
+      (defvar *bad* nil)
+      (with-package-iterator (next (list (find-package "COMMON-LISP-USER")) :internal :external :inherited)
+        (loop (multiple-value-bind (more sym access pkg) (next)
+                (unless more (return))
+                (multiple-value-bind (sym2 access2) (find-symbol (symbol-name sym) pkg)
+                  (unless (and (eq sym sym2) (eq access access2)) (push sym *bad*))))))
+      (print *bad*)
+      (print (handler-case (eval '(with-package-iterator (x "COMMON-LISP-USER") 1)) (program-error () :perr)))
+      (print (handler-case (eval '(with-package-iterator (x "COMMON-LISP-USER" :bogus) 1)) (program-error () :perr)))
+    stdout: |
+      NIL
+      :PERR
+      :PERR
+      :PERR
+      T
+      :PERR
+      T
+      T
   # A restart-case inside a lambda, in a program with no multiple-value operator
   # and so no %mv-spill global: the expansion's read of the channel is nil there,
   # never a variable the lambda captures.
@@ -42548,6 +42606,24 @@ standalone:
       (2 1 :M CS-BAZ (%ORIGINAL-CLASS-NAME A M P))
   # The generic-function protocol adds an arm consulting its generic's run-time
   # methods to every dispatcher, so it runs alone, not in the corpus.
+  - name: compute-applicable-methods-of-a-generic-with-a-run-time-method
+    source: |
+      (asdf:load-system "closer-mop")
+      (defpackage :cam (:use :closer-common-lisp))
+      (in-package :cam)
+      (defgeneric g (x))
+      (defmethod g ((x integer)) :int)
+      (defmethod g ((x t)) :t)
+      (print (length (compute-applicable-methods (ensure-generic-function 'g) '(1))))
+      (let ((m (make-instance 'standard-method :specializers (list (find-class 'string)) :qualifiers nil :lambda-list '(x) :function (lambda (args nm) (declare (ignore args nm)) :str))))
+        (add-method (ensure-generic-function 'g) m)
+        (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a")))
+        (remove-method (ensure-generic-function 'g) m)
+        (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a"))))
+    stdout: |
+      2
+      (2 2 :STR)
+      (1 2 :T)
   - name: generic-function-protocol
     source: |
       ;; Generic function and method metaobjects (AMOP 5.3-5.4): ensure-generic-function,
