@@ -1036,7 +1036,7 @@
   (let* ((designator (asdf::component-build-operation system))
          (name
           (cond ((null designator) 'asdf:load-op)
-           ((keywordp designator) (find-symbol (symbol-name designator) :asdf))
+           ((keywordp designator) (find-symbol (%symbol-name designator) :asdf))
            ((stringp designator) (%asdf-operation-named designator))
            (t designator))))
     (unless (and name (symbolp name) (find-class name nil)

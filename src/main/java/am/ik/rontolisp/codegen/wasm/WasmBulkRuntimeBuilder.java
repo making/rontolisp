@@ -71,7 +71,13 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int VEC_PUT = VEC_OF + 1;
 
-	static final int FUNC_COUNT = VEC_PUT + 1;
+	/**
+	 * {@code _sym_name (symbol) -> string}: what a computed {@code symbol-name} compiles
+	 * to ({@link WasmSymbolApiRuntimeBuilder#buildSymbolName}).
+	 */
+	static final int SYM_NAME = VEC_PUT + 1;
+
+	static final int FUNC_COUNT = SYM_NAME + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -119,8 +125,10 @@ final class WasmBulkRuntimeBuilder {
 	 * @param speed whether the module trades bytes for speed
 	 * @param pairsJoined whether the halves of a surrogate pair meeting at a seam are the
 	 * character they spell ({@code WasmLispCompiler.pairsJoined})
+	 * @param internLive whether the module carries the real {@code _intern}
 	 */
-	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined) {
+	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined,
+			boolean internLive) {
 	}
 
 	/**
@@ -131,7 +139,7 @@ final class WasmBulkRuntimeBuilder {
 	static int typeIndexOf(int i) {
 		return switch (i) {
 			case SPLIT, VEC_PUT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
-			case STR_DECODE, VEC_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE;
+			case STR_DECODE, VEC_OF, SYM_NAME -> WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
@@ -154,6 +162,7 @@ final class WasmBulkRuntimeBuilder {
 			case STR_DECODE -> WasmStringRuntimeBuilder.buildStrDecodeBody();
 			case VEC_OF -> buildVecOf(flags);
 			case VEC_PUT -> buildVecPut();
+			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive());
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}

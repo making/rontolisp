@@ -144,10 +144,10 @@ public final class RuntimeNameProducers {
 	 * call shape {@code (intern X :keyword)} only produces a KEYWORD, and a keyword can
 	 * never name a defun (no registry row's key begins with a colon); it is how the
 	 * spliced {@code http-server.lisp} interns the request method and protocol. The
-	 * injected {@code (defun %slot-name-key (n) (intern (symbol-name n)))} is the runtime
-	 * slot-name fold ({@code LispMacroExpander.slotNameKeyDefun}), whose product feeds
-	 * the slot dispatchers' {@code member} arms -- the identity exemption the fold was
-	 * made a defun of its own to allow. Only those exact shapes are exempt --
+	 * injected {@code (defun %slot-name-key (n) (intern (%symbol-name n)))} is the
+	 * runtime slot-name fold ({@code LispMacroExpander.slotNameKeyDefun}), whose product
+	 * feeds the slot dispatchers' {@code member} arms -- the identity exemption the fold
+	 * was made a defun of its own to allow. Only those exact shapes are exempt --
 	 * {@code #'intern}, a computed package, a user's own {@code (intern (symbol-name
 	 * x))}, any other spelling still counts -- and the exempted call's arguments are
 	 * still scanned.

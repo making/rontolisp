@@ -908,7 +908,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   (`%begin-system`/`%end-system`) into the macro-time evaluator and honors a macro-EXPANDED `eval-when`
   ([defmacro-backquote.md](defmacro-backquote.md)).
 - **sxql** — `SxqlE2eTest` (all four, as SBCL); ci-spec `sxql-enablement-language-group`. **Runtime slot
-  names normalize to the base spelling** in `%slot-value-runtime` & co. -- `(intern (symbol-name n))`
+  names normalize to the base spelling** in `%slot-value-runtime` & co. -- `(intern (%symbol-name n))`
   **deliberately IN the public defun, not at call sites**, so the WASM `usesIntern` gate sees it.
   **`subtypep`** walks struct `:include` ancestry, user deftypes and `(or ...)` on either side; the shared
   `LispMacroExpander.subtypep` serves the interpreter and the fold, and `subtypepUniverse` keeps

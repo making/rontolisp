@@ -2714,6 +2714,15 @@ public final class LispNames {
 	public static final String SYMBOL_NAME = "SYMBOL-NAME";
 
 	/**
+	 * The internal {@code (%symbol-name symbol)}: {@code symbol-name} for the run-time
+	 * library, whose uses only read the name's characters. The compile paths answer a
+	 * fresh string, where {@code symbol-name} answers the one object per name its
+	 * identity needs, which a wasm-GC module pays the run-time intern table for; the
+	 * interpreter answers the same as {@code symbol-name}.
+	 */
+	public static final String SYMBOL_NAME_RAW = "%SYMBOL-NAME";
+
+	/**
 	 * The {@code intern} function. Returns the symbol named by the argument string,
 	 * verbatim. rontolisp symbols compare by name, so there is no intern table; the
 	 * current package is ignored and a package argument is an error.

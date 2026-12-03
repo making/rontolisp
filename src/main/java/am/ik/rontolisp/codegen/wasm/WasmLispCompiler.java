@@ -4872,6 +4872,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!usesIntern) {
 			wrapperExcludes.add(LispNames.INTERN);
 		}
+		// Whether the symbol-name wrapper can be reached: only then does its computed
+		// site make the module carry _intern (Ctx.symbolNameCompiled), as the shaker
+		// drops it otherwise. A call compiles in place without it.
+		final boolean symbolNameValueLive = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad)
+				|| namedAsValue(program, LispNames.SYMBOL_NAME);
 		// Hash-table wrappers compile inline hash code (and register maphash's arity-2
 		// dispatch); only inject them when the program uses a hash table, gating the
 		// whole
@@ -5634,6 +5639,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Set by a Preview 1 %sleep-ms site (Ctx.sleepCompiled), read where the
 		// poll_oneoff import is appended.
 		boolean[] sleepCompiled = new boolean[1];
+		// Set by a computed symbol-name site (Ctx.symbolNameCompiled), read where the
+		// runtime intern table is decided.
+		boolean[] symbolNameCompiled = new boolean[1];
 		// The lambdas the injected runtime bodies build; see Ctx.injectedRuntimeLambdas.
 		Set<Integer> injectedRuntimeLambdas = new HashSet<>();
 		// The async waiter wake-up goes through the arity-1 dispatch (the resume
@@ -5733,6 +5741,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.fdlibmUsed(fdlibmUsed)
 			.runtimeDesignatorDispatch(runtimeDesignatorDispatch)
 			.sleepCompiled(sleepCompiled)
+			.symbolNameCompiled(symbolNameCompiled)
 			.injectedRuntimeLambdas(injectedRuntimeLambdas)
 			.valueFuncIds(valueFuncIds)
 			.valueMakers(valueMakers)
@@ -5895,6 +5904,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			// alternative (compiling it with the gate) would leave a reachable helper
 			// constructing a character vector the callers no longer normalize.
 			ctxBuilder.charvecPossible(this.charvecPossible || injectedBody);
+			// A wrapper nothing can reach leaves the shared flag alone (a holder of its
+			// own), so an unreachable site gives no module _intern.
+			ctxBuilder
+				.symbolNameCompiled(injectedBody && !symbolNameValueLive && LispNames.SYMBOL_NAME.equals(defun.name)
+						? new boolean[1] : symbolNameCompiled);
 			if (importWrappers.containsKey(defun.name) || componentImportWrappers.containsKey(defun.name)
 					|| componentDropWrappers.containsKey(defun.name) || componentAsyncWrappers.containsKey(defun.name)
 					|| componentCallStartWrappers.containsKey(defun.name)
@@ -6023,6 +6037,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		ctxBuilder.injectedRuntimeBody(false);
 		ctxBuilder.fdlibmUsed(fdlibmUsed);
 		ctxBuilder.charvecPossible(this.charvecPossible);
+		ctxBuilder.symbolNameCompiled(symbolNameCompiled);
 
 		// Pass 2b: Build _start function body
 		ByteArrayOutputStream startBody = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -7768,7 +7783,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// interning module (sized to its compile-time rows), the historical gap
 		// otherwise -- so a module that never interns keeps every address it had.
 		int rtInternRegionSize = RT_INTERN_REGION_SIZE;
-		if (usesIntern) {
+		// A computed symbol-name canonicalizes its name through _intern too.
+		final boolean internLive = usesIntern || symbolNameCompiled[0];
+		if (internLive) {
 			// Intern NIL/quote/function before snapshotting so the runtime resolves them
 			// to the same offsets the eval runtime uses (uppercase-canonical: the
 			// embedded
@@ -7776,12 +7793,16 @@ public final class WasmLispCompiler implements LispCompiler {
 			// the
 			// ordinary interned symbol T -- no t special-case in the reader). T itself is
 			// interned above via symbolTOffset.
-			int nilOffset = stringTable.addString("NIL").offset();
+			// Without them (a computed symbol-name alone) nothing interns a symbol, and
+			// only a framed string's row can match a name's framed spelling: the table
+			// holds those rows alone.
+			int nilOffset = usesIntern ? stringTable.addString("NIL").offset() : -1;
 			internNilOffset = nilOffset;
-			internEmptyNameOffset = stringTable.addString(LispSymbol.CL_USER_EMPTY_NAME).offset();
-			int quoteOffset = stringTable.addString(LispNames.QUOTE).offset();
-			int functionOffset = stringTable.addString(LispNames.FUNCTION).offset();
-			List<StringTable.StringEntry> internEntries = new ArrayList<>(stringTable.entries());
+			internEmptyNameOffset = usesIntern ? stringTable.addString(LispSymbol.CL_USER_EMPTY_NAME).offset() : -1;
+			int quoteOffset = usesIntern ? stringTable.addString(LispNames.QUOTE).offset() : -1;
+			int functionOffset = usesIntern ? stringTable.addString(LispNames.FUNCTION).offset() : -1;
+			List<StringTable.StringEntry> internEntries = new ArrayList<>(
+					usesIntern ? stringTable.entries() : stringTable.framedEntries());
 			// Rows sorted by string offset so a run of dead entries drops as ONE cut of
 			// rows next to one cut of bytes (cache order would interleave live and dead
 			// rows and fragment the re-emitted segment); _intern hashes every row by its
@@ -7789,7 +7810,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			internEntries.sort(java.util.Comparator.comparingInt(StringTable.StringEntry::offset));
 			internRows = internEntries;
 			int internCount = internRows.size();
-			internBase = stringTable.appendBlob(buildInternBlob(internRows));
+			if (usesIntern) {
+				internBase = stringTable.appendBlob(buildInternBlob(internRows));
+			}
+			else {
+				// _intern is the one reader, and _sym_name its one caller: a site the
+				// shaker drops (a library body nothing reaches) takes the table with it.
+				internBase = stringTable.readBlob(stringTable.appendReaderOwnedBlob(buildInternBlob(internRows)),
+						FUNC_INTERN);
+			}
 			internBody = WasmReadRuntimeBuilder.buildInternBody(internBase, internCount, hostArena);
 			rtInternRegionSize = Math.max(RT_INTERN_REGION_SIZE,
 					WasmReadRuntimeBuilder.internTableSlots(internCount) * 8);
@@ -10443,7 +10472,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStdinBufferRuntimeBuilder.buildFdReadBody(stdinBufferBase));
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
-						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined);
+						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -11965,6 +11994,47 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
+	 * Whether a program names an operator other than in the operator position of a call
+	 * -- as {@code #'name}, as a quoted symbol, inside quoted data, or as a variable --
+	 * so its function value may be needed. Answers true for anything it cannot tell.
+	 * @param program the program
+	 * @param name the operator's name
+	 * @return whether the name occurs outside an operator position
+	 */
+	private static boolean namedAsValue(List<LispVal> program, String name) {
+		for (LispVal form : program) {
+			if (namedAsValue(form, name, false)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namedAsValue(LispVal val, String name, boolean quoted) {
+		if (val instanceof LispSymbol sym) {
+			return name.equals(sym.name());
+		}
+		if (!(val instanceof LispCons cons)) {
+			return false;
+		}
+		LispVal cur = cons;
+		boolean inner = quoted;
+		if (!quoted && cons.car() instanceof LispSymbol head) {
+			// The operator position is a call's, never a value; the operand of quote
+			// or function is data.
+			inner = LispNames.QUOTE.equals(head.name()) || LispNames.FUNCTION.equals(head.name());
+			cur = cons.cdr();
+		}
+		while (cur instanceof LispCons cell) {
+			if (namedAsValue(cell.car(), name, inner)) {
+				return true;
+			}
+			cur = cell.cdr();
+		}
+		return namedAsValue(cur, name, inner);
+	}
+
+	/**
 	 * Every name {@link #programUsesSymbol} can find in a program, from one walk: the
 	 * compile asks it some seventy questions, and each used to walk the whole program
 	 * again. Kept for the last program asked about on this thread, and reused only while
@@ -13470,6 +13540,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] sleepCompiled;
 
 		/**
+		 * Whether a computed {@code symbol-name} site was emitted, so the module carries
+		 * the real {@code _intern} its {@code _sym_name} canonicalizes through. Shared by
+		 * every {@code Ctx}, like {@link #sleepCompiled}.
+		 */
+		boolean[] symbolNameCompiled;
+
+		/**
 		 * Whether the body being emitted is INJECTED runtime rather than the user's
 		 * program -- a {@code BuiltinFunctionWrappers} catalog entry or one of the shared
 		 * sequence helpers. Every one of those bodies funcalls a designator PARAMETER, so
@@ -14519,6 +14596,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.fdlibmUsed = builder.fdlibmUsed;
 			this.runtimeDesignatorDispatch = builder.runtimeDesignatorDispatch;
 			this.sleepCompiled = builder.sleepCompiled;
+			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
 			this.valueFuncIds = builder.valueFuncIds;
@@ -14687,6 +14765,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean[] runtimeDesignatorDispatch = new boolean[1];
 
 			private boolean[] sleepCompiled = new boolean[1];
+
+			private boolean[] symbolNameCompiled = new boolean[1];
 
 			private boolean injectedRuntimeBody = false;
 
@@ -14916,6 +14996,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.fdlibmUsed = proto.fdlibmUsed;
 				this.runtimeDesignatorDispatch = proto.runtimeDesignatorDispatch;
 				this.sleepCompiled = proto.sleepCompiled;
+				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
 				this.valueFuncIds = proto.valueFuncIds;
@@ -15098,6 +15179,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder sleepCompiled(boolean[] sleepCompiled) {
 				this.sleepCompiled = sleepCompiled;
+				return this;
+			}
+
+			Builder symbolNameCompiled(boolean[] symbolNameCompiled) {
+				this.symbolNameCompiled = symbolNameCompiled;
 				return this;
 			}
 
@@ -16640,6 +16726,21 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		java.util.Collection<StringEntry> entries() {
 			return new java.util.ArrayList<>(this.cache.values());
+		}
+
+		/**
+		 * The entries of the strings that start with a double quote: the framed string
+		 * values.
+		 * @return those entries
+		 */
+		java.util.Collection<StringEntry> framedEntries() {
+			java.util.List<StringEntry> out = new java.util.ArrayList<>();
+			for (Map.Entry<String, StringEntry> e : this.cache.entrySet()) {
+				if (e.getKey().startsWith("\"")) {
+					out.add(e.getValue());
+				}
+			}
+			return out;
 		}
 
 		record StringEntry(int offset, int length) {

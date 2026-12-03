@@ -42,9 +42,26 @@ final class JvmSymbolApiCompiler {
 	private JvmSymbolApiCompiler() {
 	}
 
-	/** symbol-name: the display text wrapped in quotes (same emission as princ). */
+	/**
+	 * symbol-name: the display text wrapped in quotes (same emission as princ), interned,
+	 * so a name is one object -- the one an equal literal is ({@code ldc} interns every
+	 * literal) -- as it is on the interpreter: an eql table keyed by names finds them. A
+	 * literal symbol's site is that literal.
+	 */
 	static void compileSymbolName(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = requireArgs(cons, 1, LispNames.SYMBOL_NAME);
+		String literal = LispMacroExpander.literalSymbolName(parts.get(1));
+		if (literal != null) {
+			JvmEmitHelper.compileStringLiteral(new LispString(literal).literal(), ctx);
+			return;
+		}
+		JvmPrincToStringCompiler.emitToString(parts.get(1), ctx.lispToDisplayString, ctx, className);
+		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "intern", "()Ljava/lang/String;"));
+	}
+
+	/** %symbol-name: the display text wrapped in quotes, a fresh string. */
+	static void compileSymbolNameRaw(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> parts = requireArgs(cons, 1, LispNames.SYMBOL_NAME_RAW);
 		JvmPrincToStringCompiler.emitToString(parts.get(1), ctx.lispToDisplayString, ctx, className);
 	}
 

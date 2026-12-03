@@ -278,7 +278,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.CHARACTER, """
 				(defun character (designator)
 				  (let ((name (cond ((stringp designator) designator)
-				                    ((symbolp designator) (symbol-name designator))
+				                    ((symbolp designator) (%symbol-name designator))
 				                    (t nil))))
 				    (if (and name (= (length name) 1))
 				        (char name 0)
@@ -301,7 +301,7 @@ public final class LispPreludeLibrary {
 				           (dotimes (i (length obj))
 				             (setq h (logand (+ (* h 31) (char-code (char obj i))) most-positive-fixnum)))
 				           h))
-				        ((symbolp obj) (sxhash (symbol-name obj)))
+				        ((symbolp obj) (sxhash (%symbol-name obj)))
 				        ((consp obj)
 				         ;; The spine is folded with a LOOP -- recursing on the cdr put one
 				         ;; frame per element on the stack. Each level combined as
@@ -684,7 +684,7 @@ public final class LispPreludeLibrary {
 				            (cons "list")
 				            (integer (if (typep %dod-o '(signed-byte 63)) "fixnum" "bignum"))
 				            (ratio "ratio")
-				            (float (string-downcase (symbol-name (type-of %dod-o))))
+				            (float (string-downcase (%symbol-name (type-of %dod-o))))
 				            (complex "complex")
 				            (character (if (standard-char-p %dod-o) "standard-char" "character"))
 				            (string (if (typep %dod-o 'simple-string) "simple-string" "string"))
@@ -789,7 +789,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.SYMBOL_PACKAGE, """
 				(defun symbol-package (symbol)
 				  (let ((home (%symbol-home (%check-symbol symbol 'symbol-package))))
-				    (if (and (eq home :cl-user) (%standard-name-p (symbol-name symbol)))
+				    (if (and (eq home :cl-user) (%standard-name-p (%symbol-name symbol)))
 				        :cl
 				        home)))
 				""");
@@ -2272,7 +2272,7 @@ public final class LispPreludeLibrary {
 				              (%ref-found nil))
 				          (when %ref-row
 				            (dolist (%ref-sp (%split-packed (fifth %ref-row)))
-				              (when (and (null %ref-found) (string= %ref-name (symbol-name (intern %ref-sp))))
+				              (when (and (null %ref-found) (string= %ref-name (%symbol-name (intern %ref-sp))))
 				                (setq %ref-found (intern %ref-sp)))))
 				          %ref-found))))
 				""");
@@ -2340,7 +2340,7 @@ public final class LispPreludeLibrary {
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
-						  (let ((%bec-name (symbol-name %bec-x)))
+						  (let ((%bec-name (%symbol-name %bec-x)))
 						    (unless (or (eq %bec-x (if (string= (car %bec-b) "CL-USER")
 						                               (intern %bec-name)
 						                               (intern (concatenate 'string (car %bec-b) "::" %bec-name))))
@@ -2369,7 +2369,7 @@ public final class LispPreludeLibrary {
 						                                                  " conflicts with " (prin1-to-string (cadr %rec-p))
 						                                                  ", which is present in package " (string (car %rec-u)))))))))))
 						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
-						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (symbol-name %rmo-x)))
+						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
 						         (%rmo-members (cadddr %rmo-e))
 						         (%rmo-hit (assoc %rmo-name %rmo-members :test #'string=)))
 						    (when (and (symbolp %rmo-x) (or (string= %rmo-op "EXPORT") (string= %rmo-op "UNEXPORT")))
@@ -2446,9 +2446,9 @@ public final class LispPreludeLibrary {
 						        (if (null %pie-k)
 						            (error "WITH-PACKAGE-ITERATOR: no package named ~A" %pie-p))
 						        (dolist (%pie-s (%do-symbols-list %pie-k nil "WITH-PACKAGE-ITERATOR"))
-						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (symbol-name %pie-s)))
+						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (%symbol-name %pie-s)))
 						                               ((member %pie-s %pie-ext) :external)
-						                               ((and (string= (string %pie-k) "CL-USER") (%standard-name-p (symbol-name %pie-s)))
+						                               ((and (string= (string %pie-k) "CL-USER") (%standard-name-p (%symbol-name %pie-s)))
 						                                :inherited)
 						                               ((string= (string (%symbol-home %pie-s)) (string %pie-k)) :internal)
 						                               (t :inherited))))
@@ -2470,7 +2470,7 @@ public final class LispPreludeLibrary {
 				  (let ((%psn-home (if (symbolp %psn-s) (%symbol-home %psn-s) nil)))
 				    (if (or (null %psn-home) (search "::" (prin1-to-string %psn-s)))
 				        %psn-s
-				        (let ((%psn-name (symbol-name %psn-s)))
+				        (let ((%psn-name (%symbol-name %psn-s)))
 				          (or (%baked-import-redirect %psn-name %psn-home)
 				              (find-symbol %psn-name %psn-home)
 				              %psn-s)))))
@@ -2510,8 +2510,8 @@ public final class LispPreludeLibrary {
 				          ;; enumerated spelling.
 				          (let ((%psw-n (%package-spelling-normalize %psw-s)))
 				            (when (if %psw-exact
-				                      (string= %psw-pat (symbol-name %psw-n))
-				                      (search %psw-pat (string-upcase (symbol-name %psw-n))))
+				                      (string= %psw-pat (%symbol-name %psw-n))
+				                      (search %psw-pat (string-upcase (%symbol-name %psw-n))))
 				              (unless (gethash %psw-n %psw-seen)
 				                (setf (gethash %psw-n %psw-seen) t)
 				                (push %psw-n %psw-acc)))))))))
@@ -2792,7 +2792,7 @@ public final class LispPreludeLibrary {
 						""");
 		SOURCES.put(LispNames.FIND_ALL_SYMBOLS, """
 				(defun find-all-symbols (%fas-sym &optional %fas-pkg)
-				  (%package-symbols-where (if (symbolp %fas-sym) (symbol-name %fas-sym) (string %fas-sym)) t %fas-pkg))
+				  (%package-symbols-where (if (symbolp %fas-sym) (%symbol-name %fas-sym) (string %fas-sym)) t %fas-pkg))
 				""");
 		SOURCES.put(LispNames.APROPOS_LIST, """
 				(defun apropos-list (%apl-str &optional %apl-pkg)
@@ -3760,7 +3760,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.COPY_SYMBOL, """
 				(defun copy-symbol (%cs-symbol &optional %cs-copy-props)
 				  (declare (ignore %cs-copy-props))
-				  (make-symbol (symbol-name %cs-symbol)))
+				  (make-symbol (%symbol-name %cs-symbol)))
 				""");
 		// invoke-debugger: there is no debugger to enter on any backend, and CLHS says
 		// invoke-debugger never returns, so the honest implementation is to signal the
@@ -4905,7 +4905,7 @@ public final class LispPreludeLibrary {
 				(defun %pc-readable-table (%pn-h)
 				  (unless *read-eval*
 				    (%pc-not-readable %pn-h))
-				  (let* ((%pn-test (symbol-name (hash-table-test %pn-h)))
+				  (let* ((%pn-test (%symbol-name (hash-table-test %pn-h)))
 				         (%pn-make (if (string= %pn-test "EQL")
 				                       "(MAKE-HASH-TABLE)"
 				                       (concatenate 'string "(MAKE-HASH-TABLE :TEST (QUOTE " %pn-test "))")))
@@ -5653,7 +5653,7 @@ public final class LispPreludeLibrary {
 				    ((symbolp %rd-x)
 				     (dolist (%rd-f *features* nil)
 				       (when (and (symbolp %rd-f) (not (keywordp %rd-f))
-				                  (string= (symbol-name %rd-f) (symbol-name %rd-x)))
+				                  (string= (%symbol-name %rd-f) (%symbol-name %rd-x)))
 				         (return t))))
 				    ((atom %rd-x) (error "invalid feature expression: ~S" %rd-x))
 				    ((eq (car %rd-x) :not)

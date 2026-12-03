@@ -8647,9 +8647,22 @@ cases:
         (print (list (eq s (string s)) (eq "ab" (string "ab")) (eq s (string "ab")))))
       (defmacro ci-made-string () (format nil "~a" "made"))
       (print (list (eq (ci-made-string) (ci-made-string)) (eq (ci-made-string) "made")))
+      ;; A symbol's name is such a constant too: one object per name, the one an equal
+      ;; literal is, so a table with no :test (eql) keyed by symbol names finds them
+      ;; whether the symbol is literal, computed, interned at run time or uninterned.
+      (defvar *ci-name-sym* 'car)
+      (let ((ci-h (make-hash-table)) (ci-u (make-symbol "CI-U")))
+        (setf (gethash (symbol-name 'car) ci-h) 1)
+        (print (list (gethash (symbol-name 'car) ci-h) (gethash (symbol-name *ci-name-sym*) ci-h)
+                     (let ((n (symbol-name *ci-name-sym*))) (setf (gethash n ci-h) 2) (gethash n ci-h))
+                     (eq (symbol-name *ci-name-sym*) (symbol-name *ci-name-sym*))
+                     (eq (symbol-name *ci-name-sym*) "CAR")
+                     (eq (symbol-name (intern "CI-ZOT")) (symbol-name (intern "CI-ZOT")))
+                     (eq (symbol-name ci-u) (symbol-name ci-u)) (eq (symbol-name ci-u) "CI-U"))))
     expected: |
       (T T NIL)
       (T T)
+      (1 1 2 T T T T T)
   - name: hash-table-as-hash-key
     sbcl: 'implementation-dependent: a key mutated after it is stored in an equalp table (CLHS 18.1.2)'
     source: |
@@ -32697,13 +32710,6 @@ cases:
       NIL
       16
       3
-  - name: string-identity-edges
-    sbcl: 'implementation-dependent: coalescing of similar string literals (CLHS 3.2.4.4)'
-    source: |
-      (let ((s (copy-seq "ab")))
-        (print (list (eq s (string s)) (eq "ab" (string "ab")) (eq s (string "ab")))))
-    expected: |
-      (T T NIL)
   - name: package-var
     sbcl: 'deviation: packages are keywords (reference/packages.md)'
     source: |

@@ -30,8 +30,22 @@ final class WasmSymbolApiCompiler {
 	private WasmSymbolApiCompiler() {
 	}
 
+	/**
+	 * symbol-name: one object per name, the one an equal literal is, as on the
+	 * interpreter -- a literal symbol's site is that literal, a computed one
+	 * {@code _sym_name} ({@link WasmSymbolApiRuntimeBuilder#buildSymbolName}), which
+	 * makes the module carry the real {@code _intern}.
+	 */
 	static void compileSymbolName(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		compileUnaryCall(cons, LispNames.SYMBOL_NAME, WasmLispCompiler.FUNC_PRINC_TO_STR, ctx);
+		List<LispVal> parts = requireArgs(cons, LispNames.SYMBOL_NAME);
+		String literal = LispMacroExpander.literalSymbolName(parts.get(1));
+		if (literal != null) {
+			WasmEmitHelper.compileStringLiteral(new LispString(literal).literal(), ctx);
+			return;
+		}
+		ctx.symbolNameCompiled[0] = true;
+		compileUnaryCall(cons, LispNames.SYMBOL_NAME, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SYM_NAME,
+				ctx);
 	}
 
 	/**
@@ -767,7 +781,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.END);
 	}
 
-	private static void compileUnaryCall(LispCons cons, String name, int funcIndex, WasmLispCompiler.Ctx ctx) {
+	static void compileUnaryCall(LispCons cons, String name, int funcIndex, WasmLispCompiler.Ctx ctx) {
 		compileUnaryCall(cons, name, funcIndex, ctx, false);
 	}
 

@@ -59,10 +59,10 @@
 (defun %slot-protocol-slotd (class name)
   ;; The effective slot definition named NAME, by symbol name (slot lookup is
   ;; by base name, like every static access).
-  (let ((hit nil) (wanted (symbol-name name)))
+  (let ((hit nil) (wanted (%symbol-name name)))
     (dolist (slotd (%slot-value-runtime class 'effective-slots))
       (if (and (null hit)
-               (string= (symbol-name (%slot-protocol-name slotd)) wanted))
+               (string= (%symbol-name (%slot-protocol-name slotd)) wanted))
           (setq hit slotd)
           nil))
     hit))

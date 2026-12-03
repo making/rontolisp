@@ -497,7 +497,7 @@
   ;; boundary. Plain `string` will not do: of a string it answers the argument
   ;; itself, vector and all.
   (%normalize-string
-   (if (stringp k) (string-downcase k) (string-downcase (symbol-name k)))))
+   (if (stringp k) (string-downcase k) (string-downcase (%symbol-name k)))))
 
 (defun rontolisp::%http-header-value (v)
   ;; (%normalize-string ...): a value the handler built with a string producer

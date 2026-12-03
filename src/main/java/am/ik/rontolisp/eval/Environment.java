@@ -5236,7 +5236,7 @@ public final class Environment implements Scope {
 		// where the symbol lives, not part of its name, and a keyword's leading ':'
 		// and a gensym's "#:" are markers, not part of the name. princ keeps the
 		// qualifier; symbol-name must not (LispSymbol.memberName).
-		env.defineFunction(LispNames.SYMBOL_NAME, new LispFunction(LispNames.SYMBOL_NAME, args -> {
+		LispFunction symbolName = new LispFunction(LispNames.SYMBOL_NAME, args -> {
 			requireArgCount(LispNames.SYMBOL_NAME, args, 1);
 			return switch (args.get(0)) {
 				case LispSymbol sym -> LispString.symbolName(LispSymbol.memberName(sym.name()));
@@ -5247,7 +5247,9 @@ public final class Environment implements Scope {
 				case LispNil ignored -> LispString.symbolName("NIL");
 				default -> throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SYMBOL_NAME);
 			};
-		}));
+		});
+		env.defineFunction(LispNames.SYMBOL_NAME, symbolName);
+		env.defineFunction(LispNames.SYMBOL_NAME_RAW, symbolName);
 		// string: the CL string-designator coercion. A string is returned unchanged, a
 		// symbol yields its name (the same spelling princ prints), a character yields a
 		// one-character string. t/nil coerce like symbols ("t"/"nil").

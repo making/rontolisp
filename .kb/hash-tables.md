@@ -80,14 +80,36 @@ Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 ANSI on all four backends: two distinct strings with equal contents are neither `eq` nor `eql`.
 Equal string CONSTANTS are one object -- CLHS 3.2.4.4 coalescing, which both compiled backends do by
 construction (JVM `ldc` interning, the WASM string table's offset id) and the interpreter reproduces
-by comparing two `LispString.sourceLiteral()` strings by content. A symbol's name is such a constant
-on the compile paths only where it folds (a literal symbol): a computed symbol's name is a fresh
-string per call, so `(eq (symbol-name s) (symbol-name s))` is NIL on JVM, P1 and the component, T on
-the interpreter and SBCL. One object per name would take `_intern` in every wasm module with a
-computed `symbol-name`. **What asks, since a table with no `:test` is `eql`**: such a table keyed by
-`(symbol-name s)` finds its entry on the interpreter and SBCL and misses on the three compile paths,
-a literal symbol's name in the key position included (measured 2026-12-04;
-`.todo/n76-symbol-name-is-a-fresh-string-per-call-on-the-compile-paths.md`).
+by comparing two `LispString.sourceLiteral()` strings by content. **A symbol's name is such a
+constant on all four** -- one object per name, the one an equal literal is -- so a table with no
+`:test` keyed by `(symbol-name s)` finds its entries (SBCL agrees but for the literal coalescing).
+
+- JVM: `symbol-name` interns its framed string (`String.intern`, which `ldc` literals already are).
+- WASM: `_sym_name` (a `WasmBulkRuntimeBuilder` slot) canonicalizes the framed spelling through
+  `_intern`, whose answer (a literal's offset, else a pool offset) is the string's id. A framed
+  spelling never meets a symbol row (no symbol starts with `"`), so a module whose only reason for
+  `_intern` is `symbol-name` holds only the framed strings' rows, in a blob owned by `_intern`.
+- A literal symbol's site folds to the literal; only a computed site sets `Ctx.symbolNameCompiled`,
+  the gate. The `#'symbol-name` wrapper's site sets it only where a value or a run-time name can
+  reach the wrapper (`namedAsValue`, eval, read).
+- **The run-time library spells `%symbol-name`** (`LispNames.SYMBOL_NAME_RAW`: the old fresh
+  string, checked and reported as `symbol-name`), since its uses only read characters. Spelling
+  `symbol-name` there gave a module that never names it the intern table: measured 2026-12-04 on
+  `examples/` (255 programs), +1.3 KB (`error-handling`, 3%) to +17 KB (`hiragana/train`, mostly an
+  8 B row per literal) in 90 modules.
+- **`(string s)` of a symbol is still a fresh string on the compile paths** (the interpreter and
+  SBCL answer the name): every designator position (`string=`, the trims) routes through `string`,
+  so the same canonicalization there would give nearly every module `_intern`
+  (`.todo/n80-string-of-a-symbol-is-a-fresh-string-on-the-compile-paths.md`).
+- Cost where a program calls it: `_intern` + `_sym_name` + 8 B per framed literal; the JVM 3 B a
+  site. Run time, 2026-12-04 (7M calls over seven symbols, best of five alternating, ms): JVM 576 ->
+  1,387, P1 951 -> 1,618, about 110 ns a call -- a canonicalization per call
+  (`.todo/n81-symbol-name-pays-a-hash-lookup-per-call-on-the-compile-paths.md`).
+- What else moved on `examples/` (identical: JVM 171 of 226, P1 115 of 188, component 99 of 186): a
+  program reaching `symbol-name` (another file, `eval`, a wrapper a run-time name reaches: +26..+60 B
+  on wasm, +16..+22 B on the JVM); and modules whose library had spelled `symbol-name` lose the
+  wrapper check's dead `SYMBOL` texts (24 B), which moves every later address and so which unrelated
+  string the shaker's constant probe happens to pin (-108..+84 B).
 
 - interpreter: `LispEquality.isIdentityAggregate` counts a non-constant `LispString`.
 - JVM: `_eqv` answers identity for a `List` (every array shape, character vectors included) and a
@@ -106,9 +128,8 @@ Both are implementation-dependent in ANSI and read the same on all four backends
   identity, hashing and the literal-write protections follow the flag. Documenting the interpreter's
   `NIL` instead would have pinned a divergence for no safety gain: programs relying on per-expansion
   identity are already broken on the three compiled backends.
-- Pinned by ci-spec `string-identity-edges-string-and-macro-built-constants`,
-  `LispEvaluatorTest#stringOfAStringIsThatStringAndMacroBuiltStringsAreConstants`, ci-spec
-  `string-identity-edges`.
+- Pinned by ci-spec `string-identity-edges-string-and-macro-built-constants` (symbol names too) and
+  `LispEvaluatorTest#stringOfAStringIsThatStringAndMacroBuiltStringsAreConstants`.
 - **The transport boundary keeps its own render**: the HTTP stack read `string` as "normalize to a
   framed string", so its call sites spell `%normalize-string` (charvec to fresh framed string,
   anything else unchanged).

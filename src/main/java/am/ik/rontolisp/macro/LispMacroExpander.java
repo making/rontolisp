@@ -17241,7 +17241,7 @@ public final class LispMacroExpander {
 		if (!readsUnderAPackage(program, resolver)) {
 			return program;
 		}
-		String lookup = "(intern (symbol-name %rh-s) %rh-k)";
+		String lookup = "(intern (%symbol-name %rh-s) %rh-k)";
 		String source = """
 				(defun %read-home (%rh-s %rh-q)
 				  (let ((%rh-k (if %rh-q (find-package %rh-q) *package*)))
@@ -18481,7 +18481,7 @@ public final class LispMacroExpander {
 			body = makeIf(bareListLookup(nameVar, curVar, table.bareExtra(), stringEq), LispNil.INSTANCE, body);
 		}
 		LispVal name = makeIf(listToCons(List.of(new LispSymbol(LispNames.STRINGP), argVar)), argVar,
-				listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME), argVar)));
+				listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME_RAW), argVar)));
 		LispVal current = listToCons(
 				List.of(new LispSymbol(LispNames.PRINC_TO_STRING_RAW), new LispSymbol(LispNames.PACKAGE_VAR)));
 		LispVal user = table.clUserSymbols().isEmpty() ? LispNil.INSTANCE
@@ -24743,7 +24743,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * The one definition of the runtime slot-name fold:
-	 * {@code (defun %slot-name-key (n) (intern (symbol-name n)))}. Every dispatcher
+	 * {@code (defun %slot-name-key (n) (intern (%symbol-name n)))}. Every dispatcher
 	 * {@link #slotNameNormalizedDispatchDefuns} builds calls it, and
 	 * {@code expandTopLevelDefinitions} appends it once when any of them is injected.
 	 *
@@ -24761,7 +24761,7 @@ public final class LispMacroExpander {
 	public static LispVal slotNameKeyDefun() {
 		LispSymbol n = new LispSymbol("%snk_n");
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SLOT_NAME_KEY),
-				listToCons(List.of(n)), mvCall(LispNames.INTERN, mvCall(LispNames.SYMBOL_NAME, n))));
+				listToCons(List.of(n)), mvCall(LispNames.INTERN, mvCall(LispNames.SYMBOL_NAME_RAW, n))));
 	}
 
 	/**
@@ -39367,7 +39367,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL), p, LispTrue.INSTANCE)),
 				listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SYMBOLP, p),
 						listToCons(List.of(new LispSymbol(LispNames.STRING_EQ),
-								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME), p)),
+								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_NAME_RAW), p)),
 								new LispString("*")))))));
 		LispVal isSingle = memberOfTypeNames(p, SINGLE_FLOAT_TYPE_NAMES.toArray(new String[0]));
 		LispVal isDouble = memberOfTypeNames(p, DOUBLE_FLOAT_TYPE_NAMES.toArray(new String[0]));
@@ -40403,6 +40403,17 @@ public final class LispMacroExpander {
 				LispSymbol.memberName(sym.name());
 			default -> null;
 		};
+	}
+
+	/**
+	 * The name of a COMPILE-TIME-KNOWN symbol -- {@code nil}, {@code t}, a keyword or a
+	 * quoted symbol -- or {@code null} for anything else: the {@code symbol-name} a site
+	 * folds to the literal the run-time call would answer the same object as.
+	 * @param arg the argument expression of a (symbol-name ...) call
+	 * @return the name, or null
+	 */
+	public static @Nullable String literalSymbolName(LispVal arg) {
+		return arg instanceof LispString || arg instanceof LispChar ? null : literalStringDesignator(arg);
 	}
 
 	// Whether the form is (quote x) -- the shape a literal symbol has in the AST.
@@ -42548,7 +42559,7 @@ public final class LispMacroExpander {
 								listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), name, new LispInteger(0),
 										new LispInteger(prefix.length()))),
 								new LispString(prefix)))));
-		return makeLet(name.name(), callOf(LispNames.SYMBOL_NAME, objTag(value)), makeIf(prefixed,
+		return makeLet(name.name(), callOf(LispNames.SYMBOL_NAME_RAW, objTag(value)), makeIf(prefixed,
 				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), name, new LispInteger(prefix.length()))), name));
 	}
 
@@ -49926,10 +49937,11 @@ public final class LispMacroExpander {
 			LispNames.EQL, LispNames.CONSP, LispNames.ATOM, LispNames.LISTP, LispNames.SYMBOLP, LispNames.STRINGP,
 			LispNames.NUMBERP, LispNames.INTEGERP, LispNames.CHARACTERP, LispNames.AREF, LispNames.SVREF,
 			LispNames.CHAR, LispNames.SCHAR, LispNames.CHAR_CODE, LispNames.CHAR_INT, LispNames.CODE_CHAR,
-			LispNames.SYMBOL_NAME, LispNames.IDENTITY, LispNames.VECTOR, LispNames.MAKE_ARRAY, LispNames.ABS,
-			LispNames.MIN, LispNames.MAX, LispNames.LOGAND, LispNames.LOGIOR, LispNames.LOGXOR, LispNames.ASH,
-			LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ, LispNames.OBJ_REF,
-			LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P, LispNames.STRUCT_TYPE_ERROR_INTERNAL);
+			LispNames.SYMBOL_NAME, LispNames.SYMBOL_NAME_RAW, LispNames.IDENTITY, LispNames.VECTOR,
+			LispNames.MAKE_ARRAY, LispNames.ABS, LispNames.MIN, LispNames.MAX, LispNames.LOGAND, LispNames.LOGIOR,
+			LispNames.LOGXOR, LispNames.ASH, LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ,
+			LispNames.OBJ_REF, LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P,
+			LispNames.STRUCT_TYPE_ERROR_INTERNAL);
 
 	/** Whether evaluating the form cannot publish through the channel. */
 	private static boolean quiet(LispVal form) {
@@ -51814,11 +51826,11 @@ public final class LispMacroExpander {
 	private static final String RUNTIME_COMPOUND_TYPEP_SOURCE = """
 			(let* ((%tpc-h (car %tpc-spec))
 			       (%tpc-a (cdr %tpc-spec))
-			       (%tpc-n (if (symbolp %tpc-h) (symbol-name %tpc-h) ""))
+			       (%tpc-n (if (symbolp %tpc-h) (%symbol-name %tpc-h) ""))
 			       (%tpc-x (car %tpc-a))
 			       (%tpc-y (car (cdr %tpc-a)))
-			       (%tpc-xw (if (symbolp %tpc-x) (string= (symbol-name %tpc-x) "*") nil))
-			       (%tpc-yw (if (symbolp %tpc-y) (string= (symbol-name %tpc-y) "*") nil)))
+			       (%tpc-xw (if (symbolp %tpc-x) (string= (%symbol-name %tpc-x) "*") nil))
+			       (%tpc-yw (if (symbolp %tpc-y) (string= (%symbol-name %tpc-y) "*") nil)))
 			  (cond
 			    ((string= %tpc-n "") nil)
 			    ((string= %tpc-n "OR")
@@ -51883,16 +51895,16 @@ public final class LispMacroExpander {
 			                         (%simple-array-p %tpc-value)
 			                         t))
 			            (%tpc-et (if %tpc-bv 'bit (if %tpc-sv t (if (null %tpc-a) '* %tpc-x))))
-			            (%tpc-ew (if (symbolp %tpc-et) (string= (symbol-name %tpc-et) "*") nil))
+			            (%tpc-ew (if (symbolp %tpc-et) (string= (%symbol-name %tpc-et) "*") nil))
 			            (%tpc-ue (if (consp %tpc-et)
 			                         (if (and (symbolp (car %tpc-et))
-			                                  (string= (symbol-name (car %tpc-et)) "UNSIGNED-BYTE")
+			                                  (string= (%symbol-name (car %tpc-et)) "UNSIGNED-BYTE")
 			                                  (consp (cdr %tpc-et))
 			                                  (null (cdr (cdr %tpc-et)))
 			                                  (member (car (cdr %tpc-et)) '(8 16 32)))
 			                             (list 'unsigned-byte (car (cdr %tpc-et)))
 			                             t)
-			                         (let ((%tpc-en (if (symbolp %tpc-et) (symbol-name %tpc-et) "")))
+			                         (let ((%tpc-en (if (symbolp %tpc-et) (%symbol-name %tpc-et) "")))
 			                           (cond ((string= %tpc-en "CHARACTER") 'character)
 			                                 ((string= %tpc-en "BASE-CHAR") 'character)
 			                                 ((string= %tpc-en "STANDARD-CHAR") 'character)
@@ -51908,18 +51920,18 @@ public final class LispMacroExpander {
 			                         (if %tpc-bv
 			                             (list (if (null %tpc-a) '* %tpc-x))
 			                             (if (null (cdr %tpc-a)) '* %tpc-y))))
-			            (%tpc-dw (if (symbolp %tpc-dm) (string= (symbol-name %tpc-dm) "*") nil)))
+			            (%tpc-dw (if (symbolp %tpc-dm) (string= (%symbol-name %tpc-dm) "*") nil)))
 			       (if (and %tpc-sp
 			                (or (and (stringp %tpc-value)
 			                         (or %tpc-ew
 			                             (if (symbolp %tpc-ue)
-			                                 (string= (symbol-name %tpc-ue) "CHARACTER")
+			                                 (string= (%symbol-name %tpc-ue) "CHARACTER")
 			                                 nil))
 			                         (cond (%tpc-dw t)
 			                               ((integerp %tpc-dm) (eq %tpc-dm 1))
 			                               ((and (consp %tpc-dm) (null (cdr %tpc-dm)))
 			                                (let ((%tpc-d (car %tpc-dm)))
-			                                  (if (if (symbolp %tpc-d) (string= (symbol-name %tpc-d) "*") nil)
+			                                  (if (if (symbolp %tpc-d) (string= (%symbol-name %tpc-d) "*") nil)
 			                                      t
 			                                      (eq (%string-dimension %tpc-value) %tpc-d))))
 			                               (t nil)))
@@ -51935,7 +51947,7 @@ public final class LispMacroExpander {
 			                                        ((null %tpc-tl) t)
 			                                      (let ((%tpc-d (car %tpc-tl)))
 			                                        (if (if (symbolp %tpc-d)
-			                                                (string= (symbol-name %tpc-d) "*")
+			                                                (string= (%symbol-name %tpc-d) "*")
 			                                                nil)
 			                                            nil
 			                                            (if (eq (array-dimension %tpc-value %tpc-i) %tpc-d)
@@ -53396,11 +53408,11 @@ public final class LispMacroExpander {
 	 */
 	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
 			(defun %subtypep-array-star-p (%sts-x)
-			  (and %sts-x (symbolp %sts-x) (string= (symbol-name %sts-x) "*")))
+			  (and %sts-x (symbolp %sts-x) (string= (%symbol-name %sts-x) "*")))
 			(defun %subtypep-array-element (%ste-e)
 			  (cond ((%subtypep-array-star-p %ste-e) :any)
 			        ((symbolp %ste-e)
-			         (let ((%ste-n (if %ste-e (symbol-name %ste-e) "")))
+			         (let ((%ste-n (if %ste-e (%symbol-name %ste-e) "")))
 			           (cond ((or (string= %ste-n "CHARACTER") (string= %ste-n "BASE-CHAR")
 			                      (string= %ste-n "STANDARD-CHAR"))
 			                  :character)
@@ -53410,7 +53422,7 @@ public final class LispMacroExpander {
 			                 ((string= %ste-n "BIT") :bit)
 			                 (t t))))
 			        ((and (consp %ste-e) (symbolp (car %ste-e))
-			              (string= (symbol-name (car %ste-e)) "UNSIGNED-BYTE")
+			              (string= (%symbol-name (car %ste-e)) "UNSIGNED-BYTE")
 			              (consp (cdr %ste-e)) (null (cdr (cdr %ste-e)))
 			              (member (car (cdr %ste-e)) '(8 16 32)))
 			         (car (cdr %ste-e)))
@@ -53450,7 +53462,7 @@ public final class LispMacroExpander {
 			(defun %subtypep-array-name (%stm-s)
 			  (if (member %stm-s '(array simple-array vector simple-vector string simple-string
 			                       base-string simple-base-string bit-vector simple-bit-vector))
-			      (symbol-name %stm-s)
+			      (%symbol-name %stm-s)
 			      ""))
 			(defun %subtypep-array (%sta-s)
 			  (if (not (consp %sta-s))
@@ -53500,8 +53512,8 @@ public final class LispMacroExpander {
 			               (setq %sti-r (cdr %sti-r))))))))
 			(defun %subtypep-members-p (%stq-s)
 			  (and (consp %stq-s) (symbolp (car %stq-s))
-			       (or (string= (symbol-name (car %stq-s)) "MEMBER")
-			           (and (string= (symbol-name (car %stq-s)) "EQL")
+			       (or (string= (%symbol-name (car %stq-s)) "MEMBER")
+			           (and (string= (%symbol-name (car %stq-s)) "EQL")
 			                (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
 			(defun %subtypep-parts-rule (%str-a %str-b)
 			  (let ((%str-xb (if (consp %str-a) (assoc %str-b %subtypep-deftypes%) nil))
@@ -53548,13 +53560,13 @@ public final class LispMacroExpander {
 	private static final String RUNTIME_SUBTYPEP_INTERVAL_SOURCE = """
 			(defun %subtypep-interval-bound (%stb-b %stb-lower)
 			  (cond ((integerp %stb-b) %stb-b)
-			        ((and (symbolp %stb-b) (string= (symbol-name %stb-b) "*")) nil)
+			        ((and (symbolp %stb-b) (string= (%symbol-name %stb-b) "*")) nil)
 			        ((and (consp %stb-b) (integerp (car %stb-b)) (null (cdr %stb-b)))
 			         (if %stb-lower (+ (car %stb-b) 1) (- (car %stb-b) 1)))
 			        (t :none)))
 			(defun %subtypep-interval (%sti-s)
-			  (let ((%sti-n (cond ((symbolp %sti-s) (symbol-name %sti-s))
-			                      ((and (consp %sti-s) (symbolp (car %sti-s))) (symbol-name (car %sti-s)))
+			  (let ((%sti-n (cond ((symbolp %sti-s) (%symbol-name %sti-s))
+			                      ((and (consp %sti-s) (symbolp (car %sti-s))) (%symbol-name (car %sti-s)))
 			                      (t ""))))
 			    (cond ((symbolp %sti-s)
 			           (cond ((string= %sti-n "BIT") (cons 0 1))
@@ -53578,7 +53590,7 @@ public final class LispMacroExpander {
 			          ((or (string= %sti-n "UNSIGNED-BYTE") (string= %sti-n "SIGNED-BYTE"))
 			           (let ((%sti-b (if (consp (cdr %sti-s)) (car (cdr %sti-s)) '*)))
 			             (cond ((and (consp (cdr %sti-s)) (cdr (cdr %sti-s))) :none)
-			                   ((and (symbolp %sti-b) (string= (symbol-name %sti-b) "*"))
+			                   ((and (symbolp %sti-b) (string= (%symbol-name %sti-b) "*"))
 			                    (%subtypep-interval (car %sti-s)))
 			                   ((not (and (integerp %sti-b) (> %sti-b 0))) :none)
 			                   ((string= %sti-n "UNSIGNED-BYTE") (cons 0 (- (ash 1 %sti-b) 1)))
@@ -53600,7 +53612,7 @@ public final class LispMacroExpander {
 			                 (cons %sti-lo %sti-hi))))
 			          (t :none))))
 			(defun %subtypep-interval-covering (%stc-s)
-			  (if (and (consp %stc-s) (symbolp (car %stc-s)) (string= (symbol-name (car %stc-s)) "OR"))
+			  (if (and (consp %stc-s) (symbolp (car %stc-s)) (string= (%symbol-name (car %stc-s)) "OR"))
 			      (let ((%stc-lo 1) (%stc-hi 0) (%stc-any nil) (%stc-r nil))
 			        (dolist (%stc-e (cdr %stc-s) (if %stc-any (cons %stc-lo %stc-hi) (cons 1 0)))
 			          (setq %stc-r (%subtypep-interval-covering %stc-e))
@@ -56077,7 +56089,7 @@ public final class LispMacroExpander {
 			(cond
 			  ((if (consp %stc-sub) (equal %stc-sub %stc-sup) nil) t)
 			  ((if (consp %stc-sub)
-			       (let ((%stc-h (car %stc-sub))) (if (symbolp %stc-h) (string= (symbol-name %stc-h) "OR") nil))
+			       (let ((%stc-h (car %stc-sub))) (if (symbolp %stc-h) (string= (%symbol-name %stc-h) "OR") nil))
 			       nil)
 			   (if (null (cdr %stc-sub))
 			       nil
@@ -56085,7 +56097,7 @@ public final class LispMacroExpander {
 			         (if (%subtypep-recur %stc-e %stc-sup) nil (return nil)))))
 			  ((consp %stc-sup)
 			   (let* ((%stc-h (car %stc-sup))
-			          (%stc-n (if (symbolp %stc-h) (symbol-name %stc-h) "")))
+			          (%stc-n (if (symbolp %stc-h) (%symbol-name %stc-h) "")))
 			     (cond
 			     ((string= %stc-n "OR")
 			      (if (dolist (%stc-e (cdr %stc-sup) nil)
@@ -56105,13 +56117,13 @@ public final class LispMacroExpander {
 			     ((string= %stc-n "COMPLEX")
 			      (if (and (consp %stc-sub)
 			               (let ((%stc-sh (car %stc-sub)))
-			                 (and (symbolp %stc-sh) (string= (symbol-name %stc-sh) "COMPLEX"))))
+			                 (and (symbolp %stc-sh) (string= (%symbol-name %stc-sh) "COMPLEX"))))
 			          (let* ((%stc-sa (cdr %stc-sub))
 			                 (%stc-sb (cdr %stc-sup))
 			                 (%stc-sp (if (null %stc-sa) t (car %stc-sa)))
 			                 (%stc-yp (if (null %stc-sb) t (car %stc-sb)))
-			                 (%stc-sw (if (symbolp %stc-sp) (string= (symbol-name %stc-sp) "*") nil))
-			                 (%stc-yw (if (symbolp %stc-yp) (string= (symbol-name %stc-yp) "*") nil)))
+			                 (%stc-sw (if (symbolp %stc-sp) (string= (%symbol-name %stc-sp) "*") nil))
+			                 (%stc-yw (if (symbolp %stc-yp) (string= (%symbol-name %stc-yp) "*") nil)))
 			            (if (or (and (consp %stc-sa) (cdr %stc-sa)) (and (consp %stc-sb) (cdr %stc-sb)))
 			                nil
 			                (if (or %stc-yw (eq %stc-yp t)) t
@@ -56121,7 +56133,7 @@ public final class LispMacroExpander {
 			     (t nil))))
 			  (t
 			   (let* ((%stc-h (car %stc-sub))
-			          (%stc-n (if (symbolp %stc-h) (symbol-name %stc-h) "")))
+			          (%stc-n (if (symbolp %stc-h) (%symbol-name %stc-h) "")))
 			     (cond
 			       ((string= %stc-n "") nil)
 			       ((string= %stc-n "AND")

@@ -98,10 +98,10 @@ public final class OperandArgumentChecks {
 	 * The forms whose value is a string whenever they answer: what a check of one could
 	 * never refuse.
 	 */
-	private static final Set<String> STRING_VALUED = Set.of(LispNames.SYMBOL_NAME, LispNames.PRINC_TO_STRING,
-			LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.STRING, LispNames.STRING_UPCASE,
-			LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_TRIM, LispNames.STRING_LEFT_TRIM,
-			LispNames.STRING_RIGHT_TRIM, LispNames.CHECK_STRING_INTERNAL);
+	private static final Set<String> STRING_VALUED = Set.of(LispNames.SYMBOL_NAME, LispNames.SYMBOL_NAME_RAW,
+			LispNames.PRINC_TO_STRING, LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.STRING,
+			LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_TRIM,
+			LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM, LispNames.CHECK_STRING_INTERNAL);
 
 	/** The forms whose value is a symbol whenever they answer (nil included). */
 	private static final Set<String> SYMBOL_VALUED = Set.of(LispNames.INTERN, LispNames.MAKE_SYMBOL, LispNames.GENSYM,
@@ -127,6 +127,7 @@ public final class OperandArgumentChecks {
 				Map.entry(LispNames.FIND_SYMBOL, new Check(LispNames.FIND_SYMBOL, string)),
 				Map.entry(LispNames.MAKE_SYMBOL, new Check(LispNames.MAKE_SYMBOL, string)),
 				Map.entry(LispNames.SYMBOL_NAME, new Check(LispNames.SYMBOL_NAME, symbol)),
+				Map.entry(LispNames.SYMBOL_NAME_RAW, new Check(LispNames.SYMBOL_NAME, symbol)),
 				Map.entry(LispNames.SYMBOL_VALUE, new Check(LispNames.SYMBOL_VALUE, symbol)),
 				Map.entry(LispNames.SET, SET_CHECK), Map.entry(LispNames.BOUNDP, new Check(LispNames.BOUNDP, symbol)),
 				Map.entry(LispNames.MAKUNBOUND, new Check(LispNames.MAKUNBOUND, symbol)),

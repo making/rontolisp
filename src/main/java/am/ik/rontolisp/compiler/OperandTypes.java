@@ -255,7 +255,7 @@ public final class OperandTypes {
 			Map.entry("%ROW-MAJOR-ASET", SETF_ROW_MAJOR_AREF), Map.entry("NOTANY", "SOME"),
 			Map.entry("NOTEVERY", "EVERY"), Map.entry("COPY-SEQ", "SUBSEQ"), Map.entry("%PUTHASH", SETF_GETHASH),
 			Map.entry("%SET-FILL-POINTER", SETF_FILL_POINTER), Map.entry("%ARRAY-DISP-TARGET", "ARRAY-DISPLACEMENT"),
-			Map.entry("%ELT-CELL", "ELT"));
+			Map.entry("%ELT-CELL", "ELT"), Map.entry("%SYMBOL-NAME", "SYMBOL-NAME"));
 
 	/**
 	 * The funnel-typed operators ({@link #expectedType}): {@code (setf aref)} is the

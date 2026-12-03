@@ -630,7 +630,7 @@ would arm rows for slot names and layout tables.
   `uiop:symbol-call`. `make-symbol` is the safe over-approximation (its product can never match a
   row on WASM, but the JVM registry compares string VALUES). Two of the compiler's own emissions
   are shape-exempt, provably unable to produce a FUNCTION designator: `(intern X :keyword)` and the
-  injected `(defun %slot-name-key (n) (intern (symbol-name n)))`.
+  injected `(defun %slot-name-key (n) (intern (%symbol-name n)))`.
 - Pins: `widenedProbesApplyOnlyWithASymbolBuilderPresent`,
   `theCompilersOwnInternShapesDoNotWidenTheProbes`, `aFramedSpellingWithoutABuilderDoesNotHoldARow`,
   `aCompilerInternedTableNameDoesNotArmTheDispatchGate`,

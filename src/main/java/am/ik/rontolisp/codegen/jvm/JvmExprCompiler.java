@@ -1130,6 +1130,7 @@ final class JvmExprCompiler {
 			case LispNames.STRING_CODE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandStringCode(cons), ctx, className);
 			case LispNames.SYMBOL_NAME -> JvmSymbolApiCompiler.compileSymbolName(cons, ctx, className);
+			case LispNames.SYMBOL_NAME_RAW -> JvmSymbolApiCompiler.compileSymbolNameRaw(cons, ctx, className);
 			case LispNames.INTERN -> JvmSymbolApiCompiler.compileIntern(cons, ctx, className);
 			case LispNames.FIND_SYMBOL -> JvmSymbolApiCompiler.compileFindSymbol(cons, ctx, className);
 			case LispNames.FIND_SYMBOL_STATUS -> JvmSymbolApiCompiler.compileFindSymbolStatus(cons, ctx, className);

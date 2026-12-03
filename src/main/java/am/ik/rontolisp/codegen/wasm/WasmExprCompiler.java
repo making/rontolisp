@@ -1426,6 +1426,8 @@ final class WasmExprCompiler {
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_STR_CODE);
 			}
 			case LispNames.SYMBOL_NAME -> WasmSymbolApiCompiler.compileSymbolName(cons, ctx);
+			case LispNames.SYMBOL_NAME_RAW -> WasmSymbolApiCompiler.compileUnaryCall(cons, LispNames.SYMBOL_NAME_RAW,
+					WasmLispCompiler.FUNC_PRINC_TO_STR, ctx);
 			case LispNames.INTERN -> WasmSymbolApiCompiler.compileIntern(cons, ctx);
 			case LispNames.FIND_SYMBOL -> WasmSymbolApiCompiler.compileFindSymbol(cons, ctx);
 			case LispNames.FIND_SYMBOL_STATUS -> WasmSymbolApiCompiler.compileFindSymbolStatus(cons, ctx);

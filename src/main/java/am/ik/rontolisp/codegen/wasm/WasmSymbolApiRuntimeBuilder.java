@@ -246,6 +246,53 @@ final class WasmSymbolApiRuntimeBuilder {
 	}
 
 	/**
+	 * {@code _sym_name(sym) -> (ref null eq)}: a symbol's name as ONE object per name,
+	 * the one an equal literal is -- its framed spelling ({@code _princ_to_str})
+	 * canonicalized through {@code _intern}, which answers a literal's string-table
+	 * offset on a hit and a stable pool offset on a miss, and that offset is the string's
+	 * id. A framed spelling starts with a double quote, which no symbol's does, so it
+	 * never meets a symbol in the table.
+	 * @param internLive whether the module carries the real {@code _intern}; without it
+	 * the name is the fresh spelling (no site sets the flag then, so nothing calls this)
+	 */
+	static byte[] buildSymbolName(boolean internLive) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int SYM = 0, OFF = 1, LEN = 2;
+		if (!internLive) {
+			w.write(0);
+			get(w, SYM);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
+		w.write(1);
+		w.writeUnsignedLeb128(2);
+		w.write(Type.I32);
+		// off = HEAP_PTR (the scratch _intern reads, not advanced here); len = the framed
+		// spelling's bytes copied there
+		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		set(w, OFF);
+		get(w, SYM);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		get(w, OFF);
+		WasmEmitHelper.emitStrToMemCall(w);
+		set(w, LEN);
+		// struct.new string(_intern(off, len), len)
+		get(w, OFF);
+		get(w, LEN);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INTERN);
+		get(w, LEN);
+		WasmEmitHelper.emitStrBuildCall(w);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
 	 * {@code _boundp(sym) -> (ref null eq)}.
 	 * @param tOffset the string-table offset of the symbol {@code t}
 	 */
