@@ -12447,6 +12447,17 @@ cases:
       (setf (macro-function 'ci-read-env)
             (lambda (form env) (declare (ignore form)) (list 'quote (macroexpand 'ci-env-sm env))))
       (print (symbol-macrolet ((ci-env-sm 2)) (ci-read-env)))
+      ;; A defmacro below the top level answers its name, and a literal eval or
+      ;; macroexpand-1 after it expands its calls; the compile paths register it
+      ;; at compile time, inside the let around it (they refused it before).
+      (defun ci-nested-defmacro ()
+        (list (defmacro ci-nested-m (x y) `(list 1 ,x 2 ,y 3))
+              (not (null (macro-function 'ci-nested-m)))
+              (eval '(ci-nested-m 'a 'b))))
+      (print (ci-nested-defmacro))
+      (print (let ((ci-dflt 7))
+               (defmacro ci-nested-d (&optional (x ci-dflt)) `(list ,x))
+               (list (eval '(ci-nested-d)) (macroexpand-1 '(ci-nested-d 3)))))
     expected: |
       20
       NIL
@@ -12460,6 +12471,8 @@ cases:
       (:FORWARDED :THROUGH)
       :CLOSED-OVER
       2
+      (CI-NESTED-M T (1 A 2 B 3))
+      ((7) (LIST 3))
   # gensym + macroexpand/macroexpand-1. Runtime gensym names print identically on
   # all four backends only while no earlier form runs gensym at macro-expansion
   # time: the interpreter shares one counter between expansion time and run time,
