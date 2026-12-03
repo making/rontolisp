@@ -1060,7 +1060,9 @@ class LispMacroExpanderTest {
 				(handler-case (error 'my-error) (error (e) (princ e)))
 				(handler-case (error "plain ~a message" 1) (error (e) (princ e)))
 				(handler-case (let ((n 1)) (check-type n string)) (error (e) (princ e)))
+				(print (list :eval :symbol-function :fdefinition '(:error :warn)))
 				""");
+		// A keyword spelled like an operator is not the operator, so it opens nothing.
 		assertThat(narrowing.constructibleTags()).isNotNull()
 			.contains("%class-MY-ERROR", "%class-SIMPLE-ERROR", "%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO",
 					"%class-SIMPLE-TYPE-ERROR")

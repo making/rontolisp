@@ -288,8 +288,11 @@ is IMPOSSIBILITY-based.
 - **`conditionNarrowing`** scans the expanded program for the constructible `%class-` tag set plus
   whether any site can hand `%format-condition` an UNRENDERED control. BAILS to `none()` on a
   computed datum, `eval`/`symbol-function`/`fdefinition`, an escaping `#'error`-family value or
-  quoted designator in data, `--dynamic`. Name forgery from computed strings can reach a pruned arm
-  -- the failure is fallback report text, never a lost signal.
+  quoted designator in data, `--dynamic`. A KEYWORD or `#:` symbol spelled like one of those names is
+  not the operator and bails nothing (`:eval` in a reading program was 482,589 B against 78,781 B,
+  2026-12-03; `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`).
+  Name forgery from computed strings can reach a pruned arm -- the failure is fallback report text,
+  never a lost signal.
 - **Restart mode narrows like any other program**: what it adds is seen by the scan or always in
   the set. `(car 5)` under a printing handler-bind, wasm-GC: 113,391 -> 26,365 B (JVM 106,911 ->
   38,728 B).
