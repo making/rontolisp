@@ -2601,8 +2601,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * A body with the integral ones and the arrays among its variables declared of their
-	 * types ({@link JavaForms#declaredType}) ahead of its forms.
+	 * A body with the integral, the floating and the array ones among its variables
+	 * declared of their types ({@link JavaForms#variableType}) ahead of its forms.
 	 */
 	private static List<LispVal> declaring(List<Local> locals, List<LispVal> forms) {
 		LispVal declaration = JavaForms.typeDeclaration(symbols(locals), locals.stream().map(Local::type).toList());
@@ -2617,11 +2617,11 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Locals bound in turn around a body: one {@code let} each where one of them is of an
-	 * integral or an array type, which its own {@code let} declares; one {@code let*}
-	 * where none is.
+	 * integral, a floating or an array type, which its own {@code let} declares; one
+	 * {@code let*} where none is.
 	 */
 	private static LispVal boundInTurn(List<Declared> locals, List<LispVal> body, String binder) {
-		boolean typed = locals.stream().anyMatch(declared -> JavaForms.declaredType(declared.local().type()) != null);
+		boolean typed = locals.stream().anyMatch(declared -> JavaForms.variableType(declared.local().type()) != null);
 		if (!typed) {
 			List<LispVal> bindings = new ArrayList<>();
 			locals.forEach(declared -> bindings.add(list(declared.local().symbol(), declared.value())));
