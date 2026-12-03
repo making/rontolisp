@@ -4182,6 +4182,14 @@ cases:
       6
       -5
       1/2
+  - name: eval-of-a-formatter
+    source: |
+      (let (rest)
+        (print (list (with-output-to-string (s)
+                       (setq rest (funcall (eval '(formatter "~A-~A")) s 1 2 3)))
+                     rest)))
+    expected: |
+      ("1-2" (3))
   - name: eval-resolves-top-level-global-bindings
     source: |
       (defun ct-make-adder (n) (lambda (x) (+ x n)))

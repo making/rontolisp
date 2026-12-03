@@ -135,6 +135,14 @@
      ,(car args)
      (prog1 ,@(cdr args))))
 
+;; _eval's lambda has no lambda-list keywords: the function a formatter makes is built by a
+;; compiled helper.
+(defun %eval-row-formatter (args env)
+  `(%eval-formatter ,(car args)))
+
+(defun %eval-formatter (control)
+  (lambda (stream &rest arguments) (%fmt-apply stream control arguments)))
+
 (defun %eval-row-the (args env) (cadr args))
 
 (defun %eval-row-locally (args env) (cons 'progn args))
