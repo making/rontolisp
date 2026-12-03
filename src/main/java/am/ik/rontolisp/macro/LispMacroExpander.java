@@ -44123,6 +44123,18 @@ public final class LispMacroExpander {
 	 * stays an unresolved specifier). The last body form's single {@code (quote spec)} is
 	 * unwrapped; an optional leading docstring is skipped.
 	 */
+	/**
+	 * Whether the definition walk registers this {@code deftype}'s expansion
+	 * ({@link #expandDeftype(LispCons, ClosRegistry)}): the shapes whose expansion needs
+	 * no evaluation of the body.
+	 * @param cons the deftype expression
+	 * @return whether its expansion is registered
+	 */
+	static boolean registersDeftype(LispCons cons) {
+		return cons.isProperList() && cons.toList().size() >= 3 && cons.toList().get(1) instanceof LispSymbol
+				&& (literalDeftypeExpansion(cons) != null || defaultedDeftypeExpansion(cons) != null);
+	}
+
 	@Nullable private static LispVal literalDeftypeExpansion(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		// (deftype name () [doc] body): a name symbol, an empty lambda list, a literal

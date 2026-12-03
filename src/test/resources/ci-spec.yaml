@@ -34843,6 +34843,9 @@ cases:
       (print (typep 4 'my-even)) (print (typep 3 'my-even))
       (print (typep '((a . 1)) 'my-alist)) (print (typep '(a b) 'my-alist))
       (print (typep 7 'my-int)) (print (typep 'x 'my-int))
+      ;; A deftype below the top level defines its type as it runs.
+      (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
+      (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
     expected: |
       T
       NIL
@@ -34850,6 +34853,7 @@ cases:
       NIL
       T
       NIL
+      (:DEFINED T NIL)
   - name: setf-values-and-setf-through-the
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
