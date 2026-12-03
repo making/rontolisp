@@ -200,7 +200,13 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
 - **`#'find-symbol` is a reference-gated wrapper** (`findSymbolWrapper`), gated because its body
   lowers to `intern` and `usesIntern` counts a `find-symbol` reference.
 - **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect plus `t`
-  (`expandRuntimeExport`): the compiled registry is frozen.
+  (`expandRuntimeExport`) unless the program can mutate packages (`runtimePackagesMutable`); then it is
+  `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
+  user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
+  a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not
+  checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add
+  ~4 KB to a wasm program that exports at run time (2026-12-03: 499928 -> 504044). Pinned by
+  `LonePackageOperationFixture` and ci-spec `runtime-package-export-unexport-unintern-checks`.
 
 ## Runtime (COMPUTED) package/symbol operations
 **`fmakunbound`: the name becomes call-time-undefined again.** Interpreter: the function binding

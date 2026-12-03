@@ -41863,6 +41863,41 @@ standalone:
     stdout: |
       NIL
       (:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")
+  - name: runtime-package-export-unexport-unintern-checks
+    source: |
+      (defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
+      (print (perr (lambda () (unexport 'ci-chk-a (make-package "CI-CHK-X" :use nil)))))
+      (print (perr (lambda () (export 'ci-chk-a (make-package "CI-CHK-Y" :use nil)))))
+      (make-package "CI-CHK-T1" :use nil)
+      (make-package "CI-CHK-T2" :use '("CI-CHK-T1"))
+      (export (intern "X" "CI-CHK-T2") "CI-CHK-T2")
+      (print (perr (lambda () (export (intern "X" "CI-CHK-T1") "CI-CHK-T1"))))
+      (print (perr (lambda () (export (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+      (print (perr (lambda () (unexport (intern "Y" "CI-CHK-T1") "CI-CHK-T1"))))
+      (let* ((g1 (make-package "CI-CHK-G1" :use nil))
+             (g2 (make-package "CI-CHK-G2" :use nil))
+             (h (make-package "CI-CHK-H" :use (list g1 g2))))
+        (shadow "FOO" h)
+        (export (intern "FOO" g1) g1)
+        (export (intern "FOO" g2) g2)
+        (print (perr (lambda () (unintern (find-symbol "FOO" h) h))))
+        (print (perr (lambda () (unintern (intern "BAR" h) h)))))
+      (defpackage "CI-CHK-A" (:use) (:export "FOO"))
+      (defpackage "CI-CHK-B" (:use "CI-CHK-A") (:export "BAR"))
+      (print (perr (lambda () (export 'ci-chk-b::bar "CI-CHK-A"))))
+      (print (perr (lambda () (export 'ci-chk-a::foo "CI-CHK-B"))))
+      (print (perr (lambda () (unexport 'ci-chk-b::bar "CI-CHK-B"))))
+    stdout: |
+      :PERR
+      :PERR
+      :PERR
+      T
+      T
+      :PERR
+      T
+      :PERR
+      T
+      T
   # A restart-case inside a lambda, in a program with no multiple-value operator
   # and so no %mv-spill global: the expansion's read of the channel is nil there,
   # never a variable the lambda captures.
