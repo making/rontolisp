@@ -21,8 +21,11 @@ package am.ik.rontolisp;
  * an access trusts it. Last, the same reads and stores of an array a declaration pins --
  * with nil allowed in its place, as the Java front end declares an array variable, and a
  * general array's elements integers -- which report what the undeclared ones do, nil
- * included, after the subscript and the value are evaluated. Shared by the backend
- * suites, so every backend at every optimize level is held to one expected text.
+ * included, after the subscript and the value are evaluated; and those of an adjustable,
+ * fill-pointered or displaced array a non-simple declaration of a packed element type
+ * names, which wasm read as the packed vector the element type is packed in, and trapped.
+ * Shared by the backend suites, so every backend at every optimize level is held to one
+ * expected text.
  */
 public final class ArefRankAndSubscriptChecksFixture {
 
@@ -212,6 +215,26 @@ public final class ArefRankAndSubscriptChecksFixture {
 			(ao-check (ao-dtput (vector 1 2 3) -2 7))
 			(ao-check (ao-dtput (vector 1 2 3) 2147483647 7))
 			(ao-check (ao-dtput nil (ao-note 15) (ao-note 16)))
+			(defstruct ao-s (b nil :type (vector (unsigned-byte 16))))
+			(defun ao-nv (v i x)
+			  (declare (type (vector (unsigned-byte 8)) v) (type (signed-byte 32) i))
+			  (setf (aref v (+ i 1)) x)
+			  (list (aref v i) (+ (aref v (+ i 1)) 1) (length v)))
+			(defun ao-nf (v i x)
+			  (declare (type (array double-float (*)) v))
+			  (setf (aref v i) x)
+			  (list (aref v i) (+ (aref v 0) 1d0) (length v)))
+			(defun ao-n32 (v) (+ (aref (the (vector (unsigned-byte 32)) v) 1) 1))
+			(defun ao-n16 (s) (list (aref (ao-s-b s) 1) (length (ao-s-b s))))
+			(ao-check (list (ao-nv (make-array 3 :element-type '(unsigned-byte 8) :initial-element 3 :adjustable t :fill-pointer 2) 0 7)
+			                (ao-nv (make-array 3 :element-type '(unsigned-byte 8) :initial-element 3) 1 7)
+			                (ao-nf (make-array 3 :element-type 'double-float :initial-element 3d0 :adjustable t) 1 2d0)
+			                (ao-nf (make-array 3 :element-type 'double-float
+			                                     :displaced-to (make-array 4 :element-type 'double-float :initial-element 1d0)
+			                                     :displaced-index-offset 1)
+			                       0 2d0)
+			                (ao-n32 (make-array 2 :element-type '(unsigned-byte 32) :initial-element 9 :adjustable t))
+			                (ao-n16 (make-ao-s :b (make-array 3 :element-type '(unsigned-byte 16) :initial-element 5 :fill-pointer 2)))))
 			(ao-check (setf (aref *ao-v* 'x) (ao-note 17)))
 			(ao-check (setf (aref *ao-m* 'x (ao-note 18)) (ao-note 19)))
 			(ao-check (aref *ao-m* 'x (ao-note 20)))
@@ -306,6 +329,7 @@ public final class ArefRankAndSubscriptChecksFixture {
 			(SETF AREF): The value -1 is not of type (INTEGER 0 (3)) | (INTEGER 0 (3))
 			(SETF AREF): The value 2147483648 is not of type (INTEGER 0 (3)) | (INTEGER 0 (3))
 			(SETF AREF): The value NIL is not of type ARRAY | ARRAY
+			((3 8 2) (3 8 3) (2.0 4.0 3) (2.0 3.0 3) 10 (5 2))
 			(SETF AREF): The value X is not of type INTEGER | INTEGER
 			(SETF AREF): The value X is not of type INTEGER | INTEGER
 			AREF: The value X is not of type INTEGER | INTEGER

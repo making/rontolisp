@@ -6728,6 +6728,21 @@ once.
   (wasm): ten `x = x + b;` over `int` parameters 2,098 -> 298 B, YAVI `Booking.java` 1,204,473
   -> 1,129,086; under the mask, kept raw by use 1,133,686 against every declared local raw
   1,136,369, none 1,143,837 or every declared parameter raw 1,143,772.
+- **A `double` or `float` variable is declared `double-float` / `single-float`** where it is
+  bound, a parameter, a local, a lambda's or a loop's (`JavaForms.variableType`); every value
+  the lowering stores in one is a float of that set (an integral source is `float`ed, a
+  `float` result `%single-float`, an unassigned local `0.0`). Only variables: a call or a
+  field read of a floating type takes no `the`. Several declarators are a `let` each as for an
+  `int`, which the wasm f64 locals need (a `let*`'s declaration lands on its last binding, so
+  the first stayed boxed: 96-121 ms against 39-46 for mandelbrot below). The backends' raw
+  paths: `.kb/wasm-unboxed-locals.md` "Declared floats", `.kb/jvm-double-arithmetic.md`.
+  Measured 2026-12-03 (load 11-20, alternating), `bench-report/programs/mandelbrot.lisp` as a
+  Java `escapes(double, double, int)`: wasm 861-941 -> 45-46 ms (the Lisp program 30-36),
+  component 891-932 -> 45-49, JVM 182-218 -> 91-105; the module 21,339 -> 15,819 B. Of the
+  Java examples (wasm default, size, off, component, `--no-wasi`, `.class`), the 15 reaching
+  no floating variable compile byte-identical; the 8 whose libraries have one (YAVI, Spring,
+  servlets) shrink 46-1,383 B (YAVI `Member.java` 722,452 -> 721,662 B).
+  Pin: `JavaLoweringTest#theLoweringTable` (`Circle.<init>(double)`, `Rect.area()`).
 - **An array the types prove is declared of its vector or nil**: `(or null (simple-array E
   (*)))` (`JavaForms.arrayType`, E the element type a read answers), the other forms (a field,
   a call, a row of an array of arrays) asserted with `the` of the same; `.length` and the
@@ -7992,7 +8007,7 @@ server's next request -- until the soonest time a thread waits for.**
 | Java | core forms |
 |---|---|
 | `a + b` (int) | `(%mask-signed-field 32 (+ a b))`, a call or a field operand as `(the (signed-byte 32) ..)`; `/` is `truncate` asserted `(integer -2147483648 2147483648)`, `%` `rem` |
-| `int x = v;`, `int f(int p)` | `(let ((x v)) (declare (type (signed-byte 32) x)) ..)`; `(defun .. (p) (declare (type (signed-byte 32) p)) ..)` |
+| `int x = v;`, `int f(int p)` | `(let ((x v)) (declare (type (signed-byte 32) x)) ..)`; `(defun .. (p) (declare (type (signed-byte 32) p)) ..)`; a `double` `double-float`, a `float` `single-float` |
 | `a << n`, `a >>> n` | `(ash a n)` wrapped; `(ash (logand a mask) (- n))` wrapped; a variable count `(logand n 31)` |
 | `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%java-double-string d)`, `(%string o)` |
 | `a && b`, `a & b` (boolean) | `(and a b)`; both operands bound first unless the second runs nothing |

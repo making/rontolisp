@@ -4,6 +4,7 @@ import java.util.List;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
  * Compiles the bitwise integer built-ins ({@code logand}, {@code logior}, {@code logxor},
@@ -61,8 +62,17 @@ final class JvmBitwiseCompiler {
 	static void compileLogbitp(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
 		// (logbitp index integer): the helper takes the integer first, the index second.
-		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		boolean observed = !LispMacroExpander.isQuietForm(args.get(1)) && !LispMacroExpander.isQuietForm(args.get(2));
+		if (!observed) {
+			JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+			JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		}
+		else {
+			// Both forms can be observed: evaluate the index first, as written.
+			JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+			JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+			ctx.body.swap();
+		}
 		ctx.body.invokestatic(ctx.numOp(JvmNumericRuntimeBuilder.LOGBITP));
 		JvmEmitHelper.emitBoolFromInt(ctx);
 	}

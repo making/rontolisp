@@ -7692,6 +7692,13 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun(
 				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))"))
 			.isEqualTo("#2A((1 2 3) (4 5 6))");
+		// A nil :fill-pointer leaves the fill pointer as it was; a vector with none stays
+		// without.
+		assertThat(compileAndRun("(print (let ((v (make-array 5 :initial-contents '(a b c d e) :fill-pointer 3)))"
+				+ " (list (fill-pointer (adjust-array v 4 :fill-pointer nil))"
+				+ " (fill-pointer (funcall #'adjust-array v 4 :fill-pointer nil))"
+				+ " (array-has-fill-pointer-p (adjust-array (make-array 5) 4 :fill-pointer nil)))))"))
+			.isEqualTo("(3 3 NIL)");
 	}
 
 	private static String shapeError(String form) {
@@ -9699,8 +9706,11 @@ class JvmLispCompilerTest {
 			.expand(LispReader.readAllFromString("(defun ref (box) (car box)) (defsetf ref rplaca)"
 					+ " (defun head (x) (car x)) (defsetf head (lst) (v) `(progn (rplaca ,lst ,v) ,v))"
 					+ " (print (let ((b (list 1))) (setf (ref b) 9) b))"
-					+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))")));
-		assertThat(compileAndRun(program)).isEqualTo("(9)\n(70 8)");
+					+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))"
+					+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
+					+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
+					+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))")));
+		assertThat(compileAndRun(program)).isEqualTo("(9)\n(70 8)\n(NESTED)\n(1 5)");
 	}
 
 	@Test
@@ -17698,6 +17708,13 @@ class JvmLispCompilerTest {
 			(let ((acc 1))
 			  (dotimes (i 30) (setq acc (+ (* acc 7) (* i 5) (* i i) (- acc i) (* 2 acc) (- i 1) (* acc 3) 1)))
 			  (print acc))
+			(defun elt+1 (v i) (+ (aref v i) 1))
+			(defun read-again (v n)
+			  (let ((k n))
+			    (declare (type (signed-byte 64) k))
+			    (dotimes (j 3) (setq k (+ k 1)))
+			    (if (> (+ (elt+1 v k) k) 9) 'gt 'le)))
+			(print (read-again (vector 1 2 3 4 5 6) 1))
 			""";
 
 	private static final String INT_FUSION_EXPECTED = """
@@ -17754,7 +17771,8 @@ class JvmLispCompilerTest {
 			(114 -9223372036854775808 21 #(21 21 -9223372036854775808 -9223372036854775808))
 			(9223372100777260492 9223372100777260492 T)
 			(70 9223372061296254057 73.5 0.0)
-			2732194531167361584841292640026043""";
+			2732194531167361584841292640026043
+			GT""";
 
 	private static final String RAW_GLOBAL_PROGRAM = """
 			(defparameter s 0)
@@ -17906,7 +17924,9 @@ class JvmLispCompilerTest {
 		// mix32
 		// calls rol32 in no way, and mod32+, its tail, through the tail entry that keeps
 		// a
-		// call through a replaced name proper.
+		// call through a replaced name proper. Read-again's elt+1 does not substitute
+		// (its aref is over parameters), so the leaves its arguments registered are
+		// rolled back -- the shared read of k with them -- and k read again after it.
 		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(INT_FUSION_PROGRAM));
 		byte[] fast = JvmLispCompiler.builder()

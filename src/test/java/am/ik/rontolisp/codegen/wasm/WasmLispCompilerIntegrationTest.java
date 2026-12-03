@@ -1631,7 +1631,9 @@ class WasmLispCompilerIntegrationTest {
 		// (.kb/wasm-bignum.md's narrowest-tier invariant), a float or ratio leaf takes
 		// the generic result, CL mod/rem/ash sign semantics survive the raw path
 		// (including the mod-by-2^k mask and literal-negative-count ash shortcuts),
-		// and the leaves' side effects run exactly once, left to right.
+		// and the leaves' side effects run exactly once, left to right. Read-again's
+		// elt+1 does not substitute, so the leaves its arguments registered are rolled
+		// back -- the shared read of k with them -- and k read again after it.
 		String program = """
 				(print (logand (+ 3 4) 5))
 				(print (logxor (logand 255 170) (logior 15 240)))
@@ -1656,6 +1658,13 @@ class WasmLispCompilerIntegrationTest {
 				(defun rol32 (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
 				(print (rol32 2882400001 8))
 				(print (mod (ash 1 62) 1000000007))
+				(defun elt+1 (v i) (+ (aref (aref v 0) i) 1))
+				(defun read-again (v n)
+				  (let ((k n))
+				    (declare (type (signed-byte 64) k))
+				    (dotimes (j 3) (setq k (+ k 1)))
+				    (if (> (+ (elt+1 v k) k) 9) 'gt 'le)))
+				(print (read-again (vector (vector 1 2 3 4 5 6)) 1))
 				""";
 		assertThat(compileAndRun(program)).isEqualTo("""
 				5
@@ -1676,7 +1685,8 @@ class WasmLispCompilerIntegrationTest {
 				123
 				111
 				3454992811
-				145586002""");
+				145586002
+				GT""");
 	}
 
 	@Test
@@ -8347,12 +8357,16 @@ class WasmLispCompilerIntegrationTest {
 						+ " :initial-contents (list \"ab\" \"cd\"))))",
 				"(print (let ((n 2)) (make-array n :element-type 'character :initial-contents \"ab\")))",
 				"(print (adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))",
-				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))");
+				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))",
+				"(print (let ((v (make-array 5 :initial-contents '(a b c d e) :fill-pointer 3)))"
+						+ " (list (fill-pointer (adjust-array v 4 :fill-pointer nil))"
+						+ " (fill-pointer (funcall #'adjust-array v 4 :fill-pointer nil))"
+						+ " (array-has-fill-pointer-p (adjust-array (make-array 5) 4 :fill-pointer nil)))))");
 		List<String> expected = List.of("#2A((1 2 3) (4 5 6))", "#3A(((1 2) (3 4)) ((5 6) (7 8)))",
 				"#2A((#\\a #\\b) (#\\c #\\d))", shapeMessage(1, 2, 3), shapeMessage(0, 1, 2), shapeMessage(1, 4, 3),
 				shapeMessage(2, 1, 2), "#0A5", "#(#\\a #\\b #\\c)", "#2A((1 2) (3 4))", shapeMessage(1, 1, 2), "T",
 				"#2A((#\\a #\\b) (#\\c #\\d))", "#2A((#\\a #\\b) (#\\c #\\d))", "\"ab\"", "#2A((1 2 3) (4 5 6))",
-				"#2A((1 2 3) (4 5 6))");
+				"#2A((1 2 3) (4 5 6))", "(3 3 NIL)");
 		assertThat(compileAndRunPrelude(source).lines().map(String::strip).filter(l -> !l.isEmpty()).toList())
 			.isEqualTo(expected);
 		assertThat(compileAndRunComponent(source).lines().map(String::strip).filter(l -> !l.isEmpty()).toList())
@@ -10213,9 +10227,11 @@ class WasmLispCompilerIntegrationTest {
 					+ "       (values d v n `(let ((,nv (%aput ,alist ,key ,nv))) ,setter ,nv) `(aget ,getter ,key)))))"
 					+ " (defun ref (box) (car box)) (defsetf ref rplaca)"
 					+ " (let ((d (list (cons :a 1)))) (setf (aget d :a) 100) (setf (aget d :b) 2) (incf (aget d :a) 5)"
-					+ "   (print (list (aget d :a) (aget d :b))))"
-					+ " (print (let ((b (list 1))) (setf (ref b) 9) b))")));
-		assertThat(compileAndRunProgram(program)).isEqualTo("(105 2)\n(9)");
+					+ "   (print (list (aget d :a) (aget d :b))))" + " (print (let ((b (list 1))) (setf (ref b) 9) b))"
+					+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
+					+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
+					+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))")));
+		assertThat(compileAndRunProgram(program)).isEqualTo("(105 2)\n(9)\n(NESTED)\n(1 5)");
 	}
 
 	@Test
@@ -26320,6 +26336,15 @@ class WasmLispCompilerIntegrationTest {
 				(defun outer () (defun inner (a b c d e f g h i j k) k) (inner 1 2 3 4 5 6 7 8 9 10 11))
 				(print (outer))
 				""")).isEqualTo("11");
+		// A local call past the extra dispatcher tier takes the apply route, as a funcall
+		// does: sixteen arguments to a flet clause, a labels clause and a recursive one.
+		assertThat(compileAndRun(
+				"""
+						(print (flet ((fw (a b c d e f g h i j k l m n o p) (list p a))) (fw 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)))
+						(print (labels ((lw (n a b c d e f g h i j k l m o p) (if (= n 0) (list p a) (lw (- n 1) a b c d e f g h i j k l m o p))))
+						         (lw 2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)))
+						"""))
+			.isEqualTo("(16 1)\n(15 1)");
 	}
 
 	@Test

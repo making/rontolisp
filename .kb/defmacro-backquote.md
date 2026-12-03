@@ -225,6 +225,11 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   expands to are consumed like a `defmacro`**, and the walk keeps them verbatim
   (`isExpansionTimeDefinition`): nibbles' `define-storer` is `(progn (defun ...) (defsetf ...))`,
   which compiled to a call of `DEFSETF`.
+- **A `defsetf` / `define-setf-expander` below the top level** (a `defparameter` value, an
+  `ignore-errors` body -- ANSI `defsetf.2`-`.4`, `define-setf-expander.1`-`.5`) registers at macro
+  time like a top-level one and the form is replaced by the quoted name it answers
+  (`registerNestedSetfDefinitions`); registration is eager, so a definition in a branch never run
+  still takes effect. Pins: `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
   (recursing through `progn`/`eval-when`, dropping an emptied wrapper, mirroring

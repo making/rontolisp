@@ -400,6 +400,12 @@ shadows the declaration.** Every backend answers SBCL's (`SpecialBindingScopeFix
   special (`SpecialVarCollector.collectLocallyDeclaredOnly`) that no declaration covers (`NAME%N`; a
   key parameter keeps its keyword). A program without such names is returned as the same list. Then
   every occurrence of a `collect` name is special and a closure reads it like any code.
+- A `symbol-macrolet` whose expansion names such a name is substituted BEFORE the renaming walk
+  (`walkSymbolMacrolet`): the substitution is textual, so `(symbol-macrolet ((x y)) (let ((y nil))
+  (setf x 1) y))` reads the inner `y`; walked in place, the let's `y` became `y%1` and the expansion
+  hit the global (ANSI `setf-symbol-macro.1`-`.3`, `psetq.4`, `psetf.4`). Pin:
+  `SpecialBindingScopeFixture`'s last row. 2026-12-03: calc, sorting, word-frequency, llm, life,
+  nn-vec byte-identical on P1, component and JVM.
 - Cost: on the JVM a closure's read is now `_dget` (thread-scoped programs) where the capture was a
   field load; one-thread programs bind shallow ("One thread").
 

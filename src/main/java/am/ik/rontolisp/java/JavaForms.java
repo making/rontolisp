@@ -187,14 +187,32 @@ final class JavaForms {
 	}
 
 	/**
-	 * {@code (declare (type spec var...) ...)} for the variables of an integral or an
-	 * array type ({@link #declaredType}), or {@code null} when none is.
+	 * What a variable of a type is declared of where it is bound: its type's
+	 * ({@link #declaredType}), or for a {@code double} {@code double-float} and for a
+	 * {@code float} {@code single-float}, the floats a binary32 holds, which every value
+	 * the lowering stores in one is; {@code null} for any other type. The backends that
+	 * keep a declared float raw compute on it unboxed ({@code .kb/java-frontend.md},
+	 * "Numbers").
+	 */
+	static @Nullable LispVal variableType(JavaType type) {
+		if (type == JavaType.Primitive.DOUBLE) {
+			return cl("double-float");
+		}
+		if (type == JavaType.Primitive.FLOAT) {
+			return cl("single-float");
+		}
+		return declaredType(type);
+	}
+
+	/**
+	 * {@code (declare (type spec var...) ...)} for the variables of an integral, a
+	 * floating or an array type ({@link #variableType}), or {@code null} when none is.
 	 */
 	static @Nullable LispVal typeDeclaration(List<LispSymbol> variables, List<JavaType> types) {
 		java.util.Map<String, List<LispVal>> byType = new java.util.LinkedHashMap<>();
 		java.util.Map<String, LispVal> specs = new java.util.HashMap<>();
 		for (int i = 0; i < variables.size(); i++) {
-			LispVal spec = declaredType(types.get(i));
+			LispVal spec = variableType(types.get(i));
 			if (spec != null) {
 				specs.putIfAbsent(spec.print(), spec);
 				byType.computeIfAbsent(spec.print(), key -> new ArrayList<>()).add(variables.get(i));

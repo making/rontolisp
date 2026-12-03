@@ -90,7 +90,8 @@ programs: 159,287 fused sites, 4,737 with an application pending before an obser
   generic.
 - **Substitution** of a fusion-inlinable defun (`Ctx.inlinableDefuns`, never under `--dynamic`)
   or a let-bound local function (`Ctx.localIntLambdas`), so a tree spans `mod32+`/`rol32`/`sigma0`.
-  A parameter used twice SHARES its argument's node; a failed substitution rolls back its leaves;
+  A parameter used twice SHARES its argument's node; a failed substitution rolls back its leaves
+  and the shared raw reads made with them (wasm-int-fusion.md, "Substitution");
   a body that is exactly `(aref P I)` maps onto an ArefLeaf. A defun tail settled for the
   multiple-value channel is read through its clear, and a root-position call
   (`tryCompileDefunCall`) clears after its tree -- the wasm twin's rule

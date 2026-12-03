@@ -9,13 +9,8 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 
 | shape | tests | where |
 |---|---:|---|
-| keyword arguments evaluated out of order (`make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`, `logbitp.order.1`, `constantp.order.2`): `.kb/argument-evaluation-order.md` says left to right | 8 | both |
 | `formatter` through `_eval` (`The function FORMATTER is undefined`), `(setf macro-function)`, a gensym-named macro (`macro-function.8`-`.14`, `declaim.11`) | 37 | both |
-| `defsetf`/`define-setf-expander` in a test body: the setf function is undefined | 8 | both |
 | `open` `:element-type` other than `character`/`(unsigned-byte 8)` (`(unsigned-byte 1)`, `(signed-byte 1)`, `(unsigned-byte 33)`) | 10 | both |
-| `adjust-array` of a vector with no fill pointer asks for one (`adjust-array.6` and its bit-vector variants) | 4 | both |
-| `funcall` with more than 10 arguments ("not supported on the WASM backends", `flet.19`/`.26`-`.32`, `labels.19`) | 6 | wasm |
-| `setf` of a symbol macro (`setf-symbol-macro.1`-`.3`), `psetq.4`/`psetf.4`, `define-setf-expander.1` | 6 | both |
 | printer: a package prefix printed for an accessible symbol (`print.symbol.prefix.5`-`.7`), `#nr` under `*print-radix*` (`print.vector.random.2`/`.3`, `print.integers.base.various.3`/`.4`), a rank-0 array (`print.array.0.11`/`.12`), `pprint-indent.2`/`.7`/`.8` (JVM: a type error, wasm: a trap) | ~14 | both |
 | streams: `read-sequence`/`write-sequence` of a string with bounds (`.string.12`), `stream-error-stream.1`, `write-sequence.bv.6` | 4 | both |
 | `*load-pathname*`/`*load-truename*` answer the source path in a compiled program (CLHS: NIL when not loading) | 2 | both |
