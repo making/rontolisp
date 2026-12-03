@@ -95,9 +95,10 @@ interface JavaEmitter {
 		LispVal stringFunction();
 
 		/**
-		 * The function answering the conversions of a format the run time leaves to the
-		 * library ({@code java.util.Conversions.more}), {@code nil} in a program whose
-		 * controls name none of them and that makes no class they read.
+		 * The function answering the conversions of a format its walk leaves out: those
+		 * the run time leaves to the library ({@code java.util.Conversions.more}) and a
+		 * double's, {@code %f} and {@code %e}; {@code nil} in a program whose controls
+		 * name none of them and that makes no class the library's read.
 		 */
 		LispVal formatFunction();
 

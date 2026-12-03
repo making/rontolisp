@@ -63,6 +63,11 @@ shadow, INCLUDING nil". Sentinel: a private `TYPE_CELL` in an immutable module g
   `string`, `sieve` and the heap above unchanged. The two rules on the ci-spec corpus:
   15,345,958 -> 15,216,571 B (component 15,499,431 -> 15,369,925), its output on the four
   wasm legs byte-identical.
+- **A general vector is read by a raw subscript, as it is stored into**
+  (`WasmArrayCompiler.compileAref`, `tryCompileRawSubscript`; 2026-12-03): an integer tree
+  or an unboxed local is compared with the storage's length as it is, boxed only on the
+  way to what the inline arm refuses. A dual local as the subscript still goes through
+  `_ub_read` (its site can bail), which is why the next rule exists.
 - Scoping mirrors `ctx.locals`. A name in `rawLocals` is never in `ctx.locals`
   (`WasmDefvarCompiler` checks both). **Every binder removes the names it binds from `rawLocals`
   and the other name-keyed facts** (`WasmShadowedNames`: an inline lambda, a `handler-case`
@@ -103,11 +108,40 @@ shadow, no `_ub_read`) and the fused sites over it read its range (`.kb/wasm-int
   (`unboxDeclaredParameters`, for a defun and a lambda), checked against its range. Its
   stores check what the stored value's range does not prove
   ([declarations-type-checks.md](declarations-type-checks.md), "Declared integer ranges").
+- **A declared binding that would be a dual local is an exact one where it is read raw no
+  less often than boxed, the one subscript of an element access a raw read**
+  (`DeclaredIntegerTypes.readNoLessRaw`, 2026-12-03): some assignment is integer-shaped
+  and the body uses it raw (the dual rule), and the declaration makes every store one the
+  slot takes; a boxed read of the slot is a box in line where the dual one's is `_ub_read`,
+  called at each subscript too. Measured by fuel (wasmtime 51): a heap's sift over a
+  general vector, the Java shape of `PriorityQueue.down`, 79.4 -> 70.8 M over ten sorts of
+  2,000 (the start-up 16.8 M); 20,000 adds and polls of a Java `PriorityQueue` 146.4 ->
+  132.3 M; an `ArrayList`'s iterator the same bytes. **Not taken, each measured**: a
+  subscript as a raw use for every declared binding and parameter (the heap 124.4 M, the
+  iterator +7 %: `at` of `next()`, bound to a slot's box and read three times in a row,
+  then pays an unbox and the box of its one boxed read); that with an assigned box counted
+  as a boxed use (the iterator as before, but a bound read raw in a loop -- `(<= c last)`
+  -- no longer exact: the count is blind to loops); every declared binding the dual rule
+  takes, however it is read (`at = quantum(.., at)`, assigned and handed on boxed: +0.4 %
+  on Base64). The sift's parameter `k` stays boxed (2 raw uses, 2 subscripts): with it exact
+  the heap is 124.4 M -- a rule for a parameter assigned in a loop is the lead, and a
+  count that weighs a loop's uses the other.
 - **Stores** (`compileRawStore`): the fast path writes the slot; a bail's or an unfusable value's
   boxed result unboxes into it (`emitUnboxExact`: an i31 or a `TYPE_BIGNUM`, the two tiers an
   integer inside i64 takes, `.kb/wasm-bignum.md`). Anything else traps there -- only a false array
   declaration can produce one (`.kb/declarations-type-checks.md`). A raw-to-raw copy from a
-  shadowed local does not apply (eligibility already refuses it).
+  shadowed local does not apply (eligibility already refuses it). **A declared slot checks a
+  boxed value's range in the arm of each representation that does not prove it**
+  (`emitShadowStore` through `emitTrustedUnbox`, 2026-12-03): a fixnum stored into a slot
+  of 32 bits is checked by nothing, where the check stood after the unbox for both. 3,000
+  walks of a list of 1,000 into a declared local 110.0 -> 92.0 M fuel; Java's
+  `list.get(i) + map.get(i)` loop 217.8 -> 206.5 M with the rule above, Base64 258.3 ->
+  256.0 M. Left: a general vector's element stored into a declared slot (`x = a[i]`) is
+  the fused site's leaf, which bails at once and boxes its subscript for the fallback.
+  The three rules over 107 programs (83 java-spec cases, three Java examples, the ten
+  benchmarks, Clojure and Scheme examples; Preview 1): 37 the same bytes, the Lisp
+  benchmarks and the Scheme examples among them, 70 no larger (-19,704 B in all, the most
+  -2,104), every output the same; the JVM's classes untouched.
 - **Reads** box by range (`emitBoxRanged`): a bare `ref.i31` inside the fixnum range, the i31 test
   and `_int_new` otherwise.
 - **Trap**: a snapshot of an exact (or dual) local in a site that can bail must pass the snapshot
@@ -239,6 +273,9 @@ storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`writeF64Arr
 `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` (its second
 program: exact locals, a bailing assignment through a bignum and a float, constants, array
 parameters; P1 and component, and with `eval` added, where `churn` is a leaf compiled twice; the
-fuel budget of a declared general vector's walk, 75 M against 105.5 M as an unboxed local); ci-spec
-`flet-fusion-and-unboxed-locals`. The ci-spec corpus holds `eval`, so it reaches the exact flavour
+fuel budget of a declared general vector's walk, 75 M against 105.5 M as an unboxed local; of the
+sift, 75 M against 79.4 M with `child` a dual local; of a list walked into a declared slot, 101 M
+against 110.0 M); ci-spec `flet-fusion-and-unboxed-locals`,
+`declared-integer-ranges-answer-what-undeclared-code-answers` (the sift and a read past either
+end, on the four backends). The ci-spec corpus holds `eval`, so it reaches the exact flavour
 only in a leaf's first copy ([wasm-int-fusion.md](wasm-int-fusion.md), "A leaf compiled twice").

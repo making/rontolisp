@@ -1,0 +1,51 @@
+%s %<s -> [a a]
+%s %<s %s -> [a a b]
+%s %s %<s %s -> [a b b c]
+%2$s %<s %s -> [b b a]
+%2$s %<s %<s %s %s -> [b b b a b]
+%<s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%<s %s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%s %<d -> java.util.IllegalFormatConversionException: d != java.lang.String
+%d %<x %<o %<5d|%<-5d|%<05d -> [255 ff 377   255|255  |00255]
+%s%n%<s -> [a
+a]
+%s%%%<s -> [a%a]
+%n%<s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%%%<s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%1$<s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%s %2$<s -> [a a]
+%s %<2$s -> java.util.UnknownFormatConversionException: Conversion = '<'
+%<<s -> java.util.DuplicateFormatFlagsException: Flags = '<'
+%s %<<s -> java.util.DuplicateFormatFlagsException: Flags = '<'
+%s %-<5s| -> [a a    |]
+%s %<-5s| -> [a a    |]
+%s %<S %<10.2s| -> [abc ABC         ab|]
+%3$s %<s %1$s %<s %s %<s -> [c c a a a a]
+%s %<s %<s -> [null null null]
+%<s %s -> java.util.MissingFormatArgumentException: Format specifier '%<s'
+%s %<s -> java.util.MissingFormatArgumentException: Format specifier '%s'
+%b %<s %<h -> [true true 4cf]
+%c %<d %<s -> java.util.IllegalFormatConversionException: d != java.lang.Character
+%c %<d -> [x 120]
+%e %<f %<g %<a %<s -> [1.500000e+00 1.500000 1.50000 0x1.8p0 1.5]
+%tY-%<tm-%<td %<tH -> [2026-12-03 04]
+%s %<tY -> java.util.IllegalFormatConversionException: Y != java.lang.String
+%s %s %<s -> java.util.MissingFormatArgumentException: Format specifier '%s'
+%2$s %<s %3$s -> java.util.MissingFormatArgumentException: Format specifier '%3$s'
+%<5s| -> java.util.MissingFormatArgumentException: Format specifier '%<5s'
+%<-5.1S| -> java.util.MissingFormatArgumentException: Format specifier '%-<5.1S'
+%1$<5s| -> java.util.MissingFormatArgumentException: Format specifier '%<5s'
+%s %2$<-5.1s| -> [a a    |]
+%<tY -> java.util.MissingFormatArgumentException: Format specifier '%<tY'
+%<n -> java.util.IllegalFormatFlagsException: Flags = '<'
+%s %<n| -> java.util.IllegalFormatFlagsException: Flags = '<'
+%<% -> java.util.IllegalFormatFlagsException: Flags = '<'
+%s %<%| -> java.util.IllegalFormatFlagsException: Flags = '<'
+%s %<5%| -> java.util.IllegalFormatFlagsException: Flags = '<'
+%--5s -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%s %<,d -> java.util.IllegalFormatConversionException: d != java.lang.String
+%d %<,d %<+d %<(d -> [-1234567 -1,234,567 -1234567 (1234567)]
+p| java.util.MissingFormatArgumentException: Format specifier '%<s'
+java.util.MissingFormatArgumentException: Format specifier '%<s'
+x and x again
+255 is ff in hexadecimal

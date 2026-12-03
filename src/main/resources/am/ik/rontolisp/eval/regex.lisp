@@ -2126,6 +2126,29 @@
           (setf (svref m 2) first)
           (setf (svref m 3) anchor))))))
 
+(defun rontolisp::%regex-matcher-use (m program)
+  "A matcher of PROGRAM standing where M stands: over its input, in its region
+   with its bounds, at its position, with what its last search said of the
+   end -- and with no group, the groups being the other pattern's. Measured
+   against a JDK's usePattern."
+  (let* ((old (svref m 1))
+         (st (rontolisp::%regex-state program (svref old 0)))
+         (k 1))
+    (loop
+      (if (> k 12) (return nil))
+      (setf (svref st k) (svref old k))
+      (setq k (+ k 1)))
+    (vector program st (svref m 2) (svref m 3) (svref m 4) (svref m 5)
+            (svref m 6) (svref m 7))))
+
+(defun rontolisp::%regex-matcher-first (m)
+  "Where the last match started, which a change of pattern keeps."
+  (svref m 2))
+
+(defun rontolisp::%regex-matcher-last (m)
+  "Where the last match ended, which a change of pattern keeps."
+  (svref (svref m 1) 3))
+
 (defun rontolisp::%regex-matcher-hit-end (m) (if (svref (svref m 1) 2) t nil))
 
 (defun rontolisp::%regex-matcher-require-end (m)

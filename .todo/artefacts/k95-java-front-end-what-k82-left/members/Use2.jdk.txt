@@ -1,0 +1,12 @@
+true 2-4
+true 2 -1 4 -1 null null | -1 -1 null -1 null java.lang.IndexOutOfBoundsException: No group 3 | -1 -1 null java.lang.IllegalArgumentException: No group with name <left> | 2
+true 4-6 d
+true false java.lang.IllegalStateException: No match found -> false false java.lang.IllegalStateException: No match found
+true false false -> false java.lang.IllegalStateException: No match found
+true false -> true 2 false true 0
+true 0 b true 2 true 9null
+false true 0 true 8
+null true true cd
+11 22 g2 17 g7 java.lang.IllegalArgumentException: No group with name <none> java.lang.IllegalArgumentException: No group with name <none> java.lang.IllegalArgumentException: No group with name <none> java.lang.NullPointerException: Group name java.lang.UnsupportedOperationException: hasMatch()
+11 g1 java.lang.IllegalArgumentException: No group with name <z>
+2 java.lang.IllegalStateException: No match found java.lang.IllegalArgumentException: No group with name <zzz> java.lang.NullPointerException: Group name 2 true 11

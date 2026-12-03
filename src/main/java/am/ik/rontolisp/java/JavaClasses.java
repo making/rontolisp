@@ -354,15 +354,24 @@ final class JavaClasses {
 	boolean everyLetter;
 
 	/**
-	 * The conversions the constant controls of the program's formats name that the run
-	 * time leaves to the library: {@code h}, {@code g}, {@code a} and {@code t} whatever
-	 * their case, and {@code Z} for a {@code %t} writing a zone's name. A conversion's
-	 * code is in a program only once one names it.
+	 * The conversions the constant controls of the program's formats name that a format's
+	 * walk leaves out: {@code h}, {@code g}, {@code a} and {@code t}, the library's, and
+	 * {@code f} and {@code e}, a function of the run time's, whatever their case, and
+	 * {@code Z} for a {@code %t} writing a zone's name. A conversion's code is in a
+	 * program only once one names it.
 	 */
 	final Set<Character> formatConversions = new java.util.TreeSet<>();
 
 	/** Whether the program writes a format of a control computed where it runs. */
 	boolean everyFormat;
+
+	/**
+	 * Whether a method of the library the program reaches writes a format of a control no
+	 * call of the program names: one handed on by a member that is none of the library's
+	 * members writing a format of the program's (AssertJ's descriptions). Such a control
+	 * may name a double's conversion.
+	 */
+	boolean unseenFormat;
 
 	/**
 	 * Whether a pattern of {@code MessageFormat} the program gives can name a format
@@ -1887,6 +1896,9 @@ final class JavaClasses {
 					inferred ? libraryType("java.lang.Object") : type(field.type(), made, unit), isStatic,
 					field.modifiers().contains("final") || made.isInterface, field, null);
 			declared.inferred = inferred;
+			if (isStatic && source.library()) {
+				declared.accessor = JavaIntrinsics.ANSWERED_FIELDS.get(made.name + "." + field.name());
+			}
 			made.fields.add(declared);
 		}
 		if (this.session) {

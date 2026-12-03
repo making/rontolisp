@@ -468,6 +468,9 @@ own" is a number of our own, not a JDK's.
 - **k71 a raw argument, `Stream.toList()`, the digits**:
   also the JLS (18.5.2, 15.12.2.6, 4.5.1); the zeros of the decimal digits are Unicode's.
 - **k82 `copyOf`, surrogate halves, `chars()`**.
+- **k95 `Duration.dividedBy`, a format's relative index, `usePattern`, `namedGroups`, the
+  empty collections' fields**: `MatchResult`'s members by name are the defaults its
+  documentation states.
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

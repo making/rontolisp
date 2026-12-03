@@ -1785,7 +1785,10 @@ final class WasmIntFusionCompiler {
 
 	/**
 	 * Stores the boxed value on the stack into an unboxed local: into its shadow, or for
-	 * an exact local, which has none, unboxed into its slot.
+	 * an exact local, which has none, unboxed into its slot -- a declared one's checked
+	 * against its range in the arm of each representation that does not prove it
+	 * ({@link #emitTrustedUnbox}), so a fixnum stored into a 32-bit slot is checked by
+	 * nothing.
 	 */
 	private static void emitShadowStore(RawLocal target, WasmLispCompiler.Ctx ctx) {
 		if (target.shadowed()) {
@@ -1793,8 +1796,15 @@ final class WasmIntFusionCompiler {
 			ctx.writer.writeUnsignedLeb128(target.shadowSlot());
 			return;
 		}
-		emitUnboxExact(ctx);
-		emitStoreCheck(Range.FULL, target, ctx);
+		if (target.checked()) {
+			int slot = ctx.allocTemp();
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			emitTrustedUnbox(slot, target.range(), ctx);
+		}
+		else {
+			emitUnboxExact(ctx);
+		}
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(target.i64Slot());
 	}

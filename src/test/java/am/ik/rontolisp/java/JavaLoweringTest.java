@@ -710,6 +710,23 @@ class JavaLoweringTest {
 						+ "(|java.io.StandardOutput.error| |this|) *ERROR-OUTPUT* *STANDARD-OUTPUT*)) (IF |line| "
 						+ "(WRITE-CHAR (CODE-CHAR 10) (IF (|java.io.StandardOutput.error| |this|) *ERROR-OUTPUT* "
 						+ "*STANDARD-OUTPUT*)))))");
+		// A double's conversions, %f and %e, are a function of the run time a format is
+		// handed only where a control of the program can name one -- the NIL of the
+		// program above, whose controls name %d alone -- and with the library's where
+		// a control is no constant.
+		String doubles = """
+				class L5 {
+				    public static void main(String[] args) {
+				        System.out.println(String.format(%s, 1.5));
+				    }
+				}
+				""";
+		assertThat(lower(doubles.formatted("\"%.2f\""), "L5.java")).anyMatch(form -> form
+			.contains("(RONTOLISP::%JAVA-FORMAT \"%.2f\" (VECTOR 1.5) #'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
+		assertThat(lower(doubles.formatted("\"%s %1$E\""), "L5.java"))
+			.anyMatch(form -> form.contains("#'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
+		assertThat(lower(doubles.formatted("args[0]"), "L5.java")).anyMatch(
+				form -> form.contains("#'|%string| (LAMBDA (") && form.contains("(RONTOLISP::%JAVA-FORMAT-FLOAT "));
 		// The conversions a format leaves to the library are branches of
 		// java.util.Conversions.more, which a format is handed only where a control can
 		// name one or the program makes what one reads -- the NIL of the program above:
@@ -2219,7 +2236,8 @@ class JavaLoweringTest {
 				{ "void main() { IO.println(\"a\".describeConstable()); }", "1:30: String.describeConstable()" },
 				{ "void main() throws Exception { javax.crypto.Mac.getInstance(\"SslMacMD5\"); }",
 						"1:49: the Mac SslMacMD5" },
-				{ "void main() { IO.println(Collections.EMPTY_LIST); }", "1:38: Collections.EMPTY_LIST" },
+				{ "void main() { IO.println(java.nio.charset.StandardCharsets.UTF_32); }",
+						"1:60: StandardCharsets.UTF_32" },
 				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
 						"1:46: StringBuilder.codePointAt(int)" },
 				{ "void main() { IO.println(Runtime.getRuntime().totalMemory()); }", "1:47: Runtime.totalMemory()" },
@@ -2508,7 +2526,7 @@ class JavaLoweringTest {
 						    public static String reached(boolean asked) {
 						        if (asked) {
 						            Object linked = new Loader().linked(String.class);
-						            Object empty = java.util.Collections.EMPTY_SET;
+						            Object empty = java.nio.charset.StandardCharsets.UTF_32;
 						            java.util.concurrent.Flow.Publisher<Object> none = s -> { };
 						            Object adapter = new java.awt.event.MouseAdapter() { };
 						            Object points = new java.awt.Point[0];
@@ -2600,7 +2618,7 @@ class JavaLoweringTest {
 		// one text of the warnings, each once: the last statement's string of the
 		// lambda's
 		// value names Flow.Publisher again
-		assertThat(warned).containsExactly("warning: lib.jar!/lib/Kinds.java:6:50: Collections.EMPTY_SET is not"
+		assertThat(warned).containsExactly("warning: lib.jar!/lib/Kinds.java:6:62: StandardCharsets.UTF_32 is not"
 				+ " supported by the experimental Java subset yet; where it runs, it throws java.lang.NoSuchFieldError"
 				+ through
 				+ "warning: lib.jar!/lib/Kinds.java:7:64: the class java.util.concurrent.Flow.Publisher is not supported"

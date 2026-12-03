@@ -13,7 +13,12 @@ halves of a surrogate pair meeting"), and `chars()` answers the UTF-16 units. Wh
 is what j98, k03, k05, k12, k26, k47, k55, k60, k71 and k82 left, most valuable first. The
 classes j71 left are `.todo/k85` .. `k91`. 2026-11-29: the heap's small function of k82's
 profile found and its wasm part fixed (the heap bullet, rewritten); where an `int` field's
-bytes go measured; the rest as it was.
+bytes go measured. 2026-12-03: `Duration.dividedBy`, the relative index of a format,
+`usePattern`, `namedGroups` and the three empty collections' fields made; a format's flags
+and a double's conversions taken out of every formatting program (-21 % of wasm); on wasm a
+declared variable that is a general vector's subscript read raw (the heap -9.6 % of fuel);
+the rest as it was (`.kb/java-frontend.md`, "What k82 left"; `members/`, `sizes/` and
+`fuel/` of the k95 artefacts).
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -50,20 +55,21 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **A `ConcurrentSkipListMap`'s iterator reads the key above the one it gave**, where a
   JDK's follows a removed node's link (`deviations.md`): the tree would keep a removed
   node's successor, and the skip list reaches the tree only through public members.
-- **A heap level and a comparison cost boxed `int`s and four calls** (the small function of
-  k82's guest profile was `_ub_read`: an element of an `Object[]` bound to a local was an
-  unboxed local whose store bailed at every element; fixed 2026-11-29, `.kb/wasm-unboxed-locals.md`,
-  "Eligibility"; `bench/` of the k95 artefacts). `Heap.java` is 1.44 s on wasm, 1.74 to 1.93 s
-  on the JVM, 0.49 s under a JDK; `Comparable.compareTo` over an `Object[]` 36 ns on wasm, 20
-  on the JVM, 9 under a JDK. What a level of `PriorityQueue.down` still pays on wasm (WAT of
-  the function): `k` and the `size` slot unboxed from an `eqref` at every read (a parameter is
-  unboxed once only when `readMostlyRaw`, and an aref's subscript counts as a boxed read --
-  `child` and `k` are read raw once and boxed three times); `_ub_read` called with a shadow the
-  site just set to the sentinel (a box by range inline would do); `order`, `Comparable%is`,
-  the dispatcher and `%java-compare` a comparison. The JVM backend's 3.7 times is its own
-  (`Cmp.java` there is 2.3 to 3.2 times a JDK's): not looked at. Leads, each measured by fuel:
-  an aref's subscript read raw (`tryCompileRawSubscript` is the stores' alone) and counted
-  raw; the sentinel case of `_ub_read`.
+- **A heap level and a comparison cost boxed `int`s and four calls**. `Heap.java`
+  (`bench/` of the k95 artefacts) was 1.44 s on wasm, 1.74 to 1.93 s on the JVM, 0.49 s under
+  a JDK (2026-11-29); `Comparable.compareTo` over an `Object[]` 36 ns on wasm, 20 on the JVM, 9
+  under a JDK. 2026-12-03, by fuel (`HeapFuel.java`, 20,000 adds and polls): 146.4 -> 132.3 M
+  since `child` of `PriorityQueue.down` is an exact local and a general vector is read by a
+  raw subscript (`.kb/wasm-unboxed-locals.md`, "The exact flavour"). What a level still pays:
+  the parameter `k` boxed (2 raw uses against 2 subscripts; with it exact 124.4 M, measured)
+  and the `size` slot unboxed at every read; `order`, `Comparable%is`, the dispatcher and
+  `%java-compare` a comparison. The JVM backend's 3.7 times is its own (`Cmp.java` there is
+  2.3 to 3.2 times a JDK's): not looked at. Leads, each measured by fuel: a declared
+  parameter a loop assigns as an exact local, or a count of uses that weighs a loop's (a
+  subscript counted raw for every binding made an `ArrayList`'s iterator 7 % slower: `at` of
+  `next()`, bound to a slot's box and read three times in a row; an assigned box counted as
+  a boxed use undid a bound read raw in a loop); a general vector's element stored into a
+  declared slot (`x = a[i]`) without the fused site that bails at once.
 
 ## The streams (each runs; `doc/*/java/deviations.md` states them)
 
@@ -170,7 +176,15 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   (1.06 against 0.89 s): the rest is the reader's own test and the `indexOf` of a `\r`.
 - **Regions and the two flags cost a program with a pattern 6 to 7 KB of wasm** (416,483 ->
   423,744 B); where they are was not found.
-- **`%h` is 401 B in every program that formats** (the arm of `%java-format-one`).
+- **A program that formats is 122 KB of wasm** (one `String.format("%d items", n)`: 154,336
+  -> 122,295 B on 2026-12-03, with `%.2f` beside it 131,798; `sizes/` of the k95 artefacts):
+  the flags' scans and a double's digits went. What is left is the exceptions' run time
+  (`.todo/k17`), `%string` with every arm (`%java-float-string`, 5.6 KB, for an argument
+  that may be a `Double`), `%java-format-to` (5.3 KB) and the printer.
+- **A scan written in line is 0.5 to 2.2 KB of wasm a call site** (`position` 474 B, `find`
+  558, `parse-integer` 2,186, a `position` 2.8 KB of JVM class; `sizes/scans.lisp`):
+  `.todo/n77`. `java.lisp` keeps five (`indexOf` of a character and its kin, where a
+  call would allocate or lose the bound).
 - **A stream adds 4 to 30 KB of wasm** (k12, `sizes/`; after k26: 61,792, 143,986, 168,271 and
   61,493 B for the four size programs; a stage of `flatMap` 1.1 KB more).
 
@@ -195,19 +209,15 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **`translateEscapes` of a character outside the first plane after a backslash** names its
   code point (`\\u1F600`), where a JDK names its high surrogate: a string's elements are code
   points.
-- **`Duration.dividedBy`** of a long and of a `Duration` (a long by a long of nanoseconds
-  needs 128 bits: `multipliedBy` shows the digits-of-a-thousand-million way; a `native` over
-  the host's integers is the other way). A JDK's answers are `Div.java` / `Div.jdk.txt` of
-  the k82 artefacts: toward zero; `Cannot divide by zero`, `Exceeds capacity of Duration: `
-  and the nanoseconds; of a `Duration` `Division by zero` / `Division undefined` (0 by 0),
-  `Overflow`, a null `divisor`. Met beside it: `CompletableFuture.orTimeout` /
-  `completeOnTimeout`, the older `Calendar`. What is left of `java.time` is `.todo/k92` ..
-  `k94`.
 - **`"ß".toUpperCase()` is `ß`**; a JDK answers `SS` (the host's upcase is one character to
-  one).
-- **`java.util.regex`**: `Matcher.usePattern`, `namedGroups`; `\N{name}` (no name table is
-  shipped) and a class under `CANON_EQ`. Two differences from JDK 25 the random searches found
-  (`.kb/regex-engine.md`, "Deviations").
+  one). Measured 2026-12-03 (`members/Cases.java`): a JDK 25 maps 102 code points to several
+  characters in upper case and one (`İ`) in lower case, and a final sigma by the cased
+  letters around it -- a table of some 0.8 KB and its scan in every program calling
+  `toUpperCase`, and for the sigma the cased and case-ignorable properties. What is left of
+  `java.time` is `.todo/k92` .. `k94`.
+- **`java.util.regex`**: `\N{name}` (no name table is shipped) and a class under
+  `CANON_EQ`. Two differences from JDK 25 the random searches found, and where a text's
+  `replaceAll` leaves a matcher (`.kb/regex-engine.md`, "Deviations").
 - **A locale that is not English** needs the number symbols of its language; `Locale` has no
   constructor. Once it has such locales, `ResourceBundle.Control.getCandidateLocales` needs
   the candidates of a script and a variant and the Norwegian and Chinese cases its
@@ -217,14 +227,10 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   preview 1, a pollable on the component) would make the two variants of `%java-input-more`
   one.
 - **Members met and left refused** (each refused by name; add where one is met):
-  `Runtime.totalMemory` / `freeMemory` / `maxMemory`;
-  a `StringBuilder` as a `Comparable` (k82: +385 B in
-  every program that dispatches `compareTo` and makes a builder, `SzTreeSet`: its arm and
-  `%java-sb-p`, 297 B); the charsets'
+  `Runtime.totalMemory` / `freeMemory` / `maxMemory`; the charsets'
   `aliases()`, `UTF-32` and the other names a JDK has; `Random.nextGaussian(mean, stddev)` and
   `nextExponential`, which a JDK draws by an algorithm of its own (k47's `Rand.java`);
-  `Collections.EMPTY_LIST`, `EMPTY_SET`, `EMPTY_MAP` (a static field of `Collections` would
-  make its collection in every program naming `Collections`).
+  `Integer.TYPE` and its kind; `Locale.PRIVATE_USE_EXTENSION`.
 - **What a format does not refuse**: the exceptions a JDK throws for a flag or a precision a
   conversion of the run time's does not take (`%,x`, `%,e`, `%#s` of no `Formattable`:
   `FormatFlagsConversionMismatchException`; `%.2d`: `IllegalFormatPrecisionException`; k26's
@@ -233,7 +239,13 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   (`.kb/java-frontend.md`, "java.util.Formatter and the conversions a format lacked"); the
   class the run time's mismatch names for an object of the program (`an object`); every
   refusal made before a `Formatter` appends anything (a JDK reads the whole control first;
-  the run time refuses a specifier when it reaches it); the relative index `%<s`.
+  the run time refuses a specifier when it reaches it); the flags of a
+  `MissingFormatArgumentException`'s specifier in a JDK's order and `<` refused on `%n` and
+  `%%` (`members/RelFlags.java`). **A `%h`, `%g`, `%a` or `%t` in a description given to
+  AssertJ** (`as`, `withFailMessage`, `fail`, `hasMessage` with arguments) is an unknown
+  conversion: those members are none of `JavaIntrinsics.FORMAT_CONTROLS`, so their control
+  names nothing where they are called (a double's `%f` and `%e` are kept for them,
+  `JavaClasses.unseenFormat`).
 - **What a compiler reports and this does not**, met by k26: `==` of two parameterized types
   neither of which converts to the other (`BinaryOperator<StringBuilder>` against
   `BinaryOperator<Object>`: javac's `incomparable types`) is lowered.

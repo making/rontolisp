@@ -3635,7 +3635,7 @@ measured programs.
   group number the pattern lacks appends the input before the match and the replacement up to
   the reference, then throws, moving nothing on; a match appended twice is the
   `IndexOutOfBoundsException` of its range. A `Matcher`'s region and `hitEnd` / `requireEnd`:
-  [regex-engine.md](regex-engine.md). Not there: `usePattern`, `namedGroups`.
+  [regex-engine.md](regex-engine.md). `usePattern`, `namedGroups`: "What k82 left" below.
 - **A program's class named as a `java.lang` source class** (`Iterable`, `CharSequence`,
   `Comparable`, `Appendable`) is refused once the program reaches the library's, so their Lisp
   names stay simple: none of the repository's 156 Java programs and 72 corpus cases declares
@@ -3679,8 +3679,8 @@ measured programs.
 - **`java.time.Duration`** (`java.time` is `java.base`'s, so in `LIBRARY_PACKAGES`), from the
   API documentation and a JDK 25's answers
   (a grid of 3,321 lines, a JDK 25's on the four backends). `hashCode` is
-  `Long.hashCode(seconds) + 51 * nanos`, no part of the API: read off the probe. Not there:
-  `dividedBy` (`.todo/k95`). The rest of `java.time` costs a program of a `Duration` nothing
+  `Long.hashCode(seconds) + 51 * nanos`, no part of the API: read off the probe. `dividedBy`:
+  "What k82 left" below. The rest of `java.time` costs a program of a `Duration` nothing
   (155,029 B of wasm). `Thread.sleep` of a negative `Duration` is no sleep, of zero one an
   interrupt ends (measured).
 - **`java.text.MessageFormat`** (a `Format` since k87: "java.text: DecimalFormat, NumberFormat,
@@ -3716,7 +3716,7 @@ measured programs.
 - **Members a line of Java answers**: `Character.toChars` into an array writes the low
   surrogate first, so a short array keeps the high one's place; `codePointCount` of a range is
   its length (a string's elements are code points). `Members.java` beside `Dur.java`: 866
-  lines, a JDK 25's on four backends. Still refused: `.todo/k95`.
+  lines, a JDK 25's on four backends. Still refused: `.todo/k95`, "The members met and left".
 
 ## The sorted collections (2026-11-20, k47)
 
@@ -3975,10 +3975,90 @@ a low one is the one character the two spell, on every backend, as a JVM string 
   printed apart are one character on the interpreter and the JVM (the host's encoder holds a
   high surrogate), as under a JDK, three bytes each on wasm (`PrintHalves.java`); `getBytes` of
   a lone one is three bytes on every backend, `?` under a JDK.
-- **Measured and not made: a `StringBuilder` as a `Comparable`** (a JDK's since 11): +385 B in
-  every program dispatching `compareTo` that makes a builder.
+- **A `StringBuilder` as a `Comparable`** (a JDK's since 11) was measured here and left
+  (+385 B in every program dispatching `compareTo` that makes a builder); k21 made it ("The
+  decisions": an intrinsic class counts only where the program can hold its values).
 - Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`),
   `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`halves()`).
+
+## What k82 left: four members and what a format costs (2026-12-03, k95)
+
+**Invariant: `Duration.dividedBy`, the relative index of a format (`%<s`),
+`Matcher.usePattern`, `namedGroups` and `Collections.EMPTY_LIST` / `EMPTY_SET` / `EMPTY_MAP`
+answer as a JDK 25 does; a program pays for a format's conversions of a double only where
+a control of its own can name one, and no test of a flag is a scan written in line.**
+Written from the API documentation and JDK 25's answers to probes (`members/` of the k95
+artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
+
+- **`Duration.dividedBy`**: the nanoseconds as one integer of the host's, divided toward
+  zero (`native` members over `truncate`, `floor` and `mod`: the longest duration times a
+  long takes 128 bits); by one, the duration itself. `Div.java`: 0 of 435 grid lines and 0
+  of 400,000 seeded draws differ from that rule; the refusals' words are its answers.
+- **The relative index** (`%java-format-to`): the argument the specifier before took,
+  whatever index is written beside the flag; the specifiers with no index count on apart;
+  `%n` and `%%` take none. With nothing before it: `MissingFormatArgumentException`, its
+  text the specifier as written without the index (a JDK writes the flags in its own
+  order, `- # + space 0 , ( <`, an index after them: not taken, as before; `deviations.md`).
+- **`usePattern`** (`%regex-matcher-use`, [regex-engine.md](regex-engine.md)) is a new
+  matcher of the engine standing where the old one stands. `start()` and `end()` are the
+  bounds of the last match, which a JDK keeps while every group is lost (`start(0)` is -1,
+  `group()` null), so they read the matcher's own slots (`first0`, `last0`), not group
+  0's. `namedGroups()` is `Map.copyOf` of the engine's names: a new map at each call, as a
+  JDK's. `MatchResult`'s members by name are its documented defaults over `namedGroups()`;
+  a snapshot looks a name up before it asks for its match, as a JDK's does.
+- **`Collections.EMPTY_LIST`, `EMPTY_SET`, `EMPTY_MAP` are fields a static method answers**
+  (`JavaIntrinsics.ANSWERED_FIELDS`, the `Accessor` an intrinsic class's field has, set
+  where a class of the library's source is declared): written as `static final` they are
+  no variable (`staticInitialization` leaves them out), so a program naming `Collections`
+  makes no empty collection and holds none of their classes. A program using the class and
+  no field is byte-identical.
+- **A scan written in line is 0.5 to 2.2 KB of wasm a call site**: `position` 474 B (0.9 KB
+  inside `%java-format-to`), `find` 558, `parse-integer` 2,186, where `count`, `search`,
+  `remove` and `member` are calls of 80 to 220 B (measured 2026-12-03, a defun of the one
+  call each; on the JVM a `position` is 2.8 KB of class). `java.lisp` tested a format's
+  flags by `position` at 19 sites: they ask `%java-find-char` (one loop over a string),
+  which also finds the next specifier, an exponent's letter and a point; a double's
+  digits are read by `%java-whole`. `%string-search` is no replacement: it answers -1 for
+  a miss and nil for "not decided" (the interpreter's answer to any bound). Over two whole
+  strings it is decided everywhere, and every Java program holds it (`%java-text-at`, the
+  reports'): `%java-double-string` finds its exponent's letter by it, where the helper's
+  string indexing was +114 B in a program that only concatenates a double.
+- **A double's conversions are a function of their own** (`%java-format-float`, the
+  eight-argument protocol of a format's `to-more`): `JavaLowering.formatFunction` hands it
+  to a format where a control of the program names `%f` or `%e` (`namesFormat`; a computed
+  control names all), alone or after `Conversions.more`, whose answer for a number written
+  by its own digits comes first. `%java-format-one` knows no `f` or `e`: one that reaches
+  it is an unknown conversion, as `%g` in a program naming none. **A control the library
+  hands on that no call of the program names keeps the function**
+  (`JavaClasses.unseenFormat`: a computed control formatted in a reached method that is no
+  member of `FORMAT_CONTROLS`): AssertJ's `as`, `withFailMessage` and `fail` take a
+  description with arguments, and a library on the source path may format what it is
+  given. Their `%h`, `%g`, `%a` and `%t` are an unknown conversion, as before
+  (`.todo/k95`).
+- **Measured** (wasm / component / JVM class, B; `sizes/` of the k95 artefacts): a program
+  of one `String.format("%d items", n)` 154,336 -> 122,295 / 156,521 -> 124,496 / 171,507
+  -> 128,874; with `%.2f` beside it 154,352 -> 131,798 / 156,537 -> 133,980 / 171,524 ->
+  136,991; one concatenating a double and formatting nothing 23,336 -> 22,622 / 25,502 ->
+  24,789 / 33,647 -> 32,929. A program with neither a format nor a double's text is
+  byte-identical. On the interpreter 20,000 formats of four specifiers took 7.0 to 8.0 s
+  before and 6.0 to 6.5 s after (load 70, in turn). Of 82 java-spec cases compiled one by
+  one, 10 are the same bytes, 70 no larger (1.0 to 1.4 KB less where `%string` holds a
+  double's arm, 20 to 33 KB where the case formats) and two larger on Preview 1 (+16 and
+  +95 B):
+  the search's literal `"e"` stays in the literal table where the shaker drops
+  `%java-double-string` itself, and a global more moves others past a one-byte index.
+- **Not made, measured**: `"ß".toUpperCase()` as `SS`. A JDK 25 maps 102 code points to
+  several characters in upper case and one (`İ`) in lower case, and a final sigma by what
+  stands around it (`Cases.java`): a table and its scan in every program calling
+  `toUpperCase`, where the host's fold is one character to one.
+- Pins: java-spec `a-duration-counts-seconds-and-nanoseconds`,
+  `format-renders-the-conversions-programs-write` (`relative()`),
+  `a-matcher-keeps-a-region-tells-what-it-read-and-appends-its-replacements`
+  (`changed()`), `a-deque-an-optional-the-utilities-and-the-older-classes`
+  (`immutables()`), `a-file-of-tests-is-run-and-reported-as-junit-and-assertj-do` (a `%.1f`
+  in a message of `withFailMessage`);
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the function a
+  control naming `%f` brings).
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
@@ -4237,10 +4317,11 @@ bad index `Array index out of range: i`; `listIterator` unchanged (`Index: 4`).
 ## java.util.Formatter and the conversions a format lacked (2026-11-21, k85)
 
 **Invariant: every conversion of a format is written and refused as a JDK 25 writes and refuses
-it -- `%java-format` writes `%s %d %x %o %f %e %c %b %n %%`, one Java method of the library
-(`java.util.Conversions.more`) the rest -- and a program holds a branch of that method only
-where a control of its own can name the conversion and it makes what the branch reads.** Written
-from the API documentation; what it leaves open is a JDK's answers to probes.
+it -- `%java-format` writes `%s %d %x %o %c %b %n %%`, `%java-format-float` `%f %e` (k95: "What
+k82 left"), one Java method of the library (`java.util.Conversions.more`) the rest -- and a
+program holds a branch of that method only where a control of its own can name the conversion
+and it makes what the branch reads.** Written from the API documentation; what it leaves open
+is a JDK's answers to probes.
 
 - **The shape**: a `Formatter` of an `OutputStream` writes through a `BufferedWriter`, as a
   JDK's; an index's digits are no flags (`%10$5d`).
@@ -4274,7 +4355,8 @@ from the API documentation; what it leaves open is a JDK's answers to probes.
   padding (one append of the padded text, a JDK's a character at a time) and the refusal before
   appending.
 - **Not there** (`.todo/k95`): the refusals of a flag or precision the run time's conversions do
-  not take, every refusal made before a `Formatter` appends anything, the relative index `%<s`.
+  not take, every refusal made before a `Formatter` appends anything. The relative index
+  `%<s`, and a double's conversions as a function of their own: "What k82 left" above.
   A `Formatter` of a file: "Files" below.
 - **A format's locale**: `%t` writes the words of the locale any member is given, as a JDK 25
   does: the root
