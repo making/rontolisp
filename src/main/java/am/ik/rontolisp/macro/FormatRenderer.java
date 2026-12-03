@@ -87,6 +87,8 @@ public final class FormatRenderer {
 
 	@Nullable private static volatile List<LispVal> slashStubForms;
 
+	@Nullable private static volatile List<LispVal> floatForms;
+
 	@Nullable private static volatile Set<String> names;
 
 	private FormatRenderer() {
@@ -134,6 +136,108 @@ public final class FormatRenderer {
 	}
 
 	/**
+	 * The float directives that print the shortest digits -- {@code ~E} with neither a
+	 * width nor a digit count, and {@code ~G} ({@code format-float.lisp}). Both paths
+	 * call them: a consumer splices them beside {@link #defuns()}, and into a program
+	 * whose literal controls spell one of the two ({@link #spellsFloatDirective}).
+	 * @return the definitions
+	 */
+	public static List<LispVal> floatDefuns() {
+		List<LispVal> cached = floatForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = floatForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-float.lisp")));
+					floatForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * Whether any string literal in the program spells a directive whose literal
+	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, or an {@code ~E} with neither
+	 * a width nor a digit count. A false positive costs the program definitions it never
+	 * calls; a miss is a call to an undefined function.
+	 * @param program the top-level forms
+	 * @return true when the definitions have to be injected
+	 */
+	public static boolean spellsFloatDirective(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (spellsFloatDirective(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean spellsFloatDirective(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (spellsFloatDirective(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispString literal && spellsFloatDirective(literal.value());
+	}
+
+	/**
+	 * The control-string half of {@link #spellsFloatDirective(List)}: walks each
+	 * directive's prefix parameters and modifiers to its character.
+	 * @param control a string literal
+	 * @return true when it spells {@code ~G} or a free-format {@code ~E}
+	 */
+	static boolean spellsFloatDirective(String control) {
+		int n = control.length();
+		int i = control.indexOf('~');
+		while (i >= 0 && i + 1 < n) {
+			int j = i + 1;
+			int param = 0;
+			boolean widthOrDigits = false;
+			while (j < n) {
+				char c = control.charAt(j);
+				int start = j;
+				if (c == '\'') {
+					j = Math.min(n, j + 2);
+				}
+				else if (c == 'v' || c == 'V' || c == '#') {
+					j++;
+				}
+				else {
+					while (j < n && (Character.isDigit(control.charAt(j)) || control.charAt(j) == '+'
+							|| control.charAt(j) == '-')) {
+						j++;
+					}
+				}
+				if (j > start && param < 2) {
+					widthOrDigits = true;
+				}
+				if (j < n && control.charAt(j) == ',') {
+					param++;
+					j++;
+				}
+				else {
+					break;
+				}
+			}
+			while (j < n && (control.charAt(j) == ':' || control.charAt(j) == '@')) {
+				j++;
+			}
+			if (j >= n) {
+				return false;
+			}
+			char directive = Character.toLowerCase(control.charAt(j));
+			if (directive == 'g' || directive == 'e' && !widthOrDigits) {
+				return true;
+			}
+			i = control.indexOf('~', j + 1);
+		}
+		return false;
+	}
+
+	/**
 	 * The stand-in for {@link #functionDesignatorDefuns()}: one
 	 * {@code %fmt-user-function} that signals when called, for a compiled program whose
 	 * control strings never spell the directive.
@@ -170,6 +274,7 @@ public final class FormatRenderer {
 					Set<String> collected = new java.util.HashSet<>();
 					collectDefinedNames(defuns(), collected);
 					collectDefinedNames(functionDesignatorDefuns(), collected);
+					collectDefinedNames(floatDefuns(), collected);
 					cached = Set.copyOf(collected);
 					names = cached;
 				}

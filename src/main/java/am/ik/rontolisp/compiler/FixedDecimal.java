@@ -25,10 +25,13 @@ package am.ik.rontolisp.compiler;
  * identical wherever it is computed (there is no {@code pow} instruction in WASM);</li>
  * <li>{@link Math#rint} -- round half to EVEN, which is WASM's {@code f64.nearest} and
  * the rounding {@code round} already has on every backend;</li>
- * <li>{@code (long)} of a {@code double} -- SATURATING, which is WASM's
- * {@code i64.trunc_sat_f64_s}. A magnitude past {@code 2^63} therefore renders as the
- * digits of {@code Long.MAX_VALUE}, which is what the {@code round}-based expansion did
- * too.</li>
+ * <li>a scaled magnitude at or past {@code 2^54} -- where the product {@code x * 10^d} is
+ * no longer exact to the unit, and past {@code 2^63} no {@code long} holds it -- takes
+ * the shortest digits that read back as the value, the float printer's
+ * ({@link Double#toString}, {@code _f64_dec} on WASM), followed by zeros. Nothing rounds
+ * there: at most 17 significant digits times {@code 10^d} reach {@code 2^54} only when
+ * none of them is past the last fractional place. An infinity has no digits and still
+ * saturates, as the {@code (long)} conversion and {@code i64.trunc_sat_f64_s} do.</li>
  * </ul>
  *
  * @see am.ik.rontolisp.LispNames#FIXED_DECIMAL
@@ -49,8 +52,8 @@ public final class FixedDecimal {
 	/**
 	 * Renders {@code value} with exactly {@code places} fractional digits.
 	 * @param value the number to render
-	 * @param places fractional digits (clamped to {@code [0, MAX_DIGITS]}); 0 renders no
-	 * decimal point
+	 * @param places fractional digits (clamped to {@code [0, MAX_DIGITS]}); 0 renders the
+	 * point with no digits after it
 	 * @param intDigits the minimum number of integer digits, zero-padded on the left
 	 * (clamped the same way); 1 means no padding
 	 * @param plus whether a non-negative value carries an explicit {@code +}
@@ -67,10 +70,13 @@ public final class FixedDecimal {
 			scale *= 10.0;
 		}
 		// The magnitude as an integer: take the absolute value BEFORE the truncation, so
-		// the saturating conversion clamps symmetrically (Long.MIN_VALUE has no positive
-		// counterpart) and a NaN still lands on 0.
-		long magnitude = (long) Math.abs(Math.rint(value * scale));
-		String digits = Long.toString(magnitude);
+		// the saturating conversion of an infinity clamps symmetrically (Long.MIN_VALUE
+		// has
+		// no positive counterpart) and a NaN still lands on 0.
+		double scaled = Math.abs(Math.rint(value * scale));
+		String digits = scaled >= 0x1p54 && Double.isFinite(value)
+				? new java.math.BigDecimal(Double.toString(Math.abs(value))).movePointRight(d).toBigInteger().toString()
+				: Long.toString((long) scaled);
 		int minDigits = Math.max(d + 1, n + d);
 		if (digits.length() < minDigits) {
 			digits = "0".repeat(minDigits - digits.length()).concat(digits);
@@ -84,9 +90,7 @@ public final class FixedDecimal {
 			out.append('+');
 		}
 		out.append(digits, 0, split);
-		if (d > 0) {
-			out.append('.').append(digits, split, digits.length());
-		}
+		out.append('.').append(digits, split, digits.length());
 		return out.toString();
 	}
 

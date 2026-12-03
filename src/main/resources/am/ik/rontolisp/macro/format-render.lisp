@@ -389,18 +389,6 @@
                 (%fmt-cat (%fmt-cat (%fmt-cat ip ".") fr)
                  (%fmt-exp-suffix (if ovf (+ ee 1) ee) expdigits marker))))))
 
-;;; ~G: the plain float representation inside [0.1, 1e16) (and for zero), the ~E
-;;; default form outside it.
-(defun %fmt-general (x at)
-  (if (not (numberp x))
-      (%princ-piece x)
-      (let* ((v (* x 1.0)) (a (if (< v 0.0) (- 0.0 v) v)))
-        (if (or (= a 0.0) (and (>= a 0.1) (< a 1.0e16)))
-            (if at
-                (%fmt-cat (if (< v 0.0) "" "+") (%princ-piece v))
-                (%princ-piece v))
-            (%fmt-exp v 6 t at 0 #\e 1)))))
-
 ;;; ~@(: downcase, then upcase the first alphabetic character.
 (defun %fmt-cap-first (str)
   (let* ((s (string-downcase str)) (n (length s)) (i 0))
@@ -849,13 +837,17 @@
                     t)))
     (%fmt-overflow padded params 0 3)))
 
-;;; ~w,d,e,k,overflowchar,padchar,exponentchar E
+;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Neither w nor d: the shortest
+;;; digits (%fmt-exp-free, format-float.lisp).
 (defun %fmt-field-exp (v params at)
   (let* ((d (%fmt-nth params 1))
          (places (if (null d) 6 (%fmt-int params 1 6)))
          (base
-          (%fmt-exp v places (null d) at (%fmt-int params 2 0)
-                    (%fmt-marker params 6) (%fmt-int params 3 1)))
+          (if (and (null d) (null (%fmt-nth params 0)))
+              (%fmt-exp-free v at (%fmt-int params 2 0) (%fmt-marker params 6)
+                             (%fmt-int params 3 1))
+              (%fmt-exp v places (null d) at (%fmt-int params 2 0)
+                        (%fmt-marker params 6) (%fmt-int params 3 1))))
          (padded
           (%fmt-pad base (%fmt-int params 0 0) 1 0 (%fmt-pad-char params 5 " ")
                     t)))

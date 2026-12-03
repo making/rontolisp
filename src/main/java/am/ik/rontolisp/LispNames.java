@@ -10617,6 +10617,13 @@ public final class LispNames {
 	public static final String READ_FROM_STRING_FULL_INTERNAL = "%READ-FROM-STRING-FULL";
 
 	/**
+	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's
+	 * (CLHS: the same count and test, every key of one in the other with an
+	 * {@code equalp} value).
+	 */
+	public static final String EQUALP_HASH_TABLES_INTERNAL = "%EQUALP-HASH-TABLES";
+
+	/**
 	 * The one-argument {@code read-from-string} of the compiled backends' runtime reader
 	 * without the check that refuses malformed text: what
 	 * {@code LispMacroExpander.expandReadFromStringFailure} reads through before it asks
@@ -11455,6 +11462,20 @@ public final class LispNames {
 	 * ({@code LispMacroExpander.formatStartsFresh}).
 	 */
 	public static final String FMT_STARTS_FRESH = "%FMT-STARTS-FRESH-P";
+
+	/**
+	 * {@code (%fmt-exp-free x at expdigits marker k)}: {@code ~E} with neither a width
+	 * nor a digit count, the shortest digits ({@code macro/format-float.lisp}). Both
+	 * {@code format} paths call it.
+	 */
+	public static final String FMT_EXP_FREE = "%FMT-EXP-FREE";
+
+	/**
+	 * {@code (%fmt-general x at)}: {@code ~G} as CLHS 22.3.3.3 chooses between {@code ~F}
+	 * and {@code ~E} ({@code macro/format-float.lisp}). Both {@code format} paths call
+	 * it.
+	 */
+	public static final String FMT_GENERAL = "%FMT-GENERAL";
 
 	/**
 	 * The internal {@code (%print-cased x escape)} renderer: the text the printer writes

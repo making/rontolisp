@@ -1432,13 +1432,16 @@ class LispEvaluatorTest {
 		assertThat(eval("(format nil \"~,5f\" 3.14159)")).isEqualTo(new LispString("3.14159"));
 		assertThat(eval("(format nil \"~,2f\" 3.14159)")).isEqualTo(new LispString("3.14"));
 		assertThat(eval("(format nil \"~,1f\" 2.5)")).isEqualTo(new LispString("2.5"));
-		assertThat(eval("(format nil \"~,0f\" 2.7)")).isEqualTo(new LispString("3"));
+		assertThat(eval("(format nil \"~,0f\" 2.7)")).isEqualTo(new LispString("3."));
 		assertThat(eval("(format nil \"~,2f\" -1.5)")).isEqualTo(new LispString("-1.50"));
 	}
 
 	@Test
 	void evalFormatExponentialDirective() {
-		assertThat(eval("(format nil \"~e\" pi)")).isEqualTo(new LispString("3.141593e+0"));
+		// Neither w nor d: free-format output, the shortest digits (CLHS 22.3.3.2).
+		assertThat(eval("(format nil \"~e\" pi)")).isEqualTo(new LispString("3.141592653589793e+0"));
+		assertThat(eval("(format nil \"~,,2e|~e\" pi 1d-300)"))
+			.isEqualTo(new LispString("3.141592653589793e+00|1.0e-300"));
 		assertThat(eval("(format nil \"~,4e\" pi)")).isEqualTo(new LispString("3.1416e+0"));
 		assertThat(eval("(format nil \"~e\" 1234.5)")).isEqualTo(new LispString("1.2345e+3"));
 		assertThat(eval("(format nil \"~e\" 100.0)")).isEqualTo(new LispString("1.0e+2"));
@@ -1735,13 +1738,15 @@ class LispEvaluatorTest {
 
 	@Test
 	void evalFormatGeneralFloat() {
-		// ~g falls back to the plain float representation in the fixed range and to
-		// the ~e form outside it.
-		assertThat(eval("(format nil \"~g\" 1234.5)")).isEqualTo(new LispString("1234.5"));
-		assertThat(eval("(format nil \"~g\" 0.5)")).isEqualTo(new LispString("0.5"));
-		assertThat(eval("(format nil \"~g\" 0.00012345)")).isEqualTo(new LispString("1.2345e-4"));
-		assertThat(eval("(format nil \"~g\" 0.0)")).isEqualTo(new LispString("0.0"));
-		assertThat(eval("(format nil \"~g\" -1234.5)")).isEqualTo(new LispString("-1234.5"));
+		// CLHS 22.3.3.3: ~,ddF and four spaces where 0 <= dd <= d, else ~,dE, with q
+		// the shortest digit count, d = (max q (min n 7)) and dd = d - n.
+		assertThat(eval("(format nil \"~g\" 1234.5)")).isEqualTo(new LispString("1234.5    "));
+		assertThat(eval("(format nil \"~g\" 0.5)")).isEqualTo(new LispString("0.5    "));
+		assertThat(eval("(format nil \"~g\" 100.0)")).isEqualTo(new LispString("100.    "));
+		assertThat(eval("(format nil \"~g\" 0.00012345)")).isEqualTo(new LispString("1.23450e-4"));
+		assertThat(eval("(format nil \"~g\" 1e16)")).isEqualTo(new LispString("1.0000000e+16"));
+		assertThat(eval("(format nil \"~g\" 0.0)")).isEqualTo(new LispString("0.    "));
+		assertThat(eval("(format nil \"~g\" -1234.5)")).isEqualTo(new LispString("-1234.5    "));
 	}
 
 	@Test
@@ -2461,6 +2466,23 @@ class LispEvaluatorTest {
 				""";
 		String oracle = LispPreludeLibrary.formsFor("EQUALP").get(0).print();
 		assertThat(evalMulti(pairs).print()).isEqualTo(evalMulti(oracle + pairs).print());
+		// Hash tables: the same count and test, and every key of one present in the other
+		// with an equalp value (CLHS equalp), whichever definition answers.
+		String tables = """
+				(defun eqp-table (test &rest kvs)
+				  (let ((h (make-hash-table :test test)))
+				    (do ((p kvs (cddr p))) ((null p) h) (setf (gethash (car p) h) (cadr p)))))
+				(list (equalp (make-hash-table) (make-hash-table))
+				      (equalp (eqp-table 'equal "a" 1 'b '(2 "X")) (eqp-table 'equal 'b '(2.0 "x") "a" 1))
+				      (equalp (eqp-table 'equal "a" 1) (eqp-table 'equal "A" 1))
+				      (equalp (eqp-table 'equalp "a" 1) (eqp-table 'equalp "A" 1.0))
+				      (equalp (eqp-table 'eql 1 2) (eqp-table 'equal 1 2))
+				      (equalp (eqp-table 'eql 1 2) (eqp-table 'eql 1 2 3 4))
+				      (equalp (eqp-table 'eql 1 2) (eqp-table 'eql 1 3))
+				      (equalp (list (eqp-table 'eql 1 2)) (list (eqp-table 'eql 1 2.0))))
+				""";
+		assertThat(evalMulti(tables).print()).isEqualTo("(T T NIL T NIL NIL NIL T)");
+		assertThat(evalMulti(oracle + tables).print()).isEqualTo("(T T NIL T NIL NIL NIL T)");
 	}
 
 	@Test
@@ -23484,16 +23506,21 @@ class LispEvaluatorTest {
 				(list (eq (adjust-array v 3) v) v b (multiple-value-list (array-displacement v)))
 				""").print()).isEqualTo("(T #(20 30 40) #(10 20 30 40 50 60) (NIL 0))");
 		// A NON-adjustable displaced argument answers a fresh array, by the same rule
-		// every other non-adjustable adjust-array argument follows -- CLHS leaves
-		// further use of the OLD array unspecified, so it un-displaces too (matching
-		// what %array-undisplace does unconditionally on the compile path).
+		// every other non-adjustable adjust-array argument follows, and is left as it
+		// was (CLHS adjust-array): still a view of its target, of its element type.
 		assertThat(evalMulti("""
 				(setq b (make-array 6 :initial-contents '(10 20 30 40 50 60)))
 				(setq v (make-array 4 :displaced-to b :displaced-index-offset 1))
 				(setq r (adjust-array v 3))
+				(setf (aref b 1) 99)
+				(setq tb (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(1 2 3 4)))
+				(setq tv (make-array 2 :element-type '(unsigned-byte 8) :displaced-to tb :displaced-index-offset 1))
+				(setq tr (adjust-array tv 3))
 				(list (eq r v) r v (multiple-value-list (array-displacement v))
-				      (multiple-value-list (array-displacement r)))
-				""").print()).isEqualTo("(NIL #(20 30 40) #(20 30 40 50) (NIL 0) (NIL 0))");
+				      (multiple-value-list (array-displacement r))
+				      tr (array-element-type tr) (multiple-value-list (array-displacement tv)))
+				""").print()).isEqualTo("(NIL #(20 30 40) #(99 30 40 50) (#(10 99 30 40 50 60) 1) (NIL 0)"
+				+ " #(2 3 0) (UNSIGNED-BYTE 8) (#(1 2 3 4) 1))");
 		// A displaced STRING view stays a string across the un-displace.
 		assertThat(evalMulti("""
 				(setq s (copy-seq "abcdef"))

@@ -14259,7 +14259,29 @@ public final class LispEvaluator {
 		if (isArrayValue(left) && isArrayValue(right)) {
 			return arraysEqualp(left, right);
 		}
+		if (left instanceof LispHashTable leftTable && right instanceof LispHashTable rightTable) {
+			return hashTablesEqualp(leftTable, rightTable);
+		}
 		return isTruthy(apply(resolveFunction(LispNames.EQUAL), List.of(left, right), this.globalEnv));
+	}
+
+	// The same count and test, and every key of one present in the other by the other's
+	// test with an equalp value.
+	private boolean hashTablesEqualp(LispHashTable a, LispHashTable b) {
+		if (a == b) {
+			return true;
+		}
+		if (a.count() != b.count() || a.testCode() != b.testCode()) {
+			return false;
+		}
+		LispVal missing = new LispCons(LispNil.INSTANCE, LispNil.INSTANCE);
+		for (LispHashTable.Entry entry : a.entries()) {
+			LispVal other = b.get(entry.key(), missing);
+			if (other == missing || !equalp(entry.value(), other)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static boolean isNumberValue(LispVal value) {
@@ -17880,6 +17902,9 @@ public final class LispEvaluator {
 				eval(form, this.globalEnv);
 			}
 			for (LispVal form : FormatRenderer.functionDesignatorDefuns()) {
+				eval(form, this.globalEnv);
+			}
+			for (LispVal form : FormatRenderer.floatDefuns()) {
 				eval(form, this.globalEnv);
 			}
 		}

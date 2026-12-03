@@ -2466,13 +2466,16 @@ public final class Environment implements Scope {
 	// copy. Matches LispMacroExpander.expandAdjustArray on the compile path.
 	private static LispVal adjustArray(LispArray array, int[] newDims, LispVal init, boolean initGiven,
 			@Nullable LispVal initialContents, int fillPointer) {
-		// A displaced argument un-displaces first (SBCL 2.2.9): its current view
-		// contents become its own storage and the displacement drops, in place, before
-		// the rest of the adjustment runs -- matches the compile path's expansion,
-		// which calls %array-undisplace unconditionally too, and is what lets the
-		// :adjustable branch's become() below (which replaces dims/data/fillPointer but
-		// not displacedTo/Offset) leave the adjusted array in a consistent state.
-		array.undisplace();
+		// An :adjustable displaced argument un-displaces first (SBCL 2.2.9): its current
+		// view contents become its own storage and the displacement drops, in place,
+		// before the rest of the adjustment runs -- matches the compile path's expansion,
+		// and is what lets the :adjustable branch's become() below (which replaces
+		// dims/data/fillPointer but not displacedTo/Offset) leave the adjusted array in a
+		// consistent state. A non-adjustable one answers a fresh copy and is left as it
+		// was (CLHS adjust-array), still a view.
+		if (array.adjustable()) {
+			array.undisplace();
+		}
 		int[] oldDims = array.dimensions();
 		if (newDims.length != oldDims.length) {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,

@@ -144,7 +144,8 @@ public final class LispPreludeLibrary {
 		// (.kb/objc.md, "--native"). Any other pair ends in equal, which is eql for every
 		// Lisp value reaching it but asks a host object's equals -- so two equal objects
 		// stay equalp, as an equalp table (whose fold leaves a host object as it is)
-		// already answers (.kb/eq-numbers.md, "Host objects").
+		// already answers (.kb/eq-numbers.md, "Host objects"). Two hash tables answer
+		// %equalp-hash-tables, the LAST entry below.
 		SOURCES.put(LispNames.EQUALP, """
 				(defun equalp (a b)
 				  (cond ((and (numberp a) (numberp b)) (= a b))
@@ -170,6 +171,7 @@ public final class LispPreludeLibrary {
 				                  ((>= %eqp-i %eqp-n) t)
 				                (unless (equalp (row-major-aref a %eqp-i) (row-major-aref b %eqp-i))
 				                  (return nil)))))
+				        ((and (hash-table-p a) (hash-table-p b)) (%equalp-hash-tables a b))
 				        (t (equal a b))))
 				""");
 		// A float's spelling is the interpreter's (LispDouble#doubleSpelled): where a
@@ -5782,6 +5784,27 @@ public final class LispPreludeLibrary {
 				          (setq %rsu-kept 1)))
 				      (close %rsu-out)
 				      (- (file-position %rsu-s) %rsu-kept))))
+				""");
+		// equalp of two hash tables (CLHS): the same count and test, and every key of one
+		// found in the other by ITS test with an equalp value. The walk sets a flag
+		// rather than leaving maphash: a return-from out of the lambda would put every
+		// equalp program in wasm-GC's EH mode. The last entry, so that its
+		// hash-table-test
+		// interns its test names after every other entry's (.kb/hash-tables.md, what a
+		// dead equalp still costs a module).
+		SOURCES.put(LispNames.EQUALP_HASH_TABLES_INTERNAL, """
+				(defun %equalp-hash-tables (a b)
+				  (or (eq a b)
+				      (and (= (hash-table-count a) (hash-table-count b))
+				           (eq (hash-table-test a) (hash-table-test b))
+				           (let ((%eqp-same t))
+				             (maphash (lambda (%eqp-k %eqp-v)
+				                        (when %eqp-same
+				                          (multiple-value-bind (%eqp-w %eqp-found) (gethash %eqp-k b)
+				                            (unless (and %eqp-found (equalp %eqp-v %eqp-w))
+				                              (setq %eqp-same nil)))))
+				                      a)
+				             %eqp-same))))
 				""");
 	}
 

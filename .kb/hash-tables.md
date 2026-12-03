@@ -77,7 +77,16 @@ or CLOS instance to `(marker tag slot-fold...)`, the marker a value equal to not
 key a program writes matches a fold) -- the table matches two instances slot by slot as the
 predicate does (petalisp's shape tables); everything else is its own key (NaN and the infinities
 included). One deliberate ANSI deviation, a MISS and never a false match: an ARRAY does not fold
-(`equal` on a vector is identity; a bit vector, compared by elements, needs no fold). The fold only
+(`equal` on a vector is identity; a bit vector, compared by elements, needs no fold), nor does a
+HASH TABLE, although the `equalp` PREDICATE compares two by count, test and entries (CLHS; the
+prelude's `%equalp-hash-tables`, its LAST entry, and `LispEvaluator.hashTablesEqualp`). Its walk
+sets a flag rather than leave `maphash`, which would put every `equalp` program in wasm-GC's EH
+mode. Measured 2026-12-02 (P1): an `equalp` program with no table keeps its size, the arm folds
+away, but its bytes move: `%equalp-hash-tables` is compiled before it is found dead, its
+`hash-table-test` interns `EQUAL` (+5 B of data, the same bytes less code), and `equalp`'s `equal`
+arm is a `call` where it was a `return_call`. A program carrying a DEAD `equalp` through
+`%make-hash-table-by-test`'s `#'equalp` (httpbin) grows 26 B the same way. Keeping a dead defun's
+constants out of the module is the fix for both, not done. The fold only
 PLACES the key; the key as first stored is what every reader hands back ("The key read back").
 
 - interpreter `LispEquality.equalpKey` (float arm `LispRatio.ofDouble`, the same decomposition

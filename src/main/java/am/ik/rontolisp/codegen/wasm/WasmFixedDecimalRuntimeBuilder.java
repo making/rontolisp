@@ -26,9 +26,11 @@ import am.ik.wasm.WasmWriter;
  * <p>
  * The steps are {@link FixedDecimal}'s, instruction for instruction, because the four
  * backends have to print the same digits: {@code f64.nearest} IS round-half-to-even
- * ({@code Math.rint}), {@code i64.trunc_sat_f64_s} IS the saturating {@code (long)} cast,
- * and {@code 10^places} is the same repeated multiplication rather than a {@code pow}
- * (which WASM has no instruction for).
+ * ({@code Math.rint}), {@code i64.trunc_sat_f64_s} IS the saturating {@code (long)} cast
+ * (left only for an infinity), {@code _f64_dec} gives the shortest digits
+ * {@link Double#toString} gives for a scaled magnitude past {@code 2^54}, and
+ * {@code 10^places} is the same repeated multiplication rather than a {@code pow} (which
+ * WASM has no instruction for).
  *
  * <p>
  * The digits are laid down right to left into the transient heap scratch and handed to
@@ -43,7 +45,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 	private static final int P_VALUE = 0, P_PLACES = 1, P_INT_DIGITS = 2, P_PLUS = 3;
 
 	// Locals, in declaration order: one eqref (the coercion ladder's scratch), two f64,
-	// two i64, nine i32.
+	// two i64, ten i32.
 	private static final int L_TMP = 4;
 
 	private static final int L_X = 5, L_SCALE = 6;
@@ -51,7 +53,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 	private static final int L_M = 7, L_T = 8;
 
 	private static final int L_D = 9, L_N = 10, L_K = 11, L_NEG = 12, L_START = 13, L_TOTAL = 14, L_POS = 15,
-			L_LEN = 16, L_SIGN = 17;
+			L_LEN = 16, L_SIGN = 17, L_Z = 18;
 
 	private WasmFixedDecimalRuntimeBuilder() {
 	}
@@ -71,7 +73,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Type.F64);
 		w.write(2);
 		w.write(Type.I64);
-		w.write(9);
+		w.write(10);
 		w.write(Type.I32);
 
 		// x = <value as f64>
@@ -118,6 +120,38 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.MISC_PREFIX);
 		w.writeUnsignedLeb128(Instruction.I64_TRUNC_SAT_F64_S);
 		set(w, L_M);
+		// z = 0, the zeros below m's digits. A finite x whose scaled magnitude is past
+		// 2^54 (no longer exact to the unit) takes its shortest digits instead,
+		// (m, z) = _f64_dec(|x|), and z += d.
+		i32(w, 0);
+		set(w, L_Z);
+		get(w, L_X);
+		get(w, L_SCALE);
+		w.write(Instruction.F64_MUL);
+		w.write(Instruction.F64_NEAREST);
+		w.write(Instruction.F64_ABS);
+		w.write(Instruction.F64_CONST);
+		w.writeF64(0x1p54);
+		w.write(Instruction.F64_GE);
+		get(w, L_X);
+		get(w, L_X);
+		w.write(Instruction.F64_SUB);
+		w.write(Instruction.F64_CONST);
+		w.writeF64(0.0);
+		w.write(Instruction.F64_EQ);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF, 0x40);
+		get(w, L_X);
+		w.write(Instruction.F64_ABS);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_F64_DEC);
+		set(w, L_Z);
+		set(w, L_M);
+		get(w, L_Z);
+		get(w, L_D);
+		w.write(Instruction.I32_ADD);
+		set(w, L_Z);
+		w.write(Instruction.END);
 		// total = number of digits in m (at least one)
 		i32(w, 0);
 		set(w, L_TOTAL);
@@ -138,6 +172,11 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.BR_IF, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
+		// total += z
+		get(w, L_TOTAL);
+		get(w, L_Z);
+		w.write(Instruction.I32_ADD);
+		set(w, L_TOTAL);
 		// k = max(d + 1, n + d), the minimum field width; then total = max(total, k).
 		// `n + d > d + 1` is exactly `n > 1`, which is the cheaper test to select on.
 		get(w, L_N);
@@ -168,7 +207,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, L_NEG);
 		w.write(Instruction.SELECT);
 		set(w, L_SIGN);
-		// len = 2 (the storage quotes) + sign + total + a decimal point when d > 0
+		// len = 2 (the storage quotes) + sign + total + the decimal point
 		i32(w, 2);
 		get(w, L_TOTAL);
 		w.write(Instruction.I32_ADD);
@@ -176,7 +215,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		i32(w, 0);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.I32_ADD);
-		hasPoint(w);
+		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		set(w, L_LEN);
 		// start = heap scratch base, grown to hold the whole string
@@ -209,13 +248,22 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, L_POS);
 		get(w, L_TOTAL);
 		w.write(Instruction.I32_ADD);
-		hasPoint(w);
+		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
 		set(w, L_POS);
-		// k = 0; while (k < total) { mem[pos--] = '0' + m % 10; m /= 10; if (++k == d)
-		// mem[pos--] = '.' }
+		// d == 0: the point is the last byte, after every digit
+		get(w, L_D);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		get(w, L_POS);
+		i32(w, '.');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		bump(w, L_POS, -1);
+		w.write(Instruction.END);
+		// k = 0; while (k < total) { mem[pos--] = '0' + (k < z ? 0 : m % 10); if (k >= z)
+		// m /= 10; if (++k == d) mem[pos--] = '.' }
 		i32(w, 0);
 		set(w, L_K);
 		w.write(Instruction.BLOCK, 0x40);
@@ -230,6 +278,9 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.writeSignedLeb128(10L);
 		w.write(Instruction.I64_REM_U);
 		w.write(Instruction.I32_WRAP_I64);
+		i32(w, 0);
+		pastZeros(w);
+		w.write(Instruction.SELECT);
 		i32(w, '0');
 		w.write(Instruction.I32_ADD);
 		w.write(Instruction.I32_STORE8, 0x00, 0x00);
@@ -237,6 +288,9 @@ final class WasmFixedDecimalRuntimeBuilder {
 		w.write(Instruction.I64_CONST);
 		w.writeSignedLeb128(10L);
 		w.write(Instruction.I64_DIV_U);
+		get(w, L_M);
+		pastZeros(w);
+		w.write(Instruction.SELECT);
 		set(w, L_M);
 		bump(w, L_POS, -1);
 		bump(w, L_K, 1);
@@ -271,11 +325,11 @@ final class WasmFixedDecimalRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	// Pushes 1 when the rendering carries a decimal point (places > 0), else 0.
-	private static void hasPoint(WasmWriter w) {
-		get(w, L_D);
-		i32(w, 0);
-		w.write(Instruction.I32_GT_S);
+	// Pushes 1 once the digit loop is past the z trailing zeros (k >= z), else 0.
+	private static void pastZeros(WasmWriter w) {
+		get(w, L_K);
+		get(w, L_Z);
+		w.write(Instruction.I32_GE_S);
 	}
 
 	// slot = min(max(i31_value(param), 0), MAX_DIGITS)

@@ -25928,7 +25928,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
        (concatenate 'string sign whole "." part) w overflow pad))))
 
 (defun rontolisp::%clojure-pp-fl-exponent (power e mark)
-  "The exponent of ~E: MARK (E without one), the sign, and POWER's digits,
+  "The exponent of the E directive: MARK (E without one), the sign, and POWER's digits,
    zeros ahead of them up to E digits."
   (let ((digits (princ-to-string (abs power))))
     (concatenate 'string (if mark (rontolisp::%clojure-pp-str mark) "E")
@@ -25996,7 +25996,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-pp-general (x w d e k overflow pad mark at)
   "cl-format's ~w,d,e,k,overflowchar,padchar,exptcharG of X: ~F in a field
    narrowed by the exponent's columns, which stay blank, when the digits fit
-   without one; ~E otherwise."
+   without one; the E directive otherwise."
   (let* ((reading (rontolisp::%clojure-pp-fl-read x))
          (n (if (and (floatp x) (= x 0)) 0 (cddr reading)))
          (blank (if e (+ e 2) 4))
