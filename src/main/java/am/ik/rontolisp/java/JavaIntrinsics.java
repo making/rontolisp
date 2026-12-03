@@ -117,6 +117,17 @@ final class JavaIntrinsics {
 	static final String FORMATTABLE = "java.util.Formattable";
 
 	/**
+	 * The static fields of the library's Java source that a static method of the class
+	 * answers where they are read ({@link JavaClass.Accessor}), by qualified name: held
+	 * in a variable, such a field's object would be made, and its class be one of the
+	 * program's, in every program that uses any member of the class.
+	 */
+	static final Map<String, JavaClass.Accessor> ANSWERED_FIELDS = Map.of("java.util.Collections.EMPTY_LIST",
+			new JavaClass.Accessor("java.util.Collections", "emptyList"), "java.util.Collections.EMPTY_SET",
+			new JavaClass.Accessor("java.util.Collections", "emptySet"), "java.util.Collections.EMPTY_MAP",
+			new JavaClass.Accessor("java.util.Collections", "emptyMap"));
+
+	/**
 	 * The questions of {@code java.util.Conversions} answered by whether a control of the
 	 * program can name a conversion ({@code JavaEmitter.Context#namesConversion}).
 	 */
@@ -2833,8 +2844,16 @@ final class JavaIntrinsics {
 		natives.put(regex + "split0(Object,String,int)", runtime("regex-split"));
 		natives.put(regex + "groupCount0(Object)", engine("group-count"));
 		natives.put(regex + "groupIndex0(Object,String)", runtime("regex-group-index"));
+		natives.put(regex + "names0(Object)",
+				(lowering, call) -> call("coerce",
+						call("mapcar", JavaForms.function(cl("car")),
+								JavaForms.form(engineFunction("group-names"), operands(call))),
+						list(cl("quote"), cl("simple-vector"))));
 		String matcher = "java.util.regex.Matcher.";
 		natives.put(matcher + "matcher0(Object,String)", engine("matcher"));
+		natives.put(matcher + "use0(Object,Object)", engine("matcher-use"));
+		natives.put(matcher + "first0(Object)", engine("matcher-first"));
+		natives.put(matcher + "last0(Object)", engine("matcher-last"));
 		natives.put(matcher + "find0(Object)", engine("matcher-find"));
 		natives.put(matcher + "findFrom0(Object,int)", engine("matcher-find-from"));
 		natives.put(matcher + "lookingAt0(Object)", engine("matcher-looking-at"));
@@ -2928,7 +2947,10 @@ final class JavaIntrinsics {
 		natives.put(serving + "method0(Object)", runtime("http-method"));
 		natives.put(serving + "target0(Object)", runtime("http-target"));
 		natives.put(serving + "protocol0(Object)", runtime("http-protocol"));
-		natives.put(serving + "fields0(Object)", runtime("http-request-fields"));
+		// the transport's own account of the fields (http-serve.lisp): naming it is what
+		// has a one-stack transport keep them apart for this program
+		natives.put(serving + "fields0(Object,Object)", (lowering, call) -> runtimeCall("http-request-fields",
+				list(new LispSymbol("RONTOLISP::%HTTP-SERVE-FIELDS"), call.argument(0), call.argument(1))));
 		natives.put(serving + "body0(Object)", runtime("http-request-body"));
 		natives.put(serving + "end0(Object,boolean)", runtime("http-end"));
 		natives.put(serving + "respond0(Object,int,String[],byte[])", runtime("http-respond"));
@@ -3046,6 +3068,22 @@ final class JavaIntrinsics {
 		natives.put("java.text.DecimalFormat.side(double,long,int)",
 				(lowering, call) -> call("signum", call("-", call("rational", call.argument(0)),
 						call("*", call.argument(1), call("expt", integer(10), call.argument(2))))));
+		// java.time.Duration's division over the host's integers: the nanoseconds of the
+		// longest duration times a long take 128 bits
+		String duration = "java.time.Duration.";
+		JavaEmitter truncated = (lowering, call) -> call("values", host("truncate").emit(lowering, call));
+		natives.put(duration + "nanoseconds(long,int)",
+				(lowering, call) -> call("+", call("*", call.argument(0), integer(1000000000)), call.argument(1)));
+		natives.put(duration + "quotient(Object,long)", truncated);
+		natives.put(duration + "quotient(Object,Object)", truncated);
+		natives.put(duration + "floored(Object)",
+				(lowering, call) -> call("values", call("floor", call.argument(0), integer(1000000000))));
+		natives.put(duration + "remaining(Object)",
+				(lowering, call) -> call("mod", call.argument(0), integer(1000000000)));
+		natives.put(duration + "narrow(Object)",
+				(lowering, call) -> call("<=", integer(Long.MIN_VALUE), call.argument(0), integer(Long.MAX_VALUE)));
+		natives.put(duration + "low(Object)", (lowering, call) -> call.argument(0));
+		natives.put(duration + "digits(Object)", host("%decimal-piece"));
 		// java.math.BigInteger over the host's integers, which have no bound: the field
 		// of a BigInteger holds one, so the arithmetic is the host's
 		String big = "java.math.BigInteger.";

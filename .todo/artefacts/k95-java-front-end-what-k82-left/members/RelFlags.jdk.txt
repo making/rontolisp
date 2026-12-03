@@ -1,0 +1,75 @@
+%-#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%-+9d -> java.util.MissingFormatArgumentException: Format specifier '%-+9d'
+%- 9d -> java.util.MissingFormatArgumentException: Format specifier '%- 9d'
+%-09d -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%-,9d -> java.util.MissingFormatArgumentException: Format specifier '%-,9d'
+%-(9d -> java.util.MissingFormatArgumentException: Format specifier '%-(9d'
+%-<9d -> java.util.MissingFormatArgumentException: Format specifier '%-<9d'
+%#-9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%#+9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%# 9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%#09d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%#,9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%#(9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%#<9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%+-9d -> java.util.MissingFormatArgumentException: Format specifier '%-+9d'
+%+#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%+ 9d -> java.util.IllegalFormatFlagsException: Flags = '+ '
+%+09d -> java.util.MissingFormatArgumentException: Format specifier '%+09d'
+%+,9d -> java.util.MissingFormatArgumentException: Format specifier '%+,9d'
+%+(9d -> java.util.MissingFormatArgumentException: Format specifier '%+(9d'
+%+<9d -> java.util.MissingFormatArgumentException: Format specifier '%+<9d'
+% -9d -> java.util.MissingFormatArgumentException: Format specifier '%- 9d'
+% #9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+% +9d -> java.util.IllegalFormatFlagsException: Flags = '+ '
+% 09d -> java.util.MissingFormatArgumentException: Format specifier '% 09d'
+% ,9d -> java.util.MissingFormatArgumentException: Format specifier '% ,9d'
+% (9d -> java.util.MissingFormatArgumentException: Format specifier '% (9d'
+% <9d -> java.util.MissingFormatArgumentException: Format specifier '% <9d'
+%0-9d -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%0#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%0+9d -> java.util.MissingFormatArgumentException: Format specifier '%+09d'
+%0 9d -> java.util.MissingFormatArgumentException: Format specifier '% 09d'
+%0,9d -> java.util.MissingFormatArgumentException: Format specifier '%0,9d'
+%0(9d -> java.util.MissingFormatArgumentException: Format specifier '%0(9d'
+%0<9d -> java.util.MissingFormatArgumentException: Format specifier '%0<9d'
+%,-9d -> java.util.MissingFormatArgumentException: Format specifier '%-,9d'
+%,#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%,+9d -> java.util.MissingFormatArgumentException: Format specifier '%+,9d'
+%, 9d -> java.util.MissingFormatArgumentException: Format specifier '% ,9d'
+%,09d -> java.util.MissingFormatArgumentException: Format specifier '%0,9d'
+%,(9d -> java.util.MissingFormatArgumentException: Format specifier '%,(9d'
+%,<9d -> java.util.MissingFormatArgumentException: Format specifier '%,<9d'
+%(-9d -> java.util.MissingFormatArgumentException: Format specifier '%-(9d'
+%(#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%(+9d -> java.util.MissingFormatArgumentException: Format specifier '%+(9d'
+%( 9d -> java.util.MissingFormatArgumentException: Format specifier '% (9d'
+%(09d -> java.util.MissingFormatArgumentException: Format specifier '%0(9d'
+%(,9d -> java.util.MissingFormatArgumentException: Format specifier '%,(9d'
+%(<9d -> java.util.MissingFormatArgumentException: Format specifier '%(<9d'
+%<-9d -> java.util.MissingFormatArgumentException: Format specifier '%-<9d'
+%<#9d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%<+9d -> java.util.MissingFormatArgumentException: Format specifier '%+<9d'
+%< 9d -> java.util.MissingFormatArgumentException: Format specifier '% <9d'
+%<09d -> java.util.MissingFormatArgumentException: Format specifier '%0<9d'
+%<,9d -> java.util.MissingFormatArgumentException: Format specifier '%,<9d'
+%<(9d -> java.util.MissingFormatArgumentException: Format specifier '%(<9d'
+%-9s -> java.util.MissingFormatArgumentException: Format specifier '%-9s'
+%#x -> java.util.MissingFormatArgumentException: Format specifier '%#x'
+%+d -> java.util.MissingFormatArgumentException: Format specifier '%+d'
+% d -> java.util.MissingFormatArgumentException: Format specifier '% d'
+%09d -> java.util.MissingFormatArgumentException: Format specifier '%09d'
+%,d -> java.util.MissingFormatArgumentException: Format specifier '%,d'
+%(d -> java.util.MissingFormatArgumentException: Format specifier '%(d'
+%<d -> java.util.MissingFormatArgumentException: Format specifier '%<d'
+%-#9x -> java.util.MissingFormatArgumentException: Format specifier '%-#9x'
+%2$-9s -> java.util.MissingFormatArgumentException: Format specifier '%-2$9s'
+%2$<-9s -> java.util.MissingFormatArgumentException: Format specifier '%-<9s'
+%9.3s -> java.util.MissingFormatArgumentException: Format specifier '%9.3s'
+%<9.3s -> java.util.MissingFormatArgumentException: Format specifier '%<9.3s'
+%-<#9.3s -> java.util.MissingFormatArgumentException: Format specifier '%-#<9.3s'
+%<tY -> java.util.MissingFormatArgumentException: Format specifier '%<tY'
+%<TY -> java.util.MissingFormatArgumentException: Format specifier '%<TY'
+%<S -> java.util.MissingFormatArgumentException: Format specifier '%<S'
+%<-#+9.3e -> java.util.MissingFormatArgumentException: Format specifier '%-#+<9.3e'
+%<(,+09.3f -> java.util.MissingFormatArgumentException: Format specifier '%+0,(<9.3f'

@@ -615,7 +615,7 @@ public final class HttpServing {
 
         public Headers getRequestHeaders() {
             if (requested == null) {
-                String[] flat = fields0(env);
+                String[] flat = fields0(env, responder);
                 Headers fields = new Headers();
                 for (int i = 0; i < flat.length; i += 2) {
                     fields.add(flat[i], flat[i + 1]);
@@ -1127,8 +1127,11 @@ public final class HttpServing {
 
     private static native String protocol0(Object env);
 
-    /** The request's fields, names and values in turn. */
-    private static native String[] fields0(Object env);
+    /**
+     * The request's fields, names and values in turn: a field sent more than once a name
+     * and a value for each time, where the transport tells them apart.
+     */
+    private static native String[] fields0(Object env, Object responder);
 
     private static native byte[] body0(Object env);
 

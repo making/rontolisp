@@ -230,6 +230,9 @@ public final class RontoHttpServer {
 
 		private final HttpExchange exchange;
 
+		/** The request's fields as they were sent, a field sent twice two of them. */
+		private final List<Header> asked;
+
 		private boolean taken;
 
 		private int status;
@@ -262,8 +265,9 @@ public final class RontoHttpServer {
 		/** What runs once the response ended: the request's own resources let go. */
 		private final List<Runnable> ending = new ArrayList<>();
 
-		Reply(HttpExchange exchange) {
+		Reply(HttpExchange exchange, List<Header> asked) {
 			this.exchange = exchange;
+			this.asked = asked;
 		}
 
 		/**
@@ -469,6 +473,16 @@ public final class RontoHttpServer {
 	 */
 	public static void head(Object reply, int status, List<Header> headers, boolean streamed) {
 		((Reply) reply).head(status, headers, streamed);
+	}
+
+	/**
+	 * The fields of a reply's request as they were sent: a field sent more than once is
+	 * one of them for each value, which the Clack environment's table joins.
+	 * @param reply a reply {@link #take} or {@link #dispatching} answered
+	 * @return the fields
+	 */
+	public static List<Header> fields(Object reply) {
+		return ((Reply) reply).asked;
 	}
 
 	/**
@@ -866,7 +880,7 @@ public final class RontoHttpServer {
 			exchange.close();
 			throw ex;
 		}
-		Reply reply = new Reply(exchange);
+		Reply reply = new Reply(exchange, request.headers());
 		Response response;
 		DISPATCHING.set(reply);
 		try {

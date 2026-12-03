@@ -919,7 +919,7 @@ public final class LispLexer {
 					this.pos = after;
 				}
 			}
-			case ';' -> skipComment();
+			case ';' -> skipCommentFrom(after);
 			case '"' -> add(tokens, readString(c), start);
 			default -> throw err("the standard function of " + Character.toString(as)
 					+ " is not supported under another character: " + Character.toString(c));
@@ -933,7 +933,7 @@ public final class LispLexer {
 			List<LispVal> arguments) {
 		ReadSyntax.Result result;
 		try {
-			result = rs.call(function, this.input, from, arguments, this.templateDepth);
+			result = rs.call(function, this.input, from, arguments, this.templateDepth, false);
 		}
 		catch (ReadSyntax.Refusal refusal) {
 			throw errAt(start, String.valueOf(refusal.getMessage()));
@@ -947,6 +947,17 @@ public final class LispLexer {
 
 	private void skipComment() {
 		while (this.pos < this.input.length() && this.input.charAt(this.pos) != '\n') {
+			this.pos++;
+		}
+	}
+
+	// A comment a character other than ; opened, from behind that character through the
+	// newline that ends it: a comment character that is Newline itself would otherwise
+	// end where it starts, and start again at the newline it left.
+	private void skipCommentFrom(int after) {
+		this.pos = after;
+		skipComment();
+		if (this.pos < this.input.length()) {
 			this.pos++;
 		}
 	}
@@ -1845,7 +1856,7 @@ public final class LispLexer {
 				}
 				throw eof("Unexpected end of input, expected a form to skip");
 			}
-			if (this.input.charAt(this.pos) == ')') {
+			if (standardCharAt(this.pos) == ')') {
 				// A failing conditional guarded the last form(s) before ')': the nested
 				// conditional yielded nothing, so there is nothing more to skip.
 				if (consumedConditional) {
@@ -1860,11 +1871,130 @@ public final class LispLexer {
 		}
 	}
 
+	// The standard macro character the character at `at` is skipped as: itself where the
+	// readtable leaves it standard or gives it a function of the program (which, under
+	// a parenthesis or a double quote, most often still reads a list or a string), the
+	// one whose standard function it holds, 0 where it is a constituent or whitespace.
+	private int standardCharAt(int at) {
+		char c = this.input.charAt(at);
+		ReadSyntax.Entry entry = this.syntax == null ? null : this.syntax.entry(c);
+		if (entry == null || entry instanceof ReadSyntax.Sharp || entry instanceof ReadSyntax.Call) {
+			return c;
+		}
+		return entry instanceof ReadSyntax.Standard standard ? standard.as() : 0;
+	}
+
+	// Skips the unit at the scan by the readtable's own syntax for its character, as a
+	// read under *read-suppress* does (CLHS 2.4.8.17): a function of the program is
+	// called with that variable true and what it answers is dropped; a standard
+	// function under another character skips what it would read. True for a datum,
+	// false where nothing was one (a function answering no value, a comment), null
+	// where the character reads as standard.
+	private @Nullable Boolean skipBySyntax(ReadSyntax rs) {
+		int c = this.input.codePointAt(this.pos);
+		ReadSyntax.Entry entry = rs.entry(c);
+		if (entry == null) {
+			return null;
+		}
+		int start = this.pos;
+		int after = this.pos + Character.charCount(c);
+		switch (entry) {
+			case ReadSyntax.Whitespace ignored -> {
+				this.pos = after;
+				return false;
+			}
+			case ReadSyntax.Constituent ignored -> {
+				skipTokenRaw();
+				return true;
+			}
+			case ReadSyntax.Call call -> {
+				return skipByCalling(rs, call.function(), start, after, List.of(new am.ik.rontolisp.LispChar(c)));
+			}
+			case ReadSyntax.Standard standard -> {
+				return skipStandard(standard.as(), c, after);
+			}
+			case ReadSyntax.Sharp sharp -> {
+				int sub = after;
+				while (sub < this.input.length() && isDigit(this.input.charAt(sub))) {
+					sub++;
+				}
+				if (sub >= this.input.length()) {
+					return null;
+				}
+				int subChar = this.input.codePointAt(sub);
+				ReadSyntax.Sub entrySub = sharp.subs().get(Character.toUpperCase(subChar));
+				if (entrySub == null || entrySub.function() == null) {
+					return null;
+				}
+				LispVal arg = sub > after
+						? new am.ik.rontolisp.LispInteger(
+								new java.math.BigInteger(this.input.substring(after, sub)).longValueExact())
+						: LispNil.INSTANCE;
+				return skipByCalling(rs, entrySub.function(), start, sub + Character.charCount(subChar),
+						List.of(new am.ik.rontolisp.LispChar(subChar), arg));
+			}
+		}
+	}
+
+	// The character c skipped as the standard function of `as` reads.
+	private @Nullable Boolean skipStandard(int as, int c, int after) {
+		switch (as) {
+			case '\'', '`' -> {
+				this.pos = after;
+				skipDatum();
+				return true;
+			}
+			case ',' -> {
+				this.pos = after;
+				if (this.pos < this.input.length()
+						&& (this.input.charAt(this.pos) == '@' || this.input.charAt(this.pos) == '.')) {
+					this.pos++;
+				}
+				skipDatum();
+				return true;
+			}
+			case '"' -> {
+				skipStringRaw(c);
+				return true;
+			}
+			case '(' -> {
+				this.pos = after;
+				skipDelimitedList(1);
+				return true;
+			}
+			case ';' -> {
+				skipCommentFrom(after);
+				return false;
+			}
+			default -> {
+				return null;
+			}
+		}
+	}
+
+	private boolean skipByCalling(ReadSyntax rs, LispVal function, int start, int from, List<LispVal> arguments) {
+		ReadSyntax.Result result;
+		try {
+			result = rs.call(function, this.input, from, arguments, this.templateDepth, true);
+		}
+		catch (ReadSyntax.Refusal refusal) {
+			throw errAt(start, String.valueOf(refusal.getMessage()));
+		}
+		this.pos = Math.max(from, Math.min(result.end(), this.input.length()));
+		return result.value() != null;
+	}
+
 	// Skips one syntactic unit at the raw character level. Returns true if it consumed a
 	// real datum, false if it consumed only a #+/#- conditional whose guard failed
 	// (which yields no datum). The caller (skipDatum) has already ensured pos is at
 	// a non-space character that is neither EOF nor ')'.
 	private boolean skipDatumOrConditional() {
+		if (this.syntax != null) {
+			Boolean skipped = skipBySyntax(this.syntax);
+			if (skipped != null) {
+				return skipped;
+			}
+		}
 		char c = this.input.charAt(this.pos);
 		if (c == '\'' || c == '`') {
 			this.pos++;
@@ -2014,27 +2144,38 @@ public final class LispLexer {
 	// Skips a balanced (...) list at the raw character level, honoring strings,
 	// comments and character literals (so #\( and "..." do not confuse the depth).
 	private void skipDelimitedList() {
+		skipDelimitedList(0);
+	}
+
+	// The same from inside `depth` lists already open: behind a character that holds
+	// the standard left parenthesis. A parenthesis, a string and a comment are told by
+	// what their character reads as (standardCharAt), so a readtable's own closing
+	// character closes.
+	private void skipDelimitedList(int depth) {
 		int start = this.pos;
-		int depth = 0;
 		while (this.pos < this.input.length()) {
 			char c = this.input.charAt(this.pos);
-			if (c == '"') {
-				skipStringRaw();
+			int as = standardCharAt(this.pos);
+			if (as == '"') {
+				skipStringRaw(c);
 			}
-			else if (c == ';') {
+			else if (as == ';' && c == ';') {
 				skipComment();
 			}
-			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
+			else if (as == ';') {
+				skipCommentFrom(this.pos + 1);
+			}
+			else if (as == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
 				skipBlockComment();
 			}
-			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '\\') {
+			else if (as == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '\\') {
 				skipCharLiteralRaw(this.pos + 1);
 			}
-			else if (c == '(') {
+			else if (as == '(') {
 				depth++;
 				this.pos++;
 			}
-			else if (c == ')') {
+			else if (as == ')') {
 				depth--;
 				this.pos++;
 				if (depth == 0) {
@@ -2052,9 +2193,14 @@ public final class LispLexer {
 	}
 
 	private void skipStringRaw() {
+		skipStringRaw('"');
+	}
+
+	// A string skipped up to the character that opened it.
+	private void skipStringRaw(int closer) {
 		int start = this.pos;
-		this.pos++; // skip opening "
-		while (this.pos < this.input.length() && this.input.charAt(this.pos) != '"') {
+		this.pos++; // skip the opening character
+		while (this.pos < this.input.length() && this.input.charAt(this.pos) != closer) {
 			if (this.input.charAt(this.pos) == '\\' && this.pos + 1 < this.input.length()) {
 				this.pos++;
 			}
@@ -2063,7 +2209,7 @@ public final class LispLexer {
 		if (this.pos >= this.input.length()) {
 			throw eofAt(start, "Unterminated string literal");
 		}
-		this.pos++; // skip closing "
+		this.pos++; // skip the closing character
 	}
 
 	// Skips a #\ character literal at the raw character level. backslashPos is the index

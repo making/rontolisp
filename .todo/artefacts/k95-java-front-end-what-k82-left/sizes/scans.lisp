@@ -1,0 +1,7 @@
+(defun p1 (text k) (parse-integer text :start k))
+(defun p2 (text) (parse-integer text))
+(defun p3 (text) (position #\E text))
+(defun p4 (text) (%string-search "E" text 0 nil 0 nil))
+(defun p5 (text k) (position #\E text :start k))
+(defun p6 (text) (find #\E text))
+(print (list (p1 "ab12" 2) (p2 "34") (p3 "aEb") (p4 "aEb") (p5 "aEbE" 2) (p6 "aEb")))

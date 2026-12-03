@@ -1088,6 +1088,33 @@ final class WasmArrayCompiler {
 				// a general vector: its element inline, and what the arm refuses checked
 				// as an unpinned vector's read is -- the subscript's type, the rank and
 				// the bound in the one _idx_ref call -- then the general array's read
+				int savedI64 = ctx.nextI64Local;
+				WasmIntFusionCompiler.Range raw = WasmIntFusionCompiler.tryCompileRawSubscript(subscript, ctx);
+				if (raw != null) {
+					// a subscript that is an integer whatever it is, raw: boxed only
+					// on the way to what the inline arm refuses, as a store's
+					int rawSlot = ctx.allocI64Temp();
+					ctx.writer.write(Instruction.SET_LOCAL);
+					ctx.writeI64LocalIndex(rawSlot);
+					int boxedSlot = ctx.allocTemp();
+					emitSimpleVectorAccess(ctx, arrSlot, boxedSlot, rawSlot,
+							raw.lo() >= 0 && raw.hi() <= Integer.MAX_VALUE, -1, () -> {
+								ctx.writer.write(Instruction.GET_LOCAL);
+								ctx.writeI64LocalIndex(rawSlot);
+								if (raw.fixnum()) {
+									ctx.writer.write(Instruction.I32_WRAP_I64);
+									boxI31(ctx);
+								}
+								else {
+									WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_NEW);
+								}
+								setLocal(ctx, boxedSlot);
+								emitReadChecks(ctx, arrSlot, boxedSlot, subscriptCount);
+								emitKindedAref1(ctx, kind, arrSlot, boxedSlot, reportsBounds(ctx));
+							});
+					ctx.nextI64Local = savedI64;
+					return;
+				}
 				compileSubscript(subscript, ctx, reportsBounds(ctx));
 				int idxSlot = setTemp(ctx);
 				emitSimpleVectorAccess(ctx, arrSlot, idxSlot, -1, () -> {

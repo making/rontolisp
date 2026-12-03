@@ -1,0 +1,5 @@
+request 0: X-B: a, b
+request 0: X-Probe: p1
+request 0: X-Probe: p2
+request 1: X-Probe: p1
+request 1: X-Probe: p2

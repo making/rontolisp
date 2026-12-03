@@ -66,6 +66,18 @@
 ;;;; most for it to arrive (nil: for ever) and answering whether it served one;
 ;;;; where the host calls the module it answers :host at once -- there is
 ;;;; nothing to take, the adapter returns to its host.
+;;;;
+;;;; Clack's :headers joins the values of a field sent more than once, and such
+;;;; an adapter may have to tell them apart (a JDK's HttpExchange does):
+;;;; %http-serve-fields ENV RESPONDER answers a request's fields as they were
+;;;; sent, ((name . value) ...) with a pair for each value. On the socket legs
+;;;; the reply knows them. Elsewhere the environment carries them under :fields.
+;;;; Both are there for a program that names %http-serve-fields alone: the
+;;;; libraries are read with the feature rontolisp-fields-apart for it
+;;;; (HttpServeLibrary; the interpreter always), so no other program carries the
+;;;; function or builds the key. They are the host's own under a component and
+;;;; the runner's in a --native module, whose head tells them apart ("fields")
+;;;; when a field was sent more than once; a reactor's host has joined them.
 
 #+(and rontolisp-wasm (not rontolisp-reactor) (not rontolisp-native))
 (defvar rontolisp::%http-serve-current nil)
@@ -114,6 +126,16 @@
 (defun rontolisp::%http-serve-run (server)
   (rontolisp::%http-server-join server)
   nil)
+
+#+(and rontolisp-fields-apart (not rontolisp-wasm) (not rontolisp-servlet))
+(defun rontolisp::%http-serve-fields (env reply)
+  (declare (ignore env))
+  (rontolisp::%http-server-fields reply))
+
+#+(and rontolisp-fields-apart rontolisp-wasm)
+(defun rontolisp::%http-serve-fields (env responder)
+  (declare (ignore responder))
+  (getf env :fields))
 
 #-(or rontolisp-wasm rontolisp-servlet)
 (defun rontolisp::%http-serve-port (server)
@@ -251,8 +273,13 @@
                                 (rontolisp::%http-reactor-force
                                  (funcall app
                                   (rontolisp::%http-make-env
+                                   #-rontolisp-fields-apart
                                    (rontolisp::%http-reactor-request-tuple req
-                                    source buffered))))))
+                                    source buffered)
+                                   #+rontolisp-fields-apart
+                                   (rontolisp::%http-serve-apart req
+                                    (rontolisp::%http-reactor-request-tuple req
+                                     source buffered)))))))
                           (if (functionp answer)
                               (let* ((state
                                       (rontolisp::%http-delayed-begin answer
@@ -278,6 +305,22 @@
                                sink)))
             (error (e) (rontolisp::%http-serve-failure e)))))
     (if head (rontolisp::%http-serve-respond exchange head))))
+
+;; The raw tuple of a request whose head tells its fields apart -- the runner's
+;; "fields", every field a pair of name and value as it arrived, there when one was
+;; sent more than once: those are the tuple's fields.
+#+(and rontolisp-native rontolisp-fields-apart)
+(defun rontolisp::%http-serve-apart (req tuple)
+  (let ((pairs (gethash "fields" req)))
+    (if pairs
+        (let ((alist nil) (i (length pairs)))
+          (while (> i 0)
+            (setq i (- i 1))
+            (setq alist
+                  (cons (cons (aref (aref pairs i) 0) (aref (aref pairs i) 1))
+                        alist)))
+          (rplaca (cdr (cdr tuple)) alist))))
+  tuple)
 
 ;; The head of an application that failed before its response went out: the socket
 ;; legs' 500, its body in band.

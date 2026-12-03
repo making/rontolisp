@@ -485,7 +485,12 @@
      ;; buffered Gray stream via %http-body-stream, or nil): wrapping here
      ;; would tie every environment build to the buffered-body machinery,
      ;; which a default-mode component deliberately does not carry.
-     :RAW-BODY body)))
+     :RAW-BODY body
+     ;; The fields as the transport handed them over, a pair for each value of a
+     ;; field sent more than once, which the table above joins: for a program
+     ;; whose adapter tells them apart (http-serve.lisp's %http-serve-fields; no
+     ;; other program is read with the feature).
+     #+rontolisp-fields-apart :FIELDS #+rontolisp-fields-apart (nth 2 raw))))
 
 ;;; --- the response ------------------------------------------------------------
 

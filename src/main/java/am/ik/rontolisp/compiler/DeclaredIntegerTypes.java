@@ -183,9 +183,27 @@ public final class DeclaredIntegerTypes {
 	public static boolean readMostlyRaw(String name, List<LispVal> body) {
 		int[] uses = new int[2];
 		for (LispVal form : body) {
-			countUses(name, form, false, uses);
+			countUses(name, form, false, false, uses);
 		}
 		return uses[0] > uses[1];
+	}
+
+	/**
+	 * Whether a variable is read raw at all and no less often than boxed, where the one
+	 * subscript of an element access is a raw read too: the choice between a slot alone
+	 * and a slot beside a box (wasm-GC's dual local) for a declared variable some
+	 * assignment gives a slot. Read boxed, the slot alone is boxed in line; the dual one
+	 * is asked through a call, at each subscript too.
+	 * @param name the variable
+	 * @param body the forms of its scope
+	 * @return whether it has a raw use and no more boxed uses than raw ones
+	 */
+	public static boolean readNoLessRaw(String name, List<LispVal> body) {
+		int[] uses = new int[2];
+		for (LispVal form : body) {
+			countUses(name, form, false, true, uses);
+		}
+		return uses[0] > 0 && uses[0] >= uses[1];
 	}
 
 	/**
@@ -198,13 +216,17 @@ public final class DeclaredIntegerTypes {
 	public static boolean usedRaw(String name, List<LispVal> body) {
 		int[] uses = new int[2];
 		for (LispVal form : body) {
-			countUses(name, form, false, uses);
+			countUses(name, form, false, false, uses);
 		}
 		return uses[0] > 0;
 	}
 
-	/** Counts {@code name}'s raw uses into {@code uses[0]}, its boxed ones into [1]. */
-	private static void countUses(String name, LispVal form, boolean rawOperand, int[] uses) {
+	/**
+	 * Counts {@code name}'s raw uses into {@code uses[0]}, its boxed ones into [1]; with
+	 * {@code subscripts} the one subscript of {@code (aref a i)} and of
+	 * {@code (%aset a i v)} is a raw use.
+	 */
+	private static void countUses(String name, LispVal form, boolean rawOperand, boolean subscripts, int[] uses) {
 		if (form instanceof LispSymbol sym) {
 			if (sym.name().equals(name)) {
 				uses[rawOperand ? 0 : 1]++;
@@ -220,7 +242,7 @@ public final class DeclaredIntegerTypes {
 			}
 			case LispNames.THE -> {
 				if (parts.size() == 3) {
-					countUses(name, parts.get(2), rawOperand, uses);
+					countUses(name, parts.get(2), rawOperand, subscripts, uses);
 				}
 			}
 			case LispNames.LET, LispNames.LET_STAR -> {
@@ -229,12 +251,12 @@ public final class DeclaredIntegerTypes {
 				if (parts.size() > 1 && parts.get(1) instanceof LispCons bindings && bindings.isProperList()) {
 					for (LispVal binding : bindings.toList()) {
 						if (binding instanceof LispCons pair && pair.cdr() instanceof LispCons init) {
-							countUses(name, init.car(), false, uses);
+							countUses(name, init.car(), false, subscripts, uses);
 						}
 					}
 				}
 				for (int i = 2; i < parts.size(); i++) {
-					countUses(name, parts.get(i), false, uses);
+					countUses(name, parts.get(i), false, subscripts, uses);
 				}
 			}
 			case LispNames.SETQ, LispNames.SETF -> {
@@ -246,15 +268,17 @@ public final class DeclaredIntegerTypes {
 						}
 					}
 					else {
-						countUses(name, parts.get(i), false, uses);
+						countUses(name, parts.get(i), false, subscripts, uses);
 					}
-					countUses(name, parts.get(i + 1), false, uses);
+					countUses(name, parts.get(i + 1), false, subscripts, uses);
 				}
 			}
 			default -> {
 				boolean operands = isIntegerOperation(cons);
+				boolean access = subscripts && (LispNames.AREF.equals(head.name()) && parts.size() == 3
+						|| LispNames.ASET.equals(head.name()) && parts.size() == 4);
 				for (int i = 1; i < parts.size(); i++) {
-					countUses(name, parts.get(i), operands, uses);
+					countUses(name, parts.get(i), operands || access && i == 2, subscripts, uses);
 				}
 			}
 		}

@@ -1431,6 +1431,98 @@ public final class LispNames {
 	public static final String READTABLE_MACRO_ENTRIES_INTERNAL = "%READTABLE-MACRO-ENTRIES";
 
 	/**
+	 * {@code (%rt-plain-p)}: whether {@code *readtable*} reads as the standard one. The
+	 * test every run-time read makes in a program that can change a readtable, in front
+	 * of the readtable reader ({@code .kb/readtables.md}, "The run-time reader").
+	 */
+	public static final String RT_PLAIN_P_INTERNAL = "%RT-PLAIN-P";
+
+	/** Whether a readtable entry is the standard syntax of its character. */
+	public static final String RT_STANDARD_ENTRY_P_INTERNAL = "%RT-STANDARD-ENTRY-P";
+
+	/** The readtable reader: the standard syntax type of a character. */
+	public static final String RTR_STD_KIND = "%RTR-STD-KIND";
+
+	/**
+	 * The readtable reader's hand-over to the standard syntax: a whole text, read under
+	 * the standard readtable.
+	 */
+	public static final String RTR_STANDARD_TEXT = "%RTR-STANDARD-TEXT";
+
+	/**
+	 * The readtable reader's refusal of a text the readtable changes the syntax of, where
+	 * only the standard syntax reads that text.
+	 */
+	public static final String RTR_CHECK_STANDARD = "%RTR-CHECK-STANDARD";
+
+	/** The readtable reader: one object a reader macro reads for itself. */
+	public static final String RTR_INNER = "%RTR-INNER";
+
+	/** The readtable reader: the next object, the end, a closing character or a dot. */
+	public static final String RTR_OBJECT = "%RTR-OBJECT";
+
+	/**
+	 * The readtable reader: what a standard macro function does, whatever character holds
+	 * it.
+	 */
+	public static final String RTR_STANDARD = "%RTR-STANDARD";
+
+	/**
+	 * {@code (%rtr-template stream std)}: a datum only the standard syntax reads (a
+	 * backquote template, a comma), from the character at the stream on. The interpreter
+	 * reads a string stream with its own reader in front of the prelude defun.
+	 */
+	public static final String RTR_TEMPLATE = "%RTR-TEMPLATE";
+
+	/** The readtable reader: the objects up to a closing character. */
+	public static final String RTR_LIST = "%RTR-LIST";
+
+	/** The readtable reader: what a standard {@code #} sub-function does. */
+	public static final String RTR_SHARP = "%RTR-SHARP";
+
+	/** The readtable reader: a {@code #} token handed to the standard syntax as text. */
+	public static final String RTR_SHARP_TEXT = "%RTR-SHARP-TEXT";
+
+	/** The readtable reader: the decimal digits of a dispatch argument. */
+	public static final String RTR_WRITE_DECIMAL = "%RTR-WRITE-DECIMAL";
+
+	/**
+	 * {@code (%rtr-sharp-datum stream std arg back)}: a {@code #} datum only the standard
+	 * syntax builds (a structure, a complex, an array, a pathname, {@code #.}), from the
+	 * stream on, {@code back} characters behind its dispatch character. The interpreter
+	 * reads a string stream with its own reader in front of the prelude defun.
+	 */
+	public static final String RTR_SHARP_DATUM = "%RTR-SHARP-DATUM";
+
+	/** The readtable reader: a token as the object it reads to. */
+	public static final String RTR_TOKEN = "%RTR-TOKEN";
+
+	/** The readtable reader: the characters of a token and which of them are escaped. */
+	public static final String RTR_TOKEN_ITEMS = "%RTR-TOKEN-ITEMS";
+
+	/** The readtable reader: a token as text the standard syntax reads the same way. */
+	public static final String RTR_TOKEN_TEXT = "%RTR-TOKEN-TEXT";
+
+	/**
+	 * {@code (%rtr-read stream eof-error-p eof-value recursive-p preserve-whitespace)}:
+	 * {@code read} under a readtable that is not plain.
+	 */
+	public static final String RTR_READ = "%RTR-READ";
+
+	/**
+	 * {@code (%rtr-read-from-string string [eof-error-p eof-value start end preserve])}:
+	 * {@code read-from-string} under a readtable that is not plain, answering the datum
+	 * and keeping the stop index for {@link #RTR_END_OF}.
+	 */
+	public static final String RTR_READ_FROM_STRING = "%RTR-READ-FROM-STRING";
+
+	/**
+	 * {@code (%rtr-end-of string)}: the stop index of the read
+	 * {@link #RTR_READ_FROM_STRING} just made of the string.
+	 */
+	public static final String RTR_END_OF = "%RTR-END-OF";
+
+	/**
 	 * The {@code *load-pathname*} standard variable: the path {@code load} was CALLED
 	 * with, as a rontolisp pathname (a string), or nil outside a load. Bound by the
 	 * interpreter's {@code load} / {@code asdf:load-system} / {@code ql:quickload} and by
@@ -8843,6 +8935,14 @@ public final class LispNames {
 	 * {@link #HTTP_SERVER_TAKE}.
 	 */
 	public static final String HTTP_SERVER_HOLD = "%HTTP-SERVER-HOLD";
+
+	/**
+	 * The internal {@code rontolisp::%http-server-fields} function: the fields of a
+	 * reply's request as they were sent, {@code ((name . value) ...)} with a pair for
+	 * each value of a field sent more than once -- what Clack's {@code :headers} joins.
+	 * See {@link #HTTP_SERVER_TAKE}.
+	 */
+	public static final String HTTP_SERVER_FIELDS = "%HTTP-SERVER-FIELDS";
 
 	/**
 	 * The internal {@code rontolisp::%http-server-write} function: octets of a taken

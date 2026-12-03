@@ -65,6 +65,112 @@ final class ReadtableSyntax {
 		return new ReadSyntax(caseMode, entries, invoker, base);
 	}
 
+	/**
+	 * Whether a readtable reads as the standard one, as the prelude's {@code %rt-plain-p}
+	 * judges it: the {@code :upcase} case, and every entry the standard syntax of its
+	 * character. Narrower than {@link #of} answering no view: an escape under another
+	 * character, and {@code #} without one of its sub-characters, are no view of the
+	 * source reader's and still not plain -- the prelude's readtable reader reads them
+	 * ({@code .kb/readtables.md}, "The run-time reader"). A disagreement with the prelude
+	 * costs nothing but the route: its own test decides once more.
+	 * @param readtable the {@code *readtable*} value, or {@code null} when it has none
+	 * @param standardSubs how many sub-characters the standard {@code #} holds, asked
+	 * only for a readtable holding an entry for {@code #}
+	 * @return whether the readtable is plain
+	 */
+	static boolean plain(@Nullable LispVal readtable, java.util.function.IntSupplier standardSubs) {
+		if (!(readtable instanceof LispInstance rt) || !rt.hasTag(LispLayout.READTABLE_TAG)) {
+			return true;
+		}
+		if (!(rt.slot(0) instanceof LispSymbol mode) || !":UPCASE".equals(mode.name())) {
+			return false;
+		}
+		if (rt.slot(1) instanceof LispHashTable chars) {
+			for (LispHashTable.Entry entry : chars.entries()) {
+				if (!(entry.key() instanceof LispChar c)
+						|| !standardEntry(c.codePoint(), entry.value(), standardSubs)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Whether {@code text} reads under the readtable exactly as it does under the
+	 * standard one: the {@code :upcase} case, and none of its characters has an entry
+	 * that is not the standard syntax of that character. Such a text is the standard
+	 * reader's on every backend -- the prelude's readtable reader hands each of its
+	 * tokens to it -- so the interpreter's {@code read-from-string} reads it with its own
+	 * reader, at its own speed.
+	 * @param readtable the {@code *readtable*} value
+	 * @param text the string a read-from-string is about to read
+	 * @param standardSubs how many sub-characters the standard {@code #} holds
+	 * @return whether the readtable changes nothing of the text
+	 */
+	static boolean standardText(@Nullable LispVal readtable, String text, java.util.function.IntSupplier standardSubs) {
+		if (!(readtable instanceof LispInstance rt) || !rt.hasTag(LispLayout.READTABLE_TAG)) {
+			return true;
+		}
+		if (!(rt.slot(0) instanceof LispSymbol mode) || !":UPCASE".equals(mode.name())) {
+			return false;
+		}
+		if (!(rt.slot(1) instanceof LispHashTable chars)) {
+			return true;
+		}
+		java.util.Set<Integer> changed = new java.util.HashSet<>();
+		for (LispHashTable.Entry entry : chars.entries()) {
+			if (!(entry.key() instanceof LispChar c)) {
+				return false;
+			}
+			if (!standardEntry(c.codePoint(), entry.value(), standardSubs)) {
+				changed.add(c.codePoint());
+			}
+		}
+		for (int i = 0; i < text.length();) {
+			int c = text.codePointAt(i);
+			if (changed.contains(c)) {
+				return false;
+			}
+			i += Character.charCount(c);
+		}
+		return true;
+	}
+
+	private static boolean standardEntry(int c, LispVal entry, java.util.function.IntSupplier standardSubs) {
+		List<LispVal> parts = entry instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 5 || !(parts.get(0) instanceof LispSymbol kind)) {
+			return false;
+		}
+		if (!":MACRO".equals(kind.name())) {
+			return kind.name().equals(standardKind(c));
+		}
+		boolean nonTerminating = !(parts.get(2) instanceof LispNil);
+		if (parts.get(3) instanceof LispHashTable subs) {
+			if (c != '#' || !nonTerminating || subs.count() != standardSubs.getAsInt()) {
+				return false;
+			}
+			for (LispHashTable.Entry sub : subs.entries()) {
+				if (!(sub.key() instanceof LispChar subChar) || !(sub.value() instanceof LispCons pair)
+						|| !(pair.cdr() instanceof LispChar std) || std.codePoint() != subChar.codePoint()) {
+					return false;
+				}
+			}
+			return true;
+		}
+		return parts.get(4) instanceof LispChar standard && standard.codePoint() == c && !nonTerminating;
+	}
+
+	private static String standardKind(int c) {
+		if (isStandardWhitespace(c)) {
+			return ":WHITESPACE";
+		}
+		if (isStandardMacro(c)) {
+			return ":MACRO";
+		}
+		return c == '\\' ? ":SINGLE-ESCAPE" : c == '|' ? ":MULTIPLE-ESCAPE" : ":CONSTITUENT";
+	}
+
 	private static ReadSyntax.Case caseOf(LispVal mode) {
 		String name = mode instanceof LispSymbol sym ? sym.name() : "";
 		return switch (name) {

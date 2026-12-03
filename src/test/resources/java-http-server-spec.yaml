@@ -190,8 +190,9 @@ programs:
                   exchange.sendResponseHeaders(200, -2);
                   return "sent";
               })).append('\n');
-              seen.append("field ").append(asked.get("x-probe")).append(' ').append(asked.getFirst("X-PROBE")).append(' ')
-                  .append(asked.containsKey("x-Probe")).append(' ').append(asked.containsKey("X-probe")).append('\n');
+              seen.append("field ").append(asked.get("x-probe")).append(' ').append(asked.get("x-probe").size()).append(' ')
+                  .append(asked.getFirst("X-PROBE")).append(' ').append(asked.containsKey("x-Probe")).append(' ')
+                  .append(asked.containsKey("X-probe")).append('\n');
               seen.append("no field ").append(asked.get("nope")).append(' ').append(asked.getFirst("nope")).append('\n');
               seen.append("type ").append(asked.getFirst("content-type")).append('\n');
               seen.append("fixed ").append(attempt(() -> {
@@ -723,7 +724,9 @@ programs:
           <h1>500 Internal Server Error</h1>No handler for context
       - name: the-request-as-a-handler-reads-it-and-fields-both-ways
         request: POST /request/x%20y?q=a%20b&r=%C3%A9
-        headers: {X-Probe: p1, Content-Type: text/plain}
+        # X-Probe goes out on two lines, one for each spelling the client was given: two
+        # values, the second keeping its comma
+        headers: {X-Probe: p1, x-probe: "p2, p3", Content-Type: text/plain}
         body: "héllo"
         show: [x-multi, x-single, content-type]
         expected: |
@@ -739,13 +742,14 @@ programs:
           protocol HTTP/1.1
           code -1
           length java.lang.IllegalArgumentException: Content-Length: -2
-          field [p1] p1 true true
+          field [p1, p2, p3] 2 p1 true true
           no field null null
           type text/plain
           fixed java.lang.UnsupportedOperationException: unsupported operation
           body 104 éllo -1 0
           answered [one, two] new true
-        # the fetch standard's Headers joins a field sent twice (Set-Cookie apart)
+        # the fetch standard's Headers joins a field sent twice (Set-Cookie apart), a
+        # request's as a response's
         deviates:
           reactor: |
             201
@@ -759,7 +763,7 @@ programs:
             protocol HTTP/1.1
             code -1
             length java.lang.IllegalArgumentException: Content-Length: -2
-            field [p1] p1 true true
+            field [p1, p2, p3] 1 p1, p2, p3 true true
             no field null null
             type text/plain
             fixed java.lang.UnsupportedOperationException: unsupported operation

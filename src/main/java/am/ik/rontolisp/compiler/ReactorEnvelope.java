@@ -67,7 +67,10 @@ public final class ReactorEnvelope {
 	 * absent everywhere but a {@code --reentrant} streaming build. {@code protocol}
 	 * (default {@code "HTTP/1.1"}), {@code local-addr}, {@code local-port} and
 	 * {@code remote-port} are for a host that owns the socket -- a {@code --native}
-	 * executable's runner fills them -- and absent from a host that has none.
+	 * executable's runner fills them -- and absent from a host that has none. The
+	 * runner's head has one member more that is no key of the envelope: {@code fields},
+	 * every field as it arrived, there when one was sent more than once, which the
+	 * {@code --native} leg of the two-step serve reads itself ({@code http-serve.lisp}).
 	 */
 	public static final List<String> REQUEST_KEYS = List.of("method", "target", "headers", "body", "protocol", "scheme",
 			"local-addr", "local-port", "remote-addr", "remote-port", "script-name", CALL_ID_KEY);

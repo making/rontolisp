@@ -766,7 +766,11 @@ final class CompileFrontend {
 		if (options.runnerHosted()) {
 			loaded = HttpReactorInliner.lowerHttpHandlerForRunner(loaded);
 		}
-		loaded = HttpServeLibrary.process(loaded, features);
+		// A program whose adapter tells a request's fields apart has the serving
+		// libraries read with one more feature (HttpServeLibrary.FIELDS_APART); asked
+		// here, before the splice names the function itself.
+		Features serving = HttpServeLibrary.serving(loaded, features);
+		loaded = HttpServeLibrary.process(loaded, serving);
 		// objc:, appkit:, metal: and scene: have no lowering for a .wasm and never will
 		// (no WASM runtime offers a foreign function API, AppKit or Metal); the JVM
 		// backend carries the binding as an embedded blob (JvmObjcRuntimeBuilder), and a
@@ -879,7 +883,7 @@ final class CompileFrontend {
 		// bivalent :raw-body stream depends on. A default-mode (:raw-body :stream)
 		// program gets the library without its buffered-body half; a WASM target, without
 		// the JDK transport's arms.
-		loaded = HttpServerLibrary.process(loaded, bufferBody, features);
+		loaded = HttpServerLibrary.process(loaded, bufferBody, serving);
 		// rontolisp:wait-for on the --component path is the wait.lisp shim over a
 		// wit-imported wasi:clocks/monotonic-clock@0.3.0 (a pending future the
 		// scheduler settles). Spliced like http.lisp; a no-op elsewhere (the

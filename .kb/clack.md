@@ -82,7 +82,8 @@ TARGET's features.
   (the Java subset): `%http-serve-begin` binds and answers the server at once on EVERY leg,
   `%http-serve-run` answers once it stopped, `%http-serve-port` the bound port or nil. On
   `--native` run IS the serving loop, ended by `%http-serve-stop`'s flag; under a host run is
-  nothing.
+  nothing. `%http-serve-fields` answers a request's fields unjoined, for a program that names
+  it (`.kb/http-server.md`, "A request's fields apart").
 
 Why a reader feature and not a front-end rewrite: shim sources are already read with the
 target's features, and the directive then does not EXIST in a reactor compile. **The feature

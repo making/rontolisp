@@ -12769,6 +12769,8 @@ class JvmLispCompilerTest {
 				;; texts the program does not spell, so it cannot know it reads them
 				(print (try (concatenate 'string "#" ".(+ 1 2)")))
 				(print (try (concatenate 'string "#1" "=(a b)")))
+				;; a backquote template is the frontend's: no symbol named by a backquote
+				(print (try "`(a ,b)"))
 				""")).isEqualTo(
 				"""
 						"Unknown character name: #\\\\Foo"
@@ -12780,6 +12782,7 @@ class JvmLispCompilerTest {
 						"Division by zero in ratio literal: 1/0"
 						"#. read-time evaluation is not supported"
 						"reader labels (#N=/#N#) are not supported by the compiled runtime reader"
+						"backquote templates are not supported by the compiled runtime reader"
 						"""
 					.trim());
 	}

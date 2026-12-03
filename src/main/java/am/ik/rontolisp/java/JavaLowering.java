@@ -367,6 +367,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			"java.util.MissingFormatWidthException");
 
 	/**
+	 * The run time's function of a double's conversions, {@code %f} and {@code %e}: a
+	 * format is handed it only where a control of the program can name one of them, so a
+	 * program formatting no double holds none of a double's digits.
+	 */
+	private static final LispSymbol FORMAT_FLOAT = JavaForms.runtime("format-float");
+
+	/**
 	 * The classes whose intrinsic and {@code native} members read or write what is
 	 * outside the program: a static initialization calling one is not run ahead.
 	 */
@@ -2376,7 +2383,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Item> items = new ArrayList<>();
 		for (Field field : declaration.fields) {
-			if (!field.isStatic) {
+			if (!field.isStatic || field.accessor != null) {
+				// a field a static method answers where it is read is no variable
 				continue;
 			}
 			// a variable holds its type's default from its declaration on (JLS 12.4:
@@ -5198,15 +5206,17 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public LispVal formatFunction() {
-		if (!namesConversion('h') && !namesConversion('g') && !namesConversion('a') && !namesConversion('t')
-				&& !makesUnder(JavaIntrinsics.EXACT) && !makesUnder(JavaIntrinsics.FORMATTABLE)) {
-			return NIL;
+		boolean library = namesConversion('h') || namesConversion('g') || namesConversion('a') || namesConversion('t')
+				|| makesUnder(JavaIntrinsics.EXACT) || makesUnder(JavaIntrinsics.FORMATTABLE);
+		if (!library) {
+			return formatsDoubles() ? function(FORMAT_FLOAT) : NIL;
 		}
 		List<LispVal> parameters = new ArrayList<>();
 		for (int i = 0; i < 8; i++) {
 			parameters.add(temporary());
 		}
-		return list(cl("lambda"), list(parameters), library(JavaIntrinsics.CONVERSIONS, "more", parameters));
+		return list(cl("lambda"), list(parameters),
+				withDoubles(library(JavaIntrinsics.CONVERSIONS, "more", parameters), parameters));
 	}
 
 	@Override
@@ -5218,7 +5228,25 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> arguments = new ArrayList<>();
 		arguments.add(locale);
 		arguments.addAll(parameters);
-		return list(cl("lambda"), list(parameters), library(JavaIntrinsics.CONVERSIONS, "moreIn", arguments));
+		return list(cl("lambda"), list(parameters),
+				withDoubles(library(JavaIntrinsics.CONVERSIONS, "moreIn", arguments), parameters));
+	}
+
+	/**
+	 * Whether a control of the program can name a double's conversion: one of its
+	 * constant controls does, or the library formats a control nothing named.
+	 */
+	private boolean formatsDoubles() {
+		return namesConversion('f') || namesConversion('e') || this.classes.unseenFormat;
+	}
+
+	/**
+	 * The library's answer to a conversion, and where it has none the run time's for a
+	 * double's, in a program whose controls can name one: the library's comes first, a
+	 * number written by its own digits being its.
+	 */
+	private LispVal withDoubles(LispVal answered, List<LispVal> parameters) {
+		return formatsDoubles() ? list(cl("or"), answered, form(FORMAT_FLOAT, parameters)) : answered;
 	}
 
 	@Override
@@ -5228,8 +5256,18 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void namesFormat(@Nullable String control) {
-		if (this.classes.everyFormat || (control == null && this.unit.source().library())) {
-			// the library's own formats pass on a control a call of the program's named
+		if (this.classes.everyFormat) {
+			return;
+		}
+		if (control == null && this.unit.source().library()) {
+			// the library's own formats pass on a control a call of the program's named,
+			// where the member reached is one whose calls name their control
+			Method reached = this.reaching;
+			if (!this.classes.unseenFormat && (reached == null
+					|| JavaIntrinsics.formatControl(reached.owner.name + "." + reached.signature()) == null)) {
+				this.classes.unseenFormat = true;
+				this.classes.changed();
+			}
 			return;
 		}
 		boolean named = false;
@@ -5244,7 +5282,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					j++;
 				}
 				char conversion = j < control.length() ? Character.toLowerCase(control.charAt(j)) : '%';
-				if ("hgat".indexOf(conversion) >= 0) {
+				if ("hgatfe".indexOf(conversion) >= 0) {
 					named |= this.classes.formatConversions.add(conversion);
 				}
 				if (conversion == 't' && j + 1 < control.length() && "Zc".indexOf(control.charAt(j + 1)) >= 0) {

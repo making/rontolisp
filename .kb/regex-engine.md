@@ -104,6 +104,13 @@ running it), and a comment in `regex.lisp` says "measured" where a rule is one:
   reaches past the position, and throws `StringIndexOutOfBoundsException` where the last end
   is the input's end. Counted runs of one character move it, a greedy unbounded one does not.
   `(?m)^` never holds at the end, an empty input's start included.
+- **A change of pattern** (`%regex-matcher-use`, Java's `usePattern`; `Use.java` ..
+  `Use3.java` of the k95 artefacts): a new matcher of the other program over the same
+  input, with the old one's slots 1 to 12 of the state (the region, its bounds, the last
+  end, what the last search read of the end) and its own (the last match's start, `\G`'s
+  anchor, whether it matched), and with no group. The oracle keeps `start()`, `end()` and
+  `hasMatch()` there while `start(0)` is -1 and `group()` null, so the Java `Matcher` reads
+  the first two off the matcher (`%regex-matcher-first`, `-last`).
 - **Unicode**: the property names are the documentation's; which prefix and spelling a name
   takes was measured (`Is` + a binary property in any case, a category or a script; `In` + a
   block; `sc=` / `blk=` / `gc=`; under U a POSIX name is the binary property). `\b` without U
@@ -189,6 +196,13 @@ a `\B` asked at the end on a way given up sets it here and not there):
 - The index of an unclosed class at the very end of a comments-mode pattern (the oracle's
   cursor stands one further after skipped space than after a skipped comment) was not
   pinned down: 1 case in 34,000 random patterns.
+- Java's `replaceAll` and `replaceFirst` of a text leave the matcher reset; the oracle
+  leaves it where its last search ended, as the variants of a function do here too
+  (`After.java` of the k95 artefacts: one call of the engine makes the whole text). After a
+  search past the end that followed an empty match the oracle's `hasMatch()` stays true,
+  its `group()` null; here the matcher has no match. After `usePattern` the oracle's
+  `toMatchResult()` throws `StringIndexOutOfBoundsException`; here it is a result none of
+  whose groups took part.
 
 ## Measured (2026-11-18)
 
@@ -240,7 +254,8 @@ a pattern computed at run time 317,580 B (every table).
   `a-matcher-answers-the-java-matcher-methods`) and `java-spec.yaml`
   (`regular-expressions-run-on-the-engine-the-front-ends-share`,
   `a-matcher-keeps-a-region-tells-what-it-read-and-appends-its-replacements`: a region
-  under each setting, the flags of eleven searches): four backends, the oracle's lines.
+  under each setting, the flags of eleven searches, a change of pattern, the names of the
+  groups): four backends, the oracle's lines.
   The grids and the random searches of j87 are not kept as tests: they are a Java program
   run under a JDK and under the interpreter and compared.
 - `ClojureLibraryTest#aProgramCarriesTheRegexEnginesTablesOnlyWhereAPatternMayNameWhatReadsThem`,

@@ -304,14 +304,17 @@ the last digit.
 `length` and `charAt` do here. Where a JDK's `find` steps between the halves of a surrogate
 pair the matches differ. A character class or a property under `CANON_EQ` and `\N{name}`
 are an error when the pattern is compiled. `Pattern` has `compile`, `matches`, `quote`,
-`matcher`, `split`, `pattern`, `flags`, `asPredicate`, `asMatchPredicate` and the flag
-constants; `Matcher` has `find`, `lookingAt`, `matches`, `group`, `start`, `end`,
+`matcher`, `split`, `pattern`, `flags`, `asPredicate`, `asMatchPredicate`, `namedGroups` and
+the flag constants; `Matcher` has `find`, `lookingAt`, `matches`, `group`, `start`, `end`,
 `groupCount`, `hasMatch`, `reset`, `region`, `regionStart`, `regionEnd`, the anchoring and
 transparent bounds, `hitEnd`, `requireEnd`, `replaceAll` and `replaceFirst` of a text or a
-function, `appendReplacement`, `appendTail`, `toMatchResult` and `quoteReplacement`;
-`results` and `splitAsStream`; `usePattern` and `namedGroups` are not there. After `lookingAt` or
+function, `appendReplacement`, `appendTail`, `toMatchResult`, `usePattern`, `namedGroups`
+and `quoteReplacement`; `results` and `splitAsStream`. After `lookingAt` or
 `matches` in a region with transparent bounds, a JDK's `start()` is 0 when a look-behind
-read before the region; here it is the region's start.
+read before the region; here it is the region's start. `replaceAll` and `replaceFirst` of a
+text leave the matcher reset, where a JDK's leave it where their last search ended. After
+`usePattern`, `toMatchResult()` answers a result none of whose groups took part, where a
+JDK's throws.
 
 **A `Scanner`'s match after a number is the token alone.** `match()` after `nextInt` ..
 `nextBigDecimal`, and after their `hasNext`, has no group; a JDK's has the groups of its own
@@ -326,8 +329,9 @@ characters gives the tokens before another read than a JDK's does.
 **A format refuses a specifier when it reaches it.** A JDK reads the whole control first, so a
 `Formatter` it refuses has appended nothing; here it has appended what came before. The flags
 and precisions `%d`, `%x`, `%o`, `%e`, `%f`, `%c`, `%b` and `%s` do not take (`%#d`, `%,x`,
-`%.2d`, `%#s` of a value that is no `Formattable`) are not refused, and the relative index
-`%<s` is not taken. A converted argument is appended as one text with its padding, where a
+`%.2d`, `%#s` of a value that is no `Formattable`) are not refused. A
+`MissingFormatArgumentException` names its specifier as the control writes it, where a JDK
+writes the flags in an order of its own. A converted argument is appended as one text with its padding, where a
 JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
 name the zone as `Date.toString()` does. The default locale is `Locale.US`, and it is the
 locale of the `Formatter` a `Formattable` given to `String.format` without a locale writes
@@ -441,7 +445,7 @@ the value's own; in a program that never asks a value for its calendar
 year or a month, where a JDK asks it.
 
 **`java.time` has the ISO calendar alone.** `Chronology.of` knows no other calendar and
-`getAvailableChronologies()` holds ISO's alone; `Duration.dividedBy` is refused by name. A
+`getAvailableChronologies()` holds ISO's alone. A
 calendar of the program's own extends `AbstractChronology` and has its dates, date-times,
 zoned date-times and periods as a JDK's does, and a formatter of `withChronology` writes and
 reads in it, its weeks and Julian days included. `appendChronologyId` and
@@ -1056,7 +1060,9 @@ to `ctx.waitUntil`, so it lasts as long as the platform keeps the Worker. What t
 program prints is discarded unless the build says `--host-output`, which makes it the
 Worker's log, the report of what ended the instance included. The host's `Request` tells a handler neither its peer nor its
 port, as `wasi:http`, and takes no `TRACE` request. Its `Headers` join the values of a
-response field set more than once with `, ` (`Set-Cookie` apart).
+field with `, `: a response field set more than once goes out as one line (`Set-Cookie`
+apart), and a request field sent more than once is one value to a handler, where every
+other target keeps the values apart as a JDK does.
 
 **A handler runs on the executor's thread, and an exchange outlives it as a JDK's does.**
 With no executor the thread that takes the requests runs the handlers one at a time, named
@@ -1088,9 +1094,9 @@ delay has passed, and for all of it when a handler calls it before answering its
 the exchanges still in hand are cut. A request whose handler threw is no longer in hand,
 where a JDK's `stop` waits its whole delay once a handler threw.
 
-**The request is whole before the handler runs**: its body is read in, and a field sent
-more than once is one value, the values joined by `, `. A write after the end of a body in
-chunks is an `IOException` saying `stream closed`, where a JDK throws a class of its own.
+**The request is whole before the handler runs**: its body is read in. A write after the
+end of a body in chunks is an `IOException` saying `stream closed`, where a JDK throws a
+class of its own.
 
 **No name is looked up.** `InetAddress.getByName` and an `InetSocketAddress` of a host
 take an address written in numbers and `localhost`; any other name is an

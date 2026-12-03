@@ -1,0 +1,25 @@
+[0-9]+ over ab12cd345ef: all ab-cd-ef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[ef] next false java.lang.IllegalStateException: No match found
+  first ab-cd345ef -> true 2-4 12 hitfalse region 0,11 tail[cd345ef] next true 6
+  all by ab-cd-ef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[ef] next false java.lang.IllegalStateException: No match found
+  first by ab-cd345ef -> true 2-4 12 hitfalse region 0,11 tail[cd345ef] next true 6
+  in a region ab-cd-ef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[ef] next false java.lang.IllegalStateException: No match found
+[0-9]+ over abcdef: all abcdef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,6 tail[abcdef] next false java.lang.IllegalStateException: No match found
+  first abcdef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,6 tail[abcdef] next false java.lang.IllegalStateException: No match found
+  all by abcdef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,6 tail[abcdef] next false java.lang.IllegalStateException: No match found
+  first by abcdef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,6 tail[abcdef] next false java.lang.IllegalStateException: No match found
+  in a region abcdef -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,6 tail[abcdef] next false java.lang.IllegalStateException: No match found
+x* over abxxc: all -a-b--c- -> true 5-5 null hittrue region 0,5 tail[] next false 5
+  first -abxxc -> true 0-0  hitfalse region 0,5 tail[abxxc] next true 1
+  all by -a-b--c- -> true 5-5 null hittrue region 0,5 tail[] next false 5
+  first by -abxxc -> true 0-0  hitfalse region 0,5 tail[abxxc] next true 1
+  in a region -a-b--c- -> true 5-5 null hittrue region 0,5 tail[] next false 5
+f over ab12cd345ef: all ab12cd345e- -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[] next false java.lang.IllegalStateException: No match found
+  first ab12cd345e- -> true 10-11 f hitfalse region 0,11 tail[] next false java.lang.IllegalStateException: No match found
+  all by ab12cd345e- -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[] next false java.lang.IllegalStateException: No match found
+  first by ab12cd345e- -> true 10-11 f hitfalse region 0,11 tail[] next false java.lang.IllegalStateException: No match found
+  in a region ab12cd345e- -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hittrue region 0,11 tail[] next false java.lang.IllegalStateException: No match found
+^a over ab12: all -b12 -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hitfalse region 0,4 tail[b12] next false java.lang.IllegalStateException: No match found
+  first -b12 -> true 0-1 a hitfalse region 0,4 tail[b12] next false java.lang.IllegalStateException: No match found
+  all by -b12 -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hitfalse region 0,4 tail[b12] next false java.lang.IllegalStateException: No match found
+  first by -b12 -> true 0-1 a hitfalse region 0,4 tail[b12] next false java.lang.IllegalStateException: No match found
+  in a region -b12 -> false java.lang.IllegalStateException: No match found-java.lang.IllegalStateException: No match found java.lang.IllegalStateException: No match found hitfalse region 0,4 tail[b12] next false java.lang.IllegalStateException: No match found

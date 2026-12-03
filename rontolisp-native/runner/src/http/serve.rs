@@ -409,7 +409,9 @@ fn read_chunked(reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>, Refusal> {
     }
 }
 
-/// The request head as the reactor envelope the module parses.
+/// The request head as the reactor envelope the module parses. A head with a field sent
+/// more than once has one more member, `fields`: every field as it arrived, a pair of
+/// name and value each, for a module that reads the values apart.
 fn head_json(req: &Request, local: SocketAddr, peer: SocketAddr) -> String {
     let mut out = String::from("{\"method\":");
     json::write_string(&mut out, &req.method);
@@ -422,7 +424,7 @@ fn head_json(req: &Request, local: SocketAddr, peer: SocketAddr) -> String {
     out.push_str(&format!(",\"remote-port\":{},\"local-addr\":", peer.port()));
     json::write_string(&mut out, &local.ip().to_string());
     out.push_str(&format!(",\"local-port\":{},\"headers\":{{", local.port()));
-    // A repeated field is one member, its values joined as the JDK server joins them.
+    // A repeated field is one member, its values joined in the order they arrived.
     let mut names: Vec<&str> = Vec::new();
     for (name, _) in &req.headers {
         if !names.contains(&name.as_str()) {
@@ -443,7 +445,22 @@ fn head_json(req: &Request, local: SocketAddr, peer: SocketAddr) -> String {
             .collect();
         json::write_string(&mut out, &values.join(", "));
     }
-    out.push_str("}}");
+    out.push('}');
+    if names.len() < req.headers.len() {
+        out.push_str(",\"fields\":[");
+        for (i, (name, value)) in req.headers.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push('[');
+            json::write_string(&mut out, name);
+            out.push(',');
+            json::write_string(&mut out, value);
+            out.push(']');
+        }
+        out.push(']');
+    }
+    out.push('}');
     out
 }
 
@@ -759,7 +776,9 @@ mod tests {
         assert_eq!(heads.len(), 3);
         assert!(heads[0].starts_with(r#"{"method":"GET","target":"/a?x=%20","protocol":"HTTP/1.1","scheme":"http","remote-addr":"127.0.0.1","remote-port":"#), "{}", heads[0]);
         assert!(
-            heads[0].ends_with(r#""headers":{"host":"h:8","x-two":"1, 2"}}"#),
+            heads[0].ends_with(
+                r#""headers":{"host":"h:8","x-two":"1, 2"},"fields":[["host","h:8"],["x-two","1"],["x-two","2"]]}"#
+            ),
             "{}",
             heads[0]
         );

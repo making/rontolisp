@@ -4805,6 +4805,21 @@ public final class LispEvaluator {
 					responseHeaders(args.get(2)), isTruthy(args.get(3)));
 			return LispNil.INSTANCE;
 		}));
+		String httpServerFieldsName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.HTTP_SERVER_FIELDS);
+		this.globalEnv.defineFunction(httpServerFieldsName, new LispFunction(httpServerFieldsName, args -> {
+			if (args.size() != 1) {
+				throw new LispEvalException(LispNames.HTTP_SERVER_FIELDS + " expects (reply)");
+			}
+			List<RontoHttpServer.Header> fields = RontoHttpServer
+				.fields(httpServerReply(LispNames.HTTP_SERVER_FIELDS, args));
+			LispVal alist = LispNil.INSTANCE;
+			for (int i = fields.size() - 1; i >= 0; i--) {
+				RontoHttpServer.Header field = fields.get(i);
+				alist = new LispCons(new LispCons(new LispString(field.name()), new LispString(field.value())), alist);
+			}
+			return alist;
+		}));
 		String httpServerHoldName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_HOLD);
 		this.globalEnv.defineFunction(httpServerHoldName, new LispFunction(httpServerHoldName, args -> {
@@ -5599,13 +5614,22 @@ public final class LispEvaluator {
 		LispFunction readFromString = registeredBuiltin(LispNames.READ_FROM_STRING);
 		LispFunction readFromStringEnd = registeredBuiltin(LispNames.READ_FROM_STRING_END);
 		installValuePublishing(readFromString, new LispFunction(LispNames.READ_FROM_STRING, args -> {
-			if (args.size() > 1) {
+			// The prelude defun also where the readtable reader reads: its arm of a
+			// readtable that is not plain.
+			if (args.size() > 1 || readsThroughThePrelude(args)) {
 				return apply(resolveFunction(LispNames.READ_FROM_STRING_FULL_INTERNAL), args, this.globalEnv);
 			}
 			LispVal value = readFromString.body().apply(args);
 			this.globalEnv.publishSpill(new LispCons(readFromStringEnd.body().apply(args), LispNil.INSTANCE));
 			return value;
 		}, true));
+		// The stop index a consumer's lowering asks for beside the read: the readtable
+		// reader's own, where it read.
+		this.globalEnv.defineFunction(LispNames.READ_FROM_STRING_END,
+				new LispFunction(LispNames.READ_FROM_STRING_END,
+						args -> readsThroughThePrelude(args)
+								? apply(resolveFunction(LispNames.RTR_END_OF), args, this.globalEnv)
+								: readFromStringEnd.body().apply(args)));
 		publishSecondValue(LispNames.ARRAY_DISPLACEMENT, LispNames.ARRAY_DISP_OFFSET);
 		// read-line's missing-newline-p, off the one read %read-line-pair makes -- the
 		// lowering's own read -- with read-line's eof parameters applied on top.
@@ -5921,10 +5945,11 @@ public final class LispEvaluator {
 	 */
 	@Nullable ReadSyntax currentReadSyntax(java.util.function.UnaryOperator<ReadSyntax.Result> check) {
 		return ReadtableSyntax.of(currentSpecialValue(LispNames.READTABLE_VAR),
-				currentSpecialValue(LispNames.READ_BASE_VAR), (function, input, offset, arguments, templateDepth) -> {
+				currentSpecialValue(LispNames.READ_BASE_VAR),
+				(function, input, offset, arguments, templateDepth, suppressed) -> {
 					ReadSyntax.Result result;
 					try {
-						result = callReaderMacro(function, input, offset, arguments, templateDepth);
+						result = callReaderMacro(function, input, offset, arguments, templateDepth, suppressed);
 					}
 					catch (ReadSyntax.Refusal refusal) {
 						throw refusal;
@@ -5932,7 +5957,8 @@ public final class LispEvaluator {
 					catch (RuntimeException ex) {
 						throw new ReadSyntax.Refusal("the reader macro function signalled: " + ex.getMessage(), ex);
 					}
-					return check.apply(respelledForResolver(result));
+					// What a skipped datum's function answered is dropped, not judged.
+					return suppressed ? result : check.apply(respelledForResolver(result));
 				});
 	}
 
@@ -5944,8 +5970,8 @@ public final class LispEvaluator {
 	private @Nullable ReadSyntax sourceReadSyntax() {
 		return ReadtableSyntax.of(currentSpecialValue(LispNames.READTABLE_VAR),
 				currentSpecialValue(LispNames.READ_BASE_VAR),
-				(function, input, offset, arguments, templateDepth) -> respelledForResolver(
-						callReaderMacro(function, input, offset, arguments, templateDepth)));
+				(function, input, offset, arguments, templateDepth, suppressed) -> respelledForResolver(
+						callReaderMacro(function, input, offset, arguments, templateDepth, suppressed)));
 	}
 
 	/**
@@ -5968,16 +5994,33 @@ public final class LispEvaluator {
 	private int readerMacroTemplateDepth;
 
 	/**
+	 * How many reader macro functions this evaluator's own reader is inside of
+	 * ({@link #callReaderMacro}). A read such a function makes of the text being read is
+	 * that reader's ({@link #readWithSyntax}); every other run-time read under a
+	 * readtable that is not plain is the prelude's readtable reader
+	 * ({@link #readsThroughThePrelude(String)}).
+	 */
+	private int readerMacroCalls;
+
+	/** {@link #standardSubCount()}, asked once; negative until then. */
+	private int standardSubCount = -1;
+
+	/**
 	 * Calls a reader macro function over the text being read: a string input stream
 	 * positioned where the macro character left the text is its first argument, and where
-	 * the function left that stream is where the read goes on.
+	 * the function left that stream is where the read goes on. A datum a failed feature
+	 * guard skips is read with {@code *read-suppress*} true ({@code suppressed}).
 	 */
 	private ReadSyntax.Result callReaderMacro(LispVal function, String input, int offset, List<LispVal> arguments,
-			int templateDepth) {
+			int templateDepth, boolean suppressed) {
 		StringStreamTable table = this.globalEnv.stringStreams();
 		LispVal stream = table.open(input, offset);
 		int enclosingDepth = this.readerMacroTemplateDepth;
 		this.readerMacroTemplateDepth = templateDepth;
+		this.readerMacroCalls++;
+		if (suppressed) {
+			this.dynamicBindings.push(LispNames.READ_SUPPRESS_VAR, LispTrue.INSTANCE);
+		}
 		try {
 			List<LispVal> args = new ArrayList<>(arguments.size() + 1);
 			args.add(stream);
@@ -5989,9 +6032,55 @@ public final class LispEvaluator {
 			return new ReadSyntax.Result(values.isEmpty() ? null : values.get(0), end);
 		}
 		finally {
+			if (suppressed) {
+				this.dynamicBindings.pop(LispNames.READ_SUPPRESS_VAR);
+			}
+			this.readerMacroCalls--;
 			this.readerMacroTemplateDepth = enclosingDepth;
 			table.close(stream);
 		}
+	}
+
+	/**
+	 * Whether a run-time read made now reads through the prelude's readtable reader
+	 * ({@code .kb/readtables.md}, "The run-time reader"): the readtable does not read as
+	 * the standard one, and no reader macro function of this evaluator's own reader is
+	 * running. One definition of such a read on every backend -- the compiled ones have
+	 * no other -- so the stop index, the whitespace behind a datum, an escape under
+	 * another character and a skipped datum are the same four times. A read inside a
+	 * reader macro function the source reader called stays that reader's: it reads the
+	 * same text, inside the same backquote templates.
+	 * @param text the string a {@code read-from-string} reads, or {@code null} for a read
+	 * off a stream
+	 * @return whether the prelude reads
+	 */
+	private boolean readsThroughThePrelude(@Nullable String text) {
+		if (this.readerMacroCalls > 0) {
+			return false;
+		}
+		LispVal readtable = currentSpecialValue(LispNames.READTABLE_VAR);
+		if (ReadtableSyntax.plain(readtable, this::standardSubCount)) {
+			return false;
+		}
+		// A text none of whose characters the readtable changes is the standard
+		// reader's there too, token by token: read here, at this reader's speed.
+		return text == null || !ReadtableSyntax.standardText(readtable, text, this::standardSubCount);
+	}
+
+	/**
+	 * {@link #readsThroughThePrelude(String)} for the string a call reads the whole of.
+	 */
+	private boolean readsThroughThePrelude(List<LispVal> args) {
+		return readsThroughThePrelude(!args.isEmpty() && args.get(0) instanceof LispString text ? text.value() : null);
+	}
+
+	/** How many sub-characters the standard {@code #} holds: the prelude's table. */
+	private int standardSubCount() {
+		if (this.standardSubCount < 0) {
+			this.standardSubCount = apply(resolveFunction(LispNames.RT_STD_SUBS_INTERNAL), List.of(),
+					this.globalEnv) instanceof am.ik.rontolisp.LispHashTable subs ? subs.count() : 0;
+		}
+		return this.standardSubCount;
 	}
 
 	/**
@@ -6014,7 +6103,10 @@ public final class LispEvaluator {
 			return null;
 		}
 		boolean delimited = LispNames.READ_DELIMITED_LIST.equals(name);
-		boolean standardAs = LispNames.RT_READ_AS_INTERNAL.equals(name);
+		// A # datum starts behind the stream, at its dispatch character.
+		boolean sharpDatum = LispNames.RTR_SHARP_DATUM.equals(name);
+		boolean standardAs = LispNames.RT_READ_AS_INTERNAL.equals(name) || LispNames.RTR_TEMPLATE.equals(name)
+				|| sharpDatum;
 		int streamIndex = delimited ? 1 : 0;
 		LispVal designator = args.size() > streamIndex ? args.get(streamIndex) : LispNil.INSTANCE;
 		if (designator instanceof LispNil) {
@@ -6024,17 +6116,23 @@ public final class LispEvaluator {
 		StringStreamTable table = this.globalEnv.stringStreams();
 		am.ik.rontolisp.runtime.RontoStringInputStream reader = table.reader(designator);
 		if (reader == null || delimited && !(args.get(0) instanceof LispChar)
-				|| standardAs && !(args.size() > 1 && args.get(1) instanceof LispChar)) {
+				|| standardAs && !(args.size() > 1 && args.get(1) instanceof LispChar)
+				|| sharpDatum && !(args.size() > 3 && args.get(3) instanceof LispInteger)) {
 			return null;
 		}
 		String text = reader.text();
 		boolean markers = SourceLanguage.usesReadEvalMarkers(text);
+		int start = table.logicalOffset(designator, reader)
+				- (sharpDatum ? (int) ((LispInteger) args.get(3)).value() : 0);
+		// Only under # itself: the reader reads no other character as it.
+		if (start < 0 || sharpDatum && text.charAt(start) != '#') {
+			return null;
+		}
 		LispReader.Forms forms = LispReader
-			.forms(text, currentReadFeatures(), markers, null, this::resolveReadTimeEval,
-					table.logicalOffset(designator, reader), false)
+			.forms(text, currentReadFeatures(), markers, null, this::resolveReadTimeEval, start, false)
 			.homingSymbols(this.packageResolver::readSpelling)
 			.withinTemplates(this.readerMacroTemplateDepth);
-		if (standardAs) {
+		if (standardAs && !sharpDatum) {
 			forms.readingFirstAs(((LispChar) args.get(1)).codePoint());
 		}
 		try {
@@ -6076,15 +6174,20 @@ public final class LispEvaluator {
 
 	/**
 	 * Evaluates a {@code read}, {@code read-preserving-whitespace} or
-	 * {@code read-delimited-list} call: the prelude defun, with the readtable-honoring
-	 * read of a string stream in front of it ({@link #readWithSyntax}) -- the
+	 * {@code read-delimited-list} call: the prelude defun, with this reader's read of a
+	 * string stream in front of it ({@link #readWithSyntax}) -- the
 	 * {@link #evalSequenceScan} shape, serving the call only while the name still
-	 * resolves to the prelude's own definition.
+	 * resolves to the prelude's own definition, and only where the read is not the
+	 * prelude's readtable reader's ({@link #readsThroughThePrelude(String)}). A backquote
+	 * template and a {@code #} datum that reader hands to the standard syntax
+	 * ({@link LispNames#RTR_TEMPLATE}, {@link LispNames#RTR_SHARP_DATUM}) are always this
+	 * one's: it alone reads a reader macro inside one.
 	 */
 	private LispVal evalReadCall(LispCons cons, Environment env, String name) {
 		LispVal function = resolveFunction(name);
 		List<LispVal> args = evalArgs(cons, env);
-		if (function == this.preludeDefinitions.get(name)) {
+		if (function == this.preludeDefinitions.get(name) && (LispNames.RTR_TEMPLATE.equals(name)
+				|| LispNames.RTR_SHARP_DATUM.equals(name) || !readsThroughThePrelude((String) null))) {
 			LispVal read = readWithSyntax(name, args);
 			if (read != null) {
 				return read;
@@ -13210,6 +13313,8 @@ public final class LispEvaluator {
 			case LispNames.READ_PRESERVING_WHITESPACE:
 			case LispNames.READ_DELIMITED_LIST:
 			case LispNames.RT_READ_AS_INTERNAL:
+			case LispNames.RTR_TEMPLATE:
+			case LispNames.RTR_SHARP_DATUM:
 				// The prelude defun, with the readtable-honoring read of a string stream
 				// in front of it (.kb/readtables.md). The arm declines to this same call.
 				return singleValue(evalReadCall(cons, env, name));
@@ -17730,7 +17835,10 @@ public final class LispEvaluator {
 				synchronized (this.libraryLoadLock) {
 					if (!this.httpServeLoaded) {
 						this.httpServeLoaded = true;
-						for (LispVal form : HttpServeLibrary.forms(Features.INTERPRETER)) {
+						// with the function an adapter tells a request's fields apart by:
+						// what is loaded costs a running program nothing it would save
+						for (LispVal form : HttpServeLibrary
+							.forms(Features.INTERPRETER.with(List.of(HttpServeLibrary.FIELDS_APART)))) {
 							eval(form, this.globalEnv);
 						}
 					}
@@ -17972,7 +18080,8 @@ public final class LispEvaluator {
 	 * function of that name (a {@code (setf PLACE)} writer)
 	 */
 	private @Nullable LispVal loadPreludeDefinition(String name) {
-		for (LispVal form : LispPreludeLibrary.formsFor(name)) {
+		// The reads in the form that tests the readtable: any program may change one.
+		for (LispVal form : LispPreludeLibrary.formsFor(name, true)) {
 			eval(form, this.globalEnv);
 		}
 		LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
