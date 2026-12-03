@@ -409,10 +409,13 @@
   ;; dispatcher calls this: a method on it changes what a caller of it sees.
   (let* ((generic (%gf-designated gf))
          (static
-          (%gf-static-methods
-           (if generic
-               (or (slot-value generic '%static) (slot-value generic 'name))
-               gf)))
+          (or (%gf-static-methods
+               (if generic
+                   (or (slot-value generic '%static) (slot-value generic 'name))
+                   gf))
+              ;; The generic's name may now designate its metaobject, which is not
+              ;; the dispatcher %static holds.
+              (if generic (%gf-static-methods gf) nil)))
          (order
           (if (car static)
               (car static)

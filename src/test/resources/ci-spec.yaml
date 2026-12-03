@@ -42526,6 +42526,24 @@ standalone:
       (2 1 :M CS-BAZ (%ORIGINAL-CLASS-NAME A M P))
   # The generic-function protocol adds an arm consulting its generic's run-time
   # methods to every dispatcher, so it runs alone, not in the corpus.
+  - name: compute-applicable-methods-of-a-generic-with-a-run-time-method
+    source: |
+      (asdf:load-system "closer-mop")
+      (defpackage :cam (:use :closer-common-lisp))
+      (in-package :cam)
+      (defgeneric g (x))
+      (defmethod g ((x integer)) :int)
+      (defmethod g ((x t)) :t)
+      (print (length (compute-applicable-methods (ensure-generic-function 'g) '(1))))
+      (let ((m (make-instance 'standard-method :specializers (list (find-class 'string)) :qualifiers nil :lambda-list '(x) :function (lambda (args nm) (declare (ignore args nm)) :str))))
+        (add-method (ensure-generic-function 'g) m)
+        (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a")))
+        (remove-method (ensure-generic-function 'g) m)
+        (print (list (length (compute-applicable-methods (ensure-generic-function 'g) '("a"))) (length (compute-applicable-methods (ensure-generic-function 'g) '(1))) (g "a"))))
+    stdout: |
+      2
+      (2 2 :STR)
+      (1 2 :T)
   - name: generic-function-protocol
     source: |
       ;; Generic function and method metaobjects (AMOP 5.3-5.4): ensure-generic-function,

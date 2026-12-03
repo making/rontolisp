@@ -1009,7 +1009,7 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
 - **`compute-applicable-methods`** sorts as `%dynamic-dispatch` does, newest first between equals as
   SBCL. `%gf-static-methods` (`LispMacroExpander.staticMethodsForm`) has arms only in a program
   naming `compute-applicable-methods` (they keep every generic alive). No dispatcher consults it, so
-  a method on it changes only what its caller sees (McCLIM's `:around`, "Out of scope"). A function
+  a method on it changes only what its caller sees (McCLIM's `:around`, "Out of scope"). Once `ensure-generic-function` has installed the metaobject as the name's function, `#'name` is no longer the dispatcher the `%gf-static-methods` arms test with `eq`, so the Lisp side asks with the metaobject too (ci-spec `compute-applicable-methods-of-a-generic-with-a-run-time-method`). A function
   that is no generic answers nil where SBCL signals. Trap: the walk records a dispatcher under the
   normalized `PKG::NAME` while an exported generic keeps `PKG:NAME` (fset's `compare` answered 0
   when the two missed each other).
@@ -1037,9 +1037,7 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `defun` in a definer's initform, [core-representation.md](core-representation.md)).
 - Residuals: `remove-method` of a `defmethod`'s method drops only the metaobject; a short-form
   combination generic ignores run-time methods; a standard generic's `generic-function-methods`
-  lists only run-time methods; on the compile paths `compute-applicable-methods` of a generic that
-  has had a run-time method (`add-method` then `remove-method`) answers nil where the interpreter
-  answers its `defmethod` methods (seen 2026-12-03, `.todo/n66`). A generic with run-time methods computes every entry on every call
+  lists only run-time methods. A generic with run-time methods computes every entry on every call
   (no effective-method cache): the figure editor's 1000 runs do not finish in minutes.
 - Pinned by ci-spec standalone `generic-function-protocol` (SBCL 2.2.9 + closer-mop agrees) and
   `ContextlE2eTest` (contextl's `test/layer-gc.lisp`).
