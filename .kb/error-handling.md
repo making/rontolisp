@@ -142,7 +142,12 @@ the condition under the throwable again first). `:no-error` runs OUTSIDE the han
   **An object under construction (`new`, pre-`<init>`) can never be spilled** (`Slot.UNINIT`). A
   `return` escaping a spilled region reloads from the outermost escaped `SpillScope`
   (`JvmReturnCompiler.emitStackUnwind`).
-- `FreeVarAnalyzer` knows `handler-case` (clause var BOUND in the clause body), `ignore-errors` and
+  **A catching form where the code is unreachable emits nothing** (`Ctx.deadCode`): an argument
+  after one that transferred control (`(+ (return-from b 1) (ignore-errors 2))`) would otherwise
+  enter its handler with a stack the dead operands never reached (`operand-stack model: underflow`,
+  the suite's `misc.143`/`.148`). Pinned by ci-spec `named-block-return-from`.
+- `FreeVarAnalyzer` knows `handler-case` (clause var BOUND in the clause body; a `:no-error` clause
+  binds EVERY variable, `ci-spec handler-case-no-error-multiple-values`), `ignore-errors` and
   `with-slots`.
 
 ## The JVM keeps what a throwable carries under the throwable

@@ -76,6 +76,10 @@ public final class GlobalVarCollector {
 					if (parts.size() >= 2 && parts.get(1) instanceof LispSymbol name) {
 						globals.add(name.name());
 					}
+					// A defun in the initform lowers like any nested one (below).
+					if (cons.cdr() instanceof LispCons nameCell) {
+						collectNestedDefunNames(nameCell.cdr(), globals);
+					}
 				}
 				case LispNames.SETQ, LispNames.SETF -> {
 					// Record each place that is a bare symbol (a symbol place under setf

@@ -3624,10 +3624,12 @@ cases:
       (setf (nth 1 y) 20)
       (print (nth 1 y))
       (print (setf (second y) 30))
+      (print (list (setf) (psetf) (setq) (psetq)))
     expected: |
       10
       20
       30
+      (NIL NIL NIL NIL)
   - name: double-literals-and-arithmetic
     source: |
       (print 3.14)
@@ -5170,7 +5172,7 @@ cases:
       (print (count 'car (find-all-symbols 'car)))
       (print (find 'car (find-all-symbols 'car)))
       (print (apropos-list "CAR" :cl))
-      (print (do-all-symbols (s nil) (when (eq s 'car) (return s))))
+      (print (funcall (lambda () (do-all-symbols (s nil) (when (eq s 'car) (return s))))))
       (print (do-symbols (s :cl-user "ci-ds") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
@@ -19374,6 +19376,8 @@ cases:
       (print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))
       (let ((h (make-hash-table))) (setf (gethash 'k h) 99)
         (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))
+      ;; Inside a lambda every variable is the clause's own, none captured.
+      (print (funcall (lambda () (handler-case (values 1 2 3) (:no-error (a b c) (list c b a))))))
     expected: |
       (1 2 3)
       (1 2 NIL)
@@ -19381,6 +19385,7 @@ cases:
       (:NONE NIL)
       (1 2 3)
       (99 T)
+      (3 2 1)
   # CLHS 9.1.4.1: signal returns nil when no applicable handler transfers
   # control, and a handler-case whose clauses do not match the condition is not
   # an applicable handler -- it declines, the forms after the signal run, and
@@ -20744,12 +20749,17 @@ cases:
                        (mapc (lambda (x) (when (= x 2) (return-from :nbrf-k (list :crossed x))))
                              '(1 2 3)))
                      :unreachable)))
+      ;; An argument after one that returns is never evaluated, a catching one included.
+      (print (list (block nbrf-arg (+ (return-from nbrf-arg 1) (ignore-errors 2)))
+                   (block nbrf-arg (logior (return-from nbrf-arg 3) (restart-case (ignore-errors 4))))
+                   (block nbrf-arg (list (return-from nbrf-arg 5) (catch :nbrf 6)))))
     expected: |
       400
       (6 :NONE)
       :FROM-INNER
       7
       (:LEXICAL (:CROSSED 2))
+      (1 3 5)
   - name: cross-lambda-return-from
     source: |
       ;; A return-from inside a lambda (a separately compiled method/function) exits the
@@ -21025,10 +21035,13 @@ cases:
              (funcall (lambda () (if (> n 0) (go 7)))))
           (reverse out)))
       (print (itb-countdown 4))
+      ;; A prog's tags in a lambda are tags, not variables it captures.
+      (print (funcall (lambda () (prog () (go itb-end) itb-done (return 1) itb-end (go itb-done)))))
     expected: |
       OK
       3
       (4 3 2 1)
+      1
   - name: catch-throw
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -24641,7 +24654,10 @@ cases:
       ;; slot a dotimes counter gets. These pin every way the variable is still
       ;; observable, and the shapes the eligibility scan must refuse (an
       ;; assigned variable, a captured one, a non-integral limit, a limit at the
-      ;; i31 ceiling), which fall back to the ordinary boxed expansion.
+      ;; i31 ceiling), which fall back to the ordinary boxed expansion. In a
+      ;; function a limit of any other form is one too: unboxed once where its
+      ;; range is known, else tested for a fixnum where the loop starts, any
+      ;; other value taking the expansion.
       (print (loop for cn-i from 1 to 10 sum cn-i))
       (print (loop for cn-i from 0 below 4 collect cn-i))
       (print (loop for cn-i from 10 downto 1 by 3 collect cn-i))
@@ -24663,6 +24679,38 @@ cases:
       (print (loop for cn-i from 1 to 10 while (< cn-i 4) collect cn-i))
       (print (loop for cn-i from 1 to 3 sum (* cn-i 1000000000000000000000)))
       (print (loop for cn-i from -2 to 2 collect (- cn-i)))
+      (defun cn-below (cn-n) (loop for cn-i from 0 below cn-n collect cn-i))
+      (print (list (cn-below 4) (cn-below -2) (cn-below 5/2) (cn-below 2.5) (cn-below (- (expt 2 70)))
+                   (handler-case (cn-below "x") (error () :error))))
+      (defun cn-past (cn-n) (list (loop for cn-i from 1 to cn-n by 2 finally (return cn-i))
+                                  (loop for cn-i from 10 downto cn-n by 3 collect cn-i)))
+      (print (list (cn-past 6) (cn-past 11) (cn-past -5/2)))
+      (defun cn-return (cn-n)
+        (loop for cn-i from 0 below cn-n do (when (= cn-i 3) (return (* cn-i 100))) finally (return :none)))
+      (print (list (cn-return 10) (cn-return 2) (cn-return (expt 2 70))))
+      (defun cn-once (cn-v)
+        (let ((cn-k 0))
+          (list (loop for cn-i from 0 below (progn (incf cn-k) (length cn-v)) by 2 sum (aref cn-v cn-i)) cn-k)))
+      (print (cn-once (vector 1 2 3 4 5)))
+      (defun cn-nest (cn-n) (loop for cn-i from 0 below cn-n collect (loop for cn-j from 0 below cn-i collect cn-j)))
+      (print (cn-nest 4))
+      (defun cn-grid (cn-n)
+        (let ((cn-s 0))
+          (loop for cn-i from 0 below cn-n
+                do (loop for cn-j from 0 below cn-n do (setq cn-s (+ cn-s (* cn-i cn-j) cn-n))))
+          cn-s))
+      (print (list (cn-grid 4) (cn-grid (- (expt 2 70)))))
+      (defun cn-hand (cn-n)
+        (let ((cn-i 0) (cn-s 0))
+          (while (< cn-i cn-n) (setq cn-s (+ cn-s cn-i)) (setq cn-i (+ cn-i 1)))
+          (list cn-i cn-s)))
+      (print (list (cn-hand 5) (cn-hand 2.5) (cn-hand -1)))
+      (defun cn-shadow (cn-n) (loop for cn-i from 0 below cn-n collect (let ((cn-n 2)) (+ cn-i cn-n))))
+      (print (cn-shadow 3))
+      (defun cn-wide (cn-n)
+        (declare (type (integer 0 2000000000) cn-n))
+        (loop for cn-i from 1999999998 to cn-n collect cn-i))
+      (print (cn-wide 2000000000))
     expected: |
       55
       (0 1 2 3)
@@ -24680,6 +24728,15 @@ cases:
       (1 2 3)
       6000000000000000000000
       (2 1 0 -1 -2)
+      ((0 1 2 3) NIL (0 1 2) (0 1 2) NIL :ERROR)
+      ((7 (10 7)) (13 NIL) (1 (10 7 4 1 -2)))
+      (300 :NONE 300)
+      (9 1)
+      (NIL (0) (0 1) (0 1 2))
+      (100 0)
+      ((5 10) (3 3) (0 0))
+      (2 3 4)
+      (1999999998 1999999999 2000000000)
   - name: statically-typed-print-arguments
     sbcl: 'implementation-dependent: printing of NaN and infinities'
     source: |
@@ -36049,6 +36106,11 @@ cases:
       (print (list (handler-case *dvn-e* (unbound-variable () :unbound))
                    (dvn-define-from 1) (dvn-define-from 3)))
       (print (list *dvn-a* *dvn-b* *dvn-c* (boundp '*dvn-d*) *dvn-e*))
+      (defun dvn-skip () (when nil (defparameter *dvn-q* 1)) *dvn-q*)
+      (defun dvn-par () (defparameter *dvn-r* 7))
+      (print (list (handler-case (dvn-skip) (unbound-variable () :unbound))
+                   (handler-case *dvn-r* (unbound-variable () :unbound))
+                   (dvn-par) *dvn-r*))
       (declaim (special *dvn-s*))
       (setq *dvn-s* :stored)
       (defvar *dvn-s* :default)
@@ -36060,6 +36122,7 @@ cases:
     expected: |
       (:UNBOUND *DVN-E* *DVN-E*)
       (2 (0) :OUTER T 1)
+      (:UNBOUND :UNBOUND *DVN-R* 7)
       (:STORED 5 NIL 2 1)
   - name: negative-zero-literal-keeps-its-sign
     sbcl: 'implementation-dependent: printing of IEEE infinity'
@@ -36410,7 +36473,7 @@ cases:
       (terpri)
     expected: |
       0.5     1.23450e-4 0.    |
-  - name: a-defun-nested-in-a-defun-body-is-reachable-by-name
+  - name: a-defun-nested-in-a-defun-body-or-an-initform-is-reachable-by-name
     source: |
       (defun install (seed)
         (defun read-seed () seed)
@@ -36418,9 +36481,10 @@ cases:
       (setq *step* (install 10))
       (funcall *step*)
       (funcall *step*)
-      (print (list (read-seed) (funcall *step*)))
+      (defparameter *nested-reader* (let ((n 3)) (defun read-nested () n)))
+      (print (list (read-seed) (funcall *step*) (read-nested)))
     expected: |
-      (12 13)
+      (12 13 3)
   - name: exponent-float-literal
     source: |
       (print 1d0)
@@ -42428,6 +42492,14 @@ standalone:
         (remove-method #'gfp-fn m)
         (print (list (find-method #'gfp-fn nil '(string) nil)
                      (handler-case (gfp-fn "s") (error () :no-method)) (gfp-fn 1))))
+      ;; A defmethod's value is its method's metaobject, the one compute-applicable-methods
+      ;; answers.
+      (defgeneric gfp-value (x))
+      (defparameter *gfp-symbol* (defmethod gfp-value ((x symbol)) :symbol))
+      (defvar *gfp-around* (list (defmethod gfp-value :around ((x symbol)) (list (call-next-method)))))
+      (print (list (gfp-value 'a) (method-qualifiers *gfp-symbol*) (method-qualifiers (car *gfp-around*))
+                   (equal (compute-applicable-methods #'gfp-value (list 'a))
+                          (list (car *gfp-around*) *gfp-symbol*))))
     stdout: |
       ((:DOG :ANIMAL "rex") (:ANIMAL "cat"))
       (9 16 :ZERO GFP-AREA 2 T T)
@@ -42446,6 +42518,7 @@ standalone:
       (NIL :SIGNALED)
       ((:STRING "s") T)
       (NIL :NO-METHOD :INTEGER)
+      ((:SYMBOL) NIL (:AROUND) T)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.
   - name: a-run-time-read-in-a-cl-user-that-uses-a-package

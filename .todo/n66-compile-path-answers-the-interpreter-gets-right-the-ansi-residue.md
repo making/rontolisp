@@ -10,7 +10,6 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 | shape | tests | where |
 |---|---:|---|
 | keyword arguments evaluated out of order (`make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`, `logbitp.order.1`, `constantp.order.2`): `.kb/argument-evaluation-order.md` says left to right | 8 | both |
-| a `defvar`/`defparameter` below the top level that has not run reads NIL (`(when nil (defparameter *c* 1))` then `*c*`; `(handler-case (defparameter *a* (error "boom")) (error () nil))` then `*a*`); the interpreter and SBCL 2.2.9 signal `unbound-variable` | -- | both |
 | `formatter` through `_eval` (`The function FORMATTER is undefined`), `(setf macro-function)`, a gensym-named macro (`macro-function.8`-`.14`, `declaim.11`) | 37 | both |
 | `defsetf`/`define-setf-expander` in a test body: the setf function is undefined | 8 | both |
 | `open` `:element-type` other than `character`/`(unsigned-byte 8)` (`(unsigned-byte 1)`, `(signed-byte 1)`, `(unsigned-byte 33)`) | 10 | both |
@@ -22,6 +21,7 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 | `*load-pathname*`/`*load-truename*` answer the source path in a compiled program (CLHS: NIL when not loading) | 2 | both |
 | `REGRESSION-TEST::MY-AREF is undefined` (`copy-seq.18`, `subseq-vector.7`-`.10`): the shim defines `my-aref` in `cl-user`; find why only the compiled run reaches it | 5 | both |
 | a valid program that ends a wasm run: `*terminal-io*` bound to a two-way stream and written through `t` (14), a broadcast stream under the pretty printer (6), `load` of a string stream (7), `vector-push-extend` of a displaced packed vector (2), `describe` of an instance (1) (`.kb/error-handling.md`, "What still traps in EH mode") | 30 | wasm |
+| `compute-applicable-methods` of a generic that has had a run-time method (`add-method`, then `remove-method`) answers nil, where the interpreter answers its `defmethod` methods (2026-12-03, found under `.todo/n65`; `.kb/clos.md`, "The generic-function protocol") | -- | both |
 | packages (2026-12-03, after `.todo/n64`): `export` of a symbol not accessible in a read/compile-time package answers `t` (`export.4`; the interpreter: `package-error`), the use-conflict check of `export.5`, `unexport` of a symbol not accessible in a runtime package (`unexport.5`), `unintern`'s name-conflict check (`unintern.8`, interpreter-only, `.kb/packages.md`); `with-package-iterator` over `cl-user` disagrees with `find-symbol`'s status (`.2`-`.4`) and does not refuse an empty symbol-type list (`.11`); `do-all-symbols.4`, `find-symbol.5`, `find-symbol.order.1` | 11 | both |
 
 Decided, not gaps: `most-positive-fixnum` is `2^30-1` on wasm (`.kb/read-time-constants.md`; `incf.9`,

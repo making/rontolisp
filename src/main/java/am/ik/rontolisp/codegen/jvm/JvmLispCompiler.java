@@ -11349,6 +11349,16 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 
 		/**
+		 * {@return true when the code about to be emitted is unreachable} An argument
+		 * after one that transferred control ({@code (+ (return-from b 1) ...)}) is dead;
+		 * a catching form there emits nothing, since its handler entry would revive a
+		 * stack the operands before it never reached.
+		 */
+		boolean deadCode() {
+			return !this.stack.isReachable();
+		}
+
+		/**
 		 * Spills the values live on the operand stack so the loop that follows has its
 		 * backedge target at depth 0 -- the only shape HotSpot will OSR-compile (see
 		 * {@link JvmTagbodyCompiler}). Reloading is the caller's job, under whatever

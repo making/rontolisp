@@ -73,7 +73,25 @@ final class WasmFixnumVersioning {
 	 * @param thenForm the then-arm
 	 * @param elseForm the else-arm, or null for none
 	 */
-	record Plan(LispVal test, List<String> names, List<LispVal> rest, LispVal thenForm, @Nullable LispVal elseForm) {
+	record Plan(@Nullable LispVal test, List<String> names, List<LispVal> rest, LispVal thenForm,
+			@Nullable LispVal elseForm) {
+	}
+
+	/**
+	 * Compiles {@code form} twice, testing no condition but the variables': once with
+	 * each of {@code names} an exact unboxed local of the i31 range, taken when each
+	 * holds a fixnum, and once as written for any other value. The caller has checked
+	 * what {@link #plan} checks of the variables: ordinary locals of the function the
+	 * form neither assigns nor captures, at a level and a place a copy is allowed.
+	 * @param names the variables
+	 * @param form the form
+	 * @param ctx the compile context
+	 * @param tail whether the form is in tail position
+	 * @param forEffect whether the value is discarded
+	 */
+	static void compileTwice(List<String> names, LispVal form, WasmLispCompiler.Ctx ctx, boolean tail,
+			boolean forEffect) {
+		compile(new Plan(null, names, List.of(), form, null), ctx, tail, forEffect);
 	}
 
 	/**
@@ -225,16 +243,19 @@ final class WasmFixnumVersioning {
 
 	private static void compile(Plan plan, WasmLispCompiler.Ctx ctx, Position position) {
 		am.ik.wasm.WasmWriter w = ctx.writer;
+		LispVal test = plan.test();
 		w.write(Instruction.BLOCK);
 		switch (position) {
 			case EFFECT -> w.write(WasmLispCompiler.BLOCKTYPE_EMPTY);
 			case TRUTH, FALSITY -> w.write(Type.I32);
 			default -> w.writeRefType(true, Type.EQ.code());
 		}
-		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		if (test != null) {
+			w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		}
 		w.write(Instruction.BLOCK);
 		w.writeRefType(true, Type.EQ.code());
-		ctx.wasmCtrlDepth += 3;
+		ctx.wasmCtrlDepth += test != null ? 3 : 2;
 
 		// The copy for fixnums: each variable an exact unboxed local over it.
 		Map<String, Integer> savedLocals = ctx.locals;
@@ -281,7 +302,7 @@ final class WasmFixnumVersioning {
 			w.write(Instruction.BR_IF, 1);
 		}
 		compileArm(plan.thenForm(), ctx, position);
-		w.write(Instruction.BR, 2);
+		w.write(Instruction.BR, test != null ? 2 : 1);
 		ctx.locals = savedLocals;
 		ctx.rawLocals = savedRawLocals;
 		ctx.declaredArrays = savedDeclaredArrays;
@@ -295,16 +316,19 @@ final class WasmFixnumVersioning {
 		// The copy for any other value: the test and the arm as written.
 		boolean savedDeclines = ctx.declinesFixnumVersions;
 		ctx.declinesFixnumVersions = true;
-		ctx.tailPosition = false;
-		WasmConditionCompiler.compile(plan.test(), ctx, true);
-		w.write(Instruction.BR_IF, 0);
+		if (test != null) {
+			ctx.tailPosition = false;
+			WasmConditionCompiler.compile(test, ctx, true);
+			w.write(Instruction.BR_IF, 0);
+		}
 		compileArm(plan.thenForm(), ctx, position);
 		ctx.declinesFixnumVersions = savedDeclines;
-		w.write(Instruction.BR, 1);
-		w.write(Instruction.END);
-		ctx.wasmCtrlDepth--;
-
-		compileArm(plan.elseForm() == null ? LispNil.INSTANCE : plan.elseForm(), ctx, position);
+		if (test != null) {
+			w.write(Instruction.BR, 1);
+			w.write(Instruction.END);
+			ctx.wasmCtrlDepth--;
+			compileArm(plan.elseForm() == null ? LispNil.INSTANCE : plan.elseForm(), ctx, position);
+		}
 		w.write(Instruction.END);
 		ctx.wasmCtrlDepth--;
 	}

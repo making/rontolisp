@@ -3,14 +3,20 @@ package am.ik.rontolisp.codegen.wasm;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.wasm.Instruction;
+import am.ik.wasm.Type;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Recognizes the counted loop hiding inside a {@code let} + {@code while} sandwich: a
@@ -64,8 +70,15 @@ final class WasmCountedLoopCompiler {
 	 * A binding proven to be a counted loop's induction variable, and every value it can
 	 * take: between its start and one step past the bound its loop's test checks.
 	 */
-	record Induction(String name, long start, long lo, long hi) {
+	record Induction(String name, long start, long lo, long hi, @Nullable String limit) {
 	}
+
+	/**
+	 * The largest magnitude a counted variable's bound may have when its loop's test
+	 * reads it from a variable: a step past it stays far inside i64, so the unchecked
+	 * {@code i64.add} of the step is exact.
+	 */
+	private static final long MAX_WIDE = 1L << 62;
 
 	/**
 	 * The first binding in this {@code let}'s binding list that is the induction variable
@@ -79,6 +92,35 @@ final class WasmCountedLoopCompiler {
 	@org.jspecify.annotations.Nullable
 	static Induction analyze(LispVal bindings, List<LispVal> bodyExprs, Set<String> capturedInLet,
 			WasmLispCompiler.Ctx ctx) {
+		return analyze(bindings, bodyExprs, capturedInLet, ctx, limitsReadRaw(ctx));
+	}
+
+	/**
+	 * What a loop test's variable bound is known to hold at the speed levels: the range
+	 * of a shadowless unboxed local, whose every value lies in it whatever assigns it
+	 * ({@link WasmIntFusionCompiler.RawLocal}); nothing at the size level, where a wide
+	 * counter's boxed reads outweigh the generic test and step it saves (as for
+	 * {@link WasmDotimesCompiler}'s count).
+	 */
+	private static @Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limitsReadRaw(
+			WasmLispCompiler.Ctx ctx) {
+		if (!WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
+			return null;
+		}
+		return name -> {
+			WasmIntFusionCompiler.RawLocal raw = ctx.rawLocals.get(name);
+			return raw == null || raw.shadowed() ? null : raw.range();
+		};
+	}
+
+	/**
+	 * As {@link #analyze(LispVal, List, Set, WasmLispCompiler.Ctx)}, a test's variable
+	 * bound answered by {@code limits} (null: only a literal bounds a loop). The names
+	 * this {@code let} binds never answer: the test reads the new binding, which
+	 * {@code ctx} does not describe.
+	 */
+	private static @Nullable Induction analyze(LispVal bindings, List<LispVal> bodyExprs, Set<String> capturedInLet,
+			WasmLispCompiler.Ctx ctx, @Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
 		if (!(bindings instanceof LispCons bindingsCons) || !bindingsCons.isProperList()) {
 			return null;
 		}
@@ -104,9 +146,11 @@ final class WasmCountedLoopCompiler {
 					|| capturedInLet.contains(name) || !fits(start.value())) {
 				continue;
 			}
-			long[] range = inductionRange(name, start.value(), bodyExprs);
-			if (range != null) {
-				return new Induction(name, start.value(), range[0], range[1]);
+			Function<String, WasmIntFusionCompiler.@Nullable Range> outside = limits == null ? null
+					: limit -> seen.contains(limit) ? null : limits.apply(limit);
+			Induction induction = inductionRange(name, start.value(), bodyExprs, outside);
+			if (induction != null) {
+				return induction;
 			}
 		}
 		return null;
@@ -117,8 +161,8 @@ final class WasmCountedLoopCompiler {
 	 * that sits in the statement list of a {@code while} whose test bounds it, or null
 	 * when it is not one.
 	 */
-	private static long @org.jspecify.annotations.Nullable [] inductionRange(String name, long start,
-			List<LispVal> bodyExprs) {
+	private static @Nullable Induction inductionRange(String name, long start, List<LispVal> bodyExprs,
+			@Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
 		List<LispCons> writers = new ArrayList<>();
 		for (LispVal form : bodyExprs) {
 			collectWriters(form, name, writers);
@@ -147,14 +191,87 @@ final class WasmCountedLoopCompiler {
 		if (loops.size() != 1) {
 			return null;
 		}
-		Long bound = boundAtLoopTop(((LispCons) loops.get(0).cdr()).car(), name, delta > 0, false);
-		if (bound == null || !fits(bound)) {
+		LispCons loop = loops.get(0);
+		LispVal test = ((LispCons) loop.cdr()).car();
+		Bound bound = boundAtLoopTop(test, name, delta > 0, false, null);
+		if (bound != null) {
+			if (!fits(bound.extreme())) {
+				return null;
+			}
+			// Every value the variable can take: the initial one, and (at the widest)
+			// one step past the last that passed the test. Both have to box exactly as
+			// an i31.
+			long last = bound.extreme() + delta;
+			return fits(last) ? new Induction(name, start, Math.min(start, last), Math.max(start, last), null) : null;
+		}
+		if (limits == null) {
 			return null;
 		}
-		// Every value the variable can take: the initial one, and (at the widest) one
-		// step past the last that passed the test. Both have to box exactly as an i31.
-		long last = bound + delta;
-		return fits(last) ? new long[] { Math.min(start, last), Math.max(start, last) } : null;
+		// A variable bound: what it can hold when the test reads it, which is what it
+		// holds here only while no binding between here and the loop takes its name.
+		bound = boundAtLoopTop(test, name, delta > 0, false,
+				limit -> visibleAt(bodyExprs, loop, limit) ? limits.apply(limit) : null);
+		if (bound == null || Math.abs(bound.extreme()) > MAX_WIDE) {
+			return null;
+		}
+		// A counted read boxes by range, so the range need not be the i31 one.
+		long last = bound.extreme() + delta;
+		return new Induction(name, start, Math.min(start, last), Math.max(start, last), bound.limit());
+	}
+
+	/**
+	 * The inclusive extreme a loop test proves of its variable, and the variable bound it
+	 * read (null: a literal).
+	 */
+	private record Bound(long extreme, @Nullable String limit) {
+	}
+
+	/**
+	 * Whether {@code loop} is reached from the forms through bodies of {@code let},
+	 * {@code let*}, {@code progn} and blocks that bind no variable named {@code name}: a
+	 * test there reads the binding the forms see.
+	 */
+	private static boolean visibleAt(List<LispVal> forms, LispCons loop, String name) {
+		for (LispVal form : forms) {
+			if (reaches(form, loop, name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean reaches(LispVal form, LispCons loop, String name) {
+		if (form == loop) {
+			return true;
+		}
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		int body = switch (head.name()) {
+			case LispNames.LET, LispNames.LET_STAR -> parts.size() > 1 && !bindsName(parts.get(1), name) ? 2 : -1;
+			case LispNames.PROGN, LispNames.BLOCK_INTERNAL -> 1;
+			case LispNames.BLOCK -> 2;
+			default -> -1;
+		};
+		return body >= 0 && body <= parts.size() && visibleAt(parts.subList(body, parts.size()), loop, name);
+	}
+
+	/** Whether a binding list may bind {@code name}; true for one this cannot read. */
+	private static boolean bindsName(LispVal bindings, String name) {
+		if (bindings instanceof LispNil) {
+			return false;
+		}
+		if (!(bindings instanceof LispCons list) || !list.isProperList()) {
+			return true;
+		}
+		for (LispVal binding : list.toList()) {
+			LispVal var = binding instanceof LispCons pair ? pair.car() : binding;
+			if (!(var instanceof LispSymbol sym) || name.equals(sym.name())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -249,7 +366,8 @@ final class WasmCountedLoopCompiler {
 	 * recursion into {@code and} only happens on the positive side.
 	 */
 	@org.jspecify.annotations.Nullable
-	private static Long boundAtLoopTop(LispVal test, String name, boolean ascending, boolean negated) {
+	private static Bound boundAtLoopTop(LispVal test, String name, boolean ascending, boolean negated,
+			@Nullable Function<String, WasmIntFusionCompiler.@Nullable Range> limits) {
 		if (!(WasmIntFusionCompiler.withoutThe(test) instanceof LispCons cons) || !cons.isProperList()
 				|| !(cons.car() instanceof LispSymbol head)) {
 			return null;
@@ -257,11 +375,11 @@ final class WasmCountedLoopCompiler {
 		List<LispVal> parts = operands(cons);
 		String op = head.name();
 		if ((LispNames.NOT.equals(op) || LispNames.NULL.equals(op)) && parts.size() == 2) {
-			return boundAtLoopTop(parts.get(1), name, ascending, !negated);
+			return boundAtLoopTop(parts.get(1), name, ascending, !negated, limits);
 		}
 		if (!negated && LispNames.AND.equals(op)) {
 			for (int i = 1; i < parts.size(); i++) {
-				Long bound = boundAtLoopTop(parts.get(i), name, ascending, false);
+				Bound bound = boundAtLoopTop(parts.get(i), name, ascending, false, limits);
 				if (bound != null) {
 					return bound;
 				}
@@ -271,24 +389,41 @@ final class WasmCountedLoopCompiler {
 		if (parts.size() != 3) {
 			return null;
 		}
-		// Normalize to "VAR op LITERAL", then apply the pending negation. Negating a
+		// Normalize to "VAR op LIMIT", then apply the pending negation. Negating a
 		// comparison is sound because both operands are integers -- the variable by
-		// construction, the other by this very test -- so there is no NaN to make an
-		// operator and its negation both false.
+		// construction, the other by this very test or by its range -- so there is no
+		// NaN to make an operator and its negation both false.
 		String effective;
-		long limit;
-		if (isVar(parts.get(1), name) && parts.get(2) instanceof LispInteger right) {
+		LispVal other;
+		if (isVar(parts.get(1), name) && !isVar(parts.get(2), name)) {
 			effective = op;
-			limit = right.value();
+			other = parts.get(2);
 		}
-		else if (isVar(parts.get(2), name) && parts.get(1) instanceof LispInteger left) {
+		else if (isVar(parts.get(2), name) && !isVar(parts.get(1), name)) {
 			effective = mirror(op);
-			limit = left.value();
+			other = parts.get(1);
 		}
 		else {
 			return null;
 		}
-		if (effective == null || !fits(limit)) {
+		long limit;
+		String limitName = null;
+		if (other instanceof LispInteger literal) {
+			if (limits != null || !fits(literal.value())) {
+				return null;
+			}
+			limit = literal.value();
+		}
+		else if (limits != null && other instanceof LispSymbol sym && !sym.isKeyword()
+				&& limits.apply(sym.name()) instanceof WasmIntFusionCompiler.Range range) {
+			// The bound's extreme over every value the variable can hold.
+			limit = ascending ? range.hi() : range.lo();
+			limitName = sym.name();
+		}
+		else {
+			return null;
+		}
+		if (effective == null) {
 			return null;
 		}
 		if (negated) {
@@ -297,18 +432,22 @@ final class WasmCountedLoopCompiler {
 		if (effective == null) {
 			return null;
 		}
+		Long extreme;
 		if (ascending) {
-			return switch (effective) {
+			extreme = switch (effective) {
 				case LispNames.LT -> limit - 1;
 				case LispNames.LE -> limit;
 				default -> null;
 			};
 		}
-		return switch (effective) {
-			case LispNames.GT -> limit + 1;
-			case LispNames.GE -> limit;
-			default -> null;
-		};
+		else {
+			extreme = switch (effective) {
+				case LispNames.GT -> limit + 1;
+				case LispNames.GE -> limit;
+				default -> null;
+			};
+		}
+		return extreme == null ? null : new Bound(extreme, limitName);
 	}
 
 	/** The operator with its operands swapped. */
@@ -333,6 +472,213 @@ final class WasmCountedLoopCompiler {
 			case LispNames.LE -> LispNames.GT;
 			default -> null;
 		};
+	}
+
+	/**
+	 * The variable a {@code let}'s counted loop would be bounded by, were it a fixnum: an
+	 * ordinary local of the function that the body neither assigns nor captures, to be
+	 * tested once where the {@code let} starts and the {@code let} compiled twice
+	 * ({@link WasmFixnumVersioning#compileTwice}) -- the counted loop for a fixnum, as
+	 * written for any other value. Null when the {@code let} is not such a loop or may
+	 * not be copied: at the size level, at top level, in a copy for other values, around
+	 * a closure or a body over {@link WasmDotimesCompiler#MAX_VERSIONED_CONSES}. The
+	 * variable is tested before the bindings' inits run, which may not assign it either.
+	 */
+	static @Nullable String versionedLimit(LispVal bindings, List<LispVal> bodyExprs, Set<String> capturedInLet,
+			WasmLispCompiler.Ctx ctx) {
+		if (!copiesAllowed(ctx) || !(bindings instanceof LispCons bindingList) || !bindingList.isProperList()) {
+			return null;
+		}
+		List<LispVal> copied = new ArrayList<>();
+		for (LispVal binding : bindingList.toList()) {
+			if (binding instanceof LispCons pair && pair.cdr() instanceof LispCons init) {
+				copied.add(init.car());
+			}
+		}
+		copied.addAll(bodyExprs);
+		if (FreeVarAnalyzer.createsAClosure(copied)) {
+			return null;
+		}
+		Induction induction = analyze(bindings, bodyExprs, capturedInLet, ctx,
+				name -> versionable(name, copied, ctx) ? FIXNUMS : null);
+		return induction != null && withinCopyCap(induction, bodyExprs, copied) ? induction.limit() : null;
+	}
+
+	/** The range of a fixnum: what a limit tested for one holds. */
+	private static final WasmIntFusionCompiler.Range FIXNUMS = new WasmIntFusionCompiler.Range(
+			WasmBignumRuntimeBuilder.I31_MIN, WasmBignumRuntimeBuilder.I31_MAX);
+
+	private static boolean copiesAllowed(WasmLispCompiler.Ctx ctx) {
+		return WasmIntFusionCompiler.speedTradesEnabled(ctx) && !ctx.declinesFixnumVersions && !ctx.topLevel
+				&& !ctx.dynamic && ctx.asyncResume == null && !Boolean.getBoolean("rontolisp.debug.norawlocals");
+	}
+
+	/** Whether a fixnum test can stand for the variable over the forms. */
+	private static boolean versionable(String name, List<LispVal> forms, WasmLispCompiler.Ctx ctx) {
+		return ctx.locals.containsKey(name) && !ctx.boxedVars.contains(name) && !ctx.specialVars.contains(name)
+				&& !ctx.rawLocals.containsKey(name) && !ctx.f64Locals.containsKey(name) && !assignsName(forms, name);
+	}
+
+	/**
+	 * Whether the loop is small enough to compile twice: its forms but the test and the
+	 * step hold what a {@code dotimes} body may ({@link WasmDotimesCompiler}).
+	 */
+	private static boolean withinCopyCap(Induction induction, List<LispVal> bodyExprs, List<LispVal> copied) {
+		List<LispCons> writers = new ArrayList<>();
+		for (LispVal form : bodyExprs) {
+			collectWriters(form, induction.name(), writers);
+		}
+		List<LispCons> loops = new ArrayList<>();
+		for (LispVal form : bodyExprs) {
+			collectLoopsStepping(form, writers.get(0), loops);
+		}
+		LispVal test = ((LispCons) loops.get(0).cdr()).car();
+		int cap = WasmDotimesCompiler.MAX_VERSIONED_CONSES
+				+ WasmDotimesCompiler.conses(List.of(test), Integer.MAX_VALUE)
+				+ WasmDotimesCompiler.conses(List.of(writers.get(0)), Integer.MAX_VALUE);
+		return WasmDotimesCompiler.conses(copied, cap) <= cap;
+	}
+
+	/**
+	 * Compiles {@code (let ((VAR START)) (let ((LIMIT FORM)) BODY...))} -- the head
+	 * {@code loop}'s {@code for VAR from START below FORM} lowers to, the limit bound
+	 * after the variable -- with the variable counted, or returns false having emitted
+	 * nothing. The limit form does not read the variable and the start is a literal, so
+	 * evaluating the limit first changes nothing; it then stands for the loop test as an
+	 * exact local: unboxed once over its known range
+	 * ({@link WasmIntFusionCompiler#knownRange}), or tested for a fixnum and the inner
+	 * {@code let} compiled twice, the expansion's way for any other value
+	 * ({@link #versionedLimit}'s conditions). A limit form that is a variable the body
+	 * leaves alone is an exact local over the counted copy too, so a nested loop over it
+	 * is counted with no test of its own.
+	 * @param let the outer {@code let}
+	 * @param ctx the compile context
+	 * @param forEffect whether the value is discarded
+	 * @param tail whether the form is in tail position
+	 * @return whether it was compiled
+	 */
+	static boolean compileOverBoundLimit(LispCons let, WasmLispCompiler.Ctx ctx, boolean forEffect, boolean tail) {
+		if (!WasmIntFusionCompiler.speedTradesEnabled(ctx) || ctx.topLevel || ctx.dynamic || ctx.asyncResume != null
+				|| Boolean.getBoolean("rontolisp.debug.norawlocals") || !let.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = let.toList();
+		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons outerBindings) || !outerBindings.isProperList()
+				|| outerBindings.toList().size() != 1 || !(outerBindings.car() instanceof LispCons counter)
+				|| !(counter.car() instanceof LispSymbol var) || !(parts.get(2) instanceof LispCons inner)
+				|| !inner.isProperList() || !(inner.car() instanceof LispSymbol innerHead)
+				|| !LispNames.LET.equals(innerHead.name())) {
+			return false;
+		}
+		List<LispVal> innerParts = inner.toList();
+		if (innerParts.size() < 3 || !(innerParts.get(1) instanceof LispCons innerBindings)
+				|| !innerBindings.isProperList() || innerBindings.toList().size() != 1
+				|| !(innerBindings.car() instanceof LispCons limitPair) || !limitPair.isProperList()
+				|| limitPair.toList().size() != 2 || !(limitPair.car() instanceof LispSymbol limitSym)
+				|| limitSym.isKeyword() || ctx.specialVars.contains(limitSym.name())
+				|| limitSym.name().equals(var.name())) {
+			return false;
+		}
+		String limit = limitSym.name();
+		LispVal limitForm = limitPair.toList().get(1);
+		List<LispVal> body = innerParts.subList(2, innerParts.size());
+		if (body.get(0) instanceof LispCons first && first.car() instanceof LispSymbol firstHead
+				&& LispNames.DECLARE.equals(firstHead.name())) {
+			// A declaration would move from the limit's binding to the variable's.
+			return false;
+		}
+		if (mentions(limitForm, var.name()) || FreeVarAnalyzer.createsAClosure(body) || assignsName(body, limit)
+				|| !WasmLandingPad.regionAssignedVars(body, Set.of(var.name()), ctx.regionMemo).isEmpty()) {
+			return false;
+		}
+		WasmIntFusionCompiler.Range known = WasmIntFusionCompiler.knownRange(limitForm, ctx);
+		WasmIntFusionCompiler.Range range = known != null ? known : FIXNUMS;
+		Induction induction = analyze(outerBindings, body, Set.of(), ctx, name -> name.equals(limit) ? range : null);
+		if (induction == null || known == null && (!copiesAllowed(ctx) || !withinCopyCap(induction, body, body))) {
+			return false;
+		}
+		// The variable's let, its body the limit's.
+		LispCons counted = new LispCons(let.car(), new LispCons(outerBindings, ((LispCons) inner.cdr()).cdr()));
+		int savedNextI64Local = ctx.nextI64Local;
+		Map<String, Integer> savedLocals = ctx.locals;
+		if (known != null) {
+			ctx.tailPosition = false;
+			WasmIntFusionCompiler.compileKnownRaw(limitForm, known, ctx);
+			compileOverExactLimit(counted, limit, null, known, ctx, forEffect, tail);
+			ctx.nextI64Local = savedNextI64Local;
+			return true;
+		}
+		am.ik.wasm.WasmWriter w = ctx.writer;
+		w.write(Instruction.BLOCK);
+		if (forEffect) {
+			w.write(WasmLispCompiler.BLOCKTYPE_EMPTY);
+		}
+		else {
+			w.writeRefType(true, Type.EQ.code());
+		}
+		ctx.wasmCtrlDepth++;
+		ctx.tailPosition = false;
+		WasmExprCompiler.compileExpr(limitForm, ctx);
+		int valueSlot = ctx.allocTemp();
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(valueSlot);
+		w.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		ctx.wasmCtrlDepth++;
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(valueSlot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 0);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(valueSlot);
+		WasmEmitHelper.castI31GetS(ctx);
+		w.write(Instruction.I64_EXTEND_S_I32);
+		compileOverExactLimit(counted, limit, WasmDotimesCompiler.fixnumCount(limitForm, var.name(), body, ctx),
+				FIXNUMS, ctx, forEffect, tail);
+		w.write(Instruction.BR, 1);
+		ctx.wasmCtrlDepth--;
+		w.write(Instruction.END);
+		// Any other value: the limit an ordinary local holding it, and no further copy
+		// of a loop inside.
+		WasmShadowedNames outer = WasmShadowedNames.shadow(List.of(limit), ctx);
+		ctx.locals = new java.util.HashMap<>(savedLocals);
+		ctx.locals.put(limit, valueSlot);
+		boolean savedDeclines = ctx.declinesFixnumVersions;
+		ctx.declinesFixnumVersions = true;
+		WasmLetCompiler.compile(counted, ctx, forEffect, tail);
+		ctx.declinesFixnumVersions = savedDeclines;
+		ctx.locals = savedLocals;
+		outer.restore(ctx);
+		ctx.wasmCtrlDepth--;
+		w.write(Instruction.END);
+		ctx.nextI64Local = savedNextI64Local;
+		return true;
+	}
+
+	/**
+	 * Compiles the variable's {@code let} with the limit -- the i64 on the stack -- an
+	 * exact local over {@code range}, and so the {@code alias} the limit form read, if
+	 * any.
+	 */
+	private static void compileOverExactLimit(LispCons counted, String limit, @Nullable String alias,
+			WasmIntFusionCompiler.Range range, WasmLispCompiler.Ctx ctx, boolean forEffect, boolean tail) {
+		int slot = ctx.allocI64Temp();
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(slot);
+		List<String> names = alias == null ? List.of(limit) : List.of(limit, alias);
+		Map<String, Integer> savedLocals = ctx.locals;
+		WasmShadowedNames outer = WasmShadowedNames.shadow(names, ctx);
+		ctx.locals = new java.util.HashMap<>(savedLocals);
+		Map<String, WasmIntFusionCompiler.RawLocal> rawLocals = new java.util.HashMap<>(ctx.rawLocals);
+		for (String name : names) {
+			ctx.locals.remove(name);
+			rawLocals.put(name, WasmIntFusionCompiler.RawLocal.exact(slot, range.lo(), range.hi()));
+		}
+		ctx.rawLocals = rawLocals;
+		WasmLetCompiler.compile(counted, ctx, forEffect, tail);
+		ctx.locals = savedLocals;
+		outer.restore(ctx);
 	}
 
 	/**

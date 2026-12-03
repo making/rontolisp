@@ -50,9 +50,11 @@ later clause's head see. Do NOT make it a fresh binding per iteration — `dolis
   only for computed ones — that is what lets the wasm fused paths see the constant.
 - `for VAR from A to B [by S]` = literal-bound `let*` + `while` against a literal + body ending in
   `(setq VAR (+ VAR S))`; `WasmCountedLoopCompiler` proves that sandwich into an unboxed `i64`
-  counter (`.kb/wasm-counted-loops.md`). **Trap**: moving the step out of the `while` body,
-  re-hiding a literal behind a gensym, or a second assignment silently stops it firing — never
-  wrong, just slow; re-measure `counted-numeric-for` when touching `parseForNumeric`.
+  counter (`.kb/wasm-counted-loops.md`); a computed limit's gensym is counted too where its
+  binding directly follows the variable's (`compileOverBoundLimit`). **Trap**: moving the step
+  out of the `while` body, re-hiding a literal behind a gensym, binding anything between the
+  variable and its limit, or a second assignment silently stops it firing — never wrong, just
+  slow; re-measure `counted-numeric-for` when touching `parseForNumeric`.
 
 ## The anaphoric `it`
 `it` is a conditional's test value only as the WHOLE form of a `return` or accumulation clause

@@ -2101,7 +2101,12 @@ class WasmLispCompilerIntegrationTest {
 		// back; (11) a limit at the i31 ceiling falls back -- the slot would box
 		// inexactly; (12) the same loop written by hand as let + while; (13) a `while`
 		// clause conjoined onto the head's own test; (14) the accumulator's overflow
-		// promotion to exact arbitrary precision is untouched; (15) a negative start.
+		// promotion to exact arbitrary precision is untouched; (15) a negative start;
+		// (16) in a function, a limit of any other form: a fixnum, a ratio, a float, a
+		// bignum and a non-number, `to`/`downto`/`by` one step past it, a `return`, a
+		// limit form evaluated once, a nest over the outer counter and over the same
+		// variable, a hand-written let + while, a body rebinding the limit's name, a
+		// declared range wider than i31.
 		String program = """
 				(print (loop for i from 1 to 10 sum i))
 				(print (loop for i from 0 below 4 collect i))
@@ -2124,6 +2129,26 @@ class WasmLispCompilerIntegrationTest {
 				(print (loop for i from 1 to 10 while (< i 4) collect i))
 				(print (loop for i from 1 to 3 sum (* i 1000000000000000000000)))
 				(print (loop for i from -2 to 2 collect (- i)))
+				(defun cn-below (cn-n) (loop for cn-i from 0 below cn-n collect cn-i))
+				(print (list (cn-below 4) (cn-below -2) (cn-below 5/2) (cn-below 2.5) (cn-below (- (expt 2 70)))
+				             (handler-case (cn-below "x") (error () :error))))
+				(defun cn-past (cn-n) (list (loop for cn-i from 1 to cn-n by 2 finally (return cn-i))
+				                            (loop for cn-i from 10 downto cn-n by 3 collect cn-i)))
+				(print (list (cn-past 6) (cn-past 11) (cn-past -5/2)))
+				(defun cn-return (cn-n) (loop for cn-i from 0 below cn-n do (when (= cn-i 3) (return (* cn-i 100))) finally (return :none)))
+				(print (list (cn-return 10) (cn-return 2) (cn-return (expt 2 70))))
+				(defun cn-once (cn-v) (let ((cn-k 0)) (list (loop for cn-i from 0 below (progn (incf cn-k) (length cn-v)) by 2 sum (aref cn-v cn-i)) cn-k)))
+				(print (cn-once (vector 1 2 3 4 5)))
+				(defun cn-nest (cn-n) (loop for cn-i from 0 below cn-n collect (loop for cn-j from 0 below cn-i collect cn-j)))
+				(print (cn-nest 4))
+				(defun cn-grid (cn-n) (let ((cn-s 0)) (loop for cn-i from 0 below cn-n do (loop for cn-j from 0 below cn-n do (setq cn-s (+ cn-s (* cn-i cn-j) cn-n)))) cn-s))
+				(print (list (cn-grid 4) (cn-grid (- (expt 2 70)))))
+				(defun cn-hand (cn-n) (let ((cn-i 0) (cn-s 0)) (while (< cn-i cn-n) (setq cn-s (+ cn-s cn-i)) (setq cn-i (+ cn-i 1))) (list cn-i cn-s)))
+				(print (list (cn-hand 5) (cn-hand 2.5) (cn-hand -1)))
+				(defun cn-shadow (cn-n) (loop for cn-i from 0 below cn-n collect (let ((cn-n 2)) (+ cn-i cn-n))))
+				(print (cn-shadow 3))
+				(defun cn-wide (cn-n) (declare (type (integer 0 2000000000) cn-n)) (loop for cn-i from 1999999998 to cn-n collect cn-i))
+				(print (cn-wide 2000000000))
 				""";
 		String expected = """
 				55
@@ -2141,7 +2166,16 @@ class WasmLispCompilerIntegrationTest {
 				(5 30)
 				(1 2 3)
 				6000000000000000000000
-				(2 1 0 -1 -2)""";
+				(2 1 0 -1 -2)
+				((0 1 2 3) NIL (0 1 2) (0 1 2) NIL :ERROR)
+				((7 (10 7)) (13 NIL) (1 (10 7 4 1 -2)))
+				(300 :NONE 300)
+				(9 1)
+				(NIL (0) (0 1) (0 1 2))
+				(100 0)
+				((5 10) (3 3) (0 0))
+				(2 3 4)
+				(1999999998 1999999999 2000000000)""";
 		assertThat(compileAndRun(program)).isEqualTo(expected);
 		// Not a speed-for-size trade (no shadow, no duplicated fallback), so
 		// --optimize=size emits it too and must answer the same.
@@ -2152,9 +2186,9 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(runModule(small, "counted-numeric-for.wasm")).isEqualTo(expected);
 		// The assertions above pass whether or not the counter is unboxed -- the whole
 		// point is that they must. So pin the recognizer FIRING too, by the one thing
-		// output equality cannot show: the identical loop over a computed limit stays on
-		// the boxed lowering and is bigger. Without this, a change to the loop expansion
-		// that stopped fitting the pattern would cost the 2.2x in silence
+		// output equality cannot show: at top level the identical loop over a computed
+		// limit stays on the boxed lowering and is bigger. Without this, a change to the
+		// loop expansion that stopped fitting the pattern would cost the 2.2x in silence
 		// (.kb/loop-iteration-heads.md).
 		String literalLimit = "(let ((s 0)) (loop for i from 0 below 1000 do (setq s (+ s i))) (print s))";
 		String computedLimit = "(let ((s 0) (n 1000)) (loop for i from 0 below n do (setq s (+ s i))) (print s))";
@@ -2164,6 +2198,18 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(runModule(boxed, "counted-numeric-for-computed.wasm")).isEqualTo("499500");
 		assertThat(counted.length).as("the counted loop head is smaller than the boxed one it replaces")
 			.isLessThan(boxed.length);
+		// In a function the computed limit is counted too: the head compiles to what a
+		// dotimes over the same count does.
+		String headOverN = "(defun f (n) (let ((s 0)) (loop for i from 0 below n do (setq s (logand (+ s i) 65535))) s))"
+				+ " (print (f 1000))";
+		String dotimesOverN = "(defun f (n) (let ((s 0)) (dotimes (i n) (setq s (logand (+ s i) 65535))) s))"
+				+ " (print (f 1000))";
+		byte[] head = new WasmLispCompiler().compile(LispReader.readAllFromString(headOverN));
+		byte[] dotimes = new WasmLispCompiler().compile(LispReader.readAllFromString(dotimesOverN));
+		assertThat(runModule(head, "counted-numeric-for-head.wasm"))
+			.isEqualTo(runModule(dotimes, "counted-numeric-for-dotimes.wasm"));
+		assertThat(head.length).as("a loop head over a variable limit is the dotimes counter")
+			.isLessThanOrEqualTo(dotimes.length + 16);
 		// `the` compiles to its form, so every classifier reads through it: the counted
 		// head's start, test and step, the unboxed local's assignment, the fused tree
 		// under it and an inlinable defun's body. A declared program compiles to the very

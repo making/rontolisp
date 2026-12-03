@@ -12,6 +12,7 @@ Two entry points, wasm-GC backend only (Preview 1 AND `--component`; interpreter
 - `WasmCountedLoopCompiler` — a `let` binding a `while` in the body steps, which is what
   `loop`'s numeric `for` head lowers to ([loop-iteration-heads.md](loop-iteration-heads.md));
   `WasmLetCompiler`/`WasmWhileCompiler` still emit the loop, only the REPRESENTATION changes.
+  Over a literal bound; at the speed levels also over a variable ("A variable limit").
 
 **Not gated on `--optimize=size`** (unlike [wasm-int-fusion.md](wasm-int-fusion.md) and
 [wasm-unboxed-locals.md](wasm-unboxed-locals.md)): the loop head always shrinks AND always
@@ -71,8 +72,7 @@ Anything failing falls back to the ordinary representation.
 by flipping it instead of emitting `i32.eqz`, so the head's `(not (> i limit))` becomes one
 bare `i64.gt_s` feeding `br_if`; general win for every `while`/`if` over a negated comparison.
 
-Open: a NON-literal `loop` head (`for i from 0 below (length v)`) is still a dual local. A
-counted read feeding a float coercion still round-trips through a box
+Open: a counted read feeding a float coercion still round-trips through a box
 ([wasm-shared-coercion.md](wasm-shared-coercion.md)).
 
 ## A count of any other form (`dotimes`, speed levels)
@@ -120,6 +120,49 @@ examples 31-36 B).
   +9.3%, hiragana's `train.lisp` +7.0%, zlib +2.4%; with no cap the default total was +0.96%
   and heat3d +26%.
 
+## A variable limit (`let` + `while`, speed levels)
+
+**Invariant: a test against a variable bounds the counter only where that variable holds an
+integer of known range at every evaluation of the test: a shadowless unboxed local (exact or
+counted) the `while` sees.** Not at `--optimize=size` or under `-Drontolisp.debug.norawlocals`
+(the dotimes reasons).
+
+- `analyze` takes a literal conjunct first (the rules above, the same bytes), then one against
+  a symbol of known raw range: its `hi` ascending, `lo` descending, one step past it within
+  `±2^62`. The counter's range need not be i31 (reads box by range). The symbol is resolved in
+  the `let`'s scope, so it must not be one of the `let`'s names and must reach the stepping
+  `while` only through `let`/`let*`/`progn`/`block`/`%block` bodies that do not rebind it
+  (`visibleAt`).
+- **`loop`'s head binds its limit after the variable**: `(let* ((i 0) (L n)) ..)` is
+  `(let ((i 0)) (let ((L n)) ..))`, which hides `L` from the variable's `let`.
+  `compileOverBoundLimit` takes `(let ((VAR LITERAL)) (let ((L F)) BODY..))` whose `F` does not
+  read `VAR` and whose body has no leading declaration, does not assign `L` and makes no
+  closure: `F` is evaluated first (nothing observable moves: the start is a literal) and
+  `(let ((VAR LITERAL)) BODY..)` compiled with `L` an exact local -- unboxed once over
+  `knownRange(F)`, else tested for a fixnum and compiled twice like a dotimes count (cap, not at
+  top level, not in a declined copy). `F` a variable the body leaves alone is exact over the
+  counted copy too (`WasmDotimesCompiler.fixnumCount`): a nest over the same `n` is two copies.
+- **A limit bound outside** (`(let ((i 0)) (while (< i n) .. (setq i (+ i 1))))`, and every
+  `do` stepping `(+ i 1)` against a variable, `linalg.lisp`'s loops among them):
+  `versionedLimit` finds an ordinary local the inits and body leave alone and
+  `WasmFixnumVersioning.compileTwice` tests it once, the `let` compiled twice.
+- Cap: the `let`'s forms but the test and the step hold at most `MAX_VERSIONED_CONSES`.
+- **Measured** (2026-12-03, wasmtime 51, alternating runs, medians of 7 at load 150-250):
+  mandelbrot with `escapes-p`'s `dotimes` as `(loop for i from 0 below limit do ..)` 95 -> 37
+  ms, the dotimes 36: the same inner loop (5,426 B, was 5,690; the dotimes 5,423). Sieve and
+  bignum (their `do` loops) no change measurable at that load.
+  A 3M-iteration `loop`/hand-written/`downto`/nested loop over a variable 16-30 -> 2-3 ms;
+  `examples/ml/deep-digits` 1,615-1,699 -> 1,321-1,586 ms, `nn-vec` 715-768 -> 657-724 ms
+  (the `do` share). A Java `for (int i = 0; i < n; i++)` needs nothing: its counter is a
+  declared `(signed-byte 32)` exact local over a masked step, the loop already all i64.
+- **Size** (2026-12-03, bench-report, size-report, the examples' `.lisp` and twelve Java
+  mains: 194 programs): default +0.50%, of which the `loop` head alone +0.06% (17 programs)
+  and the limit bound outside +0.44%; largest `life.lisp` +22.4% (`print-grid`'s nest over two
+  variables), `deep-digits` +20.9%, `blas-matmul` +17.9%, the deep-learning chapters 8-14%;
+  sieve -6.1% and bignum -5.3% (their `do` loops: the ref-type fold drops the copy for other
+  values), the other bench and size-report programs byte-identical. Component +0.45%;
+  `--optimize=size` byte-identical (all 194).
+
 ## Tests
 - `WasmLispCompilerIntegrationTest.countedDotimesLoopsMatchTheExpandedLowering` (a ratio, a
   float and a bignum count through the expansion copy) + ci-spec `counted-dotimes` (in
@@ -128,4 +171,7 @@ examples 31-36 B).
   variable's name, a wide declared range).
 - `WasmLispCompilerIntegrationTest.countedNumericForHeadsMatchTheExpandedLowering` + ci-spec
   `counted-numeric-for` (with the five refusals: assigned, captured, non-integral limit,
-  limit at the i31 ceiling, hand-written `let` + `while`). Both also run at `--optimize=size`.
+  limit at the i31 ceiling, hand-written `let` + `while`; in functions, a variable limit of
+  every kind, `to`/`downto`/`by`, a nest, a limit name rebound in the body, a wide declared
+  range). Both also run at `--optimize=size`; the test pins a head over a variable to the
+  size of the dotimes over it.

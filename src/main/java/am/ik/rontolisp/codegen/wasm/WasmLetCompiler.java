@@ -59,6 +59,9 @@ final class WasmLetCompiler {
 	 * after the body, or the let compiles for effect.
 	 */
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx, boolean forEffect, boolean tail) {
+		if (WasmCountedLoopCompiler.compileOverBoundLimit(cons, ctx, forEffect, tail)) {
+			return;
+		}
 		// A binding that only holds a literal designator for the body's funcall sites is
 		// propagated into them and dropped, so the designator never becomes a VALUE here
 		// (LetBoundDesignators; the JVM twin does the same). It cannot collide with the
@@ -141,6 +144,14 @@ final class WasmLetCompiler {
 				&& (!ctx.topLevel || !FreeVarAnalyzer.createsAClosure(bodyExprs))
 				&& !Boolean.getBoolean("rontolisp.debug.norawlocals")) {
 			counted = WasmCountedLoopCompiler.analyze(bindings, bodyExprs, notIntegerRaw, ctx);
+			String limit = counted == null && !async
+					? WasmCountedLoopCompiler.versionedLimit(bindings, bodyExprs, notIntegerRaw, ctx) : null;
+			if (limit != null) {
+				// A loop over a variable not known to be a fixnum: one copy for a fixnum
+				// limit, the counted loop's, and one as written for any other value.
+				WasmFixnumVersioning.compileTwice(List.of(limit), letForm, ctx, tail, forEffect);
+				return;
+			}
 		}
 		// An EXACT binding (WasmIntFusionCompiler.RawLocal.exact): one whose every
 		// assignment, its init included, answers an integer within a range whatever path

@@ -5798,7 +5798,10 @@ public final class LispPreludeLibrary {
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
-		// equalp program in wasm-GC's EH mode. The last entry, so that its
+		// equalp program in wasm-GC's EH mode. A default marks a missing key, not
+		// multiple-value-bind, whose lowering names its locals from a process-wide
+		// counter, so the native binary's IR would differ from the JVM's. The last entry,
+		// so that its
 		// hash-table-test
 		// interns its test names after every other entry's (.kb/hash-tables.md, what a
 		// dead equalp still costs a module).
@@ -5810,8 +5813,9 @@ public final class LispPreludeLibrary {
 				           (let ((%eqp-same t))
 				             (maphash (lambda (%eqp-k %eqp-v)
 				                        (when %eqp-same
-				                          (multiple-value-bind (%eqp-w %eqp-found) (gethash %eqp-k b)
-				                            (unless (and %eqp-found (equalp %eqp-v %eqp-w))
+				                          (let ((%eqp-w (gethash %eqp-k b '%gethash-absent)))
+				                            (unless (and (not (eq %eqp-w '%gethash-absent))
+				                                         (equalp %eqp-v %eqp-w))
 				                              (setq %eqp-same nil)))))
 				                      a)
 				             %eqp-same))))

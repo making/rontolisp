@@ -11377,7 +11377,8 @@ class JvmLispCompilerTest {
 	void compileAndRunAHashTableKeyHashesAndComparesByIdentity() throws Exception {
 		// A hash table is a LinkedHashMap, whose own hashCode and equals walk its
 		// entries: a table filled after it was stored as a key lost its entry under
-		// every test, and two empty tables were eq.
+		// every test, and two empty tables were eq. Two empty tables of one test are
+		// equalp (CLHS; SBCL 2.2.9 answers the same list).
 		assertThat(compileAndRun("""
 				(let ((a (make-hash-table)) (b (make-hash-table)))
 				  (print (list (eq a b) (eql a b) (equal a b) (equalp a b) (eq a a)))
@@ -11389,7 +11390,7 @@ class JvmLispCompilerTest {
 				      (setf (gethash 'x k) 1)
 				      (setf (gethash 'self k) k)
 				      (print (gethash k test)))))
-				""")).isEqualTo("(NIL NIL NIL NIL T)\nNIL\nFOUND\nNIL\nFOUND\nNIL\nFOUND\nNIL\nFOUND");
+				""")).isEqualTo("(NIL NIL NIL T T)\nNIL\nFOUND\nNIL\nFOUND\nNIL\nFOUND\nNIL\nFOUND");
 	}
 
 	@Test
