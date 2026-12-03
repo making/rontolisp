@@ -207,7 +207,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, L_NEG);
 		w.write(Instruction.SELECT);
 		set(w, L_SIGN);
-		// len = 2 (the storage quotes) + sign + total + a decimal point when d > 0
+		// len = 2 (the storage quotes) + sign + total + the decimal point
 		i32(w, 2);
 		get(w, L_TOTAL);
 		w.write(Instruction.I32_ADD);
@@ -215,7 +215,7 @@ final class WasmFixedDecimalRuntimeBuilder {
 		i32(w, 0);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.I32_ADD);
-		hasPoint(w);
+		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		set(w, L_LEN);
 		// start = heap scratch base, grown to hold the whole string
@@ -248,11 +248,20 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, L_POS);
 		get(w, L_TOTAL);
 		w.write(Instruction.I32_ADD);
-		hasPoint(w);
+		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
 		set(w, L_POS);
+		// d == 0: the point is the last byte, after every digit
+		get(w, L_D);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		get(w, L_POS);
+		i32(w, '.');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		bump(w, L_POS, -1);
+		w.write(Instruction.END);
 		// k = 0; while (k < total) { mem[pos--] = '0' + (k < z ? 0 : m % 10); if (k >= z)
 		// m /= 10; if (++k == d) mem[pos--] = '.' }
 		i32(w, 0);
@@ -321,13 +330,6 @@ final class WasmFixedDecimalRuntimeBuilder {
 		get(w, L_K);
 		get(w, L_Z);
 		w.write(Instruction.I32_GE_S);
-	}
-
-	// Pushes 1 when the rendering carries a decimal point (places > 0), else 0.
-	private static void hasPoint(WasmWriter w) {
-		get(w, L_D);
-		i32(w, 0);
-		w.write(Instruction.I32_GT_S);
 	}
 
 	// slot = min(max(i31_value(param), 0), MAX_DIGITS)

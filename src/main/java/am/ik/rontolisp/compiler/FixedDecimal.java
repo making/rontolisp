@@ -52,8 +52,8 @@ public final class FixedDecimal {
 	/**
 	 * Renders {@code value} with exactly {@code places} fractional digits.
 	 * @param value the number to render
-	 * @param places fractional digits (clamped to {@code [0, MAX_DIGITS]}); 0 renders no
-	 * decimal point
+	 * @param places fractional digits (clamped to {@code [0, MAX_DIGITS]}); 0 renders the
+	 * point with no digits after it
 	 * @param intDigits the minimum number of integer digits, zero-padded on the left
 	 * (clamped the same way); 1 means no padding
 	 * @param plus whether a non-negative value carries an explicit {@code +}
@@ -90,9 +90,7 @@ public final class FixedDecimal {
 			out.append('+');
 		}
 		out.append(digits, 0, split);
-		if (d > 0) {
-			out.append('.').append(digits, split, digits.length());
-		}
+		out.append('.').append(digits, split, digits.length());
 		return out.toString();
 	}
 

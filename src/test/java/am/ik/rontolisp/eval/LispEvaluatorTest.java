@@ -1432,7 +1432,7 @@ class LispEvaluatorTest {
 		assertThat(eval("(format nil \"~,5f\" 3.14159)")).isEqualTo(new LispString("3.14159"));
 		assertThat(eval("(format nil \"~,2f\" 3.14159)")).isEqualTo(new LispString("3.14"));
 		assertThat(eval("(format nil \"~,1f\" 2.5)")).isEqualTo(new LispString("2.5"));
-		assertThat(eval("(format nil \"~,0f\" 2.7)")).isEqualTo(new LispString("3"));
+		assertThat(eval("(format nil \"~,0f\" 2.7)")).isEqualTo(new LispString("3."));
 		assertThat(eval("(format nil \"~,2f\" -1.5)")).isEqualTo(new LispString("-1.50"));
 	}
 

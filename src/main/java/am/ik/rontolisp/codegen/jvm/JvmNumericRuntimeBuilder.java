@@ -4367,10 +4367,7 @@ final class JvmNumericRuntimeBuilder {
 		a.invokevirtual(strSub2);
 		a.invokevirtual(strConcat);
 		a.astore(out);
-		// if (d > 0) out = out.concat(".").concat(s.substring(split))
-		MethodCode.Label noPoint = a.newLabel();
-		a.iload(d);
-		a.ifle(noPoint);
+		// out = out.concat(".").concat(s.substring(split)); the point is kept at d == 0
 		a.aload(out);
 		a.ldc(cp.stringEntry("."));
 		a.invokevirtual(strConcat);
@@ -4379,7 +4376,6 @@ final class JvmNumericRuntimeBuilder {
 		a.invokevirtual(strSub1);
 		a.invokevirtual(strConcat);
 		a.astore(out);
-		a.labelBinding(noPoint);
 		// return out.concat("\"") -- the closing frame quote
 		a.aload(out);
 		a.ldc(cp.stringEntry("\""));

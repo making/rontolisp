@@ -10542,12 +10542,14 @@ cases:
       (defun ci-format-neg ()
         (format t "~,4f ~6,1f ~,2f~%" -1.25 -5.0 3.75)
         (format t "~,2f|~,2f|~,3$|~,15f~%" 1e30 -0.0 -0.5 3.141591653589774)
+        (format t "~,0f|~0$|~,0f~%" 2.7 -0.4 1e30)
         (print (- 0 (round (* -5.0 100.0))))
         (print (+ 1 (floor 2.5))))
       (ci-format-neg)
     expected: |
       -1.2500   -5.0 3.75
       1000000000000000000000000000000.00|0.00|-000.50|3.141591653589774
+      3.|-0.|1000000000000000000000000000000.
       500
       3
   # length is a sequence operation: it returns the element count of a vector (rank-1

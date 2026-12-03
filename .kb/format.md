@@ -165,10 +165,10 @@ builds it; the destination is still evaluated and checked first.
   `1000000000000000000000000000000.00`, `~,3F` of `123456789012345.67` is `...345.670`, SBCL
   2.2.9's answers. 2^54, not 2^53: 17 digits times `10^d` reach 2^54 only within the `d` places,
   so nothing rounds. An infinity still saturates. `places` and `int-digits` clamp to
-  `[0, FixedDecimal.MAX_DIGITS]`. `FixedDecimalTest`.
+  `[0, FixedDecimal.MAX_DIGITS]`. `~,0F`/`~0$` keep the point (`2.`). `FixedDecimalTest`.
 - Cost (2026-12-02): `_fixed_dec` now reaches the Schubfach selection. A program whose only float
   op is one `~,2F` grew 1,344 -> 3,267 B (P1); one that also prints a float, +79 B.
-- Not matched: `~,0F` prints no point (SBCL `3.` for 2.5), `-0.0` prints unsigned (`minusp` is
+- Not matched: `~,0F` of a tie rounds half to even (`2.5` -> `2.`, SBCL `3.`), `-0.0` prints unsigned (`minusp` is
   false; SBCL `-0.00`).
 - The piece goes out through `write-string`, not `princ`: it is a string by construction, and
   `princ` of an opaque-typed value keeps the generic float printer reachable. `write-string`

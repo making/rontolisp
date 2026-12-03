@@ -115,8 +115,8 @@ body), but its `~:^`/`~@^` variants and prefix parameters are not. Further notes
 - A `~f` without a digit count falls back to the free-format float printing (the
   shortest round-trip decimal, identical on every backend), which may use exponent
   notation where `~f` with a digit count never would; supply a digit count for a
-  fixed decimal layout. `~,0f` prints no decimal point (Common Lisp prints `3.` for
-  2.5). `~g` accepts no prefix parameters.
+  fixed decimal layout. `~,0f` keeps the decimal point with no digits after it
+  (`(format nil "~,0f" 2.7)` is `"3."`). `~g` accepts no prefix parameters.
 - `~e` with a digit count builds its mantissa from integer arithmetic (so the output is identical on
   every backend) and the digit count must be a literal, not a runtime `v`. The scaled mantissa is computed in 64-bit arithmetic, which limits `~,De` to roughly `D` <= 17 digits of precision (identically on every backend). With a width and no digit count, `~e` prints up to 7 significant digits where Common Lisp prints as many as the width holds. The overflow character of `~f`/`~e` requires a literal width.
 - The repeat count of `~%`/`~&`/`~~` must be a literal or `#` (a runtime `v` count
