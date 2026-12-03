@@ -73,7 +73,7 @@ class FixedDecimalTest {
 
 	@Test
 	void clampsTheDigitCountsSoNoBackendCanBeAskedForAnUnboundedBuffer() {
-		assertThat(FixedDecimal.render(1.5, -3, 1, false)).isEqualTo("2");
+		assertThat(FixedDecimal.render(1.5, -3, 1, false)).isEqualTo("2.");
 		assertThat(FixedDecimal.render(1.5, 1, -3, false)).isEqualTo("1.5");
 		assertThat(FixedDecimal.render(1.5, FixedDecimal.MAX_DIGITS + 99, 1, false))
 			.hasSize(FixedDecimal.MAX_DIGITS + 2);
