@@ -418,7 +418,7 @@ Every backend is compared to the same hand-written `expected`, so an expectation
 wrong passes on all four. `CiSpecE2eTest#sbcl` runs the corpus under SBCL (one process, in order,
 through `src/test/resources/ci-spec-sbcl.lisp`) and compares each case with its `expected`
 (the interpreter's). It needs no native binary and runs in `./mvnw test` whenever `sbcl` is on the
-`PATH`; CI has none, so it is a local check. About 10 s for the 933 compared cases.
+`PATH`; CI has none, so it is a local check. About 13 s for the 945 compared cases.
 
 - **A case SBCL legitimately does not match says why in `sbcl:`** and is left out of the run (not
   run at all, so a case that crashes or hangs SBCL costs nothing). The reason starts with
@@ -432,8 +432,8 @@ through `src/test/resources/ci-spec-sbcl.lisp`) and compares each case with its 
   the captured output. Only a condition that reaches the debugger ends a top-level form
   (`*invoke-debugger-hook*`): a `handler-case` around each form would also catch a plain `signal`.
 - Pretty-printing code as rontolisp does (a flat `cons` dispatch entry) changed no case; not kept.
-- Measured 2026-12-02 (SBCL 2.2.9, 1,417 cases): 933 match; 484 carry `sbcl:` -- extension 186,
-  deviation 116, implementation-dependent 163, SBCL 13, harness 6. Two expectations were wrong
+- Measured 2026-12-04 (SBCL 2.2.9, 1,423 cases): 945 match; 478 carry `sbcl:` -- extension 186,
+  deviation 103, implementation-dependent 167, SBCL 16, harness 6. Two expectations were wrong
   and are fixed: `map-into` stopped at a result's fill pointer, and loop's `it` replaced every
   `it` inside a conditional's clauses ([sequence-op-runtimes.md](sequence-op-runtimes.md),
   [loop-iteration-heads.md](loop-iteration-heads.md)).

@@ -101,8 +101,8 @@ knows nothing about `ClosRegistry`, so reading is split in two:
   by its identity, so a key whose slots change after it is stored keeps its bucket, and an `equalp` table
   by its fold ([hash-tables.md](hash-tables.md)). Structural from the tagged-list days until
   2026-11-07, recorded as a deviation to re-evaluate when a real program depends on CL's rule: petalisp
-  did, twice -- a default table (EQUAL here, `.todo/012`) of layouts whose slots it writes lost every
-  key, and its ucons blueprints, whose slots reach a cache holding their children, sent the structural
+  did, twice -- a table with no test (an `equal` one until 2026-12-04) of layouts whose slots it
+  writes lost every key, and its ucons blueprints, whose slots reach a cache holding their children, sent the structural
   `equal` round a cycle until the stack ran out (`lazy-sort`'s kernels).
 - `equalp` descends slot-wise on top of that: the prelude compares `(%obj-tag a)` with `(%obj-tag b)`
   and hands `(%obj-slots a)`/`(%obj-slots b)` back to `equalp`, so the cons arm recurses. That is WHY
