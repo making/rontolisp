@@ -143,9 +143,13 @@ public final class ReadSyntax {
 		 * (CLHS 2.4.6): a recursive read the function makes starts inside them
 		 * ({@link LispReader.Forms#withinTemplates}), so a comma it meets belongs to the
 		 * template the character stands in
+		 * @param suppressed whether the datum is one a failed feature guard skips: the
+		 * function runs with {@code *read-suppress*} true and its value is dropped (CLHS
+		 * 2.4.8.17), so nothing judges what it answered
 		 * @return the value the function answered, and where it left the input
 		 */
-		Result call(LispVal function, String input, int offset, List<LispVal> arguments, int templateDepth);
+		Result call(LispVal function, String input, int offset, List<LispVal> arguments, int templateDepth,
+				boolean suppressed);
 
 	}
 
@@ -254,10 +258,12 @@ public final class ReadSyntax {
 	 * @param offset the offset it reads from
 	 * @param arguments the arguments after the stream
 	 * @param templateDepth how many backquote templates enclose the macro character
+	 * @param suppressed whether the datum is being skipped
 	 * @return its value and where it left the input
 	 */
-	Result call(LispVal function, String input, int offset, List<LispVal> arguments, int templateDepth) {
-		return this.invoker.call(function, input, offset, arguments, templateDepth);
+	Result call(LispVal function, String input, int offset, List<LispVal> arguments, int templateDepth,
+			boolean suppressed) {
+		return this.invoker.call(function, input, offset, arguments, templateDepth, suppressed);
 	}
 
 	/**

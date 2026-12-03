@@ -74,7 +74,7 @@ final class WasmReadRuntimeBuilder {
 			Msg msgRank, Msg msgRagged, Msg msgNested, Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature,
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
 			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
-			Msg msgDots, Msg msgComma, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
+			Msg msgDots, Msg msgComma, Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
 			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex) {
 	}
 
@@ -236,8 +236,9 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Division by zero in ratio literal"),
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
-				msg(st, "Comma not inside a backquote"), msg(st, "Package marker in uninterned symbol"), readBase,
-				readHome, featureGuards, readEval, complexReads,
+				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
+				msg(st, "Package marker in uninterned symbol"), readBase, readHome, featureGuards, readEval,
+				complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE));
 	}
 
@@ -1130,6 +1131,15 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
 		emitErr(w, ctx, ctx.msgComma());
+		end(w);
+		// A backquote where a datum starts is a template, which only the frontend
+		// expands: refused, where the token scan would answer a symbol named by it.
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, '`');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgBackquote());
 		end(w);
 		// An uninterned symbol has no package: a package marker in its name is an error
 		// (CLHS 2.4.8.5). The token starts "#:" and holds another colon.

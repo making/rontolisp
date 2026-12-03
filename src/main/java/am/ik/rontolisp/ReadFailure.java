@@ -43,6 +43,12 @@ public final class ReadFailure {
 	/** The report of a {@link #FEATURE_GUARD} where nothing reads it ({@code load}). */
 	public static final String FEATURE_GUARD_MESSAGE = "#+/#- feature conditionals are not supported by the compiled runtime reader";
 
+	/**
+	 * The report of a backquote where a datum starts: the compiled runtime readers expand
+	 * no template, and a symbol named by the backquote would be a misread.
+	 */
+	public static final String BACKQUOTE_MESSAGE = "backquote templates are not supported by the compiled runtime reader";
+
 	/** The report of a {@code #C} that is not a list of two reals. */
 	public static final String COMPLEX_PARTS_MESSAGE = "#C must hold exactly two real numbers";
 

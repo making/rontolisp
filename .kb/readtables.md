@@ -4,10 +4,10 @@
 layout (tag `%READTABLE`, OPAQUE: prints `#<READTABLE>`), built and changed by ONE prelude
 definition (`LispPreludeLibrary`, the `%rt-*` family). Source is read with one on every
 backend: the interpreter's reader with the current `*readtable*`, the compile paths with the
-compile-time evaluator's (`ReadTimeImage`, below). The emitted runtime readers ignore
-`*readtable*` (`.todo/h77`). Under the STANDARD one, an undefined dispatch sub-character reads
-as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026-10-31:
-`` "#`(a ,b)" `` answers `|#`|` compiled and `#` on the interpreter, `"#!x"` the symbol `#!X`).
+compile-time evaluator's (`ReadTimeImage`, below). A run-time read under one that is not plain
+is the prelude's readtable reader on all four ("The run-time reader"). Under a PLAIN one an
+undefined dispatch sub-character still reads as part of a symbol on all four instead of
+signalling (CLHS 2.4.8; `"#!x"` is the symbol `#!X`, `.todo/h77`).
 
 ## The value
 - Slot 0 `CASE` (`:upcase`/`:downcase`/`:preserve`/`:invert`), slot 1 `CHARS`: an eql table
@@ -24,15 +24,18 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
   `set-macro-character` derives STD by reverse lookup (`%rt-std-of`), so `(set-macro-character
   #\] (get-macro-character #\)))` is a `)` under `]`.
 - Calling a standard function: `%rt-call-standard` (`;` reads the line, `)` signals, others
-  unread + `%rt-read-as`). A standard `#` sub-function cannot be called (signals); it is compared and
-  copied only. **The unread character reads by the STANDARD function, not by the current
-  readtable** (2026-11-06): a plain `read` dispatched to whatever the readtable installed under
-  it, which is the caller when that function falls back to the standard one
+  unread + `%rt-read-as`). **The unread character reads by the STANDARD function, not by the
+  current readtable** (2026-11-06): a plain `read` dispatched to whatever the readtable installed
+  under it, which is the caller when that function falls back to the standard one
   (pythonic-string-reader's `"`): a stack overflow, and 40ants-doc did not load. The
-  interpreter serves `%rt-read-as` on a string stream under a view (`readWithSyntax`,
+  interpreter's source reader serves `%rt-read-as` on its own text (`readWithSyntax`,
   `Forms.readingFirstAs`: that ONE lexical unit is `Standard(std)`, the datum's elements and
   everything after read with the readtable, the trailing whitespace stays); elsewhere it is
-  `read-preserving-whitespace` (the compiled runtime readers ignore `*readtable*`). ci-spec
+  `read-preserving-whitespace` under a plain readtable and `%rtr-standard` under any other. A
+  standard `#` sub-function signals when called in a program that cannot read with a readtable,
+  and does what it stands for (`%rtr-sharp`) in one that can and on the interpreter
+  (`READTABLE_SOURCES`). The dispatcher signals a `reader-error` for a sub-character with no
+  function. ci-spec
   `a-standard-reader-macro-function-reads-its-own-character-by-the-standard-syntax` (`" ' ( ` ,`
   wrapped, all four).
 - `*readtable*` seeds a fresh standard readtable: interpreter `Environment.newStandardReadtable`,
@@ -45,6 +48,92 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
 - Gone: the call-position stubs (`expandCopyReadtable` & co.), their wrappers,
   `ShadowedBuiltins` entries, and the pruner's dead-hook exception -- a hook `#'name` is a
   reference now (ironclad's `array-reader` stays alive, with `read`, in a compiled ironclad).
+
+## The run-time reader (`%rtr-`, `LispPreludeLibrary`)
+**Invariant: a run-time read (`read`, `read-preserving-whitespace`, `read-delimited-list`,
+`read-from-string`) under a readtable that is not PLAIN is ONE definition on all four backends
+-- CLHS 2.2's algorithm over the readtable value, in the prelude. What it does not build it
+hands to the standard syntax as text, and refuses where that text would read another way:
+honored or signalled, never misread.**
+
+- **Plain** (`%rt-plain-p`; Java twin `ReadtableSyntax.plain`, where a disagreement costs only
+  the route): `:upcase`, and every entry the standard syntax of its character -- an empty table,
+  named-readtables' refill. Narrower than "no view": an escape under another character and `#`
+  less a sub-character are no view and not plain.
+- **The gate** (`honorsReadtables`): the program spells a mutator (`set-macro-character`,
+  `make-dispatch-macro-character`, `set-dispatch-macro-character`, `set-syntax-from-char`, or
+  `readtable-case` as a `setf` place) AND a read operator. Only there are `read`,
+  `read-preserving-whitespace`, `read-delimited-list`, `%read-from-string-full` and `%rt-read-as`
+  spliced as `(if (%rt-plain-p) <the standard body> <arm>)` -- `READTABLE_ARMS`, built from the
+  standard defun, so the standard read keeps one text -- and the one-argument
+  `read-from-string` lowered behind the same test (`expandReadFromStringFailure`; the stop index
+  is `%rtr-end-of`, kept by the text's identity so the macro functions run once). The readtable
+  test sits OUTSIDE the `*read-suppress*` one: the suppressed scan delimits by the standard
+  syntax. The interpreter always loads the armed forms.
+- **What it reads itself**: whitespace, constituents, single and multiple escapes under any
+  character, terminating and non-terminating macro characters, the case (`:invert` over the
+  whole token); a function of the program's (`funcall`, no value = a comment); dispatch
+  characters and `#` sub-characters with their decimal argument; under whatever character
+  holds them the standard `(` (a character holding the standard `)` closes it, the consing dot)
+  `'` `;` `"` (closed by the character that opened it, escapes by the readtable); `#'` `#(`
+  `#n(` `#|` `#+` `#-` (the feature expression's tokens homed in `keyword`, `%rtr-keywords`)
+  and `#n=`/`#n#` (`%rtr-labels`, a placeholder patched once the object is whole; shared by a
+  recursive read; the walk enters each label's object once, `%rtr-entered`, since every circle
+  passes through one -- no `eq` table, which opens the identity gate of the whole program,
+  [hash-tables.md](hash-tables.md)). A whitespace character made a constituent is a `reader-error` (the invalid
+  trait, CLHS 2.1.4.2). Backspace and Rubout, which have the trait too, read as the plain
+  readers read them (constituents, `.todo/h77`): **a text the readtable changes nothing of
+  must read the same through this reader and through the plain one**, which is what lets the
+  interpreter take the second.
+- **A token goes to the emitted reader as text** (`%rtr-token-text` -> `%rtr-standard-text`,
+  `read-from-string` under a bound standard readtable): each character in the readtable's case,
+  behind a backslash wherever the standard syntax would fold it or take it for anything but a
+  constituent. So numbers, packages and interning have the one definition they had. A number
+  must keep its letters bare, and nothing interns to find out: `%rtr-numeric-p` knows a float
+  with an exponent marker and, past base ten, a rational, the base being what the standard
+  reader makes of `"10"`. `#\`, `#:`, `#b`/`#o`/`#x`/`#nR` and `#*` are tokens too. **The
+  standard read must consume the whole text**, or it is refused.
+- **A datum only the standard syntax builds** -- `#S`, `#C`, `#nA`, `#P`, `#.`, `#f(`/`#d(`
+  (`%rtr-sharp-datum`), a backquote template and a comma (`%rtr-template`) -- is delimited by
+  the scanner and read by the standard syntax when `%rtr-check-standard` passes: no character
+  outside a string has a non-standard entry, no letter converts another way than `:upcase`
+  does; inside a string only an escape counts. Otherwise a `reader-error`. Native `#nA` and
+  `#P` were measured and dropped: `make-array` over computed dimensions and `pathname` made
+  every such program array- and pathname-capable (+40 KB wasm in functions that grew arms).
+- **The interpreter** (`LispEvaluator.readsThroughThePrelude`): a run-time read under a
+  readtable that is not plain is the prelude's unless a reader macro function of the SOURCE
+  reader is running (`readerMacroCalls`): that function reads the reader's own text, inside its
+  backquote templates, natively (`readWithSyntax`). `%rtr-template` and `%rtr-sharp-datum` on a
+  string stream are always the source reader's (the latter only under `#` itself, the stream
+  moved back by its `back` argument), so the interpreter still reads a reader macro inside a
+  template or a `#S` at run time. What the prelude fixed there against SBCL (measured
+  2026-12-04, each wrong before): the stop index after a reader macro (`"[1 2]z"` answered 3),
+  the whitespace a recursive read took, `#+(or) !x y` (answered `(:BANG X)`), an escape inside
+  a string under another character, `read` off a file stream and through `#'read`.
+  **A `read-from-string` of a text none of whose characters the readtable changes** (`:upcase`,
+  `ReadtableSyntax.standardText`) stays the interpreter's own: the prelude's reader is
+  interpreted there, 135 us against 15 us for a one-token read and 1 ms for a 50-character
+  list (2026-12-04; JVM 0.11 ms, wasm 0.05 ms compiled), and a program that leaves a library's
+  readtable current calls `read-from-string` on plain text. A `read` off a stream is not
+  shortened: the source reader's recursive read takes the whitespace behind its datum.
+- **Cost** (2026-12-04, wasm P1 / JVM class, before -> after): a program that changes no
+  readtable is byte-identical on P1, component and JVM; one that reads at run time +98 B / +91
+  B (the backquote refusal below); one that names the readtable API without changing one and
+  reading +762 B / +445 B (with the dispatcher's `reader-error`). A gated program pays the
+  `funcall` of a run-time value with two and three arguments in a program that reads, which
+  keeps every built-in of those arities callable by name ([error-handling.md](error-handling.md)):
+  `(set-macro-character ...)` + `(read-from-string ...)` alone 40,415 -> 418,056 / 82,868 ->
+  531,762; with a one-argument `funcall` already there 153,537 -> 416,480 / 453,612 -> 512,051; a
+  `(setf readtable-case)` + `read-from-string` 210,880 -> 420,994 / 400,180 -> 534,197;
+  `examples/asdf/ironclad-demo.lisp` (its `#@` readtable is current while its files load)
+  1,663,545 -> 1,702,146 B wasm (+2.3%), 426,142 -> 438,102 B jar. Speed, 2,000 reads of a
+  50-character list under a readtable: JVM 0.11 ms each, wasm 0.05 ms, the interpreter 1 ms.
+- **A backquote where a datum starts is refused by the emitted readers** under every readtable
+  (`ReadFailure.BACKQUOTE_MESSAGE`; JVM `_readAtom`, wasm `_read_expr`): the token scan answered
+  the symbol `` |`| `` and left the rest. The interpreter expands it.
+- Not honored: a computed `load` in a compiled program (`_load` reads by the emitted reader);
+  a label defined outside and referenced inside a datum the standard syntax builds; the limits
+  of the token text in [read-load-streams.md](read-load-streams.md) (`1,000`).
 
 ## The interpreter's reader (`reader/ReadSyntax`, `eval/ReadtableSyntax`)
 - `ReadtableSyntax.of` turns the table into a `ReadSyntax` view holding only what reads
@@ -93,12 +182,13 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
   and must keep its symbols (`The function CL:PROGN is undefined` the other way round), so the
   interpreter's source reads take `sourceReadSyntax` and the image's `currentReadSyntax(check)`.
   ci-spec `a-reader-macro-answers-a-cl-symbol-in-a-package-using-no-cl`.
-- Run time: one-argument `read-from-string` under a view reads ONE datum
-  (`readOneWithSyntax`; the stop index is cached for `%read-from-string-end`, a second read
-  would run the reader macros twice). `read` / `read-delimited-list` on a STRING stream under
-  a view are served natively by `evalReadCall` (the `evalSequenceScan` shape: only while the
-  name resolves to the prelude's defun); other streams, and the standard readtable, run the
-  prelude scanner. **Symbols such a read answers are homed in the current package** as each
+- Run time, inside a reader macro function this reader called (every other read under a
+  readtable that is not plain is the prelude's, "The run-time reader"): one-argument
+  `read-from-string` under a view reads ONE datum (`readOneWithSyntax`; the stop index is cached
+  for `%read-from-string-end`, a second read would run the reader macros twice). `read` /
+  `read-delimited-list` on a STRING stream under a view are served natively by `evalReadCall`
+  (the `evalSequenceScan` shape: only while the name resolves to the prelude's defun); a plain
+  readtable runs the prelude scanner. **Symbols such a read answers are homed in the current package** as each
   token is read (`LispReader.Forms.homingSymbols` over `PackageResolver.readSpelling`, the
   same hook every interpreter runtime read uses -- `.kb/packages.md`): cl-annot looks an
   annotation's arity up on the symbol it read, and a bare spelling names cl-user's.
@@ -106,9 +196,19 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
   other than 10 makes a view of an empty table, so every path above reads with it, the source
   reads and the image's included (`LispLexer.lexRationalInReadBase`,
   [read-load-streams.md](read-load-streams.md) "`*read-base*`").
-- Not honored: escape syntax under another character (a constituent there), `read` from a
-  file stream or standard input, the REPL / playground (whole-buffer reads), `*read-suppress*` around a reader macro
-  (`.todo/h77`).
+- **A failed `#+`/`#-` skips by the readtable at the datum's first character**
+  (`skipBySyntax`, 2026-12-04): a function of the program is CALLED with `*read-suppress*` true
+  and its value dropped (`Invoker.call`'s `suppressed`; no value = keep skipping), a standard
+  function under another character skips what it reads, a readtable's own closing character
+  closes a skipped list (`standardCharAt`). Before, the raw skip took a macro character for
+  the end of a token and skipped NOTHING: `#+(or) !x y` read the macro's datum on all four,
+  the guard silently ignored. Inside a skipped list the walk stays raw. A comment under
+  another character ends through its newline (`skipCommentFrom`): a comment character that is
+  Newline never ended (the ANSI `set-syntax-from-char.semicolon` hang).
+- Not honored by this reader (source, and the reads of its own reader macro functions;
+  `.todo/h77`): escape syntax under another character (a constituent there), a whitespace
+  character made a constituent (no `reader-error`), `#` syntax under another character
+  (refused), the REPL / playground (whole-buffer reads).
 
 ## The compile paths' read (`eval/ReadTimeImage`, since h57)
 - The compile path read a whole file before `UserMacroExpander` evaluated anything, so no
@@ -215,18 +315,25 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
   member, [packages.md](packages.md)), and parenscript's `ps` (h74: its `loop` pattern
   `(var p)`, [flet-labels.md](flet-labels.md)) -- verified by hand, no test (the Quicklisp
   cache).
-  Still stopping, none of it in the reader (`.todo/h77`): rutils -- past `(block :+ ...)` since h74
-  ([do-return-block.md](do-return-block.md)) and, since 2026-12-04, past `merge-hash-tables-with`'s
-  free `v` (it calls `dotable` before `hash-table.lisp` defines it; a warning and a run-time
-  `unbound-variable` now, as SBCL) -- at `setf does not support place: %OPERATOR-FUNCTION` (the JVM,
-  measured); and `rutils:flatten` is not external there (`rutils.lisp` re-exports by a computed
-  `dolist`).
+  rutils runs on all four since 2026-12-04 (`flatten`, `split-sequence`, `mapcat`, `aif`, the
+  interpreter's output): what stopped it last was `abbr`'s `(setf (fdefinition 'short) ...)` arm
+  once `short` was a macro -- `UserMacroExpander.foldMacroFboundp` made the place an
+  `(%operator-function 'short)`, which `setf` refuses; a place keeps its accessor now
+  (`foldSetfValues`, ci-spec `setf-macro-function-at-run-time`). Before it, a keyword-named
+  block (h74, [do-return-block.md](do-return-block.md)) and `merge-hash-tables-with`'s free `v` (it
+  calls `dotable` before `hash-table.lisp` defines it; a warning and a run-time
+  `unbound-variable`, as SBCL). Re-measured the same day, all four, output = the
+  interpreter's: cl-interpol, cl-csv, jonathan, cl-annot, parenscript.
 
 ## Tests
+ci-spec `runtime-reads-honor-the-current-readtable` (the run-time reader on all four,
+SBCL-checked); `LispPreludeLibraryTest#theReadtableReaderIsSplicedOnlyWhereAProgramCanChangeAReadtableAndRead`
+(the gate); `Jvm/WasmLispCompilerTest#compileReadFromStringReaderErrors*` (the backquote refusal);
 ci-spec `readtable-objects-and-the-reader-macro-api` (the API, all four backends) and
 `source-reads-with-the-readtable-an-eval-when-installs` (source reading on all four: macro and
 dispatch characters, a no-value comment, a remapped `)`, `read-delimited-list`, the case, the
-restore, a template's commas read by a reader macro, `,,` across a nested template);
+restore, a template's commas read by a reader macro, `,,` across a nested template, a failed
+feature guard over a reader macro's datum);
 `LispEvaluatorTest.theReaderHonorsTheCurrentReadtable` (the interpreter's run-time
 reads -- a template's commas, one outside every template signalling -- and form-at-a-time
 `load`, homed symbols);
