@@ -1,0 +1,13 @@
+(defun total (items)
+  (let ((s 0))
+    (declare (type (signed-byte 32) s))
+    (while items
+      (let ((x (car items)))
+        (declare (type (signed-byte 32) x))
+        (setq s (%mask-signed-field 32 (+ s x x))))
+      (setq items (cdr items)))
+    s))
+(let ((items nil) (s 0))
+  (dotimes (k 1000) (setq items (cons (* k 3) items)))
+  (dotimes (r 3000) (setq s (logand (+ s (total items)) 1073741823)))
+  (print s))
