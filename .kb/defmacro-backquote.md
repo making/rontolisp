@@ -230,6 +230,27 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   time like a top-level one and the form is replaced by the quoted name it answers
   (`registerNestedSetfDefinitions`); registration is eager, so a definition in a branch never run
   still takes effect. Pins: `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
+- **A `defmacro` below the top level** (a function body, a `let` -- ANSI `defmacro.1`-`.19`'s test
+  bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`), replayed
+  inside the `let`s around it with each binding whose init is a constant and that the body never
+  assigns. Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
+  - The compiled `eval` runs a literal form compiled ahead with the compile-time macros
+    ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead"), and a literal
+    `macroexpand-1` folds at compile time; a run-time-only macro would reach neither, so lowering
+    also needs `_eval` to expand user macros -- which it cannot do for a top-level `defmacro` either
+    (`.todo/384`). Two macro tables would split the one environment the narrow compile-ahead choice
+    keeps whole.
+  - It is how a nested `defsetf` already registers, and as `compile-file` makes a top-level one
+    available. Cost, measured on the probe of the ci-spec lines: the macro exists from the start
+    of the compile (a call written before the definition runs expands); an expander closing over a
+    binding the program assigns or computes (`defmacro.3`) is replayed without it and fails when it
+    expands; a computed `eval` (`` (eval `(m ...)) ``, `(mapcar #'eval '((m ...)))`) still reaches
+    `_eval`, which knows no user macro (`.todo/384`). Each fails that one test at run time, not the
+    build. A replay the evaluator refuses leaves the form to the compilers, as before.
+  - Measured (2026-12-04, ANSI `eval-and-compile`): `defmacro.1`-`.21` no longer refused; `.4` and
+    `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
+    `mapcar`'d `eval`).
+  - Pin: ci-spec `defmacro-user-macros` (its last two lines).
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
   (recursing through `progn`/`eval-when`, dropping an emptied wrapper, mirroring

@@ -28,6 +28,7 @@ import am.ik.rontolisp.compiler.OpenModes;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.UncaughtReport;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 
@@ -312,6 +313,9 @@ final class WasmExprCompiler {
 		// the per-call task record (WasmDynVars), the global being only its default.
 		Integer globalIndex = ctx.globalIndices.get(name);
 		if (globalIndex != null) {
+			if (ctx.undefinedGlobals.contains(name)) {
+				CompileWarnings.warnUndefinedVariable(name);
+			}
 			emitCheckedRead(ctx, name, globalIndex);
 			return;
 		}
@@ -345,8 +349,7 @@ final class WasmExprCompiler {
 		}
 		// Lisp-2: a bare symbol is a variable reference only; functions must be
 		// referenced via (function name) / #'name.
-		throw new UnsupportedOperationException(
-				"Cannot compile symbol: " + name + PackageRegistry.standardNameAdvice(name));
+		throw new UndefinedVariableRefusal("Cannot compile symbol: " + name + PackageRegistry.standardNameAdvice(name));
 	}
 
 	/**

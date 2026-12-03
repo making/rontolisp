@@ -19,21 +19,26 @@ in a closure (`.kb/core-representation.md`), `setf.1` (`(setf)`), the JVM `opera
 underflow` of `misc.143`/`.148` (`.kb/error-handling.md`). A class object as a type specifier
 (`typep.9`-`.12` shapes) already answers on all four at `3d70e4fe3`.
 
-Left, re-read 2026-12-03:
+Closed 2026-12-04: a free variable no form defines is a run-time `unbound-variable` with a
+warning (`.kb/dynamic-special-variables.md`, "A read of a name nothing defines"), and a `defmacro`
+below the top level registers at macro time (`.kb/defmacro-backquote.md`, the decision and its
+cost). ANSI `environment` + `eval-and-compile`: refused 38 -> 6 on both backends.
 
-| shape | tests | forms |
-|---|---:|---:|
-| a free variable no form defines is refused (`Cannot compile symbol`), where SBCL warns and signals `unbound-variable` when the read runs. This is what the `trace` rows are (`trace`/`untrace` exist on no backend, the interpreter included, `.todo/042`; their arguments read as variables, `(trace (setf f))` as a one-argument `setf`), and `make-load-form-order`'s `*a*`; probably `DEFSETF.N-ACCESSOR`, `TIMES-5`, `*AUX-DIR*` too (check). The fix: compile the read as the run-time `unbound-variable` signal with a warning, as an undefined function is; wasm must bake the class before `usedLayoutTags` (`readsUnboundGlobal`, `.kb/dynamic-special-variables.md`) | 9+ | 5 / 4 |
-| a `defmacro` in a test body (`defmacro.1`-`.19`): a `defmacro` below the top level reaches the compilers as a call (`Cannot find variable for closure: X` from its lambda list). Its macro is used through a literal `eval` (compiled ahead with the compile-time macros) and `macroexpand-1`; `defmacro.3` closes over a run-time `let`, which a compile-time replay cannot. Decide: replay it into the macro-time evaluator and answer the name in place (compile-file would not), or lower it to the run-time `(setf macro-function)` path (`.kb/defmacro-backquote.md`) and teach the compiled `eval` to expand from `%macro-function-writes%` | 19 | -- |
-| `with-condition-restarts` exists on no backend (the interpreter included): a missing operator, `.todo/039` | 1 | -- |
-| `Cannot compile: #<function HANDLER-BIND.7-HANDLER-FN>`: `handler-bind.9`'s `#.(symbol-function ...)` puts a function object in the source; a named global function could compile as `#'name` | 1 | -- |
-| re-measure the rest of the closure row (54 tests on 2026-12-02) after the above: `trace` of a generic, `with-condition-restarts.1` | ? | -- |
+Left, measured 2026-12-04 on those two chapters (the rest of the suite not re-measured):
+
+| shape | tests |
+|---|---:|
+| `(trace (setf f))` reads as a one-argument `setf` (`setf: odd number of arguments`), `trace.5`/`.6`/`.8`; `trace` itself exists on no backend (`.todo/042`) | 3 |
+| a macro-time evaluation reads a global the program sets at run time (`The variable *UNIVERSE* is unbound`), `macroexpand.3`, `macroexpand-1.3` | 2 |
+| a function object in the source (`Cannot quote: #<function ...>`): `macro-function.7`, `handler-bind.9`'s `#.(symbol-function ...)`; a named global function could compile as `#'name` | 2 |
+| `with-condition-restarts` exists on no backend (the interpreter included): a missing operator, `.todo/039` | 1 |
+| re-measure the rest of the closure row (54 tests on 2026-12-02; `make-load-form-order`'s `*a*` should be gone) | ? |
 
 ## An operator compiled for a subset of its arguments
 
 | shape | tests |
 |---|---:|
-| `make-list` keywords beyond `:initial-element` (`:allow-other-keys`) | 10 |
+| `make-list` keywords beyond `:initial-element` (`:allow-other-keys`) -- answers on the interpreter, wasm and the JVM as probed 2026-12-04; re-measure | 10 |
 | `reduce` beyond `(reduce fn list [:initial-value v])` | 7 |
 | `replace`, `fill`, `make-string` with non-literal keywords | 18 |
 | `make-sequence`/`map` result types (`cons`, `null`, `simple-base-string`) | 5 |
@@ -49,5 +54,6 @@ method combination with arguments (`(:method-combination mc-long-02 ...)`, 16 `o
 `.todo/n64`; a `defstruct` below the top level named by a keyword, or with keyword slot names,
 `.todo/n71`.
 
-Rank inside: the free-variable refusal first (one general fix behind several rows), then the
-`defmacro` decision, then the operator rows by size.
+Rank inside: re-measure every chapter first (the operator rows are from 2026-12-02 and some
+have closed since), then the rows by size. A computed `eval` of a user macro form
+(`` (eval `(m ...)) ``, `(mapcar #'eval '((m ...)))`, 19 `defmacro` tests) is `.todo/384`'s.

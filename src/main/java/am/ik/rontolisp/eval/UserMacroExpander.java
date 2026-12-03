@@ -2501,26 +2501,50 @@ public final class UserMacroExpander {
 		return false;
 	}
 
-	private static boolean isSetfDefinition(LispVal form) {
-		return isOperator(form, LispNames.DEFSETF) || isOperator(form, LispNames.DEFINE_SETF_EXPANDER);
+	// A definition this pass registers wherever it stands: a defsetf, a
+	// define-setf-expander, a defmacro.
+	private static boolean isNestedDefinition(LispVal form) {
+		return isOperator(form, LispNames.DEFSETF) || isOperator(form, LispNames.DEFINE_SETF_EXPANDER)
+				|| isOperator(form, LispNames.DEFMACRO);
 	}
 
-	// Whether a defsetf / define-setf-expander stands below the top level of the form.
+	// Whether such a definition stands below the top level of the form.
 	private static boolean usesNestedSetfDefinition(LispVal form) {
 		if (!(form instanceof LispCons top)) {
 			return false;
 		}
 		for (LispVal node = top.cdr(); node instanceof LispCons cell; node = cell.cdr()) {
-			if (cell.car() instanceof LispCons inner && (isSetfDefinition(inner) || usesNestedSetfDefinition(inner))) {
+			if (cell.car() instanceof LispCons inner
+					&& (isNestedDefinition(inner) || usesNestedSetfDefinition(inner))) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	// Registers each nested setf definition at macro time and replaces it with the
-	// quoted name the definition answers.
+	// Registers each nested definition at macro time and replaces it with the quoted
+	// name the definition answers.
 	private static LispVal registerNestedSetfDefinitions(LispVal form, LispEvaluator macroEval) {
+		return registerNestedDefinitions(form, macroEval, List.of());
+	}
+
+	/**
+	 * Registers each definition below the top level of {@code form} at macro time, as a
+	 * top-level one is; a setf definition is replaced with the quoted name it answers. A
+	 * {@code defmacro} stays, for the walk to answer its name where it stands as code
+	 * ({@link #expandAll}): a macro of the program may expand around it into a top-level
+	 * {@code let} that closes over it, whose replay registers it again with the binding.
+	 * It is replayed inside the {@code let}s around it, each binding whose init is a
+	 * constant kept, so its expander sees what a lexical the definition closes over holds
+	 * at the start; a binding the program changes later, or computes, is not replayed. A
+	 * definition the replay refuses stays the compilers'.
+	 * @param form the form
+	 * @param macroEval the macro-time evaluator
+	 * @param lets the constant bindings of the {@code let}s around {@code form},
+	 * outermost first
+	 * @return the rewritten form, or {@code form} itself
+	 */
+	private static LispVal registerNestedDefinitions(LispVal form, LispEvaluator macroEval, List<LispVal> lets) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -2528,23 +2552,92 @@ public final class UserMacroExpander {
 			return form;
 		}
 		List<LispVal> parts = cons.toList();
+		List<LispVal> inner = lets;
+		if ((isOperator(cons, LispNames.LET) || isOperator(cons, LispNames.LET_STAR)) && parts.size() > 1) {
+			inner = new ArrayList<>(lets);
+			Set<String> assigned = new java.util.HashSet<>();
+			assignedNames(properList(parts.subList(2, parts.size())), assigned);
+			inner.add(constantBindings(parts.get(1), assigned));
+		}
 		List<LispVal> out = new ArrayList<>(parts.size());
 		boolean changed = false;
 		for (int i = 0; i < parts.size(); i++) {
 			LispVal part = parts.get(i);
 			LispVal rewritten = part;
-			if (i > 0 && isSetfDefinition(part) && part instanceof LispCons definition
+			if (i > 0 && isNestedDefinition(part) && part instanceof LispCons definition
 					&& definition.cdr() instanceof LispCons nameCell) {
-				macroEval.evalResolved(definition);
-				rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
+				if (isOperator(definition, LispNames.DEFMACRO)) {
+					LispVal replay = definition;
+					for (int k = inner.size() - 1; k >= 0; k--) {
+						replay = properList(List.of(new LispSymbol(LispNames.LET_STAR), inner.get(k), replay));
+					}
+					try {
+						// Registered only: the walk answers the name where the form
+						// stands as code (expandAll), and a macro's expansion that
+						// binds around it -- a top-level let closing over it -- replays
+						// it again with that binding.
+						macroEval.evalResolved(replay);
+					}
+					catch (RuntimeException ex) {
+						// Left to the compilers, as before.
+					}
+				}
+				else {
+					macroEval.evalResolved(definition);
+					rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
+				}
 			}
 			else if (i > 0) {
-				rewritten = registerNestedSetfDefinitions(part, macroEval);
+				rewritten = registerNestedDefinitions(part, macroEval, inner);
 			}
 			changed |= rewritten != part;
 			out.add(rewritten);
 		}
 		return changed ? SourceProvenance.inherit(cons, properList(out)) : form;
+	}
+
+	// The bindings of a let's binding list whose init is a constant -- a
+	// self-evaluating atom, a quoted datum, or none -- and whose variable the body never
+	// assigns.
+	private static LispVal constantBindings(LispVal bindings, Set<String> assigned) {
+		List<LispVal> kept = new ArrayList<>();
+		for (LispVal node = bindings; node instanceof LispCons cell; node = cell.cdr()) {
+			LispVal binding = cell.car();
+			if (binding instanceof LispSymbol sym && !assigned.contains(sym.name())) {
+				kept.add(binding);
+			}
+			else if (binding instanceof LispCons pair && pair.car() instanceof LispSymbol sym
+					&& !assigned.contains(sym.name())
+					&& (!(pair.cdr() instanceof LispCons initCell) || isConstantInit(initCell.car()))) {
+				kept.add(binding);
+			}
+		}
+		return properList(kept);
+	}
+
+	// Every bare-symbol place an assignment form names in the form, scope-blind.
+	private static void assignedNames(LispVal form, Set<String> out) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		if (cons.car() instanceof LispSymbol head) {
+			if (LispNames.isQuote(head.name())) {
+				return;
+			}
+			if (am.ik.rontolisp.compiler.GlobalVarCollector.isAssignmentHead(head.name())) {
+				am.ik.rontolisp.compiler.GlobalVarCollector.assignedPlaces(head.name(), cons, out::add);
+			}
+		}
+		for (LispVal node = cons; node instanceof LispCons cell; node = cell.cdr()) {
+			assignedNames(cell.car(), out);
+		}
+	}
+
+	private static boolean isConstantInit(LispVal init) {
+		if (init instanceof LispCons quoted) {
+			return quoted.car() instanceof LispSymbol head && LispNames.isQuote(head.name());
+		}
+		return !(init instanceof LispSymbol sym) || sym.isKeyword();
 	}
 
 	private static boolean usesMacrolet(LispVal form) {
@@ -2654,6 +2747,12 @@ public final class UserMacroExpander {
 				if (name != null) {
 					return name;
 				}
+			}
+			if (!topLevel && LispNames.DEFMACRO.equals(sym.name()) && cons.cdr() instanceof LispCons nameCell
+					&& nameCell.car() instanceof LispSymbol name && macroEval.isUserMacro(name.name())) {
+				// A defmacro below the top level registerNestedDefinitions defined:
+				// the form answers its name.
+				return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())

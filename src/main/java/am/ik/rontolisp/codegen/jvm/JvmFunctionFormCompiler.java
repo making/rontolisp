@@ -225,7 +225,7 @@ final class JvmFunctionFormCompiler {
 			ctx.body.astore(symSlot);
 			emitResolvedFunction(symSlot, null, ctx, className);
 		}
-		else if (ctx.globals.contains(name)) {
+		else if (ctx.globalMayHoldFunction(name)) {
 			// A top-level (setq name (lambda ...)) the same way.
 			JvmExprCompiler.compileExpr(new am.ik.rontolisp.LispSymbol(name), ctx, className);
 		}
@@ -287,7 +287,7 @@ final class JvmFunctionFormCompiler {
 	 * @param ctx the method context
 	 */
 	static boolean undefined(String name, JvmLispCompiler.Ctx ctx) {
-		return undefinedFunction(name, ctx) && !ctx.globals.contains(name);
+		return undefinedFunction(name, ctx) && !ctx.globalMayHoldFunction(name);
 	}
 
 	/**

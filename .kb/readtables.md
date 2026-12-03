@@ -216,10 +216,11 @@ as part of a symbol on all four instead of signalling (CLHS 2.4.8; measured 2026
   `(var p)`, [flet-labels.md](flet-labels.md)) -- verified by hand, no test (the Quicklisp
   cache).
   Still stopping, none of it in the reader (`.todo/h77`): rutils -- past `(block :+ ...)` since h74
-  ([do-return-block.md](do-return-block.md)) -- at `merge-hash-tables-with`, which calls
-  `dotable` before `hash-table.lisp` defines it: the call's argument reads a free `v`, which
-  both compilers refuse (`Cannot compile symbol reference`) where SBCL warns; and
-  `rutils:flatten` is not external there (`rutils.lisp` re-exports by a computed `dolist`).
+  ([do-return-block.md](do-return-block.md)) and, since 2026-12-04, past `merge-hash-tables-with`'s
+  free `v` (it calls `dotable` before `hash-table.lisp` defines it; a warning and a run-time
+  `unbound-variable` now, as SBCL) -- at `setf does not support place: %OPERATOR-FUNCTION` (the JVM,
+  measured); and `rutils:flatten` is not external there (`rutils.lisp` re-exports by a computed
+  `dolist`).
 
 ## Tests
 ci-spec `readtable-objects-and-the-reader-macro-api` (the API, all four backends) and

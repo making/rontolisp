@@ -146,7 +146,7 @@ final class JvmFunctionCallCompiler {
 				JvmExprCompiler.compileExpr(uiopStub, ctx, className);
 				return;
 			}
-			if (ctx.globals.contains(name)) {
+			if (ctx.globalMayHoldFunction(name)) {
 				// A top-level (setq name (lambda ...)) the same way.
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandCallThroughVariable(cons), ctx, className);
 				return;

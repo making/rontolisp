@@ -24,7 +24,7 @@
   (undefined-function (e) (cell-error-name e))) ; => (SETF CE-NO-SUCH-SETF)
 ```
 
-未束縛の名前を [`symbol-value`](symbol-value.md) で読み出したとき、値なしで宣言したスペシャル変数を参照したとき、またはグローバル変数を最初の代入([`setq`](../special-forms/setq.md))より前に参照したときに通知される `unbound-variable` も、すべてのバックエンドでその名前を持ちます:
+未束縛の名前を [`symbol-value`](symbol-value.md) で読み出したとき、値なしで宣言したスペシャル変数を参照したとき、グローバル変数を最初の代入([`setq`](../special-forms/setq.md))より前に参照したとき、またはどのフォームも定義も代入もしない名前を参照したとき(コンパイルするバックエンドはコンパイル時に警告もします)に通知される `unbound-variable` も、すべてのバックエンドでその名前を持ちます:
 
 ```lisp
 (handler-case (symbol-value (intern "CE-NO-SUCH-VARIABLE"))
@@ -35,4 +35,10 @@
 (defvar *ce-unset*)
 (handler-case *ce-unset*
   (unbound-variable (e) (cell-error-name e))) ; => *CE-UNSET*
+```
+
+```lisp
+(defun ce-read () ce-nothing-defines)
+(handler-case (ce-read)
+  (unbound-variable (e) (cell-error-name e))) ; => CE-NOTHING-DEFINES
 ```
