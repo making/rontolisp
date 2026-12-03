@@ -7692,6 +7692,13 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun(
 				"(print (funcall #'adjust-array (make-array '(2 2)) '(2 3) :initial-contents '((1 2 3) (4 5 6))))"))
 			.isEqualTo("#2A((1 2 3) (4 5 6))");
+		// A nil :fill-pointer leaves the fill pointer as it was; a vector with none stays
+		// without.
+		assertThat(compileAndRun("(print (let ((v (make-array 5 :initial-contents '(a b c d e) :fill-pointer 3)))"
+				+ " (list (fill-pointer (adjust-array v 4 :fill-pointer nil))"
+				+ " (fill-pointer (funcall #'adjust-array v 4 :fill-pointer nil))"
+				+ " (array-has-fill-pointer-p (adjust-array (make-array 5) 4 :fill-pointer nil)))))"))
+			.isEqualTo("(3 3 NIL)");
 	}
 
 	private static String shapeError(String form) {
