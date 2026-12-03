@@ -2,7 +2,7 @@
 
 `(defmethod name [qualifier] (param... ) body...)`
 
-Adds a method to the generic function `name` (creating it when no [`defgeneric`](defgeneric.md) preceded it) and returns the name symbol. **Any** required parameter may carry a specializer, written `(var specializer)`:
+Adds a method to the generic function `name` (creating it when no [`defgeneric`](defgeneric.md) preceded it) and returns the method's metaobject, the one [`compute-applicable-methods`](../functions/add-method.md) answers for it, whose [`method-qualifiers`](../functions/add-method.md) are the method's qualifiers. A compiled program has method metaobjects only where it names the generic-function protocol ([`add-method`](../functions/add-method.md)); elsewhere the value of a `defmethod` there is the method's function. **Any** required parameter may carry a specializer, written `(var specializer)`:
 
 - `(var (eql literal))` — matches when the argument is the literal (a keyword, quoted symbol, number, or character). A bare name is looked up as a [`defconstant`](defconstant.md) defined earlier and matches its value; any other name is a variable, evaluated like the forms below. `(eql (find-class 'name))` matches that class object (`(find-class 't)` included). Any other form, such as `(eql (compute-key 'x))`, is evaluated once, when the method is defined, and the method matches an argument `eql` to that value; until the definition has run, the method does not apply
 - `(var class-name)` — matches instances of a [`defclass`](defclass.md) class and its subclasses

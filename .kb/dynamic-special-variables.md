@@ -365,6 +365,11 @@ each time it runs, wherever it stands (function body, conditional, loop, a `let`
   `UnboundMarker.guardedDefvars` (thread-scoped needs `_dbound`, so built in `boundSpecialVars`); wasm
   `Ctx.guardedDefvars`.
 - A nested `defvar`/`defparameter` proclaims its name program-wide (`collectNestedDefiners`).
+- A `defparameter` below top level of a name no top-level valued definer gives a value is guarded too
+  (the name starts as the marker, so a read before it runs signals `unbound-variable`); it still stores
+  unconditionally. Its ci-spec lines (`dvn-skip`, `dvn-par`) and `DefvarGuardsTest` pin it; 2026-12-03:
+  a program without such a name compiles byte-identically (sorting, calc, hanoi, word-frequency on P1,
+  component and JVM).
 - **JVM trap**: an unguarded `defvar`/`defparameter` must store through
   `JvmSetqCompiler.emitGlobalStore`; a bare `putstatic` misses a thread-scoped binding's `_d$` cell
   (`(let ((*p* 5)) (defparameter *p* 2) *p*) *p*` printed `(5 2)` in a threaded program). Pinned in

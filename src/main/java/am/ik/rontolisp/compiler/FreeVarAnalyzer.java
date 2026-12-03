@@ -299,7 +299,8 @@ public final class FreeVarAnalyzer {
 								knownFunctions, globals, specialNames, freeVars);
 						case LispNames.DO_STAR -> collectFreeVars(LispMacroExpander.expandDoStar(cons), boundVars,
 								knownFunctions, globals, specialNames, freeVars);
-						// do-symbols / do-external-symbols bind their iteration
+						// do-symbols / do-external-symbols / do-all-symbols bind their
+						// iteration
 						// variable (the expansion is a while loop over the
 						// %do-symbols-list universe); without this the variable
 						// reads as a free reference, which breaks any closure
@@ -309,6 +310,8 @@ public final class FreeVarAnalyzer {
 						case LispNames.DO_EXTERNAL_SYMBOLS ->
 							collectFreeVars(LispMacroExpander.expandDoSymbols(cons, true), boundVars, knownFunctions,
 									globals, specialNames, freeVars);
+						case LispNames.DO_ALL_SYMBOLS -> collectFreeVars(LispMacroExpander.expandDoAllSymbols(cons),
+								boundVars, knownFunctions, globals, specialNames, freeVars);
 						case LispNames.LOOP -> collectFreeVars(LispMacroExpander.expandLoop(cons), boundVars,
 								knownFunctions, globals, specialNames, freeVars);
 						// Expand before walking: the default walk would misread the raw
@@ -410,9 +413,15 @@ public final class FreeVarAnalyzer {
 								}
 								List<LispVal> clauseParts = clause.toList();
 								Set<String> innerBound = new HashSet<>(boundVars);
-								if (clauseParts.size() > 1 && clauseParts.get(1) instanceof LispCons varList
-										&& varList.car() instanceof LispSymbol var) {
-									innerBound.add(var.name());
+								if (clauseParts.size() > 1 && clauseParts.get(1) instanceof LispCons varList) {
+									// A :no-error clause binds one variable per value.
+									boolean noError = clause.car() instanceof LispSymbol clauseHead
+											&& ":NO-ERROR".equals(clauseHead.name());
+									for (LispVal bound : noError ? varList.toList() : List.of(varList.car())) {
+										if (bound instanceof LispSymbol var) {
+											innerBound.add(var.name());
+										}
+									}
 								}
 								for (int j = 2; j < clauseParts.size(); j++) {
 									collectFreeVars(clauseParts.get(j), innerBound, knownFunctions, globals,
@@ -530,6 +539,10 @@ public final class FreeVarAnalyzer {
 						case LispNames.GO -> {
 							// (go tag): the tag is a label, not a variable reference.
 						}
+						// Its body's atoms are tags, read as such once expanded.
+						case LispNames.PROG, LispNames.PROG_STAR ->
+							collectFreeVars(LispMacroExpander.expandProg(cons, LispNames.PROG_STAR.equals(sym.name())),
+									boundVars, knownFunctions, globals, specialNames, freeVars);
 						default -> {
 							// A uiop macro with a real expansion is expanded before
 							// walking, through the ONE dispatcher the interpreter and
@@ -743,12 +756,14 @@ public final class FreeVarAnalyzer {
 				case LispNames.DO_STAR -> acc.add(reach(LispMacroExpander.expandDoStar(cons), insideLambda, memo));
 				case LispNames.DOLIST -> acc.add(reach(LispMacroExpander.expandDolist(cons), insideLambda, memo));
 				case LispNames.DO -> acc.add(reach(LispMacroExpander.expandDo(cons), insideLambda, memo));
-				// do-symbols / do-external-symbols bind their iteration
+				// do-symbols / do-external-symbols / do-all-symbols bind their iteration
 				// variable (same reason as in collectFreeVars).
 				case LispNames.DO_SYMBOLS ->
 					acc.add(reach(LispMacroExpander.expandDoSymbols(cons, false), insideLambda, memo));
 				case LispNames.DO_EXTERNAL_SYMBOLS ->
 					acc.add(reach(LispMacroExpander.expandDoSymbols(cons, true), insideLambda, memo));
+				case LispNames.DO_ALL_SYMBOLS ->
+					acc.add(reach(LispMacroExpander.expandDoAllSymbols(cons), insideLambda, memo));
 				case LispNames.LOOP -> acc.add(reach(LispMacroExpander.expandLoop(cons), insideLambda, memo));
 				// The with-* stream macros bind their stream variable (same
 				// reason
@@ -871,6 +886,9 @@ public final class FreeVarAnalyzer {
 				case LispNames.GO -> {
 					// (go tag): the tag is a label, not a variable reference.
 				}
+				case LispNames.PROG, LispNames.PROG_STAR ->
+					acc.add(reach(LispMacroExpander.expandProg(cons, LispNames.PROG_STAR.equals(sym.name())),
+							insideLambda, memo));
 				default -> {
 					// A uiop macro with a real expansion binds / rearranges
 					// forms the default walk would misread (same reason, and the

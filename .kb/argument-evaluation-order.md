@@ -86,6 +86,23 @@ in the three backend suites; the fixture also covers a variable the value or def
 reassigns, and a non-table with a traced value) and
 `LispMacroExpanderTest#aGethashPlaceKeepsAnEffectfulDefaultAheadOfTheValue`.
 
+## Sibling: keyword values and a two-call operand pair evaluate in the call's order
+
+**`make-array`, `fill` and `replace` keyword values, `getf`'s plist and indicator, `logbitp`'s
+index and integer, and `constantp`'s environment evaluate left to right on every backend**,
+the interpreter's order. The backends read the values in an order of their own, observable only
+when two forms are calls, so a call without two non-quiet forms (`LispMacroExpander.isQuietForm`:
+literals, variables, `getf`/`if`/`car`/... over those) keeps its bytes -- the first-class
+`make-array` wrapper spells `:adjustable` before `:fill-pointer`, and a hoist there changed
+`calc`'s JVM class. `hoistMakeArrayKeywords` binds a `make-array` call's non-inert forms in a
+`let*` only when its computed values are out of `MAKE_ARRAY_KEYWORDS`' order (the backends' own);
+`fill`/`replace` reuse `KeywordTail`; `getf` binds the plist before the indicator, JVM `logbitp`
+swaps after pushing the index first. Pinned by `GethashPlaceOrderFixture.EVALUATION_ORDER`'s last
+eight rows (ANSI `make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`,
+`logbitp.order.1`, `constantp.order.2`). 2026-12-03: `calc`, `sorting`, `word-frequency`,
+`mandelbrot`, `contact-book`, `llm`, `nn-vec`, `life` compile byte-identically on P1, component
+and JVM.
+
 ## An operation applies after its operands
 
 **Invariant: an operation applies -- and signals -- only once every argument is evaluated,

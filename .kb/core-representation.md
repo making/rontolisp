@@ -94,8 +94,14 @@ unboxed free variable is an `IllegalStateException` naming the name. Pins:
 `#anInlineLambdaCallBoxesAParameterItsBodyClosesOver` + Wasm twins, ci-spec
 `closure-binders-share-one-cell`.
 
+Heads it expands before walking because their atoms are no variables: `prog`/`prog*` (tags) and
+`do-symbols`/`do-external-symbols`/`do-all-symbols` (the iteration variable); ci-spec
+`integer-tagbody-tag`, `runtime-package-api`.
+
 **Every non-top-level `defun` is a global VARIABLE** and must reach `GlobalVarCollector`
-(`collect` sees only top-level non-defun forms, so a `defun` nested in a `defun` BODY needs
+(`collect` walks a definer's initform for one, `(defparameter *f* (defun f ...))`, ci-spec
+`a-defun-nested-in-a-defun-body-or-an-initform-is-reachable-by-name`; it sees only top-level
+non-defun forms, so a `defun` nested in a `defun` BODY needs
 `collectNestedInDefunBodies(program)`, unioned in by both compilers right after `collect`).
 `defun` is in `CompileTimeBoundp`'s `DEFERRING` set, so the name is POISONED (no
 `(boundp 'name)` fold).

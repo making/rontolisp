@@ -11,16 +11,23 @@ backends.
 
 ## Compiler crashes (an internal error reported as a refusal)
 
+Closed 2026-12-03, each on all four backends with its pinning ci-spec case: the
+`(defparameter *m* (defmethod g ...))` crash (a `defun` in a definer's initform had no global;
+`defmethod` now answers its metaobject, `.kb/clos.md`), `handler-case` `:no-error` with several
+variables, nested `prog`s with the same tag (a `prog`'s tags read as variables), `do-all-symbols`
+in a closure (`.kb/core-representation.md`), `setf.1` (`(setf)`), the JVM `operand-stack model:
+underflow` of `misc.143`/`.148` (`.kb/error-handling.md`). A class object as a type specifier
+(`typep.9`-`.12` shapes) already answers on all four at `3d70e4fe3`.
+
+Left, re-read 2026-12-03:
+
 | shape | tests | forms |
 |---|---:|---:|
-| `Cannot find variable for closure: X` (JVM: `Cannot capture variable: X`): a `defmacro` in a test body (`defmacro.1`-`.19`), nested `prog`s with the same tag (`prog.10`), `handler-case` `:no-error` with several variables (`.22`/`.26`/`.29`), `do-all-symbols`, `with-condition-restarts.1`, `trace` of a generic; a free variable only a file loaded at run time defines (`make-load-form-order`'s `*a*`) | 54 / 54 | 14 / 14 |
-| `(defparameter *m* (defmethod g ...))`: `Cannot compile symbol: %G--m0`; it names no position, so the driver bisects (118 of `objects`' compiles). The interpreter is wrong too (`defmethod` answers the name: `%OBJ-REF expects an instance, got G`); SBCL 2.2.9 `(2 NIL)` for `(list (g 1) (method-qualifiers *m*))` | -- | 13 / 13 |
-| `trace`: `Index 2 out of bounds for length 2` (`(trace (setf f))`), `Cannot compile symbol: FUNCTION-TO-TRACE` | 9 / 9 | -- |
-| `setf.1`: `Index 1 out of bounds for length 1` | 1 / 1 | -- |
-| `Cannot compile symbol: DEFSETF.N-ACCESSOR`, `TIMES-5`, `*AUX-DIR*` | -- | 5 / 4 |
-| JVM `operand-stack model: underflow` (`misc.143`, `.148`) | 0 / 2 | -- |
-| `Cannot compile: #<function HANDLER-BIND.7-HANDLER-FN>` (a function object in a handler binding) | 1 / 1 | -- |
-| a class object as a type specifier (`(typep x (find-class 'symbol))`, `etypecase`, `handler-case`) | 5 / 5 | -- |
+| a free variable no form defines is refused (`Cannot compile symbol`), where SBCL warns and signals `unbound-variable` when the read runs. This is what the `trace` rows are (`trace`/`untrace` exist on no backend, the interpreter included, `.todo/042`; their arguments read as variables, `(trace (setf f))` as a one-argument `setf`), and `make-load-form-order`'s `*a*`; probably `DEFSETF.N-ACCESSOR`, `TIMES-5`, `*AUX-DIR*` too (check). The fix: compile the read as the run-time `unbound-variable` signal with a warning, as an undefined function is; wasm must bake the class before `usedLayoutTags` (`readsUnboundGlobal`, `.kb/dynamic-special-variables.md`) | 9+ | 5 / 4 |
+| a `defmacro` in a test body (`defmacro.1`-`.19`): a `defmacro` below the top level reaches the compilers as a call (`Cannot find variable for closure: X` from its lambda list). Its macro is used through a literal `eval` (compiled ahead with the compile-time macros) and `macroexpand-1`; `defmacro.3` closes over a run-time `let`, which a compile-time replay cannot. Decide: replay it into the macro-time evaluator and answer the name in place (compile-file would not), or lower it to the run-time `(setf macro-function)` path (`.kb/defmacro-backquote.md`) and teach the compiled `eval` to expand from `%macro-function-writes%` | 19 | -- |
+| `with-condition-restarts` exists on no backend (the interpreter included): a missing operator, `.todo/039` | 1 | -- |
+| `Cannot compile: #<function HANDLER-BIND.7-HANDLER-FN>`: `handler-bind.9`'s `#.(symbol-function ...)` puts a function object in the source; a named global function could compile as `#'name` | 1 | -- |
+| re-measure the rest of the closure row (54 tests on 2026-12-02) after the above: `trace` of a generic, `with-condition-restarts.1` | ? | -- |
 
 ## An operator compiled for a subset of its arguments
 
@@ -42,5 +49,5 @@ method combination with arguments (`(:method-combination mc-long-02 ...)`, 16 `o
 `.todo/n64`; a `defstruct` below the top level named by a keyword, or with keyword slot names,
 `.todo/n71`.
 
-Rank inside: the crashes first (a crash is never a decision), the `defmethod`-value crash before
-the rest for what its bisection costs every `objects` measurement.
+Rank inside: the free-variable refusal first (one general fix behind several rows), then the
+`defmacro` decision, then the operator rows by size.

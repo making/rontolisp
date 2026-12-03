@@ -1004,9 +1004,30 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
 - **`:argument-precedence-order`** (`GenericInfo.precedenceIndexes`) orders both the static
   dispatchers and the run-time keys; contextl puts the layer argument LAST. Pinned by ci-spec
   `clos-defgeneric-defmethod-eql-dispatch` (`clos-apo`, SBCL agrees).
+- **A `defmethod`'s value is its method's metaobject** (CLHS), the one `compute-applicable-methods`
+  answers (`%gf-static-method`'s, one per method function). Compile paths: only under the protocol
+  gate and only for a `defmethod` below the top level whose value can be used
+  (`expandNestedDefmethod`, `effectBodyStart`: a `progn`/binding/`when` body's non-last form, a
+  `tagbody`'s or `dolist`'s body and the top level discard it), so every other program is
+  byte-identical; without the gate a compiled `defmethod`'s value is the method function, which
+  nothing can tell apart but `print`. Interpreter: every `defmethod` answers one
+  (`LispEvaluator.definedMethodObject`), a `standard-method` holding what needs no evaluation
+  (qualifiers, lambda list, key), filled when the protocol's `%gf-static-method` first asks for
+  that method (`pendingMethodObjects`). Residual: until then its `method-specializers` and
+  `method-function` answer nil. **Trap: no Lisp evaluation at the `defmethod`.** Loading the
+  protocol there gives every interpreted CLOS program the run-time dispatch arm, and evaluating its
+  code moves the macro-time evaluator's expansion counters (`__mvN`), so a compiled program that
+  names `method-qualifiers` and defines methods at macro time (ci-spec's
+  `define-method-combination` and metaclass cases together) changed bytes. The interpreter's
+  `%gf-static-method` memo is an identity map (`staticMethodObjects`), not the runtime's list. The suite's
+  `(defparameter *m* (defmethod ...))` (`objects`, `find-method`, `compute-applicable-methods`)
+  was a refusal naming no position until 2026-12-03 (the method body's global was missing: a
+  `defun` in a definer's initform, [core-representation.md](core-representation.md)).
 - Residuals: `remove-method` of a `defmethod`'s method drops only the metaobject; a short-form
   combination generic ignores run-time methods; a standard generic's `generic-function-methods`
-  lists only run-time methods. A generic with run-time methods computes every entry on every call
+  lists only run-time methods; on the compile paths `compute-applicable-methods` of a generic that
+  has had a run-time method (`add-method` then `remove-method`) answers nil where the interpreter
+  answers its `defmethod` methods (seen 2026-12-03, `.todo/n66`). A generic with run-time methods computes every entry on every call
   (no effective-method cache): the figure editor's 1000 runs do not finish in minutes.
 - Pinned by ci-spec standalone `generic-function-protocol` (SBCL 2.2.9 + closer-mop agrees) and
   `ContextlE2eTest` (contextl's `test/layer-gc.lisp`).

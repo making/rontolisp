@@ -127,6 +127,11 @@ final class JvmArrayCompiler {
 		if (args.size() < 2) {
 			throw new UnsupportedOperationException("make-array expects at least 1 argument");
 		}
+		LispVal hoisted = LispMacroExpander.hoistMakeArrayKeywords(cons);
+		if (hoisted != null) {
+			JvmExprCompiler.compileExpr(hoisted, ctx, className);
+			return;
+		}
 		LispVal displacedTo = findKeywordValue(args, LispNames.DISPLACED_TO_KEYWORD);
 		if (displacedTo != null) {
 			// A displaced view owns no storage, so there is nothing for

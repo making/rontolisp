@@ -2,7 +2,7 @@
 
 `(defmethod name [qualifier] (param... ) body...)`
 
-総称関数 `name` にメソッドを追加し、名前シンボルを返します（先行する [`defgeneric`](defgeneric.md) がなければ総称関数を暗黙に作ります）。specializer は**任意の**必須引数に付けられ、`(var specializer)` と書きます:
+総称関数 `name` にメソッドを追加し、そのメソッドのメタオブジェクトを返します（先行する [`defgeneric`](defgeneric.md) がなければ総称関数を暗黙に作ります）。返すのは [`compute-applicable-methods`](../functions/add-method.md) がそのメソッドに返すオブジェクトで、[`method-qualifiers`](../functions/add-method.md) はメソッドの修飾子を返します。コンパイルされたプログラムがメソッドのメタオブジェクトを持つのは総称関数プロトコル（[`add-method`](../functions/add-method.md)）に言及する場合だけで、それ以外ではそこでの `defmethod` の値はメソッドの関数です。specializer は**任意の**必須引数に付けられ、`(var specializer)` と書きます:
 
 - `(var (eql literal))` — 引数がそのリテラル（キーワード、クォートされたシンボル、数値、文字）のときにマッチ。素の名前は先に定義された [`defconstant`](defconstant.md) として解決され、その値にマッチします。それ以外の名前は変数で、下のフォームと同様に評価されます。`(eql (find-class 'name))` はそのクラスオブジェクト（`(find-class 't)` を含む）にマッチします。`(eql (compute-key 'x))` のようなそれ以外のフォームはメソッドの定義時に一度だけ評価され、メソッドはその値と `eql` な引数にマッチします。定義が実行されるまで、そのメソッドは適用されません
 - `(var class-name)` — [`defclass`](defclass.md) クラスとそのサブクラスのインスタンスにマッチ

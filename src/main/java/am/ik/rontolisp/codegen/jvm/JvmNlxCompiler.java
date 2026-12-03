@@ -154,6 +154,9 @@ final class JvmNlxCompiler {
 	}
 
 	private static void emitCatch(List<LispVal> parts, JvmLispCompiler.Ctx ctx, String className, boolean eqTags) {
+		if (ctx.deadCode()) {
+			return;
+		}
 		LispVal idForm = parts.get(1);
 		JvmLispCompiler.ConditionChannel channel = ctx.conditionChannel;
 		channel.ensureNle(ctx.cp, className);

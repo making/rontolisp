@@ -25,6 +25,11 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 - CALL SITE 11..14 args through a function value: its own appended per-arity dispatcher.
 - Past that: spread -- `(funcall f a1 .. a15)` -> `(apply f (list ...))`, which `_apply`
   hands to `FUNC_DISPATCH_SPREAD` (`WasmArityBundler.spreadOverArityFuncalls`).
+  A direct call of a `flet`/`labels` name (lowered to a funcall only in Pass 2, after this scan)
+  spreads the same way: `(f a1 .. a16)` -> `(apply #'f (list ...))`, names collected scope-blind.
+  Pin: `WasmLispCompilerIntegrationTest#compileLambdaPastTheCallableLimitBundlesLikeAWideDefun`;
+  2026-12-03: `calc`, `sorting`, `word-frequency`, `llm`, `life`, `hanoi` byte-identical on P1
+  and component.
 - Call-site count != callee param count: keywords pass VERBATIM, so 3 required + 4 keywords =
   ELEVEN args. Without the spread rule such a site compiles to
   `LispMacroExpander.overArityFuncallStub` -- a call-time signal, a bare `unreachable` in a
