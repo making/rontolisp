@@ -348,6 +348,58 @@ public final class Duration implements TemporalAmount, Comparable<Duration>, Ser
         return text.toString();
     }
 
+    // Division is of the nanoseconds as one integer of any size, toward zero; a division
+    // by one answers this duration. The refusals' words are a JDK 25's answers.
+    public Duration dividedBy(long divisor) {
+        if (divisor == 0) {
+            throw new ArithmeticException("Cannot divide by zero");
+        }
+        if (divisor == 1) {
+            return this;
+        }
+        Object quotient = quotient(nanoseconds(seconds, nanos), divisor);
+        Object whole = floored(quotient);
+        if (!narrow(whole)) {
+            throw new ArithmeticException("Exceeds capacity of Duration: " + digits(quotient));
+        }
+        return make(low(whole), remaining(quotient));
+    }
+
+    public long dividedBy(Duration divisor) {
+        if (divisor == null) {
+            throw new NullPointerException("divisor");
+        }
+        if (divisor.isZero()) {
+            throw new ArithmeticException(isZero() ? "Division undefined" : "Division by zero");
+        }
+        Object quotient = quotient(nanoseconds(seconds, nanos), nanoseconds(divisor.seconds, divisor.nanos));
+        if (!narrow(quotient)) {
+            throw new ArithmeticException("Overflow");
+        }
+        return low(quotient);
+    }
+
+    /** An amount as its nanoseconds: an integer of the host's, which has no bound. */
+    private static native Object nanoseconds(long seconds, int nanos);
+
+    /** One count of nanoseconds divided by a number, toward zero. */
+    private static native Object quotient(Object nanoseconds, long divisor);
+
+    private static native Object quotient(Object nanoseconds, Object divisor);
+
+    /** The whole seconds at or below a count of nanoseconds. */
+    private static native Object floored(Object nanoseconds);
+
+    /** The nanoseconds a count has past its whole seconds. */
+    private static native long remaining(Object nanoseconds);
+
+    /** Whether an integer of any size is a long. */
+    private static native boolean narrow(Object value);
+
+    private static native long low(Object value);
+
+    private static native String digits(Object value);
+
     public Duration negated() {
         return multipliedBy(-1);
     }

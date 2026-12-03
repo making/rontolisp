@@ -13,6 +13,15 @@ import rontolisp.internal.Splits;
 
 public final class Collections {
 
+    // The three empty collections as fields: read where a program names one, as a call
+    // of the method written here (JavaIntrinsics.ANSWERED_FIELDS), so that a program
+    // naming none makes none.
+    public static final List EMPTY_LIST = emptyList();
+
+    public static final Set EMPTY_SET = emptySet();
+
+    public static final Map EMPTY_MAP = emptyMap();
+
     private Collections() {
     }
 

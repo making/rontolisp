@@ -5,6 +5,8 @@ package java.util.regex;
 
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import rontolisp.internal.ObjectFlow;
@@ -122,6 +124,15 @@ public final class Pattern implements Serializable {
         return ObjectFlow.over(() -> Arrays.asList(split(text, 0)).iterator(), null);
     }
 
+    // The numbers of the named groups: a new map nothing changes at each call, as a JDK's.
+    public Map<String, Integer> namedGroups() {
+        HashMap<String, Integer> groups = new HashMap<>();
+        for (String name : names0(program)) {
+            groups.put(name, groupIndex(name));
+        }
+        return Map.copyOf(groups);
+    }
+
     int groupCount() {
         return groupCount0(program);
     }
@@ -148,4 +159,6 @@ public final class Pattern implements Serializable {
     private static native int groupCount0(Object program);
 
     private static native int groupIndex0(Object program, String name);
+
+    private static native String[] names0(Object program);
 }

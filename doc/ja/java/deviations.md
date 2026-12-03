@@ -297,13 +297,16 @@ JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()
 同じです）。JDK の `find` がサロゲートペアの間に入る場合は、マッチが異なります。`CANON_EQ` の
 下の文字クラスとプロパティ、および `\N{name}` は、パターンのコンパイル時にエラーになります。
 `Pattern` にあるのは `compile`、`matches`、`quote`、`matcher`、`split`、`pattern`、`flags`、
-`asPredicate`、`asMatchPredicate` とフラグの定数です。`Matcher` にあるのは `find`、`lookingAt`、
+`asPredicate`、`asMatchPredicate`、`namedGroups` とフラグの定数です。`Matcher` にあるのは `find`、`lookingAt`、
 `matches`、`group`、`start`、`end`、`groupCount`、`hasMatch`、`reset`、`region`、`regionStart`、
 `regionEnd`、アンカー境界と透過境界の設定、`hitEnd`、`requireEnd`、文字列または関数を取る
-`replaceAll` と `replaceFirst`、`appendReplacement`、`appendTail`、`toMatchResult`、
-`quoteReplacement`、`results`、`splitAsStream` です。`usePattern` と `namedGroups` はありません。
+`replaceAll` と `replaceFirst`、`appendReplacement`、`appendTail`、`toMatchResult`、`usePattern`、
+`namedGroups`、`quoteReplacement`、`results`、`splitAsStream` です。
 透過境界のリージョンで `lookingAt` または `matches` を呼んだあと、後読みがリージョンより前を
 読んでいると、JDK の `start()` は 0 を返します。ここではリージョンの開始位置を返します。
+文字列を取る `replaceAll` と `replaceFirst` は、マッチャーをリセットした状態で返ります。JDK では、
+マッチャーは最後の検索が終わった位置に残ります。`usePattern` のあとの `toMatchResult()` は、どの
+グループもマッチに加わっていない結果を返します。JDK は例外を投げます。
 
 **`Scanner` が数値を読んだあとのマッチはトークンだけです。** `nextInt` から `nextBigDecimal` まで
 と、それぞれの `hasNext` のあとの `match()` にはグループがありません。JDK のマッチには、JDK
@@ -318,7 +321,8 @@ JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()
 **書式は指定子に達したときにその指定子を拒否します。** JDK は制御文字列全体を先に読むので、拒否された
 `Formatter` は何も追記していません。ここではそれより前の部分を追記済みです。`%d`、`%x`、`%o`、`%e`、
 `%f`、`%c`、`%b`、`%s` が受け付けないフラグと精度（`%#d`、`%,x`、`%.2d`、`Formattable` でない値の
-`%#s`）は拒否しません。相対インデックス `%<s` は受け付けません。変換した引数はパディングを含めて 1 つの
+`%#s`）は拒否しません。`MissingFormatArgumentException` は、指定子を制御文字列に書かれたとおりに
+示します。JDK はフラグを JDK 自身の順序に並べて示します。変換した引数はパディングを含めて 1 つの
 テキストとして追記します。JDK はパディングを 1 文字ずつ追記します。`long` と `Date` の `%tZ` と `%tc` は、
 `Date.toString()` と同じ方法でゾーンを書きます。デフォルトのロケールは `Locale.US` で、ロケールなしの
 `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
@@ -428,8 +432,7 @@ JDK がオフセットとして書く名前（`GMT-05:00`）は、JDK が動い�
 持てば ISO の暦の値とみなします。JDK は値に尋ねます。
 
 **`java.time` の暦は ISO だけです。** `Chronology.of` はほかの暦を知らず、
-`getAvailableChronologies()` は ISO だけを返します。`Duration.dividedBy` は、名前を示して
-拒否されます。プログラム独自の暦は `AbstractChronology` を継承でき、日付、日時、ゾーン付き
+`getAvailableChronologies()` は ISO だけを返します。プログラム独自の暦は `AbstractChronology` を継承でき、日付、日時、ゾーン付き
 日時、期間を JDK と同じく持ちます。`withChronology` で指定したフォーマッターは、その暦で読み書き
 します。週とユリウス日もその暦で数えます。`appendChronologyId` と `appendChronologyText` は
 暦の ID を書きます。JDK も ISO の暦とプログラム独自の暦についてはどのロケールでも ID を書きます。

@@ -5,6 +5,7 @@ package java.util.regex;
 
 import java.util.Objects;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -45,6 +46,23 @@ public final class Matcher implements MatchResult {
 
     public Pattern pattern() {
         return pattern;
+    }
+
+    // The matcher goes on with another pattern where it stands: its region, its bounds,
+    // what its last search read of the end and what is appended stay; the groups of the
+    // last match are the other pattern's and lost, start() and end() keep its bounds
+    // (a JDK 25's answers).
+    public Matcher usePattern(Pattern newPattern) {
+        if (newPattern == null) {
+            throw new IllegalArgumentException("Pattern cannot be null");
+        }
+        pattern = newPattern;
+        engine = use0(engine, newPattern.program);
+        return this;
+    }
+
+    public Map<String, Integer> namedGroups() {
+        return pattern.namedGroups();
     }
 
     public boolean find() {
@@ -180,7 +198,8 @@ public final class Matcher implements MatchResult {
     }
 
     public int start() {
-        return start(0);
+        checked(0);
+        return first0(engine);
     }
 
     public int start(int group) {
@@ -192,7 +211,8 @@ public final class Matcher implements MatchResult {
     }
 
     public int end() {
-        return end(0);
+        checked(0);
+        return last0(engine);
     }
 
     public int end(int group) {
@@ -287,7 +307,7 @@ public final class Matcher implements MatchResult {
             throw new NullPointerException("replacement");
         }
         Object made = expand0(engine, replacement);
-        int start = start0(engine, 0);
+        int start = first0(engine);
         if (Pattern.refused0(made)) {
             if (Pattern.index0(made) == 1 && start >= appended) {
                 cut = new IndexOutOfBoundsException(Pattern.description0(made));
@@ -304,7 +324,7 @@ public final class Matcher implements MatchResult {
                     "Range [" + appended + ", " + start + ") out of bounds for length " + input.length());
         }
         String piece = input.substring(appended, start) + text0(made);
-        appended = end0(engine, 0);
+        appended = last0(engine);
         return piece;
     }
 
@@ -321,8 +341,9 @@ public final class Matcher implements MatchResult {
     }
 
     public String toString() {
+        String last = matched0(engine) ? group0(engine, 0) : null;
         return "java.util.regex.Matcher[pattern=" + pattern + " region=" + from + "," + to + " lastmatch="
-                + (matched0(engine) ? group0(engine, 0) : "") + "]";
+                + (last == null ? "" : last) + "]";
     }
 
     private String replaced(String replacement, boolean all) {
@@ -371,18 +392,16 @@ public final class Matcher implements MatchResult {
             return group;
         }
 
+        // a name is looked up before the match is asked for, as a JDK's
         private int named(String name) {
             if (name == null) {
                 throw new NullPointerException("Group name");
-            }
-            if (!matched) {
-                throw new IllegalStateException("No match found");
             }
             int group = pattern.groupIndex(name);
             if (group < 0) {
                 throw new IllegalArgumentException("No group with name <" + name + ">");
             }
-            return group;
+            return checked(group);
         }
 
         public int start() {
@@ -407,6 +426,10 @@ public final class Matcher implements MatchResult {
 
         public int end(String name) {
             return ends[named(name)];
+        }
+
+        public Map<String, Integer> namedGroups() {
+            return pattern.namedGroups();
         }
 
         public String group() {
@@ -457,6 +480,12 @@ public final class Matcher implements MatchResult {
     }
 
     private static native Object matcher0(Object program, String input);
+
+    private static native Object use0(Object engine, Object program);
+
+    private static native int first0(Object engine);
+
+    private static native int last0(Object engine);
 
     private static native boolean find0(Object engine);
 

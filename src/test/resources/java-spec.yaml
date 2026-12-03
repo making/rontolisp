@@ -6964,6 +6964,13 @@ cases:
               Enumeration<String> none = Collections.emptyEnumeration();
               Iterator<Integer> walked = Collections.enumeration(List.of(1, 2)).asIterator();
               System.out.println(one + " " + one.get("k") + " " + one.getOrDefault("j", 0) + " " + one.keySet() + one.values() + one.entrySet() + " " + one.equals(Map.of("k", 1)) + " " + one.hashCode() + " " + (Collections.emptyList() == Collections.emptyList()) + " " + Collections.emptyMap().keySet().equals(Set.of()) + " " + none.hasMoreElements() + none.asIterator().hasNext() + " " + walked.next() + walked.next() + walked.hasNext() + " " + Collections.nCopies(3, "ab").lastIndexOf("ab") + Collections.nCopies(4, "x").subList(1, 3) + " " + Collections.emptyListIterator().previousIndex());
+              // the three empty collections as fields are the ones the methods answer
+              @SuppressWarnings("unchecked")
+              List<String> typed = Collections.EMPTY_LIST;
+              Object held = Collections.EMPTY_MAP;
+              System.out.println(typed + " " + Collections.EMPTY_SET + " " + held + " " + (Collections.EMPTY_LIST == Collections.emptyList()) + " " + (Collections.EMPTY_SET == Collections.emptySet())
+                      + " " + (held == Collections.emptyMap()) + " " + (typed == Collections.EMPTY_LIST) + " " + typed.isEmpty() + " " + Collections.EMPTY_SET.contains(null) + " "
+                      + Collections.EMPTY_MAP.size() + " " + Collections.EMPTY_LIST.equals(List.of()) + " " + Collections.EMPTY_LIST.getClass().getName());
               // copyOf answers a collection of List.of's, Set.of's and Map.of's own kind as
               // it is, and copies a part of one, one holding nulls, a map's keys and a view
               List<Integer> listed = List.of(1, 2), single = List.of(3), part = listed.subList(0, 1), nulls = Stream.of(1, 2).toList(), collected = Stream.of(1, 2).collect(Collectors.toUnmodifiableList());
@@ -7214,6 +7221,7 @@ cases:
       java.util.NoSuchElementException: No value present
       false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, 
       {k=1} 1 0 [k][1][k=1] true 106 true true falsefalse 12false 2[x, x] -1
+      [] [] {} true true true true true false 0 true java.util.Collections$EmptyList
       true true true false false false true true false false true true false [1][1]{1=2}
       [1, 1, 2, 3, 3, 8, 7, 5, 6, 9] 1 1123356789 true [1, 1, 2, 5, 3, 8, 7, 9, 6] true [1, 1, 5, 3, 7, 9] [1, 2, 3, 6, 5, 4, 7, 8, 9] true6
       1 3 2 5 9 7x 8x 6 4x | [1, 3, 2, 5, 9, 6] hightop[Chore[name=mid, rank=5], Chore[name=low, rank=1]] [c, b, a]c true
@@ -10602,6 +10610,17 @@ cases:
               System.out.println(d.multipliedBy(3) + " " + d.multipliedBy(-1000000007L) + " " + Duration.ofNanos(-1).multipliedBy(Long.MIN_VALUE) + " " + d.multipliedBy(0)
                       + " " + d.toMillis() + " " + d.toNanos() + " " + Duration.ofNanos(-1).toMillis() + " " + Duration.ofMillis(-1500).toNanos()
                       + " " + Duration.ofSeconds(9223372036854775L, 807000000).toMillis() + " " + Duration.ofSeconds(-9223372037L, 145224192).toNanos());
+              System.out.println(d.dividedBy(3) + " " + d.dividedBy(-7) + " " + Duration.ofNanos(-1).dividedBy(2) + " " + Duration.ofMillis(-3500).dividedBy(2)
+                      + " " + Duration.ofSeconds(Long.MAX_VALUE, 999999999).dividedBy(Long.MIN_VALUE) + " " + Duration.ofSeconds(Long.MIN_VALUE).dividedBy(Long.MAX_VALUE)
+                      + " " + Duration.ofSeconds(Long.MAX_VALUE, 999999999).dividedBy(1000000001L) + " " + (d.dividedBy(1) == d) + " " + (Duration.ofNanos(3).dividedBy(5) == Duration.ZERO)
+                      + " " + d.dividedBy(Duration.ofMillis(1500)) + " " + d.dividedBy(Duration.ofSeconds(-3661, 6)) + " " + Duration.ofSeconds(Long.MIN_VALUE).dividedBy(Duration.ofSeconds(1, 1))
+                      + " " + Duration.ZERO.dividedBy(d) + " " + Duration.ofSeconds(Long.MIN_VALUE).dividedBy(Duration.ofSeconds(-2, 999999999)));
+              attempt("by zero", () -> d.dividedBy(0));
+              attempt("by minus one", () -> Duration.ofSeconds(Long.MIN_VALUE).dividedBy(-1));
+              attempt("by no time", () -> d.dividedBy(Duration.ZERO));
+              attempt("nothing by no time", () -> Duration.ZERO.dividedBy(Duration.ZERO));
+              attempt("by a nanosecond", () -> Duration.ofSeconds(Long.MAX_VALUE).dividedBy(Duration.ofNanos(1)));
+              attempt("by none", () -> Duration.ZERO.dividedBy((Duration) null));
               attempt("days", () -> Duration.ofDays(106751991167301L));
               attempt("seconds", () -> Duration.ofSeconds(Long.MAX_VALUE, 1000000000));
               attempt("plus", () -> Duration.ofSeconds(Long.MAX_VALUE).plusNanos(1000000000));
@@ -10630,6 +10649,13 @@ cases:
       PT25H PT1H1M PT2.5S PT2.999999999S PT0.001S PT2562047788015215H30M7.999999999S PT-2562047788015215H-30M-8S
       PT1H59.500000005S PT0S PT24H2M59.499999999S PT-22H-57.499999989S PT-1H-1M-1.000000005S PT1H1M1.000000005S PT7.000000005S PT1H1M1.000000007S true
       PT3H3M3.000000015S PT-1016944451H-33M-52.000000035S PT2562047H47M16.854775808S PT0S 3661000 3661000000005 0 -1500000000 9223372036854775807 -9223372036854775808
+      PT20M20.333333335S PT-8M-43S PT0S PT-1.75S PT-0.999999999S PT-1S PT2562047H47M7.63140378S true true 2440 -1 -9223372027631403780 0 9223372027631403780
+      by zero: java.lang.ArithmeticException: Cannot divide by zero
+      by minus one: java.lang.ArithmeticException: Exceeds capacity of Duration: 9223372036854775808000000000
+      by no time: java.lang.ArithmeticException: Division by zero
+      nothing by no time: java.lang.ArithmeticException: Division undefined
+      by a nanosecond: java.lang.ArithmeticException: Overflow
+      by none: java.lang.NullPointerException: divisor
       days: java.lang.ArithmeticException: long overflow
       seconds: java.lang.ArithmeticException: long overflow
       plus: java.lang.ArithmeticException: long overflow
@@ -13829,11 +13855,86 @@ cases:
               tell("no such group", () -> first.group(4));
               tell("no such name", () -> first.group("other"));
               tell("null name", () -> first.start(null));
+              tell("no such name and no match", () -> none.start("other"));
+              changed();
 
               // a pattern as a test
               Predicate<String> some = Pattern.compile("\\d+").asPredicate();
               Predicate<String> all = Pattern.compile("\\d+").asMatchPredicate();
               System.out.println(some.test("a1") + " " + all.test("a1") + " " + all.test("12") + " " + some.negate().test("ab"));
+          }
+
+          // A matcher changes its pattern where it stands: the region, its bounds, what the
+          // last search read of the end and what is appended stay, the groups of the last
+          // match are lost. The names of a pattern's groups are a map nothing changes.
+          static void changed() {
+              Pattern two = Pattern.compile("(?<left>[a-z])(?<right>[a-z])");
+              Pattern number = Pattern.compile("[0-9]+");
+              Matcher mixed = two.matcher("ab12cd345ef");
+              StringBuilder out = new StringBuilder();
+              mixed.find();
+              mixed.appendReplacement(out, "<${right}$1>");
+              System.out.println((mixed.usePattern(number) == mixed) + " " + mixed.pattern() + " " + mixed.groupCount() + " " + mixed.hasMatch() + " " + mixed.start() + "-" + mixed.end()
+                      + " " + mixed.group() + " " + mixed.start(0) + mixed.end(0) + " " + mixed + " " + mixed.find() + " " + mixed.group() + "@" + mixed.start());
+              mixed.appendReplacement(out, "#");
+              System.out.println(mixed.usePattern(two).find() + " " + mixed.group("right") + mixed.group(1) + mixed.start("left") + " " + mixed.appendReplacement(out, "<$2$1>").usePattern(number).find()
+                      + " " + mixed.appendReplacement(out, "#").appendTail(out) + " " + mixed.usePattern(two).find() + mixed.start() + " " + mixed.usePattern(number).find() + " " + mixed.find(0) + mixed.start()
+                      + " " + mixed.usePattern(two).results().map(MatchResult::group).toList() + " " + mixed.usePattern(number).replaceAll("-") + " " + mixed.usePattern(two).reset().find() + mixed.start(2) + mixed.group(2));
+              tell("no pattern", () -> mixed.usePattern(null));
+              tell("a lost group", () -> mixed.usePattern(number).start(1));
+              tell("a lost name", () -> mixed.group("left"));
+              tell("appended again", () -> mixed.appendReplacement(new StringBuilder(), "x"));
+              // after an empty match the next search starts one further, whatever the pattern
+              Matcher empty = Pattern.compile("x*").matcher("abxxc");
+              System.out.println(empty.find() + " " + empty.usePattern(Pattern.compile("")).find() + " " + empty.start() + " " + empty.usePattern(Pattern.compile("x*")).find() + " "
+                      + empty.start() + "-" + empty.end() + " " + empty.find() + " " + empty.usePattern(Pattern.compile("c?")).find() + " " + empty.start() + "-" + empty.end());
+              // a search that found nothing leaves the matcher where the last match ended
+              Matcher failed = number.matcher("ab12");
+              System.out.println(failed.find() + " " + failed.find() + " " + failed.usePattern(two).hasMatch() + " " + failed.find() + " | " + two.matcher("12ab").usePattern(number).find());
+              // the region, its bounds and the end the last search read
+              Matcher part = two.matcher("ab12cd345ef").region(2, 9).useAnchoringBounds(false).useTransparentBounds(true);
+              System.out.println(part.find() + " " + part.usePattern(number).regionStart() + "," + part.regionEnd() + " " + part.hasAnchoringBounds() + part.hasTransparentBounds() + " "
+                      + part.lookingAt() + " " + part.end() + " " + part.usePattern(Pattern.compile("^[0-9]+")).find() + " " + part.usePattern(Pattern.compile("12cd345")).matches() + " "
+                      + part.usePattern(Pattern.compile("(?<=ab)12")).lookingAt() + " " + part.usePattern(Pattern.compile("12$")).lookingAt());
+              Matcher ending = Pattern.compile("345ef$").matcher("ab12cd345ef");
+              System.out.println(ending.find() + " " + ending.hitEnd() + ending.requireEnd() + " " + ending.usePattern(number).hitEnd() + ending.requireEnd());
+
+              // the names of the groups
+              Pattern dated = Pattern.compile("(?<year>[0-9]{4})-(?<month>[0-9]{2})(-(?<day>[0-9]{2}))?");
+              Map<String, Integer> names = dated.namedGroups();
+              Matcher date = dated.matcher("2026-12");
+              System.out.println(new TreeMap<>(names) + " " + names.size() + " " + names.get("day") + " " + names.get("none") + " " + names.containsKey("year") + " " + (dated.namedGroups() == names)
+                      + " " + dated.namedGroups().equals(names) + " " + number.namedGroups() + " " + new TreeMap<>(date.namedGroups()) + " " + date.matches() + " "
+                      + new TreeMap<>(date.toMatchResult().namedGroups()) + " " + date.toMatchResult().group("month") + " " + date.usePattern(two).namedGroups().keySet().contains("left")
+                      + " " + date.usePattern(number).namedGroups());
+              tell("a name added", () -> names.put("era", 5));
+              tell("a name taken", () -> names.remove("day"));
+              // a match result of the program's own class finds a name through its own names
+              MatchResult own = new MatchResult() {
+                  public int start() { return 5; }
+                  public int start(int group) { return 10 + group; }
+                  public int end() { return 6; }
+                  public int end(int group) { return 20 + group; }
+                  public String group() { return "whole"; }
+                  public String group(int group) { return "g" + group; }
+                  public int groupCount() { return 2; }
+                  public Map<String, Integer> namedGroups() { return Map.of("a", 1, "far", 7); }
+              };
+              System.out.println(own.start("a") + " " + own.end("far") + " " + own.group("a") + own.group("far"));
+              tell("its missing name", () -> own.start("none"));
+              tell("its null name", () -> own.group(null));
+              tell("its match", own::hasMatch);
+              MatchResult bare = new MatchResult() {
+                  public int start() { return 0; }
+                  public int start(int group) { return 0; }
+                  public int end() { return 0; }
+                  public int end(int group) { return 0; }
+                  public String group() { return ""; }
+                  public String group(int group) { return ""; }
+                  public int groupCount() { return 0; }
+              };
+              tell("no names", bare::namedGroups);
+              tell("no names to look in", () -> bare.end("a"));
           }
       }
     expected: |
@@ -13873,6 +13974,26 @@ cases:
       no such group: java.lang.IndexOutOfBoundsException: No group 4
       no such name: java.lang.IllegalArgumentException: No group with name <other>
       null name: java.lang.NullPointerException: Group name
+      no such name and no match: java.lang.IllegalArgumentException: No group with name <other>
+      true [0-9]+ 0 true 0-2 null -1-1 java.util.regex.Matcher[pattern=[0-9]+ region=0,11 lastmatch=] true 12@2
+      true dc4 true <ba>#<dc>#ef true9 false true2 [cd, ef] ab-cd-ef true1b
+      no pattern: java.lang.IllegalArgumentException: Pattern cannot be null
+      a lost group: java.lang.IndexOutOfBoundsException: No group 1
+      a lost name: java.lang.IllegalArgumentException: No group with name <left>
+      appended again: java.util.regex.Matcher[pattern=[0-9]+ region=0,11 lastmatch=]
+      true true 1 true 2-4 true true 5-5
+      true false false false | true
+      true 2,9 falsetrue true 4 false true true false
+      true truetrue truetrue
+      {day=4, month=2, year=1} 3 4 null true false true {} {day=4, month=2, year=1} true {day=4, month=2, year=1} 12 true {}
+      a name added: java.lang.UnsupportedOperationException
+      a name taken: java.lang.UnsupportedOperationException
+      11 27 g1g7
+      its missing name: java.lang.IllegalArgumentException: No group with name <none>
+      its null name: java.lang.NullPointerException: Group name
+      its match: java.lang.UnsupportedOperationException: hasMatch()
+      no names: java.lang.UnsupportedOperationException: namedGroups()
+      no names to look in: java.lang.UnsupportedOperationException: namedGroups()
       true false true true
   # String.format, formatted and printf: %d %s %f %e %x %o %c %b %n %% with flags, width,
   # precision and an argument index; %f rounds the shortest digits half up. A Locale --
@@ -13905,6 +14026,7 @@ cases:
                   System.out.println("[" + each + "] " + each.getLanguage() + " " + each.getCountry() + " " + each.toLanguageTag() + " " + (each == Locale.US) + " " + each.equals(Locale.UK));
               }
               hashes();
+              relative();
               // the zeros that fill a width stand inside a negative number's parentheses
               System.out.println(String.format("%(010d|%(08.2f|%(,012.1f|%(010d|%(,d|%(.3e|%(8d|%-(8d|", -5, -2.5, -1234.56, 5, -1234567, -0.5, -42, -42));
           }
@@ -13914,6 +14036,32 @@ cases:
               public int hashCode() {
                   return key * 16 + 1;
               }
+          }
+
+          static void refused(String control, Object... arguments) {
+              try {
+                  System.out.println(String.format(control, arguments));
+              }
+              catch (RuntimeException e) {
+                  System.out.println(control + " " + e);
+              }
+          }
+
+          // %<s takes the argument the specifier before it took, whatever index that one
+          // had; the specifiers with no index count on beside it
+          static void relative() {
+              System.out.println(String.format("%s %<s %s|%2$s %<S %<5s|%-<5s|%s|%1$s %<s %3$<s|", "a", "b", "c") + String.format("%d %<x %<o %<05d %<,d %<(d|%c %<d|", -1234, 120)
+                      + String.format("%e %<.1f %<g %<a|%b %<s %<h|%s%n%<s%%%<s|", 1.5, true, "p") + String.format("%s %<s %<S", (Object[]) null) + "|" + "%s and %<s again".formatted("x")
+                      + "|" + String.format("%tY-%<tm-%<td %<tH:%<tM", LocalDateTime.of(2026, 12, 3, 4, 5, 6)));
+              System.out.printf("%d is %<x in hexadecimal%n", 255);
+              refused("%<s", "a");
+              refused("%<5s %s", "a");
+              refused("%1$<s", "a");
+              refused("%n%<s", "a");
+              refused("%%%-<5S", "a");
+              refused("%s %s %<s", "a");
+              refused("%s %<d", "a");
+              refused("%<s", (Object[]) null);
           }
 
           static void hashes() {
@@ -13938,6 +14086,17 @@ cases:
       [en_GB] en GB en-GB false true
       [en_CA] en CA en-CA false false
       5e918d2 ff null 5E918D2 400c0000 63         78|79        |4cf 186a0 75 a1 [1] 20
+      a a b|b B     b|b    |c|a a a|-1234 fffffb2e 37777775456 -1234 -1,234 (1234)|x 120|1.500000e+00 1.5 1.50000 0x1.8p0|true true 4cf|p
+      p%p|null null NULL|x and x again|2026-12-03 04:05
+      255 is ff in hexadecimal
+      %<s java.util.MissingFormatArgumentException: Format specifier '%<s'
+      %<5s %s java.util.MissingFormatArgumentException: Format specifier '%<5s'
+      %1$<s java.util.MissingFormatArgumentException: Format specifier '%<s'
+      %n%<s java.util.MissingFormatArgumentException: Format specifier '%<s'
+      %%%-<5S java.util.MissingFormatArgumentException: Format specifier '%-<5S'
+      %s %s %<s java.util.MissingFormatArgumentException: Format specifier '%s'
+      %s %<d java.util.IllegalFormatConversionException: d != java.lang.String
+      %<s java.util.MissingFormatArgumentException: Format specifier '%<s'
       (00000005)|(002.50)|(0001,234.6)|0000000005|(1,234,567)|(5.000e-01)|    (42)|(42)    |
   # The members of the boxes and of Math; a failed parse and an exact operation that
   # overflows throw the library's exceptions; a double's bits and hash are the
@@ -35430,7 +35589,7 @@ standalone:
               shown(() -> assertThat(1.5f).isEqualTo(2.5f));
               shown(() -> assertThat('a').isEqualTo('b'));
               shown(() -> assertThat(false).as("the flag").isTrue());
-              shown(() -> assertThat(1).withFailMessage("no %s", "good").isEqualTo(2));
+              shown(() -> assertThat(1).withFailMessage("no %s at %.1f", "good", 0.5).isEqualTo(2));
               shown(() -> assertThat((Object) "ab").isInstanceOf(Integer.class));
               shown(() -> assertThat(List.of(1L, 2L)).containsExactlyInAnyOrder(2L, 3L));
               shown(() -> assertThat(List.of("a", "b")).containsExactly("b", "a"));
@@ -35764,7 +35923,7 @@ standalone:
        but was: 'a'
       org.opentest4j.AssertionFailedError:[the flag] 
       Expecting value to be true but was false
-      java.lang.AssertionError:no good
+      java.lang.AssertionError:no good at 0.5
       java.lang.AssertionError:
       Expecting actual:
         "ab"
