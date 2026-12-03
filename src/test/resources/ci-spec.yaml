@@ -24633,7 +24633,10 @@ cases:
       ;; slot a dotimes counter gets. These pin every way the variable is still
       ;; observable, and the shapes the eligibility scan must refuse (an
       ;; assigned variable, a captured one, a non-integral limit, a limit at the
-      ;; i31 ceiling), which fall back to the ordinary boxed expansion.
+      ;; i31 ceiling), which fall back to the ordinary boxed expansion. In a
+      ;; function a limit of any other form is one too: unboxed once where its
+      ;; range is known, else tested for a fixnum where the loop starts, any
+      ;; other value taking the expansion.
       (print (loop for cn-i from 1 to 10 sum cn-i))
       (print (loop for cn-i from 0 below 4 collect cn-i))
       (print (loop for cn-i from 10 downto 1 by 3 collect cn-i))
@@ -24655,6 +24658,38 @@ cases:
       (print (loop for cn-i from 1 to 10 while (< cn-i 4) collect cn-i))
       (print (loop for cn-i from 1 to 3 sum (* cn-i 1000000000000000000000)))
       (print (loop for cn-i from -2 to 2 collect (- cn-i)))
+      (defun cn-below (cn-n) (loop for cn-i from 0 below cn-n collect cn-i))
+      (print (list (cn-below 4) (cn-below -2) (cn-below 5/2) (cn-below 2.5) (cn-below (- (expt 2 70)))
+                   (handler-case (cn-below "x") (error () :error))))
+      (defun cn-past (cn-n) (list (loop for cn-i from 1 to cn-n by 2 finally (return cn-i))
+                                  (loop for cn-i from 10 downto cn-n by 3 collect cn-i)))
+      (print (list (cn-past 6) (cn-past 11) (cn-past -5/2)))
+      (defun cn-return (cn-n)
+        (loop for cn-i from 0 below cn-n do (when (= cn-i 3) (return (* cn-i 100))) finally (return :none)))
+      (print (list (cn-return 10) (cn-return 2) (cn-return (expt 2 70))))
+      (defun cn-once (cn-v)
+        (let ((cn-k 0))
+          (list (loop for cn-i from 0 below (progn (incf cn-k) (length cn-v)) by 2 sum (aref cn-v cn-i)) cn-k)))
+      (print (cn-once (vector 1 2 3 4 5)))
+      (defun cn-nest (cn-n) (loop for cn-i from 0 below cn-n collect (loop for cn-j from 0 below cn-i collect cn-j)))
+      (print (cn-nest 4))
+      (defun cn-grid (cn-n)
+        (let ((cn-s 0))
+          (loop for cn-i from 0 below cn-n
+                do (loop for cn-j from 0 below cn-n do (setq cn-s (+ cn-s (* cn-i cn-j) cn-n))))
+          cn-s))
+      (print (list (cn-grid 4) (cn-grid (- (expt 2 70)))))
+      (defun cn-hand (cn-n)
+        (let ((cn-i 0) (cn-s 0))
+          (while (< cn-i cn-n) (setq cn-s (+ cn-s cn-i)) (setq cn-i (+ cn-i 1)))
+          (list cn-i cn-s)))
+      (print (list (cn-hand 5) (cn-hand 2.5) (cn-hand -1)))
+      (defun cn-shadow (cn-n) (loop for cn-i from 0 below cn-n collect (let ((cn-n 2)) (+ cn-i cn-n))))
+      (print (cn-shadow 3))
+      (defun cn-wide (cn-n)
+        (declare (type (integer 0 2000000000) cn-n))
+        (loop for cn-i from 1999999998 to cn-n collect cn-i))
+      (print (cn-wide 2000000000))
     expected: |
       55
       (0 1 2 3)
@@ -24672,6 +24707,15 @@ cases:
       (1 2 3)
       6000000000000000000000
       (2 1 0 -1 -2)
+      ((0 1 2 3) NIL (0 1 2) (0 1 2) NIL :ERROR)
+      ((7 (10 7)) (13 NIL) (1 (10 7 4 1 -2)))
+      (300 :NONE 300)
+      (9 1)
+      (NIL (0) (0 1) (0 1 2))
+      (100 0)
+      ((5 10) (3 3) (0 0))
+      (2 3 4)
+      (1999999998 1999999999 2000000000)
   - name: statically-typed-print-arguments
     sbcl: 'implementation-dependent: printing of NaN and infinities'
     source: |

@@ -76,7 +76,7 @@ final class WasmDotimesCompiler {
 	 * count of unknown type: what a loop does per iteration grows with them while the
 	 * counter's cost does not.
 	 */
-	private static final int MAX_VERSIONED_CONSES = 64;
+	static final int MAX_VERSIONED_CONSES = 64;
 
 	/**
 	 * The name the expansion of a versioned loop reads its count by: an ordinary local
@@ -350,8 +350,7 @@ final class WasmDotimesCompiler {
 	 * not special, not unboxed already) the loop neither rebinds as its variable nor
 	 * assigns nor captures, or null.
 	 */
-	private static @Nullable String fixnumCount(LispVal countForm, String var, List<LispVal> scoped,
-			WasmLispCompiler.Ctx ctx) {
+	static @Nullable String fixnumCount(LispVal countForm, String var, List<LispVal> scoped, WasmLispCompiler.Ctx ctx) {
 		if (!(countForm instanceof LispSymbol sym)) {
 			return null;
 		}
@@ -367,7 +366,7 @@ final class WasmDotimesCompiler {
 	}
 
 	/** The conses of the forms, counted up to one past {@code limit}. */
-	private static int conses(List<LispVal> forms, int limit) {
+	static int conses(List<LispVal> forms, int limit) {
 		int[] count = new int[1];
 		for (LispVal form : forms) {
 			if (!countConses(form, count, limit)) {
