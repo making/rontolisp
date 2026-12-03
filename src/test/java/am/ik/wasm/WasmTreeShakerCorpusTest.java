@@ -76,8 +76,10 @@ class WasmTreeShakerCorpusTest {
 		// emits. It runs per mode because --no-wasi reaches the front end too (the
 		// feature set, and which wasi:*-binding libraries splice), which the
 		// hand-written copy this replaces could not express at all.
-		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.corpus(corpusSource(),
-				am.ik.rontolisp.reader.Features.WASM, true, noWasi);
+		// Each level runs the front end with its backend, so a literal form compiled
+		// ahead
+		// that the backend refuses is left to the compiled eval as the CLI leaves it.
+		String source = corpusSource();
 		String mode = noWasi ? "nowasi" : "wasi";
 		boolean tools = onPath("wasm-tools");
 		ExecutorService compiles = Executors.newFixedThreadPool(COMPILE_THREADS);
@@ -86,17 +88,17 @@ class WasmTreeShakerCorpusTest {
 		ExecutorService checks = Executors.newCachedThreadPool();
 		List<Future<?>> toolChecks = new ArrayList<>();
 		try {
-			// The three levels read the same finished program and none of them writes to
-			// it, so they compile side by side.
-			Future<byte[]> plainCompile = compiles.submit(() -> compile(program, noWasi, OptimizeLevel.NONE));
+			// The three levels compile side by side, each from its own expansion.
+			Future<byte[]> plainCompile = compiles.submit(() -> compileCorpus(source, noWasi, OptimizeLevel.NONE));
 			// A decoder gap (unrecognized opcode) throws here -> test failure, by design.
-			Future<byte[]> optimizedCompile = compiles.submit(() -> compile(program, noWasi, OptimizeLevel.DEFAULT));
+			Future<byte[]> optimizedCompile = compiles
+				.submit(() -> compileCorpus(source, noWasi, OptimizeLevel.DEFAULT));
 			// The size level swaps emissions rather than only dropping them (the shared
 			// cons readers, .kb/cons-access-runtime.md), so it is validated on the corpus
 			// too: a rewrite that validates on a toy and not on the corpus is exactly
 			// what
 			// this test exists to catch.
-			Future<byte[]> smallestCompile = compiles.submit(() -> compile(program, noWasi, OptimizeLevel.SIZE));
+			Future<byte[]> smallestCompile = compiles.submit(() -> compileCorpus(source, noWasi, OptimizeLevel.SIZE));
 
 			byte[] plain = await(plainCompile);
 			if (tools) {
@@ -166,6 +168,11 @@ class WasmTreeShakerCorpusTest {
 		// Every assertion that needs no external tool has run by now; only the
 		// structural checks are skipped on a machine without wasm-tools.
 		assumeTrue(tools, "wasm-tools not on PATH; skipping validation and the round-trip oracle");
+	}
+
+	private static byte[] compileCorpus(String source, boolean noWasi, OptimizeLevel level) {
+		return am.ik.rontolisp.cli.CompileFrontendAccess.compileCorpus(source, am.ik.rontolisp.reader.Features.WASM,
+				true, noWasi, program -> compile(program, noWasi, level));
 	}
 
 	private static byte[] compile(List<LispVal> program, boolean noWasi, OptimizeLevel level) {
