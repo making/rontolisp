@@ -325,7 +325,11 @@ for closure`); the ANSI suite's `trace` rows and `make-load-form-order`'s `*a*` 
 - Why not the walk on every compile: the program reaching the backends still holds macros the
   compilers expand late, whose bindings the walk reads as free reads (`usocket:with-server-socket`'s
   `sock`). Measured 2026-12-04 over the ci-spec cases one by one and every example (1,694 programs,
-  P1 and JVM): 18 JVM compiles gained an unread global. The rerun keeps them all byte-identical.
+  P1 and JVM): 18 JVM compiles gained an unread global. The rerun keeps them all byte-identical
+  (same corpus, build info and a run-time image's embedded compiler classes aside).
+- ANSI (2026-12-04, `ca06bd9`, `environment` + `eval-and-compile`, with the nested `defmacro`):
+  refused tests 38 -> 6 on wasm and on the JVM; passing 344 -> 346 (wasm), 348 -> 350 (JVM), none
+  lost. The refusals mostly became run-time errors (`trace` exists on no backend, `.todo/042`).
 - A `cl` symbol is left out (the compilers read the standard variables their own way), so
   `(print car)` stays refused; a package's own `CAR` under a package using no `cl` is in, its warning
   carrying `(use CL:CAR)`.

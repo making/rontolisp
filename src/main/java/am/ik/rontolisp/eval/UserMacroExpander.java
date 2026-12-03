@@ -2530,11 +2530,14 @@ public final class UserMacroExpander {
 
 	/**
 	 * Registers each definition below the top level of {@code form} at macro time, as a
-	 * top-level one is, and replaces it with the quoted name it answers. A
-	 * {@code defmacro} is replayed inside the {@code let}s around it, each binding whose
-	 * init is a constant kept, so its expander sees what a lexical the definition closes
-	 * over holds at the start; a binding the program changes later, or computes, is not
-	 * replayed. A definition the replay refuses stays in place.
+	 * top-level one is; a setf definition is replaced with the quoted name it answers. A
+	 * {@code defmacro} stays, for the walk to answer its name where it stands as code
+	 * ({@link #expandAll}): a macro of the program may expand around it into a top-level
+	 * {@code let} that closes over it, whose replay registers it again with the binding.
+	 * It is replayed inside the {@code let}s around it, each binding whose init is a
+	 * constant kept, so its expander sees what a lexical the definition closes over holds
+	 * at the start; a binding the program changes later, or computes, is not replayed. A
+	 * definition the replay refuses stays the compilers'.
 	 * @param form the form
 	 * @param macroEval the macro-time evaluator
 	 * @param lets the constant bindings of the {@code let}s around {@code form},
@@ -2569,8 +2572,11 @@ public final class UserMacroExpander {
 						replay = properList(List.of(new LispSymbol(LispNames.LET_STAR), inner.get(k), replay));
 					}
 					try {
+						// Registered only: the walk answers the name where the form
+						// stands as code (expandAll), and a macro's expansion that
+						// binds around it -- a top-level let closing over it -- replays
+						// it again with that binding.
 						macroEval.evalResolved(replay);
-						rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
 					}
 					catch (RuntimeException ex) {
 						// Left to the compilers, as before.
@@ -2741,6 +2747,12 @@ public final class UserMacroExpander {
 				if (name != null) {
 					return name;
 				}
+			}
+			if (!topLevel && LispNames.DEFMACRO.equals(sym.name()) && cons.cdr() instanceof LispCons nameCell
+					&& nameCell.car() instanceof LispSymbol name && macroEval.isUserMacro(name.name())) {
+				// A defmacro below the top level registerNestedDefinitions defined:
+				// the form answers its name.
+				return SourceProvenance.inherit(cons, properList(List.of(new LispSymbol(LispNames.QUOTE), name)));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())

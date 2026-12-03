@@ -247,6 +247,9 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
     expands; a computed `eval` (`` (eval `(m ...)) ``, `(mapcar #'eval '((m ...)))`) still reaches
     `_eval`, which knows no user macro (`.todo/384`). Each fails that one test at run time, not the
     build. A replay the evaluator refuses leaves the form to the compilers, as before.
+  - Measured (2026-12-04, ANSI `eval-and-compile`): `defmacro.1`-`.21` no longer refused; `.4` and
+    `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
+    `mapcar`'d `eval`).
   - Pin: ci-spec `defmacro-user-macros` (its last two lines).
 - **A `defmacro` a macro EXPANDS to is consumed wherever it lands**
   (`stripDefmacroDefinitions`): directly, inside the `progn` the macro wrapped around it
