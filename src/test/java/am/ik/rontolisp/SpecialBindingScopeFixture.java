@@ -88,12 +88,15 @@ public final class SpecialBindingScopeFixture {
 			(defun sds-mk2 () (let ((sds-g :bound)) (declare (special sds-g)) (lambda () sds-g)))
 			(print (list (funcall (sds-mk2)) (let ((sds-g :other)) (declare (special sds-g)) (funcall (sds-mk2)))
 			             (let ((sds-p :lex)) (progv '(sds-p) '(:dyn) sds-p))))
+			(defun sds-sm () (let ((sds-m 0) (sds-n 1)) (declare (special sds-m sds-n)) (list sds-m sds-n)))
+			(print (list (symbol-macrolet ((sds-m sds-n)) (let ((sds-n nil)) (list (setf sds-m 1) sds-m sds-n)))
+			             (let ((sds-m 0)) (symbol-macrolet ((sds-m sds-n)) (let ((sds-n 1)) (psetq sds-m 2) sds-n)))))
 			""";
 
 	/** What {@link #SOURCE} prints, one value per line. */
 	public static final String EXPECTED = String.join("\n", "(:TOP :OUTER :TOP :OUTER :SET)", ":INNER",
 			"((:LEXICAL :SPECIAL 1) (:LEXICAL :SPECIAL 1))", "(T NIL)", "(42 (:LEXICAL :OUTER-SPECIAL :OUTER-SPECIAL))",
 			"(((1) :KD) (2 3) (1 1) :FLET (:MVB 2))", "((2 1) (1 0) (1 0))", "(:MACRO (:LEX2 :SPECIAL))",
-			"(:GLOBAL :OTHER :LEX)");
+			"(:GLOBAL :OTHER :LEX)", "((1 1 1) 2)");
 
 }

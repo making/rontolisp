@@ -601,6 +601,14 @@ public final class SpecialDeclarationScoping {
 			if (parts.size() < 2) {
 				return cons;
 			}
+			if (parts.get(1) instanceof LispCons macros && macros.isProperList() && expansionsMentionTracked(macros)) {
+				// An expansion naming a tracked variable lands under the binders of the
+				// body (CLHS: the substitution is textual), so it is substituted first
+				// and
+				// the result walked: left in place, a binding of the name inside the body
+				// is renamed apart and the expansion reads the global.
+				return walk(LispMacroExpander.expandSymbolMacrolet(cons), scope);
+			}
 			Scope inner = scope;
 			if (parts.get(1) instanceof LispCons defs && defs.isProperList()) {
 				List<LispVal> walkedDefs = new ArrayList<>();
@@ -623,6 +631,18 @@ public final class SpecialDeclarationScoping {
 			List<LispVal> out = new ArrayList<>(parts.subList(0, 2));
 			out.addAll(walkBody(body, bodyScope));
 			return LispCons.rebuiltList(cons, out);
+		}
+
+		private boolean expansionsMentionTracked(LispCons macros) {
+			for (LispVal def : macros.toList()) {
+				if (def instanceof LispCons defCons && defCons.isProperList() && defCons.toList().size() == 2
+						&& (defCons.toList().get(1) instanceof LispSymbol sym && this.tracked.contains(sym.name())
+								|| defCons.toList().get(1) instanceof LispCons expansion
+										&& mentionsTracked(expansion))) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/** {@code (multiple-value-bind (vars...) values-form body...)}. */

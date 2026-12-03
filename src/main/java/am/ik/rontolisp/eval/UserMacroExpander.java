@@ -119,6 +119,7 @@ public final class UserMacroExpander {
 				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_METHOD_COMBINATION))
 				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER))
 				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFSETF))
+				&& program.stream().noneMatch(UserMacroExpander::usesNestedSetfDefinition)
 				&& program.stream().noneMatch(UserMacroExpander::writesMacroFunction)
 				&& !LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(program)
 				&& program.stream().noneMatch(UserMacroExpander::usesMacroexpand)
@@ -619,6 +620,11 @@ public final class UserMacroExpander {
 				macroEval.evalResolved(resolved);
 				return;
 			}
+			// A defsetf / define-setf-expander inside an expression (a value form, an
+			// ignore-errors body) registers like a top-level one, and the form answers
+			// what the definition does: the name. The rewritten form is no untouched one.
+			LispVal toExpand = usesNestedSetfDefinition(resolved) ? registerNestedSetfDefinitions(resolved, macroEval)
+					: resolved;
 			// A pax:defsection AUTOEXPORTS its entries (PackageResolver consumes them on
 			// the resolve above), but the expansion below reduces the form to a defvar,
 			// so the COMPILERS' own resolver pass would never see the section again and
@@ -630,7 +636,7 @@ public final class UserMacroExpander {
 			if (defsectionExport != null) {
 				emit(defsectionExport);
 			}
-			LispVal expanded = expand(resolved);
+			LispVal expanded = expand(toExpand);
 			// A macro may expand into the (rontolisp:async (defun ...)) wrapper; rewrite
 			// it here so the definition scanners downstream (WitExportInliner, the
 			// library pruner) see the canonical async-defun/async-lambda forms, exactly
@@ -2493,6 +2499,52 @@ public final class UserMacroExpander {
 			form = cons.cdr();
 		}
 		return false;
+	}
+
+	private static boolean isSetfDefinition(LispVal form) {
+		return isOperator(form, LispNames.DEFSETF) || isOperator(form, LispNames.DEFINE_SETF_EXPANDER);
+	}
+
+	// Whether a defsetf / define-setf-expander stands below the top level of the form.
+	private static boolean usesNestedSetfDefinition(LispVal form) {
+		if (!(form instanceof LispCons top)) {
+			return false;
+		}
+		for (LispVal node = top.cdr(); node instanceof LispCons cell; node = cell.cdr()) {
+			if (cell.car() instanceof LispCons inner && (isSetfDefinition(inner) || usesNestedSetfDefinition(inner))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Registers each nested setf definition at macro time and replaces it with the
+	// quoted name the definition answers.
+	private static LispVal registerNestedSetfDefinitions(LispVal form, LispEvaluator macroEval) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
+			return form;
+		}
+		if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
+			return form;
+		}
+		List<LispVal> parts = cons.toList();
+		List<LispVal> out = new ArrayList<>(parts.size());
+		boolean changed = false;
+		for (int i = 0; i < parts.size(); i++) {
+			LispVal part = parts.get(i);
+			LispVal rewritten = part;
+			if (i > 0 && isSetfDefinition(part) && part instanceof LispCons definition
+					&& definition.cdr() instanceof LispCons nameCell) {
+				macroEval.evalResolved(definition);
+				rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
+			}
+			else if (i > 0) {
+				rewritten = registerNestedSetfDefinitions(part, macroEval);
+			}
+			changed |= rewritten != part;
+			out.add(rewritten);
+		}
+		return changed ? SourceProvenance.inherit(cons, properList(out)) : form;
 	}
 
 	private static boolean usesMacrolet(LispVal form) {
