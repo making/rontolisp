@@ -2448,7 +2448,7 @@ public final class LispPreludeLibrary {
 						        (dolist (%pie-s (%do-symbols-list %pie-k nil "WITH-PACKAGE-ITERATOR"))
 						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (symbol-name %pie-s)))
 						                               ((member %pie-s %pie-ext) :external)
-						                               ((and (string= (string %pie-k) "CL-USER") (nth-value 1 (find-symbol (symbol-name %pie-s) :cl)))
+						                               ((and (string= (string %pie-k) "CL-USER") (%standard-name-p (symbol-name %pie-s)))
 						                                :inherited)
 						                               ((string= (string (%symbol-home %pie-s)) (string %pie-k)) :internal)
 						                               (t :inherited))))

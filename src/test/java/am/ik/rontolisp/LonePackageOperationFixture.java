@@ -76,6 +76,21 @@ public final class LonePackageOperationFixture {
 			T
 			:PERR
 			T
-			T""");
+			T""",
+			"""
+					(defvar *bad* nil)
+					(with-package-iterator (next (list (find-package "COMMON-LISP-USER")) :internal :external :inherited)
+					  (loop (multiple-value-bind (more sym access pkg) (next)
+					          (unless more (return))
+					          (multiple-value-bind (sym2 access2) (find-symbol (symbol-name sym) pkg)
+					            (unless (and (eq sym sym2) (eq access access2)) (push sym *bad*))))))
+					(print *bad*)
+					(print (handler-case (eval '(with-package-iterator (x "COMMON-LISP-USER") 1)) (program-error () :perr)))
+					(print (handler-case (eval '(with-package-iterator (x "COMMON-LISP-USER" :bogus) 1)) (program-error () :perr)))
+					""",
+			"""
+					NIL
+					:PERR
+					:PERR""");
 
 }

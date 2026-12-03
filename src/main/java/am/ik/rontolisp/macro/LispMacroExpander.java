@@ -17614,7 +17614,8 @@ public final class LispMacroExpander {
 	 */
 	private static String bakedAccessSource(boolean programBuild) {
 		return BAKED_ACCESS_SOURCE.replace("BUILT",
-				programBuild ? "(if (%program-package-p %bas-k) :internal :external)" : ":external");
+				programBuild ? "(if (or (eq %bas-k :cl-user) (%program-package-p %bas-k)) :internal :external)"
+						: "(if (eq %bas-k :cl-user) :internal :external)");
 	}
 
 	private static final String BAKED_ACCESS_SOURCE = """
@@ -17681,7 +17682,9 @@ public final class LispMacroExpander {
 				          ((and (member %sas-k %cl-users%) (%standard-name-p %sas-n)) :inherited)
 				          (t BUILT))))
 				""".replace("ROWS", rows ? "(%baked-access %sas-k %sas-n)" : "nil")
-			.replace("BUILT", programBuild ? "(if (%program-package-p %sas-k) :internal :external)" : ":external");
+			.replace("BUILT",
+					programBuild ? "(if (or (eq %sas-k :cl-user) (%program-package-p %sas-k)) :internal :external)"
+							: "(if (eq %sas-k :cl-user) :internal :external)");
 	}
 
 	/** The first character of a prefix-length mark in {@link #packStandardNames}. */

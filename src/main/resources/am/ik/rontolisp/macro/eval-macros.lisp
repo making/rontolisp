@@ -1986,6 +1986,11 @@
 
 ;; (symbol status package) of what a package list holds of the symbol types.
 (defun %eval-package-entries (packages types)
+  (when (null types)
+    (%program-error "WITH-PACKAGE-ITERATOR expects at least one symbol type"))
+  (dolist (type types)
+    (unless (member type '(:internal :external :inherited))
+      (%program-error (format nil "WITH-PACKAGE-ITERATOR: unknown symbol type ~S" type))))
   (%package-iterator-entries packages types))
 
 (defun %eval-row-print-unreadable-object (args env)

@@ -207,6 +207,12 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
   checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add
   ~4 KB to a wasm program that exports at run time (2026-12-03: 499928 -> 504044). Pinned by
   `LonePackageOperationFixture` and ci-spec `runtime-package-export-unexport-unintern-checks`.
+- **A computed designator naming `cl-user` answers `:internal`** (`%standard-access-status`,
+  `%baked-access`'s build), as `with-package-iterator`'s `%package-iterator-entries` does for a
+  non-standard name (it asks `%standard-name-p`, not `find-symbol`, whose compiled answer for an
+  unknown name is a symbol). The eval runtime's `with-package-iterator` refuses none or a bad symbol
+  type like the expansion. Pinned by `LonePackageOperationFixture` and ci-spec
+  `with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types`.
 
 ## Runtime (COMPUTED) package/symbol operations
 **`fmakunbound`: the name becomes call-time-undefined again.** Interpreter: the function binding
