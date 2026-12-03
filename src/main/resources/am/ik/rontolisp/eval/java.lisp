@@ -774,6 +774,71 @@ Caused by: " text))))
         (if (< start end) (subseq text (+ lines start) (+ lines end)) nil))
       nil))
 
+;; The annotations of a class of the JDK or of a member, read off the class's LINE
+;; (JavaLowering.jdkAnnotations): entries each after #\;, a key -- #\_ the class, #\.
+;; and a field's name, a member's place -- then #\= and the numbers of its own between
+;; #\, (WHAT 0, of the class 0 or 1), or #\: and each parameter's between #\/ (WHAT 2).
+;; MAKE makes a new annotation of a number. A new vector, NIL where no entry answers.
+(defun rontolisp::%java-jdk-annotations (line member what make)
+  (let ((at
+         (if (or (eql what 0) (eql what 2) (and (null member) (eql what 1)))
+             (search (%string-concat (cond ((null member) ";_")
+                                           ((stringp member)
+                                            (%string-concat ";." member))
+                                           (t (%string-concat ";"
+                                               (princ-to-string member))))
+                                     (if (eql what 2) ":" "=")) line)
+             nil)))
+    (if at
+        (let ((start
+               (+ (rontolisp::%java-jdk-stop line at (if (eql what 2) 58 61))
+                  1)))
+          (let ((stop (rontolisp::%java-jdk-stop line start 59)))
+            (if (eql what 2)
+                (let ((groups nil)
+                      (slash (rontolisp::%java-jdk-stop line start 47)))
+                  (while (< slash stop)
+                    (setq groups
+                          (cons (rontolisp::%java-jdk-annotation-vector line
+                                                                        start
+                                                                        slash
+                                                                        make)
+                                groups))
+                    (setq start (+ slash 1))
+                    (setq slash (rontolisp::%java-jdk-stop line start 47)))
+                  (coerce (nreverse
+                           (cons (rontolisp::%java-jdk-annotation-vector line
+                                                                         start
+                                                                         stop
+                                                                         make)
+                                 groups)) 'simple-vector))
+                (rontolisp::%java-jdk-annotation-vector line start stop make))))
+        nil)))
+
+;; The index of the first character of CODE in LINE from START, or its length.
+(defun rontolisp::%java-jdk-stop (line start code)
+  (declare (type (signed-byte 32) start code))
+  (let ((at start) (end (length line)))
+    (declare (type (signed-byte 32) at end))
+    (while (and (< at end) (/= (char-code (char line at)) code))
+      (setq at (+ at 1)))
+    at))
+
+;; A new vector of what MAKE makes of each number between #\, from START to STOP of LINE.
+(defun rontolisp::%java-jdk-annotation-vector (line start stop make)
+  (declare (type (signed-byte 32) start stop))
+  (let ((made nil) (value 0) (at start))
+    (declare (type (signed-byte 32) value at))
+    (while (< at stop)
+      (if (char= (char line at) #\,)
+          (progn
+            (setq made (cons (funcall make value) made))
+            (setq value 0))
+          (setq value (+ (* value 10) (- (char-code (char line at)) 48))))
+      (setq at (+ at 1)))
+    (if (< start stop) (setq made (cons (funcall make value) made)))
+    (coerce (nreverse made) 'simple-vector)))
+
 ;; A new array of LENGTH elements of the class CLASS, each its element type's default:
 ;; the vector of an element type that has one, recorded where it does not tell the class
 ;; (of long, of short, of references but Object).

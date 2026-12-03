@@ -11269,7 +11269,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				generated.add(classEnclosingFunction(making));
 			}
 			if (reached.contains("annotations0")) {
-				generated.add(classAnnotationsFunction(making));
+				generated.addAll(classAnnotationsFunctions(making));
 			}
 			if (reached.contains("parameters0")) {
 				generated.add(classParametersFunction(making));
@@ -11469,12 +11469,14 @@ final class JavaLowering implements JavaEmitter.Context {
 					: name.equals(CLASS_CONSTRUCTOR)
 							? constructorLines(defun.get(3), texts, kinds, inner, innerParameters) : null;
 			if (lined != null) {
-				rewritten.addAll(lined);
+				for (LispVal each : lined) {
+					rewritten.add(dispatched(each, places.size()));
+				}
 				continue;
 			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
-			rewritten.add(list(cl("defun"), inner, list(innerParameters),
-					text != null ? text : textual(merged(byKind(defun.get(3), kinds)), texts)));
+			rewritten.add(list(cl("defun"), inner, list(innerParameters), text != null ? text
+					: dispatched(textual(merged(byKind(defun.get(3), kinds)), texts), places.size())));
 		}
 		forms.clear();
 		forms.addAll(rewritten);
@@ -12381,6 +12383,145 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		return rebuilt;
 	}
+
+	/**
+	 * A form with each {@code cond} whose arms test kinds -- all but those after the
+	 * first that does not, which stay -- read as a text of each place's arm where the
+	 * program runs ({@code %java-text-placed}: the arm's number, 0 for a place no arm
+	 * tests) and a {@code cond} over that number, each body once; and each {@code or} of
+	 * kinds a text of 1 for each place it names. An arm answering what the table answers
+	 * past its arms is left out. Each where the tests cost more than the text a place
+	 * ({@link #dispatches}): a table holding the classes of no annotation in an
+	 * {@code or} of 128 tests an arm ({@link #groupedArms}) asks a few places' arms.
+	 * @param places the count of the places
+	 */
+	private static LispVal dispatched(LispVal form, int places) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))) {
+			return form;
+		}
+		List<LispVal> elements = cons.toList();
+		LispVal made = cons.car().equals(cl("cond")) ? armText(elements.subList(1, elements.size()), places)
+				: cons.car().equals(cl("or")) ? memberText(elements.subList(1, elements.size()), places) : null;
+		if (made != null) {
+			return made;
+		}
+		List<LispVal> each = new ArrayList<>(elements.size());
+		boolean changed = false;
+		for (LispVal element : elements) {
+			LispVal one = dispatched(element, places);
+			changed |= one != element;
+			each.add(one);
+		}
+		return changed ? list(each) : form;
+	}
+
+	/**
+	 * A {@code cond}'s clauses as {@link #dispatched} reads them, {@code null} where not.
+	 */
+	private static @Nullable LispVal armText(List<LispVal> clauses, int places) {
+		int arms = 0;
+		while (arms < clauses.size() && clauses.get(arms) instanceof LispCons clause && clause.isProperList()
+				&& clause.toList().size() == 2 && !kindPlaces(clause.car()).isEmpty()) {
+			arms++;
+		}
+		List<LispVal> rest = clauses.subList(arms, clauses.size());
+		LispVal otherwise = rest.isEmpty() ? NIL
+				: rest.size() == 1 && rest.get(0) instanceof LispCons last && last.car().equals(T)
+						&& last.cdr() instanceof LispCons only && only.cdr().equals(NIL) ? only.car()
+								: form(cl("cond"), rest);
+		String past = otherwise.print();
+		Map<String, Integer> numbers = new HashMap<>();
+		List<LispVal> bodies = new ArrayList<>();
+		Map<Long, Integer> placed = new HashMap<>();
+		int tests = 0;
+		for (LispVal each : clauses.subList(0, arms)) {
+			List<LispVal> clause = ((LispCons) each).toList();
+			List<Long> named = kindPlaces(clause.get(0));
+			tests += named.size();
+			String key = clause.get(1).print();
+			int number;
+			if (key.equals(past)) {
+				number = 0;
+			}
+			else {
+				Integer known = numbers.get(key);
+				if (known == null) {
+					bodies.add(clause.get(1));
+					known = bodies.size();
+					numbers.put(key, known);
+				}
+				number = known;
+			}
+			for (long place : named) {
+				placed.putIfAbsent(place, number);
+			}
+		}
+		if (bodies.size() > TABLE_SEGMENT || !dispatches(tests, bodies.size(), places)) {
+			return null;
+		}
+		if (bodies.isEmpty()) {
+			return dispatched(otherwise, places);
+		}
+		List<LispVal> cond = new ArrayList<>(List.of(cl("cond")));
+		for (int number = 1; number <= bodies.size(); number++) {
+			cond.add(list(call("eql", ARM_NUMBER, integer(number)), dispatched(bodies.get(number - 1), places)));
+		}
+		cond.add(list(T, dispatched(otherwise, places)));
+		return JavaForms.let(ARM_NUMBER, placedText(placed, places), List.of(list(cond)));
+	}
+
+	/** An {@code or} of kinds as {@link #dispatched} reads it, {@code null} where not. */
+	private static @Nullable LispVal memberText(List<LispVal> tests, int places) {
+		Map<Long, Integer> placed = new HashMap<>();
+		for (LispVal test : tests) {
+			List<Long> named = kindPlaces(test);
+			if (named.size() != 1) {
+				return null;
+			}
+			placed.put(named.get(0), 1);
+		}
+		return dispatches(tests.size(), 1, places) ? call(">", placedText(placed, places), integer(0)) : null;
+	}
+
+	/** The form reading a place's number off a text of the numbers given by place. */
+	private static LispVal placedText(Map<Long, Integer> placed, int places) {
+		List<Integer> numbers = new ArrayList<>(places);
+		for (long place = 1; place <= places; place++) {
+			numbers.add(placed.getOrDefault(place, 0));
+		}
+		return runtimeCall("text-placed", string(numbersText(numbers)), call("ash", KIND, integer(-8)));
+	}
+
+	/**
+	 * Whether a text of a number a place costs less than the tests of kinds it reads: a
+	 * test some {@link #KIND_TEST_BYTES} of wasm, a character of the text a byte, each
+	 * body tested by its number still, and the reader ({@link #TEXT_READER_BYTES}), which
+	 * a program of few tests has for none of its tables (the logging example's
+	 * constructors and members: 40 B less, and the reader's 880 B more).
+	 */
+	private static boolean dispatches(int tests, int bodies, int places) {
+		int width = 1;
+		while (bodies >= 1 << (6 * width)) {
+			width++;
+		}
+		return (long) (tests - bodies) * KIND_TEST_BYTES > (long) places * width + TEXT_READER_BYTES;
+	}
+
+	/**
+	 * What a test of a kind costs, measured on wasm ({@link #dispatches}): some 12 B of
+	 * code and the string data its literal can pin (the tree shaker keeps a range an
+	 * {@code i32.const} lands in): spring-di's 247 tests of
+	 * {@code %class-constructor%placed%rest} were 3.6 KB of code and 8.0 KB of data.
+	 */
+	private static final int KIND_TEST_BYTES = 16;
+
+	/**
+	 * What {@code %java-text-placed} and the function it calls cost, measured on wasm.
+	 */
+	private static final int TEXT_READER_BYTES = 900;
+
+	/** The number of the arm a text answers a place ({@link #dispatched}). */
+	private static final LispSymbol ARM_NUMBER = new LispSymbol("%arm");
 
 	/**
 	 * Makes the reachability metadata count where the program reflects
@@ -13577,9 +13718,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * class of the program's (or one reachability metadata declares, {@link #reflected})
 	 * alone, as its members are. Any other class is refused where the program runs.
 	 */
-	private LispVal classAnnotationsFunction(Making making) {
+	private List<LispVal> classAnnotationsFunctions(Making making) {
 		LispSymbol member = new LispSymbol("%m");
 		LispSymbol what = new LispSymbol("%w");
+		Map<String, Integer> numbers = new LinkedHashMap<>();
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
@@ -13595,7 +13737,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					// any other class is the last arm's
 					continue;
 				}
-				answer = jdkAnnotations(declaration, row, member, what, making);
+				answer = jdkAnnotations(declaration, row, member, what, numbers);
 			}
 			else {
 				answer = declaredAnnotations(declaration, member, what);
@@ -13610,8 +13752,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		groupedArms(arms, none, NIL);
 		arms.add(list(T, library(TYPES, "unknownAnnotations", List.of(RECEIVER))));
-		return list(cl("defun"), CLASS_ANNOTATIONS, list(RECEIVER, member, what), list(arms));
+		List<LispVal> functions = new ArrayList<>();
+		functions.add(list(cl("defun"), CLASS_ANNOTATIONS, list(RECEIVER, member, what), list(arms)));
+		if (!numbers.isEmpty()) {
+			LispSymbol number = new LispSymbol("%n");
+			List<LispVal> made = new ArrayList<>(List.of(cl("cond")));
+			numbers
+				.forEach((text, at) -> made.add(list(call("eql", number, integer(at)), jdkAnnotation(text, making))));
+			functions.add(list(cl("defun"), JDK_ANNOTATION, list(number), list(made)));
+		}
+		return functions;
 	}
+
+	/** The function making a new annotation of the JDK by its number in the lines. */
+	private static final LispSymbol JDK_ANNOTATION = new LispSymbol("%jdk-annotation");
 
 	/**
 	 * What a class answers of the annotations of its declarations, or {@code NIL} where
@@ -14716,74 +14870,65 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * What a class of the JDK answers of its annotations
-	 * ({@link #classAnnotationsFunction}) from the table of the JDK's members: its own
+	 * ({@link #classAnnotationsFunctions}) from the table of the JDK's members: its own
 	 * (none of a type inherited, as a JDK has none), its members' where it answers its
-	 * members; {@code NIL} where none carries one.
+	 * members, read off a line of its entries where the program runs
+	 * ({@code %java-jdk-annotations}): each after {@code ;}, the class's {@code _=}, a
+	 * field's {@code .name=}, a member's place and {@code =}, then the numbers of its
+	 * annotations ({@code %jdk-annotation}) between {@code ,}; a member's place and
+	 * {@code :}, then each parameter's between {@code /}. Each annotation was its form
+	 * where each class's member asked it, some 40 B of wasm. {@code NIL} where none
+	 * carries one.
+	 * @param numbers the number of each annotation's text, added to
 	 */
 	private LispVal jdkAnnotations(JavaClass declaration, JavaJdkMembers.Type row, LispSymbol member, LispSymbol what,
-			Making making) {
-		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
+			Map<String, Integer> numbers) {
+		StringBuilder line = new StringBuilder();
 		if (!row.annotations.isEmpty()) {
-			byMember.add(list(call("null", member), list(cl("case"), what,
-					list(list(integer(0), integer(1)), jdkAnnotationVector(row.annotations, making)))));
+			line.append(";_=").append(jdkAnnotationNumbers(row.annotations, numbers));
 		}
 		if (this.held.contains(declaration)) {
-			List<LispVal> fields = new ArrayList<>(List.of(cl("cond")));
 			for (JavaJdkMembers.Member field : row.fields) {
 				List<String> written = row.memberAnnotations.get(field);
 				if (written != null) {
-					fields.add(list(call("equal", member, string(field.name())),
-							call("if", call("eql", what, integer(0)), jdkAnnotationVector(written, making), NIL)));
+					line.append(";.").append(field.name()).append('=').append(jdkAnnotationNumbers(written, numbers));
 				}
 			}
-			if (fields.size() > 1) {
-				byMember.add(list(call("stringp", member), list(fields)));
-			}
-			List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
 			for (JavaJdkMembers.Member constructor : row.constructors) {
-				List<LispVal> answers = jdkMemberAnnotations(row, constructor, making);
-				if (!answers.isEmpty()) {
-					places.add(list(integer(-1 - constructor.index()), caseOf(what, answers)));
-				}
+				jdkMemberAnnotations(line, -1 - constructor.index(), row, constructor, numbers);
 			}
 			for (JavaJdkMembers.Member method : row.methods) {
-				List<LispVal> answers = jdkMemberAnnotations(row, method, making);
-				if (!answers.isEmpty()) {
-					places.add(list(integer(method.index()), caseOf(what, answers)));
-				}
-			}
-			if (places.size() > 2) {
-				byMember.add(list(call("integerp", member), list(places)));
+				jdkMemberAnnotations(line, method.index(), row, method, numbers);
 			}
 		}
-		return byMember.size() == 1 ? NIL : list(byMember);
+		return line.isEmpty() ? NIL
+				: runtimeCall("jdk-annotations", string(line.toString()), member, what, function(JDK_ANNOTATION));
 	}
 
-	/** A member of the JDK's own annotations (0) and its parameters' (2). */
-	private List<LispVal> jdkMemberAnnotations(JavaJdkMembers.Type row, JavaJdkMembers.Member member, Making making) {
-		List<LispVal> answers = new ArrayList<>();
+	/** The entries of a member of the JDK's own annotations and its parameters'. */
+	private static void jdkMemberAnnotations(StringBuilder line, int place, JavaJdkMembers.Type row,
+			JavaJdkMembers.Member member, Map<String, Integer> numbers) {
 		List<String> written = row.memberAnnotations.get(member);
 		if (written != null) {
-			answers.add(list(integer(0), jdkAnnotationVector(written, making)));
+			line.append(';').append(place).append('=').append(jdkAnnotationNumbers(written, numbers));
 		}
 		Map<Integer, List<String>> parameters = row.parameterAnnotations.get(member);
 		if (parameters != null) {
-			List<LispVal> each = new ArrayList<>(List.of(cl("vector")));
+			List<String> each = new ArrayList<>();
 			for (int index = 0; index < member.parameters().size(); index++) {
 				List<String> held = parameters.get(index);
-				each.add(held == null ? list(cl("vector")) : jdkAnnotationVector(held, making));
+				each.add(held == null ? "" : jdkAnnotationNumbers(held, numbers));
 			}
-			answers.add(list(integer(2), list(each)));
+			line.append(';').append(place).append(':').append(String.join("/", each));
 		}
-		return answers;
 	}
 
-	private LispVal jdkAnnotationVector(List<String> written, Making making) {
-		List<LispVal> made = new ArrayList<>(List.of(cl("vector")));
+	private static String jdkAnnotationNumbers(List<String> written, Map<String, Integer> numbers) {
+		List<String> made = new ArrayList<>();
 		for (String text : written) {
-			made.add(jdkAnnotation(text, making));
+			made.add(String.valueOf(numbers.computeIfAbsent(text, key -> numbers.size())));
 		}
-		return list(made);
+		return String.join(",", made);
 	}
 
 	private static final String JDK_ANNOTATIONS = "rontolisp.internal.JdkAnnotations";
@@ -17378,7 +17523,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<LispVal> functions = new ArrayList<>();
 		LispVal instances = list(arms);
-		if ((any || this.classesTagged) && arms.size() > TEXT_TABLE) {
+		if (any ? arms.size() > TEXT_TABLE : this.classesTagged && arms.size() - 1 > TAGGED_UNDER) {
 			// the object of the class an object's structure is of, found by its tag: an
 			// arm a class was a test of its structure and the class's objects below it.
 			// Object's function makes the table; of another class, an object's structure
@@ -17445,9 +17590,16 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Whether this pass makes {@link #CLASSES_BY_TAG}, which a class's function answering
-	 * {@code getClass()} reads past {@link #TEXT_TABLE} classes under it.
+	 * {@code getClass()} reads past {@link #TAGGED_UNDER} classes under it.
 	 */
 	private boolean classesTagged;
+
+	/**
+	 * The most classes under a class whose function answering {@code getClass()} tests
+	 * each, where the program makes {@link #CLASSES_BY_TAG}: an arm a class (its test and
+	 * its object, some 40 B of wasm) costs more past one than the table's read.
+	 */
+	private static final int TAGGED_UNDER = 1;
 
 	/**
 	 * The function answering the class object of an array by the class the run time tells
