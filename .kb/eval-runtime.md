@@ -35,7 +35,8 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   (its local macros are no part of the null lexical environment); a form holding an object, a
   `#S`, a circle or a read-time evaluation; a form naming an operator the compile paths take only
   at the top level (`TOP_LEVEL_ONLY`: `defpackage`, `require`, the ASDF/Quicklisp directives,
-  `define-symbol-macro`, `deftype` -- a nested one is silently unregistered there --, the
+  `define-symbol-macro`, `deftype` -- a nested one is hoisted only when its expansion is literal
+  ([declarations-type-checks.md](declarations-type-checks.md)) --, the
   setf/compiler-macro/modify-macro/method-combination definers).
 - **What a site defines is a definition below the top level**: a class or a condition is
   hoisted ([clos.md](clos.md)), a structure too ([defstruct.md](defstruct.md)), a generic or a
@@ -60,15 +61,14 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   is placed; else, once, every site defining a class, a condition or a structure -- what it adds
   reaches the whole program's tables --; else every site, the program the compile had before. At
   most 8 runs; a rerun prints only the warnings no earlier run printed (`CompileWarnings.reruns`).
-  The ANSI `structures` chapter needs three runs (unsupported `:initial-offset`, a keyword slot
-  name, a keyword structure name), `objects` two on wasm and four on the JVM, where the classes
+  The ANSI `structures` chapter needs two runs (a structure whose initform reads a variable
+  around it), `objects` two on wasm and four on the JVM, where the classes
   its sites define make `slot-value` of a shared slot name dispatch over more classes and one
   test's lambda passes the 64 KB method limit, so its class-defining sites are left.
 - Residuals: a literal form compiled ahead does not see what a run-time-built form defined in
   `_eval` (a macro, a symbol macro); a class or a structure a site defines exists from the start
   (`find-class` of a class pends until it runs); a site the compiler compiles to a run-time
-  error `_eval` did not have (a `go` out of a local function inside an `&optional` default,
-  ANSI MISC.277/311/313) is not refused, so it is no rerun.
+  error `_eval` did not have is not refused, so it is no rerun.
 - **Measured** (2026-12-03, ANSI `ca06bd9`, every chapter, passing names against the parent
   commit): wasm 16,464 -> 17,868 passing tests (1,416 more, 12 fewer), the JVM 16,478 -> 17,882
   (1,413, 9). `structures` 113 -> 996 and `conditions` 218 -> 600 on both, `objects` 444 -> 541
@@ -76,9 +76,13 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   forms with a keyword in an `flet`), `reader` +1 (`#S` of a structure a site defines). Fewer:
   `misc.277`/`.311`/`.313` (a `go` out of a local function inside an `&optional` default,
   compiled to a run-time error the compiled `eval` did not have); on `objects` what a site
-  defines is there from the start, so a method on `class-name` shadows it for every class (5) and,
-  on wasm, a slot name a site's class adds sends `slot-value` of another class's missing slot to
-  the wrong position (2; `.todo/n71`); `printer`'s `random` tests swing by one or two.
+  defines is there from the start, so a method on `class-name` shadows it for every class (5;
+  `.todo/n71`) and, on wasm, a slot name a site's class adds sends `slot-value` of another class's
+  missing slot to the wrong position (2); `printer`'s `random` tests swing by one or two.
+  Re-measured after the lambda-list-default walk, keyword structure and slot names,
+  `:initial-offset` and `:include` of a `:type` structure (2026-12-03, passing names against the
+  parent commit, none fewer): `structures` 996 -> 1,138 on wasm and the JVM (+142), 1,022 -> 1,167
+  interpreted (+145); `misc` 724 -> 728 on both (`misc.176`, `.277`, `.311`, `.313`).
 - **Size**: `(eval '(defstruct point x (y 2)))` and a use, 431,561 -> 13,797 B JVM / 274,139 ->
   3,948 wasm / 276,116 -> 5,115 component (the program no longer carries the compiled `eval`);
   `(funcall (compile nil '(lambda (&optional (a 7)) a)))`, 616,970 -> 8,366 / 479,254 -> 686 /

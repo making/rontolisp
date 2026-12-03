@@ -2,7 +2,7 @@
 
 `(slot-missing class object slot-name operation &optional new-value)`
 
-The generic function a [`slot-value`](../macros/slot-value.md) access calls when the slot name is declared by no class in the program. A read passes the operation `slot-value` and answers what the method returns; a `setf` passes `setf` and the new value, and answers the new value. The system method signals an error, so an access no method covers signals exactly as it would with no method at all.
+The generic function a [`slot-value`](../macros/slot-value.md) access calls when the object's class does not declare the slot. A read passes the operation `slot-value` and answers what the method returns; a `setf` passes `setf` and the new value, and answers the new value. The system method signals an error, so an access no method covers signals exactly as it would with no method at all.
 
 ```lisp
 (defclass sm-bag () ())
@@ -13,4 +13,4 @@ The generic function a [`slot-value`](../macros/slot-value.md) access calls when
 ; => ((SLOT-VALUE COLOR NIL) :RED)
 ```
 
-Lite: [`slot-boundp`](../macros/slot-boundp.md) of such a slot answers `nil` without calling it, and a slot some other class declares is not detected as missing.
+Lite: [`slot-boundp`](../macros/slot-boundp.md) of such a slot answers `nil` without calling it, and an access through a computed slot name, or of a slot name two unrelated classes place differently or some class allocates `:class`, signals its own error instead of calling it.

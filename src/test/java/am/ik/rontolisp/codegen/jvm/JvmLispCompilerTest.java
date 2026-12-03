@@ -2157,24 +2157,29 @@ class JvmLispCompilerTest {
 						(print (handler-case (funcall *member* 1 '(1 2) :bogus 4) (error (c) (princ-to-string c))))
 						(print (handler-case (funcall *member* 1 '(1 2) :key) (program-error (c) :fc-odd)))
 						(print (funcall *member* 2 '(1 2) :bad t :allow-other-keys t))
+						(print (handler-case (make-array 2 :bad t) (error (c) (princ-to-string c))))
+						(print (handler-case (funcall #'make-hash-table :size 2 :bad t) (program-error (c) :fc-mht)))
 						"""))
-			.isEqualTo("""
-					:PROGRAM-ERROR
-					"REMOVE expects keyword arguments :TEST/:TEST-NOT/:KEY/:START/:END/:COUNT/:FROM-END, got: :BOGUS"
-					:ODD-TAIL
-					:NOT-A-KEYWORD
-					:RD
-					:POS
-					:POSITIONAL
-					:UNKNOWN-KEY
-					(B C D)
-					(B C D)
-					(B C D)
-					:CHECKED
-					(1 NIL)
-					"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
-					:FC-ODD
-					(2)""");
+			.isEqualTo(
+					"""
+							:PROGRAM-ERROR
+							"REMOVE expects keyword arguments :TEST/:TEST-NOT/:KEY/:START/:END/:COUNT/:FROM-END, got: :BOGUS"
+							:ODD-TAIL
+							:NOT-A-KEYWORD
+							:RD
+							:POS
+							:POSITIONAL
+							:UNKNOWN-KEY
+							(B C D)
+							(B C D)
+							(B C D)
+							:CHECKED
+							(1 NIL)
+							"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
+							:FC-ODD
+							(2)
+							"MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD"
+							:FC-MHT""");
 	}
 
 	@Test

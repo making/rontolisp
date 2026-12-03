@@ -20430,6 +20430,9 @@ public final class LispMacroExpander {
 		// :named: a typed struct carries its name in element 0 and has a predicate; on
 		// an untyped struct it changes nothing (CLHS defstruct).
 		boolean named = false;
+		// (:initial-offset n): the elements a :type struct leaves ahead of its own (its
+		// name, when :named, and its slots); -1 when not given.
+		int initialOffset = -1;
 		// (:print-object fn) / (:print-function fn): the struct's printer, as a function
 		// DESIGNATOR. Both ride the print-object seam (.kb/clos.md) as a generated
 		// defmethod rather than a printer mechanism of their own; the CLtL1
@@ -20561,6 +20564,13 @@ public final class LispMacroExpander {
 						// keeps the plain (vector ...) construction.
 						typedVectorElementBits = packedElementBits(optValue);
 					}
+					case ":INITIAL-OFFSET" -> {
+						if (optParts.size() != 2 || !(optValue instanceof LispInteger offset) || offset.value() < 0) {
+							throw new IllegalArgumentException(LispNames.DEFSTRUCT
+									+ " :initial-offset expects a non-negative integer: " + option.print());
+						}
+						initialOffset = (int) offset.value();
+					}
 					case ":NAMED" -> {
 						if (optParts.size() > 1) {
 							throw new UnsupportedOperationException(
@@ -20591,6 +20601,11 @@ public final class LispMacroExpander {
 			throw new UnsupportedOperationException(LispNames.DEFSTRUCT
 					+ " :print-object / :print-function on a :type struct is not supported: " + parts.get(1).print());
 		}
+		if (initialOffset >= 0 && !typedVector) {
+			// CLHS defstruct: :initial-offset is allowed only with :type.
+			throw new IllegalArgumentException(
+					LispNames.DEFSTRUCT + " :initial-offset requires :type: " + parts.get(1).print());
+		}
 		String structName = nameSym.name();
 		boolean typedNamed = named && typedVector;
 		if (typedNamed && typedVectorElementBits != 0) {
@@ -20598,8 +20613,6 @@ public final class LispMacroExpander {
 			throw new UnsupportedOperationException(LispNames.DEFSTRUCT
 					+ " :named on a packed integer :type is not supported: " + parts.get(1).print());
 		}
-		// A :named typed struct's slots start after the name in element 0.
-		int typedOffset = typedNamed ? 1 : 0;
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
 		// A generated name lands in the package current at the defstruct (the struct
 		// name's own unless the resolver recorded another), spelled exactly as the
@@ -20609,7 +20622,7 @@ public final class LispMacroExpander {
 		String home = internPackage != null ? internPackage : qn == null ? LispNames.CL_USER_PKG : qn.pkg();
 		java.util.function.UnaryOperator<String> inPackage = member -> spelling != null ? spelling.apply(home, member)
 				: LispNames.CL_USER_PKG.equals(home) ? member : PackageRegistry.qualifyInternal(home, member);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		String structTag = LispLayout.STRUCT_TAG_PREFIX + structName;
 		List<LispSymbol> slotSyms = new java.util.ArrayList<>();
@@ -20653,17 +20666,20 @@ public final class LispMacroExpander {
 					}
 				}
 				if (slotOptionReadOnly(specParts)) {
-					PackageRegistry.QualifiedName roQn = PackageRegistry.splitQualified(s.name());
-					readOnlySlots.add(roQn == null ? s.name() : roQn.member());
+					readOnlySlots.add(structMemberName(s.name()));
 				}
 			}
 			else {
 				throw new IllegalArgumentException(
 						LispNames.DEFSTRUCT + " expects a slot name or (name default), got " + spec.print());
 			}
-			PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(slot.name());
+			if (slot.isKeyword()) {
+				// A slot named by a keyword is the slot of that name; the constructor's
+				// parameter cannot be the keyword itself.
+				slot = new LispSymbol(structMemberName(slot.name()));
+			}
 			slotSyms.add(slot);
-			slotBases.add(slotQn == null ? slot.name() : slotQn.member());
+			slotBases.add(structMemberName(slot.name()));
 			slotDefaults.add(dflt);
 			slotTypes.add(slotType);
 		}
@@ -20671,16 +20687,24 @@ public final class LispMacroExpander {
 			// (:include parent): the parent's slots (its own layout order, so a chain
 			// nests) come first, keeping every inherited slot at the same index in all
 			// descendants -- the parent's accessors then work on child instances as-is.
-			if (typedVector) {
-				throw new UnsupportedOperationException(
-						LispNames.DEFSTRUCT + " :include on a :type struct is not supported: " + cons.print());
-			}
 			if (closRegistry == null) {
 				throw new UnsupportedOperationException(
 						LispNames.DEFSTRUCT + " :include is not supported here (no type registry): " + cons.print());
 			}
-			LispLayout parentLayout = closRegistry.findStructLayout(includeParent);
-			if (parentLayout == null) {
+			ClosRegistry.TypedStructLayout typedParent = closRegistry.findTypedStruct(includeParent);
+			if (typedParent != null ? !typedVector || typedParent.list() != typedList
+					: typedVector && closRegistry.findStructLayout(includeParent) != null) {
+				// CLHS defstruct :include: a :type struct includes one of its own
+				// representation, an untyped struct an untyped one.
+				throw new IllegalArgumentException(LispNames.DEFSTRUCT + " :include " + includeParent
+						+ " names a structure of another representation: " + cons.print());
+			}
+			LispLayout parentLayout = typedParent != null ? null : closRegistry.findStructLayout(includeParent);
+			List<String> parentSlots = typedParent != null ? typedParent.slotNames()
+					: parentLayout != null ? parentLayout.slotNames() : null;
+			List<LispVal> parentInitforms = typedParent != null ? typedParent.initforms()
+					: parentLayout != null ? parentLayout.initforms() : null;
+			if (parentSlots == null || parentInitforms == null) {
 				throw new IllegalArgumentException(
 						LispNames.DEFSTRUCT + " :include names an unknown struct: " + includeParent);
 			}
@@ -20693,12 +20717,12 @@ public final class LispMacroExpander {
 			// defstruct :include), and the child's override may make one read-only.
 			readOnlySlots.addAll(closRegistry.structReadOnlySlots(includeParent));
 			readOnlySlots.addAll(includeReadOnly);
-			for (int i = 0; i < parentLayout.slotNames().size(); i++) {
-				String inherited = parentLayout.slotNames().get(i);
+			for (int i = 0; i < parentSlots.size(); i++) {
+				String inherited = parentSlots.get(i);
 				mergedSyms.add(new LispSymbol(inherited));
 				mergedBases.add(inherited);
 				LispVal override = includeOverrides.remove(inherited);
-				mergedDefaults.add(override != null ? override : parentLayout.initforms().get(i));
+				mergedDefaults.add(override != null ? override : parentInitforms.get(i));
 				mergedTypes.add(parentTypes.get(inherited));
 			}
 			if (!includeOverrides.isEmpty()) {
@@ -20713,6 +20737,36 @@ public final class LispMacroExpander {
 			slotBases = mergedBases;
 			slotDefaults = mergedDefaults;
 			slotTypes = mergedTypes;
+		}
+		// A :type struct's elements, in order: null for the next slot, else the fixed
+		// value the constructor puts there -- the included structure's elements first,
+		// then :initial-offset padding, then the name when :named, then the own slots.
+		List<@Nullable LispVal> typedCells = new java.util.ArrayList<>();
+		int typedNameElement = -1;
+		if (typedVector) {
+			ClosRegistry.TypedStructLayout typedParent = includeParent != null && closRegistry != null
+					? closRegistry.findTypedStruct(includeParent) : null;
+			if (typedParent != null) {
+				typedCells.addAll(typedParent.cells());
+			}
+			int inheritedSlots = typedParent != null ? typedParent.slotNames().size() : 0;
+			// The padding's contents are unspecified (CLHS defstruct): nil in a list,
+			// 0 in a vector, as SBCL fills them.
+			for (int k = 0; k < initialOffset; k++) {
+				typedCells.add(typedList ? LispNil.INSTANCE : new LispInteger(0));
+			}
+			if (typedNamed) {
+				typedNameElement = typedCells.size();
+				typedCells.add(unspelledQuoteOf(structName));
+			}
+			for (int k = inheritedSlots; k < slotSyms.size(); k++) {
+				typedCells.add(null);
+			}
+			if (closRegistry != null) {
+				closRegistry.registerTypedStruct(structName,
+						new ClosRegistry.TypedStructLayout(typedList, typedCells, slotBases, slotDefaults));
+				closRegistry.registerStructReadOnlySlots(structName, readOnlySlots);
+			}
 		}
 		// Registered only after the slot loop: the layout carries the ordered slot names
 		// and initforms, which is what makes an instance self-describing to the printer
@@ -20745,14 +20799,12 @@ public final class LispMacroExpander {
 					// a slot bound by the lambda list reads that parameter, the rest
 					// evaluate their initforms in the constructor body.
 					java.util.Map<String, LispSymbol> boaParams = boaParameterSymbols(ctor.boaLambdaList());
-					List<LispVal> boaValues = new java.util.ArrayList<>();
-					if (typedNamed) {
-						boaValues.add(unspelledQuoteOf(structName));
-					}
+					List<LispVal> boaSlots = new java.util.ArrayList<>();
 					for (int i = 0; i < slotSyms.size(); i++) {
 						LispSymbol param = boaParams.get(slotBases.get(i));
-						boaValues.add(param != null ? param : slotDefaults.get(i));
+						boaSlots.add(param != null ? param : slotDefaults.get(i));
 					}
+					List<LispVal> boaValues = typedVector ? typedElements(typedCells, boaSlots) : boaSlots;
 					forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(ctor.name()),
 							boaLambdaListOverInitforms(ctor.boaLambdaList(), slotBases, slotDefaults),
 							typedList ? listOf(boaValues) : typedVector ? vectorOf(boaValues, typedVectorElementBits)
@@ -20763,11 +20815,8 @@ public final class LispMacroExpander {
 					// than
 					// a cons -- listToCons would blow up casting it.
 					LispVal params0 = lambdaList.isEmpty() ? LispNil.INSTANCE : listToCons(lambdaList);
-					List<LispVal> elements = new java.util.ArrayList<>();
-					if (typedNamed) {
-						elements.add(unspelledQuoteOf(structName));
-					}
-					elements.addAll(slotSyms);
+					List<LispVal> elements = typedVector ? typedElements(typedCells, List.copyOf(slotSyms))
+							: List.copyOf(slotSyms);
 					forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(ctor.name()), params0,
 							typedList ? listOf(elements) : typedVector ? vectorOf(elements, typedVectorElementBits)
 									: objNew(structTag, List.copyOf(slotSyms)))));
@@ -20793,11 +20842,22 @@ public final class LispMacroExpander {
 			// as
 			// in SBCL; a typed struct has no tag to widen, so nothing regenerates it.
 			String predicateName = customPredicate != null ? customPredicate : inPackage.apply(base + "-P");
+			// The name's element: 0 unless an included structure or :initial-offset
+			// comes first.
+			int nameElement = typedNameElement;
 			LispVal nameIs = typedList
-					? callOf(LispNames.EQ_GENERAL, callOf(LispNames.CAR, obj), unspelledQuoteOf(structName))
-					: makeIf(callOf(LispNames.PLUSP, callOf(LispNames.LENGTH, obj)),
+					? callOf(LispNames.EQ_GENERAL,
+							nameElement == 0 ? callOf(LispNames.CAR, obj)
+									: listToCons(
+											List.of(new LispSymbol(LispNames.NTH), new LispInteger(nameElement), obj)),
+							unspelledQuoteOf(structName))
+					: makeIf(
+							nameElement == 0 ? callOf(LispNames.PLUSP, callOf(LispNames.LENGTH, obj))
+									: listToCons(List.of(new LispSymbol(LispNames.GT), callOf(LispNames.LENGTH, obj),
+											new LispInteger(nameElement))),
 							callOf(LispNames.EQ_GENERAL,
-									listToCons(List.of(new LispSymbol(LispNames.AREF), obj, new LispInteger(0))),
+									listToCons(
+											List.of(new LispSymbol(LispNames.AREF), obj, new LispInteger(nameElement))),
 									unspelledQuoteOf(structName)),
 							LispNil.INSTANCE);
 			forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(predicateName), params,
@@ -20833,7 +20893,7 @@ public final class LispMacroExpander {
 			String accessor = inPackage.apply(concName + slotBases.get(i));
 			boolean readOnly = readOnlySlots.contains(slotBases.get(i));
 			if (typedVector) {
-				int element = i + typedOffset;
+				int element = slotElement(typedCells, i);
 				LispVal arefRead = typedList
 						? listToCons(List.of(new LispSymbol(LispNames.NTH), new LispInteger(element), obj))
 						: listToCons(List.of(new LispSymbol(LispNames.AREF), obj, new LispInteger(element)));
@@ -21310,7 +21370,7 @@ public final class LispMacroExpander {
 		}
 		String structName = nameSym.name();
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		List<String> defined = new java.util.ArrayList<>(prunerSpellings(structName));
 		if (defaultConstructor) {
@@ -21336,8 +21396,7 @@ public final class LispMacroExpander {
 			LispSymbol slot = spec instanceof LispSymbol s ? s
 					: spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s ? s : null;
 			if (slot != null) {
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(slot.name());
-				ownSlotBases.add(slotQn == null ? slot.name() : slotQn.member());
+				ownSlotBases.add(structMemberName(slot.name()));
 			}
 		}
 		List<String> instantiators = new java.util.ArrayList<>(prunerSpellings(structName));
@@ -21349,6 +21408,50 @@ public final class LispMacroExpander {
 		}
 		return new StructDefinedNames(structName, includeParent, List.copyOf(ownSlotBases), List.copyOf(defined),
 				List.copyOf(instantiators), concName, internPackage);
+	}
+
+	/**
+	 * A {@code :type} structure's elements: each slot cell takes the next of
+	 * {@code slotValues}, each fixed cell its own value.
+	 * @param cells the layout's cells, null for a slot
+	 * @param slotValues the slots' values, in slot order
+	 * @return the element forms, in element order
+	 */
+	private static List<LispVal> typedElements(List<@Nullable LispVal> cells, List<LispVal> slotValues) {
+		List<LispVal> elements = new java.util.ArrayList<>(cells.size());
+		int slot = 0;
+		for (LispVal cell : cells) {
+			elements.add(cell != null ? cell : slotValues.get(slot++));
+		}
+		return elements;
+	}
+
+	/**
+	 * The element a {@code :type} structure keeps its {@code slot}-th slot in.
+	 * @param cells the layout's cells, null for a slot
+	 * @param slot the slot's index among the slots
+	 * @return the element index
+	 */
+	private static int slotElement(List<@Nullable LispVal> cells, int slot) {
+		int seen = 0;
+		for (int element = 0; element < cells.size(); element++) {
+			if (cells.get(element) == null && seen++ == slot) {
+				return element;
+			}
+		}
+		throw new IllegalStateException("no element for slot " + slot);
+	}
+
+	/**
+	 * The name a structure or slot name contributes to the names derived from it: the
+	 * symbol's name without its package qualifier, or without the colon of a keyword
+	 * ({@code (defstruct :kst :a)} defines {@code MAKE-KST} and {@code KST-A}).
+	 * @param name the symbol name as written (resolved spelling)
+	 * @return the member name
+	 */
+	static String structMemberName(String name) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn != null ? qn.member() : name.startsWith(":") ? name.substring(1) : name;
 	}
 
 	/**
@@ -21487,7 +21590,7 @@ public final class LispMacroExpander {
 		}
 		String structName = nameSym.name();
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
-		String base = qn == null ? structName : qn.member();
+		String base = structMemberName(structName);
 		String concName = concNameGiven ? (concNameOverride == null ? "" : concNameOverride) : base + "-";
 		if (!explicitConstructor && !suppressConstructor) {
 			constructors
@@ -21500,15 +21603,12 @@ public final class LispMacroExpander {
 		}
 		for (LispVal spec : slotSpecs) {
 			if (spec instanceof LispSymbol s) {
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(s.name());
-				ownSlots
-					.add(new StructSlotFlow.SlotFlow(slotQn == null ? s.name() : slotQn.member(), LispNil.INSTANCE));
+				ownSlots.add(new StructSlotFlow.SlotFlow(structMemberName(s.name()), LispNil.INSTANCE));
 			}
 			else if (spec instanceof LispCons specCons && specCons.car() instanceof LispSymbol s
 					&& specCons.isProperList()) {
 				List<LispVal> specParts = specCons.toList();
-				PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(s.name());
-				ownSlots.add(new StructSlotFlow.SlotFlow(slotQn == null ? s.name() : slotQn.member(),
+				ownSlots.add(new StructSlotFlow.SlotFlow(structMemberName(s.name()),
 						specParts.size() > 1 ? specParts.get(1) : LispNil.INSTANCE));
 			}
 			else {
@@ -23958,6 +24058,20 @@ public final class LispMacroExpander {
 			// generic would only work when the class declares an :accessor.)
 			return expandAmbiguousSlotSet(placeParts.get(1), litSlot, value, closRegistry);
 		}
+		List<String> declaring = litSlot == null ? null : slotMissingGuardTags(litSlot, closRegistry);
+		if (litSlot != null && declaring != null) {
+			// An instance of a type not declaring the slot reaches slot-missing (the
+			// read's twin), the place subform evaluated before the value.
+			String prefix = "__sm" + MV_COUNTER.getAndIncrement();
+			LispSymbol o = new LispSymbol(prefix + "_o");
+			LispSymbol v = new LispSymbol(prefix + "_v");
+			LispVal store = expandSetf(
+					(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), expandSlotValueRaw(
+							(LispCons) listToCons(List.of(placeParts.get(0), o, placeParts.get(2))), closRegistry), v)),
+					structAccessors, closRegistry);
+			return makeLet(o.name(), placeParts.get(1), makeLet(v.name(), value,
+					makeIf(objIs(o, declaring), store, missingSlotAccess(litSlot, closRegistry, o, v))));
+		}
 		// The RAW read: a write must reach the %obj-ref place, and storing into
 		// an unbound slot is legal (that is how it becomes bound).
 		LispVal expandedPlace = expandSlotValueRaw(placeCons, closRegistry);
@@ -24077,7 +24191,39 @@ public final class LispMacroExpander {
 		LispSymbol objVar = new LispSymbol("__sv" + MV_COUNTER.getAndIncrement() + "_o");
 		LispVal rawOverVar = expandSlotValueRaw((LispCons) listToCons(List.of(parts.get(0), objVar, parts.get(2))),
 				closRegistry);
-		return makeLet(objVar.name(), parts.get(1), slotReadCall(rawOverVar, objVar, slotSym.name()));
+		LispVal read = slotReadCall(rawOverVar, objVar, slotSym.name());
+		List<String> declaring = slotMissingGuardTags(slotSym, closRegistry);
+		return makeLet(objVar.name(), parts.get(1), declaring == null ? read
+				: makeIf(objIs(objVar, declaring), read, missingSlotAccess(slotSym, closRegistry, objVar, null)));
+	}
+
+	/**
+	 * The tags of the types declaring a literal slot name whose read or write bakes one
+	 * index, when the program has a {@code slot-missing} generic: an instance of any
+	 * other type then reaches it, as in CL, where the baked index would read or write
+	 * another type's slot. Null when there is no such generic (the baked index stays
+	 * unguarded) or the access takes another route (no type declares the name, a
+	 * class-allocated or ambiguously placed one).
+	 * @param slotSym the slot symbol as written
+	 * @param closRegistry the class registry
+	 * @return the declaring types' tags, or null
+	 */
+	private static @Nullable List<String> slotMissingGuardTags(LispSymbol slotSym, ClosRegistry closRegistry) {
+		if (closRegistry.findGeneric(LispNames.SLOT_MISSING) == null) {
+			return null;
+		}
+		String baseName = resolveSlotBaseName(slotBaseSpelling(slotSym), closRegistry);
+		if (baseName == null || classSlotAccessByTag(baseName, closRegistry) != null
+				|| uniqueLayoutSlotIndex(baseName, closRegistry) == null) {
+			return null;
+		}
+		List<String> tags = new java.util.ArrayList<>();
+		for (LispLayout layout : closRegistry.layouts().values()) {
+			if (layout.slotIndex(baseName) >= 0) {
+				tags.add(layout.tag());
+			}
+		}
+		return tags;
 	}
 
 	/**
@@ -43997,7 +44143,7 @@ public final class LispMacroExpander {
 	 * @return nil
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
-		LispVal expansion = literalDeftypeExpansion(cons);
+		LispVal expansion = NestedClassDefinitions.literalTypeExpansion(cons);
 		if (expansion == null) {
 			expansion = defaultedDeftypeExpansion(cons);
 		}
@@ -44048,27 +44194,6 @@ public final class LispMacroExpander {
 			return rest.car();
 		}
 		return form;
-	}
-
-	/**
-	 * The literal type specifier a {@code (deftype name () [doc] 'spec)} expands to, or
-	 * null when the deftype has a non-empty lambda list or a non-literal body (which
-	 * stays an unresolved specifier). The last body form's single {@code (quote spec)} is
-	 * unwrapped; an optional leading docstring is skipped.
-	 */
-	@Nullable private static LispVal literalDeftypeExpansion(LispCons cons) {
-		List<LispVal> parts = cons.toList();
-		// (deftype name () [doc] body): a name symbol, an empty lambda list, a literal
-		// body. A parameterized lambda list would need the body evaluated per call.
-		if (parts.size() < 4 || !(parts.get(1) instanceof LispSymbol) || !(parts.get(2) instanceof LispNil)) {
-			return null;
-		}
-		LispVal body = parts.get(parts.size() - 1);
-		if (body instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
-				&& LispNames.QUOTE.equals(op.name()) && quoted.cdr() instanceof LispCons rest) {
-			return rest.car();
-		}
-		return null;
 	}
 
 	/**

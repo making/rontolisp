@@ -21007,6 +21007,22 @@ cases:
            (return (cons :later acc))))
       (print (clg-prog :plain))
       (print (clg-prog :jump))
+      ;; A lambda-list default is a form of the local function's own: a go out of it
+      ;; reaches the tagbody around the function, and a go to a tagbody inside it
+      ;; from a function nested there reaches that one.
+      (defun clg-default (k)
+        (block nil
+          (tagbody
+             (flet ((clg-f (&optional (a (if (eq k :opt) (go out) :a))
+                            &key (b (if (eq k :key) (go out) :b))
+                            &aux (c (if (eq k :aux) (go out) :c)))
+                      (list a b c)))
+               (return (clg-f)))
+           out
+             (return k))))
+      (print (list (clg-default :none) (clg-default :opt) (clg-default :key) (clg-default :aux)))
+      (print (funcall (lambda (&optional (x (tagbody (flet ((clg-g () (go t1))) (clg-g) (print :never)) t1)))
+                        (list x))))
     expected: |
       :OK
       no-error:OK
@@ -21014,6 +21030,8 @@ cases:
       (2 (1 (0 NIL)))
       (:EARLY)
       (:LATER)
+      ((:A :B :C) :OPT :KEY :AUX)
+      (NIL)
   - name: integer-tagbody-tag
     source: |
       ;; CLHS 5.3: a tagbody tag is an integer or a symbol, compared with eql -- the
@@ -21075,6 +21093,12 @@ cases:
       (defun ct-probe (xs)
         (list :after (catch 1 (mapcar #'(lambda (x) (if (evenp x) (return-from ct-probe :exited) x)) xs))))
       (print (ct-probe '(1 2)))
+      ;; A return-from or return inside a catch to a block in tail position is no tail
+      ;; call: the callee's throw must still find the catch.
+      (defun ct-throws () (throw 'ct-tail 1))
+      (defun ct-tail-from () (block ct-b (catch 'ct-tail (return-from ct-b (ct-throws))) 2))
+      (defun ct-tail-return () (block nil (catch 'ct-tail (return (ct-throws))) 3))
+      (print (list (ct-tail-from) (ct-tail-return)))
       ;; A catch body containing an await: on the component backend the region is part
       ;; of the state machine, so the resume must land back inside the catch.
       (rontolisp:async-defun ct-async-inner (x) (* x 2))
@@ -21098,6 +21122,7 @@ cases:
       (1 3)
       NIL
       :EXITED
+      (2 3)
       6
       :NONE
   - name: code-point-characters-beyond-ascii
@@ -27319,6 +27344,8 @@ cases:
   # The same check reaches a built-in taken as a VALUE (funcall of a variable, apply,
   # eval) and the direct calls whose keyword tail used to be a compile-time error: one
   # BuiltinKeywords row per operator, the call form's text (.kb/error-handling.md).
+  # make-array and make-hash-table are judged where the call's count is; an
+  # implementation keyword (:weakness, :synchronized) is no keyword of theirs.
   - name: builtin-function-values-check-their-keyword-tails
     sbcl: 'implementation-dependent: condition report text'
     source: |
@@ -27335,6 +27362,14 @@ cases:
       (print (funcall *ci-fk-member* 2 '(1 2 3) :bad t :allow-other-keys t))
       (print (ci-fk-report (lambda () (funcall *ci-fk-member* 2 '(1 2) :allow-other-keys nil :bad t))))
       (print (list (funcall *ci-fk-member* 2 '(1 2 3) :test #'eql) (apply #'parse-integer "123" '(:radix 16))))
+      (print (ci-fk-report (lambda () (make-array 2 :bad t))))
+      (print (ci-fk-report (lambda () (funcall (car (list #'make-array)) 2 :element-type t :bad t))))
+      (print (ci-fk-report (lambda () (eval '(make-hash-table :size)))))
+      (print (ci-fk-report (lambda () (make-hash-table :test 'eq :weakness :key))))
+      (print (ci-fk-report (lambda () (apply #'make-hash-table '(:synchronized t)))))
+      (print (list (length (make-array 2 :bad t :allow-other-keys t))
+                   (hash-table-count (make-hash-table :test 'eql :size 4 :rehash-size 2.0 :rehash-threshold 0.5))
+                   (length (apply #'make-array 3 '(:initial-element 0)))))
     expected: |
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
@@ -27346,6 +27381,12 @@ cases:
       (2 3)
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       ((2 3) 291)
+      "MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD"
+      "MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD"
+      "MAKE-HASH-TABLE expects a value after :SIZE"
+      "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :WEAKNESS"
+      "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :SYNCHRONIZED"
+      (2 0 3)
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled
@@ -34839,6 +34880,9 @@ cases:
       (print (typep 4 'my-even)) (print (typep 3 'my-even))
       (print (typep '((a . 1)) 'my-alist)) (print (typep '(a b) 'my-alist))
       (print (typep 7 'my-int)) (print (typep 'x 'my-int))
+      ;; A deftype below the top level defines its type as it runs.
+      (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
+      (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
     expected: |
       T
       NIL
@@ -34846,6 +34890,7 @@ cases:
       NIL
       T
       NIL
+      (:DEFINED T NIL)
   - name: setf-values-and-setf-through-the
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
@@ -35958,6 +36003,28 @@ cases:
       (let ((v (so-nv 4)))
         (incf (so-nv-a v))
         (print (list v (so-nv-a v) (so-nv-p v) (so-nv-p (vector)) (so-nv-p "s"))))
+      ;; A keyword names a structure or a slot as any symbol does: the derived names
+      ;; take its name, at the top level and below it.
+      (defstruct so-ks :a (:b 2 :read-only t))
+      (let ((k (make-so-ks :a 1)))
+        (setf (so-ks-a k) (+ (so-ks-a k) 4))
+        (print (list (so-ks-a k) (so-ks-b k) (so-ks-p k) k)))
+      (defstruct :so-kn x)
+      (defun so-kn-nested () (defstruct :so-kd y) (make-so-kd :y 3))
+      (let ((d (so-kn-nested)))
+        (print (list (so-kn-x (make-so-kn :x 7)) (so-kd-y d) (typep (make-so-kn) :so-kn))))
+      ;; :initial-offset leaves elements ahead of a :type structure's own, and :include
+      ;; of a :type structure starts from its elements.
+      (defstruct (so-io (:type list) (:initial-offset 2)) a b)
+      (defstruct (so-ic (:type list) (:initial-offset 1) (:include so-io (b 9)) :named) c)
+      (let ((c (make-so-ic :a 1 :c 3)))
+        (setf (so-io-a c) 4)
+        (print (list (make-so-io :a 1 :b 2) c (so-ic-a c) (so-ic-b c) (so-ic-c c) (so-ic-p c))))
+      (defstruct (so-iv (:type vector) :named (:initial-offset 1)) x)
+      (defstruct (so-iw (:type vector) :named (:include so-iv)) y)
+      (let ((w (make-so-iw :x 1 :y 2)))
+        (print (list (make-so-iv :x 5) w (so-iw-p w) (so-iv-p w) (so-iv-x w) (so-iw-y w))))
+      (print (handler-case (eval '(defstruct (so-bad (:initial-offset 1)) a)) (error () :caught)))
     expected: |
       (A T NIL)
       (1 99)
@@ -35967,6 +36034,11 @@ cases:
       (T NIL T NIL)
       ((SO-NL 1 3) 1 T NIL NIL (SO-NL 1 3))
       (#(SO-NV 5) 5 T NIL NIL)
+      (5 2 T #S(SO-KS :A 5 :B 2))
+      (7 3 T)
+      ((NIL NIL 1 2) (NIL NIL 4 9 NIL SO-IC 3) 4 9 3 T)
+      (#(0 SO-IV 5) #(0 SO-IV 1 SO-IW 2) T T 1 2)
+      :CAUGHT
   - name: generics-defined-in-a-top-level-let-close-over-it
     sbcl: 'deviation: defgeneric returns the name symbol (special-forms/defgeneric.md)'
     source: |
@@ -41936,11 +42008,17 @@ standalone:
       (print (list (slot-value (make-instance 'png) 'nope)
                    (setf (slot-value (make-instance 'png) 'nope) 3)))
       (print (handler-case (slot-value 5 'nope) (error (e) (princ-to-string e))))
+      ;; A slot another class declares is missing from a png all the same.
+      (defclass jpg () ((only-jpg :initform 1)))
+      (print (list (slot-value (make-instance 'png) 'only-jpg)
+                   (setf (slot-value (make-instance 'png) 'only-jpg) 4)
+                   (slot-value (make-instance 'jpg) 'only-jpg)))
     stdout: |
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
       (:UNBOUND OTHER)
       ((:MISSING NOPE SLOT-VALUE NIL) 3)
       "The slot NOPE is missing"
+      ((:MISSING ONLY-JPG SLOT-VALUE NIL) 4 1)
   # A funcallable class adds an arm to every dispatcher of its program, so it runs
   # alone, not in the corpus.
   - name: funcallable-instances-call-their-installed-function

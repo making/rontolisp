@@ -60,7 +60,10 @@ operands for free.
 `compiler/CrossLambdaExitLowering` (compile-path only, before `desugarProgram`) rewrites the
 establishing block to `(let ((id (%nlx-tag))) (%nlx-catch id BODY))` and the crossing exit to
 `(%nlx-throw id v)`; the lexical fast path stays for a same-function exit. Covers
-`flet`/`labels` bodies and a bare `(return [v])` against the nearest NIL-BLOCK scope. The `id`
+`flet`/`labels` bodies, the `&optional`/`&key`/`&aux` init forms of a `lambda` or local function
+(walked at its body's depth: `desugarProgram` moves them into the body after this pass; ANSI
+`misc.277`/`.311`/`.313`, a `go` out of such a default), and a bare `(return [v])` against the
+nearest NIL-BLOCK scope. The `id`
 is a **dynamic block-instance id** captured by `FreeVarAnalyzer`, minted fresh per activation.
 - Transport: JVM a `RuntimeException` + the `_nleTl` `{throwable,id,value,previous}` channel
   (`JvmNlxCompiler`); wasm a `$block-exit` tag carrying `(id . value)` (`WasmNlxCompiler`,
@@ -92,6 +95,11 @@ qualification, not the constant, tells them apart.
 - Compile path REUSES the cross-lambda machinery
   (`Jvm/WasmNlxCompiler.compileTagCatch`/`compileTagThrow`); the tag is snapshotted into a
   local BEFORE the region and the landing compares with `eq`.
+- **Trap (wasm): no `return_call` inside a catch region.** A `return-from`/`return` to a block in
+  tail position compiles its value in tail position; inside a `catch`/`%nlx-catch` `try_table`
+  the `return_call` left the region before the callee threw to it, an `unreachable` trap
+  (`Ctx.catchRegions` turns it off). The JVM has no tail calls there. ci-spec `catch-throw`
+  (`ct-tail-from`, `ct-tail-return`).
 - **Why the two exit kinds never collide.** JVM: a block id is a fresh `new Object()`, never
   `eq` to a Lisp tag. WASM: ids are i31 VALUES, so `(catch 3 ...)` WOULD have swallowed the
   exit of a block whose id is 3 — the payload SHAPE discriminates (block exit `(id . value)`,
