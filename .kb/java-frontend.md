@@ -839,9 +839,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **Warnings**: 101 printed and 217 more, none of which runs: `java.beans`, Kotlin, Reactor,
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
-- **Sizes and times** (2026-12-02, 64 cores, exec jar): the command line writes Preview 1
-  6,624,543 B, the component 6,579,172 B, the JVM jar 3,877,741 B, `--native` 35,427,936 B
-  (6,662,018, 6,616,735, 3,916,051 and 36,075,976 before the constructors were texts, "The
+- **Sizes and times** (2026-12-03, 64 cores, exec jar): the command line writes Preview 1
+  6,547,116 B, the component 6,531,251 B, the JVM jar 3,815,193 B, `--native` 35,342,480 B
+  (6,641,356, 6,593,727, 3,836,040 and 35,519,592 before a table's arms were read off a
+  text, "The tables over the class objects are segmented"; 6,624,543, 6,579,172, 3,877,741
+  and 35,427,936 on 2026-12-02's base; 6,662,018, 6,616,735, 3,916,051 and 36,075,976 before the constructors were texts, "The
   constructors are texts too"; 6,725,449, 6,681,103, 3,917,157 and 36,637,120 on an earlier
   base; 6,897,783, 6,852,132 and 37,487,504 before the class objects were made where first asked
   on a target of one stack, "A class as a value";
@@ -1021,10 +1023,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   read `Properties` for every program naming `System` and reordered their classes (the shop
   example's bytes). It is added where `Properties` meets `System` (`JavaIntrinsics.named`,
   `meets`).
-- **What is left of its size and start-up, each under 1 % of the module** (2026-12-02): the
-  tables over the class objects (`.todo/n55`), the start function's literals (104 KB of
-  Preview 1, `.todo/n56`), `%jdk-methods`' chain of tests a `br_table` (`.todo/n53`), the
-  JVM jar's start-up (`.todo/n57`). Not by a static rule: SpEL, ASM's reader and writer and
+- **What is left of its size and start-up, each under 1 % of the module** (2026-12-03): the
+  tables' arms of a body a class (`%class-constructor%placed%make`, `%class-annotation`,
+  `%jdk-methods`: a `br_table` by the place, "The tables over the class objects are
+  segmented"). Not by a static rule: SpEL, ASM's reader and writer and
   CGLIB (some 1 MB of wasm, none of it run by a JDK for this program) and the resources a
   computed name carries (Spring's XSDs 140 KB, a DTD 23 KB, a `pom.xml` 32 KB) are reached
   through values the program decides where it runs.
@@ -1537,8 +1539,38 @@ Nobody read GraalVM's or OpenJDK's sources
   other Java example byte-identical. Rejected: every body merged, the shiori's arms of
   `(cond)` in `%class-method` and `%class-field` too (the component -100 B, the JVM's
   classes +144): a short body costs no more than the test it adds to the `or`.
+- **A table testing many kinds for few bodies reads the arm off a text** (2026-12-03,
+  `JavaLowering.dispatched`): a `cond` whose arms test kinds is a text of each place's arm
+  number (`%java-text-placed`, 0 none) and a `cond` over the number, each body once; an
+  `or` of kinds a text of 1s. Where `(tests - bodies) * 16 > places * width + 900`
+  (`dispatches`): a kind test some 12 B of code, and **the string data its literal can pin
+  (the tree shaker keeps a range an `i32.const` lands in)**: spring-di's 247 tests of
+  `%class-constructor%placed%rest` were 3.6 KB of code and 8.0 KB of data; 900 the
+  reader's, which a program of few tests has for no other table (logging's, reflection's
+  and the guestbook's tables: 40-600 B less and the reader 880 B more). The `or`s were the
+  classes of no annotation, 128 tests an arm (`groupedArms`): `%class-annotations` 49,586
+  -> 25,324 B of wasm, `%class-annotated` 28,881 -> 3,253, Preview 1 -75,982 B alone.
+- **A class of the JDK's annotations are a line** (`jdkAnnotations`,
+  `%java-jdk-annotations`): `;_=` the class's, `;.name=` a field's, `;N=` a member's place's
+  own, `;N:` each parameter's between `/`, numbers of the annotations a function made
+  beside the table makes (`%jdk-annotation`, each a new one). Each annotation was its form
+  where a member asked it, some 40 B: `%class-annotations` 25,324 -> 10,665 B, the readers
+  1.7 KB, Preview 1 -10,750 B. Rejected: the entries as quoted lists (+6.3 KB, built in
+  code), `search` and `position` in the reader (2.9 KB against 0.95).
+- **Measured together** with `getClass()` of more than one class under a class read off
+  the tag table ("A class as a value"), against cb60eab43 (spring-di Preview 1 6,641,356,
+  the component 6,593,727, the JVM jar 3,836,040, `--native` 35,519,592 B): Preview 1
+  -94,240 B (code -72.5 KB, data -21.9 KB), the component -62,476 (code -72.6 KB, data
+  +9.9 KB), the JVM jar -20,847, `--native` -177,112; the shiori -62 / jar -75; the other
+  51 wasm and jar outputs of the Java examples byte-identical. The start-ups (median of 9,
+  in turn, host load 20-30) and the compile the same within noise. java-spec's corpus with
+  every table dispatched and every class's `getClass()` by tag passes on the four
+  backends. Left, by body: `%class-annotation`'s 210 arms (9.3 KB, a test of the kind and
+  of the type asked each), `%class-constructor%placed%make`'s 503 (11.8 KB, a body a
+  class): tests a backend's `br_table` by the place would cut, not a text.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
-  (the segments, a text of names and of records) and
+  (the segments, a text of names and of records, a table's arms by a text, a JDK class's
+  line of annotations) and
   `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines with
   their constructors, the array types' arms of one body).
 
@@ -6886,8 +6918,11 @@ object.**
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
   hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. **The function of
-  another class reads that table** (2026-12-02, `classesTagged`) where 64 classes or more
-  are under it and the program makes the table: an object's structure is of a class under
+  another class reads that table** (2026-12-02, `classesTagged`) where more than one class
+  (`TAGGED_UNDER`; 64 until 2026-12-03) is under it and the program makes the table: an
+  arm a class is some 40 B of wasm, the read some 50; spring-di's `%class-of` functions
+  9,833 -> 2,373 B (43 -> 25 of them), Preview 1 -7,508 B, the JVM jar -3,903 (from 3
+  classes: 476 and 381 B less). An object's structure is of a class under
   it, or of none (a lambda, a value of the run time's), whose arms come after.
   spring-di's `Annotation` (169 classes, 6.9 KB of wasm) and `Enum` (2.9 KB): Preview 1
   -9,788 B, the component -9,788, the JVM's classes -50,422 (jar -10,721), `--native`
