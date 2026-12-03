@@ -24025,6 +24025,20 @@ public final class LispMacroExpander {
 			// generic would only work when the class declares an :accessor.)
 			return expandAmbiguousSlotSet(placeParts.get(1), litSlot, value, closRegistry);
 		}
+		List<String> declaring = litSlot == null ? null : slotMissingGuardTags(litSlot, closRegistry);
+		if (litSlot != null && declaring != null) {
+			// An instance of a type not declaring the slot reaches slot-missing (the
+			// read's twin), the place subform evaluated before the value.
+			String prefix = "__sm" + MV_COUNTER.getAndIncrement();
+			LispSymbol o = new LispSymbol(prefix + "_o");
+			LispSymbol v = new LispSymbol(prefix + "_v");
+			LispVal store = expandSetf(
+					(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), expandSlotValueRaw(
+							(LispCons) listToCons(List.of(placeParts.get(0), o, placeParts.get(2))), closRegistry), v)),
+					structAccessors, closRegistry);
+			return makeLet(o.name(), placeParts.get(1), makeLet(v.name(), value,
+					makeIf(objIs(o, declaring), store, missingSlotAccess(litSlot, closRegistry, o, v))));
+		}
 		// The RAW read: a write must reach the %obj-ref place, and storing into
 		// an unbound slot is legal (that is how it becomes bound).
 		LispVal expandedPlace = expandSlotValueRaw(placeCons, closRegistry);
@@ -24144,7 +24158,39 @@ public final class LispMacroExpander {
 		LispSymbol objVar = new LispSymbol("__sv" + MV_COUNTER.getAndIncrement() + "_o");
 		LispVal rawOverVar = expandSlotValueRaw((LispCons) listToCons(List.of(parts.get(0), objVar, parts.get(2))),
 				closRegistry);
-		return makeLet(objVar.name(), parts.get(1), slotReadCall(rawOverVar, objVar, slotSym.name()));
+		LispVal read = slotReadCall(rawOverVar, objVar, slotSym.name());
+		List<String> declaring = slotMissingGuardTags(slotSym, closRegistry);
+		return makeLet(objVar.name(), parts.get(1), declaring == null ? read
+				: makeIf(objIs(objVar, declaring), read, missingSlotAccess(slotSym, closRegistry, objVar, null)));
+	}
+
+	/**
+	 * The tags of the types declaring a literal slot name whose read or write bakes one
+	 * index, when the program has a {@code slot-missing} generic: an instance of any
+	 * other type then reaches it, as in CL, where the baked index would read or write
+	 * another type's slot. Null when there is no such generic (the baked index stays
+	 * unguarded) or the access takes another route (no type declares the name, a
+	 * class-allocated or ambiguously placed one).
+	 * @param slotSym the slot symbol as written
+	 * @param closRegistry the class registry
+	 * @return the declaring types' tags, or null
+	 */
+	private static @Nullable List<String> slotMissingGuardTags(LispSymbol slotSym, ClosRegistry closRegistry) {
+		if (closRegistry.findGeneric(LispNames.SLOT_MISSING) == null) {
+			return null;
+		}
+		String baseName = resolveSlotBaseName(slotBaseSpelling(slotSym), closRegistry);
+		if (baseName == null || classSlotAccessByTag(baseName, closRegistry) != null
+				|| uniqueLayoutSlotIndex(baseName, closRegistry) == null) {
+			return null;
+		}
+		List<String> tags = new java.util.ArrayList<>();
+		for (LispLayout layout : closRegistry.layouts().values()) {
+			if (layout.slotIndex(baseName) >= 0) {
+				tags.add(layout.tag());
+			}
+		}
+		return tags;
 	}
 
 	/**

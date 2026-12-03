@@ -41956,11 +41956,17 @@ standalone:
       (print (list (slot-value (make-instance 'png) 'nope)
                    (setf (slot-value (make-instance 'png) 'nope) 3)))
       (print (handler-case (slot-value 5 'nope) (error (e) (princ-to-string e))))
+      ;; A slot another class declares is missing from a png all the same.
+      (defclass jpg () ((only-jpg :initform 1)))
+      (print (list (slot-value (make-instance 'png) 'only-jpg)
+                   (setf (slot-value (make-instance 'png) 'only-jpg) 4)
+                   (slot-value (make-instance 'jpg) 'only-jpg)))
     stdout: |
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
       (:UNBOUND OTHER)
       ((:MISSING NOPE SLOT-VALUE NIL) 3)
       "The slot NOPE is missing"
+      ((:MISSING ONLY-JPG SLOT-VALUE NIL) 4 1)
   # A funcallable class adds an arm to every dispatcher of its program, so it runs
   # alone, not in the corpus.
   - name: funcallable-instances-call-their-installed-function
