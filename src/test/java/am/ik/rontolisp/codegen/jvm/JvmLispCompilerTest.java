@@ -12729,7 +12729,7 @@ class JvmLispCompilerTest {
 				""")).isEqualTo(
 				"""
 						"Unknown character name: #\\\\Foo"
-						"Invalid digits after #x: Z"
+						"Invalid digits after #x: ZZ"
 						"#S(NOSUCH ...): NOSUCH is not a defined structure type"
 						"#S(SIMPLE-ERROR ...): SIMPLE-ERROR is not a defined structure type (it names a class; #S reads defstruct types only)"
 						"#S(RDPT ...): RDPT has no slot named :Z"

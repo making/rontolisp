@@ -2258,6 +2258,9 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.RUNTIME_PACKAGES_INTERNAL, """
 				(defvar %runtime-packages% nil)
 				""");
+		SOURCES.put(LispNames.DELETED_PACKAGES_INTERNAL, """
+				(defvar %deleted-packages% nil)
+				""");
 		SOURCES.put(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, """
 				(defun %runtime-external-find (%ref-pkg %ref-name)
 				  (let* ((%ref-s (string %ref-pkg))
@@ -2578,9 +2581,121 @@ public final class LispPreludeLibrary {
 						                                     (member %dp-s (caddr %dp-e) :test #'string=)))
 						                               %runtime-packages%))
 						               t)
-						        (if (%baked-package-find %dp-s)
-						            (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: cannot delete read/compile-time package: " (string-upcase %dp-s)))
-						            (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: no such package: " %dp-s))))))
+						        (let ((%dp-b (%baked-package-find %dp-s)))
+						          (cond ((null %dp-b)
+						                 (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: no such package: " %dp-s)))
+						                ;; A package the program defines leaves the table every
+						                ;; lookup reads; a run-time defpackage of its name brings
+						                ;; it back (%defpackage-run).
+						                ((member (car %dp-b) %program-packages% :test #'string=)
+						                 (setq %baked-packages% (remove %dp-b %baked-packages%))
+						                 (setq %deleted-packages% (cons %dp-b %deleted-packages%))
+						                 t)
+						                (t (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: cannot delete read/compile-time package: " (string-upcase %dp-s)))))))))
+						""");
+		// %defpackage-run: a defpackage evaluated at run time on the compiled backends --
+		// one eval is handed (the defpackage row of eval-macros.lisp), or one below the
+		// top level of a program that can delete a package of its own (the resolver
+		// defines such a package when the program compiles, so its spellings resolve;
+		// .kb/packages.md, "defpackage"). The form's checks are the interpreter's, as
+		// conditions. A name the program deleted gets its compile-time definition back;
+		// a read/compile-time package is answered as it is; any other name becomes, or
+		// grows, a runtime package, its options applied in CLHS order (shadows, uses,
+		// imports and interns, exports).
+		SOURCES.put(LispNames.DEFPACKAGE_RUN_INTERNAL,
+				"""
+						(defun %defpackage-run (%dpr-form)
+						  (let ((%dpr-name (string-upcase (string (car %dpr-form))))
+						        (%dpr-uses nil) (%dpr-nicks nil) (%dpr-shadows nil) (%dpr-shimports nil)
+						        (%dpr-imports nil) (%dpr-interns nil) (%dpr-exports nil) (%dpr-once nil))
+						    (flet ((%dpr-names (%dpr-c) (mapcar (lambda (%dpr-x) (string %dpr-x)) %dpr-c))
+						           (%dpr-disjoint (%dpr-a %dpr-b)
+						             (let ((%dpr-common (remove-if-not (lambda (%dpr-n) (member %dpr-n (cdr %dpr-b) :test #'string=))
+						                                               (cdr %dpr-a))))
+						               (when %dpr-common
+						                 (error 'program-error :format-control "DEFPACKAGE: parameters ~S and ~S must be disjoint but have common elements ~S"
+						                        :format-arguments (list (car %dpr-a) (car %dpr-b) %dpr-common)))))
+						           (%dpr-member (%dpr-from %dpr-n)
+						             (unless (find-package %dpr-from)
+						               (error 'package-error :package (intern (string-upcase (string %dpr-from)) :keyword)
+						                      :format-control (concatenate 'string "DEFPACKAGE: no such package: " (string %dpr-from))))
+						             (multiple-value-bind (%dpr-s %dpr-st) (find-symbol %dpr-n %dpr-from)
+						               (if %dpr-st
+						                   %dpr-s
+						                   ;; Correctable, as on the interpreter (SBCL's restart).
+						                   (restart-case
+						                       (error 'package-error :package (find-package %dpr-from)
+						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " (string %dpr-from)))
+						                     (continue () (intern %dpr-n %dpr-from)))))))
+						      (dolist (%dpr-c (cdr %dpr-form))
+						        (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
+						          (error 'program-error :format-control "DEFPACKAGE expects (:use ...) / (:export ...) clauses, got ~S"
+						                 :format-arguments (list %dpr-c)))
+						        (case (car %dpr-c)
+						          (:use (setq %dpr-uses (append %dpr-uses (cdr %dpr-c))))
+						          (:nicknames (setq %dpr-nicks (append %dpr-nicks (%dpr-names (cdr %dpr-c)))))
+						          (:shadow (setq %dpr-shadows (append %dpr-shadows (%dpr-names (cdr %dpr-c)))))
+						          (:shadowing-import-from
+						           (setq %dpr-shimports (append %dpr-shimports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						          (:import-from
+						           (setq %dpr-imports (append %dpr-imports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						          (:intern (setq %dpr-interns (append %dpr-interns (%dpr-names (cdr %dpr-c)))))
+						          (:export (setq %dpr-exports (append %dpr-exports (%dpr-names (cdr %dpr-c)))))
+						          ((:size :documentation)
+						           (when (member (car %dpr-c) %dpr-once)
+						             (error 'program-error :format-control "DEFPACKAGE: can't specify ~S more than once"
+						                    :format-arguments (list (car %dpr-c))))
+						           (setq %dpr-once (cons (car %dpr-c) %dpr-once))
+						           (unless (and (consp (cdr %dpr-c)) (null (cddr %dpr-c)))
+						             (error 'program-error :format-control "DEFPACKAGE: ~S expects a single argument, got ~S"
+						                    :format-arguments (list (car %dpr-c) %dpr-c))))
+						          (t (error 'program-error :format-control "Unsupported DEFPACKAGE clause: ~S"
+						                    :format-arguments (list (car %dpr-c))))))
+						      (let ((%dpr-sets (list (cons :shadow %dpr-shadows)
+						                             (cons :shadowing-import-from (apply #'append (mapcar #'cdr %dpr-shimports)))
+						                             (cons :import-from (apply #'append (mapcar #'cdr %dpr-imports)))
+						                             (cons :intern %dpr-interns))))
+						        (do ((%dpr-a %dpr-sets (cdr %dpr-a))) ((null %dpr-a))
+						          (dolist (%dpr-b (cdr %dpr-a))
+						            (%dpr-disjoint (car %dpr-a) %dpr-b)))
+						        (%dpr-disjoint (cons :intern %dpr-interns) (cons :export %dpr-exports)))
+						      (let ((%dpr-dead (assoc %dpr-name %deleted-packages% :test #'string=)))
+						        (when %dpr-dead
+						          (setq %deleted-packages% (remove %dpr-dead %deleted-packages%))
+						          (setq %baked-packages% (cons %dpr-dead %baked-packages%))))
+						      (let ((%dpr-k (find-package %dpr-name)))
+						        (when (and %dpr-k (not (string= (string %dpr-k) %dpr-name)))
+						          (error 'package-error :package (intern %dpr-name :keyword)
+						                 :format-control (concatenate 'string "DEFPACKAGE: package already exists: " %dpr-name)))
+						        (if (and %dpr-k (not (%runtime-package-find %dpr-name)))
+						            %dpr-k
+						            (let ((%dpr-e nil))
+						              (unless %dpr-k
+						                (setq %dpr-k (make-package %dpr-name :use nil :nicknames %dpr-nicks)))
+						              (setq %dpr-e (%runtime-package-find %dpr-name))
+						              (dolist (%dpr-n %dpr-shadows) (%runtime-member-op "SHADOW" %dpr-e %dpr-n))
+						              (dolist (%dpr-i %dpr-shimports)
+						                (dolist (%dpr-n (cdr %dpr-i))
+						                  (%runtime-member-op "SHADOWING-IMPORT" %dpr-e (%dpr-member (car %dpr-i) %dpr-n))))
+						              (when %dpr-uses (%runtime-package-op "USE-PACKAGE" %dpr-uses %dpr-k))
+						              (dolist (%dpr-i %dpr-imports)
+						                (dolist (%dpr-n (cdr %dpr-i))
+						                  (%runtime-member-op "IMPORT" %dpr-e (%dpr-member (car %dpr-i) %dpr-n))))
+						              (dolist (%dpr-n %dpr-interns) (%runtime-member-intern %dpr-e %dpr-n))
+						              (dolist (%dpr-n %dpr-exports)
+						                (%runtime-member-op "EXPORT" %dpr-e (%runtime-member-intern %dpr-e %dpr-n)))
+						              %dpr-k))))))
+						""");
+		// %in-package-run: an in-package handed to eval on the compiled backends (the
+		// in-package row of eval-macros.lisp).
+		SOURCES.put(LispNames.IN_PACKAGE_RUN_INTERNAL,
+				"""
+						(defun %in-package-run (%ipr-name)
+						  (let ((%ipr-k (find-package %ipr-name)))
+						    (if %ipr-k
+						        (setq *package* %ipr-k)
+						        (error 'package-error :package (intern (string %ipr-name) :keyword)
+						               :format-control (concatenate 'string "IN-PACKAGE: no such package: " (string %ipr-name))))))
 						""");
 		SOURCES.put(LispNames.RENAME_PACKAGE,
 				"""
@@ -5364,41 +5479,47 @@ public final class LispPreludeLibrary {
 				       (%rd-token-rest %rd-s %rd-out)
 				       t)))
 				""");
+		// A dispatch: an infix decimal argument (CLHS 2.4), then the sub-character. #<,
+		// #) and # followed by whitespace are reader errors (CLHS 2.4.9), and #n# names a
+		// label: nothing follows it.
 		SOURCES.put(LispNames.RD_SHARP, """
 				(defun %rd-sharp (%rd-s %rd-out)
-				  (let ((%rd-d (read-char %rd-s nil nil)))
-				    (cond
-				      ((null %rd-d) (error 'end-of-file :stream (or %rd-s *standard-input*)))
-				      ((char= %rd-d #\\|) (%rd-block-comment %rd-s) (%rd-datum %rd-s %rd-out))
-				      ((char= %rd-d #\\\\)
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-char-literal %rd-s %rd-out))
-				      ((char= %rd-d #\\')
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (or (%rd-datum %rd-s %rd-out)
-				           (error 'end-of-file :stream (or %rd-s *standard-input*))))
-				      ((char= %rd-d #\\()
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-list %rd-s %rd-out) t)
-				      ((or (char= %rd-d #\\+) (char= %rd-d #\\-))
-				       (if (%rd-guard %rd-d %rd-s)
-				           (or (%rd-datum %rd-s %rd-out)
-				               (error 'end-of-file :stream (or %rd-s *standard-input*)))
-				           (%rd-datum %rd-s %rd-out)))
-				      ((char= %rd-d #\\.)
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (or (%rd-datum %rd-s %rd-out)
-				           (error 'end-of-file :stream (or %rd-s *standard-input*))))
-				      (t
-				       (write-char #\\# %rd-out) (write-char %rd-d %rd-out)
-				       (%rd-token-rest %rd-s %rd-out)
-				       (let ((%rd-e (read-char %rd-s nil nil)))
-				         (cond ((null %rd-e) t)
-				               ((char= %rd-e #\\()
-				                (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
-				               ((char= %rd-e #\\")
-				                (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
-				               (t (unread-char %rd-e %rd-s) t)))))))
+				  (let ((%rd-d (read-char %rd-s nil nil)) (%rd-arg nil))
+				    (do () ((not (and %rd-d (digit-char-p %rd-d))))
+				      (setq %rd-arg (cons %rd-d %rd-arg))
+				      (setq %rd-d (read-char %rd-s nil nil)))
+				    (flet ((%rd-head ()
+				             (write-char #\\# %rd-out)
+				             (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+				             (write-char %rd-d %rd-out)))
+				      (cond
+				        ((null %rd-d) (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				        ((char= %rd-d #\\|) (%rd-block-comment %rd-s) (%rd-datum %rd-s %rd-out))
+				        ((or (char= %rd-d #\\<) (char= %rd-d #\\)) (%rd-whitespace-p %rd-d))
+				         (error 'reader-error :format-control "Illegal sharp macro character"
+				                              :stream (or %rd-s *standard-input*)))
+				        ((char= %rd-d #\\\\) (%rd-head) (%rd-char-literal %rd-s %rd-out))
+				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=))
+				         (%rd-head)
+				         (or (%rd-datum %rd-s %rd-out)
+				             (error 'end-of-file :stream (or %rd-s *standard-input*))))
+				        ((char= %rd-d #\\() (%rd-head) (%rd-list %rd-s %rd-out) t)
+				        ((char= %rd-d #\\#) (%rd-head) t)
+				        ((or (char= %rd-d #\\+) (char= %rd-d #\\-))
+				         (if (%rd-guard %rd-d %rd-s)
+				             (or (%rd-datum %rd-s %rd-out)
+				                 (error 'end-of-file :stream (or %rd-s *standard-input*)))
+				             (%rd-datum %rd-s %rd-out)))
+				        (t
+				         (%rd-head)
+				         (%rd-token-rest %rd-s %rd-out)
+				         (let ((%rd-e (read-char %rd-s nil nil)))
+				           (cond ((null %rd-e) t)
+				                 ((char= %rd-e #\\()
+				                  (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
+				                 ((char= %rd-e #\\")
+				                  (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
+				                 (t (unread-char %rd-e %rd-s) t))))))))
 				""");
 		// #+ / #- resolved by the scanner itself, against the live *features*: a guard
 		// that fails skips the form behind it and the scan goes on to the next datum
@@ -5568,7 +5689,7 @@ public final class LispPreludeLibrary {
 				    (if (null %rd-c)
 				        (error 'end-of-file :stream (or %rd-s *standard-input*))
 				        (progn (write-char %rd-c %rd-out)
-				               (when (alpha-char-p %rd-c) (%rd-token-rest %rd-s %rd-out))
+				               (%rd-token-rest %rd-s %rd-out)
 				               t))))
 				""");
 		SOURCES.put(LispNames.RD_BLOCK_COMMENT, """
@@ -5646,12 +5767,30 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		// The compiled one-argument read-from-string under a true *read-suppress* (CLHS
+		// 2.2): read's scan over the string, which delimits and builds nothing, so a
+		// token
+		// no real read accepts passes; the stop index is its answer. The variable is
+		// false
+		// during the scan so that a #+/#- guard reads its feature expression.
+		SOURCES.put(LispNames.READ_SUPPRESSED_INTERNAL, """
+				(defun %read-suppressed (%rsu-text)
+				  (with-input-from-string (%rsu-s %rsu-text)
+				    (let ((%rsu-out (make-string-output-stream)) (%rsu-kept 0) (*read-suppress* nil))
+				      (unless (%rd-datum %rsu-s %rsu-out)
+				        (error 'end-of-file :stream %rsu-s))
+				      (let ((%rsu-c (read-char %rsu-s nil nil)))
+				        (when (and %rsu-c (not (%rd-whitespace-p %rsu-c)))
+				          (setq %rsu-kept 1)))
+				      (close %rsu-out)
+				      (- (file-position %rsu-s) %rsu-kept))))
+				""");
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
-		// equalp program in wasm-GC's EH mode. The last entry so that its hash-table-test
-		// interns its test names after every other entry's, as before it existed: a
-		// program carrying a dead equalp keeps its bytes.
+		// equalp program in wasm-GC's EH mode. The last entry, so that its hash-table-test
+		// interns its test names after every other entry's (.kb/hash-tables.md, what a
+		// dead equalp still costs a module).
 		SOURCES.put(LispNames.EQUALP_HASH_TABLES_INTERNAL, """
 				(defun %equalp-hash-tables (a b)
 				  (or (eq a b)
@@ -5948,6 +6087,15 @@ public final class LispPreludeLibrary {
 			}
 			return false;
 		}
+		// %read-suppressed: the compilers test *read-suppress* around a one-argument
+		// read-from-string, and call it, where the program names the variable
+		// (LispMacroExpander.expandReadFromStringFailure); read and its relatives reach
+		// the
+		// one-argument call from inside the prelude.
+		if (LispNames.READ_SUPPRESSED_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.READ_SUPPRESS_VAR) && spelled.spellsAny(LispNames.READ_FROM_STRING,
+					LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST);
+		}
 		if (LispNames.WRITE_TO_STRING_KEYED_INTERNAL.equals(entry)) {
 			for (LispVal form : program) {
 				if (mayPassMoreThanOneArgument(form, LispNames.WRITE_TO_STRING, canonical)) {
@@ -6233,7 +6381,8 @@ public final class LispPreludeLibrary {
 	 * lowerings call when the program can create packages at run time.
 	 */
 	private static boolean mutatesPackages(Spellings spelled) {
-		return spelled.spellsAny(LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE);
+		return spelled.spellsAny(LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
+				LispNames.DEFPACKAGE_RUN_INTERNAL);
 	}
 
 	/**

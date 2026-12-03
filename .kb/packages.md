@@ -197,10 +197,12 @@ CHARACTERS (`#\H`, CLHS glossary). `:documentation`/`:size` ignored.
   through `LispEvaluator.registerRuntimeDefpackage` (the `eval` native must route there, or it takes
   the top-level hard-error path -- ANSI's `signals-error` uses `eval`). The missing-symbol case offers
   a `continue` restart that interns and retries (SBCL). A program's own TOP-LEVEL `defpackage` stays a
-  hard error; compiled backends refuse non-top-level ones, so conditions are interpreter-only.
-- **A NON-top-level `defpackage` is left VERBATIM** by `resolveCons` and registers when it runs
-  (`rareOperatorExpansion` -> `resolve`), joining the runtime tier (ANSI's `set-up-packages`).
-  `Jvm`/`WasmExprCompiler` refuse it where they meet it.
+  hard error. Compiled: `%defpackage-run` signals the same conditions, restart included
+  ("Run-time packages on the compile paths").
+- **A NON-top-level `defpackage` is left VERBATIM** by a lone `resolve` (the interpreter) and registers
+  when it runs (`rareOperatorExpansion` -> `resolve`), joining the runtime tier (ANSI's
+  `set-up-packages`). `resolveProgram` DEFINES a literal one where it reads it
+  (`definedBelowTheTopLevel`), next section.
 
 ## `define-package` (uiop / mgl-pax variant)
 A literal top-level `(uiop:define-package ...)`/`(mgl-pax:define-package ...)` -- qualifier REQUIRED
@@ -493,8 +495,9 @@ drivers; the continuation line is blanked to the same width. Pinned by
 
 ## Runtime tier
 - A runtime package is created EMPTY (use list, nicknames upcased) and grows a member table. Only
-  runtime-tier packages rename/delete; read/compile-time ones signal `package-error` (baked spellings
-  would orphan). **The tier a `defpackage` product lands in is decided by WHO resolved it**:
+  runtime-tier packages rename; read/compile-time ones signal `package-error` (baked spellings would
+  orphan), and so does deleting a built-in. A compiled program deletes a package it defines by hiding
+  it ("Run-time packages on the compile paths"). **The tier a `defpackage` product lands in is decided by WHO resolved it**:
   `resolveProgram` (compile path, spellings baked) mints read/compile-time packages, a lone `resolve`
   (interpreter, live registry) mints runtime ones. A modifying `defpackage` keeps the tier; a package
   the compile image made by code is read/compile-time ("The compile image's packages"). Failures are
@@ -533,7 +536,58 @@ drivers; the continuation line is blanked to the same width. Pinned by
   computed designator naming a read/compile-time package BUILD a spelling for a name the registry
   cannot place (`PKG::NAME` program package, `PKG:NAME` pre-seeded); `symbol-package` compiled reads
   the home off the spelling (`%symbol-home` plus the standard-name table), so an uninterned symbol
-  keeps its old home; `unintern`'s name-conflict check is interpreter-only; `--no-gc` refuses the tier.
+  keeps its old home (not after an `unintern` from a runtime package: "Run-time packages on the compile paths"); `unintern`'s
+  name-conflict check is interpreter-only; `--no-gc` refuses the tier.
+
+### Run-time packages on the compile paths
+
+**Decision: a literal `defpackage` below the top level is defined when the program compiles; where it
+stands it answers the package.** `PackageResolver.definedBelowTheTopLevel` runs `resolveDefpackage` at
+the point of the walk (a top-level one's tier, its spellings baked), so the forms after it spell its
+symbols -- what SBCL's source `load` and the interpreter see, the forms read after the enclosing form
+ran. ANSI's `set-up-packages` and `report-and-ignore-errors` wrappers are this shape. The macro-time
+evaluator's resolver does the same while it reads (`definingNestedPackages`), or a later spelling
+fails in the macro pass first; it counts as directive resolution, so no `%image-packages` marker.
+Divergence: `find-package` answers the package before the enclosing form ran (as for an image
+package). Rejected: a runtime-tier package (its spellings are unknown when the program compiles; the
+`dsn::x` tests and every literal clause name need them).
+
+**A compiled program deletes a package it defines by hiding it.** `delete-package` moves the
+`%baked-packages%` row to `%deleted-packages%` when the name is in `%program-packages%` (injected
+beside the table, `PackageResolver.programPackageNames`: not `isBuiltinPackageName`); a built-in
+still signals. Every row reader (`%baked-package-find`, the walks) stops seeing it untouched. What
+answers from compile-time constants asks `%package-deleted-p` (injected with the `%find-package`
+helper, which a deleting program always carries): the baked half of `find-package`,
+`list-all-packages`, `package-used-by-list`; and `resolveProgram` folds no literal `find-package` of a
+program package (`programDeletesPackages`). In such a program a nested `defpackage` becomes
+`(%defpackage-run '("NAME" (:OPTION "DESIGNATOR"...)...))`, which moves a deleted row back: the
+program's own definition returns (symbols are spellings, so one read before the deletion is the
+package's again; CL mints new ones). Gate: `delete-package` referenced (`LispMacroExpander.deletesPackages`
+reads the spliced defun); a program without it is byte-identical, make-package/rename-package users
+included (measured 2026-12-03: examples/console, a make-package + do-symbols program, a run-time `load`
+and read+eval program, P1 and component).
+
+**`eval` of `defpackage` / `in-package`**: rows in `eval-macros.lisp` (`EvalMacroRows.DIRECTIVES`) call
+`%defpackage-run` / `%in-package-run`; the `_eval` nil arm of `UNPROCESSED_DIRECTIVES` yields to a
+carried row. A directive row comes only with a program whose data spells it, never with "any form"
+(`readForms`): it reaches the package table, so a run-time `load`ed file's directives still answer nil.
+`%defpackage-run` parses and validates as `validateDefpackageShape` (program-error), then: a hidden
+row comes back; a live read/compile-time package is answered as is; anything else becomes (or grows)
+a runtime package via `make-package` and `%runtime-member-op`, CLHS order (shadow, shadowing-import,
+use, import, intern, export). A missing `:import-from` member offers `continue` (interns it), as on the
+interpreter. `%DEFPACKAGE-RUN` counts as a mutation for both gates (`referencesRuntimePackageMutation`,
+quoted too, since the row quotes it; `LispPreludeLibrary.mutatesPackages`).
+
+**`symbol-package` after `unintern`** (runtime package): `LispMacroExpander.injectUninternedSymbolPackage`
+wraps the spliced `symbol-package` in a program carrying `unintern` and `%runtime-package-find`: a home
+that is a runtime entry no longer holding the symbol answers nil, as the interpreter's tombstone.
+
+Cost (wasm P1, 2026-12-03): make-package + delete-package +985 B (the deletion-aware lookups);
+`(eval '(defpackage ...))` +17 KB (`%defpackage-run` and the runtime ops it pulls).
+
+Measured 2026-12-03, ANSI `packages`, suite `ca06bd9`, both compile paths alike: 298 -> 429 / 499
+passing (the interpreter 443), the tests the interpreter passes and they do not 145 -> 14, none lost. Pinned by ci-spec `a-package-directive-below-the-top-level-or-handed-to-eval` (agrees with
+SBCL), `PackageResolverTest#defpackageNestedIsLeftVerbatimForTheRuntimeTier`.
 
 ### Compiled lookups answer through the registry
 
@@ -765,4 +819,5 @@ the member table: `LispEvaluatorTest#{internRecordsAMemberOfARuntimePackage,useP
 `LispEvaluatorTest#lonePackageOperation`, `JvmLispCompilerTest#compileAndRunALonePackageOperation`,
 `WasmLispCompilerIntegrationTest#lonePackageOperation`, ci-spec
 `defpackage-use-export`, `packages-cl-user-default-uses-cl-and-the`, `runtime-package-api`,
+`a-package-directive-below-the-top-level-or-handed-to-eval`,
 `runtime-package-member-table`, `unuse-package`. Limitations: README.

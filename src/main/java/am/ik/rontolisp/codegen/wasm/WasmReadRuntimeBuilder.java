@@ -73,8 +73,8 @@ final class WasmReadRuntimeBuilder {
 			Msg msgUnmatchedClose, Msg msgNothingBeforeDot, Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix,
 			Msg msgRank, Msg msgRagged, Msg msgNested, Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature,
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
-			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname,
-			ReadBaseVar readBase, int readHome) {
+			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
+			Msg msgDots, Msg msgComma, ReadBaseVar readBase, int readHome) {
 	}
 
 	/**
@@ -212,7 +212,7 @@ final class WasmReadRuntimeBuilder {
 				instanceTypeIndex >= 0 && pathnameAddr != null ? pathnameAddr : -1,
 				msg(st, ClosRegistry.END_OF_FILE_MESSAGE), msg(st, ReadFailure.UNMATCHED_CLOSE_MESSAGE),
 				msg(st, ReadFailure.NOTHING_BEFORE_DOT_MESSAGE), msg(st, ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE),
-				msg(st, "Unknown character name after #\\"), msg(st, "Invalid digits after #x/#o/#b"),
+				msg(st, "Unknown character name after #\\"), msg(st, "Invalid digits after #x/#o/#b/#R"),
 				msg(st, "Invalid array rank"), msg(st, "ragged array contents"),
 				msg(st, "expected a nested list in array contents"), msg(st, "array contents must be proper lists"),
 				msg(st, "packed float array: expected a number"), msg(st, "#. read-time evaluation is not supported"),
@@ -226,7 +226,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "#S: an omitted slot's initform is not readable at run time"),
 				msg(st, "Division by zero in ratio literal"),
 				msg(st, "#P pathname literals need the instance runtime, which this artifact was compiled without"),
-				readBase, readHome);
+				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
+				msg(st, "Comma not inside a backquote"), readBase, readHome);
 	}
 
 	private static Msg msg(WasmLispCompiler.StringTable st, String text) {
@@ -1103,6 +1104,47 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, START);
 		w.write(Instruction.I32_SUB);
 		setLocal(w, LEN);
+		// A token of dots alone, and a comma outside a backquote, are reader errors
+		// (CLHS 2.3.3, 2.4.7); the runtime reader resolves no backquote.
+		getLocal(w, ESCAPED);
+		w.write(Instruction.I32_EQZ);
+		getLocal(w, LEN);
+		i32(w, 0);
+		w.write(Instruction.I32_GT_S);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, ',');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgComma());
+		end(w);
+		i32(w, 0);
+		setLocal(w, POS);
+		block(w);
+		loop(w);
+		getLocal(w, POS);
+		getLocal(w, LEN);
+		w.write(Instruction.I32_GE_S);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgDots());
+		end(w);
+		getLocal(w, START);
+		getLocal(w, POS);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		i32(w, '.');
+		w.write(Instruction.I32_NE);
+		brIf(w, 1);
+		getLocal(w, POS);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, POS);
+		br(w, 0);
+		end(w); // loop
+		end(w); // block
+		end(w);
 		// Colons all escaped (|a:b|): that member of the current package, cl-user's
 		// spelling of which keeps its qualifier (LispSymbol.clUserSpelling)
 		getLocal(w, COLONS);
@@ -1672,13 +1714,12 @@ final class WasmReadRuntimeBuilder {
 		end(w);
 		end(w);
 
-		// "#*" -> bit vector (a general vector of 0/1, like the frontend)
+		// "#*" -> bit vector (a general vector of 0/1, like the frontend); _rd_bits
+		// starts at the '#'
 		getLocal(w, C2);
 		i32(w, '*');
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
-		advanceCursor(w);
-		advanceCursor(w);
 		call(w, WasmLispCompiler.FUNC_RD_BITS);
 		w.write(Instruction.RETURN);
 		end(w);
@@ -1782,6 +1823,42 @@ final class WasmReadRuntimeBuilder {
 		call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
 		w.write(Instruction.RETURN);
 		end(w);
+		end(w);
+		// 'R' / 'r' -> a rational in radix n (CLHS 2.4.8.10)
+		getLocal(w, C2);
+		i32(w, 'R');
+		w.write(Instruction.I32_EQ);
+		getLocal(w, C2);
+		i32(w, 'r');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_OR);
+		ifVoid(w);
+		getLocal(w, RANK);
+		i32(w, Character.MIN_RADIX);
+		w.write(Instruction.I32_LT_S);
+		getLocal(w, RANK);
+		i32(w, Character.MAX_RADIX);
+		w.write(Instruction.I32_GT_S);
+		w.write(Instruction.I32_OR);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgRadix());
+		end(w);
+		storeMem32(w, CURSOR, () -> {
+			getLocal(w, PROBE);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		getLocal(w, RANK);
+		call(w, WasmLispCompiler.FUNC_RD_RADIX);
+		w.write(Instruction.RETURN);
+		end(w);
+		// '*' -> a bit vector of length n (CLHS 2.4.8.4); _rd_bits starts at the '#'
+		getLocal(w, C2);
+		i32(w, '*');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		call(w, WasmLispCompiler.FUNC_RD_BITS);
+		w.write(Instruction.RETURN);
 		end(w);
 		// '=' / '#' -> reader labels, decided out: signal instead of misreading
 		getLocal(w, C2);
@@ -4007,40 +4084,24 @@ final class WasmReadRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	// _rd_radix (radix) -> value: cursor just past "#x"/"#o"/"#b"; optional '-', digits
-	// of the radix; bad digits (or a trailing symbol character) signal. The accumulator
-	// is a tier-aware exact integer stepped through _big_grow, matching the frontend
-	// (so #xEFCDAB89 reads as the boxed integer and a 256-bit constant as a limb
-	// integer, not a wraparound).
+	/**
+	 * {@code _rd_radix(radix) -> value}: the cursor just past {@code #x}, {@code #o},
+	 * {@code #b} or {@code #nR}. The token up to the next delimiter is a rational in the
+	 * radix -- {@code [sign] digits [/ digits]}, CLHS 2.4.8.7-10 -- or an error.
+	 */
 	static byte[] buildRdRadixBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
-		w.write(4);
+		w.write(8);
 		w.write(Type.I32);
-		w.write(1);
+		w.write(2);
 		w.writeRefType(true, Type.EQ.code());
-		final int RADIX = 0, NEG = 1, DSTART = 2, BYTE = 3, DV = 4, ACC = 5;
-		i32(w, 0);
-		setLocal(w, NEG);
-		i32(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		setLocal(w, ACC);
+		final int RADIX = 0, NEG = 1, END = 2, BYTE = 3, DV = 4, POS = 5, DIGITS = 6, SLASH = 7, START = 8, ACC = 9,
+				NUM = 10;
 		loadMem32(w, CURSOR);
-		loadMem32(w, END_ADDR);
-		w.write(Instruction.I32_LT_S);
-		ifVoid(w);
-		curByte(w);
-		i32(w, '-');
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		i32(w, 1);
-		setLocal(w, NEG);
-		advanceCursor(w);
-		end(w);
-		end(w);
-		loadMem32(w, CURSOR);
-		setLocal(w, DSTART);
+		setLocal(w, START);
+		// the token: up to whitespace or a terminating macro character
 		block(w);
 		loop(w);
 		loadMem32(w, CURSOR);
@@ -4049,112 +4110,150 @@ final class WasmReadRuntimeBuilder {
 		brIf(w, 1);
 		curByte(w);
 		setLocal(w, BYTE);
-		// DV = digit value or -1
-		i32(w, -1);
-		setLocal(w, DV);
 		getLocal(w, BYTE);
-		i32(w, '0');
-		w.write(Instruction.I32_GE_S);
-		getLocal(w, BYTE);
-		i32(w, '9');
+		i32(w, 32);
 		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
-		ifVoid(w);
-		getLocal(w, BYTE);
-		i32(w, '0');
-		w.write(Instruction.I32_SUB);
-		setLocal(w, DV);
-		end(w);
-		getLocal(w, BYTE);
-		i32(w, 'a');
-		w.write(Instruction.I32_GE_S);
-		getLocal(w, BYTE);
-		i32(w, 'f');
-		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
-		ifVoid(w);
-		getLocal(w, BYTE);
-		i32(w, 87);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, DV);
-		end(w);
-		getLocal(w, BYTE);
-		i32(w, 'A');
-		w.write(Instruction.I32_GE_S);
-		getLocal(w, BYTE);
-		i32(w, 'F');
-		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
-		ifVoid(w);
-		getLocal(w, BYTE);
-		i32(w, 55);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, DV);
-		end(w);
-		getLocal(w, DV);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
 		brIf(w, 1);
-		getLocal(w, DV);
-		getLocal(w, RADIX);
-		w.write(Instruction.I32_GE_S);
-		brIf(w, 1);
-		getLocal(w, ACC);
-		getLocal(w, RADIX);
-		getLocal(w, DV);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_BIG_GROW);
-		setLocal(w, ACC);
+		for (char stop : new char[] { '(', ')', '\'', '"', ';', ',', '`' }) {
+			getLocal(w, BYTE);
+			i32(w, stop);
+			w.write(Instruction.I32_EQ);
+			brIf(w, 1);
+		}
 		advanceCursor(w);
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
-		// no digits at all
 		loadMem32(w, CURSOR);
-		getLocal(w, DSTART);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgRadix());
-		end(w);
-		// a symbol character right after the digits invalidates the whole token
-		loadMem32(w, CURSOR);
-		loadMem32(w, END_ADDR);
+		setLocal(w, END);
+		i32(w, 0);
+		setLocal(w, NEG);
+		i32(w, 0);
+		setLocal(w, DIGITS);
+		i32(w, 0);
+		setLocal(w, SLASH);
+		i32(w, 0);
+		i31New(w);
+		setLocal(w, ACC);
+		i32(w, 0);
+		i31New(w);
+		setLocal(w, NUM);
+		getLocal(w, START);
+		setLocal(w, POS);
+		// an optional sign
+		getLocal(w, POS);
+		getLocal(w, END);
 		w.write(Instruction.I32_LT_S);
 		ifVoid(w);
-		curByte(w);
+		getLocal(w, POS);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		setLocal(w, BYTE);
 		getLocal(w, BYTE);
-		i32(w, 32);
-		w.write(Instruction.I32_GT_S);
+		i32(w, '-');
+		w.write(Instruction.I32_EQ);
 		getLocal(w, BYTE);
-		i32(w, '(');
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
+		i32(w, '+');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_OR);
+		ifVoid(w);
 		getLocal(w, BYTE);
-		i32(w, ')');
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
+		i32(w, '-');
+		w.write(Instruction.I32_EQ);
+		setLocal(w, NEG);
+		getLocal(w, POS);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, POS);
+		end(w);
+		end(w);
+		block(w);
+		loop(w);
+		getLocal(w, POS);
+		getLocal(w, END);
+		w.write(Instruction.I32_GE_S);
+		brIf(w, 1);
+		getLocal(w, POS);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		setLocal(w, BYTE);
+		getLocal(w, POS);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, POS);
+		// one '/', after a digit
 		getLocal(w, BYTE);
-		i32(w, '\'');
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
-		getLocal(w, BYTE);
-		i32(w, '"');
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
-		getLocal(w, BYTE);
-		i32(w, ';');
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.I32_AND);
+		i32(w, '/');
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		getLocal(w, SLASH);
+		getLocal(w, DIGITS);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.I32_OR);
 		ifVoid(w);
 		emitErr(w, ctx, ctx.msgRadix());
 		end(w);
+		i32(w, 1);
+		setLocal(w, SLASH);
+		i32(w, 0);
+		setLocal(w, DIGITS);
+		getLocal(w, ACC);
+		setLocal(w, NUM);
+		i32(w, 0);
+		i31New(w);
+		setLocal(w, ACC);
+		br(w, 1);
+		end(w);
+		// DV = the digit's value, or the radix when the byte is none
+		getLocal(w, RADIX);
+		setLocal(w, DV);
+		emitDigitRange(w, BYTE, DV, '0', '9', 0);
+		emitDigitRange(w, BYTE, DV, 'a', 'z', 10);
+		emitDigitRange(w, BYTE, DV, 'A', 'Z', 10);
+		getLocal(w, DV);
+		getLocal(w, RADIX);
+		w.write(Instruction.I32_GE_S);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgRadix());
+		end(w);
+		i32(w, 1);
+		setLocal(w, DIGITS);
+		getLocal(w, ACC);
+		getLocal(w, RADIX);
+		getLocal(w, DV);
+		call(w, WasmLispCompiler.FUNC_BIG_GROW);
+		setLocal(w, ACC);
+		br(w, 0);
+		end(w); // loop
+		end(w); // block
+		getLocal(w, DIGITS);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgRadix());
+		end(w);
+		getLocal(w, SLASH);
+		ifVoid(w);
+		// a canonical zero is the i31 0
+		getLocal(w, ACC);
+		i32(w, 0);
+		i31New(w);
+		w.write(Instruction.REF_EQ);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgDivZero());
+		end(w);
+		getLocal(w, NEG);
+		ifVoid(w);
+		getLocal(w, NUM);
+		call(w, WasmLispCompiler.FUNC_BIG_NEG);
+		setLocal(w, NUM);
+		end(w);
+		getLocal(w, NUM);
+		getLocal(w, ACC);
+		call(w, WasmLispCompiler.FUNC_RAT_NEW);
+		w.write(Instruction.RETURN);
 		end(w);
 		getLocal(w, NEG);
 		ifVoid(w);
 		getLocal(w, ACC);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_BIG_NEG);
+		call(w, WasmLispCompiler.FUNC_BIG_NEG);
 		setLocal(w, ACC);
 		end(w);
 		getLocal(w, ACC);
@@ -4162,18 +4261,71 @@ final class WasmReadRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	// _rd_bits () -> value: cursor just past "#*"; consumes 0/1 bytes into the general
-	// runtime array shape (the frontend's bit-vector lowering -- no packed bits),
-	// stamped with the remembered element type bit.
+	// DV = byte - low + base where low <= byte <= high.
+	private static void emitDigitRange(WasmWriter w, int BYTE, int DV, char low, char high, int base) {
+		getLocal(w, BYTE);
+		i32(w, low);
+		w.write(Instruction.I32_GE_S);
+		getLocal(w, BYTE);
+		i32(w, high);
+		w.write(Instruction.I32_LE_S);
+		w.write(Instruction.I32_AND);
+		ifVoid(w);
+		getLocal(w, BYTE);
+		i32(w, low - base);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, DV);
+		end(w);
+	}
+
+	// _rd_bits () -> value: cursor AT the '#' of "#*" or "#n*"; consumes 0/1 bytes into
+	// the general runtime array shape (the frontend's bit-vector lowering -- no packed
+	// bits), stamped with the remembered element type bit. With a length, fewer bits
+	// repeat the last one (CLHS 2.4.8.4); more, or none with a positive length, is an
+	// error, as is a constituent behind the bits.
 	static byte[] buildRdBitsBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(2);
 		w.write(2);
 		w.writeRefType(true, Type.EQ.code());
-		w.write(3);
+		w.write(6);
 		w.write(Type.I32);
-		final int DATA = 0, DIMS = 1, START = 2, COUNT = 3, I = 4;
+		final int DATA = 0, DIMS = 1, START = 2, COUNT = 3, I = 4, LEN = 5, BYTE = 6, TOTAL = 7;
+		advanceCursor(w);
+		// the length: the digits before the '*', -1 without any
+		i32(w, -1);
+		setLocal(w, LEN);
+		block(w);
+		loop(w);
+		curByte(w);
+		setLocal(w, BYTE);
+		getLocal(w, BYTE);
+		i32(w, '0');
+		w.write(Instruction.I32_LT_S);
+		getLocal(w, BYTE);
+		i32(w, '9');
+		w.write(Instruction.I32_GT_S);
+		w.write(Instruction.I32_OR);
+		brIf(w, 1);
+		getLocal(w, LEN);
+		i32(w, 0);
+		getLocal(w, LEN);
+		i32(w, 0);
+		w.write(Instruction.I32_GE_S);
+		w.write(Instruction.SELECT);
+		i32(w, 10);
+		w.write(Instruction.I32_MUL);
+		getLocal(w, BYTE);
+		i32(w, '0');
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, LEN);
+		advanceCursor(w);
+		br(w, 0);
+		end(w); // loop
+		end(w); // block
+		advanceCursor(w); // the '*'
 		loadMem32(w, CURSOR);
 		setLocal(w, START);
 		i32(w, 0);
@@ -4201,9 +4353,52 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
-		// data
-		emitNull(w);
+		// a constituent behind the bits makes the token no bit vector
+		loadMem32(w, CURSOR);
+		loadMem32(w, END_ADDR);
+		w.write(Instruction.I32_LT_S);
+		ifVoid(w);
+		curByte(w);
+		setLocal(w, BYTE);
+		getLocal(w, BYTE);
+		i32(w, 32);
+		w.write(Instruction.I32_GT_S);
+		for (char stop : new char[] { '(', ')', '\'', '"', ';', ',', '`' }) {
+			getLocal(w, BYTE);
+			i32(w, stop);
+			w.write(Instruction.I32_NE);
+			w.write(Instruction.I32_AND);
+		}
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgBits());
+		end(w);
+		end(w);
 		getLocal(w, COUNT);
+		setLocal(w, TOTAL);
+		getLocal(w, LEN);
+		i32(w, 0);
+		w.write(Instruction.I32_GE_S);
+		ifVoid(w);
+		// more bits than the length, or none to repeat
+		getLocal(w, COUNT);
+		getLocal(w, LEN);
+		w.write(Instruction.I32_GT_S);
+		getLocal(w, COUNT);
+		w.write(Instruction.I32_EQZ);
+		getLocal(w, LEN);
+		i32(w, 0);
+		w.write(Instruction.I32_GT_S);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_OR);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgBits());
+		end(w);
+		getLocal(w, LEN);
+		setLocal(w, TOTAL);
+		end(w);
+		// data: bit i is the i-th byte, the last one past the given bits
+		emitNull(w);
+		getLocal(w, TOTAL);
 		arrayNew(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		setLocal(w, DATA);
 		i32(w, 0);
@@ -4211,7 +4406,7 @@ final class WasmReadRuntimeBuilder {
 		block(w);
 		loop(w);
 		getLocal(w, I);
-		getLocal(w, COUNT);
+		getLocal(w, TOTAL);
 		w.write(Instruction.I32_GE_S);
 		brIf(w, 1);
 		getLocal(w, DATA);
@@ -4219,6 +4414,13 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, I);
 		getLocal(w, START);
 		getLocal(w, I);
+		getLocal(w, COUNT);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		getLocal(w, I);
+		getLocal(w, COUNT);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.SELECT);
 		w.write(Instruction.I32_ADD);
 		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		i32(w, '0');
@@ -4232,7 +4434,7 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
-		// dims = [count]
+		// dims = [total]
 		emitNull(w);
 		i32(w, 1);
 		arrayNew(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -4240,7 +4442,7 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, DIMS);
 		refCast(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		i32(w, 0);
-		getLocal(w, COUNT);
+		getLocal(w, TOTAL);
 		i31New(w);
 		arraySet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		// A bit vector read at run time is stamped with the remembered element type

@@ -193,14 +193,22 @@ read/compile-time one: it creates an empty package (upcased name, `:use`
 entries that must already exist), [`rename-package`](functions/rename-package.md)
 renames one and [`delete-package`](functions/delete-package.md) drops one, with
 failures signalling a catchable `package-error`. Read/compile-time packages are
-immutable at run time -- renaming or deleting one signals. Which tier a
+immutable at run time -- renaming one signals, and so does deleting a built-in.
+A compiled program may delete a package it defines: lookups stop finding it, and
+a `defpackage` of its name run later brings its definition back (its symbols are
+spellings, so one read before the deletion is still the package's). Which tier a
 `defpackage` product lands in depends on who resolved it: a **compiled** program
 bakes its spellings, so its packages are read/compile-time, while the
 **interpreter** resolves against a live registry, so its `defpackage` products
 join the runtime tier and may be renamed and deleted. A `defpackage` inside
 another form (not top-level) registers its package when that form runs, also in
-the runtime tier -- which the interpreter supports and the compiled backends
-refuse, having no registry to register into.
+the runtime tier. A compiled program defines a literal one when it compiles, as
+it does a top-level one, so the forms after it may spell its symbols (as a
+source `load` reads them after the form ran); where it stands, it answers the
+package. One handed to `eval` makes a runtime package on every backend, its
+clause errors catchable conditions. Deviation: a compiled program's
+`find-package` answers such a package before the form around it ran, as it does
+a package code made while the program compiled.
 
 Code that runs while a program compiles -- a compile-time `eval-when`, a macro
 body, a system the program loads -- may make a package (`make-package`) or change

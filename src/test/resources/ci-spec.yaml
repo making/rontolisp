@@ -5332,6 +5332,66 @@ cases:
       T
       :EXTERNAL
       (1 2)
+  # A defpackage below the top level is defined when the program compiles, so a later
+  # form spells its symbols; where it stands it runs again, bringing back the package
+  # the program deleted. One handed to eval makes a runtime package, its errors
+  # conditions, a missing import correctable; an eval'd in-package makes one current;
+  # a symbol uninterned from a runtime package has no home (ANSI's set-up-packages,
+  # defpackage.N, in-package.N and unintern.N shapes).
+  - name: a-package-directive-below-the-top-level-or-handed-to-eval
+    source: |
+      (defun ci-dpk-set-up ()
+        (when (find-package "CI-DPK-A") (delete-package "CI-DPK-A"))
+        (defpackage "CI-DPK-A" (:use) (:nicknames "CI-DPK-Q") (:export "FOO")))
+      (ci-dpk-set-up)
+      (print (list (package-name "CI-DPK-Q") (symbol-name 'ci-dpk-a:foo)))
+      (print (multiple-value-list (find-symbol "FOO" "CI-DPK-Q")))
+      (delete-package "CI-DPK-A")
+      (print (list (find-package "CI-DPK-Q") (find-package "CI-DPK-A")))
+      (print (member "CI-DPK-A" (mapcar #'package-name (list-all-packages)) :test #'string=))
+      (ci-dpk-set-up)
+      (print (package-name (find-package "CI-DPK-Q")))
+      (print (let ((p (eval '(defpackage "CI-DPK-B" (:use "CI-DPK-A") (:export "BAR")))))
+               (list (package-name p) (mapcar #'package-name (package-use-list p)))))
+      (print (multiple-value-list (find-symbol "FOO" "CI-DPK-B")))
+      (print (nth-value 1 (find-symbol "BAR" "CI-DPK-B")))
+      (print (handler-case (eval '(defpackage "CI-DPK-C" (:size 1) (:size 2))) (program-error () :program-error)))
+      (print (handler-case (eval '(defpackage "CI-DPK-C" (:nicknames "CI-DPK-Q"))) (package-error () :package-error)))
+      (print (delete-package "CI-DPK-B"))
+      (print (find-package "CI-DPK-B"))
+      (defun ci-dpk-in (name)
+        (let* ((p (make-package name :use nil))
+               (*package* *package*)
+               (p2 (eval `(in-package ,name))))
+          (list (eq p p2) (eq p *package*))))
+      (print (ci-dpk-in "CI-DPK-I"))
+      (print (package-name *package*))
+      (print (handler-case (eval '(in-package "CI-DPK-NONE")) (package-error () :package-error)))
+      (print (progn (eval '(defpackage "CI-DPK-G" (:use)))
+                    (handler-bind ((package-error (lambda (c) (declare (ignore c)) (invoke-restart 'continue))))
+                      (package-name (eval '(defpackage "CI-DPK-H" (:import-from "CI-DPK-G" "NOT-THERE")))))))
+      (print (nth-value 1 (find-symbol "NOT-THERE" "CI-DPK-H")))
+      (print (let ((s (intern "FOO" (make-package "CI-DPK-U" :use nil))))
+               (list (unintern s "CI-DPK-U") (symbol-package s))))
+    expected: |
+      ("CI-DPK-A" "FOO")
+      (CI-DPK-A:FOO :EXTERNAL)
+      (NIL NIL)
+      NIL
+      "CI-DPK-A"
+      ("CI-DPK-B" ("CI-DPK-A"))
+      (CI-DPK-A:FOO :INHERITED)
+      :EXTERNAL
+      :PROGRAM-ERROR
+      :PACKAGE-ERROR
+      T
+      NIL
+      (T T)
+      "COMMON-LISP-USER"
+      :PACKAGE-ERROR
+      "CI-DPK-H"
+      :INTERNAL
+      (T NIL)
   # remprop, the plist REMOVER: one prelude defun over the same %symbol-plists store
   # get / (setf get) / symbol-plist share.
   - name: symbol-plist-remprop
@@ -7867,6 +7927,11 @@ cases:
                (read-from-string (copy-seq "(a .b)")) (read-from-string (copy-seq "(a . (b) )")))
       (rfm-row (read-from-string (copy-seq "a)")) (read-from-string (copy-seq "(a) )"))
                (read-from-string (copy-seq "#| c |# x")) (read-from-string (copy-seq " \"a\\\\\" ")))
+      (rfm-row (read-from-string (copy-seq "#*012")) (read-from-string (copy-seq "#2*011"))
+               (read-from-string (copy-seq "#xg")) (read-from-string (copy-seq "#1* X")))
+      (print (list (handler-case (read-from-string (copy-seq "(a")) (end-of-file (c) (streamp (stream-error-stream c))))
+                   (handler-case (read-from-string (copy-seq ")")) (reader-error (c) (streamp (stream-error-stream c))))
+                   (handler-case (read-from-string (copy-seq "#xg")) (reader-error (c) (streamp (stream-error-stream c))))))
     expected: |
       ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
       ((:EOF T NIL) (:EOF T NIL) (:EOF T NIL) (:EOF T NIL))
@@ -7879,6 +7944,35 @@ cases:
       ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
       (((A . B) 7) ((A B . C) 9) ((A .B) 6) ((A B) 10))
       ((A 1) ((A) 4) (X 9) ("a\\" 7))
+      ((:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T) (:READER-ERROR T T))
+      (T T T)
+  # *read-suppress* (CLHS 2.2): one datum's characters are consumed and nothing is built,
+  # so what no real read accepts passes; what no datum is still signals. read consumes
+  # the same characters.
+  - name: read-suppress-consumes-one-datum
+    source: |
+      (print (let ((*read-suppress* t))
+               (mapcar (lambda (s) (multiple-value-list (read-from-string s)))
+                       (list "#c(1 2) x" "nonexistent-package::foo" "#1#foo" "(1 .. 2 . 3)" "#2a((a)(b c)) x"
+                             "#\\boguscharname" "#x12/17/21" "#.(no-such-function)"))))
+      (print (let ((*read-suppress* t))
+               (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error) (end-of-file () :eof)))
+                       (list "')" "#<" "#)" ""))))
+      (print (with-input-from-string (s "#c(1 2) next") (list (let ((*read-suppress* t)) (read s)) (read s))))
+    expected: |
+      ((NIL 8) (NIL 24) (NIL 3) (NIL 12) (NIL 14) (NIL 15) (NIL 10) (NIL 20))
+      (:READER-ERROR :READER-ERROR :READER-ERROR :EOF)
+      (NIL NEXT)
+  # A rational in a radix (#x, #o, #b, #nR: a sign and a ratio too) and a bit vector of
+  # a length (#n*: fewer bits repeat the last one).
+  - name: runtime-read-sharp-radix-and-bit-vector-length
+    source: |
+      (print (mapcar #'read-from-string (list "#x-1/1c" "#b+101" "#B-0/10" "#17R11" "#3R10/11" "#36rZZ")))
+      (print (mapcar (lambda (s) (let ((v (read-from-string s))) (list v (simple-bit-vector-p v))))
+                     (list "#5*010" "#0*" "#10*01" "#2*1")))
+    expected: |
+      (-1/28 5 0 18 3/4 1295)
+      ((#*01000 T) (#* T) (#*0111111111 T) (#*11 T))
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))

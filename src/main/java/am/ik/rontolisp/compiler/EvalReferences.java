@@ -48,7 +48,8 @@ public final class EvalReferences {
 	/**
 	 * The directives {@code _eval} answers nil for instead of reporting an undefined
 	 * function: a file a run-time {@code load} reads may start with them, and packages
-	 * are resolved when a program compiles, so they have nothing to do.
+	 * are resolved when a program compiles, so they have nothing to do. A program
+	 * carrying a directive's row ({@code EvalMacroRows.DIRECTIVES}) runs that instead.
 	 */
 	public static final List<String> UNPROCESSED_DIRECTIVES = List.of(LispNames.IN_PACKAGE, LispNames.DEFPACKAGE,
 			LispNames.DECLAIM);
@@ -115,7 +116,16 @@ public final class EvalReferences {
 		}
 		Set<String> spelled = new TreeSet<>(user.spelled);
 		spelled.addAll(library.spelled);
-		EvalMacroRows.Selection rows = EvalMacroRows.select(readForms ? EvalMacroRows.operators() : spelled,
+		Set<String> rowOperators = spelled;
+		if (readForms) {
+			rowOperators = new TreeSet<>(EvalMacroRows.operators());
+			for (String directive : EvalMacroRows.DIRECTIVES) {
+				if (spelled.contains(directive)) {
+					rowOperators.add(directive);
+				}
+			}
+		}
+		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user));
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());

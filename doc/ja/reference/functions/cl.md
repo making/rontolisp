@@ -170,7 +170,7 @@
 | `shadowing-import` | `(shadowing-import 'other:x :pkg)` | `t` -- 同名の既存シンボルを押しのけてシンボルをインポートし、シャドーイングとして列挙します |
 | `unintern` | `(unintern sym :pkg)` | シンボルが存在してパッケージのメンバーテーブルから取り除かれたら `t`(自前のシンボルはホームを失います)、存在しなければ `nil` |
 | `make-package` | `(make-package :mypkg :use '(:cl))` | 実行時にパッケージを作成し、そのキーワードを返します。衝突や未知の `:use` 項目は捕捉可能な `package-error` を signal します |
-| `delete-package` | `(delete-package :mypkg)` | `t` -- `make-package` の成果物を削除します。読込/compile 時パッケージや未知の指示子は `package-error` を signal します |
+| `delete-package` | `(delete-package :mypkg)` | `t` -- パッケージを削除します。組込みパッケージや未知の指示子は `package-error` を signal します |
 | `rename-package` | `(rename-package :mypkg :new :nick)` | `make-package` の成果物の名前を変更し、ニックネームを置換します。同じ失敗は signal します |
 | `packagep` | `(packagep :cl)` | 登録済みパッケージを指す指示子なら `t`、そうでなければ `nil` -- signal しません |
 | `package-nicknames` | `(package-nicknames :cl)` | `("CL")` -- ニックネーム文字列をソート順で。未知の指示子は `package-error` を signal します |

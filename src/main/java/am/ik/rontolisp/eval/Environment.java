@@ -8722,7 +8722,9 @@ public final class Environment implements Scope {
 				// -- which is the stop index, and the whole of what a suppressed read
 				// answers -- and the datum is neither built nor complained about.
 				// Nothing is parsed, so an unknown package, an unresolvable symbol and
-				// an out-of-range digit all pass silently.
+				// an out-of-range digit all pass silently; the scan still refuses what
+				// no datum is (a stray ')', #<, text ending inside one).
+				LispLexer.datumEnd(str.value(), env.currentReadFeatures(), env.globals.readTimeEvalResolver);
 				return LispNil.INSTANCE;
 			}
 			am.ik.rontolisp.reader.ReadSyntax syntax = env.currentReadSyntax();

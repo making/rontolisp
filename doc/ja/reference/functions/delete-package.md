@@ -2,13 +2,12 @@
 
 `(delete-package package-designator)`
 
-[`make-package`](make-package.md)
-で作成したパッケージを削除する(登録とニックネームが落ちる)。読込/compile
-時パッケージ(組込みまたは
+パッケージを削除する(登録とニックネームが落ちる)。組込みパッケージの削除は
+捕捉可能な `package-error` を signal する(全 backend がそれに解決しているため)。
+何も指さない designator も同様である。コンパイル済みプログラム自身の
 [`defpackage`](../special-forms/defpackage.md)
-によるもの)の削除は捕捉可能な `package-error`
-を signal する(全 backend がそれに解決しているため)。何も指さない
-designator も同様である。
+によるパッケージは検索の答えから外れ、後でその名前の `defpackage` を実行すると
+定義が戻る。
 
 ```lisp
 (make-package :doc-dp)

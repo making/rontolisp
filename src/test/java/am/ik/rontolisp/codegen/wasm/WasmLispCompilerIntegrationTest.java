@@ -18565,7 +18565,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (try "#1=(a b)"))
 				""")).isEqualTo("""
 				"Unknown character name after #\\\\"
-				"Invalid digits after #x/#o/#b"
+				"Invalid digits after #x/#o/#b/#R"
 				"#S: not a defined structure type"
 				"#S: no slot with that name"
 				"ragged array contents"

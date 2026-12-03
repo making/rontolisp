@@ -1273,6 +1273,13 @@
 (defun %eval-row-defconstant (args env)
   `(%eval-define ',(car args) (lambda () ,(cadr args)) nil nil))
 
+;; A package made at run time, and one made current: %defpackage-run and
+;; %in-package-run (LispPreludeLibrary) on the run-time package table. Only a program
+;; whose data spells the operator carries its row.
+(defun %eval-row-defpackage (args env) `(%defpackage-run ',args))
+
+(defun %eval-row-in-package (args env) `(%in-package-run ',(car args)))
+
 (defun %eval-define (name thunk always special)
   (if (and special (not (member name %eval-specials%)))
       (setq %eval-specials% (cons name %eval-specials%)))

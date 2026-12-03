@@ -3,31 +3,33 @@
 Difficulty: Medium
 
 `read-from-string` and `read` in a compiled program go through the emitted run-time readers (JVM
-`JvmReadRuntimeBuilder`, wasm `WasmReadRuntimeBuilder`), not the frontend's `LispReader`. The ANSI
-`reader` chapter is where they part from the interpreter: 254 tests on wasm and 259 on the JVM
-that the interpreter passes, plus 84 tests lost with their forms on wasm (measured 2026-12-02,
-suite `ca06bd9`, a diff of passing names; `.todo/715`, "The compile paths"). By shape, wasm (the
-JVM within a few):
+`JvmReadRuntimeBuilder`, wasm `WasmReadRuntimeBuilder`), not the frontend's `LispReader`.
+`*read-suppress*`, `#x`/`#o`/`#b`/`#nR` rationals, `#n*`, dot-only and comma tokens, `#<`/`#)`/`# `
+and the typed conditions with a stream are done (`.kb/read-load-streams.md`): the `reader` chapter
+went JVM 217 -> 432, wasm 218 -> 433 passing (2026-12-03, suite `ca06bd9`). What the interpreter
+passes and the backends do not, 130 JVM / 129 wasm, by shape:
 
 | shape | tests |
 |---|---:|
-| `*read-suppress*` not honored (`read-suppress.*`: `#c`, `#*`, `#(`, `#r`, `#:`, `#p`, `#'`, `#b`/`#o`/`#x`, `#s`, `#a`, ...) | 155 |
-| `#x`/`#o`/`#b` digit checks (`Invalid digits after #x/#o/#b` where a valid rational is read; wasm 26, JVM 10) | 26 |
-| `#+`/`#-` ("not supported by the compiled runtime reader") | 16 |
-| `#nA` rank (`Invalid array rank`) and nested contents | 19 |
-| `#n=`/`#n#` labels | 9 |
-| `#.` | 6 |
-| `#*` with a length (`#10*01`), its errors; `simple-bit-vector-p` of the result | ~20 |
-| `#S` of a structure (`not a defined structure type`) | 5 |
-| a token's escapes and case (`read-symbol.9`-`.18`), `set-syntax-from-char`, `make-dispatch-macro-character` | ~15 |
-| `reader-error` not signalled for `#'`/`#(` errors (`stream-error-stream` NIL) | 7 |
+| `set-syntax-from-char` traits built by an `eval`ed user macro (`.todo/384`, not this item) | 80 |
+| `#+`/`#-` in the one-argument `read-from-string` ("not supported by the compiled runtime reader") | 16 |
+| `read-symbol.9`-`.10`, `.16`-`.18`, `syntax.escaped.1`-`.5`: a token's escapes and case; JVM `index out of bounds` | 11 |
+| `#C(re im)` (no arm: `#C` reads as a symbol) | 6 |
+| `#n=`/`#n#` labels | 5 |
+| `#.` (`*read-eval*` true: SBCL evaluates) | 2 |
+| `#\U+0001` character names | 2 |
+| `#nA` contents `(typep v 'simple-array)` | 2 |
+| `#:a:b` is a `reader-error` | 1 |
+| non-standard readtable (`set-syntax-from-char.*`, `make-dispatch-macro-character.1`, `.todo/h77`) | 4 |
 
-Lost forms (wasm only): `def-syntax-test read-symbol.11`-`.13` and `syntax.lsp` forms 669-673 trap
-with `out of bounds array access` (reading `\c` for every standard character); they are
-`def-syntax-test`s, which the driver does not recognize as tests, so each costs a form.
+Lost forms (wasm only): `read-symbol.11`-`.13` and `syntax.lsp` forms 669-673 trap with `out of bounds
+array access`. Cause found: a token `\"` (an escaped double quote) reads as an empty STRING on wasm,
+and traps where the program can read under a package (`%read-home`); on the JVM it reads as a value
+that prints `|"|` but is no symbol (`symbol-name` refuses it). The interpreter reads the symbol.
 
-Owner boundaries: a non-standard `*readtable*` is `.todo/h77` item 1; `#S` of a structure a form built at
-run time defines needs a run-time `defstruct` (a literal one is compiled ahead: `.kb/eval-runtime.md`,
-"Literal forms compiled ahead"). The rest is this item. Each shape is one contract on the
-interpreter, JVM, P1 and component (ci-spec first); the readers' sizes measured, a program that
-does not read at run time byte-identical.
+A route for `#+`/`#-`, labels and `#.` that keeps the hand-written readers small: the reader records a
+"needs the Lisp scanner" failure and the call site's lowering hands the text to a prelude defun; a
+splice of the whole `%rd-*` scanner into every reading program is about +60 KB (measured for
+`%read-suppressed`), so select it by a surface fact. Each shape is one contract on the interpreter, JVM,
+P1 and component (ci-spec first); the readers' sizes measured, a program that does not read at run
+time byte-identical.

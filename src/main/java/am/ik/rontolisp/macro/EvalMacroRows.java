@@ -89,13 +89,31 @@ public final class EvalMacroRows {
 	}
 
 	/**
-	 * Every operator the table holds, for a program whose forms can name anything.
+	 * The package directives the table holds. A row of one reaches the whole package
+	 * table, so only a program spelling the directive carries it: in a form read at run
+	 * time, one answers nil ({@code EvalReferences.UNPROCESSED_DIRECTIVES}).
+	 */
+	public static final Set<String> DIRECTIVES = Set.of(LispNames.DEFPACKAGE, LispNames.IN_PACKAGE);
+
+	/**
+	 * Every operator the table holds, for a program whose forms can name anything, but
+	 * the {@link #DIRECTIVES}.
 	 * @return the operators
 	 */
 	public static Set<String> operators() {
 		Set<String> all = new TreeSet<>(ROW_OPERATORS);
 		all.addAll(PLACE_OPERATORS);
+		all.removeAll(DIRECTIVES);
 		return all;
+	}
+
+	/**
+	 * The name of the row of an operator.
+	 * @param operator the operator's name
+	 * @return the name of the definition holding its row
+	 */
+	public static String rowName(String operator) {
+		return ROW_PREFIX + operator;
 	}
 
 	/**

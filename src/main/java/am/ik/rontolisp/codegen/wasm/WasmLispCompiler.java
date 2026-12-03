@@ -4062,6 +4062,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		program = LispMacroExpander.injectFindPackageHelper(program, packageResolver.runtimePackageTable(),
 				packageResolver.runtimePackagesMutable(), localNicknamesAsked);
 		program = LispMacroExpander.injectLocalNicknames(program, localNicknames, localNicknamesAsked);
+		program = LispMacroExpander.injectUninternedSymbolPackage(program);
 		// Whether the PROGRAM itself needs the concatenate 'string argument normalizer
 		// (see Ctx.usesSeqString); computed before the wrappers so the lowering only
 		// calls a helper that is actually injected. AFTER expandTopLevelDefinitions --
@@ -7632,7 +7633,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					functions.containsKey(LispNames.EVAL_ROW_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_SYMBOL_MACROLET),
 					functions.containsKey(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO),
-					functions.containsKey(LispNames.EVAL_SETF_FORM), runTimeDispatchers.keySet());
+					functions.containsKey(LispNames.EVAL_SETF_FORM), evalDirectiveRows(functions.keySet()),
+					runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
@@ -11405,6 +11407,20 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @return {@code true} when at least one defun name is reachable as a designator
 	 */
+	/**
+	 * The package directives whose run-time macro rows the program carries
+	 * ({@link am.ik.rontolisp.macro.EvalMacroRows#DIRECTIVES}).
+	 */
+	private static Set<String> evalDirectiveRows(Set<String> functions) {
+		Set<String> rows = new java.util.TreeSet<>();
+		for (String directive : am.ik.rontolisp.macro.EvalMacroRows.DIRECTIVES) {
+			if (functions.contains(am.ik.rontolisp.macro.EvalMacroRows.rowName(directive))) {
+				rows.add(directive);
+			}
+		}
+		return rows;
+	}
+
 	private static boolean anyDefunNameSpelled(List<DefunDecl> defuns, Set<String> dispatchedNames,
 			Set<String> spelledLiterals, boolean symbolBuilders) {
 		boolean setfNamesBuilt = definesSetfNameMapper(defuns);

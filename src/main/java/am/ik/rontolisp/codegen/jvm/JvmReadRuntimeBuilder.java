@@ -292,9 +292,9 @@ final class JvmReadRuntimeBuilder {
 
 	private final @Nullable MethodRefEntry readBaseNow;
 
-	private final @Nullable MethodRefEntry rdRational;
+	private final MethodRefEntry rdRational;
 
-	private final @Nullable MethodRefEntry rdInBase;
+	private final MethodRefEntry rdInBase;
 
 	private JvmReadRuntimeBuilder(ConstantPool cp, ClassEntry thisClass, ClassEntry objectClass,
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
@@ -348,8 +348,8 @@ final class JvmReadRuntimeBuilder {
 				: methodref("_rdHome", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
 		this.characterToUpperCase = cp.methodRef(characterClass, "toUpperCase", "(C)C");
 		this.readBaseNow = readBaseVar == null ? null : methodref("_readBaseNow", "()I");
-		this.rdRational = readBaseVar == null ? null : methodref("_rdRational", "(Ljava/lang/String;I)Z");
-		this.rdInBase = readBaseVar == null ? null : methodref("_rdInBase", "(Ljava/lang/String;I)Ljava/lang/Object;");
+		this.rdRational = methodref("_rdRational", "(Ljava/lang/String;I)Z");
+		this.rdInBase = methodref("_rdInBase", "(Ljava/lang/String;I)Ljava/lang/Object;");
 		ClassEntry localeClass = cp.classEntry("java/util/Locale");
 		this.localeRoot = cp.fieldRef(localeClass, "ROOT", "Ljava/util/Locale;");
 		this.stringToUpperCase = cp.methodRef(stringClass, "toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;");
@@ -357,7 +357,7 @@ final class JvmReadRuntimeBuilder {
 		this.readHash = methodref("_readHash", "()Ljava/lang/Object;");
 		this.readCharLit = methodref("_readCharLit", "()Ljava/lang/Object;");
 		this.readRadix = methodref("_readRadix", "(II)Ljava/lang/Object;");
-		this.readBits = methodref("_readBits", "()Ljava/lang/Object;");
+		this.readBits = methodref("_readBits", "(I)Ljava/lang/Object;");
 		this.readArrayN = methodref("_readArrayN", "(I)Ljava/lang/Object;");
 		this.readPacked = methodref("_readPacked", "(I)Ljava/lang/Object;");
 		this.bf16Bits = methodref(JvmFloatArrayRuntimeBuilder.BF16_BITS, JvmFloatArrayRuntimeBuilder.BF16_BITS_DESC);
@@ -577,7 +577,7 @@ final class JvmReadRuntimeBuilder {
 				buildReadCharLit()));
 		ms.add(new ReadMethod(this.cp.utf8Entry("_readRadix"), this.cp.utf8Entry("(II)Ljava/lang/Object;"),
 				buildReadRadix()));
-		ms.add(new ReadMethod(this.cp.utf8Entry("_readBits"), this.cp.utf8Entry("()Ljava/lang/Object;"),
+		ms.add(new ReadMethod(this.cp.utf8Entry("_readBits"), this.cp.utf8Entry("(I)Ljava/lang/Object;"),
 				buildReadBits()));
 		ms.add(new ReadMethod(this.cp.utf8Entry("_readArrayN"), this.cp.utf8Entry("(I)Ljava/lang/Object;"),
 				buildReadArrayN()));
@@ -606,12 +606,12 @@ final class JvmReadRuntimeBuilder {
 			ms.add(new ReadMethod(this.cp.utf8Entry("_rdHome"),
 					this.cp.utf8Entry("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"), buildRdHome()));
 		}
+		ms.add(new ReadMethod(this.cp.utf8Entry("_rdRational"), this.cp.utf8Entry("(Ljava/lang/String;I)Z"),
+				buildRdRational()));
+		ms.add(new ReadMethod(this.cp.utf8Entry("_rdInBase"),
+				this.cp.utf8Entry("(Ljava/lang/String;I)Ljava/lang/Object;"), buildRdInBase()));
 		if (this.readBaseVar != null) {
 			ms.add(new ReadMethod(this.cp.utf8Entry("_readBaseNow"), this.cp.utf8Entry("()I"), buildReadBaseNow()));
-			ms.add(new ReadMethod(this.cp.utf8Entry("_rdRational"), this.cp.utf8Entry("(Ljava/lang/String;I)Z"),
-					buildRdRational()));
-			ms.add(new ReadMethod(this.cp.utf8Entry("_rdInBase"),
-					this.cp.utf8Entry("(Ljava/lang/String;I)Ljava/lang/Object;"), buildRdInBase()));
 		}
 		if (this.emitLoad) {
 			ms.add(new ReadMethod(this.cp.utf8Entry("_load"),
@@ -1042,6 +1042,10 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label barEscape = a.newLabel();
 		MethodCode.Label eof = a.newLabel();
 		MethodCode.Label unescaped = a.newLabel();
+		MethodCode.Label notComma = a.newLabel();
+		MethodCode.Label dotLoop = a.newLabel();
+		MethodCode.Label allDots = a.newLabel();
+		MethodCode.Label token = a.newLabel();
 		pos(a);
 		a.istore(0); // start
 		a.loadConstant(0);
@@ -1111,6 +1115,37 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.rdEscaped);
 		a.areturn();
 		a.labelBinding(unescaped);
+		// A token of dots alone, and a comma outside a backquote, are reader errors
+		// (CLHS 2.3.3, 2.4.7); the runtime reader resolves no backquote.
+		a.astore(3);
+		a.aload(3);
+		a.invokevirtual(this.stringLength);
+		a.ifeq(token);
+		a.aload(3);
+		a.loadConstant(0);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant(',');
+		a.if_icmpne(notComma);
+		err(a, "Comma not inside a backquote");
+		a.labelBinding(notComma);
+		a.loadConstant(0);
+		a.istore(4);
+		a.labelBinding(dotLoop);
+		a.iload(4);
+		a.aload(3);
+		a.invokevirtual(this.stringLength);
+		a.if_icmpge(allDots);
+		a.aload(3);
+		a.iload(4);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant('.');
+		a.if_icmpne(token);
+		a.iinc(4, 1);
+		a.goto_(dotLoop);
+		a.labelBinding(allDots);
+		err(a, "Dot context error");
+		a.labelBinding(token);
+		a.aload(3);
 		a.invokestatic(this.classify);
 		a.areturn();
 		return a;
@@ -1552,7 +1587,7 @@ final class JvmReadRuntimeBuilder {
 	// other token goes on to the decimal classifier, which reads its floats and trailing
 	// dots. Slot 13 holds the base.
 	private void emitReadBaseArm(MethodCode a) {
-		MethodRefEntry rational = java.util.Objects.requireNonNull(this.rdRational);
+		MethodRefEntry rational = this.rdRational;
 		MethodCode.Label decimal = a.newLabel();
 		MethodCode.Label notInBase = a.newLabel();
 		a.invokestatic(java.util.Objects.requireNonNull(this.readBaseNow));
@@ -1566,7 +1601,7 @@ final class JvmReadRuntimeBuilder {
 		a.ifeq(notInBase);
 		a.aload(0);
 		a.iload(13);
-		a.invokestatic(java.util.Objects.requireNonNull(this.rdInBase));
+		a.invokestatic(this.rdInBase);
 		a.areturn();
 		a.labelBinding(notInBase);
 		a.aload(0);
@@ -2396,6 +2431,10 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label notArrA = a.newLabel();
 		MethodCode.Label arrOpen = a.newLabel();
 		MethodCode.Label labelErr = a.newLabel();
+		MethodCode.Label radixN = a.newLabel();
+		MethodCode.Label notRadixN = a.newLabel();
+		MethodCode.Label badRadix = a.newLabel();
+		MethodCode.Label notBitsN = a.newLabel();
 		MethodCode.Label notX = a.newLabel();
 		MethodCode.Label notO = a.newLabel();
 		MethodCode.Label notB = a.newLabel();
@@ -2500,6 +2539,7 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpne(notBits);
 		advance(a);
 		advance(a);
+		a.loadConstant(-1);
 		a.invokestatic(this.readBits);
 		a.areturn();
 		a.labelBinding(notBits);
@@ -2664,6 +2704,50 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readArrayN);
 		a.areturn();
 		a.labelBinding(notArrA);
+		// #nR: a rational in radix n (CLHS 2.4.8.10)
+		a.iload(0);
+		a.loadConstant('R');
+		a.if_icmpeq(radixN);
+		a.iload(0);
+		a.loadConstant('r');
+		a.if_icmpne(notRadixN);
+		a.labelBinding(radixN);
+		a.iload(2);
+		a.loadConstant(Character.MIN_RADIX);
+		a.if_icmplt(badRadix);
+		a.iload(2);
+		a.loadConstant(Character.MAX_RADIX);
+		a.if_icmpgt(badRadix);
+		a.iload(1);
+		a.loadConstant(1);
+		a.iadd();
+		a.putstatic(this.readPos);
+		a.iload(2);
+		a.iload(0);
+		a.invokestatic(this.readRadix);
+		a.areturn();
+		a.labelBinding(badRadix);
+		sbNew(a, "Radix must be between 2 and 36: #");
+		a.iload(2);
+		a.invokevirtual(this.sbAppendInt);
+		a.iload(0);
+		a.invokevirtual(this.sbAppendChar);
+		sbThrow(a);
+		a.aconst_null();
+		a.areturn();
+		a.labelBinding(notRadixN);
+		// #n*: a bit vector of length n (CLHS 2.4.8.4)
+		a.iload(0);
+		a.loadConstant('*');
+		a.if_icmpne(notBitsN);
+		a.iload(1);
+		a.loadConstant(1);
+		a.iadd();
+		a.putstatic(this.readPos);
+		a.iload(2);
+		a.invokestatic(this.readBits);
+		a.areturn();
+		a.labelBinding(notBitsN);
 		a.iload(0);
 		a.loadConstant('=');
 		a.if_icmpeq(labelErr);
@@ -2864,118 +2948,54 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpeq(target);
 	}
 
-	// _readRadix(radix, marker): cursor just past "#x"/"#o"/"#b". An optional leading
-	// '-', then digits of the radix; bad digits (or a trailing symbol character) signal
-	// the frontend's "Invalid digits after #x: ..." message. Values past 63 bits stay
-	// BigInteger, matching the decimal classifier.
+	// _readRadix(radix, marker): cursor just past "#x"/"#o"/"#b"/"#nR". The token up to
+	// the next delimiter is a rational in the radix -- [sign] digits [/ digits], CLHS
+	// 2.4.8.7-10 -- or an error naming the marker and the token.
 	private MethodCode buildReadRadix() {
 		MethodCode a = new MethodCode();
-		MethodCode.Label noNeg = a.newLabel();
-		MethodCode.Label dloop = a.newLabel();
-		MethodCode.Label dend = a.newLabel();
-		MethodCode.Label hasDigits = a.newLabel();
-		MethodCode.Label good = a.newLabel();
-		MethodCode.Label noStrNeg = a.newLabel();
-		MethodCode.Label bigRet = a.newLabel();
+		MethodCode.Label scan = a.newLabel();
+		MethodCode.Label stop = a.newLabel();
 		MethodCode.Label errL = a.newLabel();
-		MethodCode.Label useEnd = a.newLabel();
 		pos(a);
 		a.istore(2); // start
-		a.loadConstant(0);
-		a.istore(3); // neg
+		a.labelBinding(scan);
 		pos(a);
 		srcLen(a);
-		a.if_icmpge(noNeg);
-		charAtPos(a);
-		a.loadConstant('-');
-		a.if_icmpne(noNeg);
-		a.loadConstant(1);
-		a.istore(3);
-		advance(a);
-		a.labelBinding(noNeg);
-		pos(a);
-		a.istore(4); // digitsStart
-		a.labelBinding(dloop);
-		pos(a);
-		srcLen(a);
-		a.if_icmpge(dend);
-		charAtPos(a);
-		a.iload(0);
-		a.invokestatic(this.charDigit);
-		a.iflt(dend);
-		advance(a);
-		a.goto_(dloop);
-		a.labelBinding(dend);
-		pos(a);
-		a.iload(4);
-		a.if_icmpgt(hasDigits);
-		a.goto_(errL);
-		a.labelBinding(hasDigits);
-		// a symbol character right after the digits invalidates the whole token
-		pos(a);
-		srcLen(a);
-		a.if_icmpge(good);
+		a.if_icmpge(stop);
 		charAtPos(a);
 		a.istore(6);
 		a.iload(6);
 		a.invokestatic(this.isWhitespace);
-		a.ifne(good);
-		stopIfSlot(a, 6, '(', good);
-		stopIfSlot(a, 6, ')', good);
-		stopIfSlot(a, 6, '\'', good);
-		stopIfSlot(a, 6, '"', good);
-		stopIfSlot(a, 6, ';', good);
-		stopIfSlot(a, 6, ',', good);
-		stopIfSlot(a, 6, '`', good);
-		a.goto_(errL);
-		a.labelBinding(good);
+		a.ifne(stop);
+		stopIfSlot(a, 6, '(', stop);
+		stopIfSlot(a, 6, ')', stop);
+		stopIfSlot(a, 6, '\'', stop);
+		stopIfSlot(a, 6, '"', stop);
+		stopIfSlot(a, 6, ';', stop);
+		stopIfSlot(a, 6, ',', stop);
+		stopIfSlot(a, 6, '`', stop);
+		advance(a);
+		a.goto_(scan);
+		a.labelBinding(stop);
 		a.getstatic(this.readSrc);
-		a.iload(4);
+		a.iload(2);
 		pos(a);
 		a.invokevirtual(this.stringSubstring);
-		a.astore(5); // digits
-		a.iload(3);
-		a.ifeq(noStrNeg);
-		sbNew(a, "-");
-		a.aload(5);
-		a.invokevirtual(this.sbAppendStr);
-		a.invokevirtual(this.sbToString);
-		a.astore(5);
-		a.labelBinding(noStrNeg);
-		a.new_(this.bigIntegerClass);
-		a.dup();
+		a.astore(5); // token
 		a.aload(5);
 		a.iload(0);
-		a.invokespecial(this.bigIntegerInitRadix);
-		a.dup();
-		a.invokevirtual(this.bigIntegerBitLength);
-		a.loadConstant(64);
-		a.if_icmpge(bigRet);
-		a.invokevirtual(this.bigIntegerLongValue);
-		a.invokestatic(this.longValueOf);
-		a.areturn();
-		a.labelBinding(bigRet);
+		a.invokestatic(this.rdRational);
+		a.ifeq(errL);
+		a.aload(5);
+		a.iload(0);
+		a.invokestatic(this.rdInBase);
 		a.areturn();
 		a.labelBinding(errL);
 		sbNew(a, "Invalid digits after #");
 		a.iload(1);
 		a.invokevirtual(this.sbAppendChar);
 		sbText(a, ": ");
-		// substring(start, min(pos + 1, len))
-		pos(a);
-		a.loadConstant(1);
-		a.iadd();
-		a.istore(6);
-		a.iload(6);
-		srcLen(a);
-		a.if_icmple(useEnd);
-		srcLen(a);
-		a.istore(6);
-		a.labelBinding(useEnd);
-		a.getstatic(this.readSrc);
-		a.iload(2);
-		a.iload(6);
-		a.invokevirtual(this.stringSubstring);
+		a.aload(5);
 		a.invokevirtual(this.sbAppendStr);
 		sbThrow(a);
 		a.aconst_null();
@@ -2983,53 +3003,110 @@ final class JvmReadRuntimeBuilder {
 		return a;
 	}
 
-	// _readBits: cursor just past "#*"; consumes 0/1 characters into the general-array
-	// runtime shape (an ArrayList with a {dims, nil, nil, nil, "BIT"} header), like the
-	// frontend's bit-vector lowering -- there is no packed bit representation.
+	// _readBits(length): cursor just past "#*" or "#n*" (length -1 without n); consumes
+	// 0/1 characters into the general-array runtime shape (an ArrayList with a {dims,
+	// nil, nil, nil, "BIT"} header), like the frontend's bit-vector lowering -- there is
+	// no packed bit representation. With a length, fewer bits repeat the last one
+	// (CLHS 2.4.8.4); more, or none with a positive length, is an error, as is a
+	// constituent behind the bits.
 	private MethodCode buildReadBits() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label loop = a.newLabel();
 		MethodCode.Label ok01 = a.newLabel();
 		MethodCode.Label done = a.newLabel();
+		MethodCode.Label delimited = a.newLabel();
+		MethodCode.Label noLength = a.newLabel();
+		MethodCode.Label fill = a.newLabel();
+		MethodCode.Label filled = a.newLabel();
+		MethodCode.Label tooMany = a.newLabel();
+		MethodCode.Label noBits = a.newLabel();
 		a.new_(this.arrayListClass);
 		a.dup();
 		a.invokespecial(this.alInit);
-		a.astore(0);
-		a.aload(0);
+		a.astore(1);
+		a.aload(1);
 		a.aconst_null();
 		a.invokevirtual(this.alAdd);
 		a.pop();
+		pos(a);
+		a.istore(5); // just past the '*'
 		a.loadConstant(0);
-		a.istore(1); // count
+		a.istore(2); // count
 		a.labelBinding(loop);
 		pos(a);
 		srcLen(a);
 		a.if_icmpge(done);
 		charAtPos(a);
-		a.istore(2);
-		a.iload(2);
+		a.istore(3);
+		a.iload(3);
 		a.loadConstant('0');
 		a.if_icmpeq(ok01);
-		a.iload(2);
+		a.iload(3);
 		a.loadConstant('1');
 		a.if_icmpne(done);
 		a.labelBinding(ok01);
-		a.aload(0);
-		a.iload(2);
+		a.aload(1);
+		a.iload(3);
 		a.loadConstant('0');
 		a.isub();
 		a.i2l();
 		a.invokestatic(this.longValueOf);
 		a.invokevirtual(this.alAdd);
 		a.pop();
-		a.iinc(1, 1);
+		a.iinc(2, 1);
 		advance(a);
 		a.goto_(loop);
 		a.labelBinding(done);
+		// a constituent behind the bits makes the token no bit vector
+		pos(a);
+		srcLen(a);
+		a.if_icmpge(delimited);
+		charAtPos(a);
+		a.istore(3);
+		a.iload(3);
+		a.invokestatic(this.isWhitespace);
+		a.ifne(delimited);
+		stopIfSlot(a, 3, '(', delimited);
+		stopIfSlot(a, 3, ')', delimited);
+		stopIfSlot(a, 3, '\'', delimited);
+		stopIfSlot(a, 3, '"', delimited);
+		stopIfSlot(a, 3, ';', delimited);
+		stopIfSlot(a, 3, ',', delimited);
+		stopIfSlot(a, 3, '`', delimited);
+		emitBitsErr(a, "Invalid bit in bit-vector literal: ");
+		a.labelBinding(delimited);
+		a.iload(0);
+		a.iflt(noLength);
+		a.iload(2);
+		a.iload(0);
+		a.if_icmpgt(tooMany);
+		a.iload(2);
+		a.iload(0);
+		a.if_icmpeq(noLength);
+		a.iload(2);
+		a.ifeq(noBits);
+		a.labelBinding(fill);
+		a.iload(2);
+		a.iload(0);
+		a.if_icmpge(filled);
+		a.aload(1);
+		a.aload(1);
+		a.iload(2);
+		a.invokevirtual(this.alGet);
+		a.invokevirtual(this.alAdd);
+		a.pop();
+		a.iinc(2, 1);
+		a.goto_(fill);
+		a.labelBinding(tooMany);
+		emitBitsErr(a, "Too many bits in bit-vector literal: ");
+		a.labelBinding(noBits);
+		emitBitsErr(a, "No bits in bit-vector literal: ");
+		a.labelBinding(filled);
+		a.labelBinding(noLength);
 		// header = Object[]{ Object[]{Long(count)}, null, null, null, "BIT" } into
 		// slot 0 of the list: a bit vector read at run time is stamped with the
 		// remembered element type bit, like the frontend's #* lowering.
-		a.aload(0);
+		a.aload(1);
 		a.loadConstant(0);
 		a.loadConstant(5);
 		a.anewarray(this.objectClass);
@@ -3039,7 +3116,7 @@ final class JvmReadRuntimeBuilder {
 		a.anewarray(this.objectClass);
 		a.dup();
 		a.loadConstant(0);
-		a.iload(1);
+		a.iload(2);
 		a.i2l();
 		a.invokestatic(this.longValueOf);
 		a.aastore();
@@ -3050,9 +3127,64 @@ final class JvmReadRuntimeBuilder {
 		a.aastore();
 		a.invokevirtual(this.alSet);
 		a.pop();
-		a.aload(0);
+		a.aload(1);
 		a.areturn();
 		return a;
+	}
+
+	/**
+	 * Throws {@code prefix} and the bit-vector token, the frontend's report: from its
+	 * {@code #} (before the digits ahead of the {@code '*'} local 5 is just past) to the
+	 * token's end. Clobbers locals 6 and 7.
+	 */
+	private void emitBitsErr(MethodCode a, String prefix) {
+		MethodCode.Label back = a.newLabel();
+		MethodCode.Label backDone = a.newLabel();
+		MethodCode.Label forward = a.newLabel();
+		MethodCode.Label forwardDone = a.newLabel();
+		a.iload(5);
+		a.loadConstant(2);
+		a.isub();
+		a.istore(6); // the char before the '*'
+		a.labelBinding(back);
+		a.getstatic(this.readSrc);
+		a.iload(6);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant('#');
+		a.if_icmpeq(backDone);
+		a.iinc(6, -1);
+		a.goto_(back);
+		a.labelBinding(backDone);
+		pos(a);
+		a.istore(7);
+		a.labelBinding(forward);
+		a.iload(7);
+		srcLen(a);
+		a.if_icmpge(forwardDone);
+		a.getstatic(this.readSrc);
+		a.iload(7);
+		a.invokevirtual(this.stringCharAt);
+		a.istore(8);
+		a.iload(8);
+		a.invokestatic(this.isWhitespace);
+		a.ifne(forwardDone);
+		stopIfSlot(a, 8, '(', forwardDone);
+		stopIfSlot(a, 8, ')', forwardDone);
+		stopIfSlot(a, 8, '\'', forwardDone);
+		stopIfSlot(a, 8, '"', forwardDone);
+		stopIfSlot(a, 8, ';', forwardDone);
+		stopIfSlot(a, 8, ',', forwardDone);
+		stopIfSlot(a, 8, '`', forwardDone);
+		a.iinc(7, 1);
+		a.goto_(forward);
+		a.labelBinding(forwardDone);
+		sbNew(a, prefix);
+		a.getstatic(this.readSrc);
+		a.iload(6);
+		a.iload(7);
+		a.invokevirtual(this.stringSubstring);
+		a.invokevirtual(this.sbAppendStr);
+		sbThrow(a);
 	}
 
 	// _readArrayN(rank): cursor just past the opening '('; reads the grouped contents
