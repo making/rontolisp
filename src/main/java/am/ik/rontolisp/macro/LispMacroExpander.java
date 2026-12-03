@@ -20716,9 +20716,8 @@ public final class LispMacroExpander {
 				typedCells.addAll(typedParent.cells());
 			}
 			int inheritedSlots = typedParent != null ? typedParent.slotNames().size() : 0;
-			// The padding's contents are unspecified (CLHS defstruct): nil in a list, 0
-			// in
-			// a vector, as SBCL fills them.
+			// The padding's contents are unspecified (CLHS defstruct): nil in a list,
+			// 0 in a vector, as SBCL fills them.
 			for (int k = 0; k < initialOffset; k++) {
 				typedCells.add(typedList ? LispNil.INSTANCE : new LispInteger(0));
 			}
@@ -44110,7 +44109,7 @@ public final class LispMacroExpander {
 	 * @return nil
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
-		LispVal expansion = literalDeftypeExpansion(cons);
+		LispVal expansion = NestedClassDefinitions.literalTypeExpansion(cons);
 		if (expansion == null) {
 			expansion = defaultedDeftypeExpansion(cons);
 		}
@@ -44161,39 +44160,6 @@ public final class LispMacroExpander {
 			return rest.car();
 		}
 		return form;
-	}
-
-	/**
-	 * The literal type specifier a {@code (deftype name () [doc] 'spec)} expands to, or
-	 * null when the deftype has a non-empty lambda list or a non-literal body (which
-	 * stays an unresolved specifier). The last body form's single {@code (quote spec)} is
-	 * unwrapped; an optional leading docstring is skipped.
-	 */
-	/**
-	 * Whether the definition walk registers this {@code deftype}'s expansion
-	 * ({@link #expandDeftype(LispCons, ClosRegistry)}): the shapes whose expansion needs
-	 * no evaluation of the body.
-	 * @param cons the deftype expression
-	 * @return whether its expansion is registered
-	 */
-	static boolean registersDeftype(LispCons cons) {
-		return cons.isProperList() && cons.toList().size() >= 3 && cons.toList().get(1) instanceof LispSymbol
-				&& (literalDeftypeExpansion(cons) != null || defaultedDeftypeExpansion(cons) != null);
-	}
-
-	@Nullable private static LispVal literalDeftypeExpansion(LispCons cons) {
-		List<LispVal> parts = cons.toList();
-		// (deftype name () [doc] body): a name symbol, an empty lambda list, a literal
-		// body. A parameterized lambda list would need the body evaluated per call.
-		if (parts.size() < 4 || !(parts.get(1) instanceof LispSymbol) || !(parts.get(2) instanceof LispNil)) {
-			return null;
-		}
-		LispVal body = parts.get(parts.size() - 1);
-		if (body instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
-				&& LispNames.QUOTE.equals(op.name()) && quoted.cdr() instanceof LispCons rest) {
-			return rest.car();
-		}
-		return null;
 	}
 
 	/**

@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * and it answers its name.
  *
  * <p>
- * A {@code deftype} whose expansion needs no evaluation of its body is hoisted too: the
+ * A {@code deftype} whose expansion is a literal type specifier is hoisted too: the
  * compile paths resolve a type at compile time.
  *
  * <p>
@@ -218,13 +218,36 @@ final class NestedClassDefinitions {
 	}
 
 	/**
-	 * Whether the cons is a {@code deftype} whose expansion the definition walk registers
-	 * without evaluating its body: one of another shape stays where it stood, and the
-	 * compile paths do not know its type.
+	 * Whether the cons is a {@code deftype} whose expansion is a literal type specifier,
+	 * which the definition walk registers: one of another shape stays where it stood, and
+	 * the compile paths do not know its type.
 	 */
 	private static boolean isTypeDefinition(LispCons cons) {
 		return cons.car() instanceof LispSymbol head && LispNames.DEFTYPE.equals(head.name())
-				&& LispMacroExpander.registersDeftype(cons);
+				&& literalTypeExpansion(cons) != null;
+	}
+
+	/**
+	 * The literal type specifier a {@code (deftype name () [doc] 'spec)} expands to, or
+	 * null when the deftype has a non-empty lambda list or a non-literal body (which
+	 * stays an unresolved specifier). The last body form's single {@code (quote spec)} is
+	 * unwrapped; an optional leading docstring is skipped.
+	 * @param cons the deftype expression
+	 * @return the type specifier, or null
+	 */
+	static @Nullable LispVal literalTypeExpansion(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		// (deftype name () [doc] body): a name symbol, an empty lambda list, a literal
+		// body. A parameterized lambda list would need the body evaluated per call.
+		if (parts.size() < 4 || !(parts.get(1) instanceof LispSymbol) || !(parts.get(2) instanceof LispNil)) {
+			return null;
+		}
+		LispVal body = parts.get(parts.size() - 1);
+		if (body instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
+				&& LispNames.QUOTE.equals(op.name()) && quoted.cdr() instanceof LispCons rest) {
+			return rest.car();
+		}
+		return null;
 	}
 
 	/**
