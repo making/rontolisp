@@ -36085,6 +36085,11 @@ cases:
       (print (list (handler-case *dvn-e* (unbound-variable () :unbound))
                    (dvn-define-from 1) (dvn-define-from 3)))
       (print (list *dvn-a* *dvn-b* *dvn-c* (boundp '*dvn-d*) *dvn-e*))
+      (defun dvn-skip () (when nil (defparameter *dvn-q* 1)) *dvn-q*)
+      (defun dvn-par () (defparameter *dvn-r* 7))
+      (print (list (handler-case (dvn-skip) (unbound-variable () :unbound))
+                   (handler-case *dvn-r* (unbound-variable () :unbound))
+                   (dvn-par) *dvn-r*))
       (declaim (special *dvn-s*))
       (setq *dvn-s* :stored)
       (defvar *dvn-s* :default)
@@ -36096,6 +36101,7 @@ cases:
     expected: |
       (:UNBOUND *DVN-E* *DVN-E*)
       (2 (0) :OUTER T 1)
+      (:UNBOUND :UNBOUND *DVN-R* 7)
       (:STORED 5 NIL 2 1)
   - name: negative-zero-literal-keeps-its-sign
     sbcl: 'implementation-dependent: printing of IEEE infinity'

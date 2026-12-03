@@ -66,16 +66,23 @@ public final class DefvarGuards {
 		LinkedHashSet<String> names = new LinkedHashSet<>();
 		Set<String> nested = new HashSet<>();
 		Map<String, Integer> firstTopLevel = new HashMap<>();
+		Set<String> topLevelDefined = new HashSet<>();
+		for (LispVal form : program) {
+			String definer = valuedDefinerName(form);
+			if (definer != null) {
+				topLevelDefined.add(definer);
+			}
+		}
 		for (int i = 0; i < program.size(); i++) {
 			LispVal form = program.get(i);
 			String own = valuedDefvarName(form);
 			if (own != null) {
 				names.add(own);
 				firstTopLevel.putIfAbsent(own, i);
-				collectNestedDefvars(((LispCons) ((LispCons) form).cdr()).cdr(), names, nested);
+				collectNestedDefvars(((LispCons) ((LispCons) form).cdr()).cdr(), names, nested, topLevelDefined);
 			}
 			else {
-				collectNestedDefvars(form, names, nested);
+				collectNestedDefvars(form, names, nested, topLevelDefined);
 			}
 		}
 		names.removeIf(name -> PackageRegistry.isClSymbol(name) || PackageRegistry.isClSymbol(member(name)));
@@ -194,21 +201,43 @@ public final class DefvarGuards {
 	}
 
 	/**
-	 * Records the name of every valued {@code defvar} at any depth of {@code form} into
-	 * both sets, quoted data skipped.
+	 * The name of a top-level {@code defparameter}, {@code defconstant} or valued
+	 * {@code defvar}, or null for any other form.
 	 */
-	private static void collectNestedDefvars(LispVal form, Set<String> names, Set<String> nested) {
+	private static @Nullable String valuedDefinerName(LispVal form) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& (LispNames.DEFPARAMETER.equals(head.name()) || LispNames.DEFCONSTANT.equals(head.name()))
+				&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol name) {
+			return name.name();
+		}
+		return valuedDefvarName(form);
+	}
+
+	/**
+	 * Records the name of every valued {@code defvar} at any depth of {@code form} into
+	 * both sets, quoted data skipped, and of every {@code defparameter} below the top
+	 * level whose name no top-level definer gives a value: until it runs the name is
+	 * unbound.
+	 */
+	private static void collectNestedDefvars(LispVal form, Set<String> names, Set<String> nested,
+			Set<String> topLevelDefined) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
 				return;
 			}
 			String name = valuedDefvarName(cons.car());
+			if (name == null && isHead(cons.car(), LispNames.DEFPARAMETER)) {
+				name = valuedDefinerName(cons.car());
+				if (name != null && topLevelDefined.contains(name)) {
+					name = null;
+				}
+			}
 			if (name != null) {
 				names.add(name);
 				nested.add(name);
 			}
-			collectNestedDefvars(cons.car(), names, nested);
+			collectNestedDefvars(cons.car(), names, nested, topLevelDefined);
 			node = cons.cdr();
 		}
 	}

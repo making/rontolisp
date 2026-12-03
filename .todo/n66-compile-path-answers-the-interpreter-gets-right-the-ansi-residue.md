@@ -10,7 +10,6 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 | shape | tests | where |
 |---|---:|---|
 | keyword arguments evaluated out of order (`make-array.order.1`/`.2`, `getf.order.1`/`.2`, `fill.order.3`, `replace.order.3`, `logbitp.order.1`, `constantp.order.2`): `.kb/argument-evaluation-order.md` says left to right | 8 | both |
-| a `defvar`/`defparameter` below the top level that has not run reads NIL (`(when nil (defparameter *c* 1))` then `*c*`; `(handler-case (defparameter *a* (error "boom")) (error () nil))` then `*a*`); the interpreter and SBCL 2.2.9 signal `unbound-variable` | -- | both |
 | `formatter` through `_eval` (`The function FORMATTER is undefined`), `(setf macro-function)`, a gensym-named macro (`macro-function.8`-`.14`, `declaim.11`) | 37 | both |
 | `defsetf`/`define-setf-expander` in a test body: the setf function is undefined | 8 | both |
 | `open` `:element-type` other than `character`/`(unsigned-byte 8)` (`(unsigned-byte 1)`, `(signed-byte 1)`, `(unsigned-byte 33)`) | 10 | both |
