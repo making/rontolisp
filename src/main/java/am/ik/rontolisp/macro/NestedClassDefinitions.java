@@ -452,10 +452,9 @@ final class NestedClassDefinitions {
 		}
 		if (isTypeDefinition(definition)) {
 			// What a type is, is known at compile time: the definition registers it,
-			// and it answers its name where it stood.
+			// and it answers nil where it stood, as a top-level one does.
 			this.hoisted.add(definition);
-			return used ? SourceProvenance.inherit(definition, new LispCons(new LispSymbol(LispNames.QUOTE),
-					new LispCons(definition.toList().get(1), LispNil.INSTANCE))) : LispNil.INSTANCE;
+			return LispNil.INSTANCE;
 		}
 		String captured = capturedVariable(definition, bound);
 		List<LispVal> parts = definition.toList();

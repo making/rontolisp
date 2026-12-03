@@ -316,6 +316,16 @@ metaobject normalization that turns a class object into a name.
   my-char)`) is compared unresolved on all four. The `make-array :element-type` half is
   [array-literals.md](array-literals.md), a DIFFERENT narrowing.
 
+## A `deftype` below the top level
+**The compile paths resolve a type when they compile, so a `deftype` in a function body or a
+conditional is HOISTED ahead of its top-level form when its expansion needs no evaluation of the
+body** (`LispMacroExpander.registersDeftype`: a quoted specifier, or every parameter optional;
+`NestedClassDefinitions`, as a nested `defstruct`), and answers `nil` where it stood. Residual: the
+type exists from the start, and one a branch never runs is defined anyway; a nested one of any
+other shape stays unknown to the compile paths (the interpreter defines it as it runs), and one in a
+form handed to `eval` stays the compiled `eval`'s (`CompiledAheadForms.TOP_LEVEL_ONLY`). ci-spec
+`typep-resolves-user-deftype`.
+
 ## A PARAMETERIZED `deftype` as a compound specifier
 **`(name args...)` is what the deftype's body returns over those arguments, on all four
 backends, literal or computed** (trivial-types' `(proper-list integer)`).

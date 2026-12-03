@@ -518,9 +518,15 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   only when the registry has it after the walk (`slotUnboundDefuns(routed)`); naming either generic
   forces the metaobject runtime. The interpreter always routes (its `%slot-read` is defined lazily,
   before a later `defmethod` could be seen).
-- `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`. Residuals:
-  `slot-boundp` of an undeclared slot answers nil without the call; a runtime-name access keeps its
-  own error; a slot SOME other class declares is not detected as missing.
+- `missingSlotAccess` with `SLOT-MISSING` registered, else `missingSlotStub`.
+- **A slot SOME other class declares**: with `SLOT-MISSING` registered, a literal-name read or write
+  whose one baked index serves every declaring layout is guarded by `(%obj-is o <declaring tags>)`
+  (`slotMissingGuardTags`), the miss going to `missingSlotAccess`. Without the generic the index is
+  unguarded and reads or writes another class's position (`(slot-value b 'foo)` of a class lacking
+  `foo` answers its slot 0): guarding every program's reads costs every `slot-value` a type test
+  and changes every such program's bytes, for a program error. ANSI `slot-missing.1`/`.2`.
+- Residuals: `slot-boundp` of an undeclared slot answers nil without the call; a runtime-name,
+  ambiguously placed or class-allocated access keeps its own error.
 - ci-spec: standalone `clos-slot-unbound-and-slot-missing-methods` (a method reroutes every slot read
   of the program, so it stays out of the shared corpus).
 
