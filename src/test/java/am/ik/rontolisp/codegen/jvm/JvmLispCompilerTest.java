@@ -9706,8 +9706,11 @@ class JvmLispCompilerTest {
 			.expand(LispReader.readAllFromString("(defun ref (box) (car box)) (defsetf ref rplaca)"
 					+ " (defun head (x) (car x)) (defsetf head (lst) (v) `(progn (rplaca ,lst ,v) ,v))"
 					+ " (print (let ((b (list 1))) (setf (ref b) 9) b))"
-					+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))")));
-		assertThat(compileAndRun(program)).isEqualTo("(9)\n(70 8)");
+					+ " (print (let ((l (list 7 8))) (setf (head l) 70) l))"
+					+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
+					+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
+					+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))")));
+		assertThat(compileAndRun(program)).isEqualTo("(9)\n(70 8)\n(NESTED)\n(1 5)");
 	}
 
 	@Test

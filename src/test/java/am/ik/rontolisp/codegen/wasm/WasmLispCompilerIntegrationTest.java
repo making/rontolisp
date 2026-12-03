@@ -10227,9 +10227,11 @@ class WasmLispCompilerIntegrationTest {
 					+ "       (values d v n `(let ((,nv (%aput ,alist ,key ,nv))) ,setter ,nv) `(aget ,getter ,key)))))"
 					+ " (defun ref (box) (car box)) (defsetf ref rplaca)"
 					+ " (let ((d (list (cons :a 1)))) (setf (aget d :a) 100) (setf (aget d :b) 2) (incf (aget d :a) 5)"
-					+ "   (print (list (aget d :a) (aget d :b))))"
-					+ " (print (let ((b (list 1))) (setf (ref b) 9) b))")));
-		assertThat(compileAndRunProgram(program)).isEqualTo("(105 2)\n(9)");
+					+ "   (print (list (aget d :a) (aget d :b))))" + " (print (let ((b (list 1))) (setf (ref b) 9) b))"
+					+ " (defun nested (x) (cadr x)) (defparameter *nested* (multiple-value-list"
+					+ "   (defsetf nested (lst) (v) `(progn (rplaca (cdr ,lst) ,v) ,v)))) (print *nested*)"
+					+ " (print (let ((l (list 1 2))) (setf (nested l) 5) l))")));
+		assertThat(compileAndRunProgram(program)).isEqualTo("(105 2)\n(9)\n(NESTED)\n(1 5)");
 	}
 
 	@Test
