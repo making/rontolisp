@@ -1614,9 +1614,10 @@ public final class Environment implements Scope {
 
 	private static void registerHashTables(Environment env) {
 		env.defineFunction(LispNames.MAKE_HASH_TABLE, new LispFunction(LispNames.MAKE_HASH_TABLE, args -> {
-			// Reads :test and ignores other keywords such as :size. Only equalp changes
-			// placement (its keys are folded); eq and eql compare by identity for
-			// aggregates (see LispHashTable).
+			// Reads :test and ignores the other keywords of its row (:size ...). Only
+			// equalp changes placement (its keys are folded); eq and eql compare by
+			// identity for aggregates (see LispHashTable).
+			requireBuiltinKeywords(LispNames.MAKE_HASH_TABLE, args, 0);
 			int testCode = LispHashTable.TEST_EQUAL;
 			for (int i = 0; i + 1 < args.size(); i += 2) {
 				if (args.get(i) instanceof LispSymbol kw && LispNames.TEST_KEYWORD.equals(kw.name())) {
@@ -1771,6 +1772,7 @@ public final class Environment implements Scope {
 			if (args.isEmpty()) {
 				throw new LispEvalException(LispNames.MAKE_ARRAY + " expects at least 1 argument");
 			}
+			requireBuiltinKeywords(LispNames.MAKE_ARRAY, args, 1);
 			LispVal init = LispNil.INSTANCE;
 			boolean initGiven = false;
 			LispVal initialContents = null;

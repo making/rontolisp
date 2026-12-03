@@ -14270,6 +14270,11 @@ class LispEvaluatorTest {
 		assertThat(
 				eval("(handler-case (funcall #'make-sequence 'list 2 :bad t) (program-error (c) :fc-wrapper))").print())
 			.isEqualTo(":FC-WRAPPER");
+		assertThat(eval("(handler-case (make-array 2 :bad t) (error (c) (princ-to-string c)))").print()).isEqualTo(
+				"\"MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD\"");
+		assertThat(
+				eval("(handler-case (funcall #'make-hash-table :size 2 :bad t) (program-error (c) :fc-mht))").print())
+			.isEqualTo(":FC-MHT");
 		// A wrong argument count is a program-error too, for a lambda, a defun and a
 		// built-in (CLHS 3.5.1.2 / 3.5.1.3).
 		assertThat(eval("(handler-case (funcall (lambda (x) x) 1 2) (program-error (c) :arity))").print())

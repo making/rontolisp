@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
@@ -44,6 +45,15 @@ public final class BuiltinCallArity {
 	public static final int UNBOUNDED = -1;
 
 	private static final Map<String, Shape> SHAPES = buildShapes();
+
+	/**
+	 * The built-ins whose keyword tail is judged here, by their {@link BuiltinKeywords}
+	 * row, with the argument index the tail begins at: those no expansion every backend
+	 * goes through checks -- the compilers lower {@code make-array} and
+	 * {@code make-hash-table} themselves, reading only the literal keywords they know.
+	 */
+	private static final Map<String, Integer> CALL_CHECKED_KEYWORD_TAILS = Map.of(LispNames.MAKE_ARRAY, 1,
+			LispNames.MAKE_HASH_TABLE, 0);
 
 	private BuiltinCallArity() {
 	}
@@ -233,8 +243,12 @@ public final class BuiltinCallArity {
 	 * ({@link CompileWarnings#warnStaticProgramError}). A three-argument {@code close}
 	 * whose second argument is not the literal {@code :abort} is rejected as the
 	 * interpreter's implementation rejects it ({@code CLOSE expects 1 argument, got 3}).
+	 * A {@code make-array} or {@code make-hash-table} whose keyword tail its row rejects
+	 * ({@link #CALL_CHECKED_KEYWORD_TAILS}) signals the same way, with the text the
+	 * interpreter's implementation reports; a computed indicator is rejected, as every
+	 * other row's call-form check rejects one.
 	 * @param call the call, a proper list headed by a symbol
-	 * @return the replacement form, or {@code null} when the count fits
+	 * @return the replacement form, or {@code null} when the count and the tail fit
 	 */
 	public static @Nullable LispVal wrongCountSignal(LispCons call) {
 		if (!(call.car() instanceof LispSymbol head)) {
@@ -257,7 +271,9 @@ public final class BuiltinCallArity {
 					&& !(args.get(1) instanceof LispSymbol keyword && LispNames.ABORT_KEYWORD.equals(keyword.name()))) {
 				return signalAfterArguments(call, args, ClosRegistry.arityMessage(LispNames.CLOSE, 1, false, 3));
 			}
-			return null;
+			Integer tailStart = CALL_CHECKED_KEYWORD_TAILS.get(head.name());
+			String problem = tailStart == null ? null : BuiltinKeywords.problem(head.name(), args, tailStart);
+			return problem == null ? null : signalAfterArguments(call, args, problem);
 		}
 		return signalAfterArguments(call, args, shape.message(operator(head.name()), args.size()));
 	}

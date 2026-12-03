@@ -27298,6 +27298,8 @@ cases:
   # The same check reaches a built-in taken as a VALUE (funcall of a variable, apply,
   # eval) and the direct calls whose keyword tail used to be a compile-time error: one
   # BuiltinKeywords row per operator, the call form's text (.kb/error-handling.md).
+  # make-array and make-hash-table are judged where the call's count is; an
+  # implementation keyword (:weakness, :synchronized) is no keyword of theirs.
   - name: builtin-function-values-check-their-keyword-tails
     sbcl: 'implementation-dependent: condition report text'
     source: |
@@ -27314,6 +27316,14 @@ cases:
       (print (funcall *ci-fk-member* 2 '(1 2 3) :bad t :allow-other-keys t))
       (print (ci-fk-report (lambda () (funcall *ci-fk-member* 2 '(1 2) :allow-other-keys nil :bad t))))
       (print (list (funcall *ci-fk-member* 2 '(1 2 3) :test #'eql) (apply #'parse-integer "123" '(:radix 16))))
+      (print (ci-fk-report (lambda () (make-array 2 :bad t))))
+      (print (ci-fk-report (lambda () (funcall (car (list #'make-array)) 2 :element-type t :bad t))))
+      (print (ci-fk-report (lambda () (eval '(make-hash-table :size)))))
+      (print (ci-fk-report (lambda () (make-hash-table :test 'eq :weakness :key))))
+      (print (ci-fk-report (lambda () (apply #'make-hash-table '(:synchronized t)))))
+      (print (list (length (make-array 2 :bad t :allow-other-keys t))
+                   (hash-table-count (make-hash-table :test 'eql :size 4 :rehash-size 2.0 :rehash-threshold 0.5))
+                   (length (apply #'make-array 3 '(:initial-element 0)))))
     expected: |
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
@@ -27325,6 +27335,12 @@ cases:
       (2 3)
       "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
       ((2 3) 291)
+      "MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD"
+      "MAKE-ARRAY expects keyword arguments :ELEMENT-TYPE/:INITIAL-ELEMENT/:INITIAL-CONTENTS/:ADJUSTABLE/:FILL-POINTER/:DISPLACED-TO/:DISPLACED-INDEX-OFFSET, got: :BAD"
+      "MAKE-HASH-TABLE expects a value after :SIZE"
+      "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :WEAKNESS"
+      "MAKE-HASH-TABLE expects keyword arguments :TEST/:SIZE/:REHASH-SIZE/:REHASH-THRESHOLD, got: :SYNCHRONIZED"
+      (2 0 3)
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled
