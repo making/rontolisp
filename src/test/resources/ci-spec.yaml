@@ -38287,6 +38287,12 @@ cases:
                    (eq (intern "c:d" :cl-user) '|c:d|) (multiple-value-list (find-symbol "e:f" :ccm-p))))
       (print (list (eq '|a:b| (read-from-string "|a:b|")) (eq '|a:b| 'a\:b) (keywordp '|:x|) (keywordp :|a:b|)))
       (print (list :|a:b| (make-symbol "a:b") (read-from-string ":|k:w|") (read-from-string "#:|u:v|")))
+      ;; an uninterned or keyword name starting with a colon keeps it: only the #: or : is a marker
+      (print (list (symbol-name (make-symbol ":x")) (princ-to-string (make-symbol ":x"))
+                   (symbol-name (read-from-string "#:|:y|")) (string (copy-symbol (make-symbol ":")))
+                   (symbol-name '#:|:z|) (make-symbol ":x") (char (string (gensym ":")) 0)))
+      (print (list (symbol-name :|:k|) (princ-to-string :|:k|) (symbol-name (intern ":j" :keyword))
+                   (symbol-name (read-from-string ":|:w|")) (keywordp (intern ":j" :keyword))))
       (print (list (read-from-string "(|?:| . 12)") (let ((*print-case* :downcase)) (prin1-to-string '(|A:B| abc)))))
       (print (with-input-from-string (s "|m:n| rest") (list (read s) (read s))))
       ;; a name starting with a double quote is a symbol too, however it is made
@@ -38315,6 +38321,8 @@ cases:
       (("c:d" "COMMON-LISP-USER" "|c:d|" "c:d" T) ("e:f" "CCM-P" "CCM-P::|e:f|" "e:f" T) T (CCM-P::|e:f| :INTERNAL))
       (T NIL NIL T)
       (:|a:b| #:|a:b| :|k:w| #:|u:v|)
+      (":x" ":x" ":y" ":" ":z" #:|:x| #\:)
+      (":k" ":k" ":j" ":w" T)
       ((|?:| . 12) "(|A:B| abc)")
       (|m:n| REST)
       ("\"" "COMMON-LISP-USER" "|\"|" "\"" T)

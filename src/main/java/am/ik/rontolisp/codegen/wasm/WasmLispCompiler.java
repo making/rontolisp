@@ -44,6 +44,7 @@ import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
+import am.ik.rontolisp.compiler.MarkerColonNames;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.ToplevelStatements;
 import am.ik.rontolisp.compiler.BoundaryType;
@@ -7368,7 +7369,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] princValBody = WasmRuntimeBuilder.buildPrincValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, renderPathGlobalIndex, renderDepthGlobalIndex,
-				this.charvecPossible, this.usesIdentityHashTables);
+				this.charvecPossible, this.usesIdentityHashTables, MarkerColonNames.mayHold(program));
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to (funcId, arity). Because the string table

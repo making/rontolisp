@@ -2673,7 +2673,7 @@ final class JvmRuntimeBuilder {
 			@org.jspecify.annotations.Nullable PackedIntPrint packedIntPrint,
 			@org.jspecify.annotations.Nullable InstPrint instPrint,
 			@org.jspecify.annotations.Nullable HashPrint hashPrint,
-			@org.jspecify.annotations.Nullable ComplexPrintRefs cplx) {
+			@org.jspecify.annotations.Nullable ComplexPrintRefs cplx, boolean markerColonNames) {
 		MethodCode code = new MethodCode();
 		// if (val == null) return "nil";
 		code.aload(0);
@@ -2774,6 +2774,24 @@ final class JvmRuntimeBuilder {
 		code.iconst_1();
 		code.iadd();
 		code.istore(2);
+		if (markerColonNames) {
+			// A keyword's ':' or an uninterned "#:" is a marker the whole name follows,
+			// a colon it starts with included (MarkerColonNames): only a qualifier's
+			// colon takes a second one.
+			MethodCode.Label qualifier = code.newLabel();
+			code.iload(2);
+			code.iconst_2();
+			code.if_icmpgt(qualifier);
+			code.iload(2);
+			code.iconst_1();
+			code.if_icmpeq(memberStart);
+			code.aload(1);
+			code.iconst_0();
+			code.invokevirtual(stringCharAt);
+			code.loadConstant('#');
+			code.if_icmpeq(memberStart);
+			code.labelBinding(qualifier);
+		}
 		code.iload(2);
 		code.aload(1);
 		code.invokevirtual(stringLength);
