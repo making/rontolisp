@@ -44,7 +44,16 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   interpreter's run-time read take as a bare token of the whole name. Limit: `|a:b|::c` splits at its
   first colon, where SBCL looks for the package `a:b`. ci-spec
   `a-colon-inside-a-multiple-escape-is-a-constituent` (SBCL-checked).
-- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`. An unescaped token
+- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`, where CLHS 2.4.8
+  wants a `reader-error` for an undefined sub-character. **Signalling instead is not the cheap
+  change it looks** (measured 2026-12-04): every printer prints such a name bare
+  (`(prin1 (intern "#FOO"))` is `#FOO` on all four, `|#FOO|` on SBCL), so the readers cannot
+  refuse it before the four printers escape it, or `prin1`/`read` stops round-tripping. No
+  source depends on it: in the Quicklisp cache (279 systems) every such token is read under a
+  library's own readtable (cl-interpol's `#?`, series' `#Z`, cxml's `#/`), sits in another
+  implementation's file (`#_`, `#$`, `#"`) or is a script's `#!` line, and none in this
+  repository's Lisp. `#L` reads natively on the interpreter and as the symbol compiled
+  (`.todo/h77`). An unescaped token
   `#:` + a name holding another colon is an error on all four (CLHS 2.4.8.5; JVM `_readAtom`, wasm
   after `_rd_token`, unescaped tokens only).
 - **A `cl-user` name starting with `"` is framed** (`LispSymbol.clUserSpelling`, `CL-USER::"a`): a
