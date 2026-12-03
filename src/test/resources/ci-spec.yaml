@@ -30566,8 +30566,8 @@ cases:
   # (.kb/readtables.md, "The run-time reader"): macro characters, terminating and not, a
   # function answering no value, dispatch characters and # sub-characters, the standard
   # functions under other characters, a character made a constituent, whitespace or an
-  # escape, the case, the stop index, and the one whitespace character the outermost read
-  # takes. The compiled backends read these with the prelude's reader; a token goes to the
+  # escape, labels, the case, the stop index, and the one whitespace character the
+  # outermost read takes. The compiled backends read these with the prelude's reader; a token goes to the
   # emitted reader as text.
   - name: runtime-reads-honor-the-current-readtable
     source: |
@@ -30617,8 +30617,7 @@ cases:
       ;; A character of the invalid constituent trait joins no token unless it is escaped.
       (print (let ((*readtable* (copy-readtable *ci-rr-table*)))
                (set-syntax-from-char #\Tab #\a)
-               (list (ci-rr-all (coerce (list #\a (code-char 8) #\b) 'string))
-                     (ci-rr-all (coerce (list #\a #\Tab #\b) 'string))
+               (list (ci-rr-all (coerce (list #\a #\Tab #\b) 'string))
                      (mapcar (lambda (x) (length (symbol-name x)))
                              (ci-rr-all (coerce (list #\a #\\ #\Tab #\b #\Space #\c) 'string))))))
       ;; The stop index and the whitespace behind a datum: a recursive read leaves it, the
@@ -30638,6 +30637,15 @@ cases:
                      (read-from-string "|a b|") (read-from-string "a\\!b") (read-from-string "cl:car") (read-from-string ":k")
                      (read-from-string "\"a!b\"") (read-from-string "#\\!")
                      (let ((*read-suppress* t)) (multiple-value-list (read-from-string "[1 !2] z"))))))
+      ;; A label and its references: a circle through a list, a vector and an inner label.
+      (print (let ((*readtable* *ci-rr-table*))
+               (list (let ((x (read-from-string "#1=(a !b . #1#)"))) (list (car x) (cadr x) (eq x (cddr x))))
+                     (let ((x (read-from-string "#1=(a #2=(b . #2#) #1# !c)")))
+                       (list (eq (cadr x) (cdr (cadr x))) (eq x (caddr x)) (cadddr x)))
+                     (let ((x (read-from-string "#1=#(a #1# #2=(#1# #2#) #2#)")))
+                       (list (eq x (aref x 1)) (eq x (car (aref x 2))) (eq (aref x 2) (aref x 3))))
+                     (let ((x (read-from-string "(#1=(a) #1#)"))) (list x (eq (car x) (cadr x))))
+                     (ci-rr-all "#1#") (ci-rr-all "(#1=a #1=b)"))))
       ;; The case of the readtable: a number stays one, an escape keeps its character.
       (print (mapcar (lambda (mode)
                        (let ((*readtable* (copy-readtable nil)))
@@ -30661,9 +30669,10 @@ cases:
       ((:Q NIL X) (:Q 3 (A B)) (:K NIL #\z) (:K 12 #\a) A$KB #(1 (:BANG 2)) #((:BANG A) (:BANG A)) #'CAR #'CDR #\a #\! 255 5 5 #*101 KEPT (:BANG IN) Z)
       ((A B) (A . B) 'Q "str" "a^b" A B |X;Y| "s]" (1 . 2) (1 2 . 3) NIL 'Q |aBc| |a b| |Ab cD|)
       (:READER-ERROR :READER-ERROR :READER-ERROR :END-OF-FILE :READER-ERROR :READER-ERROR :READER-ERROR :END-OF-FILE :END-OF-FILE :END-OF-FILE)
-      (:READER-ERROR :READER-ERROR (3 1))
+      (:READER-ERROR (3 1))
       (((:BANG X) 3) ((:VEC 1 2) 5) (DEF 7) ((:BANG A) 2) (:EOF 0) ((:BANG A) T) ((:BANG A) T) (X #\@) ((1 2) 3))
       (12 -150.0 7 1+ |a b| A!B CAR :K "a!b" #\! (NIL 7))
+      ((A (:BANG B) T) (T T (:BANG C)) (T T T) (((A) (A)) T) :READER-ERROR :READER-ERROR)
       ((("ABC" "ABC" "ABC" "AbC" "xY") (12 100.0 100.0 255 255 -1/2) T T "UN") (("abc" "abc" "abc" "abc" "xy") (12 100.0 100.0 255 255 -1/2) T T "un") (("abc" "ABC" "Abc" "abC" "xY") (12 100.0 100.0 255 255 -1/2) T T "Un") (("ABC" "abc" "Abc" "abC" "xy") (12 100.0 100.0 255 255 -1/2) T T "Un"))
       ("ABC" (:LIST "D" (:LIST E)))
       ((!X A!B [1]) NIL)

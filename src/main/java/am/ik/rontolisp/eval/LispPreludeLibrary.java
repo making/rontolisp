@@ -5937,10 +5937,12 @@ public final class LispPreludeLibrary {
 				                %rr-same)))
 				        (t (and (eql (fifth %rr-e) %rr-c) (not (third %rr-e))))))
 				""");
-		// The standard syntax type of a character (CLHS 2.1.4).
+		// The standard syntax type of a character (CLHS 2.1.4). A letter or a digit is
+		// asked first: most characters of a token are one.
 		SOURCES.put(LispNames.RTR_STD_KIND, """
 				(defun %rtr-std-kind (%rr-c)
-				  (cond ((or (char= %rr-c #\\Space) (char= %rr-c #\\Newline) (char= %rr-c #\\Tab)
+				  (cond ((alphanumericp %rr-c) :constituent)
+				        ((or (char= %rr-c #\\Space) (char= %rr-c #\\Newline) (char= %rr-c #\\Tab)
 				             (char= %rr-c #\\Return) (char= %rr-c #\\Page))
 				         :whitespace)
 				        ((or (char= %rr-c #\\() (char= %rr-c #\\)) (char= %rr-c #\\') (char= %rr-c #\\")
@@ -6141,7 +6143,12 @@ public final class LispPreludeLibrary {
 		// the characters read since the dispatch character, itself included. A label
 		// names
 		// its object before the object is read, so a reference inside it closes a circle:
-		// the placeholder it answered is replaced once the object is whole.
+		// the placeholder it answered is replaced once the object is whole (%rtr-patch,
+		// over
+		// conses and simple vectors). A circle passes through a label's object, so the
+		// walk
+		// enters each of those once (%rtr-entered) and needs no table keyed by identity,
+		// which would give every cons of the program an identity.
 		SOURCES.put(LispNames.RTR_SHARP,
 				"""
 						(defvar %rtr-keywords nil)
@@ -6191,22 +6198,27 @@ public final class LispPreludeLibrary {
 						                 (when (eq %rr-x %rr-hole)
 						                   (error 'reader-error :format-control "a reader label is defined as itself" :stream %rr-s))
 						                 (rplaca (cdr %rr-new) %rr-x)
-						                 (when (caddr %rr-new) (%rtr-patch %rr-x %rr-hole %rr-x (make-hash-table :test 'eq)))
+						                 (when (caddr %rr-new) (%rtr-patch %rr-x %rr-hole %rr-x (list nil)))
 						                 %rr-x))))))
 						(defun %rtr-patch (%rr-x %rr-hole %rr-object %rr-seen)
 						  (cond ((consp %rr-x)
-						         (do ((%rr-c %rr-x (cdr %rr-c))) ((or (not (consp %rr-c)) (gethash %rr-c %rr-seen)) nil)
-						           (setf (gethash %rr-c %rr-seen) t)
+						         (do ((%rr-c %rr-x (cdr %rr-c))) ((or (not (consp %rr-c)) (%rtr-entered %rr-c %rr-seen)) nil)
 						           (if (eq (car %rr-c) %rr-hole)
 						               (rplaca %rr-c %rr-object)
 						               (%rtr-patch (car %rr-c) %rr-hole %rr-object %rr-seen))
 						           (when (eq (cdr %rr-c) %rr-hole) (rplacd %rr-c %rr-object))))
-						        ((and (simple-vector-p %rr-x) (not (gethash %rr-x %rr-seen)))
-						         (setf (gethash %rr-x %rr-seen) t)
-						         (dotimes (%rr-i (length %rr-x))
-						           (if (eq (svref %rr-x %rr-i) %rr-hole)
-						               (setf (svref %rr-x %rr-i) %rr-object)
-						               (%rtr-patch (svref %rr-x %rr-i) %rr-hole %rr-object %rr-seen))))
+						        ((simple-vector-p %rr-x)
+						         (unless (%rtr-entered %rr-x %rr-seen)
+						           (dotimes (%rr-i (length %rr-x))
+						             (if (eq (svref %rr-x %rr-i) %rr-hole)
+						                 (setf (svref %rr-x %rr-i) %rr-object)
+						                 (%rtr-patch (svref %rr-x %rr-i) %rr-hole %rr-object %rr-seen)))))
+						        (t nil)))
+						(defun %rtr-entered (%rr-x %rr-seen)
+						  (cond ((dolist (%rr-e (car %rr-seen) nil) (when (eq %rr-e %rr-x) (return t))) t)
+						        ((dolist (%rr-e %rtr-labels nil) (when (eq (cadr %rr-e) %rr-x) (return t)))
+						         (rplaca %rr-seen (cons %rr-x (car %rr-seen)))
+						         nil)
 						        (t nil)))
 						""");
 		// A # token handed to the standard syntax as text: a character (the one behind
@@ -6337,9 +6349,11 @@ public final class LispPreludeLibrary {
 		// float with an exponent marker, or a rational of a read base past ten, which the
 		// standard reader itself names by what it makes of "10". KEYWORD homes a token of
 		// no package marker in the keyword package (a feature expression's). An unescaped
-		// whitespace character, Backspace or Rubout has the invalid constituent trait
-		// (CLHS
-		// 2.1.4.2): a reader-error.
+		// whitespace character has the invalid constituent trait (CLHS 2.1.4.2): a
+		// reader-error. Backspace and Rubout, which have it too, read as the standard
+		// syntax
+		// reads them, so that a text the readtable changes nothing of reads the same
+		// here.
 		SOURCES.put(LispNames.RTR_TOKEN_TEXT,
 				"""
 						(defvar %rtr-base nil)
@@ -6352,8 +6366,8 @@ public final class LispPreludeLibrary {
 						            ((char= %rr-i #\\:) (setq %rr-colon t))
 						            ((upper-case-p %rr-i) (setq %rr-upper t))
 						            ((lower-case-p %rr-i) (setq %rr-lower t))
-						            ((or (eq (%rtr-std-kind %rr-i) :whitespace) (char= %rr-i #\\Backspace) (char= %rr-i #\\Rubout))
-						             (error 'reader-error :format-control "a character of the invalid constituent trait in a token"
+						            ((eq (%rtr-std-kind %rr-i) :whitespace)
+						             (error 'reader-error :format-control "a whitespace character is no constituent of a token"
 						                    :stream %rr-s))
 						            (t nil)))
 						    (when (eq %rr-mode :invert)

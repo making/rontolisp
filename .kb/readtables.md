@@ -78,8 +78,13 @@ honored or signalled, never misread.**
   `'` `;` `"` (closed by the character that opened it, escapes by the readtable); `#'` `#(`
   `#n(` `#|` `#+` `#-` (the feature expression's tokens homed in `keyword`, `%rtr-keywords`)
   and `#n=`/`#n#` (`%rtr-labels`, a placeholder patched once the object is whole; shared by a
-  recursive read). A whitespace character made a constituent is a `reader-error` (the invalid
-  trait, CLHS 2.1.4.2); Backspace and Rubout are not, as under the plain readtable.
+  recursive read; the walk enters each label's object once, `%rtr-entered`, since every circle
+  passes through one -- no `eq` table, which opens the identity gate of the whole program,
+  [hash-tables.md](hash-tables.md)). A whitespace character made a constituent is a `reader-error` (the invalid
+  trait, CLHS 2.1.4.2). Backspace and Rubout, which have the trait too, read as the plain
+  readers read them (constituents, `.todo/h77`): **a text the readtable changes nothing of
+  must read the same through this reader and through the plain one**, which is what lets the
+  interpreter take the second.
 - **A token goes to the emitted reader as text** (`%rtr-token-text` -> `%rtr-standard-text`,
   `read-from-string` under a bound standard readtable): each character in the readtable's case,
   behind a backslash wherever the standard syntax would fold it or take it for anything but a
@@ -105,6 +110,12 @@ honored or signalled, never misread.**
   2026-12-04, each wrong before): the stop index after a reader macro (`"[1 2]z"` answered 3),
   the whitespace a recursive read took, `#+(or) !x y` (answered `(:BANG X)`), an escape inside
   a string under another character, `read` off a file stream and through `#'read`.
+  **A `read-from-string` of a text none of whose characters the readtable changes** (`:upcase`,
+  `ReadtableSyntax.standardText`) stays the interpreter's own: the prelude's reader is
+  interpreted there, 135 us against 15 us for a one-token read and 1 ms for a 50-character
+  list (2026-12-04; JVM 0.11 ms, wasm 0.05 ms compiled), and a program that leaves a library's
+  readtable current calls `read-from-string` on plain text. A `read` off a stream is not
+  shortened: the source reader's recursive read takes the whitespace behind its datum.
 - **Cost** (2026-12-04, wasm P1 / JVM class, before -> after): a program that changes no
   readtable is byte-identical on P1, component and JVM; one that reads at run time +98 B / +91
   B (the backquote refusal below). A gated program pays the `funcall` of a run-time value with

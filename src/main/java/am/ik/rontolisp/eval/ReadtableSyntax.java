@@ -96,6 +96,47 @@ final class ReadtableSyntax {
 		return true;
 	}
 
+	/**
+	 * Whether {@code text} reads under the readtable exactly as it does under the
+	 * standard one: the {@code :upcase} case, and none of its characters has an entry
+	 * that is not the standard syntax of that character. Such a text is the standard
+	 * reader's on every backend -- the prelude's readtable reader hands each of its
+	 * tokens to it -- so the interpreter's {@code read-from-string} reads it with its own
+	 * reader, at its own speed.
+	 * @param readtable the {@code *readtable*} value
+	 * @param text the string a read-from-string is about to read
+	 * @param standardSubs how many sub-characters the standard {@code #} holds
+	 * @return whether the readtable changes nothing of the text
+	 */
+	static boolean standardText(@Nullable LispVal readtable, String text, java.util.function.IntSupplier standardSubs) {
+		if (!(readtable instanceof LispInstance rt) || !rt.hasTag(LispLayout.READTABLE_TAG)) {
+			return true;
+		}
+		if (!(rt.slot(0) instanceof LispSymbol mode) || !":UPCASE".equals(mode.name())) {
+			return false;
+		}
+		if (!(rt.slot(1) instanceof LispHashTable chars)) {
+			return true;
+		}
+		java.util.Set<Integer> changed = new java.util.HashSet<>();
+		for (LispHashTable.Entry entry : chars.entries()) {
+			if (!(entry.key() instanceof LispChar c)) {
+				return false;
+			}
+			if (!standardEntry(c.codePoint(), entry.value(), standardSubs)) {
+				changed.add(c.codePoint());
+			}
+		}
+		for (int i = 0; i < text.length();) {
+			int c = text.codePointAt(i);
+			if (changed.contains(c)) {
+				return false;
+			}
+			i += Character.charCount(c);
+		}
+		return true;
+	}
+
 	private static boolean standardEntry(int c, LispVal entry, java.util.function.IntSupplier standardSubs) {
 		List<LispVal> parts = entry instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
 		if (parts.size() < 5 || !(parts.get(0) instanceof LispSymbol kind)) {

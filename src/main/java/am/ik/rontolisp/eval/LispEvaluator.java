@@ -5601,7 +5601,7 @@ public final class LispEvaluator {
 		installValuePublishing(readFromString, new LispFunction(LispNames.READ_FROM_STRING, args -> {
 			// The prelude defun also where the readtable reader reads: its arm of a
 			// readtable that is not plain.
-			if (args.size() > 1 || readsThroughThePrelude()) {
+			if (args.size() > 1 || readsThroughThePrelude(args)) {
 				return apply(resolveFunction(LispNames.READ_FROM_STRING_FULL_INTERNAL), args, this.globalEnv);
 			}
 			LispVal value = readFromString.body().apply(args);
@@ -5612,7 +5612,7 @@ public final class LispEvaluator {
 		// reader's own, where it read.
 		this.globalEnv.defineFunction(LispNames.READ_FROM_STRING_END,
 				new LispFunction(LispNames.READ_FROM_STRING_END,
-						args -> readsThroughThePrelude()
+						args -> readsThroughThePrelude(args)
 								? apply(resolveFunction(LispNames.RTR_END_OF), args, this.globalEnv)
 								: readFromStringEnd.body().apply(args)));
 		publishSecondValue(LispNames.ARRAY_DISPLACEMENT, LispNames.ARRAY_DISP_OFFSET);
@@ -5983,7 +5983,7 @@ public final class LispEvaluator {
 	 * ({@link #callReaderMacro}). A read such a function makes of the text being read is
 	 * that reader's ({@link #readWithSyntax}); every other run-time read under a
 	 * readtable that is not plain is the prelude's readtable reader
-	 * ({@link #readsThroughThePrelude}).
+	 * ({@link #readsThroughThePrelude(String)}).
 	 */
 	private int readerMacroCalls;
 
@@ -6035,11 +6035,28 @@ public final class LispEvaluator {
 	 * another character and a skipped datum are the same four times. A read inside a
 	 * reader macro function the source reader called stays that reader's: it reads the
 	 * same text, inside the same backquote templates.
+	 * @param text the string a {@code read-from-string} reads, or {@code null} for a read
+	 * off a stream
 	 * @return whether the prelude reads
 	 */
-	private boolean readsThroughThePrelude() {
-		return this.readerMacroCalls == 0
-				&& !ReadtableSyntax.plain(currentSpecialValue(LispNames.READTABLE_VAR), this::standardSubCount);
+	private boolean readsThroughThePrelude(@Nullable String text) {
+		if (this.readerMacroCalls > 0) {
+			return false;
+		}
+		LispVal readtable = currentSpecialValue(LispNames.READTABLE_VAR);
+		if (ReadtableSyntax.plain(readtable, this::standardSubCount)) {
+			return false;
+		}
+		// A text none of whose characters the readtable changes is the standard
+		// reader's there too, token by token: read here, at this reader's speed.
+		return text == null || !ReadtableSyntax.standardText(readtable, text, this::standardSubCount);
+	}
+
+	/**
+	 * {@link #readsThroughThePrelude(String)} for the string a call reads the whole of.
+	 */
+	private boolean readsThroughThePrelude(List<LispVal> args) {
+		return readsThroughThePrelude(!args.isEmpty() && args.get(0) instanceof LispString text ? text.value() : null);
 	}
 
 	/** How many sub-characters the standard {@code #} holds: the prelude's table. */
@@ -6146,7 +6163,7 @@ public final class LispEvaluator {
 	 * string stream in front of it ({@link #readWithSyntax}) -- the
 	 * {@link #evalSequenceScan} shape, serving the call only while the name still
 	 * resolves to the prelude's own definition, and only where the read is not the
-	 * prelude's readtable reader's ({@link #readsThroughThePrelude}). A backquote
+	 * prelude's readtable reader's ({@link #readsThroughThePrelude(String)}). A backquote
 	 * template and a {@code #} datum that reader hands to the standard syntax
 	 * ({@link LispNames#RTR_TEMPLATE}, {@link LispNames#RTR_SHARP_DATUM}) are always this
 	 * one's: it alone reads a reader macro inside one.
@@ -6155,7 +6172,7 @@ public final class LispEvaluator {
 		LispVal function = resolveFunction(name);
 		List<LispVal> args = evalArgs(cons, env);
 		if (function == this.preludeDefinitions.get(name) && (LispNames.RTR_TEMPLATE.equals(name)
-				|| LispNames.RTR_SHARP_DATUM.equals(name) || !readsThroughThePrelude())) {
+				|| LispNames.RTR_SHARP_DATUM.equals(name) || !readsThroughThePrelude((String) null))) {
 			LispVal read = readWithSyntax(name, args);
 			if (read != null) {
 				return read;

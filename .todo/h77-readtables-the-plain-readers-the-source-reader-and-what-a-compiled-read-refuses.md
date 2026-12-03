@@ -21,9 +21,11 @@ is left, measured the same day:
    symbol: `.kb/read-load-streams.md` has the Quicklisp census. The doc states the deviation
    (`guides/read-load-limitations.md`, ci-spec `runtime-read-symbol-parity-and-comments`).
    `#L` is the interpreter's native syntax and a symbol compiled: one rule for both.
-2. **Backspace and Rubout in a token** read as constituents under a plain readtable on all
-   four (ANSI `syntax.backspace.invalid`, `syntax.rubout.invalid`; SBCL signals); the
-   prelude's reader signals under any other.
+2. **Backspace and Rubout in a token** read as constituents on all four, under any
+   readtable (ANSI `syntax.backspace.invalid`, `syntax.rubout.invalid` and the two trait
+   tests; SBCL signals). The prelude's reader follows the plain ones on purpose
+   (`.kb/readtables.md`), so all change together: `LispLexer`, both emitted readers,
+   `%rtr-token-text`.
 3. **What a compiled program's run-time read refuses** under a readtable that is not plain:
    a `#S`, `#C`, `#nA`, `#.` or backquote template holding a character the readtable
    changes (or a letter the case converts another way) -- the interpreter reads these with
@@ -41,8 +43,9 @@ is left, measured the same day:
    under another character is a constituent; a whitespace character made a constituent is
    no `reader-error`; `#` syntax under another character is refused
    (`set-syntax-from-char #\$ #\#`); a read a reader macro function makes while a failed
-   guard skips its datum is not suppressed (an unknown package inside signals); inside a
-   skipped list the walk is raw; the REPL and playground read a whole buffer. Its run-time
+   guard skips its datum is not suppressed (an unknown package inside signals); a
+   recursive read inside a reader macro function takes the whitespace behind its datum;
+   inside a skipped list the walk is raw; the REPL and playground read a whole buffer. Its run-time
    twin has none of these, so `LispReader.Forms` could hand a datum under such a readtable
    to the prelude's reader, or `LispLexer` learn the entries.
 6. The compile paths' image is a second macro-time pass over the program (24.1 s vs 23.3 s
