@@ -6289,7 +6289,8 @@ class JvmLispCompilerTest {
 				(handler-case (open *fe-path*) (file-error (e) (princ e) (terpri)))
 				(handler-case (delete-file *fe-path*) (file-error (e) (princ e) (terpri)))
 				(with-input-from-string (s "")
-				  (handler-case (read-char s) (end-of-file (e) (princ e) (terpri))))""")).isEqualTo("""
+				  (handler-case (read-char s)
+				   (end-of-file (e) (princ e) (terpri) (princ (eq (stream-error-stream e) s)))))""")).isEqualTo("""
 				(:FILE-ERROR "ferr-missing/x.txt")
 				(:FILE-ERROR "ferr-missing/x.txt")
 				(:FILE-ERROR "ferr-missing/x.txt")
@@ -6299,7 +6300,8 @@ class JvmLispCompilerTest {
 
 				OPEN: cannot open file ferr-missing/x.txt
 				DELETE-FILE: cannot delete ferr-missing/x.txt
-				end of file""");
+				end of file
+				T""");
 	}
 
 	@Test

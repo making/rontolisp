@@ -12655,7 +12655,7 @@ public final class LispMacroExpander {
 			bindings.add(listToCons(List.of(valueVar, eofValue)));
 		}
 		bindings.add(listToCons(List.of(resultVar, fmtCall(op.name(), streamVar, LispNil.INSTANCE, LispNil.INSTANCE))));
-		LispVal signal = endOfFileSignal();
+		LispVal signal = endOfFileSignal(streamVar);
 		LispVal onEof = staticSignal ? signal
 				: listToCons(List.of(new LispSymbol(LispNames.IF), errpVar, signal, valueVar));
 		LispVal test = listToCons(
@@ -12669,7 +12669,19 @@ public final class LispMacroExpander {
 	 * @return the signalling form
 	 */
 	public static LispVal endOfFileSignal() {
-		return callOf(LispNames.ERROR, quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME));
+		return endOfFileSignal(LispNil.INSTANCE);
+	}
+
+	/**
+	 * {@code (error 'end-of-file :stream stream)}: the signal with the stream
+	 * {@code stream-error-stream} reads back; no stream argument leaves the slot nil.
+	 * @param stream the form of the stream that ended
+	 * @return the signalling form
+	 */
+	public static LispVal endOfFileSignal(LispVal stream) {
+		return stream instanceof LispNil ? callOf(LispNames.ERROR, quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME))
+				: listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.END_OF_FILE_CLASS_NAME),
+						new LispSymbol(":STREAM"), stream));
 	}
 
 	/**
@@ -49306,9 +49318,10 @@ public final class LispMacroExpander {
 		}
 		LispSymbol pair = new LispSymbol(prefix + "_p");
 		bindings.add(new MvBinding(pair, mvCall(LispNames.READ_LINE_PAIR_INTERNAL, pairArgs.toArray(LispVal[]::new))));
+		LispVal eofStream = pairArgs.isEmpty() ? LispNil.INSTANCE : pairArgs.get(0);
 		LispVal onEof = isLiteralNil(errorRef) ? valueRef
 				: errorRef instanceof LispSymbol sym && !sym.isKeyword() && !"T".equals(sym.name())
-						? makeIf(errorRef, endOfFileSignal(), valueRef) : endOfFileSignal();
+						? makeIf(errorRef, endOfFileSignal(eofStream), valueRef) : endOfFileSignal(eofStream);
 		LispSymbol line = new LispSymbol(prefix + "_l");
 		bindings.add(new MvBinding(line, makeIf(pair, mvCall(LispNames.CAR, pair), onEof)));
 		values.add(line);

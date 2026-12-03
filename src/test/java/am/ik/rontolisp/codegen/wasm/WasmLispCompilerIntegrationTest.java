@@ -14060,7 +14060,8 @@ class WasmLispCompilerIntegrationTest {
 			(handler-case (open *fe-path*) (file-error (e) (princ e) (terpri)))
 			(handler-case (delete-file *fe-path*) (file-error (e) (princ e) (terpri)))
 			(with-input-from-string (s "")
-			  (handler-case (read-char s) (end-of-file (e) (princ e) (terpri))))""";
+			  (handler-case (read-char s)
+			    (end-of-file (e) (princ e) (terpri) (princ (eq (stream-error-stream e) s)))))""";
 
 	private static final String FILE_ERROR_EXPECTED = """
 			(:FILE-ERROR "ferr-missing/x.txt")
@@ -14072,7 +14073,8 @@ class WasmLispCompilerIntegrationTest {
 
 			OPEN: cannot open file ferr-missing/x.txt
 			DELETE-FILE: cannot delete ferr-missing/x.txt
-			end of file""";
+			end of file
+			T""";
 
 	@Test
 	void aFailedFileOperationSignalsFileErrorCarryingThePathname() throws Exception {
