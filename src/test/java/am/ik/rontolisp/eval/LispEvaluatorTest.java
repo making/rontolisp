@@ -11214,6 +11214,13 @@ class LispEvaluatorTest {
 	void evalCallOfUndefinedFunctionThrows() {
 		assertThatThrownBy(() -> eval("(nosuchfn 1)")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("The function NOSUCHFN is undefined");
+		// a cl-user defun is no definition of another package's symbol of that name
+		assertThatThrownBy(() -> evalMulti("""
+				(defpackage "UDX" (:use "COMMON-LISP"))
+				(defun udx-f (a) a)
+				(udx::udx-f 1)
+				""")).isInstanceOf(LispEvalException.class)
+			.hasMessageContaining("The function UDX::UDX-F is undefined");
 	}
 
 	@Test

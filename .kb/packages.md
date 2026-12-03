@@ -821,3 +821,6 @@ the member table: `LispEvaluatorTest#{internRecordsAMemberOfARuntimePackage,useP
 `defpackage-use-export`, `packages-cl-user-default-uses-cl-and-the`, `runtime-package-api`,
 `a-package-directive-below-the-top-level-or-handed-to-eval`,
 `runtime-package-member-table`, `unuse-package`. Limitations: README.
+
+## An interpreter call of another package's symbol
+The last-resort lookup of `resolveFunction` falls back to the bare member name only for a `%`-helper of the shared image: a cl-user defun is no definition of `pkg::name` (SBCL: undefined function), as the compile paths answer. Pin: `LispEvaluatorTest#evalCallOfUndefinedFunctionThrows`.
