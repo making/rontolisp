@@ -10,6 +10,7 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 | shape | tests | where |
 |---|---:|---|
 | `formatter` through `_eval` (`The function FORMATTER is undefined`), `(setf macro-function)`, a gensym-named macro (`macro-function.8`-`.14`, `declaim.11`) | 37 | both |
+| a `flet`/`labels` call with more arguments than the dispatcher ceiling ("not supported on the WASM backends", `flet.19`/`.26`-`.32`, `labels.19`). Spreading it through `apply` needs the call's own scope: a program-wide set of local names turned clsql's one-argument `iso-timestring` `fmt` call into an apply of an undefined global (`ClsqlE2eTest`, wasm, 2026-12-03); pin that case beside the fix | 6 | wasm |
 | `open` `:element-type` other than `character`/`(unsigned-byte 8)` (`(unsigned-byte 1)`, `(signed-byte 1)`, `(unsigned-byte 33)`) | 10 | both |
 | printer: a package prefix printed for an accessible symbol (`print.symbol.prefix.5`-`.7`), `#nr` under `*print-radix*` (`print.vector.random.2`/`.3`, `print.integers.base.various.3`/`.4`), a rank-0 array (`print.array.0.11`/`.12`), `pprint-indent.2`/`.7`/`.8` (JVM: a type error, wasm: a trap) | ~14 | both |
 | streams: `read-sequence`/`write-sequence` of a string with bounds (`.string.12`), `stream-error-stream.1`, `write-sequence.bv.6` | 4 | both |
