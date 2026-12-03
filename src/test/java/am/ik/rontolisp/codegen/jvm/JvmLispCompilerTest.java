@@ -11026,18 +11026,16 @@ class JvmLispCompilerTest {
 	// Lisp-2 (separate function/variable namespaces) tests
 
 	@Test
-	void compileBareFunctionNameInValuePositionThrows() {
+	void compileBareFunctionNameInValuePositionThrows() throws Exception {
 		assertThatThrownBy(() -> compileAndRun("(print car)")).isInstanceOf(UnsupportedOperationException.class)
 			.hasMessageContaining("Cannot compile symbol reference: CAR");
-		// Under a package using no cl it is the package's own variable, and the refusal
-		// says what to write -- as a read and as a capture.
-		assertThatThrownBy(() -> compileAndRun("(defpackage :rv-nocl (:use)) (in-package :rv-nocl) (cl:print car)"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("Cannot compile symbol reference: RV-NOCL::CAR (use CL:CAR)");
-		assertThatThrownBy(() -> compileAndRun(
-				"(defpackage :rv-nocl (:use)) (in-package :rv-nocl) (cl:print (cl:funcall (cl:lambda () pi)))"))
-			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("Cannot capture variable: RV-NOCL::PI (use CL:PI)");
+		// Under a package using no cl it is the package's own variable, which nothing
+		// defines: a read signals unbound-variable where it runs -- as a read and as a
+		// capture.
+		assertThat(compileAndRun("(defpackage :rv-nocl (:use)) (in-package :rv-nocl)"
+				+ " (cl:print (cl:handler-case car (cl:unbound-variable () :unbound)))"
+				+ " (cl:print (cl:handler-case (cl:funcall (cl:lambda () pi)) (cl:unbound-variable () :unbound)))"))
+			.isEqualTo(":UNBOUND\n:UNBOUND");
 	}
 
 	@Test

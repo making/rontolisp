@@ -247,6 +247,62 @@ public final class ReadBeforeStore {
 	}
 
 	/**
+	 * The names the program reads as a variable outside every binding of them that no
+	 * form defines or assigns -- a global whose first store never comes. The compile
+	 * paths give each a global that holds the UNBOUND marker for good, so a read signals
+	 * the {@code unbound-variable} naming it when it runs, as the interpreter's does and
+	 * as SBCL's does after its undefined-variable warning; the compilers refused the
+	 * program before. A {@code cl} symbol is left out: the compilers read the standard
+	 * variables their own way, and a standard name read as a variable stays refused. The
+	 * backends ask only once an attempt refused such a read
+	 * ({@link UndefinedVariableRefusal}): the walk reads a binding of a macro the
+	 * compilers expand late as a free read, so a program that compiles is never given
+	 * one.
+	 * @param program the program's forms, top-level {@code defun}s included
+	 * @param reports the condition {@code :report} lambdas, compiled with the program
+	 * @param specials the program's special variables
+	 * @return the names, in the order of their first read
+	 */
+	public static LinkedHashSet<String> collectUndefined(List<LispVal> program, Collection<LispVal> reports,
+			Set<String> specials) {
+		List<LispVal> topLevel = new ArrayList<>();
+		List<LispVal> lambdas = new ArrayList<>();
+		for (LispVal form : program) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons nameCell
+					&& nameCell.cdr() instanceof LispCons lambdaListCell) {
+				lambdas.add(new LispCons(new LispSymbol(LispNames.LAMBDA),
+						GlobalVarCollector.nestedDefunsAsLambdas(lambdaListCell)));
+			}
+			else {
+				topLevel.add(form);
+				lambdas.add(asLambda(form));
+			}
+		}
+		lambdas.addAll(reports);
+		Set<String> defined = new HashSet<>(specials);
+		defined.addAll(GlobalVarCollector.collect(topLevel));
+		defined.addAll(GlobalVarCollector.collectNestedInDefunBodies(program));
+		defined.addAll(GlobalVarCollector.collectFreeAssigned(program));
+		defined.addAll(GlobalVarCollector.collectAllNestedDefunNames(program));
+		defined.addAll(COMPILER_GLOBALS);
+		LinkedHashSet<String> undefined = new LinkedHashSet<>();
+		for (LispVal lambda : lambdas) {
+			try {
+				for (String name : FreeVarAnalyzer.findFreeVars(List.of(lambda), Set.of(), Set.of(), defined)) {
+					if (!PackageRegistry.isClSymbol(name)) {
+						undefined.add(name);
+					}
+				}
+			}
+			catch (RuntimeException ex) {
+				// A form the walk cannot read: its reads stay the compilers' to judge.
+			}
+		}
+		return undefined;
+	}
+
+	/**
 	 * What the code of the top-level forms walked so far can run: the defuns their text
 	 * names, closed over the defuns' own text, the candidates those read, and the first
 	 * operator that can run code the text does not name.

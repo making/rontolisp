@@ -1,7 +1,8 @@
 # Lisp-2 (separate function/variable namespaces) in all three backends
 
 - A bare symbol is a VARIABLE reference only (interpreter: `The variable X is unbound`;
-  compilers: `Cannot compile symbol ...`).
+  compilers: the same signal with a compile-time warning, a `cl` name `Cannot compile symbol ...`;
+  [dynamic-special-variables.md](dynamic-special-variables.md), "A read of a name nothing defines").
 - A symbol in call position resolves in the FUNCTION namespace only: a `let`-bound `car` never
   shadows the function `car`.
 - A function value comes from `(function name)` / `#'name` (a `function` special form; the lexer

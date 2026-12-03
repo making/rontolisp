@@ -6,6 +6,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -1060,7 +1061,7 @@ final class WasmEmitHelper {
 			WasmEmitHelper.emitNewCell(ctx);
 			return;
 		}
-		throw new UnsupportedOperationException("Cannot find variable for closure: " + varName
+		throw new UndefinedVariableRefusal("Cannot find variable for closure: " + varName
 				+ am.ik.rontolisp.PackageRegistry.standardNameAdvice(varName));
 	}
 

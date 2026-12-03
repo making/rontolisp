@@ -305,6 +305,36 @@ can read before that store keeps the plain variable and read.**
 - Not covered: per global, so post-store reads pay too; a first store under `let`/`progn` is not
   recognised; `--no-gc` keeps nil.
 
+## A read of a name nothing defines (all four backends)
+
+**Invariant: a read, outside every binding of it, of a name no form defines or assigns signals the
+`unbound-variable` naming it when it runs, with a compile-time warning (`the variable X is
+undefined; compiled as a run-time unbound-variable`), as the interpreter and SBCL do.** The compilers
+refused the whole program (`Cannot compile symbol`, `Cannot capture variable`, `Cannot find variable
+for closure`); the ANSI suite's `trace` rows and `make-load-form-order`'s `*a*` were such reads.
+
+- Only after a refusal: the four refusals throw `UndefinedVariableRefusal`, and the backend's attempt
+  loop compiles again with `readsUndefined` set (once; `--dynamic` keeps its run-time lookup). A
+  program no attempt refuses compiles byte-identically and never walks for the set.
+- The set (`ReadBeforeStore.collectUndefined`): `FreeVarAnalyzer.findFreeVars` over every top-level
+  form, defun and condition report, less what the collectors define (specials,
+  `GlobalVarCollector.collect`, nested defuns, free assignments) and the compiler's own globals. Each
+  is a global that keeps the marker, unioned LAST (no other index moves) and into the unbound set;
+  wasm decides it before `usedLayoutTags` (`readsUnboundGlobal`). A refused name the walk does not
+  find stays refused.
+- Why not the walk on every compile: the program reaching the backends still holds macros the
+  compilers expand late, whose bindings the walk reads as free reads (`usocket:with-server-socket`'s
+  `sock`). Measured 2026-12-04 over the ci-spec cases one by one and every example (1,694 programs,
+  P1 and JVM): 18 JVM compiles gained an unread global. The rerun keeps them all byte-identical.
+- A `cl` symbol is left out (the compilers read the standard variables their own way), so
+  `(print car)` stays refused; a package's own `CAR` under a package using no `cl` is in, its warning
+  carrying `(use CL:CAR)`.
+- Such a global holds no function: a call of the name and `#'name` stay the undefined function's
+  (`Ctx.globalMayHoldFunction`). Without it the call went through the variable and read the marker.
+- A form the walk cannot read keeps its reads the compilers' to refuse. A read the compilers fail to
+  resolve through a bug of theirs (a symbol macro left in place, a tag read as a variable) now warns
+  and signals where it refused; the warning is what keeps it visible.
+
 ## A progv short of values (all four backends)
 
 **Invariant: a symbol a `progv` has no value for is unbound for the extent -- a read signals
@@ -540,7 +570,12 @@ A read of a global before its first store: `ReadBeforeStoreFixture` on
 `a-global-read-before-its-first-store-signals`;
 `JvmLispCompilerTest#aGlobalCarriesTheUnboundMarkerOnlyWhereAReadCanComeBeforeItsFirstStore`,
 `WasmLispCompilerTest#aGlobalCarriesTheUnboundCheckOnlyWhereAReadCanComeBeforeItsFirstStore`;
-`ReadBeforeStoreTest`.
+`ReadBeforeStoreTest`. A read of a name nothing defines: the fixture's last three lines,
+`ReadBeforeStoreTest#onlyAVariableTheProgramReadsAsAGlobalIsAsked`,
+`RontoLispCliStreamsTest#aReferenceToAnUndefinedFunctionWarnsAtTheReferenceOnEveryBackend` (the
+warning), `JvmLispCompilerTest#compileBareFunctionNameInValuePositionThrows` /
+`WasmLispCompilerIntegrationTest#bareFunctionNameInValuePositionIsRejected` (a `cl` name stays
+refused, a package's own is read).
 
 Parameters: `aParameterNamedLikeASpecialBindsItDynamically` on `LispEvaluatorTest`,
 `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest` (Preview 1 and component)

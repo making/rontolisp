@@ -51,6 +51,7 @@ import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.MutableStringProducers;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.rontolisp.compiler.CrossLambdaExitLowering;
 import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
@@ -95,6 +96,14 @@ public final class JvmLispCompiler implements LispCompiler {
 	private final String className;
 
 	private final boolean dynamic;
+
+	/**
+	 * Whether this compile gives every name the program reads that nothing defines a
+	 * global holding the UNBOUND marker ({@code ReadBeforeStore.collectUndefined}): set
+	 * by the attempt loop once an attempt refused such a read, so a program no attempt
+	 * refuses never walks for them and compiles as before.
+	 */
+	private boolean readsUndefined;
 
 	private final OptimizeLevel optimize;
 
@@ -1221,6 +1230,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// because the attempt that just ran MEASURED their chunk over the 64 KB
 		// per-method cap. Grows the same way, toward its own floor.
 		Map<Integer, AstOutliner.Budget> topOutline = new LinkedHashMap<>();
+		this.readsUndefined = false;
 		try {
 			return compileAttempts(program, forced, outline, topOutline);
 		}
@@ -1268,6 +1278,13 @@ public final class JvmLispCompiler implements LispCompiler {
 				}
 			}
 			catch (RuntimeException ex) {
+				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
+					// A read of a name nothing defines: again, with each such name a
+					// global that signals unbound-variable when read.
+					CompileWarnings.discardAttempt();
+					this.readsUndefined = true;
+					continue;
+				}
 				// A real failure: this attempt is the last one, so its warnings still
 				// describe the program the user is being told about.
 				CompileWarnings.flushAttempt();
@@ -2543,6 +2560,13 @@ public final class JvmLispCompiler implements LispCompiler {
 				}
 			}
 		}
+		// Once an attempt refused a read of a name nothing defines or assigns, each such
+		// name -- a linked class's global is defined -- gets a global holding the marker
+		// for good (ReadBeforeStore.collectUndefined), last for the same reason.
+		SequencedSet<String> undefinedGlobals = !this.readsUndefined ? new LinkedHashSet<>()
+				: ReadBeforeStore.collectUndefined(program, closRegistry.conditionReports().values(), specialVars);
+		undefinedGlobals.removeAll(globals);
+		globals.addAll(undefinedGlobals);
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
 		// because its arms are the FINAL global set. A program that only reads gets the
@@ -2666,6 +2690,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		readBeforeStore.retainAll(globals);
 		unboundGlobals.addAll(readBeforeStore);
 		unboundGlobals.addAll(guardedDefvars);
+		unboundGlobals.addAll(undefinedGlobals);
 		// A progv short of values binds the symbols it has no value for to the marker
 		// (LispNames.PROGV_UNBOUND), and any special can be one of them: in a program
 		// that calls progv every read of a special is checked, the ones that start with a
@@ -3370,6 +3395,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.bakedSymbolAccess(symbolAccess)
 			.symbolPrintTable(symbolPrintTable)
 			.globals(globals)
+			.undefinedGlobals(undefinedGlobals)
 			.nestedDefunNames(nestedDefunNames)
 			.specialVars(specialVars)
 			.globalFields(globalFields)
@@ -9653,6 +9679,23 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> globals = Set.of();
 
 		/**
+		 * The globals of {@link #globals} nothing defines or assigns
+		 * ({@code ReadBeforeStore.collectUndefined}): a read of one warns at compile
+		 * time.
+		 */
+		Set<String> undefinedGlobals = Set.of();
+
+		/**
+		 * {@return whether the global {@code name} is a variable a {@code setq} can give
+		 * a function, which a call of the name and {@code #'name} read} A global nothing
+		 * assigns is not: its call is an undefined function's.
+		 * @param name the function name
+		 */
+		boolean globalMayHoldFunction(String name) {
+			return this.globals.contains(name) && !this.undefinedGlobals.contains(name);
+		}
+
+		/**
 		 * Names of the program's NON-top-level {@code defun}s (a subset of
 		 * {@link #globals}): each lowers to {@code (setq name (lambda ...))}, so the
 		 * function value lives in the global variable and nowhere else. A call site and a
@@ -9939,6 +9982,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.closRegistry = builder.closRegistry != null ? builder.closRegistry : new ClosRegistry();
 			this.captureMemo = builder.captureMemo;
 			this.globals = builder.globals;
+			this.undefinedGlobals = builder.undefinedGlobals;
 			this.nestedDefunNames = builder.nestedDefunNames;
 			this.specialVars = builder.specialVars;
 			this.globalFields = builder.globalFields;
@@ -10551,6 +10595,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			private final FreeVarAnalyzer.CaptureMemo captureMemo = new FreeVarAnalyzer.CaptureMemo();
 
 			private Set<String> globals = Set.of();
+
+			private Set<String> undefinedGlobals = Set.of();
 
 			private Set<String> nestedDefunNames = Set.of();
 
@@ -11185,6 +11231,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder globals(Set<String> globals) {
 				this.globals = globals;
+				return this;
+			}
+
+			Builder undefinedGlobals(Set<String> undefinedGlobals) {
+				this.undefinedGlobals = undefinedGlobals;
 				return this;
 			}
 

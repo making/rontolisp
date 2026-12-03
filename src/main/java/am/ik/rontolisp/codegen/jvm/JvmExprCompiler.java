@@ -37,6 +37,7 @@ import am.ik.rontolisp.compiler.RuntimeFunctionNames;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.UncaughtReport;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 
 import org.jspecify.annotations.Nullable;
 
@@ -434,6 +435,9 @@ final class JvmExprCompiler {
 			// from any method body (main, defun, lambda), so a function can reference a
 			// defvar/defparameter global. A dynamically-bound special reads its
 			// thread's binding first (compileSpecialRead).
+			if (ctx.undefinedGlobals.contains(name)) {
+				CompileWarnings.warnUndefinedVariable(name);
+			}
 			compileSpecialRead(name, ctx);
 		}
 		else if (LispNames.REPL_VARIABLES.contains(name)) {
@@ -463,7 +467,7 @@ final class JvmExprCompiler {
 		else {
 			// Lisp-2: a bare symbol is a variable reference only; functions must be
 			// referenced via (function name) / #'name.
-			throw new UnsupportedOperationException(
+			throw new UndefinedVariableRefusal(
 					"Cannot compile symbol reference: " + name + PackageRegistry.standardNameAdvice(name));
 		}
 	}

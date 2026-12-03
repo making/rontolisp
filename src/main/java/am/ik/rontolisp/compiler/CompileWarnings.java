@@ -168,6 +168,18 @@ public final class CompileWarnings {
 	}
 
 	/**
+	 * Warns about a read of a variable nothing defines or assigns, which the backend
+	 * compiles to signal {@code unbound-variable} when it runs
+	 * ({@code ReadBeforeStore.collectUndefined}). Placed at the located form around the
+	 * read.
+	 * @param name the variable's name
+	 */
+	public static void warnUndefinedVariable(String name) {
+		warn(null, "the variable " + name + " is undefined; compiled as a run-time unbound-variable"
+				+ PackageRegistry.standardNameAdvice(name));
+	}
+
+	/**
 	 * Warns about an expansion-time argument-shape rejection the backend is compiling as
 	 * a call-time {@code program-error} ({@code LispMacroExpander.lowerProgramError}, the
 	 * undefined-function precedent): the program still fails at that call, so say so at

@@ -43,6 +43,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.UncaughtReport;
+import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.ToplevelStatements;
@@ -98,6 +99,14 @@ import org.jspecify.annotations.Nullable;
 public final class WasmLispCompiler implements LispCompiler {
 
 	private final boolean dynamic;
+
+	/**
+	 * Whether this compile gives every name the program reads that nothing defines a
+	 * global holding the UNBOUND marker ({@code ReadBeforeStore.collectUndefined}): set
+	 * by the attempt loop once an attempt refused such a read, so a program no attempt
+	 * refuses never walks for them and compiles as before.
+	 */
+	private boolean readsUndefined;
 
 	private final boolean component;
 
@@ -3538,6 +3547,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The uncaught-report retry flips its flag once, so it adds at most one attempt.
 		Map<String, AstOutliner.Budget> outline = new LinkedHashMap<>();
 		boolean reportsUncaught = false;
+		this.readsUndefined = false;
 		while (true) {
 			CompileWarnings.startAttempt();
 			try {
@@ -3554,6 +3564,13 @@ public final class WasmLispCompiler implements LispCompiler {
 				reportsUncaught = true;
 			}
 			catch (RuntimeException | Error ex) {
+				if (!this.readsUndefined && !this.dynamic && UndefinedVariableRefusal.isCause(ex)) {
+					// A read of a name nothing defines: again, with each such name a
+					// global that signals unbound-variable when read.
+					CompileWarnings.discardAttempt();
+					this.readsUndefined = true;
+					continue;
+				}
 				CompileWarnings.flushAttempt();
 				throw ex;
 			}
@@ -4349,13 +4366,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the program here: no pass changes it before the globals are collected below.
 		SequencedSet<String> readBeforeStore = ReadBeforeStore.collect(program,
 				closRegistry.conditionReports().values(), specialVars, closRegistry);
+		// Once an attempt refused a read of a name nothing defines or assigns, each such
+		// name gets a global holding the marker for good
+		// (ReadBeforeStore.collectUndefined).
+		SequencedSet<String> undefinedGlobals = !this.readsUndefined ? new LinkedHashSet<>()
+				: ReadBeforeStore.collectUndefined(program, closRegistry.conditionReports().values(), specialVars);
 		// Whether a read can find a global's UNBOUND marker (Ctx.unboundGlobals) and
 		// signal its unbound-variable: a special only a binding or an assignment gives a
 		// value, a literally probed global without one, a global a read can reach
 		// before its first store, a name a guarded defvar tests (compiler/DefvarGuards),
 		// or a special a progv short of values binds.
-		boolean readsUnboundGlobal = !readBeforeStore.isEmpty() || !probedBeforeInjection.isEmpty()
-				|| !guardedDefvars.isEmpty() || !SpecialVarCollector.collectValueless(program, specialVars).isEmpty()
+		boolean readsUnboundGlobal = !readBeforeStore.isEmpty() || !undefinedGlobals.isEmpty()
+				|| !probedBeforeInjection.isEmpty() || !guardedDefvars.isEmpty()
+				|| !SpecialVarCollector.collectValueless(program, specialVars).isEmpty()
 				|| !SpecialVarCollector.collectUnbindable(program, specialVars).isEmpty();
 		// Every reason for the runtime except the four pure READERS: the program can
 		// write GLOBAL_FENV (eval's defun, load, fmakunbound, a (setf (symbol-function
@@ -5097,6 +5120,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// global (a special a local declaration proclaims) keeps its place and a program
 		// with none its indices.
 		globals.addAll(GlobalVarCollector.collectFreeAssigned(program));
+		// A name read that nothing defines, after every other global for the same reason.
+		undefinedGlobals.removeAll(globals);
+		globals.addAll(undefinedGlobals);
 		// The one dispatch every access of a global by name goes through -- a computed
 		// symbol-value, a set, the eval runtime's variable lookup and assignment -- here
 		// because its arms are the FINAL global set. A program that only reads gets the
@@ -5173,6 +5199,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		readBeforeStore.retainAll(globals);
 		unboundGlobals.addAll(readBeforeStore);
 		unboundGlobals.addAll(guardedDefvars);
+		unboundGlobals.addAll(undefinedGlobals);
 		// A progv short of values binds the symbols it has no value for to the marker
 		// (LispNames.PROGV_UNBOUND), and any special can be one of them: in a program
 		// that calls progv every read of a special is checked, the ones that start with a
@@ -5769,6 +5796,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.nestedDefunNames(nestedDefunNames)
 			.specialVars(specialVars)
 			.unboundGlobals(checkedGlobals)
+			.undefinedGlobals(undefinedGlobals)
 			.probedUnboundGlobals(probedUnboundGlobals)
 			.guardedDefvars(guardedDefvars)
 			.globalIndices(globalIndices)
@@ -14102,6 +14130,23 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> unboundGlobals = Set.of();
 
 		/**
+		 * The globals of {@link #unboundGlobals} nothing defines or assigns
+		 * ({@code ReadBeforeStore.collectUndefined}): a read of one warns at compile
+		 * time.
+		 */
+		Set<String> undefinedGlobals = Set.of();
+
+		/**
+		 * {@return whether the global {@code name} is a variable a {@code setq} can give
+		 * a function, which a call of the name and {@code #'name} read} A global nothing
+		 * assigns is not: its call is an undefined function's.
+		 * @param name the function name
+		 */
+		boolean globalMayHoldFunction(String name) {
+			return this.globalIndices.containsKey(name) && !this.undefinedGlobals.contains(name);
+		}
+
+		/**
 		 * The globals of {@link #unboundGlobals} a {@code boundp} answers from the
 		 * variable ({@code LispMacroExpander.dynamicFirstBoundp}): a probed valueless
 		 * special the program binds ({@code SpecialVarCollector.collectProbedValueless})
@@ -14551,6 +14596,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.nestedDefunNames = builder.nestedDefunNames;
 			this.specialVars = builder.specialVars;
 			this.unboundGlobals = builder.unboundGlobals;
+			this.undefinedGlobals = builder.undefinedGlobals;
 			this.probedUnboundGlobals = builder.probedUnboundGlobals;
 			this.guardedDefvars = builder.guardedDefvars;
 			this.globalIndices = builder.globalIndices;
@@ -14799,6 +14845,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private Set<String> unboundGlobals = Set.of();
 
+			private Set<String> undefinedGlobals = Set.of();
+
 			private Set<String> probedUnboundGlobals = Set.of();
 
 			private Set<String> guardedDefvars = Set.of();
@@ -14945,6 +14993,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.nestedDefunNames = proto.nestedDefunNames;
 				this.specialVars = proto.specialVars;
 				this.unboundGlobals = proto.unboundGlobals;
+				this.undefinedGlobals = proto.undefinedGlobals;
 				this.probedUnboundGlobals = proto.probedUnboundGlobals;
 				this.guardedDefvars = proto.guardedDefvars;
 				this.globalIndices = proto.globalIndices;
@@ -15441,6 +15490,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder specialVars(Set<String> specialVars) {
 				this.specialVars = specialVars;
+				return this;
+			}
+
+			Builder undefinedGlobals(Set<String> undefinedGlobals) {
+				this.undefinedGlobals = undefinedGlobals;
 				return this;
 			}
 
