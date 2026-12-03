@@ -207,6 +207,10 @@ final class JvmReadRuntimeBuilder {
 
 	private final MethodRefEntry charIsLetter;
 
+	private final MethodRefEntry charCount;
+
+	private final MethodRefEntry stringCodePointAt;
+
 	private final MethodRefEntry charDigit;
 
 	private final MethodRefEntry charToString;
@@ -290,6 +294,13 @@ final class JvmReadRuntimeBuilder {
 
 	private final @Nullable MethodRefEntry rdHome;
 
+	/**
+	 * Whether a {@code #+}/{@code #-} guard is recorded
+	 * ({@link ReadFailure#FEATURE_GUARD}) for the call site to hand to the prelude
+	 * scanner, rather than refused: the program defines {@code %read-guarded}.
+	 */
+	private final boolean featureGuards;
+
 	private final @Nullable MethodRefEntry readBaseNow;
 
 	private final MethodRefEntry rdRational;
@@ -300,7 +311,9 @@ final class JvmReadRuntimeBuilder {
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
-			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome) {
+			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
+			boolean featureGuards) {
+		this.featureGuards = featureGuards;
 		this.pathnameLayout = pathnameLayout;
 		this.readBaseVar = readBaseVar;
 		this.readHome = readHome;
@@ -389,7 +402,9 @@ final class JvmReadRuntimeBuilder {
 		this.alSize = cp.methodRef(this.arrayListClass, "size", "()I");
 		this.alGet = cp.methodRef(this.arrayListClass, "get", "(I)Ljava/lang/Object;");
 		ClassEntry characterCls = cp.classEntry("java/lang/Character");
-		this.charIsLetter = cp.methodRef(characterCls, "isLetter", "(C)Z");
+		this.charIsLetter = cp.methodRef(characterCls, "isLetter", "(I)Z");
+		this.charCount = cp.methodRef(characterCls, "charCount", "(I)I");
+		this.stringCodePointAt = cp.methodRef(stringClass, "codePointAt", "(I)I");
 		this.charDigit = cp.methodRef(characterCls, "digit", "(II)I");
 		this.charToString = cp.methodRef(characterCls, "toString", "(I)Ljava/lang/String;");
 		this.bigIntegerInitRadix = cp.methodRef(this.bigIntegerClass, "<init>", "(Ljava/lang/String;I)V");
@@ -429,10 +444,11 @@ final class JvmReadRuntimeBuilder {
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
-			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome) {
+			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar, @Nullable ReadHome readHome,
+			boolean featureGuards) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
-				pathnameLayout, readBaseVar, readHome);
+				pathnameLayout, readBaseVar, readHome, featureGuards);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -1128,6 +1144,23 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpne(notComma);
 		err(a, "Comma not inside a backquote");
 		a.labelBinding(notComma);
+		// An uninterned symbol has no package: a package marker in its name is an error
+		// (CLHS 2.4.8.5).
+		MethodCode.Label notUninterned = a.newLabel();
+		a.aload(3);
+		ldc(a, "#:");
+		a.invokevirtual(this.stringStartsWith);
+		a.ifeq(notUninterned);
+		a.aload(3);
+		a.loadConstant((int) ':');
+		a.invokevirtual(this.stringLastIndexOf);
+		a.loadConstant(1);
+		a.if_icmple(notUninterned);
+		sbNew(a, "Package marker in uninterned symbol: ");
+		a.aload(3);
+		a.invokevirtual(this.sbAppendStr);
+		sbThrow(a);
+		a.labelBinding(notUninterned);
 		a.loadConstant(0);
 		a.istore(4);
 		a.labelBinding(dotLoop);
@@ -1154,8 +1187,9 @@ final class JvmReadRuntimeBuilder {
 	// _rdEscaped(String token): the symbol a token holding an escape names. It is no
 	// number and upcases only its unescaped characters; |NIL| reads as nil does. Only
 	// an unescaped colon is a package marker (CLHS 2.3.5): a token whose colons are all
-	// escaped (|a:b|) names that member of the current package, the cl-user spelling of
-	// which is LispSymbol.clUserSpelling's, and asks _rdHome as an empty token does.
+	// escaped (|a:b|), or whose name starts with a double quote (\"), names that member
+	// of the current package, the cl-user spelling of which is
+	// LispSymbol.clUserSpelling's, and asks _rdHome as an empty token does.
 	private MethodCode buildRdEscaped() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label loop = a.newLabel();
@@ -1243,6 +1277,16 @@ final class JvmReadRuntimeBuilder {
 		a.iload(5);
 		a.loadConstant(1);
 		a.if_icmpeq(marked);
+		// a name starting with a double quote is framed too: a bare one is a string
+		MethodCode.Label unframed = a.newLabel();
+		a.iload(5);
+		a.ifne(unframed);
+		a.aload(1);
+		a.invokevirtual(this.sbToString);
+		ldc(a, "\"");
+		a.invokevirtual(this.stringStartsWith);
+		a.ifne(marked);
+		a.labelBinding(unframed);
 		a.aload(1);
 		a.invokevirtual(this.sbToString);
 		if (this.rdHome != null) {
@@ -1426,13 +1470,19 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant(1);
 		a.invokevirtual(this.stringSubstringFrom);
 		a.astore(0);
-		// a member holding a colon keeps cl-user's qualifier
-		// (LispSymbol.clUserSpelling)
+		// a member holding a colon or starting with a double quote keeps cl-user's
+		// qualifier (LispSymbol.clUserSpelling)
 		a.labelBinding(stripped);
+		MethodCode.Label framed = a.newLabel();
+		a.aload(0);
+		ldc(a, "\"");
+		a.invokevirtual(this.stringStartsWith);
+		a.ifne(framed);
 		a.aload(0);
 		a.loadConstant((int) ':');
 		a.invokevirtual(this.stringIndexOf);
 		a.iflt(noQualifier);
+		a.labelBinding(framed);
 		a.new_(this.stringBuilderClass);
 		a.dup();
 		ldc(a, LispSymbol.CL_USER_EMPTY_NAME);
@@ -2683,6 +2733,18 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('a');
 		a.if_icmpne(notArrA);
 		a.labelBinding(arrOpen);
+		// #0A<datum>: a rank-0 array takes the one datum behind the A, parens or not
+		MethodCode.Label ranked = a.newLabel();
+		a.iload(2);
+		a.ifne(ranked);
+		a.iload(1);
+		a.loadConstant(1);
+		a.iadd();
+		a.putstatic(this.readPos);
+		a.loadConstant(0);
+		a.invokestatic(this.readArrayN);
+		a.areturn();
+		a.labelBinding(ranked);
 		a.iload(1);
 		a.loadConstant(1);
 		a.iadd();
@@ -2811,7 +2873,8 @@ final class JvmReadRuntimeBuilder {
 		a.aconst_null();
 		a.areturn();
 		a.labelBinding(notDot);
-		// "#+" / "#-" need the feature set at read time; same permanent limit.
+		// "#+" / "#-" need the feature set at read time: recorded for the call site to
+		// hand to the prelude scanner where the program has it, else refused.
 		a.iload(0);
 		a.loadConstant('+');
 		a.if_icmpeq(notFeature);
@@ -2819,7 +2882,12 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('-');
 		a.if_icmpne(atom);
 		a.labelBinding(notFeature);
-		err(a, "#+/#- feature conditionals are not supported by the compiled runtime reader");
+		if (this.featureGuards) {
+			recordError(a, ReadFailure.FEATURE_GUARD);
+		}
+		else {
+			err(a, ReadFailure.FEATURE_GUARD_MESSAGE);
+		}
 		a.aconst_null();
 		a.areturn();
 		// fallthrough: the token reads as a symbol, like the frontend's readSymbol
@@ -2829,8 +2897,9 @@ final class JvmReadRuntimeBuilder {
 		return a;
 	}
 
-	// _readCharLit: cursor just past "#\". The first character is taken literally; a
-	// letter starts a name scan; a length-1 token is that character verbatim; a longer
+	// _readCharLit: cursor just past "#\". The first character (a code point, so a
+	// supplementary-plane one is one character) is taken literally; a letter starts a
+	// name scan; a token of that one character is that character verbatim; a longer
 	// token resolves through the (case-insensitive) frontend name table.
 	private MethodCode buildReadCharLit() {
 		MethodCode a = new MethodCode();
@@ -2849,9 +2918,15 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(ok);
 		pos(a);
 		a.istore(1); // start
-		charAtPos(a);
+		a.getstatic(this.readSrc);
+		pos(a);
+		a.invokevirtual(this.stringCodePointAt);
 		a.istore(0); // first
-		advance(a);
+		pos(a);
+		a.iload(0);
+		a.invokestatic(this.charCount);
+		a.iadd();
+		a.putstatic(this.readPos);
 		a.iload(0);
 		a.invokestatic(this.charIsLetter);
 		a.ifne(scan);
@@ -2890,7 +2965,8 @@ final class JvmReadRuntimeBuilder {
 		a.astore(3); // token
 		a.aload(3);
 		a.invokevirtual(this.stringLength);
-		a.loadConstant(1);
+		a.iload(0);
+		a.invokestatic(this.charCount);
 		a.if_icmpne(named);
 		a.goto_(box);
 		a.labelBinding(named);
@@ -2915,6 +2991,62 @@ final class JvmReadRuntimeBuilder {
 		charName(a, "escape", 27);
 		charName(a, "altmode", 27);
 		charName(a, "esc", 27);
+		// U+ and hex digits: the name char-name answers for a character with no other
+		MethodCode.Label unknown = a.newLabel();
+		MethodCode.Label hexLoop = a.newLabel();
+		a.aload(3);
+		a.invokevirtual(this.stringLength);
+		a.loadConstant(2);
+		a.if_icmple(unknown);
+		a.aload(3);
+		a.loadConstant(0);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant(0x20);
+		a.ior();
+		a.loadConstant('u');
+		a.if_icmpne(unknown);
+		a.aload(3);
+		a.loadConstant(1);
+		a.invokevirtual(this.stringCharAt);
+		a.loadConstant('+');
+		a.if_icmpne(unknown);
+		a.loadConstant(0);
+		a.istore(0); // code point
+		a.loadConstant(2);
+		a.istore(2); // index
+		a.labelBinding(hexLoop);
+		a.iload(2);
+		a.aload(3);
+		a.invokevirtual(this.stringLength);
+		a.if_icmpge(box);
+		a.aload(3);
+		a.iload(2);
+		a.invokevirtual(this.stringCharAt);
+		a.istore(1);
+		// ASCII hex digits only: Character.digit also takes every other script's
+		a.iload(1);
+		a.loadConstant(128);
+		a.if_icmpge(unknown);
+		a.iload(1);
+		a.loadConstant(16);
+		a.invokestatic(this.charDigit);
+		a.istore(1);
+		a.iload(1);
+		a.iflt(unknown);
+		a.iload(0);
+		a.loadConstant(16);
+		a.imul();
+		a.iload(1);
+		a.iadd();
+		a.istore(0);
+		a.iload(0);
+		a.loadConstant(16);
+		a.ishr();
+		a.loadConstant(Character.MAX_CODE_POINT >> 16);
+		a.if_icmpgt(unknown);
+		a.iinc(2, 1);
+		a.goto_(hexLoop);
+		a.labelBinding(unknown);
 		sbNew(a, "Unknown character name: #\\");
 		a.aload(3);
 		a.invokevirtual(this.sbAppendStr);
@@ -3189,19 +3321,34 @@ final class JvmReadRuntimeBuilder {
 
 	// _readArrayN(rank): cursor just past the opening '('; reads the grouped contents
 	// as a list, computes/validates dims like the frontend, and builds the general
-	// runtime array (ArrayList + {dims, nil, nil} header). #( is rank 1.
+	// runtime array (ArrayList + {dims, nil, nil} header). #( is rank 1. Rank 0: the
+	// cursor is past the A, and the one datum there is the element (no dimensions).
 	private MethodCode buildReadArrayN() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label okRank = a.newLabel();
 		a.iload(0);
-		a.loadConstant(1);
-		a.if_icmpge(okRank);
-		sbNew(a, "#");
-		a.iload(0);
-		a.invokevirtual(this.sbAppendInt);
-		sbText(a, "A: array rank must be >= 1");
-		sbThrow(a);
-		a.aconst_null();
+		a.ifne(okRank);
+		a.invokestatic(this.readExpr);
+		a.astore(1);
+		a.new_(this.arrayListClass);
+		a.dup();
+		a.invokespecial(this.alInit);
+		a.astore(4);
+		a.aload(4);
+		a.loadConstant(3);
+		a.anewarray(this.objectClass);
+		a.dup();
+		a.loadConstant(0);
+		a.loadConstant(0);
+		a.anewarray(this.objectClass);
+		a.aastore();
+		a.invokevirtual(this.alAdd);
+		a.pop();
+		a.aload(4);
+		a.aload(1);
+		a.invokevirtual(this.alAdd);
+		a.pop();
+		a.aload(4);
 		a.areturn();
 		a.labelBinding(okRank);
 		a.invokestatic(this.readList);
@@ -4496,6 +4643,17 @@ final class JvmReadRuntimeBuilder {
 		a.pop();
 		a.goto_(loop);
 		a.labelBinding(bad);
+		if (this.featureGuards) {
+			MethodCode.Label noGuard = a.newLabel();
+			a.getstatic(this.readFail);
+			a.loadConstant(ReadFailure.FEATURE_GUARD);
+			a.iand();
+			a.ifeq(noGuard);
+			err(a, ReadFailure.FEATURE_GUARD_MESSAGE);
+			a.aconst_null();
+			a.areturn();
+			a.labelBinding(noGuard);
+		}
 		a.getstatic(this.readFail);
 		a.loadConstant(1);
 		a.if_icmpne(unmatched);

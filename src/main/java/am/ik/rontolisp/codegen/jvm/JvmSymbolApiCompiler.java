@@ -190,14 +190,25 @@ final class JvmSymbolApiCompiler {
 	/**
 	 * Maps the stripped name on the stack to its spelling: the empty name is
 	 * {@link LispSymbol#CL_USER_EMPTY_NAME}, so that no symbol is the empty string, which
-	 * every first-character test on a value would fail on.
+	 * every first-character test on a value would fail on, and a name starting with a
+	 * double quote is framed by it, so that no symbol is a string
+	 * ({@link LispSymbol#clUserSpelling}).
 	 */
 	private static void emitEmptyNameSpelling(JvmLispCompiler.Ctx ctx) {
 		ctx.body.dup().invokevirtual(JvmEmitHelper.stringMethod(ctx, "isEmpty", "()Z"));
+		MethodCode.Label notEmpty = ctx.body.newLabel();
 		MethodCode.Label keep = ctx.body.newLabel();
-		ctx.body.ifeq(keep);
+		ctx.body.ifeq(notEmpty);
 		ctx.body.pop();
 		JvmEmitHelper.compileUnspelledLiteral(LispSymbol.CL_USER_EMPTY_NAME, ctx);
+		ctx.body.goto_(keep);
+		ctx.body.labelBinding(notEmpty);
+		ctx.body.dup().loadConstant(0).invokevirtual(JvmEmitHelper.stringMethod(ctx, "charAt", "(I)C"));
+		ctx.body.loadConstant('"');
+		ctx.body.if_icmpne(keep);
+		JvmEmitHelper.compileUnspelledLiteral(LispSymbol.CL_USER_EMPTY_NAME, ctx);
+		ctx.body.swap()
+			.invokevirtual(JvmEmitHelper.stringMethod(ctx, "concat", "(Ljava/lang/String;)Ljava/lang/String;"));
 		ctx.body.labelBinding(keep);
 	}
 

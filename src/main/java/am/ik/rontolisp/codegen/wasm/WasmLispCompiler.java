@@ -7773,7 +7773,8 @@ public final class WasmLispCompiler implements LispCompiler {
 										? reentrantTaskGlobalIndex : -1,
 								dynSlots.getOrDefault(LispNames.READ_BASE_VAR, -1)),
 						functions.containsKey(LispNames.READ_HOME_INTERNAL)
-								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1);
+								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1,
+						functions.containsKey(LispNames.READ_GUARDED_INTERNAL));
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
 				readListBody = WasmReadRuntimeBuilder.buildReadListBody(readCtx);
 				// FUNC_READ is a RETIRED index: read is prelude rontolisp over read-char

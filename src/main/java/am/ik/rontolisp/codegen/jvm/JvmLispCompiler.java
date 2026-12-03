@@ -4338,7 +4338,8 @@ public final class JvmLispCompiler implements LispCompiler {
 								: new JvmReadRuntimeBuilder.ReadBaseVar(readBaseGlobal, readBaseLocal,
 										readBaseLocal == null ? null : Objects.requireNonNull(dynVarRuntime).dget()),
 						readHome == null ? null
-								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()))
+								: new JvmReadRuntimeBuilder.ReadHome(readHome.methodref(), readHome.bounceVisible()),
+						functions.containsKey(LispNames.READ_GUARDED_INTERNAL))
 				.methods();
 		}
 		final List<JvmReadRuntimeBuilder.ReadMethod> readMethodsFinal = readMethods;
@@ -4582,7 +4583,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		Utf8Entry symEscName = cp.utf8Entry("_symEsc");
 		MethodRefEntry symEscMethod = cp.methodRef(thisClass, symEscName, strEscDescUtf);
 		MethodCode symEscCode = JvmRuntimeBuilder.buildSymEscBody(cp, stringLength, stringCharAt, stringIndexOf,
-				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, objectEquals);
+				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, objectEquals,
+				usesRead || programUsesSymbol(program, LispNames.INTERN)
+						|| programUsesSymbol(program, LispNames.FIND_SYMBOL) || spellsQuoteName(program));
 		MethodCode strEscCode = JvmRuntimeBuilder.buildStrEscBody(cp, stringLength, stringCharAt, stringIndexOf,
 				stringIndexOfFrom, stringSubstring, stringReplace, stringConcat, symEscMethod);
 		// The quote/function abbreviation _consToString(Display) applies ahead of the
@@ -7169,6 +7172,30 @@ public final class JvmLispCompiler implements LispCompiler {
 					LispNames.GLOBAL_ACCESS_RUNTIME + " is not the accessor the eval runtime calls");
 		}
 		return fi.methodref();
+	}
+
+	/**
+	 * Whether a symbol the program spells holds a double quote: one starting with it is
+	 * {@code cl-user}'s framed spelling ({@code LispSymbol.clUserSpelling}), which the
+	 * symbol printer must know. A cheap superset of that.
+	 */
+	private static boolean spellsQuoteName(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (spellsQuoteName(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean spellsQuoteName(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (spellsQuoteName(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispSymbol sym && sym.name().indexOf('"') >= 0;
 	}
 
 	private static boolean programUsesEval(List<LispVal> program) {

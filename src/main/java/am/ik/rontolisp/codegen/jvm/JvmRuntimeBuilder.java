@@ -2102,11 +2102,14 @@ final class JvmRuntimeBuilder {
 	 * otherwise have to be reachable from every program that prints any symbol at all. A
 	 * name whose only non-constituent characters are non-ASCII lowercase letters
 	 * therefore prints unescaped here -- the same known, narrow gap as the interpreter's,
-	 * kept identical on purpose.
+	 * kept identical on purpose. {@code quoteNames}: the program can hold a
+	 * {@code cl-user} name starting with a double quote
+	 * ({@code LispSymbol.clUserSpelling}), which prints bare too.
 	 */
 	static MethodCode buildSymEscBody(ConstantPool cp, MethodRefEntry stringLength, MethodRefEntry stringCharAt,
 			MethodRefEntry stringIndexOf, MethodRefEntry stringIndexOfFrom, MethodRefEntry stringSubstring,
-			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals) {
+			MethodRefEntry stringReplace, MethodRefEntry stringConcat, MethodRefEntry stringEquals,
+			boolean quoteNames) {
 		MethodCode a = new MethodCode();
 		// locals: s = 0 (param), n = 1, prefixEnd = 2, i = 3, c = 4, idx = 5 (int),
 		// tmp = 6 (String, the substring/concat scratch), and the shape of the member:
@@ -2324,7 +2327,8 @@ final class JvmRuntimeBuilder {
 		// return (prefixEnd == 0 ? "" : s.substring(0, prefixEnd)) + "|"
 		// + member.replace("\\", "\\\\").replace("|", "\\|") + "|", where member is
 		// s.substring(prefixEnd). A cl-user name LispSymbol.clUserSpelling qualified --
-		// the empty one, one holding a colon -- prints as bare (framedClUserMember).
+		// the empty one, one starting with a double quote, one holding a colon -- prints
+		// as bare (framedClUserMember).
 		a.labelBinding(doEscape);
 		a.aload(slotS);
 		a.iload(slotPrefixEnd);
@@ -2359,6 +2363,13 @@ final class JvmRuntimeBuilder {
 		a.iload(slotPrefixEnd);
 		a.iload(slotN);
 		a.if_icmpeq(noPrefix);
+		if (quoteNames) {
+			a.aload(slotS);
+			a.iload(slotPrefixEnd);
+			a.invokevirtual(stringCharAt);
+			a.loadConstant('"');
+			a.if_icmpeq(noPrefix);
+		}
 		a.aload(slotS);
 		a.loadConstant(':');
 		a.iload(slotPrefixEnd);

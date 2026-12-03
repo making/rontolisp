@@ -136,7 +136,7 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * reader's symbol path does; {@code T} needs no arm, since {@code t} IS the interned
 	 * symbol {@code "T"}. The empty name is {@link LispSymbol#CL_USER_EMPTY_NAME}, so
 	 * that no symbol has no byte for the unguarded first-byte tests that tell it from a
-	 * string.
+	 * string, and that spelling frames a name starting with a double quote.
 	 * @param nilOffset the string-table offset of {@code NIL} in the runtime intern
 	 * table, or -1 when the program never interns (the body is then unreachable and stays
 	 * the plain canonicalization)
@@ -178,6 +178,43 @@ final class WasmSymbolApiRuntimeBuilder {
 		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		set(w, OFF);
+		if (emptyNameOffset >= 0) {
+			// A name starting with a double quote is framed by the empty name's spelling,
+			// as a bare one would be a string (LispSymbol.clUserSpelling): the content
+			// moves up past the qualifier, copied in front of it.
+			int prefix = LispSymbol.CL_USER_EMPTY_NAME.length();
+			get(w, OFF);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, '"');
+			w.write(Instruction.I32_EQ);
+			w.write(Instruction.IF, 0x40);
+			WasmEmitHelper.emitGrowHeapTo(w, () -> {
+				get(w, OFF);
+				get(w, LEN);
+				w.write(Instruction.I32_ADD);
+				i32(w, prefix);
+				w.write(Instruction.I32_ADD);
+			});
+			get(w, OFF);
+			i32(w, prefix);
+			w.write(Instruction.I32_ADD);
+			get(w, OFF);
+			get(w, LEN);
+			w.write(Instruction.MISC_PREFIX);
+			w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
+			w.write(0x00, 0x00);
+			get(w, OFF);
+			i32(w, emptyNameOffset);
+			i32(w, prefix);
+			w.write(Instruction.MISC_PREFIX);
+			w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
+			w.write(0x00, 0x00);
+			get(w, LEN);
+			i32(w, prefix);
+			w.write(Instruction.I32_ADD);
+			set(w, LEN);
+			w.write(Instruction.END);
+		}
 		// struct.new string(_intern(off, len), len): _intern compacts the token down to
 		// the stable pool at HEAP_PTR on a miss (advancing HEAP_PTR permanently) or
 		// returns

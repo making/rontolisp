@@ -5499,7 +5499,9 @@ public final class LispPreludeLibrary {
 				         (error 'reader-error :format-control "Illegal sharp macro character"
 				                              :stream (or %rd-s *standard-input*)))
 				        ((char= %rd-d #\\\\) (%rd-head) (%rd-char-literal %rd-s %rd-out))
-				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=))
+				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)
+				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))
+				                  (dolist (%rd-z %rd-arg t) (unless (char= %rd-z #\\0) (return nil)))))
 				         (%rd-head)
 				         (or (%rd-datum %rd-s %rd-out)
 				             (error 'end-of-file :stream (or %rd-s *standard-input*))))
@@ -5784,6 +5786,14 @@ public final class LispPreludeLibrary {
 				          (setq %rsu-kept 1)))
 				      (close %rsu-out)
 				      (- (file-position %rsu-s) %rsu-kept))))
+				""");
+		// The compiled one-argument read-from-string of a datum holding a #+/#- guard:
+		// the emitted reader records the guard (ReadFailure.FEATURE_GUARD) and the call
+		// site hands the text here, where read's scanner resolves every guard and the
+		// emitted reader reads what is left. Answers the datum and the stop index.
+		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, """
+				(defun %read-guarded (%rgu-text)
+				  (%read-from-string-full %rgu-text))
 				""");
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
@@ -6100,6 +6110,23 @@ public final class LispPreludeLibrary {
 		if (LispNames.READ_SUPPRESSED_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.READ_SUPPRESS_VAR) && spelled.spellsAny(LispNames.READ_FROM_STRING,
 					LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST);
+		}
+		// %read-guarded: the compilers hand it a one-argument read-from-string's text
+		// that holds a feature guard; a program that names *features* or spells a guard
+		// in a string literal can read one.
+		if (LispNames.READ_GUARDED_INTERNAL.equals(entry)) {
+			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
+				return false;
+			}
+			if (spelled.spells(LispNames.FEATURES_VAR)) {
+				return true;
+			}
+			for (LispVal form : program) {
+				if (spellsFeatureGuard(form)) {
+					return true;
+				}
+			}
+			return false;
 		}
 		if (LispNames.WRITE_TO_STRING_KEYED_INTERNAL.equals(entry)) {
 			for (LispVal form : program) {
@@ -6422,6 +6449,20 @@ public final class LispPreludeLibrary {
 			form = cons.cdr();
 		}
 		return false;
+	}
+
+	/** Whether a string literal anywhere in the form holds {@code #+} or {@code #-}. */
+	private static boolean spellsFeatureGuard(LispVal form) {
+		if (form instanceof LispString text) {
+			return text.value().contains("#+") || text.value().contains("#-");
+		}
+		while (form instanceof LispCons cons) {
+			if (spellsFeatureGuard(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispString && spellsFeatureGuard(form);
 	}
 
 	/** Whether the form calls {@code name} with more than one argument anywhere. */

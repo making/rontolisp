@@ -10659,6 +10659,17 @@ public final class LispNames {
 	public static final String READ_SUPPRESSED_INTERNAL = "%READ-SUPPRESSED";
 
 	/**
+	 * {@code (%read-guarded s)}: the prelude defun a compiled one-argument
+	 * {@code read-from-string} hands a text whose datum holds a {@code #+}/{@code #-}
+	 * guard ({@code ReadFailure.FEATURE_GUARD}): the {@code read} scanner resolves the
+	 * guards against {@code *features*} and the emitted reader reads what is left;
+	 * answers the datum and the stop index. Spliced only into a program that reads and
+	 * names {@code *features*} or spells a guard in a string literal; its presence is the
+	 * emitted readers' and the call site's gate.
+	 */
+	public static final String READ_GUARDED_INTERNAL = "%READ-GUARDED";
+
+	/**
 	 * {@code (%read-failure)}: how the compiled backends' runtime reader's last
 	 * {@code read-from-string} parse ended -- 0 with a datum, 1 when the text ran out
 	 * before one was complete (or held none), 2 or more at a {@code )} that closed
