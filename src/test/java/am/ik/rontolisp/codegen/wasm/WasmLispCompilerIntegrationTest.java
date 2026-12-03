@@ -566,8 +566,8 @@ class WasmLispCompilerIntegrationTest {
 	// A call the compile could not resolve traps the same way, so none may warn.
 	private static String compileAndRunExpectTrap(String lispCode) throws Exception {
 		List<LispVal> program = LispReader.readAllFromString(lispCode);
-		byte[] wasmBytes = am.ik.rontolisp.testsupport.UndefinedWarnings
-			.forbid(() -> new WasmLispCompiler().compile(program));
+		byte[] wasmBytes = am.ik.rontolisp.testsupport.UndefinedWarnings.forbid(lispCode,
+				() -> new WasmLispCompiler().compile(program));
 		wasmtime.copyFileToContainer(Transferable.of(wasmBytes), path("test.wasm"));
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", path("test.wasm"));
 		assertThat(result.getExitCode()).as("expected a trap for: %s\nstdout: %s", lispCode, result.getStdout())

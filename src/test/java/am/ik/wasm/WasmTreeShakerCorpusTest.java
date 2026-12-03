@@ -172,12 +172,12 @@ class WasmTreeShakerCorpusTest {
 
 	private static byte[] compileCorpus(String source, boolean noWasi, OptimizeLevel level) {
 		return am.ik.rontolisp.cli.CompileFrontendAccess.compileCorpus(source, am.ik.rontolisp.reader.Features.WASM,
-				true, noWasi, program -> compile(program, noWasi, level));
+				true, noWasi, program -> compile(source, program, noWasi, level));
 	}
 
-	private static byte[] compile(List<LispVal> program, boolean noWasi, OptimizeLevel level) {
-		return am.ik.rontolisp.testsupport.UndefinedWarnings
-			.forbid(() -> WasmLispCompiler.builder().noWasi(noWasi).optimize(level).build().compile(program));
+	private static byte[] compile(String source, List<LispVal> program, boolean noWasi, OptimizeLevel level) {
+		return am.ik.rontolisp.testsupport.UndefinedWarnings.forbid(source,
+				() -> WasmLispCompiler.builder().noWasi(noWasi).optimize(level).build().compile(program));
 	}
 
 	/** A check that returns nothing, as a task an executor accepts. */
