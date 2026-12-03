@@ -152,17 +152,24 @@ class JvmDeadMethodEliminationCorpusTest {
 		// CompileFrontend.expand, so the shaker decodes exactly the class the real CLI
 		// emits and no pass or ordering can drift out of this test again. It used to be
 		// spelled out here and had fallen ten passes behind; the OSR guard
-		// kept its own copy eleven splices behind until 2026-09-19.
-		List<LispVal> program = am.ik.rontolisp.cli.CompileFrontendAccess.corpus(corpusSource(),
-				am.ik.rontolisp.reader.Features.JVM, false, false);
-		this.plain = CompletableFuture.supplyAsync(() -> compile(program, OptimizeLevel.NONE), this.compiles);
+		// kept its own copy eleven splices behind until 2026-09-19. Each level runs the
+		// front end with its backend, so a literal form compiled ahead that the backend
+		// refuses is left to the compiled eval as the CLI leaves it.
+		String source = corpusSource();
+		this.plain = CompletableFuture.supplyAsync(() -> compileCorpus(source, OptimizeLevel.NONE), this.compiles);
 		// A decoder gap (unrecognized opcode / constant tag) throws here, by design.
-		this.optimized = CompletableFuture.supplyAsync(() -> compile(program, OptimizeLevel.DEFAULT), this.compiles);
+		this.optimized = CompletableFuture.supplyAsync(() -> compileCorpus(source, OptimizeLevel.DEFAULT),
+				this.compiles);
 	}
 
 	@AfterAll
 	void stopCompiles() {
 		this.compiles.shutdownNow();
+	}
+
+	private static Compiled compileCorpus(String source, OptimizeLevel level) {
+		return am.ik.rontolisp.cli.CompileFrontendAccess.compileCorpus(source, am.ik.rontolisp.reader.Features.JVM,
+				false, false, program -> compile(program, level));
 	}
 
 	private static Compiled compile(List<LispVal> program, OptimizeLevel level) {
