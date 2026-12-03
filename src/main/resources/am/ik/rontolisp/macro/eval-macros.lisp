@@ -135,6 +135,14 @@
      ,(car args)
      (prog1 ,@(cdr args))))
 
+;; _eval's lambda has no lambda-list keywords: the function a formatter makes is built by a
+;; compiled helper.
+(defun %eval-row-formatter (args env)
+  `(%eval-formatter ,(car args)))
+
+(defun %eval-formatter (control)
+  (lambda (stream &rest arguments) (%fmt-apply stream control arguments)))
+
 (defun %eval-row-the (args env) (cadr args))
 
 (defun %eval-row-locally (args env) (cons 'progn args))
@@ -1986,6 +1994,11 @@
 
 ;; (symbol status package) of what a package list holds of the symbol types.
 (defun %eval-package-entries (packages types)
+  (when (null types)
+    (%program-error "WITH-PACKAGE-ITERATOR expects at least one symbol type"))
+  (dolist (type types)
+    (unless (member type '(:internal :external :inherited))
+      (%program-error (format nil "WITH-PACKAGE-ITERATOR: unknown symbol type ~S" type))))
   (%package-iterator-entries packages types))
 
 (defun %eval-row-print-unreadable-object (args env)

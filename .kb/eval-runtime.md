@@ -177,6 +177,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   wasm EH mode, which `catch` forces; it blocks only a body spelling `return`, whose row the program then has. `compile`
   and `coerce` count as evaluating for selection only: they say nothing about a form read at run time. `LibraryDefunPruner`
   roots the table when `eval`, `compile` or `coerce` is live, so a library's dead `eval` does not keep it.
+- **`formatter`** is a row over the compiled helper `%eval-formatter`: `_eval`'s `lambda` takes no lambda-list
+  keyword, so the `&rest` function cannot be built in `_eval`. ci-spec `eval-of-a-formatter`.
 - **Specials.** An eval'd `defvar`/`defparameter`/`defconstant` goes through `boundp` and `set`, which answer a
   compiled special without a value, where `%global-access` throws. A name is special if it is in `%eval-specials%`
   (the run-time `defvar`s) or `%eval-compiled-special-p` (a name test the compilers generate over the final
