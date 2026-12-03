@@ -170,7 +170,7 @@
 ;; Unlike tcp-listen on the WASM backend, tls-listen never returns nil: a
 ;; missing keystore, a wrong password or a busy port signals an error instead
 ;; (interpreter and JVM both signal), so there is no nil check here.
-(let ((store (make-hash-table))
+(let ((store (make-hash-table :test 'equal))
       (listener (rontolisp:tls-listen "tls-server.p12" "changeit" 6380)))
   (write-line
    "mini-redis (TLS) listening on 127.0.0.1:6380 (try: redis-cli --tls --insecure -p 6380 ping)")

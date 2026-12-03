@@ -405,7 +405,7 @@ connections. It supports (case-insensitive) `PING`, `SET`, `GET`, `DEL`,
 
 ;; --- server loop ------------------------------------------------------------
 
-(let ((store (make-hash-table))
+(let ((store (make-hash-table :test 'equal))
       (listener (rontolisp:tcp-listen 6379)))
   (if listener
       (progn
@@ -691,7 +691,7 @@ port 6380 (like a real Redis with `--tls-port`). Save it as
 
 ;; --- server loop ------------------------------------------------------------
 
-(let ((store (make-hash-table))
+(let ((store (make-hash-table :test 'equal))
       (listener (rontolisp:tls-listen "tls-server.p12" "changeit" 6380)))
   (write-line "mini-redis (TLS) listening on 127.0.0.1:6380 (try: redis-cli --tls --insecure -p 6380 ping)")
   (do ((n 1 (+ n 1))) (nil)

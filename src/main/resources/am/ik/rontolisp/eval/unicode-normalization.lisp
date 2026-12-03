@@ -51,7 +51,8 @@
    than the mapping before. A mapping's first code point is its distance from
    the first of the mapping before of its sort, canonical or compatibility,
    twice that or, below it, one less than twice the distance down."
-  (let ((properties (make-hash-table)) (pairs (make-hash-table)))
+  (let ((properties (make-hash-table :test 'equal))
+        (pairs (make-hash-table :test 'equal)))
     (let* ((text (rontolisp::%unorm-classes)) (cursor (cons text 0)) (code 0))
       (loop
         (if (>= (cdr cursor) (length text)) (return nil))

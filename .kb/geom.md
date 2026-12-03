@@ -94,9 +94,9 @@ must touch no triangle during a frame**.
 `geom:nscale` is the only vertex mutation and therefore the only place that must invalidate: it drops
 `%mesh`, `%wire` AND `user-data`. **Any future vertex mutation must call `geom::%invalidate-mesh`.**
 
-`user-data` is a slot a consumer hangs its own state on. **It is a slot because a hash table cannot
-key on a node**: `:test 'eq` is accepted and IGNORED, so a table compares keys STRUCTURALLY
-(`hash-tables.md`) and two sibling nodes with equal slots collide into ONE entry.
+`user-data` is a slot a consumer hangs its own state on. An `eq` table keyed by the node holds the
+same state (two sibling nodes with equal slots are two keys, `hash-tables.md`); the slot stays
+because the consumers read it.
 
 ## Scaling and the package's verb convention
 

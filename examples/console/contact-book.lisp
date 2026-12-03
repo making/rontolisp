@@ -11,7 +11,7 @@
 
 (defun make-book ()
   "Create an empty contact book (hash table keyed by name)."
-  (make-hash-table))
+  (make-hash-table :test 'equal))
 
 (defun add-contact (book &key name email phone notes)
   "Add a contact to the book. Returns the contact."

@@ -710,7 +710,7 @@ class JavaBridgeTemplateParityTest {
 				  (remhash "a" h)
 				  (print (ts h))
 				  (print (ts* h)))
-				(print (ts (make-hash-table)))
+				(print (ts (make-hash-table :test 'equal)))
 				"""));
 		Files.write(dir.resolve("TableTest.class"), bytes);
 		for (Map.Entry<String, byte[]> file : compiler.runtimeClassFiles().entrySet()) {

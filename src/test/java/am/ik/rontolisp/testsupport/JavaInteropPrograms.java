@@ -259,7 +259,7 @@ public final class JavaInteropPrograms {
 			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) VECTOR-PUSH-EXTEND: The value #<java java.util.ArrayList> is not of type ARRAY
 			(TYPE-ERROR #<java java.util.ArrayList> ARRAY) VECTOR-POP: The value #<java java.util.ArrayList> is not of type ARRAY
 			"[1]"
-			(1 1 EQUAL 1 7 1 2 T)""";
+			(1 1 EQL 1 7 1 2 T)""";
 
 	/** What {@link #HOST_COLLECTION_PROGRAM} prints. */
 	public static final String HOST_COLLECTION_OUTPUT = """
@@ -275,8 +275,8 @@ public final class JavaInteropPrograms {
 			#<java java.util.ArrayList>#<java java.util.LinkedHashMap>#<java java.util.ArrayList>#<java java.util.LinkedHashMap>\
 			"#<java java.util.ArrayList> #<java java.util.ArrayList> #<java java.util.LinkedHashMap> #<java java.util.LinkedHashMap>"
 			("#<java java.util.ArrayList>" "#<java java.util.LinkedHashMap>" "#<java java.util.ArrayList>")
-			(#<java java.util.ArrayList> #<java java.util.LinkedHashMap> #(1 2) #<HASH-TABLE :TEST EQUAL :COUNT 1> #<java java.util.LinkedHashMap>)
-			#(#<java java.util.ArrayList> #<java java.util.LinkedHashMap> #(1 2) #<HASH-TABLE :TEST EQUAL :COUNT 1>)""";
+			(#<java java.util.ArrayList> #<java java.util.LinkedHashMap> #(1 2) #<HASH-TABLE :TEST EQL :COUNT 1> #<java java.util.LinkedHashMap>)
+			#(#<java java.util.ArrayList> #<java java.util.LinkedHashMap> #(1 2) #<HASH-TABLE :TEST EQL :COUNT 1>)""";
 
 	/** What {@link #HOST_OBJECT_PROGRAM} prints. */
 	public static final String HOST_OBJECT_OUTPUT = """
@@ -296,12 +296,12 @@ public final class JavaInteropPrograms {
 			"[]"
 			java:call expects a java object as the first argument, got #d(1.0 1.0)
 			"[1.0, 1.0]"
-			java:call expects a java object as the first argument, got #<HASH-TABLE :TEST EQUAL :COUNT 0>
+			java:call expects a java object as the first argument, got #<HASH-TABLE :TEST EQL :COUNT 0>
 			"{}"
 			java:call expects a java object as the first argument, got #(1 2)
-			java:call expects a java object as the first argument, got #<HASH-TABLE :TEST EQUAL :COUNT 0>
+			java:call expects a java object as the first argument, got #<HASH-TABLE :TEST EQL :COUNT 0>
 			(1 1 1 1 "[1]" "{k=1}")
-			java:static: argument 1 is not a java.util.LinkedHashMap, got #<HASH-TABLE :TEST EQUAL :COUNT 0>
+			java:static: argument 1 is not a java.util.LinkedHashMap, got #<HASH-TABLE :TEST EQL :COUNT 0>
 			(123456789012345678901234567890 123456789012345678901234567891 5 T T 1 2)
 			error calling java.lang.Integer.size: java.lang.IllegalArgumentException: No matching method size found taking 0 args for java.lang.Integer""";
 

@@ -10,6 +10,32 @@ the whole printed graph per lookup and never terminated on a cyclic key.
 `LispMacroExpander.hashTableTestCode` reads a literal `:test`, and `programMakesIdentityHashTable`
 gates the identity machinery beside `programMakesEqualpHashTable`'s fold gate.
 
+**No `:test` is `eql`** (ANSI; `LispHashTable.DEFAULT_TEST`) on all four: the interpreter's built-in,
+`hashTableTestCode` for a call site, and the `#'make-hash-table` wrapper's `(getf initargs :test 'eql)`.
+A site with none therefore opens the identity gate exactly as a literal `'eql` does (the two compile
+to the same bytes). An unknown `:test`, `nil` included, places as `equal`; the leftmost of a repeated
+`:test` wins.
+
+- **Shipped Lisp names its test** (`ShippedHashTableTestsTest`): a table with none in a spliced
+  library opens the identity gate of every program that uses the library. `:test 'equal` unless the
+  table keys aggregates by identity -- numbers, characters and symbols are the same keys under both.
+  `Uax15Tables` is exempt: it rebuilds uax-15's tables as that library spells them.
+- **Cost of the gate, measured 2026-12-04** (same program, `:test 'equal` against none): the hash
+  benchmark 9,194 -> 9,428 B on P1 and 20,011 -> 20,570 B on the JVM; a program carrying the reader
+  40,008 -> 41,358 B and 81,666 -> 82,474 B (two bytes at each cons allocation site); the 4-6 MB
+  `examples/db` programs, whose Quicklisp libraries make tables with no test, +72..143 KB on P1
+  (1.8-2.4%) and about +1 KB on the JVM. Run time on P1, the lower of 20 alternating runs: fixnum
+  keys 454 / 456 ms, symbol keys 152 / 152, character keys 335 / 336; 200,000 lists read back
+  through the same objects 251 -> 226 (the slot instead of a structural hash). The JVM and the
+  component within noise.
+- **What keeps its bytes** (261 programs of `examples/`, `bench-report/` and `size-report/`,
+  2026-12-04): every program with no table lacking a test, no `#'make-hash-table` and no form read
+  at run time -- 166 of 194 P1 modules, 155 of 191 components, 193 of 232 JVM outputs. The wrapper's
+  `eql` default is 5 B on wasm and 22 B on the JVM in the programs that carry it.
+- The ci-spec corpus under the changed default, 2026-12-04: 5 of 1,423 cases printed otherwise, the
+  same 5 on every backend. ANSI `hash-tables` chapter (`ca06bd9`): 144 -> 145 of 157 on the
+  interpreter, wasm and the JVM (`HASH-TABLE-TEST.1`).
+
 **A computed `:test`** is decided at run time from its VALUE: a symbol by name, a function by being
 the very object `#'eq`/`#'eql`/`#'equal`/`#'equalp` answers (identity; `equalp` is a prelude closure
 with no name); anything else places as `equal`. Alexandria's `plist-hash-table`/`copy-hash-table`
@@ -20,13 +46,25 @@ always pass it computed.
   spliced helper is what turns the fold and identity gates on, with no gate change. Selection is a
   surface fact (`mayMakeHashTableWithComputedTest`, also in `LibraryDefunPruner.SYNTHESIZED_ENTRIES`):
   a computed `:test`, or `make-hash-table` anywhere but a call head (the `#'make-hash-table` wrapper
-  passes `(getf kw :test)` through). A name a string spells beside a run-time name producer becomes such
-  a `#'make-hash-table` ahead of the selection (`EvalReferences`, `.kb/eval-runtime.md`). The helper's
-  own `make-hash-table` calls stay the built-in under a user method on it
-  (`ShadowedBuiltins.LOWERING_HELPERS`, `.kb/clos.md`).
+  passes its initargs' `:test` through). The helper's own `make-hash-table` calls stay the built-in
+  under a user method on it (`ShadowedBuiltins.LOWERING_HELPERS`, `.kb/clos.md`).
+- **A form `_eval` runs reaches the wrapper, and the wrapper honours a `:test` only beside the
+  helper**: with the hash group in and the helper out, its site compiles as a literal one and the
+  table is `equal` whatever the form asks. So `EvalReferences` counts `make-hash-table` among its
+  gated operators -- a `#'make-hash-table` at the program's head when quoted data spells it, when a
+  string does beside a run-time name producer, or when forms are read at run time
+  (`.kb/eval-runtime.md`). The helper brings the fold and both gates: 40,008 -> 52,871 B on P1,
+  81,666 -> 89,048 B on the JVM for a small program (2026-12-04), which is why no wider condition
+  selects it. Residual: a name no gate sees (`(funcall (read))` with no `eval` beside a hash
+  operator) reaches the wrapper alone and makes an `equal` table.
 
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
-`compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins and ci-spec `hash-table-computed-test`.
+`compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins, ci-spec `hash-table-computed-test` and
+`hash-table-identity-test`; the default alone opening the gate by
+`LispEvaluatorTest.anEqlHashTableKeysNumbersByValueButAggregatesByIdentity` and its
+`compileEqlHashTableKeysNumbersByValueButAggregatesByIdentity` twins; the `_eval` path by
+`EvalReferencesTest` and ci-spec standalone `eval-reaches-a-gated-operator-its-forms-spell` and
+`eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
 
 - `equal`: the structural hash plus real `equal` in the bucket. A structure or CLOS instance, which
   `equal` compares by identity ([instance-syntax.md](instance-syntax.md)), hashes by identity: on WASM
@@ -46,7 +84,10 @@ by comparing two `LispString.sourceLiteral()` strings by content. A symbol's nam
 on the compile paths only where it folds (a literal symbol): a computed symbol's name is a fresh
 string per call, so `(eq (symbol-name s) (symbol-name s))` is NIL on JVM, P1 and the component, T on
 the interpreter and SBCL. One object per name would take `_intern` in every wasm module with a
-computed `symbol-name`, and no consumer asks. **Re-evaluate when** one does.
+computed `symbol-name`. **What asks, since a table with no `:test` is `eql`**: such a table keyed by
+`(symbol-name s)` finds its entry on the interpreter and SBCL and misses on the three compile paths,
+a literal symbol's name in the key position included (measured 2026-12-04;
+`.todo/n76-symbol-name-is-a-fresh-string-per-call-on-the-compile-paths.md`).
 
 - interpreter: `LispEquality.isIdentityAggregate` counts a non-constant `LispString`.
 - JVM: `_eqv` answers identity for a `List` (every array shape, character vectors included) and a
@@ -253,8 +294,8 @@ a store into either side O(log n).** A copying loop made a map grown one `assoc`
 ## The identity-hash slot (WASM)
 
 **Invariant: a wasm-GC reference has no address, so an object's identity hash lives IN the object,
-and only in a module that can key by identity.** In a module that makes an `eq`/`eql` table
-(`Ctx.usesIdentityHashTables`, the same flag that tags the counts) `TYPE_CONS`, `TYPE_CELL` and
+and only in a module that can key by identity.** In a module that makes an `eq`/`eql` table, one with
+no `:test` included (`Ctx.usesIdentityHashTables`, the same flag that tags the counts) `TYPE_CONS`, `TYPE_CELL` and
 `TYPE_INSTANCE` carry a trailing `(mut i32) ihash`, `0` until first keyed. Every other module keeps
 the narrower structs byte for byte.
 

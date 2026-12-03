@@ -176,7 +176,7 @@
 
 ;; --- server loop ------------------------------------------------------------
 
-(let ((store (make-hash-table)))
+(let ((store (make-hash-table :test 'equal)))
   (handler-case
     ;; usocket:socket-listen takes host first, then port (the reverse of
     ;; rontolisp:tcp-listen); on failure it signals usocket:socket-error

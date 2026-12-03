@@ -8568,16 +8568,15 @@ cases:
       (20 190 T)
       (T NIL 2)
   - name: hash-table-functions-first-class
-    sbcl: 'deviation: make-hash-table defaults to :test equal (reference/functions/make-hash-table.md)'
     source: |
       (defun ci-ht-fc ()
         (let ((h (funcall #'make-hash-table)))
-          (setf (gethash "a" h) 1)
-          (setf (gethash "b" h) 2)
-          (print (funcall #'gethash "a" h))
+          (setf (gethash 'a h) 1)
+          (setf (gethash 'b h) 2)
+          (print (funcall #'gethash 'a h))
           (print (mapcar #'hash-table-p (list h 7)))
           (print (funcall #'hash-table-count h))
-          (funcall #'remhash "a" h)
+          (funcall #'remhash 'a h)
           (print (funcall #'hash-table-count h))))
       (ci-ht-fc)
     expected: |
@@ -8586,13 +8585,14 @@ cases:
       2
       1
   - name: hash-table-identity-test
-    sbcl: 'deviation: default hash-table test is EQUAL (functions/make-hash-table.md); #<HASH-TABLE> printing'
+    sbcl: 'implementation-dependent: printed form of a hash table (#<...>)'
     source: |
       ;; :test 'eq / 'eql key aggregates by identity on every backend: two
       ;; instances with equal slots are two keys, a key mutated after insertion
       ;; still finds its entry, and a freshly built cons with equal contents is a
       ;; MISS. Numbers compare by type and value under eql. NIL is a key like any
-      ;; other (fiveam's (setf (get-test 'nil) ...)).
+      ;; other (fiveam's (setf (get-test 'nil) ...)). A table made with no :test is
+      ;; an eql one.
       (defstruct ci-ipoint x y)
       (let ((q (make-hash-table :test 'eq)))
         (setf (gethash nil q) 'nought)
@@ -8614,19 +8614,24 @@ cases:
           (print (list (gethash 1.5 e) (gethash 1 e) (gethash 's e) (gethash a e)
                        (gethash b e nil) (gethash nil e 'none) (hash-table-count e) (hash-table-test e)))))
       (print (list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equal))
-                   (hash-table-test (make-hash-table :test 'equalp))))
-      (princ (make-hash-table :test 'eql))
+                   (hash-table-test (make-hash-table :test 'equalp))
+                   (hash-table-test (make-hash-table :test 'eq :test 'equal))))
+      (let ((d (make-hash-table :size 8)) (q (make-hash-table :test 'equal)) (k (list 1)))
+        (setf (gethash k d) 'a)
+        (setf (gethash k q) 'a)
+        (print (list (gethash k d) (gethash (list 1) d) (gethash (list 1) q))))
+      (princ (make-hash-table))
       (terpri)
       (princ (make-hash-table :test 'eq))
       (terpri)
     expected: |
       (PEE ARR NIL NOUGHT 3 EQ)
       (ONE-HALF ONE ESS AY NIL NONE 4 EQL)
-      (EQUAL EQUAL EQUALP)
+      (EQL EQUAL EQUALP EQ)
+      (A NIL A)
       #<HASH-TABLE :TEST EQL :COUNT 0>
       #<HASH-TABLE :TEST EQ :COUNT 0>
   - name: hash-table-computed-test
-    sbcl: 'deviation: make-hash-table defaults to :test equal (functions/make-hash-table.md)'
     source: |
       ;; The :test is decided from its VALUE at run time -- a symbol or one of the
       ;; four function objects -- whether written literally, held in a variable,
@@ -8647,7 +8652,7 @@ cases:
         (print (list (gethash k h) (gethash (list 1) h) (hash-table-test h))))
     expected: |
       ((EQUALP 1) (EQUALP 1) (EQUALP 1) (EQL NIL) (EQUAL NIL))
-      ((EQUALP 1) (EQUAL NIL) EQ)
+      ((EQUALP 1) (EQL NIL) EQ)
       (IDENT NIL EQ)
   - name: eq-eql-on-distinct-equal-strings
     sbcl: 'implementation-dependent: eq of similar string literals (literal coalescing, CLHS 3.2.4.4)'
@@ -13011,11 +13016,10 @@ cases:
   # runtime folds string bytes), so runtime-built strings work as hash-table
   # keys and equal partners of interned literals.
   - name: string-equal-content-and-hash-keys
-    sbcl: 'deviation: make-hash-table defaults to :test equal (reference/functions/make-hash-table.md)'
     source: |
       (print (equal (concatenate 'string "a" "b") "ab"))
       (print (equal "ab" 'ab))
-      (let ((h (make-hash-table)))
+      (let ((h (make-hash-table :test 'equal)))
         (setf (gethash (concatenate 'string "a" "b") h) 1)
         (print (gethash "ab" h))
         (setf (gethash (subseq "xaby" 1 3) h) 2)
@@ -26220,29 +26224,28 @@ cases:
       :UNKNOWN
 
   - name: cyclic-hash-key
-    sbcl: 'deviation: default hash-table test compares as if by equal (reference/data-types.md, Hash tables)'
     source: |
-      ;; A hash table places a key by a DEPTH-CAPPED structural hash and decides it
-      ;; with equal, instead of keying on the key's printed text. Three consequences
+      ;; An equal hash table places a key by a DEPTH-CAPPED structural hash and decides
+      ;; it with equal, instead of keying on the key's printed text. Three consequences
       ;; the four backends must agree on: a cyclic key stores and retrieves (printing
       ;; one never terminated); two equal keys deeper than the cap are still ONE key
       ;; (the cap may not break "equal keys hash equal"); and a general vector key is
       ;; compared by identity, which is what equal does to a vector.
-      (let ((h (make-hash-table))
+      (let ((h (make-hash-table :test 'equal))
             (k (list 1 2)))
         (setf (cdr (last k)) k)
         (setf (gethash k h) :cyclic)
         (print (list (gethash k h) (hash-table-count h))))
-      (let ((h (make-hash-table))
+      (let ((h (make-hash-table :test 'equal))
             (deep (loop for i from 1 to 200 collect i)))
         (setf (gethash deep h) :deep)
         (print (list (gethash (loop for i from 1 to 200 collect i) h)
                      (gethash (loop for i from 1 to 199 collect i) h))))
-      (let ((h (make-hash-table))
+      (let ((h (make-hash-table :test 'equal))
             (v (vector 1 2)))
         (setf (gethash v h) :self)
         (print (list (gethash v h) (gethash (vector 1 2) h))))
-      (let ((h (make-hash-table)))
+      (let ((h (make-hash-table :test 'equal)))
         (setf (gethash "ab" h) 1)
         (setf (gethash (concatenate 'string "a" "b") h) 2)
         (print (list (gethash "ab" h) (hash-table-count h))))
@@ -26906,7 +26909,7 @@ cases:
     expected: |
       ("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
       ("LENGTH: The value FOO is not of type SEQUENCE" FOO SEQUENCE)
-      ("LENGTH: The value #<HASH-TABLE :TEST EQUAL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQUAL :COUNT 0> SEQUENCE)
+      ("LENGTH: The value #<HASH-TABLE :TEST EQL :COUNT 0> is not of type SEQUENCE" #<HASH-TABLE :TEST EQL :COUNT 0> SEQUENCE)
       ("LENGTH: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
       (0 2 2 3)
       ("LAST: The value 5 is not of type LIST" 5 LIST)
@@ -40153,6 +40156,9 @@ standalone:
       (print (eval '(sqrt 4)))
       (print (eval '(let ((x 1)) (if (typep x 'integer) (coerce x 'float) nil))))
       (print (handler-case (eval '(no-such-fn (typep 1 'integer))) (undefined-function (c) (cell-error-name c))))
+      ;; make-hash-table reads its :test, and none is eql
+      (print (list (hash-table-test (eval '(make-hash-table))) (hash-table-test (eval '(make-hash-table :test 'eq)))
+                   (hash-table-test (eval '(make-hash-table :test #'equalp)))))
     stdout: |
       T
       NIL
@@ -40167,6 +40173,7 @@ standalone:
       2.0
       1.0
       NO-SUCH-FN
+      (EQL EQ EQUALP)
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -40254,6 +40261,7 @@ standalone:
       (print (rd "(macrolet ((m () 1)) (m))"))
       (print (rd "(symbol-macrolet ((m 1)) m)"))
       (print (rd "(restart-case (invoke-restart 'r 1) (r (v) v))"))
+      (print (rd "(list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equalp)))"))
     stdout: |
       T
       1.0
@@ -40273,6 +40281,7 @@ standalone:
       1
       1
       1
+      (EQL EQUALP)
   - name: a-standard-condition-a-program-signals-reports-with-no-control
     source: |
       ;; Standalone: the corpus's computed datums turn off the narrowing that decides,

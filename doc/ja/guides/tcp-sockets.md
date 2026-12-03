@@ -411,7 +411,7 @@ CRLF終端の行として届き、`read-line` が普通の行として読みま�
 
 ;; --- server loop ------------------------------------------------------------
 
-(let ((store (make-hash-table))
+(let ((store (make-hash-table :test 'equal))
       (listener (rontolisp:tcp-listen 6379)))
   (if listener
       (progn
@@ -698,7 +698,7 @@ key-value サーバーでも同じです: `tcp-listen` を `tls-listen` に置�
 
 ;; --- server loop ------------------------------------------------------------
 
-(let ((store (make-hash-table))
+(let ((store (make-hash-table :test 'equal))
       (listener (rontolisp:tls-listen "tls-server.p12" "changeit" 6380)))
   (write-line "mini-redis (TLS) listening on 127.0.0.1:6380 (try: redis-cli --tls --insecure -p 6380 ping)")
   (do ((n 1 (+ n 1))) (nil)

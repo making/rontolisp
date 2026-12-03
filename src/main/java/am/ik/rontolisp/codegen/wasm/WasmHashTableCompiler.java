@@ -29,9 +29,10 @@ import am.ik.wasm.Type;
  * chain.
  *
  * <p>
- * In a module that writes a non-equal {@code :test} anywhere ({@link #tagged tagged}),
- * that {@code count} is TAGGED -- {@code entries * 4 + test} (0 equal, 1 equalp, 2 eql, 3
- * eq) -- so a table carries its own test without a second field and without disturbing
+ * In a module that makes a table of any test but {@code equal} anywhere -- one made with
+ * no {@code :test} is an {@code eql} table -- ({@link #tagged tagged}), that
+ * {@code count} is TAGGED -- {@code entries * 4 + test} (0 equal, 1 equalp, 2 eql, 3 eq)
+ * -- so a table carries its own test without a second field and without disturbing
  * {@code hash-table-p}, whose discrimination is that the header car is an i31 at all.
  * Every count read then shifts past the tag; the runtime functions run an equalp key
  * through {@link WasmLispCompiler#FUNC_EQUALP_KEY} when the tag says so, compare an
@@ -62,9 +63,9 @@ final class WasmHashTableCompiler {
 	}
 
 	/**
-	 * Whether any count in this module carries the two-bit test tag: the program writes a
-	 * non-equal {@code :test} somewhere. Every count read, write and print agrees on the
-	 * one answer.
+	 * Whether any count in this module carries the two-bit test tag: the program makes a
+	 * table of another test than {@code equal} somewhere. Every count read, write and
+	 * print agrees on the one answer.
 	 * @param ctx the compilation context
 	 * @return whether counts are tagged
 	 */
