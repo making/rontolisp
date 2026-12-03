@@ -780,30 +780,38 @@ Caused by: " text))))
 ;; #\, (WHAT 0, of the class 0 or 1), or #\: and each parameter's between #\/ (WHAT 2).
 ;; MAKE makes a new annotation of a number. A new vector, NIL where no entry answers.
 (defun rontolisp::%java-jdk-annotations (line member what make)
-  (let ((at (if (or (eql what 0) (eql what 2) (and (null member) (eql what 1)))
-                (search (%string-concat
-                         (cond ((null member) ";_")
-                               ((stringp member) (%string-concat ";." member))
-                               (t (%string-concat ";" (princ-to-string member))))
-                         (if (eql what 2) ":" "="))
-                        line)
-                nil)))
+  (let ((at
+         (if (or (eql what 0) (eql what 2) (and (null member) (eql what 1)))
+             (search (%string-concat (cond ((null member) ";_")
+                                           ((stringp member)
+                                            (%string-concat ";." member))
+                                           (t (%string-concat ";"
+                                               (princ-to-string member))))
+                                     (if (eql what 2) ":" "=")) line)
+             nil)))
     (if at
-        (let ((start (+ (rontolisp::%java-jdk-stop line at (if (eql what 2) 58 61)) 1)))
+        (let ((start
+               (+ (rontolisp::%java-jdk-stop line at (if (eql what 2) 58 61))
+                  1)))
           (let ((stop (rontolisp::%java-jdk-stop line start 59)))
             (if (eql what 2)
-                (let ((groups nil) (slash (rontolisp::%java-jdk-stop line start 47)))
+                (let ((groups nil)
+                      (slash (rontolisp::%java-jdk-stop line start 47)))
                   (while (< slash stop)
                     (setq groups
-                          (cons (rontolisp::%java-jdk-annotation-vector line start slash
+                          (cons (rontolisp::%java-jdk-annotation-vector line
+                                                                        start
+                                                                        slash
                                                                         make)
                                 groups))
                     (setq start (+ slash 1))
                     (setq slash (rontolisp::%java-jdk-stop line start 47)))
-                  (coerce (nreverse (cons (rontolisp::%java-jdk-annotation-vector
-                                           line start stop make)
-                                          groups))
-                          'simple-vector))
+                  (coerce (nreverse
+                           (cons (rontolisp::%java-jdk-annotation-vector line
+                                                                         start
+                                                                         stop
+                                                                         make)
+                                 groups)) 'simple-vector))
                 (rontolisp::%java-jdk-annotation-vector line start stop make))))
         nil)))
 

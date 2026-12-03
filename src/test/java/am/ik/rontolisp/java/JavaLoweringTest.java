@@ -144,7 +144,7 @@ class JavaLoweringTest {
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| |%kind|)))")
 					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
-					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 256 "))
+					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 512 "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
 					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
 			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
@@ -163,7 +163,7 @@ class JavaLoweringTest {
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%class-annotations%placed| (|%o| |%m| |%w| |%kind|) "
 						+ "(LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
-					&& form.contains("(RONTOLISP::%JAVA-JDK-ANNOTATIONS \";_=0\" |%m| |%w| ")
+					&& form.contains("(RONTOLISP::%JAVA-JDK-ANNOTATIONS \";_=0;-1=1;")
 					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%jdk-annotation| (|%n|) (COND ((EQL |%n| 0) ")
 					&& form.contains("\"@jdk.internal.ValueBased()\""));
@@ -174,11 +174,11 @@ class JavaLoweringTest {
 		assertThat(asked)
 			.noneMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") || form.startsWith("(DEFVAR |Main.C0%class| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
-					+ "(VECTOR (|%class-object| 1) (|%class-object| 2) "))
+					+ "(VECTOR (|%class-object| 2) (|%class-object| 3) "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
 					+ "(|Class.made(int,Class[],String,String[][],Object[][],Object[])| |%p| |%class-objects| \""))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
-			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"Main$C0\" \"Main$C1\" "))
+			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"java.lang.Integer\" \"Main$C0\" \"Main$C1\" "))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%class-object-of| "
 					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)))")
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-PLACES-BY-TAG \"")
@@ -1455,7 +1455,8 @@ class JavaLoweringTest {
 							+ "|%o| (RONTOLISP::%JAVA-LINE-FIELD |%line| 8 \"\") "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
 					&& !form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
-					&& form.contains(" ((OR (EQL |%kind| "));
+					&& form.contains(" (LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
+					&& !form.contains("(EQL |%kind| "));
 	}
 
 	@Test
