@@ -152,7 +152,7 @@ counted) the `while` sees.** Not at `--optimize=size` or under `-Drontolisp.debu
   ms, the dotimes 36: the same inner loop (5,426 B, was 5,690; the dotimes 5,423). Sieve and
   bignum (their `do` loops) no change measurable at that load.
   A 3M-iteration `loop`/hand-written/`downto`/nested loop over a variable 16-30 -> 2-3 ms;
-  `examples/ml/deep-digits` 1,615-1,699 -> 1,321-1,586 ms, `nn-vec` 715-768 -> 657-724 ms
+  `examples/ml/deep-digits.lisp` 1,615-1,699 -> 1,321-1,586 ms, `nn-vec` 715-768 -> 657-724 ms
   (the `do` share). A Java `for (int i = 0; i < n; i++)` needs nothing: its counter is a
   declared `(signed-byte 32)` exact local over a masked step, the loop already all i64.
 - **Size** (2026-12-03, bench-report, size-report, the examples' `.lisp` and twelve Java
