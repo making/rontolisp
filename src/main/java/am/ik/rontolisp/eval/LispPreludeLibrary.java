@@ -6543,7 +6543,7 @@ public final class LispPreludeLibrary {
 				(defvar %rt-std-subs nil)
 				(defun %rt-std-subs ()
 				  (or %rt-std-subs
-				      (let ((table (make-hash-table)))
+				      (let ((table (make-hash-table :test 'equal)))
 				        (dolist (c (append (coerce "\\\\'(*:.BOXRCASP=#+-|<)FDL@" 'list)
 				                           (list #\\Space #\\Tab #\\Newline #\\Page #\\Return)))
 				          (setf (gethash c table)
