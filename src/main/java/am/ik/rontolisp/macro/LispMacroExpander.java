@@ -41858,6 +41858,11 @@ public final class LispMacroExpander {
 			}
 			switch (form) {
 				case LispSymbol sym -> {
+					// A keyword or an uninterned symbol spelled like an operator is not
+					// the operator: memberName would strip its marker.
+					if (sym.isKeyword() || sym.name().startsWith("#:")) {
+						return;
+					}
 					String member = LispSymbol.memberName(sym.name());
 					if (asData && CONDITION_SIGNAL_FAMILY.contains(member) && !this.inGeneratedErrorRuntime) {
 						// 'error in data can be handed to funcall/mapcar/... with a

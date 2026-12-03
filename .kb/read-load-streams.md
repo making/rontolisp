@@ -69,13 +69,18 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   `*print-circle*`, or a label or `#.` spelled in a string literal), the readers record bit 8 at a
   label; at `#.` only where its twin `%rd-evaluate` is spliced too (`#.` spelled in a string
   literal; it brings `eval`), and then the call site calls the twin instead. Both bind the special
-  `%rd-marks` (t, or `:read-eval`) around the scan, and `%rd-sharp` writes
-  `(cl-user::%rd-label= "n" datum)`, `(cl-user::%rd-label# "n")`, `(cl-user::%rd-eval datum)` --
-  marker lists the emitted reader reads -- which `%rd-unmark` resolves on the datum: a label names
-  its datum before that datum's walk (a circle closes), a resolved node is not walked again, so the
-  walk never meets a cycle. The form of a `#.` runs after the scan, outside the binding, so a read it
-  makes is an ordinary one. Conses and arrays are walked; a `#S` slot is not (a reference there stays
-  its marker list, `.todo/n74`). `%rd-list` hands a `#` with an argument or `#.` at a token start to `%rd-sharp`,
+  `%rd-marks` to `(t . 0)` (or `(:read-eval . 0)`) around the scan, and `%rd-sharp` writes
+  `(cl-user::%rd-label= k "n" datum)`, `(cl-user::%rd-label# k "n")`, `(cl-user::%rd-eval k datum)`,
+  `k` the marker's ordinal (`5.`, decimal under any `*read-base*`) -- marker lists the emitted
+  reader reads -- which `%rd-unmark` resolves on the datum: a label names its datum before that
+  datum's walk (a circle closes), a resolved node is not walked again, so the walk never meets a
+  cycle. The form of a `#.` runs after the scan, outside the binding, so a read it makes is an
+  ordinary one. Conses, arrays and instances are walked; an instance's slots in TEXT order (each
+  slot's least ordinal, `%rd-first`), not layout order, so `#S(n :next #1=(a) :val #1#)` defines
+  before it references and `#.` forms run as written. **Trap**: an `flet` taking arguments in
+  `%rd-sharp` made every program that reads keep each built-in callable by name (JVM +290 KB, wasm
+  +190 KB in a guard program); the marker code is inline. The interpreter's `#.` in an array or `#S`
+  runs in text order too (`LispTrees.replaceDatumNodes` pushes children last to first). `%rd-list` hands a `#` with an argument or `#.` at a token start to `%rd-sharp`,
   which also fixed `read` of `(#1=a #1#)`: the old character scan took `#)` as a dispatch and ran
   to end-of-file, on all four. A digit argument past 20000 is saturated, not refused, so the
   dispatch character decides and `#123456789123456789=` is a label. The interpreter refuses a
@@ -87,6 +92,12 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   member name is `EVAL`, a keyword `:eval` included (the eval gate matches member names). And a
   `format-arguments` report pulls the run-time `format` interpreter (+400 KB wasm): the prelude
   reports through `%text-control` of a built string. Hence the twin, not an evaluator argument.
+- Cost of the instance walk and ordinals (2026-12-04, before -> after): a guard program
+  (`(read-from-string "(#1=(17) #1#)")`, no instance) 121,838 -> 124,120 B wasm, 191,859 -> 193,984
+  B class (the arm is dead there: `%obj-p` compiles to nil, but `%rd-first` stays); the same with a
+  `defstruct` 311,443 -> 313,789 / 490,093 -> 492,331; `#.(+ 1 2)` 550,732 -> 556,363 / 645,240 ->
+  650,454; a `read` program 96,403 -> 96,471 / 154,899 -> 154,455; a one-call program and programs
+  that neither read nor intern byte-identical on P1, component and JVM.
 - Cost (2026-12-03, before -> after): a one-call program that names `*features*` 102,626 ->
   122,208 B wasm, 169,286 -> 192,337 B class (the walk, its reports, the array accessors); a `read`
   program 79,305 -> 79,763 B wasm, 158,142 -> 169,104 B class (`%rd-sharp`, now called from

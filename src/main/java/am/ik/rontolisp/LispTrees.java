@@ -207,7 +207,12 @@ public final class LispTrees {
 				replaced.add(node);
 			}
 			else {
-				childNodes(node).forEach(pending::push);
+				// pushed last to first, so the walk -- and a replacement's side effects
+				// (a #. form's) -- go in text order
+				List<LispVal> children = childNodes(node);
+				for (int i = children.size() - 1; i >= 0; i--) {
+					pending.push(children.get(i));
+				}
 			}
 		}
 		if (replaced.isEmpty()) {

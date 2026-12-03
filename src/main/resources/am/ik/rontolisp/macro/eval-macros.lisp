@@ -137,8 +137,7 @@
 
 ;; _eval's lambda has no lambda-list keywords: the function a formatter makes is built by a
 ;; compiled helper.
-(defun %eval-row-formatter (args env)
-  `(%eval-formatter ,(car args)))
+(defun %eval-row-formatter (args env) `(%eval-formatter ,(car args)))
 
 (defun %eval-formatter (control)
   (lambda (stream &rest arguments) (%fmt-apply stream control arguments)))
@@ -1993,12 +1992,16 @@
          ,@(cdr args)))))
 
 ;; (symbol status package) of what a package list holds of the symbol types.
+;; A run-time check: its messages are built when it runs, so no compile path reads a literal
+;; one as an expansion-time rejection of the program.
 (defun %eval-package-entries (packages types)
   (when (null types)
-    (%program-error "WITH-PACKAGE-ITERATOR expects at least one symbol type"))
+    (%program-error
+     (format nil "~A expects at least one symbol type" 'with-package-iterator)))
   (dolist (type types)
     (unless (member type '(:internal :external :inherited))
-      (%program-error (format nil "WITH-PACKAGE-ITERATOR: unknown symbol type ~S" type))))
+      (%program-error
+       (format nil "WITH-PACKAGE-ITERATOR: unknown symbol type ~S" type))))
   (%package-iterator-entries packages types))
 
 (defun %eval-row-print-unreadable-object (args env)
