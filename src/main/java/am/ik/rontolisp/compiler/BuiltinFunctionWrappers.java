@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.ClosRegistry;
@@ -17,6 +18,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
@@ -1122,6 +1124,91 @@ public final class BuiltinFunctionWrappers {
 
 	}
 
+	/** The keyword-tail parameter of a catalog wrapper. */
+	private static final String KEYWORD_TAIL_PARAM = "kw";
+
+	/**
+	 * The wrappers with their keyword tails judged: a wrapper whose {@code &rest} list is
+	 * its built-in's keyword tail, of a built-in with a {@link BuiltinKeywords} row,
+	 * first calls its row's checker, {@code (%check-keywords-test-test-not-key kw
+	 * "MEMBER")} ({@link BuiltinKeywords#checkerRuntimeWrapper}) -- the call form's rule
+	 * and text, so {@code (funcall f x l :bad t)} signals the {@code program-error}
+	 * {@code (member x l :bad t)} does. Only for the names {@code reachable} admits: a
+	 * wrapper no program can reach is still compiled, and its check's strings would move
+	 * every other module's data. {@code #'write-to-string} hands its tail to
+	 * {@code %write-to-string-keyed}, which judges it by the same rule.
+	 * @param wrappers the {@code (setq name (lambda ...))} wrapper forms
+	 * @param reachable whether the wrapper of the named built-in can be reached
+	 * @return the wrappers, those reachable with their keyword tails checked
+	 */
+	public static List<LispVal> withKeywordTailChecks(List<LispVal> wrappers, Predicate<String> reachable) {
+		List<LispVal> out = new ArrayList<>(wrappers.size());
+		for (LispVal form : wrappers) {
+			LispVal checked = null;
+			if (form instanceof LispCons setq && setq.cdr() instanceof LispCons args
+					&& args.car() instanceof LispSymbol name && reachable.test(name.name())
+					&& args.cdr() instanceof LispCons valueCell && valueCell.car() instanceof LispCons lambda) {
+				LispVal withCheck = withKeywordTailCheck(name.name(), lambda);
+				if (withCheck != null) {
+					checked = listToCons(List.of(setq.car(), name, withCheck));
+				}
+			}
+			out.add(checked == null ? form : checked);
+		}
+		return out;
+	}
+
+	// The (lambda params check body...) of a wrapper lambda reading its built-in's
+	// keyword tail, or null.
+	private static @Nullable LispVal withKeywordTailCheck(String name, LispCons lambda) {
+		List<String> allowed = BuiltinKeywords.of(name);
+		if (allowed == null || LispNames.WRITE_TO_STRING.equals(name)
+				|| !(lambda.cdr() instanceof LispCons paramCell)) {
+			return null;
+		}
+		boolean keywordTail = false;
+		for (LispVal p = paramCell.car(); p instanceof LispCons cell; p = cell.cdr()) {
+			if (cell.car() instanceof LispSymbol marker && LispNames.LAMBDA_REST.equals(marker.name())) {
+				keywordTail = cell.cdr() instanceof LispCons next && next.car() instanceof LispSymbol rest
+						&& KEYWORD_TAIL_PARAM.equals(rest.name());
+				break;
+			}
+		}
+		if (!keywordTail) {
+			return null;
+		}
+		LispVal check = callV(BuiltinKeywords.checkerOf(name), new LispSymbol(KEYWORD_TAIL_PARAM),
+				new LispString(name));
+		return new LispCons(lambda.car(), new LispCons(paramCell.car(), new LispCons(check, paramCell.cdr())));
+	}
+
+	/**
+	 * The keyword checkers the forms call ({@link BuiltinKeywords#checkerOf}): what a
+	 * backend injects beside the wrappers, each with
+	 * {@link BuiltinKeywords#checkerRuntimeWrapper} and, when there is one, the pair
+	 * judge they share ({@link BuiltinKeywords#pairRuntimeWrapper()}).
+	 * @param forms the generated wrappers
+	 * @return the checker names, sorted
+	 */
+	public static Set<String> keywordCheckers(List<LispVal> forms) {
+		Set<String> names = new java.util.TreeSet<>();
+		for (LispVal form : forms) {
+			collectCheckers(form, names);
+		}
+		return names;
+	}
+
+	private static void collectCheckers(LispVal form, Set<String> names) {
+		LispVal p = form;
+		while (p instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol sym && BuiltinKeywords.checkerRow(sym.name()) != null) {
+				names.add(sym.name());
+			}
+			collectCheckers(cons.car(), names);
+			p = cons.cdr();
+		}
+	}
+
 	/**
 	 * The {@code (lambda ...)} form of one wrapper, or {@code null} when the name has no
 	 * entry. This is the INTERPRETER's half of the catalog: {@code LispEvaluator}
@@ -1137,7 +1224,9 @@ public final class BuiltinFunctionWrappers {
 	public static @org.jspecify.annotations.Nullable LispVal lambdaFor(String name) {
 		for (WrapperDef def : WRAPPER_DEFS) {
 			if (def.name.equals(name)) {
-				return def.toLambda();
+				LispVal lambda = def.toLambda();
+				LispVal checked = withKeywordTailCheck(name, (LispCons) lambda);
+				return checked == null ? lambda : checked;
 			}
 		}
 		return null;

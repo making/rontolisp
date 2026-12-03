@@ -126,6 +126,10 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   accessor.
 - Emission at EVERY optimize level, in the generic (array, index, value) order; a false declaration
   may observe index/value side effects before the cast traps -- inside UB.
+- **`(simple-array double-float dims)` with the rank spelled** is read beside the pins
+  (`DeclaredArrayTypes.doubleArrayRank`, any rank): the variable is unpacked once where the
+  declaration holds and its element accesses are raw f64 ([wasm-unboxed-locals.md](wasm-unboxed-locals.md),
+  "Declared arrays of doubles"); a false declaration traps at the unpack.
 
 ## Declared integer ranges (wasm-GC; the JVM)
 **A variable or a `the` value a declaration gives an integer range within i64 is taken raw: a

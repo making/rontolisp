@@ -36,7 +36,7 @@ invariants and test names is at its resting size.
 - [multiple-values.md](multiple-values.md) -- `values`/`multiple-value-bind`/`-list`/`-call`/`nth-value` as a syntactic lowering
 - [declarations-type-checks.md](declarations-type-checks.md) -- `declare`/`declaim`/`proclaim`/`the`: no-ops but where a backend trusts one (array kinds and integer ranges on wasm-GC, double-floats and integer ranges on the JVM); `eval-when` by its position; runtime type checks; `single-float` as the binary32 subset of the one float format
 - [dynamic-late-binding.md](dynamic-late-binding.md) -- `--dynamic` late-binding fallback
-- [eval-runtime.md](eval-runtime.md) -- runtime `eval` interpreter embedded in compiled output: non-forms, unbound variables, undefined functions, the built-in macros (`eval-macros.lisp`), `loop`, restarts, `(setf name)` places, what a form can reach (`EvalReferences`)
+- [eval-runtime.md](eval-runtime.md) -- runtime `eval` interpreter embedded in compiled output: a literal form it cannot run compiled ahead with the program (and its compile rerun without a refused site), non-forms, unbound variables, undefined functions, the built-in macros (`eval-macros.lisp`), `loop`, restarts, `(setf name)` places, what a form can reach (`EvalReferences`)
 - [interpreter-expansion-memo.md](interpreter-expansion-memo.md) -- the interpreter expands a built-in macro once per call site; which arms re-expand; the weak identity memos (`FormMemo`); what keeps a user macro site's expansion valid; the call-site note on a head symbol
 - [interpreter-compiled-bodies.md](interpreter-compiled-bodies.md) -- a lambda called twice runs its body as a compiled closure tree; why not the JVM backend's bytecode or a class per body (numbers); guards and epochs, what stays walked, frames and tail stepping, depth numbers
 
@@ -65,7 +65,7 @@ invariants and test names is at its resting size.
 
 - [symbol-runtime-api.md](symbol-runtime-api.md) -- symbol/package runtime API, accessibility second value, string designators, the empty name, `fmakunbound`, a function redefined by name, `eval` or `load` (a constant-time cell per name)
 - [packages.md](packages.md) -- the `cl`/`cl-user`/`rontolisp` package system, a standard name in a package not using `cl`, `defpackage` over an existing package, package-local nicknames, `*package*` as dynamic, what the compile image did to packages reaching the compiled program, `make-package`
-- [defstruct.md](defstruct.md) -- `defstruct` as plain defuns, setf accessor registry, `:include`, `:type (vector ...)`
+- [defstruct.md](defstruct.md) -- `defstruct` as plain defuns, one below the top level hoisted, setf accessor registry, `:include`, `:type (vector ...)`
 - [instance-syntax.md](instance-syntax.md) -- the one instance value model behind defstruct/CLOS/conditions, `%obj-*`, `#S(...)`/`#<...>`, `equal` on a structure or CLOS instance as identity
 - [clos.md](clos.md) -- static CLOS subset: registry, dispatcher generation (`DispatchChain`), initialization protocol, runtime `typep`, forward-referenced superclasses, definition order, definitions below the top level, the MOP, contextl, instance updating, precompiled `compile` definitions
 - [characters-code-points.md](characters-code-points.md) -- character = Unicode code point on every backend
@@ -196,7 +196,7 @@ invariants and test names is at its resting size.
 - [wasm-int-fusion.md](wasm-int-fusion.md) -- integer expression-tree fusion keeping raw i64; the order checks with an inline probe; declared leaves, counted shifts, the bitwise operations' signed-field ranges; a leaf defun compiled twice; `--optimize=size` keeping a site fused where that is the smaller emission (`WasmSizeChoice`); the guest profiler's trap
 - [wasm-ref-type-fold.md](wasm-ref-type-fold.md) -- a closed module's `ref.test`/`ref.cast` are decided by its own constructors: the byte-level type-flow fold before the shaker, the call-forwarding redirect, the exact integer export lane, the raw condition compare
 - [wasm-counted-loops.md](wasm-counted-loops.md) -- a loop induction variable as a bare `i64` counter
-- [wasm-unboxed-locals.md](wasm-unboxed-locals.md) -- dual-representation `let` locals, the exact flavour, a declared binding or parameter kept raw where it is read mostly raw; declared floats in f64 locals and raw float arithmetic, and what boxing cost mandelbrot (measured)
+- [wasm-unboxed-locals.md](wasm-unboxed-locals.md) -- dual-representation `let` locals, the exact flavour, a declared binding or parameter kept raw where it is read mostly raw; declared floats in f64 locals and raw float arithmetic, and what boxing cost mandelbrot (measured); a declared array of doubles unpacked once and its elements read and stored raw (matmul, measured)
 - [wasm-callable-arity.md](wasm-callable-arity.md) -- the 10-parameter callable limit as an index origin
 - [wasm-tail-calls.md](wasm-tail-calls.md) -- every tail call is a `return_call` (the dispatcher and `_apply` too): constant stack; the consumed-at-entry flag, the post-passes, the inliner's three rules, the numbers, the crash-reads-as-fast trap
 - [wasm-function-body-size.md](wasm-function-body-size.md) -- no emitted function body may grow without bound

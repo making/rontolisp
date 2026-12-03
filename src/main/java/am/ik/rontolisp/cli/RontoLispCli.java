@@ -36,6 +36,7 @@ import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.eval.ClojureCommandLine;
 import am.ik.rontolisp.eval.ClojureNrepl;
 import am.ik.rontolisp.eval.CommonLispSwank;
+import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.ClojureDepsRepositories;
 import am.ik.rontolisp.eval.HttpLibrary;
 import am.ik.rontolisp.eval.ImageBuilder;
@@ -749,6 +750,20 @@ public final class RontoLispCli {
 	private record Interactive(LispEvaluator evaluator, SourceLoader files) {
 	}
 
+	/**
+	 * What a compile made, before anything is written: the program the IR dump prints, or
+	 * the module, or the class and the runtime classes beside it.
+	 *
+	 * @param irProgram the front end's program, for {@code --dump-ir}
+	 * @param wasm the module of a wasm output
+	 * @param classBytes the class of a JVM output
+	 * @param runtimeClasses the runtime classes a JVM output carries
+	 * @param className the internal name of a JVM output's class
+	 */
+	private record CompiledOutput(@Nullable List<LispVal> irProgram, WasmSourceCompiler.@Nullable Result wasm,
+			byte @Nullable [] classBytes, Map<String, byte[]> runtimeClasses, @Nullable String className) {
+	}
+
 	private Interactive interactive(PrintStream out, InputStream in, List<String> systemPath, DistClient dists,
 			List<String> declaredFeatures, boolean simd, boolean blas, boolean gpu, boolean parallel,
 			List<String> commandLine, SourceStandards standards, boolean warnJavaReflection,
@@ -1355,58 +1370,48 @@ public final class RontoLispCli {
 		// its macro time, which run here, on the JVM.
 		JavaClassPath javaClassPath = jvmOutput(outputFile) ? javaClassPath(javaResolution)
 				: JavaClassPath.of(List.of());
-		CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
-			.source(source)
-			.entryFile(entryFile)
-			.sourceLanguage(sourceLanguage)
-			.standards(standards)
-			.systemPath(systemPath)
-			.dists(dists)
-			.declaredFeatures(declaredFeatures)
-			.javaClassLoader(javaClassPath.classLoader())
-			.javaClassLookup(javaClassPath.classFiles())
-			.javaClassPath(javaClassPath::add)
-			.options(CompileFrontend.Options.builder()
-				.baseDir(baseDir)
-				.wasm(wasmOutput)
-				.servlet(outputFile.endsWith(".war"))
-				.dynamic(dynamic)
-				.component(component)
-				.noWasi(noWasi)
-				.noGc(noGc)
-				.hostFetch(hostFetch)
-				.hostSockets(hostSockets)
-				.hostTimer(hostTimer)
-				.wasiLogging(wasiLogging)
-				.hostBoundary(hostBoundary)
-				.reentrant(reentrant)
-				.noPrune(noPrune)
-				// Every runner answers the rlhttp imports of a fetch; only the macOS /
-				// Apple-silicon one the rlobjc imports, so only that target accepts an
-				// objc: program (.kb/objc.md, "--native").
-				.nativePlatform(nativeTarget != null ? nativeTarget.platform() : null)
-				.build())
-			.build());
-		if (dumpIr) {
-			// Nothing is written, so a failed dump prints nothing, as a failed compile
-			// writes nothing.
-			CompileDiagnostics.failOnWarnings(warningsAsErrors);
-			printIr(frontend.program());
-			return;
-		}
-		List<LispVal> program = frontend.program();
-		Features features = frontend.features();
-		String runTimeImage = frontend.runTimeImage();
-		byte[] bytes = null;
-		WasmSourceCompiler.Result wasmCompiled = null;
-		Map<String, byte[]> jvmRuntimeClasses = Map.of();
-		// The internal name of the class a JVM compile emitted, needed again below to
-		// place it inside a jar or to root the runtime classes beside a .class.
-		String jvmClassName = null;
-		if (wasmOutput) {
-			wasmCompiled = wasm.compileProgram(frontend);
-		}
-		else {
+		// A literal form handed to eval or compile that the compiled eval cannot run is
+		// compiled with the program; a compile failing on what one became runs again with
+		// it left to the compiled eval (CompiledAheadForms).
+		CompiledOutput output = CompiledAheadForms.compiling(() -> {
+			CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
+				.source(source)
+				.entryFile(entryFile)
+				.sourceLanguage(sourceLanguage)
+				.standards(standards)
+				.systemPath(systemPath)
+				.dists(dists)
+				.declaredFeatures(declaredFeatures)
+				.javaClassLoader(javaClassPath.classLoader())
+				.javaClassLookup(javaClassPath.classFiles())
+				.javaClassPath(javaClassPath::add)
+				.options(CompileFrontend.Options.builder()
+					.baseDir(baseDir)
+					.wasm(wasmOutput)
+					.servlet(outputFile.endsWith(".war"))
+					.dynamic(dynamic)
+					.component(component)
+					.noWasi(noWasi)
+					.noGc(noGc)
+					.hostFetch(hostFetch)
+					.hostSockets(hostSockets)
+					.hostTimer(hostTimer)
+					.wasiLogging(wasiLogging)
+					.hostBoundary(hostBoundary)
+					.reentrant(reentrant)
+					.noPrune(noPrune)
+					// Every runner answers the rlhttp imports of a fetch; only the
+					// macOS / Apple-silicon one the rlobjc imports, so only that target
+					// accepts an objc: program (.kb/objc.md, "--native").
+					.nativePlatform(nativeTarget != null ? nativeTarget.platform() : null)
+					.build())
+				.build());
+			if (dumpIr) {
+				return new CompiledOutput(frontend.program(), null, null, Map.of(), null);
+			}
+			if (wasmOutput) {
+				return new CompiledOutput(null, wasm.compileProgram(frontend), null, Map.of(), null);
+			}
 			// The class name is the -o path with .class taken off (its directories the
 			// class's package, but only where the JVM would load one -- an absolute path
 			// leaves just the file's stem), or --class-name where
@@ -1430,11 +1435,23 @@ public final class RontoLispCli {
 				.javaClasspath(javaClassPath.entries())
 				.warnJavaReflection(javaResolution.warnReflection())
 				.javaStatic(javaResolution.javaStatic())
-				.compileProgram(program, features, runTimeImage);
-			jvmClassName = compiled.internalClassName();
-			bytes = compiled.classBytes();
-			jvmRuntimeClasses = compiled.runtimeClasses();
+				.compileProgram(frontend.program(), frontend.features(), frontend.runTimeImage());
+			return new CompiledOutput(null, null, compiled.classBytes(), compiled.runtimeClasses(),
+					compiled.internalClassName());
+		});
+		if (dumpIr) {
+			// Nothing is written, so a failed dump prints nothing, as a failed compile
+			// writes nothing.
+			CompileDiagnostics.failOnWarnings(warningsAsErrors);
+			printIr(Objects.requireNonNull(output.irProgram()));
+			return;
 		}
+		WasmSourceCompiler.Result wasmCompiled = output.wasm();
+		byte[] bytes = output.classBytes();
+		Map<String, byte[]> jvmRuntimeClasses = output.runtimeClasses();
+		// The internal name of the class a JVM compile emitted, needed again below to
+		// place it inside a jar or to root the runtime classes beside a .class.
+		String jvmClassName = output.className();
 		// --warnings-as-errors: every warning is printed by now and nothing is written
 		// yet, so the failed compile writes nothing, exactly as a compile error does.
 		CompileDiagnostics.failOnWarnings(warningsAsErrors);

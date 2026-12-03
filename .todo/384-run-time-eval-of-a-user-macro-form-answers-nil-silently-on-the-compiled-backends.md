@@ -61,5 +61,5 @@ compile paths each such form ends the run with `The function DEFTEST is undefine
 test it would define: 132 in `cons` (`cons-test-05.lsp`: the `c*r` and `first`-`tenth` setters, the
 `.error.no-args`/`.error.excess-args` loops), 66 in `arrays` (`def-adjust-array-test`), and the
 `reader` chapter's `def-set-syntax-from-char-*-trait-test` loops, on the JVM and wasm alike. A
-literal form handed to `eval` is `.todo/n61`'s; these are built at run time, so only a run-time
-expander serves them.
+literal form handed to `eval` is compiled ahead (`.kb/eval-runtime.md`, "Literal forms compiled
+ahead"); these are built at run time, so only a run-time expander serves them.

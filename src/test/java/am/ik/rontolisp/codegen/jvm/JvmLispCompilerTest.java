@@ -2153,6 +2153,10 @@ class JvmLispCompilerTest {
 						(print (remove 'a '(a b c a d) :allow-other-keys nil))
 						(print (handler-case (remove 'a '(a b) :allow-other-keys nil :bad t) (program-error (c) :checked)))
 						(print (funcall (lambda (x &key y) (list x y)) 1 :z 2 :allow-other-keys t))
+						(defvar *member* #'member)
+						(print (handler-case (funcall *member* 1 '(1 2) :bogus 4) (error (c) (princ-to-string c))))
+						(print (handler-case (funcall *member* 1 '(1 2) :key) (program-error (c) :fc-odd)))
+						(print (funcall *member* 2 '(1 2) :bad t :allow-other-keys t))
 						"""))
 			.isEqualTo("""
 					:PROGRAM-ERROR
@@ -2167,7 +2171,10 @@ class JvmLispCompilerTest {
 					(B C D)
 					(B C D)
 					:CHECKED
-					(1 NIL)""");
+					(1 NIL)
+					"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
+					:FC-ODD
+					(2)""");
 	}
 
 	@Test
@@ -15205,10 +15212,12 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileNestedDefstructFails() {
-		assertThatThrownBy(() -> compileAndRun("(defun f () (defstruct point x y)) (f)"))
+	void aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt() throws Exception {
+		assertThat(compileAndRun("(defun f () (defstruct point x (y 2))) (print (f)) (print (point-y (make-point)))"))
+			.isEqualTo("POINT\n2");
+		assertThatThrownBy(() -> compileAndRun("(let ((d 1)) (defstruct point2 (x d)))"))
 			.isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("DEFSTRUCT is only supported as a top-level form");
+			.hasMessageContaining("a structure defined below the top level refers in an initform to D");
 	}
 
 	@Test

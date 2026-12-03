@@ -3359,6 +3359,10 @@ public final class LispMacroExpander {
 			// A plain (reduce fn seq) still needs the empty-sequence guard below.
 			return buildPlainReduce(parts.get(1), parts.get(2), null, null);
 		}
+		LispVal keywordError = keywordTailError(cons, LispNames.REDUCE, parts, 3);
+		if (keywordError != null) {
+			return keywordError;
+		}
 		LispVal keyFormRaw = keywordValue(parts, 3, LispNames.KEY_KEYWORD);
 		LispVal fromEndFormRaw = keywordValue(parts, 3, LispNames.FROM_END_KEYWORD);
 		LispVal startFormRaw = keywordValue(parts, 3, LispNames.START_KEYWORD);
@@ -3366,8 +3370,10 @@ public final class LispMacroExpander {
 		// Lower whenever :from-end/:key/:start/:end is present at all -- even a nil
 		// value must be stripped, since the native reduce rejects those keywords. A nil
 		// value is treated as absent (:from-end nil = left fold, :key nil = identity,
-		// :end nil = the whole sequence).
-		if (keyFormRaw == null && fromEndFormRaw == null && startFormRaw == null && endFormRaw == null) {
+		// :end nil = the whole sequence). An :allow-other-keys tail lowers too: the
+		// lowering reads the keywords it knows and drops the rest.
+		if (keyFormRaw == null && fromEndFormRaw == null && startFormRaw == null && endFormRaw == null
+				&& keywordValue(parts, 3, LispNames.ALLOW_OTHER_KEYS_KEYWORD) == null) {
 			return null;
 		}
 		// CLHS 3.1.2.1.2.3: fn, seq and every keyword value form evaluate once, in the
@@ -3783,6 +3789,11 @@ public final class LispMacroExpander {
 		if (parts.size() <= 3) {
 			return null;
 		}
+		// Judged under sort's own name: the rewrite below would report stable-sort.
+		LispVal keywordError = keywordTailError(cons, LispNames.SORT, parts, 3);
+		if (keywordError != null) {
+			return keywordError;
+		}
 		List<LispVal> stableParts = new ArrayList<>(parts);
 		stableParts.set(0, new LispSymbol(LispNames.STABLE_SORT));
 		return expandStableSort((LispCons) listToCons(stableParts), arraysExist);
@@ -3817,7 +3828,7 @@ public final class LispMacroExpander {
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(LispNames.STABLE_SORT + " expects a sequence and a predicate");
 		}
-		LispVal keywordError = keywordTailError(cons, LispNames.STABLE_SORT, parts, 3, LispNames.KEY_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.STABLE_SORT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -5102,7 +5113,7 @@ public final class LispMacroExpander {
 				&& LispNames.QUOTE.equals(quoteOp.name())) {
 			return makeProgn(List.of(item, parts.get(2)));
 		}
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.PUSHNEW, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.PUSHNEW, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6522,7 +6533,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandMember(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.MEMBER, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.MEMBER, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6556,38 +6567,6 @@ public final class LispMacroExpander {
 			}
 		}
 		return null;
-	}
-
-	// The keyword tail of a sequence/alist call must be keyword/value pairs over :test,
-	// :test-not and :key; anything else (:from-end, :start, ...) is rejected rather than
-	// silently ignored -- as the program-error form the call lowers to, or null.
-	private static @Nullable LispVal testKeyKeywordTailError(LispCons call, String name, List<LispVal> parts,
-			int start) {
-		return keywordTailError(call, name, parts, start, LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD,
-				LispNames.KEY_KEYWORD);
-	}
-
-	// The -if spellings of member/assoc/rassoc take :key ALONE: the predicate IS the
-	// test, so :test / :test-not are as wrong here as :start would be.
-	private static @Nullable LispVal keyKeywordTailError(LispCons call, String name, List<LispVal> parts, int start) {
-		return keywordTailError(call, name, parts, start, LispNames.KEY_KEYWORD);
-	}
-
-	// The same for a remove/substitute-family call, which adds CLHS 17.2.1's bounding
-	// and counting set to the designators (see SeqScanBounds).
-	private static @Nullable LispVal boundedTestKeyKeywordTailError(LispCons call, String name, List<LispVal> parts,
-			int start) {
-		return keywordTailError(call, name, parts, start, LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD,
-				LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.COUNT_KEYWORD,
-				LispNames.FROM_END_KEYWORD);
-	}
-
-	// The same for the -if / -if-not spellings, which take no :test/:test-not (the
-	// predicate IS the test).
-	private static @Nullable LispVal boundedKeyKeywordTailError(LispCons call, String name, List<LispVal> parts,
-			int start) {
-		return keywordTailError(call, name, parts, start, LispNames.KEY_KEYWORD, LispNames.START_KEYWORD,
-				LispNames.END_KEYWORD, LispNames.COUNT_KEYWORD, LispNames.FROM_END_KEYWORD);
 	}
 
 	/**
@@ -6866,9 +6845,7 @@ public final class LispMacroExpander {
 	/** {@link #expandFind(LispCons)} with the array-gate flag (see expandPosition). */
 	public static LispVal expandFind(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.FIND, parts, 3, LispNames.TEST_KEYWORD,
-				LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD,
-				LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.FIND, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6890,8 +6867,7 @@ public final class LispMacroExpander {
 	/** {@link #expandFindIf(LispCons)} with the array-gate flag (see expandPosition). */
 	public static LispVal expandFindIf(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.FIND_IF, parts, 3, LispNames.KEY_KEYWORD,
-				LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.FIND_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6914,8 +6890,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandFindIfNot(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.FIND_IF_NOT, parts, 3, LispNames.KEY_KEYWORD,
-				LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.FIND_IF_NOT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6947,9 +6922,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandPosition(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.POSITION, parts, 3, LispNames.TEST_KEYWORD,
-				LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD,
-				LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.POSITION, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6974,8 +6947,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandPositionIf(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.POSITION_IF, parts, 3, LispNames.KEY_KEYWORD,
-				LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.POSITION_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -6999,8 +6971,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandPositionIfNot(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.POSITION_IF_NOT, parts, 3, LispNames.KEY_KEYWORD,
-				LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.POSITION_IF_NOT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -7222,8 +7193,7 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException("parse-integer expects a string: " + cons.print());
 		}
-		LispVal keywordError = keywordTailError(cons, LispNames.PARSE_INTEGER, parts, 2, LispNames.START_KEYWORD,
-				LispNames.END_KEYWORD, LispNames.RADIX_KEYWORD, LispNames.JUNK_ALLOWED_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.PARSE_INTEGER, parts, 2);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -7928,58 +7898,19 @@ public final class LispMacroExpander {
 
 	}
 
-	// Validates a keyword/value argument tail against the operator's allowed keyword
-	// set; anything else is rejected loudly rather than silently ignored.
 	// The (%program-error "...") form a call with a malformed keyword tail lowers to, or
-	// null when the tail is well-formed. The expander RETURNS the signal instead of
-	// throwing: CLHS 3.5.1.4-6 make a bad keyword, an odd tail and a wrong count
-	// program-errors the CALL signals, so the interpreter's handler-case sees them and
-	// the compiled backends keep the program compilable, signaling at the call site
-	// (the undefined-function precedent). The form inherits the call's position so a
-	// compile-time warning can name it.
-	private static @Nullable LispVal keywordTailError(LispCons call, String name, List<LispVal> parts, int start,
-			String... allowed) {
-		String problem = keywordTailProblem(name, parts, start, List.of(allowed));
-		return problem == null ? null : programErrorForm(call, problem);
+	// null when the tail is well-formed against the operator's BuiltinKeywords row. The
+	// expander RETURNS the signal instead of throwing: CLHS 3.5.1.4-6 make a bad keyword,
+	// an odd tail and a wrong count program-errors the CALL signals, so the interpreter's
+	// handler-case sees them and the compiled backends keep the program compilable,
+	// signaling at the call site (the undefined-function precedent). The form inherits
+	// the call's position so a compile-time warning can name it.
+	private static @Nullable LispVal keywordTailError(LispCons call, String name, List<LispVal> parts, int start) {
+		return programErrorOrNull(call, BuiltinKeywords.problem(name, parts, start));
 	}
 
-	/**
-	 * The complaint against a call's keyword tail, or null when it is well-formed: from
-	 * {@code start} the tail must be pairs whose indicator is one of {@code allowed},
-	 * with CLHS 3.4.1.4.1.1's suppression -- the LEFTMOST {@code :allow-other-keys} pair
-	 * decides, a non-nil value makes every indicator acceptable, and the key itself is
-	 * always accepted. A value that is not a literal nil counts as true, so a computed
-	 * {@code :allow-other-keys} suppresses statically (the lenient direction). An odd
-	 * tail is malformed whatever the suppression says. Shared by the expansion-time check
-	 * (over argument FORMS) and the interpreter's first-class validators (over argument
-	 * VALUES), so the two cannot disagree on the rule or the text.
-	 * @param name the operator name, for the message
-	 * @param parts the call's elements (operator first) or its argument values
-	 * @param start the index the keyword tail begins at
-	 * @param allowed the keywords the operator accepts
-	 * @return the message, or null
-	 */
-	public static @Nullable String keywordTailProblem(String name, List<LispVal> parts, int start,
-			List<String> allowed) {
-		boolean suppressed = false;
-		for (int i = start; i + 1 < parts.size(); i += 2) {
-			if (parts.get(i) instanceof LispSymbol kw && LispNames.ALLOW_OTHER_KEYS_KEYWORD.equals(kw.name())) {
-				suppressed = !isLiteralNil(parts.get(i + 1));
-				break;
-			}
-		}
-		for (int i = start; i < parts.size(); i += 2) {
-			LispVal indicator = parts.get(i);
-			boolean known = indicator instanceof LispSymbol kw
-					&& (LispNames.ALLOW_OTHER_KEYS_KEYWORD.equals(kw.name()) || allowed.contains(kw.name()));
-			if (!known && !suppressed) {
-				return name + " expects keyword arguments " + String.join("/", allowed) + ", got: " + indicator.print();
-			}
-			if (i + 1 >= parts.size()) {
-				return name + " expects a value after " + indicator.print();
-			}
-		}
-		return null;
+	private static @Nullable LispVal programErrorOrNull(LispCons call, @Nullable String problem) {
+		return problem == null ? null : programErrorForm(call, problem);
 	}
 
 	/**
@@ -8356,9 +8287,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandCount(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.COUNT, parts, 3, LispNames.TEST_KEYWORD,
-				LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD,
-				LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.COUNT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8381,8 +8310,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandCountIf(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.COUNT_IF, parts, 3, LispNames.KEY_KEYWORD,
-				LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.COUNT_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8462,7 +8390,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandAssoc(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.ASSOC, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.ASSOC, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8499,7 +8427,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandMemberIf(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keyKeywordTailError(cons, LispNames.MEMBER_IF, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.MEMBER_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8532,7 +8460,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandAssocIf(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keyKeywordTailError(cons, LispNames.ASSOC_IF, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.ASSOC_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8662,7 +8590,7 @@ public final class LispMacroExpander {
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(LispNames.RASSOC_IF + " expects a predicate and an alist");
 		}
-		LispVal keywordError = keyKeywordTailError(cons, LispNames.RASSOC_IF, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.RASSOC_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -8764,9 +8692,7 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		String operator = cons.car() instanceof LispSymbol op ? LispSymbol.memberName(op.name())
 				: LispNames.REMOVE_DUPLICATES;
-		LispVal keywordError = keywordTailError(cons, operator, parts, 2, LispNames.TEST_KEYWORD,
-				LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD,
-				LispNames.FROM_END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, operator, parts, 2);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9191,6 +9117,10 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandMakeList(LispCons cons) {
 		List<LispVal> parts = cons.toList();
+		LispVal keywordError = parts.size() > 2 ? keywordTailError(cons, LispNames.MAKE_LIST, parts, 2) : null;
+		if (keywordError != null) {
+			return keywordError;
+		}
 		LispVal length = parts.get(1);
 		LispSymbol n = new LispSymbol("__ml_n");
 		LispSymbol i = new LispSymbol("__ml_i");
@@ -9198,7 +9128,7 @@ public final class LispMacroExpander {
 		LispSymbol elem = new LispSymbol("__ml_elem");
 		// The element is bound OUTSIDE the loop so its form runs once, like CL's
 		// single evaluation of :initial-element -- every cell shares that one value.
-		LispVal element = makeListInitialElement(cons, parts);
+		LispVal element = makeListInitialElement(parts);
 		boolean bindLength = element != null && !isOrderFree(length) && !isOrderFree(element);
 		LispVal checked = bindLength ? n : length;
 		if (!(checked instanceof LispInteger literal && literal.value() >= 0
@@ -9230,27 +9160,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The {@code :initial-element} value form of a {@code make-list} call, or null when
-	 * the call has none (then every cell is nil, CL's default). Any other keyword is a
-	 * hard error: {@code make-list} has exactly this one.
+	 * The {@code :initial-element} value form of a {@code make-list} call whose keyword
+	 * tail has been judged well-formed, or null when the call has none (then every cell
+	 * is nil, CL's default). The first occurrence counts (CLHS 3.4.1.4); a key a true
+	 * {@code :allow-other-keys} admitted is read by no one.
 	 */
-	@Nullable private static LispVal makeListInitialElement(LispCons cons, List<LispVal> parts) {
-		if (parts.size() == 2) {
-			return null;
-		}
-		if ((parts.size() - 2) % 2 != 0) {
-			throw new IllegalArgumentException(
-					LispNames.MAKE_LIST + " expects (size &key initial-element): " + cons.print());
-		}
-		LispVal element = null;
-		for (int k = 2; k + 1 < parts.size(); k += 2) {
-			if (!(parts.get(k) instanceof LispSymbol key) || !LispNames.INITIAL_ELEMENT_KEYWORD.equals(key.name())) {
-				throw new IllegalArgumentException(LispNames.MAKE_LIST + ": unsupported keyword " + parts.get(k).print()
-						+ " (only :initial-element): " + cons.print());
-			}
-			element = parts.get(k + 1);
-		}
-		return element;
+	@Nullable private static LispVal makeListInitialElement(List<LispVal> parts) {
+		return keywordValue(parts, 2, LispNames.INITIAL_ELEMENT_KEYWORD);
 	}
 
 	/**
@@ -9264,7 +9180,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandAdjoin(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.ADJOIN, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.ADJOIN, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9296,7 +9212,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandUnion(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.UNION, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.UNION, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9335,7 +9251,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandIntersection(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.INTERSECTION, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.INTERSECTION, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9373,7 +9289,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandSetDifference(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.SET_DIFFERENCE, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.SET_DIFFERENCE, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9412,7 +9328,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandSubsetp(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.SUBSETP, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.SUBSETP, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9560,7 +9476,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal expandRemove(LispCons cons, boolean arraysExist, @Nullable String operator) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedTestKeyKeywordTailError(cons, LispNames.REMOVE, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.REMOVE, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9604,7 +9520,7 @@ public final class LispMacroExpander {
 	/** {@link #expandRemoveIf(LispCons, boolean)} reporting under {@code operator}. */
 	private static LispVal expandRemoveIf(LispCons cons, boolean arraysExist, @Nullable String operator) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, LispNames.REMOVE_IF, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.REMOVE_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9644,7 +9560,7 @@ public final class LispMacroExpander {
 	/** {@link #expandRemoveIfNot(LispCons, boolean)} reporting under {@code operator}. */
 	private static LispVal expandRemoveIfNot(LispCons cons, boolean arraysExist, @Nullable String operator) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, LispNames.REMOVE_IF_NOT, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.REMOVE_IF_NOT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9708,7 +9624,7 @@ public final class LispMacroExpander {
 	private static LispVal expandSubstitute(LispCons cons, boolean arraysExist, boolean destructive,
 			@Nullable String operator) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedTestKeyKeywordTailError(cons, LispNames.SUBSTITUTE, parts, 4);
+		LispVal keywordError = keywordTailError(cons, LispNames.SUBSTITUTE, parts, 4);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9756,7 +9672,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandNsubstitute(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedTestKeyKeywordTailError(cons, LispNames.NSUBSTITUTE, parts, 4);
+		LispVal keywordError = keywordTailError(cons, LispNames.NSUBSTITUTE, parts, 4);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9888,7 +9804,7 @@ public final class LispMacroExpander {
 			@Nullable String operator) {
 		String name = negated ? LispNames.SUBSTITUTE_IF_NOT : LispNames.SUBSTITUTE_IF;
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, name, parts, 4);
+		LispVal keywordError = keywordTailError(cons, name, parts, 4);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -9956,7 +9872,7 @@ public final class LispMacroExpander {
 	private static LispVal expandNsubstituteIf(LispCons cons, boolean arraysExist, boolean negated) {
 		String name = negated ? LispNames.NSUBSTITUTE_IF_NOT : LispNames.NSUBSTITUTE_IF;
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, name, parts, 4);
+		LispVal keywordError = keywordTailError(cons, name, parts, 4);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -10007,7 +9923,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandDelete(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedTestKeyKeywordTailError(cons, LispNames.DELETE, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.DELETE, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -10060,7 +9976,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandDeleteIf(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, LispNames.DELETE_IF, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.DELETE_IF, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -10111,7 +10027,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandDeleteIfNot(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = boundedKeyKeywordTailError(cons, LispNames.DELETE_IF_NOT, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.DELETE_IF_NOT, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -12057,8 +11973,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandMakeStringOutputStream(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = keywordTailError(cons, LispNames.MAKE_STRING_OUTPUT_STREAM, parts, 1,
-				LispNames.ELEMENT_TYPE_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, LispNames.MAKE_STRING_OUTPUT_STREAM, parts, 1);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -13645,24 +13560,19 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandMakeString(LispCons cons) {
 		List<LispVal> parts = cons.toList();
+		LispVal keywordError = parts.size() > 2 ? keywordTailError(cons, LispNames.MAKE_STRING, parts, 2) : null;
+		if (keywordError != null) {
+			return keywordError;
+		}
 		if (parts.size() < 2 || parts.size() % 2 != 0) {
 			throw new IllegalArgumentException(
 					"make-string expects (make-string size [:initial-element c] [:element-type type])");
 		}
 		LispVal size = parts.get(1);
-		LispVal init = new LispChar(' ');
-		for (int k = 2; k < parts.size(); k += 2) {
-			if (parts.get(k) instanceof LispSymbol key && LispNames.INITIAL_ELEMENT_KEYWORD.equals(key.name())) {
-				init = parts.get(k + 1);
-			}
-			else if (parts.get(k) instanceof LispSymbol key && LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())) {
-				// element-type is parsed and ignored (single string representation).
-			}
-			else {
-				throw new UnsupportedOperationException(
-						"make-string supports only the literal :initial-element and :element-type keywords");
-			}
-		}
+		// :element-type is ignored (single string representation), and so is a key a true
+		// :allow-other-keys admitted; the first :initial-element counts.
+		LispVal given = keywordValue(parts, 2, LispNames.INITIAL_ELEMENT_KEYWORD);
+		LispVal init = given == null ? new LispChar(' ') : given;
 		return listToCons(
 				List.of(new LispSymbol(LispNames.MAKE_ARRAY), size, new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
 						quoteOf("CHARACTER"), new LispSymbol(LispNames.INITIAL_ELEMENT_KEYWORD), init));
@@ -13773,6 +13683,10 @@ public final class LispMacroExpander {
 	public static LispVal expandReplace(LispCons cons, boolean arraysExist, boolean helperPresent,
 			boolean arrayHelperTarget) {
 		List<LispVal> parts = cons.toList();
+		LispVal keywordError = parts.size() > 3 ? keywordTailError(cons, LispNames.REPLACE, parts, 3) : null;
+		if (keywordError != null) {
+			return keywordError;
+		}
 		if (parts.size() < 3 || parts.size() % 2 == 0) {
 			throw new IllegalArgumentException(
 					"replace expects (replace seq1 seq2 [:start1 s] [:end1 e] [:start2 s] [:end2 e])");
@@ -13791,9 +13705,12 @@ public final class LispMacroExpander {
 				case LispNames.END1_KEYWORD -> 1;
 				case LispNames.START2_KEYWORD -> 2;
 				case LispNames.END2_KEYWORD -> 3;
-				default -> throw new UnsupportedOperationException(
-						"replace supports only the literal :start1/:end1/:start2/:end2 keywords");
+				// A key a true :allow-other-keys admitted (the tail is judged above).
+				default -> -1;
 			};
+			if (slot < 0) {
+				continue;
+			}
 			bounds[slot] = parts.get(k + 1);
 			spelled[slot] = true;
 		}
@@ -14115,6 +14032,10 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandFill(LispCons cons, boolean helperPresent, boolean arrayHelperTarget) {
 		List<LispVal> parts = cons.toList();
+		LispVal keywordError = parts.size() > 3 ? keywordTailError(cons, LispNames.FILL, parts, 3) : null;
+		if (keywordError != null) {
+			return keywordError;
+		}
 		if (parts.size() < 3 || parts.size() % 2 == 0) {
 			throw new IllegalArgumentException("fill expects (fill sequence item [:start s] [:end e])");
 		}
@@ -14128,8 +14049,10 @@ public final class LispMacroExpander {
 			switch (key.name()) {
 				case LispNames.START_KEYWORD -> startArg = parts.get(k + 1);
 				case LispNames.END_KEYWORD -> endArg = parts.get(k + 1);
-				default ->
-					throw new UnsupportedOperationException("fill supports only the literal :start/:end keywords");
+				// A key a true :allow-other-keys admitted (the tail is judged above).
+				default -> {
+					continue;
+				}
 			}
 			bounded = true;
 		}
@@ -19366,6 +19289,10 @@ public final class LispMacroExpander {
 		if (parts.size() <= i) {
 			return null;
 		}
+		LispVal keywordError = keywordTailError(cons, LispNames.WRITE_STRING, parts, i);
+		if (keywordError != null) {
+			return keywordError;
+		}
 		LispVal startExpr = null;
 		LispVal endExpr = null;
 		// CL: the FIRST occurrence of a keyword is the one that counts, and a true
@@ -19445,8 +19372,7 @@ public final class LispMacroExpander {
 		if (parts.size() <= i) {
 			return null;
 		}
-		LispVal tailError = keywordTailError(cons, LispNames.WRITE_LINE, parts, i, LispNames.START_KEYWORD,
-				LispNames.END_KEYWORD);
+		LispVal tailError = keywordTailError(cons, LispNames.WRITE_LINE, parts, i);
 		if (tailError != null) {
 			return tailError;
 		}
@@ -19482,9 +19408,9 @@ public final class LispMacroExpander {
 	 * FIRST occurrence of {@code :start} / {@code :end} counts, a true
 	 * {@code :allow-other-keys} admits any other indicator, and an unknown indicator
 	 * without it -- or an odd tail -- is a {@code program-error} the CALL signals
-	 * ({@link #keywordTailProblem}). An indicator that is not a literal symbol cannot be
-	 * matched at expansion time, so the call signals that it is unsupported. Neither is
-	 * an expansion-time refusal, which would lose the whole enclosing top-level form.
+	 * ({@link BuiltinKeywords#problem}). An indicator that is not a literal symbol cannot
+	 * be matched at expansion time, so the call signals that it is unsupported. Neither
+	 * is an expansion-time refusal, which would lose the whole enclosing top-level form.
 	 * {@code tailError} is the form the whole call then lowers to.
 	 */
 	private static SequenceArgs parseSequenceArgs(LispCons cons, String op) {
@@ -19494,8 +19420,7 @@ public final class LispMacroExpander {
 		}
 		LispVal start = null;
 		LispVal end = null;
-		String problem = keywordTailProblem(op, parts, 3, List.of(LispNames.START_KEYWORD, LispNames.END_KEYWORD));
-		LispVal tailError = problem == null ? null : programErrorForm(cons, problem);
+		LispVal tailError = keywordTailError(cons, op, parts, 3);
 		for (int i = 3; tailError == null && i + 1 < parts.size(); i += 2) {
 			if (!(parts.get(i) instanceof LispSymbol key)) {
 				tailError = callTimeUnsupportedStub(
@@ -31612,6 +31537,7 @@ public final class LispMacroExpander {
 			java.util.function.@org.jspecify.annotations.Nullable BinaryOperator<String> spelling, boolean dynamic,
 			SignalMessages signalMessages, @org.jspecify.annotations.Nullable DispatchNarrower narrower) {
 		program = withoutMethodCombinationMarkers(program, closRegistry);
+		CompiledAheadSite.startDeriving();
 		// The one whole-program pass both compilers already run, so the pure-builtin fold
 		// and the load-time-value hoist ride along instead of needing their own
 		// registration in every pipeline. The fold goes FIRST: a folded
@@ -31866,148 +31792,183 @@ public final class LispMacroExpander {
 		// by its marker's id: filled at the definition, which precedes its form.
 		java.util.Map<Integer, List<LispVal>> nestedRuns = new java.util.HashMap<>();
 		int formIndex = -1;
+		// The failures of the definitions a form handed to eval became: the walk goes on
+		// past them, so one compile finds every one the next leaves to the compiled eval
+		// (CompiledAheadSite).
+		List<RuntimeException> siteFailures = new java.util.ArrayList<>();
 		for (LispVal rawForm : program) {
-			formIndex++;
-			closRegistry.definitionPosition(out.size());
-			// Fold this form's #S(...) literals against the registry as it stands BEFORE
-			// the form is processed, so the defstruct must precede the literal -- CL's
-			// read-time rule, which a whole-program fold after the walk would silently
-			// relax.
-			LispVal form = StructLiteralFolder.fold(rawForm, closRegistry);
-			if (nestedClasses.marked().contains(rawForm)) {
-				form = NestedClassDefinitions.substitute(form, nestedRuns);
-			}
-			Integer nestedId = nestedClasses.ids().get(rawForm);
-			int definitionStart = out.size();
-			if (isSetfFunctionDefun(form)) {
-				// (defun (setf name) ...) -> a plain (defun %setf-name ...); register the
-				// place so (setf (name ...) v) expands to a call through the writer
-				// defun.
-				out.add(rewriteSetfFunctionDefun((LispCons) form, structAccessors));
-			}
-			else if (isDefstructForm(form)) {
-				// Plain defuns, plus -- for a (:print-object ...) / (:print-function ...)
-				// struct -- a synthesized print-object defmethod, which needs the same
-				// registration + dispatcher placement a top-level defmethod gets.
-				for (LispVal generated : expandDefstruct((LispCons) form, structAccessors, closRegistry, spelling,
-						signalMessages != SignalMessages.LAZY)) {
-					addExpandedDefinition(generated, out, closRegistry, dispatcherSlots, placedDispatchers);
+			// A failure is placed at the form it came from when nothing inside placed it.
+			try {
+				formIndex++;
+				closRegistry.definitionPosition(out.size());
+				// Fold this form's #S(...) literals against the registry as it stands
+				// BEFORE the form is processed, so the defstruct must precede the literal
+				// -- CL's read-time rule, which a whole-program fold after the walk would
+				// silently relax.
+				LispVal form = StructLiteralFolder.fold(rawForm, closRegistry);
+				if (nestedClasses.marked().contains(rawForm)) {
+					form = NestedClassDefinitions.substitute(form, nestedRuns);
 				}
-			}
-			else if (structDefinitionPayload(form) instanceof LispCons structPayload) {
-				// A bundled-library defstruct the CLI expanded AHEAD of its tree-shaker
-				// (LibraryDefunPruner): the generated defuns already ride in the program
-				// -- each pruned individually -- so only the expansion's REGISTRATION
-				// side effects are re-run here, against THIS compilation's registries.
-				// The regenerated forms are discarded (the stream carries the kept
-				// subset; a (:print-object ...) struct's synthesized defmethod rides the
-				// stream too and registers through the defmethod arm above).
-				expandDefstruct(structPayload, structAccessors, closRegistry, spelling,
-						signalMessages != SignalMessages.LAZY);
-			}
-			else if (isNamedForm(form, LispNames.DEFCLASS)) {
-				// The expansion mixes plain defuns (constructor) with synthesized
-				// reader/writer defmethods; the methods go through the same
-				// expansion + dispatcher placement as a top-level defmethod.
-				addExpandedClass(expandDefclass((LispCons) form, closRegistry, structAccessors), out, closRegistry,
-						structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
-				List<LispVal> defined = classDefinedForms((LispCons) form, runtimeSetfFindClass, pendingClasses);
-				if (formIndex == lastTrackedRedefinition) {
-					// No definition left to update the instances made so far.
-					defined.add(listToCons(List.of(new LispSymbol(END_INSTANCE_TRACKING))));
+				Integer nestedId = nestedClasses.ids().get(rawForm);
+				int definitionStart = out.size();
+				if (isSetfFunctionDefun(form)) {
+					// (defun (setf name) ...) -> a plain (defun %setf-name ...); register
+					// the place so (setf (name ...) v) expands to a call through the
+					// writer defun.
+					out.add(rewriteSetfFunctionDefun((LispCons) form, structAccessors));
 				}
-				placeClassDefinitionRuns(nestedId, out, definitionStart, defined, nestedRuns);
-			}
-			else if (isNamedForm(form, LispNames.DEFINE_CONDITION)) {
-				// A condition type is an ordinary CLOS-subset class over the built-in
-				// condition hierarchy; the :report form is registered for the
-				// error/signal/warn message building.
-				addExpandedClass(
-						expandDefclass((LispCons) defineConditionToDefclass((LispCons) form, closRegistry),
-								closRegistry, structAccessors),
-						out, closRegistry, structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
-				placeClassDefinitionRuns(nestedId, out, definitionStart,
-						classDefinedForms((LispCons) form, false, pendingClasses), nestedRuns);
-			}
-			else if (isNamedForm(form, LispNames.DEFGENERIC)) {
-				List<LispVal> methodDefuns = new java.util.ArrayList<>();
-				String generic = registerCompiledDefgeneric((LispCons) form, closRegistry, structAccessors,
-						methodDefuns, false);
-				out.addAll(methodDefuns);
-				if (placedDispatchers.add(generic)) {
-					dispatcherSlots.put(out.size(), generic);
+				else if (isDefstructForm(form)) {
+					// Plain defuns, plus -- for a (:print-object ...) / (:print-function
+					// ...) struct -- a synthesized print-object defmethod, which needs
+					// the same registration + dispatcher placement a top-level defmethod
+					// gets.
+					for (LispVal generated : expandDefstruct((LispCons) form, structAccessors, closRegistry, spelling,
+							signalMessages != SignalMessages.LAZY)) {
+						addExpandedDefinition(generated, out, closRegistry, dispatcherSlots, placedDispatchers);
+					}
+				}
+				else if (structDefinitionPayload(form) instanceof LispCons structPayload) {
+					// A bundled-library defstruct the CLI expanded AHEAD of its
+					// tree-shaker (LibraryDefunPruner): the generated defuns already ride
+					// in the program -- each pruned individually -- so only the
+					// expansion's REGISTRATION side effects are re-run here, against THIS
+					// compilation's registries. The regenerated forms are discarded (the
+					// stream carries the kept subset; a (:print-object ...) struct's
+					// synthesized defmethod rides the stream too and registers through
+					// the defmethod arm above).
+					expandDefstruct(structPayload, structAccessors, closRegistry, spelling,
+							signalMessages != SignalMessages.LAZY);
+				}
+				else if (isNamedForm(form, LispNames.DEFCLASS)) {
+					// The expansion mixes plain defuns (constructor) with synthesized
+					// reader/writer defmethods; the methods go through the same expansion
+					// + dispatcher placement as a top-level defmethod.
+					addExpandedClass(expandDefclass((LispCons) form, closRegistry, structAccessors), out, closRegistry,
+							structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
+					List<LispVal> defined = classDefinedForms((LispCons) form, runtimeSetfFindClass, pendingClasses);
+					if (formIndex == lastTrackedRedefinition) {
+						// No definition left to update the instances made so far.
+						defined.add(listToCons(List.of(new LispSymbol(END_INSTANCE_TRACKING))));
+					}
+					placeClassDefinitionRuns(nestedId, out, definitionStart, defined, nestedRuns);
+				}
+				else if (isNamedForm(form, LispNames.DEFINE_CONDITION)) {
+					// A condition type is an ordinary CLOS-subset class over the built-in
+					// condition hierarchy; the :report form is registered for the
+					// error/signal/warn message building.
+					addExpandedClass(
+							expandDefclass((LispCons) defineConditionToDefclass((LispCons) form, closRegistry),
+									closRegistry, structAccessors),
+							out, closRegistry, structAccessors, classDefunSlots, dispatcherSlots, placedDispatchers);
+					placeClassDefinitionRuns(nestedId, out, definitionStart,
+							classDefinedForms((LispCons) form, false, pendingClasses), nestedRuns);
+				}
+				else if (isNamedForm(form, LispNames.DEFGENERIC)) {
+					List<LispVal> methodDefuns = new java.util.ArrayList<>();
+					String generic = registerCompiledDefgeneric((LispCons) form, closRegistry, structAccessors,
+							methodDefuns, false);
+					out.addAll(methodDefuns);
+					if (placedDispatchers.add(generic)) {
+						dispatcherSlots.put(out.size(), generic);
+						out.add(LispNil.INSTANCE);
+					}
+					else if (closRegistry.marksGenericDefinitions()) {
+						out.add(genericDefinedAgain(generic));
+					}
+					if (gfProtocol) {
+						out.addAll(genericProtocolForms(closRegistry.findGeneric(generic),
+								((LispCons) form).toList().get(1), closRegistry));
+					}
+				}
+				else if (isNamedForm(form, LispNames.DEFMETHOD)) {
+					LispCons method = normalizeSetfMethodForm((LispCons) form, structAccessors);
+					ClosRegistry.GenericInfo before = method.toList().get(1) instanceof LispSymbol named
+							? closRegistry.findGeneric(named.name()) : null;
+					if (before != null) {
+						before.methodDefined(null, LispNil.INSTANCE);
+					}
+					addExpandedDefinition(method, out, closRegistry, dispatcherSlots, placedDispatchers);
+					if (gfProtocol) {
+						LispVal added = staticMethodAdded(method, closRegistry);
+						if (added != null) {
+							out.add(added);
+						}
+					}
+				}
+				else if (isNamedForm(form, LispNames.DEFTYPE)) {
+					// Register a zero-parameter deftype so a later typep/typecase
+					// resolves its name; the form itself is a runtime no-op (replaced by
+					// nil).
+					out.add(expandDeftype((LispCons) form, closRegistry));
+				}
+				else if (deftypeInstanceDeclamation(form) instanceof LispCons instance) {
+					// What one compound specifier headed by a parameterized deftype
+					// expands to, computed by the macro pass's evaluator: registered
+					// here, before any type test reads it, and a runtime no-op like the
+					// deftype itself.
+					List<LispVal> payload = instance.toList();
+					if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
+						closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
+					}
 					out.add(LispNil.INSTANCE);
 				}
-				else if (closRegistry.marksGenericDefinitions()) {
-					out.add(genericDefinedAgain(generic));
+				else if (isSetfFindClassForm(form)) {
+					// (setf (find-class 'alias) (find-class 'target)): the alias must
+					// join the registry HERE, in the definition walk, so it is in the
+					// class table emitted below -- expanding it later, during expression
+					// compilation, would register it after the table is frozen. The form
+					// is replaced by its value (the target's metaobject), like the
+					// interpreter's.
+					out.add(expandSetf((LispCons) form, structAccessors, closRegistry));
 				}
-				if (gfProtocol) {
-					out.addAll(genericProtocolForms(closRegistry.findGeneric(generic),
-							((LispCons) form).toList().get(1), closRegistry));
+				else if (isNamedForm(form, LispNames.DEFCONSTANT)) {
+					// Record the value before the form is emitted so a LATER defmethod's
+					// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form
+					// itself is untouched and still defines the global.
+					registerDefconstant((LispCons) form, closRegistry);
+					out.add(form);
 				}
-			}
-			else if (isNamedForm(form, LispNames.DEFMETHOD)) {
-				LispCons method = normalizeSetfMethodForm((LispCons) form, structAccessors);
-				ClosRegistry.GenericInfo before = method.toList().get(1) instanceof LispSymbol named
-						? closRegistry.findGeneric(named.name()) : null;
-				if (before != null) {
-					before.methodDefined(null, LispNil.INSTANCE);
+				else if (holdsNestedMethodDefinition(form)) {
+					// The closure-over-let method idiom (cl-ppcre's
+					// build-replacement-template capturing reg-scanner): each defmethod
+					// (and defgeneric) in the let's body is registered and expanded in
+					// place, so its method-body defun stays INSIDE the let and compiles
+					// to (setq name (lambda ...)) -- a global closure the dispatcher
+					// (placed at top level, after the let) reaches through the
+					// call-through-variable fallback. A definition under a conditional,
+					// in a loop or in a function body takes the same path (snooze's
+					// (unless (find-resource 'r) (defgeneric r ...))).
+					expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
+							structAccessors);
 				}
-				addExpandedDefinition(method, out, closRegistry, dispatcherSlots, placedDispatchers);
-				if (gfProtocol) {
-					LispVal added = staticMethodAdded(method, closRegistry);
-					if (added != null) {
-						out.add(added);
+				else {
+					out.add(form);
+				}
+				// What a definition a site's function holds expands to is the site's too.
+				String origin = CompiledAheadSite
+					.definedName(nestedClasses.containers().getOrDefault(rawForm, rawForm));
+				if (CompiledAheadSite.siteOf(origin) != null) {
+					for (LispVal generated : out.subList(definitionStart, out.size())) {
+						CompiledAheadSite.derive(CompiledAheadSite.definedName(generated), origin);
 					}
 				}
 			}
-			else if (isNamedForm(form, LispNames.DEFTYPE)) {
-				// Register a zero-parameter deftype so a later typep/typecase resolves
-				// its name; the form itself is a runtime no-op (replaced by nil).
-				out.add(expandDeftype((LispCons) form, closRegistry));
-			}
-			else if (deftypeInstanceDeclamation(form) instanceof LispCons instance) {
-				// What one compound specifier headed by a parameterized deftype expands
-				// to, computed by the macro pass's evaluator: registered here, before
-				// any type test reads it, and a runtime no-op like the deftype itself.
-				List<LispVal> payload = instance.toList();
-				if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
-					closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
+			catch (RuntimeException ex) {
+				RuntimeException failure = SourceProvenance
+					.noteFailure(rawForm,
+							CompiledAheadSite.markCalls(
+									CompiledAheadSite.mark(ex,
+											CompiledAheadSite.definedName(
+													nestedClasses.containers().getOrDefault(rawForm, rawForm))),
+									rawForm));
+				if (CompiledAheadSite.sites(failure).isEmpty()) {
+					throw CompiledAheadSite.gather(failure, siteFailures);
 				}
-				out.add(LispNil.INSTANCE);
+				siteFailures.add(failure);
 			}
-			else if (isSetfFindClassForm(form)) {
-				// (setf (find-class 'alias) (find-class 'target)): the alias must join
-				// the registry HERE, in the definition walk, so it is in the class table
-				// emitted below -- expanding it later, during expression compilation,
-				// would register it after the table is frozen. The form is replaced by
-				// its value (the target's metaobject), like the interpreter's.
-				out.add(expandSetf((LispCons) form, structAccessors, closRegistry));
-			}
-			else if (isNamedForm(form, LispNames.DEFCONSTANT)) {
-				// Record the value before the form is emitted so a LATER defmethod's
-				// (eql +name+) specializer resolves to it (CLHS 7.6.2); the form itself
-				// is untouched and still defines the global.
-				registerDefconstant((LispCons) form, closRegistry);
-				out.add(form);
-			}
-			else if (holdsNestedMethodDefinition(form)) {
-				// The closure-over-let method idiom (cl-ppcre's
-				// build-replacement-template capturing reg-scanner): each defmethod (and
-				// defgeneric) in the let's body is registered and expanded in place, so
-				// its
-				// method-body defun stays INSIDE the let and compiles to (setq name
-				// (lambda ...)) -- a global closure the dispatcher (placed at top
-				// level, after the let) reaches through the call-through-variable
-				// fallback. A definition under a conditional, in a loop or in a function
-				// body takes the same path (snooze's (unless (find-resource 'r)
-				// (defgeneric r ...))).
-				expandNestedDefmethods((LispCons) form, closRegistry, out, dispatcherSlots, placedDispatchers,
-						structAccessors);
-			}
-			else {
-				out.add(form);
-			}
+		}
+		if (!siteFailures.isEmpty()) {
+			throw CompiledAheadSite.gather(siteFailures.get(0), siteFailures);
 		}
 		closRegistry.definitionPosition(-1);
 		warnAboutNeverDefinedSuperclasses(out, closRegistry);
@@ -37982,6 +37943,18 @@ public final class LispMacroExpander {
 		if (parts.size() < 3) {
 			throw new UnsupportedOperationException("adjust-array expects an array and new dimensions");
 		}
+		// The #'adjust-array wrapper's internal :%contents-p pair is no caller's keyword.
+		List<LispVal> judged = new ArrayList<>(parts);
+		for (int i = 3; i + 1 < judged.size(); i += 2) {
+			if (judged.get(i) instanceof LispSymbol kw && ADJUST_CONTENTS_P_KEYWORD.equals(kw.name())) {
+				judged.subList(i, i + 2).clear();
+				break;
+			}
+		}
+		LispVal keywordError = programErrorOrNull(cons, BuiltinKeywords.problem(LispNames.ADJUST_ARRAY, judged, 3));
+		if (keywordError != null) {
+			return keywordError;
+		}
 		LispVal initExpr = null;
 		boolean initGiven = false;
 		LispVal icExpr = null;
@@ -39307,7 +39280,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandRassoc(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal keywordError = testKeyKeywordTailError(cons, LispNames.RASSOC, parts, 3);
+		LispVal keywordError = keywordTailError(cons, LispNames.RASSOC, parts, 3);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -39653,8 +39626,7 @@ public final class LispMacroExpander {
 		if (parts.size() <= 2 || !(parts.get(0) instanceof LispSymbol op)) {
 			return null;
 		}
-		LispVal keywordError = keywordTailError(cons, op.name(), parts, 2, LispNames.START_KEYWORD,
-				LispNames.END_KEYWORD);
+		LispVal keywordError = keywordTailError(cons, op.name(), parts, 2);
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -39810,17 +39782,9 @@ public final class LispMacroExpander {
 	public static LispVal expandStringComparisonBounds(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		String name = ((LispSymbol) parts.get(0)).name();
-		for (int i = 3; i < parts.size(); i += 2) {
-			if (i + 1 >= parts.size() || !(parts.get(i) instanceof LispSymbol key)) {
-				throw new IllegalArgumentException(name + " expects :start1/:end1/:start2/:end2 keyword pairs");
-			}
-			switch (key.name()) {
-				case LispNames.START1_KEYWORD, LispNames.END1_KEYWORD, LispNames.START2_KEYWORD,
-						LispNames.END2_KEYWORD ->
-					{
-					}
-				default -> throw new IllegalArgumentException(name + ": unsupported keyword " + key.name());
-			}
+		LispVal keywordError = keywordTailError(cons, name, parts, 3);
+		if (keywordError != null) {
+			return keywordError;
 		}
 		// A computed form is evaluated where the lowering below puts it, each operand
 		// beside its own bounds: when that is not the call's order, hoist the operands
@@ -45196,8 +45160,8 @@ public final class LispMacroExpander {
 		if (parts.size() < 2) {
 			return programErrorForm(cons, LispNames.WRITE_TO_STRING + " expects at least 1 argument, got 0");
 		}
-		LispVal keywordError = keywordTailError(cons, LispNames.WRITE_TO_STRING, parts, 2,
-				WRITE_KEYWORD_VARS.keySet().toArray(new String[0]));
+		LispVal keywordError = programErrorOrNull(cons,
+				BuiltinKeywords.problem(LispNames.WRITE_TO_STRING, parts, 2, List.copyOf(WRITE_KEYWORD_VARS.keySet())));
 		if (keywordError != null) {
 			return keywordError;
 		}
@@ -48821,10 +48785,12 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Makes a syntactic producer publish in the value of every {@code return},
-	 * {@code return-from} and {@code throw} a form holds, wherever it sits: the value
-	 * leaves through a block however deep the exit is (trivia's {@code match} returns
-	 * from inside a {@code tagbody}, and a {@code dolist} body is a statement). Quoted
+	 * Settles the value of every {@code return}, {@code return-from} and {@code throw} a
+	 * form holds, wherever it sits, as a tail of the compile paths: the value leaves
+	 * through a block however deep the exit is (trivia's {@code match} returns from
+	 * inside a {@code tagbody}, and a {@code dolist} body is a statement), so a syntactic
+	 * producer publishes and a single value clears what was published before the exit --
+	 * the arguments of the call that reached a local function the exit leaves. Quoted
 	 * data is left alone; a list of that shape in a macro's own syntax only gets a
 	 * publish its macro's expansion has no reader for.
 	 */
@@ -48850,7 +48816,7 @@ public final class LispMacroExpander {
 				default -> -1;
 			};
 			if (value >= 0) {
-				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH).form();
+				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH_AND_CLEAR).form();
 			}
 		}
 		return walked;
@@ -49094,8 +49060,9 @@ public final class LispMacroExpander {
 			// inside it -- (loop ... finally (return (values a b c))) is one -- so it is
 			// never single-valued for sure however its tail classifies: the consumer
 			// reads the channel, which the exit left as the values published just before
-			// it (the tail's clear is skipped by the exit).
-			case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.CATCH ->
+			// it (the tail's clear is skipped by the exit). A block a cross-lambda exit
+			// leaves is a %nlx-catch by now.
+			case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.CATCH, LispNames.NLX_CATCH_INTERNAL ->
 				notSingle(settleLast(cons, parts, 2, mode));
 			case LispNames.BLOCK_INTERNAL -> notSingle(settleLast(cons, parts, 1, mode));
 			case LispNames.PROGV, LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND, LispNames.WITH_SLOTS,
@@ -49894,6 +49861,10 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException("make-sequence expects a result type and a size: " + cons.print());
+		}
+		LispVal keywordError = keywordTailError(cons, LispNames.MAKE_SEQUENCE, parts, 3);
+		if (keywordError != null) {
+			return keywordError;
 		}
 		if (computesSequenceType(cons)) {
 			// A result type known only at run time goes through the first-class function,

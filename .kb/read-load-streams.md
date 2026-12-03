@@ -540,7 +540,7 @@ interpreter/JVM signal — out of contract.
   suspend, route that nil designator to `%stdin-read-byte-f`.
 - `read-sequence`/`write-sequence` are shared macro expansions into a `while` loop, so no per-backend
   codegen exists for the loop. The keyword tail is read the way a lambda list reads one (CLHS 3.4.1.4,
-  `parseSequenceArgs` over `keywordTailProblem`), and a bad tail is a `program-error` the CALL
+  `parseSequenceArgs` over `BuiltinKeywords.problem`), and a bad tail is a `program-error` the CALL
   signals -- never an expansion-time refusal, which loses the whole enclosing form. A packed buffer is
   first offered to `%read-sequence-packed`/`%write-sequence-packed` (`.kb/binary-sequence-io.md`), a
   character buffer to `%read-sequence-chars` (`.kb/character-sequence-io.md`). A LIST buffer works.
@@ -608,7 +608,7 @@ twins of the first, `SequenceBoundsFixture`, and ci-spec
 
 **Invariant: `(write-line string [stream] :start s :end e)` writes the bounded substring plus the
 newline and returns the whole string, in call position and first class, on all four backends.** The
-keyword tail follows the sequence-I/O rule (`LispMacroExpander.keywordTailProblem`, shared with the
+keyword tail follows the sequence-I/O rule (`BuiltinKeywords.problem`, shared with the
 interpreter's first-class validator so the two cannot disagree).
 
 - `LispMacroExpander.lowerWriteLineBounds` rewrites a keyword call into `write-string` with the

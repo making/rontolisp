@@ -34,13 +34,25 @@ slot-wise (deliberate CL deviation); `#S(...)` source reads back via `StructLite
 - Compilers: `LispMacroExpander.expandTopLevelDefstructs`, between `PackageResolver` and
   `LambdaLists.desugarProgram` (the `&key` constructor must precede desugaring). It SPLICES
   into several top-level defuns, not one form, because Pass 1 does not descend into `progn`.
-- Non-top-level defstruct errors in `Jvm/WasmExprCompiler.compileCons`; `NoGcWasmCompiler`
-  rejects it outright.
+- Below the top level: hoisted (next section); one that still reaches
+  `Jvm/WasmExprCompiler.compileCons` (a keyword name) errors there; `NoGcWasmCompiler` rejects it
+  outright.
 - Bundled libraries expand earlier, on `LibraryDefunPruner.prune`, leaving a
   `(%struct-definition (defstruct ...))` marker `expandTopLevelDefinitions` consumes for
   registration only ([library-defun-pruning.md](library-defun-pruning.md)). Explicit option
   names (`(:predicate torch:tensorp)`) are the robust spelling for an exported API.
 - `UserMacroExpander`'s walker has a defstruct case, so a user macro may expand into one.
+
+## Below the top level (compile paths, 2026-12-03)
+A `defstruct` in a function body, a conditional or a form handed to `eval`
+([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead") is HOISTED ahead of the
+top-level form it stands in, as a class is ([clos.md](clos.md), "A class defined below the top
+level"; `NestedClassDefinitions`), and answers its name where it stood. Its functions are
+top-level definitions, so nothing runs there and no state pends. A slot default reading a
+variable a form around it binds is refused (the constructor is top-level). Residual: one a
+branch never runs is defined anyway. Pinned by ci-spec
+`literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
+`JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.
 
 ## Accessors check their object
 **Invariant: an accessor, its `setf` place and the copier given a non-instance signal a
@@ -288,7 +300,8 @@ accessor places (`doc/en/guides/eval-limitations.md`).
 - `LispEvaluatorTest#defstruct*` / `#evalDefstructPrint*` / `#evalDefstructAcceptsAKeywordConcName`
   / `#evalDefstructRejectsBothPrinterOptions` / `#setfFunction*` /
   `#defstructIncludeInheritsSlotsAndTypeTests`
-- `JvmLispCompilerTest#compileAndRunDefstruct*` + `compileNestedDefstructFails`;
+- `JvmLispCompilerTest#compileAndRunDefstruct*` +
+  `aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`;
   ci-spec `defstruct-include-predicate-matches-later-children`, `setf-function-definition`,
   `defstruct-print-object-and-print-function-options`
 - `UserMacroExpanderTest#defstructNamesAreNotMistakenForMacroCalls*` /

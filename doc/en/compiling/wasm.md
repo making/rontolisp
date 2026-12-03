@@ -312,7 +312,7 @@ back.
 
 ### Optimizing for Size (`--optimize=size`)
 
-Eight wasm-GC emissions deliberately spend bytes to gain speed, and all eight
+Nine wasm-GC emissions deliberately spend bytes to gain speed, and all nine
 are on at `--optimize=off` and `--optimize=default` alike:
 
 - an integer expression tree like `(logand (+ (ash x 7) i) #xFFFFFFFF)` compiles
@@ -340,9 +340,14 @@ are on at `--optimize=off` and `--optimize=default` alike:
   read its definition is, 25 to 35 bytes a site more than the call (a reader
   handed anything but an instance still calls the definition, which reports);
 - a comparison of two values neither of which is a literal compares two
-  fixnums inline, about 40 bytes a site, ahead of the generic comparison.
+  fixnums inline, about 40 bytes a site, ahead of the generic comparison;
+- a `dotimes` in a function whose count is not a literal counts in a bare
+  `i64`: a count whose integer range the compiler knows is unboxed once, and
+  any other count is tested where the loop starts, a short body compiling
+  **twice** — the second copy the ordinary loop a count that is no fixnum
+  takes.
 
-`--optimize=size` declines all eight, except where the first is the smaller code:
+`--optimize=size` declines all nine, except where the first is the smaller code:
 the compiler measures each integer tree both ways and keeps it unboxed when that
 is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into

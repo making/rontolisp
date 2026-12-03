@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.PlaygroundFrontend;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
+import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.SourceLoader;
 import am.ik.rontolisp.eval.PlaygroundRepl;
 import am.ik.rontolisp.eval.SourceLanguage;
@@ -176,11 +177,15 @@ public final class RontoPlayground {
 	 */
 	static String compileJvm(String source, String className) {
 		try {
-			List<LispVal> program = frontend(source, Features.JVM, false, false);
 			String name = (className == null || className.isBlank()) ? "Main" : className;
-			JvmLispCompiler compiler = new JvmLispCompiler(name);
-			byte[] bytes = compiler.compile(program);
-			Map<String, byte[]> beside = compiler.runtimeClassFiles();
+			// A compile failing on a literal form compiled ahead runs again with it left
+			// to the compiled eval (CompiledAheadForms), with a compiler of its own.
+			JvmLispCompiler[] compiler = new JvmLispCompiler[1];
+			byte[] bytes = CompiledAheadForms.compiling(() -> {
+				compiler[0] = new JvmLispCompiler(name);
+				return compiler[0].compile(frontend(source, Features.JVM, false, false));
+			});
+			Map<String, byte[]> beside = compiler[0].runtimeClassFiles();
 			if (beside.isEmpty()) {
 				return Base64.getEncoder().encodeToString(bytes);
 			}
@@ -241,11 +246,11 @@ public final class RontoPlayground {
 	// it, or, for the page to run, with a fetch and the local time zone asked of the
 	// runner's imports, which BrowserModule answers.
 	private static byte[] wasmModule(String source, boolean pageHosted) {
-		return WasmLispCompiler.builder()
+		return CompiledAheadForms.compiling(() -> WasmLispCompiler.builder()
 			.runnerFetch(pageHosted)
 			.runtimeFeatures(Features.WASM.names())
 			.build()
-			.compile(frontend(source, Features.WASM, true, pageHosted));
+			.compile(frontend(source, Features.WASM, true, pageHosted)));
 	}
 
 	// A Java program that starts threads: the interpreter cannot suspend a thread on the

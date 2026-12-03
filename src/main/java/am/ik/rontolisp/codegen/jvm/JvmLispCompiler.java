@@ -26,6 +26,7 @@ import am.ik.rontolisp.compiler.ToplevelStatements;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.LambdaLists;
+import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.LispAsync;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
@@ -363,6 +364,14 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * class file, which is every program but the largest.
 	 */
 	private Map<String, byte[]> partClassFiles = Map.of();
+
+	/**
+	 * Each lambda method, by name, as a failure the class writer reports by the method's
+	 * name finds it: so a literal form compiled ahead is left to the compiled eval when a
+	 * lambda of its function, or one calling it, cannot be written
+	 * ({@code CompiledAheadSite}).
+	 */
+	private final Map<String, LambdaInfo> lambdasByMethod = new HashMap<>();
 
 	/**
 	 * The bridge classes a feature ships beside the program rather than defining at run
@@ -1527,7 +1536,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// parameter named like one is bound dynamically where Pass 1 and Pass 2 extract
 		// the function (LambdaLists.toNative), against the full set collected below.
 		program = LambdaLists.desugarProgram(program, LambdaLists.MAX_PHYSICAL_PARAMS,
-				SpecialVarCollector.collectDeclared(program));
+				SpecialVarCollector.collectDeclared(program),
+				(form, failure) -> CompiledAheadSite.markForm(failure, form));
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
 		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures);
@@ -2335,9 +2345,16 @@ public final class JvmLispCompiler implements LispCompiler {
 				closRegistry.conditionReports().values());
 		wrapperExcludes.addAll(linkedWrappers);
 		// A built-in's function value checks what its call checks.
-		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
-			.process(ConcatenateForms.wrappersReadingAliases(am.ik.rontolisp.compiler.FunctionValueWrappers
-				.generate(userDefinedNames, wrapperExcludes, dataCalledNames), closRegistry));
+		// A keyword-taking built-in's value judges its keyword tail as the call does,
+		// where the program can reach it.
+		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
+		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(
+				ConcatenateForms.wrappersReadingAliases(
+						BuiltinFunctionWrappers.withKeywordTailChecks(
+								am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
+										wrapperExcludes, dataCalledNames),
+								name -> anyWrapperReached || designated.contains(name)),
+						closRegistry));
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by
@@ -2367,6 +2384,16 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && (LispMacroExpander.programUsesCopyList(program)
 				|| LispMacroExpander.programUsesCopyList(wrappers))) {
 			inject(LispMacroExpander.copyListRuntimeWrapper(), defuns, injectedForms, specialVars);
+		}
+		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
+		// with them where no wrapper is reached.
+		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
+		for (String checker : keywordCheckers) {
+			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedForms,
+					specialVars);
+		}
+		if (!keywordCheckers.isEmpty()) {
+			inject(am.ik.rontolisp.macro.BuiltinKeywords.pairRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
 		// The shared subseq dispatch, once per program that calls subseq -- from its own
 		// source or from a wrapper body just added, which is why this is here and not in
@@ -3438,12 +3465,14 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 			catch (UnsupportedOperationException ex) {
 				// Keep the type: callers (and tests) distinguish an unsupported form
-				// from an emitter invariant violation.
+				// from an emitter invariant violation. A literal form compiled ahead is
+				// left to the compiled eval when its function fails (CompiledAheadSite).
 				throw new UnsupportedOperationException("while compiling defun " + defun.name + ": " + ex.getMessage(),
-						ex);
+						CompiledAheadSite.mark(ex, defun.name));
 			}
 			catch (RuntimeException ex) {
-				throw new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(), ex);
+				throw new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(),
+						CompiledAheadSite.mark(ex, defun.name));
 			}
 			funcCtxs.add(funcCtx);
 			if (tailMember != null) {
@@ -3689,6 +3718,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		int lambdaIdx = 0;
 		while (lambdaIdx < lambdaDecls.size()) {
 			LambdaInfo lambda = lambdaDecls.get(lambdaIdx);
+			this.lambdasByMethod.put(lambda.methodName, lambda);
 			// Register lambda in CP: first param is Object[] env, rest are lambda params,
 			// then the value-tail depth until the body shows it reads none (below).
 			String descriptor = lambdaDescriptor(lambda.paramNames.size(), true);
@@ -3772,8 +3802,14 @@ public final class JvmLispCompiler implements LispCompiler {
 						System.err.println("[lambda-body " + lambda.methodName + "] " + bodyExpr.print());
 					}
 				}
+				// A literal form compiled ahead is left to the compiled eval when a
+				// lambda
+				// of its function fails (CompiledAheadSite).
 				throw new IllegalStateException("while compiling lambda " + lambda.methodName + ": " + ex.getMessage(),
-						ex);
+						CompiledAheadSite.mark(ex, lambda.writtenIn()));
+			}
+			catch (RuntimeException ex) {
+				throw CompiledAheadSite.mark(ex, lambda.writtenIn());
 			}
 			if (lambda.bodyExprs.isEmpty()) {
 				// An empty-body (lambda ()) returns nil.
@@ -6673,9 +6709,28 @@ public final class JvmLispCompiler implements LispCompiler {
 					JvmRuntimeBuilder.dispatcherName(0, true)));
 		}
 		ConstantPool cp = definition.cp();
-		JvmClassSplitter.Split split = JvmClassSplitter.write(definition, roots,
-				method -> pinnedNames.contains(method.name().stringValue()), this.classPoolLimit, this.classStringLimit,
-				this.writeTarget(), linked);
+		JvmClassSplitter.Split split;
+		try {
+			split = JvmClassSplitter.write(definition, roots,
+					method -> pinnedNames.contains(method.name().stringValue()), this.classPoolLimit,
+					this.classStringLimit, this.writeTarget(), linked);
+		}
+		catch (IllegalArgumentException ex) {
+			// "method NAME: ..." -- a lambda too large to write is the literal form's its
+			// function holds or it calls (CompiledAheadSite).
+			String message = String.valueOf(ex.getMessage());
+			int colon = message.indexOf(':');
+			LambdaInfo lambda = message.startsWith("method ") && colon > 0
+					? this.lambdasByMethod.get(message.substring("method ".length(), colon)) : null;
+			if (lambda == null) {
+				throw ex;
+			}
+			LispVal body = LispNil.INSTANCE;
+			for (int i = lambda.bodyExprs().size() - 1; i >= 0; i--) {
+				body = new LispCons(lambda.bodyExprs().get(i), body);
+			}
+			throw CompiledAheadSite.markCalls(CompiledAheadSite.mark(ex, lambda.writtenIn()), body);
+		}
 		Map<String, byte[]> parts = new LinkedHashMap<>();
 		for (Map.Entry<String, byte[]> part : split.parts().entrySet()) {
 			parts.put(part.getKey() + ".class", part.getValue());

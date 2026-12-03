@@ -1884,9 +1884,10 @@ class WasmLispCompilerIntegrationTest {
 				(defun widen () (let ((x 2.0d0) (y 0)) (declare (type double-float x y)) (setq x 1) (list x (+ x y) y)))
 				(print (widen))
 				""")).isEqualTo("(1.0 1.0 0.0)");
-		// The benchmark's kernel over 60x60 points: 23.8 M fuel, 50.3 M with every
-		// double boxed and every operation the generic helper's (2026-12-02, wasmtime 51;
-		// the start-up 16.8 M).
+		// The benchmark's kernel over 60x60 points: 19.9 M fuel, 23.8 M with the
+		// dotimes counters over a parameter dual locals, 50.3 M with every double boxed
+		// and every operation the generic helper's (2026-12-02, wasmtime 51; the start-up
+		// 16.8 M).
 		assertThat(compileAndRunWithFuel("""
 				(defun escapes-p (cr ci limit)
 				  (declare (type double-float cr ci) (type fixnum limit))
@@ -1906,7 +1907,37 @@ class WasmLispCompilerIntegrationTest {
 				          (declare (type double-float cr ci))
 				          (unless (escapes-p cr ci 100) (setq count (+ count 1))))))))
 				(print (inside 60))
-				""", 30_000_000L)).isEqualTo("632");
+				""", 21_000_000L)).isEqualTo("632");
+		// An array declared to hold doubles is unpacked where its declaration starts to
+		// hold (.kb/wasm-unboxed-locals.md, "Declared arrays of doubles"): a false
+		// declaration traps there, on the cast or on the rank.
+		String unpacked = """
+				(defun corner (m) (declare (type (simple-array double-float (* *)) m)) (aref m 0 0))
+				(print (corner (make-array '(1 1) :element-type 'double-float)))
+				""";
+		assertThat(compileAndRunExpectTrap(unpacked + "(print (corner (make-array '(1 1) :initial-element 1)))"))
+			.contains("cast failure");
+		assertThat(compileAndRunExpectTrap(unpacked + "(print (corner (make-array 1 :element-type 'double-float)))"))
+			.contains("unreachable");
+		// Their product's 64,000 multiply-adds: 20.9 M fuel, 37.1 M with each element
+		// boxed and each access checking its rank and subscripts by call (2026-12-02,
+		// wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun fill-matrix (m n)
+				  (declare (type (simple-array double-float (* *)) m) (type fixnum n))
+				  (dotimes (i n m) (dotimes (j n) (setf (aref m i j) (+ i (* 0.5d0 j))))))
+				(defun mul (a b n)
+				  (declare (type (simple-array double-float (* *)) a b) (type fixnum n))
+				  (let ((c (make-array (list n n) :element-type 'double-float :initial-element 0.0d0)))
+				    (declare (type (simple-array double-float (* *)) c))
+				    (dotimes (i n c)
+				      (dotimes (k n)
+				        (let ((aik (aref a i k)))
+				          (declare (type double-float aik))
+				          (dotimes (j n) (setf (aref c i j) (+ (aref c i j) (* aik (aref b k j))))))))))
+				(let* ((n 40) (a (fill-matrix (make-array '(40 40) :element-type 'double-float) n)) (c (mul a a n)))
+				  (print (list (aref c 0 0) (aref c 39 39))))
+				""", 22_000_000L)).isEqualTo("(10270.0 78715.0)");
 	}
 
 	@Test
@@ -2001,7 +2032,9 @@ class WasmLispCompilerIntegrationTest {
 		// the whole loop, so every closure sees the final value); (8) the binding
 		// shadows an outer lexical of the same name; (9) the counter reads raw inside a
 		// fused tree; (10) it is an ordinary Lisp value as a hash key and a string
-		// index.
+		// index; (11) in a function, a count of another form is tested for a fixnum
+		// where the loop starts, a ratio, a float and a bignum taking the expansion
+		// (ci-spec counted-dotimes pins the rest on every backend).
 		String program = """
 				(print (dotimes (i 5 i)))
 				(print (dotimes (i 0 (list :done i))))
@@ -2025,6 +2058,8 @@ class WasmLispCompilerIntegrationTest {
 				  (dotimes (i 3) (setf (gethash i h) (char str i)))
 				  (dotimes (i 3) (push (gethash i h) out))
 				  (print (reverse out)))
+				(defun nd (n) (let ((s nil)) (dotimes (i n (list i s)) (push i s))))
+				(print (list (nd 5/2) (nd 2.5) (nd 3) (nd -1.5) (nd (- (expt 2 70)))))
 				""";
 		String expected = """
 				5
@@ -2036,7 +2071,8 @@ class WasmLispCompilerIntegrationTest {
 				(3 3 3)
 				:OUTER
 				333331000
-				(#\\a #\\b #\\c)""";
+				(#\\a #\\b #\\c)
+				((3 (2 1 0)) (3 (2 1 0)) (3 (2 1 0)) (0 NIL) (0 NIL))""";
 		assertThat(compileAndRun(program)).isEqualTo(expected);
 		// Unlike fusion and the unboxed locals this is not a speed-for-size trade, so
 		// --optimize=size emits it too and must answer the same.
@@ -24680,6 +24716,10 @@ class WasmLispCompilerIntegrationTest {
 						(print (remove 'a '(a b c a d) :bad t :allow-other-keys t))
 						(print (remove 'a '(a b c a d) :bad1 t :allow-other-keys t :bad2 t :allow-other-keys nil :bad3 t))
 						(print (handler-case (remove 'a '(a b) :allow-other-keys nil :bad t) (program-error (c) :checked)))
+						(defvar *member* #'member)
+						(print (handler-case (funcall *member* 1 '(1 2) :bogus 4) (error (c) (princ-to-string c))))
+						(print (handler-case (funcall *member* 1 '(1 2) :key) (program-error (c) :fc-odd)))
+						(print (funcall *member* 2 '(1 2) :bad t :allow-other-keys t))
 						"""))
 			.isEqualTo("""
 					:PROGRAM-ERROR
@@ -24689,7 +24729,10 @@ class WasmLispCompilerIntegrationTest {
 					:UNKNOWN-KEY
 					(B C D)
 					(B C D)
-					:CHECKED""");
+					:CHECKED
+					"MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BOGUS"
+					:FC-ODD
+					(2)""");
 	}
 
 	@Test

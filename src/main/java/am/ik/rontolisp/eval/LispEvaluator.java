@@ -1608,6 +1608,13 @@ public final class LispEvaluator {
 	@Nullable private List<LispVal> compiledTemplateSink;
 
 	/**
+	 * The literal forms the compile path's walk compiles ahead when this evaluator is its
+	 * MACRO-TIME evaluator ({@link CompiledAheadForms}). Null on a live interpreter and
+	 * on the read-time image, whose walk compiles nothing.
+	 */
+	@Nullable private CompiledAheadForms compiledAheadForms;
+
+	/**
 	 * The program's output stream, wrapped so expansion-time output can be silenced; see
 	 * {@link MutablePrintStream}.
 	 */
@@ -1773,6 +1780,31 @@ public final class LispEvaluator {
 	 */
 	public void setCompiledTemplateSink(List<LispVal> sink) {
 		this.compiledTemplateSink = sink;
+	}
+
+	/**
+	 * Attaches the forms the compile path's walk compiles ahead -- see
+	 * {@link #compiledAheadForms}.
+	 * @param forms the walk's literal forms
+	 */
+	void setCompiledAheadForms(CompiledAheadForms forms) {
+		this.compiledAheadForms = forms;
+	}
+
+	/**
+	 * The forms the compile path's walk compiles ahead, or null where it compiles none.
+	 * @return the forms, or null
+	 */
+	@Nullable CompiledAheadForms compiledAheadForms() {
+		return this.compiledAheadForms;
+	}
+
+	/**
+	 * Whether a {@code macrolet} the walk is in has macros of its own in force.
+	 * @return whether a local macro is in scope
+	 */
+	boolean inLocalMacroScope() {
+		return this.localMacroDepth > 0;
 	}
 
 	/** The package-stripped member of a possibly qualified name. */
@@ -4881,6 +4913,7 @@ public final class LispEvaluator {
 				}
 				return reduceValues(args.get(0), first.car(), first.cdr());
 			}
+			Environment.requireBuiltinKeywords(LispNames.REDUCE, args, 2);
 			if (args.size() == 4 && args.get(2) instanceof LispSymbol kw
 					&& LispNames.INITIAL_VALUE_KEYWORD.equals(kw.name())) {
 				return reduceValues(args.get(0), args.get(3), Environment.seqAsList(args.get(1)));
@@ -4971,7 +5004,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.MEMBER_IF + " expects at least 2 arguments, got " + args.size());
 			}
-			requireKeyKeyword(LispNames.MEMBER_IF, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.MEMBER_IF, args, 2);
 			return memberIfValues(args.get(0), args.get(1), presentKeyword(args, 2, LispNames.KEY_KEYWORD));
 		}));
 		this.globalEnv.defineFunction(LispNames.MEMBER, new LispFunction(LispNames.MEMBER, args -> {
@@ -4984,7 +5017,7 @@ public final class LispEvaluator {
 			// as (funcall fn item element), and :key applies a selector to each element
 			// before the test. The default eql designator keeps the historic behavior of
 			// the eql-based scan.
-			requireTestKeyKeywords(LispNames.MEMBER, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.MEMBER, args, 2);
 			RuntimeTest test = runtimeTest(args, 2);
 			LispVal keyFn = presentKeyword(args, 2, LispNames.KEY_KEYWORD);
 			LispVal item = args.get(0);
@@ -5003,7 +5036,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.ASSOC_IF + " expects at least 2 arguments, got " + args.size());
 			}
-			requireKeyKeyword(LispNames.ASSOC_IF, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.ASSOC_IF, args, 2);
 			return assocIfValues(args.get(0), args.get(1), presentKeyword(args, 2, LispNames.KEY_KEYWORD));
 		}));
 		this.globalEnv.defineFunction(LispNames.RASSOC_IF, new LispFunction(LispNames.RASSOC_IF, args -> {
@@ -5011,7 +5044,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.RASSOC_IF + " expects at least 2 arguments, got " + args.size());
 			}
-			requireKeyKeyword(LispNames.RASSOC_IF, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.RASSOC_IF, args, 2);
 			return rassocIfValues(args.get(0), args.get(1), presentKeyword(args, 2, LispNames.KEY_KEYWORD));
 		}));
 		this.globalEnv.defineFunction(LispNames.ASSOC, new LispFunction(LispNames.ASSOC, args -> {
@@ -5022,7 +5055,7 @@ public final class LispEvaluator {
 			// (assoc key alist) compares with eql; (assoc key alist :test fn) applies fn
 			// as (funcall fn key (car pair)), and :key applies a selector to each pair's
 			// car before the test, mirroring member.
-			requireTestKeyKeywords(LispNames.ASSOC, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.ASSOC, args, 2);
 			RuntimeTest test = runtimeTest(args, 2);
 			LispVal keyFn = presentKeyword(args, 2, LispNames.KEY_KEYWORD);
 			LispVal key = args.get(0);
@@ -5044,7 +5077,7 @@ public final class LispEvaluator {
 						LispNames.RASSOC + " expects at least 2 arguments, got " + args.size());
 			}
 			// The mirror of assoc: matches each pair's cdr instead of its car.
-			requireTestKeyKeywords(LispNames.RASSOC, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.RASSOC, args, 2);
 			RuntimeTest test = runtimeTest(args, 2);
 			LispVal keyFn = presentKeyword(args, 2, LispNames.KEY_KEYWORD);
 			LispVal value = args.get(0);
@@ -5113,7 +5146,7 @@ public final class LispEvaluator {
 			if (args.size() > 2) {
 				// A :key routes through stable-sort, as the call position does
 				// (LispMacroExpander.expandSortWithKey).
-				requireKeyKeyword(LispNames.SORT, args, 2);
+				Environment.requireBuiltinKeywords(LispNames.SORT, args, 2);
 				return stableSortValues(args);
 			}
 			// A string/vector argument sorts as a list of its elements and is written
@@ -5132,7 +5165,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.STABLE_SORT + " expects at least 2 arguments, got " + args.size());
 			}
-			requireKeyKeyword(LispNames.STABLE_SORT, args, 2);
+			Environment.requireBuiltinKeywords(LispNames.STABLE_SORT, args, 2);
 			return stableSortValues(args);
 		}));
 		this.applyBuiltin = new LispFunction(LispNames.APPLY, args -> {
@@ -11196,7 +11229,7 @@ public final class LispEvaluator {
 		List<LispVal> expanded = new java.util.ArrayList<>(parts.subList(0, lambdaList + 1));
 		boolean changed = false;
 		for (LispVal form : parts.subList(lambdaList + 1, parts.size())) {
-			LispVal expansion = UserMacroExpander.expandAll(form, this);
+			LispVal expansion = expandAllInterpreted(form);
 			changed = changed || expansion != form;
 			expanded.add(expansion);
 		}
@@ -13463,7 +13496,7 @@ public final class LispEvaluator {
 			// defining package (a macro-time (intern ...) must home there, not in the
 			// caller's package -- ironclad's finalize-registers name synthesis), and the
 			// baked body no longer needs the local macros at call time.
-			LispVal expanded = UserMacroExpander.expandAll(cons, this);
+			LispVal expanded = expandAllInterpreted(cons);
 			if (expanded instanceof LispCons expandedCons) {
 				cons = expandedCons;
 			}
@@ -14847,7 +14880,7 @@ public final class LispEvaluator {
 		}
 		LispVal form = apply(function, List.of(args.get(0), args.get(1), valueList(methods), args.get(3)),
 				this.globalEnv);
-		return UserMacroExpander.expandAll(MethodCombinations.replaced(form, defuns), this);
+		return expandAllInterpreted(MethodCombinations.replaced(form, defuns));
 	}
 
 	/**
@@ -16065,6 +16098,15 @@ public final class LispEvaluator {
 	java.util.Map<String, LispVal> symbolMacroScope() {
 		java.util.Map<String, LispVal> scope = this.symbolMacroWalkScope.get();
 		return scope != null ? scope : this.globalSymbolMacros;
+	}
+
+	/**
+	 * The global symbol macros: what {@link #symbolMacroScope()} answers in the null
+	 * lexical environment.
+	 * @return the table; never to be written
+	 */
+	java.util.Map<String, LispVal> globalSymbolMacroScope() {
+		return this.globalSymbolMacros;
 	}
 
 	/**
@@ -18079,7 +18121,23 @@ public final class LispEvaluator {
 	 * under whatever package its caller is in.
 	 */
 	private LispVal expandAllAtSite(LispVal form, Environment env) {
-		return inSitePackage(env, () -> UserMacroExpander.expandAll(form, this));
+		return inSitePackage(env, () -> expandAllInterpreted(form));
+	}
+
+	/**
+	 * {@link UserMacroExpander#expandAll} of a form this evaluator is about to run: what
+	 * the walk makes of it is run here and never joins a compiled program, so it compiles
+	 * nothing ahead ({@link #compiledAheadForms}).
+	 */
+	private LispVal expandAllInterpreted(LispVal form) {
+		CompiledAheadForms ahead = this.compiledAheadForms;
+		this.compiledAheadForms = null;
+		try {
+			return UserMacroExpander.expandAll(form, this);
+		}
+		finally {
+			this.compiledAheadForms = ahead;
+		}
 	}
 
 	private LispVal inSitePackage(Environment env, java.util.function.Supplier<LispVal> expansion) {
@@ -19656,12 +19714,7 @@ public final class LispEvaluator {
 		boolean fromEnd = false;
 		LispVal startValue = new LispInteger(0);
 		LispVal endValue = LispNil.INSTANCE;
-		List<String> allowed = mode == PositionScanMode.ITEM
-				? List.of(LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD,
-						LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD)
-				: List.of(LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD,
-						LispNames.FROM_END_KEYWORD);
-		requireKeywordTail(opName, args, 2, allowed);
+		Environment.requireBuiltinKeywords(opName, args, 2);
 		for (int i = 2; i < args.size(); i += 2) {
 			if (!(args.get(i) instanceof LispSymbol kw)) {
 				// Admitted by :allow-other-keys t.
@@ -19942,7 +19995,7 @@ public final class LispEvaluator {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 					name + " expects at least 2 arguments, got " + args.size());
 		}
-		requireTestKeyKeywords(name, args, 2);
+		Environment.requireBuiltinKeywords(name, args, 2);
 		RuntimeTest test = runtimeTest(args, 2);
 		LispVal keyFn = presentKeyword(args, 2, LispNames.KEY_KEYWORD);
 		LispVal first = args.get(0);
@@ -20018,26 +20071,6 @@ public final class LispEvaluator {
 			alist = cell.cdr();
 		}
 		return Environment.requireListArgument(LispNames.RASSOC_IF, alist);
-	}
-
-	// The -if family takes :key only (no :test -- the predicate IS the test), so its
-	// keyword tail gets its own validator rather than requireTestKeyKeywords.
-	private static void requireKeyKeyword(String name, List<LispVal> args, int start) {
-		requireKeywordTail(name, args, start, List.of(LispNames.KEY_KEYWORD));
-	}
-
-	/**
-	 * Signals the {@code program-error} a malformed keyword tail of a first-class call
-	 * deserves, through the SAME rule and text the expansion-time check applies to a call
-	 * form ({@code LispMacroExpander.keywordTailProblem}) -- including
-	 * {@code :allow-other-keys} suppression -- so {@code (funcall #'remove ...)} and
-	 * {@code (remove ...)} cannot disagree.
-	 */
-	private static void requireKeywordTail(String name, List<LispVal> args, int start, List<String> allowed) {
-		String problem = LispMacroExpander.keywordTailProblem(name, args, start, allowed);
-		if (problem != null) {
-			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
-		}
 	}
 
 	private LispVal reduceValues(LispVal function, LispVal accumulator, LispVal list) {
@@ -21289,19 +21322,7 @@ public final class LispEvaluator {
 					name + " expects at least " + (seqIndex + 1) + " arguments, got " + args.size());
 		}
 		int tail = seqIndex + 1;
-		List<String> allowed = new ArrayList<>();
-		if (mode == SeqScanMode.ITEM) {
-			allowed.add(LispNames.TEST_KEYWORD);
-			allowed.add(LispNames.TEST_NOT_KEYWORD);
-		}
-		allowed.add(LispNames.KEY_KEYWORD);
-		allowed.add(LispNames.START_KEYWORD);
-		allowed.add(LispNames.END_KEYWORD);
-		if (action != SeqScanAction.COUNT) {
-			allowed.add(LispNames.COUNT_KEYWORD);
-		}
-		allowed.add(LispNames.FROM_END_KEYWORD);
-		requireKeywordTail(name, args, tail, allowed);
+		Environment.requireBuiltinKeywords(name, args, tail);
 		LispVal keyFn = presentKeyword(args, tail, LispNames.KEY_KEYWORD);
 		LispVal startValue = optionalKeywordArg(args, tail, LispNames.START_KEYWORD);
 		LispVal endValue = presentKeyword(args, tail, LispNames.END_KEYWORD);
@@ -21442,8 +21463,7 @@ public final class LispEvaluator {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 					name + " expects at least 1 argument, got 0");
 		}
-		requireKeywordTail(name, args, 1, List.of(LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD,
-				LispNames.KEY_KEYWORD, LispNames.START_KEYWORD, LispNames.END_KEYWORD, LispNames.FROM_END_KEYWORD));
+		Environment.requireBuiltinKeywords(name, args, 1);
 		LispVal keyFn = presentKeyword(args, 1, LispNames.KEY_KEYWORD);
 		LispVal startValue = optionalKeywordArg(args, 1, LispNames.START_KEYWORD);
 		LispVal endValue = presentKeyword(args, 1, LispNames.END_KEYWORD);
@@ -21516,15 +21536,6 @@ public final class LispEvaluator {
 			return big.value().signum() < 0 ? -1L : Long.MAX_VALUE;
 		}
 		throw OperandTypeException.of(value, OperandTypes.Kind.INTEGER, name);
-	}
-
-	// Validates the keyword tail of a sequence/alist call: keyword/value pairs only, and
-	// every keyword must be :test, :test-not or :key. Unsupported keywords (:from-end,
-	// :start, ...) are rejected loudly rather than silently ignored, mirroring the
-	// compile-time check in LispMacroExpander.
-	private static void requireTestKeyKeywords(String name, List<LispVal> args, int start) {
-		requireKeywordTail(name, args, start,
-				List.of(LispNames.TEST_KEYWORD, LispNames.TEST_NOT_KEYWORD, LispNames.KEY_KEYWORD));
 	}
 
 	private boolean isTruthy(LispVal val) {

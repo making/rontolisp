@@ -211,6 +211,44 @@ final class WasmLandingPad {
 	}
 
 	/**
+	 * Whether a body holds a region ({@link #isRegionHead}) anywhere, a nested lambda's
+	 * included: where none is, no landing pad can read a local of the body, so a typed
+	 * reference local that no pad carries is safe to keep across its calls.
+	 * @param body the body forms
+	 * @return whether a region may be compiled in it
+	 */
+	static boolean containsRegion(List<LispVal> body) {
+		for (LispVal form : body) {
+			if (containsRegion(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean containsRegion(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head) {
+			if (LispNames.isQuote(head.name())) {
+				return false;
+			}
+			if (isRegionHead(head.name())) {
+				return true;
+			}
+		}
+		LispVal cur = cons;
+		while (cur instanceof LispCons cell) {
+			if (containsRegion(cell.car())) {
+				return true;
+			}
+			cur = cell.cdr();
+		}
+		return false;
+	}
+
+	/**
 	 * What {@link #regionAssignedVars} has scanned, per form (by identity) and per
 	 * whether it sits inside a region. Not thread-safe: one per compilation.
 	 */

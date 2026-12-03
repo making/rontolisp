@@ -90,6 +90,7 @@ import am.ik.rontolisp.compiler.OpenModes;
 import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.StrictMathFunction;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.StreamElementType;
 import am.ik.rontolisp.reader.LispLexer;
@@ -2278,14 +2279,11 @@ public final class Environment implements Scope {
 			LispVal fillPointerArg = null;
 			LispVal displacedToArg = null;
 			LispVal displacedOffsetArg = null;
-			for (int i = 2; i < args.size(); i += 2) {
-				if (i + 1 >= args.size()) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.ADJUST_ARRAY + ": odd keyword arguments");
-				}
+			requireBuiltinKeywords(LispNames.ADJUST_ARRAY, args, 2);
+			for (int i = 2; i + 1 < args.size(); i += 2) {
 				if (!(args.get(i) instanceof LispSymbol kw)) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.ADJUST_ARRAY + ": malformed keyword arguments");
+					// A key a true :allow-other-keys admitted.
+					continue;
 				}
 				LispVal value = args.get(i + 1);
 				switch (kw.name()) {
@@ -2303,8 +2301,8 @@ public final class Environment implements Scope {
 					case LispNames.FILL_POINTER_KEYWORD -> fillPointerArg = value;
 					case LispNames.DISPLACED_TO_KEYWORD -> displacedToArg = value;
 					case LispNames.DISPLACED_INDEX_OFFSET_KEYWORD -> displacedOffsetArg = value;
-					default -> throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-							LispNames.ADJUST_ARRAY + ": unknown keyword " + kw.name());
+					default -> {
+					}
 				}
 			}
 			if (initGiven && initialContents != null) {
@@ -5454,17 +5452,9 @@ public final class Environment implements Scope {
 			// (make-list (- 9 len) :initial-element 0). The length is checked as a
 			// make-array dimension is, before anything is consed.
 			int n = dimension(args.get(0), ClConstants.arraySizeLimit(false), LispNames.MAKE_LIST);
-			LispVal element = LispNil.INSTANCE;
-			if ((args.size() - 1) % 2 != 0) {
-				throw new LispEvalException(LispNames.MAKE_LIST + " expects (size &key initial-element)");
-			}
-			for (int i = 1; i + 1 < args.size(); i += 2) {
-				if (!(args.get(i) instanceof LispSymbol key) || !LispNames.INITIAL_ELEMENT_KEYWORD.equals(key.name())) {
-					throw new LispEvalException(LispNames.MAKE_LIST + ": unsupported keyword " + args.get(i).print()
-							+ " (only :initial-element)");
-				}
-				element = args.get(i + 1);
-			}
+			requireBuiltinKeywords(LispNames.MAKE_LIST, args, 1);
+			LispVal given = firstKeywordValue(args, 1, LispNames.INITIAL_ELEMENT_KEYWORD);
+			LispVal element = given == null ? LispNil.INSTANCE : given;
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 0; i < n; i++) {
 				result = new LispCons(element, result);
@@ -5503,11 +5493,7 @@ public final class Environment implements Scope {
 		if (args.size() == 1) {
 			return new LispString(convert.apply(full));
 		}
-		String problem = am.ik.rontolisp.macro.LispMacroExpander.keywordTailProblem(name, args, 1,
-				List.of(LispNames.START_KEYWORD, LispNames.END_KEYWORD));
-		if (problem != null) {
-			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
-		}
+		requireBuiltinKeywords(name, args, 1);
 		int cpLen = full.codePointCount(0, full.length());
 		LispVal startArg = null;
 		LispVal endArg = null;
@@ -5983,6 +5969,7 @@ public final class Environment implements Scope {
 	// range is subseq's type-error (subseqBoundsError), as on the compile paths.
 	private static String boundedStringArg(String name, List<LispVal> args, int which) {
 		requireMinArgCount(name, args, 2);
+		requireBuiltinKeywords(name, args, 2);
 		String s = stringDesignator(name, args.get(which));
 		int cpLen = s.codePointCount(0, s.length());
 		String startKey = (which == 0) ? LispNames.START1_KEYWORD : LispNames.START2_KEYWORD;
@@ -6006,10 +5993,8 @@ public final class Environment implements Scope {
 						endArg = args.get(i + 1);
 					}
 				}
-				else if (!LispNames.START1_KEYWORD.equals(key.name()) && !LispNames.END1_KEYWORD.equals(key.name())
-						&& !LispNames.START2_KEYWORD.equals(key.name()) && !LispNames.END2_KEYWORD.equals(key.name())) {
-					throw new LispEvalException(name + ": unsupported keyword " + key.name());
-				}
+				// The keywords addressing the other argument, and a key a true
+				// :allow-other-keys admitted, are skipped.
 			}
 		}
 		int[] window = stringWindow(startArg, endArg, cpLen);
@@ -6545,16 +6530,10 @@ public final class Environment implements Scope {
 				stream = args.get(1);
 				i = 2;
 			}
-			// CL: the FIRST occurrence of a keyword is the one that counts, and
-			// :allow-other-keys (itself always accepted) decides whether an unknown one
-			// is a program-error or ignored.
-			boolean allowOtherKeys = false;
-			for (int k = i; k + 1 < args.size(); k += 2) {
-				if (args.get(k) instanceof LispSymbol kw && ":ALLOW-OTHER-KEYS".equals(kw.name())) {
-					allowOtherKeys = !(args.get(k + 1) instanceof LispNil);
-					break;
-				}
-			}
+			// CL: the FIRST occurrence of a keyword is the one that counts; the tail is
+			// judged by the call form's rule (an unknown key a true :allow-other-keys
+			// admitted is ignored below).
+			requireBuiltinKeywords(LispNames.WRITE_STRING, args, i);
 			// The bounds as given; an omitted (or nil) end is null.
 			LispVal startBound = new LispInteger(0);
 			LispVal endBound = null;
@@ -6575,13 +6554,7 @@ public final class Environment implements Scope {
 								sawEnd = true;
 							}
 						}
-						case ":ALLOW-OTHER-KEYS" -> {
-						}
 						default -> {
-							if (!allowOtherKeys) {
-								throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-										LispNames.WRITE_STRING + ": unsupported keyword " + kw.name());
-							}
 						}
 					}
 				}
@@ -6627,13 +6600,27 @@ public final class Environment implements Scope {
 		// The public spelling. CL's lambda list is (&key element-type); every rontolisp
 		// stream is a character stream, so the option is accepted and dropped -- but the
 		// tail is still validated, as the compile paths' expansion validates it.
+		// The first-class wrappers' keyword checkers, one per row
+		// (BuiltinKeywords.checkerRuntimeWrapper on the compile paths):
+		// (%check-keywords-... tail "NAME").
+		for (List<String> row : BuiltinKeywords.rows()) {
+			String checker = BuiltinKeywords.checkerName(row);
+			env.defineFunction(checker, new LispFunction(checker, args -> {
+				List<LispVal> tail = new ArrayList<>();
+				LispVal t = args.get(0);
+				for (; t instanceof LispCons cell; t = cell.cdr()) {
+					tail.add(cell.car());
+				}
+				String problem = BuiltinKeywords.problem(((LispString) args.get(1)).value(), tail, 0, row);
+				if (problem != null) {
+					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
+				}
+				return LispNil.INSTANCE;
+			}));
+		}
 		env.defineFunction(LispNames.MAKE_STRING_OUTPUT_STREAM,
 				new LispFunction(LispNames.MAKE_STRING_OUTPUT_STREAM, args -> {
-					String problem = LispMacroExpander.keywordTailProblem(LispNames.MAKE_STRING_OUTPUT_STREAM, args, 0,
-							List.of(LispNames.ELEMENT_TYPE_KEYWORD));
-					if (problem != null) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
-					}
+					requireBuiltinKeywords(LispNames.MAKE_STRING_OUTPUT_STREAM, args, 0);
 					return makeStringOutputStream.apply(args);
 				}));
 		env.defineFunction(LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL,
@@ -7564,15 +7551,11 @@ public final class Environment implements Scope {
 			}
 			String text = full;
 			if (args.size() > i) {
-				// The tail rule is the expansion's
-				// (LispMacroExpander.keywordTailProblem), over values here instead of
-				// forms: first occurrence wins, a true :allow-other-keys admits the
-				// unknown, an unknown indicator or an odd tail is a program-error.
-				String problem = am.ik.rontolisp.macro.LispMacroExpander.keywordTailProblem(LispNames.WRITE_LINE, args,
-						i, java.util.List.of(LispNames.START_KEYWORD, LispNames.END_KEYWORD));
-				if (problem != null) {
-					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
-				}
+				// The tail rule is the expansion's (BuiltinKeywords), over values here
+				// instead of forms: first occurrence wins, a true :allow-other-keys
+				// admits
+				// the unknown, an unknown indicator or an odd tail is a program-error.
+				requireBuiltinKeywords(LispNames.WRITE_LINE, args, i);
 				// The bounds as given; an omitted (or nil) end is null.
 				LispVal startBound = new LispInteger(0);
 				LispVal endBound = null;
@@ -8781,8 +8764,9 @@ public final class Environment implements Scope {
 			LispVal junkArg = LispNil.INSTANCE;
 			LispVal startArg = null;
 			LispVal endArg = LispNil.INSTANCE;
+			requireBuiltinKeywords(LispNames.PARSE_INTEGER, args, 1);
 			// Walked from the last pair, so the first of a repeated keyword is the one
-			// kept.
+			// kept; a key a true :allow-other-keys admitted is ignored.
 			for (int i = (args.size() % 2 == 0 ? args.size() - 3 : args.size() - 2); i >= 1; i -= 2) {
 				String key = (args.get(i) instanceof LispSymbol kw) ? kw.name() : "";
 				LispVal value = args.get(i + 1);
@@ -8791,7 +8775,8 @@ public final class Environment implements Scope {
 					case LispNames.JUNK_ALLOWED_KEYWORD -> junkArg = value;
 					case LispNames.START_KEYWORD -> startArg = value;
 					case LispNames.END_KEYWORD -> endArg = value;
-					default -> throw new LispEvalException(LispNames.PARSE_INTEGER + ": unsupported keyword " + key);
+					default -> {
+					}
 				}
 			}
 			// The radix before the bounds, as the call's expansion checks it.
@@ -9321,17 +9306,9 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.MAKE_STRING, new LispFunction(LispNames.MAKE_STRING, args -> {
 			requireMinArgCount(LispNames.MAKE_STRING, args, 1);
 			int n = requireIndex(LispNames.MAKE_STRING, args.get(0));
-			int fill = ' ';
-			for (int i = 1; i + 1 < args.size(); i += 2) {
-				if (args.get(i) instanceof LispSymbol key) {
-					if (LispNames.INITIAL_ELEMENT_KEYWORD.equals(key.name())) {
-						fill = requireChar(LispNames.MAKE_STRING, args.get(i + 1)).codePoint();
-					}
-					else if (!LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())) {
-						throw new LispEvalException("make-string: unsupported keyword " + key.name());
-					}
-				}
-			}
+			requireBuiltinKeywords(LispNames.MAKE_STRING, args, 1);
+			LispVal initial = firstKeywordValue(args, 1, LispNames.INITIAL_ELEMENT_KEYWORD);
+			int fill = initial == null ? ' ' : requireChar(LispNames.MAKE_STRING, initial).codePoint();
 			StringBuilder sb = new StringBuilder();
 			for (int i = 0; i < n; i++) {
 				sb.appendCodePoint(fill);
@@ -9346,6 +9323,7 @@ public final class Environment implements Scope {
 			int length2 = sequenceLength(LispNames.REPLACE, source);
 			// Each pair of bounds is checked as subseq checks a range, before anything is
 			// written: a nil end is the sequence's length, a nil start no bound.
+			requireBuiltinKeywords(LispNames.REPLACE, args, 2);
 			LispVal[] bounds = { new LispInteger(0), LispNil.INSTANCE, new LispInteger(0), LispNil.INSTANCE };
 			for (int i = 2; i + 1 < args.size(); i += 2) {
 				if (args.get(i) instanceof LispSymbol key) {
@@ -9355,7 +9333,8 @@ public final class Environment implements Scope {
 						case LispNames.END1_KEYWORD -> bounds[1] = value;
 						case LispNames.START2_KEYWORD -> bounds[2] = value;
 						case LispNames.END2_KEYWORD -> bounds[3] = value;
-						default -> throw new LispEvalException("replace: unsupported keyword " + key.name());
+						default -> {
+						}
 					}
 				}
 			}
@@ -9454,13 +9433,15 @@ public final class Environment implements Scope {
 			// The bounds are checked as in replace, before anything is written.
 			LispVal startValue = new LispInteger(0);
 			LispVal endValue = LispNil.INSTANCE;
+			requireBuiltinKeywords(LispNames.FILL, args, 2);
 			for (int i = 2; i + 1 < args.size(); i += 2) {
 				if (args.get(i) instanceof LispSymbol key) {
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
 						case LispNames.START_KEYWORD -> startValue = value;
 						case LispNames.END_KEYWORD -> endValue = value;
-						default -> throw new LispEvalException("fill: unsupported keyword " + key.name());
+						default -> {
+						}
 					}
 				}
 			}
@@ -11889,6 +11870,33 @@ public final class Environment implements Scope {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 					ClosRegistry.arityMessage(name, expected, false, args.size()));
 		}
+	}
+
+	/**
+	 * Signals the {@code program-error} a malformed keyword tail of a built-in deserves,
+	 * by its {@link BuiltinKeywords} row: the rule and the text the call form's
+	 * expansion-time check applies, so {@code (funcall #'remove ...)} and
+	 * {@code (remove ...)} cannot disagree.
+	 * @param name the built-in, which must have a row
+	 * @param args the argument values
+	 * @param start the index the keyword tail begins at
+	 */
+	static void requireBuiltinKeywords(String name, List<LispVal> args, int start) {
+		String problem = BuiltinKeywords.problem(name, args, start);
+		if (problem != null) {
+			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, problem);
+		}
+	}
+
+	// The value of a keyword's FIRST occurrence in a judged tail (CLHS 3.4.1.4), or null
+	// when the tail does not name it.
+	private static @Nullable LispVal firstKeywordValue(List<LispVal> args, int start, String keyword) {
+		for (int i = start; i + 1 < args.size(); i += 2) {
+			if (args.get(i) instanceof LispSymbol key && keyword.equals(key.name())) {
+				return args.get(i + 1);
+			}
+		}
+		return null;
 	}
 
 	private static void requireMinArgCount(String name, List<LispVal> args, int min) {

@@ -3,10 +3,15 @@ package am.ik.rontolisp.cli;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import am.ik.rontolisp.testsupport.CliStack;
+import am.ik.rontolisp.testsupport.CompiledClasses;
+import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -138,6 +143,33 @@ class JvmSourceCompilerTest {
 				""", "broken.lisp")).isInstanceOf(LispCompileException.class)
 			.hasMessageStartingWith("broken.lisp:2:14:")
 			.hasMessageContaining("cannot expand");
+	}
+
+	@Test
+	void aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval() throws Exception {
+		// The first eval's structure refers to a variable a form around it binds, which
+		// the compile paths refuse below the top level: that one site runs through the
+		// compiled eval, which has no defstruct, and the other is still compiled ahead.
+		// What the first compile warned is printed once.
+		String source = """
+				(print (handler-case (eval '(let ((d 1)) (defstruct cap (x d)))) (error () :left-to-eval)))
+				(print (eval '(defstruct kept (x (no-such-fn)))))
+				(print (kept-p (make-kept :x 1)))
+				""";
+		ByteArrayOutputStream err = new ByteArrayOutputStream();
+		JvmSourceCompiler.Result compiled;
+		try (ThreadStdio.Scope _ = ThreadStdio.err(err)) {
+			compiled = new JvmSourceCompiler("Refused").compile(source, "refused.lisp");
+		}
+		assertThat(err.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("NO-SUCH-FN"))).hasSize(1);
+		ClassLoader loader = new CompiledClasses(compiled, JvmSourceCompilerTest.class.getClassLoader());
+		Method main = loader.loadClass(compiled.className()).getMethod("main", String[].class);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.out(out)) {
+			CliStack.call("refused", () -> main.invoke(null, (Object) new String[0]));
+		}
+		assertThat(out.toString(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty()))
+			.containsExactly(":LEFT-TO-EVAL", "KEPT", "T");
 	}
 
 	@Test

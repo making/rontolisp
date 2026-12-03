@@ -138,9 +138,8 @@ the tag and its landing pads plus one catch region per wrapped form.
 ## Internal record types (`define-record-type` in a body)
 
 **A body's `define-record-type` is a top-level `defstruct`, hoisted; the body binds names,
-not variables.** The compile path refuses a `defstruct` below the top level
-(`.kb/defstruct.md`), so `SchemeRecordLowering.internalRecord` emits it into `hoisted`,
-AHEAD of the enclosing top-level form; `body` binds each record procedure to a
+not variables.** `SchemeRecordLowering.internalRecord` emits it into `hoisted`, AHEAD of the
+enclosing top-level form; `body` binds each record procedure to a
 `GlobalFunction` / `GlobalPredicate`, so calls stay direct and a predicate fuses. A retried
 body finds its record in `internalRecords` by datum identity.
 

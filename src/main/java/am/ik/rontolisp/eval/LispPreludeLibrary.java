@@ -6541,11 +6541,10 @@ public final class LispPreludeLibrary {
 	 * The source of {@code (%write-to-string-keyed object keys)}: {@code write-to-string}
 	 * with the keyword tail {@code keys} arriving at run time, as it does through
 	 * {@code #'write-to-string} ({@code BuiltinFunctionWrappers}). It judges the tail by
-	 * the rule and the text of the call-position check
-	 * ({@code LispMacroExpander.keywordTailProblem}: the leftmost
-	 * {@code :allow-other-keys} pair decides, an unknown indicator is reported before a
-	 * missing value), binds every printer variable -- to the supplied value or to its own
-	 * -- and prints as the call-position lowering
+	 * the rule and the text of the call-position check ({@code BuiltinKeywords.problem}:
+	 * the leftmost {@code :allow-other-keys} pair decides, an unknown indicator is
+	 * reported before a missing value), binds every printer variable -- to the supplied
+	 * value or to its own -- and prints as the call-position lowering
 	 * ({@code LispMacroExpander.expandWriteToStringKeywords}) does: a tail naming
 	 * {@code :escape} or {@code :readably} picks the conversion from the two variables,
 	 * any other the one-argument primitive. Built from

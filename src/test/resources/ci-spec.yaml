@@ -18941,15 +18941,21 @@ cases:
   - name: a-return-out-of-a-dotimes-answers-its-values-from-a-function-tail
     source: |
       ;; SBCL prints the same: the dotimes's own nil block takes the return, so its
-      ;; values are the function's; only a normal exit is the one value nil.
+      ;; values are the function's; only a normal exit is the one value nil. A
+      ;; return-from out of a local function answers its own values, not what the
+      ;; caller's arguments published.
       (defun dtr-ret (n) (dotimes (i 3) (when (= i 1) (return (list :ret n)))))
       (defun dtr-two (n) (dotimes (i 3) (when (= i 1) (return (values n 9)))))
       (defun dtr-res (n) (dotimes (i 3 :done) (when (= i n) (return (values n 9)))))
       (defun dtr-none () (dotimes (i 2) (floor 7 2)))
       (print (list (dtr-ret 3) (multiple-value-list (dtr-two 4)) (multiple-value-list (dtr-res 1))
                    (multiple-value-list (dtr-res 5)) (multiple-value-list (dtr-none))))
+      (defun dtr-exit ()
+        (values (lambda (b) (block b (flet ((f () (return-from b -2))) (if (> b 0) (f) 5)))) nil nil))
+      (print (list (multiple-value-list (funcall (dtr-exit) 1)) (multiple-value-list (funcall (dtr-exit) 0))))
     expected: |
       ((:RET 3) (4 9) (1 9) (:DONE) (NIL))
+      ((-2) (5))
   - name: a-structure-reader-or-predicate-answers-one-value-from-a-function-tail
     source: |
       ;; SBCL prints the same: a reader, a predicate and a copier answer one value
@@ -24439,7 +24445,9 @@ cases:
       ;; boxed shadow on the wasm-GC backend, so these pin every way the counter
       ;; can still be observed -- and the shapes the eligibility scan must refuse
       ;; (an assigned counter, a captured one), which fall back to the ordinary
-      ;; let/while expansion.
+      ;; let/while expansion. In a function a count of any other form is one too:
+      ;; tested for a fixnum where the loop starts, any other value taking the
+      ;; expansion, or unboxed with no test where its range is known.
       (print (dotimes (cd-i 5 cd-i)))
       (print (dotimes (cd-i 0 (list :done cd-i))))
       (print (dotimes (cd-i 10) (when (= cd-i 3) (return (* cd-i 100)))))
@@ -24460,6 +24468,35 @@ cases:
       (let ((cd-s 0))
         (dotimes (cd-i 1000) (setq cd-s (+ cd-s (* cd-i cd-i) (- cd-i 2))))
         (print cd-s))
+      (defun cd-sum (cd-n) (let ((cd-s 0)) (dotimes (cd-i cd-n cd-s) (setq cd-s (+ cd-s cd-i)))))
+      (print (list (cd-sum 10) (cd-sum 0) (cd-sum -3) (cd-sum (- (expt 2 70)))
+                   (handler-case (cd-sum "x") (type-error () :type-error))))
+      (defun cd-result (cd-n) (dotimes (cd-i cd-n (list :done cd-i))))
+      (print (list (cd-result 4) (cd-result -2)))
+      (defun cd-return (cd-n) (dotimes (cd-i cd-n :none) (when (= cd-i 3) (return (* cd-i 100)))))
+      (print (list (cd-return 10) (cd-return 2) (cd-return (expt 2 70))))
+      (defun cd-nest (cd-n)
+        (let ((cd-acc nil))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-i) (push (list cd-i cd-j) cd-acc)))
+          (reverse cd-acc)))
+      (print (cd-nest 3))
+      (defun cd-grid (cd-n)
+        (let ((cd-s 0))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-n) (setq cd-s (+ cd-s (* cd-i cd-j) cd-n))))
+          cd-s))
+      (print (list (cd-grid 4) (cd-grid (- (expt 2 70)))))
+      (defun cd-once (cd-v) (let ((cd-k 0)) (dotimes (cd-i (progn (incf cd-k) (length cd-v)) (list cd-i cd-k)))))
+      (print (cd-once "abcd"))
+      (defun cd-outer (cd-i) (let ((cd-s nil)) (dotimes (cd-i cd-i) (push cd-i cd-s)) (list cd-i cd-s)))
+      (print (cd-outer 3))
+      (defun cd-squares (cd-v) (dotimes (cd-i (length cd-v) cd-v) (setf (aref cd-v cd-i) (* cd-i cd-i))))
+      (print (cd-squares (make-array 4 :initial-element 0)))
+      (defun cd-ranged (cd-n)
+        (declare (type (unsigned-byte 40) cd-n))
+        (let ((cd-s 0) (cd-m 3))
+          (dotimes (cd-i cd-n) (dotimes (cd-j cd-m) (setq cd-s (+ cd-s (* cd-i cd-j)))))
+          cd-s))
+      (print (cd-ranged 7))
     expected: |
       5
       (:DONE 0)
@@ -24470,6 +24507,15 @@ cases:
       (3 3 3)
       :OUTER
       333331000
+      (45 0 0 0 :TYPE-ERROR)
+      ((:DONE 4) (:DONE 0))
+      (300 :NONE 300)
+      ((1 0) (2 0) (2 1))
+      (100 0)
+      (4 1)
+      (3 (2 1 0))
+      #(0 1 4 9)
+      63
   - name: counted-numeric-for
     sbcl: 'extension: rontolisp''s built-in while'
     source: |
@@ -27096,6 +27142,36 @@ cases:
       (B C D)
       :CHECKED
       (1 NIL)
+  # The same check reaches a built-in taken as a VALUE (funcall of a variable, apply,
+  # eval) and the direct calls whose keyword tail used to be a compile-time error: one
+  # BuiltinKeywords row per operator, the call form's text (.kb/error-handling.md).
+  - name: builtin-function-values-check-their-keyword-tails
+    sbcl: 'implementation-dependent: condition report text'
+    source: |
+      (defvar *ci-fk-member* #'member)
+      (defun ci-fk-report (thunk)
+        (handler-case (funcall thunk) (program-error (c) (princ-to-string c))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil :bad t))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil 1 2))))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* nil nil :test))))
+      (print (ci-fk-report (lambda () (apply #'assoc nil nil '(1 1)))))
+      (print (ci-fk-report (lambda () (apply #'parse-integer "123" '(:bogus 1)))))
+      (print (ci-fk-report (lambda () (eval '(make-list 5 :bad t)))))
+      (print (ci-fk-report (lambda () (fill (list 1 2) 0 :bad t))))
+      (print (funcall *ci-fk-member* 2 '(1 2 3) :bad t :allow-other-keys t))
+      (print (ci-fk-report (lambda () (funcall *ci-fk-member* 2 '(1 2) :allow-other-keys nil :bad t))))
+      (print (list (funcall *ci-fk-member* 2 '(1 2 3) :test #'eql) (apply #'parse-integer "123" '(:radix 16))))
+    expected: |
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
+      "MEMBER expects a value after :TEST"
+      "ASSOC expects keyword arguments :TEST/:TEST-NOT/:KEY, got: 1"
+      "PARSE-INTEGER expects keyword arguments :START/:END/:RADIX/:JUNK-ALLOWED, got: :BOGUS"
+      "MAKE-LIST expects keyword arguments :INITIAL-ELEMENT, got: :BAD"
+      "FILL expects keyword arguments :START/:END, got: :BAD"
+      (2 3)
+      "MEMBER expects keyword arguments :TEST/:TEST-NOT/:KEY, got: :BAD"
+      ((2 3) 291)
 
   # A wrong argument COUNT through a function VALUE is a catchable program-error on every
   # backend, spelled by ClosRegistry.arityMessage (.kb/error-handling.md). The compiled
@@ -35784,6 +35860,59 @@ cases:
       ((0) 10 (1 20) NIL NCD-VALUED)
       (:BECAUSE (:BASE 10) (:EQL :NCD-TAG) :NO-METHOD :NOT-YET)
       ((:STRING "s") NCD-LATER)
+  - name: literal-forms-handed-to-eval-or-compile-are-compiled-ahead
+    source: |
+      ;; A literal form handed to eval that the compiled eval cannot run, and a literal
+      ;; lambda handed to compile, are compiled with the program, where the call stands
+      ;; and in the null lexical environment: a structure, a class, a condition, a
+      ;; generic function and its method, a macro, a lambda list with keywords. A
+      ;; defstruct below the top level is a definition of the program too.
+      (print (eval '(defstruct lfa-point x (y 2))))
+      (print (list (lfa-point-y (make-lfa-point :x 1)) (typep (make-lfa-point) 'lfa-point)))
+      (print (class-name (eval '(defclass lfa-c () ((v :initarg :v :reader lfa-c-v))))))
+      (print (lfa-c-v (make-instance 'lfa-c :v 5)))
+      (print (eval '(define-condition lfa-err (error) ((v :initarg :v :reader lfa-err-v)))))
+      (print (handler-case (error 'lfa-err :v 9) (lfa-err (e) (lfa-err-v e))))
+      (eval '(defgeneric lfa-gf (x)))
+      (eval '(defmethod lfa-gf ((x integer)) (* x 2)))
+      (print (lfa-gf 21))
+      (print (eval '(defmacro lfa-twice (x) `(list ,x ,x))))
+      (print (eval '(lfa-twice 4)))
+      (defmacro lfa-define (name)
+        `(eval-when (:load-toplevel :compile-toplevel :execute)
+           (handler-case (progn (eval '(defstruct ,name a)) :defined) (error () :failed))))
+      (print (lfa-define lfa-s))
+      (print (lfa-s-a (make-lfa-s :a 3)))
+      (print (funcall (compile nil '(lambda (&optional (a 7) &key (b 1)) (list a b)))))
+      (print (funcall (compile nil '(lambda (&optional (a 7) &key (b 1)) (list a b))) 1 :b 2))
+      (print (multiple-value-list (compile 'lfa-named '(lambda (a &rest r) (list a r)))))
+      (print (lfa-named 1 2 3))
+      (print (eval '(funcall (lambda (&key (k 3)) k))))
+      (defvar *lfa-x* 10)
+      (setq lfa-global 10)
+      (print (let ((*lfa-x* 5) (lfa-global 6))
+               (eval '(funcall (lambda (&optional (a *lfa-x*) (b lfa-global)) (list a b))))))
+      (defun lfa-define-nested () (defstruct lfa-nested (n 4)))
+      (print (list (lfa-define-nested) (lfa-nested-n (make-lfa-nested))))
+    expected: |
+      LFA-POINT
+      (2 T)
+      LFA-C
+      5
+      LFA-ERR
+      9
+      42
+      LFA-TWICE
+      (4 4)
+      :DEFINED
+      3
+      (7 1)
+      (1 2)
+      (LFA-NAMED NIL NIL)
+      (1 (2 3))
+      3
+      (5 10)
+      (LFA-NESTED 4)
   - name: defvar-below-the-top-level-binds-only-while-unbound
     source: |
       ;; A defvar binds only while its variable is unbound: below the top level (a

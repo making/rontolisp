@@ -70,6 +70,35 @@ public final class CompileWarnings {
 	/** The count of the compile in flight on this thread, or {@code null}. */
 	private static final ThreadLocal<@Nullable Counter> COUNTER = new ThreadLocal<>();
 
+	/** The runs of one compile on this thread ({@link #reruns}), or {@code null}. */
+	private static final ThreadLocal<@Nullable Reruns> RERUNS = new ThreadLocal<>();
+
+	/**
+	 * The runs of one compile a caller runs again with less of the program
+	 * ({@code eval/CompiledAheadForms}): a line an earlier run printed is not printed, or
+	 * counted, again by a later one.
+	 */
+	public static final class Reruns implements AutoCloseable {
+
+		private final java.util.Set<String> printed = new java.util.HashSet<>();
+
+		private boolean again;
+
+		private Reruns() {
+		}
+
+		/** Marks the start of a run after the first. */
+		public void again() {
+			this.again = true;
+		}
+
+		@Override
+		public void close() {
+			RERUNS.remove();
+		}
+
+	}
+
 	/** What {@link #startCounting} opened: the dependency test and the count so far. */
 	private static final class Counter {
 
@@ -185,11 +214,26 @@ public final class CompileWarnings {
 	}
 
 	private static void print(String line, boolean counts) {
+		Reruns reruns = RERUNS.get();
+		if (reruns != null && !reruns.printed.add(line) && reruns.again) {
+			return;
+		}
 		System.err.println(line);
 		Counter counter = COUNTER.get();
 		if (counts && counter != null) {
 			counter.count++;
 		}
+	}
+
+	/**
+	 * Opens the runs of one compile on this thread, which {@link Reruns#close} ends: what
+	 * the first printed is printed once.
+	 * @return the runs
+	 */
+	public static Reruns reruns() {
+		Reruns reruns = new Reruns();
+		RERUNS.set(reruns);
+		return reruns;
 	}
 
 	/**

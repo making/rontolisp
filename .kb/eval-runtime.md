@@ -5,7 +5,89 @@ Runtime tree-walking interpreter over the compiled value representation: `null`=
 `Integer` head=function value; interpreted closures use sentinel `funcId == -1`. Supported forms and
 limitations are identical across WASM/JVM -- README "Compiled `eval` limitations". A
 `compile` call the program's own definitions make does not reach it: the macro-time replay
-precompiles those definitions (`.kb/clos.md`, "Precompiled definitions").
+precompiles those definitions (`.kb/clos.md`, "Precompiled definitions"). Nor does a literal
+form it cannot run ("Literal forms compiled ahead" below).
+
+## Literal forms compiled ahead (`eval/CompiledAheadForms`, 2026-12-03)
+
+**Invariant: a quoted form handed to `eval` that `_eval` cannot run as the interpreter does, and
+every quoted lambda expression handed to `compile`, is compiled with the program; every other
+literal form stays `_eval`'s.** "Cannot run": outside its quoted data the form has a definer
+`_eval` lacks (`defstruct`, `defclass`, `define-condition`, `defgeneric`, `defmethod`, `defmacro`,
+`pprint-logical-block`), a lambda-list keyword in a `lambda`/`defun`/`flet`/`labels` lambda list,
+a call of a macro or a setf expander of the program, or such a literal `eval` in turn. User doc:
+`doc/*/guides/eval-limitations.md`, "Literal forms compiled ahead".
+
+- **Narrow, not every literal form** (decided 2026-12-03). Compiling every literal form would
+  split one environment in two: a symbol macro, a special or a macro a run-time-built form
+  defines is `_eval`'s, and a literal form compiled ahead would not see it. A malformed literal
+  form (a conformance test's `signals-error`) would cost a refused compile and a rerun instead
+  of signalling where it runs, and the 97 ci-spec cases reaching `_eval` through literal forms
+  (538 sites) would stop pinning it.
+- **Shape** (the walk, `UserMacroExpander`): `(eval 'FORM)` becomes `(%EVAL-AHEAD-id)`, and
+  `(defun %EVAL-AHEAD-id () FORM)` -- walked in the null lexical environment -- is emitted ahead
+  of the top-level form the call stands in (`Session.emit`). `(compile nil 'L)` becomes the call of
+  a function answering `(values #'L nil nil)`; a named `compile` is handed `#'L`, so its run-time
+  half (the name's definition) is unchanged. The macro-time evaluator defines the function too:
+  a compile-time `eval-when` (the suite's `report-and-ignore-errors`) runs the form as `eval`
+  would have. Ids nest (`3-1` inside site 3), stable across reruns.
+- Left to `_eval`: a site inside a `macrolet`, `symbol-macrolet` or a macro-shadowing `flet`
+  (its local macros are no part of the null lexical environment); a form holding an object, a
+  `#S`, a circle or a read-time evaluation; a form naming an operator the compile paths take only
+  at the top level (`TOP_LEVEL_ONLY`: `defpackage`, `require`, the ASDF/Quicklisp directives,
+  `define-symbol-macro`, `deftype` -- a nested one is silently unregistered there --, the
+  setf/compiler-macro/modify-macro/method-combination definers).
+- **What a site defines is a definition below the top level**: a class or a condition is
+  hoisted ([clos.md](clos.md)), a structure too ([defstruct.md](defstruct.md)), a generic or a
+  method takes the closure-over-let path, and a `defmacro` in a site's form is defined for the
+  walk of the forms after it (as the interpreter's `eval` of it serves the forms it runs after)
+  and answers its name. A `defmacro` below the top level anywhere else is left as it was.
+- Interpreter-side walks (`LispEvaluator.expandAllInterpreted`: a definition's macrolet
+  pre-expansion, method combinations) compile nothing ahead; a program with no candidate keeps
+  `UserMacroExpander`'s early return (`spellsCandidate`), so it is byte-identical.
+- **A compile failing on a site runs again with it left to `_eval`**
+  (`CompiledAheadForms.compiling`, around the front end and the backend in
+  `RontoLispCli.compileRecorded`, `JvmSourceCompiler`, `WasmSourceCompiler`). The failure carries
+  its site as a SUPPRESSED `macro/CompiledAheadSite` (type and message unchanged), marked by
+  `NestedClassDefinitions.split` and `expandTopLevelDefinitions` -- both go on past a site's
+  failure and gather every one, so one rerun leaves them all --, `LambdaLists.desugarProgram`'s
+  failure hook, both backends' per-defun compile and the JVM's per-lambda one and class writer
+  (`writtenIn`, or the sites a top-level lambda calls). A function a definition hoisted out of a
+  site expands to (a constructor) is the site's by name (`derive`). A failing form that is no
+  site's is marked with the sites it calls (`markCalls`): their definitions were hoisted right
+  ahead of it (an ANSI test defining a generic and redefining it through `eval` with two required
+  parameters, which the static tables refuse). Unmarked: the site among whose forms the failure
+  is placed; else, once, every site defining a class, a condition or a structure -- what it adds
+  reaches the whole program's tables --; else every site, the program the compile had before. At
+  most 8 runs; a rerun prints only the warnings no earlier run printed (`CompileWarnings.reruns`).
+  The ANSI `structures` chapter needs three runs (unsupported `:initial-offset`, a keyword slot
+  name, a keyword structure name), `objects` two on wasm and four on the JVM, where the classes
+  its sites define make `slot-value` of a shared slot name dispatch over more classes and one
+  test's lambda passes the 64 KB method limit, so its class-defining sites are left.
+- Residuals: a literal form compiled ahead does not see what a run-time-built form defined in
+  `_eval` (a macro, a symbol macro); a class or a structure a site defines exists from the start
+  (`find-class` of a class pends until it runs); a site the compiler compiles to a run-time
+  error `_eval` did not have (a `go` out of a local function inside an `&optional` default,
+  ANSI MISC.277/311/313) is not refused, so it is no rerun.
+- **Measured** (2026-12-03, ANSI `ca06bd9`, every chapter, passing names against the parent
+  commit): wasm 16,464 -> 17,868 passing tests (1,416 more, 12 fewer), the JVM 16,478 -> 17,882
+  (1,413, 9). `structures` 113 -> 996 and `conditions` 218 -> 600 on both, `objects` 444 -> 541
+  wasm / 540 JVM, `misc` 692 -> 724 / 690 -> 722, `data-and-control-flow` +11 (`signals-error`
+  forms with a keyword in an `flet`), `reader` +1 (`#S` of a structure a site defines). Fewer:
+  `misc.277`/`.311`/`.313` (a `go` out of a local function inside an `&optional` default,
+  compiled to a run-time error the compiled `eval` did not have); on `objects` what a site
+  defines is there from the start, so a method on `class-name` shadows it for every class (5) and,
+  on wasm, a slot name a site's class adds sends `slot-value` of another class's missing slot to
+  the wrong position (2; `.todo/n71`); `printer`'s `random` tests swing by one or two.
+- **Size**: `(eval '(defstruct point x (y 2)))` and a use, 431,561 -> 13,797 B JVM / 274,139 ->
+  3,948 wasm / 276,116 -> 5,115 component (the program no longer carries the compiled `eval`);
+  `(funcall (compile nil '(lambda (&optional (a 7)) a)))`, 616,970 -> 8,366 / 479,254 -> 686 /
+  481,860 -> 1,829; `(eval '(defclass ...))` and a use, 431,590 -> 81,516 / 274,097 -> 26,827. A
+  program with no site is byte-identical: the 261 example, size-report and bench programs, `.class`
+  and `.wasm` (the exit clear of `.kb/multiple-values.md` aside).
+- Pinned by ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
+  `JvmSourceCompilerTest.aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval`,
+  `JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.
 
 **`compile` on all four backends (2026-11-04, agrees with SBCL 2.2.9):** `(compile name
 [definition])` answers the name or the function plus `nil nil` (`passesMultipleValues` lists it).

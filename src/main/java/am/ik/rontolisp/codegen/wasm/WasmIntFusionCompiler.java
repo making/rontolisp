@@ -182,13 +182,10 @@ final class WasmIntFusionCompiler {
 		}
 
 		/**
-		 * The counted-loop flavour: an i64 slot that is always authoritative, its value
-		 * within {@code [lo, hi]}, inside the i31 fixnum range.
+		 * The counted-loop flavour: an i64 slot that is always authoritative and that
+		 * nothing but its loop's step assigns, its value within {@code [lo, hi]}.
 		 */
 		static RawLocal counted(int i64Slot, long lo, long hi) {
-			if (lo < I31_MIN || hi > I31_MAX) {
-				throw new IllegalArgumentException("a counted raw local is a fixnum: [" + lo + ", " + hi + "]");
-			}
 			return new RawLocal(i64Slot, -1, true, lo, hi, false);
 		}
 
@@ -1557,6 +1554,32 @@ final class WasmIntFusionCompiler {
 	/** Whether every value of {@code inner} lies in {@code outer}. */
 	private static boolean within(Range inner, Range outer) {
 		return inner.lo() >= outer.lo() && inner.hi() <= outer.hi();
+	}
+
+	/**
+	 * Compiles a form whose {@link #knownRange} is {@code range} to its integer as a raw
+	 * {@code i64} on the stack: a shadowless unboxed local's slot, a site with nothing to
+	 * bail on raw ({@link #tryCompileRawSubscript}), anything else boxed and unboxed in
+	 * that range ({@link #emitTrustedUnbox}), a false declaration trapping there.
+	 * @param expr the form
+	 * @param range its known range
+	 * @param ctx the compile context, whose locals and declarations are the ones in scope
+	 */
+	static void compileKnownRaw(LispVal expr, Range range, WasmLispCompiler.Ctx ctx) {
+		if (expr instanceof LispSymbol sym && ctx.rawLocals.get(sym.name()) instanceof RawLocal raw
+				&& !raw.shadowed()) {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writeI64LocalIndex(raw.i64Slot());
+			return;
+		}
+		if (tryCompileRawSubscript(expr, ctx) != null) {
+			return;
+		}
+		WasmExprCompiler.compileExpr(expr, ctx);
+		int slot = ctx.allocTemp();
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		emitTrustedUnbox(slot, range, ctx);
 	}
 
 	/**

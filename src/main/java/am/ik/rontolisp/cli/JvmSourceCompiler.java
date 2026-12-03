@@ -9,6 +9,7 @@ import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JvmExportDirective;
 import am.ik.rontolisp.compiler.OptimizeLevel;
+import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
@@ -383,31 +384,35 @@ public final class JvmSourceCompiler {
 			// The lowering sees the class path the backend resolves against, and the jars
 			// a Clojure program's dependencies bring join both.
 			try (JavaClassPath classPath = JavaClassPath.of(this.javaClasspath)) {
-				CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
-					.source(source)
-					.entryFile(entryFile)
-					.sourceLanguage(this.sourceLanguage)
-					.standards(this.standards)
-					.systemPath(this.systemPath)
-					.dists(dists)
-					.declaredFeatures(this.features)
-					.javaClassLoader(classPath.classLoader())
-					.javaClassLookup(classPath.classFiles())
-					.javaClassPath(classPath::add)
-					.options(CompileFrontend.Options.builder()
-						.baseDir(this.baseDir)
-						.servlet(this.servlet)
-						.dynamic(this.dynamic)
-						.noPrune(this.noPrune)
-						.build())
-					.build());
-				if (onlyIfExported && frontend.program().stream().noneMatch(JvmExportDirective::isExportForm)) {
-					return Optional.empty();
-				}
-				Result compiled = compileProgram(frontend.program(), frontend.features(), classPath.entries(),
-						frontend.runTimeImage());
+				// A compile failing on a literal form compiled ahead runs again with it
+				// left to the compiled eval (CompiledAheadForms).
+				Optional<Result> compiled = CompiledAheadForms.compiling(() -> {
+					CompileFrontend.Result frontend = CompileFrontend.run(CompileFrontend.Request.builder()
+						.source(source)
+						.entryFile(entryFile)
+						.sourceLanguage(this.sourceLanguage)
+						.standards(this.standards)
+						.systemPath(this.systemPath)
+						.dists(dists)
+						.declaredFeatures(this.features)
+						.javaClassLoader(classPath.classLoader())
+						.javaClassLookup(classPath.classFiles())
+						.javaClassPath(classPath::add)
+						.options(CompileFrontend.Options.builder()
+							.baseDir(this.baseDir)
+							.servlet(this.servlet)
+							.dynamic(this.dynamic)
+							.noPrune(this.noPrune)
+							.build())
+						.build());
+					if (onlyIfExported && frontend.program().stream().noneMatch(JvmExportDirective::isExportForm)) {
+						return Optional.empty();
+					}
+					return Optional.of(compileProgram(frontend.program(), frontend.features(), classPath.entries(),
+							frontend.runTimeImage()));
+				});
 				CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
-				return Optional.of(compiled);
+				return compiled;
 			}
 		});
 	}
