@@ -20223,7 +20223,7 @@ public final class LispMacroExpander {
 					return new OperandTypeErrorForm(null, null, kind, compound);
 				}
 				if (opPart instanceof LispCons opQuote && opQuote.car() instanceof LispSymbol q
-						&& LispNames.QUOTE.equals(q.name()) && opQuote.cdr() instanceof LispCons opBody
+						&& LispNames.isQuote(q.name()) && opQuote.cdr() instanceof LispCons opBody
 						&& opBody.car() instanceof LispSymbol sym) {
 					return new OperandTypeErrorForm(sym.name(), null, kind, compound);
 				}

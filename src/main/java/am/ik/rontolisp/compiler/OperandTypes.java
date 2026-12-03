@@ -394,6 +394,37 @@ public final class OperandTypes {
 	public static final List<Object> TIMEOUT_TYPE = List.of("OR", "NULL", List.of(Kind.INTEGER.name(), 0L));
 
 	/**
+	 * {@code char-code-limit}: one past the greatest code point, the bound
+	 * {@link #CODE_POINT_TYPE} names.
+	 */
+	public static final long CHAR_CODE_LIMIT = 0x110000;
+
+	/**
+	 * The type {@code code-char} requires of its code, {@code (MOD 1114112)}: a
+	 * non-integer is as wrong as an integer outside {@code [0, char-code-limit)} (SBCL's
+	 * expected type).
+	 */
+	public static final List<Object> CODE_POINT_TYPE = List.of("MOD", CHAR_CODE_LIMIT);
+
+	/**
+	 * The type a function name is of, {@code (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL
+	 * NULL)))}: a symbol or a {@code (setf symbol)} list (CLHS glossary, "function
+	 * name"). What {@code fboundp}, {@code fmakunbound} and {@code fdefinition} require
+	 * of their argument.
+	 */
+	public static final List<Object> FUNCTION_NAME_TYPE = List.of("OR", Kind.SYMBOL.name(),
+			List.of("CONS", List.of("EQL", LispNames.SETF), List.of("CONS", Kind.SYMBOL.name(), "NULL")));
+
+	/**
+	 * The operators whose argument is checked against a compound type
+	 * ({@code compiler.OperandArgumentChecks}): {@code code-char}'s
+	 * {@link #CODE_POINT_TYPE} and the function-name operators'
+	 * {@link #FUNCTION_NAME_TYPE}, funnel-typed. Last in the table.
+	 */
+	private static final List<String> COMPOUND_CHECKED_OPERATORS = List.of(LispNames.CODE_CHAR, LispNames.FBOUNDP,
+			LispNames.FMAKUNBOUND, LispNames.FDEFINITION);
+
+	/**
 	 * The character comparisons, fixed-typed {@code CHARACTER}: every argument is
 	 * checked, the single one of a one-argument call included. Last in the table, after
 	 * the hash-table accessors.
@@ -533,6 +564,10 @@ public final class OperandTypes {
 			order.add(op);
 		}
 		for (String op : ASYNC_FUTURE_OPERATORS) {
+			OPERATOR_TYPES.put(op, FUNNEL_TYPE);
+			order.add(op);
+		}
+		for (String op : COMPOUND_CHECKED_OPERATORS) {
 			OPERATOR_TYPES.put(op, FUNNEL_TYPE);
 			order.add(op);
 		}

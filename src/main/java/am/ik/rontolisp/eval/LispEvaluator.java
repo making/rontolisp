@@ -2397,8 +2397,7 @@ public final class LispEvaluator {
 			}
 			String name = standardSymbolName(args.get(0));
 			if (name == null) {
-				throw new LispEvalException(
-						LispNames.SYMBOL_FUNCTION + " expects a symbol, got " + args.get(0).print());
+				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.SYMBOL_FUNCTION);
 			}
 			return symbolFunction(name);
 		}));
@@ -2410,7 +2409,8 @@ public final class LispEvaluator {
 			}
 			String name = functionName(args.get(0));
 			if (name == null) {
-				throw new LispEvalException(LispNames.FDEFINITION + " expects a symbol, got " + args.get(0).print());
+				throw OperandTypeException.notOfType(args.get(0), OperandTypes.FUNCTION_NAME_TYPE,
+						LispNames.FDEFINITION);
 			}
 			return symbolFunction(name);
 		}));
@@ -3835,7 +3835,7 @@ public final class LispEvaluator {
 			}
 			String name = functionName(args.get(0));
 			if (name == null) {
-				throw new LispEvalException(LispNames.FBOUNDP + " expects a symbol, got " + args.get(0).print());
+				throw OperandTypeException.notOfType(args.get(0), OperandTypes.FUNCTION_NAME_TYPE, LispNames.FBOUNDP);
 			}
 			return fbound(name) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
@@ -3849,7 +3849,11 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.FMAKUNBOUND, new LispFunction(LispNames.FMAKUNBOUND, args -> {
 			requireSingleArg(LispNames.FMAKUNBOUND, args);
 			String name = functionName(args.get(0));
-			if (name == null || args.get(0) instanceof LispNil || args.get(0) instanceof LispTrue) {
+			if (name == null) {
+				throw OperandTypeException.notOfType(args.get(0), OperandTypes.FUNCTION_NAME_TYPE,
+						LispNames.FMAKUNBOUND);
+			}
+			if (args.get(0) instanceof LispNil || args.get(0) instanceof LispTrue) {
 				throw new LispEvalException(LispNames.FMAKUNBOUND + " expects a symbol, got " + args.get(0).print());
 			}
 			this.globalEnv.undefineFunction(name);

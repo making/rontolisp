@@ -263,11 +263,65 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 	}
 
-	/** {@code (code-char n)}. */
+	/**
+	 * {@code (code-char n)}. In EH mode a code that is no fixnum in
+	 * {@code [0, char-code-limit)} lands as {@code CODE-CHAR}'s {@code (MOD 1114112)}
+	 * type-error ({@code _type_err_of}, the operator's register set first) -- every valid
+	 * code is an i31, so one test and one unsigned compare decide it; outside EH mode the
+	 * cast traps on a non-fixnum and an out-of-range code is built as it is.
+	 */
 	static void compileCodeChar(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
+		LispVal arg = cons.toList().get(1);
+		WasmExprCompiler.compileExpr(arg, ctx);
+		if (WasmEmitHelper.checksConsFields(ctx) && !(arg instanceof LispInteger code && code.value() >= 0
+				&& code.value() < OperandTypes.CHAR_CODE_LIMIT)) {
+			int slot = ctx.allocTemp();
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.BLOCK, 0x40);
+			ctx.writer.write(Instruction.BLOCK, 0x40);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.BR_IF, 0);
+			getI32(ctx, slot);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128((int) OperandTypes.CHAR_CODE_LIMIT);
+			ctx.writer.write(Instruction.I32_GE_U);
+			ctx.writer.write(Instruction.BR_IF, 0);
+			ctx.writer.write(Instruction.BR, 1);
+			ctx.writer.write(Instruction.END);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(WasmOperandTypes.operatorId(ctx, LispNames.CODE_CHAR));
+			ctx.writer.write(Instruction.SET_GLOBAL);
+			ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			emitTypeValue(listOf(OperandTypes.CODE_POINT_TYPE), ctx);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+			ctx.writer.write(Instruction.UNREACHABLE);
+			ctx.writer.write(Instruction.END);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+		}
 		WasmEmitHelper.castI31GetS(ctx);
 		makeChar(ctx);
+	}
+
+	// A type spelled as OperandTypes spells one -- symbol names and Longs in nested
+	// lists -- as the Lisp value emitTypeValue builds.
+	private static LispVal listOf(Object type) {
+		if (type instanceof List<?> elements) {
+			LispVal tail = LispNil.INSTANCE;
+			for (int i = elements.size() - 1; i >= 0; i--) {
+				tail = new LispCons(listOf(java.util.Objects.requireNonNull(elements.get(i))), tail);
+			}
+			return tail;
+		}
+		return type instanceof Long n ? new LispInteger(n) : new LispSymbol((String) type);
 	}
 
 	/** {@code (characterp x)}. */
