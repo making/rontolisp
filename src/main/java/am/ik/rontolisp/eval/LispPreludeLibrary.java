@@ -5788,7 +5788,8 @@ public final class LispPreludeLibrary {
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
-		// equalp program in wasm-GC's EH mode. The last entry, so that its hash-table-test
+		// equalp program in wasm-GC's EH mode. The last entry, so that its
+		// hash-table-test
 		// interns its test names after every other entry's (.kb/hash-tables.md, what a
 		// dead equalp still costs a module).
 		SOURCES.put(LispNames.EQUALP_HASH_TABLES_INTERNAL, """
