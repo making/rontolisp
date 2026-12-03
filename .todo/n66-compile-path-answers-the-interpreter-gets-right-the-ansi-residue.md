@@ -22,6 +22,7 @@ first, or decide it and say so in `doc/{en,ja}`. Both = JVM and wasm.
 | `*load-pathname*`/`*load-truename*` answer the source path in a compiled program (CLHS: NIL when not loading) | 2 | both |
 | `REGRESSION-TEST::MY-AREF is undefined` (`copy-seq.18`, `subseq-vector.7`-`.10`): the shim defines `my-aref` in `cl-user`; find why only the compiled run reaches it | 5 | both |
 | a valid program that ends a wasm run: `*terminal-io*` bound to a two-way stream and written through `t` (14), a broadcast stream under the pretty printer (6), `load` of a string stream (7), `vector-push-extend` of a displaced packed vector (2), `describe` of an instance (1) (`.kb/error-handling.md`, "What still traps in EH mode") | 30 | wasm |
+| packages (2026-12-03, after `.todo/n64`): `export` of a symbol not accessible in a read/compile-time package answers `t` (`export.4`; the interpreter: `package-error`), the use-conflict check of `export.5`, `unexport` of a symbol not accessible in a runtime package (`unexport.5`), `unintern`'s name-conflict check (`unintern.8`, interpreter-only, `.kb/packages.md`); `with-package-iterator` over `cl-user` disagrees with `find-symbol`'s status (`.2`-`.4`) and does not refuse an empty symbol-type list (`.11`); `do-all-symbols.4`, `find-symbol.5`, `find-symbol.order.1` | 11 | both |
 
 Decided, not gaps: `most-positive-fixnum` is `2^30-1` on wasm (`.kb/read-time-constants.md`; `incf.9`,
 `logandc2.3`, `function.17`, `ecase.8`, `subtypep.fixnum.integer`); a wrong-type or erroneous call

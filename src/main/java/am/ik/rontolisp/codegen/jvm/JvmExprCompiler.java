@@ -1144,7 +1144,7 @@ final class JvmExprCompiler {
 			// .kb/packages.md).
 			case LispNames.LIST_ALL_PACKAGES, LispNames.PACKAGE_USE_LIST, LispNames.PACKAGE_USED_BY_LIST ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPackageQuery(cons, ctx.packageTable,
-						ctx.packageUseTable, ctx.usesRuntimePackages), ctx, className);
+						ctx.packageUseTable, ctx.usesRuntimePackages, ctx.functions::containsKey), ctx, className);
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
@@ -2174,10 +2174,10 @@ final class JvmExprCompiler {
 			// Same for the dist directives: which dists ql:quickload downloads
 			// from is decided while the LoadInliner splices, so a nested/computed
 			// one has nothing left to configure by the time the program runs.
-			// defpackage is here for a different reason: a NESTED one registers a
-			// runtime-tier package on the interpreter, and a compiled program has
-			// no registry to register into -- every spelling it could affect was
-			// already baked. The resolver leaves the form for this refusal.
+			// defpackage is here for a different reason: the program's resolver
+			// defines a nested one when the program compiles and leaves its value
+			// or a %defpackage-run in its place, so only a backend compile with no
+			// resolver in front meets one.
 			case LispNames.REQUIRE, LispNames.PROVIDE, LispNames.ASDF_DEFSYSTEM, LispNames.QL_DIST_INSTALL_DIST,
 					LispNames.QL_UPDATE_DIST, LispNames.DEFPACKAGE ->
 				throw new UnsupportedOperationException(

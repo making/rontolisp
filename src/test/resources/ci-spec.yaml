@@ -5332,6 +5332,66 @@ cases:
       T
       :EXTERNAL
       (1 2)
+  # A defpackage below the top level is defined when the program compiles, so a later
+  # form spells its symbols; where it stands it runs again, bringing back the package
+  # the program deleted. One handed to eval makes a runtime package, its errors
+  # conditions, a missing import correctable; an eval'd in-package makes one current;
+  # a symbol uninterned from a runtime package has no home (ANSI's set-up-packages,
+  # defpackage.N, in-package.N and unintern.N shapes).
+  - name: a-package-directive-below-the-top-level-or-handed-to-eval
+    source: |
+      (defun ci-dpk-set-up ()
+        (when (find-package "CI-DPK-A") (delete-package "CI-DPK-A"))
+        (defpackage "CI-DPK-A" (:use) (:nicknames "CI-DPK-Q") (:export "FOO")))
+      (ci-dpk-set-up)
+      (print (list (package-name "CI-DPK-Q") (symbol-name 'ci-dpk-a:foo)))
+      (print (multiple-value-list (find-symbol "FOO" "CI-DPK-Q")))
+      (delete-package "CI-DPK-A")
+      (print (list (find-package "CI-DPK-Q") (find-package "CI-DPK-A")))
+      (print (member "CI-DPK-A" (mapcar #'package-name (list-all-packages)) :test #'string=))
+      (ci-dpk-set-up)
+      (print (package-name (find-package "CI-DPK-Q")))
+      (print (let ((p (eval '(defpackage "CI-DPK-B" (:use "CI-DPK-A") (:export "BAR")))))
+               (list (package-name p) (mapcar #'package-name (package-use-list p)))))
+      (print (multiple-value-list (find-symbol "FOO" "CI-DPK-B")))
+      (print (nth-value 1 (find-symbol "BAR" "CI-DPK-B")))
+      (print (handler-case (eval '(defpackage "CI-DPK-C" (:size 1) (:size 2))) (program-error () :program-error)))
+      (print (handler-case (eval '(defpackage "CI-DPK-C" (:nicknames "CI-DPK-Q"))) (package-error () :package-error)))
+      (print (delete-package "CI-DPK-B"))
+      (print (find-package "CI-DPK-B"))
+      (defun ci-dpk-in (name)
+        (let* ((p (make-package name :use nil))
+               (*package* *package*)
+               (p2 (eval `(in-package ,name))))
+          (list (eq p p2) (eq p *package*))))
+      (print (ci-dpk-in "CI-DPK-I"))
+      (print (package-name *package*))
+      (print (handler-case (eval '(in-package "CI-DPK-NONE")) (package-error () :package-error)))
+      (print (progn (eval '(defpackage "CI-DPK-G" (:use)))
+                    (handler-bind ((package-error (lambda (c) (declare (ignore c)) (invoke-restart 'continue))))
+                      (package-name (eval '(defpackage "CI-DPK-H" (:import-from "CI-DPK-G" "NOT-THERE")))))))
+      (print (nth-value 1 (find-symbol "NOT-THERE" "CI-DPK-H")))
+      (print (let ((s (intern "FOO" (make-package "CI-DPK-U" :use nil))))
+               (list (unintern s "CI-DPK-U") (symbol-package s))))
+    expected: |
+      ("CI-DPK-A" "FOO")
+      (CI-DPK-A:FOO :EXTERNAL)
+      (NIL NIL)
+      NIL
+      "CI-DPK-A"
+      ("CI-DPK-B" ("CI-DPK-A"))
+      (CI-DPK-A:FOO :INHERITED)
+      :EXTERNAL
+      :PROGRAM-ERROR
+      :PACKAGE-ERROR
+      T
+      NIL
+      (T T)
+      "COMMON-LISP-USER"
+      :PACKAGE-ERROR
+      "CI-DPK-H"
+      :INTERNAL
+      (T NIL)
   # remprop, the plist REMOVER: one prelude defun over the same %symbol-plists store
   # get / (setf get) / symbol-plist share.
   - name: symbol-plist-remprop

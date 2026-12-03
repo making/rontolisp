@@ -163,6 +163,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `(tagbody tags)` are bound to `%eval-exit`, and `return-from`/`go` walk `env` for the innermost that serves them:
   their identity is the catch tag, so a nested closure still finds its block. `flet`/`labels` bind the alist
   `%eval-functions`, which the operator path and `#'name` look a name up in first (only where a row exists).
+- **Package directives** (`EvalMacroRows.DIRECTIVES`: `defpackage`, `in-package`) are rows only for a program whose
+  data spells them, never for a form read at run time (`readForms`): their rows reach the package table. A carried
+  row replaces the directive's nil arm on both backends (`EvalHooks.directiveRows`, `JvmEvalRuntimeBuilder.carries`).
+  `.kb/packages.md`, "Run-time packages on the compile paths".
 - **Selection.** `EvalReferences` counts the rows a program's data spells; a quoted symbol in a selected row brings
   that row (`EvalMacroRows.walk`), and the gated operators it quotes (`typep`) go through the one reference pass.
   `%eval-soft-*` definitions are not followed for quoted data, so `(dolist (x l) x)` carries no `block` and stays out of

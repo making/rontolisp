@@ -1119,10 +1119,21 @@ class PackageResolverTest {
 		// A non-top-level defpackage runs when its enclosing form runs, so the pass
 		// leaves it exactly as written -- clauses included, since they are literal
 		// data the registration reads, not code. The interpreter registers it then
-		// (LispEvaluatorTest#nonTopLevelDefpackageRegistersARuntimePackage); the
-		// compiled backends refuse it where they meet it.
+		// (LispEvaluatorTest#nonTopLevelDefpackageRegistersARuntimePackage).
 		assertThat(resolve("(print (defpackage :mypkg (:use :cl) (:export #:go)))"))
 			.isEqualTo("(PRINT (DEFPACKAGE :MYPKG (:USE :CL) (:EXPORT #:GO)))");
+		// The compile path defines it when it reads it, so the forms after it spell its
+		// symbols, and the form answers the package -- or, in a program that can delete
+		// a package of its own, runs the definition again, which brings a deleted one
+		// back.
+		String program = "(defun set-up () (defpackage :mypkg (:use :cl) (:export #:hello)))\n(print 'mypkg:hello)\n";
+		assertThat(new PackageResolver().resolveProgram(LispReader.readAllFromString(program, Features.INTERPRETER))
+			.stream()
+			.map(LispVal::print)).containsExactly("(DEFUN SET-UP NIL :MYPKG)", "(PRINT 'MYPKG:HELLO)");
+		assertThat(new PackageResolver()
+			.resolveProgram(LispReader.readAllFromString(program + "(delete-package :mypkg)", Features.INTERPRETER))
+			.getFirst()
+			.print()).isEqualTo("(DEFUN SET-UP NIL (%DEFPACKAGE-RUN '(\"MYPKG\" (:USE \"CL\") (:EXPORT \"HELLO\"))))");
 	}
 
 	@Test

@@ -249,6 +249,16 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Makes this resolver define a literal {@code defpackage} below the top level as it
+	 * reads the form, which it still answers verbatim: the compile paths' macro-time
+	 * evaluator, whose reads of the forms after it have to know the package the
+	 * compilers' resolver defines there ({@link #resolveProgram}).
+	 */
+	public synchronized void definingNestedPackages() {
+		this.definesNestedPackages = true;
+	}
+
+	/**
 	 * Returns whether the CURRENT package (as tracked across the forms resolved so far)
 	 * reads the bare canonical name of a {@code cl} or {@code cl-user} symbol as some
 	 * other symbol: one it shadows, owns ({@link #claimDefinedClExtensionName}), imports
@@ -287,6 +297,7 @@ public final class PackageResolver {
 	 */
 	public synchronized List<LispVal> resolveProgram(List<LispVal> program) {
 		this.runtimePackagesMutable = programUsesRuntimePackageMutation(program);
+		this.programDeletesPackages = programDeletesPackages(program);
 		this.definedClInternals = definedClInternals(program);
 		Set<String> nicknames = new HashSet<>();
 		boolean[] computed = new boolean[1];
@@ -375,6 +386,34 @@ public final class PackageResolver {
 	 */
 	public boolean runtimePackagesMutable() {
 		return this.runtimePackagesMutable;
+	}
+
+	/**
+	 * Whether the program can delete a package -- a call or {@code #'name} reference to
+	 * {@code delete-package} outside quoted data. A package the program defines is then
+	 * one its run time may take away: a literal {@code (find-package X)} of it stays a
+	 * call, and a {@code defpackage} below the top level runs where it stands, which
+	 * brings a deleted one back.
+	 * @return {@code true} when the last resolved program can delete packages
+	 */
+	public boolean programDeletesPackages() {
+		return this.programDeletesPackages;
+	}
+
+	/**
+	 * The upcased names of the packages the last resolved program defined, the ones a
+	 * compiled {@code delete-package} may delete: every registered package but the
+	 * built-in and pre-seeded ones, which the interpreter refuses to delete too.
+	 * @return the names, sorted
+	 */
+	public synchronized List<String> programPackageNames() {
+		Set<String> names = new java.util.TreeSet<>();
+		for (String canonical : this.registry.designatorTable().values()) {
+			if (!PackageRegistry.isBuiltinPackageName(canonical)) {
+				names.add(canonical.toUpperCase(java.util.Locale.ROOT));
+			}
+		}
+		return List.copyOf(names);
 	}
 
 	/**
@@ -485,6 +524,10 @@ public final class PackageResolver {
 
 	private boolean runtimePackagesMutable;
 
+	private boolean programDeletesPackages;
+
+	private boolean definesNestedPackages;
+
 	private boolean inProgramResolution;
 
 	// A reference to a runtime package-mutating operator -- a call head or a #'name
@@ -500,7 +543,30 @@ public final class PackageResolver {
 		return false;
 	}
 
+	private static boolean programDeletesPackages(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (anySymbol(form, false,
+					(sym, inQuote) -> !inQuote && LispNames.DELETE_PACKAGE.equals(operatorMember(sym)))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static boolean referencesRuntimePackageMutation(LispVal form, boolean quoted) {
+		// %defpackage-run in any position: eval's defpackage row quotes it.
+		return anySymbol(form, quoted,
+				(sym, inQuote) -> LispNames.DEFPACKAGE_RUN_INTERNAL.equals(sym.name())
+						|| !inQuote && (LispNames.MAKE_PACKAGE.equals(operatorMember(sym))
+								|| LispNames.DELETE_PACKAGE.equals(operatorMember(sym))
+								|| LispNames.RENAME_PACKAGE.equals(operatorMember(sym))));
+	}
+
+	// Whether a symbol of the form answers the test, told whether it stands in quoted
+	// data. A defpackage's clauses are names, not calls: an exported make-package
+	// (contextl's cxcl re-exports every cl external) makes no package at run time.
+	private static boolean anySymbol(LispVal form, boolean quoted,
+			java.util.function.BiPredicate<LispSymbol, Boolean> test) {
 		// The cdr spine is walked in a loop: a frame per element would make the stack
 		// ceiling the program's longest list.
 		LispVal node = form;
@@ -508,18 +574,13 @@ public final class PackageResolver {
 		while (true) {
 			switch (node) {
 				case LispSymbol sym -> {
-					return !inQuote && (LispNames.MAKE_PACKAGE.equals(operatorMember(sym))
-							|| LispNames.DELETE_PACKAGE.equals(operatorMember(sym))
-							|| LispNames.RENAME_PACKAGE.equals(operatorMember(sym)));
+					return test.test(sym, inQuote);
 				}
 				case LispCons cons -> {
-					// A defpackage's clauses are names, not calls: an exported
-					// make-package (contextl's cxcl re-exports every cl external) makes
-					// no package at run time.
 					boolean quoteHead = cons.car() instanceof LispSymbol head
 							&& (LispNames.QUOTE.equals(operatorMember(head))
 									|| LispNames.DEFPACKAGE.equals(operatorMember(head)));
-					if (referencesRuntimePackageMutation(cons.car(), inQuote)) {
+					if (anySymbol(cons.car(), inQuote, test)) {
 						return true;
 					}
 					node = cons.cdr();
@@ -1805,6 +1866,66 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * A literal {@code defpackage} below the top level of a program being compiled: the
+	 * package is known when the program compiles, so it is defined then, as a top-level
+	 * one is, and its spellings resolve in the forms after it (SBCL's {@code load} of the
+	 * source reads them after the form ran; ANSI's {@code set-up-packages}). Where it
+	 * stands the form answers the package -- or, in a program that can delete a package
+	 * of its own, runs the definition again ({@code %defpackage-run}), which brings a
+	 * deleted package back. A definition the compile path refuses is left to that run,
+	 * which signals what the interpreter signals.
+	 */
+	private LispVal definedBelowTheTopLevel(LispCons cons) {
+		LispVal value = null;
+		String name = null;
+		try {
+			value = resolveDefpackage(cons);
+			name = designator(LispNames.DEFPACKAGE, "a package name", cons.toList().get(1));
+		}
+		catch (LispPackageException ex) {
+			// Left to the run below.
+		}
+		if (value != null && name != null && !this.programDeletesPackages) {
+			LispVal pkg = new LispSymbol(":" + name.toUpperCase(java.util.Locale.ROOT));
+			// A definition with local nicknames is the table entry that carries them.
+			return SourceProvenance.inherit(cons,
+					value instanceof LispSymbol ? value : new LispCons(new LispSymbol(LispNames.PROGN),
+							new LispCons(value, new LispCons(pkg, LispNil.INSTANCE))));
+		}
+		List<LispVal> data = new ArrayList<>();
+		for (LispVal part : cons.toList().subList(1, cons.toList().size())) {
+			data.add(definitionDatum(part));
+		}
+		return SourceProvenance.inherit(cons,
+				new LispCons(new LispSymbol(LispNames.DEFPACKAGE_RUN_INTERNAL), new LispCons(
+						new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(properList(data), LispNil.INSTANCE)),
+						LispNil.INSTANCE)));
+	}
+
+	// A defpackage's name or option as %defpackage-run reads it: every designator a
+	// string, so the datum spells no symbol of the program's.
+	private static LispVal definitionDatum(LispVal part) {
+		if (part instanceof LispCons option && option.car() instanceof LispSymbol keyword && keyword.isKeyword()) {
+			List<LispVal> out = new ArrayList<>();
+			out.add(keyword);
+			for (LispVal arg : option.toList().subList(1, option.toList().size())) {
+				out.add(definitionDatum(arg));
+			}
+			return properList(out);
+		}
+		if (part instanceof LispSymbol || part instanceof LispString || part instanceof LispChar
+				|| part instanceof LispNil || part instanceof LispTrue) {
+			try {
+				return new LispString(designator(LispNames.DEFPACKAGE, "a name", part));
+			}
+			catch (LispPackageException ex) {
+				return part;
+			}
+		}
+		return part;
+	}
+
+	/**
 	 * Resolves a {@code defpackage} -- or, with {@code definePackageVariant} true, a
 	 * consumed {@code uiop:define-package}/{@code mgl-pax:define-package} -- form. The
 	 * variant additionally accepts {@code :use-reexport}, {@code :mix}, {@code :reexport}
@@ -2879,9 +3000,21 @@ public final class PackageResolver {
 			// top-level directive), so this defpackage runs when its enclosing form
 			// runs: the interpreter registers it then, in the RUNTIME tier, and the
 			// clauses are literal data that must reach that registration as written --
-			// hence verbatim, with no walk into them. The compiled backends have no
-			// registry to register into and refuse the form where they meet it
-			// (Jvm/WasmExprCompiler), which is where the old hard error moved to.
+			// hence verbatim, with no walk into them. The compile path defines it now.
+			if (this.inMacroDefinition || this.resolvingDatum || this.probing) {
+				return cons;
+			}
+			if (this.inProgramResolution) {
+				return definedBelowTheTopLevel(cons);
+			}
+			if (this.definesNestedPackages) {
+				try {
+					resolveDefpackage(cons);
+				}
+				catch (LispPackageException ex) {
+					// The compilers' resolver leaves it to the run time.
+				}
+			}
 			return cons;
 		}
 		if (cons.car() instanceof LispSymbol macroOp && (LispNames.DEFMACRO.equals(operatorMember(macroOp))
@@ -2975,9 +3108,11 @@ public final class PackageResolver {
 				// name may come into being later, so the call stays a call and the
 				// backends answer it from their baked table plus the runtime table.
 				// A KNOWN name still folds -- read/compile-time packages are
-				// immutable at run time, so the answer cannot change.
+				// immutable at run time, so the answer cannot change -- unless the
+				// program can delete one of its own.
 				boolean mutable = this.runtimePackagesMutable || referencesRuntimePackageMutation(cons, false);
-				if (found != null || !mutable) {
+				if (found != null && !(this.programDeletesPackages && !PackageRegistry.isBuiltinPackageName(found))
+						|| found == null && !mutable) {
 					return SourceProvenance.inherit(cons, found == null ? LispNil.INSTANCE
 							: quotedSymbol(":" + found.toUpperCase(java.util.Locale.ROOT)));
 				}

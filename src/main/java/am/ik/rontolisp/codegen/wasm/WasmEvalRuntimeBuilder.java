@@ -107,16 +107,18 @@ final class WasmEvalRuntimeBuilder {
 	 * @param globalSymbolMacros whether {@code define-symbol-macro} can define a name
 	 * @param setfForms whether the module carries the dispatch over the program's
 	 * {@code (setf name)} functions
+	 * @param directiveRows the package directives whose rows the run-time macro table
+	 * holds, which their nil arms then leave to
 	 * @param dispatched the built-ins the program defines a method on
 	 * ({@code ShadowedBuiltins.runTimeNames}): a call of one reaches the registry, past
 	 * any arm of its name
 	 */
 	record EvalHooks(int valueChannel, boolean expansion, boolean placeExpansion, boolean specialLet,
 			boolean localFunctions, boolean localMacros, boolean symbolMacros, boolean globalSymbolMacros,
-			boolean setfForms, java.util.Set<String> dispatched) {
+			boolean setfForms, java.util.Set<String> directiveRows, java.util.Set<String> dispatched) {
 
 		static final EvalHooks NONE = new EvalHooks(-1, false, false, false, false, false, false, false, false,
-				java.util.Set.of());
+				java.util.Set.of(), java.util.Set.of());
 
 		/**
 		 * What the arm answering {@code op} without asking the registry compares the
@@ -980,6 +982,10 @@ final class WasmEvalRuntimeBuilder {
 		w.write(Instruction.END);
 
 		for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
+			// A program whose forms run the directive has its row instead.
+			if (hooks.directiveRows().contains(directive)) {
+				continue;
+			}
 			openSpecial(w, OFF, off.of(directive));
 			emitNull(w);
 			w.write(Instruction.RETURN);

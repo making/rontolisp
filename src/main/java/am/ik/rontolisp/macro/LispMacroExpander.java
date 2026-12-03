@@ -16614,20 +16614,36 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> injectFindPackageHelper(List<LispVal> program, java.util.Map<String, String> table,
 			boolean runtimeMutation, boolean localNicknames) {
-		boolean needed = false;
+		// A program that can delete a package of its own asks every lookup through the
+		// helper, which leaves out the packages deleted (%package-deleted-p).
+		boolean deletes = deletesPackages(program);
+		boolean needed = deletes;
 		for (LispVal form : program) {
+			if (needed) {
+				break;
+			}
 			if (usesSymbol(form, LispNames.FIND_PACKAGE) || usesSymbol(form, LispNames.PACKAGE_USE_LIST)
 					|| usesSymbol(form, LispNames.PACKAGE_USED_BY_LIST)) {
 				needed = true;
-				break;
 			}
 		}
 		if (!needed && !localNicknames) {
 			return program;
 		}
 		LispSymbol designatorVar = new LispSymbol("%FP-D");
-		LispVal lookup = inlineRuntimeFindPackage(designatorVar, table, runtimeMutation);
-		List<LispVal> out = new java.util.ArrayList<>(program.size() + 2);
+		LispVal lookup = inlineRuntimeFindPackage(designatorVar, table, runtimeMutation, deletes);
+		List<LispVal> out = new java.util.ArrayList<>(program.size() + 3);
+		if (deletes) {
+			// (defun %package-deleted-p (k) (assoc (string k) %deleted-packages% :test
+			// #'string=)): the deleted rows keep their names in front.
+			LispSymbol k = new LispSymbol("%PDP-K");
+			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN),
+					new LispSymbol(LispNames.PACKAGE_DELETED_P_INTERNAL), listToCons(List.of(k)),
+					listToCons(List.of(new LispSymbol(LispNames.ASSOC), callOf(LispNames.STRING, k),
+							new LispSymbol(LispNames.DELETED_PACKAGES_INTERNAL), new LispSymbol(":TEST"),
+							listToCons(List.of(new LispSymbol(LispNames.FUNCTION),
+									new LispSymbol(LispNames.STRING_EQ))))))));
+		}
 		if (localNicknames) {
 			out.add(listToCons(
 					List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.FIND_PACKAGE_GLOBAL_INTERNAL),
@@ -17546,6 +17562,79 @@ public final class LispMacroExpander {
 
 	private static LispVal inlineRuntimeFindPackage(LispVal designatorForm, java.util.Map<String, String> table,
 			boolean runtimeMutation) {
+		return inlineRuntimeFindPackage(designatorForm, table, runtimeMutation, false);
+	}
+
+	/**
+	 * Makes the spliced {@code symbol-package} of a program that can unintern a symbol
+	 * from a runtime package answer nil for one its package no longer holds, as the
+	 * interpreter does: a symbol is its spelling, so the home it reads off the spelling
+	 * outlives the {@code unintern}. The member table is the answer
+	 * ({@code .kb/packages.md}, "The member table"). Every other program is unchanged.
+	 * @param program the program with its prelude spliced
+	 * @return the program with {@code symbol-package}'s body wrapped, or unchanged
+	 */
+	public static List<LispVal> injectUninternedSymbolPackage(List<LispVal> program) {
+		boolean unintern = false;
+		boolean runtime = false;
+		boolean symbolPackage = false;
+		for (LispVal form : program) {
+			unintern |= isDefunOf(form, LispNames.UNINTERN);
+			runtime |= isDefunOf(form, LispNames.RUNTIME_PACKAGE_FIND_INTERNAL);
+			symbolPackage |= isDefunOf(form, LispNames.SYMBOL_PACKAGE);
+		}
+		if (!unintern || !runtime || !symbolPackage) {
+			return program;
+		}
+		List<LispVal> out = new java.util.ArrayList<>(program.size());
+		for (LispVal form : program) {
+			if (!isDefunOf(form, LispNames.SYMBOL_PACKAGE)) {
+				out.add(form);
+				continue;
+			}
+			// (defun symbol-package (symbol) BODY) ->
+			// (defun symbol-package (symbol)
+			// (let* ((h BODY) (e (if h (%runtime-package-find (string h)) nil)))
+			// (if (and e (not (find symbol (cadddr e) :key #'cadr))) nil h)))
+			List<LispVal> parts = ((LispCons) form).toList();
+			LispVal params = parts.get(2);
+			LispVal symbol = ((LispCons) params).car();
+			LispVal body = parts.size() == 4 ? parts.get(3)
+					: new LispCons(new LispSymbol(LispNames.PROGN), consList(parts.subList(3, parts.size())));
+			LispSymbol home = new LispSymbol("%SPK-H");
+			LispSymbol entry = new LispSymbol("%SPK-E");
+			LispVal held = listToCons(
+					List.of(new LispSymbol(LispNames.FIND), symbol, callOf("CADDDR", entry), new LispSymbol(":KEY"),
+							listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol("CADR")))));
+			LispVal wrapped = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(List
+				.of(listToCons(List.of(home, body)), listToCons(List.of(entry,
+						makeIf(home, callOf(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, callOf(LispNames.STRING, home)),
+								LispNil.INSTANCE))))),
+					makeIf(listToCons(List.of(new LispSymbol(LispNames.AND), entry, callOf(LispNames.NOT, held))),
+							LispNil.INSTANCE, home)));
+			out.add(listToCons(List.of(parts.get(0), parts.get(1), params, wrapped)));
+		}
+		return out;
+	}
+
+	/**
+	 * Whether the program carries the {@code delete-package} that deletes a package of
+	 * the program's own ({@code LispPreludeLibrary}): its lookups then leave out what it
+	 * deleted.
+	 * @param program the program with its prelude spliced
+	 * @return whether a form defines {@code delete-package}
+	 */
+	public static boolean deletesPackages(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (isDefunOf(form, LispNames.DELETE_PACKAGE)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static LispVal inlineRuntimeFindPackage(LispVal designatorForm, java.util.Map<String, String> table,
+			boolean runtimeMutation, boolean deletes) {
 		List<LispVal> entries = new java.util.ArrayList<>(table.size());
 		table.forEach((designator, canonical) -> entries
 			.add(new LispCons(new LispString(designator), new LispSymbol(":" + canonical))));
@@ -17557,14 +17646,28 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))));
 		LispVal baked = listToCons(List.of(new LispSymbol(LispNames.CDR), lookup));
 		if (!runtimeMutation) {
-			return baked;
+			return deletes ? unlessDeleted(baked) : baked;
 		}
 		// (let ((__rtp_k (string D))) (or (car <runtime entry>) <baked>)): the key is
 		// bound once -- both halves read it, and the designator runs once.
 		LispSymbol keyVar = new LispSymbol(RUNTIME_PACKAGE_KEY_VAR);
 		LispVal override = listToCons(List.of(new LispSymbol(LispNames.CAR), runtimePackageEntry(keyVar)));
+		LispVal bakedHalf = bakedWithKey(keyVar, entries);
+		if (deletes) {
+			bakedHalf = unlessDeleted(bakedHalf);
+		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(keyVar, key)))),
-				listToCons(List.of(new LispSymbol(LispNames.OR), override, bakedWithKey(keyVar, entries)))));
+				listToCons(List.of(new LispSymbol(LispNames.OR), override, bakedHalf))));
+	}
+
+	// (let ((b BAKED)) (if (and b (%package-deleted-p b)) nil b)): a baked package
+	// answer, nil for one the program deleted.
+	private static LispVal unlessDeleted(LispVal baked) {
+		LispSymbol bakedVar = new LispSymbol("__rtp_b");
+		return listToCons(
+				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(bakedVar, baked)))),
+						makeIf(listToCons(List.of(new LispSymbol(LispNames.AND), bakedVar,
+								callOf(LispNames.PACKAGE_DELETED_P_INTERNAL, bakedVar))), LispNil.INSTANCE, bakedVar)));
 	}
 
 	// The baked assoc half of expandRuntimeFindPackage keyed by an already-bound key.
@@ -17616,10 +17719,31 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandPackageQuery(LispCons cons, java.util.Map<String, String> packageTable,
 			java.util.Map<String, java.util.List<String>> useTable, boolean runtimeMutation) {
+		return expandPackageQuery(cons, packageTable, useTable, runtimeMutation, name -> false);
+	}
+
+	/**
+	 * As {@link #expandPackageQuery(LispCons, java.util.Map, java.util.Map, boolean)},
+	 * leaving out of the baked answers the packages the program deleted when it carries
+	 * {@code %package-deleted-p} ({@link #injectFindPackageHelper}).
+	 * @param cons the query call
+	 * @param packageTable the designator-to-package-name table (for the literal fold)
+	 * @param useTable the package-to-use-list table
+	 * @param runtimeMutation whether the program can create packages at run time
+	 * @param definedFunction whether the program defines the named function
+	 * @return the equivalent expression
+	 */
+	public static LispVal expandPackageQuery(LispCons cons, java.util.Map<String, String> packageTable,
+			java.util.Map<String, java.util.List<String>> useTable, boolean runtimeMutation,
+			java.util.function.Predicate<String> definedFunction) {
+		boolean deletes = definedFunction.test(LispNames.PACKAGE_DELETED_P_INTERNAL);
 		List<LispVal> parts = cons.toList();
 		String member = parts.get(0) instanceof LispSymbol op ? LispSymbol.memberName(op.name()) : "";
 		if (LispNames.LIST_ALL_PACKAGES.equals(member)) {
 			LispVal baked = quotedPackageList(useTable.keySet());
+			if (deletes) {
+				baked = withoutDeleted(baked);
+			}
 			if (!runtimeMutation) {
 				return baked;
 			}
@@ -17670,6 +17794,9 @@ public final class LispMacroExpander {
 					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))))));
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
 				new LispString(member + ": no package named ~A"), designatorVar));
+		if (deletes && !LispNames.PACKAGE_USE_LIST.equals(member)) {
+			lookup = withoutDeleted(lookup);
+		}
 		if (runtimeMutation) {
 			// A runtime package has no baked row, a read/compile-time one has no
 			// runtime entry -- except for package-used-by-list, whose static rows
@@ -17687,6 +17814,14 @@ public final class LispMacroExpander {
 						listToCons(List.of(packageVar,
 								listToCons(List.of(new LispSymbol(LispNames.FIND_PACKAGE), designatorVar)))))),
 				listToCons(List.of(new LispSymbol(LispNames.IF), packageVar, lookup, signal))));
+	}
+
+	// (remove-if #'%package-deleted-p PACKAGES): a baked answer without the packages
+	// the program deleted.
+	private static LispVal withoutDeleted(LispVal packages) {
+		return listToCons(List.of(new LispSymbol(LispNames.REMOVE_IF), listToCons(
+				List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.PACKAGE_DELETED_P_INTERNAL))),
+				packages));
 	}
 
 	// The runtime-table half of a computed package-use-list / package-used-by-list:
@@ -17877,8 +18012,18 @@ public final class LispMacroExpander {
 		LispVal table = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(entries)));
 		LispVal defvar = listToCons(
 				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.BAKED_PACKAGES_INTERNAL), table));
-		List<LispVal> out = new java.util.ArrayList<>(program.size() + 1);
+		List<LispVal> out = new java.util.ArrayList<>(program.size() + 2);
 		out.add(defvar);
+		if (deletesPackages(program)) {
+			// The packages its delete-package may delete: the program's own.
+			List<LispVal> names = new java.util.ArrayList<>();
+			for (String name : packageResolver.programPackageNames()) {
+				names.add(new LispString(name));
+			}
+			out.add(listToCons(
+					List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.PROGRAM_PACKAGES_INTERNAL),
+							listToCons(List.of(new LispSymbol(LispNames.QUOTE), consList(names))))));
+		}
 		out.addAll(program);
 		return out;
 	}

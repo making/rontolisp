@@ -1443,6 +1443,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		program = LispMacroExpander.injectFindPackageHelper(program, packageResolver.runtimePackageTable(),
 				packageResolver.runtimePackagesMutable(), localNicknamesAsked);
 		program = LispMacroExpander.injectLocalNicknames(program, localNicknames, localNicknamesAsked);
+		program = LispMacroExpander.injectUninternedSymbolPackage(program);
 		if (System.getProperty("rontolisp.debug.dump-program") != null) {
 			for (LispVal form : program) {
 				System.err.println(form.print());

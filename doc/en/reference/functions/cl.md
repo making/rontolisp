@@ -170,7 +170,7 @@ page.
 | `shadowing-import` | `(shadowing-import 'other:x :pkg)` | `t` -- import the symbols, displacing a present symbol of the same name, and list them as shadowing |
 | `unintern` | `(unintern sym :pkg)` | `t` when the symbol was present and has been removed from the package's member table (an own symbol loses its home), `nil` when it was not |
 | `make-package` | `(make-package :mypkg :use '(:cl))` | Create a package at run time, answering its keyword; collisions and unknown `:use` entries signal a catchable `package-error` |
-| `delete-package` | `(delete-package :mypkg)` | `t` -- drop a `make-package` product; a read/compile-time package or unknown designator signals a `package-error` |
+| `delete-package` | `(delete-package :mypkg)` | `t` -- drop a package; a built-in package or unknown designator signals a `package-error` |
 | `rename-package` | `(rename-package :mypkg :new :nick)` | Rename a `make-package` product, replacing its nicknames; the same failures signal |
 | `packagep` | `(packagep :cl)` | `t` for a designator naming a registered package, `nil` otherwise -- never signals |
 | `package-nicknames` | `(package-nicknames :cl)` | `("CL")` -- the nickname strings, sorted; an unknown designator signals a `package-error` |

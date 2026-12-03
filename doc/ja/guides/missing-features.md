@@ -165,7 +165,9 @@ CLOS は**静的なサブセット**です
 `:nicknames`、`:import-from`、`:shadowing-import-from`、`:shadow`、`:intern`、`:local-nicknames` を
 サポートする read/コンパイル時ディレクティブです（`:documentation`/`:size` は
 受理されるが無視されます）。トップレベルでない `defpackage` は、それを囲む
-フォームが実行されたときにパッケージを登録します（インタープリタのみ）。
+フォームが実行されたときにパッケージを登録します。`eval` された `defpackage`
+も同様です。コンパイル済みプログラムはリテラルなものをコンパイル時に定義するので、
+それ以降のフォームはそのシンボルを書けます。
 `use-package`、
 [`unuse-package`](../reference/functions/unuse-package.md)、
 [`export`](../reference/functions/export.md)、`unexport`、
@@ -187,8 +189,10 @@ CLOS は**静的なサブセット**です
 [`package-error-package`](../reference/functions/package-error-package.md)
 で取り出せます。読込/compile
 時パッケージ(組込みと、コンパイルされたプログラムの `defpackage`
-の成果物)は実行時に不変です -- 改名も削除も signal
-します(コンパイル済みバックエンドがそれに解決しているため)。インタープリタでは
+の成果物)は実行時に不変です -- 改名と組込みパッケージの削除は signal
+します(コンパイル済みバックエンドがそれに解決しているため)。コンパイル済み
+プログラムは自分で定義したパッケージを削除できます: 検索はそれを見つけなくなり、
+後でその名前の `defpackage` を実行すると定義が戻ります。インタープリタでは
 `defpackage` の成果物は実行時層に入るため、他と同様に改名も削除もできます。問い合わせ系は両層に届きます:
 [`packagep`](../reference/functions/packagep.md)、
 [`package-nicknames`](../reference/functions/package-nicknames.md)、

@@ -2256,6 +2256,9 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.RUNTIME_PACKAGES_INTERNAL, """
 				(defvar %runtime-packages% nil)
 				""");
+		SOURCES.put(LispNames.DELETED_PACKAGES_INTERNAL, """
+				(defvar %deleted-packages% nil)
+				""");
 		SOURCES.put(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, """
 				(defun %runtime-external-find (%ref-pkg %ref-name)
 				  (let* ((%ref-s (string %ref-pkg))
@@ -2576,9 +2579,121 @@ public final class LispPreludeLibrary {
 						                                     (member %dp-s (caddr %dp-e) :test #'string=)))
 						                               %runtime-packages%))
 						               t)
-						        (if (%baked-package-find %dp-s)
-						            (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: cannot delete read/compile-time package: " (string-upcase %dp-s)))
-						            (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: no such package: " %dp-s))))))
+						        (let ((%dp-b (%baked-package-find %dp-s)))
+						          (cond ((null %dp-b)
+						                 (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: no such package: " %dp-s)))
+						                ;; A package the program defines leaves the table every
+						                ;; lookup reads; a run-time defpackage of its name brings
+						                ;; it back (%defpackage-run).
+						                ((member (car %dp-b) %program-packages% :test #'string=)
+						                 (setq %baked-packages% (remove %dp-b %baked-packages%))
+						                 (setq %deleted-packages% (cons %dp-b %deleted-packages%))
+						                 t)
+						                (t (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: cannot delete read/compile-time package: " (string-upcase %dp-s)))))))))
+						""");
+		// %defpackage-run: a defpackage evaluated at run time on the compiled backends --
+		// one eval is handed (the defpackage row of eval-macros.lisp), or one below the
+		// top level of a program that can delete a package of its own (the resolver
+		// defines such a package when the program compiles, so its spellings resolve;
+		// .kb/packages.md, "defpackage"). The form's checks are the interpreter's, as
+		// conditions. A name the program deleted gets its compile-time definition back;
+		// a read/compile-time package is answered as it is; any other name becomes, or
+		// grows, a runtime package, its options applied in CLHS order (shadows, uses,
+		// imports and interns, exports).
+		SOURCES.put(LispNames.DEFPACKAGE_RUN_INTERNAL,
+				"""
+						(defun %defpackage-run (%dpr-form)
+						  (let ((%dpr-name (string-upcase (string (car %dpr-form))))
+						        (%dpr-uses nil) (%dpr-nicks nil) (%dpr-shadows nil) (%dpr-shimports nil)
+						        (%dpr-imports nil) (%dpr-interns nil) (%dpr-exports nil) (%dpr-once nil))
+						    (flet ((%dpr-names (%dpr-c) (mapcar (lambda (%dpr-x) (string %dpr-x)) %dpr-c))
+						           (%dpr-disjoint (%dpr-a %dpr-b)
+						             (let ((%dpr-common (remove-if-not (lambda (%dpr-n) (member %dpr-n (cdr %dpr-b) :test #'string=))
+						                                               (cdr %dpr-a))))
+						               (when %dpr-common
+						                 (error 'program-error :format-control "DEFPACKAGE: parameters ~S and ~S must be disjoint but have common elements ~S"
+						                        :format-arguments (list (car %dpr-a) (car %dpr-b) %dpr-common)))))
+						           (%dpr-member (%dpr-from %dpr-n)
+						             (unless (find-package %dpr-from)
+						               (error 'package-error :package (intern (string-upcase (string %dpr-from)) :keyword)
+						                      :format-control (concatenate 'string "DEFPACKAGE: no such package: " (string %dpr-from))))
+						             (multiple-value-bind (%dpr-s %dpr-st) (find-symbol %dpr-n %dpr-from)
+						               (if %dpr-st
+						                   %dpr-s
+						                   ;; Correctable, as on the interpreter (SBCL's restart).
+						                   (restart-case
+						                       (error 'package-error :package (find-package %dpr-from)
+						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " (string %dpr-from)))
+						                     (continue () (intern %dpr-n %dpr-from)))))))
+						      (dolist (%dpr-c (cdr %dpr-form))
+						        (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
+						          (error 'program-error :format-control "DEFPACKAGE expects (:use ...) / (:export ...) clauses, got ~S"
+						                 :format-arguments (list %dpr-c)))
+						        (case (car %dpr-c)
+						          (:use (setq %dpr-uses (append %dpr-uses (cdr %dpr-c))))
+						          (:nicknames (setq %dpr-nicks (append %dpr-nicks (%dpr-names (cdr %dpr-c)))))
+						          (:shadow (setq %dpr-shadows (append %dpr-shadows (%dpr-names (cdr %dpr-c)))))
+						          (:shadowing-import-from
+						           (setq %dpr-shimports (append %dpr-shimports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						          (:import-from
+						           (setq %dpr-imports (append %dpr-imports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						          (:intern (setq %dpr-interns (append %dpr-interns (%dpr-names (cdr %dpr-c)))))
+						          (:export (setq %dpr-exports (append %dpr-exports (%dpr-names (cdr %dpr-c)))))
+						          ((:size :documentation)
+						           (when (member (car %dpr-c) %dpr-once)
+						             (error 'program-error :format-control "DEFPACKAGE: can't specify ~S more than once"
+						                    :format-arguments (list (car %dpr-c))))
+						           (setq %dpr-once (cons (car %dpr-c) %dpr-once))
+						           (unless (and (consp (cdr %dpr-c)) (null (cddr %dpr-c)))
+						             (error 'program-error :format-control "DEFPACKAGE: ~S expects a single argument, got ~S"
+						                    :format-arguments (list (car %dpr-c) %dpr-c))))
+						          (t (error 'program-error :format-control "Unsupported DEFPACKAGE clause: ~S"
+						                    :format-arguments (list (car %dpr-c))))))
+						      (let ((%dpr-sets (list (cons :shadow %dpr-shadows)
+						                             (cons :shadowing-import-from (apply #'append (mapcar #'cdr %dpr-shimports)))
+						                             (cons :import-from (apply #'append (mapcar #'cdr %dpr-imports)))
+						                             (cons :intern %dpr-interns))))
+						        (do ((%dpr-a %dpr-sets (cdr %dpr-a))) ((null %dpr-a))
+						          (dolist (%dpr-b (cdr %dpr-a))
+						            (%dpr-disjoint (car %dpr-a) %dpr-b)))
+						        (%dpr-disjoint (cons :intern %dpr-interns) (cons :export %dpr-exports)))
+						      (let ((%dpr-dead (assoc %dpr-name %deleted-packages% :test #'string=)))
+						        (when %dpr-dead
+						          (setq %deleted-packages% (remove %dpr-dead %deleted-packages%))
+						          (setq %baked-packages% (cons %dpr-dead %baked-packages%))))
+						      (let ((%dpr-k (find-package %dpr-name)))
+						        (when (and %dpr-k (not (string= (string %dpr-k) %dpr-name)))
+						          (error 'package-error :package (intern %dpr-name :keyword)
+						                 :format-control (concatenate 'string "DEFPACKAGE: package already exists: " %dpr-name)))
+						        (if (and %dpr-k (not (%runtime-package-find %dpr-name)))
+						            %dpr-k
+						            (let ((%dpr-e nil))
+						              (unless %dpr-k
+						                (setq %dpr-k (make-package %dpr-name :use nil :nicknames %dpr-nicks)))
+						              (setq %dpr-e (%runtime-package-find %dpr-name))
+						              (dolist (%dpr-n %dpr-shadows) (%runtime-member-op "SHADOW" %dpr-e %dpr-n))
+						              (dolist (%dpr-i %dpr-shimports)
+						                (dolist (%dpr-n (cdr %dpr-i))
+						                  (%runtime-member-op "SHADOWING-IMPORT" %dpr-e (%dpr-member (car %dpr-i) %dpr-n))))
+						              (when %dpr-uses (%runtime-package-op "USE-PACKAGE" %dpr-uses %dpr-k))
+						              (dolist (%dpr-i %dpr-imports)
+						                (dolist (%dpr-n (cdr %dpr-i))
+						                  (%runtime-member-op "IMPORT" %dpr-e (%dpr-member (car %dpr-i) %dpr-n))))
+						              (dolist (%dpr-n %dpr-interns) (%runtime-member-intern %dpr-e %dpr-n))
+						              (dolist (%dpr-n %dpr-exports)
+						                (%runtime-member-op "EXPORT" %dpr-e (%runtime-member-intern %dpr-e %dpr-n)))
+						              %dpr-k))))))
+						""");
+		// %in-package-run: an in-package handed to eval on the compiled backends (the
+		// in-package row of eval-macros.lisp).
+		SOURCES.put(LispNames.IN_PACKAGE_RUN_INTERNAL,
+				"""
+						(defun %in-package-run (%ipr-name)
+						  (let ((%ipr-k (find-package %ipr-name)))
+						    (if %ipr-k
+						        (setq *package* %ipr-k)
+						        (error 'package-error :package (intern (string %ipr-name) :keyword)
+						               :format-control (concatenate 'string "IN-PACKAGE: no such package: " (string %ipr-name))))))
 						""");
 		SOURCES.put(LispNames.RENAME_PACKAGE,
 				"""
@@ -6244,7 +6359,8 @@ public final class LispPreludeLibrary {
 	 * lowerings call when the program can create packages at run time.
 	 */
 	private static boolean mutatesPackages(Spellings spelled) {
-		return spelled.spellsAny(LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE);
+		return spelled.spellsAny(LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
+				LispNames.DEFPACKAGE_RUN_INTERNAL);
 	}
 
 	/**

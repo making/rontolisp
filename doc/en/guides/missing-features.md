@@ -166,7 +166,9 @@ fixed at compile time. Methods made at run time join generic functions through
 directive supporting `:use`, `:export`, `:nicknames`, `:import-from`,
 `:shadowing-import-from`, `:shadow`, `:intern` and `:local-nicknames` (`:documentation`/`:size` are
 accepted and ignored); a `defpackage` that is *not* top-level registers its
-package when the form around it runs, on the interpreter only.
+package when the form around it runs, and an `eval`'d one too. A compiled program
+defines a literal one when it compiles, so the forms after it may spell its
+symbols.
 `use-package`, [`unuse-package`](../reference/functions/unuse-package.md),
 [`export`](../reference/functions/export.md),
 `unexport` and [`import`](../reference/functions/import.md) exist as the same
@@ -184,8 +186,10 @@ creates an empty package (upcased name, `:use` entries that must already exist),
 failures signal a catchable `package-error` carrying the offending designator
 for [`package-error-package`](../reference/functions/package-error-package.md).
 Read/compile-time packages (the built-ins, and the `defpackage` products of a
-*compiled* program) are immutable at run time -- renaming or deleting one
-signals -- because the compiled backends resolved against them; on the
+*compiled* program) are immutable at run time -- renaming one signals, and so
+does deleting a built-in -- because the compiled backends resolved against them.
+A compiled program may delete a package it defines: lookups stop finding it, and
+a `defpackage` of its name run later brings the definition back. On the
 interpreter a `defpackage` product joins the runtime tier, so it may be renamed
 and deleted like any other. The queries cover both tiers:
 [`packagep`](../reference/functions/packagep.md),
