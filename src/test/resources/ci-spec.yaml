@@ -26892,6 +26892,10 @@ cases:
       (print (ci-wt (lambda () (write-string *ci-wt-five*))))
       (print (ci-wt (lambda () (symbol-name "ci"))))
       (print (ci-wt (lambda () (funcall #'intern *ci-wt-five*))))
+      (print (ci-wt (lambda () (get *ci-wt-five* 'ci-wt-indicator))))
+      (print (ci-wt (lambda () (symbol-function *ci-wt-five*))))
+      (print (ci-wt (lambda () (fboundp *ci-wt-five*))))
+      (print (ci-wt (lambda () (code-char (- *ci-wt-five* 6)))))
       (print (list (find 2 (vector 1 2)) (coerce #(1 2) 'list) (sort (vector 3 1 2) #'<) (subseq "abc" 1)
                    (coerce '(1 2) 'vector) (aref *ci-wt-grid* 1 1) (gethash 1 *ci-wt-table* :none)))
     expected: |
@@ -26921,6 +26925,10 @@ cases:
       ("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
       ("SYMBOL-NAME: The value \"ci\" is not of type SYMBOL" "ci" SYMBOL)
       ("INTERN: The value 5 is not of type STRING" 5 STRING)
+      ("GET: The value 5 is not of type SYMBOL" 5 SYMBOL)
+      ("SYMBOL-FUNCTION: The value 5 is not of type SYMBOL" 5 SYMBOL)
+      ("FBOUNDP: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))" 5 (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL))))
+      ("CODE-CHAR: The value -1 is not of type (MOD 1114112)" -1 (MOD 1114112))
       (2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'

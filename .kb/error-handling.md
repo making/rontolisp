@@ -1539,8 +1539,10 @@ byte-identical on all four backends (wasm-GC: in EH mode).**
 ## A string or symbol argument is checked
 **Invariant: an operator taking a STRING -- `write-string`, `write-line`, `read-from-string`,
 `intern`, `find-symbol`, `make-symbol` -- or a SYMBOL -- `symbol-name`, `symbol-value`, `set` (and
-a `setf` of `symbol-value`), `boundp`, `makunbound`, `symbol-package` -- handed a value of another
-kind reports `OP: The value X is not of type STRING|SYMBOL` as a catchable `type-error` answering
+a `setf` of `symbol-value`), `boundp`, `makunbound`, `symbol-package`, `symbol-function`, `get`,
+`symbol-plist`, `remprop` -- handed a value of another kind reports `OP: The value X is not of
+type STRING|SYMBOL` (`fboundp`, `fmakunbound`, `fdefinition`, `code-char`: a compound type, below)
+as a catchable `type-error` answering
 the datum and that type, byte-identical on all four backends (wasm-GC: in a module that can catch
 or report a condition).** A symbol and a string share one representation on both compiled
 backends, so the lowerings read one as the other (`(symbol-name "a")` answered `"a"`,
@@ -1590,21 +1592,47 @@ signals a `type-error` for every row.
   `dexador-client` +2,392 B (library call sites, a Gray dispatch's included, under 0.1%); an EH
   module whose sites are dead code moves its addresses at no size. JVM: `string` +63 B,
   `hello-clack` +1,132 B; zlib's class unchanged.
-- Not covered (the open item): the function-name family (`fboundp`, `fmakunbound`,
-  `symbol-function`, `fdefinition`), `get` / `symbol-plist` / `remprop` (nil on all four), the
-  string designators (`string`, `string-upcase`, ... `simple-error` texts that differ per backend),
-  `progv`.
+- **`symbol-function`** is a `SYMBOL` row of the pass (SBCL: a `(setf name)` list is no symbol
+  to it; `fdefinition` takes one). **`get`, `(setf get)`, `symbol-plist`, `remprop`** are prelude
+  defuns shared by all four backends: each checks at its entry with `(%check-symbol x
+  (%unspelled-quote op))` (`(setf get)` reports `GET`), so a non-EH module compiles the bare
+  argument and keeps its bytes.
+- **A compound-typed argument** (2026-12-03, SBCL 2.2.9 the reference):
+  - `fboundp`, `fmakunbound`, `fdefinition`: `OP: The value X is not of type (OR SYMBOL (CONS
+    (EQL SETF) (CONS SYMBOL NULL)))` (`OperandTypes.FUNCTION_NAME_TYPE`; SBCL names its internal
+    `SB-IMPL::FUNCTION-NAME`). A pass row whose check is inline Lisp: `(let ((__oacv x)) (if
+    TEST __oacv (%operand-type-error __oacv (%unspelled-quote OP) (%unspelled-quote TYPE))))`;
+    `OperandTypeErrorForm` reads an unspelled operator as a quoted one. **Trap: nothing in the
+    check may QUOTE `setf`** -- a quoted `SETF` arms `RuntimeFunctionNames.setfConstructible`
+    (the run-time `(setf name)` helpers); the pass runs in the backends, after the prelude is
+    chosen, and still spells it unspelled. A quoted symbol or `'(setf name)` passes unchecked.
+    Interpreter: `OperandTypeException.notOfType` in the three built-ins; `(fmakunbound nil)`
+    keeps its `simple-error`.
+  - `code-char`: `CODE-CHAR: The value X is not of type (MOD 1114112)` for a non-integer and an
+    integer outside `[0, char-code-limit)` (`OperandTypes.CODE_POINT_TYPE`; before, `-1` and
+    `1114112` answered a character everywhere and a bignum trapped wasm). A surrogate code stays
+    a character, as SBCL's. NOT a pass row: the inline Lisp test cost ~700 B per wasm site (a
+    generic `<`). wasm EH mode: `WasmCharCompiler.compileCodeChar` -- `ref.test i31`, one
+    `i32.ge_u`, `_type_err_of` -- ~66 B per site; JVM: `OperandArgumentChecks.checkedCodePoint`
+    compiled in front of the unbox; interpreter `Environment`'s built-in.
+  - The four are funnel-typed rows of `OperandTypes` (`COMPOUND_CHECKED_OPERATORS`, last).
+  - Cost (2026-12-03, against 96a0540cb): non-EH modules byte-identical -- bench-report's ten but
+    `string` (EH), size-report's `hello_world`, `pi_approx`, `dom_reactor`, and programs calling
+    `code-char` / `get` / `symbol-plist` / `remprop` without a catching form. EH: a first
+    `code-char` site in a module with no compound landing +~810 B (`_type_err_of` and the row),
+    then ~66 B per site; a computed `fboundp` ~165 B per site; zlib +146 B, `http-hello` +107 B,
+    `kv-server` +121 B, `str-demo` +1,627 B (P1).
+- Not covered (the open item): the string designators (`string`, `string-upcase`, ...
+  `simple-error` texts that differ per backend), `progv`.
 - Pinned by `WrongTypeArgumentFixture` (`LispEvaluatorTest`, `JvmLispCompilerTest`,
-  `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and three rows of ci-spec
+  `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and seven rows of ci-spec
   `sequence-and-accessor-operators-name-their-wrong-type-argument`.
 
 ## What still traps in EH mode
 Measured 2026-12-02 by handing ~160 operators a value of the wrong type under a `handler-case` on
-all four backends: every one but `code-char` of a non-integer and `class-name` of a non-instance
-signals there now. Still a raw trap or a silent answer in an EH module:
+all four backends: every one but `class-name` of a non-instance signals there now (`code-char`
+since 2026-12-03). Still a raw trap or a silent answer in an EH module:
 
-- `code-char` of a non-integer traps (interpreter: unnamed `INTEGER` type-error; JVM generic);
-  `(code-char -1)` answers on all four where SBCL refuses `(MOD 1114112)`.
 - `class-name` of a non-class traps (interpreter: `%OBJ-REF expects an instance`; SBCL:
   `no-applicable-method`).
 - `(throw tag v)` to no catch: wasm traps, and the interpreter and the JVM do not let a handler
