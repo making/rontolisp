@@ -125,7 +125,12 @@ SELECTIVE -- an unconditional spill would tax the hottest built-ins on every cal
   excepted. `multiple-value-prog1` needs no walk.
 - **A `return`, `return-from` or `throw` anywhere** (`settleExits`, compile paths): its value leaves
   however deep the exit sits (trivia's `match` returns from inside a `tagbody`; serapeum's `href`
-  is an early return). Quoted data is skipped.
+  is an early return). Quoted data is skipped. The value is settled as a tail -- a single value
+  CLEARS -- and a `%nlx-catch` (a block a cross-lambda exit leaves) is a block to the tail walk.
+  **Trap**: without either, a `return-from` out of an `flet`, or the normal exit of its block,
+  passes on what the caller's arguments published (`(funcall (values f nil nil) 1)` answered
+  `(-2 NIL NIL)`: 44 ANSI `misc` tests once their `compile` was compiled ahead). Pinned by ci-spec
+  `a-return-out-of-a-dotimes-answers-its-values-from-a-function-tail`.
 
 ## The floor family as a function object
 **Invariant: `#'floor`/`#'ceiling`/`#'round`/`#'truncate` and the `f` twins take the optional

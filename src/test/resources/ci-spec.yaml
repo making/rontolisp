@@ -18933,15 +18933,21 @@ cases:
   - name: a-return-out-of-a-dotimes-answers-its-values-from-a-function-tail
     source: |
       ;; SBCL prints the same: the dotimes's own nil block takes the return, so its
-      ;; values are the function's; only a normal exit is the one value nil.
+      ;; values are the function's; only a normal exit is the one value nil. A
+      ;; return-from out of a local function answers its own values, not what the
+      ;; caller's arguments published.
       (defun dtr-ret (n) (dotimes (i 3) (when (= i 1) (return (list :ret n)))))
       (defun dtr-two (n) (dotimes (i 3) (when (= i 1) (return (values n 9)))))
       (defun dtr-res (n) (dotimes (i 3 :done) (when (= i n) (return (values n 9)))))
       (defun dtr-none () (dotimes (i 2) (floor 7 2)))
       (print (list (dtr-ret 3) (multiple-value-list (dtr-two 4)) (multiple-value-list (dtr-res 1))
                    (multiple-value-list (dtr-res 5)) (multiple-value-list (dtr-none))))
+      (defun dtr-exit ()
+        (values (lambda (b) (block b (flet ((f () (return-from b -2))) (if (> b 0) (f) 5)))) nil nil))
+      (print (list (multiple-value-list (funcall (dtr-exit) 1)) (multiple-value-list (funcall (dtr-exit) 0))))
     expected: |
       ((:RET 3) (4 9) (1 9) (:DONE) (NIL))
+      ((-2) (5))
   - name: a-structure-reader-or-predicate-answers-one-value-from-a-function-tail
     source: |
       ;; SBCL prints the same: a reader, a predicate and a copier answer one value

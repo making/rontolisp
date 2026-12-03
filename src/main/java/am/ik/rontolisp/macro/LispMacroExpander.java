@@ -48752,10 +48752,12 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Makes a syntactic producer publish in the value of every {@code return},
-	 * {@code return-from} and {@code throw} a form holds, wherever it sits: the value
-	 * leaves through a block however deep the exit is (trivia's {@code match} returns
-	 * from inside a {@code tagbody}, and a {@code dolist} body is a statement). Quoted
+	 * Settles the value of every {@code return}, {@code return-from} and {@code throw} a
+	 * form holds, wherever it sits, as a tail of the compile paths: the value leaves
+	 * through a block however deep the exit is (trivia's {@code match} returns from
+	 * inside a {@code tagbody}, and a {@code dolist} body is a statement), so a syntactic
+	 * producer publishes and a single value clears what was published before the exit --
+	 * the arguments of the call that reached a local function the exit leaves. Quoted
 	 * data is left alone; a list of that shape in a macro's own syntax only gets a
 	 * publish its macro's expansion has no reader for.
 	 */
@@ -48781,7 +48783,7 @@ public final class LispMacroExpander {
 				default -> -1;
 			};
 			if (value >= 0) {
-				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH).form();
+				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH_AND_CLEAR).form();
 			}
 		}
 		return walked;
@@ -49025,8 +49027,9 @@ public final class LispMacroExpander {
 			// inside it -- (loop ... finally (return (values a b c))) is one -- so it is
 			// never single-valued for sure however its tail classifies: the consumer
 			// reads the channel, which the exit left as the values published just before
-			// it (the tail's clear is skipped by the exit).
-			case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.CATCH ->
+			// it (the tail's clear is skipped by the exit). A block a cross-lambda exit
+			// leaves is a %nlx-catch by now.
+			case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.CATCH, LispNames.NLX_CATCH_INTERNAL ->
 				notSingle(settleLast(cons, parts, 2, mode));
 			case LispNames.BLOCK_INTERNAL -> notSingle(settleLast(cons, parts, 1, mode));
 			case LispNames.PROGV, LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND, LispNames.WITH_SLOTS,
