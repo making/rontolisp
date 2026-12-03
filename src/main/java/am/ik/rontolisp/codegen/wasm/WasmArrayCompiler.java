@@ -1311,12 +1311,28 @@ final class WasmArrayCompiler {
 	 * way, but what reads the kind alone -- a packed vector's {@code length}, the array
 	 * arm of a {@code fill} -- takes it only where {@code nil} cannot be
 	 * ({@link DeclaredArrayTypes.Pin#arrayKind}). A {@code (the spec expr)} proves what
-	 * its spec and {@code expr} prove together.
+	 * its spec and {@code expr} prove together. Only a pin that proves the representation
+	 * answers ({@link DeclaredArrayTypes.Pin#provesRepresentation}): an adjustable array
+	 * of a packed element type is the general one, and a packed access's cast traps on
+	 * it.
 	 * @param expr the expression at the array position
 	 * @param ctx the compile context
 	 * @return the pin, or null when nothing pins the representation
 	 */
 	static DeclaredArrayTypes.@Nullable Pin arrayPinOfExpr(LispVal expr, WasmLispCompiler.Ctx ctx) {
+		DeclaredArrayTypes.Pin pin = declaredPinOfExpr(expr, ctx);
+		return pin != null && pin.provesRepresentation() ? pin : null;
+	}
+
+	/**
+	 * What the declarations say of an expression at the array position, whether or not
+	 * the pin proves the representation ({@link #arrayPinOfExpr}): a non-string array
+	 * either way.
+	 * @param expr the expression at the array position
+	 * @param ctx the compile context
+	 * @return the pin, or null when nothing pins one
+	 */
+	private static DeclaredArrayTypes.@Nullable Pin declaredPinOfExpr(LispVal expr, WasmLispCompiler.Ctx ctx) {
 		if (expr instanceof LispSymbol sym) {
 			return ctx.declaredArrays.get(sym.name());
 		}
@@ -1326,7 +1342,7 @@ final class WasmArrayCompiler {
 		List<LispVal> parts = cons.toList();
 		if (LispNames.THE.equals(localName(head.name())) && parts.size() == 3) {
 			DeclaredArrayTypes.Pin pin = DeclaredArrayTypes.pinOfSpec(parts.get(1), ctx.closRegistry);
-			DeclaredArrayTypes.Pin inner = arrayPinOfExpr(parts.get(2), ctx);
+			DeclaredArrayTypes.Pin inner = declaredPinOfExpr(parts.get(2), ctx);
 			return pin == null ? inner : pin.and(inner);
 		}
 		if (parts.size() == 2 && !ctx.dynamic && ctx.closRegistry != null
@@ -1372,7 +1388,7 @@ final class WasmArrayCompiler {
 		if (expr instanceof LispSymbol sym && ctx.arrayLocals.contains(sym.name())) {
 			return true;
 		}
-		DeclaredArrayTypes.Pin pin = arrayPinOfExpr(expr, ctx);
+		DeclaredArrayTypes.Pin pin = declaredPinOfExpr(expr, ctx);
 		return pin != null && pin.arrayKind() != null || makeArrayBuildsArrayValue(expr, ctx);
 	}
 
@@ -1476,8 +1492,7 @@ final class WasmArrayCompiler {
 		if (placeParts.size() != 3 || !(placeParts.get(1) instanceof LispSymbol arrayVar)) {
 			return null;
 		}
-		DeclaredArrayTypes.Kind kind = arrayKindOfExpr(arrayVar, ctx);
-		if (kind == null) {
+		if (declaredPinOfExpr(arrayVar, ctx) == null) {
 			return null;
 		}
 		return new LispCons(new LispSymbol(LispNames.ASET),
@@ -1684,18 +1699,19 @@ final class WasmArrayCompiler {
 	 * The array pin a {@code let} binding's INIT expression proves without any
 	 * declaration -- this compile's own representation choice, so the kind is exact, not
 	 * trusted: a literal packed {@code make-array} (the same recognizers
-	 * {@link #compileMake} uses), or a kinded source through {@link #arrayPinOfExpr} (a
-	 * declared outer variable, an accessor call, a {@code the}), whose {@code nil} the
-	 * binding may hold too. The caller must still verify the binding is never reassigned;
-	 * a declaration needs no such check (it covers assignments too).
+	 * {@link #compileMake} uses), or a kinded source through {@link #declaredPinOfExpr}
+	 * (a declared outer variable, an accessor call, a {@code the}), whose {@code nil} the
+	 * binding may hold too, and whose pin may prove no representation. The caller must
+	 * still verify the binding is never reassigned; a declaration needs no such check (it
+	 * covers assignments too).
 	 */
 	static DeclaredArrayTypes.@Nullable Pin initExprPin(LispVal init, WasmLispCompiler.Ctx ctx) {
-		DeclaredArrayTypes.Pin direct = arrayPinOfExpr(init, ctx);
+		DeclaredArrayTypes.Pin direct = declaredPinOfExpr(init, ctx);
 		if (direct != null) {
 			return direct;
 		}
 		DeclaredArrayTypes.Kind made = madeKind(init, ctx);
-		return made == null ? null : new DeclaredArrayTypes.Pin(made, false, null);
+		return made == null ? null : new DeclaredArrayTypes.Pin(made, false, null, true);
 	}
 
 	// The kind a make-array at a binding's init makes, or null.

@@ -33,10 +33,11 @@ import org.jspecify.annotations.Nullable;
  * bare {@code vector}/{@code array} proves nothing (a string is a vector too), a packed
  * kind requires an explicitly RANK-1 dimension spec ({@code (simple-array (unsigned-byte
  * 8) (*))} packs, {@code (simple-array (unsigned-byte 8) *)} could be a rank-n general
- * array), and neither a string specifier ({@code simple-string} included) nor a character
- * element type is mapped: a string may be the immutable string representation or a marked
- * general character array ({@code copy-seq}, {@code subseq}, {@code make-string}), two
- * representations.
+ * array), a packed kind is the representation only of a {@code simple-array}
+ * ({@link Pin#provesRepresentation}), and neither a string specifier
+ * ({@code simple-string} included) nor a character element type is mapped: a string may
+ * be the immutable string representation or a marked general character array
+ * ({@code copy-seq}, {@code subseq}, {@code make-string}), two representations.
  *
  * <p>
  * A false declaration is undefined behavior in CL; here it becomes a deterministic
@@ -98,12 +99,20 @@ public final class DeclaredArrayTypes {
 	 * each element an integer of i64. A packed kind's elements are its width's and need
 	 * none.
 	 *
-	 * @param kind the representation of the array
+	 * <p>
+	 * A packed kind is the representation only of a SIMPLE array: an adjustable,
+	 * fill-pointered or displaced array of a packed element type is a general array, and
+	 * {@code (vector (unsigned-byte 8))} names it as well as the packed vector
+	 * ({@link #provesRepresentation}).
+	 *
+	 * @param kind the representation of the array, or of a simple one of its type
 	 * @param orNull whether the value may be {@code nil} instead
 	 * @param elements the interval of i64 every element of a {@link Kind#GENERAL} array
 	 * is in, or null where the element type proves none
+	 * @param simple whether the value is a simple array (or {@code nil} where
+	 * {@code orNull})
 	 */
-	public record Pin(Kind kind, boolean orNull, DeclaredIntegerTypes.@Nullable Interval elements) {
+	public record Pin(Kind kind, boolean orNull, DeclaredIntegerTypes.@Nullable Interval elements, boolean simple) {
 
 		/**
 		 * The kind of a value that is surely an array, or null where it may be
@@ -115,9 +124,20 @@ public final class DeclaredArrayTypes {
 		}
 
 		/**
+		 * Whether {@link #kind} is the representation of the array: a general array is
+		 * one whatever its shape, a packed kind only of a simple array. A pin that proves
+		 * none still proves a non-string array of rank 1 where its kind is a packed one.
+		 * @return whether the kind is the representation
+		 */
+		public boolean provesRepresentation() {
+			return this.simple || this.kind == Kind.GENERAL;
+		}
+
+		/**
 		 * What this and another pin of the same value prove together: {@code nil} only
-		 * where both admit it, the elements in both intervals; this pin alone where the
-		 * two disagree on the kind, which only a false declaration makes.
+		 * where both admit it, the elements in both intervals, a simple array where
+		 * either proves one; this pin alone where the two disagree on the kind, which
+		 * only a false declaration makes.
 		 * @param other the other pin, or null
 		 * @return the conjunction
 		 */
@@ -125,7 +145,8 @@ public final class DeclaredArrayTypes {
 			if (other == null || other.kind != this.kind) {
 				return this;
 			}
-			return new Pin(this.kind, this.orNull && other.orNull, meet(this.elements, other.elements));
+			return new Pin(this.kind, this.orNull && other.orNull, meet(this.elements, other.elements),
+					this.simple || other.simple);
 		}
 
 	}
@@ -300,7 +321,7 @@ public final class DeclaredArrayTypes {
 	@Nullable public static Pin pinOfSpec(@Nullable LispVal spec, @Nullable ClosRegistry registry) {
 		LispVal resolved = LispMacroExpander.resolveElementTypeAlias(spec, registry);
 		if (resolved instanceof LispSymbol sym) {
-			return "SIMPLE-VECTOR".equals(plainName(sym.name())) ? new Pin(Kind.GENERAL, false, null) : null;
+			return "SIMPLE-VECTOR".equals(plainName(sym.name())) ? new Pin(Kind.GENERAL, false, null, true) : null;
 		}
 		if (!(resolved instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return null;
@@ -325,7 +346,7 @@ public final class DeclaredArrayTypes {
 			}
 			case "OR" -> {
 				// one branch holds: nil, or an array of the one kind every other branch
-				// proves, its elements in the hull of theirs
+				// proves, its elements in the hull of theirs, simple where every one is
 				Pin agreed = null;
 				boolean orNull = false;
 				for (int i = 1; i < parts.size(); i++) {
@@ -343,22 +364,24 @@ public final class DeclaredArrayTypes {
 						return null;
 					}
 					agreed = agreed == null ? component : new Pin(agreed.kind(), agreed.orNull() || component.orNull(),
-							hull(agreed.elements(), component.elements()));
+							hull(agreed.elements(), component.elements()), agreed.simple() && component.simple());
 				}
-				return agreed == null ? null : new Pin(agreed.kind(), agreed.orNull() || orNull, agreed.elements());
+				return agreed == null ? null
+						: new Pin(agreed.kind(), agreed.orNull() || orNull, agreed.elements(), agreed.simple());
 			}
 			case "SIMPLE-VECTOR" -> {
-				return new Pin(Kind.GENERAL, false, null);
+				return new Pin(Kind.GENERAL, false, null, true);
 			}
 			// (vector [elt [len]]) is rank-1 by definition; (simple-array elt (dim)) /
 			// (array elt (dim)) must spell ONE dimension for the packed kinds -- an
 			// unknown rank could be a rank-n general array of the same element type.
 			case "VECTOR" -> {
-				return parts.size() >= 2 ? arrayPin(parts.get(1), registry, true) : null;
+				return parts.size() >= 2 ? arrayPin(parts.get(1), registry, true, false) : null;
 			}
 			case "ARRAY", "SIMPLE-ARRAY" -> {
-				return parts.size() >= 2
-						? arrayPin(parts.get(1), registry, parts.size() >= 3 && isRank1Dims(parts.get(2))) : null;
+				return parts.size() >= 2 ? arrayPin(parts.get(1), registry,
+						parts.size() >= 3 && isRank1Dims(parts.get(2)), "SIMPLE-ARRAY".equals(plainName(head.name())))
+						: null;
 			}
 			default -> {
 				return null;
@@ -368,12 +391,13 @@ public final class DeclaredArrayTypes {
 
 	// The pin of an array type of an element type: its kind, and for the general kind
 	// the interval its elements are in.
-	@Nullable private static Pin arrayPin(LispVal elementSpec, @Nullable ClosRegistry registry, boolean rank1) {
+	@Nullable private static Pin arrayPin(LispVal elementSpec, @Nullable ClosRegistry registry, boolean rank1, boolean simple) {
 		Kind kind = elementKind(elementSpec, registry, rank1);
 		if (kind == null) {
 			return null;
 		}
-		return new Pin(kind, false, kind == Kind.GENERAL ? DeclaredIntegerTypes.of(elementSpec, registry) : null);
+		return new Pin(kind, false, kind == Kind.GENERAL ? DeclaredIntegerTypes.of(elementSpec, registry) : null,
+				simple);
 	}
 
 	private static DeclaredIntegerTypes.@Nullable Interval meet(DeclaredIntegerTypes.@Nullable Interval a,

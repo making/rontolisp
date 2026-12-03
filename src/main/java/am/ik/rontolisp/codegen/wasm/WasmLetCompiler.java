@@ -534,8 +534,9 @@ final class WasmLetCompiler {
 			Map<String, am.ik.rontolisp.compiler.DeclaredArrayTypes.Pin> additions = new HashMap<>();
 			for (Map.Entry<String, am.ik.rontolisp.compiler.DeclaredArrayTypes.Pin> entry : declared.entrySet()) {
 				if (!letVarNames.contains(entry.getKey()) && !ctx.specialVars.contains(entry.getKey())) {
-					// A free declaration: applies to the outer binding within this body.
-					additions.put(entry.getKey(), entry.getValue());
+					// A free declaration: applies to the outer binding within this body,
+					// with what that binding's own declaration proves.
+					additions.put(entry.getKey(), entry.getValue().and(savedDeclaredArrays.get(entry.getKey())));
 				}
 			}
 			if (bindings instanceof LispCons kindScan) {
@@ -546,7 +547,7 @@ final class WasmLetCompiler {
 						continue;
 					}
 					am.ik.rontolisp.compiler.DeclaredArrayTypes.Pin pin = declared.get(name);
-					if (pin == null || pin.orNull()) {
+					if (pin == null || pin.orNull() || !pin.provesRepresentation()) {
 						// What the init proves holds while the body never reassigns the
 						// name: a representation, or that the array a declaration lets
 						// nil stand in for is one
@@ -564,7 +565,7 @@ final class WasmLetCompiler {
 							if (!assignedInBody.contains(name)) {
 								pin = pin == null ? init
 										: made ? new am.ik.rontolisp.compiler.DeclaredArrayTypes.Pin(pin.kind(), false,
-												pin.elements()) : pin.and(init);
+												pin.elements(), pin.simple()) : pin.and(init);
 							}
 						}
 					}

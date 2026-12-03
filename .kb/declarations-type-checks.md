@@ -71,8 +71,21 @@ explicitly rank-1 dims spec: an unknown-rank spec could be a rank-n GENERAL arra
 `GENERAL`. **A string specifier and a character element type map to NOTHING**: a string is the
 immutable `TYPE_STRING` or a marked general character array (`copy-seq`/`subseq`/`make-string`), so
 a cast to `TYPE_STRING` trapped on a correct declaration (plump). A bare `vector`/`array` proves
-nothing; `(vector t)` and `(simple-array t (*))` prove `GENERAL`. Specifier symbols resolve through
-the deftype table including an all-`&optional` deftype's DEFAULTED expansion
+nothing; `(vector t)` and `(simple-array t (*))` prove `GENERAL`. **A packed kind is the
+representation only of a `simple-array` (`Pin.simple`, `Pin.provesRepresentation`)**: an adjustable,
+fill-pointered or displaced array of a packed element type is a general array, so the packed cast
+trapped on a correct `(vector (unsigned-byte 8))` / `(array double-float (*))`. wasm's
+`arrayPinOfExpr` answers only a pin that proves the representation; the weaker facts (a non-string
+array: `provesArrayValue`, `nonStringArefStore`, a `let` init) read the raw pin, and a `let` whose
+declaration proves none takes its init's (`(make-array 3 :element-type '(unsigned-byte 8))`). The
+JVM keeps the packed kind of a non-simple pin: its pinned arm bails on another shape. Measured
+2026-12-03: narrowing changes no byte of the chipz `zlib`, ironclad (sha256 + hex) or cl-base64
+encode modules, nor of the ci-spec corpus or any standalone case (their non-simple declarations
+reach no pinned site), so a site that tests the packed type and falls back was not built; a hand
+loop over a `(vector (unsigned-byte 8))` parameter is now an undeclared one (2,565 -> 2,617 B;
+100,000 x 300 stores 69-82 -> 152-170 ms, reads 68-81 -> 98-103 ms). Pin:
+`ArefRankAndSubscriptChecksFixture.ORDER_SOURCE`'s `ao-nv`/`ao-nf`/`ao-n32`/`ao-n16` row.
+Specifier symbols resolve through the deftype table including an all-`&optional` deftype's DEFAULTED expansion
 (`LispMacroExpander.defaultedDeftypeExpansion`; the unsupplied-optional default is `*`).
 
 Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
