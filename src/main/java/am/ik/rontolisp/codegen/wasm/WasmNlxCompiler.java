@@ -183,6 +183,7 @@ final class WasmNlxCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - handlerDepth);
 		ctx.wasmCtrlDepth++;
 		// Body as an implicit progn, leaving its value on the stack.
+		ctx.catchRegions++;
 		if (parts.size() <= 2) {
 			ctx.writer.write(Instruction.REF_NULL);
 			ctx.writer.writeHeapType(Type.EQ.code());
@@ -198,6 +199,7 @@ final class WasmNlxCompiler {
 				WasmExprCompiler.compileExpr(parts.get(i), ctx);
 			}
 		}
+		ctx.catchRegions--;
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // try_table
 		// Normal completion: the body value is on the stack; deliver it to $done.

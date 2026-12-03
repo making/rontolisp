@@ -42,8 +42,9 @@ final class WasmReturnCompiler {
 		boolean crossesRegion = escaped != null && escaped.blockDepth() >= targetDepth;
 		if (parts.size() > 1) {
 			// The value is the block's; when the block is in tail position and the exit
-			// crosses no protected region, it is the function's too (Ctx.tailPosition).
-			ctx.tailPosition = marker.tail() && !crossesRegion;
+			// crosses no protected region or catch, it is the function's too
+			// (Ctx.tailPosition, Ctx.catchRegions).
+			ctx.tailPosition = marker.tail() && !crossesRegion && ctx.catchRegions == 0;
 			// state-machine mode: the return value is a spine child (empty stack)
 			WasmAsyncEmit.spine(parts.get(1), ctx);
 		}

@@ -275,8 +275,14 @@ java -XX:AOTCache=app.aot -jar app.jar
 On a 64-core Linux box with GraalVM 25 that takes `mandelbrot`'s first run from
 95 ms to 51 and `matmul`'s from 94 to 57 (medians). The gain is the JIT not
 re-deriving a profile it has already been handed, so it shows up where warm-up
-was a large share of a short run and nowhere else: of the ten `bench-report`
-programs, only those two move more than 10%.
+was a large share of a short run: of the ten `bench-report` programs, only those
+two move more than 10%.
+
+A program that spends its start-up loading classes gains from the cache's other
+half: the classes, kept parsed, verified and linked. A Java program over a
+framework is one. `examples/java/spring-di`'s jar, which carries Spring Framework
+compiled from its sources, starts in 0.72 s, and in 0.31 s with a cache trained
+on one run of it.
 
 Four things to know before relying on it.
 
@@ -294,13 +300,13 @@ full run nothing. Train on a representative workload, not a smoke test.
 so rebuilding the program invalidates it. Nothing breaks when that happens: the
 JVM prints a few `[error][aot]` lines on stderr, ignores the cache and runs the
 program correctly at the usual speed. Rebuild the cache whenever you rebuild the
-jar, or drop the flag. A cache is around 11 MB.
+jar, or drop the flag. A cache is around 11 MB, spring-di's 33 MB.
 
 **On GraalVM, use the two-step flow above rather than the one-command
 `-XX:AOTCacheOutput`.** That shortcut assembles the cache in a child JVM which
 loses GraalVM's `jdk.internal.vm.ci` module, and the cache it writes is rejected
-at load -- with the error only on stderr, so the program still runs, just with no
-gain at all.
+at load -- with the error only on stderr, so the program still runs, with part
+of the gain or none of it.
 
 The same works on `rontolisp` itself, where it is worth roughly 3x on start-up
 (`java -jar rontolisp.jar` on a program that computes nothing: 476 ms to 144 ms;

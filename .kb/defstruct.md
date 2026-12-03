@@ -11,8 +11,21 @@ place, copier a fresh `%obj-new` (shallow). Instances are not `consp`/`listp`; `
 slot-wise (deliberate CL deviation); `#S(...)` source reads back via `StructLiteralFolder`.
 
 - Options: `:constructor`/`:conc-name`/`:predicate`/`:copier`/`:include`/`:type`/`:named`/
-  `:print-object`/`:print-function`, a dropped docstring, parsed-but-ignored slot
-  `:type`, a `:read-only` slot (below); anything else throws "DEFSTRUCT option is not supported".
+  `:initial-offset`/`:print-object`/`:print-function`, a dropped docstring, parsed-but-ignored slot
+  `:type`, a `:read-only` slot (below); anything else throws "DEFSTRUCT option is not supported"
+  (an `UnsupportedOperationException`, a limitation the interpreter leaves uncaught by
+  `handler-case`, [error-handling.md](error-handling.md)).
+- **A keyword names a structure or a slot as any symbol does** (`structMemberName`, one helper for
+  the expander, the pruner's names and the slot flow): `(defstruct :kst :a)` derives `MAKE-KST`,
+  `KST-A`, `:A`; the constructor's parameter is the plain-named symbol. The struct tag and `#S`
+  keep the keyword. ANSI `struct-test-63`/`64`.
+- **A `:type` structure's elements** (`typedCells`): the included `:type` structure's cells (its
+  padding and name with them), then `:initial-offset` padding (`nil` in a list, `0` in a vector,
+  as SBCL fills them; CLHS leaves it unspecified), then the name when `:named`, then the own
+  slots. The predicate tests the name at its element. `ClosRegistry.TypedStructLayout` keeps the
+  cells for a child; it is no type (a typed struct is not registered as one). `:include` across
+  representations (list/vector, typed/untyped) and `:initial-offset` without `:type` are
+  `IllegalArgumentException`s (program errors). ci-spec `defstruct-options`.
 - BOA `(:constructor name (lambda-list))`: a slot matching a parameter (`boaParameterSymbols`) reads
   it, others evaluate their initform. An `&optional` or `&key` parameter written without a default takes
   the initform of the slot it names (`boaLambdaListOverInitforms`, CLHS 3.4.6; fset's
@@ -34,9 +47,7 @@ slot-wise (deliberate CL deviation); `#S(...)` source reads back via `StructLite
 - Compilers: `LispMacroExpander.expandTopLevelDefstructs`, between `PackageResolver` and
   `LambdaLists.desugarProgram` (the `&key` constructor must precede desugaring). It SPLICES
   into several top-level defuns, not one form, because Pass 1 does not descend into `progn`.
-- Below the top level: hoisted (next section); one that still reaches
-  `Jvm/WasmExprCompiler.compileCons` (a keyword name) errors there; `NoGcWasmCompiler` rejects it
-  outright.
+- Below the top level: hoisted (next section); `NoGcWasmCompiler` rejects it outright.
 - Bundled libraries expand earlier, on `LibraryDefunPruner.prune`, leaving a
   `(%struct-definition (defstruct ...))` marker `expandTopLevelDefinitions` consumes for
   registration only ([library-defun-pruning.md](library-defun-pruning.md)). Explicit option

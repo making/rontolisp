@@ -25,6 +25,12 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 - CALL SITE 11..14 args through a function value: its own appended per-arity dispatcher.
 - Past that: spread -- `(funcall f a1 .. a15)` -> `(apply f (list ...))`, which `_apply`
   hands to `FUNC_DISPATCH_SPREAD` (`WasmArityBundler.spreadOverArityFuncalls`).
+  A direct call of a `flet`/`labels` name in scope (lowered to a funcall only in Pass 2, after
+  this scan) spreads the same way: `(f a1 .. a16)` -> `(apply #'f (list ...))`. The walk is
+  scoped: a clause `(name params . body)` is a definition, never a call (a scope-blind walk
+  rewrote clsql's `fmt` clause, 22 elements, into an apply of an undefined global), and `flet`
+  clauses do not see their own names. Pin: `WasmLispCompilerIntegrationTest#compileLambdaPastTheCallableLimitBundlesLikeAWideDefun`
+  and `ClsqlE2eTest` (wasm, both targets).
 - Call-site count != callee param count: keywords pass VERBATIM, so 3 required + 4 keywords =
   ELEVEN args. Without the spread rule such a site compiles to
   `LispMacroExpander.overArityFuncallStub` -- a call-time signal, a bare `unreachable` in a

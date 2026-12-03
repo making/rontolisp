@@ -261,8 +261,8 @@ final class JvmRuntimeBuilder {
 			// The spread dispatcher takes EVERY callable: its case reads the parameters
 			// out of the list, so no arity has to match and no ceiling applies.
 			if (spread) {
-				cases.add(renderSpreadCase(fi, entry.getKey(), null, -1, depthSlot, cp, thisClass, objectArrayClass,
-						arityReporting, unsupplied));
+				cases.add(renderSpreadCase(fi, entry.getKey(), null, -1, depthSlot, cp, thisClass, arityReporting,
+						unsupplied));
 			}
 			else if (dispatchMatches(fi.required(), fi.variadic(), arity)) {
 				cases.add(renderCase(fi, arity, restSlot, -1, depthSlot, objectClass, cp, thisClass, unsupplied));
@@ -276,7 +276,7 @@ final class JvmRuntimeBuilder {
 			if (spread) {
 				cases.add(renderSpreadCase(lambdaFuncInfos.get(i), null,
 						arityReporting.chkRef() != null ? DeclaredArityReport.of(lambda.bodyExprs()) : null, fvSlot,
-						depthSlot, cp, thisClass, objectArrayClass, arityReporting, unsupplied));
+						depthSlot, cp, thisClass, arityReporting, unsupplied));
 			}
 			else if (dispatchMatches(lambdaFuncInfos.get(i).required(), lambda.variadic(), arity)) {
 				cases.add(renderCase(lambdaFuncInfos.get(i), arity, restSlot, fvSlot, depthSlot, objectClass, cp,
@@ -1689,16 +1689,15 @@ final class JvmRuntimeBuilder {
 	 * One case of the spread dispatcher {@code _invoke_v(funcval, argList)}: reads the
 	 * target's required parameters out of the argument list (slot 1), each physical
 	 * optional its element or -- past the end of the list -- the UNSUPPLIED marker, and
-	 * hands a variadic target the tail past them, which IS its physical rest parameter.
-	 * Needs no scratch local -- each parameter is re-walked from the head of the list,
-	 * which costs a few instructions per parameter and keeps the case body self-contained
-	 * so it can be spliced into any segment.
+	 * hands a variadic target the tail past them, which IS its physical rest parameter
+	 * ({@link JvmPhysicalArgs#emitWalk}). Needs no scratch local -- the list walks down
+	 * the stack -- so the case body is self-contained and can be spliced into any
+	 * segment.
 	 */
 	private static Case renderSpreadCase(JvmLispCompiler.FunctionInfo fi,
 			@org.jspecify.annotations.Nullable String name,
 			@org.jspecify.annotations.Nullable DeclaredArityReport declared, int fvSlot, int depthSlot, ConstantPool cp,
-			ClassEntry thisClass, ClassEntry objectArrayClass, ArityReporting arityReporting,
-			JvmUnsupplied unsupplied) {
+			ClassEntry thisClass, ArityReporting arityReporting, JvmUnsupplied unsupplied) {
 		MethodCode code = new MethodCode();
 		int required = fi.required();
 		int positional = fi.positional();
@@ -1723,25 +1722,13 @@ final class JvmRuntimeBuilder {
 		if (fvSlot >= 0) {
 			code.aload(fvSlot);
 		}
-		for (int i = 0; i < positional; i++) {
+		if (positional > 0 || fi.variadic()) {
 			code.aload(1);
-			for (int step = 0; step < i; step++) {
-				emitCell(code, objectArrayClass, 1);
-			}
-			if (i < required) {
-				emitCell(code, objectArrayClass, 0);
-			}
-			else {
-				// cell == null ? UNSUPPLIED : car(cell), branch-free here
-				code.invokestatic(unsupplied.optArgRef(cp, thisClass));
-			}
 		}
-		if (fi.variadic()) {
-			code.aload(1);
-			for (int step = 0; step < positional; step++) {
-				emitCell(code, objectArrayClass, 1);
-			}
-		}
+		JvmPhysicalArgs.emitWalk(code, fi,
+				JvmOperandTypeRuntime.self(cp, thisClass, JvmOperandTypeRuntime.CAR, JvmOperandTypeRuntime.FIELD_DESC),
+				JvmOperandTypeRuntime.self(cp, thisClass, JvmOperandTypeRuntime.CDR, JvmOperandTypeRuntime.FIELD_DESC),
+				positional > required ? unsupplied.optArgRef(cp, thisClass) : null);
 		if (fi.bounceVisible()) {
 			code.iload(depthSlot);
 		}
@@ -1750,19 +1737,6 @@ final class JvmRuntimeBuilder {
 		code.invokestaticThroughValue(fi.methodref());
 		code.areturn();
 		return new Case(fi.funcId(), code);
-	}
-
-	// Replaces the cons on the stack with its car (field 0) or cdr (field 1); nil passes
-	// through, like the car/cdr built-ins, so a short argument list binds the missing
-	// parameters to nil instead of trapping.
-	private static void emitCell(MethodCode code, ClassEntry objectArrayClass, int field) {
-		code.dup();
-		MethodCode.Label ifNull = code.newLabel();
-		code.ifnull(ifNull);
-		code.checkcast(objectArrayClass);
-		code.loadConstant(field);
-		code.aaload();
-		code.labelBinding(ifNull);
 	}
 
 	// Renders one per-arity dispatch case body: "...; return f(...)". The arguments a

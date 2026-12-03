@@ -37,6 +37,10 @@ import org.jspecify.annotations.Nullable;
  * and it answers its name.
  *
  * <p>
+ * A {@code deftype} whose expansion is a literal type specifier is hoisted too: the
+ * compile paths resolve a type at compile time.
+ *
+ * <p>
  * Initforms are inlined into top-level constructors, so a class or a structure whose
  * initform refers to a variable a form around it binds is refused.
  */
@@ -200,7 +204,7 @@ final class NestedClassDefinitions {
 	 * {@code case} clause or data spells with the operator's name.
 	 */
 	private static boolean isClassDefinition(LispCons cons) {
-		if (isStructDefinition(cons)) {
+		if (isStructDefinition(cons) || isTypeDefinition(cons)) {
 			return true;
 		}
 		if (!(cons.car() instanceof LispSymbol head)
@@ -211,6 +215,39 @@ final class NestedClassDefinitions {
 		List<LispVal> parts = cons.toList();
 		return parts.size() >= 4 && parts.get(1) instanceof LispSymbol name && !name.isKeyword()
 				&& isProperListOf(parts.get(2), true) && isProperListOf(parts.get(3), false);
+	}
+
+	/**
+	 * Whether the cons is a {@code deftype} whose expansion is a literal type specifier,
+	 * which the definition walk registers: one of another shape stays where it stood, and
+	 * the compile paths do not know its type.
+	 */
+	private static boolean isTypeDefinition(LispCons cons) {
+		return cons.car() instanceof LispSymbol head && LispNames.DEFTYPE.equals(head.name())
+				&& literalTypeExpansion(cons) != null;
+	}
+
+	/**
+	 * The literal type specifier a {@code (deftype name () [doc] 'spec)} expands to, or
+	 * null when the deftype has a non-empty lambda list or a non-literal body (which
+	 * stays an unresolved specifier). The last body form's single {@code (quote spec)} is
+	 * unwrapped; an optional leading docstring is skipped.
+	 * @param cons the deftype expression
+	 * @return the type specifier, or null
+	 */
+	static @Nullable LispVal literalTypeExpansion(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		// (deftype name () [doc] body): a name symbol, an empty lambda list, a literal
+		// body. A parameterized lambda list would need the body evaluated per call.
+		if (parts.size() < 4 || !(parts.get(1) instanceof LispSymbol) || !(parts.get(2) instanceof LispNil)) {
+			return null;
+		}
+		LispVal body = parts.get(parts.size() - 1);
+		if (body instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
+				&& LispNames.QUOTE.equals(op.name()) && quoted.cdr() instanceof LispCons rest) {
+			return rest.car();
+		}
+		return null;
 	}
 
 	/**
@@ -226,7 +263,7 @@ final class NestedClassDefinitions {
 	private static @Nullable LispSymbol structName(LispVal nameAndOptions) {
 		LispVal name = nameAndOptions instanceof LispCons header && header.isProperList() ? header.car()
 				: nameAndOptions;
-		return name instanceof LispSymbol symbol && !symbol.isKeyword() && !(name instanceof LispNil) ? symbol : null;
+		return name instanceof LispSymbol symbol && !(name instanceof LispNil) ? symbol : null;
 	}
 
 	private static boolean isProperListOf(LispVal list, boolean symbols) {
@@ -435,6 +472,12 @@ final class NestedClassDefinitions {
 	private LispVal hoist(LispCons definition, Set<String> bound, boolean used) {
 		if (isStructDefinition(definition)) {
 			return hoistStruct(definition, bound, used);
+		}
+		if (isTypeDefinition(definition)) {
+			// What a type is, is known at compile time: the definition registers it,
+			// and it answers nil where it stood, as a top-level one does.
+			this.hoisted.add(definition);
+			return LispNil.INSTANCE;
 		}
 		String captured = capturedVariable(definition, bound);
 		List<LispVal> parts = definition.toList();

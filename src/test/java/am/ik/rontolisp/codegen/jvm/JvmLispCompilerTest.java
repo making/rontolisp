@@ -5100,6 +5100,28 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun(defs + "(print (list (funcall #'f 1) (apply #'f '(2)) (funcall #'g 3 4)"
 				+ " (apply #'g 5 '(6)) (let ((h #'f)) (apply h '(7)))))"))
 			.isEqualTo("(1 2 (3 (4)) (5 (6)) 7)");
+		// Both walks of an argument list -- the spread dispatcher's case and a literal
+		// apply -- read a parameter with no branch of its own, so a wider callee costs
+		// the class no stack-map frame more.
+		java.util.function.IntFunction<String> wide = n -> {
+			String params = java.util.stream.IntStream.rangeClosed(1, n)
+				.mapToObj(i -> "a" + i)
+				.collect(java.util.stream.Collectors.joining(" "));
+			String args = java.util.stream.IntStream.range(1, n)
+				.mapToObj(Integer::toString)
+				.collect(java.util.stream.Collectors.joining(" "));
+			return "(defun w (" + params + " &optional o &rest r) (list a1 a" + n + " o r))"
+					+ " (print (list (let ((h #'w)) (apply h " + args + " '(" + n + " x y z))) (apply #'w " + args
+					+ " (list " + n + "))))";
+		};
+		int[] frames = new int[2];
+		for (int n : new int[] { 2, 6 }) {
+			byte[] classBytes = new JvmLispCompiler("Test")
+				.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(wide.apply(n))));
+			assertThat(runClass(classBytes)).isEqualTo("((1 " + n + " X (Y Z)) (1 " + n + " NIL NIL))");
+			frames[n == 2 ? 0 : 1] = stackMapFrames(classBytes);
+		}
+		assertThat(frames[1]).isEqualTo(frames[0]);
 	}
 
 	// A function declaring its own wrong-count report refuses in its words through a
@@ -19540,6 +19562,18 @@ class JvmLispCompilerTest {
 			}
 		}
 		throw new AssertionError("no method " + method);
+	}
+
+	/** The stack-map frames of every method of the class. */
+	private static int stackMapFrames(byte[] classBytes) {
+		int frames = 0;
+		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
+			frames += method.findAttribute(java.lang.classfile.Attributes.code())
+				.flatMap(code -> code.findAttribute(java.lang.classfile.Attributes.stackMapTable()))
+				.map(table -> table.entries().size())
+				.orElse(0);
+		}
+		return frames;
 	}
 
 	/** The code length summed over {@code main} and the {@code _top$N} chunks. */
