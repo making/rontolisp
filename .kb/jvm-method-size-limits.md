@@ -161,6 +161,28 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
 - **The jar's entries stored, not deflated**: 0.712 -> 0.672 s, 3.8 -> 17 MB (class bytes
   inflated and copied as each class loads, `Resource.getBytes` -> `Arrays.copyOf` 6 % of
   JFR's samples). Not made.
+- **Where the start-up goes** (2026-12-03, spring-di's jar at 0.72 s, 64 cores, load 6-25;
+  ptrace samples of the program's thread, three runs): its Java code 25 %, linking -- the
+  verifier, under `resolve_from_cache` -- 34 %, parsing (`defineClass1`) 16 %, inflating 8 %,
+  tier-3 counter overflows 6 %. Verification off (`-XX:-BytecodeVerificationRemote`, a
+  measurement only) 0.715 -> 0.527 s. 18 of the 23 classes load, 16.2 of 17.0 MB of class
+  files: 53 % Utf8 entries (member names 5.1 MB -- a Java method's name spells its class and
+  its parameters' -- and String constants 3.9 MB, 1.8 MB of them in 44 tables), 25 % code,
+  11 % stack maps.
+- **A layout by what runs: the lever, out of a compiler's reach** (same day, median of 25 in
+  turn). JFR's `method-timing` over the loaded classes but the dispatchers' (its
+  instrumentation cannot take a pool that full): 873 KB of their 2.84 MB of code ran. A
+  probe moving the methods that never ran to classes of their own (`java.lang.classfile`,
+  every reference retargeted; the same rewrite moving nothing is the control, 0.737 s):
+  0.555 s, a JDK's 0.55. No static layout approaches it: a JVM class per top-level Java
+  class 0.732 -> 0.762 s (465 of 1,107 load), only the Java classes of 4,000 / 16,000 code
+  bytes or more 0.735 / 0.725 s (85 of 117 / 10 of 16 load); 79 of the 100 packages run
+  something, mostly an eager initialization's constructors (enum constants) and structure
+  predicates. What only a training run knows, the AOT cache holds better
+  ([jvm-aot-cache.md](jvm-aot-cache.md), "A program its classes' loading dominates").
+- **Short method names, not made**: every method `m<hex>` 17.0 -> 13.7 MB of class files,
+  the jar -365 KB, -12 / -32 ms in two sets; a readable tail and a hash past 40 characters
+  (`..doCreateBean$<13 base32>`) 0 ms and the jar +216 KB (a hash does not deflate).
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as
