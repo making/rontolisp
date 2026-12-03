@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispFunction;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.eval.Environment;
 import am.ik.rontolisp.eval.LispEvaluator;
@@ -180,7 +181,8 @@ class ShadowedBuiltinsTest {
 	@Test
 	void everyForwarderCallsItsBuiltinWithACountTheCallShapeAccepts() {
 		// Whatever a generic requires, no arm of its forwarder is a direct call the call
-		// shape rejects (a compile-time warning and a certain error) or a literal
+		// shape or the keyword row rejects (a compile-time warning and a certain error:
+		// a parameter in keyword position is no literal keyword) or a literal
 		// %program-error (the same warning): each wrong count is a run-time report.
 		List<String> rejected = new ArrayList<>();
 		for (String name : ShadowedBuiltins.loweredBuiltinFunctions()) {
@@ -211,7 +213,9 @@ class ShadowedBuiltinsTest {
 			return;
 		}
 		if (cons.car() instanceof LispSymbol head && head.name().equals(name)
-				&& BuiltinCallArity.wrongCountSignal(cons) != null) {
+				&& (BuiltinCallArity.wrongCountSignal(cons) != null
+						|| BuiltinKeywords.of(name) != null && BuiltinKeywords.problem(name, cons.toList(),
+								1 + ShadowedBuiltins.positionalCount(name)) != null)) {
 			rejected.add(cons.print());
 		}
 		if (LispMacroExpander.staticProgramErrorMessage(cons) != null) {

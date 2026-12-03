@@ -17,5 +17,17 @@ Measured 2026-12-03 (same on the commit before and after the keyword-row change)
 - wasm-GC: the `make-array` wrapper is gated with the fill-pointer array group, which a program using
   no array operator by name does not open, so the name registry has no entry.
 
-Done when: both lines print the interpreter's answer on all four backends (a ci-spec case), and a
+Same family (measured the same day, before and after): a program methoding `make-hash-table`
+recurses forever on the JVM and wasm (StackOverflowError / trap), interpreted it answers EQL:
+
+```lisp
+(defgeneric make-hash-table (a &rest r))
+(defmethod make-hash-table ((a string) &rest r) (list :mine a r))
+(print (hash-table-test (make-hash-table :test 'eql)))
+```
+
+The forwarder's fallback reaches `%make-hash-table-by-test`, whose own `make-hash-table` calls the
+call-site rewrite (`ShadowedBuiltins`) sends back to the dispatcher.
+
+Done when: the three programs print the interpreter's answer on all four backends (a ci-spec case), and a
 program without a run-time name producer stays byte-identical.
