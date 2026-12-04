@@ -93,6 +93,7 @@ invariants and test names is at its resting size.
 - [seq-conversion-runtime.md](seq-conversion-runtime.md) -- the literal sequence conversions (`coerce` to `'list`/`'string`/`'vector`)
 - [seq-coerce-runtime.md](seq-coerce-runtime.md) -- the interpreter converts a sequence in Java, not through an interpreted `map`
 - [sequence-op-runtimes.md](sequence-op-runtimes.md) -- `replace`/`fill`/`map-into` as shared callees
+- [position-runtime.md](position-runtime.md) -- `position`/`find`/`parse-integer` as shared callees once a program spells two sites
 - [bulk-primitives.md](bulk-primitives.md) -- `%string-split`, `%string-join`, `%string-count`, `%sort-by-keys`: one wasm-GC function each, hand-assembled bytecode on the JVM (`JvmBulkRuntimeBuilder`, with `%string-search` and `%replace-bulk`), nil on the interpreter; radix vs merge and `array.copy`, measured
 - [sequence-bounding-keywords.md](sequence-bounding-keywords.md) -- `:start`/`:end`/`:count`/`:from-end` across the sequence functions; every bound checked once before the walk (`%check-bounds`)
 - [sequence-designator-evaluation.md](sequence-designator-evaluation.md) -- a computed `:test`/`:test-not`/`:key` is evaluated once, in argument order

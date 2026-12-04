@@ -1716,8 +1716,8 @@ final class JvmExprCompiler {
 			case LispNames.CHAR_GE -> JvmCharCompiler.compileGe(cons, ctx, className);
 			case LispNames.CHAR_NE -> JvmCharCompiler.compileNe(cons, ctx, className);
 			case LispNames.CHAR_EQUAL -> JvmCharCompiler.compileEqual(cons, ctx, className);
-			case LispNames.PARSE_INTEGER ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandParseInteger(cons), ctx, className);
+			case LispNames.PARSE_INTEGER -> JvmExprCompiler.compileExpr(LispMacroExpander.expandParseInteger(cons,
+					ctx.functions.containsKey(LispNames.PARSE_INTEGER_RUNTIME)), ctx, className);
 			case LispNames.VALUES_LIST ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandValuesList(cons), ctx, className);
 			case LispNames.COMPLEX -> JvmComplexCompiler.compileComplex(cons, ctx, className);
@@ -1941,16 +1941,18 @@ final class JvmExprCompiler {
 			case LispNames.REVERSE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandReverse(cons, ctx.usesArrays), ctx, className);
 			case LispNames.MEMBER -> JvmExprCompiler.compileExpr(LispMacroExpander.expandMember(cons), ctx, className);
-			case LispNames.FIND ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandFind(cons, ctx.usesArrays), ctx, className);
+			case LispNames.FIND -> JvmExprCompiler.compileExpr(LispMacroExpander.expandFind(cons, ctx.usesArrays,
+					ctx.functions.containsKey(LispNames.POSITION_RUNTIME)), ctx, className);
 			case LispNames.FIND_IF ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandFindIf(cons, ctx.usesArrays), ctx, className);
 			case LispNames.FIND_IF_NOT ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandFindIfNot(cons, ctx.usesArrays), ctx, className);
 			case LispNames.MEMBER_IF ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandMemberIf(cons), ctx, className);
-			case LispNames.POSITION ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandPosition(cons, ctx.usesArrays), ctx, className);
+			case LispNames.POSITION -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPosition(cons,
+					ctx.usesArrays, ctx.functions.containsKey(LispNames.POSITION_RUNTIME)), ctx, className);
+			case LispNames.POSITION_SCAN ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandPositionScan(cons, ctx.usesArrays), ctx, className);
 			case LispNames.POSITION_IF ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPositionIf(cons, ctx.usesArrays), ctx, className);
 			case LispNames.POSITION_IF_NOT -> JvmExprCompiler

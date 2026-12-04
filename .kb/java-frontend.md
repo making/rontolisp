@@ -4012,10 +4012,11 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   no variable (`staticInitialization` leaves them out), so a program naming `Collections`
   makes no empty collection and holds none of their classes. A program using the class and
   no field is byte-identical.
-- **A scan written in line is 0.5 to 2.2 KB of wasm a call site**: `position` 474 B (0.9 KB
+- **A scan written in line was 0.5 to 2.2 KB of wasm a call site**: `position` 474 B (0.9 KB
   inside `%java-format-to`), `find` 558, `parse-integer` 2,186, where `count`, `search`,
   `remove` and `member` are calls of 80 to 220 B (measured 2026-12-03, a defun of the one
-  call each; on the JVM a `position` is 2.8 KB of class). `java.lisp` tested a format's
+  call each; on the JVM a `position` is 2.8 KB of class). A program of two sites now calls
+  one function of each ([position-runtime.md](position-runtime.md)). `java.lisp` tested a format's
   flags by `position` at 19 sites: they ask `%java-find-char` (one loop over a string),
   which also finds the next specifier, an exponent's letter and a point; a double's
   digits are read by `%java-whole`. `%string-search` is no replacement: it answers -1 for

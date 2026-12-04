@@ -7023,6 +7023,161 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * {@link #expandPosition(LispCons, boolean)}, or a call of the shared
+	 * {@link #positionRuntimeWrapper()} when the program carries it
+	 * ({@code helperPresent}) and the call compares by {@code eql}.
+	 * @param cons the position expression
+	 * @param arraysExist whether a general array can exist in this program
+	 * @param helperPresent whether the program defines {@code %position-runtime}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandPosition(LispCons cons, boolean arraysExist, boolean helperPresent) {
+		LispVal call = helperPresent ? positionRuntimeCall(cons, false) : null;
+		return call != null ? call : expandPosition(cons, arraysExist);
+	}
+
+	/**
+	 * {@link #expandFind(LispCons, boolean)}, or a call of the shared
+	 * {@link #positionRuntimeWrapper()} as
+	 * {@link #expandPosition(LispCons, boolean, boolean)} makes one.
+	 * @param cons the find expression
+	 * @param arraysExist whether a general array can exist in this program
+	 * @param helperPresent whether the program defines {@code %position-runtime}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandFind(LispCons cons, boolean arraysExist, boolean helperPresent) {
+		LispVal call = helperPresent ? positionRuntimeCall(cons, true) : null;
+		return call != null ? call : expandFind(cons, arraysExist);
+	}
+
+	/**
+	 * {@code (%position-runtime item seq start end from-end bounded find)} for a
+	 * {@code position} or {@code find} call whose keywords are {@code :start},
+	 * {@code :end} and {@code :from-end} alone, or null: a {@code :test},
+	 * {@code :test-not} or {@code :key} stays in line, where a literal designator is
+	 * called directly, as does a malformed tail, whose expansion reports it. Absent, the
+	 * bounds are 0 and nil and {@code bounded} is nil, so only a spelled bound is
+	 * checked, as in line. A computed keyword value binds first, in the call's order
+	 * ({@link KeywordTail}).
+	 */
+	private static @Nullable LispVal positionRuntimeCall(LispCons cons, boolean find) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 3 || (parts.size() - 3) % 2 != 0) {
+			return null;
+		}
+		for (int i = 3; i < parts.size(); i += 2) {
+			if (!(parts.get(i) instanceof LispSymbol keyword)
+					|| !(LispNames.START_KEYWORD.equals(keyword.name()) || LispNames.END_KEYWORD.equals(keyword.name())
+							|| LispNames.FROM_END_KEYWORD.equals(keyword.name()))) {
+				return null;
+			}
+		}
+		KeywordTail tail = KeywordTail.of(parts, 3, "__pos");
+		parts = tail.parts();
+		LispVal start = keywordValue(parts, 3, LispNames.START_KEYWORD);
+		LispVal end = keywordValue(parts, 3, LispNames.END_KEYWORD);
+		LispVal fromEnd = keywordValue(parts, 3, LispNames.FROM_END_KEYWORD);
+		LispVal bounded = start != null || end != null ? LispTrue.INSTANCE : LispNil.INSTANCE;
+		return tail.wrap(listToCons(List.of(new LispSymbol(LispNames.POSITION_RUNTIME), parts.get(1), parts.get(2),
+				start == null ? new LispInteger(0) : start, end == null ? LispNil.INSTANCE : end,
+				fromEnd == null ? LispNil.INSTANCE : fromEnd, bounded, find ? LispTrue.INSTANCE : LispNil.INSTANCE)));
+	}
+
+	/**
+	 * Expands {@code (%position-scan item seq start end from-end bounded find)}, the body
+	 * of {@link #positionRuntimeWrapper()}: the scan {@code position} expands to, every
+	 * keyword given, with the bounds checked where {@code bounded} is true and the
+	 * element answered where {@code find} is.
+	 * @param cons the scan form
+	 * @param arraysExist whether a general array can exist in this program
+	 * @return the expanded expression
+	 */
+	public static LispVal expandPositionScan(LispCons cons, boolean arraysExist) {
+		List<LispVal> args = cons.toList();
+		if (args.size() != 8) {
+			throw new IllegalArgumentException("%position-scan expects seven arguments: " + cons.print());
+		}
+		List<LispVal> parts = List.of(new LispSymbol(LispNames.POSITION), args.get(1), args.get(2),
+				new LispSymbol(LispNames.START_KEYWORD), args.get(3), new LispSymbol(LispNames.END_KEYWORD),
+				args.get(4), new LispSymbol(LispNames.FROM_END_KEYWORD), args.get(5));
+		return positionScan(parts, PositionMode.ITEM, PositionResult.INDEX, arraysExist, true,
+				new PositionChoice(args.get(6), args.get(7)));
+	}
+
+	/**
+	 * Builds the shared {@code %position-runtime} defun, the scan of an {@code eql}
+	 * {@code position} or {@code find} site: 0.4 to 0.8 KB of wasm a site inline (the
+	 * list, string and vector arms, the bounds and the type-error), a call of seven
+	 * arguments here. Its body is one {@code %position-scan} form, which each compiler
+	 * expands with its own array gate, so the helper names no array helper a JVM class
+	 * without arrays lacks. Answered in the {@code (setq name (lambda ...))} shape
+	 * {@code BuiltinFunctionWrappers.generate} uses: a {@code #'find} wrapper body is a
+	 * site too.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal positionRuntimeWrapper() {
+		List<LispVal> params = List.of(new LispSymbol("%pr_item"), new LispSymbol("%pr_seq"),
+				new LispSymbol("%pr_start"), new LispSymbol("%pr_end"), new LispSymbol("%pr_from"),
+				new LispSymbol("%pr_bounded"), new LispSymbol("%pr_find"));
+		List<LispVal> scan = new java.util.ArrayList<>();
+		scan.add(new LispSymbol(LispNames.POSITION_SCAN));
+		scan.addAll(params);
+		LispVal lambda = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(params), listToCons(scan)));
+		return listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.POSITION_RUNTIME), lambda));
+	}
+
+	/**
+	 * Whether the program spells at least two {@code position} or {@code find} calls
+	 * {@link #positionRuntimeWrapper()} would serve. One site is cheaper in line than the
+	 * helper, whose every keyword is decided at run time (.kb/position-runtime.md), so a
+	 * program of one keeps the bytes it had. A pre-expansion scan: a site a lowering
+	 * makes later is not counted, which costs the sharing, never the answer.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesPositionRuntime(List<LispVal> program) {
+		return countSites(program,
+				cons -> cons.car() instanceof LispSymbol head
+						&& (LispNames.POSITION.equals(head.name()) || LispNames.FIND.equals(head.name()))
+						&& cons.isProperList() && positionRuntimeCall(cons, false) != null) >= 2;
+	}
+
+	/**
+	 * Whether the program spells at least two {@code parse-integer} calls, the gate of
+	 * {@link #parseIntegerRuntimeWrapper()} for the reason
+	 * {@link #sharesPositionRuntime(List)} gives.
+	 * @param program the program's top-level forms
+	 * @return true when the helper would serve two sites or more
+	 */
+	public static boolean sharesParseIntegerRuntime(List<LispVal> program) {
+		return countSites(program,
+				cons -> cons.car() instanceof LispSymbol head && LispNames.PARSE_INTEGER.equals(head.name())
+						&& cons.cdr() instanceof LispCons && cons.isProperList()) >= 2;
+	}
+
+	// How many conses of the forms the predicate accepts, counting no further than two.
+	private static int countSites(List<LispVal> forms, java.util.function.Predicate<LispCons> site) {
+		int[] count = { 0 };
+		for (LispVal form : forms) {
+			countSites(form, site, count);
+			if (count[0] >= 2) {
+				break;
+			}
+		}
+		return count[0];
+	}
+
+	private static void countSites(LispVal form, java.util.function.Predicate<LispCons> site, int[] count) {
+		while (form instanceof LispCons cons && count[0] < 2) {
+			if (site.test(cons)) {
+				count[0]++;
+			}
+			countSites(cons.car(), site, count);
+			form = cons.cdr();
+		}
+	}
+
+	/**
 	 * Expands (position-if pred lst) into the shared position scan returning the 0-based
 	 * index of the first element for which the predicate is true, or nil. Like
 	 * {@code position} but tests each element with {@code (funcall pred element)} rather
@@ -7434,6 +7589,21 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandParseInteger(LispCons cons) {
+		return expandParseInteger(cons, false);
+	}
+
+	/**
+	 * {@link #expandParseInteger(LispCons)}, or a call of the shared
+	 * {@link #parseIntegerRuntimeWrapper()} when the program carries it
+	 * ({@code helperPresent}): {@code (%parse-integer-runtime string start end radix
+	 * junk-allowed bounded)}, the absent keywords' defaults passed and {@code bounded}
+	 * true where a {@code :start} or {@code :end} is spelled, so only a spelled bound is
+	 * checked, as in line.
+	 * @param cons the parse-integer expression
+	 * @param helperPresent whether the program defines {@code %parse-integer-runtime}
+	 * @return the expanded expression
+	 */
+	public static LispVal expandParseInteger(LispCons cons, boolean helperPresent) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException("parse-integer expects a string: " + cons.print());
@@ -7453,6 +7623,51 @@ public final class LispMacroExpander {
 		LispVal endForm = keywordValue(parts, 2, LispNames.END_KEYWORD);
 		LispVal radixForm = keywordValue(parts, 2, LispNames.RADIX_KEYWORD);
 		LispVal junkForm = keywordValue(parts, 2, LispNames.JUNK_ALLOWED_KEYWORD);
+		LispVal expanded;
+		if (helperPresent) {
+			expanded = listToCons(List.of(new LispSymbol(LispNames.PARSE_INTEGER_RUNTIME), parts.get(1),
+					startForm == null ? new LispInteger(0) : startForm, endForm == null ? LispNil.INSTANCE : endForm,
+					radixForm == null ? new LispInteger(10) : radixForm, junkForm == null ? LispNil.INSTANCE : junkForm,
+					startForm != null || endForm != null ? LispTrue.INSTANCE : LispNil.INSTANCE));
+		}
+		else {
+			expanded = parseIntegerScan(parts.get(1), startForm, endForm, radixForm, junkForm, null);
+		}
+		return tail == null ? expanded : tail.wrap(expanded);
+	}
+
+	/**
+	 * Builds the shared {@code %parse-integer-runtime} defun: {@code parse-integer}'s
+	 * scan, about 2.2 KB of wasm a site inline, as one function of the six arguments
+	 * {@link #expandParseInteger(LispCons, boolean)} passes. It answers both values by
+	 * its tail's {@code values}, the {@code %mv-spill} channel a consumer of the site
+	 * reads. Its radix is always probed (a valid one answers), and its bounds are checked
+	 * where {@code bounded} is true. Wrapper-shaped, like
+	 * {@link #positionRuntimeWrapper()}.
+	 * @return the helper's definition, wrapper-shaped
+	 */
+	public static LispVal parseIntegerRuntimeWrapper() {
+		LispSymbol s = new LispSymbol("%pir_s");
+		LispSymbol start = new LispSymbol("%pir_start");
+		LispSymbol end = new LispSymbol("%pir_end");
+		LispSymbol radix = new LispSymbol("%pir_radix");
+		LispSymbol junk = new LispSymbol("%pir_junk");
+		LispSymbol bounded = new LispSymbol("%pir_bounded");
+		LispVal lambda = listToCons(
+				List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(s, start, end, radix, junk, bounded)),
+						parseIntegerScan(s, start, end, radix, junk, bounded)));
+		return listToCons(
+				List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.PARSE_INTEGER_RUNTIME), lambda));
+	}
+
+	/**
+	 * The scan of {@link #expandParseInteger(LispCons)} over the given argument forms
+	 * (null: the keyword is absent). With a {@code bounded} form -- the shared helper's
+	 * parameter -- the bounds check runs where it is true and the radix is always probed;
+	 * without one both are decided here, by what the call spells.
+	 */
+	private static LispVal parseIntegerScan(LispVal strForm, @Nullable LispVal startForm, @Nullable LispVal endForm,
+			@Nullable LispVal radixForm, @Nullable LispVal junkForm, @Nullable LispVal bounded) {
 		LispSymbol str = new LispSymbol("__pi_s");
 		LispSymbol endRaw = new LispSymbol("__pi_endraw");
 		LispSymbol start = new LispSymbol("__pi_start");
@@ -7499,22 +7714,31 @@ public final class LispMacroExpander {
 		expanded = makeLet(acc.name(), new LispInteger(0), expanded);
 		expanded = makeLet(sign.name(), new LispInteger(1), expanded);
 		expanded = makeLet(i.name(), start, expanded);
-		if (startForm != null || endForm != null) {
+		if (bounded != null) {
+			expanded = makeProgn(
+					List.of(makeIf(bounded, checkBoundsOf(str, start, endRaw), LispNil.INSTANCE), expanded));
+		}
+		else if (startForm != null || endForm != null) {
 			expanded = makeProgn(List.of(checkBoundsOf(str, start, endRaw), expanded));
 		}
-		if (radixForm != null && !isValidLiteralRadix(radixForm)) {
+		if (bounded != null || radixForm != null && !isValidLiteralRadix(radixForm)) {
 			// A radix that is no integer in 2..36 is refused once, before the bounds and
 			// the scan -- even over a string with no digit to read -- by the probe of a
 			// digit in that radix, digit-char-p's own check.
-			expanded = makeProgn(List.of(mvCall(LispNames.DIGIT_CHAR_P, new LispChar('0'), radix), expanded));
+			// The shared helper's radix is a parameter: probed unless it is the 10
+			// nearly every call passes.
+			LispVal probe = mvCall(LispNames.DIGIT_CHAR_P, new LispChar('0'), radix);
+			expanded = makeProgn(List.of(
+					bounded == null ? probe
+							: makeIf(mvCall(LispNames.EQL, radix, new LispInteger(10)), LispNil.INSTANCE, probe),
+					expanded));
 		}
 		expanded = makeLet(junk.name(), junkForm == null ? LispNil.INSTANCE : junkForm, expanded);
 		expanded = makeLet(radix.name(), radixForm == null ? new LispInteger(10) : radixForm, expanded);
 		expanded = makeLet(end.name(), makeIf(endRaw, endRaw, mvCall(LispNames.LENGTH, str)), expanded);
 		expanded = makeLet(endRaw.name(), endForm == null ? LispNil.INSTANCE : endForm, expanded);
 		expanded = makeLet(start.name(), startForm == null ? new LispInteger(0) : startForm, expanded);
-		expanded = makeLet(str.name(), parts.get(1), expanded);
-		return tail == null ? expanded : tail.wrap(expanded);
+		return makeLet(str.name(), strForm, expanded);
 	}
 
 	/** Whether a {@code :radix} form is a literal integer in {@code [2, 36]}. */
@@ -7661,7 +7885,26 @@ public final class LispMacroExpander {
 	private static LispVal buildPositionScan(List<LispVal> callParts, PositionMode mode, PositionResult resultKind,
 			boolean arraysExist, boolean checkBounds) {
 		KeywordTail tail = KeywordTail.of(callParts, 3, "__pos");
-		List<LispVal> parts = tail.parts();
+		return tail.wrap(positionScan(tail.parts(), mode, resultKind, arraysExist, checkBounds, null));
+	}
+
+	/**
+	 * What {@link #POSITION_SCAN}'s scan decides per call rather than at the site:
+	 * whether a spelled {@code :start}/{@code :end} is checked ({@code bounded}) and
+	 * whether the answer is the element ({@code find}), each a form of the helper's
+	 * parameters.
+	 */
+	private record PositionChoice(LispVal bounded, LispVal find) {
+	}
+
+	/**
+	 * The scan of {@link #buildPositionScan}, over a call whose keyword values are inert
+	 * (hoisted, or literal). With a {@code choice} the bounds check and the answer are
+	 * the run-time forms it names, and the operator a type-error names is the one the
+	 * {@code find} form picks.
+	 */
+	private static LispVal positionScan(List<LispVal> parts, PositionMode mode, PositionResult resultKind,
+			boolean arraysExist, boolean checkBounds, @Nullable PositionChoice choice) {
 		TestSpec testForm = testSpec(parts, 3);
 		LispVal keyForm = keywordValue(parts, 3, LispNames.KEY_KEYWORD);
 		LispVal startForm = keywordValue(parts, 3, LispNames.START_KEYWORD);
@@ -7685,13 +7928,14 @@ public final class LispMacroExpander {
 		// for a mutable character vector). The (elt lst idx) read is O(1) in every
 		// vector representation (.kb/string-index-cost.md). A non-list non-vector is the
 		// operator's SEQUENCE type-error (it answered nil, lenv 0).
-		@Nullable String operator = callParts.get(0) instanceof LispSymbol head ? head.name() : null;
+		@Nullable String operator = parts.get(0) instanceof LispSymbol head ? head.name() : null;
+		LispVal typeError = choice == null ? sequenceTypeErrorOf(lst, operator) : makeIf(choice.find(),
+				sequenceTypeErrorOf(lst, LispNames.FIND), sequenceTypeErrorOf(lst, LispNames.POSITION));
 		LispVal lenvInit = arraysExist
 				? makeIf(callOf(LispNames.LISTP, lst), LispNil.INSTANCE,
-						makeIf(callOf(LispNames.VECTORP, lst), callOf(LispNames.LENGTH, lst),
-								sequenceTypeErrorOf(lst, operator)))
-				: makeIf(callOf(LispNames.LISTP, lst), LispNil.INSTANCE, makeIf(callOf(LispNames.STRINGP, lst),
-						callOf(LispNames.LENGTH, lst), sequenceTypeErrorOf(lst, operator)));
+						makeIf(callOf(LispNames.VECTORP, lst), callOf(LispNames.LENGTH, lst), typeError))
+				: makeIf(callOf(LispNames.LISTP, lst), LispNil.INSTANCE,
+						makeIf(callOf(LispNames.STRINGP, lst), callOf(LispNames.LENGTH, lst), typeError));
 		LispVal curInit = makeIf(lenv, LispNil.INSTANCE,
 				listToCons(List.of(new LispSymbol(LispNames.NTHCDR), startv, lst)));
 		LispVal bindings = listToCons(List.of(listToCons(List.of(idx, startv, idxStep)),
@@ -7717,7 +7961,11 @@ public final class LispMacroExpander {
 				? makeIf(callOf(LispNames.STRINGP, lst), listToCons(List.of(new LispSymbol(LispNames.CHAR), lst, idx)),
 						listToCons(List.of(new LispSymbol(LispNames.AREF), lst, idx)))
 				: listToCons(List.of(new LispSymbol(LispNames.CHAR), lst, idx));
-		LispVal elemForm = makeIf(lenv, indexedRead, callOf(LispNames.CAR, cur));
+		LispVal elemRead = makeIf(lenv, indexedRead, callOf(LispNames.CAR, cur));
+		// The shared scan reads the element once into a variable: its answer may be the
+		// element too, chosen at run time, and the read is a three-way dispatch.
+		LispSymbol elem = new LispSymbol("__pos_elem");
+		LispVal elemForm = choice != null ? elem : elemRead;
 		LispVal keyedElem = keyedForm(keyForm, elemForm);
 		LispVal match = switch (mode) {
 			// :test / :test-not are decided by the shared TestSpec, so find/position
@@ -7729,10 +7977,18 @@ public final class LispMacroExpander {
 		// The find family answers with the element; the position family with the index.
 		// A nil element is indistinguishable from "no match" in the (if hit hit found)
 		// join below, but both answers are nil either way, so the join stays correct.
-		LispVal yield = resultKind == PositionResult.ELEMENT ? elemForm : idx;
+		LispSymbol answer = new LispSymbol("__pos_answer");
+		LispVal yield = choice != null ? answer : resultKind == PositionResult.ELEMENT ? elemForm : idx;
 		LispVal recordFound = listToCons(List.of(new LispSymbol(LispNames.SETQ), found, yield));
 		LispVal onHit = fromEndForm == null ? makeReturn(yield) : makeIf(fromv, recordFound, makeReturn(yield));
-		LispVal body = makeIf(match, onHit, LispNil.INSTANCE);
+		LispVal body;
+		if (choice != null) {
+			body = makeLet(elem.name(), elemRead,
+					makeIf(match, makeLet(answer.name(), makeIf(choice.find(), elem, idx), onHit), LispNil.INSTANCE));
+		}
+		else {
+			body = makeIf(match, onHit, LispNil.INSTANCE);
+		}
 		LispVal scan = expandDo(
 				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
 		LispVal result = makeLet(hit.name(), scan, makeIf(hit, hit, found));
@@ -7740,7 +7996,11 @@ public final class LispMacroExpander {
 		if (fromEndForm != null) {
 			result = makeLet(fromv.name(), fromEndForm, result);
 		}
-		if (checkBounds && (startForm != null || endForm != null)) {
+		if (choice != null) {
+			result = makeProgn(
+					List.of(makeIf(choice.bounded(), checkBoundsOf(lst, startv, endv), LispNil.INSTANCE), result));
+		}
+		else if (checkBounds && (startForm != null || endForm != null)) {
 			// After lenv, whose arm refuses a non-sequence first.
 			result = makeProgn(List.of(checkBoundsOf(lst, startv, endv), result));
 		}
@@ -7748,7 +8008,7 @@ public final class LispMacroExpander {
 		result = makeLet(lenv.name(), lenvInit, result);
 		result = makeLet(startv.name(), startForm == null ? new LispInteger(0) : startForm, result);
 		result = makeLet(lst.name(), parts.get(2), result);
-		return tail.wrap(makeLet(item.name(), parts.get(1), result));
+		return makeLet(item.name(), parts.get(1), result);
 	}
 
 	/**

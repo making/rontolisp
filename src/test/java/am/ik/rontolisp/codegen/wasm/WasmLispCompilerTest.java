@@ -1475,10 +1475,13 @@ class WasmLispCompilerTest {
 		// carries a dual scan instead (the cons-cursor walk plus an indexed
 		// string/vector arm), trading ~0.9 KB of site bytes for a scan that allocates
 		// nothing: the position+subseq+string= tokenizer went 3,221 -> 52 ms on this
-		// backend (.kb/seq-coerce-runtime.md). Measured 1,449 (was 591 with the
-		// per-call coerce); the bound catches the whole shared dispatch coming back
-		// inline, which starts at ~6,700.
-		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(2000);
+		// backend (.kb/seq-coerce-runtime.md). A program of two sites or more calls
+		// that scan as one function, as it does parse-integer's
+		// (.kb/position-runtime.md): measured 21, 21 and 19, against 815, 973 and 2,429
+		// with the scan at every site.
+		assertThat(marginalBytesPerSite("(position i *v*)")).isLessThan(150);
+		assertThat(marginalBytesPerSite("(find i *v* :start 1)")).isLessThan(150);
+		assertThat(marginalBytesPerSite("(parse-integer *v* :start i)")).isLessThan(150);
 	}
 
 	@Test

@@ -32322,6 +32322,46 @@ cases:
       2
       NIL
       1
+  - name: position-find-and-parse-integer-decide-their-keywords-at-run-time
+    source: |
+      (defun ppr-probe (thunk)
+        (handler-case (multiple-value-list (funcall thunk))
+          (type-error () :type-error)
+          (error () :error)))
+      (defvar *ppr-v* (vector 'a 'b 'a 'c))
+      (defvar *ppr-l* (list 'a 'b 'a 'c))
+      (defvar *ppr-s* (copy-seq "abac"))
+      (defvar *ppr-t* (read-from-string "t"))
+      (print (list (position 'a *ppr-v* :from-end t) (position 'a *ppr-l* :from-end *ppr-t*)
+                   (position #\a *ppr-s* :from-end t) (position 'a *ppr-l* :from-end nil)))
+      (print (list (find 'a *ppr-l* :start 1) (find 'z *ppr-v*) (find #\c *ppr-s* :end 3)
+                   (find #\c *ppr-s* :end 4) (find 'a *ppr-v* :from-end t :start 1)))
+      (print (list (position 'a *ppr-l* :start 1 :end 2) (position 'a *ppr-l* :end nil)
+                   (position 'c *ppr-v* :start 1 :from-end t) (position #\b *ppr-s* :start 2)))
+      (let ((ppr-log '()))
+        (print (list (position (progn (push 1 ppr-log) 'a) (progn (push 2 ppr-log) *ppr-l*)
+                               :from-end (progn (push 3 ppr-log) t) :start (progn (push 4 ppr-log) 1))
+                     (find (progn (push 5 ppr-log) #\c) *ppr-s* :end (progn (push 6 ppr-log) 4)
+                           :start (progn (push 7 ppr-log) 0))
+                     (reverse ppr-log))))
+      (print (list (ppr-probe (lambda () (position 'a *ppr-v* :start 5)))
+                   (ppr-probe (lambda () (find 'a *ppr-v* :end 9)))
+                   (ppr-probe (lambda () (position 'a (read-from-string "5"))))
+                   (ppr-probe (lambda () (find 'a (read-from-string "5"))))))
+      (print (list (multiple-value-list (parse-integer " 12 "))
+                   (multiple-value-list (parse-integer "ff" :radix (+ 8 8)))
+                   (multiple-value-list (parse-integer "12x" :junk-allowed *ppr-t*))
+                   (multiple-value-list (parse-integer "x-34" :start 1))
+                   (ppr-probe (lambda () (parse-integer "12" :radix (read-from-string "37"))))
+                   (ppr-probe (lambda () (parse-integer "12" :end 3)))
+                   (ppr-probe (lambda () (parse-integer "1 2")))))
+    expected: |
+      (2 2 2 0)
+      (A NIL NIL #\c A)
+      (NIL 0 3 NIL)
+      (2 #\c (1 2 3 4 5 6 7))
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR)
+      ((12 4) (255 2) (12 2) (-34 4) :TYPE-ERROR :TYPE-ERROR :ERROR)
   - name: sequence-returning-functions-on-strings
     source: |
       (print (reverse "abc"))

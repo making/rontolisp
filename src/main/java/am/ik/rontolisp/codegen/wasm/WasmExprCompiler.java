@@ -2180,7 +2180,8 @@ final class WasmExprCompiler {
 			case LispNames.CHAR_GE -> WasmCharCompiler.compileGe(cons, ctx);
 			case LispNames.CHAR_NE -> WasmCharCompiler.compileNe(cons, ctx);
 			case LispNames.CHAR_EQUAL -> WasmCharCompiler.compileEqual(cons, ctx);
-			case LispNames.PARSE_INTEGER -> compileExpansion(LispMacroExpander.expandParseInteger(cons), ctx, tail);
+			case LispNames.PARSE_INTEGER -> compileExpansion(LispMacroExpander.expandParseInteger(cons,
+					ctx.functions.containsKey(LispNames.PARSE_INTEGER_RUNTIME)), ctx, tail);
 			case LispNames.VALUES_LIST -> compileExpansion(LispMacroExpander.expandValuesList(cons), ctx, tail);
 			case LispNames.COMPLEX -> WasmComplexCompiler.compileComplex(cons, ctx);
 			case LispNames.NE -> {
@@ -2469,11 +2470,17 @@ final class WasmExprCompiler {
 			case LispNames.LENGTH -> WasmLengthCompiler.compile(cons, ctx);
 			case LispNames.REVERSE -> compileExpansion(LispMacroExpander.expandReverse(cons), ctx, tail);
 			case LispNames.MEMBER -> compileExpansion(LispMacroExpander.expandMember(cons), ctx, tail);
-			case LispNames.FIND -> compileExpansion(LispMacroExpander.expandFind(cons), ctx, tail);
+			case LispNames.FIND -> compileExpansion(
+					LispMacroExpander.expandFind(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME)),
+					ctx, tail);
 			case LispNames.FIND_IF -> compileExpansion(LispMacroExpander.expandFindIf(cons), ctx, tail);
 			case LispNames.FIND_IF_NOT -> compileExpansion(LispMacroExpander.expandFindIfNot(cons), ctx, tail);
 			case LispNames.MEMBER_IF -> compileExpansion(LispMacroExpander.expandMemberIf(cons), ctx, tail);
-			case LispNames.POSITION -> compileExpansion(LispMacroExpander.expandPosition(cons), ctx, tail);
+			case LispNames.POSITION -> compileExpansion(
+					LispMacroExpander.expandPosition(cons, true, ctx.functions.containsKey(LispNames.POSITION_RUNTIME)),
+					ctx, tail);
+			case LispNames.POSITION_SCAN ->
+				compileExpansion(LispMacroExpander.expandPositionScan(cons, true), ctx, tail);
 			case LispNames.POSITION_IF -> compileExpansion(LispMacroExpander.expandPositionIf(cons), ctx, tail);
 			case LispNames.POSITION_IF_NOT -> compileExpansion(LispMacroExpander.expandPositionIfNot(cons), ctx, tail);
 			case LispNames.COMPLEMENT -> compileExpansion(LispMacroExpander.expandComplement(cons), ctx, tail);

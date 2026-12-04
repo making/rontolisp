@@ -4993,6 +4993,22 @@ public final class WasmLispCompiler implements LispCompiler {
 				&& (LispMacroExpander.programUsesSort(program) || LispMacroExpander.programUsesSort(wrappers))) {
 			inject(LispMacroExpander.sortRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
+		// The shared position/find scan and parse-integer, once per program spelling two
+		// sites of either, beside the sort (.kb/position-runtime.md). The wrappers are
+		// not counted: every one is generated and few are reached, and a #'parse-integer
+		// alone holds two sites. A wrapper's site calls the helper where it is there.
+		// No array gate: the scan's body is a %position-scan form expanded with the
+		// class's own.
+		if (!userDefinedNames.contains(LispNames.POSITION_RUNTIME)
+				&& LispMacroExpander.sharesPositionRuntime(program)) {
+			inject(LispMacroExpander.positionRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+					specialVars);
+		}
+		if (!userDefinedNames.contains(LispNames.PARSE_INTEGER_RUNTIME)
+				&& LispMacroExpander.sharesParseIntegerRuntime(program)) {
+			inject(LispMacroExpander.parseIntegerRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
+					specialVars);
+		}
 		// The shared copy-list, once per program naming copy-list (its own source or a
 		// #'copy-list wrapper body), for the same reason as the sort above.
 		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && (LispMacroExpander.programUsesCopyList(program)

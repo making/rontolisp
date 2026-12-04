@@ -18,9 +18,8 @@ thing, including the shapes the fast arm declines.** A COST invariant.
 - `position`/`find` and their `-if` variants do not coerce at all:
   `buildPositionScan` walks a LIST through its cons cursor and scans a
   VECTOR/STRING by index against a length bound -- no allocation, early exit on a
-  hit. Trade: SITE BYTES, budgeted by
-  `WasmLispCompilerTest.\
-aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions`.
+  hit. Its site bytes are paid once where a program spells two sites
+  ([position-runtime.md](position-runtime.md)).
 - A non-sequence -- a rank-2 array included -- is the operator's `SEQUENCE`
   type-error at the end of the `vectorp` guard (it answered nil until 2026-09-27,
   [error-handling.md](error-handling.md), "A sequence, array or hash-table operand of

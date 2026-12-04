@@ -4556,6 +4556,33 @@ public final class LispNames {
 	public static final String COPY_LIST_RUNTIME = "%COPY-LIST-RUNTIME";
 
 	/**
+	 * The {@code %position-runtime} internal helper: the shared scan a {@code position}
+	 * or {@code find} site with no {@code :test}, {@code :test-not} or {@code :key} calls
+	 * on a compile path,
+	 * {@code (%position-runtime item sequence start end from-end bounded
+	 * find)}. Injected once per program naming either operator, beside the builtin
+	 * wrappers, like {@link #SORT_RUNTIME}; its body is the one {@link #POSITION_SCAN}
+	 * form. See {@code .kb/position-runtime.md}.
+	 */
+	public static final String POSITION_RUNTIME = "%POSITION-RUNTIME";
+
+	/**
+	 * The scan {@link #POSITION_RUNTIME}'s body is, {@code (%position-scan item sequence
+	 * start end from-end bounded find)}: {@code position}'s expansion with the bounds
+	 * check and the answer (the index, or the element for {@code find}) chosen at run
+	 * time. Each compiler expands it with its own array gate. Spelled nowhere else.
+	 */
+	public static final String POSITION_SCAN = "%POSITION-SCAN";
+
+	/**
+	 * The {@code %parse-integer-runtime} internal helper: {@code parse-integer}'s scan as
+	 * one function a compile path's site calls, {@code (%parse-integer-runtime string
+	 * start end radix junk-allowed bounded)}, answering both values. Injected once per
+	 * program naming {@code parse-integer}, like {@link #POSITION_RUNTIME}.
+	 */
+	public static final String PARSE_INTEGER_RUNTIME = "%PARSE-INTEGER-RUNTIME";
+
+	/**
 	 * The {@code %no-applicable-method} internal helper: the generic-function
 	 * dispatchers' shared last-resort signal, {@code (error (%string-concat prefix
 	 * (princ-to-string (%class-designator arg))))} as ONE defun. Injected once per
