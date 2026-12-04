@@ -37,10 +37,10 @@ final class NoGcInternalForms {
 	 * Quoted data and a function's name are left alone. In an exact module (one written
 	 * for Common Lisp, whose nil and integer the scalar backend holds apart) the sequence
 	 * functions that answer an index or nil are rewritten too: {@code position} of a
-	 * character in a string and {@code search} of a string in a string are the backend's
-	 * {@link #STRING_SEARCH}, {@code digit-char-p} the arithmetic of an ASCII digit's
-	 * weight. The dialect, whose nil is 0, keeps refusing them: an index of 0 would read
-	 * as nil there.
+	 * character in a string, {@code search} of a string in a string and a library's
+	 * {@code %string-search} of a whole string are the backend's {@link #STRING_SEARCH},
+	 * {@code digit-char-p} the arithmetic of an ASCII digit's weight. The dialect, whose
+	 * nil is 0, keeps refusing them: an index of 0 would read as nil there.
 	 * @param form a form of a body
 	 * @param exact whether the module is exact
 	 * @return the rewritten form
@@ -124,6 +124,12 @@ final class NoGcInternalForms {
 						return normalize(SourceProvenance.inherit(cons, search(parts)), exact);
 					}
 				}
+				case LispNames.STRING_SEARCH -> {
+					if (exact && parts.size() == 7 && parts.get(3) instanceof LispInteger start1 && start1.value() == 0
+							&& parts.get(4) instanceof LispNil) {
+						return normalize(SourceProvenance.inherit(cons, stringSearch(parts)), exact);
+					}
+				}
 				case LispNames.DIGIT_CHAR_P -> {
 					if (exact) {
 						return normalize(SourceProvenance.inherit(cons, digitCharP(parts)), exact);
@@ -178,6 +184,17 @@ final class NoGcInternalForms {
 				bound.keyword(LispNames.START2_KEYWORD, new LispInteger(0)),
 				bound.keyword(LispNames.END2_KEYWORD, LispNil.INSTANCE),
 				bound.keyword(LispNames.FROM_END_KEYWORD, LispNil.INSTANCE)));
+	}
+
+	// (%string-search needle hay 0 nil start2 end2), the whole needle searched for in the
+	// hay as a library's helper asks (a Java report's text, a double's exponent): the
+	// backend's search, whose nil (none) is the -1 the primitive answers
+	private static LispVal stringSearch(List<LispVal> parts) {
+		LispSymbol at = new LispSymbol("__string-search-at");
+		LispVal search = list(new LispSymbol(STRING_SEARCH), parts.get(1), parts.get(2), parts.get(5), parts.get(6),
+				LispNil.INSTANCE);
+		return list(new LispSymbol(LispNames.LET), list(list(at, search)),
+				list(new LispSymbol(LispNames.IF), at, at, new LispInteger(-1)));
 	}
 
 	// (digit-char-p char [radix]): the weight of an ASCII digit or letter, as the wasm-GC

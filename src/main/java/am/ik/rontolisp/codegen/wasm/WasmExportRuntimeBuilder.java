@@ -195,9 +195,10 @@ final class WasmExportRuntimeBuilder {
 
 	/**
 	 * Builds {@code __ronto_alloc(size i32) -> i32}: a bump allocator over the shared
-	 * linear memory heap pointer ({@code HEAP_PTR_ADDR}). Returns the old pointer and
-	 * advances it by {@code size}, rounded up to an 8-byte boundary. Exported so a host
-	 * can reserve a scratch buffer to write string / s-expression arguments into.
+	 * linear memory heap pointer ({@code HEAP_PTR_ADDR}). Returns the pointer rounded up
+	 * to an 8-byte boundary and advances it past {@code size}, rounded up the same way.
+	 * Exported so a host can reserve a scratch buffer to write string / s-expression
+	 * arguments into.
 	 * @return the function body bytes (signature {@code (i32) -> i32}, reuses
 	 * TYPE_LOOKUP)
 	 */
@@ -208,10 +209,19 @@ final class WasmExportRuntimeBuilder {
 		w.write(1);
 		w.write(1);
 		w.write(Type.I32);
-		// old = memory[HEAP_PTR_ADDR]
+		// old = (memory[HEAP_PTR_ADDR] + 7) & ~7: the heap pointer need not be aligned
+		// here -- _intern advances it by a name's exact length when an export call
+		// interns one -- and the canonical ABI traps a lowered list or a return record at
+		// an unaligned address
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmLispCompiler.HEAP_PTR_ADDR);
 		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(7);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(-8);
+		w.write(Instruction.I32_AND);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(1);
 		// memory[HEAP_PTR_ADDR] = (old + size + 7) & ~7
