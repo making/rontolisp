@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispRatio;
 import am.ik.rontolisp.LispTrue;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
@@ -306,6 +307,14 @@ final class ClojureStringLowering {
 	 * concatenated. Each part converts like a {@code str} part -- {@code ""} for nil, the
 	 * colon spelling for a keyword.
 	 */
+	// (lambda (c) (%string c)): a character's one-character string, for a mapcar over
+	// a string's characters.
+	private static LispVal characterString(ClojureLowering ctx) {
+		LispSymbol c = ctx.freshTemp();
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(c),
+				ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), c));
+	}
+
 	static LispVal joinForm(ClojureLowering ctx, LispVal sep, LispVal coll) {
 		LispSymbol sepSym = ctx.freshTemp();
 		LispSymbol parts = ctx.freshTemp();
@@ -352,8 +361,7 @@ final class ClojureStringLowering {
 		LispSymbol raw = ctx.freshTemp();
 		LispSymbol pat = ctx.freshTemp();
 		LispSymbol lim = ctx.freshTemp();
-		LispVal chars = ClojureLowerUtil.list(ClojureLowerUtil.sym("mapcar"),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ClojureLowerUtil.sym("string")),
+		LispVal chars = ClojureLowerUtil.list(ClojureLowerUtil.sym("mapcar"), characterString(ctx),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("coerce"), str, ClojureLowerUtil.quoted("list")));
 		LispVal cut = splitLoop(ctx, str, pat, lim);
 		LispVal whole = ClojureLowerUtil.list(ClojureLowerUtil.sym("if"), ClojureLowerUtil.list(
@@ -374,7 +382,7 @@ final class ClojureStringLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("cond"),
 								ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("stringp"), raw), raw),
 								ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), raw),
-										ClojureLowerUtil.list(ClojureLowerUtil.sym("string"), raw)),
+										ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), raw)),
 								ClojureLowerUtil.list(ClojureLowering.TRUE_CONST,
 										ClojureRefusals.refusal(ClojureRefusals.CLASS_CAST_OF,
 												LispString.literal("split takes a string to split on"), raw)))))),
@@ -693,7 +701,7 @@ final class ClojureStringLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("and"),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), rawMatch),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), rawRep)),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("string"), rawMatch)),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), rawMatch)),
 				ClojureLowerUtil.list(ClojureLowering.TRUE_CONST, bad));
 		LispVal repNorm = ClojureLowerUtil.list(ClojureLowerUtil.sym("cond"),
 				ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("and"),
@@ -703,12 +711,11 @@ final class ClojureStringLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("and"),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), rawMatch),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), rawRep)),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("string"), rawRep)),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), rawRep)),
 				ClojureLowerUtil.list(ClojureLowering.TRUE_CONST, bad));
 		LispVal looped = first ? replaceFirstLoop(str, mat, rep) : replaceLoop(ctx, str, mat, rep);
 		LispVal interposed = joinForm(ctx, rep,
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("mapcar"),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ClojureLowerUtil.sym("string")),
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("mapcar"), characterString(ctx),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("coerce"), str, ClojureLowerUtil.quoted("list"))));
 		// a pattern match swaps through the regex runtime (a string replacement
 		// interpolating $ groups, anything else applying to the match); a string
@@ -944,10 +951,10 @@ final class ClojureStringLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), one, cmap, miss)))),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), hit, miss),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("string"), one),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), one),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 								ClojureLowerUtil.list(ClojureLowerUtil.sym("characterp"), hit),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("string"), hit), hit)));
+								ClojureLowerUtil.list(ClojureLowerUtil.sym(LispNames.STRING_RAW), hit), hit)));
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(str, text), ClojureLowerUtil.list(cmap, table),
 						ClojureLowerUtil.list(miss,

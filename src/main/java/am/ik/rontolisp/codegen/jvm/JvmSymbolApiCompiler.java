@@ -58,6 +58,12 @@ final class JvmSymbolApiCompiler {
 			return;
 		}
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
+		emitSymbolNameCall(ctx, className);
+	}
+
+	// Calls SYMBOL_NAME_METHOD on the symbol on the stack, which makes the class carry
+	// it.
+	private static void emitSymbolNameCall(JvmLispCompiler.Ctx ctx, String className) {
 		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className), SYMBOL_NAME_METHOD, SYMBOL_NAME_DESC));
 		ctx.symbolNameCompiled[0] = true;
 	}
@@ -173,16 +179,20 @@ final class JvmSymbolApiCompiler {
 	}
 
 	/**
-	 * string: the CL string-designator coercion, and the single definition of it every
-	 * designator POSITION routes through (the {@code string=} operands, the
+	 * string and %string: the CL string-designator coercion. {@code %string} is the one
+	 * every designator POSITION routes through (the {@code string=} operands, the
 	 * {@code %string-compare} walk behind the {@code string<} family, the
-	 * {@code string-trim} / case-fold arguments). A compile-time-known designator folds
-	 * to its constant; a computed one gets
-	 * {@link LispMacroExpander#strictStringDesignatorForm} -- the guarded princ coercion,
-	 * which type-checks like the interpreter instead of stringifying anything handed to
-	 * it.
+	 * {@code string-trim} / case-fold arguments) and the run-time library, which read
+	 * only the characters: a symbol's name is a fresh string. {@code string} answers a
+	 * symbol's name as {@code symbol-name} does, one object per name
+	 * ({@link #SYMBOL_NAME_METHOD}). A compile-time-known designator folds to its
+	 * constant; a computed one gets {@link LispMacroExpander#strictStringDesignatorForm}
+	 * -- the guarded princ coercion, which type-checks like the interpreter instead of
+	 * stringifying anything handed to it.
+	 * @param canonical whether a symbol's name is the one object per name
+	 * ({@code string}) rather than a fresh string ({@code %string})
 	 */
-	static void compileString(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+	static void compileString(LispCons cons, JvmLispCompiler.Ctx ctx, String className, boolean canonical) {
 		List<LispVal> parts = requireArgs(cons, 1, LispNames.STRING);
 		// A keyword's package colon is a marker, not part of its name: (string :html) is
 		// "HTML" (matches CL; cl-who relies on it to emit <html>, not <:html>).
@@ -195,6 +205,7 @@ final class JvmSymbolApiCompiler {
 		// character vector alike (CLHS string of a string, and what the interpreter
 		// does); anything else takes the guarded coercion below. One evaluation --
 		// the value parks in a temp both arms read back.
+		boolean oneName = canonical && !LispMacroExpander.designatesNoSymbol(parts.get(1));
 		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
 		int tempSlot = ctx.allocTemp();
 		ctx.body.astore(tempSlot);
@@ -231,13 +242,26 @@ final class JvmSymbolApiCompiler {
 		ctx.body.aload(tempSlot).instanceOf(JvmEmitHelper.charArrayClass(ctx));
 		MethodCode.Label notChar = ctx.body.newLabel();
 		ctx.body.ifeq(notChar);
-		ctx.body.labelBinding(coerceStr);
-		ctx.body.labelBinding(coerceNil);
-		// render and reframe: "\"" + display + "\""
-		ctx.body.aload(tempSlot).invokestatic(ctx.lispToDisplayString);
-		emitRequote(ctx);
 		MethodCode.Label done2 = ctx.body.newLabel();
-		ctx.body.goto_(done2);
+		if (oneName) {
+			// a character renders fresh; a symbol is its one name object
+			ctx.body.aload(tempSlot).invokestatic(ctx.lispToDisplayString);
+			emitRequote(ctx);
+			ctx.body.goto_(done2);
+			ctx.body.labelBinding(coerceStr);
+			ctx.body.labelBinding(coerceNil);
+			ctx.body.aload(tempSlot);
+			emitSymbolNameCall(ctx, className);
+			ctx.body.goto_(done2);
+		}
+		else {
+			ctx.body.labelBinding(coerceStr);
+			ctx.body.labelBinding(coerceNil);
+			// render and reframe: "\"" + display + "\""
+			ctx.body.aload(tempSlot).invokestatic(ctx.lispToDisplayString);
+			emitRequote(ctx);
+			ctx.body.goto_(done2);
+		}
 		ctx.body.labelBinding(notChar);
 		emitStringDesignatorThrow(tempSlot, ctx);
 		ctx.body.labelBinding(done);

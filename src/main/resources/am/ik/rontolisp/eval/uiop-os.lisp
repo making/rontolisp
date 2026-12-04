@@ -103,10 +103,10 @@
 (defun uiop/os:implementation-identifier ()
   (substitute-if #\_ (lambda (%ii-c) (find %ii-c " /:;&^\\|?<>(){}[]$#`'\""))
                  (string-downcase
-                  (uiop/utility:strcat (string (uiop/os:implementation-type))
+                  (uiop/utility:strcat (%string (uiop/os:implementation-type))
                                        "-" (uiop/os:lisp-version-string) "-"
-                                       (string (uiop/os:operating-system)) "-"
-                                       (string (uiop/os:architecture))))))
+                                       (%string (uiop/os:operating-system)) "-"
+                                       (%string (uiop/os:architecture))))))
 
 ;;; Environment variables. getenv reads the override map first and the host
 ;;; second; (setf (uiop:getenv x) v) writes the override map (see the header).

@@ -1319,7 +1319,7 @@
   (cond ((null readable)
          (cond ((null x) nil-replacement)
                ((stringp x) x)
-               ((characterp x) (string x))
+               ((characterp x) (%string x))
                ;; an integer's digits, a BigInt's too: the N is its print-method's
                ;; alone, never its toString's
                ((integerp x) (princ-to-string x))
@@ -1511,7 +1511,7 @@
         ((= code 91) "_LBRACK_")
         ((= code 93) "_RBRACK_")
         ((= code 92) "_BSLASH_")
-        (t (string (code-char code)))))
+        (t (%string (code-char code)))))
 
 (defvar rontolisp::%clojure-demunge-spellings
   '(("_DOUBLEQUOTE_" . "\"") ("_SINGLEQUOTE_" . "'") ("_AMPERSAND_" . "&")
@@ -1545,7 +1545,7 @@
               (setq acc (cons (cdr hit) acc))
               (setq i (+ i (length (car hit)))))
             (progn
-              (setq acc (cons (string (char s i)) acc))
+              (setq acc (cons (%string (char s i)) acc))
               (setq i (+ i 1))))))))
 
 (defun rontolisp::%clojure-munge (x)
@@ -1576,7 +1576,8 @@
    oracle's."
   (let ((s (rontolisp::%clojure-str-of x "" nil)) (acc nil))
     (dotimes (i (length s))
-      (setq acc (cons (if (char= (char s i) #\-) "_" (string (char s i))) acc)))
+      (setq acc
+            (cons (if (char= (char s i) #\-) "_" (%string (char s i))) acc)))
     (apply #'concatenate 'string (reverse acc))))
 
 (defun rontolisp::%clojure-namespace-munge-v (&rest args)
@@ -3893,7 +3894,7 @@
 ;; Double.toString (1.0E30, Infinity), a character as itself, anything else its
 ;; digits.
 (defun rontolisp::%clojure-host-number-text (x)
-  (cond ((characterp x) (string x))
+  (cond ((characterp x) (%string x))
         ((not (floatp x)) (princ-to-string x))
         ((rontolisp::%clojure-symbolic-float-p x) (princ-to-string x))
         (t (string-upcase (princ-to-string x)))))
@@ -4264,9 +4265,9 @@
                      (rontolisp::%clojure-keyword-hash full nil)
                      (rontolisp::%clojure-ident-hash full nil))
                  (if ns
-                     (concatenate 'string (string (code-char 1)) ns
-                                  (string (code-char 0)) name)
-                     (concatenate 'string (string (code-char 0)) name))
+                     (concatenate 'string (%string (code-char 1)) ns
+                                  (%string (code-char 0)) name)
+                     (concatenate 'string (%string (code-char 0)) name))
                  (if keywordp "clojure.lang.Keyword" "clojure.lang.Symbol"))))
 
 ;; The record X's entries as a plist, in the order every walk of it takes
@@ -6203,7 +6204,7 @@
 (defun rontolisp::%clojure-index-needle (x)
   "What String.indexOf and lastIndexOf search for: an int its character (the
    indexOf(int) overload), anything else itself."
-  (if (integerp x) (string (code-char x)) x))
+  (if (integerp x) (%string (code-char x)) x))
 
 (defun rontolisp::%clojure-tree-seq (branch children root)
   "(tree-seq branch? children root): the nodes of the tree under ROOT, depth
@@ -6659,10 +6660,10 @@
             (progn
               (setq out
                     (concatenate 'string out
-                     (string (if (char= (char s (+ i 1)) #\c) #\: #\%))))
+                     (%string (if (char= (char s (+ i 1)) #\c) #\: #\%))))
               (setq i (+ i 2)))
             (progn
-              (setq out (concatenate 'string out (string c)))
+              (setq out (concatenate 'string out (%string c)))
               (setq i (+ i 1))))))))
 
 (defun rontolisp::%clojure-escape-part (s)
@@ -6674,7 +6675,7 @@
       (let ((c (char s i)))
         (cond ((char= c #\%) (setq out (concatenate 'string out "%%")))
               ((char= c #\:) (setq out (concatenate 'string out "%c")))
-              (t (setq out (concatenate 'string out (string c)))))))))
+              (t (setq out (concatenate 'string out (%string c)))))))))
 
 (defun rontolisp::%clojure-symbol-full-name (x)
   "The Clojure spelling of the symbol X: the member name demangled (the c%
@@ -6855,8 +6856,8 @@
       (let ((first (char s 0)))
         (concatenate 'string
                      (if (> (char-code first) 65535)
-                         (string first)
-                         (rontolisp::%clojure-upper-case (string first)))
+                         (%string first)
+                         (rontolisp::%clojure-upper-case (%string first)))
                      (rontolisp::%clojure-lower-case (subseq s 1))))))
 
 (defun rontolisp::%clojure-decode-runs (table count)
@@ -11077,7 +11078,7 @@
   "The oracle's IllegalFormatConversionException for an argument X of the
    wrong class for CONV."
   (rontolisp::%clojure-illegal-format-conversion-exception
-   (concatenate 'string (string (char-downcase conv)) " != "
+   (concatenate 'string (%string (char-downcase conv)) " != "
                 (rontolisp::%clojure-class-name-of x))))
 
 (defun rontolisp::%clojure-format-text (s conv flags width precision)
@@ -11096,7 +11097,7 @@
   "%c: the character X as text; nil spells null, anything else is refused."
   (cond ((null x) (rontolisp::%clojure-format-text "null" conv flags width nil))
         ((characterp x)
-         (rontolisp::%clojure-format-text (string x) conv flags width nil))
+         (rontolisp::%clojure-format-text (%string x) conv flags width nil))
         (t (rontolisp::%clojure-format-mismatch conv x))))
 
 (defun rontolisp::%clojure-format-sign (neg flags)
@@ -11153,7 +11154,7 @@
                             (remove-if-not (lambda (c) (find c "+ (")) flags)))
                        (when (> (length bad) 0)
                          (rontolisp::%clojure-format-flags-conversion-mismatch-exception
-                          (concatenate 'string "Conversion = " (string radix)
+                          (concatenate 'string "Conversion = " (%string radix)
                                        ", Flags = " bad)))))
                    (let* ((v
                            (cond ((not long) (abs x))
@@ -11412,26 +11413,26 @@
                     (or (alpha-char-p (char s (+ j 1)))
                         (char= (char s (+ j 1)) #\%)))
                (error
-                (concatenate 'string "format directive %" (string (char s j))
+                (concatenate 'string "format directive %" (%string (char s j))
                              " is not supported yet")))
               ((or (>= j n)
                    (not (or (alpha-char-p (char s j)) (char= (char s j) #\%))))
                (rontolisp::%clojure-unknown-format-conversion-exception
                 (concatenate 'string "Conversion = '"
-                             (string (char s (+ pct 1))) "'"))))
+                             (%string (char s (+ pct 1))) "'"))))
         (let ((conv (char s j)) (flags ""))
           (dotimes (k (length written))
             (if (< (position (char written k) written) k)
                 (rontolisp::%clojure-duplicate-format-flags-exception
-                 (concatenate 'string "Flags = '" (string (char written k))
+                 (concatenate 'string "Flags = '" (%string (char written k))
                               "'"))))
           (dolist (flag '(#\- #\# #\+ #\Space #\0 #\, #\( #\<))
             (if (find flag written)
-                (setq flags (concatenate 'string flags (string flag)))))
+                (setq flags (concatenate 'string flags (%string flag)))))
           (if (find #\< flags) (setq index -1))
           (if (not (find conv "bBhHsScCdoxXeEfgGaA%n"))
               (rontolisp::%clojure-unknown-format-conversion-exception
-               (concatenate 'string "Conversion = '" (string conv) "'")))
+               (concatenate 'string "Conversion = '" (%string conv) "'")))
           (let* ((kind (char-downcase conv))
                  (spec
                   (list (if (find kind "%n") -2 index) flags width precision
@@ -11439,7 +11440,7 @@
             (rontolisp::%clojure-format-check spec)
             (if (find kind "ha")
                 (error
-                 (concatenate 'string "format directive %" (string conv)
+                 (concatenate 'string "format directive %" (%string conv)
                               " is not supported yet")))
             (cons spec (+ j 1))))))))
 
@@ -11451,7 +11452,7 @@
        (concatenate 'string (princ-to-string (nth 0 spec)) "$")
        "") (if (nth 2 spec) (princ-to-string (nth 2 spec)) "")
    (if (nth 3 spec) (concatenate 'string "." (princ-to-string (nth 3 spec))) "")
-   (string (nth 4 spec))))
+   (%string (nth 4 spec))))
 
 (defvar rontolisp::%clojure-format-refusals
   '((#\b (:flags "#") (:no-width "-") (:flags "+ 0,("))
@@ -11481,7 +11482,7 @@
   (let ((given ""))
     (dotimes (k (length flags) given)
       (if (find (char flags k) set)
-          (setq given (concatenate 'string given (string (char flags k))))))))
+          (setq given (concatenate 'string given (%string (char flags k))))))))
 
 (defun rontolisp::%clojure-format-check (spec)
   "The first refusal SPEC's conversion makes of it, in the oracle's class and
@@ -11524,7 +11525,7 @@
 (defun rontolisp::%clojure-format-flags-mismatch (kind flags)
   "FormatFlagsConversionMismatchException of the conversion KIND and FLAGS."
   (rontolisp::%clojure-format-flags-conversion-mismatch-exception
-   (concatenate 'string "Conversion = " (string kind) ", Flags = " flags)))
+   (concatenate 'string "Conversion = " (%string kind) ", Flags = " flags)))
 
 (defun rontolisp::%clojure-format-illegal-flags (spec)
   "IllegalFormatFlagsException naming all of SPEC's flags, an uppercase
@@ -20313,7 +20314,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
      ((char= c #\{) (rontolisp::%clojure-rd-map rd))
      ((or (char= c #\)) (char= c #\]) (char= c #\}))
       (rontolisp::%clojure-runtime-exception
-       (concatenate 'string "Unmatched delimiter: " (string c))))
+       (concatenate 'string "Unmatched delimiter: " (%string c))))
      ((char= c #\") (rontolisp::%clojure-rd-string rd))
      ((char= c #\\) (rontolisp::%clojure-rd-char rd))
      ((char= c #\') (rontolisp::%clojure-rd-wrap rd "quote"))
@@ -20549,10 +20550,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
              (rontolisp::%clojure-rd-octal rd (- code 48)))
             ((or (= code 56) (= code 57))
              (rontolisp::%clojure-illegal-argument-exception
-              (concatenate 'string "Invalid digit: " (string e))))
+              (concatenate 'string "Invalid digit: " (%string e))))
             (t (rontolisp::%clojure-runtime-exception
                 (concatenate 'string "Unsupported escape character: \\"
-                             (string e))))))))
+                             (%string e))))))))
 
 (defun rontolisp::%clojure-rd-unicode (rd)
   "A \\u escape's value, the u consumed: four hex digits, stopping early at a
@@ -20564,7 +20565,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
     (let ((d (rontolisp::%clojure-rd-digit first 16)))
       (if (null d)
           (rontolisp::%clojure-runtime-exception
-           (concatenate 'string "Invalid unicode escape: \\u" (string first))))
+           (concatenate 'string "Invalid unicode escape: \\u" (%string first))))
       (rontolisp::%clojure-rd-next rd)
       (let ((value d) (count 1))
         (do ((c
@@ -20575,14 +20576,14 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
           (let ((digit (rontolisp::%clojure-rd-digit c 16)))
             (if (null digit)
                 (rontolisp::%clojure-illegal-argument-exception
-                 (concatenate 'string "Invalid digit: " (string c))))
+                 (concatenate 'string "Invalid digit: " (%string c))))
             (rontolisp::%clojure-rd-next rd)
             (setq value (+ (* value 16) digit))
             (setq count (+ count 1))))
         (if (< count 4)
             (rontolisp::%clojure-illegal-argument-exception
              (concatenate 'string "Invalid character length: "
-                          (string (code-char (+ 48 count))) ", should be: 4")))
+                          (%string (code-char (+ 48 count))) ", should be: 4")))
         value))))
 
 (defun rontolisp::%clojure-rd-octal (rd value)
@@ -20594,7 +20595,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
       (let ((digit (rontolisp::%clojure-rd-digit c 8)))
         (if (null digit)
             (rontolisp::%clojure-illegal-argument-exception
-             (concatenate 'string "Invalid digit: " (string c))))
+             (concatenate 'string "Invalid digit: " (%string c))))
         (rontolisp::%clojure-rd-next rd)
         (setq value (+ (* value 8) digit))
         (setq count (+ count 1))))
@@ -20627,9 +20628,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                (if (and (>= cp 55296) (<= cp 57343))
                    (rontolisp::%clojure-runtime-exception
                     (concatenate 'string "Invalid character constant: \\ud"
-                     (string (char "0123456789abcdef" (floor (- cp 53248) 256)))
-                     (string (char "0123456789abcdef" (floor (mod cp 256) 16)))
-                     (string (char "0123456789abcdef" (mod cp 16)))))
+                     (%string
+                      (char "0123456789abcdef" (floor (- cp 53248) 256)))
+                     (%string (char "0123456789abcdef" (floor (mod cp 256) 16)))
+                     (%string (char "0123456789abcdef" (mod cp 16)))))
                    (code-char cp))))
             ((char= first #\o)
              (if (> n 4)
@@ -20657,7 +20659,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
       (let ((d (rontolisp::%clojure-rd-digit (char token i) radix)))
         (if (null d)
             (rontolisp::%clojure-illegal-argument-exception
-             (concatenate 'string "Invalid digit: " (string (char token i)))))
+             (concatenate 'string "Invalid digit: " (%string (char token i)))))
         (setq code (+ (* code radix) d))))))
 
 (defun rontolisp::%clojure-rd-name-part-p (s start)
@@ -21017,7 +21019,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
       (rontolisp::%clojure-rd-required rd)
       nil)
      (t (rontolisp::%clojure-runtime-exception
-         (concatenate 'string "unsupported reader form #" (string c)))))))
+         (concatenate 'string "unsupported reader form #" (%string c)))))))
 
 ;; Under :preserve the whole list reads into a reader conditional
 ;; (%clojure-rd-preserved).
@@ -21530,7 +21532,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
    oracle's dispatch reader takes a nil answer for no reader at all."
   (if (null x)
       (rontolisp::%clojure-runtime-exception
-       (concatenate 'string "No dispatch macro for: " (string (char tag 0))))
+       (concatenate 'string "No dispatch macro for: " (%string (char tag 0))))
       x))
 
 (defun rontolisp::%clojure-rd-build-record (tag items map-body)
@@ -22778,12 +22780,12 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
         ((char= c #\{) (rontolisp::%clojure-rd-map rd))
         ((or (char= c #\)) (char= c #\]) (char= c #\}))
          (rontolisp::%clojure-runtime-exception
-          (concatenate 'string "Unmatched delimiter: " (string c))))
+          (concatenate 'string "Unmatched delimiter: " (%string c))))
         ((char= c #\") (rontolisp::%clojure-rd-string rd))
         ((char= c #\\) (rontolisp::%clojure-rd-char rd))
         ((or (char= c #\`) (char= c #\~) (char= c #\@))
          (rontolisp::%clojure-runtime-exception
-          (concatenate 'string "Invalid leading character: " (string c))))
+          (concatenate 'string "Invalid leading character: " (%string c))))
         ((char= c #\^) (rontolisp::%clojure-rd-meta rd))
         ((char= c #\#) (rontolisp::%clojure-rd-edn-dispatch rd))
         (t (rontolisp::%clojure-rd-edn-atom rd c))))
@@ -22800,7 +22802,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
          (coerce (nreverse chars) 'string))
       (if (and (not number) (or (char= c #\`) (char= c #\~) (char= c #\@)))
           (rontolisp::%clojure-runtime-exception
-           (concatenate 'string "Invalid constituent character: " (string c))))
+           (concatenate 'string "Invalid constituent character: " (%string c))))
       (setq chars (cons (rontolisp::%clojure-rd-next rd) chars)))))
 
 (defun rontolisp::%clojure-rd-edn-atom (rd first)
@@ -22864,7 +22866,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
      ((char= c #\<) (rontolisp::%clojure-runtime-exception "Unreadable form"))
      ((alpha-char-p c) (rontolisp::%clojure-rd-edn-tagged rd))
      (t (rontolisp::%clojure-runtime-exception
-         (concatenate 'string "No dispatch macro for: " (string c)))))))
+         (concatenate 'string "No dispatch macro for: " (%string c)))))))
 
 (defun rontolisp::%clojure-rd-edn-tagged (rd)
   "A tagged literal #tag value, the hash consumed: the value through the
@@ -23011,7 +23013,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-ring-name (x)
   "A keyword-ish environment value (:GET, :HTTP/1.1, \"http\") as its name,
    nil for nil."
-  (if (null x) nil (string x)))
+  (if (null x) nil (%string x)))
 
 (defun rontolisp::%clojure-ring-keyword (name)
   "The lower-cased keyword of NAME, nil for nil."
@@ -24734,8 +24736,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                   (concatenate 'string "Illegal base64 character "
                    (if (> b 127) "-" "")
                    (if (> m 15)
-                       (string (char "0123456789abcdef" (ash m -4)))
-                       "") (string (char "0123456789abcdef" (logand m 15)))))))
+                       (%string (char "0123456789abcdef" (ash m -4)))
+                       "") (%string (char "0123456789abcdef" (logand m 15)))))))
               (t
                (setq bits (logior bits (ash v shiftto)))
                (setq shiftto (- shiftto 6))
@@ -25371,7 +25373,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 (defun rontolisp::%clojure-pp-str (x)
   "X's str spelling, nil empty: a parameter written as text."
-  (if (characterp x) (string x) (rontolisp::%clojure-str-of x "" nil)))
+  (if (characterp x) (%string x) (rontolisp::%clojure-str-of x "" nil)))
 
 (defun rontolisp::%clojure-pp-padding (n x)
   "N copies of X's str spelling, none for N below one, as (apply str (repeat
@@ -26159,7 +26161,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                        (progn
                          (setf (aref state 1) t)
                          (concatenate 'string (subseq s 0 i)
-                                      (string (char-upcase (char s i)))
+                                      (%string (char-upcase (char s i)))
                                       (subseq s (+ i 1)))))))))))
 
 ;;;; rontolisp.wit: a WIT value's Clojure spelling. An import's and an export's
@@ -31943,7 +31945,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                  (setf (svref state 1) 1))
                 (t (setf (svref state 1) (+ (svref state 1) 1))))
           (setf (car last) c)
-          (string c)))))
+          (%string c)))))
 
 ;; Whether X is a line-numbering reader: the line-reader family's arm test.
 (defun rontolisp::%clojure-line-reader-p (x)

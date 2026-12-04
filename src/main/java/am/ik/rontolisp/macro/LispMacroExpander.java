@@ -14931,7 +14931,7 @@ public final class LispMacroExpander {
 			List<LispVal> call = new java.util.ArrayList<>();
 			call.add(new LispSymbol(LispNames.FUNCALL));
 			call.add(listToCons(List.of(new LispSymbol(LispNames.INTERN),
-					listToCons(List.of(new LispSymbol(LispNames.STRING), nameVar)),
+					listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), nameVar)),
 					listToCons(List.of(new LispSymbol(LispNames.FIND_PACKAGE), pkgVar)))));
 			call.addAll(parts.subList(3, parts.size()));
 			LispVal bindings = listToCons(
@@ -16657,7 +16657,7 @@ public final class LispMacroExpander {
 			if (!runtimeMutation) {
 				return built;
 			}
-			return runtimeMemberLookup(listToCons(List.of(new LispSymbol(LispNames.STRING), parts.get(2))),
+			return runtimeMemberLookup(listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), parts.get(2))),
 					LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, name, built);
 		}
 		if (!packageTable.isEmpty() && !packageTable.containsKey(pkg)
@@ -16889,7 +16889,7 @@ public final class LispMacroExpander {
 			LispSymbol k = new LispSymbol("%PDP-K");
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN),
 					new LispSymbol(LispNames.PACKAGE_DELETED_P_INTERNAL), listToCons(List.of(k)),
-					listToCons(List.of(new LispSymbol(LispNames.ASSOC), callOf(LispNames.STRING, k),
+					listToCons(List.of(new LispSymbol(LispNames.ASSOC), callOf(LispNames.STRING_RAW, k),
 							new LispSymbol(LispNames.DELETED_PACKAGES_INTERNAL), new LispSymbol(":TEST"),
 							listToCons(List.of(new LispSymbol(LispNames.FUNCTION),
 									new LispSymbol(LispNames.STRING_EQ))))))));
@@ -16901,7 +16901,7 @@ public final class LispMacroExpander {
 			// (%find-package-global (or (%local-nickname-find (string d)) d))
 			lookup = callOf(LispNames.FIND_PACKAGE_GLOBAL_INTERNAL,
 					listToCons(List.of(new LispSymbol(LispNames.OR),
-							callOf(LispNames.LOCAL_NICKNAME_FIND_INTERNAL, callOf(LispNames.STRING, designatorVar)),
+							callOf(LispNames.LOCAL_NICKNAME_FIND_INTERNAL, callOf(LispNames.STRING_RAW, designatorVar)),
 							designatorVar)));
 		}
 		out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.FIND_PACKAGE_INTERNAL),
@@ -16941,9 +16941,9 @@ public final class LispMacroExpander {
 			                           (setq %lnt-c nil)))))))
 			    %lnt-hit))
 			(defun %local-nickname-find (%lnf-n)
-			  (%local-nickname-target (string *package*) %lnf-n))
+			  (%local-nickname-target (%string *package*) %lnf-n))
 			(defun %package-local-nicknames (%pln-k)
-			  (let ((%pln-p (string %pln-k)) (%pln-c %local-nicknames%) (%pln-seen nil) (%pln-out nil))
+			  (let ((%pln-p (%string %pln-k)) (%pln-c %local-nicknames%) (%pln-seen nil) (%pln-out nil))
 			    (while %pln-c
 			      (let ((%pln-e (car %pln-c)))
 			        (setq %pln-c (cdr %pln-c))
@@ -16969,12 +16969,12 @@ public final class LispMacroExpander {
 			(defun %local-nickname-add (%lna-n %lna-a %lna-s)
 			  (let* ((%lna-k (find-package %lna-s))
 			         (%lna-p (if %lna-k
-			                     (string %lna-k)
+			                     (%string %lna-k)
 			                     (%package-error (intern %lna-s :keyword)
 			                                     (concatenate 'string "No such package: " %lna-s))))
 			         (%lna-g (%find-package-global %lna-a))
 			         (%lna-t (if %lna-g
-			                     (string %lna-g)
+			                     (%string %lna-g)
 			                     (%package-error (intern %lna-a :keyword)
 			                                     (concatenate 'string "No such package: " %lna-a))))
 			         (%lna-old (%local-nickname-target %lna-p %lna-n)))
@@ -16999,7 +16999,7 @@ public final class LispMacroExpander {
 			(defun %local-nickname-remove (%lnr-n %lnr-s)
 			  (let* ((%lnr-k (find-package %lnr-s))
 			         (%lnr-p (if %lnr-k
-			                     (string %lnr-k)
+			                     (%string %lnr-k)
 			                     (%package-error (intern %lnr-s :keyword)
 			                                     (concatenate 'string "No such package: " %lnr-s)))))
 			    (if (%local-nickname-target %lnr-p %lnr-n)
@@ -17014,7 +17014,7 @@ public final class LispMacroExpander {
 	 */
 	private static final String LOCAL_NICKNAME_QUALIFIER_SOURCE = """
 			(defun %pc-local-qualifier (%plq-s %plq-colon)
-			  (let ((%plq-p (string *package*)) (%plq-home (subseq %plq-s 0 %plq-colon))
+			  (let ((%plq-p (%string *package*)) (%plq-home (subseq %plq-s 0 %plq-colon))
 			        (%plq-c %local-nicknames%) (%plq-seen nil) (%plq-best nil))
 			    (cond ((string= %plq-home "COMMON-LISP") (setq %plq-home "CL"))
 			          ((string= %plq-home "COMMON-LISP-USER") (setq %plq-home "CL-USER")))
@@ -17055,13 +17055,13 @@ public final class LispMacroExpander {
 			(defun %local-nicknames-moving (%lnv-d %lnv-thunk %lnv-deleting)
 			  (let* ((%lnv-k (find-package %lnv-d)) (%lnv-r (funcall %lnv-thunk)) (%lnv-c %local-nicknames%))
 			    (if %lnv-k
-			        (let ((%lnv-old (string %lnv-k)))
+			        (let ((%lnv-old (%string %lnv-k)))
 			          (while %lnv-c
 			            (let ((%lnv-e (car %lnv-c)))
 			              (if (and (cdr (cdr %lnv-e)) (string= (cdr (cdr %lnv-e)) %lnv-old))
-			                  (rplacd (cdr %lnv-e) (if %lnv-deleting nil (string %lnv-r))))
+			                  (rplacd (cdr %lnv-e) (if %lnv-deleting nil (%string %lnv-r))))
 			              (if (string= (car %lnv-e) %lnv-old)
-			                  (rplaca %lnv-e (if %lnv-deleting "" (string %lnv-r)))))
+			                  (rplaca %lnv-e (if %lnv-deleting "" (%string %lnv-r)))))
 			            (setq %lnv-c (cdr %lnv-c)))))
 			    %lnv-r))
 			""";
@@ -17202,7 +17202,7 @@ public final class LispMacroExpander {
 		// (let ((d (or (%local-nickname-find (string d)) d))) body...)
 		LispVal rebinding = listToCons(List.of(listToCons(List.of(designator,
 				listToCons(List.of(new LispSymbol(LispNames.OR),
-						callOf(LispNames.LOCAL_NICKNAME_FIND_INTERNAL, callOf(LispNames.STRING, designator)),
+						callOf(LispNames.LOCAL_NICKNAME_FIND_INTERNAL, callOf(LispNames.STRING_RAW, designator)),
 						designator))))));
 		LispVal body = new LispCons(new LispSymbol(LispNames.LET), new LispCons(rebinding, definition));
 		return new LispCons(op, new LispCons(defined, new LispCons(lambdaList, new LispCons(body, LispNil.INSTANCE))));
@@ -17625,7 +17625,8 @@ public final class LispMacroExpander {
 			if (LispNames.QUOTE.equals(op.name())) {
 				return arg.car() instanceof LispSymbol sym ? constantSymbolMember(sym) : null;
 			}
-			if (LispNames.STRING.equals(op.name()) || LispNames.SYMBOL_NAME.equals(op.name())) {
+			if (LispNames.STRING.equals(op.name()) || LispNames.STRING_RAW.equals(op.name())
+					|| LispNames.SYMBOL_NAME.equals(op.name())) {
 				// A keyword or uninterned symbol, a quoted symbol or a string; a bare
 				// symbol is a variable.
 				if (arg.car() instanceof LispSymbol sym) {
@@ -17859,12 +17860,16 @@ public final class LispMacroExpander {
 			LispVal held = listToCons(
 					List.of(new LispSymbol(LispNames.FIND), symbol, callOf("CADDDR", entry), new LispSymbol(":KEY"),
 							listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol("CADR")))));
-			LispVal wrapped = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(List
-				.of(listToCons(List.of(home, body)), listToCons(List.of(entry,
-						makeIf(home, callOf(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, callOf(LispNames.STRING, home)),
-								LispNil.INSTANCE))))),
-					makeIf(listToCons(List.of(new LispSymbol(LispNames.AND), entry, callOf(LispNames.NOT, held))),
-							LispNil.INSTANCE, home)));
+			LispVal wrapped = listToCons(List
+				.of(new LispSymbol(LispNames.LET_STAR),
+						listToCons(
+								List.of(listToCons(List.of(home, body)),
+										listToCons(List.of(entry, makeIf(home,
+												callOf(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL,
+														callOf(LispNames.STRING_RAW, home)),
+												LispNil.INSTANCE))))),
+						makeIf(listToCons(List.of(new LispSymbol(LispNames.AND), entry, callOf(LispNames.NOT, held))),
+								LispNil.INSTANCE, home)));
 			out.add(listToCons(List.of(parts.get(0), parts.get(1), params, wrapped)));
 		}
 		return out;
@@ -17893,7 +17898,7 @@ public final class LispMacroExpander {
 			.add(new LispCons(new LispString(designator), new LispSymbol(":" + canonical))));
 		// Verbatim, not upcased: package names are case-sensitive, and the table already
 		// carries every spelling the resolver's findPackageName would accept.
-		LispVal key = listToCons(List.of(new LispSymbol(LispNames.STRING), designatorForm));
+		LispVal key = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), designatorForm));
 		LispVal quotedTable = listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(entries)));
 		LispVal lookup = listToCons(List.of(new LispSymbol(LispNames.ASSOC), key, quotedTable, new LispSymbol(":TEST"),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))));
@@ -18042,7 +18047,7 @@ public final class LispMacroExpander {
 		});
 		LispVal lookup = listToCons(List
 			.of(new LispSymbol(LispNames.CDR), listToCons(List.of(new LispSymbol(LispNames.ASSOC),
-					listToCons(List.of(new LispSymbol(LispNames.STRING), packageVar)),
+					listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar)),
 					listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))), new LispSymbol(":TEST"),
 					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))))));
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
@@ -18089,7 +18094,7 @@ public final class LispMacroExpander {
 	}
 
 	private static LispVal runtimeUseQuery(boolean useList, LispVal packageVar) {
-		LispVal nameString = listToCons(List.of(new LispSymbol(LispNames.STRING), packageVar));
+		LispVal nameString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar));
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
 		if (useList) {
 			// (car (cdr (find-if (lambda (e) (string= NAME (string (car e))))
@@ -18097,7 +18102,7 @@ public final class LispMacroExpander {
 			LispVal found = listToCons(List.of(new LispSymbol(LispNames.FIND_IF),
 					listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(entry)),
 							listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), nameString,
-									listToCons(List.of(new LispSymbol(LispNames.STRING),
+									listToCons(List.of(new LispSymbol(LispNames.STRING_RAW),
 											listToCons(List.of(new LispSymbol(LispNames.CAR), entry)))))))),
 					new LispSymbol(LispNames.RUNTIME_PACKAGES_INTERNAL)));
 			return listToCons(
@@ -18314,8 +18319,8 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal runtimePackageEntry(LispVal keyVar) {
 		LispSymbol entry = new LispSymbol(RUNTIME_PACKAGE_ENTRY_VAR);
-		LispVal nameTest = listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), keyVar, listToCons(
-				List.of(new LispSymbol(LispNames.STRING), listToCons(List.of(new LispSymbol(LispNames.CAR), entry))))));
+		LispVal nameTest = listToCons(List.of(new LispSymbol(LispNames.STRING_EQ), keyVar, listToCons(List
+			.of(new LispSymbol(LispNames.STRING_RAW), listToCons(List.of(new LispSymbol(LispNames.CAR), entry))))));
 		// (member key (car (cdr (cdr entry))) :test #'string=): the nickname list is
 		// the entry's third element (caddr spelled out -- compositions have no
 		// constant).
@@ -18781,7 +18786,7 @@ public final class LispMacroExpander {
 			return bindFindSymbolTemps(name, packageForm, built);
 		}
 		return bindFindSymbolTemps(name, packageForm, runtimeMemberLookup(
-				listToCons(List.of(new LispSymbol(LispNames.STRING), pkgVar)), memberHelper, nameVar, built));
+				listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar)), memberHelper, nameVar, built));
 	}
 
 	/**
@@ -18892,7 +18897,7 @@ public final class LispMacroExpander {
 
 	/** {@link #literalNoSuchPackage} for the designator held by {@code pkgVar}. */
 	private static LispVal computedNoSuchPackage(LispSymbol pkgVar) {
-		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING), pkgVar));
+		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar));
 		return listToCons(List.of(new LispSymbol(LispNames.PACKAGE_ERROR_INTERNAL),
 				internKeywordForm(listToCons(List.of(new LispSymbol(LispNames.STRING_UPCASE), pkgString))),
 				listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
@@ -18911,7 +18916,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal computedQualifiedSpelling(LispSymbol pkgVar, LispSymbol nameVar,
 			@Nullable LispSymbol found) {
-		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING), pkgVar));
+		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar));
 		List<LispVal> clauses = new java.util.ArrayList<>();
 		clauses.add(new LispSymbol(LispNames.COND));
 		clauses.add(listToCons(
@@ -18935,7 +18940,7 @@ public final class LispMacroExpander {
 		if (found != null) {
 			external = makeIf(listToCons(List.of(new LispSymbol(LispNames.PROGRAM_PACKAGE_P_INTERNAL), found)),
 					listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
-							listToCons(List.of(new LispSymbol(LispNames.STRING), found)), new LispString("::"),
+							listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), found)), new LispString("::"),
 							nameVar)),
 					external);
 		}
@@ -40276,7 +40281,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * Normalizes the two operands of a {@code string=}/{@code string-equal} call through
-	 * the shared {@code string} designator coercion when they are not already literal
+	 * the shared {@code %string} designator coercion when they are not already literal
 	 * strings.
 	 *
 	 * <p>
@@ -40285,11 +40290,11 @@ public final class LispMacroExpander {
 	 * runtime symbol reached it unconverted, and {@code nil} reached it as the
 	 * null/absent value and crashed. quri's {@code scheme-constructor} asks
 	 * {@code (string= scheme "http")} of a relative reference, whose scheme is nil; CL
-	 * answers false. Routing through {@code (string ...)} rather than teaching each
+	 * answers false. Routing through {@code (%string ...)} rather than teaching each
 	 * intrinsic keeps ONE definition of the coercion. A literal string argument is left
 	 * alone, so the common two-literal-strings shape is unchanged.
 	 * @param cons the string= / string-equal expression (no bounding keywords)
-	 * @return the expression with non-literal operands wrapped in {@code (string ...)}
+	 * @return the expression with non-literal operands wrapped in {@code (%string ...)}
 	 */
 	public static LispVal normalizeStringComparisonDesignators(LispCons cons) {
 		List<LispVal> parts = cons.toList();
@@ -40300,16 +40305,28 @@ public final class LispMacroExpander {
 		out.add(parts.get(0));
 		for (int i = 1; i < 3; i++) {
 			LispVal arg = parts.get(i);
-			out.add(arg instanceof LispString || isStringDesignatorCoercion(arg) ? arg : callOf(LispNames.STRING, arg));
+			out.add(designatorCoercion(arg));
 		}
 		return listToCons(out);
 	}
 
-	// Whether the form is already a (string ...) coercion, so the normalizer does not
-	// stack a second one on a hand-written designator call.
-	private static boolean isStringDesignatorCoercion(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.STRING.equals(op.name()) && cons.isProperList() && cons.toList().size() == 2;
+	/**
+	 * The designator position's coercion of {@code arg}: a literal string as it is, else
+	 * {@code (%string arg)} -- which a hand-written {@code (string x)} becomes rather
+	 * than gaining a second coercion. Only the characters are read there, so the fresh
+	 * string {@code %string} answers serves, where {@code string}'s one object per name
+	 * would give the module the run-time intern table.
+	 */
+	private static LispVal designatorCoercion(LispVal arg) {
+		if (arg instanceof LispString) {
+			return arg;
+		}
+		if (arg instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& (LispNames.STRING.equals(op.name()) || LispNames.STRING_RAW.equals(op.name())) && cons.isProperList()
+				&& cons.toList().size() == 2) {
+			return callOf(LispNames.STRING_RAW, cons.toList().get(1));
+		}
+		return callOf(LispNames.STRING_RAW, arg);
 	}
 
 	/**
@@ -40322,7 +40339,7 @@ public final class LispMacroExpander {
 	 *
 	 * <pre>
 	 * (string-upcase x :start a :end b) ->
-	 * (let* ((__bcc_s (string x)) (__bcc_k0 a) (__bcc_k1 b)
+	 * (let* ((__bcc_s (%string x)) (__bcc_k0 a) (__bcc_k1 b)
 	 *        (__bcc_st __bcc_k0) (__bcc_en (or __bcc_k1 (length __bcc_s)))
 	 *        (__bcc_mid (subseq __bcc_s __bcc_st __bcc_en)))
 	 *   (%string-concat (%string-concat (subseq __bcc_s 0 __bcc_st)
@@ -40351,7 +40368,7 @@ public final class LispMacroExpander {
 		}
 		LispSymbol s = new LispSymbol("__bcc_s");
 		List<LispVal> bindings = new ArrayList<>();
-		bindings.add(listToCons(List.of(s, callOf(LispNames.STRING, parts.get(1)))));
+		bindings.add(listToCons(List.of(s, designatorCoercion(parts.get(1)))));
 		LispVal start = new LispInteger(0);
 		LispVal end = null;
 		for (int i = 2; i + 1 < parts.size(); i += 2) {
@@ -40381,16 +40398,15 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Wraps the argument at {@code index} of a call in the shared {@code (string ...)}
-	 * designator coercion, unless it is already a literal string or a hand-written
-	 * {@code (string ...)}.
+	 * Wraps the argument at {@code index} of a call in the shared {@code (%string ...)}
+	 * designator coercion ({@link #designatorCoercion}), unless it is a literal string.
 	 *
 	 * <p>
 	 * This is the one widening point for a CL <em>string designator</em> position: the
 	 * backends' string intrinsics take strings, so an argument that is a symbol or a
 	 * character has to become one before it reaches them. Routing through
-	 * {@code (string ...)} rather than teaching each intrinsic the designator rules keeps
-	 * ONE definition of the coercion -- and, since
+	 * {@code (%string ...)} rather than teaching each intrinsic the designator rules
+	 * keeps ONE definition of the coercion -- and, since
 	 * {@link #strictStringDesignatorForm(LispVal)} makes that coercion type-check, one
 	 * definition of the type error a non-designator earns too.
 	 * @param cons the call
@@ -40403,11 +40419,11 @@ public final class LispMacroExpander {
 			return cons;
 		}
 		LispVal arg = parts.get(index);
-		if (arg instanceof LispString || isStringDesignatorCoercion(arg)) {
+		if (arg instanceof LispString) {
 			return cons;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		out.set(index, callOf(LispNames.STRING, arg));
+		out.set(index, designatorCoercion(arg));
 		return (LispCons) listToCons(out);
 	}
 
@@ -40437,6 +40453,27 @@ public final class LispMacroExpander {
 			default -> null;
 		};
 	}
+
+	/**
+	 * Whether a computed {@code (string x)} argument is never a symbol: a call of a
+	 * character producer, or an {@code if} whose two arms are, whose string is a fresh
+	 * one on every backend (SBCL's too), so the site needs none of the one object per
+	 * name {@code string} answers a symbol.
+	 * @param arg the argument expression of a (string ...) call
+	 * @return whether it answers a character whenever it answers
+	 */
+	public static boolean designatesNoSymbol(LispVal arg) {
+		if (!(arg instanceof LispCons cons && cons.car() instanceof LispSymbol op)) {
+			return false;
+		}
+		if (LispNames.IF.equals(op.name()) && cons.isProperList() && cons.toList().size() == 4) {
+			return designatesNoSymbol(cons.toList().get(2)) && designatesNoSymbol(cons.toList().get(3));
+		}
+		return CHARACTER_PRODUCERS.contains(op.name());
+	}
+
+	private static final java.util.Set<String> CHARACTER_PRODUCERS = java.util.Set.of(LispNames.CHAR, LispNames.SCHAR,
+			LispNames.CODE_CHAR, LispNames.CHAR_UPCASE, LispNames.CHAR_DOWNCASE);
 
 	/**
 	 * The name of a COMPILE-TIME-KNOWN symbol -- {@code nil}, {@code t}, a keyword or a
@@ -40571,7 +40608,7 @@ public final class LispMacroExpander {
 		return true;
 	}
 
-	// (subseq (string s) start end) for the bounds actually given -- the string itself
+	// (subseq (%string s) start end) for the bounds actually given -- the string itself
 	// when neither is. A designator that is no literal string is coerced first, so a
 	// symbol or a character is cut as its name (subseq of the symbol itself is no
 	// sequence). subseq accepts a nil end (the string's length), so an :end without a
@@ -40580,8 +40617,7 @@ public final class LispMacroExpander {
 		if (start == null && end == null) {
 			return string;
 		}
-		LispVal coerced = string instanceof LispString || isStringDesignatorCoercion(string) ? string
-				: callOf(LispNames.STRING, string);
+		LispVal coerced = designatorCoercion(string);
 		LispVal startForm = (start == null) ? new LispInteger(0) : start;
 		if (end == null) {
 			return listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), coerced, startForm));
@@ -47913,7 +47949,7 @@ public final class LispMacroExpander {
 		}
 		LispSymbol chVar = new LispSymbol("__write_char");
 		List<LispVal> write = new java.util.ArrayList<>(
-				List.of(new LispSymbol(LispNames.WRITE_STRING), fmtCall(LispNames.STRING, chVar)));
+				List.of(new LispSymbol(LispNames.WRITE_STRING), fmtCall(LispNames.STRING_RAW, chVar)));
 		if (parts.size() == 3) {
 			write.add(parts.get(2));
 		}
@@ -49923,10 +49959,12 @@ public final class LispMacroExpander {
 	 * (other than {@link #passesMultipleValues}' -- the caller checks that first), the
 	 * assignment macros, the definers, the other single-valued macros this implementation
 	 * lowers itself and the instance primitives a structure's reader and predicate are.
-	 * {@code (setf (values ...) form)} is the one assignment that is not.
+	 * {@code (setf (values ...) form)} is the one assignment that is not. The internal
+	 * {@code %string} and {@code %symbol-name} answer what their {@code cl} names do.
 	 */
 	private static boolean isSingleValuedOperator(String name, List<LispVal> parts) {
-		if (PackageRegistry.isClFunctionName(name)) {
+		if (PackageRegistry.isClFunctionName(name) || LispNames.STRING_RAW.equals(name)
+				|| LispNames.SYMBOL_NAME_RAW.equals(name)) {
 			return true;
 		}
 		return switch (name) {

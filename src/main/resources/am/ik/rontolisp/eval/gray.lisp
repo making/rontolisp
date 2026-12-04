@@ -196,7 +196,7 @@
               ((char= c #\Newline)
                (setq result acc)
                (setq done t))
-              (t (setq acc (concatenate 'string acc (string c)))))))))
+              (t (setq acc (concatenate 'string acc (%string c)))))))))
 
 (defun rontolisp::%gray-default-read-sequence (stream sequence start end)
   (let ((i start) (done nil) (chars (stringp sequence)))
@@ -233,7 +233,7 @@
       (setq i (+ i 1)))))
 
 (defun rontolisp::%gray-default-write-char (stream character)
-  (rontolisp:stream-write-string stream (string character) 0 1)
+  (rontolisp:stream-write-string stream (%string character) 0 1)
   character)
 
 (defun rontolisp::%gray-default-terpri (stream)
@@ -408,7 +408,7 @@
           (rontolisp:stream-write-char target c)
           c)
         (progn
-          (write-string (string c) stream)
+          (write-string (%string c) stream)
           c))))
 
 ;; The line-oriented and print-family helpers. princ/prin1/print RENDER through

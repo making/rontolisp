@@ -254,14 +254,14 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.GENTEMP, """
 				(defvar %gentemp-counter 0)
 				(defun gentemp (&optional %gt-prefix %gt-package)
-				  (let ((%gt-stem (if %gt-prefix (string %gt-prefix) "T")))
+				  (let ((%gt-stem (if %gt-prefix (%string %gt-prefix) "T")))
 				    (do ((%gt-name nil))
 				        (nil)
 				      (setq %gentemp-counter (+ %gentemp-counter 1))
 				      (setq %gt-name
 				            (concatenate 'string %gt-stem (write-to-string %gentemp-counter)))
 				      (unless (if %gt-package
-				                  (and (not (string= (string %gt-package) "KEYWORD"))
+				                  (and (not (string= (%string %gt-package) "KEYWORD"))
 				                       (find-symbol %gt-name %gt-package))
 				                  (find-symbol %gt-name))
 				        (return (if %gt-package
@@ -1354,7 +1354,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.LOGICAL_HOST_ENTRY, """
 				(defvar %logical-hosts nil)
 				(defun %logical-host-entry (%lhe-host &optional %lhe-create)
-				  (let* ((%lhe-name (string-upcase (string %lhe-host)))
+				  (let* ((%lhe-name (string-upcase (%string %lhe-host)))
 				         (%lhe-e (assoc %lhe-name %logical-hosts :test #'string=)))
 				    (when (and (null %lhe-e) %lhe-create)
 				      (setq %lhe-e (cons %lhe-name nil))
@@ -1487,7 +1487,7 @@ public final class LispPreludeLibrary {
 				  (cond ((null %pcs-v) "")
 				        ((stringp %pcs-v) %pcs-v)
 				        ((eq %pcs-v :wild) "*")
-				        ((symbolp %pcs-v) (string %pcs-v))
+				        ((symbolp %pcs-v) (%string %pcs-v))
 				        (t (error "MAKE-PATHNAME: :name and :type must be a string or nil, got ~S" %pcs-v))))
 				""");
 		// delete-file: the signalling ANSI surface over the %delete-file primitive (nil
@@ -1997,7 +1997,7 @@ public final class LispPreludeLibrary {
 				        (if %fsl-cs
 				            (file-string-length (car (last %fsl-cs)) %fsl-obj)
 				            1))
-				      (let ((%fsl-str (if (characterp %fsl-obj) (string %fsl-obj) %fsl-obj))
+				      (let ((%fsl-str (if (characterp %fsl-obj) (%string %fsl-obj) %fsl-obj))
 				            (%fsl-n 0))
 				        (if (streamp %fsl-s)
 				            nil
@@ -2199,7 +2199,7 @@ public final class LispPreludeLibrary {
 		// the keyword spells.
 		SOURCES.put(LispNames.PACKAGE_NAME, """
 				(defun package-name (%pn-pkg)
-				  (let ((%pn-s (string (or (find-package %pn-pkg)
+				  (let ((%pn-s (%string (or (find-package %pn-pkg)
 				                           (error "PACKAGE-NAME: no package named ~A" %pn-pkg)))))
 				    (cond ((string= %pn-s "CL") "COMMON-LISP")
 				          ((string= %pn-s "CL-USER") "COMMON-LISP-USER")
@@ -2212,7 +2212,7 @@ public final class LispPreludeLibrary {
 		// unknown designator signals through package-name, exactly as it does there.
 		SOURCES.put(LispNames.PACKAGE_SHADOWING_SYMBOLS, """
 				(defun package-shadowing-symbols (%pss-pkg)
-				  (let* ((%pss-s (string %pss-pkg))
+				  (let* ((%pss-s (%string %pss-pkg))
 				         (%pss-e (%runtime-package-find %pss-s)))
 				    (if %pss-e
 				        (mapcar (lambda (%pss-n) (cadr (assoc %pss-n (cadddr %pss-e) :test #'string=)))
@@ -2263,7 +2263,7 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, """
 				(defun %runtime-external-find (%ref-pkg %ref-name)
-				  (let* ((%ref-s (string %ref-pkg))
+				  (let* ((%ref-s (%string %ref-pkg))
 				         (%ref-e (%runtime-package-find %ref-s)))
 				    (if %ref-e
 				        (let ((%ref-hit (assoc %ref-name (cadddr %ref-e) :test #'string=)))
@@ -2296,7 +2296,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.RUNTIME_MEMBER_INTERN_INTERNAL, """
 				(defun %runtime-member-intern (%rmi-e %rmi-name)
 				  (or (%runtime-member-find %rmi-e %rmi-name)
-				      (let ((%rmi-sym (intern (concatenate 'string (string (car %rmi-e)) "::" %rmi-name))))
+				      (let ((%rmi-sym (intern (concatenate 'string (%string (car %rmi-e)) "::" %rmi-name))))
 				        (rplaca (nthcdr 3 %rmi-e) (cons (list %rmi-name %rmi-sym :internal) (cadddr %rmi-e)))
 				        %rmi-sym)))
 				""");
@@ -2309,7 +2309,7 @@ public final class LispPreludeLibrary {
 				"""
 						(defun %runtime-package-op (%rpo-op %rpo-syms %rpo-pkg)
 						  (let* ((%rpo-d (if (null %rpo-pkg) *package* %rpo-pkg))
-						         (%rpo-s (string %rpo-d))
+						         (%rpo-s (%string %rpo-d))
 						         (%rpo-e (%runtime-package-find %rpo-s))
 						         (%rpo-list (if (listp %rpo-syms) %rpo-syms (list %rpo-syms)))
 						         (%rpo-r t))
@@ -2328,15 +2328,15 @@ public final class LispPreludeLibrary {
 						           (dolist (%rpo-u %rpo-list t)
 						             (let ((%rpo-k (find-package %rpo-u)))
 						               (if (null %rpo-k)
-						                   (error 'package-error :package (intern (string-upcase (string %rpo-u)) :keyword)
-						                          :format-control (concatenate 'string "USE-PACKAGE: no such package: " (string %rpo-u))))
-						               (unless (member (string %rpo-k) (mapcar (lambda (%rpo-x) (string %rpo-x)) (cadr %rpo-e)) :test #'string=)
+						                   (error 'package-error :package (intern (string-upcase (%string %rpo-u)) :keyword)
+						                          :format-control (concatenate 'string "USE-PACKAGE: no such package: " (%string %rpo-u))))
+						               (unless (member (%string %rpo-k) (mapcar (lambda (%rpo-x) (%string %rpo-x)) (cadr %rpo-e)) :test #'string=)
 						                 (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k)))))))
 						          ((string= %rpo-op "UNUSE-PACKAGE")
 						           (dolist (%rpo-u %rpo-list t)
-						             (let ((%rpo-us (string %rpo-u)))
+						             (let ((%rpo-us (%string %rpo-u)))
 						               (rplaca (cdr %rpo-e)
-						                       (remove-if (lambda (%rpo-x) (string= %rpo-us (string %rpo-x))) (cadr %rpo-e))))))
+						                       (remove-if (lambda (%rpo-x) (string= %rpo-us (%string %rpo-x))) (cadr %rpo-e))))))
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
@@ -2355,11 +2355,11 @@ public final class LispPreludeLibrary {
 						             :format-control (concatenate 'string %rec-op ": the symbol " (prin1-to-string %rec-x)
 						                                          (if %rec-acc " conflicts with a symbol accessible in package "
 						                                              " is not accessible in package ")
-						                                          (string (car %rec-e)))))
+						                                          (%string (car %rec-e)))))
 						    (when (string= %rec-op "EXPORT")
 						      (dolist (%rec-u %runtime-packages%)
 						        (when (and (not (eq (car %rec-u) (car %rec-e)))
-						                   (member (string (car %rec-e)) (mapcar (lambda (%rec-x2) (string %rec-x2)) (cadr %rec-u))
+						                   (member (%string (car %rec-e)) (mapcar (lambda (%rec-x2) (%string %rec-x2)) (cadr %rec-u))
 						                           :test #'string=)
 						                   (not (member %rec-name (nth 4 %rec-u) :test #'string=)))
 						          (let ((%rec-p (assoc %rec-name (cadddr %rec-u) :test #'string=)))
@@ -2367,7 +2367,7 @@ public final class LispPreludeLibrary {
 						              (error 'package-error :package (car %rec-e)
 						                     :format-control (concatenate 'string "EXPORT: the symbol " (prin1-to-string %rec-x)
 						                                                  " conflicts with " (prin1-to-string (cadr %rec-p))
-						                                                  ", which is present in package " (string (car %rec-u)))))))))))
+						                                                  ", which is present in package " (%string (car %rec-u)))))))))))
 						(defun %runtime-member-op (%rmo-op %rmo-e %rmo-x)
 						  (let* ((%rmo-name (if (stringp %rmo-x) %rmo-x (%symbol-name %rmo-x)))
 						         (%rmo-members (cadddr %rmo-e))
@@ -2389,7 +2389,7 @@ public final class LispPreludeLibrary {
 						               (unless (eq (cadr %rmo-hit) %rmo-x)
 						                 (error 'package-error :package (car %rmo-e)
 						                        :format-control (concatenate 'string "IMPORT: the symbol " (prin1-to-string %rmo-x)
-						                                                     " conflicts with a symbol present in package " (string (car %rmo-e)))))
+						                                                     " conflicts with a symbol present in package " (%string (car %rmo-e)))))
 						               (rplaca (nthcdr 3 %rmo-e) (cons (list %rmo-name %rmo-x :internal) %rmo-members)))
 						           t)
 						          ((string= %rmo-op "SHADOWING-IMPORT")
@@ -2402,7 +2402,7 @@ public final class LispPreludeLibrary {
 						          ((string= %rmo-op "SHADOW")
 						           (unless %rmo-hit
 						             (rplaca (nthcdr 3 %rmo-e)
-						                     (cons (list %rmo-name (intern (concatenate 'string (string (car %rmo-e)) "::" %rmo-name)) :internal)
+						                     (cons (list %rmo-name (intern (concatenate 'string (%string (car %rmo-e)) "::" %rmo-name)) :internal)
 						                           %rmo-members)))
 						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
 						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))
@@ -2419,7 +2419,7 @@ public final class LispPreludeLibrary {
 						                     (when (cdr %rmo-seen)
 						                       (error 'package-error :package (car %rmo-e)
 						                              :format-control (concatenate 'string "UNINTERN: uninterning " (prin1-to-string %rmo-x)
-						                                                           " from package " (string (car %rmo-e))
+						                                                           " from package " (%string (car %rmo-e))
 						                                                           " would leave a name conflict"))))) (rplaca (nthcdr 3 %rmo-e)
 						                              (remove-if (lambda (%rmo-m) (string= %rmo-name (car %rmo-m))) %rmo-members))
 						                      (rplaca (nthcdr 4 %rmo-e) (remove %rmo-name (nth 4 %rmo-e) :test #'string=))
@@ -2441,23 +2441,23 @@ public final class LispPreludeLibrary {
 						  (let ((%pie-acc nil))
 						    (dolist (%pie-p (if (listp %pie-pkgs) %pie-pkgs (list %pie-pkgs)) (nreverse %pie-acc))
 						      (let* ((%pie-k (find-package %pie-p))
-						             (%pie-e (if %pie-k (%runtime-package-find (string %pie-k)) nil))
+						             (%pie-e (if %pie-k (%runtime-package-find (%string %pie-k)) nil))
 						             (%pie-ext (if %pie-k (%do-symbols-list %pie-k t "WITH-PACKAGE-ITERATOR") nil)))
 						        (if (null %pie-k)
 						            (error "WITH-PACKAGE-ITERATOR: no package named ~A" %pie-p))
 						        (dolist (%pie-s (%do-symbols-list %pie-k nil "WITH-PACKAGE-ITERATOR"))
 						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (%symbol-name %pie-s)))
 						                               ((member %pie-s %pie-ext) :external)
-						                               ((and (string= (string %pie-k) "CL-USER") (%standard-name-p (%symbol-name %pie-s)))
+						                               ((and (string= (%string %pie-k) "CL-USER") (%standard-name-p (%symbol-name %pie-s)))
 						                                :inherited)
-						                               ((string= (string (%symbol-home %pie-s)) (string %pie-k)) :internal)
+						                               ((string= (%string (%symbol-home %pie-s)) (%string %pie-k)) :internal)
 						                               (t :inherited))))
 						            (when (member %pie-st %pie-types)
 						              (push (list %pie-s %pie-st %pie-k) %pie-acc))))))))
 						""");
 		SOURCES.put(LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, """
 				(defun %baked-import-redirect (%bir-name %bir-home)
-				  (let* ((%bir-e (assoc (string %bir-home) %baked-packages% :test #'string=))
+				  (let* ((%bir-e (assoc (%string %bir-home) %baked-packages% :test #'string=))
 				         (%bir-hit (if %bir-e (assoc %bir-name (sixth %bir-e) :test #'string=) nil)))
 				    (when %bir-hit
 				      (let ((%bir-dest (cdr %bir-hit)))
@@ -2478,14 +2478,14 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.BAKED_PACKAGE_FIND_INTERNAL, """
 				(defun %baked-package-find (%bpf-s)
 				  (find-if (lambda (%bpf-e)
-				             (or (string= %bpf-s (string (car %bpf-e)))
+				             (or (string= %bpf-s (%string (car %bpf-e)))
 				                 (member %bpf-s (caddr %bpf-e) :test #'string=)))
 				           %baked-packages%))
 				""");
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, """
 				(defun %runtime-package-find (%rpf-s)
 				  (find-if (lambda (%rpf-e)
-				             (or (string= %rpf-s (string (car %rpf-e)))
+				             (or (string= %rpf-s (%string (car %rpf-e)))
 				                 (member %rpf-s (caddr %rpf-e) :test #'string=)))
 				           %runtime-packages%))
 				""");
@@ -2542,7 +2542,7 @@ public final class LispPreludeLibrary {
 				    ;; and grow the top-level body past the wasmtime bound);
 				    ;; unpack, then materialize through intern.
 				    (dolist (%dsl-e %baked-packages%)
-				      (when (string= (string %dsl-p) (car %dsl-e))
+				      (when (string= (%string %dsl-p) (car %dsl-e))
 				        (dolist (%dsl-s (%split-packed (if %dsl-ext-only (fifth %dsl-e) (cadddr %dsl-e))))
 				          (push (intern %dsl-s) %dsl-acc))))
 				    ;; A runtime entry: its own and imported members (the external
@@ -2551,19 +2551,19 @@ public final class LispPreludeLibrary {
 				    ;; runtime entry's external members or a baked row's external
 				    ;; universe.
 				    (dolist (%dsl-r %runtime-packages%)
-				      (when (string= (string %dsl-p) (string (car %dsl-r)))
+				      (when (string= (%string %dsl-p) (%string (car %dsl-r)))
 				        (dolist (%dsl-m (cadddr %dsl-r))
 				          (when (or (not %dsl-ext-only) (eq (caddr %dsl-m) :external))
 				            (push (cadr %dsl-m) %dsl-acc)))
 				        (unless %dsl-ext-only
 				          (dolist (%dsl-u (cadr %dsl-r))
-				            (let ((%dsl-ue (%runtime-package-find (string %dsl-u))))
+				            (let ((%dsl-ue (%runtime-package-find (%string %dsl-u))))
 				              (if %dsl-ue
 				                  (dolist (%dsl-m (cadddr %dsl-ue))
 				                    (when (eq (caddr %dsl-m) :external)
 				                      (push (cadr %dsl-m) %dsl-acc)))
 				                  (dolist (%dsl-e %baked-packages%)
-				                    (when (string= (string %dsl-u) (car %dsl-e))
+				                    (when (string= (%string %dsl-u) (car %dsl-e))
 				                      (dolist (%dsl-s (%split-packed (fifth %dsl-e)))
 				                        (push (intern %dsl-s) %dsl-acc))))))))))
 				    ;; remove-duplicates' answer -- the LAST occurrence of each
@@ -2587,7 +2587,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.MAKE_PACKAGE,
 				"""
 						(defun make-package (%mp-name &key use nicknames)
-						  (let ((%mp-n (string-upcase (string %mp-name)))
+						  (let ((%mp-n (string-upcase (%string %mp-name)))
 						        (%mp-u (if (null use) nil (if (listp use) use (list use))))
 						        (%mp-nn (if (null nicknames) nil (if (listp nicknames) nicknames (list nicknames)))))
 						    (if (string= %mp-n "")
@@ -2607,10 +2607,10 @@ public final class LispPreludeLibrary {
 						        (error 'package-error :package (intern %mp-n :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-n)))
 						    (setq %mp-u (mapcar (lambda (%mp-e)
 						                          (or (find-package %mp-e)
-						                              (error 'package-error :package (intern (string-upcase (string %mp-e)) :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: no such package: " (string %mp-e)))))
+						                              (error 'package-error :package (intern (string-upcase (%string %mp-e)) :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: no such package: " (%string %mp-e)))))
 						                        %mp-u))
 						    (setq %mp-nn (sort (mapcar (lambda (%mp-e)
-						                           (let ((%mp-k (string-upcase (string %mp-e))))
+						                           (let ((%mp-k (string-upcase (%string %mp-e))))
 						                             (if (or (%baked-package-find %mp-k) (%runtime-package-find %mp-k))
 						                                 (error 'package-error :package (intern %mp-k :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-k))
 						                                 %mp-k)))
@@ -2621,11 +2621,11 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DELETE_PACKAGE,
 				"""
 						(defun delete-package (%dp-pkg)
-						  (let ((%dp-s (string %dp-pkg)))
+						  (let ((%dp-s (%string %dp-pkg)))
 						    (if (%runtime-package-find %dp-s)
 						        (progn (setq %runtime-packages%
 						                    (remove-if (lambda (%dp-e)
-						                                 (or (string= %dp-s (string (car %dp-e)))
+						                                 (or (string= %dp-s (%string (car %dp-e)))
 						                                     (member %dp-s (caddr %dp-e) :test #'string=)))
 						                               %runtime-packages%))
 						               t)
@@ -2653,10 +2653,10 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DEFPACKAGE_RUN_INTERNAL,
 				"""
 						(defun %defpackage-run (%dpr-form)
-						  (let ((%dpr-name (string-upcase (string (car %dpr-form))))
+						  (let ((%dpr-name (string-upcase (%string (car %dpr-form))))
 						        (%dpr-uses nil) (%dpr-nicks nil) (%dpr-shadows nil) (%dpr-shimports nil)
 						        (%dpr-imports nil) (%dpr-interns nil) (%dpr-exports nil) (%dpr-once nil))
-						    (flet ((%dpr-names (%dpr-c) (mapcar (lambda (%dpr-x) (string %dpr-x)) %dpr-c))
+						    (flet ((%dpr-names (%dpr-c) (mapcar (lambda (%dpr-x) (%string %dpr-x)) %dpr-c))
 						           (%dpr-disjoint (%dpr-a %dpr-b)
 						             (let ((%dpr-common (remove-if-not (lambda (%dpr-n) (member %dpr-n (cdr %dpr-b) :test #'string=))
 						                                               (cdr %dpr-a))))
@@ -2665,15 +2665,15 @@ public final class LispPreludeLibrary {
 						                        :format-arguments (list (car %dpr-a) (car %dpr-b) %dpr-common)))))
 						           (%dpr-member (%dpr-from %dpr-n)
 						             (unless (find-package %dpr-from)
-						               (error 'package-error :package (intern (string-upcase (string %dpr-from)) :keyword)
-						                      :format-control (concatenate 'string "DEFPACKAGE: no such package: " (string %dpr-from))))
+						               (error 'package-error :package (intern (string-upcase (%string %dpr-from)) :keyword)
+						                      :format-control (concatenate 'string "DEFPACKAGE: no such package: " (%string %dpr-from))))
 						             (multiple-value-bind (%dpr-s %dpr-st) (find-symbol %dpr-n %dpr-from)
 						               (if %dpr-st
 						                   %dpr-s
 						                   ;; Correctable, as on the interpreter (SBCL's restart).
 						                   (restart-case
 						                       (error 'package-error :package (find-package %dpr-from)
-						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " (string %dpr-from)))
+						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " (%string %dpr-from)))
 						                     (continue () (intern %dpr-n %dpr-from)))))))
 						      (dolist (%dpr-c (cdr %dpr-form))
 						        (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
@@ -2712,7 +2712,7 @@ public final class LispPreludeLibrary {
 						          (setq %deleted-packages% (remove %dpr-dead %deleted-packages%))
 						          (setq %baked-packages% (cons %dpr-dead %baked-packages%))))
 						      (let ((%dpr-k (find-package %dpr-name)))
-						        (when (and %dpr-k (not (string= (string %dpr-k) %dpr-name)))
+						        (when (and %dpr-k (not (string= (%string %dpr-k) %dpr-name)))
 						          (error 'package-error :package (intern %dpr-name :keyword)
 						                 :format-control (concatenate 'string "DEFPACKAGE: package already exists: " %dpr-name)))
 						        (if (and %dpr-k (not (%runtime-package-find %dpr-name)))
@@ -2742,14 +2742,14 @@ public final class LispPreludeLibrary {
 						  (let ((%ipr-k (find-package %ipr-name)))
 						    (if %ipr-k
 						        (setq *package* %ipr-k)
-						        (error 'package-error :package (intern (string %ipr-name) :keyword)
-						               :format-control (concatenate 'string "IN-PACKAGE: no such package: " (string %ipr-name))))))
+						        (error 'package-error :package (intern (%string %ipr-name) :keyword)
+						               :format-control (concatenate 'string "IN-PACKAGE: no such package: " (%string %ipr-name))))))
 						""");
 		SOURCES.put(LispNames.RENAME_PACKAGE,
 				"""
 						(defun rename-package (%rp-pkg %rp-new &optional %rp-new-nicknames)
-						  (let ((%rp-s (string %rp-pkg))
-						        (%rp-n (string-upcase (string %rp-new)))
+						  (let ((%rp-s (%string %rp-pkg))
+						        (%rp-n (string-upcase (%string %rp-new)))
 						        (%rp-nn (if (null %rp-new-nicknames) nil (if (listp %rp-new-nicknames) %rp-new-nicknames (list %rp-new-nicknames)))))
 						    (let ((%rp-old (%runtime-package-find %rp-s)))
 						      (if (null %rp-old)
@@ -2758,11 +2758,11 @@ public final class LispPreludeLibrary {
 						              (error 'package-error :package (intern (string-upcase %rp-s) :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: no such package: " %rp-s))))
 						      (if (string= %rp-n "")
 						          (error 'package-error :package nil :format-control "RENAME-PACKAGE expects a new package name"))
-						      (if (and (not (string= %rp-n (string (car %rp-old))))
+						      (if (and (not (string= %rp-n (%string (car %rp-old))))
 						               (or (%baked-package-find %rp-n) (%runtime-package-find %rp-n)))
 						          (error 'package-error :package (intern %rp-n :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: package already exists: " %rp-n)))
 						      (setq %rp-nn (sort (mapcar (lambda (%rp-e)
-						                             (let ((%rp-k (string-upcase (string %rp-e))))
+						                             (let ((%rp-k (string-upcase (%string %rp-e))))
 						                               (if (and (not (member %rp-k (caddr %rp-old) :test #'string=))
 						                                        (or (%baked-package-find %rp-k) (%runtime-package-find %rp-k)))
 						                                   (error 'package-error :package (intern %rp-k :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: package already exists: " %rp-k))
@@ -2770,7 +2770,7 @@ public final class LispPreludeLibrary {
 						                           %rp-nn) #'string<))
 						      (setq %runtime-packages%
 						            (remove-if (lambda (%rp-e)
-						                         (or (string= %rp-s (string (car %rp-e)))
+						                         (or (string= %rp-s (%string (car %rp-e)))
 						                             (member %rp-s (caddr %rp-e) :test #'string=)))
 						                       %runtime-packages%))
 						      (push (list (intern %rp-n :keyword) (cadr %rp-old) %rp-nn (cadddr %rp-old) (nth 4 %rp-old))
@@ -2780,23 +2780,24 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PACKAGE_NICKNAMES,
 				"""
 						(defun package-nicknames (%pn2-pkg)
-						  (let ((%pn2-s (string %pn2-pkg))
+						  (let ((%pn2-s (%string %pn2-pkg))
 						        (%pn2-e nil))
 						    (setq %pn2-e (or (%runtime-package-find %pn2-s) (%baked-package-find %pn2-s)))
 						    (if (null %pn2-e)
 						        (error 'package-error :package (intern (string-upcase %pn2-s) :keyword) :format-control (concatenate 'string "PACKAGE-NICKNAMES: no such package: " %pn2-s))
-						        (let ((%pn2-n (string (car %pn2-e))))
+						        (let ((%pn2-n (%string (car %pn2-e))))
 						          (if (or (string= %pn2-n "CL") (string= %pn2-n "CL-USER"))
 						              (list %pn2-n)
 						              (copy-list (caddr %pn2-e)))))))
 						""");
-		SOURCES.put(LispNames.FIND_ALL_SYMBOLS, """
-				(defun find-all-symbols (%fas-sym &optional %fas-pkg)
-				  (%package-symbols-where (if (symbolp %fas-sym) (%symbol-name %fas-sym) (string %fas-sym)) t %fas-pkg))
-				""");
+		SOURCES.put(LispNames.FIND_ALL_SYMBOLS,
+				"""
+						(defun find-all-symbols (%fas-sym &optional %fas-pkg)
+						  (%package-symbols-where (if (symbolp %fas-sym) (%symbol-name %fas-sym) (%string %fas-sym)) t %fas-pkg))
+						""");
 		SOURCES.put(LispNames.APROPOS_LIST, """
 				(defun apropos-list (%apl-str &optional %apl-pkg)
-				  (%package-symbols-where (string-upcase (string %apl-str)) nil %apl-pkg))
+				  (%package-symbols-where (string-upcase (%string %apl-str)) nil %apl-pkg))
 				""");
 		SOURCES.put(LispNames.APROPOS, """
 				(defun apropos (%ap-str &optional %ap-pkg)
@@ -3248,7 +3249,7 @@ public final class LispPreludeLibrary {
 		// other string, a one-character one included, names no character.
 		SOURCES.put(LispNames.NAME_CHAR, """
 				(defun name-char (name)
-				  (let ((s (string name)))
+				  (let ((s (%string name)))
 				    (cond ((string-equal s "Space") (code-char 32))
 				          ((or (string-equal s "Newline") (string-equal s "Linefeed")) (code-char 10))
 				          ((string-equal s "Tab") (code-char 9))
@@ -4481,7 +4482,7 @@ public final class LispPreludeLibrary {
 		// answers the mismatch index too, unless it declines (a mutable string).
 		SOURCES.put(LispNames.STRING_COMPARE, """
 				(defun %string-compare (a b start1 end1 start2 end2 foldp)
-				  (let* ((sa (string a)) (sb (string b))
+				  (let* ((sa (%string a)) (sb (%string b))
 				         (i start1) (j start2)
 				         (e1 (or end1 (length sa))) (e2 (or end2 (length sb)))
 				         (result nil))
@@ -5032,9 +5033,9 @@ public final class LispPreludeLibrary {
 				  (cond ((< %pib-n 0)
 				         (concatenate 'string "-" (%print-in-base (- %pib-n) %pib-base)))
 				        ((< %pib-n %pib-base)
-				         (string (char "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" %pib-n)))
+				         (%string (char "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" %pib-n)))
 				        (t (concatenate 'string (%print-in-base (floor %pib-n %pib-base) %pib-base)
-				                        (string (char "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+				                        (%string (char "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 				                                      (mod %pib-n %pib-base)))))))
 				""");
 		// What ~D prints (CLHS 22.3.2.2): an integer in decimal without a radix, anything
@@ -5067,7 +5068,7 @@ public final class LispPreludeLibrary {
 				                   (let* ((%pcf-c (char %pcf-s %pcf-i))
 				                          (%pcf-a (if (or (alpha-char-p %pcf-c) (digit-char-p %pcf-c)) t nil)))
 				                     (setq %pcf-acc (concatenate 'string %pcf-acc
-				                                                 (string (if (and %pcf-a %pcf-word)
+				                                                 (%string (if (and %pcf-a %pcf-word)
 				                                                             (char-downcase %pcf-c)
 				                                                             %pcf-c))))
 				                     (setq %pcf-word %pcf-a))
@@ -5341,7 +5342,7 @@ public final class LispPreludeLibrary {
 				                      (error 'reader-error
 				                             :format-control (%text-control
 				                                              (concatenate 'string "no dispatch function defined for "
-				                                                           (string char) (string sub)))
+				                                                           (%string char) (%string sub)))
 				                             :stream stream))))))))
 				""");
 		SOURCES.put(LispNames.COPY_READTABLE, """
@@ -6054,7 +6055,7 @@ public final class LispPreludeLibrary {
 						          (cond ((null %rr-f)
 						                 (error 'reader-error
 						                        :format-control (%text-control (concatenate 'string "no dispatch function defined for "
-						                                                                    (string %rr-c) (string %rr-d)))
+						                                                                    (%string %rr-c) (%string %rr-d)))
 						                        :stream %rr-s))
 						                ((cdr %rr-f) (%rtr-sharp %rr-s (cdr %rr-f) %rr-arg %rr-back))
 						                (t (let ((%rr-v (multiple-value-list (funcall (car %rr-f) %rr-s %rr-d %rr-arg))))

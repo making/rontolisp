@@ -82,7 +82,7 @@ and first class, string1's range before string2's. A nil `:end1`/`:end2` is the 
   (shared with `boundedCaseConversion`) -> `subseqBoundsError`; the call-position lowering and
   the `stringEquality` wrappers cut with `subseq`, which refuses alike, reading a given start as
   written (`getfKwDefault`, `.kb/sequence-bounding-keywords.md`). Both coerce a designator that is
-  no literal string with `(string x)` before the cut: `(string= 'abc "BC" :start1 1)` was
+  no literal string with `(%string x)` before the cut: `(string= 'abc "BC" :start1 1)` was
   `SUBSEQ: The value ABC is not of type SEQUENCE` on the JVM and wasm until 2026-10-06.
 - Evaluation order: the lowering hoists the operands and every computed bound in the call's order
   when it would otherwise run them in its own, and takes the first of a repeated keyword
@@ -104,7 +104,7 @@ and first class, string1's range before string2's. A nil `:end1`/`:end2` is the 
   shared defun cannot tell a keyword-free `string<` from a bounded one, so every program
   carrying the `string<` family pays the check (plus `_ckBounds` / `_ck_bounds` where nothing
   else brought it), and a program with a `handler-case` pays it again at the restart. The
-  `stringEquality` wrapper's two `(string x)`
+  `stringEquality` wrapper's two `(%string x)`
   coercions add to a program carrying it (the compiled `eval`'s
   wrapper table); the ningle examples are the largest per-artifact shift. Selecting an unchecked `%string-compare`
   for a program that provably passes no bound was rejected: a function value, an `apply`, a

@@ -367,7 +367,7 @@ Caused by: " text))))
           text))))
 
 (defun rontolisp::%java-char-string (code)
-  (%normalize-string (string (code-char code))))
+  (%normalize-string (%string (code-char code))))
 
 (defun rontolisp::%java-hex (n) (%normalize-string (format nil "~(~X~)" n)))
 
@@ -426,7 +426,7 @@ Caused by: " text))))
              (%decimal-piece (car x))))
         ((eq x t) "true")
         ((eq x :false) "false")
-        ((characterp x) (%normalize-string (string x)))
+        ((characterp x) (%normalize-string (%string x)))
         ((functionp x) (rontolisp::%java-identity-string "Lambda" x))
         ((vectorp x)
          (if (array-has-fill-pointer-p x)
@@ -660,13 +660,13 @@ Caused by: " text))))
                    (setq at stop)))
                 (t
                  (setq entries
-                       (cons (%string-concat dimensions (string c)) entries))
+                       (cons (%string-concat dimensions (%string c)) entries))
                  (setq at (+ at 1)))))))
     (cons (%string-concat simple "[]")
           (cons (cond ((char= form #\L)
                        (%string-concat "[L" (%string-concat name ";")))
                       ((char= form #\[) (%string-concat "[" name))
-                      (t (%string-concat "[" (string form))))
+                      (t (%string-concat "[" (%string form))))
                 (nreverse entries)))))
 
 ;; --- the tables over the class objects as texts ---------------------------------------
@@ -3008,7 +3008,7 @@ Caused by: " text))))
                                    (%string-concat (%string-concat
                                                     "Conversion = '"
                                                     (%normalize-string
-                                                     (string conversion)))
+                                                     (%string conversion)))
                                                    "'")))
           ((null argument)
            (rontolisp::%java-format-null conversion width precision left))
@@ -3047,7 +3047,8 @@ Caused by: " text))))
           (t
            (let ((text
                   (cond
-                   ((characterp argument) (%normalize-string (string argument)))
+                   ((characterp argument)
+                    (%normalize-string (%string argument)))
                    ((integerp argument) (rontolisp::%java-char-string argument))
                    (t (rontolisp::%java-format-mismatch conversion argument)))))
              (rontolisp::%java-pad
@@ -5030,12 +5031,12 @@ Caused by: " text))))
 ;; chunks, which a transport that can sends as they are written.
 
 ;; The request's facts, off the environment.
-(defun rontolisp::%java-http-method (env) (string (getf env :request-method)))
+(defun rontolisp::%java-http-method (env) (%string (getf env :request-method)))
 
 (defun rontolisp::%java-http-target (env) (getf env :request-uri))
 
 (defun rontolisp::%java-http-protocol (env)
-  (string (getf env :server-protocol)))
+  (%string (getf env :server-protocol)))
 
 ;; The host and the port of the peer (LOCAL nil) or of the server as the request
 ;; names it: #(host port), each nil where the transport does not know it.

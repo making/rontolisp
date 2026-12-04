@@ -1095,7 +1095,8 @@ final class JvmExprCompiler {
 			case LispNames.TEXT_CONTROL_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, false);
 			case LispNames.CONTROL_TEXT_INTERNAL -> JvmTextControlCompiler.compile(cons, ctx, className, true);
 			case LispNames.GENSYM -> JvmGensymCompiler.compile(cons, ctx, className);
-			case LispNames.STRING -> JvmSymbolApiCompiler.compileString(cons, ctx, className);
+			case LispNames.STRING -> JvmSymbolApiCompiler.compileString(cons, ctx, className, true);
+			case LispNames.STRING_RAW -> JvmSymbolApiCompiler.compileString(cons, ctx, className, false);
 			// The transport boundary's explicit render: normalize a mutable
 			// character vector into its framed string, anything else through
 			// unchanged (a no-op unless the array runtime is emitted -- without

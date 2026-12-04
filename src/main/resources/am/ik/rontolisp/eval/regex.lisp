@@ -321,7 +321,7 @@
          (rontolisp::%regex-p-fail-here ps
                                         (concatenate 'string
                                                      "Dangling meta character '"
-                                                     (string (code-char c))
+                                                     (%string (code-char c))
                                                      "'")))
         ;; a count with nothing before it repeats nothing
         ((= c 123) (list :empty))
@@ -1023,7 +1023,7 @@
                 (rontolisp::%regex-p-fail-here ps "Unclosed character family"))
             (setq name
              (subseq (svref ps 0) start (- (rontolisp::%regex-p-pos ps) 1)))))
-        (setq name (string (code-char c))))
+        (setq name (%string (code-char c))))
     (let ((uni (svref ps 7)))
       (if (null uni) (error "unsupported regex: \\p is not supported"))
       (let ((members (funcall uni name (svref ps 2))))

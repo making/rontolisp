@@ -1266,10 +1266,10 @@ class LispMacroExpanderTest {
 	void aBoundedStringEqualityCallRunsItsArgumentsInTheCallsOrder() {
 		// Variables and literals are cut in place, binding nothing.
 		assertThat(stringBoundsExpansionOf("(string= a \"xabc\" :start2 1 :end1 k)"))
-			.isEqualTo("(STRING= (SUBSEQ (STRING A) 0 K) (SUBSEQ \"xabc\" 1))");
+			.isEqualTo("(STRING= (SUBSEQ (%STRING A) 0 K) (SUBSEQ \"xabc\" 1))");
 		// So is a computed form the lowering already runs in the call's order.
 		assertThat(stringBoundsExpansionOf("(string= (s1) b :start2 (st2))"))
-			.isEqualTo("(STRING= (S1) (SUBSEQ (STRING B) (ST2)))");
+			.isEqualTo("(STRING= (S1) (SUBSEQ (%STRING B) (ST2)))");
 		// A computed bound runs in the call's order, operands first, not beside its own
 		// operand -- a bare variable among them is read in its turn too.
 		assertThat(stringBoundsExpansionOf("(string= a (s2) :start1 (st1))")).startsWith("(LET ");

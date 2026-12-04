@@ -114,7 +114,7 @@ plain program, prints exactly ANSI's expected values and evaluation-count tuple.
   through `KeywordTail.of(parts, 2, "__pi")` first (`keywordsInOrder`). The interpreter's
   first-class builtin kept the LAST of a repeated keyword; it keeps the first now.
 - **`string=` / `string-equal` with a bounding keyword**: `expandStringComparisonBounds` lowers
-  the call onto `(string= (subseq (string s1) a b) (subseq (string s2) c d))`, which runs the
+  the call onto `(string= (subseq (%string s1) a b) (subseq (%string s2) c d))`, which runs the
   forms operand-beside-its-bounds, and kept the LAST of a repeated keyword -- literals included
   (`(string= "abc" "abc" :start1 1 :start1 0)` was `T`, sbcl's `NIL`). `stringBoundsInCallOrder`
   compares the call's order with the lowering's over the forms that are not literals; a call with

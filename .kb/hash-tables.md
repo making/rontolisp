@@ -104,10 +104,6 @@ constant on all four** -- one object per name, the one an equal literal is -- so
   `symbol-name` there gave a module that never names it the intern table: measured 2026-12-04 on
   `examples/` (255 programs), +1.3 KB (`error-handling`, 3%) to +17 KB (`hiragana/train`, mostly an
   8 B row per literal) in 90 modules.
-- **`(string s)` of a symbol is still a fresh string on the compile paths** (the interpreter and
-  SBCL answer the name): every designator position (`string=`, the trims) routes through `string`,
-  so the same canonicalization there would give nearly every module `_intern`
-  (`.todo/n80-string-of-a-symbol-is-a-fresh-string-on-the-compile-paths.md`).
 - Cost where a program calls it: `_intern` + `_sym_name` + 8 B per framed literal + the cache
   (+275..+880 B on `examples/`: P1 22 modules, component 32; about 105 B less since the match is by
   id); the JVM the helper (+26..+301 B, 45
@@ -122,6 +118,26 @@ constant on all four** -- one object per name, the one an equal literal is -- so
   on wasm, +16..+22 B on the JVM); and modules whose library had spelled `symbol-name` lose the
   wrapper check's dead `SYMBOL` texts (24 B), which moves every later address and so which unrelated
   string the shaker's constant probe happens to pin (-108..+84 B).
+- **`(string s)` of a symbol is that name too** (`_symname` / `_sym_name`, the same cache; SBCL
+  agrees). Every designator position (`string=`, the trims, the case conversions, the bounded
+  forms, `%string-compare`) and the run-time library -- the prelude, the expander's package code,
+  the spliced `.lisp` libraries, the Clojure lowerings -- spell **`%string`** (`LispNames.STRING_RAW`,
+  the old fresh coercion, single-valued like `string`): they only read characters, and `string`
+  there gave nearly every module `_intern`. A call of a character producer (`char`, `code-char`, an
+  `if` of two) stays fresh (`LispMacroExpander.designatesNoSymbol`).
+- **The `#'string` wrapper answers the one name only where the program can take it**
+  (`BuiltinFunctionWrappers.takesStringFunction`: `#'string`, `'string` outside a type position,
+  or a name resolved at run time); elsewhere it is `(%string a)`. `'string` is a type name far more
+  often (`(concatenate 'string ...)`, `(declare (type string s))`), and the plain gate
+  (`functionDesignatorNames`) gave `bench-report/programs/string.lisp` the intern table.
+- `string`'s cost, measured 2026-12-04: a program whose one name use is `(string sym)` +1,146 B P1,
+  +1,108 component, +323 JVM; where `symbol-name` or `intern` already brought the table, +14..+25 B.
+  On `examples/` (identical: JVM 161 of 221, P1 154 of 188, component 149 of 186) the rest is a
+  third-party ASDF library calling `string` (-32..+25 B wasm, +15..+82 JVM), a wrapper a run-time
+  name reaches (+2 wasm, +7 JVM; +311 JVM where it brings `_symname`: the Java-interop examples),
+  and `%STRING` in a package walk's name table. 7M `(length (string s))` over seven symbols, best of
+  five alternating, ms: JVM 591 -> 206, P1 945 -> 235, component 927 -> 239. A designator position
+  is byte-identical (`string=` of a symbol: same three outputs).
 
 - interpreter: `LispEquality.isIdentityAggregate` counts a non-constant `LispString`.
 - JVM: `_eqv` answers identity for a `List` (every array shape, character vectors included) and a

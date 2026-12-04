@@ -554,8 +554,8 @@ token."
 
 (defun tokenizer::%byte-piece-id (tk b)
   (let ((digits "0123456789ABCDEF"))
-    (gethash (concatenate 'string "<0x" (string (char digits (floor b 16)))
-                          (string (char digits (mod b 16))) ">")
+    (gethash (concatenate 'string "<0x" (%string (char digits (floor b 16)))
+                          (%string (char digits (mod b 16))) ">")
              (tokenizer::%tk-index tk))))
 
 (defun tokenizer::%encode-sentencepiece (tk text out)

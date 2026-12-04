@@ -4354,6 +4354,16 @@ public final class LispNames {
 	/** The {@code string} built-in function (string-designator coercion). */
 	public static final String STRING = "STRING";
 
+	/**
+	 * The internal {@code (%string x)}: {@code string} for a string-designator position
+	 * ({@code string=}, the trims, the case conversions) and for the run-time library,
+	 * whose uses only read the characters. The compile paths answer a fresh string for a
+	 * symbol, where {@code string} answers the one object per name {@code symbol-name}
+	 * does, which a wasm-GC module pays the run-time intern table for; the interpreter
+	 * answers the same as {@code string}.
+	 */
+	public static final String STRING_RAW = "%STRING";
+
 	/** The {@code string-upcase} built-in function. */
 	public static final String STRING_UPCASE = "STRING-UPCASE";
 

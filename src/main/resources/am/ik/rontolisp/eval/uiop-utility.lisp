@@ -234,22 +234,22 @@
             (concatenate 'string %rs-out
                          (etypecase %rs-in
                            (null "")
-                           (character (string %rs-in))
+                           (character (%string %rs-in))
                            (string %rs-in)))))))
 
 (defun uiop/utility:strcat (&rest %sc-strings)
   (uiop/utility:reduce/strcat %sc-strings))
 
 (defun uiop/utility:string-prefix-p (%spp-prefix %spp-string)
-  (let* ((%spp-x (string %spp-prefix))
-         (%spp-y (string %spp-string))
+  (let* ((%spp-x (%string %spp-prefix))
+         (%spp-y (%string %spp-string))
          (%spp-lx (length %spp-x))
          (%spp-ly (length %spp-y)))
     (and (<= %spp-lx %spp-ly) (string= %spp-x %spp-y :end2 %spp-lx))))
 
 (defun uiop/utility:string-suffix-p (%ssp-string %ssp-suffix)
-  (let* ((%ssp-x (string %ssp-string))
-         (%ssp-y (string %ssp-suffix))
+  (let* ((%ssp-x (%string %ssp-string))
+         (%ssp-y (%string %ssp-suffix))
          (%ssp-lx (length %ssp-x))
          (%ssp-ly (length %ssp-y)))
     (and (<= %ssp-ly %ssp-lx)
@@ -284,7 +284,7 @@
 ;; the modern-syntax arm upstream carries for Allegro is dropped.
 (defun uiop/utility:standard-case-symbol-name (%scsn-name)
   (check-type %scsn-name (or string symbol))
-  (if (symbolp %scsn-name) (string %scsn-name) (string-upcase %scsn-name)))
+  (if (symbolp %scsn-name) (%string %scsn-name) (string-upcase %scsn-name)))
 
 (defun uiop/utility:find-standard-case-symbol
     (%fscs-name %fscs-package &optional (%fscs-error t))

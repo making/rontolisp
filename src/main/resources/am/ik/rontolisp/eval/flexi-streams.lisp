@@ -54,7 +54,7 @@
 (defun flexi-streams::%external-format-name (name)
   (if (member name '(:utf-8 :iso-8859-1 :us-ascii))
       name
-      (let ((s (string name)))
+      (let ((s (%string name)))
         (cond ((or (string-equal s "UTF-8") (string-equal s "UTF8")) :utf-8)
          ((or (string-equal s "ISO-8859-1") (string-equal s "LATIN-1")
               (string-equal s "LATIN1"))

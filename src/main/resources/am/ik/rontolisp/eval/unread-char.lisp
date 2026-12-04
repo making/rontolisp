@@ -89,7 +89,7 @@
 ;; character would have been skipped.
 (defun rontolisp::%unread-peek-stops-p (peek-type character)
   (if (eq peek-type t)
-      (if (peek-char t (make-string-input-stream (string character)) nil nil)
+      (if (peek-char t (make-string-input-stream (%string character)) nil nil)
           t
           nil)
       (char= character peek-type)))
@@ -121,9 +121,9 @@
                     (%quiet-multiple-value-list (read-line stream nil nil)))
                    (rest (car vals)))
               (if rest
-                  (%quiet-values (concatenate 'string (string c) rest)
+                  (%quiet-values (concatenate 'string (%string c) rest)
                                  (car (cdr vals)))
-                  (%quiet-values (string c) t))))
+                  (%quiet-values (%string c) t))))
         (read-line stream eof-error-p eof-value))))
 
 (defun rontolisp::%unread-listen (stream)

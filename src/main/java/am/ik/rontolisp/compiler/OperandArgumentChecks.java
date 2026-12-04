@@ -100,8 +100,9 @@ public final class OperandArgumentChecks {
 	 */
 	private static final Set<String> STRING_VALUED = Set.of(LispNames.SYMBOL_NAME, LispNames.SYMBOL_NAME_RAW,
 			LispNames.PRINC_TO_STRING, LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.STRING,
-			LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_TRIM,
-			LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM, LispNames.CHECK_STRING_INTERNAL);
+			LispNames.STRING_RAW, LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE,
+			LispNames.STRING_TRIM, LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM,
+			LispNames.CHECK_STRING_INTERNAL);
 
 	/** The forms whose value is a symbol whenever they answer (nil included). */
 	private static final Set<String> SYMBOL_VALUED = Set.of(LispNames.INTERN, LispNames.MAKE_SYMBOL, LispNames.GENSYM,

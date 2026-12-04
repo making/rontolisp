@@ -231,7 +231,7 @@
 (defun asdf:coerce-name (designator)
   (cond ((stringp designator) designator)
         ((typep designator 'asdf:component) (asdf:component-name designator))
-        (t (string-downcase (string designator)))))
+        (t (string-downcase (%string designator)))))
 
 ;; The .asd file a system is defined in: the name before the first slash.
 (defun asdf:primary-system-name (system)

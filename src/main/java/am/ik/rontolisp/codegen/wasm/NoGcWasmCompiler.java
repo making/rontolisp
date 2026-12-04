@@ -348,7 +348,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			LispNames.CODE_CHAR, LispNames.CHAR_EQ, LispNames.PRINC_TO_STRING, LispNames.EXP, LispNames.LOG,
 			LispNames.SIN, LispNames.COS, LispNames.TAN, LispNames.ASIN, LispNames.ACOS, LispNames.ATAN, LispNames.SINH,
 			LispNames.COSH, LispNames.TANH, LispNames.EXPT, LispNames.MASK_SIGNED_FIELD, LispNames.EQ_GENERAL,
-			LispNames.EQL, LispNames.EQUAL, LispNames.STRING, LispNames.SINGLE_FLOAT_INTERNAL,
+			LispNames.EQL, LispNames.EQUAL, LispNames.STRING, LispNames.STRING_RAW, LispNames.SINGLE_FLOAT_INTERNAL,
 			NoGcInternalForms.STRING_SEARCH);
 
 	/**
@@ -1864,7 +1864,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 				return Ty.STRING;
 			}
 			// subseq, princ-to-string and string always yield a string.
-			case LispNames.SUBSEQ, LispNames.PRINC_TO_STRING, LispNames.STRING -> {
+			case LispNames.SUBSEQ, LispNames.PRINC_TO_STRING, LispNames.STRING, LispNames.STRING_RAW -> {
 				for (int i = 1; i < args.size(); i++) {
 					typeOf(args.get(i), env, tc);
 				}
@@ -3116,7 +3116,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 
 	/** String-producing operators that require linear memory even with no literal. */
 	private static final Set<String> STRING_PRODUCING_OPS = Set.of(LispNames.CONCATENATE, LispNames.SUBSEQ,
-			LispNames.PRINC_TO_STRING, LispNames.STRING);
+			LispNames.PRINC_TO_STRING, LispNames.STRING, LispNames.STRING_RAW);
 
 	private static boolean usesStringOp(LispVal v) {
 		while (v instanceof LispCons c) {
@@ -3220,7 +3220,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	/** Collects the argument of every {@code (string arg)} form in the body. */
 	private static void collectStringForms(LispVal v, List<LispVal> out) {
 		while (v instanceof LispCons c) {
-			if (c.car() instanceof LispSymbol s && LispNames.STRING.equals(s.name()) && c.toList().size() == 2) {
+			if (c.car() instanceof LispSymbol s
+					&& (LispNames.STRING.equals(s.name()) || LispNames.STRING_RAW.equals(s.name()))
+					&& c.toList().size() == 2) {
 				out.add(c.toList().get(1));
 			}
 			else {
@@ -6194,7 +6196,7 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			case LispNames.CHAR_CODE, LispNames.CHAR_INT, LispNames.CODE_CHAR -> compileCharIdentity(name, args, fn);
 			case LispNames.CHAR_EQ -> compileComparison(cons, args, fn, Instruction.I64_EQ, Instruction.F64_EQ);
 			case LispNames.PRINC_TO_STRING -> compilePrincToString(args, fn);
-			case LispNames.STRING -> compileString(args, fn);
+			case LispNames.STRING, LispNames.STRING_RAW -> compileString(args, fn);
 			case LispNames.PRINT, LispNames.PRINC -> compilePrintOp(name, args, fn);
 			case LispNames.TERPRI -> compileTerpri(args, fn);
 			case LispNames.WITH_ARENA_QUALIFIED -> compileWithArena(args, fn);

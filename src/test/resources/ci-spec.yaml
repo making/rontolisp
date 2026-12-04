@@ -8714,7 +8714,13 @@ cases:
                      (eq (symbol-name *ci-name-sym*) (symbol-name *ci-name-sym*))
                      (eq (symbol-name *ci-name-sym*) "CAR")
                      (eq (symbol-name (intern "CI-ZOT")) (symbol-name (intern "CI-ZOT")))
-                     (eq (symbol-name ci-u) (symbol-name ci-u)) (eq (symbol-name ci-u) "CI-U"))))
+                     (eq (symbol-name ci-u) (symbol-name ci-u)) (eq (symbol-name ci-u) "CI-U")))
+        ;; string of a symbol is that same name (CLHS string, SBCL), as a call and as a
+        ;; function value, so it keys the table too, while a designator position
+        ;; (string=) still reads the characters.
+        (print (list (gethash (string *ci-name-sym*) ci-h) (string= *ci-name-sym* "CAR")
+                     (loop for x in (list *ci-name-sym* ci-u nil t :ci-k)
+                           always (and (eq (string x) (symbol-name x)) (eq (funcall #'string x) (string x)))))))
       ;; ... asked again of the symbol or of another object spelling it, past any
       ;; cache of names.
       (let ((ci-bad 0))
@@ -8729,6 +8735,7 @@ cases:
       (T T NIL)
       (T T)
       (1 1 2 T T T T T)
+      (2 T T)
       0
   - name: hash-table-as-hash-key
     sbcl: 'implementation-dependent: a key mutated after it is stored in an equalp table (CLHS 18.1.2)'

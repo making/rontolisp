@@ -354,10 +354,10 @@
 (defun rontolisp::%json-key-name (k)
   ;; Coerce a hash-table key to a string the way jzon's coerce-key does.
   (cond ((stringp k) k)
-        ((symbolp k) (rontolisp::%json-downcase-key (string k)))
+        ((symbolp k) (rontolisp::%json-downcase-key (%string k)))
         ((integerp k) (rontolisp::%json-decimal k))
         ((floatp k) (%princ-piece k))
-        ((characterp k) (string k))
+        ((characterp k) (%string k))
         (t (error "json-stringify: unsupported hash-table key"))))
 
 (defun rontolisp::%json-out-array (v acc)
@@ -429,8 +429,8 @@
         ((stringp v) (rontolisp::%json-out-string v acc))
         ((hash-table-p v) (rontolisp::%json-out-hash v acc))
         ((vectorp v) (rontolisp::%json-out-vec v acc))
-        ((symbolp v) (rontolisp::%json-out-string (string v) acc))
-        ((characterp v) (rontolisp::%json-out-string (string v) acc))
+        ((symbolp v) (rontolisp::%json-out-string (%string v) acc))
+        ((characterp v) (rontolisp::%json-out-string (%string v) acc))
         ((typep v 'standard-object)
          (rontolisp::%json-out-instance v acc #'rontolisp::%json-out))
         ((typep v 'structure-object)
@@ -886,8 +886,8 @@
          (if (= (length v) 0)
              "[]"
              (rontolisp::%json-native-stringify (coerce v 'list))))
-        ((symbolp v) (rontolisp::%json-native-stringify (string v)))
-        ((characterp v) (rontolisp::%json-native-stringify (string v)))
+        ((symbolp v) (rontolisp::%json-native-stringify (%string v)))
+        ((characterp v) (rontolisp::%json-native-stringify (%string v)))
         ((or (typep v 'standard-object) (typep v 'structure-object))
          (rontolisp::%json-concat
           (nreverse

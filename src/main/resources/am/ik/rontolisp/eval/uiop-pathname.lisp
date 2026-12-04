@@ -269,12 +269,13 @@
   (block nil
     (when %pun-ensure-directory (setq %pun-type :directory))
     (cond ((null %pun-name) (return nil))
-     ((pathnamep %pun-name) (return %pun-name))
-     ((symbolp %pun-name) (setq %pun-name (string-downcase (string %pun-name))))
-     ((stringp %pun-name) nil)
-     (t (uiop/utility:parameter-error "~S: not a valid namestring ~S"
-                                      'uiop/pathname:parse-unix-namestring
-                                      %pun-name)))
+          ((pathnamep %pun-name) (return %pun-name))
+          ((symbolp %pun-name)
+           (setq %pun-name (string-downcase (%string %pun-name))))
+          ((stringp %pun-name) nil)
+          (t (uiop/utility:parameter-error "~S: not a valid namestring ~S"
+                                           'uiop/pathname:parse-unix-namestring
+                                           %pun-name)))
     (multiple-value-bind (%pun-rel %pun-path %pun-file) (uiop/pathname:split-unix-namestring-directory-components
                                                          %pun-name
                                                          :dot-dot %pun-dot-dot

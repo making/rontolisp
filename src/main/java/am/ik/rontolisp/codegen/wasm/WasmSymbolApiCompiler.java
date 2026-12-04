@@ -49,16 +49,20 @@ final class WasmSymbolApiCompiler {
 	}
 
 	/**
-	 * string: the CL string-designator coercion, and the single definition of it every
-	 * designator POSITION routes through (the {@code string=} operands, the
+	 * string and %string: the CL string-designator coercion. {@code %string} is the one
+	 * every designator POSITION routes through (the {@code string=} operands, the
 	 * {@code %string-compare} walk behind the {@code string<} family, the
-	 * {@code string-trim} / case-fold arguments). A compile-time-known designator folds
-	 * to its constant; a computed one gets
+	 * {@code string-trim} / case-fold arguments) and the run-time library, which read
+	 * only the characters: a symbol's name is a fresh string. {@code string} answers a
+	 * symbol's name as {@code symbol-name} does, one object per name ({@code _sym_name}).
+	 * A compile-time-known designator folds to its constant; a computed one gets
 	 * {@link LispMacroExpander#strictStringDesignatorForm} -- the guarded
 	 * {@code _princ_to_str} coercion, which type-checks like the interpreter instead of
 	 * stringifying anything handed to it.
+	 * @param canonical whether a symbol's name is the one object per name
+	 * ({@code string}) rather than a fresh string ({@code %string})
 	 */
-	static void compileString(LispCons cons, WasmLispCompiler.Ctx ctx) {
+	static void compileString(LispCons cons, WasmLispCompiler.Ctx ctx, boolean canonical) {
 		// A keyword's package colon is a marker, not part of its name: (string :html) is
 		// "HTML" (matches CL; cl-who relies on it to emit <html>, not <:html>).
 		List<LispVal> parts = requireArgs(cons, LispNames.STRING);
@@ -71,6 +75,7 @@ final class WasmSymbolApiCompiler {
 		// character vector alike (CLHS string of a string, and what the interpreter
 		// does); anything else takes the guarded coercion below. One evaluation --
 		// the value parks in a local both arms read back.
+		boolean oneName = canonical && !LispMacroExpander.designatesNoSymbol(parts.get(1));
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
 		int nameSlot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -94,8 +99,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		emitSymbolNameCall(ctx, oneName);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
@@ -105,8 +109,7 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		emitSymbolNameCall(ctx, oneName);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(nameSlot);
@@ -126,6 +129,19 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
+	}
+
+	// The name of the symbol on the stack: _sym_name's one object per name, which makes
+	// the module carry _intern, or a fresh _princ_to_str.
+	private static void emitSymbolNameCall(WasmLispCompiler.Ctx ctx, boolean canonical) {
+		ctx.writer.write(Instruction.CALL);
+		if (canonical) {
+			ctx.symbolNameCompiled[0] = true;
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.SYM_NAME);
+		}
+		else {
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
+		}
 	}
 
 	static void compileIntern(LispCons cons, WasmLispCompiler.Ctx ctx) {

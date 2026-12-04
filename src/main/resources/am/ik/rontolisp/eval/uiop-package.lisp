@@ -36,7 +36,7 @@
     (if (null %fs-package)
         (values nil nil)
         (multiple-value-bind (%fs-symbol %fs-status)
-            (find-symbol (string %fs-name) %fs-package)
+            (find-symbol (%string %fs-name) %fs-package)
           (cond (%fs-status (values %fs-symbol %fs-status))
                 (%fs-error (error "There is no symbol ~S in package ~S" %fs-name
                                   (package-name %fs-package)))
@@ -58,7 +58,7 @@
 ;; find-symbol* above it.
 (defun uiop/package:intern* (%in-name %in-designator &optional (%in-error t))
   (let ((%in-package (uiop/package:find-package* %in-designator %in-error)))
-    (if (null %in-package) nil (intern (string %in-name) %in-package))))
+    (if (null %in-package) nil (intern (%string %in-name) %in-package))))
 
 ;; Real where the registry can take a mutation at all: the interpreter runs the
 ;; CL operator (a literal top-level call folds at resolution time, a computed
@@ -121,10 +121,10 @@
   (labels ((%fpn-try (%fpn-i)
              (let ((%fpn-n
                     (if (plusp %fpn-i)
-                        (concatenate 'string (string %fpn-prefix)
-                         (if (null %fpn-separator) "" (string %fpn-separator))
+                        (concatenate 'string (%string %fpn-prefix)
+                         (if (null %fpn-separator) "" (%string %fpn-separator))
                          (princ-to-string %fpn-i))
-                        (string %fpn-prefix))))
+                        (%string %fpn-prefix))))
                (if (null (find-package %fpn-n))
                    %fpn-n
                    (%fpn-try (1+ %fpn-i))))))
@@ -372,12 +372,12 @@
 ;; string designator, and a package value is a keyword, so (string ...) takes either.
 (defun uiop/package-local-nicknames:add-package-local-nickname
     (%apl-nickname %apl-package &optional (%apl-scope *package*))
-  (%local-nickname-add (string %apl-nickname) (string %apl-package)
-                       (string %apl-scope)))
+  (%local-nickname-add (%string %apl-nickname) (%string %apl-package)
+                       (%string %apl-scope)))
 
 (defun uiop/package-local-nicknames:remove-package-local-nickname
     (%rpl-nickname &optional (%rpl-scope *package*))
-  (%local-nickname-remove (string %rpl-nickname) (string %rpl-scope)))
+  (%local-nickname-remove (%string %rpl-nickname) (%string %rpl-scope)))
 
 (defun uiop/package-local-nicknames:package-local-nicknames (%pln-package)
   (sort (%package-local-nicknames (uiop/package:find-package* %pln-package))
@@ -489,7 +489,7 @@
   (:report
    (lambda (%nspe-c %nspe-s)
      (write-string "No package named " %nspe-s)
-     (write-string (string (type-error-datum %nspe-c)) %nspe-s))))
+     (write-string (%string (type-error-datum %nspe-c)) %nspe-s))))
 
 (defun uiop/package*:package-designator (%pd-c) (type-error-datum %pd-c))
 

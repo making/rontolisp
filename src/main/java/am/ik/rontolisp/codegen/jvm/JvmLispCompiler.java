@@ -2367,13 +2367,14 @@ public final class JvmLispCompiler implements LispCompiler {
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
 		// where the program can reach it.
 		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
-		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.process(
-				ConcatenateForms.wrappersReadingAliases(
-						BuiltinFunctionWrappers.withKeywordTailChecks(
-								am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
-										wrapperExcludes, dataCalledNames),
-								name -> anyWrapperReached || designated.contains(name)),
-						closRegistry));
+		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
+				wrapperExcludes, dataCalledNames);
+		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
+			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
+		}
+		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
+			.process(ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(generated,
+					name -> anyWrapperReached || designated.contains(name)), closRegistry));
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
 			// multiple-value channel (the defuns' tails were settled by

@@ -5253,7 +5253,7 @@ public final class Environment implements Scope {
 		// string: the CL string-designator coercion. A string is returned unchanged, a
 		// symbol yields its name (the same spelling princ prints), a character yields a
 		// one-character string. t/nil coerce like symbols ("t"/"nil").
-		env.defineFunction(LispNames.STRING, new LispFunction(LispNames.STRING, args -> {
+		LispFunction stringCoercion = new LispFunction(LispNames.STRING, args -> {
 			requireArgCount(LispNames.STRING, args, 1);
 			return switch (args.get(0)) {
 				case LispString s -> s;
@@ -5275,7 +5275,9 @@ public final class Environment implements Scope {
 				default -> throw new LispEvalException(
 						LispNames.STRING + " expects a string designator, got: " + args.get(0).print());
 			};
-		}));
+		});
+		env.defineFunction(LispNames.STRING, stringCoercion);
+		env.defineFunction(LispNames.STRING_RAW, stringCoercion);
 		// %normalize-string: the transport boundary's explicit render. The interpreter
 		// has no framed-vs-charvec distinction, so the argument answers itself; the
 		// compile backends route a mutable character vector through their normalizer

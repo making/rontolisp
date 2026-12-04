@@ -1679,7 +1679,7 @@
               (push c out)
               (setq i (+ i 1))))))
     (let* ((decoded (coerce (nreverse out) 'string))
-           (s (string path))
+           (s (%string path))
            (sn (length s))
            (slash -1))
       (do ((k (- sn 1) (- k 1)))
@@ -2115,7 +2115,7 @@
           (nreverse out))))))
 
 (defun geom::%extension-format (path)
-  (let* ((s (string path)) (n (length s)) (dot -1))
+  (let* ((s (%string path)) (n (length s)) (dot -1))
     (do ((i (- n 1) (- i 1)))
         ((or (< i 0) (>= dot 0)))
       (when (= (char-code (char s i)) 46) (setq dot i)))

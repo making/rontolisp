@@ -542,6 +542,97 @@ public final class BuiltinFunctionWrappers {
 	}
 
 	/**
+	 * Whether the program can take {@code string}'s function value: {@code #'string}, or
+	 * {@code 'string} anywhere but as the type an operator reads
+	 * ({@link #STRING_TYPE_READERS}). Where it cannot, and no name resolves at run time,
+	 * a compile path injects {@link #withFreshStringWrapper}'s wrapper. {@code string} is
+	 * a type name far more often than a function value -- {@code (concatenate 'string
+	 * ...)}, {@code (declare (type string s))} -- and the wrapper's one object per name
+	 * gives the module the run-time intern table. A bare {@code string} is a variable, a
+	 * quoted list ({@code '(or string null)}) a type specifier.
+	 * @param program the program's forms
+	 * @return whether one can reach the {@code string} wrapper
+	 */
+	public static boolean takesStringFunction(List<LispVal> program) {
+		return program.stream().anyMatch(BuiltinFunctionWrappers::takesStringFunctionIn);
+	}
+
+	private static boolean takesStringFunctionIn(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head) {
+			String op = head.name();
+			if (LispNames.QUOTE.equals(op) || LispNames.FUNCTION.equals(op)) {
+				LispVal quoted = cons.cdr() instanceof LispCons arg ? arg.car() : LispNil.INSTANCE;
+				return quoted instanceof LispSymbol sym ? LispNames.STRING.equals(sym.name())
+						: LispNames.FUNCTION.equals(op) && takesStringFunctionIn(quoted);
+			}
+			if (LispNames.DECLARE.equals(op)) {
+				return false;
+			}
+			LispVal args = cons.cdr();
+			// (apply #'concatenate 'string parts) reads its type as concatenate does
+			if ((LispNames.FUNCALL.equals(op) || LispNames.APPLY.equals(op)) && args instanceof LispCons called
+					&& designatedName(called.car()) instanceof String callee && STRING_TYPE_READERS.contains(callee)) {
+				op = callee;
+				args = called.cdr();
+			}
+			boolean typeReader = STRING_TYPE_READERS.contains(op);
+			// map and merge read a type first, then a function
+			boolean firstOnly = LispNames.MAP.equals(op) || LispNames.MERGE.equals(op);
+			boolean first = true;
+			for (LispVal cur = args; cur instanceof LispCons cell; cur = cell.cdr()) {
+				boolean typePosition = typeReader && (first || !firstOnly);
+				first = false;
+				if (typePosition && cell.car() instanceof LispCons arg && arg.car() instanceof LispSymbol quote
+						&& LispNames.QUOTE.equals(quote.name())) {
+					continue;
+				}
+				if (takesStringFunctionIn(cell.car())) {
+					return true;
+				}
+			}
+			return false;
+		}
+		for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (takesStringFunctionIn(cell.car())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// The name a #'name or 'name form designates, else null.
+	private static @Nullable String designatedName(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& (LispNames.FUNCTION.equals(head.name()) || LispNames.QUOTE.equals(head.name()))
+				&& cons.cdr() instanceof LispCons arg && arg.car() instanceof LispSymbol name ? name.name() : null;
+	}
+
+	/**
+	 * The operators whose quoted arguments are types: see
+	 * {@link #takesStringFunction(List)}.
+	 */
+	private static final Set<String> STRING_TYPE_READERS = Set.of(LispNames.COERCE, LispNames.CONCATENATE,
+			LispNames.MAP, LispNames.MAKE_SEQUENCE, LispNames.MERGE, LispNames.TYPEP, LispNames.SUBTYPEP,
+			LispNames.MAKE_ARRAY);
+
+	/**
+	 * The wrappers with {@code string}'s answering a symbol's name as a fresh string,
+	 * {@code (%string a)}: for a program that cannot reach it
+	 * ({@link #takesStringFunction(List)}), which a compile path compiles still.
+	 * @param wrappers the wrapper forms
+	 * @return the same forms, {@code string}'s replaced
+	 */
+	public static List<LispVal> withFreshStringWrapper(List<LispVal> wrappers) {
+		LispVal canonical = unary(LispNames.STRING).toSetqLambda();
+		LispVal fresh = new WrapperDef(LispNames.STRING, List.of("a"), List.of(call(LispNames.STRING_RAW, "a")))
+			.toSetqLambda();
+		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? fresh : wrapper).toList();
+	}
+
+	/**
 	 * Every name the forms take as a first-class function value: the answers of
 	 * {@link #referencesFunctionValue} for all names in one walk, for a gate that asks
 	 * about many operators (each asking walked the whole program again).
@@ -2549,14 +2640,14 @@ public final class BuiltinFunctionWrappers {
 	// Variadic wrapper for string= / string-equal: a plain two-argument call (the hot
 	// :test #'string= shape) stays a direct call, and a first-class call carrying the
 	// bounding-index keywords re-extracts them with getf and compares the designated
-	// substrings of the coerced designators -- the same (subseq (string x) ...) lowering
+	// substrings of the coerced designators -- the same (subseq (%string x) ...) lowering
 	// the compilers apply to a literal call
 	// (LispMacroExpander.expandStringComparisonBounds), so #'string= agrees with
 	// string= and with the interpreter's Java-side keyword parsing.
 	private static WrapperDef stringEquality(String name) {
-		LispVal boundedA = callV(LispNames.SUBSEQ, call(LispNames.STRING, "a"),
+		LispVal boundedA = callV(LispNames.SUBSEQ, call(LispNames.STRING_RAW, "a"),
 				getfKwDefault(LispNames.START1_KEYWORD, new LispInteger(0)), getfKw(LispNames.END1_KEYWORD));
-		LispVal boundedB = callV(LispNames.SUBSEQ, call(LispNames.STRING, "b"),
+		LispVal boundedB = callV(LispNames.SUBSEQ, call(LispNames.STRING_RAW, "b"),
 				getfKwDefault(LispNames.START2_KEYWORD, new LispInteger(0)), getfKw(LispNames.END2_KEYWORD));
 		LispVal bounded = listToCons(List.of(new LispSymbol(name), boundedA, boundedB));
 		LispVal body = listToCons(

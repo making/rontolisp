@@ -624,7 +624,7 @@
             (let* ((element (objc::%element-type (second slot)))
                    (a (svref element 1)))
               (setq offset (* a (ceiling offset a)))
-              (push (list (string (first slot)) offset (second slot)) placed)
+              (push (list (%string (first slot)) offset (second slot)) placed)
               (setq offset (+ offset (svref element 0)))
               (setq align (max align a))))
           (vector (* align (ceiling offset align)) align parsed encoding
@@ -1686,7 +1686,7 @@
         (type (or object-type (fli::%pointer-type pointer))))
     (dolist (name (if (listp slot-name) slot-name (list slot-name)))
       (let ((slots (objc::%struct-slots type))
-            (wanted (string name))
+            (wanted (%string name))
             (found nil))
         (unless slots
           (error "~a: ~s is not a structure type with named slots" who type))

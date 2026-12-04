@@ -1380,7 +1380,8 @@ final class WasmExprCompiler {
 				WasmRuntimeBuilder.emitTildeCall(ctx.writer, LispNames.CONTROL_TEXT_INTERNAL.equals(sym.name()));
 			}
 			case LispNames.GENSYM -> WasmGensymCompiler.compile(cons, ctx);
-			case LispNames.STRING -> WasmSymbolApiCompiler.compileString(cons, ctx);
+			case LispNames.STRING -> WasmSymbolApiCompiler.compileString(cons, ctx, true);
+			case LispNames.STRING_RAW -> WasmSymbolApiCompiler.compileString(cons, ctx, false);
 			// The transport boundary's explicit render: normalize a mutable
 			// character vector into its framed string, anything else through
 			// unchanged (a no-op unless a character vector is possible).

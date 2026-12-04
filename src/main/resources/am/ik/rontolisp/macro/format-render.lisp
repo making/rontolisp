@@ -131,7 +131,7 @@
 (defun %fmt-pad-char (params k default)
   (let ((p (%fmt-nth params k)))
     (cond ((null p) default)
-          ((characterp p) (string p))
+          ((characterp p) (%string p))
           ((stringp p) p)
           (t (%princ-piece p)))))
 
@@ -311,7 +311,8 @@
         (while (> m 0)
           (let ((d (mod m base)))
             (setq s
-             (%fmt-cat (string (code-char (if (< d 10) (+ 48 d) (+ 55 d)))) s)))
+                  (%fmt-cat
+                   (%string (code-char (if (< d 10) (+ 48 d) (+ 55 d)))) s)))
           (setq m (truncate (/ m base))))
         (let* ((g (if (string= s "") "0" s))
                (grouped (if colon (%fmt-group g comma interval) g)))
@@ -358,7 +359,7 @@
   (let* ((eneg (< e 0))
          (eabs0 (%princ-piece (if eneg (- 0 e) e)))
          (eabs (if (> expdigits 0) (%fmt-pad eabs0 expdigits 1 0 "0" t) eabs0)))
-    (%fmt-cat (string marker) (%fmt-cat (if eneg "-" "+") eabs))))
+    (%fmt-cat (%string marker) (%fmt-cat (if eneg "-" "+") eabs))))
 
 (defun %fmt-exp-zero (places strip at expdigits marker k)
   (let ((mant
@@ -477,7 +478,7 @@
   (let ((out (nth 0 st)) (pos (nth 1 st)) (i (nth 2 st)))
     (if (char= (char ctrl pos) #\~)
         (%fmt-directive ctrl end all out (+ pos 1) i)
-        (list (%fmt-cat out (string (char ctrl pos))) (+ pos 1) i nil))))
+        (list (%fmt-cat out (%string (char ctrl pos))) (+ pos 1) i nil))))
 
 (defun %fmt-directive (ctrl end all out pos i)
   (let* ((tk (%fmt-token ctrl pos end all i))
@@ -534,7 +535,7 @@
                    (%fmt-cat out (string #\Newline))
                    out) pos i nil))
         ((char= d #\i) (list out pos i nil))
-        (t (list (%fmt-cat out (%fmt-cat "~" (string raw))) pos i nil))))
+        (t (list (%fmt-cat out (%fmt-cat "~" (%string raw))) pos i nil))))
 
 ;;; ------------------------------------------------------------ logical block
 
@@ -865,7 +866,7 @@
 (defun %fmt-overflow (s params width-idx ovf-idx)
   (let ((ovf (%fmt-nth params ovf-idx)) (w (%fmt-nth params width-idx)))
     (if (and (characterp ovf) (integerp w) (> (length s) w))
-        (%fmt-repeat (string ovf) w)
+        (%fmt-repeat (%string ovf) w)
         s)))
 
 ;;; ~C: the glyph, ~@C the #\ reader syntax, ~:C the character name for

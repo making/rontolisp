@@ -153,7 +153,7 @@
         ((or (vectorp host) (consp host))
          (format nil "~D.~D.~D.~D" (elt host 0) (elt host 1) (elt host 2)
                  (elt host 3)))
-        (t (string host))))
+        (t (%string host))))
 
 ;;; --- socket options ---
 

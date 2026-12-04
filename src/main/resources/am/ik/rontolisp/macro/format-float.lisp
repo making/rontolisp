@@ -50,7 +50,7 @@
 ;;; e[sign]exponent, the magnitude zero-padded to expdigits digits.
 (defun %fmt-float-exp-suffix (e expdigits marker)
   (let ((eabs (%princ-piece (if (< e 0) (- 0 e) e))))
-    (%string-concat (%string-concat (string marker) (if (< e 0) "-" "+"))
+    (%string-concat (%string-concat (%string marker) (if (< e 0) "-" "+"))
      (%string-concat (%fmt-float-zeros (- expdigits (length eabs))) eabs))))
 
 ;;; The digits with ip of them before the point -- ip <= 0 puts -ip zeros after

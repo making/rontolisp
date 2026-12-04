@@ -4955,10 +4955,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> designatedNames = BuiltinFunctionWrappers.functionDesignatorNames(program);
 		designatedNames
 			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
+				wrapperExcludes, dataCalledNames);
+		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
+			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
+		}
 		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(
-				am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames, wrapperExcludes,
-						dataCalledNames),
-				name -> anyWrapperReached || designatedNames.contains(name)), closRegistry);
+				generated, name -> anyWrapperReached || designatedNames.contains(name)), closRegistry);
 		if (checksArguments) {
 			// A built-in's function value checks what its call checks: the wrapper of a
 			// name the program spells, or of any name where one can be resolved at run

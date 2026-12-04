@@ -86,7 +86,7 @@ final class NestedRequires {
 				var)));
 		List<LispVal> let = new ArrayList<>();
 		let.add(sym(LispNames.LET));
-		let.add(list(list(var, list(sym(LispNames.STRING), module))));
+		let.add(list(list(var, list(sym(LispNames.STRING_RAW), module))));
 		if (pathname != null) {
 			let.add(pathname);
 		}
