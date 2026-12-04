@@ -16117,13 +16117,12 @@ class WasmLispCompilerIntegrationTest {
 	// 49) against a budget of 1.2 G, where the scan is 3.2e9 row compares.
 	//
 	// A symbol's name is one object per name past any cache of names (3,000 symbols,
-	// each name asked of two different symbol objects), the cache telling apart an
-	// uninterned symbol from a name interned at run time whose id it shares
-	// (.kb/hash-tables.md, "Strings under eq/eql"), and
+	// each name asked of two different symbol objects); an uninterned symbol made first
+	// is never eq to a name interned at run time (counter ids count down from the top of
+	// the u32 range, pool offsets up from heapBase: .kb/wasm-gc-strings.md); and
 	// asking it again costs no rendering: 70,000 calls over seven symbols measured 104 M
-	// (2026-12-04, wasmtime
-	// 47), 1,190 a call to render and canonicalize, against a budget of 30 M -- the loop
-	// alone is 21 M.
+	// (2026-12-04, wasmtime 47), 1,190 a call to render and canonicalize, against a
+	// budget of 30 M -- the loop alone is 21 M.
 	@Test
 	void runtimeInternKeepsEverySymbolPastAThousand() throws Exception {
 		String source = """
@@ -16142,10 +16141,10 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRunComponent(source)).isEqualTo(expected);
 		String sharedId = """
 				(let ((u (make-symbol "CI-U")) (z (intern "CI-ZOT")))
-				  (print (list (symbol-name z) (symbol-name u))))
+				  (print (list (eq u z) (symbol-name z) (symbol-name u))))
 				""";
-		assertThat(compileAndRunPrelude(sharedId)).isEqualTo("(\"CI-ZOT\" \"CI-U\")");
-		assertThat(compileAndRunComponent(sharedId)).isEqualTo("(\"CI-ZOT\" \"CI-U\")");
+		assertThat(compileAndRunPrelude(sharedId)).isEqualTo("(NIL \"CI-ZOT\" \"CI-U\")");
+		assertThat(compileAndRunComponent(sharedId)).isEqualTo("(NIL \"CI-ZOT\" \"CI-U\")");
 		assertThat(
 				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
 						(defvar *rc-names* (make-array 32000))

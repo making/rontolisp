@@ -8688,6 +8688,12 @@ cases:
   - name: string-identity-edges-string-and-macro-built-constants
     sbcl: 'implementation-dependent: coalescing of similar literal strings (CLHS 3.2.4.4; reference/functions/eq.md)'
     source: |
+      ;; An uninterned symbol is never eq to a name interned at run time (first, while
+      ;; nothing else has been made).
+      (let ((ci-us (list (make-symbol "CI-U"))))
+        (print (list (eq (first ci-us) (intern "CI-ZOT"))
+                     (progn (dotimes (i 300) (push (make-symbol (format nil "CI-U~D" i)) ci-us))
+                            (loop for i below 300 count (member (intern (format nil "CI-Z~D" i)) ci-us))))))
       ;; string of a string is that string (SBCL, CLHS string), on every backend --
       ;; a literal, an allocated copy, and a character vector alike -- while a fresh
       ;; string stays distinct; and a string a macro builds into its expansion is a
@@ -8719,6 +8725,7 @@ cases:
               (incf ci-bad))))
         (print ci-bad))
     expected: |
+      (NIL 0)
       (T T NIL)
       (T T)
       (1 1 2 T T T T T)

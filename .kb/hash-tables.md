@@ -94,10 +94,8 @@ constant on all four** -- one object per name, the one an equal literal is -- so
   the first call -- JVM a static `String[][]` keyed by the spelling's hash (a pair is a `String[2]`
   never written after it is stored, so a racing reader sees it whole or a null: a miss); WASM a
   `TYPE_HASH_BUCKETS` in a `QuoteGlobals` global keyed by the id, GC memory the per-call resets never
-  touch. **A wasm pair matches by identity or by id AND bytes, never by id alone**: an uninterned
-  symbol's counter id can equal a name `_intern` pooled at run time, and an id-only match answered
-  `"CI-ZOT"` for `(make-symbol "CI-U")`
-  (`.todo/n82-wasm-runtime-string-ids-collide-with-runtime-interned-names.md`).
+  touch. A wasm pair matches by id, what `eq` compares: a runtime id never equals an intern
+  offset ([wasm-gc-strings.md](wasm-gc-strings.md), "HEAP_PTR is a stack pointer").
 - A literal symbol's site folds to the literal; only a computed site sets `Ctx.symbolNameCompiled`,
   the gate. The `#'symbol-name` wrapper's site sets it only where a value or a run-time name can
   reach the wrapper (`namedAsValue`, eval, read).
@@ -111,7 +109,8 @@ constant on all four** -- one object per name, the one an equal literal is -- so
   so the same canonicalization there would give nearly every module `_intern`
   (`.todo/n80-string-of-a-symbol-is-a-fresh-string-on-the-compile-paths.md`).
 - Cost where a program calls it: `_intern` + `_sym_name` + 8 B per framed literal + the cache
-  (+275..+880 B on `examples/`: P1 22 modules, component 32); the JVM the helper (+26..+301 B, 45
+  (+275..+880 B on `examples/`: P1 22 modules, component 32; about 105 B less since the match is by
+  id); the JVM the helper (+26..+301 B, 45
   programs). Every other output is byte-identical.
   Run time, 2026-12-04 (7M calls over seven symbols, best of five alternating, ms): a
   canonicalization per call JVM 1,468, P1 1,536, component 1,587; the cache 207 / 212 / 215. A miss

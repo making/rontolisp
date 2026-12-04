@@ -984,7 +984,7 @@ class WasmTreeShakerTest {
 		// abuts "\n". Nothing a live body cannot address may remain.
 		byte[] hello = compile("(princ \"Hello World!\") (terpri)", false, OptimizeLevel.DEFAULT);
 		byte[] data = dataSectionPayload(hello);
-		// What is left: the three 4-byte seed cells, "\n", and the framed literal.
+		// What is left: the two 4-byte seed cells, "\n", and the framed literal.
 		assertThat(dataSectionSize(hello)).isLessThan(80);
 		assertThat(contains(data, "keyword")).isFalse();
 		assertThat(contains(data, " . ")).isFalse();

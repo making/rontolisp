@@ -434,15 +434,9 @@ final class WasmStringStreamRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		i32(w, 0);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// id = STRING_ID_CTR++ -- the contents is a runtime string, so it gets a fresh
-		// counter id (what _str_fresh would have stamped, without its linear detour).
-		loadMem32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		setLocal(w, ID);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		getLocal(w, ID);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// The contents is a runtime string, so it gets a fresh counter id (what
+		// _str_fresh would have stamped, without its linear detour).
+		WasmStringRuntimeBuilder.emitNextStringId(w, ID);
 		// return struct.new TYPE_STRING (id, len + 2, out, ci = 0, cb = 1, cc = -1)
 		getLocal(w, ID);
 		getLocal(w, LEN);

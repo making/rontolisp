@@ -186,11 +186,12 @@ final class WasmStringRuntimeBuilder {
 	/**
 	 * Builds {@code _str_fresh} (FUNC_STR_FRESH): identical to {@code _str_build} except
 	 * the returned {@code TYPE_STRING}'s {@code id} (field 0) is a fresh value from the
-	 * monotonic {@code STRING_ID_CTR} counter instead of the source offset. Every runtime
-	 * string build calls this; because the assembly scratch offset is reused across
-	 * builds (the heap is a stack now), the offset can no longer serve as a unique
-	 * identity, so a counter does -- keeping distinct runtime strings and uninterned
-	 * symbols {@code eq}-distinct while their bytes are reclaimed from linear memory.
+	 * {@code STRING_ID_CTR} counter ({@link #emitNextStringId}) instead of the source
+	 * offset. Every runtime string build calls this; because the assembly scratch offset
+	 * is reused across builds (the heap is a stack now), the offset can no longer serve
+	 * as a unique identity, so a counter does -- keeping distinct runtime strings and
+	 * uninterned symbols {@code eq}-distinct while their bytes are reclaimed from linear
+	 * memory.
 	 * @return the function body (signature {@code (i32,i32)->(ref null eq)},
 	 * TYPE_RAT_NEW)
 	 */
@@ -331,6 +332,25 @@ final class WasmStringRuntimeBuilder {
 	}
 
 	/**
+	 * Sets {@code id} to a fresh runtime string id: the {@code STRING_ID_CTR} cell,
+	 * zero-initialized, counts DOWN, so the ids run from {@code 0xFFFFFFFF} and never
+	 * meet an interned name's offset, which is an address in linear memory -- the pool
+	 * {@code _intern} grows at run time included.
+	 * @param w the writer
+	 * @param id the i32 local to set
+	 */
+	static void emitNextStringId(WasmWriter w, int id) {
+		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
+		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(id);
+		w.write(Instruction.I32_STORE, 0x02, 0x00);
+	}
+
+	/**
 	 * Leaves a {@code TYPE_STRING} over the framed bytes in {@code arr} with a fresh id
 	 * from the {@code STRING_ID_CTR} counter: what {@code _str_fresh} answers, for a
 	 * function that has the array already.
@@ -340,15 +360,7 @@ final class WasmStringRuntimeBuilder {
 	 * @param id an i32 local to use
 	 */
 	static void emitRuntimeString(WasmWriter w, int len, int arr, int id) {
-		// id = mem[STRING_ID_CTR]; mem[STRING_ID_CTR] = id + 1
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		emitNextStringId(w, id);
 		// struct.new TYPE_STRING (id, len, arr, ci = 0, cb = 1, cc = -1)
 		get(w, id);
 		get(w, len);
@@ -371,14 +383,7 @@ final class WasmStringRuntimeBuilder {
 	 * @param count the local holding the character count, or -1
 	 */
 	static void emitCountedRuntimeString(WasmWriter w, int len, int arr, int id, int count) {
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		emitNextStringId(w, id);
 		get(w, id);
 		get(w, len);
 		get(w, arr);
@@ -4204,15 +4209,8 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		// id = STRING_ID_CTR++ -- a fresh runtime string, as _iv_utf8_str stamps one.
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// a fresh runtime string's id, as _iv_utf8_str stamps one
+		emitNextStringId(w, id);
 		get(w, id);
 		get(w, n);
 		get(w, out);
@@ -4328,16 +4326,9 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_I8ARR);
-		// id = STRING_ID_CTR++ -- a decoded body is a runtime string, so it gets a fresh
-		// counter id (what _str_fresh would have stamped, without its linear detour).
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// A decoded body is a runtime string, so it gets a fresh counter id (what
+		// _str_fresh would have stamped, without its linear detour).
+		emitNextStringId(w, id);
 		get(w, id);
 		get(w, n);
 		i32(w, 2);
@@ -4422,15 +4413,8 @@ final class WasmStringRuntimeBuilder {
 		i32(w, QUOTE);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		// id = STRING_ID_CTR++, as _iv_utf8_str stamps its string
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// a fresh counter id, as _iv_utf8_str stamps its string
+		emitNextStringId(w, id);
 		get(w, id);
 		get(w, len);
 		i32(w, 2);
@@ -4744,15 +4728,8 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.BR, 0);
 		w.write(Instruction.END); // loop
 		w.write(Instruction.END); // block
-		// id = STRING_ID_CTR++ -- a runtime string, as the valid path stamps one.
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		set(w, id);
-		i32(w, WasmLispCompiler.STRING_ID_CTR_ADDR);
-		get(w, id);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// a fresh counter id -- a runtime string, as the valid path stamps one
+		emitNextStringId(w, id);
 		get(w, id);
 		get(w, m);
 		i32(w, 2);

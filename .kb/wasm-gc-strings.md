@@ -14,7 +14,8 @@ $str_bytes  (fixed type 36)    = (array (mut i8))          -- subtype of eq
 ```
 
 - **id**: canonical identity compared with `i32.eq` -- the stable intern offset for a name, a
-  monotonic counter for a runtime string. **len**: BYTE length, > the character count on non-ASCII.
+  counter for a runtime string (disjoint ranges: "HEAP_PTR is a stack pointer"). **len**: BYTE
+  length, > the character count on non-ASCII.
 - **data** holds the SAME quote-framed bytes linear memory held (`"foo"` is 5 bytes, a symbol bare,
   a keyword leading `:`), so `linear[id + i]` == `array[i]`. Discriminator
   `array.get_u data 0 == 0x22` (string) / `0x3A` (keyword); readers `ref.cast $str_bytes` first
@@ -222,10 +223,20 @@ string, and each number its text first -- five pairs for `"~a-~d:~a"`.
 Two disciplines share the linear scratch at `HEAP_PTR_ADDR`:
 - **Transient (save on entry, pop on exit)** -- a runtime build assembles bytes at
   `start = HEAP_PTR`, calls `_str_fresh(start, len)` and does NOT advance. The COUNTER
-  (`STRING_ID_CTR_ADDR` = 156, seeded at `heapBase` so ids never collide with an intern offset) is
-  what keeps runtime strings and uninterned symbols `eq`-distinct.
+  (`STRING_ID_CTR_ADDR` = 156, `WasmStringRuntimeBuilder.emitNextStringId`) is what keeps runtime
+  strings and uninterned symbols `eq`-distinct.
 - **Permanent (advance, never pop)** -- the interned-symbol pool: `_intern`
   (`WasmReadRuntimeBuilder.buildInternBody`) COPIES a first-seen token to stable storage.
+- **The counter counts DOWN from 0** (zero-initialized, no data segment): runtime ids run from
+  `0xFFFFFFFF`, intern offsets (the pool included) are linear addresses growing up from
+  `heapBase`, so the two meet only past 4 GiB minus the memory in ids. A counter counting up from
+  `heapBase` meets the pool, which starts there too:
+  `(eq (make-symbol "CI-U") (intern "CI-ZOT"))` was T on P1 and the component (ci-spec
+  `string-identity-edges-string-and-macro-built-constants`). Readers of the id compare it for
+  equality only (`I64_EXTEND_U_I32` in `WasmNameDispatchCompiler`); `linear[id + i]` holds only
+  for an interned name. Every module lost the seed segment (2026-12-04, `examples/`: P1 -10..-155 B
+  over 73 modules, component -10..-152 over 80, the large ones `_sym_name`'s id-only match;
+  every run's output identical).
 
 ## The fixed helpers (`WasmStringRuntimeBuilder`)
 - `_str_build(off,len)` (`FUNC_STR_BUILD`) -- id = off, for INTERNED names; two occurrences share

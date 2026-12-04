@@ -256,11 +256,9 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * With a cache, the name is remembered by its symbol: a {@code TYPE_HASH_BUCKETS} of
 	 * {@link #SYMBOL_NAME_CACHE_SLOTS} (symbol, name) pairs, direct-mapped by the
 	 * symbol's id and created on the first call, so a symbol asked again answers the
-	 * object it answered before with no rendering and no lookup. A pair matches the same
-	 * object, or one with the symbol's id and its bytes: the name is a function of the
-	 * spelling, and an id alone does not tell two symbols apart -- an uninterned symbol's
-	 * counter id can equal a name {@code _intern} copied to the pool at run time. GC
-	 * memory, so the linear heap and its per-call resets never see it.
+	 * object it answered before with no rendering and no lookup. A pair matches a symbol
+	 * with the same id, which is what {@code eq} compares. GC memory, so the linear heap
+	 * and its per-call resets never see it.
 	 * @param internLive whether the module carries the real {@code _intern}; without it
 	 * the name is the fresh spelling (no site sets the flag then, so nothing calls this)
 	 * @param cache the global holding the cache, -1 for none
@@ -268,8 +266,7 @@ final class WasmSymbolApiRuntimeBuilder {
 	static byte[] buildSymbolName(boolean internLive, int cache) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		final int SYM = 0, OFF = 1, LEN = 2, SLOT = 3, K = 4, TABLE = 5, STR = 6, KS = 7, KEY = 8, NAME = 9, A = 10,
-				B = 11;
+		final int SYM = 0, OFF = 1, LEN = 2, SLOT = 3, TABLE = 4, STR = 5, KEY = 6, NAME = 7;
 		if (!internLive) {
 			w.write(0);
 			get(w, SYM);
@@ -286,17 +283,15 @@ final class WasmSymbolApiRuntimeBuilder {
 			w.write(Instruction.END);
 			return body.toByteArray();
 		}
-		w.write(5);
-		w.writeUnsignedLeb128(4);
+		w.write(4);
+		w.writeUnsignedLeb128(3);
 		w.write(Type.I32);
 		w.writeUnsignedLeb128(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.writeUnsignedLeb128(2);
+		w.writeUnsignedLeb128(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STRING);
 		w.writeUnsignedLeb128(2);
 		w.writeRefType(true, Type.EQ.code());
-		w.writeUnsignedLeb128(2);
-		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
 		// if (sym is a string: every symbol but nil) {
 		get(w, SYM);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -333,71 +328,26 @@ final class WasmSymbolApiRuntimeBuilder {
 		w.write(Instruction.I32_SHL);
 		set(w, SLOT);
 		w.write(Instruction.BLOCK, 0x40); // miss
-		w.write(Instruction.BLOCK, 0x40); // hit
-		// the same object, or a string with its id and bytes
+		// a string with the symbol's id: the symbol under eq
 		get(w, TABLE);
 		get(w, SLOT);
 		arrayGetBuckets(w);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(KEY);
-		get(w, STR);
-		w.write(Instruction.REF_EQ);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(0);
-		get(w, KEY);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
+		w.writeUnsignedLeb128(0);
 		get(w, KEY);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
-		set(w, KS);
-		for (int field = 0; field <= 1; field++) {
-			get(w, KS);
-			structGetString(w, field);
-			get(w, STR);
-			structGetString(w, field);
-			w.write(Instruction.I32_NE);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1);
-		}
-		get(w, KS);
-		WasmEmitHelper.emitStrBytesArray(w);
-		set(w, A);
+		structGetString(w, 0);
 		get(w, STR);
-		WasmEmitHelper.emitStrBytesArray(w);
-		set(w, B);
-		i32(w, 0);
-		set(w, K);
-		w.write(Instruction.LOOP, 0x40);
-		// k == len: every byte matched
-		get(w, K);
-		get(w, STR);
-		structGetString(w, 1);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		get(w, A);
-		get(w, K);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		get(w, B);
-		get(w, K);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		structGetString(w, 0);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(2);
-		get(w, K);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		set(w, K);
-		w.write(Instruction.BR);
 		w.writeUnsignedLeb128(0);
-		w.write(Instruction.END); // byte loop
-		w.write(Instruction.END); // hit
 		get(w, TABLE);
 		get(w, SLOT);
 		i32(w, 1);

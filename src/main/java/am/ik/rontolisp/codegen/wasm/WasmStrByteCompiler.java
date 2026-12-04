@@ -142,19 +142,17 @@ final class WasmStrByteCompiler {
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_COPY);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_I8ARR);
-				// counter = counter + 1; the string's id is the old value
+				// counter = counter - 1; the string's id is the new value
+				// (WasmStringRuntimeBuilder.emitNextStringId)
 				ctx.writer.write(Instruction.I32_CONST);
 				ctx.writer.writeSignedLeb128(WasmLispCompiler.STRING_ID_CTR_ADDR);
 				loadStringIdCounter(ctx);
 				ctx.writer.write(Instruction.I32_CONST);
 				ctx.writer.writeSignedLeb128(1);
-				ctx.writer.write(Instruction.I32_ADD);
+				ctx.writer.write(Instruction.I32_SUB);
 				ctx.writer.write(Instruction.I32_STORE, 0x02);
 				ctx.writer.writeUnsignedLeb128(0);
 				loadStringIdCounter(ctx);
-				ctx.writer.write(Instruction.I32_CONST);
-				ctx.writer.writeSignedLeb128(1);
-				ctx.writer.write(Instruction.I32_SUB);
 				emitLength(ctx, from, to, 2);
 				getOut(ctx, out);
 				// the cursor seed, as WasmStringRuntimeBuilder.emitSeedCursor

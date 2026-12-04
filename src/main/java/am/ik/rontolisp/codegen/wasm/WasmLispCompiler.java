@@ -3259,11 +3259,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	static final int RT_INTERN_BASE_ADDR = 152;
 
 	// Monotonic counter cell handing out the id (field 0) of every RUNTIME-built string
-	// and uninterned symbol via _str_fresh. Seeded at instantiation to heapBase, so
-	// runtime ids are always >= heapBase > every interned/rt-intern offset (identity
-	// with literals/interned symbols is preserved) and never repeat even though the
-	// bump scratch offset they were assembled at is reused (HEAP_PTR is a stack pointer
-	// -- see FUNC_STR_FRESH). This is what retires the linear string heap leak.
+	// and uninterned symbol via _str_fresh. Zero-initialized and counting DOWN, so
+	// runtime ids run from 0xFFFFFFFF and never meet an interned name's id, which is
+	// its offset in linear memory -- the pool _intern advances HEAP_PTR into at run time
+	// included -- and never repeat even though the bump scratch offset they were
+	// assembled at is reused (HEAP_PTR is a stack pointer -- see FUNC_STR_FRESH).
+	// No data segment.
 	static final int STRING_ID_CTR_ADDR = 156;
 
 	// Per-call snapshot cells for the --component canonical string ABI:
@@ -10083,7 +10084,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStringRuntimeBuilder.buildStrBuildBody());
 				// _str_lit (FUNC_STR_LIT): a literal built and counted, for _lit_init.
 				code.addFunction(strLitBody);
-				// _str_fresh (FUNC_STR_FRESH): like _str_build but id = STRING_ID_CTR++.
+				// _str_fresh (FUNC_STR_FRESH): like _str_build but id = --STRING_ID_CTR.
 				code.addFunction(WasmStringRuntimeBuilder.buildStrFreshBody());
 				// _str_to_mem (FUNC_STR_TO_MEM): copy a string's GC array into
 				// linear[ptr..).
@@ -10674,11 +10675,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				// functions without running _start.
 				data.addActiveData(0, HEAP_PTR_ADDR, littleEndian32(heapBase));
 				data.addActiveData(0, RT_INTERN_BASE_ADDR, littleEndian32(rtInternBase));
-				// Runtime string ids start at heapBase (above every interned/rt-intern
-				// offset) and only increase, so they never collide with an interned id
-				// nor
-				// with each other even as the assembly scratch offset is reused.
-				data.addActiveData(0, STRING_ID_CTR_ADDR, littleEndian32(heapBase));
 				if (stringData.length > 0) {
 					data.addActiveData(0, dataBase, stringData);
 				}
@@ -10714,9 +10710,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// The case-fold tables' segments are owned by their sole readers; the injector
 		// (just above) shifted every defined function index up by the injected import
-		// count, so the owners' indices shift with them. Segments 0-2 are the fixed
+		// count, so the owners' indices shift with them. Segments 0-1 are the fixed
 		// seed cells, then the string data (when present), then the three tables.
-		int upperFoldSegIndex = stringData.length > 0 ? 4 : 3;
+		int upperFoldSegIndex = stringData.length > 0 ? 3 : 2;
 		List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments = List.of(
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex,
 						new int[] { FUNC_CHAR_UPCASE + hostImports.size() }),
