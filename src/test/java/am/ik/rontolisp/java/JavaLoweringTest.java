@@ -2145,11 +2145,13 @@ class JavaLoweringTest {
 		// program ends as any other and its classes are initialized under no lock. A
 		// class whose initialization can throw keeps what it threw in place of its
 		// state, and one an error of the run time ended -- which passes as it came in a
-		// program that holds no such error -- is marked unusable by a finally; one whose
-		// initialization nothing can end but its end has its state alone. The name of a
-		// class is asked of the program's own classes alone; what nothing caught is
-		// reported with its causes where an exception can have one; charAt is one read
-		// that tests its index
+		// program that holds no such error -- is marked unusable by a finally, which
+		// marks the error for the report too: a thrown object's clause takes the mark
+		// back, and the report names the ExceptionInInitializerError while it is set. A
+		// class whose initialization nothing can end but its end has its state alone.
+		// The name of a class is asked of the program's own classes alone; what nothing
+		// caught is reported with its causes where an exception can have one; charAt is
+		// one read that tests its index
 		assertThat(lower("""
 				class Lazy { static int made; static { System.out.println("made"); } }
 				class Late { static int made; static { if (made > 0) throw new IllegalStateException("late"); } }
@@ -2186,18 +2188,19 @@ class JavaLoweringTest {
 						+ "(RONTOLISP::%JAVA-UNUSABLE \"Late\" |Late.<clinit>%done|) (LET ((|%t4| NIL)) (SETQ "
 						+ "|Late.<clinit>%done| T) (HANDLER-CASE (UNWIND-PROTECT (PROGN (IF (> (THE (SIGNED-BYTE 32) "
 						+ "|Late.made|) 0) (RONTOLISP::%JAVA-THROW (|IllegalStateException.new(String)| \"late\") "
-						+ "#'|Throwable.toString()|)) (SETQ |%t4| T)) (IF |%t4| NIL (SETQ |Late.<clinit>%done| "
-						+ ":FAILED))) ((SATISFIES RONTOLISP::%JAVA-THROWN) (|%t3|) (LET ((|%t5| "
-						+ "(RONTOLISP::%JAVA-THROWN |%t3|))) (SETQ |Late.<clinit>%done| "
-						+ "(|ExceptionInInitializerError.record(Throwable,String)| |%t5| \"main\")) "
-						+ "(RONTOLISP::%JAVA-THROW (|ExceptionInInitializerError.of(Throwable)| |%t5|) "
+						+ "#'|Throwable.toString()|)) (SETQ |%t4| T)) (IF |%t4| NIL (PROGN (SETQ |Late.<clinit>%done| "
+						+ ":FAILED) (SETQ RONTOLISP::%JAVA-INIT-ENDED T)))) ((SATISFIES RONTOLISP::%JAVA-THROWN) "
+						+ "(|%t3|) (LET ((|%t5| (RONTOLISP::%JAVA-THROWN |%t3|))) (SETQ RONTOLISP::%JAVA-INIT-ENDED NIL) "
+						+ "(SETQ |Late.<clinit>%done| (|ExceptionInInitializerError.record(Throwable,String)| |%t5| "
+						+ "\"main\")) (RONTOLISP::%JAVA-THROW (|ExceptionInInitializerError.of(Throwable)| |%t5|) "
 						+ "#'|Throwable.toString()|))))))))",
 				"(DEFUN |Cells.<clinit>| NIL (IF (EQ |Cells.<clinit>%done| T) NIL (IF |Cells.<clinit>%done| "
 						+ "(RONTOLISP::%JAVA-UNUSABLE \"Cells\" |Cells.<clinit>%done|) (LET ((|%t7| NIL)) (SETQ "
 						+ "|Cells.<clinit>%done| T) (UNWIND-PROTECT (PROGN (SETQ |Cells.CELLS| (MAKE-ARRAY 1 "
 						+ ":ELEMENT-TYPE '(UNSIGNED-BYTE 32) :INITIAL-ELEMENT 0)) (WRITE-LINE \"cells\") (SETF (AREF "
 						+ "(THE (OR NULL (SIMPLE-ARRAY (UNSIGNED-BYTE 32) (*))) |Cells.CELLS|) 0) 2) (SETQ |%t7| T)) "
-						+ "(IF |%t7| NIL (SETQ |Cells.<clinit>%done| :FAILED)))))))",
+						+ "(IF |%t7| NIL (PROGN (SETQ |Cells.<clinit>%done| :FAILED) (SETQ RONTOLISP::%JAVA-INIT-ENDED "
+						+ "T))))))))",
 				"(DEFUN |T2.main()| NIL (LET ((|text| \"late\")) (WRITE-LINE (%DECIMAL-PIECE (%MASK-SIGNED-FIELD "
 						+ "32 (+ (%MASK-SIGNED-FIELD 32 (+ (THE (SIGNED-BYTE 32) (PROGN (|Lazy.<clinit>|) "
 						+ "|Lazy.made|)) (THE (SIGNED-BYTE 32) (PROGN (|Late.<clinit>|) |Late.made|)))) (THE "
@@ -2210,8 +2213,9 @@ class JavaLoweringTest {
 						+ "\"java.lang.ExceptionInInitializerError\") ((|Lazy?| |%o|) \"Lazy\") ((|Late?| |%o|) "
 						+ "\"Late\") ((|Cells?| |%o|) \"Cells\") ((|j%T2?| |%o|) \"T2\") (T "
 						+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"getClass()\"))))",
-				"(DEFUN |%uncaught| (|%c| |%text|) (RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE |%c| (LET ((|%o| "
-						+ "(RONTOLISP::%JAVA-THROWN |%c|))) (IF |%o| (|Throwable.trace(Throwable)| |%o|) |%text|))))",
+				"(DEFUN |%uncaught| (|%c| |%text|) (RONTOLISP::%JAVA-INIT-LINE (RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE "
+						+ "|%c| (LET ((|%o| (RONTOLISP::%JAVA-THROWN |%c|))) (IF |%o| (|Throwable.trace(Throwable)| |%o|) "
+						+ "|%text|)))))",
 				"(%REPORTING-UNCAUGHT #'|%uncaught| (%HOST-EXIT 1) (|T2.main()|))");
 	}
 

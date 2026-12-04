@@ -7227,9 +7227,9 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   in turn).
 - **An initialization that ends with an exception ends as the language ends it** ("A static
   initialization that throws", below).
-- Not the language's: a run-time error inside an eager initialization surfaces before `main`;
-  one inside a lazy initialization of a program that holds no such error passes as it came
-  (`deviations.md`).
+- Not the language's: a run-time error inside an eager initialization surfaces before `main`,
+  as itself; in a program that holds no such error, a later use of a lazy class whose failure
+  a `finally` swallowed raises `NoClassDefFoundError` with no cause (`deviations.md`).
 - **An eager initialization is not evaluated at compile time: it is too small to pay**
   (2026-11-29; wasmtime 51, GraalVM JDK 25.0.5, 64 cores at load 3-5, median of 11 runs).
   Time: the `--dump-ir` output compiled back with `(%initialization)` timed by `%nano-time`;
@@ -7339,12 +7339,25 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     `INITIALIZATION_RAISED` (the two errors) are raised classes only where a lazy class can
     fail (`JavaInitOrder.failing`, told by a pass, read by the next); a catch above
     `ExceptionInInitializerError` makes every raised class, a cause being any.
-  - **Elsewhere it passes as it came**: an initialization's clause holding it took a program
-    of 20,722 B of wasm to 52,259 (every signal site then builds a condition; 2026-11-30). A
-    `finally` marks the class `:failed`, a later use raises the text with no cause, and the
-    report names the error itself where a JDK's names the `ExceptionInInitializerError`
-    (`deviations.md`). The report's own wrapping waits (`.todo/k17`): a flag it reads would be
-    left set by a `finally` that ends abruptly and swallows the error.
+  - **Elsewhere it passes as it came, and the report wraps it** (2026-12-04): an
+    initialization's clause holding it took a program of 20,722 B of wasm to 52,259 (every
+    signal site then builds a condition; 2026-11-30). A `finally` marks the class `:failed`
+    and, where the program reports what nothing caught, sets `%java-init-ended`; the
+    generated `%uncaught` passes its line through `%java-init-line`, which while it is set
+    writes `java.lang.ExceptionInInitializerError` and `Caused by: <the line>` -- not of a
+    `NoClassDefFoundError`, an `Error` an initialization passes as it is.
+    **Invariant: the mark is set only while the error that ended an initialization is on its
+    way out.** The initialization's clause for a thrown object takes it back (what goes on is
+    the object), and every Java `finally` whose cleanup is not `endsNormally` puts it aside
+    while it runs and back where the cleanup ends: one that ends abruptly (a `return`, a
+    `break`, an exception) takes the error's place. Nothing else can: no catch clause of such
+    a program takes an error of the run time (it would `wrap`). A Common Lisp handler around
+    Java code could, and would leave the mark set. `JavaInitOrder.marking`, told by a pass,
+    read by the next: the finallys are lowered before the initializations. A later use after
+    a swallowing `finally` still raises the text with no cause: nothing holds the error's
+    text (`deviations.md`). The lead's other clearing point, a catch clause's entry, is
+    needed by nothing: what a catch takes in such a program is an object, and only a
+    `finally` or the clause replaces the error first.
   - **An initialization only its end can end** (constants set, literal text written,
     `JavaLowering.endsNormally`) keeps the two-state test: a class lazy only because it prints
     is unchanged, and a program nothing else of which can fail carries no report (2,730 B,
@@ -7354,6 +7367,14 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     119,221 (the later use's text in place of an object); `examples/java/shop` 317,155 ->
     317,837 (threads: `%string-search` for the caption); a program whose lazy classes only
     print, or that has none, byte-identical.
+  - The mark, wasm / JVM class before -> after (2026-12-04): k17's `FirstUncaught` 16,988 ->
+    17,163 / 30,515 -> 31,022 B; through a `finally` and a catch (java-spec `Unfilled`)
+    54,984 -> 55,277; three `finally`s and two failing classes (`Swallowing`) 55,497 ->
+    55,681; k87's `Digits`, whose `java.math` classes are lazy and can fail, 262,416 ->
+    262,624 / 355,010 -> 355,494. Every program with no such class, or holding such errors
+    anyway, byte-identical: 457 outputs (wasm, component, class) of the java-spec corpus
+    program and its standalone cases, the k-series artefacts, `examples/java/shop` and
+    `http`; the 13 that differ (39 outputs) each have one.
 - **`charAt` is one read** of `%string-code` ([string-index-cost.md](string-index-cost.md)),
   -1 outside the string (one call of `_str_code` on wasm), where the host's `char` checks
   nothing compiled (the JVM gave a `type-error` of datum NIL, wasm a garbage code). 26 letters
@@ -7368,7 +7389,21 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   rest is the pipeline's, for a condition class with a `:report`
   ([error-handling.md](error-handling.md), "A condition's `:report` is what PRINTS it"): the
   print-object seam (`%pos-walk`, 8.8 KB), the printer (7.7 KB), the report through a string
-  stream (8.5 KB) -- `.todo/k17`'s lead.
+  stream (8.5 KB).
+  - **No print site of the run time's keeps them alone** (2026-12-04; `Throws` 47,843 B, its IR
+    compiled back 48,145): every print operator of such a program calls `%print-object-str`
+    (`expandPrintObjectHook`), here from `%java-raise`'s and `%java-no-receiver`'s
+    `(error "~A" ..)`, the loop's `%decimal-piece`, `%struct-type-error` (the checked accessor
+    in `getMessage()`), and the `:report` arms of `type-error`, `unbound-slot` and
+    `no-applicable-method-error`: the readers of `%java-throwable` are generic functions over
+    `%slot-read`, and the entry's EH mode makes a raw failure a condition
+    (`rawFailureConditionClasses`). Both raises as `%text-control`: 48,254 B; the int printed
+    raw and the accessor and the readers `%obj-ref` too: 46,861. The printer stays for the raw
+    failures' report, the text `%java-host-report` reads an `ArrayIndexOutOfBoundsException`
+    off. What only the walk reaches is 12.0 KB of code (`%print-object-str` taken out of the
+    call graph), and the walk is needed wherever a printed value can be a cons or a vector
+    holding an instance -- a `type-error`'s datum is any value -- so "only where a program
+    prints such a cons" holds for no program that can fail a struct accessor.
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

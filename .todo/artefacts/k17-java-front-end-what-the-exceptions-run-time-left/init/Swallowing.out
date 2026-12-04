@@ -1,0 +1,6 @@
+plainly
+-1
+other
+replaced
+-2
+Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1

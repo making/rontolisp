@@ -16764,6 +16764,163 @@ standalone:
       Exception in thread "main" java.lang.ExceptionInInitializerError
       Caused by: java.lang.IllegalStateException: never starts
     error: "java.lang.ExceptionInInitializerError"
+  # An error of the run time that ends a static initialization is the cause of the
+  # ExceptionInInitializerError reported, in a program no catch clause of which takes
+  # such an error and that starts no thread too: a finally that could end abruptly and
+  # does not, and a catch clause inside it, leave it so.
+  - name: an-error-of-the-run-time-that-ends-a-static-initialization-is-the-cause-of-the-error-reported
+    file: Unfilled.java
+    source: |
+      class Table {
+          static final int[] CELLS = new int[2];
+
+          static {
+              System.out.println("filling");
+              CELLS[2] = 1;
+          }
+      }
+
+      public class Unfilled {
+          static int read(String[] args) {
+              try {
+                  return Table.CELLS.length;
+              } finally {
+                  try {
+                      if (args.length == 0) {
+                          throw new IllegalStateException("inside");
+                      }
+                  } catch (IllegalStateException e) {
+                      System.out.println("caught " + e.getMessage());
+                  }
+                  if (args.length > 5) {
+                      return -1;
+                  }
+              }
+          }
+
+          public static void main(String[] args) {
+              System.out.println("main");
+              System.out.println(read(args));
+          }
+      }
+    stdout: |
+      main
+      filling
+      caught inside
+    stderr: |
+      Exception in thread "main" java.lang.ExceptionInInitializerError
+      Caused by: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+    error: "java.lang.ExceptionInInitializerError"
+    at: "Unfilled.java:6 in Table.<clinit>"
+  # A finally that ends abruptly takes the place of the error of the run time a static
+  # initialization ended with -- by a return, by an exception a catch clause takes --:
+  # what nothing catches afterwards is reported as itself.
+  - name: a-finally-that-ends-abruptly-takes-the-place-of-the-error-that-ended-an-initialization
+    file: Swallowing.java
+    source: |
+      class Plainly {
+          static int[] cells = new int[2];
+
+          static {
+              System.out.println("plainly");
+              cells[3] = 1;
+          }
+      }
+
+      class Other {
+          static int[] cells = new int[2];
+
+          static {
+              System.out.println("other");
+              cells[4] = 1;
+          }
+      }
+
+      public class Swallowing {
+          @SuppressWarnings("finally")
+          static int swallowed() {
+              try {
+                  return Plainly.cells.length;
+              } finally {
+                  return -1;
+              }
+          }
+
+          static int replaced(String[] args) {
+              try {
+                  try {
+                      return Other.cells.length;
+                  } finally {
+                      if (args.length == 0) {
+                          throw new IllegalStateException("replaced");
+                      }
+                  }
+              } catch (IllegalStateException e) {
+                  System.out.println(e.getMessage());
+                  return -2;
+              }
+          }
+
+          public static void main(String[] args) {
+              System.out.println(swallowed());
+              System.out.println(replaced(args));
+              int[] xs = new int[1];
+              xs[args.length + 1] = 0;
+          }
+      }
+    stdout: |
+      plainly
+      -1
+      other
+      replaced
+      -2
+    stderr: |
+      Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1
+    error: "java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1"
+    at: "Swallowing.java:48 in Swallowing.main(String[])"
+  # The NoClassDefFoundError of a class whose initialization a finally swallowed the end
+  # of passes the initialization that met it as it is, an Error. A JDK's report goes on
+  # with its cause, which a program that holds no such error does not keep
+  # (deviations.md).
+  - name: an-error-passes-the-initialization-it-ends-as-it-is
+    file: Unusable.java
+    source: |
+      class Plainly {
+          static int[] cells = new int[2];
+
+          static {
+              System.out.println("plainly");
+              cells[3] = 1;
+          }
+      }
+
+      class User {
+          static int n = Plainly.cells.length;
+
+          static {
+              System.out.println("user");
+          }
+      }
+
+      public class Unusable {
+          @SuppressWarnings("finally")
+          static int swallowed() {
+              try {
+                  return Plainly.cells.length;
+              } finally {
+                  return -1;
+              }
+          }
+
+          public static void main(String[] args) {
+              System.out.println(swallowed());
+              System.out.println(User.n);
+          }
+      }
+    stdout: |
+      plainly
+      -1
+    error: "java.lang.NoClassDefFoundError: Could not initialize class Plainly"
   # An error of the run time nothing catches is the exception it is.
   - name: an-uncaught-error-of-the-run-time-is-the-language-s-exception
     file: OutOfBounds.java

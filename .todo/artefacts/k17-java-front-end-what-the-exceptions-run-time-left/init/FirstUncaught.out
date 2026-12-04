@@ -1,12 +1,4 @@
 main
 filling
 Exception in thread "main" java.lang.ExceptionInInitializerError
-	at FirstUncaught.main(FirstUncaught.java:14)
 Caused by: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
-	at Table.<clinit>(FirstUncaught.java:7)
-	at FirstUncaught.main(FirstUncaught.java:14)
-	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
-	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
-	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.execute(SourceLauncher.java:258)
-	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.run(SourceLauncher.java:138)
-	at jdk.compiler/com.sun.tools.javac.launcher.SourceLauncher.main(SourceLauncher.java:76)

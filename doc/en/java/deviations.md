@@ -135,13 +135,13 @@ Report is initialized
 
 An exception thrown out of a static initialization, there or in what it calls, ends it as the
 language says: the exception is the cause of an `ExceptionInInitializerError`, an `Error`
-passes as it is, and every later use of the class throws `NoClassDefFoundError`. An error the
-run time raises there, such as an index outside an array, does the same in a program with a
-`catch` clause that takes such an error, or one that starts a thread. In any other program it
-passes out of the initialization as itself: nothing can catch it, and the program ends with
-its report. The class is unusable all the same, and the `NoClassDefFoundError` of a later use
-names no cause. Inside an initialization that runs before `main`, an error of the run time is
-raised before `main` starts.
+passes as it is, and every later use of the class throws `NoClassDefFoundError`, whose cause
+names what ended the initialization. An error the run time raises there, such as an index
+outside an array, does the same, with one difference in a program that has no `catch` clause
+taking such an error and starts no thread: where a `finally` that ends abruptly, by a
+`return` or an exception, takes the error's place, the `NoClassDefFoundError` of a later use
+of the class names no cause. Inside an initialization that runs before `main`, an error of
+the run time is raised before `main` starts, as itself.
 
 ```java
 class Table {
@@ -153,7 +153,16 @@ class Table {
     }
 }
 
+int size() {
+    try {
+        return Table.CELLS.length;
+    } finally {
+        return -1;
+    }
+}
+
 void main() {
+    IO.println(size());
     IO.println(Table.CELLS.length);
 }
 ```
@@ -161,12 +170,14 @@ void main() {
 ```console
 $ rontolisp Cells.java
 filling
-Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
-  at Cells.java:6 in Cells.Table.<clinit>
+-1
+Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Cells$Table
+  at Cells.java:20 in Cells.main()
 ```
 
-A JDK reports `java.lang.ExceptionInInitializerError`, with the
-`ArrayIndexOutOfBoundsException` as its cause.
+A JDK's report goes on with `Caused by: java.lang.ExceptionInInitializerError: Exception
+java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread
+"main"]`.
 
 **Two messages of the run time's exceptions differ.** An error of the run time is the
 exception the language names, and a `catch` takes it as that class: a member, an element or

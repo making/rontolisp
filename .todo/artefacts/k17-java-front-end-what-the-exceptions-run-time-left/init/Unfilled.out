@@ -1,0 +1,5 @@
+main
+filling
+caught inside
+Exception in thread "main" java.lang.ExceptionInInitializerError
+Caused by: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2

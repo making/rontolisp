@@ -1,0 +1,4 @@
+plainly
+-1
+Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Plainly
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 2 [in thread "main"]

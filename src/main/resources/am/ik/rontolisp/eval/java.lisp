@@ -113,6 +113,28 @@ Caused by: " text)))
              (%string-concat "java.lang.ExceptionInInitializerError
 Caused by: " text))))
 
+;; In a program no catch clause of which takes an error of the run time and that starts
+;; no thread, such an error passes out of a static initialization as itself. Whether the
+;; error on its way out ended one: set by the initialization's end, put aside by a
+;; finally while it runs -- one that ends abruptly takes the error's place -- and read by
+;; the report of what nothing caught (.kb/java-frontend.md, "Exceptions").
+(defvar rontolisp::%java-init-ended nil)
+
+;; The line of what nothing caught in such a program, LINE the one a JDK writes of the
+;; error itself: once the error ended a static initialization, the line of the
+;; ExceptionInInitializerError a JDK writes of it, the error its cause -- but where the
+;; error is a NoClassDefFoundError, an Error, which passes an initialization as it is.
+;; 27 is the length of "Exception in thread \"main\" ".
+(defun rontolisp::%java-init-line (line)
+  (if (and rontolisp::%java-init-ended
+           (not
+            (eql
+             (rontolisp::%java-text-at "java.lang.NoClassDefFoundError" line)
+             27)))
+      (%string-concat "Exception in thread \"main\" java.lang.ExceptionInInitializerError
+Caused by: " (%substring line 27 (length line)))
+      line))
+
 ;; The text of the exception a condition is by THE TABLE: what a static initialization
 ;; that met it keeps, in a program whose catch clauses make objects by the table.
 (defun rontolisp::%java-exception-text (condition)

@@ -7,29 +7,30 @@ anything.** No JDK jar, source, Javadoc text or test is copied or translated; a 
 matched by running a program under a JDK.
 
 The state: `.kb/java-frontend.md`, "Exceptions" and "Static initialization". An error the run
-time raises out of a lazy static initialization now ends it as the language does where the
-program holds such errors anyway (a catch clause takes one, or it has threads), and marks the
-class unusable everywhere (`.todo/artefacts/k17-java-front-end-what-the-exceptions-run-time-left/`).
+time raises out of a lazy static initialization ends it as the language does, and the report
+of one nothing caught names the `ExceptionInInitializerError` in every program -- where the
+program holds no such error, by a mark the initialization's end sets and a `finally` puts
+aside (`.todo/artefacts/k17-java-front-end-what-the-exceptions-run-time-left/`). Left of it,
+both in `deviations.md`, each waiting for a program that needs it: a later use after a
+`finally` swallowed such an error, in a program that holds none, raises `NoClassDefFoundError`
+with no cause (nothing holds the error's text; holding it is the 31 KB of wasm a handler
+costs); an eager initialization raises such an error before `main`.
 
-- **A program that catches no error of the run time and starts no thread** lets such an error
-  pass out of the initialization as itself: the report names it, where a JDK's is
-  `java.lang.ExceptionInInitializerError` and `Caused by: <it>` (`deviations.md`; the artefacts'
-  `FirstUncaught.java`), and a later use's `NoClassDefFoundError` text has no cause line.
-  Holding the error there costs 31 KB of wasm. Lead, not made: the `finally` that marks the
-  class also sets a flag the report reads (`%java-uncaught-line`'s variant, in such programs
-  only). In such a program nothing but a `finally` stands between the error and the report, but
-  one ending abruptly swallows it, and one throwing an object a catch takes replaces it: the
-  flag would then wrap the next report. Clearing it where a catch clause is entered and at the
-  start of a `finally` that can end abruptly bounds that; measure both and the cost. Also: an
-  eager initialization raises such an error before `main` (`deviations.md`).
-- **A program that throws one exception is 46,765 B of wasm** (`Fib` 2,868 B). 25 KB of
-  it is the pipeline's, for any program that can build a condition with a `:report`: the
-  print-object seam (`%pos-walk` and its helpers, 8.8 KB), the printer (7.7 KB) and the
-  report through a string stream (8.5 KB). Leads, each the pipeline's and each measured
-  before it is kept: `%pos-walk` only where a program prints a cons or a vector that can
-  hold an instance; a report that is one string asked without a stream. Also: the prelude
-  keeps a function a program names in ANY position (`LispPreludeLibrary.process`,
-  `symbolNames`): `'character` and `'bit` still keep two small functions.
+- **A program that throws one exception is 47,843 B of wasm** (`Fib` 2,687 B). Measured
+  (`.kb/java-frontend.md`, "What a program that throws carries"): every print operator of
+  such a program goes through the print-object seam, in `Throws` from six places, three of
+  them the report arms a raw failure needs; with the other three gone, its IR compiled back
+  is 46,861 B of 48,145. What only the walk (`%pos-walk`) reaches is 12.0 KB of code; the
+  printer stays for the raw failures' report, which `%java-host-report` reads. The walk is
+  needed wherever a printed value can be a cons or a vector holding an instance, and a
+  `type-error`'s datum is any value, so the earlier lead ("only where a program prints such a
+  cons") holds for no program with a checked accessor. Lead, the pipeline's: the native
+  printers (wasm, JVM, interpreter) call the generated leaf for an instance they meet inside
+  a cons or a vector, so no program carries the walk; its `*print-level*`,
+  `*print-length*` and cycle guards (`%pos-on-path`, `%pos-chain-stop`) move with it. Also:
+  the prelude keeps a function a program names in ANY position
+  (`LispPreludeLibrary.process`, `symbolNames`): `'character` and `'bit` still keep two small
+  functions.
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
   program that needs it.
 - **A `NullPointerException` the run time raises has no message**; a JDK's names the null
@@ -44,4 +45,5 @@ class unusable everywhere (`.todo/artefacts/k17-java-front-end-what-the-exceptio
 - **Two threads tracing exceptions at once read each other's numbers**
   (`Throwable.traces`): a circular reference could be written twice, or a line as one. A
   set of identities costs each program that reports an exception 2.4 KB more (measured:
-  `.kb/java-frontend.md`, "Exceptions").
+  `.kb/java-frontend.md`, "Exceptions"). Lead, not measured: a trace hands its own number
+  down instead of reading the counter again, which leaves only the increment to race.

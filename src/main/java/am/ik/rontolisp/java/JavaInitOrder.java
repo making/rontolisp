@@ -98,6 +98,25 @@ final class JavaInitOrder {
 		return changed;
 	}
 
+	/**
+	 * Whether an error of the run time that ends such an initialization passes out of it
+	 * as itself in a program that reports what nothing caught: the end then marks it, a
+	 * {@code finally} puts the mark aside while it runs, and the report reads it. Told by
+	 * a pass, read by the next.
+	 */
+	private boolean marking;
+
+	boolean marking() {
+		return this.marking;
+	}
+
+	/** Tells whether such an error is marked; answers whether that changed. */
+	boolean marking(boolean marking) {
+		boolean changed = marking != this.marking;
+		this.marking = marking;
+		return changed;
+	}
+
 	/** The classes initialized before {@code main}, each after the ones it needs. */
 	List<JavaClass> eager() {
 		return this.eager;

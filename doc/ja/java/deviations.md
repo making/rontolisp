@@ -132,13 +132,12 @@ Report is initialized
 
 static 初期化の中で、またはそこから呼ばれたコードの中で投げられた例外は、言語仕様のとおりに
 初期化を終わらせます。その例外は `ExceptionInInitializerError` の原因になり、`Error` はそのまま
-届き、以後そのクラスを使うたびに `NoClassDefFoundError` が投げられます。配列の範囲外の添字の
-ように static 初期化の中で起きた実行時エラーも、そうしたエラーを捕捉する `catch` 節を持つ
-プログラムと、スレッドを開始するプログラムでは同じ扱いです。それ以外のプログラムでは、
-エラーはそのまま初期化の外に出ます。それを捕捉できるものはないので、プログラムはそのエラーを
-報告して終了します。この場合もクラスは使えなくなり、以後の使用で投げられる
-`NoClassDefFoundError` は原因を持ちません。`main` の前に行われる初期化の中で起きた実行時
-エラーは、`main` が始まる前に発生します。
+届き、以後そのクラスを使うたびに `NoClassDefFoundError` が投げられます。その原因は初期化を
+終わらせたものを示します。配列の範囲外の添字のように static 初期化の中で起きた実行時エラーも
+同じ扱いですが、そうしたエラーを捕捉する `catch` 節を持たずスレッドも開始しないプログラムには
+違いが 1 つあります。`return` や例外で途中で終わる `finally` がそのエラーに取って代わると、
+以後そのクラスの使用で投げられる `NoClassDefFoundError` は原因を持ちません。`main` の前に
+行われる初期化の中で起きた実行時エラーは、`main` が始まる前に、そのエラーのまま発生します。
 
 ```java
 class Table {
@@ -150,7 +149,16 @@ class Table {
     }
 }
 
+int size() {
+    try {
+        return Table.CELLS.length;
+    } finally {
+        return -1;
+    }
+}
+
 void main() {
+    IO.println(size());
     IO.println(Table.CELLS.length);
 }
 ```
@@ -158,12 +166,14 @@ void main() {
 ```console
 $ rontolisp Cells.java
 filling
-Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
-  at Cells.java:6 in Cells.Table.<clinit>
+-1
+Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Cells$Table
+  at Cells.java:20 in Cells.main()
 ```
 
-JDK は `java.lang.ExceptionInInitializerError` を報告し、その原因として
-`ArrayIndexOutOfBoundsException` を示します。
+JDK の報告はこの後に `Caused by: java.lang.ExceptionInInitializerError: Exception
+java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in thread
+"main"]` と続きます。
 
 **実行時の例外のメッセージのうち 2 つが異なります。** 実行時のエラーは言語仕様が定める例外で、
 `catch` はその例外のクラスとして捕捉します。`null` を通したメンバー・要素・長さの読み出し、
