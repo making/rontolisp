@@ -7785,6 +7785,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		int rtInternRegionSize = RT_INTERN_REGION_SIZE;
 		// A computed symbol-name canonicalizes its name through _intern too.
 		final boolean internLive = usesIntern || symbolNameCompiled[0];
+		// ... and remembers each name it answered, by its symbol, in a table of its own.
+		final int symbolNameCache = symbolNameCompiled[0] ? quoteGlobals.symbolNameCache() : -1;
 		if (internLive) {
 			// Intern NIL/quote/function before snapshotting so the runtime resolves them
 			// to the same offsets the eval runtime uses (uppercase-canonical: the
@@ -10472,7 +10474,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStdinBufferRuntimeBuilder.buildFdReadBody(stdinBufferBase));
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
 				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
-						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive);
+						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
+						symbolNameCache);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -13017,6 +13020,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		private final LispVal lineStartTableToken = new am.ik.rontolisp.LispSymbol("#<line-start-table>");
 
+		private final LispVal symbolNameCacheToken = new am.ik.rontolisp.LispSymbol("#<symbol-name-cache>");
+
 		// A literal's global by its (offset, length), in the order the sites met them:
 		// the order _lit_init builds them in.
 		private final java.util.LinkedHashMap<Long, Integer> literals = new java.util.LinkedHashMap<>();
@@ -13136,6 +13141,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		int lineStartTable() {
 			return indexFor(this.lineStartTableToken);
+		}
+
+		/**
+		 * The module global holding {@code _sym_name}'s cache of names, a
+		 * {@code TYPE_HASH_BUCKETS} array it creates on its first call, allocating the
+		 * next index on first sight.
+		 * @return the global index
+		 */
+		int symbolNameCache() {
+			return indexFor(this.symbolNameCacheToken);
 		}
 
 		/**

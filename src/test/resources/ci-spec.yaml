@@ -8709,10 +8709,20 @@ cases:
                      (eq (symbol-name *ci-name-sym*) "CAR")
                      (eq (symbol-name (intern "CI-ZOT")) (symbol-name (intern "CI-ZOT")))
                      (eq (symbol-name ci-u) (symbol-name ci-u)) (eq (symbol-name ci-u) "CI-U"))))
+      ;; ... asked again of the symbol or of another object spelling it, past any
+      ;; cache of names.
+      (let ((ci-bad 0))
+        (dotimes (i 1500)
+          (let ((s (intern (format nil "CI-N~D" i))))
+            (unless (and (eq (symbol-name s) (symbol-name (intern (format nil "CI-N~D" i))))
+                         (string= (symbol-name s) (format nil "CI-N~D" i)))
+              (incf ci-bad))))
+        (print ci-bad))
     expected: |
       (T T NIL)
       (T T)
       (1 1 2 T T T T T)
+      0
   - name: hash-table-as-hash-key
     sbcl: 'implementation-dependent: a key mutated after it is stored in an equalp table (CLHS 18.1.2)'
     source: |

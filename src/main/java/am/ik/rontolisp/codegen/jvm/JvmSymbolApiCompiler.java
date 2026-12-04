@@ -46,7 +46,9 @@ final class JvmSymbolApiCompiler {
 	 * symbol-name: the display text wrapped in quotes (same emission as princ), interned,
 	 * so a name is one object -- the one an equal literal is ({@code ldc} interns every
 	 * literal) -- as it is on the interpreter: an eql table keyed by names finds them. A
-	 * literal symbol's site is that literal.
+	 * literal symbol's site is that literal; a computed one calls
+	 * {@link #SYMBOL_NAME_METHOD}, which the class then carries
+	 * ({@link #symbolNameBody}).
 	 */
 	static void compileSymbolName(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> parts = requireArgs(cons, 1, LispNames.SYMBOL_NAME);
@@ -55,8 +57,113 @@ final class JvmSymbolApiCompiler {
 			JvmEmitHelper.compileStringLiteral(new LispString(literal).literal(), ctx);
 			return;
 		}
-		JvmPrincToStringCompiler.emitToString(parts.get(1), ctx.lispToDisplayString, ctx, className);
-		ctx.body.invokevirtual(JvmEmitHelper.stringMethod(ctx, "intern", "()Ljava/lang/String;"));
+		JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
+		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className), SYMBOL_NAME_METHOD, SYMBOL_NAME_DESC));
+		ctx.symbolNameCompiled[0] = true;
+	}
+
+	/** The helper a computed {@code symbol-name} calls. */
+	static final String SYMBOL_NAME_METHOD = "_symname";
+
+	/** {@link #SYMBOL_NAME_METHOD}'s descriptor. */
+	static final String SYMBOL_NAME_DESC = "(Ljava/lang/Object;)Ljava/lang/String;";
+
+	/** The static field holding {@link #SYMBOL_NAME_METHOD}'s cache of names. */
+	static final String SYMBOL_NAME_CACHE_FIELD = "_symnames";
+
+	/** {@link #SYMBOL_NAME_CACHE_FIELD}'s descriptor. */
+	static final String SYMBOL_NAME_CACHE_DESC = "[[Ljava/lang/String;";
+
+	/** The (symbol, name) pairs the cache holds: a power of two. */
+	static final int SYMBOL_NAME_CACHE_SLOTS = 1024;
+
+	/**
+	 * {@code _symname(Object) -> String}: the symbol's name, interned, remembered by the
+	 * symbol. The cache is {@link #SYMBOL_NAME_CACHE_SLOTS} pairs {@code String[]{symbol,
+	 * name}}, direct-mapped by the symbol's hash and made on the first call, so a symbol
+	 * asked again answers with no rendering and no {@code String.intern}. A symbol is its
+	 * spelling, so a pair matches by {@code equals}. A pair is never written after it is
+	 * stored, so a thread reading another's store sees the pair whole or a null element
+	 * (a miss), and a lost store is a later miss.
+	 *
+	 * <pre>
+	 * if (v instanceof String s) {
+	 *   String[][] c = _symnames; if (c == null) { c = new String[SLOTS][]; _symnames = c; }
+	 *   int i = (s.hashCode() * 0x9E3779B1) >>> (32 - log2(SLOTS));
+	 *   String[] e = c[i];
+	 *   if (e != null && s.equals(e[0]) && e[1] != null) return e[1];
+	 *   String n = name(v); c[i] = new String[] { s, n }; return n;
+	 * }
+	 * return name(v);   // nil
+	 * </pre>
+	 * @param cp the class's constant pool
+	 * @param thisClass the class being emitted
+	 * @param lispToDisplayString its {@code _lispToDisplayString}
+	 * @return the body
+	 */
+	static MethodCode symbolNameBody(ConstantPool cp, ClassEntry thisClass, MethodRefEntry lispToDisplayString) {
+		final int value = 0, sym = 1, cache = 2, slot = 3, pair = 4, name = 5;
+		ClassEntry stringClass = cp.classEntry("java/lang/String");
+		FieldRefEntry cacheField = cp.fieldRef(thisClass, SYMBOL_NAME_CACHE_FIELD, SYMBOL_NAME_CACHE_DESC);
+		MethodCode code = new MethodCode();
+		MethodCode.Label notString = code.newLabel();
+		MethodCode.Label made = code.newLabel();
+		MethodCode.Label miss = code.newLabel();
+		code.aload(value).instanceOf(stringClass).ifeq(notString);
+		code.aload(value).checkcast(stringClass).astore(sym);
+		code.getstatic(cacheField).astore(cache);
+		code.aload(cache).ifnonnull(made);
+		code.loadConstant(cp, SYMBOL_NAME_CACHE_SLOTS)
+			.anewarray(cp.classEntry("[Ljava/lang/String;"))
+			.astore(cache)
+			.aload(cache)
+			.putstatic(cacheField);
+		code.labelBinding(made);
+		code.aload(sym)
+			.invokevirtual(cp.methodRef(stringClass, "hashCode", "()I"))
+			.loadConstant(cp, 0x9E3779B1)
+			.imul()
+			.loadConstant(cp, 32 - Integer.numberOfTrailingZeros(SYMBOL_NAME_CACHE_SLOTS))
+			.iushr()
+			.istore(slot);
+		code.aload(cache).iload(slot).aaload().astore(pair);
+		code.aload(pair).ifnull(miss);
+		code.aload(sym)
+			.aload(pair)
+			.iconst_0()
+			.aaload()
+			.invokevirtual(cp.methodRef(stringClass, "equals", "(Ljava/lang/Object;)Z"))
+			.ifeq(miss);
+		code.aload(pair).iconst_1().aaload().astore(name);
+		code.aload(name).ifnull(miss);
+		code.aload(name).areturn();
+		code.labelBinding(miss);
+		emitInternedName(code, cp, stringClass, value, lispToDisplayString);
+		code.astore(name);
+		code.aload(cache).iload(slot);
+		code.iconst_2().anewarray(stringClass);
+		code.dup().iconst_0().aload(sym).aastore();
+		code.dup().iconst_1().aload(name).aastore();
+		code.aastore();
+		code.aload(name).areturn();
+		code.labelBinding(notString);
+		emitInternedName(code, cp, stringClass, value, lispToDisplayString);
+		code.areturn();
+		return code;
+	}
+
+	// Pushes the display text of the value in local `value`, wrapped in quotes and
+	// interned.
+	private static void emitInternedName(MethodCode code, ConstantPool cp, ClassEntry stringClass, int value,
+			MethodRefEntry lispToDisplayString) {
+		MethodRefEntry concat = cp.methodRef(stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		code.ldc(cp.stringEntry("\""))
+			.aload(value)
+			.invokestatic(lispToDisplayString)
+			.invokevirtual(concat)
+			.ldc(cp.stringEntry("\""))
+			.invokevirtual(concat)
+			.invokevirtual(cp.methodRef(stringClass, "intern", "()Ljava/lang/String;"));
 	}
 
 	/** %symbol-name: the display text wrapped in quotes, a fresh string. */

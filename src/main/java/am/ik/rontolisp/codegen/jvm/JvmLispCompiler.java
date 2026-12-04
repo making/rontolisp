@@ -6278,6 +6278,15 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, lispToDisplayStringName,
 				lispToStringDescUtf, ltdsCode);
+		if (mainCtx.symbolNameCompiled[0]) {
+			definition.addField(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
+					cp.utf8Entry(JvmSymbolApiCompiler.SYMBOL_NAME_CACHE_FIELD),
+					cp.utf8Entry(JvmSymbolApiCompiler.SYMBOL_NAME_CACHE_DESC));
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
+					cp.utf8Entry(JvmSymbolApiCompiler.SYMBOL_NAME_METHOD),
+					cp.utf8Entry(JvmSymbolApiCompiler.SYMBOL_NAME_DESC),
+					JvmSymbolApiCompiler.symbolNameBody(cp, thisClass, lispToDisplayStringMethod));
+		}
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, consToDisplayStringName,
 				consToStringDescUtf, ctdsCode);
 		definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, charPrin1Name, charPrin1Desc,
@@ -8990,6 +8999,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean[] computedFunctionBox;
 
 		/**
+		 * Whether a computed {@code symbol-name} site was emitted anywhere
+		 * ({@link JvmSymbolApiCompiler#compileSymbolName}): the class then carries the
+		 * helper it calls and that helper's cache. One cell shared by every {@code Ctx}.
+		 */
+		boolean[] symbolNameCompiled;
+
+		/**
 		 * The argument counts a tail call through a value was emitted with, one
 		 * {@code _vtc<n>} each ({@link JvmTailBounce#emitValueTail}). One set shared by
 		 * every {@code Ctx}, like {@link #indirectCallArities}.
@@ -10070,6 +10086,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.celledTails = builder.celledTails;
 			this.celledBouncers = builder.celledBouncers;
 			this.computedFunctionBox = builder.computedFunctionBox;
+			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.valueTailArities = builder.valueTailArities;
 			this.arityGuardShapes = builder.arityGuardShapes;
 			this.arityOperators = builder.arityOperators;
@@ -10476,6 +10493,12 @@ public final class JvmLispCompiler implements LispCompiler {
 			 * {@link Ctx#computedFunctionBox}.
 			 */
 			private final boolean[] computedFunctionBox = new boolean[1];
+
+			/**
+			 * One cell for every {@code Ctx} this builder makes: see
+			 * {@link Ctx#symbolNameCompiled}.
+			 */
+			private final boolean[] symbolNameCompiled = new boolean[1];
 
 			/**
 			 * One set for every {@code Ctx} this builder makes: see

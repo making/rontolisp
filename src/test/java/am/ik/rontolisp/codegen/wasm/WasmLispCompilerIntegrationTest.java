@@ -16115,6 +16115,15 @@ class WasmLispCompilerIntegrationTest {
 	// 4.6 s on WASM against 0.1 s on the JVM). Pinned by a fuel budget: 32,000 fresh
 	// interns, then 100,000 of the last of them -- 280 M measured 2026-10-23 (wasmtime
 	// 49) against a budget of 1.2 G, where the scan is 3.2e9 row compares.
+	//
+	// A symbol's name is one object per name past any cache of names (3,000 symbols,
+	// each name asked of two different symbol objects), the cache telling apart an
+	// uninterned symbol from a name interned at run time whose id it shares
+	// (.kb/hash-tables.md, "Strings under eq/eql"), and
+	// asking it again costs no rendering: 70,000 calls over seven symbols measured 104 M
+	// (2026-12-04, wasmtime
+	// 47), 1,190 a call to render and canonicalize, against a budget of 30 M -- the loop
+	// alone is 21 M.
 	@Test
 	void runtimeInternKeepsEverySymbolPastAThousand() throws Exception {
 		String source = """
@@ -16123,13 +16132,20 @@ class WasmLispCompilerIntegrationTest {
 				(defvar *ri-bad* 0)
 				(dotimes (i 3000)
 				  (unless (and (eq (aref *ri-syms* i) (intern (format nil "RI-~D" i)))
-				               (string= (symbol-name (aref *ri-syms* i)) (format nil "RI-~D" i)))
+				               (string= (symbol-name (aref *ri-syms* i)) (format nil "RI-~D" i))
+				               (eq (symbol-name (aref *ri-syms* i)) (symbol-name (intern (format nil "RI-~D" i)))))
 				    (setq *ri-bad* (+ *ri-bad* 1))))
 				(print (list *ri-bad* (aref *ri-syms* 0) (aref *ri-syms* 2999) (eq (intern "CAR") 'car)))
 				""";
 		String expected = "(0 RI-0 RI-2999 T)";
 		assertThat(compileAndRunPrelude(source)).isEqualTo(expected);
 		assertThat(compileAndRunComponent(source)).isEqualTo(expected);
+		String sharedId = """
+				(let ((u (make-symbol "CI-U")) (z (intern "CI-ZOT")))
+				  (print (list (symbol-name z) (symbol-name u))))
+				""";
+		assertThat(compileAndRunPrelude(sharedId)).isEqualTo("(\"CI-ZOT\" \"CI-U\")");
+		assertThat(compileAndRunComponent(sharedId)).isEqualTo("(\"CI-ZOT\" \"CI-U\")");
 		assertThat(
 				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
 						(defvar *rc-names* (make-array 32000))
@@ -16139,6 +16155,14 @@ class WasmLispCompilerIntegrationTest {
 						(print (symbol-name (intern (aref *rc-names* 31999))))
 						""")), 1_200_000_000L))
 			.isEqualTo("\"RC-31999\"");
+		assertThat(
+				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
+						(defvar *sn-syms* '(alpha beta gamma delta epsilon zeta eta))
+						(defvar *sn-n* 0)
+						(dotimes (i 10000) (dolist (s *sn-syms*) (setq *sn-n* (+ *sn-n* (length (symbol-name s))))))
+						(print *sn-n*)
+						""")), 30_000_000L))
+			.isEqualTo("330000");
 	}
 
 	@Test

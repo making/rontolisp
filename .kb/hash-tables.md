@@ -84,11 +84,20 @@ by comparing two `LispString.sourceLiteral()` strings by content. **A symbol's n
 constant on all four** -- one object per name, the one an equal literal is -- so a table with no
 `:test` keyed by `(symbol-name s)` finds its entries (SBCL agrees but for the literal coalescing).
 
-- JVM: `symbol-name` interns its framed string (`String.intern`, which `ldc` literals already are).
+- JVM: a computed site calls `_symname` (`JvmSymbolApiCompiler.symbolNameBody`), which interns the
+  framed string (`String.intern`, which `ldc` literals already are).
 - WASM: `_sym_name` (a `WasmBulkRuntimeBuilder` slot) canonicalizes the framed spelling through
   `_intern`, whose answer (a literal's offset, else a pool offset) is the string's id. A framed
   spelling never meets a symbol row (no symbol starts with `"`), so a module whose only reason for
   `_intern` is `symbol-name` holds only the framed strings' rows, in a blob owned by `_intern`.
+- **Both remember each answer by its symbol**: 1,024 (symbol, name) pairs, direct-mapped, made on
+  the first call -- JVM a static `String[][]` keyed by the spelling's hash (a pair is a `String[2]`
+  never written after it is stored, so a racing reader sees it whole or a null: a miss); WASM a
+  `TYPE_HASH_BUCKETS` in a `QuoteGlobals` global keyed by the id, GC memory the per-call resets never
+  touch. **A wasm pair matches by identity or by id AND bytes, never by id alone**: an uninterned
+  symbol's counter id can equal a name `_intern` pooled at run time, and an id-only match answered
+  `"CI-ZOT"` for `(make-symbol "CI-U")`
+  (`.todo/n82-wasm-runtime-string-ids-collide-with-runtime-interned-names.md`).
 - A literal symbol's site folds to the literal; only a computed site sets `Ctx.symbolNameCompiled`,
   the gate. The `#'symbol-name` wrapper's site sets it only where a value or a run-time name can
   reach the wrapper (`namedAsValue`, eval, read).
@@ -101,10 +110,14 @@ constant on all four** -- one object per name, the one an equal literal is -- so
   SBCL answer the name): every designator position (`string=`, the trims) routes through `string`,
   so the same canonicalization there would give nearly every module `_intern`
   (`.todo/n80-string-of-a-symbol-is-a-fresh-string-on-the-compile-paths.md`).
-- Cost where a program calls it: `_intern` + `_sym_name` + 8 B per framed literal; the JVM 3 B a
-  site. Run time, 2026-12-04 (7M calls over seven symbols, best of five alternating, ms): JVM 576 ->
-  1,387, P1 951 -> 1,618, about 110 ns a call -- a canonicalization per call
-  (`.todo/n81-symbol-name-pays-a-hash-lookup-per-call-on-the-compile-paths.md`).
+- Cost where a program calls it: `_intern` + `_sym_name` + 8 B per framed literal + the cache
+  (+275..+880 B on `examples/`: P1 22 modules, component 32); the JVM the helper (+26..+301 B, 45
+  programs). Every other output is byte-identical.
+  Run time, 2026-12-04 (7M calls over seven symbols, best of five alternating, ms): a
+  canonicalization per call JVM 1,468, P1 1,536, component 1,587; the cache 207 / 212 / 215. A miss
+  costs what the canonicalization did (1,000 symbols cycling: the same ms either way). Fuel, 70,000
+  calls: 104 M -> 24.9 M, the loop alone 21 M
+  (`WasmLispCompilerIntegrationTest#runtimeInternKeepsEverySymbolPastAThousand`, budget 30 M).
 - What else moved on `examples/` (identical: JVM 171 of 226, P1 115 of 188, component 99 of 186): a
   program reaching `symbol-name` (another file, `eval`, a wrapper a run-time name reaches: +26..+60 B
   on wasm, +16..+22 B on the JVM); and modules whose library had spelled `symbol-name` lose the

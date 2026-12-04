@@ -126,9 +126,11 @@ final class WasmBulkRuntimeBuilder {
 	 * @param pairsJoined whether the halves of a surrogate pair meeting at a seam are the
 	 * character they spell ({@code WasmLispCompiler.pairsJoined})
 	 * @param internLive whether the module carries the real {@code _intern}
+	 * @param symbolNameCache the global holding {@code _sym_name}'s cache of names, -1
+	 * where no computed {@code symbol-name} site compiled
 	 */
-	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined,
-			boolean internLive) {
+	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
+			int symbolNameCache) {
 	}
 
 	/**
@@ -162,7 +164,7 @@ final class WasmBulkRuntimeBuilder {
 			case STR_DECODE -> WasmStringRuntimeBuilder.buildStrDecodeBody();
 			case VEC_OF -> buildVecOf(flags);
 			case VEC_PUT -> buildVecPut();
-			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive());
+			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive(), flags.symbolNameCache());
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
