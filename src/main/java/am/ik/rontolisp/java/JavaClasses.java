@@ -357,14 +357,25 @@ final class JavaClasses {
 	/**
 	 * The conversions the constant controls of the program's formats name that a format's
 	 * walk leaves out: {@code h}, {@code g}, {@code a} and {@code t}, the library's, and
-	 * {@code f} and {@code e}, a function of the run time's, whatever their case, and
-	 * {@code Z} for a {@code %t} writing a zone's name. A conversion's code is in a
-	 * program only once one names it.
+	 * {@code f} and {@code e}, a function of the run time's, whatever their case,
+	 * {@code Z} for a {@code %t} writing a zone's name, {@code #} for {@code %#s}, which
+	 * a {@code Formattable} alone takes, and {@code c}, whose refusal of a code point
+	 * that is none is a class of its own. A conversion's code is in a program only once
+	 * one names it.
 	 */
 	final Set<Character> formatConversions = new java.util.TreeSet<>();
 
+	/** Whether the program writes a format, of any control. */
+	boolean formats;
+
 	/** Whether the program writes a format of a control computed where it runs. */
 	boolean everyFormat;
+
+	/**
+	 * Whether a constant control of a format of the program is one a JDK refuses before
+	 * it writes anything ({@code JavaFormatControls}).
+	 */
+	boolean refusedFormat;
 
 	/**
 	 * Whether a method of the library the program reaches writes a format of a control no

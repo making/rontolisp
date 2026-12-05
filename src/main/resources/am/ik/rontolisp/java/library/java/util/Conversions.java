@@ -24,9 +24,9 @@ import rontolisp.internal.Locales;
 // format given a locale that may write otherwise than English is handed moreIn, the
 // locale bound in (a %t's words, a Formattable's Formatter).
 //
-// What a specifier refuses, and in what order, is the Formatter documentation's flag
-// table and a JDK's answers: a refusal of %g, %a and %t is made when the format reaches
-// the specifier.
+// What a specifier refuses of its flags, width and precision is refused before the
+// format writes anything (JavaFormatControls, %java-format-check): what is refused here
+// is what an argument is refused, as the format reaches it.
 final class Conversions {
 
     private Conversions() {
@@ -46,6 +46,12 @@ final class Conversions {
 
     /** %tZ or %tc, which write a zone's name. */
     private static native boolean zoneTexts();
+
+    /** %#s or %#S, which a Formattable alone takes. */
+    private static native boolean sharps();
+
+    /** %o or %x with +, a space or (, which a number of a fixed width does not take. */
+    private static native boolean signs();
 
     /** Whether the program makes a BigInteger or a BigDecimal. */
     private static native boolean exacts();
@@ -90,9 +96,14 @@ final class Conversions {
             Object argument, Object out) {
         char c = (char) conversion;
         char kind = lower(c);
-        if ((hashes() && kind == 'h') || (generals() && kind == 'g') || (hexes() && kind == 'a')
-                || (times() && kind == 't')) {
-            check(c, (char) suffix, flags, index, width, precision);
+        if (signs() && (kind == 'o' || kind == 'x') && (argument instanceof Integer || argument instanceof Long
+                || argument instanceof Byte || argument instanceof Short)) {
+            String refused = (flags.indexOf('+') >= 0 ? "+" : "") + (flags.indexOf(' ') >= 0 ? " " : "")
+                    + (flags.indexOf('(') >= 0 ? "(" : "");
+            if (!refused.isEmpty()) {
+                refuse("java.util.FormatFlagsConversionMismatchException",
+                        "Conversion = " + kind + ", Flags = " + refused);
+            }
         }
         if (exacts() && argument instanceof Exact exact) {
             String text = generals() && kind == 'g'
@@ -130,8 +141,8 @@ final class Conversions {
             }
             return pad(cased(text, c), width, flags);
         }
-        if (formattables() && kind == 's') {
-            if (argument instanceof Formattable formattable) {
+        if ((formattables() || sharps()) && kind == 's') {
+            if (formattables() && argument instanceof Formattable formattable) {
                 Formatter formatter = out instanceof Formatter given ? given.written()
                         : new Formatter((StringBuilder) out);
                 formattable.formatTo(formatter,
@@ -142,7 +153,7 @@ final class Conversions {
                 return "";
             }
             if (flags.indexOf('#') >= 0) {
-                mismatched("#", 's');
+                refuse("java.util.FormatFlagsConversionMismatchException", "Conversion = s, Flags = #");
             }
         }
         return null;
@@ -161,7 +172,6 @@ final class Conversions {
         if (times() && lower(c) == 't') {
             int kind = words(l);
             if (kind != 1) {
-                check(c, (char) suffix, flags, index, width, precision);
                 String text = "null";
                 if (argument != null) {
                     StringBuilder written = new StringBuilder();
@@ -198,76 +208,11 @@ final class Conversions {
         return c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c;
     }
 
-    /** Those of the flags that are in a set, in the order the flags are written in a refusal. */
-    private static String among(String flags, String set) {
-        StringBuilder given = new StringBuilder();
-        String order = "-#+ 0,(";
-        for (int i = 0; i < order.length(); i++) {
-            char flag = order.charAt(i);
-            if (flags.indexOf(flag) >= 0 && set.indexOf(flag) >= 0) {
-                given.append(flag);
-            }
-        }
-        return given.toString();
-    }
-
-    /**
-     * The refusals of a specifier of %h, %g, %a and %t, in the order a JDK makes them: of
-     * %h a #, - with no width, any other flag; of %t a precision, a letter it does not
-     * know, a flag but -, - with no width; of %g and %a - or 0 with no width, + with a
-     * space or - with 0, a flag the conversion does not take.
-     */
-    private static void check(char c, char suffix, String given, int index, int width, int precision) {
-        String flags = among(given, "-#+ 0,(");
-        char kind = lower(c);
-        String written = "%" + flags + (index > 0 ? index + "$" : "") + (width > 0 ? width : "")
-                + (precision >= 0 ? "." + precision : "") + c
-                + (kind != 't' ? "" : c == 't' ? String.valueOf(suffix) : String.valueOf(suffix).toUpperCase());
-        if (kind == 'h') {
-            mismatched(among(flags, "#"), kind);
-            missing(flags, "-", width, written);
-            mismatched(among(flags, "+ 0,("), kind);
-            return;
-        }
-        if (kind == 't') {
-            if (precision >= 0) {
-                refuse("java.util.IllegalFormatPrecisionException", String.valueOf(precision));
-            }
-            if ("HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc".indexOf(suffix) < 0) {
-                refuse("java.util.UnknownFormatConversionException", "Conversion = 't" + suffix + "'");
-            }
-            mismatched(among(flags, "#+ 0,("), suffix);
-            missing(flags, "-", width, written);
-            return;
-        }
-        missing(flags, "-0", width, written);
-        if ((flags.indexOf('+') >= 0 && flags.indexOf(' ') >= 0)
-                || (flags.indexOf('-') >= 0 && flags.indexOf('0') >= 0)) {
-            // an uppercase conversion is one more flag of a JDK's, after -
-            int at = flags.startsWith("-") ? 1 : 0;
-            refuse("java.util.IllegalFormatFlagsException",
-                    "Flags = '" + (c == kind ? flags : flags.substring(0, at) + "^" + flags.substring(at)) + "'");
-        }
-        mismatched(among(flags, kind == 'g' ? "#" : ",("), kind);
-    }
-
-    private static void missing(String flags, String needing, int width, String written) {
-        if (width == 0 && !among(flags, needing).isEmpty()) {
-            refuse("java.util.MissingFormatWidthException", written);
-        }
-    }
-
     /** IllegalFormatConversionException: a conversion that does not take the argument's class. */
     private static void mismatched(char conversion, Object argument) {
         refuse("java.util.IllegalFormatConversionException", conversion + " != " + argument.getClass().getName());
     }
 
-    private static void mismatched(String flags, char conversion) {
-        if (!flags.isEmpty()) {
-            refuse("java.util.FormatFlagsConversionMismatchException",
-                    "Conversion = " + conversion + ", Flags = " + flags);
-        }
-    }
 
     private static String cut(String text, int precision) {
         return precision >= 0 && precision < text.length() ? text.substring(0, precision) : text;

@@ -1,0 +1,35 @@
+%99999999999q -> [] java.util.IllegalFormatWidthException: -2147483648
+%.99999999999q -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%99999999999n -> [] java.util.IllegalFormatWidthException: -2147483648
+%--99999999999s -> [] java.util.DuplicateFormatFlagsException: Flags = '-'
+%99999999999.99999999999s -> [] java.util.IllegalFormatWidthException: -2147483648
+%99999999999$q -> [] java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%99999999999$--s -> [] java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%99999999999$0$s -> [] java.util.UnknownFormatConversionException: Conversion = '9'
+%2147483648.5s -> [] java.util.IllegalFormatWidthException: -2147483648
+%-99999999999s -> [] java.util.IllegalFormatWidthException: -2147483648
+%,99999999999d -> [] java.util.IllegalFormatWidthException: -2147483648
+%99999999999tq -> [] java.util.IllegalFormatWidthException: -2147483648
+%.99999999999tq -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%99999999999% -> [] java.util.IllegalFormatWidthException: -2147483648
+%.99999999999% -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%.99999999999n -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%4294967296s -> [] java.util.IllegalFormatWidthException: -2147483648
+%.4294967296s -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%4294967296$s -> [] java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%-2147483649s -> [] java.util.IllegalFormatWidthException: -2147483648
+%.2147483647d -> [] java.util.IllegalFormatPrecisionException: 2147483647
+%99999999999.2d -> [] java.util.IllegalFormatWidthException: -2147483648
+%9999999999999999999999s -> [] java.util.IllegalFormatWidthException: -2147483648
+%.00s -> []
+%.0s -> []
+%00s -> [] java.util.DuplicateFormatFlagsException: Flags = '0'
+%#99999999999s -> [] java.util.IllegalFormatWidthException: -2147483648
+%099999999999d -> [] java.util.IllegalFormatWidthException: -2147483648
+%,.99999999999d -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%.99999999999c -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%0.99999999999c -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%+.99999999999s -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%.99999999999tH -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%99999999999tH -> [] java.util.IllegalFormatWidthException: -2147483648
+%99999999999TH -> [] java.util.IllegalFormatWidthException: -2147483648

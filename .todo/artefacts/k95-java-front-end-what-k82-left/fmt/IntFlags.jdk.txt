@@ -1,0 +1,47 @@
+x Integer 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f6525426
+x Integer -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} a3548838
+x Long 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f6525426
+x Byte 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f6525426
+x Short -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} 9f4793d4
+x BigInteger -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} e48780c0
+x String s {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} 81acffa8
+x Double 1.5 {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} a4b392a8
+x null {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 36daac48
+X Integer 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f19f1446
+X Integer -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} d4ae2418
+X Long 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f19f1446
+X Byte 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} f19f1446
+X Short -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} c38d27b4
+X BigInteger -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 94b5a4c0
+X String s {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} ccccffa8
+X Double 1.5 {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} efd392a8
+X null {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 6fd98c48
+o Integer 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} d014489a
+o Integer -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} 2822ed40
+o Long 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} d014489a
+o Byte 5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} d014489a
+o Short -5 {FormatFlagsConversionMismatchException=66, IllegalFormatFlagsException=56, written=6} 3f088fee
+o BigInteger -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 36b2b8cc
+o String s {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} dc8bb628
+o Double 1.5 {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} ff924928
+o null {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 34f28cdc
+d Integer 5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 418d42e8
+d Integer -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 22d07abc
+d Long 5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 418d42e8
+d Byte 5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 418d42e8
+d Short -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 22d07abc
+d BigInteger -5 {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} 22d07abc
+d String s {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} 5fc7b514
+d Double 1.5 {FormatFlagsConversionMismatchException=36, IllegalFormatConversionException=36, IllegalFormatFlagsException=56} 579be814
+d null {FormatFlagsConversionMismatchException=36, IllegalFormatFlagsException=56, written=36} fc6eecc4
+%+9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a       -5] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+% 9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags =   [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags =   [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags =   [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags =   [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags =   [a       -5] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+%(9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [a      (5)] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+%+(9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +( [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +( [a      (5)] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+%-+9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a-5       ] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [anull     ]
+%#+9x: [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = + [a     -0x5] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+%(9o: [a] java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = ( [a] java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = ( [a      (5)] [a] java.util.IllegalFormatConversionException: o != java.lang.String [a] java.util.IllegalFormatConversionException: o != java.lang.Double [a     null]
+%#09x: [a0x0000005] [a0xfffffffb] [a0x0000005] [a0x0000005] [a0x000fffb] [a-0x000005] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     null]
+%#09X: [a0X0000005] [a0XFFFFFFFB] [a0X0000005] [a0X0000005] [a0X000FFFB] [a-0X000005] [a] java.util.IllegalFormatConversionException: x != java.lang.String [a] java.util.IllegalFormatConversionException: x != java.lang.Double [a     NULL]
+%#09o: [a000000005] [a037777777773] [a000000005] [a000000005] [a000177773] [a-00000005] [a] java.util.IllegalFormatConversionException: o != java.lang.String [a] java.util.IllegalFormatConversionException: o != java.lang.Double [a     null]
+[1 ] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ( [] java.util.UnknownFormatConversionException: Conversion = 'q' [] java.util.IllegalFormatConversionException: x != java.lang.String

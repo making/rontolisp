@@ -85,3 +85,38 @@ The start-up is 16.8 M. `bench/Heap.java` at load 90, in turn: 3.82 to 4.00 s ->
 flavour"): every declared binding and parameter with its subscripts raw uses, `HeapFuel`
 124.4 M and `WalkFuel` 108.6 M; that with an assigned box a boxed use, 124.4 M and 101.4 M
 but `B64` 258.5 M; every declared would-be dual local exact, `B64` 259.3 M.
+
+## fmt/ (2026-12-06, JDK 25.0.5.1, wasmtime 51.0.0)
+
+Probes written here, each with what a JDK printed; the rules are lines of `java-spec.yaml`
+(`a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion`) and
+`JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`, which ask a JDK again.
+
+| Probe | What it asks | What the library took from it |
+|---|---|---|
+| `Edge.java`, `Edge2.java`, `Edge3.java` | A control's syntax at its edges through a `Formatter` of a `StringBuilder`: what is appended before a refusal; an index, a width, a precision past an int; an index on `%%` and `%n`; a date's letter; the order of each refusal of one specifier | The control is read whole before anything is written; a text after `%` that is no specifier names its first character; index (0, past an int), a flag twice, width past an int, precision past an int (each `-2147483648`), the conversion, then its steps; `%Tq` names `'tq'`; `MissingFormatWidthException` spells a `T`'s letter in capitals, the index after the flags, no index of `%%` |
+| `Grid.java` | Every conversion under every set of flags (both orders), index none, `1$`, `0$`, width and precision, through a computed control: counts and a hash per conversion (a missing argument's words left out) | The four backends' lines equal a JDK's |
+| `IntFlags.java` | `%o`, `%x`, `%X`, `%d` with every set of flags of `int`, `long`, `byte`, `short`, a `BigInteger`, a string, a double, null | `+`, a space and `(` refused of a number of a fixed width where the argument is read, taken of a `BigInteger`; `%#0Nx`'s zeros after `0x` |
+| `CharArg.java` | `%c` of bytes, shorts, ints, chars | A byte and a short sign-extended; a code point that is none `IllegalFormatCodePointException: Code point = 0x` and 32 bits. Not taken: a width counts UTF-16 units |
+| `Exc.java` | The public members of the exceptions the parse raises | Their constructors, getters and messages; `IllegalFormatArgumentIndexException` is no public class |
+| `Lit.java` | The same through constant controls | All of it but three texts left (`deviations.md`): a missing argument's specifier as written, a program's class named `an object`, nothing printed by a `printf` refused at an argument |
+| `Te.java` | `translateEscapes` of what is no escape | A character outside the first plane named by its high surrogate |
+| `members/Types.java` | The boxes' `TYPE`, `Locale`'s extension keys | All of it |
+
+## sizes/ (2026-12-06)
+
+"before" is `21ce245ac`, "after" this work; wasm (Preview 1) / component / JVM class, B.
+
+| Program | before | after |
+|---|---|---|
+| `SzHello.java`, `SzDouble.java` | 21,838, 22,602 | the same bytes |
+| `SzCatch.java` (catches `IllegalArgumentException`, formats nothing) | 56,848 / 59,287 / 89,401 | 55,327 / 57,715 / 85,987 |
+| `SzFormatD.java` | 121,891 / 124,277 / 125,322 | 122,535 / 124,927 / 125,883 |
+| `SzFormatC.java` (`%c %08X`) | 122,090 / 124,467 / 125,481 | 122,752 / 125,117 / 126,042 |
+| `SzComputed.java` (a computed control) | 150,394 / 152,719 / 161,004 | 154,977 / 157,281 / 169,865 |
+| `SzCatchFormat.java` (catches and formats) | 152,653 / 155,105 / 182,039 | 153,459 / 155,787 / 182,851 |
+
+Measured and not kept: a missing argument spelled as a JDK spells it from `%java-format-to`,
++560 B in every program that formats; a program's class named in a mismatch, +580 B; the
+check with undeclared integers, 6.4 KB in `SzComputed` (4.6 KB declared); the getters'
+fields and a parse in `raised`, +2.1 KB in `SzCatchFormat` (+0.8 KB reading the message).

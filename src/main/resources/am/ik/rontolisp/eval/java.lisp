@@ -201,8 +201,8 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; THE TABLE: the exception a condition the run time or the host raised is, as
 ;; (class . message); any other error is a RuntimeException of its text. A thrown
-;; object's own condition is no entry: it IS the object. JavaLowering.RAISED lists the
-;; classes this answers; JavaLoweringTest holds the two together.
+;; object's own condition is no entry: it IS the object. JavaLowering.RAISED and
+;; FORMAT_RAISED list the classes this answers; JavaLoweringTest holds them together.
 (defun rontolisp::%java-exception-of (condition)
   (let ((text (rontolisp::%java-raised-text condition)))
     (if (null text) (setq text (rontolisp::%java-host-text condition)))
@@ -3061,8 +3061,14 @@ Caused by: " (%substring line 27 (length line)))
                                              (if (char= conversion #\o) 8 16))))
                (if (rontolisp::%java-find-char #\# flags 0)
                    (setq digits
-                         (%string-concat (if (char= conversion #\o) "0" "0x")
-                                         digits)))
+                         (if (char= conversion #\o)
+                             (%string-concat "0" digits)
+                             ;; the zeros of a width stand after the 0x
+                             (%string-concat "0x"
+                                             (if zero
+                                                 (rontolisp::%java-pad digits
+                                                  (- width 2) nil t)
+                                                 digits)))))
                (rontolisp::%java-pad
                 (if (char= conversion #\X) (%string-upcase-piece digits) digits)
                 width left zero))))
@@ -3071,11 +3077,25 @@ Caused by: " (%substring line 27 (length line)))
                   (cond
                    ((characterp argument)
                     (%normalize-string (%string argument)))
-                   ((integerp argument) (rontolisp::%java-char-string argument))
+                   ((integerp argument)
+                    (rontolisp::%java-format-code-point argument))
+                   ((and (consp argument)
+                     (or (eq (cdr argument) :byte) (eq (cdr argument) :short)))
+                    (rontolisp::%java-format-code-point (car argument)))
                    (t (rontolisp::%java-format-mismatch conversion argument)))))
              (rontolisp::%java-pad
               (if (char= conversion #\C) (%string-upcase-piece text) text) width
               left nil))))))
+
+;; %c of an int, a byte or a short: the character of the code point, a number that is
+;; none refused as a JDK refuses it.
+(defun rontolisp::%java-format-code-point (code)
+  (if (or (< code 0) (> code 1114111))
+      (rontolisp::%java-raise "java.util.IllegalFormatCodePointException"
+                              (%string-concat "Code point = 0x"
+                                              (rontolisp::%java-digits
+                                               (logand code 4294967295) 16)))
+      (rontolisp::%java-char-string code)))
 
 ;; Appends TEXT from START to END, or all of it where END is nil, to OUT: a builder, or,
 ;; where APPENDER is a function, the Formatter OUT through it.
@@ -3216,6 +3236,328 @@ Caused by: " (%substring line 27 (length line)))
                                                                to-string)) 0
                               nil)))))))
               (setq i (+ j 1))))))))
+
+;; --- a format's refusals of its control ---------------------------------------------
+
+;; String.format and a Formatter's format where a control can be one no call wrote, or
+;; one a call wrote is refused (JavaLowering.checksFormats): the control is checked whole
+;; before anything is written, after the arguments are evaluated, as a JDK reads it. A
+;; program whose controls the lowering read and found no refusal in holds neither.
+(defun rontolisp::%java-format-checked (control arguments to-string to-more)
+  (rontolisp::%java-format-check control)
+  (rontolisp::%java-format control arguments to-string to-more))
+
+(defun rontolisp::%java-format-to-checked
+    (out appender control arguments to-string to-more)
+  (rontolisp::%java-format-check control)
+  (rontolisp::%java-format-to out appender control arguments to-string to-more))
+
+;; The refusals a format makes of its control before it writes anything, in a JDK's
+;; classes, words and order, which JavaFormatControls makes of a constant control: at
+;; each %, the specifier %[index$][flags][width][.precision]conversion, a date and time
+;; one a t or T and its letter -- where the text after the % is none, the character
+;; after it is refused --; an index of 0 or past an int, a flag written twice, a width
+;; or a precision past an int; then what the conversion refuses
+;; (%java-format-steps). What is refused where an argument is read is not.
+(defun rontolisp::%java-format-check (control)
+  (if control
+      (let ((at (rontolisp::%java-find-char #\% control 0)))
+        (while at
+          (setq at
+                (rontolisp::%java-find-char #\% control
+                 (rontolisp::%java-format-checked-one control at)))))))
+
+;; The end of the specifier at the % at AT, raising its refusal. An index, a width or a
+;; precision not written is -2, one past an int -1.
+(defun rontolisp::%java-format-checked-one (control at)
+  (declare (type (signed-byte 32) at))
+  (let ((n (length control))
+        (j (+ at 1))
+        (k 0)
+        (index -2)
+        (width -2)
+        (precision -2)
+        (suffix nil)
+        (flags ""))
+    (declare (type (signed-byte 32) n j k index width precision))
+    (if (>= j n) (rontolisp::%java-format-unknown "%"))
+    (setq k (rontolisp::%java-format-digits control j))
+    (if (and (> k j) (< k n) (char= (char control k) #\$))
+        (progn
+          (setq index (rontolisp::%java-format-number control j k))
+          (setq j (+ k 1))))
+    (setq k j)
+    (while (and (< j n)
+                (rontolisp::%java-find-char (char control j) "-#+ 0,(<" 0))
+      (setq j (+ j 1)))
+    (setq flags (%substring control k j))
+    (setq k (rontolisp::%java-format-digits control j))
+    (if (> k j)
+        (progn
+          (setq width (rontolisp::%java-format-number control j k))
+          (setq j k)))
+    (if (and (< (+ j 1) n) (char= (char control j) #\.)
+             (rontolisp::%java-ascii-digit (char control (+ j 1))))
+        (progn
+          (setq k (rontolisp::%java-format-digits control (+ j 1)))
+          (setq precision (rontolisp::%java-format-number control (+ j 1) k))
+          (setq j k)))
+    (if (and (< (+ j 1) n)
+             (or (char= (char control j) #\t) (char= (char control j) #\T))
+             (rontolisp::%java-format-letter (char control (+ j 1))))
+        (progn
+          (setq suffix (char control (+ j 1)))
+          (setq j (+ j 1))))
+    (if (or (>= j n) (not (rontolisp::%java-format-letter (char control j))))
+        (rontolisp::%java-format-unknown
+         (%normalize-string (%string (char control (+ at 1))))))
+    (if (= index -1)
+        (rontolisp::%java-raise "java.util.IllegalFormatArgumentIndexException"
+         "Format argument index: (not representable as int)"))
+    (if (= index 0)
+        (rontolisp::%java-raise "java.util.IllegalFormatArgumentIndexException"
+                                "Illegal format argument index = 0"))
+    (setq k (rontolisp::%java-format-twice flags))
+    (if (>= k 0)
+        (rontolisp::%java-raise "java.util.DuplicateFormatFlagsException"
+                                (%string-concat (%string-concat "Flags = '"
+                                                 (%substring flags k (+ k 1)))
+                                                "'")))
+    (if (= width -1)
+        (rontolisp::%java-raise "java.util.IllegalFormatWidthException"
+                                "-2147483648"))
+    (if (= precision -1)
+        (rontolisp::%java-raise "java.util.IllegalFormatPrecisionException"
+                                "-2147483648"))
+    (rontolisp::%java-format-steps
+     (rontolisp::%java-format-among flags "-#+ 0,(<") index width precision
+     (char control (if suffix (- j 1) j)) suffix)
+    (+ j 1)))
+
+;; The place of the first flag of FLAGS written before it, -1 where none is.
+(defun rontolisp::%java-format-twice (flags)
+  (let ((k 0) (n (length flags)) (twice -1))
+    (declare (type (signed-byte 32) k n twice))
+    (while (and (< k n) (< twice 0))
+      (if (< (rontolisp::%java-find-char (char flags k) flags 0) k)
+          (setq twice k))
+      (setq k (+ k 1)))
+    twice))
+
+;; What a conversion refuses of its flags, width and precision, in the order a JDK makes
+;; the refusals: what is refused is the Formatter documentation's -- a flag outside the
+;; conversion's row of its table of flags, a precision where none applies (a character,
+;; an integer, %%, %n, a date), a width on %n, - or 0 with no width, + with a space and
+;; - with 0 --, the order a JDK's answers. FLAGS are in a JDK's order, < among them.
+(defun rontolisp::%java-format-steps
+    (flags index width precision conversion suffix)
+  (declare (type (signed-byte 32) index width precision))
+  (let ((own (rontolisp::%java-format-among flags "-#+ 0,("))
+        (code (char-code conversion)))
+    (declare (type (signed-byte 32) code))
+    (if (and (>= code 65) (<= code 90)) (setq code (+ code 32)))
+    (cond (suffix
+           (rontolisp::%java-format-no-precision precision)
+           (if (not
+                (rontolisp::%java-find-char suffix
+                                            "HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc"
+                                            0))
+               (rontolisp::%java-format-unknown
+                (%normalize-string (%string-concat "t" (%string suffix)))))
+           (rontolisp::%java-format-mismatched suffix own "#+ 0,(")
+           (rontolisp::%java-format-no-width flags own "-" index width precision
+                                             conversion suffix))
+          ((not
+            (rontolisp::%java-find-char conversion "bBhHsScCdoxXeEfgGaA%n" 0))
+           (rontolisp::%java-format-unknown
+            (%normalize-string (%string conversion))))
+          ((or (= code 98) (= code 104))
+           ;; b, h
+           (rontolisp::%java-format-mismatched (code-char code) own "#")
+           (rontolisp::%java-format-no-width flags own "-" index width precision
+                                             conversion suffix)
+           (rontolisp::%java-format-mismatched (code-char code) own "+ 0,("))
+          ((= code 115)
+           ;; s
+           (rontolisp::%java-format-no-width flags own "-" index width precision
+                                             conversion suffix)
+           (rontolisp::%java-format-mismatched #\s own "+ 0,("))
+          ((= code 99)
+           ;; c
+           (rontolisp::%java-format-no-precision precision)
+           (rontolisp::%java-format-mismatched #\c own "#+ 0,(")
+           (rontolisp::%java-format-no-width flags own "-" index width precision
+                                             conversion suffix))
+          ((= code 37)
+           ;; %
+           (rontolisp::%java-format-no-precision precision)
+           (if (/= (length (rontolisp::%java-format-among flags "-"))
+                   (length flags))
+               (rontolisp::%java-format-illegal flags conversion))
+           (rontolisp::%java-format-no-width flags own "-" index width precision
+                                             conversion suffix))
+          ((= code 110)
+           ;; n
+           (rontolisp::%java-format-no-precision precision)
+           (if (>= width 0)
+               (rontolisp::%java-raise "java.util.IllegalFormatWidthException"
+                                       (%decimal-piece width)))
+           (if (> (length flags) 0)
+               (rontolisp::%java-format-illegal flags conversion)))
+          (t
+           ;; a number: d, o, x, e, f, g, a
+           (rontolisp::%java-format-no-width flags own "-0" index width
+                                             precision conversion suffix)
+           (if (or (and (rontolisp::%java-find-char #\+ own 0)
+                        (rontolisp::%java-find-char #\Space own 0))
+                   (and (rontolisp::%java-find-char #\- own 0)
+                        (rontolisp::%java-find-char #\0 own 0)))
+               (rontolisp::%java-format-illegal flags conversion))
+           (if (or (= code 100) (= code 111) (= code 120))
+               (rontolisp::%java-format-no-precision precision))
+           (rontolisp::%java-format-mismatched (code-char code) own
+                                               (cond ((or (= code 100)
+                                                          (= code 103))
+                                                      "#")
+                                                     ((= code 97) ",(")
+                                                     ((= code 102) "")
+                                                     (t ",")))))))
+
+;; Those of FLAGS that are in SET, in a JDK's order of the flags.
+(defun rontolisp::%java-format-among (flags set)
+  (let ((given "") (k 0))
+    (declare (type (signed-byte 32) k))
+    (while (< k 8)
+      (let ((flag (char "-#+ 0,(<" k)))
+        (if (and (rontolisp::%java-find-char flag flags 0)
+                 (rontolisp::%java-find-char flag set 0))
+            (setq given
+                  (%string-concat given (%normalize-string (%string flag))))))
+      (setq k (+ k 1)))
+    given))
+
+(defun rontolisp::%java-format-unknown (conversion)
+  (rontolisp::%java-raise "java.util.UnknownFormatConversionException"
+   (%string-concat (%string-concat "Conversion = '" conversion) "'")))
+
+(defun rontolisp::%java-format-no-precision (precision)
+  (declare (type (signed-byte 32) precision))
+  (if (>= precision 0)
+      (rontolisp::%java-raise "java.util.IllegalFormatPrecisionException"
+                              (%decimal-piece precision))))
+
+;; FormatFlagsConversionMismatchException naming those of OWN in SET, where any is.
+(defun rontolisp::%java-format-mismatched (conversion own set)
+  (let ((refused (rontolisp::%java-format-among own set)))
+    (if (> (length refused) 0)
+        (rontolisp::%java-raise
+         "java.util.FormatFlagsConversionMismatchException"
+         (%string-concat (%string-concat "Conversion = "
+                          (%normalize-string (%string conversion)))
+                         (%string-concat ", Flags = " refused))))))
+
+;; MissingFormatWidthException where no width is given and one of OWN is in NEEDING.
+(defun rontolisp::%java-format-no-width
+    (flags own needing index width precision conversion suffix)
+  (declare (type (signed-byte 32) index width precision))
+  (if (and (< width 0)
+           (> (length (rontolisp::%java-format-among own needing)) 0))
+      (rontolisp::%java-raise "java.util.MissingFormatWidthException"
+                              (rontolisp::%java-format-spelled flags
+                               (if (or (rontolisp::%java-find-char #\< flags 0)
+                                       (char= conversion #\%))
+                                   -2
+                                   index) precision conversion suffix))))
+
+;; A specifier of no width as a JDK's refusals spell it: the flags in its order, an
+;; INDEX (-2 for none or <), the PRECISION (-2 for none), the conversion and a date's
+;; letter, in capitals after a T.
+(defun rontolisp::%java-format-spelled (flags index precision conversion suffix)
+  (declare (type (signed-byte 32) index precision))
+  (%string-concat (%string-concat (%string-concat "%" flags)
+                                  (if (> index 0)
+                                      (%string-concat (%decimal-piece index)
+                                                      "$")
+                                      ""))
+                  (%string-concat (if (>= precision 0)
+                                      (%string-concat "."
+                                       (%decimal-piece precision))
+                                      "")
+                                  (%normalize-string
+                                   (%string-concat (%string conversion)
+                                                   (if suffix
+                                                       (%string
+                                                        (if (and (char=
+                                                                  conversion
+                                                                  #\T)
+                                                                 (>= (char-code
+                                                                      suffix)
+                                                                     97))
+                                                            (code-char
+                                                             (-
+                                                              (char-code suffix)
+                                                              32))
+                                                            suffix))
+                                                       ""))))))
+
+;; IllegalFormatFlagsException naming all the FLAGS, an uppercase CONVERSION among them
+;; as ^, after -.
+(defun rontolisp::%java-format-illegal (flags conversion)
+  (let ((code (char-code conversion)))
+    (declare (type (signed-byte 32) code))
+    (rontolisp::%java-raise "java.util.IllegalFormatFlagsException"
+                            (%string-concat (%string-concat "Flags = '"
+                                                            (cond
+                                                             ((or (< code 65)
+                                                                  (> code 90))
+                                                              flags)
+                                                             ((and (> (length
+                                                                       flags) 0)
+                                                                   (char= (char
+                                                                           flags
+                                                                           0)
+                                                                          #\-))
+                                                              (%string-concat
+                                                               "-^"
+                                                               (%substring flags
+                                                                1
+                                                                (length
+                                                                 flags))))
+                                                             (t (%string-concat
+                                                                 "^" flags))))
+                                            "'"))))
+
+;; The end of the digits of CONTROL from START.
+(defun rontolisp::%java-format-digits (control start)
+  (declare (type (signed-byte 32) start))
+  (let ((i start) (n (length control)))
+    (declare (type (signed-byte 32) i n))
+    (while (and (< i n) (rontolisp::%java-ascii-digit (char control i)))
+      (setq i (+ i 1)))
+    i))
+
+;; The number the digits of CONTROL from START to END write, -1 for one past an int.
+(defun rontolisp::%java-format-number (control start end)
+  (declare (type (signed-byte 32) start end))
+  (let ((number 0) (i start) (digit 0))
+    (declare (type (signed-byte 32) number i digit))
+    (while (< i end)
+      (setq digit (- (char-code (char control i)) 48))
+      (if (>= number 0)
+          (setq number
+                (if (or (> number 214748364)
+                        (and (= number 214748364) (> digit 7)))
+                    -1
+                    (+ (* number 10) digit))))
+      (setq i (+ i 1)))
+    number))
+
+;; A conversion's character: an ASCII letter or %.
+(defun rontolisp::%java-format-letter (c)
+  (let ((code (char-code c)))
+    (declare (type (signed-byte 32) code))
+    (or (and (>= code 97) (<= code 122)) (and (>= code 65) (<= code 90))
+        (= code 37))))
 
 ;; --- threads ------------------------------------------------------------------------
 

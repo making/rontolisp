@@ -479,7 +479,11 @@ own" is a number of our own, not a JDK's.
 - **k82 `copyOf`, surrogate halves, `chars()`**.
 - **k95 `Duration.dividedBy`, a format's relative index, `usePattern`, `namedGroups`, the
   empty collections' fields**: `MatchResult`'s members by name are the defaults its
-  documentation states.
+  documentation states. **A format's control refused before it writes**
+  (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
+  conversion takes is the `Formatter` documentation's table; the order of the refusals, their
+  words, the text after a `%` that is no specifier and a number past an int are JDK 25's
+  answers (`fmt/`), as the Clojure front end's table of steps was.
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

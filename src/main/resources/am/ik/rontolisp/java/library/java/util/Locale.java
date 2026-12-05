@@ -62,6 +62,10 @@ public final class Locale implements Cloneable, Serializable {
 
     public static final Locale TAIWAN = wanted() ? made("zh", "TW") : null;
 
+    public static final char PRIVATE_USE_EXTENSION = 'x';
+
+    public static final char UNICODE_LOCALE_EXTENSION = 'u';
+
     /** Whether the program reads the field being initialized. */
     private static native boolean wanted();
 

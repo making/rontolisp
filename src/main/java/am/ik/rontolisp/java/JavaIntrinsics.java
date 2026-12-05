@@ -133,7 +133,7 @@ final class JavaIntrinsics {
 	 */
 	private static final Map<String, Character> FORMAT_CONVERSIONS = Map.of(CONVERSIONS + ".hashes()", 'h',
 			CONVERSIONS + ".generals()", 'g', CONVERSIONS + ".hexes()", 'a', CONVERSIONS + ".times()", 't',
-			CONVERSIONS + ".zoneTexts()", 'Z');
+			CONVERSIONS + ".zoneTexts()", 'Z', CONVERSIONS + ".sharps()", '#', CONVERSIONS + ".signs()", '(');
 
 	/**
 	 * The questions of {@code java.util.Conversions} answered by whether the program
@@ -145,21 +145,46 @@ final class JavaIntrinsics {
 			CONVERSIONS + ".dates()", "java.util.Date", CONVERSIONS + ".temporals()",
 			"java.time.temporal.TemporalAccessor", CONVERSIONS + ".formattables()", FORMATTABLE);
 
+	private static final String ASSERT = "org.assertj.core.api.";
+
+	private static final String CLASS_CLASS = "java.lang.Class";
+
+	/**
+	 * The boxes, each with the method of {@code rontolisp.internal.Primitives} answering
+	 * its {@code TYPE}.
+	 */
+	private static final Map<String, String> PRIMITIVE_TYPES = Map.of("java.lang.Boolean", "ofBoolean",
+			"java.lang.Character", "ofChar", "java.lang.Byte", "ofByte", "java.lang.Short", "ofShort",
+			"java.lang.Integer", "ofInt", "java.lang.Long", "ofLong", "java.lang.Float", "ofFloat", "java.lang.Double",
+			"ofDouble");
+
 	/**
 	 * The library's members writing a format of the program's, by the index of their
 	 * control: a call of one names its control as {@code String.format} does, and the
 	 * library's own format of the control names nothing.
 	 */
-	private static final Map<String, Integer> FORMAT_CONTROLS = Map.of("java.io.PrintStream.printf(String,Object[])", 0,
-			"java.io.PrintStream.printf(java.util.Locale,String,Object[])", 1,
-			"java.io.PrintStream.format(String,Object[])", 0,
-			"java.io.PrintStream.format(java.util.Locale,String,Object[])", 1,
-			"java.io.PrintWriter.printf(String,Object[])", 0,
-			"java.io.PrintWriter.printf(java.util.Locale,String,Object[])", 1,
-			"java.io.PrintWriter.format(String,Object[])", 0,
-			"java.io.PrintWriter.format(java.util.Locale,String,Object[])", 1,
-			"java.util.Formatter.format(String,Object[])", 0,
-			"java.util.Formatter.format(java.util.Locale,String,Object[])", 1);
+	private static final Map<String, Integer> FORMAT_CONTROLS = Map.ofEntries(
+			Map.entry("java.io.PrintStream.printf(String,Object[])", 0),
+			Map.entry("java.io.PrintStream.printf(java.util.Locale,String,Object[])", 1),
+			Map.entry("java.io.PrintStream.format(String,Object[])", 0),
+			Map.entry("java.io.PrintStream.format(java.util.Locale,String,Object[])", 1),
+			Map.entry("java.io.PrintWriter.printf(String,Object[])", 0),
+			Map.entry("java.io.PrintWriter.printf(java.util.Locale,String,Object[])", 1),
+			Map.entry("java.io.PrintWriter.format(String,Object[])", 0),
+			Map.entry("java.io.PrintWriter.format(java.util.Locale,String,Object[])", 1),
+			Map.entry("java.util.Formatter.format(String,Object[])", 0),
+			Map.entry("java.util.Formatter.format(java.util.Locale,String,Object[])", 1),
+			// AssertJ's descriptions and messages of arguments
+			Map.entry(ASSERT + "AbstractAssert.as(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractAssert.describedAs(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractAssert.withFailMessage(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractAssert.failWithMessage(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractThrowableAssert.hasMessage(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractThrowableAssert.hasMessageContaining(String,Object[])", 0),
+			Map.entry(ASSERT + "AbstractSoftAssertions.fail(String,Object[])", 0),
+			Map.entry(ASSERT + "Assertions.fail(String,Object[])", 0),
+			Map.entry(ASSERT + "ThrowableTypeAssert.as(String,Object[])", 0),
+			Map.entry(ASSERT + "NotThrownAssert.as(String,Object[])", 0));
 
 	/** A format's control names the conversions it holds. */
 	static final JavaEmitter.Naming FORMAT_NAMING = (lowering, text) -> lowering.namesFormat(text);
@@ -770,6 +795,9 @@ final class JavaIntrinsics {
 	 */
 	static List<String> named(String intrinsic, String member) {
 		boolean builder = intrinsic.equals("java.lang.StringBuilder") || intrinsic.equals(STRING_BUFFER);
+		if (member.equals("TYPE") && PRIMITIVE_TYPES.containsKey(intrinsic)) {
+			return List.of(CLASS_CLASS);
+		}
 		if (member.equals("subSequence") && (intrinsic.equals(STRING) || builder)) {
 			return List.of(CHARS);
 		}
@@ -809,6 +837,15 @@ final class JavaIntrinsics {
 	private static void meets(JavaClass intrinsic, JavaClass named, JavaClasses classes) {
 		boolean text = intrinsic.name.equals(STRING);
 		boolean builder = intrinsic.name.equals("java.lang.StringBuilder") || intrinsic.name.equals(STRING_BUFFER);
+		String primitive = PRIMITIVE_TYPES.get(intrinsic.name);
+		if (named.name.equals(CLASS_CLASS) && primitive != null) {
+			// a box's TYPE: the class object of its primitive type, which a static method
+			// answers
+			JavaClass.Field type = new JavaClass.Field(intrinsic, "TYPE",
+					new ClassType(named, List.of(new ClassType(intrinsic, List.of()))), true, true, null, null);
+			type.accessor = new JavaClass.Accessor("rontolisp.internal.Primitives", primitive);
+			intrinsic.fields.add(type);
+		}
 		if (named.name.equals(CHARS) && (text || builder)) {
 			JavaEmitter emitter = runtime(text ? "substring" : "sb-substring");
 			intrinsic.methods.add(new JavaClass.Method(intrinsic, "subSequence", List.of(Primitive.INT, Primitive.INT),
@@ -1620,22 +1657,23 @@ final class JavaIntrinsics {
 	private static LispVal formatted(Context lowering, Typed control, Typed arguments, @Nullable Typed locale) {
 		lowering.names(control, FORMAT_NAMING);
 		lowering.formatsArguments(arguments);
+		String format = lowering.checksFormats() ? "format-checked" : "format";
 		if (locale == null) {
-			return runtimeCall("format", control.form(), arguments.form(), lowering.stringFunction(),
+			return runtimeCall(format, control.form(), arguments.form(), lowering.stringFunction(),
 					lowering.formatFunction());
 		}
 		boolean foreign = foreignLocales(lowering);
 		if (!localized(lowering, locale)) {
 			LispVal checked = foreign ? lowering.library(LOCALES, "control", List.of(locale.form(), control.form()))
 					: control.form();
-			LispVal format = runtimeCall("format", checked, arguments.form(), lowering.stringFunction(),
+			LispVal formatted = runtimeCall(format, checked, arguments.form(), lowering.stringFunction(),
 					lowering.formatFunction());
-			return foreign ? format : after(locale.form(), format);
+			return foreign ? formatted : after(locale.form(), formatted);
 		}
 		LispSymbol bound = lowering.temporary();
 		LispVal checked = foreign ? lowering.library(LOCALES, "control", List.of(bound, control.form()))
 				: control.form();
-		return JavaForms.let(bound, locale.form(), List.of(runtimeCall("format", checked, arguments.form(),
+		return JavaForms.let(bound, locale.form(), List.of(runtimeCall(format, checked, arguments.form(),
 				lowering.stringFunction(), lowering.formatFunction(bound))));
 	}
 
@@ -3213,9 +3251,10 @@ final class JavaIntrinsics {
 					}
 					LispVal write = JavaForms.list(JavaForms.cl("lambda"), JavaForms.list(piece),
 							lowering.library("java.util.Formatter", "put", piece));
-					return runtimeCall("format-to", call.argument(0), write, call.argument(2), call.argument(3),
-							lowering.stringFunction(), lowering.namesConversion('t')
-									? lowering.formatFunction(call.argument(1)) : lowering.formatFunction());
+					return runtimeCall(lowering.checksFormats() ? "format-to-checked" : "format-to", call.argument(0),
+							write, call.argument(2), call.argument(3), lowering.stringFunction(),
+							lowering.namesConversion('t') ? lowering.formatFunction(call.argument(1))
+									: lowering.formatFunction());
 				});
 		// a date or a time is asked its calendar only where the program can ask it
 		for (String calendars : CALENDARS) {

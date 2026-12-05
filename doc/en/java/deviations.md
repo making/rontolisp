@@ -339,13 +339,16 @@ Each read past the first asks for 1024 characters, where a JDK's asks for what i
 has room for: a `Scanner` of a `File` whose bytes stop being text past its first 1024
 characters gives the tokens before another read than a JDK's does.
 
-**A format refuses a specifier when it reaches it.** A JDK reads the whole control first, so a
-`Formatter` it refuses has appended nothing; here it has appended what came before. The flags
-and precisions `%d`, `%x`, `%o`, `%e`, `%f`, `%c`, `%b` and `%s` do not take (`%#d`, `%,x`,
-`%.2d`, `%#s` of a value that is no `Formattable`) are not refused. A
-`MissingFormatArgumentException` names its specifier as the control writes it, where a JDK
-writes the flags in an order of its own. A converted argument is appended as one text with its padding, where a
-JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
+**A format refuses what a JDK refuses, a few in other words.** It reads the whole control
+before it writes anything, as a JDK does. A `MissingFormatArgumentException` names its
+specifier as the control writes it, where a JDK writes the flags in an order of its own and an
+index after them. An `IllegalFormatConversionException` names an object of a class of the
+program, an array and a lambda as `an object`, where a JDK names the class, and its
+`getArgumentClass()` is `null`. A print of a format (`printf` and `format` of a `PrintStream`
+or a `PrintWriter`) refused at an argument has written nothing, where a JDK has written the
+text before that argument; a `Formatter` has appended it, as a JDK's has. A width counts the
+code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
+one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
 name the zone as `Date.toString()` does. The default locale is `Locale.US`, and it is the
 locale of the `Formatter` a `Formattable` given to `String.format` without a locale writes
 itself into ([any other locale](#a-locale-of-any-language)).

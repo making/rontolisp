@@ -1,0 +1,21 @@
+Byte -1 -> java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff
+Byte 0 -> [0] [0] [20 20 0] [0 20 20 7c]
+Byte 65 -> [41] [41] [20 20 41] [41 20 20 7c]
+Byte 127 -> [7f] [7f] [20 20 7f] [7f 20 20 7c]
+Byte -128 -> java.util.IllegalFormatCodePointException: Code point = 0xffffff80 java.util.IllegalFormatCodePointException: Code point = 0xffffff80 java.util.IllegalFormatCodePointException: Code point = 0xffffff80 java.util.IllegalFormatCodePointException: Code point = 0xffffff80
+Short -1 -> java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff
+Short 65 -> [41] [41] [20 20 41] [41 20 20 7c]
+Short 32767 -> [7fff] [7fff] [20 20 7fff] [7fff 20 20 7c]
+Short -32768 -> java.util.IllegalFormatCodePointException: Code point = 0xffff8000 java.util.IllegalFormatCodePointException: Code point = 0xffff8000 java.util.IllegalFormatCodePointException: Code point = 0xffff8000 java.util.IllegalFormatCodePointException: Code point = 0xffff8000
+Short -10240 -> java.util.IllegalFormatCodePointException: Code point = 0xffffd800 java.util.IllegalFormatCodePointException: Code point = 0xffffd800 java.util.IllegalFormatCodePointException: Code point = 0xffffd800 java.util.IllegalFormatCodePointException: Code point = 0xffffd800
+Integer 128512 -> [1f600] [1f600] [20 1f600] [1f600 20 7c]
+Integer -1 -> java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff java.util.IllegalFormatCodePointException: Code point = 0xffffffff
+Integer 1114112 -> java.util.IllegalFormatCodePointException: Code point = 0x110000 java.util.IllegalFormatCodePointException: Code point = 0x110000 java.util.IllegalFormatCodePointException: Code point = 0x110000 java.util.IllegalFormatCodePointException: Code point = 0x110000
+Integer 55296 -> [d800] [d800] [20 20 d800] [d800 20 20 7c]
+Integer 65 -> [41] [41] [20 20 41] [41 20 20 7c]
+Character x -> [78] [58] [20 20 78] [58 20 20 7c]
+Character ? -> [d800] [d800] [20 20 d800] [d800 20 20 7c]
+Long 1 -> java.util.IllegalFormatConversionException: c != java.lang.Long java.util.IllegalFormatConversionException: c != java.lang.Long java.util.IllegalFormatConversionException: c != java.lang.Long java.util.IllegalFormatConversionException: c != java.lang.Long
+Double 1.5 -> java.util.IllegalFormatConversionException: c != java.lang.Double java.util.IllegalFormatConversionException: c != java.lang.Double java.util.IllegalFormatConversionException: c != java.lang.Double java.util.IllegalFormatConversionException: c != java.lang.Double
+Boolean true -> java.util.IllegalFormatConversionException: c != java.lang.Boolean java.util.IllegalFormatConversionException: c != java.lang.Boolean java.util.IllegalFormatConversionException: c != java.lang.Boolean java.util.IllegalFormatConversionException: c != java.lang.Boolean
+null -> [6e 75 6c 6c] [4e 55 4c 4c] [6e 75 6c 6c] [4e 55 4c 4c 7c]

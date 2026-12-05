@@ -1,0 +1,22 @@
+dup x -> java.util.DuplicateFormatFlagsException: Flags = 'x' | Flags = 'x' | Flags = 'x' | true true
+dup flags -> -+
+dup empty -> java.util.DuplicateFormatFlagsException: Flags = '' | Flags = '' | Flags = '' | true true
+dup null -> threw java.lang.NullPointerException
+width 5 -> java.util.IllegalFormatWidthException: 5 | 5 | 5 | true true
+width -5 -> java.util.IllegalFormatWidthException: -5 | -5 | -5 | true true
+width get -> 7
+cp -1 -> java.util.IllegalFormatCodePointException: Code point = 0xffffffff | Code point = 0xffffffff | Code point = 0xffffffff | true true
+cp 0x110000 -> java.util.IllegalFormatCodePointException: Code point = 0x110000 | Code point = 0x110000 | Code point = 0x110000 | true true
+cp 65 -> java.util.IllegalFormatCodePointException: Code point = 0x41 | Code point = 0x41 | Code point = 0x41 | true true
+cp get -> -2
+prec -1 -> java.util.IllegalFormatPrecisionException: -1 | -1 | -1 | true true
+flags null -> threw java.lang.NullPointerException
+mfw null -> threw java.lang.NullPointerException
+ufc null -> threw java.lang.NullPointerException
+ufc q -> java.util.UnknownFormatConversionException: Conversion = 'q' | Conversion = 'q' | Conversion = 'q' | true true
+ufc get -> q
+java.util.IllegalFormatArgumentIndexException IllegalFormatArgumentIndexException Illegal format argument index = 0 final
+java.util.IllegalFormatArgumentIndexException Format argument index: (not representable as int)
++ Flags = '+'
+-2147483648 -2147483648
+-5 Code point = 0xfffffffb

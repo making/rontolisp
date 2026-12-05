@@ -304,10 +304,18 @@ interface JavaEmitter {
 
 		/**
 		 * Whether a control of the program can name a conversion: {@code h}, {@code g},
-		 * {@code a} or {@code t} of either case, or {@code Z} for a {@code %t} writing a
-		 * zone's name ({@code %tZ}, {@code %tc}).
+		 * {@code a}, {@code t}, {@code f}, {@code e} or {@code c} of either case,
+		 * {@code Z} for a {@code %t} writing a zone's name ({@code %tZ}, {@code %tc}), or
+		 * {@code #} for {@code %#s}.
 		 */
 		boolean namesConversion(char conversion);
+
+		/**
+		 * Whether a format of the program checks its control where it runs: one of its
+		 * controls is computed there, or one the library formats no call of the program
+		 * wrote, or a constant one is refused ({@code JavaFormatControls}).
+		 */
+		boolean checksFormats();
 
 		/**
 		 * Whether the program makes an instance of a class under the library's class of

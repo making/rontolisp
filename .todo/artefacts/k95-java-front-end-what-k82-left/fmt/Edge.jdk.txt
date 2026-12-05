@@ -1,0 +1,124 @@
+% -> [] java.util.UnknownFormatConversionException: Conversion = '%'
+a% -> [] java.util.UnknownFormatConversionException: Conversion = '%'
+%.x -> [] java.util.UnknownFormatConversionException: Conversion = '.'
+%5. -> [] java.util.UnknownFormatConversionException: Conversion = '5'
+%5.s -> [] java.util.UnknownFormatConversionException: Conversion = '5'
+%- -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%1$ -> [] java.util.UnknownFormatConversionException: Conversion = '1'
+%$ -> [] java.util.UnknownFormatConversionException: Conversion = '$'
+%$s -> [] java.util.UnknownFormatConversionException: Conversion = '$'
+%0$s -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%00$s -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%-1$s -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%01$s -> [1]
+%1$1$s -> [] java.util.UnknownFormatConversionException: Conversion = '1'
+%t -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%T -> [] java.util.UnknownFormatConversionException: Conversion = 'T'
+%TQ -> [] java.util.IllegalFormatConversionException: Q != java.lang.Integer
+%t% -> [] java.util.UnknownFormatConversionException: Conversion = 't%'
+%tH -> [] java.util.IllegalFormatConversionException: H != java.lang.Integer
+%-tH -> [] java.util.MissingFormatWidthException: %-tH
+%5tH -> [] java.util.IllegalFormatConversionException: H != java.lang.Integer
+%.2tH -> [] java.util.IllegalFormatPrecisionException: 2
+%#tH -> [] java.util.FormatFlagsConversionMismatchException: Conversion = H, Flags = #
+%0tH -> [] java.util.FormatFlagsConversionMismatchException: Conversion = H, Flags = 0
+%99999999999s -> [] java.util.IllegalFormatWidthException: -2147483648
+%.99999999999s -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%99999999999$s -> [] java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%2147483648s -> [] java.util.IllegalFormatWidthException: -2147483648
+%.2147483648s -> [] java.util.IllegalFormatPrecisionException: -2147483648
+%2147483647$s -> [] java.util.MissingFormatArgumentException: Format specifier '%2147483647$s'
+%2147483648$s -> [] java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%<<s -> [] java.util.DuplicateFormatFlagsException: Flags = '<'
+%--s -> [] java.util.DuplicateFormatFlagsException: Flags = '-'
+%-5-s -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%5-s -> [] java.util.UnknownFormatConversionException: Conversion = '5'
+% % -> [] java.util.IllegalFormatFlagsException: Flags = ' '
+%,% -> [] java.util.IllegalFormatFlagsException: Flags = ','
+%<% -> [] java.util.IllegalFormatFlagsException: Flags = '<'
+%<n -> [] java.util.IllegalFormatFlagsException: Flags = '<'
+%-n -> [] java.util.IllegalFormatFlagsException: Flags = '-'
+%5% -> [    %]
+%-5% -> [%    ]
+%05% -> [] java.util.IllegalFormatFlagsException: Flags = '0'
+%#5% -> [] java.util.IllegalFormatFlagsException: Flags = '#'
+%.1% -> [] java.util.IllegalFormatPrecisionException: 1
+%5n -> [] java.util.IllegalFormatWidthException: 5
+%,n -> [] java.util.IllegalFormatFlagsException: Flags = ','
+%<5% -> [] java.util.IllegalFormatFlagsException: Flags = '<'
+%q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%Q -> [] java.util.UnknownFormatConversionException: Conversion = 'Q'
+%é -> [] java.util.UnknownFormatConversionException: Conversion = 'é'
+%1 -> [] java.util.UnknownFormatConversionException: Conversion = '1'
+%1. -> [] java.util.UnknownFormatConversionException: Conversion = '1'
+%.1 -> [] java.util.UnknownFormatConversionException: Conversion = '.'
+%1$.1 -> [] java.util.UnknownFormatConversionException: Conversion = '1'
+%< -> [] java.util.UnknownFormatConversionException: Conversion = '<'
+%+ -> [] java.util.UnknownFormatConversionException: Conversion = '+'
+%  -> [] java.util.UnknownFormatConversionException: Conversion = ' '
+%# -> [] java.util.UnknownFormatConversionException: Conversion = '#'
+%( -> [] java.util.UnknownFormatConversionException: Conversion = '('
+%, -> [] java.util.UnknownFormatConversionException: Conversion = ','
+%0 -> [] java.util.UnknownFormatConversionException: Conversion = '0'
+%0q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%-q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%--q -> [] java.util.DuplicateFormatFlagsException: Flags = '-'
+%.2q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%5q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%5.2q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%1$q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%0$q -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%<q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%++q -> [] java.util.DuplicateFormatFlagsException: Flags = '+'
+%++d -> [] java.util.DuplicateFormatFlagsException: Flags = '+'
+%0$d -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%0$++d -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%++0$d -> [] java.util.UnknownFormatConversionException: Conversion = '+'
+%tq%q -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%q%tq -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%s %q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%d %q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%s%5n -> [] java.util.IllegalFormatWidthException: 5
+%-tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%.2tq -> [] java.util.IllegalFormatPrecisionException: 2
+%#tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%5tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%-#tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%-.2tq -> [] java.util.IllegalFormatPrecisionException: 2
+%Tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%TH -> [] java.util.IllegalFormatConversionException: H != java.lang.Integer
+%-TH -> [] java.util.MissingFormatWidthException: %-TH
+%tz -> [] java.util.IllegalFormatConversionException: z != java.lang.Integer
+%TZ -> [] java.util.IllegalFormatConversionException: Z != java.lang.Integer
+%tN -> [] java.util.IllegalFormatConversionException: N != java.lang.Integer
+%TN -> [] java.util.IllegalFormatConversionException: N != java.lang.Integer
+%.2h -> [1]
+%#h -> [] java.util.FormatFlagsConversionMismatchException: Conversion = h, Flags = #
+%-h -> [] java.util.MissingFormatWidthException: %-h
+%,h -> [] java.util.FormatFlagsConversionMismatchException: Conversion = h, Flags = ,
+%0h -> [] java.util.FormatFlagsConversionMismatchException: Conversion = h, Flags = 0
+%-0h -> [] java.util.MissingFormatWidthException: %-0h
+%+ g -> [] java.util.IllegalFormatFlagsException: Flags = '+ '
+%+ s -> [] java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = + 
+%-0s -> [] java.util.MissingFormatWidthException: %-0s
+%-0b -> [] java.util.MissingFormatWidthException: %-0b
+%-0c -> [] java.util.FormatFlagsConversionMismatchException: Conversion = c, Flags = 0
+%-0% -> [] java.util.IllegalFormatFlagsException: Flags = '-0'
+%-0n -> [] java.util.IllegalFormatFlagsException: Flags = '-0'
+%+ % -> [] java.util.IllegalFormatFlagsException: Flags = '+ '
+%+ n -> [] java.util.IllegalFormatFlagsException: Flags = '+ '
+%#x %q -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+%#tH %q -> [] java.util.FormatFlagsConversionMismatchException: Conversion = H, Flags = #
+%q %#tH -> [] java.util.UnknownFormatConversionException: Conversion = 'q'
+[] java.util.IllegalFormatPrecisionException: 2
+[a1b] java.util.IllegalFormatConversionException: d != java.lang.String
+[] java.util.UnknownFormatConversionException: Conversion = 'q'
+[a1b] java.util.MissingFormatArgumentException: Format specifier '%s'
+[] java.util.UnknownFormatConversionException: Conversion = 'q'
+[] java.util.UnknownFormatConversionException: Conversion = 'tq'
+[a1b] java.util.IllegalFormatConversionException: H != java.lang.Integer
+[] java.util.IllegalFormatPrecisionException: 2
+[a] java.util.MissingFormatArgumentException: Format specifier '%2$s'
+[] java.util.UnknownFormatConversionException: Conversion = 'q'
+[] java.util.IllegalFormatPrecisionException: 2

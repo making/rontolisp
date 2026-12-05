@@ -13826,6 +13826,14 @@ cases:
                       System.out.println(ex);
                   }
               }
+              // a character outside the first plane after a backslash is named by its
+              // high surrogate
+              try {
+                  "a\\😀".translateEscapes();
+              } catch (IllegalArgumentException ex) {
+                  String text = ex.getMessage();
+                  System.out.println(Integer.toHexString(text.charAt(26)) + text.substring(27));
+              }
               halves();
           }
 
@@ -13879,6 +13887,7 @@ cases:
       a/  b/|a// b/|x	yA 0z |ǅQ 4304 98 3
       java.lang.IllegalArgumentException: Invalid escape sequence: \q \\u0071
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
+      d83d \\uD83D
       a😀b a😀b a😀b a😀b 😀 😀 😀😀😀 truetruetruetrue 4 112384 3 57849694 128512 true
   # java.util.regex is the engine every front end shares (eval/regex.lisp): Pattern and
   # Matcher over it, the String members that take a pattern, the refusals as the
@@ -20290,7 +20299,9 @@ standalone:
               for (Class<?> type : List.of(Base.class, Derived.class, Named.class, Book.class, Shape.class, int.class, int[].class)) {
                   System.out.print(type.getSimpleName() + List.of(type.getInterfaces()) + " ");
               }
-              System.out.println(Base.class.getInterfaces() != Base.class.getInterfaces());
+              // a box's TYPE is its primitive type's class object
+              System.out.println((Base.class.getInterfaces() != Base.class.getInterfaces()) + " "
+                      + (Integer.TYPE == int.class) + " " + Character.TYPE + " " + Boolean.TYPE.isPrimitive());
               Runnable lambda = () -> {
               };
               for (Object value : new Object[] { new int[0], new String[1], "text", lambda, derived, null }) {
@@ -21559,7 +21570,7 @@ standalone:
       an enum's constant: LOW (Level)
       field on another class: java.lang.IllegalArgumentException: Can not get int field Classes$Base.count on java.lang.String
       equal: true true true (String)
-      Base[interface Classes$Named] Derived[] Named[] Book[] Shape[] int[] int[][interface java.lang.Cloneable, interface java.io.Serializable] true
+      Base[interface Classes$Named] Derived[] Named[] Book[] Shape[] int[] int[][interface java.lang.Cloneable, interface java.io.Serializable] true true char true
       isArray: true (Boolean)
       isArray: true (Boolean)
       isArray: false (Boolean)
@@ -31086,8 +31097,9 @@ standalone:
   # java.util.Formatter writes a format to a StringBuilder, an Appendable, a PrintStream
   # or a stream of bytes, each piece as it reaches it, keeps what an append refused for
   # ioException() and is refused once closed; a Formattable writes itself into a
-  # Formatter of the format's locale; %g, %a and %t write what a JDK writes, and refuse
-  # a specifier with its words in its order (the hashes of the last lines). A file of its
+  # Formatter of the format's locale; %g, %a and %t write what a JDK writes; a control
+  # is refused whole before anything is written, each specifier with a JDK's words in
+  # its order (the hashes of the last lines but the parse's). A file of its
   # own: it holds a region and makes a Formattable. Its lines hold in any zone: a long
   # and a Date are written by the letters that read no zone.
   - name: a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion
@@ -31187,6 +31199,7 @@ standalone:
               general();
               times();
               refusals();
+              parsed();
           }
 
           static void formatters() throws IOException {
@@ -31325,14 +31338,18 @@ standalone:
                       + String.format(Locale.US, "%tb", london));
           }
 
-          // Every set of flags with and without a width, a precision and an index, of each
-          // conversion: how many specifiers each refusal takes, and a hash of their words
+          // Every set of at most two flags with and without an index, a width and a
+          // precision, of each conversion: how many specifiers each refusal takes, and a
+          // hash of their words but a missing argument's, which names its specifier as written
           static void refusals() {
-              String flags = "-#+ 0,(";
-              for (String conversion : new String[] {"g", "G", "a", "A", "tH", "TH", "tq", "Tc", "h", "H"}) {
+              String flags = "-#+ 0,(<";
+              for (String conversion : new String[] {"b", "B", "h", "H", "s", "S", "c", "C", "d", "o", "x", "X", "e", "E", "f", "g", "G", "a", "A", "%", "n", "tH", "TH", "Th", "tq", "Tq", "Tc", "t", "q"}) {
                   Map<String, Integer> counts = new TreeMap<>();
                   int hash = 0;
                   for (int set = 0; set < 1 << flags.length(); set++) {
+                      if (Integer.bitCount(set) > 2) {
+                          continue;
+                      }
                       StringBuilder given = new StringBuilder();
                       for (int i = 0; i < flags.length(); i++) {
                           if ((set >> i & 1) != 0) {
@@ -31343,16 +31360,91 @@ standalone:
                           for (String width : new String[] {"", "5"}) {
                               for (String precision : new String[] {"", ".2"}) {
                                   String written = format("%" + index + given + width + precision + conversion,
-                                          conversion.toLowerCase().startsWith("t") ? (Object) 0L : (Object) 1.5);
+                                          conversion.toLowerCase().startsWith("t") ? (Object) 0L
+                                                  : "doxX".contains(conversion) ? (Object) 5
+                                                  : "cC".contains(conversion) ? (Object) 'c'
+                                                  : "eEfgGaA".contains(conversion) ? (Object) 1.5 : (Object) "v");
                                   String kind = written.endsWith(")") ? written.substring(0, written.indexOf('(')) : "written";
                                   counts.merge(kind, 1, Integer::sum);
-                                  hash = 31 * hash + (kind.equals("written") ? 0 : written.hashCode());
+                                  hash = 31 * hash + (kind.equals("written") || kind.equals("MissingFormatArgumentException") ? 0 : written.hashCode());
                               }
                           }
                       }
                   }
                   System.out.println(conversion + " " + counts + " " + Integer.toHexString(hash));
               }
+          }
+
+          // A control is read whole before anything is written: a Formatter has appended
+          // nothing of one it refuses, and the text before an argument it refuses; %c
+          // takes a byte and a short; %x and %o refuse a sign of a number of a fixed
+          // width, which they write of a BigInteger; what the exceptions answer
+          static void parsed() {
+              StringBuilder out = new StringBuilder();
+              Formatter formatter = new Formatter(out);
+              Object[][] controls = {{"a%sb%.2dc", 2}, {"a%sb%dc%q", 2}, {"a%sb%-dc", 2}, {"a%sb%++dc", 2},
+                      {"a%sb%0$sc", 2}, {"a%sb%5nc", 2}, {"a%sb%<nc", 2}, {"a%sb%(xc", 5}, {"a%sb%dc", "x"}, {"a%sb%cc", -1}};
+              for (Object[] control : controls) {
+                  out.setLength(0);
+                  try {
+                      formatter.format((String) control[0], 1, control[1]);
+                      System.out.println(control[0] + " [" + out + "]");
+                  }
+                  catch (IllegalFormatException e) {
+                      System.out.println(control[0] + " [" + out + "] " + e);
+                  }
+              }
+              System.out.println(format("%c%c%c|%#08x|%#08X|%#8o|%(x|%+x|% o", (byte) 65, (short) 66, 0x1F600, 255, 255, 8,
+                      new BigInteger("-5"), new BigInteger("5"), new BigInteger("5")) + " " + format("%c", (byte) -1) + " "
+                      + format("%c", 0x110000) + " " + format("%(x", 5) + " " + format("%+o", 5L) + " "
+                      + format("% X", (short) 5) + " " + format("%(x", "s"));
+              try {
+                  String.format("%.99999999999s %q", "a");
+              }
+              catch (IllegalFormatPrecisionException e) {
+                  System.out.println(e.getPrecision() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%99999999999s");
+              }
+              catch (IllegalFormatWidthException e) {
+                  System.out.println(e.getWidth() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%--5s", "a");
+              }
+              catch (DuplicateFormatFlagsException e) {
+                  System.out.println(e.getFlags() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%Tq", 0L);
+              }
+              catch (UnknownFormatConversionException e) {
+                  System.out.println(e.getConversion() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%s %2$s", "a");
+              }
+              catch (MissingFormatArgumentException e) {
+                  System.out.println(e.getFormatSpecifier() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%c", -2);
+              }
+              catch (IllegalFormatCodePointException e) {
+                  System.out.println(e.getCodePoint() + " " + e.getMessage());
+              }
+              try {
+                  String.format("%2147483648$s", "a");
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getClass().getName() + " " + e.getMessage());
+              }
+              System.out.println(new UnknownFormatConversionException("w").getMessage() + " "
+                      + new MissingFormatArgumentException("%s").getFormatSpecifier() + " "
+                      + new DuplicateFormatFlagsException("-+").getMessage() + " "
+                      + new IllegalFormatWidthException(-3).getWidth() + " "
+                      + new IllegalFormatCodePointException(-1).getMessage());
           }
       }
     stdout: |
@@ -31426,16 +31518,54 @@ standalone:
       en_CA: September Sep SEP Thursday Thu a.m. A.M.|09:05:06 A.M.|THU SEP 03 09:05:06 BST 2026|p.m. CEST +02:00 CDT VET
       null: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00
       Sept BST|Sep GMT+01:00|Sept|a.m.|Sep|(1, 2)@en_US 09:05:06 A.M.|Thu|Thu Sept 03 09:05:06 BST 2026|(1, 2)@en_GB|Sept Sep
-      g {FormatFlagsConversionMismatchException=192, IllegalFormatFlagsException=256, MissingFormatWidthException=384, written=192} ec67b00
-      G {FormatFlagsConversionMismatchException=192, IllegalFormatFlagsException=256, MissingFormatWidthException=384, written=192} 9b297b00
-      a {FormatFlagsConversionMismatchException=288, IllegalFormatFlagsException=256, MissingFormatWidthException=384, written=96} 129d9700
-      A {FormatFlagsConversionMismatchException=288, IllegalFormatFlagsException=256, MissingFormatWidthException=384, written=96} 9f009700
-      tH {FormatFlagsConversionMismatchException=504, IllegalFormatPrecisionException=512, MissingFormatWidthException=2, written=6} 5b2c39c5
-      TH {FormatFlagsConversionMismatchException=504, IllegalFormatPrecisionException=512, MissingFormatWidthException=2, written=6} c25b8205
-      tq {IllegalFormatPrecisionException=512, UnknownFormatConversionException=512} a158f000
-      Tc {FormatFlagsConversionMismatchException=504, IllegalFormatPrecisionException=512, MissingFormatWidthException=2, written=6} 1f444da3
-      h {FormatFlagsConversionMismatchException=884, MissingFormatWidthException=128, written=12} deed840
-      H {FormatFlagsConversionMismatchException=884, MissingFormatWidthException=128, written=12} fd4fd840
+      b {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} f7d84178
+      B {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} 83557978
+      h {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} d68d0678
+      H {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} 620a3e78
+      s {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 7351cca0
+      S {FormatFlagsConversionMismatchException=232, MissingFormatArgumentException=20, MissingFormatWidthException=32, written=12} 7fc20ca0
+      c {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 23e9451
+      C {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 45fb33d1
+      d {FormatFlagsConversionMismatchException=28, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=60} ad0e2870
+      o {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 26c4b280
+      x {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} fb2253c8
+      X {FormatFlagsConversionMismatchException=72, IllegalFormatFlagsException=12, IllegalFormatPrecisionException=112, MissingFormatArgumentException=24, MissingFormatWidthException=60, written=16} 5879fdc8
+      e {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 32068018
+      E {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 8f5e2a18
+      f {IllegalFormatFlagsException=12, MissingFormatArgumentException=56, MissingFormatWidthException=60, written=168} 21f7d558
+      g {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} 58b81f18
+      G {FormatFlagsConversionMismatchException=56, IllegalFormatFlagsException=12, MissingFormatArgumentException=48, MissingFormatWidthException=60, written=120} b60fc918
+      a {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} 442dee18
+      A {FormatFlagsConversionMismatchException=104, IllegalFormatFlagsException=12, MissingFormatArgumentException=40, MissingFormatWidthException=60, written=80} a1859818
+      % {IllegalFormatFlagsException=140, IllegalFormatPrecisionException=148, MissingFormatWidthException=2, written=6} 4d667c74
+      n {IllegalFormatFlagsException=72, IllegalFormatPrecisionException=148, IllegalFormatWidthException=74, written=2} 77dc9f28
+      tH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} bea046cf
+      TH {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} f277974f
+      Th {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} 8704a5cf
+      tq {IllegalFormatPrecisionException=148, UnknownFormatConversionException=148} 76f94560
+      Tq {IllegalFormatPrecisionException=148, UnknownFormatConversionException=148} 76f94560
+      Tc {FormatFlagsConversionMismatchException=132, IllegalFormatPrecisionException=148, MissingFormatArgumentException=6, MissingFormatWidthException=4, written=6} ca641477
+      t {UnknownFormatConversionException=296} aec36e00
+      q {UnknownFormatConversionException=296} 5e85e680
+      a%sb%.2dc [] java.util.IllegalFormatPrecisionException: 2
+      a%sb%dc%q [] java.util.UnknownFormatConversionException: Conversion = 'q'
+      a%sb%-dc [] java.util.MissingFormatWidthException: %-d
+      a%sb%++dc [] java.util.DuplicateFormatFlagsException: Flags = '+'
+      a%sb%0$sc [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+      a%sb%5nc [] java.util.IllegalFormatWidthException: 5
+      a%sb%<nc [] java.util.IllegalFormatFlagsException: Flags = '<'
+      a%sb%(xc [a1b] java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = (
+      a%sb%dc [a1b] java.util.IllegalFormatConversionException: d != java.lang.String
+      a%sb%cc [a1b] java.util.IllegalFormatCodePointException: Code point = 0xffffffff
+      AB😀|0x0000ff|0X0000FF|     010|(5)|+5| 5 IllegalFormatCodePointException(Code point = 0xffffffff) IllegalFormatCodePointException(Code point = 0x110000) FormatFlagsConversionMismatchException(Conversion = x, Flags = () FormatFlagsConversionMismatchException(Conversion = o, Flags = +) FormatFlagsConversionMismatchException(Conversion = x, Flags =  ) IllegalFormatConversionException(x != java.lang.String)
+      -2147483648 -2147483648
+      -2147483648 -2147483648
+      - Flags = '-'
+      tq Conversion = 'tq'
+      %2$s Format specifier '%2$s'
+      -2 Code point = 0xfffffffe
+      java.util.IllegalFormatArgumentIndexException Format argument index: (not representable as int)
+      Conversion = 'w' %s Flags = '-+' -3 Code point = 0xffffffff
   - name: a-program-makes-reads-lists-and-is-refused-its-files-through-java-io
     # Files through java.io: a File's paths, the byte and character streams of a file, a
     # print writer, a print stream, a formatter and a scanner of one, a random access file,
@@ -33805,7 +33935,8 @@ standalone:
           static String parts(Locale l) {
               return l.getLanguage() + "|" + l.getScript() + "|" + l.getCountry() + "|" + l.getVariant() + "|" + l + "|"
                       + l.toLanguageTag() + "|" + l.getExtensionKeys() + l.getUnicodeLocaleAttributes() + l.getUnicodeLocaleKeys()
-                      + "|" + l.getExtension('u') + "|" + l.getExtension('x') + "|" + l.getUnicodeLocaleType("ca") + "|"
+                      + "|" + l.getExtension(Locale.UNICODE_LOCALE_EXTENSION) + "|" + l.getExtension(Locale.PRIVATE_USE_EXTENSION)
+                      + "|" + l.getUnicodeLocaleType("ca") + "|"
                       + l.hasExtensions() + "|" + l.stripExtensions();
           }
 
@@ -36710,7 +36841,7 @@ standalone:
               shown(() -> assertThat(1.5f).isEqualTo(2.5f));
               shown(() -> assertThat('a').isEqualTo('b'));
               shown(() -> assertThat(false).as("the flag").isTrue());
-              shown(() -> assertThat(1).withFailMessage("no %s at %.1f", "good", 0.5).isEqualTo(2));
+              shown(() -> assertThat(1).withFailMessage("no %s at %.1f %h %G", "good", 0.5, 255, 2.0).isEqualTo(2));
               shown(() -> assertThat((Object) "ab").isInstanceOf(Integer.class));
               shown(() -> assertThat(List.of(1L, 2L)).containsExactlyInAnyOrder(2L, 3L));
               shown(() -> assertThat(List.of("a", "b")).containsExactly("b", "a"));
@@ -37044,7 +37175,7 @@ standalone:
        but was: 'a'
       org.opentest4j.AssertionFailedError:[the flag] 
       Expecting value to be true but was false
-      java.lang.AssertionError:no good at 0.5
+      java.lang.AssertionError:no good at 0.5 ff 2.00000
       java.lang.AssertionError:
       Expecting actual:
         "ab"

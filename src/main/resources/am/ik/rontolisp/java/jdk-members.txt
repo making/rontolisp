@@ -10232,6 +10232,10 @@ m 17 getSum double - -
 m 1 toString java.lang.String - -
 k 1 - -
 k 1 long,double,double,double java.lang.IllegalArgumentException
+C java.util.DuplicateFormatFlagsException 1 java.base java.util.IllegalFormatException -
+m 1 getFlags java.lang.String - -
+m 1 getMessage java.lang.String - -
+k 1 java.lang.String -
 C java.util.EmptyStackException 1 java.base java.lang.RuntimeException -
 k 1 - -
 C java.util.EnumMap 1 java.base java.util.AbstractMap java.io.Serializable,java.lang.Cloneable
@@ -10550,6 +10554,10 @@ k 1 - -
 k 1 int -
 k 1 java.util.Map -
 g (Ljava/util/Map<+TK;+TV;>;)V
+C java.util.IllegalFormatCodePointException 1 java.base java.util.IllegalFormatException -
+m 1 getCodePoint int - -
+m 1 getMessage java.lang.String - -
+k 1 int -
 C java.util.IllegalFormatConversionException 1 java.base java.util.IllegalFormatException -
 m 1 getArgumentClass java.lang.Class - -
 g ()Ljava/lang/Class<*>;
@@ -10565,6 +10573,10 @@ k 1 java.lang.String -
 C java.util.IllegalFormatPrecisionException 1 java.base java.util.IllegalFormatException -
 m 1 getMessage java.lang.String - -
 m 1 getPrecision int - -
+k 1 int -
+C java.util.IllegalFormatWidthException 1 java.base java.util.IllegalFormatException -
+m 1 getMessage java.lang.String - -
+m 1 getWidth int - -
 k 1 int -
 C java.util.IllformedLocaleException 1 java.base java.lang.RuntimeException -
 m 1 getErrorIndex int - -

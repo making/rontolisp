@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
@@ -345,10 +346,13 @@ class JavaLoweringTest {
 					// line in it: no handler holds the condition
 					"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE (%HOST-EXIT 1) (|L1.main(String[])| "
 							+ "(VECTOR)))");
-		// every exception class the run time's table names is one the lowering can make
+		// every exception class the run time's table names is one the lowering can make,
+		// in every program or in those whose formats can raise it
 		Matcher named = Pattern.compile("\"(java\\.(?:lang|util)\\.\\w+Exception)\"").matcher(runtimeLibrary());
 		while (named.find()) {
-			assertThat(JavaLowering.RAISED).as("java.lisp names %s", named.group(1)).contains(named.group(1));
+			assertThat(Stream.concat(JavaLowering.RAISED.stream(), JavaLowering.FORMAT_RAISED.stream()))
+				.as("java.lisp names %s", named.group(1))
+				.contains(named.group(1));
 		}
 		// and every error it names, an initialization's
 		Matcher errors = Pattern.compile("\"(java\\.lang\\.\\w+Error)\\b").matcher(runtimeLibrary());
@@ -727,6 +731,15 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.contains("#'|%string| #'RONTOLISP::%JAVA-FORMAT-FLOAT)"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java")).anyMatch(
 				form -> form.contains("#'|%string| (LAMBDA (") && form.contains("(RONTOLISP::%JAVA-FORMAT-FLOAT "));
+		// A format checks its control where it runs only in a program one of whose
+		// controls is no constant, or a constant one a JDK refuses
+		// (JavaFormatControls): the programs above hold no check
+		assertThat(lower(doubles.formatted("\"%.2f\""), "L5.java"))
+			.noneMatch(form -> form.contains("%JAVA-FORMAT-CHECKED"));
+		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		assertThat(lower(doubles.formatted("\"%.2d\""), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"%.2d\" (VECTOR 1.5) "));
 		// The conversions a format leaves to the library are branches of
 		// java.util.Conversions.more, which a format is handed only where a control can
 		// name one or the program makes what one reads -- the NIL of the program above:
@@ -1491,6 +1504,67 @@ class JavaLoweringTest {
 					&& !form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
 					&& form.contains(" (LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
 					&& !form.contains("(EQL |%kind| "));
+	}
+
+	/**
+	 * What a JDK's {@code Formatter} refuses of a control before it formats anything: the
+	 * refusal's class and words, or nothing where it reads the control whole (it then
+	 * misses an argument, or writes).
+	 */
+	private static String formatterRefusal(String control) {
+		try (java.util.Formatter formatter = new java.util.Formatter()) {
+			formatter.format(control);
+			return "";
+		}
+		catch (java.util.MissingFormatArgumentException ex) {
+			return "";
+		}
+		catch (RuntimeException ex) {
+			return ex.getClass().getName() + ": " + ex.getMessage();
+		}
+	}
+
+	@Test
+	void aConstantControlIsRefusedWhereAJdkRefusesIt() {
+		// every conversion under every set of flags, written in their order and against
+		// it, with and without an index, a width and a precision; then the text after a
+		// % that is no specifier, and the numbers past an int
+		List<String> controls = new ArrayList<>();
+		String flags = "-#+ 0,(<";
+		for (String conversion : List.of("b", "B", "h", "H", "s", "S", "c", "C", "d", "o", "x", "X", "e", "E", "f", "g",
+				"G", "a", "A", "%", "n", "tH", "TH", "Th", "tq", "Tq", "Tc", "t", "q")) {
+			for (int set = 0; set < 1 << flags.length(); set++) {
+				StringBuilder given = new StringBuilder();
+				for (int i = 0; i < flags.length(); i++) {
+					if ((set >> i & 1) != 0) {
+						given.append(flags.charAt(i));
+					}
+				}
+				for (String index : List.of("", "1$", "0$")) {
+					for (String width : List.of("", "5")) {
+						for (String precision : List.of("", ".2")) {
+							controls.add("%" + index + given + width + precision + conversion);
+							controls.add("%" + index + given.reverse() + width + precision + conversion);
+							given.reverse();
+						}
+					}
+				}
+			}
+		}
+		controls.addAll(List.of("%", "a%", "%.x", "%5.", "%5.s", "%-", "%1$", "%$s", "%-1$s", "%1$1$s", "%t%", "%t5",
+				"%<<s", "%--s", "%-5-s", "%00s", "%01$s", "%99999999999s", "%.99999999999s", "%99999999999$s",
+				"%2147483648$s", "%--99999999999s", "%99999999999q", "%.99999999999tq", "%99999999999.2d", "%\u00e9",
+				"%s %q", "%q %.2d", "%d %.2d", "%#x %q", "%1$<-S", "%-<1$tH", "%#-1$5.2b", "%-.05s", "%-1$.007s"));
+		List<String> differing = new ArrayList<>();
+		for (String control : controls) {
+			String expected = formatterRefusal(control);
+			JavaFormatControls.Refusal refusal = JavaFormatControls.refusal(control);
+			String actual = refusal == null ? "" : refusal.exception() + ": " + refusal.message();
+			if (!expected.equals(actual) && differing.size() < 10) {
+				differing.add(control + " -> " + actual + ", a JDK's " + expected);
+			}
+		}
+		assertThat(differing).isEmpty();
 	}
 
 	@Test

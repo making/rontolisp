@@ -1,0 +1,14 @@
+java.util.IllegalFormatPrecisionException: 2 2 1
+[] %-d
+[] + Flags = '+'
+[x1y] # s
+a Conversion = x, Flags = (
+Code point = 0xffffffff -1
+AB|0x0000ff|0X0000FF|     010|(5)
+d != Lit$P d
+Format specifier '%-2$9s' %-2$9s
+java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+5 5
+q Conversion = 'q'
+< Flags = '<'
+Conversion = 'w' w Flags = '-+' 3 Code point = 0x110000

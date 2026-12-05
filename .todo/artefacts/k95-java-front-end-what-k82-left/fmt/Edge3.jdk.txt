@@ -1,0 +1,50 @@
+%1$n -> [\n]
+%1$% -> [%]
+%0$n -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%0$% -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%2$n -> [\n]
+%9$% -> [%]
+%-Th -> [] java.util.MissingFormatWidthException: %-TH
+%-Tb -> [] java.util.MissingFormatWidthException: %-TB
+%-tb -> [] java.util.MissingFormatWidthException: %-tb
+%#TH -> [] java.util.FormatFlagsConversionMismatchException: Conversion = H, Flags = #
+%#Th -> [] java.util.FormatFlagsConversionMismatchException: Conversion = h, Flags = #
+%(Tb -> [] java.util.FormatFlagsConversionMismatchException: Conversion = b, Flags = (
+%<-tH -> [] java.util.MissingFormatWidthException: %-<tH
+%1$-tH -> [] java.util.MissingFormatWidthException: %-1$tH
+%-<tH -> [] java.util.MissingFormatWidthException: %-<tH
+%-<1$tH -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%5$-tH -> [] java.util.MissingFormatWidthException: %-5$tH
+%-.2tH -> [] java.util.IllegalFormatPrecisionException: 2
+%-tQ -> [] java.util.MissingFormatWidthException: %-tQ
+%-TQ -> [] java.util.MissingFormatWidthException: %-TQ
+%-Tc -> [] java.util.MissingFormatWidthException: %-TC
+%-Tz -> [] java.util.MissingFormatWidthException: %-TZ
+%-tz -> [] java.util.MissingFormatWidthException: %-tz
+%+Tz -> [] java.util.FormatFlagsConversionMismatchException: Conversion = z, Flags = +
+%-tZ -> [] java.util.MissingFormatWidthException: %-tZ
+%-TZ -> [] java.util.MissingFormatWidthException: %-TZ
+%,Tq -> [] java.util.UnknownFormatConversionException: Conversion = 'tq'
+%-.2Tq -> [] java.util.IllegalFormatPrecisionException: 2
+%--tH -> [] java.util.DuplicateFormatFlagsException: Flags = '-'
+%0$-tH -> [] java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%t5 -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%T5 -> [] java.util.UnknownFormatConversionException: Conversion = 'T'
+%tH5 -> [005]
+%1$t -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%-t -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%.2t -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%<t -> [] java.util.UnknownFormatConversionException: Conversion = 't'
+%tl -> [12]
+%Tl -> [12]
+%-Tl -> [] java.util.MissingFormatWidthException: %-TL
+%-1$Tl -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%-<Tl -> [] java.util.MissingFormatWidthException: %-<TL
+%-#<1$9.3S -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%-<9.3S -> [] java.util.MissingFormatArgumentException: Format specifier '%-<9.3S'
+%-<1$9.3S -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%<1$-S -> [] java.util.UnknownFormatConversionException: Conversion = '<'
+%1$<-S -> [] java.util.MissingFormatWidthException: %-<S
+%-1$<S -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%-1$5.2b -> [] java.util.UnknownFormatConversionException: Conversion = '-'
+%#-1$5.2b -> [] java.util.UnknownFormatConversionException: Conversion = '#'

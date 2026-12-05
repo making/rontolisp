@@ -340,9 +340,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	static final List<String> RAISED = List.of("java.lang.ArithmeticException",
 			"java.lang.ArrayIndexOutOfBoundsException", "java.lang.NullPointerException",
 			"java.lang.NegativeArraySizeException", "java.lang.StringIndexOutOfBoundsException",
-			"java.lang.IllegalArgumentException", "java.lang.MatchException",
-			"java.util.IllegalFormatConversionException", "java.util.UnknownFormatConversionException",
-			"java.util.MissingFormatArgumentException", "java.lang.RuntimeException");
+			"java.lang.IllegalArgumentException", "java.lang.MatchException", "java.lang.RuntimeException");
+
+	private static final String FORMAT_CONVERSION = "java.util.IllegalFormatConversionException";
+
+	private static final String FORMAT_UNKNOWN = "java.util.UnknownFormatConversionException";
+
+	private static final String FORMAT_MISSING = "java.util.MissingFormatArgumentException";
+
+	private static final String FORMAT_MISMATCH = "java.util.FormatFlagsConversionMismatchException";
+
+	private static final String FORMAT_CODE_POINT = "java.util.IllegalFormatCodePointException";
 
 	/**
 	 * The errors the run time raises in a program with a class initialized at its first
@@ -358,13 +366,19 @@ final class JavaLowering implements JavaEmitter.Context {
 			"java.lang.constant.ConstantDesc", "java.lang.Long", "java.util.Date");
 
 	/**
-	 * The refusals of the conversions of a format the run time leaves to the library
-	 * ({@code java.util.Conversions}), raised as the run time's own, in a program whose
-	 * controls can name those conversions.
+	 * The refusals of a format, raised only in a program that formats: an argument of a
+	 * class a conversion does not take, an unknown conversion and a missing argument in
+	 * every one; those of a control in one whose formats check theirs where they run
+	 * ({@link #checksFormats}); {@code %#s} of no {@code Formattable} and {@code %o} or
+	 * {@code %x} with a sign of a number of a fixed width in one whose controls can name
+	 * them or that makes a {@code Formattable}; a code point that is none in one whose
+	 * controls can name {@code %c}.
 	 */
-	static final List<String> FORMAT_RAISED = List.of("java.util.FormatFlagsConversionMismatchException",
-			"java.util.IllegalFormatFlagsException", "java.util.IllegalFormatPrecisionException",
-			"java.util.MissingFormatWidthException");
+	static final List<String> FORMAT_RAISED = List.of(FORMAT_CONVERSION, FORMAT_UNKNOWN, FORMAT_MISSING,
+			FORMAT_MISMATCH, "java.util.IllegalFormatFlagsException", "java.util.IllegalFormatPrecisionException",
+			"java.util.MissingFormatWidthException", "java.util.DuplicateFormatFlagsException",
+			"java.util.IllegalFormatArgumentIndexException", "java.util.IllegalFormatWidthException",
+			FORMAT_CODE_POINT);
 
 	/**
 	 * The run time's function of a double's conversions, {@code %f} and {@code %e}: a
@@ -5239,7 +5253,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal formatFunction() {
 		boolean library = namesConversion('h') || namesConversion('g') || namesConversion('a') || namesConversion('t')
-				|| makesUnder(JavaIntrinsics.EXACT) || makesUnder(JavaIntrinsics.FORMATTABLE);
+				|| namesConversion('#') || namesConversion('(') || makesUnder(JavaIntrinsics.EXACT)
+				|| makesUnder(JavaIntrinsics.FORMATTABLE);
 		if (!library) {
 			return formatsDoubles() ? function(FORMAT_FLOAT) : NIL;
 		}
@@ -5288,6 +5303,11 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void namesFormat(@Nullable String control) {
+		if (!this.classes.formats) {
+			// the program formats: a catch above a refusal of a format makes its class
+			this.classes.formats = true;
+			this.classes.changed();
+		}
 		if (this.classes.everyFormat) {
 			return;
 		}
@@ -5308,14 +5328,27 @@ final class JavaLowering implements JavaEmitter.Context {
 			named = true;
 		}
 		else {
+			if (!this.classes.refusedFormat && JavaFormatControls.refusal(control) != null) {
+				// the program's formats check their controls where they run
+				this.classes.refusedFormat = true;
+				named = true;
+			}
 			for (int i = control.indexOf('%'); i >= 0 && i + 1 < control.length(); i = control.indexOf('%', i)) {
 				int j = i + 1;
 				while (j < control.length() && "0123456789$-#+ ,(.<".indexOf(control.charAt(j)) >= 0) {
 					j++;
 				}
 				char conversion = j < control.length() ? Character.toLowerCase(control.charAt(j)) : '%';
-				if ("hgatfe".indexOf(conversion) >= 0) {
+				if ("hgatfec".indexOf(conversion) >= 0) {
 					named |= this.classes.formatConversions.add(conversion);
+				}
+				String flags = control.substring(i, j);
+				if (conversion == 's' && flags.indexOf('#') >= 0) {
+					named |= this.classes.formatConversions.add('#');
+				}
+				if ((conversion == 'o' || conversion == 'x')
+						&& (flags.indexOf('+') >= 0 || flags.indexOf(' ') >= 0 || flags.indexOf('(') >= 0)) {
+					named |= this.classes.formatConversions.add('(');
 				}
 				if (conversion == 't' && j + 1 < control.length() && "Zc".indexOf(control.charAt(j + 1)) >= 0) {
 					named |= this.classes.formatConversions.add('Z');
@@ -5379,6 +5412,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean namesConversion(char conversion) {
 		return this.classes.session || this.classes.everyFormat || this.classes.formatConversions.contains(conversion);
+	}
+
+	@Override
+	public boolean checksFormats() {
+		return this.classes.session || this.classes.everyFormat || this.classes.unseenFormat
+				|| this.classes.refusedFormat;
 	}
 
 	@Override
@@ -19883,9 +19922,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		boolean takes = false;
 		List<String> raised = new ArrayList<>(RAISED);
-		if (namesConversion('h') || namesConversion('g') || namesConversion('a') || namesConversion('t')
-				|| makesUnder(JavaIntrinsics.FORMATTABLE)) {
-			raised.addAll(FORMAT_RAISED);
+		for (String name : FORMAT_RAISED) {
+			boolean made = switch (name) {
+				case FORMAT_CONVERSION, FORMAT_UNKNOWN, FORMAT_MISSING -> this.classes.session || this.classes.formats;
+				case FORMAT_CODE_POINT -> namesConversion('c');
+				case FORMAT_MISMATCH -> checksFormats() || namesConversion('#') || namesConversion('(')
+						|| makesUnder(JavaIntrinsics.FORMATTABLE);
+				default -> checksFormats();
+			};
+			if (made) {
+				raised.add(name);
+			}
 		}
 		List<String> initializing = this.order.failing() ? INITIALIZATION_RAISED : List.of();
 		for (String name : raised) {

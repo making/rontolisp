@@ -4032,10 +4032,10 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   it is an unknown conversion, as `%g` in a program naming none. **A control the library
   hands on that no call of the program names keeps the function**
   (`JavaClasses.unseenFormat`: a computed control formatted in a reached method that is no
-  member of `FORMAT_CONTROLS`): AssertJ's `as`, `withFailMessage` and `fail` take a
-  description with arguments, and a library on the source path may format what it is
-  given. Their `%h`, `%g`, `%a` and `%t` are an unknown conversion, as before
-  (`.todo/k95`).
+  member of `FORMAT_CONTROLS`): a library on the source path may format what it is given.
+  AssertJ's members that format a description or a message (`as`, `withFailMessage`, `fail`,
+  `hasMessage` of arguments ..) are `FORMAT_CONTROLS`: a call's constant control names its
+  conversions, as `String.format`'s does.
 - **Measured** (wasm / component / JVM class, B; `sizes/` of the k95 artefacts): a program
   of one `String.format("%d items", n)` 154,336 -> 122,295 / 156,521 -> 124,496 / 171,507
   -> 128,874; with `%.2f` beside it 154,352 -> 131,798 / 156,537 -> 133,980 / 171,524 ->
@@ -4060,6 +4060,74 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   in a message of `withFailMessage`);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the function a
   control naming `%f` brings).
+
+## A format's control refused as a JDK refuses it, `%c`, the boxes' `TYPE` (2026-12-06, k95)
+
+**Invariant: a format refuses its control as a JDK 25 does -- class, words, order -- before it
+writes anything; a program whose controls are all constants and none is refused holds no
+check.** Written from the `Formatter` documentation (its syntax, its table of the flags each
+conversion takes, the exceptions it names) and JDK 25's answers to probes (`fmt/` of the k95
+artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
+
+- **Where the check is**: `JavaFormatControls` parses every constant control the lowering
+  names (`namesFormat`). A program with a control computed where it runs (`everyFormat`), one
+  the library formats unseen (`unseenFormat`), a session, or a constant control refused
+  formats through `%java-format-checked` / `%java-format-to-checked`, which run
+  `%java-format-check` over the whole control after the arguments are evaluated
+  (`checksFormats`); any other is the bytes it was. The two parses are one rule written twice,
+  each held to a JDK: the Java one by `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`
+  (every conversion, every set of flags in both orders, an index none, `1$`, `0$`, a width, a
+  precision, and the syntax's edges), the Lisp one on the four backends by the corpus case
+  `a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion` (every set of at most
+  two flags; the full grid, `Grid.java`, was run on the four by hand). `Conversions.check` (a
+  refusal of `%h %g %a %t` made where the walk reached it) is gone.
+- **The parse's order, a JDK's answers**: a text after `%` that is no
+  `%[index$][flags][width][.precision][tT]conversion` names its first character (`%5.s`:
+  `'5'`); then an index of 0 or past an int (`Format argument index: (not representable as
+  int)`), a flag written twice, a width past an int (`IllegalFormatWidthException:
+  -2147483648`, whatever the number), a precision past an int, the conversion (`%Tq` names
+  `'tq'`), then the conversion's steps: the Clojure front end's table
+  ([clojure-frontend.md](clojure-frontend.md)) and `t` (precision, letter, `#+ 0,(`, `-` with
+  no width). A `MissingFormatWidthException` spells the flags in a JDK's order, the index after
+  them, none on `%%`, a `T`'s letter in capitals.
+- **What is refused where an argument is read stays in the walk**: `%#s` of no `Formattable`
+  and `%o` / `%x` with `+`, a space or `(` of a number of a fixed width (a `BigInteger` takes
+  them) are branches of `Conversions.more` behind `sharps()` and `signs()`, which a control
+  naming them turns on (`#`, `(` in `formatConversions`).
+- **A refusal's class is made only in a program that formats** (`FORMAT_RAISED`):
+  `IllegalFormatConversionException`, `UnknownFormatConversionException` and
+  `MissingFormatArgumentException` where it formats at all (they were in `RAISED`, made in
+  every program catching `IllegalArgumentException`), the parse's where it `checksFormats`,
+  `IllegalFormatCodePointException` where a control can name `%c`. Their getters read the
+  message, which `raised` makes the object of: a field and a parse in `raised` were 2.1 KB in
+  every program that catches and formats.
+- `%c` takes a `byte` and a `short` (it refused them), a number that is no code point is
+  `IllegalFormatCodePointException: Code point = 0x` and its 32 bits (it was a host error);
+  `%#0Nx` writes its zeros after `0x`. AssertJ's members that format a description or a
+  message are `FORMAT_CONTROLS`: their constant controls name `%h %g %a %t`.
+- **Measured** (wasm / component / JVM class, B; `sizes/` of the k95 artefacts): no format:
+  the same bytes; catching `IllegalArgumentException`, formatting nothing: 56,848 -> 55,327 /
+  59,287 -> 57,715 / 89,401 -> 85,987; one constant control: +644 / +650 / +561 (`%c`'s code
+  point 287 B, `%java-format-one` 258 B); a computed control: 150,394 -> 154,977 / 152,719 ->
+  157,281 / 161,004 -> 169,865 (`%java-format-checked-one` 2,335 B, `-steps` 1,216 B with their
+  integers declared; 6.4 KB undeclared); catching and formatting: +806 / +682 / +812.
+- **Not made, measured**: a `MissingFormatArgumentException` spelled as a JDK spells it
+  (`%java-format-spelled` reached from `%java-format-to`): +560 B in every program that formats;
+  a class of the program named in an `IllegalFormatConversionException` (`%java-structure-name`
+  from `%java-class-name-or`): +580 B. A print of a format refused at an argument writes
+  nothing, where a JDK writes the text before it: `printf` makes the whole text first.
+- **The boxes' `TYPE`** is a field a static method of `rontolisp.internal.Primitives` answers
+  (`JavaClass.Accessor`), declared where the program names `Class` (`JavaIntrinsics.meets`;
+  `named` brings `Class` for a `TYPE`): a program reading none holds no class object of a
+  primitive type. `Locale.PRIVATE_USE_EXTENSION` and `UNICODE_LOCALE_EXTENSION` are constants.
+  `translateEscapes` names a character outside the first plane by its high surrogate.
+- Pins: java-spec `a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion`
+  (`refusals()`, `parsed()`), `a-file-of-tests-is-run-and-reported-as-junit-and-assertj-do`
+  (`%h %G` in `withFailMessage`), `a-class-is-a-value` (`TYPE`), `a-locale-of-any-language`,
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one`
+  (`translateEscapes`); `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`,
+  `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (where the checked entry is lowered),
+  `JavaJdkMembersTest` (the three public exceptions).
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 

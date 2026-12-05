@@ -818,7 +818,8 @@ public final class Support {
     // String.translateEscapes: the escapes of a literal but a Unicode one -- b t n f r s,
     // a quote, a backslash, an octal number of up to three digits (two where the first
     // is above 3), a backslash and a line's end dropped together; any other is refused,
-    // naming what follows the backslash (U+0000 where nothing does) and its code.
+    // naming what follows the backslash (U+0000 where nothing does) and its code, the
+    // high surrogate of a character outside the first plane, as a JDK names it.
     public static String translateEscapes(String s) {
         StringBuilder translated = new StringBuilder();
         int length = s.length();
@@ -845,6 +846,9 @@ public final class Support {
             else if (e != '\n') {
                 int at = "btnfrs\"'\\".indexOf(e);
                 if (at < 0) {
+                    if (e > 0xFFFF) {
+                        e = (char) (0xD800 + ((e - 0x10000) >> 10));
+                    }
                     String code = Integer.toHexString(e).toUpperCase();
                     throw new IllegalArgumentException(
                             "Invalid escape sequence: \\" + e + " \\\\u" + "0000".substring(Math.min(4, code.length())) + code);

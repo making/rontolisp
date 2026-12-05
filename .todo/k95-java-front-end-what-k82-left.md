@@ -18,7 +18,12 @@ bytes go measured. 2026-12-03: `Duration.dividedBy`, the relative index of a for
 and a double's conversions taken out of every formatting program (-21 % of wasm); on wasm a
 declared variable that is a general vector's subscript read raw (the heap -9.6 % of fuel);
 the rest as it was (`.kb/java-frontend.md`, "What k82 left"; `members/`, `sizes/` and
-`fuel/` of the k95 artefacts).
+`fuel/` of the k95 artefacts). 2026-12-06: a format's control refused as a JDK refuses it,
+whole before anything is written, with no check in a program whose constant controls a
+JDK takes; `%c` of a byte, a short and a number that is no code point; `%#0Nx`; the
+boxes' `TYPE`, `Locale`'s extension keys, `translateEscapes`' high surrogate
+(`.kb/java-frontend.md`, "A format's control refused as a JDK refuses it"; `fmt/` of the
+k95 artefacts).
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -177,8 +182,10 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **Regions and the two flags cost a program with a pattern 6 to 7 KB of wasm** (416,483 ->
   423,744 B); where they are was not found.
 - **A program that formats is 122 KB of wasm** (one `String.format("%d items", n)`: 154,336
-  -> 122,295 B on 2026-12-03, with `%.2f` beside it 131,798; `sizes/` of the k95 artefacts):
-  the flags' scans and a double's digits went. What is left is the exceptions' run time
+  -> 122,295 B on 2026-12-03, with `%.2f` beside it 131,798; 122,535 since `%c`'s code point
+  is refused, 2026-12-06; `sizes/` of the k95 artefacts): the flags' scans and a double's
+  digits went. A program of a control computed where it runs pays 4.6 KB for the check of a
+  control (`%java-format-checked-one` 2.3 KB, `-steps` 1.2 KB): what is left is the exceptions' run time
   (`.todo/k17`), `%string` with every arm (`%java-float-string`, 5.6 KB, for an argument
   that may be a `Double`), `%java-format-to` (5.3 KB) and the printer.
 - **A scan written in line is 0.5 to 2.2 KB of wasm a call site** (`position` 474 B, `find`
@@ -206,9 +213,6 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
   programs call it for ASCII digits. A form of the table a program pays for only where it
   can meet such a character is the lead; the digits' list costs 1.5 KB (k71).
-- **`translateEscapes` of a character outside the first plane after a backslash** names its
-  code point (`\\u1F600`), where a JDK names its high surrogate: a string's elements are code
-  points.
 - **`"ß".toUpperCase()` is `ß`**; a JDK answers `SS` (the host's upcase is one character to
   one). Measured 2026-12-03 (`members/Cases.java`): a JDK 25 maps 102 code points to several
   characters in upper case and one (`İ`) in lower case, and a final sigma by the cased
@@ -227,25 +231,24 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   preview 1, a pollable on the component) would make the two variants of `%java-input-more`
   one.
 - **Members met and left refused** (each refused by name; add where one is met):
-  `Runtime.totalMemory` / `freeMemory` / `maxMemory`; the charsets'
-  `aliases()`, `UTF-32` and the other names a JDK has; `Random.nextGaussian(mean, stddev)` and
-  `nextExponential`, which a JDK draws by an algorithm of its own (k47's `Rand.java`);
-  `Integer.TYPE` and its kind; `Locale.PRIVATE_USE_EXTENSION`.
-- **What a format does not refuse**: the exceptions a JDK throws for a flag or a precision a
-  conversion of the run time's does not take (`%,x`, `%,e`, `%#s` of no `Formattable`:
-  `FormatFlagsConversionMismatchException`; `%.2d`: `IllegalFormatPrecisionException`; k26's
-  `Fmt.java`), written as if the flag were not there -- `%h`, `%g`, `%a` and `%t` refuse as a
-  JDK does since k85, in `java.util.Conversions`, whose refusals are the run time's raises
-  (`.kb/java-frontend.md`, "java.util.Formatter and the conversions a format lacked"); the
-  class the run time's mismatch names for an object of the program (`an object`); every
-  refusal made before a `Formatter` appends anything (a JDK reads the whole control first;
-  the run time refuses a specifier when it reaches it); the flags of a
-  `MissingFormatArgumentException`'s specifier in a JDK's order and `<` refused on `%n` and
-  `%%` (`members/RelFlags.java`). **A `%h`, `%g`, `%a` or `%t` in a description given to
-  AssertJ** (`as`, `withFailMessage`, `fail`, `hasMessage` with arguments) is an unknown
-  conversion: those members are none of `JavaIntrinsics.FORMAT_CONTROLS`, so their control
-  names nothing where they are called (a double's `%f` and `%e` are kept for them,
-  `JavaClasses.unseenFormat`).
+  `Runtime.totalMemory` / `freeMemory` / `maxMemory` (the interpreter and the JVM can answer
+  their host's; a `.wasm` has no measure of its collector's heap: what it answers is a
+  decision to make); the charsets' `aliases()`, `UTF-32` and the other names a JDK has;
+  `Random.nextGaussian(mean, stddev)` and `nextExponential`, which a JDK draws by an algorithm
+  of its own (k47's `Rand.java`).
+- **What a format writes otherwise than a JDK** (`deviations.md`; `fmt/Lit.java`): a
+  `MissingFormatArgumentException` names its specifier as the control writes it, where a JDK
+  writes the flags in its order, the index after them and a `T`'s letter in capitals (from
+  `%java-format-to`, +560 B in every program that formats, measured 2026-12-06; the check of a
+  control spells a `MissingFormatWidthException` so, `%java-format-spelled`); an
+  `IllegalFormatConversionException` names an object of a class of the program, an array and
+  a lambda `an object` (`%java-structure-name` from `%java-class-name-or`: +580 B) and its
+  `getArgumentClass()` is null; a `printf` or a `format` of a `PrintStream` or a
+  `PrintWriter` refused at an argument has written nothing, where a JDK's has written the
+  text before it (`printf` makes the whole text, then writes it: writing each piece is
+  `%java-format-to` with an appender, every print of a format changed). A lead for the first
+  two: a form the program pays for only where a control can miss an argument (a constant
+  control with a computed argument array) or an argument can be of the program's class.
 - **What a compiler reports and this does not**, met by k26: `==` of two parameterized types
   neither of which converts to the other (`BinaryOperator<StringBuilder>` against
   `BinaryOperator<Object>`: javac's `incomparable types`) is lowered.

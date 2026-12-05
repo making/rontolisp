@@ -1,0 +1,11 @@
+int int true true int
+long long true false long
+short short true false short
+byte byte true false byte
+char char true false char
+boolean boolean true false boolean
+float float true false float
+double double true false double
+void void true false void
+same
+x u ca-japanese private
