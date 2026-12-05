@@ -84,12 +84,13 @@ final class CodeReplay {
 	static void replay(ClassDefinition.Method method, CodeBuilder cb, UnaryOperator<PoolEntry> operand) {
 		MethodCode body = method.body();
 		int n = body.count();
+		int[] jumps = jumps(body);
 		// Every position something jumps to, or a handler range starts, ends or lands
 		// at, gets a label.
 		BitSet targets = new BitSet(n + 1);
 		for (int i = 0; i < n; i++) {
-			if (body.opcode(i).kind() == Opcode.Kind.BRANCH) {
-				targets.set(body.target(i));
+			if (body.opcode(i).kind() == Opcode.Kind.BRANCH && jumps[i] >= 0) {
+				targets.set(jumps[i]);
 			}
 		}
 		for (MethodCode.Handler handler : body.handlers()) {
@@ -101,7 +102,7 @@ final class CodeReplay {
 		for (int t = targets.nextSetBit(0); t >= 0; t = targets.nextSetBit(t + 1)) {
 			labels[t] = cb.newLabel();
 		}
-		BitSet far = farBranches(body);
+		BitSet far = farBranches(body, jumps);
 		List<ClassDefinition.Line> lines = method.lineNumbers();
 		int line = 0;
 		for (int i = 0; i < n; i++) {
@@ -118,7 +119,13 @@ final class CodeReplay {
 			if (number >= 0) {
 				cb.lineNumber(number);
 			}
-			play(body, i, cb, labels, operand, far.get(i));
+			if (jumps[i] < 0) {
+				// A goto to a return: the return itself.
+				cb.with(Objects.requireNonNull(SIMPLE[body.opcode(-jumps[i] - 1).bytecode()]));
+			}
+			else {
+				play(body, i, cb, labels, operand, jumps[i], far.get(i));
+			}
 		}
 		Label end = labels[n];
 		if (end != null) {
@@ -132,13 +139,73 @@ final class CodeReplay {
 		}
 	}
 
+	/**
+	 * Where each branch is written to jump: its target, but for a forward {@code goto},
+	 * whose target is followed through forward {@code goto}s; a {@code goto} landing on a
+	 * return under the same handlers is that return, {@code -1 - position} of it. Only a
+	 * position the code before it continues into is passed, so none is left dead. The
+	 * position a goto no longer reaches then needs no stack-map frame when nothing else
+	 * jumps there ({@code .kb/stack-map-frames.md}, "A goto to a return"). The value on
+	 * the stack is the one the return would have taken there, so it verifies the same; a
+	 * throw is not moved, as a handler around the goto would catch it.
+	 * @param body the method's body
+	 * @return per position: the target, or {@code -1 - position} of the return written in
+	 * place of the goto (other positions: 0)
+	 */
+	static int[] jumps(MethodCode body) {
+		int n = body.count();
+		int[] jumps = new int[n];
+		for (int i = 0; i < n; i++) {
+			Opcode op = body.opcode(i);
+			if (op.kind() != Opcode.Kind.BRANCH) {
+				continue;
+			}
+			int target = body.target(i);
+			if (op == Opcode.GOTO && target > i) {
+				while (target < n && body.opcode(target) == Opcode.GOTO && body.target(target) > target
+						&& fallsInto(body, target)) {
+					target = body.target(target);
+				}
+				if (target < n && body.opcode(target).kind() == Opcode.Kind.RETURN && fallsInto(body, target)
+						&& sameHandlers(body, i, target)) {
+					target = -1 - target;
+				}
+			}
+			jumps[i] = target;
+		}
+		return jumps;
+	}
+
+	// Whether the instruction before position T continues into it, so T stays reachable
+	// when no branch lands there: no code is left dead, which the writer would patch and
+	// give a frame of its own.
+	private static boolean fallsInto(MethodCode body, int t) {
+		if (t == 0) {
+			return false;
+		}
+		Opcode before = body.opcode(t - 1);
+		return switch (before.kind()) {
+			case RETURN, THROW_EXCEPTION, TABLE_SWITCH, LOOKUP_SWITCH -> false;
+			default -> before != Opcode.GOTO && before != Opcode.GOTO_W;
+		};
+	}
+
+	private static boolean sameHandlers(MethodCode body, int a, int b) {
+		for (MethodCode.Handler handler : body.handlers()) {
+			if ((handler.start() <= a && a < handler.end()) != (handler.start() <= b && b < handler.end())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private static Label label(@Nullable Label[] labels, int position) {
 		return Objects.requireNonNull(labels[position]);
 	}
 
 	/** Writes the instruction at position {@code i}. */
 	private static void play(MethodCode body, int i, CodeBuilder cb, @Nullable Label[] labels,
-			UnaryOperator<PoolEntry> operand, boolean far) {
+			UnaryOperator<PoolEntry> operand, int jump, boolean far) {
 		Opcode op = body.opcode(i);
 		Instruction simple = SIMPLE[op.bytecode()];
 		if (simple != null) {
@@ -174,7 +241,7 @@ final class CodeReplay {
 				if (op.kind() != Opcode.Kind.BRANCH) {
 					throw new IllegalStateException("unsupported " + op + " at " + i);
 				}
-				Label target = label(labels, body.target(i));
+				Label target = label(labels, jump);
 				if (!far) {
 					cb.branch(op, target);
 				}
@@ -234,9 +301,10 @@ final class CodeReplay {
 	 * class's pool takes the three-byte {@code ldc_w}. A branch counts as reaching only
 	 * with one byte to spare for every two-byte {@code ldc} of the method.
 	 * @param body the method's body
+	 * @param jumps where each branch jumps ({@link #jumps})
 	 * @return the positions of the branches to write in their long form
 	 */
-	static BitSet farBranches(MethodCode body) {
+	static BitSet farBranches(MethodCode body, int[] jumps) {
 		BitSet far = new BitSet();
 		int n = body.count();
 		int[] start = new int[n + 1];
@@ -251,7 +319,7 @@ final class CodeReplay {
 			if (op == Opcode.LDC && length == 2) {
 				ldcs++;
 			}
-			else if (op.kind() == Opcode.Kind.BRANCH) {
+			else if (op.kind() == Opcode.Kind.BRANCH && jumps[i] >= 0) {
 				if (count == branches.length) {
 					branches = Arrays.copyOf(branches, count * 2);
 				}
@@ -281,7 +349,7 @@ final class CodeReplay {
 				if (growth[at] != 0) {
 					continue;
 				}
-				int target = body.target(at);
+				int target = jumps[at];
 				int offset = start[target] + shift[target] - (start[at] + shift[at]);
 				if (offset > reach || offset < -reach - 1) {
 					// A goto becomes a goto_w (3 -> 5 bytes); a conditional branch its

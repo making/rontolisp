@@ -240,13 +240,21 @@ final class JvmExprCompiler {
 				&& LispNames.SETQ.equals(head.name()))) {
 			return false;
 		}
-		// Past compileCons, so the form's site is entered here.
+		// Past compileCons, so what it enters for a form is entered here.
+		@Nullable String outerOperator = ctx.operator;
+		ctx.operator = head.name();
 		int site = ctx.enterSite(cons);
+		LispCons enclosing = SourceProvenance.enterForm(cons);
 		try {
 			return JvmSetqCompiler.compileForEffect(cons, ctx, className);
 		}
+		catch (RuntimeException ex) {
+			throw SourceProvenance.noteFailure(cons, ex);
+		}
 		finally {
+			ctx.operator = outerOperator;
 			ctx.leaveSite(site);
+			SourceProvenance.leaveForm(enclosing);
 		}
 	}
 

@@ -1,6 +1,5 @@
 package am.ik.rontolisp.codegen.jvm;
 
-import java.lang.classfile.Opcode;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
@@ -31,19 +30,11 @@ final class JvmWhileCompiler {
 		JvmLispCompiler.Ctx.Spill spill = JvmEmitHelper.enterLoopScope(ctx);
 		MethodCode.Label loopStart = ctx.body.newBoundLabel();
 		JvmInterruptPoll.emit(ctx, className);
-		// Evaluate the test; if false, branch out of the loop. A fusable binary
-		// comparison leaves a RAW int truth value (no boxed t/nil per iteration,
-		// .kb/jvm-int-fusion.md); any other test compiles boxed as before.
-		Opcode exitBranchOpcode;
-		if (JvmExprCompiler.tryCompileFusedCondition(parts.get(1), ctx, className)) {
-			exitBranchOpcode = Opcode.IFEQ;
-		}
-		else {
-			JvmExprCompiler.compileExpr(parts.get(1), ctx, className);
-			exitBranchOpcode = Opcode.IFNULL;
-		}
+		// Evaluate the test; if false, branch out of the loop
+		// (JvmIfCompiler.branchUnless:
+		// no boxed t/nil per iteration for a comparison or a null test).
 		MethodCode.Label exit = ctx.body.newLabel();
-		ctx.body.branch(exitBranchOpcode, exit);
+		JvmIfCompiler.branchUnless(parts.get(1), exit, ctx, className);
 		// Body: every expression leaves a (boxed) reference, which is discarded. Each
 		// is on the exit chain when the loop is (Ctx.exitMark): a return out of the
 		// body to a block in tail position hands its value on as the method's result.

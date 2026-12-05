@@ -130,6 +130,52 @@ class CodeReplayTest {
 		cascade.getMethod("run", int.class).invoke(null, 1);
 	}
 
+	// A forward goto is written to where it ends up: through a goto the code before it
+	// continues into, and as the return it lands on, so neither landing needs a
+	// stack-map frame. A goto a handler covers and the return it does not stays a goto:
+	// as a return it would be in the handler's range.
+	@Test
+	void aGotoIsWrittenAsTheReturnItLandsOnOutsideAHandlersRange() throws Exception {
+		Fixture f = new Fixture("GotoReturn");
+		MethodCode c = new MethodCode();
+		MethodCode.Label otherwise = c.newLabel();
+		MethodCode.Label mid = c.newLabel();
+		MethodCode.Label other = c.newLabel();
+		MethodCode.Label end = c.newLabel();
+		c.iload(0).iconst_1().if_icmpne(otherwise).iconst_1().goto_(mid);
+		c.labelBinding(otherwise);
+		c.iload(0).iconst_2().if_icmpne(other).iconst_2();
+		c.labelBinding(mid);
+		c.goto_(end);
+		c.labelBinding(other);
+		c.iconst_3();
+		c.labelBinding(end);
+		c.ireturn();
+		f.add("run", "(I)I", c);
+		MethodCode g = new MethodCode();
+		MethodCode.Label start = g.newBoundLabel();
+		MethodCode.Label ret = g.newLabel();
+		g.iconst_5().goto_(ret);
+		MethodCode.Label handler = g.newBoundLabel();
+		g.pop().iconst_m1();
+		g.labelBinding(ret);
+		g.ireturn();
+		g.exceptionCatch(start, handler, handler, null);
+		f.add("guarded", "()I", g);
+		byte[] written = f.write();
+
+		assertThat(opcodes(code(written, "run"))).doesNotContain(Opcode.GOTO);
+		assertThat(code(written, "run").findAttribute(Attributes.stackMapTable()).orElseThrow().entries())
+			.as("the two conditional branches' landings only")
+			.hasSize(2);
+		assertThat(opcodes(code(written, "guarded"))).contains(Opcode.GOTO);
+		Class<?> loaded = f.load(written);
+		for (int x = 1; x <= 3; x++) {
+			assertThat(loaded.getMethod("run", int.class).invoke(null, x)).isEqualTo(x);
+		}
+		assertThat(loaded.getMethod("guarded").invoke(null)).isEqualTo(5);
+	}
+
 	// Pins the exception table: a typed catch and a catch-any, each landing a handler
 	// that reads the message of what the protected range threw.
 	@Test

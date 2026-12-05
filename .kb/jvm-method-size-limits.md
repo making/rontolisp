@@ -184,6 +184,38 @@ pool's limit (`-Drontolisp.jvm.class-string-limit=N` measures another; the split
   the jar -365 KB, -12 / -32 ms in two sets; a readable tail and a hash past 40 characters
   (`..doCreateBean$<13 base32>`) 0 ms and the jar +216 KB (a hash does not deflate).
 
+## The start-up's idioms: instructions, not frames
+Class verification follows the instructions verified more than the stack-map frames
+(spring-di's jar, 2026-12-05, 64 cores, load 3-6; HotSpot's own counter, read with
+`-XX:+UsePerfData -XX:PerfDataSaveFile=F -XX:+PerfDataSaveToFile`, then
+`jstat -J-Djstat.showUnsupported=true -snap file://F`, `sun.cls.classVerifyTime.self`, medians of
+9; the start-up medians of 40 in turn, two or three sets):
+
+| step | frames | code B | instructions | verify ms | start-up s |
+|---|---|---|---|---|---|
+| before | 201,346 | 4,006,502 | 2,026,426 | 144-155 | 0.656-0.695 |
+| a test compiled as a branch | 173,970 | 3,883,730 | 1,970,856 | 140-143 | 0.642-0.679 |
+| + the depth helper, setq for effect | 169,293 | 3,766,825 | 1,887,982 | 130-133 | 0.633-0.652 |
+| + a goto to a return ([stack-map-frames.md](stack-map-frames.md)) | 153,483 | 3,721,051 | 1,886,790 | 127-134 | 0.652 |
+
+- **A test compiled as a branch** (`JvmIfCompiler.branchUnless`, `if` and `while`): a `null`/`not`
+  flips the branch, an `and`/`or`/`if` branches on its operands' tests, so no t/nil is pushed to
+  be tested again (8,653 `(null x)` materialized, 6,738 of them tested at once). A program's own
+  `null`/`not` keeps the operator's compilation and its warning. Left: a predicate answering an
+  int (`equal` 984 sites, character compares 922, `instanceof` tests some 200) still makes its t/nil
+  -- some 2,700 sites, 2 frames and 8 bytes each.
+- **The handler depth by a call**: a `handler-case`'s three adjustments of `_hcDepthTl` call the
+  class's `_hcDepthUp` / `_hcDepthDown` (4 bytes, no frame) where they were 32 bytes and two
+  frames inline (2,124 in spring-di).
+- **A `setq` for effect consumes its value** (`JvmSetqCompiler.compileForEffect`): a local's, a
+  plain global's and the multiple-value channel's store take the value with no `dup`/`pop`
+  (21,537 `(setq %mv-spill nil)` clears and 9,300 others). A dynamically bindable special, a
+  boxed or captured variable and an eval-mirrored global keep their emission and pop.
+- **What is left by instruction count**: a structure slot read's instance check inline
+  (`instanceof Object[]`, length, `instanceof String[]` of slot 0, the failure call) at 11,342
+  sites, some 25 instructions each; a closure's environment array (8,501 `Integer.valueOf` of a
+  function id); 25,023 `Long.valueOf`.
+
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as
 bytes before the written class's own. What replaces the byte emitters is three stages:

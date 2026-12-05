@@ -1001,10 +1001,25 @@ final class JvmHandlerCaseCompiler {
 
 	/**
 	 * Emits an increment ({@code up}) or decrement of the per-thread handler-depth
-	 * counter: {@code _hcDepthTl.set(Integer.valueOf(read() +/- 1))}, where a null value
-	 * reads as 0.
+	 * counter: a call of the class's shared {@code _hcDepthUp} / {@code _hcDepthDown}
+	 * (four bytes and no stack-map frame where the sequence inline is 32 bytes and two
+	 * frames, at each of a handler-case's three adjustments).
 	 */
 	static void emitDepthAdjust(JvmLispCompiler.Ctx ctx, String className, boolean up) {
+		emitDepthAdjustCall(ctx, className, up);
+		ctx.body.pop();
+	}
+
+	// The shared adjustment, answering nil.
+	private static void emitDepthAdjustCall(JvmLispCompiler.Ctx ctx, String className, boolean up) {
+		JvmEmitHelper.emitSharedCall(ctx, className, up ? "_hcDepthUp" : "_hcDepthDown", 0, helper -> {
+			emitDepthAdjustInline(helper, className, up);
+			helper.body.aconst_null();
+		});
+	}
+
+	// _hcDepthTl.set(Integer.valueOf(read() +/- 1)), where a null value reads as 0.
+	private static void emitDepthAdjustInline(JvmLispCompiler.Ctx ctx, String className, boolean up) {
 		JvmLispCompiler.ConditionChannel channel = ctx.conditionChannel;
 		channel.ensure(ctx.cp, className);
 		ctx.body.getstatic(Objects.requireNonNull(channel.depthTlField));
@@ -1044,8 +1059,7 @@ final class JvmHandlerCaseCompiler {
 	 * yields nil (the {@code UnwindScope} cleanup channel pops the value).
 	 */
 	static void compileDepthDec(JvmLispCompiler.Ctx ctx, String className) {
-		emitDepthAdjust(ctx, className, false);
-		ctx.body.aconst_null();
+		emitDepthAdjustCall(ctx, className, false);
 	}
 
 }

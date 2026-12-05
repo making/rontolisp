@@ -29,26 +29,24 @@ final class JvmSetqCompiler {
 		}
 		int pairCount = (parts.size() - 1) / 2;
 		for (int p = 0; p < pairCount; p++) {
-			compilePair(((LispSymbol) parts.get(1 + 2 * p)).name(), parts.get(2 + 2 * p), ctx, className);
-			if (p < pairCount - 1) {
-				// Discard the intermediate value; only the last pair's value is the
-				// result
-				ctx.body.pop();
-			}
+			// Only the last pair's value is the result.
+			compilePair(((LispSymbol) parts.get(1 + 2 * p)).name(), parts.get(2 + 2 * p), ctx, className,
+					p < pairCount - 1);
 		}
 	}
 
 	/**
 	 * Compiles a {@code setq} whose value is DISCARDED, leaving NOTHING on the operand
-	 * stack -- or answers false, having emitted nothing, when the ordinary emission plus
-	 * a {@code pop} is what the form needs.
+	 * stack -- or answers false, having emitted nothing, for a form {@link #compile}
+	 * refuses.
 	 *
 	 * <p>
-	 * The shape this exists for is an assignment into an unboxed dual-representation
-	 * local ({@code .kb/jvm-int-fusion.md}): the store itself leaves the stack empty, so
-	 * {@link #compile}'s re-read of the value -- the {@code _ubRead} call every counted
-	 * loop's counter step and every accumulator paid once an iteration -- is pure waste
-	 * when the caller is only going to pop it.
+	 * A store that consumes the value -- a local's, a plain global's, the multiple-value
+	 * channel's, an unboxed dual-representation local's ({@code .kb/jvm-int-fusion.md})
+	 * -- takes it from the stack, with no {@code dup} for a {@code pop} to drop (an
+	 * unboxed local: no re-read, the {@code _ubRead} call every counted loop's counter
+	 * step and every accumulator paid once an iteration); any other leaves its value and
+	 * pops it.
 	 * @param cons the {@code setq} form
 	 * @param ctx the compilation context
 	 * @param className the class being generated
@@ -64,25 +62,12 @@ final class JvmSetqCompiler {
 			return false;
 		}
 		for (int p = 0; p < pairCount; p++) {
-			if (!(parts.get(1 + 2 * p) instanceof LispSymbol target)
-					|| (JvmIntFusionCompiler.resolveRaw(target.name(), ctx) == null
-							&& !ctx.rawDoubleLocals.containsKey(target.name()))) {
+			if (!(parts.get(1 + 2 * p) instanceof LispSymbol)) {
 				return false;
 			}
 		}
 		for (int p = 0; p < pairCount; p++) {
-			String name = ((LispSymbol) parts.get(1 + 2 * p)).name();
-			Integer rawDoubleSlot = ctx.rawDoubleLocals.get(name);
-			if (rawDoubleSlot != null) {
-				// The statement-position shape every float loop accumulator steps
-				// with: the value lands raw and NOTHING is re-read for the caller to
-				// pop (.kb/jvm-double-arithmetic.md).
-				compileRawDoubleValue(parts.get(2 + 2 * p), ctx, className);
-				ctx.body.dstore(rawDoubleSlot);
-				continue;
-			}
-			JvmIntFusionCompiler.compileRawStore(parts.get(2 + 2 * p), ctx, className,
-					java.util.Objects.requireNonNull(JvmIntFusionCompiler.resolveRaw(name, ctx)));
+			compilePair(((LispSymbol) parts.get(1 + 2 * p)).name(), parts.get(2 + 2 * p), ctx, className, true);
 		}
 		return true;
 	}
@@ -106,11 +91,18 @@ final class JvmSetqCompiler {
 		JvmEmitHelper.unboxDeclaredDouble(ctx);
 	}
 
-	private static void compilePair(String name, LispVal valueExpr, JvmLispCompiler.Ctx ctx, String className) {
+	// One assignment, its value left on the stack unless FOR_EFFECT.
+	private static void compilePair(String name, LispVal valueExpr, JvmLispCompiler.Ctx ctx, String className,
+			boolean forEffect) {
 		if (ctx.mvChannel == null && am.ik.rontolisp.LispNames.MV_SPILL.equals(name)) {
 			// No spill global: nothing can read what an expansion publishes, so the
 			// store is dropped and only the value remains (.kb/multiple-values.md).
-			JvmExprCompiler.compileExpr(valueExpr, ctx, className);
+			if (forEffect) {
+				JvmExprCompiler.compileForEffect(valueExpr, ctx, className);
+			}
+			else {
+				JvmExprCompiler.compileExpr(valueExpr, ctx, className);
+			}
 			return;
 		}
 		// An unboxed dual representation (.kb/jvm-int-fusion.md) -- a let local, or a
@@ -124,14 +116,19 @@ final class JvmSetqCompiler {
 		Integer rawDoubleSlot = ctx.rawDoubleLocals.get(name);
 		if (rawDoubleSlot != null) {
 			compileRawDoubleValue(valueExpr, ctx, className);
-			ctx.body.dstore(rawDoubleSlot).dload(rawDoubleSlot);
-			JvmEmitHelper.boxDouble(ctx);
+			ctx.body.dstore(rawDoubleSlot);
+			if (!forEffect) {
+				ctx.body.dload(rawDoubleSlot);
+				JvmEmitHelper.boxDouble(ctx);
+			}
 			return;
 		}
 		JvmIntFusionCompiler.RawLocal rawLocal = JvmIntFusionCompiler.resolveRaw(name, ctx);
 		if (rawLocal != null) {
 			JvmIntFusionCompiler.compileRawStore(valueExpr, ctx, className, rawLocal);
-			JvmIntFusionCompiler.emitRawLocalBoxedRead(rawLocal, ctx);
+			if (!forEffect) {
+				JvmIntFusionCompiler.emitRawLocalBoxedRead(rawLocal, ctx);
+			}
 			return;
 		}
 		if (valueExpr instanceof LispCons lambda && lambda.car() instanceof LispSymbol head
@@ -165,6 +162,9 @@ final class JvmSetqCompiler {
 			// boundp/symbol-value read a stale mirror).
 			// A dynamically-bound special assigns this thread's active binding instead
 			// when one exists (emitGlobalStore).
+			if (forEffect && !mirrorsGlobal(name, ctx) && emitGlobalStoreConsuming(name, ctx)) {
+				return;
+			}
 			emitGlobalStore(name, ctx);
 			mirrorGlobal(name, ctx);
 		}
@@ -174,14 +174,38 @@ final class JvmSetqCompiler {
 			// form can name a top-level let/loop/do variable -- nor the temporaries the
 			// macro expanders generate (__loop_acc0, the while cursor, __nrev_*), which
 			// are not symbols in any package at all.
-			ctx.body.dup();
+			if (!forEffect) {
+				ctx.body.dup();
+			}
 			if (slot == null) {
 				slot = ctx.allocLocal(name);
 			}
 			ctx.body.astore(slot);
 			// A declared array whose storage its scope resolved: the new value's.
 			JvmIntFusionCompiler.rebindArrayStorage(name, ctx);
+			return;
 		}
+		if (forEffect) {
+			ctx.body.pop();
+		}
+	}
+
+	/**
+	 * Stores the value on the stack into the global variable and consumes it, when the
+	 * store is the multiple-value channel's or a plain {@code putstatic}; else answers
+	 * false, having emitted nothing ({@link #emitGlobalStore} is the store then).
+	 */
+	private static boolean emitGlobalStoreConsuming(String name, JvmLispCompiler.Ctx ctx) {
+		if (ctx.mvChannel != null && am.ik.rontolisp.LispNames.MV_SPILL.equals(name)) {
+			ctx.mvChannel.emitStore(ctx);
+			return true;
+		}
+		JvmDynVarRuntimeBuilder.DynVarRuntime dyn = ctx.dynVars;
+		if (dyn != null && dyn.fields().get(name) != null) {
+			return false;
+		}
+		ctx.body.putstatic(java.util.Objects.requireNonNull(ctx.globalFields.get(name)));
+		return true;
 	}
 
 	/**

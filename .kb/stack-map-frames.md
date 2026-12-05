@@ -107,6 +107,17 @@ simply answers wrong and the test still passes.
 Hard ceiling is now `max_locals`, a u2: `Ctx.allocTemp` throws past 65535. `ctx.nextLocal` only
 grows, so a straight-line body burns a slot per temporary.
 
+## A goto to a return
+
+`CodeReplay.jumps` writes a forward `goto` to where it ends up: through forward `goto`s, and as
+the return it lands on (an `if` arm ending in the method's return). The landing then needs no
+frame when nothing else jumps there. Rules: only through a position the instruction before it
+continues into (else the position is left dead, which the writer patches and frames); a return
+only under the same handlers as the `goto` (a handler covering one and not the other would catch
+what the return throws); never an `athrow` (the same). Spring-di's jar (2026-12-05): 19,762 of
+74,397 `goto`s landed on an `areturn`; frames 169,293 -> 153,483, code -45 KB, class verification
+-3 ms of some 130 (HotSpot's `sun.cls.classVerifyTime`, medians of 9), the start-up within noise.
+
 ## Tests
 
 - `StackMapFramesTest` -- the fixed table (`Integer`/`Long` -> `Number`), unknown -> `Object`,
@@ -119,3 +130,5 @@ grows, so a straight-line body burns a slot per temporary.
 - `JvmLispCompilerTest.compileAndRunABodyPastTheOneByteLocalSlotIndex` (silent wrong answer) and
   `#...UnderAnUnsplittableTail` (the verifier notices); all `JvmLispCompilerTest` output is framed;
   `JvmDeadMethodEliminationTest` + `JvmDeadMethodEliminationCorpusTest` (the corpus at both levels, run and compared).
+- `CodeReplayTest.aGotoIsWrittenAsTheReturnItLandsOnOutsideAHandlersRange` -- the threading, the
+  frames it removes, a handler's range keeping its `goto`.

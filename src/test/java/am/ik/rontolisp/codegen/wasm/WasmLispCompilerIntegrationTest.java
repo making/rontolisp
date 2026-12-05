@@ -21028,11 +21028,17 @@ class WasmLispCompilerIntegrationTest {
 						(p (list (eql 1.5 1.5) (eq 'a 'a) (eql #\\a #\\a) (eq 1 1) (eql (expt 2 70) (expt 2 70)) (if (eql 3/4 3/4) 1 2) (if (eq 3.0 3.0) 1 2) (if (eql 3.0 3.0) 1 2)))
 						(defun tst (x) (if (and (stringp x) (string= x "hi")) :hi (if (or (eql x 1) (eql x 2)) :onetwo :no)))
 						(p (list (tst "hi") (tst "ho") (tst 1) (tst 2) (tst 3)))
+						(defun nn (x y) (if (not (or (null x) (and y (not (null (cdr x)))))) :a :b))
+						(p (list (nn nil t) (nn '(1) nil) (nn '(1) t) (nn '(1 2) t) (nn '(1 2) nil)))
+						(defun ie (x y) (if (if x (null y) y) :t :f))
+						(p (list (ie t nil) (ie t 1) (ie nil 1) (ie nil nil)))
+						(defun wl (l) (let ((n 0)) (while (not (null l)) (setq n (+ n 1)) (setq l (cdr l))) n))
+						(p (list (wl '(1 2 3)) (wl nil)))
 						"""))
 			.isEqualTo("(T 1 2 NIL NIL 3)\n(NIL 1 2 NIL 1)\n(NIL T 2 2 5 B)\n(:A :OTHER :ATOM :ATOM)\n"
 					+ "((NIL T T NIL NIL) (NIL NIL T NIL T) (T T NIL T NIL))\n(3 1 0)\n(:STOPPED :END :END)\n"
 					+ "(:NIL :EARLY)\n(:AB :AB :OTHER)\n(1 1 2 3)\n(:LT :NOT :NOT :NOT)\n(1 4 5 NIL)\n(4 3 T)\n"
-					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)");
+					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)\n(:B :A :A :B :A)\n(:T :F :T :F)\n(3 0)");
 	}
 
 	@Test
