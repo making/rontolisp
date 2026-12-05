@@ -2,7 +2,7 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,034 / 21,889 tests pass (87.0%)** -- 1,450 fail, 1,405 signal an error.
+**19,264 / 21,890 tests pass (88.0%)** -- 1,295 fail, 1,331 signal an error.
 
 0 top-level forms could not be read, 219 could not be evaluated, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -12,7 +12,7 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | characters | 259 | 233 | 4 | 22 | 90.0% | 8 |
 | conditions | 673 | 600 | 29 | 44 | 89.2% | 8 |
 | cons | 1,882 | 1,760 | 73 | 49 | 93.5% | 8 |
-| data-and-control-flow | 1,428 | 1,298 | 51 | 79 | 90.9% | 8 |
+| data-and-control-flow | 1,428 | 1,299 | 51 | 78 | 91.0% | 8 |
 | environment | 210 | 142 | 11 | 57 | 67.6% | 8 |
 | eval-and-compile | 306 | 259 | 25 | 22 | 84.6% | 8 |
 | files | 87 | 37 | 10 | 40 | 42.5% | 8 |
@@ -23,7 +23,7 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | objects | 846 | 609 | 122 | 115 | 72.0% | 19 |
 | packages | 500 | 444 | 32 | 24 | 88.8% | 8 |
 | pathnames | 215 | 144 | 27 | 44 | 67.0% | 8 |
-| printer | 2,436 | 1,682 | 515 | 239 | 69.0% | 12 |
+| printer | 2,437 | 1,911 | 360 | 166 | 78.4% | 12 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 8 |
 | reader | 669 | 574 | 56 | 39 | 85.8% | 10 |
 | sequences | 3,287 | 3,179 | 36 | 72 | 96.7% | 8 |
@@ -33,7 +33,7 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | symbols | 1,145 | 1,095 | 22 | 28 | 95.6% | 8 |
 | system-construction | 77 | 28 | 1 | 48 | 36.4% | 8 |
 | types-and-classes | 625 | 405 | 132 | 88 | 64.8% | 9 |
-| **total** | **21,889** | **19,034** | **1,450** | **1,405** | **87.0%** | **224** |
+| **total** | **21,890** | **19,264** | **1,295** | **1,331** | **88.0%** | **224** |
 
 ## Most frequent failure reasons
 
@@ -44,7 +44,6 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | 50 | `LispEvalException: X cannot redefine the standard operator X` |
 | 50 | `The variable *METHODS* is unbound` |
 | 32 | `The function CLASS-PRECEDENCE-LIST-FOO is undefined` |
-| 28 | `The function PPRINT-TABULAR is undefined` |
 | 25 | `LispEvalException: There is no method on #<function X with qualifiers X and specializers (#X :X X :X X :X X :X` |
 | 25 | `LispEvalException: X: unknown specializer X (a class must be defined by defclass before the method)` |
 | 25 | `The variable *CLASSES* is unbound` |
@@ -53,8 +52,6 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | 21 | `The function WITH-CONDITION-RESTARTS is undefined` |
 | 20 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
 | 19 | `Tail is X, length should be 1` |
-| 19 | `The function PPRINT-FILL is undefined` |
-| 18 | `The function PPRINT-LINEAR is undefined` |
 | 17 | `compile-file-pathname is not supported (no file compiler: nothing names its output)` |
 | 14 | `The function DISASSEMBLE is undefined` |
 | 14 | `The function UNTRACE is undefined` |
@@ -72,11 +69,14 @@ Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 | 9 | `The function MAKE-SBT-16 is undefined` |
 | 8 | `<: The value X is not of type X` |
 | 8 | `Can't get random element of type X` |
-| 8 | `The function CL-TEST::PPRINT-LINEAR is undefined` |
 | 8 | `The function MAKE-STRUCT-TEST-31 is undefined` |
 | 8 | `The function MAKE-STRUCT-TEST-65 is undefined` |
 | 8 | `The function MAKE-STRUCT-TEST-66 is undefined` |
 | 8 | `X: The value #<function X is not of type X` |
 | 8 | `format: not enough arguments for directive ~v` |
-| 7 | `The function CL-TEST::PPRINT-TABULAR is undefined` |
+| 7 | `The function CL-TEST::SBT-09-A is undefined` |
+| 7 | `X expects a pathname designator` |
+| 7 | `X: The value #<lambda> is not of type X` |
+| 7 | `end of file` |
+| 7 | `make-sequence: unsupported result type X` |
 
