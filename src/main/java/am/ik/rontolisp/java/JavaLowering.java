@@ -1690,9 +1690,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.classes.softAssertions = true;
 				this.classes.changed();
 			}
-			if (!this.classes.monitors && (method.owner.name.equals(THREAD) || isServer(method.owner))) {
+			if (!this.classes.monitors && method.owner.name.equals(THREAD)) {
 				// what was lowered holding no monitor is lowered again holding one: a
-				// thread of the program's, or the threads a server's handlers run on
+				// thread of the program's
 				this.classes.monitors = true;
 				this.classes.changed();
 			}
@@ -1715,10 +1715,15 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Records that an instance of a class is made. The first one of a class of the
-	 * library changes which bodies a call can run, so the program is lowered again.
+	 * library changes which bodies a call can run, so the program is lowered again. Once
+	 * it makes a server the program holds monitors: the server's handlers run on threads
+	 * beside the one it starts on.
 	 */
 	private void makes(JavaClass declaration) {
 		if (isPartial(declaration) && this.classes.made.add(declaration)) {
+			if (isServer(declaration)) {
+				this.classes.monitors = true;
+			}
 			this.classes.changed();
 		}
 	}
@@ -3430,21 +3435,24 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Whether the program can start a server: some call reaches a member of the library's
-	 * one server.
+	 * Whether the program can start a server: it makes the library's one server. What
+	 * else of the server's file it reaches -- the fields {@code Headers.of} makes, a
+	 * request a filter adapted, the fields the output filter writes -- starts none.
 	 */
 	private boolean serves() {
-		for (Method method : this.classes.reached) {
-			if (isServer(method.owner)) {
+		for (JavaClass made : this.classes.made) {
+			if (isServer(made)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	/** Whether a class is the library's server, or a class of its own. */
-	private static boolean isServer(JavaClass owner) {
-		return owner.name.equals(JavaIntrinsics.SERVING) || owner.name.startsWith(JavaIntrinsics.SERVING + ".");
+	private static final String SERVER = JavaIntrinsics.SERVING + ".Server";
+
+	/** Whether a class is the library's server. */
+	private static boolean isServer(JavaClass declaration) {
+		return declaration.name.equals(SERVER);
 	}
 
 	/**

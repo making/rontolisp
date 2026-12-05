@@ -6120,7 +6120,24 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   **the lowering appends `HttpServing.serve()` after `main`**: the thread the program started
   on parks until the last `stop` -- a park, so that the interpreter's `System.exit` on a
   request thread wakes it ("Threads") -- then joins the transport.
-- **On one stack a request is a thread of the scheduler's.** Every program reaching the
+- **A program that makes no server serves nothing.** It serves -- monitors held,
+  `HttpServing.serve()` after `main`, the scheduler's entry on one stack -- once a pass makes
+  `HttpServing.Server` (`JavaLowering.serves`), never for another member of that file it
+  reaches: `Headers.of`'s fields (`fixed`), `Request.with`, a filter's `adapted`, the output
+  filter's `sent`. Measured 2026-12-05 against counting any member reached: a program
+  printing `Headers.of("Allow", "GET")` was refused on Preview 1 (`%FUTURE-SETTLE requires
+  an async program`: the scheduler's entry with no future in the program), and its `.class`
+  carried the transport (`RontoHttpServer` and its seven nested classes, `RontoHttpClack`,
+  `RontoClackEnv`, `RontoFuture`, `RontoConditionVariable`): 338,704 -> 243,538 B, the
+  component 192,806 -> 168,907, Preview 1 166,842; the java-spec file-handler case 973,286
+  -> 878,622 (`.class`), 700,863 -> 682,140 (component), Preview 1 672,645. A call on
+  `HttpExchange` reads only the made classes' arms (`bodiesFound`): that case's IR held no
+  function of `HttpServing.Exchange`. Byte-identical: the servers measured
+  (`examples/java/http/Server.java`, the corpus's `server`, `files`, `peers`; on each target
+  it compiles to, `--native` by its IR), threads alone, a Lisp program. Pinned by
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` and the java-spec
+  file-handler case.
+- **On one stack a request is a thread of the scheduler's.** Every program making the
   server is lowered resumable on wasm ("Sizes" below) and runs while a thread that is no
   daemon lives OR a server runs; where no thread can go on, the scheduler serves: on
   `--native` `%http-serve-step server limit`, waiting at most until the soonest time a thread
@@ -6343,12 +6360,9 @@ API; every answer is a JDK 25's to a probe (`.todo/artefacts/n78-*/README.md`, k
   (reactor); `HttpServing.sent` alone left it byte-identical, as is a program of no server.
   The corpus's `files` program: 706,523 B `.class` (and a part of 61,945), 728,688 component,
   9,625,224 `--native` (`Server.java`: 7,749,480).
-- **Trap: naming `HttpServing` from a program with no server breaks Preview 1** (not made
-  here: `.todo/n83`). A call on `HttpExchange` reads every arm of the classes of a file
-  the program reached, made or not, so `Headers.of` or the filter beside a program's own
-  exchange pulls the server's `Exchange` and its monitors and futures: `%FUTURE-SETTLE
-  requires an async program`. The java-spec case drives the handler alone; the filter is
-  pinned served.
+- **A program serves once it MAKES the server** (`HttpServing.Server`; "A program that
+  makes no server serves nothing" above), so the filter and `Headers.of` beside a program's
+  own exchange are a program with no thread on every leg.
 - **No file system, no directory**: a component under `wasmtime serve` (the serve bridge's
   errno 76) and a reactor: the factories' `Path does not exist`. `wasmtime serve --dir`
   exists in 51.0.0; the bridge does not use it.
@@ -6356,7 +6370,8 @@ API; every answer is a JDK 25's to a probe (`.todo/artefacts/n78-*/README.md`, k
   the last extension lower-cased; anything else `application/octet-stream`.
 - **Pinned by** java-spec `a-file-handler-answers-each-request-as-the-directory-has-it`
   (an exchange of the program's own, all five legs: every answer, the types, a listing's
-  encoding of each character, `Headers`' order), `java-http-server-spec.yaml` `files`
+  encoding of each character, `Headers`' order, the output filter's lines at each level,
+  `Headers.of`'s fields as the exchange's request), `java-http-server-spec.yaml` `files`
   (served: interpreter, JVM, `--native`; the `VERBOSE` lines under a context) and `server`
   `the-lines-the-output-filter-wrote` (the filter around a program's handler on every leg).
 
@@ -7556,7 +7571,7 @@ all wait is refused by name with the status 1, never gone on from.**
   interpreter 6.6 s for 1,000,000 either way. Sizes: P1 102,303 -> 99,295 B, component
   105,664 -> 102,729 B, class 124,846 -> 126,119 B.
 - **A program that cannot tell a monitor held from one that is not holds none**: until a pass
-  reaches a member of `Thread` (`JavaClasses.monitors`) `synchronized` is the null test and
+  reaches a member of `Thread` or makes the server (`JavaClasses.monitors`) `synchronized` is the null test and
   `volatile` any field (`synchronized` methods, no thread: 64,060 / 42,587 B of class / wasm,
   64,015 / 42,581 without, 70,820 / 56,280 holding monitors).
 - **`volatile` is an access under one lock** (`%java-volatile`), and the atomics' methods are

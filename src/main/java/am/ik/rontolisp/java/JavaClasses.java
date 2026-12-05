@@ -308,7 +308,8 @@ final class JavaClasses {
 	/**
 	 * Whether the program can tell a monitor that is held from one that is not: it
 	 * reaches {@code Thread}, which is where a thread is started and where {@code wait},
-	 * {@code notify} and {@code holdsLock} are written. Until a pass finds it does,
+	 * {@code notify} and {@code holdsLock} are written, or it makes a server, whose
+	 * handlers run on threads beside the one it starts on. Until a pass finds it does,
 	 * {@code synchronized} holds nothing and a {@code volatile} field is any field.
 	 */
 	boolean monitors;
