@@ -2,9 +2,9 @@
 
 `(copy-symbol symbol &optional copy-properties)`
 
-`symbol` と同じ名前を持つ、新しい非インターンシンボルを返します。属性リストを移す
-ための `(setf symbol-plist)` が存在しないため、`copy-properties` は受け付けたうえで
-無視されます。
+`symbol` と同じ名前を持つ、新しい非インターンシンボルを返します。属性のストアは名前を
+キーとするため、コピーは元のシンボルの属性リストをそのまま読み書きします。そのため
+`copy-properties` は受け付けたうえで無視されます。
 
 コピーは [`make-symbol`](make-symbol.md) の同一性に関する差異をそのまま引き継ぎます。
 rontolisp のシンボルは綴りそのものであり、インターンテーブルがありません。したがって

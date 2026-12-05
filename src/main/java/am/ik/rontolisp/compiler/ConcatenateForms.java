@@ -358,6 +358,16 @@ public final class ConcatenateForms {
 		List<LispVal> parts = cons.toList();
 		ResultSpec spec = (parts.size() >= 2) ? literalResultSpec(parts.get(1), closRegistry) : null;
 		if (spec == null) {
+			if (parts.size() >= 2 && unquoted(parts.get(1)) instanceof LispVal designator
+					&& isNullResultType(designator)) {
+				// The list family, whose result must be empty.
+				LispCons listCall = new LispCons(cons.car(),
+						new LispCons(
+								new LispCons(new LispSymbol(LispNames.QUOTE),
+										new LispCons(new LispSymbol(LispNames.LIST), LispNil.INSTANCE)),
+								((LispCons) cons.cdr()).cdr()));
+				return LispMacroExpander.checkedListResult(expand(listCall, normalizeArguments, closRegistry), "NULL");
+			}
 			if (parts.size() >= 2 && isComputed(parts.get(1))) {
 				return new LispCons(new LispSymbol(LispNames.FUNCALL),
 						new LispCons(
@@ -628,6 +638,20 @@ public final class ConcatenateForms {
 	}
 
 	// (quote X) -> X; anything else is not a literal designator.
+	/**
+	 * Whether a result-type designator is {@code null}: the list family whose result must
+	 * be empty, which no {@link ResultSpec} names.
+	 * @param designator the designator's value
+	 * @return true for {@code null}
+	 */
+	public static boolean isNullResultType(LispVal designator) {
+		if (!(designator instanceof LispSymbol sym)) {
+			return false;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		return "NULL".equals(qn == null ? sym.name() : qn.member());
+	}
+
 	private static @Nullable LispVal unquoted(LispVal form) {
 		if (!(form instanceof LispCons quoted)) {
 			return null;

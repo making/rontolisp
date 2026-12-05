@@ -7,3 +7,5 @@
 ```lisp
 (ldb (byte 4 4) 255) ; => 15
 ```
+
+`(setf (ldb bytespec place) new)` は `(dpb new bytespec place)` を `place` に格納し、`new` を返します。バイト指定子、場所の部分フォーム、`new` はこの順に 1 回ずつ評価されます。

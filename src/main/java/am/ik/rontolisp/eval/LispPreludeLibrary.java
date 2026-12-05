@@ -872,6 +872,12 @@ public final class LispPreludeLibrary {
 				(defvar %symbol-plists nil)
 				(defun symbol-plist (symbol)
 				  (cdr (assoc (%check-symbol symbol (%unspelled-quote symbol-plist)) %symbol-plists)))
+				(defun (setf symbol-plist) (new-value symbol)
+				  (let ((entry (assoc (%check-symbol symbol (%unspelled-quote symbol-plist)) %symbol-plists)))
+				    (if entry
+				        (rplacd entry new-value)
+				        (setq %symbol-plists (cons (cons symbol new-value) %symbol-plists)))
+				    new-value))
 				""");
 		// remprop: the plist REMOVER, over the same store -- its own copy of the
 		// defvar for the same reason symbol-plist carries one (a program may drop a

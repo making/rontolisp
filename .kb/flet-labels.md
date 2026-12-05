@@ -24,6 +24,13 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   RUNS of one jar IS (`.kb/emitted-output-determinism.md`). Hence no ci-spec macroexpand case.
 - Lambda lists desugared in the expansion via `LambdaLists.expand`. Duplicate def names and
   `PackageRegistry.specialOperatorNames()` are `IllegalArgumentException`; shadowing `list` is not.
+- **`nil`, `t` and a keyword name local functions** (CLHS 11.1.2.1.2.1; ANSI `flet.45`-`.48`,
+  `labels.22`/`.23`): `localFunctionKey` keys `LispNil`/`LispTrue` by their print names, a call head
+  `(nil)`/`(t)` is rewritten like a symbol's, and `blockName` takes `t` on both sides. **Trap: a
+  `cond` clause is no call** -- `rewriteLocalCalls` walks each clause's elements, so `(cond (t ...))`
+  under an flet of `t` keeps its clause (before, any clause headed by a local's name became a
+  `funcall`). Other clause-shaped operators (`handler-case`, `do`'s end clause) still read a clause
+  headed by a local's name as a call.
 - Wiring: `expandBuiltinMacro` + evaluator + Jvm/WasmExprCompiler + `NoGcWasmCompiler.expandMacro`
   + `FreeVarAnalyzer` (both walks) + a `UserMacroExpander.expandAll` case.
 - **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`.

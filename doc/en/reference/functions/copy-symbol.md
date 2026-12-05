@@ -3,8 +3,8 @@
 `(copy-symbol symbol &optional copy-properties)`
 
 Returns a fresh uninterned symbol with the same name as `symbol`.
-`copy-properties` is accepted and ignored: there is no `(setf symbol-plist)` to
-carry a property list across with.
+`copy-properties` is accepted and ignored: the property store is keyed by the
+name, so the copy already reads and writes its symbol's property list.
 
 The copy inherits [`make-symbol`](make-symbol.md)'s identity deviation exactly. A
 symbol here IS its spelling and there is no intern table, so two uninterned

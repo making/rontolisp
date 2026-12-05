@@ -58,19 +58,26 @@ already in the set.
 - Module name must be a literal designator (keyword, quoted symbol, string); anything else is a hard
   `IllegalStateException`. Any `require`/`provide` surviving the pass is an
   `UnsupportedOperationException` in `Jvm/WasmExprCompiler.compileCons`.
-- **A `require` below the top level is lowered, not refused** (`NestedRequires`, 2026-11-06, at the
+- **A `require` below the top level is lowered, not refused** (`NestedModuleCalls`, 2026-11-06, at the
   end of `inline` when `provided` is complete): `CallSiteWalk` finds it in a code position and
-  replaces it with a `cond` over the sorted provided names (each answers `'NAME`) and `asdf`/`uiop`,
-  else an `error` naming the module -- a compiled program loads nothing at run time. The name may be
+  replaces it with a `cond` over the sorted provided names, `asdf`/`uiop` and `*modules*` (each
+  answers `nil`), else an `error` naming the module -- a compiled program loads nothing at run time. The name may be
   computed. queues' `make-queue` autoload (`(require (cadr value))` in a `restart-case`) refused the
   whole program; the JVM ran `queues.priority-queue` once it compiled. A `require` a macro expands to
   is not seen and keeps the refusal. ci-spec `nested-require-loads-nothing-when-it-runs`,
   `LoadInlinerTest#requiredProgramCompilesAndRunsOnJvm`.
 - Interpreter: runtime functions next to `load` in `LispEvaluator` (`providedModules`, shared
   `loadFile`), in `PackageRegistry.CL_FUNCTIONS` so `#'require` works.
+- **A `provide` below the top level is lowered too** (`NestedModuleCalls`, beside the nested
+  `require`): it adds the name to the current binding of `*modules*` unless a `string=` one is there
+  and answers `t`; a nested `require` answers `nil` for a module the build provided, `asdf`/`uiop`,
+  or a name in `*modules*`. The interpreter agrees: `*modules*` is special, `provide`/`require`
+  read and write its binding, a character designates a module, `provide` answers `t` and `require`
+  of a present module `nil` (SBCL's values). ANSI `modules.2`-`.6`, `.10`-`.13`. ci-spec
+  `nested-require-loads-nothing-when-it-runs`.
 - **`*modules*` diverges, by decision** (2026-11-07): the interpreter's `provide` pushes the name (a
   string) and `require` reads the variable; on the compile paths it is declared (`injectMvSpillGlobal`)
-  and stays nil, since `provide` is consumed here. Rejected: lowering a consumed `provide` to a run-time
+  and a TOP-LEVEL `provide`, consumed here, adds nothing to it. Rejected: lowering a consumed `provide` to a run-time
   push -- it would add a global and an `adjoin` to every program loading a module, `--no-gc` ones
   (`examples/proxy-wasm/no-gc`) included, for no library that reads it after its own `require` (esrap
   probes it for swank only). A ci-spec case that `provide`s on the interpreter leg takes the name off again.

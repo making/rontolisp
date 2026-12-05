@@ -344,8 +344,10 @@ public final class LispMacroExpander {
 	/**
 	 * The number of leading body forms that are declarations or the documentation string
 	 * (a string is documentation only when a form follows it, CLHS 3.4.11).
+	 * @param body the body forms
+	 * @return the preamble's length
 	 */
-	private static int bodyPreambleLength(List<LispVal> body) {
+	public static int bodyPreambleLength(List<LispVal> body) {
 		int index = 0;
 		boolean documented = false;
 		while (index < body.size()) {
@@ -4592,19 +4594,8 @@ public final class LispMacroExpander {
 							makeLet(startVar.name(), placeParts.get(2), makeLet(endVar.name(), endInit,
 									makeLet(valVar.name(), value, makeProgn(List.of(replaceCall, valVar))))));
 				}
-				case LispNames.LDB -> {
-					// (setf (ldb bytespec place) val) -> (setf place (dpb val bytespec
-					// place)), returning val (the new byte). The bytespec and value hoist
-					// to temps so each evaluates once; the inner setf recursion handles
-					// the place (a variable in the cl-postgres integer readers).
-					LispSymbol specVar = new LispSymbol("__setf_ldb_spec");
-					LispSymbol valVar = new LispSymbol("__setf_ldb_val");
-					LispVal bytePlace = placeParts.get(2);
-					LispVal dpbCall = listToCons(List.of(new LispSymbol(LispNames.DPB), valVar, specVar, bytePlace));
-					LispVal inner = listToCons(List.of(new LispSymbol(LispNames.SETF), bytePlace, dpbCall));
-					yield makeLet(specVar.name(), placeParts.get(1),
-							makeLet(valVar.name(), value, makeProgn(List.of(inner, valVar))));
-				}
+				case LispNames.LDB -> expandSetfByteField(cons, placeParts, value, LispNames.DPB);
+				case LispNames.MASK_FIELD -> expandSetfByteField(cons, placeParts, value, LispNames.DEPOSIT_FIELD);
 				case LispNames.CLASS_NAME -> {
 					// (setf (class-name c) name): AMOP's (setf class-name) renames the
 					// metaobject -- its name slot -- and leaves the class table alone
@@ -5135,6 +5126,34 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(LispNames.RPLACD), new LispSymbol(SETF_TARGET_VAR), new LispSymbol(SETF_VAR)));
 		LispVal body = makeProgn(List.of(rplacdExpr, new LispSymbol(SETF_VAR)));
 		return makeLet(SETF_TARGET_VAR, target, makeLet(SETF_VAR, value, body));
+	}
+
+	/**
+	 * A {@code setf} of an {@code ldb} or a {@code mask-field} place: {@code (setf place
+	 * (dpb val bytespec place))}, or {@code deposit-field}'s, answering val. The
+	 * bytespec, then the place's subforms (hoisted once, as {@link PlaceTemps} does for
+	 * {@code incf}), then the value are each evaluated once, left to right (CLHS
+	 * 5.1.1.1); the inner setf handles the place.
+	 * @param cons the setf form, for the temps' names and the report
+	 * @param placeParts the byte place
+	 * @param value the value form
+	 * @param depositor {@code dpb} or {@code deposit-field}
+	 * @return the expansion
+	 */
+	private static LispVal expandSetfByteField(LispCons cons, List<LispVal> placeParts, LispVal value,
+			String depositor) {
+		if (placeParts.size() != 3) {
+			throw new IllegalArgumentException(
+					"setf " + placeParts.get(0).print() + " expects a byte specifier and a place: " + cons.print());
+		}
+		LispSymbol specVar = new LispSymbol("__setf_ldb_spec");
+		LispSymbol valVar = new LispSymbol("__setf_ldb_val");
+		PlaceTemps temps = new PlaceTemps(cons);
+		LispVal bytePlace = temps.once(placeParts.get(2));
+		LispVal deposit = listToCons(List.of(new LispSymbol(depositor), valVar, specVar, bytePlace));
+		LispVal inner = listToCons(List.of(new LispSymbol(LispNames.SETF), bytePlace, deposit));
+		return makeLet(specVar.name(), placeParts.get(1),
+				temps.wrap(makeLet(valVar.name(), value, makeProgn(List.of(inner, valVar)))));
 	}
 
 	private static LispVal expandSetfCarCdr(String accessor, LispVal arg, LispVal value) {
@@ -14373,7 +14392,7 @@ public final class LispMacroExpander {
 		LispVal[] bounds = { new LispInteger(0), LispNil.INSTANCE, new LispInteger(0), LispNil.INSTANCE };
 		boolean[] spelled = new boolean[4];
 		for (int k = 3; k < parts.size(); k += 2) {
-			if (!(parts.get(k) instanceof LispSymbol key)) {
+			if (!(literalKeywordKey(parts.get(k)) instanceof LispSymbol key)) {
 				throw new UnsupportedOperationException("replace supports only literal keyword arguments");
 			}
 			int slot = switch (key.name()) {
@@ -14727,7 +14746,7 @@ public final class LispMacroExpander {
 		LispVal endArg = LispNil.INSTANCE;
 		boolean bounded = false;
 		for (int k = 3; k < parts.size(); k += 2) {
-			if (!(parts.get(k) instanceof LispSymbol key)) {
+			if (!(literalKeywordKey(parts.get(k)) instanceof LispSymbol key)) {
 				throw new UnsupportedOperationException("fill supports only literal keyword arguments");
 			}
 			switch (key.name()) {
@@ -14758,6 +14777,20 @@ public final class LispMacroExpander {
 	}
 
 	private static final List<String> FILL_KEYWORDS = List.of(LispNames.START_KEYWORD, LispNames.END_KEYWORD);
+
+	/**
+	 * The symbol a keyword-argument position names as written: a symbol, or the symbol a
+	 * {@code quote} form answers (a quoted name in a tail {@code :allow-other-keys t}
+	 * admits); null for a computed key.
+	 */
+	private static @Nullable LispSymbol literalKeywordKey(LispVal key) {
+		if (key instanceof LispSymbol sym) {
+			return sym;
+		}
+		return key instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+				&& LispNames.QUOTE.equals(head.name()) && quoted.cdr() instanceof LispCons datum
+				&& datum.cdr() instanceof LispNil && datum.car() instanceof LispSymbol sym ? sym : null;
+	}
 
 	private static final List<String> REPLACE_KEYWORDS = List.of(LispNames.START1_KEYWORD, LispNames.END1_KEYWORD,
 			LispNames.START2_KEYWORD, LispNames.END2_KEYWORD);
@@ -39621,8 +39654,15 @@ public final class LispMacroExpander {
 			type = switch (member) {
 				case "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", LispNames.SEQ_STRING_RESULT -> "STRING";
 				case "SIMPLE-VECTOR" -> "VECTOR";
+				// The list family, as the computed dispatch takes it.
+				case "CONS" -> "LIST";
 				default -> member;
 			};
+			if ("NULL".equals(type)) {
+				// The list family, whose result must be empty.
+				return checkedListResult(listToCons(List.of(new LispSymbol(LispNames.COERCE), parts.get(1),
+						quoteOf(new LispSymbol(LispNames.LIST)))), type);
+			}
 		}
 		else {
 			// A compound type spec: (vector T), (simple-vector T), (array T ...),
@@ -41274,11 +41314,18 @@ public final class LispMacroExpander {
 			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(resultType);
 			resultType = qn == null ? resultType : qn.member();
 			if ("SIMPLE-STRING".equals(resultType) || "BASE-STRING".equals(resultType)
-					|| LispNames.SEQ_STRING_RESULT.equals(resultType)) {
+					|| "SIMPLE-BASE-STRING".equals(resultType) || LispNames.SEQ_STRING_RESULT.equals(resultType)) {
 				resultType = "STRING";
 			}
 			else if ("CONS".equals(resultType)) {
 				resultType = "LIST";
+			}
+			else if ("NULL".equals(resultType)) {
+				// The list family, whose result must be empty: (map 'null fn seq...)
+				// walks as a list and signals when the walk produced an element.
+				List<LispVal> mapList = new java.util.ArrayList<>(parts);
+				mapList.set(1, listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol("LIST"))));
+				return checkedListResult(listToCons(mapList), resultType);
 			}
 		}
 		boolean nilResult = isNilForm(resultTypeForm);
@@ -43755,6 +43802,10 @@ public final class LispMacroExpander {
 		if (designator instanceof LispSymbol sym) {
 			return "NIL".equals(sym.name()) ? null : sym.name();
 		}
+		if (designator instanceof LispTrue) {
+			// t is a symbol too (an flet of t names its block so).
+			return "T";
+		}
 		throw new IllegalArgumentException(
 				LispNames.BLOCK + ": block name must be a symbol, got " + designator.print());
 	}
@@ -43928,6 +43979,14 @@ public final class LispMacroExpander {
 				java.util.Objects.requireNonNull(kindTest), LispNil.INSTANCE));
 	}
 
+	// A class metaobject: one of a standard metaclass, which a read-time object may be
+	// whatever registry built it, or of a metaclass this registry knows.
+	private static boolean isClassMetaobject(LispInstance instance, ClosRegistry closRegistry) {
+		String typeName = LispLayout.printNameOfTag(instance.layout().tag());
+		return ClosRegistry.STANDARD_CLASS_NAME.equals(typeName) || ClosRegistry.BUILT_IN_CLASS_NAME.equals(typeName)
+				|| "STRUCTURE-CLASS".equals(typeName) || closRegistry.isClassMetaobject(instance);
+	}
+
 	private static LispVal makeTypeTest(LispVal value, LispVal typeSpec) {
 		return makeTypeTest(value, typeSpec, EMPTY_CLOS_REGISTRY);
 	}
@@ -43943,6 +44002,13 @@ public final class LispMacroExpander {
 		}
 		if (typeSpec instanceof LispCons compound) {
 			return makeCompoundTypeTest(value, compound, closRegistry);
+		}
+		if (typeSpec instanceof LispInstance metaobject && isClassMetaobject(metaobject, closRegistry)
+				&& metaobject.slot(0) instanceof LispVal name
+				&& (name instanceof LispSymbol || name instanceof LispTrue)) {
+			// A class object (a #.(find-class 'name) clause key) designates the class its
+			// proper name does.
+			return makeTypeTest(value, name, closRegistry);
 		}
 		if (!(typeSpec instanceof LispSymbol sym)) {
 			throw new IllegalArgumentException("Unsupported type specifier: " + typeSpec.print());
@@ -49047,8 +49113,7 @@ public final class LispMacroExpander {
 						op + " definition must be (name lambda-list body...): " + def.print());
 			}
 			List<LispVal> dp = defCons.toList();
-			if (dp.size() < 2 || dp.get(0) instanceof LispSymbol keyword && keyword.isKeyword()
-					|| !(localFunctionKey(dp.get(0)) instanceof String name)) {
+			if (dp.size() < 2 || !(localFunctionKey(dp.get(0)) instanceof String name)) {
 				throw new IllegalArgumentException(
 						op + " definition must be (name lambda-list body...): " + def.print());
 			}
@@ -49189,6 +49254,11 @@ public final class LispMacroExpander {
 		if (name instanceof LispSymbol sym) {
 			return sym.name();
 		}
+		// nil and t name no standard function, so a program may bind them locally (CLHS
+		// 11.1.2.1.2.1), as it may a keyword.
+		if (name instanceof LispNil || name instanceof LispTrue) {
+			return name.print();
+		}
 		return name instanceof LispCons cons && cons.isProperList() && cons.toList().size() == 2
 				&& cons.car() instanceof LispSymbol head && LispNames.SETF.equals(plainTypeName(head))
 				&& cons.toList().get(1) instanceof LispSymbol place && !place.isKeyword()
@@ -49325,12 +49395,14 @@ public final class LispMacroExpander {
 			// body's reference to rest was unbound (quri's url-encode-params).
 			return form;
 		}
-		if (!(cons.car() instanceof LispSymbol sym)) {
+		boolean constantHead = (cons.car() instanceof LispNil || cons.car() instanceof LispTrue)
+				&& fns.containsKey(cons.car().print());
+		if (!(cons.car() instanceof LispSymbol) && !constantHead) {
 			// Non-symbol head, e.g. ((lambda (x) ...) arg...): every element is an
 			// expression (also reached for cond-style clauses via the generic walk).
 			return rewriteTail(cons, cons.toList(), 0, fns);
 		}
-		String name = sym.name();
+		String name = java.util.Objects.requireNonNull(localFunctionKey(cons.car()));
 		if (LispNames.isQuote(name) || LispNames.DEFMACRO.equals(name) || LispNames.DEFPACKAGE.equals(name)) {
 			// quote is data; defmacro bodies run at macro-expansion time where local
 			// functions do not exist; defpackage clauses are data.
@@ -49423,6 +49495,17 @@ public final class LispMacroExpander {
 					return form; // malformed; the expansion reports it
 				}
 				return rewriteKeeping(cons, parts, 2, fns, rewriteDestructuringPattern(parts.get(1), fns));
+			}
+			case LispNames.COND: {
+				// (cond (test body...)...): a clause is no call, whatever its test is --
+				// (t ...) and (nil ...) included, which an flet may bind as functions.
+				List<LispVal> newParts = new java.util.ArrayList<>();
+				newParts.add(parts.get(0));
+				for (int i = 1; i < parts.size(); i++) {
+					newParts.add(parts.get(i) instanceof LispCons clause && clause.isProperList()
+							? rewriteTail(clause, clause.toList(), 0, fns) : parts.get(i));
+				}
+				return rebuilt(cons, newParts);
 			}
 			case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 					LispNames.CTYPECASE: {
@@ -51327,14 +51410,39 @@ public final class LispMacroExpander {
 		}
 		String constructor = switch (typeName) {
 			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" -> LispNames.MAKE_STRING;
-			case "LIST" -> LispNames.MAKE_LIST;
+			case "LIST", "CONS", "NULL" -> LispNames.MAKE_LIST;
 			case "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY" -> LispNames.MAKE_ARRAY;
 			default -> throw new IllegalArgumentException("make-sequence: unsupported result type " + typeSpec.print());
 		};
 		List<LispVal> call = new java.util.ArrayList<>();
 		call.add(new LispSymbol(constructor));
 		call.addAll(parts.subList(2, parts.size()));
-		return listToCons(call);
+		return checkedListResult(listToCons(call), typeName);
+	}
+
+	/**
+	 * A list-family sequence result checked against a {@code cons} or {@code null} result
+	 * type; any other type answers the form itself. A result of the wrong length is a
+	 * type-error over that length, SBCL's report for {@code make-sequence}:
+	 * {@code (integer
+	 * 1)} for {@code cons}, {@code (eql 0)} for {@code null}. The signal is
+	 * {@code %operand-type-error}'s, which needs no condition class in the program (this
+	 * expansion runs after the whole-program gates).
+	 * @param listForm the form building the list
+	 * @param typeName the result type's name
+	 * @return the checked form
+	 */
+	public static LispVal checkedListResult(LispVal listForm, String typeName) {
+		boolean cons = "CONS".equals(typeName);
+		if (!cons && !"NULL".equals(typeName)) {
+			return listForm;
+		}
+		LispSymbol result = new LispSymbol("__seq_result");
+		LispVal type = cons ? listToCons(List.of(new LispSymbol("INTEGER"), new LispInteger(1)))
+				: listToCons(List.of(new LispSymbol(LispNames.EQL), new LispInteger(0)));
+		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL),
+				cons ? new LispInteger(0) : callOf(LispNames.LENGTH, result), LispNil.INSTANCE, quoteOf(type)));
+		return makeLet(result.name(), listForm, cons ? makeIf(result, result, signal) : makeIf(result, signal, result));
 	}
 
 	private static boolean computesSequenceType(LispCons call) {

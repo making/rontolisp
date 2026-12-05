@@ -254,7 +254,7 @@ the configuration DSL is `uiop-configuration.lisp` (`.kb/uiop.md`). Order:
   entry may lack its trailing slash; real ASDF signals.
 - **`(require :asdf)`, `(require :uiop)`** load nothing (`AsdfSystems.isImplementationModule`), all
   four; every measured script opens with one. Nested: [load-inliner.md](load-inliner.md),
-  `NestedRequires`.
+  `NestedModuleCalls`.
 - Measured: fiveam's `build.lisp` / `test.lisp` (57/57) and cl-json's `test-cl-json.lisp` run;
   `compile-cl-json.lisp` stops at `compile-op` ("The operation protocol").
 - Pinned by `AsdfMetaobjectsE2eTest` (`source-registry/exercise.lisp`, `source-registry.expected`, also
