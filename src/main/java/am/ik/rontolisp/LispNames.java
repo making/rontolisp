@@ -8870,14 +8870,19 @@ public final class LispNames {
 	public static final String USOCKET_HOST_TO_HOSTNAME = "HOST-TO-HOSTNAME";
 
 	/**
-	 * {@code usocket:get-host-by-name name} -- lite: no backend has a name-resolution
-	 * primitive (the {@code tcp-*} built-ins resolve host names inside the host), so the
-	 * designator comes back rendered by {@link #USOCKET_HOST_TO_HOSTNAME} rather than
-	 * resolved to upstream's vector quad. clack's {@code handler:run} calls the pair only
-	 * to normalize its {@code :address} before handing it to a backend handler, which
-	 * resolves it for real.
+	 * {@code usocket:get-host-by-name name} -- NAME's first address, four octets before
+	 * sixteen: an address in numbers and {@code localhost} read by the shim, any other
+	 * name asked of the host's resolver ({@link #HOST_LOOKUP_INTERNAL}), a name of none
+	 * an {@code ns-host-not-found-error}. clack's {@code handler:run} normalizes its
+	 * {@code :address} through it and {@link #USOCKET_HOST_TO_HOSTNAME}.
 	 */
 	public static final String USOCKET_GET_HOST_BY_NAME = "GET-HOST-BY-NAME";
+
+	/**
+	 * The reader of an {@code usocket:ns-condition}'s name or address
+	 * ({@code usocket-names.lisp}).
+	 */
+	public static final String USOCKET_HOST_OR_IP = "HOST-OR-IP";
 
 	/**
 	 * The {@code usocket::%usock-guard} internal form: wraps a socket-operation body so

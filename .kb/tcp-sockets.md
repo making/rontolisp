@@ -663,10 +663,41 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
 - `usocket:*wildcard-host*`/`*auto-port*` are defparameters, so `LispEvaluator.evalSymbolRef` has a
   variable-read lazy-load hook besides the `resolveFunction` one. `boundp`/`symbol-value` are NOT
   hooked (lite edge).
-- `get-host-by-name` is LITE -- it renders through `host-to-hostname` instead of resolving.
-  Neither dexador nor drakma calls it; clack's normalize step does. The resolver it waited for
-  exists on all four now (`rontolisp::%host-lookup`); returning upstream's vector there is
-  `.todo/n86`.
+- **`get-host-by-name` answers upstream's first address over the target's resolver**
+  (`rontolisp::%host-lookup`), measured against usocket 0.8.9 on SBCL as a black box
+  (`.todo/artefacts/n86-*/`: probes, and a differential of 100 texts and 300 sixteen-octet
+  vectors that the interpreter, the JVM, a component with and without lookup permission and
+  `--native` print byte for byte). Decisions:
+  - **An address in numbers and `localhost` (any case) are read by the shim, never asked**:
+    a component without `-S allow-ip-name-lookup=y` is refused every text, a literal's too,
+    and clack's normalize step (`(host-to-hostname (get-host-by-name address))`) runs in
+    every clack program. The forms: inet_addr's 1-4 parts (decimal, octal, `0x`), RFC 4291's
+    with a strict dotted-quad tail, a numeric scope below 2^32 dropped.
+  - **Refused before the resolver: a text with a colon, an empty one, or one whose last label
+    is a number** (digits, or `0x` and hex digits; RFC 3696 section 2). Each resolver reads
+    such texts its own way: a JDK `08.1.1.1` as 8.1.1.1, wasmtime `0x` as 0.0.0.0.
+  - Not reproduced: a scope by interface name (not found: no interface is looked up),
+    `get-hosts-by-name`, the other `ns-` errors (every failure is `ns-host-not-found-error`,
+    the resolver's words in its report), `""`'s unmapped error (not found here).
+  - `host-to-hostname` of sixteen octets is upstream's text: upper case, the FIRST zero run
+    written `::` (not RFC 5952's longest).
+  - Preview 1 has no resolver: literals and `localhost` answer, a name is `%host-lookup`'s
+    call-time error.
+- **The name service is `usocket-names.lisp`, spliced only where a program names one of its
+  members** (`get-host-by-name`, `host-or-ip`, `ns-condition`, `ns-error`,
+  `ns-host-not-found-error`; `UsocketLibrary.process`; the interpreter loads it with
+  `usocket.lisp`): usocket is never pruned, and a body naming `%host-lookup` would carry the
+  resolver into every usocket program (the JDK class beside a `.class`, the resolver's
+  defuns on a component and `--native`). `SocketsLibrary.referencesNames` counts
+  `usocket:get-host-by-name`, bare too (it runs before `PackageResolver`). `ns-error` moved
+  there with upstream's parent (`ns-condition`, not `socket-condition`): a usocket program
+  naming none shrinks by its class (-56 B to -3.2 KB measured).
+- Sizes (bytes, against the tree before; the artefacts' README has the table): clack's
+  hello +22,257 Preview 1, +25,352 component, +30,161 `.class` and travelling classes,
+  +190,616 `--native` (about 1%); a dexador client -1,081 / -1,143 / -3,254 / -24,800. Trap: `(print 'usocket:ns-error)`
+  alone is 149,640 B of Preview 1 against 5,466 for `(print 'usocket:socket-error)`: a
+  printing program keeping a class or function named by an EXPORTED `usocket:` symbol grows
+  about 144 KB, an internal name of the same shape does not (`.todo/n87`).
 - The four `with-*` macros are backend-parameterized expansions: no `unwind-protect` on WASM.
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
   an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before
@@ -748,6 +779,8 @@ REAL handshake against an in-container `openssl s_server`), `#componentTlsFetche
 (opt-in `RONTOLISP_HTTP_E2E=1`: a byte-wise request and a 20 KB one against 1.1.1.1, the TLS output
 buffer's pin -- no peer the host trusts can run in the container); `WasmSocketsRewriteTest`;
 `PackageResolverTest#usocketLibraryFormsAreAResolverFixedPoint`; `LoadInlinerTest`;
+`UsocketHostNamesFixture` (`get-host-by-name`/`host-to-hostname` on the interpreter, the JVM,
+Preview 1, a component with and without lookup permission and `--native`);
 `LispEvaluatorAsdfTest`; `NativeTcpTest` (the `--native` runner, "--native: the runner's sockets");
 `FetchSpecE2eTest#javaSockets` (the Java subset's `Socket` and `ServerSocket` over these on the
 interpreter, the JVM, `--native` and the component, the JDK the oracle, and the runner's `wait`).

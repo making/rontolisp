@@ -1,0 +1,5 @@
+(require :asdf)
+(push #p"/home/administrator/.rontolisp/quicklisp/software/split-sequence-v2.0.1/" asdf:*central-registry*)
+(push #p"/home/administrator/.rontolisp/quicklisp/software/usocket-0.8.9/" asdf:*central-registry*)
+(let ((*error-output* (make-broadcast-stream))) (asdf:load-system "usocket"))
+(load "texts.lisp") (load "run.lisp")

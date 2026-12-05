@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -24,14 +25,17 @@ import org.jspecify.annotations.Nullable;
  * every backend -- the {@code linalg}/{@code vec} pattern: plain {@code defun}s (keyword
  * parameters desugar through {@code LambdaLists}), no call-site rewriting. The four
  * {@code with-*} convenience macros are built-in {@code LispMacroExpander} expansions,
- * not library defuns.
+ * not library defuns. Its name service ({@code get-host-by-name} and the {@code ns-}
+ * conditions) is {@code usocket-names.lisp}, apart: it asks the host's resolver, so the
+ * compile path splices it only into a program that names one of them
+ * ({@link #nameForms()}).
  *
  * <p>
  * Consumers:
  * <ul>
- * <li>the interpreter lazily evaluates {@link #forms()} into the global environment the
- * first time a {@code usocket:}-qualified function or variable is resolved (see
- * {@code LispEvaluator});</li>
+ * <li>the interpreter lazily evaluates {@link #forms()} and {@link #nameForms()} into the
+ * global environment the first time a {@code usocket:}-qualified function or variable is
+ * resolved (see {@code LispEvaluator});</li>
  * <li>the compile path ({@code RontoLispCli}, the web playground, and tests that drive
  * the compilers directly) calls {@link #process(List)} after user-macro expansion: when
  * the program references the {@code usocket} package (qualified anywhere, or bare
@@ -46,6 +50,16 @@ import org.jspecify.annotations.Nullable;
 public final class UsocketLibrary {
 
 	@Nullable private static volatile List<LispVal> forms;
+
+	@Nullable private static volatile List<LispVal> nameForms;
+
+	/**
+	 * The members {@code usocket-names.lisp} defines: a program naming one is spliced the
+	 * name service, and no other is, since {@code get-host-by-name} asks the host's
+	 * resolver, which a program carries on every target once it names it.
+	 */
+	private static final Set<String> NAME_MEMBERS = Set.of(LispNames.USOCKET_GET_HOST_BY_NAME,
+			LispNames.USOCKET_HOST_OR_IP, "NS-CONDITION", "NS-ERROR", "NS-HOST-NOT-FOUND-ERROR");
 
 	private UsocketLibrary() {
 	}
@@ -64,7 +78,8 @@ public final class UsocketLibrary {
 			synchronized (UsocketLibrary.class) {
 				cached = forms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource(), Features.INTERPRETER));
+					cached = List
+						.copyOf(LispReader.readAllFromString(readSource("usocket.lisp"), Features.INTERPRETER));
 					forms = cached;
 				}
 			}
@@ -72,10 +87,32 @@ public final class UsocketLibrary {
 		return cached;
 	}
 
-	private static String readSource() {
-		try (InputStream in = UsocketLibrary.class.getResourceAsStream("usocket.lisp")) {
+	/**
+	 * Returns the name service ({@code usocket-names.lisp}): {@code get-host-by-name}
+	 * over the host's resolver and the {@code ns-} conditions, which the interpreter
+	 * loads with {@link #forms()} and the compile path splices only into a program naming
+	 * one of them. Parsed once and cached.
+	 * @return the name service's forms
+	 */
+	public static List<LispVal> nameForms() {
+		List<LispVal> cached = nameForms;
+		if (cached == null) {
+			synchronized (UsocketLibrary.class) {
+				cached = nameForms;
+				if (cached == null) {
+					cached = List
+						.copyOf(LispReader.readAllFromString(readSource("usocket-names.lisp"), Features.INTERPRETER));
+					nameForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	private static String readSource(String name) {
+		try (InputStream in = UsocketLibrary.class.getResourceAsStream(name)) {
 			if (in == null) {
-				throw new IllegalStateException("usocket.lisp is missing from the classpath");
+				throw new IllegalStateException(name + " is missing from the classpath");
 			}
 			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
 		}
@@ -111,22 +148,29 @@ public final class UsocketLibrary {
 			walker.trackTopLevelInPackage(form);
 			walker.detect(form);
 		}
-		if (!walker.found || definesSocketConnect(program)) {
+		boolean library = walker.found
+				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_CONNECT));
+		boolean names = walker.names && !defines(program,
+				PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_GET_HOST_BY_NAME));
+		if (!library && !names) {
 			return program;
 		}
-		List<LispVal> out = new ArrayList<>(forms());
+		List<LispVal> out = new ArrayList<>(library ? forms() : List.of());
+		if (names) {
+			out.addAll(nameForms());
+		}
 		out.addAll(program);
 		return out;
 	}
 
 	/**
-	 * Returns whether the program already contains a top-level
-	 * {@code (defun usocket:socket-connect ...)} -- the marker that the library was
-	 * already spliced (by the {@code LoadInliner} built-in-system hook), so
-	 * {@link #process(List)} must not prepend a second copy.
+	 * Returns whether the program already contains a top-level {@code (defun NAME ...)}
+	 * -- for {@code usocket:socket-connect}, the marker that the library was already
+	 * spliced (by the {@code LoadInliner} built-in-system hook), so
+	 * {@link #process(List)} must not prepend a second copy; for
+	 * {@code usocket:get-host-by-name}, the name service's.
 	 */
-	private static boolean definesSocketConnect(List<LispVal> program) {
-		String qualified = PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_CONNECT);
+	private static boolean defines(List<LispVal> program, String qualified) {
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 					&& LispNames.DEFUN.equals(op.name()) && cons.cdr() instanceof LispCons rest
@@ -140,6 +184,8 @@ public final class UsocketLibrary {
 	private static final class Walker {
 
 		private boolean found;
+
+		private boolean names;
 
 		private String currentPackage = LispNames.CL_USER_PKG;
 
@@ -162,15 +208,21 @@ public final class UsocketLibrary {
 
 		private void detect(LispVal form) {
 			while (true) {
-				if (this.found) {
+				if (this.found && this.names) {
 					return;
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isUsocketQualified(sym.name()) || (LispNames.USOCKET_PKG.equals(this.currentPackage)
-								&& PackageRegistry.usocketExportedNames()
-									.contains(sym.name().toUpperCase(java.util.Locale.ROOT)))) {
+						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						String bare = sym.name().toUpperCase(java.util.Locale.ROOT);
+						if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())) {
 							this.found = true;
+							this.names |= NAME_MEMBERS.contains(qn.member());
+						}
+						else if (LispNames.USOCKET_PKG.equals(this.currentPackage)
+								&& PackageRegistry.usocketExportedNames().contains(bare)) {
+							this.found = true;
+							this.names |= NAME_MEMBERS.contains(bare);
 						}
 					}
 					case LispCons cons -> {

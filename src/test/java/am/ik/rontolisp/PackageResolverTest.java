@@ -396,9 +396,12 @@ class PackageResolverTest {
 		// UsocketLibrary splices its forms into programs both before resolution (the
 		// compile-path pre-pass and the LoadInliner built-in-system hook) and after it
 		// (the interpreter's lazy load), which is only sound while usocket.lisp is
-		// written in canonical shape: resolving it must be a no-op.
+		// written in canonical shape: resolving it must be a no-op. So is its name
+		// service (usocket-names.lisp).
 		PackageResolver resolver = new PackageResolver();
-		for (LispVal form : am.ik.rontolisp.eval.UsocketLibrary.forms()) {
+		List<LispVal> forms = new java.util.ArrayList<>(am.ik.rontolisp.eval.UsocketLibrary.forms());
+		forms.addAll(am.ik.rontolisp.eval.UsocketLibrary.nameForms());
+		for (LispVal form : forms) {
 			assertThat(resolver.resolve(form).print()).isEqualTo(form.print());
 		}
 	}

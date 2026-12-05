@@ -3021,10 +3021,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// scanned
 		// make-array), so a program that fetches or serves may hold one and needs the
 		// _iv* dispatch on. So does a java: form ending in :octets: a byte[] it answers,
-		// or Java hands the functions of the implementation it makes, is an octet vector.
+		// or Java hands the functions of the implementation it makes, is an octet vector;
+		// and the host's resolver, whose addresses are byte[] too.
 		boolean usesIntArray = programUsesIntArray(program, closRegistry) || usesSeqIntVector || usesFetch
 				|| usesInflate || usesHttpHandler || usesFloat16Bits || programAsksJavaForOctets(program)
-				|| linksMode(JvmLinkage.Mode.INT_ARRAYS);
+				|| this.needsNamesRuntime || linksMode(JvmLinkage.Mode.INT_ARRAYS);
 		// The bulk binary transfer behind read-sequence / write-sequence over a packed
 		// buffer (.kb/binary-sequence-io.md): emitted for a program that has both a
 		// packed buffer to move and a sequence-I/O call to move it with -- the primitive

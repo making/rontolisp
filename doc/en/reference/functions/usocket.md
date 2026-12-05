@@ -30,8 +30,8 @@ a worked overview and the full limitation list.
 | `usocket:get-peer-port` | `(usocket:get-peer-port sock)` | the remote port of a connected socket |
 | `usocket:get-local-name` | `(usocket:get-local-name sock)` | local address and port as `(values address port)` |
 | `usocket:get-peer-name` | `(usocket:get-peer-name sock)` | remote address and port as `(values address port)` |
-| `usocket:host-to-hostname` | `(usocket:host-to-hostname #(192 168 0 1))` | a host designator (string, vector quad, host-byte-order integer or `nil`) as a hostname/dotted-quad string |
-| `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | lite: renders the designator through `host-to-hostname` instead of resolving it — the socket call the address reaches resolves it for real |
+| `usocket:host-to-hostname` | `(usocket:host-to-hostname #(192 168 0 1))` | a host designator (string, vector quad, sixteen octets, host-byte-order integer or `nil`) as a hostname or address string |
+| `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | NAME's first address, an octet vector: an address in numbers and `localhost` read by the shim, other names asked of the target's resolver; none signals `usocket:ns-host-not-found-error` |
 
 The `with-*` convenience macros (`usocket:with-client-socket` /
 `with-connected-socket` / `with-server-socket` / `with-socket-listener`) are

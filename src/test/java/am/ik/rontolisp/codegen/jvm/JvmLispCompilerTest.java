@@ -2503,15 +2503,15 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileAndRunUsocketHostToHostnameRendersEveryDesignatorShape() throws Exception {
-		// The clack.handler:run address-normalization pair. Pure Lisp in the shim, so
-		// the compiled answer must equal the interpreter's for every input shape.
-		assertThat(compileAndRunUsocket("""
-				(print (usocket:host-to-hostname nil))
-				(print (usocket:host-to-hostname #(192 168 0 1)))
-				(print (usocket:host-to-hostname 2130706433))
-				(print (usocket:host-to-hostname (usocket:get-host-by-name "example.com")))
-				""")).isEqualTo("\"0.0.0.0\"\n\"192.168.0.1\"\n\"127.0.0.1\"\n\"example.com\"");
+	void compileAndRunUsocketHostNamesAnswerAsTheInterpreterDoes() throws Exception {
+		// The clack.handler:run address-normalization pair, the interpreter's answers.
+		assertThat(compileAndRunUsocket(
+				am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS + am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED))
+			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED + "\n"
+					+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED_EXPECTED);
+		// The resolver's octet vectors are the program's vectors in a program that makes
+		// none of its own.
+		assertThat(compileAndRun("(print (rontolisp::%host-lookup \"127.0.0.1\"))")).isEqualTo("(#(127 0 0 1))");
 	}
 
 	@Test

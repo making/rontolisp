@@ -272,8 +272,9 @@ public final class SocketsLibrary {
 	}
 
 	/**
-	 * Whether a form names the host's resolver or a name function of the Java subset's
-	 * run time ({@code java.lisp}'s calls of the resolver are spliced after this pass).
+	 * Whether a form names the host's resolver, a name function of the Java subset's run
+	 * time or {@code usocket:get-host-by-name} ({@code java.lisp}'s and
+	 * {@code usocket-names.lisp}'s calls of the resolver are spliced after this pass).
 	 * @param form a top-level form
 	 * @return whether it looks names up
 	 */
@@ -281,7 +282,7 @@ public final class SocketsLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return namesResolver(sym.name());
+					return namesResolver(sym.name()) || namesUsocketLookup(sym.name());
 				}
 				case LispCons cons -> {
 					if (referencesNames(cons.car())) {
@@ -302,6 +303,15 @@ public final class SocketsLibrary {
 		}
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && RESOLVER_MEMBERS.contains(qn.member());
+	}
+
+	// usocket:get-host-by-name in any source spelling, the bare one too: this scan runs
+	// before PackageResolver, so a consumer using the package names it bare (a
+	// program's own function of that name costs it only the resolver's splice).
+	private static boolean namesUsocketLookup(String symbolName) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return qn == null ? LispNames.USOCKET_GET_HOST_BY_NAME.equalsIgnoreCase(symbolName)
+				: LispNames.USOCKET_PKG.equals(qn.pkg()) && LispNames.USOCKET_GET_HOST_BY_NAME.equals(qn.member());
 	}
 
 	// Whether the symbol names a rontolisp tcp built-in or ANY usocket-package member,

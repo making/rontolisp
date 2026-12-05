@@ -796,6 +796,12 @@ Limitations of the shim (deliberate -- rontolisp's socket model is lite):
   (`listen` answers `nil` there). Stream sockets only (a listener in the list
   signals), and wait-list objects do not exist.
 - **`socket-server` does not exist** (write your own accept loop).
+- **`get-host-by-name` resolves** through the target's resolver, except an
+  address in numbers and `localhost`, which the shim reads itself (so a
+  component needs no lookup permission for them, and Preview 1 answers them
+  too). A name of no address signals `usocket:ns-host-not-found-error`; upstream's
+  other `ns-` errors are not defined
+  ([reference](../reference/functions/usocket-host-names.md)).
 - **The `with-*` macros close the socket on every exit** on the interpreter
   and the JVM (they expand over
   [`unwind-protect`](../reference/special-forms/unwind-protect.md)); this

@@ -18022,18 +18022,23 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void usocketHostToHostnameRendersEveryDesignatorShape() throws Exception {
-		// The clack.handler:run address-normalization pair, spliced like the CLI
-		// pre-pass does. Pure Lisp in the shim and it opens no socket, so it answers on
-		// Preview 1 too -- and must answer exactly what the interpreter and the JVM do.
-		String output = compileAndRunProgram(
-				am.ik.rontolisp.eval.UsocketLibrary.process(LispReader.readAllFromString("""
-						(print (usocket:host-to-hostname nil))
-						(print (usocket:host-to-hostname #(192 168 0 1)))
-						(print (usocket:host-to-hostname 2130706433))
-						(print (usocket:host-to-hostname (usocket:get-host-by-name "example.com")))
-						""")));
-		assertThat(output).isEqualTo("\"0.0.0.0\"\n\"192.168.0.1\"\n\"127.0.0.1\"\n\"example.com\"");
+	void usocketHostNamesAnswerAsTheInterpreterDoes() throws Exception {
+		// The clack.handler:run address-normalization pair through the CLI's splices.
+		// Preview 1 has no resolver: what asks none answers there too. A component asks
+		// wasi:sockets/ip-name-lookup, which refuses every text without lookup
+		// permission: an address in numbers and localhost answer all the same, and a name
+		// is not found.
+		assertThat(compileAndRunFrontEnd(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS, false))
+			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED);
+		assertThat(compileAndRunFrontEnd(
+				am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS + am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED,
+				true))
+			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED + "\n"
+					+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED_EXPECTED);
+		// With permission, a name the container's hosts file holds is looked up.
+		assertThat(compileAndRunFrontEnd("""
+				(print (usocket:host-to-hostname (usocket:get-host-by-name "ip6-localhost")))
+				""", true, "inherit-network=y", "allow-ip-name-lookup=y")).isEqualTo("\"::1\"");
 	}
 
 	@Test

@@ -804,6 +804,11 @@ rontolisp のソケットはストリームハンドルそのものなので、�
   答えます)。ストリームソケット限定で(リストにリスナーがあるとエラーを通知します)、
   wait-list オブジェクトは存在しません。
 - **`socket-server` は存在しません**(accept ループは自分で書いてください)。
+- **`get-host-by-name` はターゲットのリゾルバで名前を解決します。** ただし数値の
+  アドレスと `localhost` はシムが自分で読みます(そのためコンポーネントでも名前解決の
+  許可が要らず、Preview 1 でも答えます)。アドレスのない名前は
+  `usocket:ns-host-not-found-error` を通知します。上流のその他の `ns-` エラーは
+  定義していません([リファレンス](../reference/functions/usocket-host-names.md))。
 - **`with-*` マクロはインタープリタと JVM ではあらゆる脱出時にソケットを
   閉じます**([`unwind-protect`](../reference/special-forms/unwind-protect.md)
   に展開されます)。これは WASM コンポーネントバックエンドでも成り立ちます

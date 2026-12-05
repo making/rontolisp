@@ -1,0 +1,110 @@
+(USOCKET:GET-HOST-BY-NAME "localhost")
+  => (#(127 0 0 1))
+(USOCKET:GET-HOST-BY-NAME "LocalHost")
+  => (#(127 0 0 1))
+(USOCKET:GET-HOST-BY-NAME "127.0.0.1")
+  => (#(127 0 0 1))
+(USOCKET:GET-HOST-BY-NAME "10.1.2.3")
+  => (#(10 1 2 3))
+(USOCKET:GET-HOST-BY-NAME "0.0.0.0")
+  => (#(0 0 0 0))
+(USOCKET:GET-HOST-BY-NAME "::1")
+  => (#(0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
+(USOCKET:GET-HOST-BY-NAME "fe80::1")
+  => (#(254 128 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
+(USOCKET:GET-HOST-BY-NAME "1.2.3")
+  => (#(1 2 0 3))
+(USOCKET:GET-HOST-BY-NAME "nosuchhost-n86.invalid")
+  => SIGNAL USOCKET:NS-HOST-NOT-FOUND-ERROR [USOCKET:NS-HOST-NOT-FOUND-ERROR USOCKET:NS-ERROR USOCKET:NS-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:NS-HOST-NOT-FOUND-ERROR was signalled.
+(USOCKET:GET-HOST-BY-NAME "")
+  => SIGNAL SB-BSD-SOCKETS:NAME-SERVICE-ERROR [SB-BSD-SOCKETS:NAME-SERVICE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Name service error in "getaddrinfo": -5 (No address associated with hostname)
+(USOCKET:GET-HOST-BY-NAME #(127 0 0 1))
+  => SIGNAL TYPE-ERROR [TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: The
+                                                                                                    value
+
+                                                                                                      #(127
+                                                                                                        0
+                                                                                                        0
+                                                                                                        1)
+
+                                                                                                    is
+                                                                                                    not
+                                                                                                    of
+                                                                                                    type
+
+                                                                                                      SIMPLE-STRING
+
+                                                                                                    when binding STRING
+(USOCKET:GET-HOST-BY-NAME NIL)
+  => SIGNAL USOCKET:NS-HOST-NOT-FOUND-ERROR [USOCKET:NS-HOST-NOT-FOUND-ERROR USOCKET:NS-ERROR USOCKET:NS-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:NS-HOST-NOT-FOUND-ERROR was signalled.
+(USOCKET:GET-HOST-BY-NAME 2130706433)
+  => SIGNAL TYPE-ERROR [TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: The
+                                                                                                    value
+
+                                                                                                      2130706433
+
+                                                                                                    is
+                                                                                                    not
+                                                                                                    of
+                                                                                                    type
+
+                                                                                                      SIMPLE-STRING
+
+                                                                                                    when binding STRING
+(USOCKET:GET-HOSTS-BY-NAME "localhost")
+  => ((#(127 0 0 1)))
+(USOCKET:HOST-TO-HOSTNAME (USOCKET:GET-HOST-BY-NAME "localhost"))
+  => ("127.0.0.1")
+(USOCKET:HOST-TO-HOSTNAME #(0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
+  => ("::1")
+(USOCKET:HOST-TO-HOSTNAME #(32 1 13 184 0 0 0 0 0 0 0 0 0 0 0 1))
+  => ("2001:DB8::1")
+(USOCKET:HOST-TO-HOSTNAME #(254 128 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
+  => ("FE80::1")
+(USOCKET:HOST-TO-HOSTNAME #(0 0 0 0 0 0 0 0 0 0 255 255 1 2 3 4))
+  => ("::FFFF:102:304")
+(USOCKET:HOST-TO-HOSTNAME '(127 0 0 1))
+  => SIGNAL SB-KERNEL:CASE-FAILURE [SB-KERNEL:CASE-FAILURE TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: (127
+                                                                                                                                        0
+                                                                                                                                        0
+                                                                                                                                        1) fell through ETYPECASE expression.
+                                                                                                                                       Wanted one of (STRING
+                                                                                                                                                      (OR
+                                                                                                                                                       (VECTOR
+                                                                                                                                                        T
+                                                                                                                                                        4)
+                                                                                                                                                       (ARRAY
+                                                                                                                                                        (UNSIGNED-BYTE
+                                                                                                                                                         8)
+                                                                                                                                                        (4)))
+                                                                                                                                                      (OR
+                                                                                                                                                       (VECTOR
+                                                                                                                                                        T
+                                                                                                                                                        16)
+                                                                                                                                                       (ARRAY
+                                                                                                                                                        (UNSIGNED-BYTE
+                                                                                                                                                         8)
+                                                                                                                                                        (16)))
+                                                                                                                                                      INTEGER
+                                                                                                                                                      NULL).
+(TYPE-OF (USOCKET:GET-HOST-BY-NAME "localhost"))
+  => ((SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)))
+(DOCUMENTATION 'USOCKET:GET-HOST-BY-NAME 'FUNCTION)
+  => ("Get the first IP address for `name'. Returns an IPv4 address by default, or
+an IPv6 address if *ipv6-only-p* is true.")
+(DOCUMENTATION 'USOCKET:HOST-TO-HOSTNAME 'FUNCTION)
+  => ("Translate a string, vector quad or 16 byte IPv6 address to a
+stringified hostname.")
+(DOCUMENTATION 'USOCKET:GET-HOSTS-BY-NAME 'FUNCTION)
+  => ("Get a list of all IP addresses associated with `name', including both
+      IPv4 and IPv6 addresses.")
+(FIND-SYMBOL "NS-HOST-NOT-FOUND-ERROR" "USOCKET")
+  => (USOCKET:NS-HOST-NOT-FOUND-ERROR :EXTERNAL)
+(MAPCAR #'CLASS-NAME
+        (SB-MOP:CLASS-PRECEDENCE-LIST
+         (FIND-CLASS 'USOCKET:NS-HOST-NOT-FOUND-ERROR)))
+  => ((USOCKET:NS-HOST-NOT-FOUND-ERROR USOCKET:NS-ERROR USOCKET:NS-CONDITION
+       ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T))
+(SB-MOP:CLASS-SLOTS (FIND-CLASS 'USOCKET:NS-HOST-NOT-FOUND-ERROR))
+  => ((#<SB-PCL::CONDITION-EFFECTIVE-SLOT-DEFINITION USOCKET:HOST-OR-IP>
+       #<SB-PCL::CONDITION-EFFECTIVE-SLOT-DEFINITION USOCKET:SOCKET>))

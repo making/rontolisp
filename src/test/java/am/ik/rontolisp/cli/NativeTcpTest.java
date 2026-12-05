@@ -172,15 +172,20 @@ class NativeTcpTest {
 		assertThat(process.exitValue()).isZero();
 		// The fixtures the other backends share, on the runner's provider: the same line
 		// start, the read deadline, listen and wait-for-input -- the kernel's receive
-		// buffer asked, so a quiet socket waits its timeout -- and the reads of several
-		// octets.
+		// buffer asked, so a quiet socket waits its timeout -- the reads of several
+		// octets, and usocket's names over the runner's resolver.
 		String[][] fixtures = {
 				{ "line-starts", am.ik.rontolisp.LineStartFixture.SOCKET_PROGRAM,
 						am.ik.rontolisp.LineStartFixture.SOCKET_EXPECTED },
 				{ "usocket-wait", am.ik.rontolisp.UsocketWaitFixture.PROGRAM,
 						am.ik.rontolisp.UsocketWaitFixture.EXPECTED },
 				{ "read-some", am.ik.rontolisp.TcpReadSomeFixture.PROGRAM,
-						am.ik.rontolisp.TcpReadSomeFixture.EXPECTED } };
+						am.ik.rontolisp.TcpReadSomeFixture.EXPECTED },
+				{ "host-names",
+						am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS
+								+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED,
+						am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED + "\n"
+								+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED_EXPECTED } };
 		for (String[] fixture : fixtures) {
 			Path fixtureSource = this.tempDir.resolve(fixture[0] + ".lisp");
 			Files.writeString(fixtureSource, fixture[1], StandardCharsets.UTF_8);

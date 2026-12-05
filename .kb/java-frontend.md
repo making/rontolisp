@@ -6758,8 +6758,8 @@ host's words of why there are none), `%host-name-of` (an address's name or nil) 
   radix printer (+18,098 B of Preview 1): the digits are written out instead.
 - **Not made**: a scope by an interface's name and the members of a `NetworkInterface`;
   `isReachable`; a dual-stack wildcard listener on `--native` (the runner binds `0.0.0.0`; a
-  component cannot: wasi:sockets' IPv6 sockets are v6-only); usocket's `get-host-by-name`
-  over the resolver (`.todo/n86`).
+  component cannot: wasi:sockets' IPv6 sockets are v6-only). usocket's `get-host-by-name`
+  is over the resolver too ([tcp-sockets.md](tcp-sockets.md), "The usocket shim").
 - **Pinned by** `java-spec.yaml` `an-address-of-sixteen-octets-is-read-and-written-as-numbers`
   (the JDK, the interpreter, the JVM, Preview 1, a component without lookup permission),
   `java-socket-spec.yaml` `sockets-on-the-loopback-of-sixteen-octets` (four legs) and `names`

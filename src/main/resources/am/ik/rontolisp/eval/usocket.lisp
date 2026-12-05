@@ -32,6 +32,8 @@
 ;;   wherever the tcp built-ins run), and wait-for-input is a listen-based poll
 ;;   (a real wait wherever the tcp built-ins run, since listen asks the kernel
 ;;   or the host on each). Both decisions and their reasons: .kb/tcp-sockets.md.
+;; - get-host-by-name and the ns- conditions are usocket-names.lisp, spliced only
+;;   into a program naming one of them: get-host-by-name asks the host's resolver.
 
 (defparameter usocket:*wildcard-host* "0.0.0.0")
 
@@ -53,8 +55,6 @@
 (define-condition usocket:connection-reset-error (usocket:socket-error) ())
 
 (define-condition usocket:timeout-error (usocket:socket-error) ())
-
-(define-condition usocket:ns-error (usocket:socket-condition error) ())
 
 (defun usocket::%usock-resignal (c)
   ;; Re-signal an underlying failure as a typed usocket:socket-error carrying
@@ -142,18 +142,44 @@
 (defun usocket:host-to-hostname (host)
   ;; Every host-designator shape upstream accepts, rendered the way upstream
   ;; renders it: a string passes through, a vector quad (or list of four
-  ;; octets) and a host-byte-order 32-bit integer become the dotted quad, and
-  ;; nil is the wildcard host.
+  ;; octets) and a host-byte-order 32-bit integer become the dotted quad,
+  ;; sixteen octets upstream's text of them, and nil is the wildcard host.
   (cond ((null host) "0.0.0.0")
         ((stringp host) host)
         ((integerp host)
          (format nil "~D.~D.~D.~D" (logand (ash host -24) 255)
                  (logand (ash host -16) 255) (logand (ash host -8) 255)
                  (logand host 255)))
+        ((and (or (vectorp host) (consp host)) (= (length host) 16))
+         (usocket::%usock-ipv6-text host))
         ((or (vectorp host) (consp host))
          (format nil "~D.~D.~D.~D" (elt host 0) (elt host 1) (elt host 2)
                  (elt host 3)))
         (t (%string host))))
+
+(defun usocket::%usock-ipv6-text (octets)
+  ;; Sixteen octets as upstream writes them (measured on SBCL): eight groups in
+  ;; upper-case hexadecimal apart by colons, the FIRST run of zero groups, one
+  ;; group or more, written :: -- not RFC 5952's longest run.
+  (let ((text "") (run nil))
+    (dotimes (k 8 text)
+      (let ((group (+ (* 256 (elt octets (* 2 k))) (elt octets (+ (* 2 k) 1)))))
+        (if (and (= group 0) (not (eq run :done)))
+            (unless run
+              (setq text (concatenate 'string text "::"))
+              (setq run :open))
+            (progn
+              (setq text
+                    (concatenate 'string text
+                                 (if (or (= k 0) (eq run :open)) "" ":")
+                                 (usocket::%usock-hex group)))
+              (if run (setq run :done))))))))
+
+(defun usocket::%usock-hex (n)
+  (let ((digit (string (char "0123456789ABCDEF" (logand n 15)))))
+    (if (> n 15)
+        (concatenate 'string (usocket::%usock-hex (ash n -4)) digit)
+        digit)))
 
 ;;; --- socket options ---
 
@@ -268,19 +294,3 @@
              (usocket::%usock-wfi-result socket-or-sockets %wfi-ready ready-only
                                          timeout %wfi-start))
           (sleep 0.01)))))
-
-(defun usocket:get-host-by-name (name)
-  ;; Lite, and identically so on every backend: rontolisp has no name-resolution
-  ;; primitive at all, so this cannot return upstream's resolved vector quad. It
-  ;; renders the designator instead, which keeps clack's normalize-then-hand-on
-  ;; chain -- (host-to-hostname (get-host-by-name address)) -- an identity on the
-  ;; address it is given; the tcp-connect/tcp-listen call that address eventually
-  ;; reaches does the real resolution (the JDK's on the interpreter and the JVM,
-  ;; the runner's under --native, wasi:sockets/ip-name-lookup on the component).
-  ;;
-  ;; Deliberately NOT resolved on some backends only: a per-backend answer here
-  ;; would buy nothing (every side hands the result straight back to a socket
-  ;; call that resolves anyway) and would cost a backend divergence in a library
-  ;; every socket program splices. Re-evaluate when a resolver primitive exists
-  ;; on all four, at which point this should return a real vector quad there.
-  (usocket:host-to-hostname name))

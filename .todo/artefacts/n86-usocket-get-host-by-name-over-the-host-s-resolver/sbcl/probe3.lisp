@@ -1,0 +1,16 @@
+(require :asdf)
+(push #p"/home/administrator/.rontolisp/quicklisp/software/split-sequence-v2.0.1/" asdf:*central-registry*)
+(push #p"/home/administrator/.rontolisp/quicklisp/software/usocket-0.8.9/" asdf:*central-registry*)
+(let ((*error-output* (make-broadcast-stream))) (asdf:load-system "usocket"))
+(setf *print-right-margin* 200)
+(defun try (form thunk)
+  (format t "~S~%  => " form)
+  (handler-case (format t "~S~%" (multiple-value-list (funcall thunk)))
+    (error (c) (format t "SIGNAL ~S report: ~A~%" (type-of c) c))))
+(defmacro p (form) `(try ',form (lambda () ,form)))
+(dolist (s '("2130706433" "0177.0.0.1" "127.1" "0x7f000001" "0X7F.0.0.1" "1.2.3.4 " "1.2.3.4 x" " 1.2.3.4" "08.1.1.1" "1.2.3.4." "1..2" "1.2.65535" "1.2.65536" "1.16777215" "4294967295" "4294967296" "0x" "0" "00" "0x1.0x2.0x3.0x4"
+             "::" "::1" "1::" "1:2:3:4:5:6:7:8" "1:2:3:4:5:6:7::" "1:2:3:4:5:6:7:8:9" "1::2::3" "::1.2.3.4" "::ffff:1.2.3.4" "1:2:3:4:5:6:1.2.3.4" "fe80::1%lo" "fe80::1%nosuchif" "fe80::1%" "FE80::ABCD" "12345::" "::0x1" ":1::" "1:::2" "fe80::1%2x"
+             "LOCALHOST" "localhost." "local host" "[1.2.3.4]" "a:b" "1.2.3.256"))
+  (try (list 'get-host-by-name s) (lambda () (usocket:get-host-by-name s))))
+(dolist (v '(#(0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0) #(0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0) #(0 10 0 0 0 0 0 0 0 0 0 0 0 0 0 0) #(171 205 0 0 0 0 0 0 0 0 0 0 0 0 0 0)))
+  (try (list 'host-to-hostname v) (lambda () (usocket:host-to-hostname v))))

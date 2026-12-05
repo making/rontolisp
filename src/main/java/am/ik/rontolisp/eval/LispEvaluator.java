@@ -10547,6 +10547,9 @@ public final class LispEvaluator {
 			for (LispVal form : UsocketLibrary.forms()) {
 				eval(form, this.globalEnv);
 			}
+			for (LispVal form : UsocketLibrary.nameForms()) {
+				eval(form, this.globalEnv);
+			}
 		}
 	}
 

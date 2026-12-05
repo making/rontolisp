@@ -13370,29 +13370,12 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void usocketHostToHostnameRendersEveryHostDesignatorShape() {
-		// The four shapes upstream accepts: nil (wildcard), a string (identity), a
-		// vector quad and a host-byte-order 32-bit integer.
-		String program = """
-				(list (usocket:host-to-hostname nil)
-				      (usocket:host-to-hostname "example.com")
-				      (usocket:host-to-hostname #(192 168 0 1))
-				      (usocket:host-to-hostname 2130706433))
-				""";
-		assertThat(eval(program).print()).isEqualTo("(\"0.0.0.0\" \"example.com\" \"192.168.0.1\" \"127.0.0.1\")");
-	}
-
-	@Test
-	void usocketGetHostByNameRendersTheDesignatorWithoutResolving() {
-		// Lite by construction (no backend has a name-resolution primitive), and the
-		// property clack depends on: normalizing an address through the pair that
-		// clack.handler:run uses leaves the address it was given, so the socket call
-		// downstream still receives something it can resolve itself.
-		String program = """
-				(list (usocket:host-to-hostname (usocket:get-host-by-name "127.0.0.1"))
-				      (usocket:host-to-hostname (usocket:get-host-by-name "example.com")))
-				""";
-		assertThat(eval(program).print()).isEqualTo("(\"127.0.0.1\" \"example.com\")");
+	void usocketHostNamesAnswerAsUpstreamDoes() {
+		assertThat(capture(
+				am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS + am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED)
+			.trim())
+			.isEqualTo(am.ik.rontolisp.UsocketHostNamesFixture.NUMBERS_EXPECTED + "\n"
+					+ am.ik.rontolisp.UsocketHostNamesFixture.RESOLVED_EXPECTED);
 	}
 
 	@Test
