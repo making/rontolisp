@@ -40940,9 +40940,9 @@ public final class LispMacroExpander {
 	 * backends' string intrinsics take strings, so an argument that is a symbol or a
 	 * character has to become one before it reaches them. Routing through
 	 * {@code (%string ...)} rather than teaching each intrinsic the designator rules
-	 * keeps ONE definition of the coercion -- and, since
-	 * {@link #strictStringDesignatorForm(LispVal)} makes that coercion type-check, one
-	 * definition of the type error a non-designator earns too.
+	 * keeps ONE definition of the coercion -- and, since {@link #designatorCoercion}
+	 * makes that coercion type-check, one definition of the type error a non-designator
+	 * earns too.
 	 * @param cons the call
 	 * @param index the argument position CL specifies as a string designator
 	 * @return the call with that argument normalized
@@ -40965,7 +40965,7 @@ public final class LispMacroExpander {
 	 * The string a COMPILE-TIME-KNOWN designator names, or {@code null} when the argument
 	 * is computed. Folding these keeps the common {@code (string 'foo)} /
 	 * {@code (string-trim "*" '*foo*)} shape a constant instead of paying for
-	 * {@link #strictStringDesignatorForm(LispVal)}'s runtime guard.
+	 * {@link #designatorCoercion}'s runtime guard.
 	 *
 	 * <p>
 	 * A literal symbol reaches an AST pass as {@code (quote name)} -- a BARE symbol is a

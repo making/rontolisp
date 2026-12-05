@@ -4,38 +4,38 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**17,869 / 21,579 tests pass (82.8%)** -- 1,649 fail, 1,862 signal an error, 159 were refused by the compiler, 40 ended the run.
+**18,576 / 21,601 tests pass (86.0%)** -- 1,356 fail, 1,573 signal an error, 77 were refused by the compiler, 19 ended the run.
 
-0 top-level forms could not be read, 306 could not be compiled or ended the run, 5 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 248 could not be compiled or ended the run, 5 did not terminate; every test those forms would have defined is missing from the counts above.
 
 | chapter | tests | pass | fail | error | refused | ended the run | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| arrays | 1,290 | 1,254 | 9 | 25 | 0 | 2 | 97.2% | 9 |
-| characters | 259 | 231 | 5 | 23 | 0 | 0 | 89.2% | 8 |
-| conditions | 673 | 600 | 26 | 38 | 9 | 0 | 89.2% | 8 |
-| cons | 1,722 | 1,624 | 50 | 48 | 0 | 0 | 94.3% | 13 |
-| data-and-control-flow | 1,428 | 1,244 | 70 | 92 | 21 | 1 | 87.1% | 11 |
-| environment | 210 | 103 | 14 | 79 | 13 | 1 | 49.0% | 8 |
-| eval-and-compile | 318 | 235 | 20 | 38 | 25 | 0 | 73.9% | 8 |
+| arrays | 1,290 | 1,265 | 2 | 21 | 0 | 2 | 98.1% | 9 |
+| characters | 259 | 232 | 4 | 23 | 0 | 0 | 89.6% | 8 |
+| conditions | 673 | 602 | 26 | 39 | 6 | 0 | 89.5% | 8 |
+| cons | 1,722 | 1,626 | 48 | 48 | 0 | 0 | 94.4% | 13 |
+| data-and-control-flow | 1,428 | 1,289 | 41 | 79 | 18 | 1 | 90.3% | 8 |
+| environment | 210 | 108 | 14 | 85 | 3 | 0 | 51.4% | 8 |
+| eval-and-compile | 318 | 238 | 19 | 58 | 3 | 0 | 74.8% | 8 |
 | files | 87 | 37 | 10 | 40 | 0 | 0 | 42.5% | 8 |
-| hash-tables | 157 | 143 | 7 | 6 | 1 | 0 | 91.1% | 10 |
+| hash-tables | 157 | 145 | 6 | 6 | 0 | 0 | 92.4% | 10 |
 | iteration | 843 | 768 | 41 | 20 | 14 | 0 | 91.1% | 8 |
-| misc | 740 | 724 | 7 | 9 | 0 | 0 | 97.8% | 8 |
+| misc | 740 | 728 | 6 | 6 | 0 | 0 | 98.4% | 8 |
 | numbers | 1,444 | 1,248 | 105 | 88 | 3 | 0 | 86.4% | 11 |
-| objects | 848 | 541 | 91 | 199 | 17 | 0 | 63.8% | 66 |
-| packages | 492 | 298 | 76 | 93 | 25 | 0 | 60.6% | 26 |
+| objects | 862 | 556 | 88 | 215 | 3 | 0 | 64.5% | 38 |
+| packages | 499 | 440 | 37 | 22 | 0 | 0 | 88.2% | 9 |
 | pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 8 |
-| printer | 2,443 | 1,640 | 517 | 264 | 4 | 18 | 67.1% | 13 |
-| rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 9 |
-| reader | 572 | 218 | 212 | 139 | 0 | 3 | 38.1% | 19 |
-| sequences | 3,287 | 3,178 | 40 | 62 | 7 | 0 | 96.7% | 8 |
-| streams | 801 | 670 | 55 | 73 | 2 | 1 | 83.6% | 8 |
+| printer | 2,437 | 1,687 | 509 | 240 | 0 | 1 | 69.2% | 11 |
+| rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 8 |
+| reader | 579 | 490 | 47 | 42 | 0 | 0 | 84.6% | 12 |
+| sequences | 3,287 | 3,180 | 38 | 62 | 7 | 0 | 96.7% | 8 |
+| streams | 801 | 682 | 43 | 73 | 2 | 1 | 85.1% | 8 |
 | strings | 509 | 455 | 48 | 4 | 2 | 0 | 89.4% | 9 |
-| structures | 1,394 | 996 | 77 | 321 | 0 | 0 | 71.4% | 9 |
+| structures | 1,394 | 1,138 | 55 | 201 | 0 | 0 | 81.6% | 9 |
 | symbols | 1,144 | 1,093 | 21 | 20 | 7 | 3 | 95.5% | 9 |
 | system-construction | 77 | 20 | 2 | 39 | 9 | 7 | 26.0% | 8 |
 | types-and-classes | 626 | 409 | 119 | 98 | 0 | 0 | 65.3% | 9 |
-| **total** | **21,579** | **17,869** | **1,649** | **1,862** | **159** | **40** | **82.8%** | **311** |
+| **total** | **21,601** | **18,576** | **1,356** | **1,573** | **77** | **19** | **86.0%** | **253** |
 
 ## Gap against the interpreter
 
@@ -43,75 +43,75 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 
 | chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |
 |---|---:|---:|---:|---:|---:|
-| reader | 555 | 218 | 337 | 83.1% | 38.1% |
-| packages | 444 | 298 | 146 | 88.8% | 60.6% |
-| cons | 1,749 | 1,624 | 125 | 92.9% | 94.3% |
-| arrays | 1,328 | 1,254 | 74 | 97.9% | 97.2% |
-| objects | 599 | 541 | 58 | 70.8% | 63.8% |
-| environment | 142 | 103 | 39 | 67.6% | 49.0% |
-| printer | 1,678 | 1,640 | 38 | 68.9% | 67.1% |
-| data-and-control-flow | 1,277 | 1,244 | 33 | 89.4% | 87.1% |
-| streams | 701 | 670 | 31 | 87.5% | 83.6% |
-| structures | 1,022 | 996 | 26 | 79.4% | 71.4% |
-| eval-and-compile | 259 | 235 | 24 | 84.6% | 73.9% |
-| misc | 734 | 724 | 10 | 99.2% | 97.8% |
+| cons | 1,760 | 1,626 | 134 | 93.5% | 94.4% |
+| reader | 555 | 490 | 65 | 83.1% | 84.6% |
+| arrays | 1,328 | 1,265 | 63 | 97.9% | 98.1% |
+| objects | 599 | 556 | 43 | 70.8% | 64.5% |
+| environment | 142 | 108 | 34 | 67.6% | 51.4% |
+| eval-and-compile | 259 | 238 | 21 | 84.6% | 74.8% |
+| streams | 702 | 682 | 20 | 87.6% | 85.1% |
 | iteration | 777 | 768 | 9 | 92.2% | 91.1% |
 | system-construction | 28 | 20 | 8 | 36.4% | 26.0% |
 | numbers | 1,255 | 1,248 | 7 | 86.9% | 86.4% |
+| misc | 734 | 728 | 6 | 99.2% | 98.4% |
+| packages | 444 | 440 | 4 | 88.8% | 88.2% |
 | pathnames | 144 | 140 | 4 | 67.0% | 65.1% |
-| characters | 233 | 231 | 2 | 90.0% | 89.2% |
-| hash-tables | 144 | 143 | 1 | 91.7% | 91.1% |
-| conditions | 600 | 600 | 0 | 89.2% | 89.2% |
+| sequences | 3,184 | 3,180 | 4 | 96.9% | 96.7% |
+| strings | 458 | 455 | 3 | 90.0% | 89.4% |
+| symbols | 1,095 | 1,093 | 2 | 95.6% | 95.5% |
+| characters | 233 | 232 | 1 | 90.0% | 89.6% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
-| symbols | 1,091 | 1,093 | -2 | 95.3% | 95.5% |
-| types-and-classes | 406 | 409 | -3 | 64.9% | 65.3% |
-| strings | 437 | 455 | -18 | 85.9% | 89.4% |
-| sequences | 3,140 | 3,178 | -38 | 95.5% | 96.7% |
-| **total** | **18,780** | **17,869** | **911** | **86.2%** | **82.8%** |
+| hash-tables | 144 | 145 | -1 | 91.7% | 92.4% |
+| conditions | 600 | 602 | -2 | 89.2% | 89.5% |
+| types-and-classes | 405 | 409 | -4 | 64.8% | 65.3% |
+| printer | 1,677 | 1,687 | -10 | 68.8% | 69.2% |
+| data-and-control-flow | 1,277 | 1,289 | -12 | 89.4% | 90.3% |
+| structures | 1,022 | 1,138 | -116 | 79.4% | 81.6% |
+| **total** | **18,859** | **18,576** | **283** | **86.6%** | **86.0%** |
 
 ## Most frequent failure reasons
 
 | count | reason |
 |---:|---|
 | 276 | `The variable *MINI-UNIVERSE* is unbound` |
-| 235 | `The variable *UNIVERSE* is unbound` |
+| 239 | `The variable *UNIVERSE* is unbound` |
 | 71 | `The function CLASS-PRECEDENCE-LIST-FOO is undefined` |
-| 57 | `refused: Cannot find variable for closure: X` |
-| 56 | `The function SET-UP-PACKAGES is undefined` |
 | 51 | `The function DEFGENERIC is undefined` |
 | 50 | `The variable *METHODS* is unbound` |
 | 50 | `refused: X cannot redefine the standard operator X` |
-| 36 | `ended the run: wasm trap: cast failure` |
-| 32 | `The function PPRINT-TABULAR is undefined` |
-| 31 | `The function FORMATTER is undefined` |
-| 27 | `Invalid digits after #x/#o/#b` |
+| 35 | `The function PPRINT-TABULAR is undefined` |
+| 26 | `The function PPRINT-LINEAR is undefined` |
 | 26 | `refused: X: unknown specializer X (a class must be defined by defclass before the method)` |
-| 25 | `The function PPRINT-LINEAR is undefined` |
 | 25 | `The variable *CLASSES* is unbound` |
 | 25 | `Unhandled condition: There is no method on #<function X with qualifiers X and specializers (#X :X X :X X :X X ` |
-| 23 | `The assertion (X V 'X) failed.` |
-| 21 | `refused: No such package: X` |
-| 20 | `The function WITH-CONDITION-RESTARTS is undefined` |
-| 20 | `X: there is no class named X` |
+| 21 | `The assertion (X V 'X) failed.` |
+| 21 | `The function WITH-CONDITION-RESTARTS is undefined` |
+| 21 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
 | 19 | `Tail is X, length should be 1` |
-| 19 | `refused: Cannot compile symbol: X` |
-| 19 | `refused: X is only supported as a literal top-level form on the compile path` |
-| 17 | `Invalid array rank` |
+| 19 | `The function PPRINT-FILL is undefined` |
 | 17 | `The function DEFMETHOD is undefined` |
-| 17 | `X: no package named X` |
 | 17 | `compile-file-pathname is not supported (no file compiler: nothing names its output)` |
-| 16 | `#X#- feature conditionals are not supported by the compiled runtime reader` |
-| 16 | `The function PPRINT-FILL is undefined` |
 | 15 | `The function SIGNALS-ERROR is undefined` |
+| 15 | `ended the run: wasm trap: cast failure` |
 | 14 | `The function CLASS-NAME is undefined` |
 | 14 | `The function DEFCLASS is undefined` |
 | 14 | `The function DISASSEMBLE is undefined` |
-| 13 | `The assertion (X V) failed.` |
-| 13 | `The function (X X) is undefined` |
+| 14 | `X: no package named X` |
+| 14 | `X: there is no class named X` |
+| 13 | `No applicable method: X on X` |
 | 13 | `The function DEFTYPE is undefined` |
 | 13 | `format: not enough arguments for directive ~a` |
-| 13 | `refused: Cannot compile symbol: Xm0` |
 | 13 | `refused: setf does not support place: X` |
 | 12 | `Function expects 1 argument, got 3` |
+| 12 | `Tail is (X), length should be 0` |
+| 12 | `The function %OBJ-NEW is undefined` |
+| 12 | `X: cannot open file compile-file-test-file.lsp` |
+| 12 | `refused: X :method-combination supports the X short forms only (progn/and/orXlist/nconc/append/max/min), got X` |
+| 11 | `The function DEFINE-COMPILER-MACRO is undefined` |
+| 11 | `The function DEFMACRO is undefined` |
+| 11 | `The function UNTRACE is undefined` |
+| 11 | `make-sequence: unsupported result type #X :X X :X X :X X :X X :X X` |
+| 10 | `The function COMPILE-AND-LOAD is undefined` |
+| 10 | `X: no clause matches 1` |
 
