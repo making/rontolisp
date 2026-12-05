@@ -14590,13 +14590,13 @@ public final class LispEvaluator {
 	 * generic functions whose standard methods a user method joins rather than replaces.
 	 *
 	 * <p>
-	 * A Java-backed built-in is a {@link LispFunction}; a user {@code defun} (a prelude
-	 * or library definition included) is a {@code LispLambda} and is deliberately left to
-	 * be shadowed, as is a name that is not defined yet. A HIT is memoized because the
+	 * A built-in is a Java-backed {@link LispFunction} or a {@link LispPreludeLibrary}
+	 * function ({@code class-name}), loaded here when nothing has called it yet and
+	 * nothing replaced it; a user or library {@code defun} is deliberately left to be
+	 * shadowed, as is any other name not defined yet. A HIT is memoized because the
 	 * dispatcher is regenerated on every {@code defmethod}: the second pass would
 	 * otherwise find nothing to stash and drop the default method. A MISS needs no memo
-	 * -- a dispatcher is itself a {@code LispLambda}, so re-probing a shadowed name keeps
-	 * answering null.
+	 * -- a dispatcher is neither, so re-probing a shadowed name keeps answering null.
 	 * @param genericName the generic-function name
 	 * @return the internal name the built-in is stashed under, or null when the name has
 	 * no built-in to preserve
@@ -14606,7 +14606,13 @@ public final class LispEvaluator {
 		if (stashed != null) {
 			return stashed;
 		}
-		if (!(this.globalEnv.lookupFunctionOrNull(genericName) instanceof LispFunction builtin)) {
+		LispVal builtin = this.globalEnv.lookupFunctionOrNull(genericName);
+		if (builtin == null && LispPreludeLibrary.isPreludeFunction(genericName)
+				&& this.loadedPreludeNames.add(genericName)) {
+			builtin = loadPreludeDefinition(genericName);
+		}
+		if (builtin == null
+				|| !(builtin instanceof LispFunction || builtin == this.preludeDefinitions.get(genericName))) {
 			return null;
 		}
 		String internal = LispMacroExpander.builtinDefaultMethodName(genericName);

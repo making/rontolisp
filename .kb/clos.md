@@ -317,8 +317,10 @@ byte-identical.
 - **Interpreter**: `defineDispatcher` is the ONE installation seam; `builtinDefaultMethodFor`
   stashes the built-in under `%<generic>--builtin` and MEMOIZES the hit. **The memo is
   load-bearing**: the dispatcher is regenerated on every `defmethod`, and the second pass would find
-  no built-in to stash. Only a Java-backed `LispFunction` is stashed; a user/prelude `defun`
-  (`LispLambda`) is deliberately shadowed — which is also why a MISS needs no memo.
+  no built-in to stash. A Java-backed `LispFunction` is stashed, and so is a prelude function
+  (`LispPreludeLibrary`, `class-name`), loaded for it when nothing called it yet and stashed only
+  while the name answers the object the prelude installed; a user or library `defun` is
+  deliberately shadowed — which is also why a MISS needs no memo.
 - **Interpreter, the call side**: stashing is not dispatching. `evalCons`' operator tables EXPAND
   many built-ins before the binding is read, and the multiple-value lowerings spell a producer's
   values BY NAME, so 45 of 249 shadowable names ignored the user method. A stash of a
@@ -343,6 +345,15 @@ byte-identical.
   `make-array` with a computed `:element-type` recursed forever on the JVM and wasm) and keeps a PLACE's head (`(setf (gethash k h)
   v)` of a methoded `gethash` failed the compile). When `close` is shadowed, `with-open-file` & co
   are pre-expanded — side effect: such a WASM module is always in EH mode.
+- **A prelude function, compile paths**: the prelude splice puts `(%prelude-defun 'name)` ahead of
+  a spliced entry whose name the program may define a method on (a `defmethod`/`defgeneric` of it
+  anywhere, a slot's `:reader`/`:accessor`; `LispPreludeLibrary.methodedNames`, quoted data
+  included: a marker no dispatcher meets is only dropped). `expandTopLevelDefinitions` drops the
+  markers and, where it places that name's dispatcher, renames the prelude's top-level `defun` to
+  `%<name>--builtin`, the fallback: the splice skips a name the program defines, so no other
+  top-level `defun` of it is there. ANSI `objects`: a method on `class-name` an `eval` site defines
+  no longer shadows it for every class. Pinned by `MethodedBuiltinFixture` on three backends and
+  ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`.
 - **The forwarder takes the whole tail**: one direct lowered call per count the built-in's
   `BuiltinCallArity` accepts, `apply` of the wrapper past the positional counts, a run-time
   `%program-error` otherwise (so no static warning fires for a count no call site passes). A count
@@ -578,6 +589,14 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `slot-exists-p` and `%class-slot-defs` are untouched; every ACCESS routes to the cell
   (`checkedCellRead`, `classSlotAccessByTag`, `sharedCellsByTag`, the interpreter's `CellSlotRef`).
   **Residual**: the instance PRINTER shows the mirror; `equalp`/`%obj-slots` walk mirrors.
+- **A literal-name access whose cell or index depends on the type is a call on the compile paths**:
+  one `%class-slot-read-<name>`/`%class-slot-write-<name>` pair per such name, emitted after the walk
+  (`classSlotAccessDefuns`, `ClosRegistry.outlinesClassSlotAccess`); the interpreter keeps the
+  inline cond. Inlined, the cond grows with every class declaring the name: one lambda of 30
+  accesses over 60 classes was 84,856 bytes on the JVM, ANSI `class-0303.1`'s 64,577 (2026-12-05).
+  Messages unchanged (`The slot A is missing`); routing to `%slot-value-runtime` instead would
+  change them, its miss differing per backend. Pinned by
+  `JvmLispCompilerTest.aTopLevelFormOrAnInitializerPastTheMethodSizeLimitIsCut`.
 - **`standard-class` as a type specifier**: `makeTypeTest` seeds the MOP classes
   (`ensureMopClassesSeededFor`); `structure-class` keeps its deliberate empty test.
 

@@ -27,8 +27,10 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
 - **Shape** (the walk, `UserMacroExpander`): `(eval 'FORM)` becomes `(%EVAL-AHEAD-id)`, and
   `(defun %EVAL-AHEAD-id () FORM)` -- walked in the null lexical environment -- is emitted ahead
   of the top-level form the call stands in (`Session.emit`). `(compile nil 'L)` becomes the call of
-  a function answering `(values #'L nil nil)`; a named `compile` is handed `#'L`, so its run-time
-  half (the name's definition) is unchanged. The macro-time evaluator defines the function too:
+  a function answering `(values #'L nil nil)`; `(compile 'name 'L)` becomes `(progn (setf
+  (fdefinition 'name) #'L) (values 'name nil nil))`, what the compile runtime does with a function,
+  so the program carries neither it nor the compiled `eval`; a computed name keeps `compile`, handed
+  `#'L`. The macro-time evaluator defines the function too:
   a compile-time `eval-when` (the suite's `report-and-ignore-errors`) runs the form as `eval`
   would have. Ids nest (`3-1` inside site 3), stable across reruns.
 - Left to `_eval`: a site inside a `macrolet`, `symbol-macrolet` or a macro-shadowing `flet`
@@ -53,19 +55,19 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   its site as a SUPPRESSED `macro/CompiledAheadSite` (type and message unchanged), marked by
   `NestedClassDefinitions.split` and `expandTopLevelDefinitions` -- both go on past a site's
   failure and gather every one, so one rerun leaves them all --, `LambdaLists.desugarProgram`'s
-  failure hook, both backends' per-defun compile and the JVM's per-lambda one and class writer
-  (`writtenIn`, or the sites a top-level lambda calls). A function a definition hoisted out of a
-  site expands to (a constructor) is the site's by name (`derive`). A failing form that is no
-  site's is marked with the sites it calls (`markCalls`): their definitions were hoisted right
+  failure hook, both backends' per-defun and per-lambda compile and the JVM's class writer
+  (`writtenIn`, wasm `Ctx.lambdaWrittenIn`, or the sites a top-level lambda calls). A function a
+  definition hoisted out of a site expands to (a constructor) is the site's by name (`derive`). A
+  failing form that is no site's is marked with the sites it calls (`markCalls`): their definitions were hoisted right
   ahead of it (an ANSI test defining a generic and redefining it through `eval` with two required
   parameters, which the static tables refuse). Unmarked: the site among whose forms the failure
   is placed; else, once, every site defining a class, a condition or a structure -- what it adds
   reaches the whole program's tables --; else every site, the program the compile had before. At
   most 8 runs; a rerun prints only the warnings no earlier run printed (`CompileWarnings.reruns`).
   The ANSI `structures` chapter needs two runs (a structure whose initform reads a variable
-  around it), `objects` two on wasm and four on the JVM, where the classes
-  its sites define make `slot-value` of a shared slot name dispatch over more classes and one
-  test's lambda passes the 64 KB method limit, so its class-defining sites are left.
+  around it). A slot name a class allocates is read through one dispatch per name, so the
+  classes `objects`' sites define no longer push one test's lambda past the JVM's 64 KB limit
+  ([clos.md](clos.md), "`:allocation :class`").
 - Residuals: a literal form compiled ahead does not see what a run-time-built form defined in
   `_eval` (a macro, a symbol macro); a class or a structure a site defines exists from the start
   (`find-class` of a class pends until it runs); a site the compiler compiles to a run-time
@@ -77,21 +79,30 @@ a call of a macro or a setf expander of the program, or such a literal `eval` in
   forms with a keyword in an `flet`), `reader` +1 (`#S` of a structure a site defines). Fewer:
   `misc.277`/`.311`/`.313` (a `go` out of a local function inside an `&optional` default,
   compiled to a run-time error the compiled `eval` did not have); on `objects` what a site
-  defines is there from the start, so a method on `class-name` shadows it for every class (5;
-  `.todo/n71`) and, on wasm, a slot name a site's class adds sends `slot-value` of another class's
+  defines is there from the start, so a method on `class-name` shadowed it for every class (5,
+  since fixed) and, on wasm, a slot name a site's class adds sends `slot-value` of another class's
   missing slot to the wrong position (2); `printer`'s `random` tests swing by one or two.
   Re-measured after the lambda-list-default walk, keyword structure and slot names,
   `:initial-offset` and `:include` of a `:type` structure (2026-12-03, passing names against the
   parent commit, none fewer): `structures` 996 -> 1,138 on wasm and the JVM (+142), 1,022 -> 1,167
   interpreted (+145); `misc` 724 -> 728 on both (`misc.176`, `.277`, `.311`, `.313`).
+  `objects` after a method on a prelude function became its generic's default, a class-allocated
+  slot name's dispatch a call and a named `compile` the write of its definition (2026-12-05,
+  names against the parent commit, none fewer): wasm 556 -> 568, the JVM 553 -> 568 (`class-name.1`,
+  `class-0201.1`, `class-0202.1`, `slot-unbound.1`/`.2`, `class-redefinition.1`-`.3`,
+  `find-class.15`/`.18`/`.20`/`.21`; the JVM also `class-0307.1`, `class-0308.1`,
+  `find-class.19`), interpreted 609 -> 610 (`setf-class-name.2`).
 - **Size**: `(eval '(defstruct point x (y 2)))` and a use, 431,561 -> 13,797 B JVM / 274,139 ->
   3,948 wasm / 276,116 -> 5,115 component (the program no longer carries the compiled `eval`);
   `(funcall (compile nil '(lambda (&optional (a 7)) a)))`, 616,970 -> 8,366 / 479,254 -> 686 /
-  481,860 -> 1,829; `(eval '(defclass ...))` and a use, 431,590 -> 81,516 / 274,097 -> 26,827. A
+  481,860 -> 1,829; `(compile 'f '(lambda (a &optional (b 2)) ...))` and a call (2026-12-05),
+  605,038 -> 28,080 / 532,983 -> 10,199 / 535,592 -> 11,434; `(eval '(defclass ...))` and a use,
+  431,590 -> 81,516 / 274,097 -> 26,827. A
   program with no site is byte-identical: the 261 example, size-report and bench programs, `.class`
   and `.wasm` (the exit clear of `.kb/multiple-values.md` aside).
 - Pinned by ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
-  `JvmSourceCompilerTest.aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval`,
+  `JvmSourceCompilerTest.aLiteralFormTheCompilePathsRefuseIsLeftToTheCompiledEval` (and its wasm
+  leg: a lambda refused where no position places it),
   `JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.
 
 **`compile` on all four backends (2026-11-04, agrees with SBCL 2.2.9):** `(compile name

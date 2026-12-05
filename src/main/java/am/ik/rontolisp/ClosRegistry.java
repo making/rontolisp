@@ -2701,6 +2701,23 @@ public final class ClosRegistry {
 		this.marksGenericDefinitions = true;
 	}
 
+	private boolean outlinesClassSlotAccess;
+
+	/**
+	 * Whether a compile path's walk emitted the per-name dispatch of a slot name whose
+	 * access a {@code :allocation :class} declaration makes depend on the instance's
+	 * type, which every read and write expanded after it calls instead of inlining it.
+	 * @return {@code true} once {@link #outlineClassSlotAccess} ran
+	 */
+	public boolean outlinesClassSlotAccess() {
+		return this.outlinesClassSlotAccess;
+	}
+
+	/** Has every later read and write of such a slot name call its dispatch. */
+	public void outlineClassSlotAccess() {
+		this.outlinesClassSlotAccess = true;
+	}
+
 	private boolean gfProtocol;
 
 	/**

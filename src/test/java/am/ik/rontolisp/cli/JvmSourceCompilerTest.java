@@ -170,6 +170,20 @@ class JvmSourceCompilerTest {
 		}
 		assertThat(out.toString(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty()))
 			.containsExactly(":LEFT-TO-EVAL", "KEPT", "T");
+		// On wasm, a lambda the second site's function builds is refused (Preview 1 has
+		// no timer) where no position places it: the failure is the site's, so the
+		// structure the first one defines stays compiled ahead.
+		String wasmSource = """
+				(defmacro w4-wait (x) (list 'funcall (list 'lambda nil (list 'rontolisp:wait-for x))))
+				(print (eval '(defstruct w4-point x)))
+				(print (w4-point-p (make-w4-point :x 1)))
+				(print (funcall (compile nil '(lambda (&optional (a 1)) (w4-wait a)))))
+				""";
+		ByteArrayOutputStream wasmErr = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.err(wasmErr)) {
+			new WasmSourceCompiler().compile(wasmSource, "refused.lisp");
+		}
+		assertThat(wasmErr.toString(StandardCharsets.UTF_8)).doesNotContain("W4-POINT");
 	}
 
 	@Test

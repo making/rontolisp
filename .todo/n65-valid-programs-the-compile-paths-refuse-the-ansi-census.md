@@ -51,8 +51,8 @@ Owned elsewhere: `loop`'s `being` destructuring and hash clauses (14 tests) `.to
 `restart-case`/`with-simple-restart` clause shapes `.todo/039`; `&whole` `.todo/031`; a long-form
 method combination with arguments (`(:method-combination mc-long-02 ...)`, 16 `objects` forms)
 `.kb/clos.md` "`define-method-combination`" residuals; a `defpackage` below the top level
-`.todo/n64`; a `defstruct` below the top level named by a keyword, or with keyword slot names,
-`.todo/n71`.
+`.todo/n64`. A `defstruct` below the top level named by a keyword, or with keyword slot names, is
+compiled ahead (`.kb/eval-runtime.md`, "Literal forms compiled ahead").
 
 Rank inside: re-measure every chapter first (the operator rows are from 2026-12-02 and some
 have closed since), then the rows by size. A computed `eval` of a user macro form

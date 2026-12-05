@@ -6017,6 +6017,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			funcCtx.ucFunctionName = injectedBody ? null : defun.name;
 			funcCtx.ucWrittenIn = funcCtx.ucFunctionName;
 			funcCtx.debugOwner = defun.name;
+			funcCtx.writtenIn = defun.name;
 			WasmUncaughtLocations.open(funcCtx, defunFrames.get(defun));
 			// A leaf calling inlinable defuns with cells, or reading a constant's
 			// table in a program that can name a variable at run time, compiles
@@ -6263,6 +6264,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// A bundled lambda's count check names this body for the report.
 			lambdaCtx.enclosingLambdaFuncId = lambda.funcId();
 			lambdaCtx.debugOwner = lambda.methodName();
+			lambdaCtx.writtenIn = lambdaCtx.lambdaWrittenIn.get(lambda.funcId());
 
 			// Slot 0 = env (closure environment)
 			lambdaCtx.closureEnvSlot = 0;
@@ -6313,16 +6315,29 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			WasmUncaughtLocations.open(lambdaCtx,
 					uncaughtLocations == null ? null : uncaughtLocations.lambdaSpecs.get(lambda.funcId()));
-			for (int i = 0; i < lambda.bodyExprs.size(); i++) {
-				// Non-tail statements compile for effect, like a defun body's.
-				if (i < lambda.bodyExprs.size() - 1) {
-					WasmExprCompiler.compileForEffect(lambda.bodyExprs.get(i), lambdaCtx);
+			try {
+				for (int i = 0; i < lambda.bodyExprs.size(); i++) {
+					// Non-tail statements compile for effect, like a defun body's.
+					if (i < lambda.bodyExprs.size() - 1) {
+						WasmExprCompiler.compileForEffect(lambda.bodyExprs.get(i), lambdaCtx);
+					}
+					else {
+						lambdaCtx.tailPosition = true;
+						WasmUncaughtLocations.tailForm(lambdaCtx, lambda.bodyExprs.get(i));
+						WasmExprCompiler.compileExpr(lambda.bodyExprs.get(i), lambdaCtx);
+					}
 				}
-				else {
-					lambdaCtx.tailPosition = true;
-					WasmUncaughtLocations.tailForm(lambdaCtx, lambda.bodyExprs.get(i));
-					WasmExprCompiler.compileExpr(lambda.bodyExprs.get(i), lambdaCtx);
+			}
+			catch (RuntimeException ex) {
+				// A literal form compiled ahead is left to the compiled eval when a
+				// lambda
+				// of its function, or of the top level calling it, fails
+				// (CompiledAheadSite).
+				LispVal body = LispNil.INSTANCE;
+				for (int i = lambda.bodyExprs.size() - 1; i >= 0; i--) {
+					body = new LispCons(lambda.bodyExprs.get(i), body);
 				}
+				throw CompiledAheadSite.markCalls(CompiledAheadSite.mark(ex, lambdaCtx.writtenIn), body);
 			}
 			if (lambda.bodyExprs.isEmpty()) {
 				// An empty-body (lambda ()) returns nil.
@@ -13613,6 +13628,20 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<Integer> injectedRuntimeLambdas;
 
 		/**
+		 * The defun a context's code is written in -- a defun's own name, the one around
+		 * a lambda -- or {@code null} at the top level: a literal form compiled ahead is
+		 * left to the compiled {@code eval} when its function fails
+		 * ({@code CompiledAheadSite}).
+		 */
+		@Nullable String writtenIn;
+
+		/**
+		 * The {@link #writtenIn} of each lambda's creation site, by funcId. One mutable
+		 * map shared by every {@code Ctx}, like {@link #injectedRuntimeLambdas}.
+		 */
+		Map<Integer, String> lambdaWrittenIn;
+
+		/**
 		 * The funcIds this program can reach as a first-class FUNCTION VALUE, recorded as
 		 * Pass 2 emits them: every {@code (function name)} closure
 		 * ({@link WasmFunctionFormCompiler#compileNamed}) and every {@code (lambda ...)}
@@ -14645,6 +14674,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.injectedRuntimeBody = builder.injectedRuntimeBody;
 			this.injectedRuntimeLambdas = builder.injectedRuntimeLambdas;
+			this.lambdaWrittenIn = builder.lambdaWrittenIn;
 			this.valueFuncIds = builder.valueFuncIds;
 			this.valueMakers = builder.valueMakers;
 			this.spelledLiterals = builder.spelledLiterals;
@@ -14817,6 +14847,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean injectedRuntimeBody = false;
 
 			private Set<Integer> injectedRuntimeLambdas = new HashSet<>();
+
+			private Map<Integer, String> lambdaWrittenIn = new HashMap<>();
 
 			private Set<Integer> valueFuncIds = new HashSet<>();
 
@@ -15045,6 +15077,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.injectedRuntimeBody = proto.injectedRuntimeBody;
 				this.injectedRuntimeLambdas = proto.injectedRuntimeLambdas;
+				this.lambdaWrittenIn = proto.lambdaWrittenIn;
 				this.valueFuncIds = proto.valueFuncIds;
 				this.valueMakers = proto.valueMakers;
 				this.spelledLiterals = proto.spelledLiterals;

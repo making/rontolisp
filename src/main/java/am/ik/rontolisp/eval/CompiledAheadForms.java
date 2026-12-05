@@ -306,7 +306,8 @@ public final class CompiledAheadForms {
 
 	/**
 	 * {@code (compile name '(lambda ...))}: with no name, the call of the function
-	 * answering what {@code compile} does; with one, {@code compile} handed the function.
+	 * answering what {@code compile} does; with a literal one, the write of its
+	 * definition; with a computed one, {@code compile} handed the function.
 	 */
 	private @Nullable LispVal compileAhead(LispCons call, List<LispVal> parts, LispCons lambda,
 			LispEvaluator macroEval) {
@@ -332,11 +333,20 @@ public final class CompiledAheadForms {
 			drop(mark);
 			return null;
 		}
-		if (name instanceof LispNil) {
+		if (name instanceof LispNil || quotedDatum(name) instanceof LispNil) {
 			LispVal body = list(new LispSymbol(LispNames.VALUES), walked, LispNil.INSTANCE, LispNil.INSTANCE);
 			return hoist(call, id, body, lambda, macroEval);
 		}
 		LispVal compiled = hoist(call, id, walked, lambda, macroEval);
+		if (quotedDatum(name) != null) {
+			// A literal name: what compile does with the function is the write of the
+			// name's definition, so the program carries no compile.
+			return SourceProvenance.inherit(call,
+					list(new LispSymbol(LispNames.PROGN),
+							list(new LispSymbol(LispNames.SETF), list(new LispSymbol(LispNames.FDEFINITION), name),
+									compiled),
+							list(new LispSymbol(LispNames.VALUES), name, LispNil.INSTANCE, LispNil.INSTANCE)));
+		}
 		return SourceProvenance.inherit(call, list(call.car(), name, compiled));
 	}
 

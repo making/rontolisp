@@ -24821,7 +24821,10 @@ public final class LispMacroExpander {
 	 * The read of a slot name with a {@code :allocation :class} declaration somewhere: a
 	 * tag dispatch choosing the type-correct shared cell or instance index, collapsing to
 	 * the bare cell read when one cell serves every declaring type. Null when the name
-	 * has no class-allocated declaration ({@link #classSlotAccessByTag}).
+	 * has no class-allocated declaration ({@link #classSlotAccessByTag}). The dispatch
+	 * grows with the classes declaring the name, so on the compile paths it is a call of
+	 * the name's {@link #classSlotAccessDefuns} reader, not inlined at every read: an
+	 * ANSI test's lambda of 21 such reads passed the JVM's 64 KB method limit.
 	 */
 	@Nullable private static LispVal classSlotCellRead(LispVal objExpr, String baseName, ClosRegistry closRegistry) {
 		java.util.Map<String, Object> byTag = classSlotAccessByTag(baseName, closRegistry);
@@ -24834,20 +24837,11 @@ public final class LispMacroExpander {
 			// one shared cell answers.
 			return prognOf(List.of(objExpr, new LispSymbol(cell)));
 		}
-		String prefix = "__cs" + MV_COUNTER.getAndIncrement();
-		LispSymbol v = new LispSymbol(prefix + "_v");
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (Object access : accesses) {
-			List<String> tags = tagsWithAccess(byTag, access);
-			LispVal read = access instanceof String cell ? new LispSymbol(cell) : objRef(v, (Integer) access);
-			clauses.add(listToCons(List.of(objIs(v, tags), read)));
+		if (closRegistry.outlinesClassSlotAccess()) {
+			return mvCall(classSlotReaderName(baseName), objExpr);
 		}
-		clauses.add(listToCons(
-				List.of(LispTrue.INSTANCE, callTimeUnsupportedStub("The slot " + baseName + " is missing"))));
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		return makeLet(v.name(), objExpr, listToCons(condParts));
+		LispSymbol v = new LispSymbol("__cs" + MV_COUNTER.getAndIncrement() + "_v");
+		return makeLet(v.name(), objExpr, classSlotReadDispatch(v, baseName, byTag));
 	}
 
 	/**
@@ -24867,23 +24861,46 @@ public final class LispMacroExpander {
 			return prognOf(
 					List.of(objExpr, listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(cell), value))));
 		}
+		if (closRegistry.outlinesClassSlotAccess()) {
+			return mvCall(classSlotWriterName(baseName), objExpr, value);
+		}
 		String prefix = "__cs" + MV_COUNTER.getAndIncrement();
 		LispSymbol v = new LispSymbol(prefix + "_v");
 		LispSymbol nv = new LispSymbol(prefix + "_nv");
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		for (Object access : accesses) {
-			List<String> tags = tagsWithAccess(byTag, access);
+		return makeLet(v.name(), objExpr, makeLet(nv.name(), value, classSlotWriteDispatch(v, nv, baseName, byTag)));
+	}
+
+	/**
+	 * The cond choosing the read of {@link #classSlotCellRead} by the tag of {@code v}.
+	 */
+	private static LispVal classSlotReadDispatch(LispSymbol v, String baseName, java.util.Map<String, Object> byTag) {
+		List<LispVal> condParts = new java.util.ArrayList<>();
+		condParts.add(new LispSymbol(LispNames.COND));
+		for (Object access : new java.util.LinkedHashSet<>(byTag.values())) {
+			LispVal read = access instanceof String cell ? new LispSymbol(cell) : objRef(v, (Integer) access);
+			condParts.add(listToCons(List.of(objIs(v, tagsWithAccess(byTag, access)), read)));
+		}
+		condParts.add(listToCons(
+				List.of(LispTrue.INSTANCE, callTimeUnsupportedStub("The slot " + baseName + " is missing"))));
+		return listToCons(condParts);
+	}
+
+	/**
+	 * The cond choosing the store of {@link #classSlotCellWrite} by the tag of {@code v}.
+	 */
+	private static LispVal classSlotWriteDispatch(LispSymbol v, LispSymbol nv, String baseName,
+			java.util.Map<String, Object> byTag) {
+		List<LispVal> condParts = new java.util.ArrayList<>();
+		condParts.add(new LispSymbol(LispNames.COND));
+		for (Object access : new java.util.LinkedHashSet<>(byTag.values())) {
 			LispVal store = access instanceof String cell
 					? listToCons(List.of(new LispSymbol(LispNames.SETQ), new LispSymbol(cell), nv))
 					: objSet(v, (Integer) access, nv);
-			clauses.add(listToCons(List.of(objIs(v, tags), store)));
+			condParts.add(listToCons(List.of(objIs(v, tagsWithAccess(byTag, access)), store)));
 		}
-		clauses.add(listToCons(
+		condParts.add(listToCons(
 				List.of(LispTrue.INSTANCE, callTimeUnsupportedStub("The slot " + baseName + " is missing"))));
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		return makeLet(v.name(), objExpr, makeLet(nv.name(), value, listToCons(condParts)));
+		return listToCons(condParts);
 	}
 
 	/** The tags mapped to one access value, in registration order. */
@@ -24895,6 +24912,46 @@ public final class LispMacroExpander {
 			}
 		});
 		return tags;
+	}
+
+	private static String classSlotReaderName(String baseName) {
+		return "%CLASS-SLOT-READ-" + baseName;
+	}
+
+	private static String classSlotWriterName(String baseName) {
+		return "%CLASS-SLOT-WRITE-" + baseName;
+	}
+
+	/**
+	 * A reader and a writer defun for each slot name whose access a
+	 * {@code :allocation :class} declaration makes depend on the instance's type, which
+	 * {@link #classSlotCellRead} and {@link #classSlotCellWrite} then call: emitted by
+	 * {@link #expandTopLevelDefinitions} after the walk (the registry is complete), none
+	 * for a program with no such name.
+	 */
+	private static List<LispVal> classSlotAccessDefuns(ClosRegistry closRegistry) {
+		java.util.Set<String> names = new java.util.LinkedHashSet<>();
+		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
+			for (ClosRegistry.SlotSpec spec : info.slots()) {
+				if (spec.sharedCellVar() != null) {
+					names.add(spec.baseName());
+				}
+			}
+		}
+		List<LispVal> defuns = new java.util.ArrayList<>();
+		LispSymbol v = new LispSymbol("%csa_v");
+		LispSymbol nv = new LispSymbol("%csa_nv");
+		for (String name : names) {
+			java.util.Map<String, Object> byTag = classSlotAccessByTag(name, closRegistry);
+			if (byTag == null || new java.util.HashSet<>(byTag.values()).size() < 2) {
+				continue;
+			}
+			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(classSlotReaderName(name)),
+					listToCons(List.of(v)), classSlotReadDispatch(v, name, byTag))));
+			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(classSlotWriterName(name)),
+					listToCons(List.of(v, nv)), classSlotWriteDispatch(v, nv, name, byTag))));
+		}
+		return defuns;
 	}
 
 	/**
@@ -30992,6 +31049,16 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The head of the top-level marker {@code (%PRELUDE-DEFUN 'name)} the prelude splice
+	 * puts ahead of a function it splices whose name the program may define a method on:
+	 * the program's top-level {@code defun} of that name is the prelude's, which becomes
+	 * the generic's default method ({@link #builtinDefaultMethodName}) where a dispatcher
+	 * is placed, as a Java-backed built-in does. Dropped by
+	 * {@link #expandTopLevelDefinitions}.
+	 */
+	public static final String PRELUDE_DEFUN_MARKER = "%PRELUDE-DEFUN";
+
+	/**
 	 * The internal name the COMPILE paths install a shadowed built-in's dispatcher under:
 	 * {@code %<generic>--dispatch}, the {@link #builtinDefaultMethodName} convention. The
 	 * expression compilers lower the original name in call position no matter what defuns
@@ -32250,6 +32317,45 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Drops each {@link #PRELUDE_DEFUN_MARKER}, collecting the name it marks.
+	 */
+	private static List<LispVal> withoutPreludeDefunMarkers(List<LispVal> program, java.util.Set<String> names) {
+		if (program.stream().noneMatch(form -> isNamedForm(form, PRELUDE_DEFUN_MARKER))) {
+			return program;
+		}
+		List<LispVal> kept = new java.util.ArrayList<>();
+		for (LispVal form : program) {
+			if (isNamedForm(form, PRELUDE_DEFUN_MARKER)
+					&& unquoted(((LispCons) form).toList().get(1)) instanceof LispSymbol name) {
+				names.add(ClosRegistry.normalize(name.name()));
+			}
+			else {
+				kept.add(form);
+			}
+		}
+		return kept;
+	}
+
+	/**
+	 * Renames the prelude's top-level {@code defun} of a generic's name to its default
+	 * method's ({@link #builtinDefaultMethodName}): no other top-level {@code defun} of
+	 * the name is there, as the prelude splices no function the program defines.
+	 * @return whether there was one
+	 */
+	private static boolean renamePreludeDefun(List<LispVal> out, String genericName) {
+		for (int i = 0; i < out.size(); i++) {
+			if (isNamedForm(out.get(i), LispNames.DEFUN) && out.get(i) instanceof LispCons defun
+					&& defun.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+					&& genericName.equals(ClosRegistry.normalize(name.name()))) {
+				out.set(i, new LispCons(defun.car(),
+						new LispCons(new LispSymbol(builtinDefaultMethodName(genericName)), rest.cdr())));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Whether the program defines a function in the {@code closer-mop} package -- the
 	 * mark of the spliced closer-mop shim library, whose {@code classp} needs the MOP
 	 * base classes registered before its {@code (typep x 'standard-class)} expands.
@@ -32544,6 +32650,8 @@ public final class LispMacroExpander {
 			java.util.function.@org.jspecify.annotations.Nullable BinaryOperator<String> spelling, boolean dynamic,
 			SignalMessages signalMessages, @org.jspecify.annotations.Nullable DispatchNarrower narrower) {
 		program = withoutMethodCombinationMarkers(program, closRegistry);
+		java.util.Set<String> preludeDefuns = new java.util.HashSet<>();
+		program = withoutPreludeDefunMarkers(program, preludeDefuns);
 		CompiledAheadSite.startDeriving();
 		// The one whole-program pass both compilers already run, so the pure-builtin fold
 		// and the load-time-value hoist ride along instead of needing their own
@@ -33025,6 +33133,11 @@ public final class LispMacroExpander {
 			if (LispNames.ALLOCATE_INSTANCE.equals(slot.getValue())) {
 				fallback = builtinDefaultMethodName(LispNames.ALLOCATE_INSTANCE);
 			}
+			// A method on a prelude function keeps the prelude's for every other
+			// argument, under the name of a stashed built-in.
+			else if (preludeDefuns.contains(slot.getValue()) && renamePreludeDefun(out, slot.getValue())) {
+				fallback = builtinDefaultMethodName(slot.getValue());
+			}
 			out.set(slot.getKey(), generateDispatcher(slot.getValue(), closRegistry, fallback, activeNarrower));
 		}
 		MethodGenerations.placeFlags(out, generational);
@@ -33180,6 +33293,14 @@ public final class LispMacroExpander {
 			// top-level %class-slot-defs call, so it goes FIRST.
 			out.add(classSlotDefsRuntimeDefun(closRegistry));
 			out.addAll(0, classSlotDefsTableForms(closRegistry));
+		}
+		// What a read or a write of a slot name a class allocates and another type
+		// places elsewhere dispatches on, once per name: every one expanded from here
+		// on calls it.
+		List<LispVal> classSlotAccess = classSlotAccessDefuns(closRegistry);
+		if (!classSlotAccess.isEmpty()) {
+			out.addAll(classSlotAccess);
+			closRegistry.outlineClassSlotAccess();
 		}
 		boolean slotNameFold = false;
 		if (needsRuntimeSlotNameDispatch(program, closRegistry)) {

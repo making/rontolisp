@@ -19,6 +19,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -7040,14 +7041,62 @@ public final class LispPreludeLibrary {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>();
+		java.util.Set<String> methoded = programNames.stream()
+			.anyMatch(n -> METHOD_DEFINING_NAMES.contains(n) || METHOD_DEFINING_NAMES.contains(member(n)))
+					? methodedNames(resolved, canonical) : java.util.Set.of();
 		// Emit in SOURCES order, not discovery order, so the spliced prefix stays stable.
 		for (String name : SOURCES.keySet()) {
 			if (referenced.contains(name)) {
+				String defined = definedName(name);
+				if (methoded.contains(canonical ? defined : member(defined))) {
+					out.add(listOf(new LispSymbol(LispMacroExpander.PRELUDE_DEFUN_MARKER),
+							listOf(new LispSymbol(LispNames.QUOTE), new LispSymbol(defined))));
+				}
 				out.addAll(formsFor(name, readtables));
 			}
 		}
 		out.addAll(program);
 		return out;
+	}
+
+	/** The names {@link #methodedNames} looks for, the gate of its walk. */
+	private static final java.util.Set<String> METHOD_DEFINING_NAMES = java.util.Set.of(LispNames.DEFMETHOD,
+			LispNames.DEFGENERIC, ":READER", ":ACCESSOR");
+
+	/**
+	 * The names the program may define a method on: a {@code defmethod} or
+	 * {@code defgeneric} of the name anywhere, or a slot's {@code :reader} or
+	 * {@code :accessor} of it. A prelude function so named is spliced behind a
+	 * {@link LispMacroExpander#PRELUDE_DEFUN_MARKER}; a name no method is defined on in
+	 * the end loses only the marker.
+	 */
+	private static java.util.Set<String> methodedNames(List<LispVal> program, boolean canonical) {
+		java.util.Set<String> names = new java.util.HashSet<>();
+		for (LispVal form : program) {
+			collectMethodedNames(form, canonical, names);
+		}
+		return names;
+	}
+
+	private static void collectMethodedNames(LispVal form, boolean canonical, java.util.Set<String> names) {
+		if (form instanceof LispCons head && head.car() instanceof LispSymbol op
+				&& (LispNames.DEFMETHOD.equals(member(op.name())) || LispNames.DEFGENERIC.equals(member(op.name())))
+				&& head.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
+			names.add(canonical ? name.name() : member(name.name()));
+		}
+		LispVal cur = form;
+		while (cur instanceof LispCons cons) {
+			if ((":READER".equals(symbolName(cons.car())) || ":ACCESSOR".equals(symbolName(cons.car())))
+					&& cons.cdr() instanceof LispCons next && next.car() instanceof LispSymbol name) {
+				names.add(canonical ? name.name() : member(name.name()));
+			}
+			collectMethodedNames(cons.car(), canonical, names);
+			cur = cons.cdr();
+		}
+	}
+
+	private static @Nullable String symbolName(LispVal value) {
+		return value instanceof LispSymbol symbol ? symbol.name() : null;
 	}
 
 	/**

@@ -4228,6 +4228,18 @@ class JvmLispCompilerTest {
 			sb.append("(defvar *v").append(i).append("*)\n");
 		}
 		sb.append("(print (list (boundp '*v0*) (setq *v11999* 7)))\n");
+		// A read or a write of a slot name a class allocates and other classes place
+		// elsewhere dispatches on the instance's type: inlined at each of the 30 sites of
+		// one lambda, it passed the cap. It is a call of the name's dispatch.
+		for (int i = 0; i < 60; i++) {
+			sb.append(i % 2 == 0 ? "(defclass cs" + i + " () ((a :allocation :class :initform " + i + ")))\n"
+					: "(defclass cs" + i + " () ((x) (a :initarg :a)))\n");
+		}
+		sb.append("(defvar *cs* (lambda (o) (values");
+		for (int i = 0; i < 10; i++) {
+			sb.append(" (list (setf (slot-value o 'a) ").append(i).append(") (slot-value o 'a) (slot-value o 'a))");
+		}
+		sb.append(")))\n(print (nth-value 9 (funcall *cs* (make-instance 'cs1 :a 1))))\n");
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(sb.toString()));
 		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
@@ -4242,7 +4254,7 @@ class JvmLispCompilerTest {
 		// one the outlining introduced for a branch.
 		assertThat(sizes.keySet()).as("a branch became a method of its own").anyMatch(n -> n.startsWith("_lambda_"));
 		assertThat(sizes.keySet()).as("the globals' settings were cut").contains("_clinit$unbound$5");
-		assertThat(compileAndRun(forms)).isEqualTo("(BRANCH-3 2239603)\n17997\n(NIL 7)");
+		assertThat(compileAndRun(forms)).isEqualTo("(BRANCH-3 2239603)\n17997\n(NIL 7)\n(9 9 9)");
 	}
 
 	@Test

@@ -36463,11 +36463,14 @@ cases:
       ;; lambda handed to compile, are compiled with the program, where the call stands
       ;; and in the null lexical environment: a structure, a class, a condition, a
       ;; generic function and its method, a macro, a lambda list with keywords. A
-      ;; defstruct below the top level is a definition of the program too.
+      ;; defstruct below the top level is a definition of the program too. A method on
+      ;; class-name keeps the system's for every other class.
       (print (eval '(defstruct lfa-point x (y 2))))
       (print (list (lfa-point-y (make-lfa-point :x 1)) (typep (make-lfa-point) 'lfa-point)))
       (print (class-name (eval '(defclass lfa-c () ((v :initarg :v :reader lfa-c-v))))))
       (print (lfa-c-v (make-instance 'lfa-c :v 5)))
+      (eval '(defmethod class-name ((x lfa-c)) 'lfa-silly))
+      (print (list (class-name (make-instance 'lfa-c)) (class-name (find-class 'lfa-c))))
       (print (eval '(define-condition lfa-err (error) ((v :initarg :v :reader lfa-err-v)))))
       (print (handler-case (error 'lfa-err :v 9) (lfa-err (e) (lfa-err-v e))))
       (eval '(defgeneric lfa-gf (x)))
@@ -36496,6 +36499,7 @@ cases:
       (2 T)
       LFA-C
       5
+      (LFA-SILLY LFA-C)
       LFA-ERR
       9
       42
