@@ -1,0 +1,22 @@
+GET /plain.txt: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+plain text
+
+HEAD /plain.txt: attribute request-path=<root>/plain.txt (String) sent 200 -1 closed {Content-length=[11], Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+POST /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+PUT /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+DELETE /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+OPTIONS /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+TRACE /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+PATCH /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+CONNECT /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+FOO /plain.txt: sent 501 -1 closed {}
+get /plain.txt: sent 501 -1 closed {}
+head /plain.txt: sent 501 -1 closed {}
+Get /plain.txt: sent 501 -1 closed {}
+ /plain.txt: sent 501 -1 closed {}
+PROPFIND /plain.txt: sent 501 -1 closed {}
+MKCOL /plain.txt: sent 501 -1 closed {}
+LOCK /plain.txt: sent 501 -1 closed {}
+QUERY /plain.txt: sent 501 -1 closed {}
+post /plain.txt: sent 501 -1 closed {}
+FOO /absent: sent 501 -1 closed {}

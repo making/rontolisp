@@ -18,7 +18,8 @@ import rontolisp.internal.HttpServing;
 
 public class Headers implements Map<String, List<String>> {
 
-    private final HashMap<String, List<String>> map = new HashMap<>();
+    // a table of 32 from the start: the order a JDK 25's fields are iterated in
+    private final HashMap<String, List<String>> map = new HashMap<>(32);
 
     public Headers() {
     }

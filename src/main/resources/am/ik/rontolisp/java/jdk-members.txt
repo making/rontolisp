@@ -144,6 +144,17 @@ m 1025 getRequestMethod java.lang.String - -
 m 1025 getRequestURI java.net.URI - -
 m 1 with com.sun.net.httpserver.Request java.lang.String,java.util.List -
 g (Ljava/lang/String;Ljava/util/List<Ljava/lang/String;>;)Lcom/sun/net/httpserver/Request;
+C com.sun.net.httpserver.SimpleFileServer 17 jdk.httpserver java.lang.Object -
+m 9 createFileHandler com.sun.net.httpserver.HttpHandler java.nio.file.Path -
+m 9 createFileServer com.sun.net.httpserver.HttpServer java.net.InetSocketAddress,java.nio.file.Path,com.sun.net.httpserver.SimpleFileServer$OutputLevel -
+m 9 createOutputFilter com.sun.net.httpserver.Filter java.io.OutputStream,com.sun.net.httpserver.SimpleFileServer$OutputLevel -
+C com.sun.net.httpserver.SimpleFileServer$OutputLevel 16409 jdk.httpserver java.lang.Enum -
+G Ljava/lang/Enum<Lcom/sun/net/httpserver/SimpleFileServer$OutputLevel;>;
+m 9 valueOf com.sun.net.httpserver.SimpleFileServer$OutputLevel java.lang.String -
+m 9 values [Lcom.sun.net.httpserver.SimpleFileServer$OutputLevel; - -
+f 16409 INFO com.sun.net.httpserver.SimpleFileServer$OutputLevel
+f 16409 NONE com.sun.net.httpserver.SimpleFileServer$OutputLevel
+f 16409 VERBOSE com.sun.net.httpserver.SimpleFileServer$OutputLevel
 C java.io.BufferedInputStream 1 java.base java.io.FilterInputStream -
 m 33 available int - java.io.IOException
 m 1 close void - java.io.IOException

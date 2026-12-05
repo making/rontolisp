@@ -63,6 +63,8 @@ programs:
       import com.sun.net.httpserver.HttpHandlers;
       import com.sun.net.httpserver.HttpPrincipal;
       import com.sun.net.httpserver.HttpServer;
+      import com.sun.net.httpserver.SimpleFileServer;
+      import java.io.ByteArrayOutputStream;
       import java.io.IOException;
       import java.io.InputStream;
       import java.io.OutputStream;
@@ -106,6 +108,8 @@ programs:
           static final CountDownLatch RELEASED = new CountDownLatch(1);
 
           static final List<String> TRAIL = new ArrayList<>();
+
+          static final ByteArrayOutputStream LOGGED = new ByteArrayOutputStream();
 
           static class Around extends Filter {
 
@@ -523,6 +527,38 @@ programs:
                   throw new IOException("after the head");
               });
               server.createContext("/silent", exchange -> {
+              });
+              // the output filter of a file server around a handler of the program's own; the
+              // filter before it holds ORDER until its line is written
+              HttpContext logged = server.createContext("/logged", exchange -> text(exchange, 200, "logged"));
+              logged.getFilters().add(new Filter() {
+                  public void doFilter(HttpExchange exchange, Chain chain) throws IOException {
+                      synchronized (ORDER) {
+                          chain.doFilter(exchange);
+                      }
+                  }
+
+                  public String description() {
+                      return "ordered";
+                  }
+              });
+              logged.getFilters().add(SimpleFileServer.createOutputFilter(LOGGED, SimpleFileServer.OutputLevel.VERBOSE));
+              server.createContext("/logged-lines", exchange -> {
+                  StringBuilder shown = new StringBuilder();
+                  synchronized (ORDER) {
+                      for (String line : LOGGED.toString(StandardCharsets.UTF_8).split("\n")) {
+                          if (line.contains(" - - [")) {
+                              line = "<peer> - - [<when>]" + line.substring(line.indexOf(']') + 1);
+                          }
+                          if (line.startsWith("< Date: ")) {
+                              line = "< Date: <now>";
+                          }
+                          if (!line.startsWith("> ") || line.startsWith("> X-probe: ")) {
+                              shown.append(line).append('\n');
+                          }
+                      }
+                  }
+                  text(exchange, 200, shown.toString());
               });
               server.createContext("/stop", exchange -> {
                   text(exchange, 200, "bye");
@@ -1005,6 +1041,23 @@ programs:
         unanswered: 3
         expected: |
           (no response)
+      - name: the-output-filter-of-a-file-server-around-a-handler
+        request: GET /logged?q=%20
+        headers: {X-Probe: p1}
+        expected: |
+          200
+          logged
+      - name: the-lines-the-output-filter-wrote
+        request: GET /logged-lines
+        expected: |
+          200
+          <peer> - - [<when>] "GET /logged?q=%20 HTTP/1.1" 200 -
+          > X-probe: p1
+          >
+          < Date: <now>
+          < Content-type: text/plain; charset=utf-8
+          < Content-length: 6
+          <
       - name: a-stop-by-a-handler-answers-the-request-in-hand
         request: GET /stop
         expected: |
@@ -2659,3 +2712,308 @@ programs:
           reactor: |
             200
             java.net.BindException: the host of a --no-wasi module only connects (--host-sockets)
+  # com.sun.net.httpserver.SimpleFileServer: a server of a directory the program makes,
+  # its handler under a context below the root and the lines of an output filter there,
+  # which /log answers. A component under `wasmtime serve` and a reactor have no file
+  # system.
+  - name: files
+    file: FileServer.java
+    endless: true
+    skip:
+      component: the serve bridge answers a file function with errno 76, so no directory is there
+      reactor: a --no-wasi module has no file system
+    log: |
+      | no address: java.lang.NullPointerException
+      | no level: java.lang.NullPointerException
+      | no directory: java.lang.NullPointerException
+      | a relative directory: java.lang.IllegalArgumentException: Path does not exist: absent
+      | a file: java.lang.IllegalArgumentException: Path is not a directory: <root>/plain.txt
+    source: |
+      import com.sun.net.httpserver.HttpServer;
+      import com.sun.net.httpserver.SimpleFileServer;
+      import com.sun.net.httpserver.SimpleFileServer.OutputLevel;
+      import java.io.ByteArrayOutputStream;
+      import java.net.InetAddress;
+      import java.net.InetSocketAddress;
+      import java.nio.charset.StandardCharsets;
+      import java.nio.file.Files;
+      import java.nio.file.Path;
+      import java.nio.file.attribute.FileTime;
+      import java.util.concurrent.Callable;
+
+      public class FileServer {
+
+          static String root = "<none>";
+
+          static String attempt(Callable<Object> body) {
+              try {
+                  return String.valueOf(body.call());
+              }
+              catch (Throwable thrown) {
+                  return thrown.toString();
+              }
+          }
+
+          // the lines the filters wrote, the time of each left out, and of the request's
+          // fields only the one the test sends
+          static String shown(ByteArrayOutputStream written) {
+              StringBuilder shown = new StringBuilder();
+              for (String line : written.toString(StandardCharsets.UTF_8).split("\n")) {
+                  int when = line.indexOf(" - - [");
+                  if (when >= 0) {
+                      line = line.substring(0, when + 6) + "<when>" + line.substring(line.indexOf(']', when));
+                  }
+                  if (line.startsWith("< Date: ")) {
+                      line = "< Date: <now>";
+                  }
+                  if (!line.startsWith("> ") || line.startsWith("> X-probe: ")) {
+                      shown.append(line.replace(root, "<root>")).append('\n');
+                  }
+              }
+              written.reset();
+              return shown.toString();
+          }
+
+          public static void main(String[] args) throws Exception {
+              Path root = Files.createTempDirectory("served").toRealPath();
+              FileServer.root = root.toString();
+              Files.writeString(root.resolve("plain.txt"), "plain text\n");
+              Files.writeString(root.resolve("empty.txt"), "");
+              Files.writeString(root.resolve("two.tar.GZ"), "gz\n");
+              Files.writeString(root.resolve("a b&<c>.txt"), "spaced\n");
+              Files.writeString(root.resolve(".hidden"), "hidden\n");
+              Files.createDirectories(root.resolve("sub"));
+              Files.writeString(root.resolve("sub/q\"u'o#t?e%.txt"), "inner\n");
+              Files.createDirectories(root.resolve("indexed"));
+              Files.writeString(root.resolve("indexed/index.html"), "<p>index</p>\n");
+              Files.createSymbolicLink(root.resolve("link.txt"), Path.of("plain.txt"));
+              for (String name : new String[] { "plain.txt", "empty.txt", "sub", "indexed/index.html" }) {
+                  Files.setLastModifiedTime(root.resolve(name), FileTime.fromMillis(1_000_000_000_000L));
+              }
+
+              InetSocketAddress address = new InetSocketAddress(InetAddress.getLoopbackAddress(), @PORT@);
+              System.out.println("| no address: " + attempt(() -> SimpleFileServer.createFileServer(null, root, OutputLevel.NONE)));
+              System.out.println("| no level: " + attempt(() -> SimpleFileServer.createFileServer(address, root, null)));
+              System.out.println("| no directory: " + attempt(() -> SimpleFileServer.createFileServer(address, null, OutputLevel.INFO)));
+              System.out.println("| a relative directory: "
+                      + attempt(() -> SimpleFileServer.createFileServer(address, Path.of("absent"), OutputLevel.INFO)));
+              System.out.println("| a file: " + attempt(() -> SimpleFileServer.createFileServer(address, root.resolve("plain.txt"),
+                      OutputLevel.INFO)).replace(root.toString(), "<root>"));
+
+              // its filter writes each exchange's line on the standard output
+              HttpServer server = SimpleFileServer.createFileServer(address, root, OutputLevel.INFO);
+              ByteArrayOutputStream verbose = new ByteArrayOutputStream();
+              server.createContext("/files", SimpleFileServer.createFileHandler(root))
+                  .getFilters()
+                  .add(SimpleFileServer.createOutputFilter(verbose, OutputLevel.VERBOSE));
+              server.createContext("/log", exchange -> {
+                  byte[] lines = shown(verbose).getBytes(StandardCharsets.UTF_8);
+                  exchange.sendResponseHeaders(200, lines.length);
+                  exchange.getResponseBody().write(lines);
+                  exchange.close();
+              });
+              server.start();
+              System.out.println("listening " + server.getAddress().getPort());
+          }
+      }
+    requests:
+      - name: a-file-its-type-and-time
+        request: GET /plain.txt
+        headers: {X-Probe: p1}
+        show: [content-type, last-modified]
+        expected: |
+          200
+          content-type: text/plain
+          last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+          plain text
+      - name: a-file-asked-by-head
+        request: HEAD /plain.txt
+        headers: {X-Probe: p1}
+        show: [content-type, last-modified]
+        expected: |
+          200
+          content-type: text/plain
+          last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+      - name: an-empty-file
+        request: GET /empty.txt
+        headers: {X-Probe: p1}
+        show: [content-type]
+        expected: |
+          200
+          content-type: text/plain
+      - name: the-type-of-the-last-extension-whatever-its-case
+        request: GET /two.tar.GZ
+        headers: {X-Probe: p1}
+        show: [content-type]
+        expected: |
+          200
+          content-type: application/gzip
+          gz
+      - name: a-name-of-encoded-marks
+        request: GET /a%20b&%3Cc%3E.txt
+        headers: {X-Probe: p1}
+        expected: |
+          200
+          spaced
+      - name: a-hidden-file-is-not-found
+        request: GET /.hidden
+        headers: {X-Probe: p1}
+        show: [content-type]
+        expected: |
+          404
+          content-type: text/html; charset=UTF-8
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>File not found</h1>
+          <p>&#x2F;.hidden</p>
+          </body>
+          </html>
+      - name: a-link-is-not-found
+        request: GET /link.txt
+        headers: {X-Probe: p1}
+        expected: |
+          404
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>File not found</h1>
+          <p>&#x2F;link.txt</p>
+          </body>
+          </html>
+      - name: a-directory-without-its-slash-is-redirected
+        request: GET /sub?q=1
+        headers: {X-Probe: p1}
+        show: [location]
+        expected: |
+          301
+          location: /sub/?q=1
+      - name: a-directory-is-listed
+        request: GET /sub/
+        headers: {X-Probe: p1}
+        show: [content-type, last-modified]
+        expected: |
+          200
+          content-type: text/html; charset=UTF-8
+          last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>Directory listing for &#x2F;sub&#x2F;</h1>
+          <ul>
+          <li><a href="q%22u'o%23t%3Fe%25.txt">q&quot;u&#x27;o#t?e%.txt</a></li>
+          </ul>
+          </body>
+          </html>
+      - name: a-directory-s-index
+        request: GET /indexed/
+        headers: {X-Probe: p1}
+        show: [content-type]
+        expected: |
+          200
+          content-type: text/html
+          <p>index</p>
+      - name: a-path-of-dots-is-not-found
+        request: GET /sub/%2e%2e/plain.txt
+        headers: {X-Probe: p1}
+        expected: |
+          404
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>File not found</h1>
+          <p>&#x2F;sub&#x2F;..&#x2F;plain.txt</p>
+          </body>
+          </html>
+      - name: a-method-of-http-is-not-allowed
+        request: POST /plain.txt
+        headers: {X-Probe: p1}
+        show: [allow]
+        expected: |
+          405
+          allow: HEAD, GET
+      - name: another-method-is-not-implemented
+        request: FOO /plain.txt
+        headers: {X-Probe: p1}
+        expected: |
+          501
+      - name: a-directory-below-the-root-without-its-slash
+        request: GET /files/sub
+        headers: {X-Probe: p1}
+        show: [location]
+        expected: |
+          301
+          location: /files/sub/
+      - name: a-context-below-the-root
+        request: GET /files/sub/
+        headers: {X-Probe: p1}
+        expected: |
+          200
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>Directory listing for &#x2F;files&#x2F;sub&#x2F;</h1>
+          <ul>
+          <li><a href="q%22u'o%23t%3Fe%25.txt">q&quot;u&#x27;o#t?e%.txt</a></li>
+          </ul>
+          </body>
+          </html>
+      - name: not-found-below-the-root
+        request: GET /files/absent
+        headers: {X-Probe: p1}
+        expected: |
+          404
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="utf-8"/>
+          </head>
+          <body>
+          <h1>File not found</h1>
+          <p>&#x2F;files&#x2F;absent</p>
+          </body>
+          </html>
+      - name: the-lines-the-filter-wrote
+        request: GET /log
+        expected: |
+          200
+          127.0.0.1 - - [<when>] "GET /files/sub HTTP/1.1" 301 -
+          Resource requested: <root>/sub
+          > X-probe: p1
+          >
+          < Date: <now>
+          < Content-length: 0
+          < Location: /files/sub/
+          <
+          127.0.0.1 - - [<when>] "GET /files/sub/ HTTP/1.1" 200 -
+          Resource requested: <root>/sub
+          > X-probe: p1
+          >
+          < Date: <now>
+          < Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+          < Content-type: text/html; charset=UTF-8
+          < Content-length: 225
+          <
+          127.0.0.1 - - [<when>] "GET /files/absent HTTP/1.1" 404 -
+          Resource requested: could not resolve request URI path
+          > X-probe: p1
+          >
+          < Date: <now>
+          < Content-type: text/html; charset=UTF-8
+          < Content-length: 140
+          <

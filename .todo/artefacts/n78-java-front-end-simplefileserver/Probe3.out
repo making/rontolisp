@@ -1,0 +1,75 @@
+--- a root named through a link, under each context
+the root itself: /f.txt 200 /sub/in.txt 200 /sub/ 200 / 200 /v/f.txt 200 /v/sub/in.txt 200 /v/sub/ 200 /v/ 200 /w/f.txt 200 /w/sub/ 200
+  127.0.0.1 - - [<when>] "GET /f.txt HTTP/1.1" 200 -
+  Resource requested: <root>/f.txt
+  127.0.0.1 - - [<when>] "GET /sub/in.txt HTTP/1.1" 200 -
+  Resource requested: <root>/sub/in.txt
+  127.0.0.1 - - [<when>] "GET /sub/ HTTP/1.1" 200 -
+  Resource requested: <root>/sub
+  127.0.0.1 - - [<when>] "GET / HTTP/1.1" 200 -
+  Resource requested: <root>
+  127.0.0.1 - - [<when>] "GET /v/f.txt HTTP/1.1" 200 -
+  Resource requested: <root>/f.txt
+  127.0.0.1 - - [<when>] "GET /v/sub/in.txt HTTP/1.1" 200 -
+  Resource requested: <root>/sub/in.txt
+  127.0.0.1 - - [<when>] "GET /v/sub/ HTTP/1.1" 200 -
+  Resource requested: <root>/sub
+  127.0.0.1 - - [<when>] "GET /v/ HTTP/1.1" 200 -
+  Resource requested: <root>
+  127.0.0.1 - - [<when>] "GET /w/f.txt HTTP/1.1" 200 -
+  Resource requested: <root>/f.txt
+  127.0.0.1 - - [<when>] "GET /w/sub/ HTTP/1.1" 200 -
+  Resource requested: <root>/sub
+a link to it: /f.txt 200 /sub/in.txt 200 /sub/ 200 / 404 /v/f.txt 404 /v/sub/in.txt 404 /v/sub/ 404 /v/ 404 /w/f.txt 200 /w/sub/ 200
+  127.0.0.1 - - [<when>] "GET /f.txt HTTP/1.1" 200 -
+  Resource requested: <root>-link/f.txt
+  127.0.0.1 - - [<when>] "GET /sub/in.txt HTTP/1.1" 200 -
+  Resource requested: <root>-link/sub/in.txt
+  127.0.0.1 - - [<when>] "GET /sub/ HTTP/1.1" 200 -
+  Resource requested: <root>-link/sub
+  127.0.0.1 - - [<when>] "GET / HTTP/1.1" 404 -
+  Resource requested: could not resolve request URI path
+  127.0.0.1 - - [<when>] "GET /v/f.txt HTTP/1.1" 404 -
+  Resource requested: could not resolve request URI path
+  127.0.0.1 - - [<when>] "GET /v/sub/in.txt HTTP/1.1" 404 -
+  Resource requested: could not resolve request URI path
+  127.0.0.1 - - [<when>] "GET /v/sub/ HTTP/1.1" 404 -
+  Resource requested: could not resolve request URI path
+  127.0.0.1 - - [<when>] "GET /v/ HTTP/1.1" 404 -
+  Resource requested: <root>-link
+  127.0.0.1 - - [<when>] "GET /w/f.txt HTTP/1.1" 200 -
+  Resource requested: <root>-link/f.txt
+  127.0.0.1 - - [<when>] "GET /w/sub/ HTTP/1.1" 200 -
+  Resource requested: <root>-link/sub
+--- the fields a server adds to a HEAD's head, and to an HTTP/1.0 one
+HEAD /own-length HTTP/1.1 false
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:13 GMT], Content-length=[9]} }
+  the client read HTTP/1.1 200 OK|Date: <now>|Content-length: 9||
+HEAD /told HTTP/1.1 false
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:13 GMT]} }
+  the client read HTTP/1.1 200 OK|Date: <now>||
+HEAD /none HTTP/1.1 false
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:13 GMT]} }
+  the client read HTTP/1.1 404 Not Found|Date: <now>||
+HEAD /chunked HTTP/1.1 false
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:13 GMT]} }
+  the client read HTTP/1.1 200 OK|Date: <now>||
+GET /told HTTP/1.0 false
+  fields: Headers { {Connection=[close], Date=[Sat, 05 Dec 2026 01:53:13 GMT], Content-length=[9]} }
+  the client read 
+GET /none HTTP/1.0 true
+  fields: Headers { {Connection=[keep-alive], Keep-alive=[timeout=30], Date=[Sat, 05 Dec 2026 01:53:13 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 404 Not Found|Connection: keep-alive|Keep-alive: timeout=30|Date: <now>|Content-length: 0||<<still open>>
+GET /chunked HTTP/1.0 false
+  fields: Headers { {Connection=[close], Date=[Sat, 05 Dec 2026 01:53:16 GMT]} }
+  the client read HTTP/1.1 200 OK|Connection: close|Date: <now>||
+GET /none HTTP/1.1 false
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:16 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 404 Not Found|Date: <now>|Content-length: 0||
+GET /none HTTP/1.1 true
+  fields: Headers { {Date=[Sat, 05 Dec 2026 01:53:16 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 404 Not Found|Date: <now>|Content-length: 0||<<still open>>
+--- the filter's line for a peer of sixteen octets
+0:0:0:0:0:0:0:1 - - [<when>] "GET /f.txt HTTP/1.1" 200 -
+--- how the filter writes to its stream
+VERBOSE, one request: [71]FF[105]FF[20]FF[14]FF[2]FF[38]FF[46]FF[27]FF[20]FF[2]FF

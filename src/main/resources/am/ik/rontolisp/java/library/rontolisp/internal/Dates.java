@@ -109,6 +109,25 @@ public final class Dates {
     }
 
     /**
+     * A day counted from 1970-01-01 in the Gregorian calendar, before 1582-10-15 too: the
+     * year (0 is 1 BC), the month (1 to 12) and the day of the month.
+     */
+    public static long[] civil(long day) {
+        long year = Math.floorDiv((day + 719528L) * 400, 146097L);
+        while (yearStart(year, false) > day) {
+            year--;
+        }
+        while (yearStart(year + 1, false) <= day) {
+            year++;
+        }
+        int month = 12;
+        while (monthStart(year, month, false) > day) {
+            month--;
+        }
+        return new long[] { year, month, day - monthStart(year, month, false) + 1 };
+    }
+
+    /**
      * The instant, in milliseconds, of a wall time in the host's zone. The month is 1 to
      * 12; the day and the seconds of the day may be past their range and are carried.
      * A date before 1582-10-15 once the seconds are carried is a Julian one.

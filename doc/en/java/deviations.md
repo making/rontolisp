@@ -1005,8 +1005,18 @@ text, `openConnection` and `getContent` are not there.
 
 **A server serves through the transport of the target**, the one a Clack application is
 served through, so what belongs to a connection has no class or member: `HttpsServer` and
-what configures it, `SimpleFileServer`; the backlog is not read. A program serves through
-one server: binding a second while one is bound is an `UnsupportedOperationException`.
+what configures it; the backlog is not read. A program serves through one server: binding a
+second while one is bound is an `UnsupportedOperationException`.
+
+**`SimpleFileServer` serves where the target has files**: the interpreter, the JVM and a
+`--native` executable. Under `wasmtime serve` and in a `--no-wasi` reactor no directory is
+there, so `createFileHandler` and `createFileServer` throw `IllegalArgumentException: Path
+does not exist`. A file's type is the one a JDK 25 gives its extension, measured over every
+extension of up to three letters and digits and those common registries name; any other
+extension is `application/octet-stream`. A file is read whole before it is sent.
+`getResponseHeaders()` holds the fields a handler set, never the `Date` and length fields a
+JDK's exchange adds once its head is sent; the `VERBOSE` lines of `createOutputFilter` show
+them as a JDK writes them, but for the `Connection` field of an HTTP/1.0 request.
 
 **Under `wasmtime serve` the host owns the port and the program's life.** The address of
 `create` is not bound (`--addr` is) and `getAddress()` answers it as given. The host starts

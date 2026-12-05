@@ -1,0 +1,352 @@
+--- the factories' refusals, their order and the path they name
+[n78-rel]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel
+[./n78-rel]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel
+[n78-rel/./inner]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel/inner
+[n78-rel/../n78-rel]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel
+[n78-rel/inner/..]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel
+[n78-rel/]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel
+[n78-rel/file.txt]: java.lang.IllegalArgumentException: Path is not absolute: n78-rel/file.txt
+[absent-n78]: java.lang.IllegalArgumentException: Path does not exist: absent-n78
+[./absent-n78]: java.lang.IllegalArgumentException: Path does not exist: absent-n78
+[a/../absent-n78]: java.lang.IllegalArgumentException: Path does not exist: absent-n78
+[]: java.lang.IllegalArgumentException: Path is not absolute: 
+[.]: java.lang.IllegalArgumentException: Path is not absolute: 
+[<root>/d/../d]: false
+[<root>/d/./f.txt]: java.lang.IllegalArgumentException: Path is not a directory: <root>/d/f.txt
+[<root>/d/../absent]: java.lang.IllegalArgumentException: Path does not exist: <root>/absent
+[<root>/d/]: false
+[<root>//d]: false
+a directory named through a link: false
+server of null, a relative path, NONE: java.lang.NullPointerException
+server of null, a relative path, null: java.lang.NullPointerException
+server of an address, null, INFO: java.lang.NullPointerException
+filter of null, NONE: java.lang.NullPointerException
+OutputLevel.valueOf("INFO"): INFO ordinal 2
+--- what a listing and a 404 page make of each character
+href a%09b text a	b
+href a%20b text a b
+href a!b text a!b
+href a%23b text a#b
+href a$b text a$b
+href a%25b text a%b
+href a'b text a&#x27;b
+href a&b text a&amp;b
+href a%3Eb text a&gt;b
+href a%3Cb text a&lt;b
+href a%22b text a&quot;b
+href a(b text a(b
+href a)b text a)b
+href a*b text a*b
+href a+b text a+b
+href a,b text a,b
+href a-b text a-b
+href a.b text a.b
+href a0b text a0b
+href a1b text a1b
+href a2b text a2b
+href a3b text a3b
+href a4b text a4b
+href a5b text a5b
+href a6b text a6b
+href a7b text a7b
+href a8b text a8b
+href a9b text a9b
+href a:b text a:b
+href a;b text a;b
+href a=b text a=b
+href a%3Fb text a?b
+href a@b text a@b
+href aAb text aAb
+href aBb text aBb
+href aCb text aCb
+href aDb text aDb
+href aEb text aEb
+href aFb text aFb
+href aGb text aGb
+href aHb text aHb
+href aIb text aIb
+href aJb text aJb
+href aKb text aKb
+href aLb text aLb
+href aMb text aMb
+href aNb text aNb
+href aOb text aOb
+href aPb text aPb
+href aQb text aQb
+href aRb text aRb
+href aSb text aSb
+href aTb text aTb
+href aUb text aUb
+href aVb text aVb
+href aWb text aWb
+href aXb text aXb
+href aYb text aYb
+href aZb text aZb
+href a%5Bb text a[b
+href a%5Cb text a\b
+href a%5Db text a]b
+href a%5Eb text a^b
+href a_b text a_b
+href a%60b text a`b
+href aab text aab
+href abb text abb
+href acb text acb
+href adb text adb
+href aeb text aeb
+href afb text afb
+href agb text agb
+href ahb text ahb
+href aib text aib
+href ajb text ajb
+href akb text akb
+href alb text alb
+href amb text amb
+href anb text anb
+href aob text aob
+href apb text apb
+href aqb text aqb
+href arb text arb
+href asb text asb
+href atb text atb
+href aub text aub
+href avb text avb
+href awb text awb
+href axb text axb
+href ayb text ayb
+href azb text azb
+href a%7Bb text a{b
+href a%7Cb text a|b
+href a%7Db text a}b
+href a~b text a~b
+href a%7Fb text ab
+href a%C2%A0b text a b
+href a%E3%81%82b text aあb
+%20 404 &#x2F;zz zz
+%21 404 &#x2F;zz!zz
+%22 404 &#x2F;zz&quot;zz
+%23 404 &#x2F;zz#zz
+%24 404 &#x2F;zz$zz
+%25 404 &#x2F;zz%zz
+%26 404 &#x2F;zz&amp;zz
+%27 404 &#x2F;zz&#x27;zz
+%28 404 &#x2F;zz(zz
+%29 404 &#x2F;zz)zz
+%2A 404 &#x2F;zz*zz
+%2B 404 &#x2F;zz+zz
+%2C 404 &#x2F;zz,zz
+%2D 404 &#x2F;zz-zz
+%2E 404 &#x2F;zz.zz
+%2F 404 &#x2F;zz&#x2F;zz
+%30 404 &#x2F;zz0zz
+%31 404 &#x2F;zz1zz
+%32 404 &#x2F;zz2zz
+%33 404 &#x2F;zz3zz
+%34 404 &#x2F;zz4zz
+%35 404 &#x2F;zz5zz
+%36 404 &#x2F;zz6zz
+%37 404 &#x2F;zz7zz
+%38 404 &#x2F;zz8zz
+%39 404 &#x2F;zz9zz
+%3A 404 &#x2F;zz:zz
+%3B 404 &#x2F;zz;zz
+%3C 404 &#x2F;zz&lt;zz
+%3D 404 &#x2F;zz=zz
+%3E 404 &#x2F;zz&gt;zz
+%3F 404 &#x2F;zz?zz
+%40 404 &#x2F;zz@zz
+%41 404 &#x2F;zzAzz
+%42 404 &#x2F;zzBzz
+%43 404 &#x2F;zzCzz
+%44 404 &#x2F;zzDzz
+%45 404 &#x2F;zzEzz
+%46 404 &#x2F;zzFzz
+%47 404 &#x2F;zzGzz
+%48 404 &#x2F;zzHzz
+%49 404 &#x2F;zzIzz
+%4A 404 &#x2F;zzJzz
+%4B 404 &#x2F;zzKzz
+%4C 404 &#x2F;zzLzz
+%4D 404 &#x2F;zzMzz
+%4E 404 &#x2F;zzNzz
+%4F 404 &#x2F;zzOzz
+%50 404 &#x2F;zzPzz
+%51 404 &#x2F;zzQzz
+%52 404 &#x2F;zzRzz
+%53 404 &#x2F;zzSzz
+%54 404 &#x2F;zzTzz
+%55 404 &#x2F;zzUzz
+%56 404 &#x2F;zzVzz
+%57 404 &#x2F;zzWzz
+%58 404 &#x2F;zzXzz
+%59 404 &#x2F;zzYzz
+%5A 404 &#x2F;zzZzz
+%5B 404 &#x2F;zz[zz
+%5C 404 &#x2F;zz\zz
+%5D 404 &#x2F;zz]zz
+%5E 404 &#x2F;zz^zz
+%5F 404 &#x2F;zz_zz
+%60 404 &#x2F;zz`zz
+%61 404 &#x2F;zzazz
+%62 404 &#x2F;zzbzz
+%63 404 &#x2F;zzczz
+%64 404 &#x2F;zzdzz
+%65 404 &#x2F;zzezz
+%66 404 &#x2F;zzfzz
+%67 404 &#x2F;zzgzz
+%68 404 &#x2F;zzhzz
+%69 404 &#x2F;zzizz
+%6A 404 &#x2F;zzjzz
+%6B 404 &#x2F;zzkzz
+%6C 404 &#x2F;zzlzz
+%6D 404 &#x2F;zzmzz
+%6E 404 &#x2F;zznzz
+%6F 404 &#x2F;zzozz
+%70 404 &#x2F;zzpzz
+%71 404 &#x2F;zzqzz
+%72 404 &#x2F;zzrzz
+%73 404 &#x2F;zzszz
+%74 404 &#x2F;zztzz
+%75 404 &#x2F;zzuzz
+%76 404 &#x2F;zzvzz
+%77 404 &#x2F;zzwzz
+%78 404 &#x2F;zzxzz
+%79 404 &#x2F;zzyzz
+%7A 404 &#x2F;zzzzz
+%7B 404 &#x2F;zz{zz
+%7C 404 &#x2F;zz|zz
+%7D 404 &#x2F;zz}zz
+%7E 404 &#x2F;zz~zz
+%C3%A9%E3%81%82 &#x2F;zzéあzz 132
+a 404 of a query: &#x2F;absent
+a 404 of a raw ' and ": <none>
+--- redirects and headings of encoded paths
+GET /sp%20ace -> HTTP/1.1 301 Moved Permanently /sp%20ace/
+GET /sp%20ace?a=%20b&c -> HTTP/1.1 301 Moved Permanently /sp%20ace/?a=%20b&c
+GET /pct%2541 -> HTTP/1.1 301 Moved Permanently /pct%2541/
+GET /%C3%A9 -> HTTP/1.1 301 Moved Permanently /%C3%A9/
+GET /sp%20ace? -> HTTP/1.1 301 Moved Permanently /sp%20ace/?
+GET /sp%20ace#frag -> HTTP/1.1 301 Moved Permanently /sp%20ace/
+GET /sp%20ace/ -> HTTP/1.1 200 OK Directory listing for &#x2F;sp ace&#x2F;
+GET /pct%2541/ -> HTTP/1.1 200 OK Directory listing for &#x2F;pct%41&#x2F;
+GET /%C3%A9/ -> HTTP/1.1 200 OK Directory listing for &#x2F;é&#x2F;
+GET /sp%20ace/?q=1 -> HTTP/1.1 200 OK Directory listing for &#x2F;sp ace&#x2F;
+--- the time of a directory's index, of a listing, of odd times
+index: Sun, 9 Sep 2001 01:46:40 GMT
+0: Thu, 1 Jan 1970 00:00:00 GMT
+-1: Thu, 1 Jan 1970 00:00:00 GMT
+999: Thu, 1 Jan 1970 00:00:00 GMT
+1500: Thu, 1 Jan 1970 00:00:01 GMT
+-86400001: Thu, 1 Jan 1970 00:00:00 GMT
+-2208988800000: Fri, 13 Dec 1901 20:45:52 GMT
+-12219292800001: Thu, 1 Jan 1970 00:00:00 GMT
+253402300799000: Fri, 11 Apr 2262 23:47:16 GMT
+253402300800000: Fri, 11 Apr 2262 23:47:16 GMT
+1000000000999: Sun, 9 Sep 2001 01:46:40 GMT
+HEAD of an empty file: HTTP/1.1 200 OK
+Date: <now>
+Last-modified: <then>
+Content-type: text/plain
+Content-length: 0
+
+
+the Date of a response: Sat, 05 Dec 2026 01:49:53 GMT
+f.: application/octet-stream; f.tXt: text/plain; d.txt/noext: application/octet-stream
+GET with a body: HTTP/1.1 200 OK
+a directory's index that is a directory: java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 0
+a hidden index.html: HTTP/1.1 200 OK text/html html
+--- where the filter of a server made with a level writes
+the System.out at creation: 71 octets; the one set later: 0 octets
+filters of the context: true
+--- the filter around a handler of a program's own
+fields once the head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT], Content-length=[5], X-mine=[1, 2]} }
+fields once a chunked head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT], Transfer-encoding=[chunked]} }
+fields once a head of no body went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT]} }
+fields once a HEAD's head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT]} }
+context attributes after the file handler: {request-path=could not resolve request URI path}
+context attributes after the file handler: {request-path=/tmp/n78-probe9373714218714897438/é.txt}
+fields once the head went: Headers { {Connection=[close], Date=[Sat, 05 Dec 2026 01:49:53 GMT], Content-length=[5], X-mine=[1, 2]} }
+=== INFO
+127.0.0.1 - - [<when> +0000] "GET /own?x=%20y HTTP/1.1" 201 -
+127.0.0.1 - - [<when> +0000] "GET /chunked HTTP/1.1" 200 -
+127.0.0.1 - - [<when> +0000] "GET /none HTTP/1.1" 204 -
+127.0.0.1 - - [<when> +0000] "HEAD /head HTTP/1.1" 200 -
+Error: server exchange handling failed: thrown
+127.0.0.1 - - [<when> +0000] "GET /attr/%C3%A9.txt HTTP/1.1" 404 -
+127.0.0.1 - - [<when> +0000] "GET /open HTTP/1.1" -1 -
+127.0.0.1 - - [<when> +0000] "GET /attr/%C3%A9.txt HTTP/1.1" 200 -
+127.0.0.1 - - [<when> +0000] "GET /own HTTP/1.0" 201 -
+
+raw octets of the first line: 3132372e302e302e31202d202d205b30 line end LF
+fields once the head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT], Content-length=[5], X-mine=[1, 2]} }
+fields once a chunked head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT], Transfer-encoding=[chunked]} }
+fields once a head of no body went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT]} }
+fields once a HEAD's head went: Headers { {Date=[Sat, 05 Dec 2026 01:49:53 GMT]} }
+context attributes after the file handler: {request-path=/tmp/n78-probe9373714218714897438/é.txt}
+context attributes after the file handler: {request-path=/tmp/n78-probe9373714218714897438/é.txt}
+fields once the head went: Headers { {Connection=[close], Date=[Sat, 05 Dec 2026 01:49:53 GMT], Content-length=[5], X-mine=[1, 2]} }
+=== VERBOSE
+127.0.0.1 - - [<when> +0000] "GET /own?x=%20y HTTP/1.1" 201 -
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-length: 5
+< X-mine: 1, 2
+<
+127.0.0.1 - - [<when> +0000] "GET /chunked HTTP/1.1" 200 -
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Transfer-encoding: chunked
+<
+127.0.0.1 - - [<when> +0000] "GET /none HTTP/1.1" 204 -
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+<
+127.0.0.1 - - [<when> +0000] "HEAD /head HTTP/1.1" 200 -
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+<
+Error: server exchange handling failed: thrown
+127.0.0.1 - - [<when> +0000] "GET /attr/%C3%A9.txt HTTP/1.1" 200 -
+Resource requested: <root>/é.txt
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: Sat, 5 Dec 2026 01:49:53 GMT
+< Content-type: text/plain
+< Content-length: 1
+<
+127.0.0.1 - - [<when> +0000] "GET /open HTTP/1.1" -1 -
+> Connection: close
+> Host: probe
+>
+<
+127.0.0.1 - - [<when> +0000] "GET /attr/%C3%A9.txt HTTP/1.1" 200 -
+Resource requested: <root>/é.txt
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: Sat, 5 Dec 2026 01:49:53 GMT
+< Content-type: text/plain
+< Content-length: 1
+<
+127.0.0.1 - - [<when> +0000] "GET /own HTTP/1.0" 201 -
+> Host: probe
+> User-agent: a b
+>
+< Connection: close
+< Date: <now>
+< Content-length: 5
+< X-mine: 1, 2
+<
+
+raw octets of the first line: 3132372e302e302e31202d202d205b30 line end LF
+cwd true

@@ -1,0 +1,7 @@
+/sub%2F -> 200 listing
+/sub%2F?q -> 200 listing
+/sub/%2F -> 200 listing
+locale en_US: 127.0.0.1 - - [05/Dec/2026:<hh:mm:ss> +0000] "GET /sub%2F HTTP/1.1" 200 -
+locale ja_JP: 127.0.0.1 - - [05/12月/2026:<hh:mm:ss> +0000] "GET /sub%2F HTTP/1.1" 200 -
+locale de_DE: 127.0.0.1 - - [05/Dez./2026:<hh:mm:ss> +0000] "GET /sub%2F HTTP/1.1" 200 -
+locale ar_EG: 127.0.0.1 - - [05/ديسمبر/2026:<hh:mm:ss> +0000] "GET /sub%2F HTTP/1.1" 200 -

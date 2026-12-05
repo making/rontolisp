@@ -973,6 +973,11 @@ void main() throws IOException, InterruptedException {
 200 Hello, Ann!
 ```
 
+`SimpleFileServer` は、ディレクトリのファイルを返します。`createFileServer` はそのための
+サーバーを、`createFileHandler` はプログラム自身のサーバーのコンテキストに置くハンドラーを、
+`createOutputFilter` は exchange ごとに 1 行を書くフィルターを作ります。動くのはファイルの
+あるターゲット、つまりインタープリター、JVM、`--native` の実行ファイルです。
+
 サーバーだけのプログラムと、各ターゲットでの実行手順は
 [`examples/java/http`](https://github.com/making/rontolisp/tree/develop/examples/java/http)
 にあります。トランスポートが提供できないものと、用意していないメンバーは

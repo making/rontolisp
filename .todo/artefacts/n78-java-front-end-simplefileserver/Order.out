@@ -1,0 +1,5 @@
+new Headers():  [Connection, Host, X-a, Date, Last-modified, Content-type, Content-length, Location]
+new HashMap():  [Last-modified, Content-type, Connection, Host, Content-length, X-a, Date, Location]
+HashMap(32):    [Connection, Host, X-a, Date, Last-modified, Content-type, Content-length, Location]
+new Headers(m): [Connection, Host, X-a, Date, Last-modified, Content-type, Content-length, Location]
+Headers.of(m):  [Connection, Host, X-a, Date, Last-modified, Content-type, Content-length, Location]

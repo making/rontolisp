@@ -87,6 +87,34 @@ public final class HttpServing {
     }
 
     /**
+     * The response's fields as a JDK's exchange holds them once its head was sent: the
+     * date given and the field its length is told in beside the program's own. A field
+     * the transport writes is no field of the exchange here.
+     */
+    public static Headers sent(HttpExchange exchange, String date) {
+        HttpExchange under = exchange;
+        while (under instanceof Adapted) {
+            under = ((Adapted) under).exchange;
+        }
+        Headers fields = new Headers(exchange.getResponseHeaders());
+        if (under instanceof Exchange && ((Exchange) under).code != -1) {
+            Exchange held = (Exchange) under;
+            int code = held.code;
+            fields.set("Date", date);
+            if (held.kept != null) {
+                fields.set("Content-length", Long.toString(held.kept.size() + held.left));
+            }
+            else if (held.writer != null) {
+                fields.set("Transfer-encoding", "chunked");
+            }
+            else if (!held.method.equals("HEAD") && (code < 100 || code >= 200) && code != 204 && code != 304) {
+                fields.set("Content-length", "0");
+            }
+        }
+        return fields;
+    }
+
+    /**
      * One request: the transport's environment, and the responder its response goes
      * through. The executor is handed the request and the thread the transport called
      * on goes on, as a JDK's does; with no executor that thread runs the request itself.

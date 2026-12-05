@@ -1,0 +1,8 @@
+--- the filter's line in the zone Asia/Tokyo
+127.0.0.1 - - [05/Dec/2026:<hh:mm:ss> +0900] "GET /f.txt HTTP/1.1" 200 -
+--- the filter's line in the zone America/New_York
+127.0.0.1 - - [04/Dec/2026:<hh:mm:ss> -0500] "GET /f.txt HTTP/1.1" 200 -
+--- the filter's line in the zone Asia/Kolkata
+127.0.0.1 - - [05/Dec/2026:<hh:mm:ss> +0530] "GET /f.txt HTTP/1.1" 200 -
+--- the filter's line in the zone America/St_Johns
+127.0.0.1 - - [04/Dec/2026:<hh:mm:ss> -0330] "GET /f.txt HTTP/1.1" 200 -

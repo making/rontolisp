@@ -970,6 +970,11 @@ void main() throws IOException, InterruptedException {
 200 Hello, Ann!
 ```
 
+`SimpleFileServer` serves a directory's files: `createFileServer` makes a server of them,
+`createFileHandler` a handler for a context of a server of the program's own, and
+`createOutputFilter` a filter writing a line for each exchange. It runs where the target has
+files: the interpreter, the JVM and a `--native` executable.
+
 A server on its own, and how to run it on each target, is
 [`examples/java/http`](https://github.com/making/rontolisp/tree/develop/examples/java/http).
 What the transports cannot give and what is not there:

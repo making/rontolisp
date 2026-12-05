@@ -6304,11 +6304,7 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   client sends `X-Probe` under two spellings, so on two lines, the second value with a comma:
   `[p1, p2, p3] 2 p1`; the reactor `1 p1, p2, p3`) and `serve.rs`'s
   `a_kept_alive_connection_carries_requests_and_their_bodies_both_framings`.
-- **Not made**: `HttpsServer` (`.todo/050`); `SimpleFileServer` (`.todo/n78`: what a JDK 25
-  answers is measured -- the refusals, a file's head, the redirect and the listing of a
-  directory, the 404 page, 405, the type of each of the 1,536 extensions of a host's
-  `/etc/mime.types` (114 typed), the output filter's lines -- and a component under
-  `wasmtime serve` and a reactor have no files to serve); a name looked up,
+- **Not made**: `HttpsServer` (`.todo/050`); a name looked up,
   `InetAddress.getLocalHost` and an address of sixteen octets (`.todo/n79`: a JDK 25's
   answers for the addresses measured, their hash code's rule included; no name service the
   targets share and no name-resolution primitive: [tcp-sockets.md](tcp-sockets.md)).
@@ -6318,6 +6314,51 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   serve` the host binds one address and calls one exported handler, so two servers of one
   component could not be told apart; the JVM's one handler slot (`.kb/clack.md`) could be
   lifted, the component's cannot.
+
+### SimpleFileServer (2026-12-05, n78)
+
+**Invariant: `SimpleFileServer` is Java source over `java.nio.file` and the server's public
+API; every answer is a JDK 25's to a probe (`.todo/artefacts/n78-*/README.md`, k15's
+`files/`), none is in the specification.** A program naming no member of it lowers none of it.
+
+- **Resolution** (`Served.resolved`): the decoded path minus the context's, refused when it
+  does not start with `/` under a context not ending in `/` (`/vf.txt` under `/v`); then
+  `String.split("/")`'s names in turn from the root, each refused when not there, hidden, a
+  link, unreadable, `.` or `..` -- so an empty name (a leading or doubled slash) checks the
+  directory reached again, and a hidden or linked ROOT answers 404 under `/v` and at `/`
+  but serves under `/` for `/f.txt`. An empty rest (`/v/`) resolves the root, checked after
+  the attribute `request-path` is set. All of it a JDK's (Probe4); nothing simpler fits.
+- **Methods**: GET, HEAD; POST, PUT, DELETE, OPTIONS, TRACE, PATCH, CONNECT 405 `Allow:
+  HEAD, GET`; any other name (`get`) 501, no field. HEAD sets `Content-length` itself and
+  sends `-1`; an empty file's GET is `sendResponseHeaders(200, 0)`, so in chunks.
+- **The filter's fields are a JDK's exchange's** (`HttpServing.sent`): the program's, then
+  `Date`, and `Content-length` of the length told, `Transfer-encoding: chunked`, or
+  `Content-length: 0` for `-1` but 1xx, 204, 304 and HEAD -- read off the exchange, since
+  ours puts neither in `getResponseHeaders()` (`deviations.md`). Rejected: the server adding
+  them, a date formatted in every response of every served program. Not shown: HTTP/1.0's
+  `Connection`.
+- **Trap: a `Headers` is a `HashMap` of 32 slots** (`Order.java`): with 16 the filter's
+  `Date` came after `Content-length`. It reaches `HashMap(int)`: `examples/java/http/Server.java`
+  358,298 -> 358,890 B (`.class`), 448,410 -> 448,674 (component), 539,247 -> 539,510
+  (reactor); `HttpServing.sent` alone left it byte-identical, as is a program of no server.
+  The corpus's `files` program: 706,523 B `.class` (and a part of 61,945), 728,688 component,
+  9,625,224 `--native` (`Server.java`: 7,749,480).
+- **Trap: naming `HttpServing` from a program with no server breaks Preview 1** (not made
+  here: `.todo/n83`). A call on `HttpExchange` reads every arm of the classes of a file
+  the program reached, made or not, so `Headers.of` or the filter beside a program's own
+  exchange pulls the server's `Exchange` and its monitors and futures: `%FUTURE-SETTLE
+  requires an async program`. The java-spec case drives the handler alone; the filter is
+  pinned served.
+- **No file system, no directory**: a component under `wasmtime serve` (the serve bridge's
+  errno 76) and a reactor: the factories' `Path does not exist`. `wasmtime serve --dir`
+  exists in 51.0.0; the bridge does not use it.
+- **Types**: a `switch` of the 118 extensions JDK 25 typed of 48,490 asked (`Types.java`),
+  the last extension lower-cased; anything else `application/octet-stream`.
+- **Pinned by** java-spec `a-file-handler-answers-each-request-as-the-directory-has-it`
+  (an exchange of the program's own, all five legs: every answer, the types, a listing's
+  encoding of each character, `Headers`' order), `java-http-server-spec.yaml` `files`
+  (served: interpreter, JVM, `--native`; the `VERBOSE` lines under a context) and `server`
+  `the-lines-the-output-filter-wrote` (the filter around a program's handler on every leg).
 
 ### A server as a reactor: the program a host calls (2026-11-24, l95)
 

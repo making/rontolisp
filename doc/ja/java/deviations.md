@@ -998,9 +998,20 @@ JDK のイテレータは返した要素そのものを取り除きます。
 
 **サーバーは、ターゲットのトランスポートを通してリクエストを受けます。** これは Clack
 アプリケーションが使うものと同じトランスポートです。接続に関する設定はトランスポートが
-決めるため、`HttpsServer` とその設定のクラス、`SimpleFileServer` はありません。バックログの
-値は読まれません。1 つのプログラムが使えるサーバーは 1 つです。サーバーをバインドしている
-あいだに別のサーバーをバインドすると、`UnsupportedOperationException` になります。
+決めるため、`HttpsServer` とその設定のクラスはありません。バックログの値は読まれません。
+1 つのプログラムが使えるサーバーは 1 つです。サーバーをバインドしているあいだに別のサーバーを
+バインドすると、`UnsupportedOperationException` になります。
+
+**`SimpleFileServer` は、ファイルのあるターゲットで動きます。** インタープリター、JVM、
+`--native` の実行ファイルです。`wasmtime serve` と `--no-wasi` のリアクターにはディレクトリが
+ないため、`createFileHandler` と `createFileServer` は `IllegalArgumentException: Path does
+not exist` を投げます。ファイルのタイプは、JDK 25 がその拡張子に返すものです。調べたのは、
+英小文字と数字で 3 文字までのすべての拡張子と、一般的なレジストリにある拡張子です。それ以外の
+拡張子は `application/octet-stream` になります。ファイルは全体を読み込んでから送られます。
+`getResponseHeaders()` が持つのはハンドラーが設定したフィールドだけで、JDK の exchange が
+ヘッダーの送信時に加える `Date` と長さのフィールドは含みません。`createOutputFilter` の
+`VERBOSE` の行は、JDK と同じくそれらを含めて書きます。ただし、HTTP/1.0 のリクエストの
+`Connection` フィールドは書きません。
 
 **`wasmtime serve` では、ポートとプログラムの寿命をホストが管理します。** `create` に渡した
 アドレスはバインドされず（使われるのは `--addr` です）、`getAddress()` は渡されたアドレスを

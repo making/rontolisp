@@ -1,0 +1,176 @@
+--- the filter's line in the zone Etc/UTC
+127.0.0.1 - - [05/Dec/2026:<hh:mm:ss> +0000] "GET /f.txt HTTP/1.1" 200 -
+--- a handler that throws, inside the output filter
+  the filter before it saw java.io.IOException: an io
+INFO /io: the client read <>
+  the filter before it saw java.lang.IllegalStateException: a runtime
+INFO /runtime: the client read <>
+  the filter before it saw java.lang.IllegalStateException
+INFO /nomessage: the client read <>
+  the filter before it saw java.lang.AssertionError: an error
+INFO /error: the client read <>
+  the filter before it saw java.io.IOException: after the head
+INFO /headfirst: the client read <>
+=== INFO
+Error: server exchange handling failed: an io
+Error: server exchange handling failed: a runtime
+Error: server exchange handling failed: null
+Error: server exchange handling failed: an error
+Error: server exchange handling failed: after the head
+  the filter before it saw java.io.IOException: an io
+VERBOSE /io: the client read <>
+  the filter before it saw java.lang.IllegalStateException: a runtime
+VERBOSE /runtime: the client read <>
+  the filter before it saw java.lang.IllegalStateException
+VERBOSE /nomessage: the client read <>
+  the filter before it saw java.lang.AssertionError: an error
+VERBOSE /error: the client read <>
+  the filter before it saw java.io.IOException: after the head
+VERBOSE /headfirst: the client read <>
+=== VERBOSE
+Error: server exchange handling failed: an io
+Error: server exchange handling failed: a runtime
+Error: server exchange handling failed: null
+Error: server exchange handling failed: an error
+Error: server exchange handling failed: after the head
+--- the attribute the file handler leaves, each request on a context of its own
+POST /f.txt: {}
+127.0.0.1 - - [<when>] "POST /f.txt HTTP/1.1" 405 -
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Allow: HEAD, GET
+< Content-length: 0
+<
+GET /f.txt: {request-path=<root>/f.txt}
+127.0.0.1 - - [<when>] "GET /f.txt HTTP/1.1" 200 -
+Resource requested: <root>/f.txt
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: <then>
+< Content-type: text/plain
+< Content-length: 5
+<
+GET /sub: {request-path=<root>/sub}
+127.0.0.1 - - [<when>] "GET /sub HTTP/1.1" 301 -
+Resource requested: <root>/sub
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-length: 0
+< Location: /sub/
+<
+GET /sub/: {request-path=<root>/sub}
+127.0.0.1 - - [<when>] "GET /sub/ HTTP/1.1" 200 -
+Resource requested: <root>/sub
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: <then>
+< Content-type: text/html; charset=UTF-8
+< Content-length: 180
+<
+GET /idx/: {request-path=<root>/idx}
+127.0.0.1 - - [<when>] "GET /idx/ HTTP/1.1" 200 -
+Resource requested: <root>/idx
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: <then>
+< Content-type: text/html
+< Content-length: 9
+<
+GET /absent: {request-path=could not resolve request URI path}
+127.0.0.1 - - [<when>] "GET /absent HTTP/1.1" 404 -
+Resource requested: could not resolve request URI path
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-type: text/html; charset=UTF-8
+< Content-length: 129
+<
+GET /.hid: {request-path=could not resolve request URI path}
+127.0.0.1 - - [<when>] "GET /.hid HTTP/1.1" 404 -
+Resource requested: could not resolve request URI path
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-type: text/html; charset=UTF-8
+< Content-length: 127
+<
+HEAD /f.txt: {request-path=<root>/f.txt}
+127.0.0.1 - - [<when>] "HEAD /f.txt HTTP/1.1" 200 -
+Resource requested: <root>/f.txt
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Last-modified: <then>
+< Content-type: text/plain
+< Content-length: 5
+<
+GET /sub/in.txt/: {request-path=<root>/sub/in.txt}
+127.0.0.1 - - [<when>] "GET /sub/in.txt/ HTTP/1.1" 404 -
+Resource requested: <root>/sub/in.txt
+> Connection: close
+> Host: probe
+>
+< Date: <now>
+< Content-type: text/html; charset=UTF-8
+< Content-length: 144
+<
+--- the fields a server adds to a head of no body
+200 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 200 OK|Date: <now>|Content-length: 0||
+301 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 301 Moved Permanently|Date: <now>|Content-length: 0||
+404 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 404 Not Found|Date: <now>|Content-length: 0||
+405 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 405 Method Not Allowed|Date: <now>|Content-length: 0||
+204 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT]} }
+  the client read HTTP/1.1 204 No Content|Date: <now>||
+304 of -1: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT]} }
+  the client read HTTP/1.1 304 Not Modified|Date: <now>||
+200 of -1 with a Content-length of its own: Headers { {Date=[Sat, 05 Dec 2026 01:51:53 GMT], Content-length=[0]} }
+  the client read HTTP/1.1 200 OK|Date: <now>|Content-length: 0||
+--- a context that is not the root
+GET /files/absent -> HTTP/1.1 404 Not Found null <p>&#x2F;files&#x2F;absent<h1>File not found
+GET /filesabsent -> HTTP/1.1 404 Not Found null <p>&#x2F;filesabsent<h1>File not found
+GET /files/sub/ -> HTTP/1.1 200 OK null <h1>Directory listing for &#x2F;files&#x2F;sub&#x2F;
+GET /deep/er/sub?x -> HTTP/1.1 301 Moved Permanently /deep/er/sub/?x 
+GET /deep/er/f.txt -> HTTP/1.1 200 OK null 
+GET /deep/er -> HTTP/1.1 404 Not Found null <h1>404 Not Found
+GET /deep/er/ -> HTTP/1.1 200 OK null <h1>Directory listing for &#x2F;deep&#x2F;er&#x2F;
+GET /files//f.txt -> HTTP/1.1 200 OK null 
+GET /files/.hid -> HTTP/1.1 404 Not Found null <p>&#x2F;files&#x2F;.hid<h1>File not found
+GET /files/../f.txt -> HTTP/1.1 404 Not Found null <p>&#x2F;files&#x2F;..&#x2F;f.txt<h1>File not found
+--- a file's time as the file system keeps it, and as it is served (false)
+0: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-1: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-500: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-1000: kept 1969-12-31T23:59:59Z (-1000 ms) served Wed, 31 Dec 1969 23:59:59 GMT
+-1001: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+999: kept 1970-01-01T00:00:00.999Z (999 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+1500: kept 1970-01-01T00:00:01.5Z (1500 ms) served Thu, 1 Jan 1970 00:00:01 GMT
+-86400001: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-2208988800000: kept 1901-12-13T20:45:52Z (-2147483648000 ms) served Fri, 13 Dec 1901 20:45:52 GMT
+-12219292800001: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-62135596800000: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+-62135596800001: kept 1970-01-01T00:00:00Z (0 ms) served Thu, 1 Jan 1970 00:00:00 GMT
+253402300799000: kept 2262-04-11T23:47:16.854775807Z (9223372036854 ms) served Fri, 11 Apr 2262 23:47:16 GMT
+253402300800000: kept 2262-04-11T23:47:16.854775807Z (9223372036854 ms) served Fri, 11 Apr 2262 23:47:16 GMT
+1000000000999: kept 2001-09-09T01:46:40.999Z (1000000000999 ms) served Sun, 9 Sep 2001 01:46:40 GMT
+--- a root named through a link
+GET /f.txt -> HTTP/1.1 200 OK
+GET /sub/ -> HTTP/1.1 200 OK
+GET /v/f.txt -> HTTP/1.1 404 Not Found
+Resource requested: could not resolve request URI path

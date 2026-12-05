@@ -32532,6 +32532,679 @@ standalone:
   # as a whole number and as a BigDecimal, the formats and symbols of the five locales, a
   # ChoiceFormat, and MessageFormat's number and choice types. A file of its own: a
   # program naming none of it holds none of it.
+  - name: a-file-handler-answers-each-request-as-the-directory-has-it
+    # com.sun.net.httpserver.SimpleFileServer's handler asked through an exchange of the
+    # program's own, on every leg: the factories' refusals and the path they name, each
+    # answer -- a file, a directory's index, its listing, its redirect, the page of a path
+    # not found (a hidden name, a link, a dot or two, a context's path not ended by a
+    # slash), the methods refused --, the attribute it leaves, the type of each extension
+    # it names and some it does not, and the characters a listing encodes and escapes. The
+    # output filter and a served handler: java-http-server-spec.yaml's `files`.
+    file: FileHandling.java
+    directory: true
+    files:
+      site/plain.txt: "plain text\n"
+      site/empty.txt: ""
+      site/.hidden: "h\n"
+      site/.dot/in.txt: "in\n"
+      site/sub/inner.txt: "inner\n"
+      site/indexed/index.html: "<p>index html</p>\n"
+      site/indexed/index.htm: "<p>index htm</p>\n"
+      site/htm/index.htm: "<p>only htm</p>\n"
+      "site/one/q\"u'o#t?e%.txt": "x\n"
+    links:
+      site/link.txt: plain.txt
+      site/linked: sub
+    source: |
+      import com.sun.net.httpserver.Authenticator;
+      import com.sun.net.httpserver.Filter;
+      import com.sun.net.httpserver.Headers;
+      import com.sun.net.httpserver.HttpContext;
+      import com.sun.net.httpserver.HttpExchange;
+      import com.sun.net.httpserver.HttpHandler;
+      import com.sun.net.httpserver.HttpPrincipal;
+      import com.sun.net.httpserver.HttpServer;
+      import com.sun.net.httpserver.SimpleFileServer;
+      import com.sun.net.httpserver.SimpleFileServer.OutputLevel;
+      import java.io.ByteArrayInputStream;
+      import java.io.ByteArrayOutputStream;
+      import java.io.IOException;
+      import java.io.InputStream;
+      import java.io.OutputStream;
+      import java.net.InetAddress;
+      import java.net.InetSocketAddress;
+      import java.net.URI;
+      import java.nio.charset.StandardCharsets;
+      import java.nio.file.Files;
+      import java.nio.file.Path;
+      import java.nio.file.attribute.FileTime;
+      import java.util.ArrayList;
+      import java.util.HashMap;
+      import java.util.List;
+      import java.util.Map;
+      import java.util.TreeMap;
+      import java.util.concurrent.Callable;
+
+      public class FileHandling {
+
+          static String ROOT = "<none>";
+
+          static String BASE = "<none>";
+
+          // A context of the program's own: the path a handler is found under.
+          static final class Place extends HttpContext {
+
+              final String path;
+
+              final Map<String, Object> attributes = new HashMap<>();
+
+              Place(String path) {
+                  this.path = path;
+              }
+
+              public HttpHandler getHandler() {
+                  return null;
+              }
+
+              public void setHandler(HttpHandler handler) {
+              }
+
+              public String getPath() {
+                  return path;
+              }
+
+              public HttpServer getServer() {
+                  return null;
+              }
+
+              public Map<String, Object> getAttributes() {
+                  return attributes;
+              }
+
+              public List<Filter> getFilters() {
+                  return new ArrayList<>();
+              }
+
+              public Authenticator setAuthenticator(Authenticator auth) {
+                  return null;
+              }
+
+              public Authenticator getAuthenticator() {
+                  return null;
+              }
+          }
+
+          // An exchange of the program's own: what a handler does to it is written down.
+          static final class Asked extends HttpExchange {
+
+              final String method;
+
+              final URI uri;
+
+              final Place place;
+
+              final Headers request = new Headers();
+
+              final Headers response = new Headers();
+
+              final Map<String, Object> attributes = new HashMap<>();
+
+              final ByteArrayOutputStream body = new ByteArrayOutputStream();
+
+              final StringBuilder told = new StringBuilder();
+
+              int code = -1;
+
+              Asked(String method, String uri, Place place) {
+                  this.method = method;
+                  this.uri = URI.create(uri);
+                  this.place = place;
+                  request.add("X-Probe", "1");
+                  request.add("x-probe", "2");
+              }
+
+              public Headers getRequestHeaders() {
+                  return request;
+              }
+
+              public Headers getResponseHeaders() {
+                  return response;
+              }
+
+              public URI getRequestURI() {
+                  return uri;
+              }
+
+              public String getRequestMethod() {
+                  return method;
+              }
+
+              public HttpContext getHttpContext() {
+                  return place;
+              }
+
+              public void close() {
+                  told.append(" closed");
+              }
+
+              public InputStream getRequestBody() {
+                  return new ByteArrayInputStream(new byte[0]);
+              }
+
+              public OutputStream getResponseBody() {
+                  return body;
+              }
+
+              public void sendResponseHeaders(int rCode, long responseLength) {
+                  code = rCode;
+                  told.append(" sent ").append(rCode).append(' ').append(responseLength);
+              }
+
+              public InetSocketAddress getRemoteAddress() {
+                  return new InetSocketAddress(InetAddress.getLoopbackAddress(), 4321);
+              }
+
+              public int getResponseCode() {
+                  return code;
+              }
+
+              public InetSocketAddress getLocalAddress() {
+                  return new InetSocketAddress(InetAddress.getLoopbackAddress(), 8000);
+              }
+
+              public String getProtocol() {
+                  return "HTTP/1.1";
+              }
+
+              public Object getAttribute(String name) {
+                  return attributes.get(name);
+              }
+
+              public void setAttribute(String name, Object value) {
+                  told.append(" attribute ").append(name).append('=').append(String.valueOf(value).replace(ROOT, "<root>"))
+                      .append(value == null ? "" : " (" + value.getClass().getSimpleName() + ")");
+                  attributes.put(name, value);
+              }
+
+              public void setStreams(InputStream i, OutputStream o) {
+              }
+
+              public HttpPrincipal getPrincipal() {
+                  return null;
+              }
+          }
+
+          static String attempt(Callable<Object> body) {
+              try {
+                  return String.valueOf(body.call()).replace(ROOT, "<root>").replace(BASE, "<dir>");
+              }
+              catch (Throwable thrown) {
+                  return thrown.toString().replace(ROOT, "<root>").replace(BASE, "<dir>");
+              }
+          }
+
+          static String fields(Headers fields) {
+              return new TreeMap<>(fields).toString();
+          }
+
+          static Asked ask(HttpHandler handler, String context, String method, String uri) throws IOException {
+              Asked asked = new Asked(method, uri, new Place(context));
+              handler.handle(asked);
+              return asked;
+          }
+
+          static void show(HttpHandler handler, String context, String method, String uri) throws IOException {
+              Asked asked = ask(handler, context, method, uri);
+              String body = asked.body.toString(StandardCharsets.UTF_8);
+              System.out.println(method + " " + uri + (context.equals("/") ? "" : " under " + context) + ":" + asked.told + " "
+                      + fields(asked.response) + (body.isEmpty() ? "" : "\n" + body.replace(ROOT, "<root>")));
+          }
+
+          public static void main(String[] args) throws Exception {
+              Path root = Path.of("site").toAbsolutePath();
+              ROOT = root.toString();
+              BASE = root.getParent().toString();
+              FileTime then = FileTime.fromMillis(1_000_000_000_000L);
+              try (var all = Files.walk(root)) {
+                  for (Path path : all.toList()) {
+                      Files.setLastModifiedTime(path, then);
+                  }
+              }
+              Files.setLastModifiedTime(root.resolve("sub"), FileTime.fromMillis(1_234_567_890_123L));
+              Files.setLastModifiedTime(root.resolve("indexed/index.html"), FileTime.fromMillis(1_100_000_000_999L));
+
+              System.out.println("--- the factories");
+              for (String given : new String[] { "site", "./site/../site", "site/plain.txt", "absent", "./absent", "", "." }) {
+                  System.out.println("[" + given + "] " + attempt(() -> SimpleFileServer.createFileHandler(Path.of(given)) != null));
+              }
+              for (String given : new String[] { "site/./sub/..", "site/plain.txt", "absent" }) {
+                  System.out.println("[<dir>/" + given + "] "
+                          + attempt(() -> SimpleFileServer.createFileHandler(root.getParent().resolve(given)) != null));
+              }
+              System.out.println(attempt(() -> SimpleFileServer.createFileHandler(null)));
+              System.out.println(attempt(() -> SimpleFileServer.createOutputFilter(null, OutputLevel.NONE)));
+              System.out.println(attempt(() -> SimpleFileServer.createOutputFilter(System.out, null)));
+              System.out.println(attempt(() -> SimpleFileServer.createOutputFilter(System.out, OutputLevel.NONE)));
+              System.out.println(attempt(() -> SimpleFileServer.createOutputFilter(System.out, OutputLevel.INFO).description()));
+              System.out.println(attempt(() -> SimpleFileServer.createOutputFilter(System.out, OutputLevel.VERBOSE).description()));
+              System.out.println(java.util.Arrays.toString(OutputLevel.values()) + " " + OutputLevel.valueOf("VERBOSE").ordinal());
+              // the order a Headers keeps, which the output filter writes the fields in
+              Headers ordered = new Headers();
+              for (String name : new String[] { "Location", "Content-length", "Date", "Last-modified" }) {
+                  ordered.add(name, "v");
+              }
+              System.out.println(ordered.keySet() + " "
+                      + new Headers(Map.of("Content-type", List.of("t"), "Host", List.of("h"), "Connection", List.of("c"))).keySet());
+
+              System.out.println("--- the answers");
+              HttpHandler handler = SimpleFileServer.createFileHandler(root);
+              for (String[] asked : new String[][] { { "GET", "/plain.txt" }, { "HEAD", "/plain.txt" }, { "GET", "/empty.txt" },
+                      { "HEAD", "/empty.txt" }, { "GET", "/plain.txt?q=1" }, { "POST", "/plain.txt" }, { "PATCH", "/plain.txt" }, { "get", "/plain.txt" }, { "FOO", "/absent" },
+                      { "GET", "/sub" }, { "GET", "/sub?" }, { "HEAD", "/sub?q=%20" }, { "GET", "/sub%2F" }, { "GET", "/sub/" }, { "HEAD", "/sub/" },
+                      { "GET", "/sub//inner.txt" }, { "GET", "/indexed/" }, { "GET", "/htm/" }, { "GET", "/one/" },
+                      { "GET", "/plain.txt/" }, { "GET", "/.hidden" }, { "GET", "/.dot/in.txt" }, { "GET", "/link.txt" },
+                      { "GET", "/linked/inner.txt" }, { "GET", "/absent%3Cb%3E%26%22'%C3%A9" }, { "HEAD", "/absent" },
+                      { "GET", "/./plain.txt" }, { "GET", "/sub/%2e%2e/plain.txt" }, { "GET", "/sub/." } }) {
+                  show(handler, "/", asked[0], asked[1]);
+              }
+              for (String[] asked : new String[][] { { "/v", "/v" }, { "/v", "/v/sub/" }, { "/v", "/v/plain.txt" }, { "/v", "/vplain.txt" },
+                      { "/w/", "/w/plain.txt" }, { "/w/", "/w//plain.txt" }, { "/v", "/v/absent" } }) {
+                  show(handler, asked[0], "GET", asked[1]);
+              }
+
+              System.out.println("--- the type of each extension");
+              String[] extensions = { "7z", "aac", "ai", "aif", "aifc", "aiff", "au", "avi", "bcpio", "bmp", "bz2", "c", "c++", "cc", "cdf",
+                      "cpio", "css", "csv", "doc", "docx", "dvi", "el", "eps", "etx", "flac", "fpx", "gif", "gtar", "gz", "h", "hdf",
+                      "htm", "html", "ief", "jar", "java", "jfif", "jpe", "jpeg", "jpg", "js", "json", "latex", "m4a", "m4v", "man",
+                      "markdown", "md", "me", "mov", "movie", "mp2", "mp3", "mp4", "mpe", "mpeg", "mpg", "ms", "mv", "nc", "oda", "odp",
+                      "ods", "odt", "oga", "ogg", "ogv", "opus", "pbm", "pdf", "pgm", "php", "pl", "png", "pnm", "ppm", "ppt", "pptx",
+                      "ps", "py", "qt", "rar", "ras", "rgb", "roff", "rtf", "sh", "shar", "snd", "spx", "src", "sv4cpio", "sv4crc",
+                      "svg", "svgz", "t", "tar", "tex", "texi", "texinfo", "text", "tif", "tiff", "tr", "tsv", "txt", "ustar", "wasm",
+                      "wav", "webm", "webp", "xbm", "xls", "xlsx", "xml", "xpm", "xwd", "zip", "TXT", "Html", "JsOn", "mjs", "ico",
+                      "woff", "yaml", "class", "exe", "zzz", "" };
+              Path types = Files.createDirectories(Path.of("types"));
+              StringBuilder typed = new StringBuilder();
+              for (String extension : extensions) {
+                  Files.writeString(types.resolve("f." + extension), "x");
+                  Asked asked = ask(SimpleFileServer.createFileHandler(types.toAbsolutePath()), "/", "HEAD", "/f." + extension);
+                  typed.append(extension).append('=').append(asked.response.getFirst("Content-type")).append(' ');
+              }
+              System.out.println(typed.toString().trim());
+
+              System.out.println("--- the names of a listing");
+              Path names = Files.createDirectories(Path.of("names"));
+              StringBuilder written = new StringBuilder();
+              for (int c = 0x20; c < 0x7f; c++) {
+                  if (c == '/') {
+                      continue;
+                  }
+                  Path one = Files.createDirectories(names.resolve("c" + c));
+                  Files.writeString(one.resolve("a" + (char) c + "b"), "x");
+                  Asked asked = ask(SimpleFileServer.createFileHandler(names.toAbsolutePath()), "/", "GET", "/c" + c + "/");
+                  String body = asked.body.toString(StandardCharsets.UTF_8);
+                  written.append(body, body.indexOf("<li>") + 4, body.indexOf("</li>")).append('\n');
+              }
+              Path accented = Files.createDirectories(names.resolve("accented"));
+              Files.writeString(accented.resolve("\u00e9\u3042\t\u007f"), "x");
+              Files.createDirectories(names.resolve("spaced/d i r"));
+              for (String listed : new String[] { "/accented/", "/spaced/" }) {
+                  Asked asked = ask(SimpleFileServer.createFileHandler(names.toAbsolutePath()), "/", "GET", listed);
+                  String body = asked.body.toString(StandardCharsets.UTF_8);
+                  for (String line : body.split("\n")) {
+                      if (line.startsWith("<li>")) {
+                          written.append(line.replace("\t", "<tab>").replace("\u007f", "<del>")).append('\n');
+                      }
+                  }
+              }
+              System.out.print(written);
+
+          }
+      }
+    stdout: |
+      --- the factories
+      [site] java.lang.IllegalArgumentException: Path is not absolute: site
+      [./site/../site] java.lang.IllegalArgumentException: Path is not absolute: site
+      [site/plain.txt] java.lang.IllegalArgumentException: Path is not absolute: site/plain.txt
+      [absent] java.lang.IllegalArgumentException: Path does not exist: absent
+      [./absent] java.lang.IllegalArgumentException: Path does not exist: absent
+      [] java.lang.IllegalArgumentException: Path is not absolute: 
+      [.] java.lang.IllegalArgumentException: Path is not absolute: 
+      [<dir>/site/./sub/..] true
+      [<dir>/site/plain.txt] java.lang.IllegalArgumentException: Path is not a directory: <root>/plain.txt
+      [<dir>/absent] java.lang.IllegalArgumentException: Path does not exist: <dir>/absent
+      java.lang.NullPointerException
+      java.lang.NullPointerException
+      java.lang.NullPointerException
+      java.lang.IllegalArgumentException: Not a valid outputLevel: NONE
+      HttpExchange OutputFilter (outputLevel: INFO)
+      HttpExchange OutputFilter (outputLevel: VERBOSE)
+      [NONE, INFO, VERBOSE] 2
+      [Date, Last-modified, Content-length, Location] [Connection, Host, Content-type]
+      --- the answers
+      GET /plain.txt: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      plain text
+
+      HEAD /plain.txt: attribute request-path=<root>/plain.txt (String) sent 200 -1 closed {Content-length=[11], Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      GET /empty.txt: attribute request-path=<root>/empty.txt (String) sent 200 0 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      HEAD /empty.txt: attribute request-path=<root>/empty.txt (String) sent 200 -1 closed {Content-length=[0], Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      GET /plain.txt?q=1: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      plain text
+
+      POST /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+      PATCH /plain.txt: sent 405 -1 closed {Allow=[HEAD, GET]}
+      get /plain.txt: sent 501 -1 closed {}
+      FOO /absent: sent 501 -1 closed {}
+      GET /sub: attribute request-path=<root>/sub (String) sent 301 -1 closed {Location=[/sub/]}
+      GET /sub?: attribute request-path=<root>/sub (String) sent 301 -1 closed {Location=[/sub/?]}
+      HEAD /sub?q=%20: attribute request-path=<root>/sub (String) sent 301 -1 closed {Location=[/sub/?q=%20]}
+      GET /sub%2F: attribute request-path=<root>/sub (String) sent 200 186 closed {Content-type=[text/html; charset=UTF-8], Last-modified=[Fri, 13 Feb 2009 23:31:30 GMT]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>Directory listing for &#x2F;sub&#x2F;</h1>
+      <ul>
+      <li><a href="inner.txt">inner.txt</a></li>
+      </ul>
+      </body>
+      </html>
+
+      GET /sub/: attribute request-path=<root>/sub (String) sent 200 186 closed {Content-type=[text/html; charset=UTF-8], Last-modified=[Fri, 13 Feb 2009 23:31:30 GMT]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>Directory listing for &#x2F;sub&#x2F;</h1>
+      <ul>
+      <li><a href="inner.txt">inner.txt</a></li>
+      </ul>
+      </body>
+      </html>
+
+      HEAD /sub/: attribute request-path=<root>/sub (String) sent 200 -1 closed {Content-length=[186], Content-type=[text/html; charset=UTF-8], Last-modified=[Fri, 13 Feb 2009 23:31:30 GMT]}
+      GET /sub//inner.txt: attribute request-path=<root>/sub/inner.txt (String) sent 200 6 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      inner
+
+      GET /indexed/: attribute request-path=<root>/indexed (String) sent 200 18 closed {Content-type=[text/html], Last-modified=[Tue, 9 Nov 2004 11:33:20 GMT]}
+      <p>index html</p>
+
+      GET /htm/: attribute request-path=<root>/htm (String) sent 200 16 closed {Content-type=[text/html], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      <p>only htm</p>
+
+      GET /one/: attribute request-path=<root>/one (String) sent 200 214 closed {Content-type=[text/html; charset=UTF-8], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>Directory listing for &#x2F;one&#x2F;</h1>
+      <ul>
+      <li><a href="q%22u'o%23t%3Fe%25.txt">q&quot;u&#x27;o#t?e%.txt</a></li>
+      </ul>
+      </body>
+      </html>
+
+      GET /plain.txt/: attribute request-path=<root>/plain.txt (String) sent 404 138 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;plain.txt&#x2F;</p>
+      </body>
+      </html>
+
+      GET /.hidden: attribute request-path=could not resolve request URI path (String) sent 404 130 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;.hidden</p>
+      </body>
+      </html>
+
+      GET /.dot/in.txt: attribute request-path=could not resolve request URI path (String) sent 404 139 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;.dot&#x2F;in.txt</p>
+      </body>
+      </html>
+
+      GET /link.txt: attribute request-path=could not resolve request URI path (String) sent 404 131 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;link.txt</p>
+      </body>
+      </html>
+
+      GET /linked/inner.txt: attribute request-path=could not resolve request URI path (String) sent 404 144 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;linked&#x2F;inner.txt</p>
+      </body>
+      </html>
+
+      GET /absent%3Cb%3E%26%22'%C3%A9: attribute request-path=could not resolve request URI path (String) sent 404 157 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;absent&lt;b&gt;&amp;&quot;&#x27;é</p>
+      </body>
+      </html>
+
+      HEAD /absent: attribute request-path=could not resolve request URI path (String) sent 404 -1 closed {Content-length=[129], Content-type=[text/html; charset=UTF-8]}
+      GET /./plain.txt: attribute request-path=could not resolve request URI path (String) sent 404 139 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;.&#x2F;plain.txt</p>
+      </body>
+      </html>
+
+      GET /sub/%2e%2e/plain.txt: attribute request-path=could not resolve request URI path (String) sent 404 149 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;sub&#x2F;..&#x2F;plain.txt</p>
+      </body>
+      </html>
+
+      GET /sub/.: attribute request-path=could not resolve request URI path (String) sent 404 133 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;sub&#x2F;.</p>
+      </body>
+      </html>
+
+      GET /v under /v: attribute request-path=<root> (String) sent 301 -1 closed {Location=[/v/]}
+      GET /v/sub/ under /v: attribute request-path=<root>/sub (String) sent 200 193 closed {Content-type=[text/html; charset=UTF-8], Last-modified=[Fri, 13 Feb 2009 23:31:30 GMT]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>Directory listing for &#x2F;v&#x2F;sub&#x2F;</h1>
+      <ul>
+      <li><a href="inner.txt">inner.txt</a></li>
+      </ul>
+      </body>
+      </html>
+
+      GET /v/plain.txt under /v: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      plain text
+
+      GET /vplain.txt under /v: attribute request-path=could not resolve request URI path (String) sent 404 133 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;vplain.txt</p>
+      </body>
+      </html>
+
+      GET /w/plain.txt under /w/: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      plain text
+
+      GET /w//plain.txt under /w/: attribute request-path=<root>/plain.txt (String) sent 200 11 closed {Content-type=[text/plain], Last-modified=[Sun, 9 Sep 2001 01:46:40 GMT]}
+      plain text
+
+      GET /v/absent under /v: attribute request-path=could not resolve request URI path (String) sent 404 136 closed {Content-type=[text/html; charset=UTF-8]}
+      <!DOCTYPE html>
+      <html>
+      <head>
+      <meta charset="utf-8"/>
+      </head>
+      <body>
+      <h1>File not found</h1>
+      <p>&#x2F;v&#x2F;absent</p>
+      </body>
+      </html>
+
+      --- the type of each extension
+      7z=application/x-7z-compressed aac=audio/aac ai=application/postscript aif=audio/x-aiff aifc=audio/x-aiff aiff=audio/x-aiff au=audio/basic avi=application/x-troff-msvideo bcpio=application/x-bcpio bmp=image/bmp bz2=application/bz2 c=text/plain c++=text/plain cc=text/plain cdf=application/x-netcdf cpio=application/x-cpio css=text/css csv=text/csv doc=application/msword docx=application/vnd.openxmlformats-officedocument.wordprocessingml.document dvi=application/x-dvi el=text/plain eps=application/postscript etx=text/x-setext flac=audio/flac fpx=image/vnd.fpx gif=image/gif gtar=application/x-gtar gz=application/gzip h=text/plain hdf=application/x-hdf htm=text/html html=text/html ief=image/ief jar=application/java-archive java=text/plain jfif=image/jpeg jpe=image/jpeg jpeg=image/jpeg jpg=image/jpeg js=text/javascript json=application/json latex=application/x-latex m4a=audio/mp4 m4v=video/mp4 man=application/x-troff-man markdown=text/markdown md=text/markdown me=application/x-troff-me mov=video/quicktime movie=video/x-sgi-movie mp2=audio/mpeg mp3=audio/mpeg mp4=video/mp4 mpe=video/mpeg mpeg=video/mpeg mpg=video/mpeg ms=application/x-troff-ms mv=video/x-sgi-movie nc=application/x-netcdf oda=application/oda odp=application/vnd.oasis.opendocument.presentation ods=application/vnd.oasis.opendocument.spreadsheet odt=application/vnd.oasis.opendocument.text oga=audio/ogg ogg=audio/ogg ogv=video/ogg opus=audio/ogg pbm=image/x-portable-bitmap pdf=application/pdf pgm=image/x-portable-graymap php=text/plain pl=text/plain png=image/png pnm=image/x-portable-anymap ppm=image/x-portable-pixmap ppt=application/vnd.ms-powerpoint pptx=application/vnd.openxmlformats-officedocument.presentationml.presentation ps=application/postscript py=text/plain qt=video/quicktime rar=application/vnd.rar ras=image/x-cmu-rast rgb=image/x-rgb roff=application/x-troff rtf=application/rtf sh=application/x-shar shar=application/x-shar snd=audio/basic spx=audio/ogg src=application/x-wais-source sv4cpio=application/x-sv4cpio sv4crc=application/x-sv4crc svg=image/svg+xml svgz=image/svg+xml t=application/x-troff tar=application/x-tar tex=application/x-tex texi=application/x-texinfo texinfo=application/x-texinfo text=text/plain tif=image/tiff tiff=image/tiff tr=application/x-troff tsv=text/tab-separated-values txt=text/plain ustar=application/x-ustar wasm=application/wasm wav=audio/x-wav webm=video/webm webp=image/webp xbm=image/x-xbitmap xls=application/vnd.ms-excel xlsx=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet xml=application/xml xpm=image/x-xbitmap xwd=image/x-xwindowdump zip=application/zip TXT=text/plain Html=text/html JsOn=application/json mjs=application/octet-stream ico=application/octet-stream woff=application/octet-stream yaml=application/octet-stream class=application/octet-stream exe=application/octet-stream zzz=application/octet-stream =application/octet-stream
+      --- the names of a listing
+      <a href="a%20b">a b</a>
+      <a href="a!b">a!b</a>
+      <a href="a%22b">a&quot;b</a>
+      <a href="a%23b">a#b</a>
+      <a href="a$b">a$b</a>
+      <a href="a%25b">a%b</a>
+      <a href="a&b">a&amp;b</a>
+      <a href="a'b">a&#x27;b</a>
+      <a href="a(b">a(b</a>
+      <a href="a)b">a)b</a>
+      <a href="a*b">a*b</a>
+      <a href="a+b">a+b</a>
+      <a href="a,b">a,b</a>
+      <a href="a-b">a-b</a>
+      <a href="a.b">a.b</a>
+      <a href="a0b">a0b</a>
+      <a href="a1b">a1b</a>
+      <a href="a2b">a2b</a>
+      <a href="a3b">a3b</a>
+      <a href="a4b">a4b</a>
+      <a href="a5b">a5b</a>
+      <a href="a6b">a6b</a>
+      <a href="a7b">a7b</a>
+      <a href="a8b">a8b</a>
+      <a href="a9b">a9b</a>
+      <a href="a:b">a:b</a>
+      <a href="a;b">a;b</a>
+      <a href="a%3Cb">a&lt;b</a>
+      <a href="a=b">a=b</a>
+      <a href="a%3Eb">a&gt;b</a>
+      <a href="a%3Fb">a?b</a>
+      <a href="a@b">a@b</a>
+      <a href="aAb">aAb</a>
+      <a href="aBb">aBb</a>
+      <a href="aCb">aCb</a>
+      <a href="aDb">aDb</a>
+      <a href="aEb">aEb</a>
+      <a href="aFb">aFb</a>
+      <a href="aGb">aGb</a>
+      <a href="aHb">aHb</a>
+      <a href="aIb">aIb</a>
+      <a href="aJb">aJb</a>
+      <a href="aKb">aKb</a>
+      <a href="aLb">aLb</a>
+      <a href="aMb">aMb</a>
+      <a href="aNb">aNb</a>
+      <a href="aOb">aOb</a>
+      <a href="aPb">aPb</a>
+      <a href="aQb">aQb</a>
+      <a href="aRb">aRb</a>
+      <a href="aSb">aSb</a>
+      <a href="aTb">aTb</a>
+      <a href="aUb">aUb</a>
+      <a href="aVb">aVb</a>
+      <a href="aWb">aWb</a>
+      <a href="aXb">aXb</a>
+      <a href="aYb">aYb</a>
+      <a href="aZb">aZb</a>
+      <a href="a%5Bb">a[b</a>
+      <a href="a%5Cb">a\b</a>
+      <a href="a%5Db">a]b</a>
+      <a href="a%5Eb">a^b</a>
+      <a href="a_b">a_b</a>
+      <a href="a%60b">a`b</a>
+      <a href="aab">aab</a>
+      <a href="abb">abb</a>
+      <a href="acb">acb</a>
+      <a href="adb">adb</a>
+      <a href="aeb">aeb</a>
+      <a href="afb">afb</a>
+      <a href="agb">agb</a>
+      <a href="ahb">ahb</a>
+      <a href="aib">aib</a>
+      <a href="ajb">ajb</a>
+      <a href="akb">akb</a>
+      <a href="alb">alb</a>
+      <a href="amb">amb</a>
+      <a href="anb">anb</a>
+      <a href="aob">aob</a>
+      <a href="apb">apb</a>
+      <a href="aqb">aqb</a>
+      <a href="arb">arb</a>
+      <a href="asb">asb</a>
+      <a href="atb">atb</a>
+      <a href="aub">aub</a>
+      <a href="avb">avb</a>
+      <a href="awb">awb</a>
+      <a href="axb">axb</a>
+      <a href="ayb">ayb</a>
+      <a href="azb">azb</a>
+      <a href="a%7Bb">a{b</a>
+      <a href="a%7Cb">a|b</a>
+      <a href="a%7Db">a}b</a>
+      <a href="a~b">a~b</a>
+      <li><a href="%C3%A9%E3%81%82%09%7F">éあ<tab><del></a></li>
+      <li><a href="d%20i%20r/">d i r&#x2F;</a></li>
   - name: numbers-are-written-read-and-chosen-by-the-formats-of-java-text
     file: Numbered.java
     source: |
