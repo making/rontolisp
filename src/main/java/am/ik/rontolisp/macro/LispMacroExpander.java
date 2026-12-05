@@ -46176,6 +46176,30 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The compiled backends' lowering of the {@code %print-cased} walk's stream:
+	 * {@code (%pc-open)} is a string output stream and {@code (%pc-close s)} what it
+	 * holds, closed -- the two halves of {@link #expandWithOutputToString}'s
+	 * close-after-body shape. Lowered here, after the stream-value gate has looked: the
+	 * prelude spelling a stream constructor would make every program carrying the
+	 * renderer a stream-value program (1-4 KB of each module).
+	 * @param cons the call
+	 * @param streamValues whether the program can build an open stream value
+	 * @return the equivalent expression
+	 */
+	public static LispVal expandPrintCasedStream(LispCons cons, boolean streamValues) {
+		List<LispVal> parts = cons.toList();
+		if (LispNames.PRINT_CASED_OPEN_INTERNAL.equals(((LispSymbol) parts.get(0)).name())) {
+			return listToCons(List.<LispVal>of(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL)));
+		}
+		LispSymbol stream = new LispSymbol("%pcc-s");
+		LispSymbol text = new LispSymbol("%pcc-text");
+		return makeLet(stream.name(), parts.get(1),
+				makeLet(text.name(), callOf(LispNames.STRING_STREAM_CONTENTS_INTERNAL, stream),
+						listToCons(List.of(new LispSymbol(LispNames.PROGN),
+								callOf(streamValues ? LispNames.CLOSE : LispNames.CLOSE_INTERNAL, stream), text))));
+	}
+
+	/**
 	 * Whether some form names a printer-control variable ({@link #PRINT_CONTROL_VARS}).
 	 * The spliced renderer's own defuns ({@code %print-cased} and its {@code %pc-}
 	 * helpers) do not count: they READ the variables they honor, and the scan runs over

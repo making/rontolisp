@@ -4219,6 +4219,19 @@ public final class LispEvaluator {
 					return eval(new LispCons(new LispSymbol(LispNames.PRINT_RADIXED_INTERNAL),
 							new LispCons(quoteValue(args.get(0)), LispNil.INSTANCE)), this.globalEnv);
 				}));
+		// The walk's stream: the compile paths lower the pair after their stream-value
+		// gate (LispMacroExpander.expandPrintCasedStream).
+		this.globalEnv.defineFunction(LispNames.PRINT_CASED_OPEN_INTERNAL,
+				new LispFunction(LispNames.PRINT_CASED_OPEN_INTERNAL,
+						args -> eval(
+								new LispCons(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM), LispNil.INSTANCE),
+								this.globalEnv)));
+		this.globalEnv.defineFunction(LispNames.PRINT_CASED_CLOSE_INTERNAL,
+				new LispFunction(LispNames.PRINT_CASED_CLOSE_INTERNAL, args -> {
+					requireSingleArg(LispNames.PRINT_CASED_CLOSE_INTERNAL, args);
+					return eval(new LispCons(new LispSymbol(LispNames.GET_OUTPUT_STREAM_STRING),
+							new LispCons(quoteValue(args.get(0)), LispNil.INSTANCE)), this.globalEnv);
+				}));
 		// The readable leaves, likewise: the prelude defun behind each.
 		java.util.Map
 			.of(LispNames.PRINT_CASED_RAW_LEAF_INTERNAL, LispNames.PRINT_READABLE_RAW_INTERNAL,

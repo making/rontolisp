@@ -663,7 +663,7 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
   a frame at each branch). Concatenated, a 20,000-element list in a program that can build a
   condition printed in 32.8 / 14.9 / 5.5 s (wasm / JVM / interpreter), 0.10 / 0.16 / 1.4 s
   written (2026-12-05); `WasmLispCompilerIntegrationTest#compileAndRunPrintObjectForANestedObject`
-  holds it to 20 s. `%print-cased`'s `%pc-walk` still concatenates.
+  holds it to 20 s. `%pc-walk` writes the same way (`.kb/pretty-printer.md`).
   **Not the native printers calling the leaf** (the lead that would drop the walk from a
   compiled program): wasm's `_princ_to_str` captures into linear memory at `HEAP_PTR` under one
   global flag, so Lisp code run mid-capture (a method, a report) restarts and clears the

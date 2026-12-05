@@ -103,6 +103,13 @@ to an unrouted one. Covers `princ` `prin1` `print` `princ-to-string` `prin1-to-s
   (`LispMacroExpander.PRINT_OBJECT_CONS_ARM`/`PRINT_OBJECT_VECTOR_ARM`); gensym and base/radix are
   leaf facts in `%pc-walk` alone. `%pos-walk` reads both variables UNCONDITIONALLY — one cons arm
   to keep in step, not two.
+- **Cost: linear.** `%pc-text` writes the walk to one string stream, every piece through `%pc-put`.
+  The stream is `(%pc-open)`/`(%pc-close s)`, lowered INSIDE the expression compilers
+  (`expandPrintCasedStream`): a stream constructor spelled in the prelude would flip
+  `mayCreateStreamValues` for every program carrying the renderer. A 20,000-symbol list under
+  `:downcase`, concatenated: 18.8 / 11.0 / 3.8 s (wasm / JVM / interpreter); written: 0.10 / 0.20 /
+  1.2 s, the module +183 B and the class +740 B; with the constructor in the prelude +995 B and
+  +3.9 KB (2026-12-05). `WasmLispCompilerIntegrationTest#printCase` holds 40,000 to 20 s.
 
 **An instance is walked** (2026-11-05, `%pc-instance`, the twin of `%pos-instance`, `.kb/clos.md`): its
 type name and slot keys are cased, its slots count against `*print-length*` (`#S(I :A 1 ...)`), it is a
@@ -426,7 +433,7 @@ spelling of a table with entries). Consumer: serapeum's `same-literal-p`, where 
   text is built) and `print-unreadable-object` (before its body, whichever way `*print-escape*` stands).
   `%pc-not-readable` is the one `error` call. A method on the value is asked first, as SBCL's is.
 - **`%print-cased`'s raw arm stays the fast path**: `%pc-readable-raw` takes the raw text and walks only when it
-  holds `#<` (the `%pc-walk` concatenation is O(n^2), a big list holding none pays nothing). A string's or a
+  holds `#<` (a big list holding none pays no walk). A string's or a
   symbol's `#<` then comes back from the walk unchanged; a pathname's does not start the text.
 - **A gate like `expandPrintCasedLeaf`'s.** `error` and the class reach `printsConditionReports` and
   `mayCreateInstance`, so only a program that can get there carries them: `printsReadably` is a mention of

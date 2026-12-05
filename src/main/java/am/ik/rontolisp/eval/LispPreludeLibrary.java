@@ -4739,7 +4739,11 @@ public final class LispPreludeLibrary {
 				              *print-gensym* (eql *print-base* 10) (null *print-radix*)
 				              (or (null %pc-esc) (%print-package-raw-p)))
 				         (if %pc-esc (%pc-raw %pc-x) (%princ-to-string %pc-x)))
-				        (t (%pc-walk %pc-x %pc-esc nil 0 0))))
+				        (t (%pc-text %pc-x %pc-esc))))
+				(defun %pc-text (%pc-x %pc-esc)
+				  (let ((%pc-s (%pc-open)))
+				    (%pc-walk %pc-x %pc-esc %pc-s nil 0 0)
+				    (%pc-close %pc-s)))
 				""");
 		// The recursive half of %print-cased, carrying the cycle guard the raw
 		// renderers carry (RenderCycleGuard, .kb/pretty-printer.md): the rendering path
@@ -4756,114 +4760,136 @@ public final class LispPreludeLibrary {
 		// *print-base* / *print-radix* are off their defaults, and a symbol spelling
 		// goes through %print-case-fold. The guard is the twin of the
 		// %print-object-str walk's (%pos-walk); a structure goes through one walk or the
-		// other, and they have to stay in step.
-		SOURCES.put(LispNames.PRINT_CASED_WALK_INTERNAL,
-				"""
-						(defun %pc-walk (%pc-x %pc-esc %pc-path %pc-depth %pc-lvl)
-						  (cond ((symbolp %pc-x)
-						         (%pc-fold
-						           (let ((%pc-s (if %pc-esc (%prin1-to-string %pc-x) (%princ-to-string %pc-x))))
-						             (cond ((and %pc-esc (null *print-gensym*) (> (length %pc-s) 2)
-						                         (char= (char %pc-s 0) #\\#) (char= (char %pc-s 1) #\\:))
-						                    (subseq %pc-s 2))
-						                   (%pc-esc (%pc-unqualified %pc-x %pc-s))
-						                   (t %pc-s)))))
-						        ((consp %pc-x)
-						         (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256))
-						             "#"
-						             (let ((%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
-						                   (%pc-subl (+ %pc-lvl 1)))
-						               (cond ((and (symbolp (car %pc-x)) (consp (cdr %pc-x)) (null (cddr %pc-x))
-						                           (or (eq (car %pc-x) 'quote) (eq (car %pc-x) 'function)))
-						                      (concatenate 'string (if (eq (car %pc-x) 'quote) "'" "#'")
-						                                   (%pc-walk (cadr %pc-x) %pc-esc %pc-sub %pc-subd %pc-lvl)))
-						                     ((and *print-level* (>= %pc-lvl *print-level*)) "#")
-						                     (t
-						                      (let ((%pc-acc "(") (%pc-cur %pc-x) (%pc-sep "") (%pc-n 0)
-						                            (%pc-stop (%pc-chain-stop %pc-x)) (%pc-seen nil) (%pc-done nil))
-						                        (while (and (consp %pc-cur) (not %pc-done))
-						                          (cond ((and %pc-seen (eq %pc-cur %pc-stop))
-						                                 (setq %pc-done :cycle))
-						                                ((and *print-length* (>= %pc-n *print-length*))
-						                                 (setq %pc-acc (concatenate 'string %pc-acc %pc-sep "..."))
-						                                 (setq %pc-done :length))
-						                                (t
-						                                 (when (eq %pc-cur %pc-stop)
-						                                   (setq %pc-seen t))
-						                                 (setq %pc-acc (concatenate 'string %pc-acc %pc-sep
-						                                                            (%pc-walk (car %pc-cur) %pc-esc %pc-sub %pc-subd %pc-subl)))
-						                                 (setq %pc-sep " ")
-						                                 (setq %pc-n (+ %pc-n 1))
-						                                 (setq %pc-cur (cdr %pc-cur)))))
-						                        (cond ((eq %pc-done :cycle)
-						                               (concatenate 'string %pc-acc " . #)"))
-						                              ((eq %pc-done :length)
-						                               (concatenate 'string %pc-acc ")"))
-						                              (t
-						                               (unless (null %pc-cur)
-						                                 (setq %pc-acc (concatenate 'string %pc-acc " . "
-						                                                            (%pc-walk %pc-cur %pc-esc %pc-sub %pc-subd %pc-subl))))
-						                               (concatenate 'string %pc-acc ")")))))))))
-						        ((and (vectorp %pc-x) (not (stringp %pc-x)) (eql (array-rank %pc-x) 1)
-						              (not (equal (array-element-type %pc-x) 'single-float))
-						              (not (equal (array-element-type %pc-x) 'double-float)))
-						         (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256)
-						                 (and *print-level* (>= %pc-lvl *print-level*)))
-						             "#"
-						             (let ((%pc-acc "#(") (%pc-i 0) (%pc-n (length %pc-x)) (%pc-sep "")
-						                   (%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
-						                   (%pc-subl (+ %pc-lvl 1)))
-						               (when (and *print-length* (< *print-length* %pc-n))
-						                 (setq %pc-n *print-length*))
-						               (while (< %pc-i %pc-n)
-						                 (setq %pc-acc (concatenate 'string %pc-acc %pc-sep
-						                                            (%pc-walk (aref %pc-x %pc-i) %pc-esc %pc-sub %pc-subd %pc-subl)))
-						                 (setq %pc-sep " ")
-						                 (setq %pc-i (+ %pc-i 1)))
-						               (when (< %pc-n (length %pc-x))
-						                 (setq %pc-acc (concatenate 'string %pc-acc %pc-sep "...")))
-						               (concatenate 'string %pc-acc ")"))))
-						        ((and (rationalp %pc-x) (or (not (eql *print-base* 10)) *print-radix*))
-						         (%pc-radixed %pc-x))
-						        ((%obj-print-frame %pc-x) (%pc-instance %pc-x %pc-esc %pc-path %pc-depth %pc-lvl))
-						        ((and %pc-esc (%obj-p %pc-x)) (%pc-instance-text (%pc-leaf %pc-x)))
-						        (%pc-esc (%pc-leaf %pc-x))
-						        (t (%princ-to-string %pc-x))))
-						""");
+		// other, and they have to stay in step. Every piece is written to the one stream
+		// of the print (%pc-text), through %pc-put (a write-string to a stream value is
+		// expanded where it is written): a text built by concatenation made a print
+		// quadratic in its length.
+		SOURCES.put(LispNames.PRINT_CASED_WALK_INTERNAL, """
+				(defun %pc-put (%pc-t %pc-s)
+				  (write-string %pc-t %pc-s))
+				(defun %pc-walk (%pc-x %pc-esc %pc-s %pc-path %pc-depth %pc-lvl)
+				  (declare (type (integer 0 1000000000) %pc-depth %pc-lvl))
+				  (cond ((symbolp %pc-x)
+				         (%pc-put
+				           (%pc-fold
+				             (let ((%pc-t (if %pc-esc (%prin1-to-string %pc-x) (%princ-to-string %pc-x))))
+				               (cond ((and %pc-esc (null *print-gensym*) (> (length %pc-t) 2)
+				                           (char= (char %pc-t 0) #\\#) (char= (char %pc-t 1) #\\:))
+				                      (subseq %pc-t 2))
+				                     (%pc-esc (%pc-unqualified %pc-x %pc-t))
+				                     (t %pc-t))))
+				           %pc-s))
+				        ((consp %pc-x)
+				         (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256))
+				             (%pc-put "#" %pc-s)
+				             (let ((%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
+				                   (%pc-subl (+ %pc-lvl 1)))
+				               (declare (type (integer 0 1000000000) %pc-subd %pc-subl))
+				               (cond ((and (symbolp (car %pc-x)) (consp (cdr %pc-x)) (null (cddr %pc-x))
+				                           (or (eq (car %pc-x) 'quote) (eq (car %pc-x) 'function)))
+				                      (%pc-put (if (eq (car %pc-x) 'quote) "'" "#'") %pc-s)
+				                      (%pc-walk (cadr %pc-x) %pc-esc %pc-s %pc-sub %pc-subd %pc-lvl))
+				                     ((and *print-level* (>= %pc-lvl *print-level*)) (%pc-put "#" %pc-s))
+				                     (t
+				                      (%pc-put "(" %pc-s)
+				                      (let ((%pc-cur %pc-x) (%pc-sep nil) (%pc-n 0)
+				                            (%pc-stop (%pc-chain-stop %pc-x)) (%pc-seen nil) (%pc-done nil))
+				                        (declare (type (integer 0 1000000000) %pc-n))
+				                        (while (and (consp %pc-cur) (not %pc-done))
+				                          (cond ((and %pc-seen (eq %pc-cur %pc-stop))
+				                                 (setq %pc-done :cycle))
+				                                ((and *print-length* (>= %pc-n *print-length*))
+				                                 (when %pc-sep
+				                                   (%pc-put " " %pc-s))
+				                                 (%pc-put "..." %pc-s)
+				                                 (setq %pc-done :length))
+				                                (t
+				                                 (when (eq %pc-cur %pc-stop)
+				                                   (setq %pc-seen t))
+				                                 (when %pc-sep
+				                                   (%pc-put " " %pc-s))
+				                                 (%pc-walk (car %pc-cur) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)
+				                                 (setq %pc-sep t)
+				                                 (setq %pc-n (+ %pc-n 1))
+				                                 (setq %pc-cur (cdr %pc-cur)))))
+				                        (cond ((eq %pc-done :cycle)
+				                               (%pc-put " . #)" %pc-s))
+				                              ((eq %pc-done :length)
+				                               (%pc-put ")" %pc-s))
+				                              (t
+				                               (unless (null %pc-cur)
+				                                 (%pc-put " . " %pc-s)
+				                                 (%pc-walk %pc-cur %pc-esc %pc-s %pc-sub %pc-subd %pc-subl))
+				                               (%pc-put ")" %pc-s)))))))))
+				        ((and (vectorp %pc-x) (not (stringp %pc-x)) (eql (array-rank %pc-x) 1)
+				              (not (equal (array-element-type %pc-x) 'single-float))
+				              (not (equal (array-element-type %pc-x) 'double-float)))
+				         (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256)
+				                 (and *print-level* (>= %pc-lvl *print-level*)))
+				             (%pc-put "#" %pc-s)
+				             (let ((%pc-i 0) (%pc-n (length %pc-x))
+				                   (%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
+				                   (%pc-subl (+ %pc-lvl 1)))
+				               (declare (type (integer 0 1000000000) %pc-i %pc-n %pc-subd %pc-subl))
+				               (when (and *print-length* (< *print-length* %pc-n))
+				                 (setq %pc-n *print-length*))
+				               (%pc-put "#(" %pc-s)
+				               (while (< %pc-i %pc-n)
+				                 (when (> %pc-i 0)
+				                   (%pc-put " " %pc-s))
+				                 (%pc-walk (aref %pc-x %pc-i) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)
+				                 (setq %pc-i (+ %pc-i 1)))
+				               (when (< %pc-n (length %pc-x))
+				                 (when (> %pc-n 0)
+				                   (%pc-put " " %pc-s))
+				                 (%pc-put "..." %pc-s))
+				               (%pc-put ")" %pc-s))))
+				        ((and (rationalp %pc-x) (or (not (eql *print-base* 10)) *print-radix*))
+				         (%pc-put (%pc-radixed %pc-x) %pc-s))
+				        ((%obj-print-frame %pc-x) (%pc-instance %pc-x %pc-esc %pc-s %pc-path %pc-depth %pc-lvl))
+				        ((and %pc-esc (%obj-p %pc-x)) (%pc-put (%pc-instance-text (%pc-leaf %pc-x)) %pc-s))
+				        (%pc-esc (%pc-put (%pc-leaf %pc-x) %pc-s))
+				        (t (%pc-put (%princ-to-string %pc-x) %pc-s))))
+				""");
 		// The twin of the %print-object-str walk's %pos-instance: a structure's or an
 		// instance's type name and slot keys are symbols the variables case, and its
 		// slot values are the walk's own.
-		SOURCES.put(LispNames.PRINT_CASED_INSTANCE_INTERNAL,
-				"""
-						(defun %pc-instance (%pc-x %pc-esc %pc-path %pc-depth %pc-lvl)
-						  (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256)
-						          (and *print-level* (>= %pc-lvl *print-level*)))
-						      "#"
-						      (let* ((%pc-frame (progn (%pc-instance-check %pc-x %pc-esc) (%obj-print-frame %pc-x)))
-						             (%pc-name (cadr %pc-frame))
-						             (%pc-i (length %pc-name)))
-						        (while (and (> %pc-i 0) (not (char= (char %pc-name (- %pc-i 1)) #\\:)))
-						          (setq %pc-i (- %pc-i 1)))
-						        (let ((%pc-acc (concatenate 'string (if (car %pc-frame) "#<" "#S(")
-						                                    (%pc-fold (if %pc-esc
-						                                                  (%pc-unqualified %pc-name %pc-name)
-						                                                  (subseq %pc-name %pc-i)))))
-						              (%pc-key (cddr %pc-frame)) (%pc-val (%obj-slots %pc-x)) (%pc-n 0)
-						              (%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
-						              (%pc-subl (+ %pc-lvl 1)))
-						          (while (consp %pc-key)
-						            (if (and *print-length* (>= %pc-n *print-length*))
-						                (progn
-						                  (setq %pc-acc (concatenate 'string %pc-acc " ..."))
-						                  (setq %pc-key nil))
-						                (progn
-						                  (setq %pc-acc (concatenate 'string %pc-acc " :" (%pc-fold (car %pc-key)) " "
-						                                             (%pc-walk (car %pc-val) %pc-esc %pc-sub %pc-subd %pc-subl)))
-						                  (setq %pc-n (+ %pc-n 1))
-						                  (setq %pc-key (cdr %pc-key))
-						                  (setq %pc-val (cdr %pc-val)))))
-						          (concatenate 'string %pc-acc (if (car %pc-frame) ">" ")"))))))
-						""");
+		SOURCES.put(LispNames.PRINT_CASED_INSTANCE_INTERNAL, """
+				(defun %pc-instance (%pc-x %pc-esc %pc-s %pc-path %pc-depth %pc-lvl)
+				  (declare (type (integer 0 1000000000) %pc-depth %pc-lvl))
+				  (if (or (%pc-on-path %pc-x %pc-path) (>= %pc-depth 256)
+				          (and *print-level* (>= %pc-lvl *print-level*)))
+				      (%pc-put "#" %pc-s)
+				      (let* ((%pc-frame (progn (%pc-instance-check %pc-x %pc-esc) (%obj-print-frame %pc-x)))
+				             (%pc-name (cadr %pc-frame))
+				             (%pc-i (length %pc-name)))
+				        (declare (type (integer 0 1000000000) %pc-i))
+				        (while (and (> %pc-i 0) (not (char= (char %pc-name (- %pc-i 1)) #\\:)))
+				          (setq %pc-i (- %pc-i 1)))
+				        (let ((%pc-key (cddr %pc-frame)) (%pc-val (%obj-slots %pc-x)) (%pc-n 0)
+				              (%pc-sub (cons %pc-x %pc-path)) (%pc-subd (+ %pc-depth 1))
+				              (%pc-subl (+ %pc-lvl 1)))
+				          (declare (type (integer 0 1000000000) %pc-n %pc-subd %pc-subl))
+				          (%pc-put (if (car %pc-frame) "#<" "#S(") %pc-s)
+				          (%pc-put (%pc-fold (if %pc-esc
+				                                 (%pc-unqualified %pc-name %pc-name)
+				                                 (subseq %pc-name %pc-i)))
+				                   %pc-s)
+				          (while (consp %pc-key)
+				            (if (and *print-length* (>= %pc-n *print-length*))
+				                (progn
+				                  (%pc-put " ..." %pc-s)
+				                  (setq %pc-key nil))
+				                (progn
+				                  (%pc-put " :" %pc-s)
+				                  (%pc-put (%pc-fold (car %pc-key)) %pc-s)
+				                  (%pc-put " " %pc-s)
+				                  (%pc-walk (car %pc-val) %pc-esc %pc-s %pc-sub %pc-subd %pc-subl)
+				                  (setq %pc-n (+ %pc-n 1))
+				                  (setq %pc-key (cdr %pc-key))
+				                  (setq %pc-val (cdr %pc-val)))))
+				          (%pc-put (if (car %pc-frame) ">" ")") %pc-s)))))
+				""");
 		// The printer's half of *print-readably* (CLHS 22.1.3.13, SBCL 2.2.9 measured,
 		// .kb/pretty-printer.md): a value with no readable syntax signals under prin1.
 		// The
@@ -4891,7 +4917,7 @@ public final class LispPreludeLibrary {
 				(defun %pc-readable-raw (%pn-x)
 				  (let ((%pn-s (%prin1-to-string %pn-x)))
 				    (if (and *print-readably* (%pc-holds-unreadable %pn-s))
-				        (%pc-walk %pn-x t nil 0 0)
+				        (%pc-text %pn-x t)
 				        %pn-s)))
 				""");
 		SOURCES.put(LispNames.PRINT_READABLE_LEAF_INTERNAL, """

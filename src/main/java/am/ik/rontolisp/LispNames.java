@@ -11767,6 +11767,36 @@ public final class LispNames {
 	public static final String PRINT_CASED_WALK_INTERNAL = "%PC-WALK";
 
 	/**
+	 * The internal {@code (%pc-text x escape)} helper (prelude): the text of
+	 * {@link #PRINT_CASED_WALK_INTERNAL} over a value, which the walk writes piece by
+	 * piece to one stream ({@link #PRINT_CASED_OPEN_INTERNAL}), so a print is linear in
+	 * what it writes.
+	 */
+	public static final String PRINT_CASED_STREAM_TEXT_INTERNAL = "%PC-TEXT";
+
+	/**
+	 * The internal {@code (%pc-put text stream)} helper (prelude): the walk's one
+	 * {@code write-string}, a write to a stream value being expanded where it is written.
+	 */
+	public static final String PRINT_CASED_PUT_INTERNAL = "%PC-PUT";
+
+	/**
+	 * The internal {@code (%pc-open)} primitive: the string output stream
+	 * {@link #PRINT_CASED_STREAM_TEXT_INTERNAL} writes to. The compile paths lower it
+	 * inside the expression compilers ({@code LispMacroExpander.expandPrintCasedStream}),
+	 * after the stream-value gate has looked, so a program with no stream of its own
+	 * keeps raw stream handles rather than taking the stream-value representation for its
+	 * printer.
+	 */
+	public static final String PRINT_CASED_OPEN_INTERNAL = "%PC-OPEN";
+
+	/**
+	 * The internal {@code (%pc-close stream)} primitive: what a
+	 * {@link #PRINT_CASED_OPEN_INTERNAL} stream holds, the stream closed.
+	 */
+	public static final String PRINT_CASED_CLOSE_INTERNAL = "%PC-CLOSE";
+
+	/**
 	 * The internal {@code (%pc-on-path x path)} helper: the identity scan over
 	 * {@link #PRINT_CASED_WALK_INTERNAL}'s rendering path.
 	 */

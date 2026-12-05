@@ -7980,10 +7980,12 @@ class WasmLispCompilerIntegrationTest {
 			(let ((*print-case* :capitalize))
 			  (princ (princ-to-string (intern "*FOO*"))) (princ "|")
 			  (princ (princ-to-string (intern "foo-BAR"))) (terpri))
+			(let ((*print-case* :downcase))
+			  (princ (length (princ-to-string (make-list 40000 :initial-element 'ab)))))
 			""";
 
 	/**
-	 * What SBCL 2.2.9 prints for {@link #PRINT_CASE_PROGRAM}, minus the trailing newline.
+	 * What SBCL 2.2.9 prints for {@link #PRINT_CASE_PROGRAM}.
 	 */
 	private static final String PRINT_CASE_EXPECTED = """
 			ADD-TEST|(FOO "Str" NIL T 1)|#(A B)
@@ -7991,7 +7993,8 @@ class WasmLispCompilerIntegrationTest {
 			Add-Test|(Foo "Str" Nil T 1)|#(A B)
 			foo :foo nil
 			foo|:foo
-			*Foo*|foo-Bar""";
+			*Foo*|foo-Bar
+			120001""";
 
 	// The default instance renderer's cycle guard: an instance already on the current
 	// rendering path -- or the frame past the 256-frame depth cap -- prints as "#",
@@ -8146,13 +8149,18 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
+	@Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void printCase() throws Exception {
 		// *print-case* converts the case of every SYMBOL the printer spells, through the
-		// shared %print-cased renderer the prelude splice brings in.
+		// shared %print-cased renderer the prelude splice brings in. The walk is linear
+		// in
+		// what it writes: the list of 40,000 symbols took over a minute when each
+		// element's text was concatenated onto the list's.
 		assertThat(compileAndRunPrelude(PRINT_CASE_PROGRAM)).isEqualTo(PRINT_CASE_EXPECTED);
 	}
 
 	@Test
+	@Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void printCaseOnTheComponentPath() throws Exception {
 		assertThat(compileComponentAndRunPrelude(PRINT_CASE_PROGRAM)).isEqualTo(PRINT_CASE_EXPECTED);
 	}

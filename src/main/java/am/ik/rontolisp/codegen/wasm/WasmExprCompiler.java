@@ -1461,6 +1461,8 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandPrintQualifier(cons, ctx.functions::containsKey), ctx, tail);
 			case LispNames.PRINT_CASED_FOLD_LEAF_INTERNAL, LispNames.PRINT_CASED_RADIXED_LEAF_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintCasedLeaf(cons, ctx.printControlVariables), ctx, tail);
+			case LispNames.PRINT_CASED_OPEN_INTERNAL, LispNames.PRINT_CASED_CLOSE_INTERNAL ->
+				compileExpansion(LispMacroExpander.expandPrintCasedStream(cons, ctx.usesStreamValues), ctx, tail);
 			case LispNames.DECIMAL_PIECE_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandDecimalLeaf(cons,
 						ctx.functions.containsKey(LispNames.DECIMAL_TEXT_INTERNAL)), ctx, tail);
