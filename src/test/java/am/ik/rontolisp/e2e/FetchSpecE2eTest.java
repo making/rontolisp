@@ -539,8 +539,12 @@ class FetchSpecE2eTest {
 
 	}
 
-	/** What one leg of a served program gave: each response, its log, how it ended. */
-	record Answers(Map<String, List<String>> responses, List<String> log, List<String> errors, @Nullable Integer exit) {
+	/**
+	 * What one leg of a served program gave: each response, why each request no response
+	 * came back for got none, its log, how it ended.
+	 */
+	record Answers(Map<String, List<String>> responses, Map<String, String> unanswered, List<String> log,
+			List<String> errors, @Nullable Integer exit) {
 	}
 
 	@TempDir
@@ -1137,11 +1141,11 @@ class FetchSpecE2eTest {
 		String hostErrors = hostErrors(leg, answers);
 		for (Asked asked : program.requests()) {
 			if (asked.sentOn(leg)) {
-				tests
-					.add(dynamicTest(asked.name(),
-							() -> assertThat(answers.responses().get(asked.name())).as("'%s' (%s) of %s on %s%s",
-									asked.name(), asked.request(), program.name(), leg, hostErrors)
-								.isEqualTo(asked.expectedOn(leg))));
+				tests.add(dynamicTest(asked.name(),
+						() -> assertThat(answers.responses().get(asked.name()))
+							.as("'%s' (%s) of %s on %s%s%s", asked.name(), asked.request(), program.name(), leg,
+									unanswered(leg, answers, asked.name()), hostErrors)
+							.isEqualTo(asked.expectedOn(leg))));
 			}
 		}
 		// the host starts a component as often as it likes, and never ends it; a
@@ -1193,6 +1197,19 @@ class FetchSpecE2eTest {
 		}
 		return "; its host's standard error begins:\n"
 				+ String.join("\n", answers.errors().subList(0, Math.min(10, answers.errors().size())));
+	}
+
+	// Why a request got no response (refused, reset, timed out) and how the server's
+	// standard error ends: all a failure seen only elsewhere, as on CI, leaves to read.
+	private static String unanswered(String leg, Answers answers, String name) {
+		String why = answers.unanswered().get(name);
+		if (why == null) {
+			return "";
+		}
+		List<String> errors = answers.errors();
+		return "; no response: " + why
+				+ ((leg.equals(REACTOR) || errors.isEmpty()) ? "" : "; its standard error ends:\n"
+						+ String.join("\n", errors.subList(Math.max(0, errors.size() - 10), errors.size())));
 	}
 
 	// Starts a program as a server on one leg, asks it the requests in turn and ends
@@ -1355,6 +1372,7 @@ class FetchSpecE2eTest {
 									? Pattern.compile("listening on 127\\.0\\.0\\.1:(\\d+) ")
 									: Pattern.compile("Serving HTTP on http://127\\.0\\.0\\.1:(\\d+)/"));
 			Map<String, List<String>> responses = new java.util.LinkedHashMap<>();
+			Map<String, String> unanswered = new java.util.concurrent.ConcurrentHashMap<>();
 			// the client keeps the cookies it is sent, as a browser does
 			try (java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
 				.version(java.net.http.HttpClient.Version.HTTP_1_1)
@@ -1362,7 +1380,8 @@ class FetchSpecE2eTest {
 				.build()) {
 				for (Asked asked : program.requests()) {
 					if (asked.sentOn(leg)) {
-						responses.put(asked.name(), shownOf(program, ask(client, port, asked, leg)));
+						responses.put(asked.name(), shownOf(program,
+								ask(client, port, asked, leg, why -> unanswered.put(asked.name(), why))));
 					}
 				}
 			}
@@ -1379,7 +1398,8 @@ class FetchSpecE2eTest {
 					log.add(line);
 				}
 			}
-			return new Answers(responses, log, lines(Files.readString(stderr, StandardCharsets.UTF_8)), exit);
+			return new Answers(responses, unanswered, log, lines(Files.readString(stderr, StandardCharsets.UTF_8)),
+					exit);
 		}
 		finally {
 			process.destroyForcibly().waitFor();
@@ -1425,9 +1445,9 @@ class FetchSpecE2eTest {
 
 	// One request, or the same one several times at once, and what came back: the
 	// status, the fields the request shows, the body's lines (its octets in hex where
-	// the request's are).
-	private static List<String> ask(java.net.http.HttpClient client, int port, Asked asked, String leg)
-			throws Exception {
+	// the request's are); WHY is told why no response came back.
+	private static List<String> ask(java.net.http.HttpClient client, int port, Asked asked, String leg,
+			java.util.function.Consumer<String> why) throws Exception {
 		int space = asked.request().indexOf(' ');
 		byte[] body = (asked.hex() != null) ? java.util.HexFormat.of().parseHex(asked.hex())
 				: (asked.body() != null) ? asked.body().getBytes(StandardCharsets.UTF_8) : null;
@@ -1451,7 +1471,7 @@ class FetchSpecE2eTest {
 			boolean streamed = !leg.equals(Leg.NATIVE.key()) && !leg.equals(REACTOR);
 			int told = streamed ? Objects.requireNonNull(first).getBytes(StandardCharsets.UTF_8).length : 0;
 			CountDownLatch waiting = new CountDownLatch(1);
-			Callable<List<String>> held = started("held-" + leg, () -> answered(() -> {
+			Callable<List<String>> held = started("held-" + leg, () -> answered(why, () -> {
 				try {
 					java.net.http.HttpResponse<InputStream> response = client.send(request,
 							java.net.http.HttpResponse.BodyHandlers.ofInputStream());
@@ -1483,7 +1503,7 @@ class FetchSpecE2eTest {
 			if (asked.deviates() != null && asked.deviates().containsKey(leg)) {
 				SEEN_SECONDS.put(key, UNSEEN_SECONDS);
 			}
-			return answered(() -> {
+			return answered(why, () -> {
 				java.net.http.HttpResponse<InputStream> response = client.send(request,
 						java.net.http.HttpResponse.BodyHandlers.ofInputStream());
 				try (InputStream in = response.body()) {
@@ -1499,7 +1519,7 @@ class FetchSpecE2eTest {
 		int times = (asked.times() != null) ? asked.times() : 1;
 		List<Callable<List<String>>> sent = new ArrayList<>();
 		for (int i = 0; i < times; i++) {
-			sent.add(started("ask-" + leg + "-" + i, () -> answered(() -> {
+			sent.add(started("ask-" + leg + "-" + i, () -> answered(why, () -> {
 				java.net.http.HttpResponse<byte[]> response = client.send(request,
 						java.net.http.HttpResponse.BodyHandlers.ofByteArray());
 				return shown(asked, response.statusCode(), response.headers(), response.body());
@@ -1515,11 +1535,13 @@ class FetchSpecE2eTest {
 		return all;
 	}
 
-	private static List<String> answered(Callable<List<String>> exchange) throws Exception {
+	private static List<String> answered(java.util.function.Consumer<String> why, Callable<List<String>> exchange)
+			throws Exception {
 		try {
 			return exchange.call();
 		}
 		catch (IOException ex) {
+			why.accept(ex + ((ex.getCause() != null) ? " (" + ex.getCause() + ")" : ""));
 			return List.of(NO_RESPONSE);
 		}
 	}

@@ -463,3 +463,24 @@ dropped is the culprit.
 `FetchSpecE2eTest#javaHttpServer` runs every program of `java-http-server-spec.yaml` on six
 legs; `-Drontolisp.fetch-spec.only=<name>` runs one (`peers`: 12 s against the whole
 factory's minutes). No other factory of the class reads it.
+
+A request that got no response says why in its failure: the client's exception
+(`ConnectException`, which a JDK's client gives no message: nothing took the connection where
+it was asked) and the last ten lines of the server's standard error.
+
+## A hosts file like CI's
+
+CI's runners answer `::1` first for `localhost`; a stock Ubuntu install maps it to 127.0.0.1
+alone. So a server bound by that name passed here and listened on `[::1]` on CI (`files` of
+`java-http-server-spec.yaml` on the three native legs, 2026-12-05: reproduced exactly under a
+hosts file mapping `localhost` to both; [java-frontend.md](java-frontend.md),
+"com.sun.net.httpserver"). A program or a test runs under another hosts file as yourself,
+without root (the inner namespace gives the own uid back, so `user.home` and `~/.m2` are the
+usual ones):
+
+```bash
+unshare --user --map-root-user --mount sh -c "mount --bind HOSTS /etc/hosts &&
+  exec unshare --user --map-user=$(id -u) --map-group=$(id -g) ./mvnw test -Dtest=..."
+```
+
+`FetchSpecE2eTest` whole under such a file: 1,504 tests, 168 s (2026-12-06).
