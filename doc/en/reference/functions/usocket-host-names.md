@@ -14,9 +14,8 @@ and a host-byte-order 32-bit integer become the dotted quad.
       (usocket:host-to-hostname 2130706433)) ; => ("0.0.0.0" "example.com" "192.168.0.1" "127.0.0.1")
 ```
 
-`get-host-by-name` is **lite**: rontolisp has no name-resolution primitive on
-any backend, so it renders its argument through `host-to-hostname` instead of
-resolving it to upstream's vector quad. That keeps the normalize-then-hand-on
+`get-host-by-name` is **lite**: it renders its argument through
+`host-to-hostname` instead of resolving it to upstream's vector quad. That keeps the normalize-then-hand-on
 chain libraries use -- `(usocket:host-to-hostname (usocket:get-host-by-name
 address))` -- an identity on the address it is given, and the
 [`usocket:socket-connect`](usocket-socket-connect.md) /

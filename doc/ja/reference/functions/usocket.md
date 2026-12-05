@@ -30,7 +30,7 @@ UDP(`socket-send` / `socket-receive`)、`wait-for-input`、`socket-server`、
 | `usocket:get-local-name` | `(usocket:get-local-name sock)` | ローカルのアドレスとポートを `(values address port)` で返す |
 | `usocket:get-peer-name` | `(usocket:get-peer-name sock)` | リモートのアドレスとポートを `(values address port)` で返す |
 | `usocket:host-to-hostname` | `(usocket:host-to-hostname #(192 168 0 1))` | ホスト指定子 (文字列・4 要素ベクタ・ホストバイトオーダ整数・`nil`) をホスト名／ドット区切り文字列として返す |
-| `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | ライト版: 名前解決せず `host-to-hostname` で描画して返す — 名前解決のプリミティブがどのバックエンドにもなく、そのアドレスが届くソケット呼び出しが実際の解決を行うため |
+| `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | ライト版: 名前解決せず `host-to-hostname` で描画して返す — そのアドレスが届くソケット呼び出しが実際の解決を行うため |
 
 `with-*` 便利マクロ(`usocket:with-client-socket` / `with-connected-socket` /
 `with-server-socket` / `with-socket-listener`)は
