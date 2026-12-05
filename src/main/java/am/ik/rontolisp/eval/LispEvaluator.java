@@ -233,6 +233,11 @@ public final class LispEvaluator {
 	// what a runtime-control (format ...) call and #'format both go through.
 	private boolean formatRendererLoaded = false;
 
+	// Whether the pretty printer's layout (PrettyPrinterLibrary.forms(), the forms the
+	// compile path splices) has been evaluated, on the first resolution of one of its
+	// names.
+	private boolean prettyPrinterLoaded = false;
+
 	// The registry shape (class count, report count) the loaded %condition-report-str
 	// was generated from, or -1 before the first load. The renderer PARTITIONS the
 	// registry, so a define-condition evaluated later makes it stale -- unlike the
@@ -1256,6 +1261,8 @@ public final class LispEvaluator {
 		this.specialVars.add(LispNames.DEBUG_IO_VAR);
 		this.specialVars.add(LispNames.QUERY_IO_VAR);
 		this.specialVars.add(LispNames.TERMINAL_IO_VAR);
+		this.specialVars.add(LispNames.PP_STREAMS_VAR);
+		this.specialVars.add(LispNames.PP_PRETTY_VAR);
 		// The three stream specials too: the scan over each top-level form cannot see a
 		// binding only a macro's expansion holds (prove's is-print over
 		// with-output-to-string), and bound lexically it captures nothing. The compile
@@ -4486,7 +4493,8 @@ public final class LispEvaluator {
 				throw new LispEvalException(LispNames.FORMAT + " expects a destination and a control string");
 			}
 			LispVal rendered = eval(
-					FormatRenderer.call(quotedValue(args.get(1)), quotedValue(valueList(args.subList(2, args.size())))),
+					FormatRenderer.callTo(quotedValue(args.get(1)),
+							quotedValue(valueList(args.subList(2, args.size()))), quotedValue(args.get(0))),
 					this.globalEnv);
 			LispVal startsFresh = new LispCons(new LispSymbol(LispNames.FMT_STARTS_FRESH),
 					new LispCons(quotedValue(args.get(1)), LispNil.INSTANCE));
@@ -17821,6 +17829,24 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			// The pretty printer's layout, the same way: a pprint-logical-block
+			// expansion, the pprint-newline family and the renderer's pretty arms call
+			// into it.
+			if (!this.prettyPrinterLoaded && name.startsWith(LispNames.PP_PREFIX)
+					&& PrettyPrinterLibrary.definesFunction(name)) {
+				synchronized (this.libraryLoadLock) {
+					if (!this.prettyPrinterLoaded) {
+						this.prettyPrinterLoaded = true;
+						for (LispVal form : PrettyPrinterLibrary.forms()) {
+							eval(form, this.globalEnv);
+						}
+					}
+				}
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The host-driven-reactor transport (http-reactor.lisp): a Clack handler
 			// backend's run/handle/dispatch delegate to it, so its first touch is
 			// always a function call. Before the broader %HTTP- hook below, which
@@ -18016,6 +18042,12 @@ public final class LispEvaluator {
 				eval(form, this.globalEnv);
 			}
 			for (LispVal form : FormatRenderer.floatDefuns()) {
+				eval(form, this.globalEnv);
+			}
+			for (LispVal form : FormatRenderer.prettyDefuns()) {
+				eval(form, this.globalEnv);
+			}
+			for (LispVal form : FormatRenderer.justifyDefuns()) {
 				eval(form, this.globalEnv);
 			}
 		}

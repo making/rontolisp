@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -89,6 +90,14 @@ public final class FormatRenderer {
 
 	@Nullable private static volatile List<LispVal> floatForms;
 
+	@Nullable private static volatile List<LispVal> prettyForms;
+
+	@Nullable private static volatile List<LispVal> prettyStubForms;
+
+	@Nullable private static volatile List<LispVal> justifyForms;
+
+	@Nullable private static volatile List<LispVal> justifyStubForms;
+
 	@Nullable private static volatile Set<String> names;
 
 	private FormatRenderer() {
@@ -157,6 +166,150 @@ public final class FormatRenderer {
 	}
 
 	/**
+	 * The renderer's pretty-printing arms ({@code format-render-pretty.lisp}): the
+	 * logical block {@code ~<...~:>}, {@code ~_}, {@code ~I}, and {@code ~T} and
+	 * {@code ~&} where a block's layout decides them, written as the pretty printer's
+	 * markers; and the entry points, which lay a rendered block out where its text is
+	 * written. They call {@code eval/pretty-printer.lisp}, so a compiled program carries
+	 * them only beside it and {@link #prettyStubDefuns()} otherwise.
+	 * @return the definitions
+	 */
+	public static List<LispVal> prettyDefuns() {
+		List<LispVal> cached = prettyForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = prettyForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-pretty.lisp")));
+					prettyForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * The stand-in for {@link #prettyDefuns()} in a program without the pretty printer:
+	 * the directives as on a stream that is no pretty stream.
+	 * @return the definitions
+	 */
+	public static List<LispVal> prettyStubDefuns() {
+		List<LispVal> cached = prettyStubForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = prettyStubForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-pretty-stub.lisp")));
+					prettyStubForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * The renderer's justification arm ({@code format-render-justify.lisp}): the padding
+	 * of {@code ~mincol,colinc,minpad,padchar<...~>} and its {@code ~:;} overflow. A
+	 * compiled program carries it where a control string spells a justification
+	 * ({@link #spellsJustification}), and {@link #justifyStubDefuns()} otherwise.
+	 * @return the definitions
+	 */
+	public static List<LispVal> justifyDefuns() {
+		List<LispVal> cached = justifyForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = justifyForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-justify.lisp")));
+					justifyForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * The stand-in for {@link #justifyDefuns()}: the clauses one after another, unpadded.
+	 * @return the definitions
+	 */
+	public static List<LispVal> justifyStubDefuns() {
+		List<LispVal> cached = justifyStubForms;
+		if (cached == null) {
+			synchronized (FormatRenderer.class) {
+				cached = justifyStubForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-justify-stub.lisp")));
+					justifyStubForms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	/**
+	 * Whether any string literal in the program spells a justification: a {@code ~>}
+	 * close without the colon of a logical block's.
+	 * @param program the top-level forms
+	 * @return true when one does
+	 */
+	public static boolean spellsJustification(List<LispVal> program) {
+		return anyLiteralSpells(program, (directive, colon, widthOrDigits) -> directive == '>' && !colon);
+	}
+
+	/**
+	 * Whether any string literal in the program spells a directive the pretty printer
+	 * lays out: {@code ~_}, {@code ~I}, a {@code ~:T} or a logical block's {@code ~:>}.
+	 * The pretty printer is spliced for such a program (eval's
+	 * {@code PrettyPrinterLibrary}), which is what gives its renderer the real pretty
+	 * arms. A false positive costs definitions the program never calls.
+	 * @param program the top-level forms
+	 * @return true when the pretty printer has to be spliced
+	 */
+	public static boolean spellsPrettyDirective(List<LispVal> program) {
+		return anyLiteralSpells(program, FormatRenderer::laysOut);
+	}
+
+	private static boolean laysOut(char directive, boolean colon, boolean widthOrDigits) {
+		return directive == '_' || directive == 'i' || colon && (directive == '>' || directive == 't');
+	}
+
+	/**
+	 * Whether any string literal in the program spells {@code ~W}, which the literal
+	 * expansion lowers onto a read of {@code *print-escape*} and
+	 * {@code *print-readably*}.
+	 * @param program the top-level forms
+	 * @return true when one does
+	 */
+	public static boolean spellsWriteDirective(List<LispVal> program) {
+		return anyLiteralSpells(program, (directive, colon, widthOrDigits) -> directive == 'w');
+	}
+
+	/**
+	 * Whether the program defines the pretty printer's layout, which the renderer's real
+	 * pretty arms call: the compile path's choice between {@link #prettyDefuns()} and
+	 * {@link #prettyStubDefuns()}.
+	 * @param program the top-level forms
+	 * @return true when a top-level form defines {@code %pp-layout}
+	 */
+	public static boolean definesPrettyLayout(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (form instanceof LispCons defun && defun.car() instanceof LispSymbol head
+					&& LispNames.DEFUN.equals(member(head.name())) && defun.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && PRETTY_LAYOUT.equals(member(name.name()))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static final String PRETTY_LAYOUT = "%PP-LAYOUT";
+
+	private static String member(String name) {
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+		return qualified == null ? name : qualified.member();
+	}
+
+	/**
 	 * Whether any string literal in the program spells a directive whose literal
 	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, or an {@code ~E} with neither
 	 * a width nor a digit count. A false positive costs the program definitions it never
@@ -165,31 +318,62 @@ public final class FormatRenderer {
 	 * @return true when the definitions have to be injected
 	 */
 	public static boolean spellsFloatDirective(List<LispVal> program) {
+		return anyLiteralSpells(program, FormatRenderer::callsFloatDefuns);
+	}
+
+	/**
+	 * The control-string half of {@link #spellsFloatDirective(List)}.
+	 * @param control a string literal
+	 * @return true when it spells {@code ~G} or a free-format {@code ~E}
+	 */
+	static boolean spellsFloatDirective(String control) {
+		return spells(control, FormatRenderer::callsFloatDefuns);
+	}
+
+	private static boolean callsFloatDefuns(char directive, boolean colon, boolean widthOrDigits) {
+		return directive == 'g' || directive == 'e' && !widthOrDigits;
+	}
+
+	/**
+	 * What a gate asks of each directive a string literal spells: whether the program
+	 * needs the definitions the gate guards.
+	 */
+	@FunctionalInterface
+	private interface DirectiveGate {
+
+		/**
+		 * Whether the directive opens the gate.
+		 * @param directive the directive character, lower-cased
+		 * @param colon whether the directive carries the colon modifier
+		 * @param widthOrDigits whether one of its first two prefix parameters is given
+		 * @return true when it does
+		 */
+		boolean opens(char directive, boolean colon, boolean widthOrDigits);
+
+	}
+
+	private static boolean anyLiteralSpells(List<LispVal> program, DirectiveGate gate) {
 		for (LispVal form : program) {
-			if (spellsFloatDirective(form)) {
+			if (literalSpells(form, gate)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static boolean spellsFloatDirective(LispVal form) {
+	private static boolean literalSpells(LispVal form, DirectiveGate gate) {
 		while (form instanceof LispCons cons) {
-			if (spellsFloatDirective(cons.car())) {
+			if (literalSpells(cons.car(), gate)) {
 				return true;
 			}
 			form = cons.cdr();
 		}
-		return form instanceof LispString literal && spellsFloatDirective(literal.value());
+		return form instanceof LispString literal && spells(literal.value(), gate);
 	}
 
-	/**
-	 * The control-string half of {@link #spellsFloatDirective(List)}: walks each
-	 * directive's prefix parameters and modifiers to its character.
-	 * @param control a string literal
-	 * @return true when it spells {@code ~G} or a free-format {@code ~E}
-	 */
-	static boolean spellsFloatDirective(String control) {
+	// Walks each directive's prefix parameters and modifiers to its character, which the
+	// gate is asked about.
+	private static boolean spells(String control, DirectiveGate gate) {
 		int n = control.length();
 		int i = control.indexOf('~');
 		while (i >= 0 && i + 1 < n) {
@@ -222,14 +406,15 @@ public final class FormatRenderer {
 					break;
 				}
 			}
+			boolean colon = false;
 			while (j < n && (control.charAt(j) == ':' || control.charAt(j) == '@')) {
+				colon = colon || control.charAt(j) == ':';
 				j++;
 			}
 			if (j >= n) {
 				return false;
 			}
-			char directive = Character.toLowerCase(control.charAt(j));
-			if (directive == 'g' || directive == 'e' && !widthOrDigits) {
+			if (gate.opens(Character.toLowerCase(control.charAt(j)), colon, widthOrDigits)) {
 				return true;
 			}
 			i = control.indexOf('~', j + 1);
@@ -275,6 +460,8 @@ public final class FormatRenderer {
 					collectDefinedNames(defuns(), collected);
 					collectDefinedNames(functionDesignatorDefuns(), collected);
 					collectDefinedNames(floatDefuns(), collected);
+					collectDefinedNames(prettyDefuns(), collected);
+					collectDefinedNames(justifyDefuns(), collected);
 					cached = Set.copyOf(collected);
 					names = cached;
 				}
@@ -303,6 +490,19 @@ public final class FormatRenderer {
 	}
 
 	/**
+	 * Builds a call to the renderer for a text written to a format destination, which a
+	 * logical block in the control is laid out for.
+	 * @param control the form producing the control string
+	 * @param args the form producing the argument list
+	 * @param destination the form producing the format destination
+	 * @return {@code (%fmt-render-to control args destination)}
+	 */
+	public static LispVal callTo(LispVal control, LispVal args, LispVal destination) {
+		return new LispCons(new LispSymbol(LispNames.FMT_RENDER_TO),
+				new LispCons(control, new LispCons(args, new LispCons(destination, LispNil.INSTANCE))));
+	}
+
+	/**
 	 * Whether the expression already contains a renderer call -- the test the injection
 	 * gate uses for code that was lowered before it ran (an injected {@code #'format}
 	 * wrapper, a spliced library).
@@ -316,7 +516,8 @@ public final class FormatRenderer {
 			}
 			form = cons.cdr();
 		}
-		return form instanceof LispSymbol sym && (RENDER.equals(sym.name()) || LispNames.FMT_APPLY.equals(sym.name()));
+		return form instanceof LispSymbol sym && (RENDER.equals(sym.name())
+				|| LispNames.FMT_RENDER_TO.equals(sym.name()) || LispNames.FMT_APPLY.equals(sym.name()));
 	}
 
 	/**

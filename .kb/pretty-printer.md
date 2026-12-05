@@ -1,12 +1,14 @@
 # The printer entry points and the pretty-printer subset
 
 **Invariant: every CL printer-control variable EXISTS and holds the value the printer actually
-behaves as, and the pretty-printing operators produce the text a wide enough line holds —
-identically on the interpreter, JVM and both WASM GC backends.** None change LAYOUT: no rontolisp
-stream has a column, nothing wraps. Text-changing: `*print-escape*`/`*print-readably*` (which
-conversion runs), `*print-pretty*` (mandatory break), and the seven the `%print-cased` walk honors
-(`*print-case*`, `*print-length*`, `*print-level*`, `*print-gensym*`, `*print-base*`,
-`*print-radix*`, `*package*`). esrap is the only loadable library using any of it.
+behaves as, identically on the interpreter, JVM and both WASM GC backends.** A logical block
+(`pprint-logical-block`, `format`'s `~<...~:>`, `pprint-fill`/`-linear`/`-tabular`) is LAID OUT
+at the margins ("The layout of a logical block"); the ordinary printing operators (`print`,
+`prin1`, `princ`, `pprint`, `write`, `~A`/`~S`) lay nothing out, a list on one line however long.
+Text-changing: `*print-escape*`/`*print-readably*` (which conversion runs), `*print-pretty*` (the
+conditional newlines), the three widths (a block's layout), and the seven the `%print-cased` walk
+honors (`*print-case*`, `*print-length*`, `*print-level*`, `*print-gensym*`, `*print-base*`,
+`*print-radix*`, `*package*`).
 
 ## What is real
 - `write` (`LispPreludeLibrary` defun): keywords are BINDINGS of the control variables around one
@@ -50,8 +52,12 @@ conversion runs), `*print-pretty*` (mandatory break), and the seven the `%print-
   operator (`spellsPprintExit`). `write` is selected for a program naming `pprint-pop`, which also defines
   `*print-length*`. ci-spec `pprint-pop-and-the-exit-take-the-list-of-their-block`, SBCL's answers.
   `*print-level*` and `*print-circle*` are not consulted by the block.
-- `pprint-newline :mandatory` and `~:@_`: real breaks, gated on `*print-pretty*`.
-- `~<...~>` / `~<...~:>` (`.kb/format.md`): SECTION rules real.
+- `pprint-newline` / `pprint-indent` / `pprint-tab` and `~_` / `~I` / `~T`: markers on the pretty stream of
+  a block in progress, nothing on any other stream or under a nil `*print-pretty*` (CLHS, SBCL); a wrong
+  kind is a type-error either way.
+- `pprint-fill` / `pprint-linear` / `pprint-tabular`: prelude defuns, CLHS's Notes shape (`write` of each
+  element, so they bring `write`).
+- `~<...~>` / `~<...~:>` (`.kb/format.md`): justification padded, logical block laid out.
 
 ## One shared renderer: `%print-cased`
 `LispPreludeLibrary` defun (`%print-case-fold` beside it): interpreter and all three compiled
@@ -289,21 +295,67 @@ The guard is unconditional; every artifact pays a small fixed size. It sits UNDE
 `print-object` route. `*print-circle*` proper (`#1=`/`#1#`) is unimplemented — the finite `#`
 cutoff is deliberately label-free.
 
-## What a stream with no column cannot do
-**Every conditional line break is a no-op** — `pprint-newline` `:linear`/`:fill`/`:miser`,
-`~_`/`~:_`/`~@_`, `pprint-indent`, `pprint-tab`, `~i`. Each needs the stream's column; a rontolisp
-stream keeps one bit, whether it is at a line start (`.kb/standard-output-redirect.md`, "A stream's
-line start"), and `format`'s `~t` and an inner `~&` only approximate the column by scanning the string
-built SO FAR. So `*print-right-margin*`, `*print-miser-width*` and `*print-lines*` are accepted and
-ignored, and a justification never pads to `:mincol`. **Re-evaluate when a stream gains a column**: a
-count where that bit is kept, in the write paths that keep it, and `pprint-newline` and the `~_` family
-become one shared "does the rest fit" test.
+## The layout of a logical block
+**Invariant: a logical block's lines break when the OUTERMOST block ends, decided by one Lisp
+engine (`eval/pretty-printer.lisp`, `PrettyPrinterLibrary`) on all four backends; where CLHS leaves
+a choice the answer is SBCL 2.2.9's, measured.**
+
+- **Mechanism.** A block opened on a stream that is no pretty stream writes into a fresh string output
+  stream, the pretty stream; the special `%pp-streams` (`PRINTER_MODE_VARS`, seeded on the interpreter)
+  holds those of the blocks in progress, bound by the expansion (`expandPprintLogicalBlock`, which also
+  binds the stream symbol; nil is `*standard-output*`, t `*terminal-io*`). A nested block on the same
+  stream writes into it. The operators write markers: noncharacters U+FDD0..U+FDDF, a number as one
+  private-use character (U+EC00 +- 3000). `%pp-end` of the outermost block lays the text out and writes
+  it to the target. The body runs to its end first: a non-local exit out of the outermost block loses
+  its text.
+- **Decisions** (CLHS 22.2.1.1, the boundaries fixed by fuzzing against SBCL): a block's SECTION runs
+  from its start to the next newline at its own or a lesser depth. Linear breaks iff its block's section
+  cannot be printed on one line (a mandatory or literal newline in it, or its flat end from the block's
+  start column past the margin); fill iff the section after it does not fit on the rest of the line, a
+  break happened since the block's last newline, or miser style and the block's section cannot fit;
+  miser iff miser style and that; mandatory and a literal newline always. Miser style: the block's
+  first column within `*print-miser-width*` of the margin (indentation then ignored). Blanks before a
+  conditional break are dropped; the next line gets the per-line prefixes of the OPEN blocks at their
+  start columns, then (not after a literal newline) the indentation. Past `*print-lines*`: ` ..` and
+  the open suffixes. Margin nil = 80; `*print-miser-width*` defaults to nil, as SBCL's.
+- **Tabs**: a section tab measures from its block's first column or the column of the block's last
+  newline, broken or not; a tab's blanks count in a fit decision only once printable text follows.
+- **Fuzz** (2026-12-05, against SBCL in SBCL, random block trees, margins 4..39, miser nil/0..20, lines
+  nil/1..5, start column 0..12): without tabs 0 differences in 56,000 trees, indentation and literal
+  newlines included; with tabs 45 and 34 of 6,000, all where SBCL's XP measures a section
+  tab after a closed nested block from that block's start while the line fits, or counts tab blanks in
+  an overflow -- no CLHS basis, not copied. SBCL also prints the per-line prefix of an ENDED block on a
+  later line of an enclosing one (up to 3 per 1,000 trees, ahead of a `*print-lines*` ` ..` too); CLHS
+  gives a prefix to the lines in the block, so only those get one here.
+- **The target's column**: a string output stream's own (`%pp-column` takes its text and writes it
+  back: O(length) per outermost block), any other stream 0 -- CLHS 22.2.1.5's left margin where the
+  column cannot be determined. Re-evaluate with a column on standard output and files: `%pp-column`
+  is the one place that asks.
+- The renderer's `~&` in a block (or after a laid-out one) is a fresh-line marker the layout resolves:
+  a newline unless the line is empty, so `~<a~:@_~&b~:>` is `"a\nb"` where SBCL's queue still sees the
+  `a` and prints `"a\n\nb"`. The `fresh-line` function on a pretty stream answers from the buffer's last
+  character.
+- Not consulted: `*print-level*` (SBCL prints `#` for a block deeper than it), `*print-circle*`; a list
+  `write` prints inside a block is flat text (SBCL lays it out as a nested block).
+- **Gate**: `PrettyPrinterLibrary.process` splices the whole file after the prelude where the program
+  names one of its definitions (the prelude's `pprint-newline` family does), spells
+  `pprint-logical-block`, or a string literal spells `~_`, `~I`, `~:T` or `~:>`
+  (`FormatRenderer.spellsPrettyDirective`); the renderer takes its real pretty arms exactly where
+  `%pp-layout` is defined (`FormatRenderer.definesPrettyLayout`). Interpreter: loaded on the first
+  `%PP-` resolution. Anything else is byte-identical.
+- **Cost** (2026-12-05, P1 / JVM class): one block +32 KB / +49 KB; `pprint-fill` (brings `write`) 73 KB /
+  117 KB in all; a `format` `~<...~:>` +26 KB / +42 KB over the renderer. Kept down by: no
+  `parse-integer` (it flips the multiple-value channel for the WHOLE program: `pprint-fill` was 236 KB on
+  the JVM), `%string-stream-piece` for the engine's own buffers (`get-output-stream-string` expands a
+  checked capture per site), integer declarations (-7 KB P1). **Trap:** those declare columns and
+  indices within +-10^9, which a backend trusts; `%pp-layout` clamps the margin there, as a program may
+  set `most-positive-fixnum` (the ci-spec SBCL driver does).
 
 **The ordinary printing operators do NOT consult `*print-pprint-dispatch*`.** `princ`/`prin1`/
 `print`/`~A`/`~S` are a per-backend primitive on the hottest path; the one hook above them,
 `%print-object-str` (`.kb/clos.md`), is gated on the program defining a method. A dispatch entry
-fires only where the program calls the entry function itself, as esrap does. Re-evaluate with the
-column: both want the same seam.
+fires only where the program calls the entry function itself, as esrap does. The same seam is what a
+list printed inside a block would need to become a nested block.
 
 **`char-name` answers nil for a graphic character**, which is CL; SBCL additionally returns the
 Unicode NAME — the only difference between esrap's parse-error report here and on SBCL.
@@ -323,9 +375,9 @@ per variable the program MENTIONS — run after `expandTopLevelDefinitions`; "me
 | --- | --- | --- |
 | `*print-escape*` | `t` | yes — picks prin1 vs princ; the `print-object` route binds it |
 | `*print-readably*` | `nil` | yes — forces escaping, overrides length/level/gensym, signals `print-not-readable` (below) |
-| `*print-pretty*` | `t` | yes — gates the MANDATORY line break |
+| `*print-pretty*` | `t` | yes — gates the conditional newlines, indentations and tabs |
 | `*print-circle*` | `nil` | no labels — the guard prints a cycle as `#`/`" . #"` |
-| `*print-right-margin*` / `*print-miser-width*` / `*print-lines*` | `nil` | no (no column) |
+| `*print-right-margin*` / `*print-miser-width*` / `*print-lines*` | `nil` | yes -- a logical block's layout (margin nil = 80) |
 | `*print-length*` / `*print-level*` | `nil` | yes |
 | `*print-base*` | `10` | yes — integers and ratios re-spelled |
 | `*print-radix*` | `nil` | yes — `#x`/`#b`/`#o`/`#Nr`/trailing `.` |
@@ -415,4 +467,6 @@ spelling of a table with entries). Consumer: serapeum's `same-literal-p`, where 
 `printControls`/`printDropsTheQualifierOfAnAccessibleSymbol`/`printOfACyclicConsIsFinite` and
 their component twins; ci-spec `print-case`, `print-length-level-gensym-base-radix`,
 `symbol-print-accessibility`, `backquote-quoted-splice`, `print-cyclic-instance-graph`,
-`print-cyclic-cons`, `esrap-enablement-language-group`; `EsrapE2eTest`, `RoveE2eTest`.
+`print-cyclic-cons`, `esrap-enablement-language-group`, `pretty-printer-lays-out-logical-blocks` (the
+layout on all four, SBCL's text); `EsrapE2eTest`, `RoveE2eTest`. The SBCL fuzz of the engine is no test:
+rerun it by loading `pretty-printer.lisp` into SBCL beside a random block generator when the engine changes.

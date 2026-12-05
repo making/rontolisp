@@ -317,23 +317,29 @@ public final class StreamOperandChecks {
 		List<LispVal> render = new ArrayList<>(parts);
 		render.set(1, LispNil.INSTANCE);
 		LispVal destination = list(new LispSymbol(LispNames.FORMAT_DESTINATION_INTERNAL), parts.get(1));
-		if (parts.get(2) instanceof LispString) {
+		if (parts.get(2) instanceof LispString && !LispMacroExpander.rendersWholeAtRunTime(call)) {
 			LispVal startsFresh = LispMacroExpander.formatStartsFresh(parts.get(2));
 			return SourceProvenance.inherit(call,
 					list(new LispSymbol(LispNames.FORMAT_WRITE_INTERNAL), destination,
 							SourceProvenance.inherit(call, list(render.toArray(LispVal[]::new))),
 							startsFresh == null ? LispNil.INSTANCE : startsFresh));
 		}
-		// A computed control is held, evaluated after the destination. The reader's own
-		// let*: GrayStreamsLibrary calls this ahead of the compilers' resolver, in a form
-		// whose package may shadow the name.
+		// A computed control is held, evaluated after the destination, and rendered for
+		// the destination, where a logical block, a ~T or a ~_ in it is laid out -- as a
+		// literal control the static expansion declines is. The reader's own let*:
+		// GrayStreamsLibrary calls this ahead of the compilers' resolver, in a form whose
+		// package may shadow the name.
 		LispSymbol held = new LispSymbol(FORMAT_DESTINATION_VAR);
 		LispSymbol control = new LispSymbol(FORMAT_CONTROL_VAR);
-		render.set(2, control);
+		List<LispVal> arguments = new ArrayList<>();
+		arguments.add(ReaderSymbols.LIST);
+		arguments.addAll(parts.subList(3, parts.size()));
+		LispVal rendered = am.ik.rontolisp.macro.FormatRenderer.callTo(control,
+				parts.size() > 3 ? list(arguments.toArray(LispVal[]::new)) : LispNil.INSTANCE, held);
 		return SourceProvenance.inherit(call,
 				list(ReaderSymbols.LET_STAR, list(list(held, destination), list(control, parts.get(2))),
 						list(new LispSymbol(LispNames.FORMAT_WRITE_INTERNAL), held,
-								SourceProvenance.inherit(call, list(render.toArray(LispVal[]::new))),
+								SourceProvenance.inherit(call, rendered),
 								list(new LispSymbol(LispNames.FMT_STARTS_FRESH), control))));
 	}
 

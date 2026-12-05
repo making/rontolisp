@@ -430,24 +430,27 @@
   (let ((first (if (= (%fmt-column out) 0) "" (string #\Newline))))
     (%fmt-cat out (%fmt-cat first (%fmt-repeat (string #\Newline) (- n 1))))))
 
+;;; A colinc of zero moves no further: ~T past colnum stays put, ~@T writes colrel
+;;; spaces (CLHS 22.3.6.1).
 (defun %fmt-tab (out colnum colinc relative)
   (let* ((col (%fmt-column out))
-         (inc (if (< colinc 1) 1 colinc))
          (target
-          (if relative
-              (let ((base (+ col colnum)))
-                (if (= (mod base inc) 0)
-                    base
-                    (* (+ (truncate (/ base inc)) 1) inc)))
-              (if (< col colnum)
-                  colnum
-                  (+ colnum (* inc (+ (truncate (/ (- col colnum) inc)) 1)))))))
+          (cond (relative (let ((base (+ col colnum)))
+                            (if (or (< colinc 1) (= (mod base colinc) 0))
+                                base
+                                (* (+ (truncate (/ base colinc)) 1) colinc))))
+                ((< col colnum) colnum)
+                ((< colinc 1) col)
+                (t (+ colnum
+                      (* colinc (+ (truncate (/ (- col colnum) colinc)) 1)))))))
     (%fmt-cat out (%fmt-repeat " " (- target col)))))
 
 ;;; ------------------------------------------------------------- the renderer
 
-;;; The entry point: control string x argument list -> string.
-(defun %fmt-render (ctrl args)
+;;; Control string x argument list -> string. The entry points, %fmt-render,
+;;; %fmt-render-to and %fmt-apply, are in format-render-pretty.lisp or its stub:
+;;; a logical block's text is laid out where it is written.
+(defun %fmt-render-raw (ctrl args)
   (cond
    ((stringp ctrl) (nth 0 (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0)))
    ;; A function control (a formatter's) writes the text to the stream it is
@@ -457,13 +460,6 @@
       (apply ctrl s args)
       (get-output-stream-string s)))
    (t (%princ-piece ctrl))))
-
-;;; The function formatter makes: renders CTRL over ARGS to STREAM and answers the
-;;; arguments it did not consume.
-(defun %fmt-apply (stream ctrl args)
-  (let ((r (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0)))
-    (write-string (nth 0 r) stream)
-    (nthcdr (nth 1 r) args)))
 
 ;;; Renders ctrl[start, end) with the argument cursor at i.
 ;;; Returns (list out i escaped).
@@ -495,7 +491,7 @@
           ((char= d #\[)
            (%fmt-cond-directive ctrl end all out np idx params colon at))
           ((char= d #\{) (%fmt-iterate ctrl end all out np idx params colon at))
-          ((char= d #\<) (%fmt-block ctrl end all out np idx colon at))
+          ((char= d #\<) (%fmt-block ctrl end all out np idx params colon at))
           ((char= d #\/) (%fmt-user-function ctrl end all out np idx colon at))
           (t (%fmt-control ctrl end all out np idx params colon at d raw)))))
 
@@ -513,7 +509,6 @@
          (list
           (%fmt-cat out (%fmt-repeat (string #\Newline) (%fmt-int params 0 1)))
           pos i nil))
-        ((char= d #\&) (list (%fmt-fresh out (%fmt-int params 0 1)) pos i nil))
         ((char= d #\|)
          (list
           (%fmt-cat out (%fmt-repeat (string #\Page) (%fmt-int params 0 1))) pos
@@ -521,79 +516,45 @@
         ((char= d #\Newline)
          (list (if at (%fmt-cat out (string #\Newline)) out)
                (%fmt-skip-indent ctrl end pos colon) i nil))
-        ((char= d #\t)
-         (list (%fmt-tab out (%fmt-int params 0 1) (%fmt-int params 1 1) at) pos
-               i nil))
         ((char= d #\*) (list out pos (%fmt-jump all i params colon at) nil))
         ((char= d #\^) (list out pos i (%fmt-escape all i params)))
-        ;; Conditional newline. Only the MANDATORY kind (~:@_) breaks a line: the
-        ;; three others need the stream's current column to decide, and no backend
-        ;; tracks one (.kb/pretty-printer.md). ~i (indent) is inert for the same
-        ;; reason. Both obey *print-pretty*, like pprint-newline.
-        ((char= d #\_)
-         (list (if (and colon at *print-pretty*)
-                   (%fmt-cat out (string #\Newline))
-                   out) pos i nil))
-        ((char= d #\i) (list out pos i nil))
+        ;; ~&, ~T, the conditional newline ~_ and the indentation ~I: what the
+        ;; layout of a logical block decides (format-render-pretty.lisp).
+        ((or (char= d #\&) (char= d #\t) (char= d #\_) (char= d #\i))
+         (list (%fmt-pretty-directive out params colon at d) pos i nil))
         (t (list (%fmt-cat out (%fmt-cat "~" (%string raw))) pos i nil))))
 
 ;;; ------------------------------------------------------------ logical block
 
 ;;; ~<...~> is JUSTIFICATION and ~<...~:> a LOGICAL BLOCK; the closing directive
-;;; decides which. What separates them in CL -- padding a justification out to
-;;; :mincol, wrapping a logical block at the right margin -- both need the
-;;; stream's current column, and no backend tracks one (.kb/pretty-printer.md),
-;;; so neither happens here: the TEXT is exactly what a wide enough line holds.
-;;; The SECTIONS still differ, and that is not cosmetic:
+;;; decides which.
 ;;;   - justification: every ~; section is a segment consuming arguments in turn;
 ;;;   - logical block: with 2+ sections the first is the prefix (a ~@; separator
-;;;     makes it a per-line prefix, which without line breaks is the same text)
-;;;     and, with 3, the last is the suffix. Both are literal text and consume no
-;;;     argument; a ~:< block's default prefix and suffix are "(" and ")".
+;;;     makes it a per-line prefix) and, with 3, the last is the suffix. Both are
+;;;     literal text and consume no argument; a ~:< block's default prefix and
+;;;     suffix are "(" and ")". ~:@> puts a fill newline after each group of
+;;;     blanks in the body (CLHS 22.3.5.2).
 ;;; A logical block without @ takes ONE argument -- a LIST -- and renders its
 ;;; body against that list as the whole argument list; with @ the body continues
 ;;; on the enclosing arguments. esrap's context report is the plain form:
-;;; (format s "~2@T~<~@;~A~:>" (list line)) prints the line, not the list.
-(defun %fmt-block (ctrl end all out pos i colon at)
+;;; (format s "~2@T~<~@;~A~:>" (list line)) prints the line, not the list. The
+;;; block itself is format-render-pretty.lisp's.
+(defun %fmt-block (ctrl end all out pos i params colon at)
   (let* ((cl (%fmt-clauses-until ctrl pos end #\>))
          (segs (nth 0 cl))
          (close (nth 1 cl))
          (after (%fmt-after ctrl close end))
-         (blockp (nth 2 (%fmt-shape ctrl (+ close 1) end))))
-    (if blockp
-        (%fmt-logical-block ctrl all out segs i after colon at)
-        (%fmt-justify ctrl all out segs i after))))
+         (closer (%fmt-token ctrl (+ close 1) end nil 0)))
+    (if (nth 2 closer)
+        (%fmt-logical-block ctrl all out segs i after colon at
+                            (and (cdr segs)
+                                 (nth 3
+                                      (%fmt-token ctrl (+ (nth 1 (car segs)) 1)
+                                                  end nil 0))) (nth 3 closer))
+        (%fmt-justify ctrl end all out segs i after params colon at pos
+                      close))))
 
-;;; Justification: the segments share one argument cursor, left to right.
-(defun %fmt-justify (ctrl all out segs i after)
-  (let ((acc out) (cur i) (rest segs))
-    (while rest
-      (let ((r (%fmt-run ctrl (nth 0 (car rest)) (nth 1 (car rest)) all cur)))
-        (setq acc (%fmt-cat acc (nth 0 r)))
-        (setq cur (nth 1 r))
-        (setq rest (cdr rest))))
-    (list acc after cur nil)))
-
-(defun %fmt-logical-block (ctrl all out segs i after colon at)
-  (let* ((n (length segs))
-         (body (if (> n 1) (nth 1 segs) (nth 0 segs)))
-         (pre (if (> n 1) (nth 0 segs) nil))
-         (suf (if (> n 2) (nth 2 segs) nil))
-         ;; Without @ the block's arguments are the elements of ONE argument.
-         (items (if at all (%fmt-args (%fmt-arg all i #\<))))
-         (start (if at i 0))
-         (r (%fmt-run ctrl (nth 0 body) (nth 1 body) items start))
-         ;; A ~:< block's prefix and suffix default to "(" and ")".
-         (prefix
-          (if pre
-              (nth 0 (%fmt-run ctrl (nth 0 pre) (nth 1 pre) items start))
-              (if colon "(" "")))
-         (suffix
-          (if suf
-              (nth 0 (%fmt-run ctrl (nth 0 suf) (nth 1 suf) items start))
-              (if colon ")" ""))))
-    (list (%fmt-cat (%fmt-cat (%fmt-cat out prefix) (nth 0 r)) suffix) after
-          (if at (nth 1 r) (+ i 1)) nil)))
+;;; Justification is format-render-justify.lisp's, or its stub's.
 
 ;;; The ~/name/ arm -- %fmt-user-function -- is NOT here: it is the one part of
 ;;; the renderer that resolves a function out of a name built at run time, so it
@@ -643,8 +604,8 @@
     (if at
         (let ((r (%fmt-run inner 0 (length inner) all (+ i 1))))
           (list (%fmt-cat out (nth 0 r)) pos (nth 1 r) nil))
-        (list (%fmt-cat out (%fmt-render inner (%fmt-arg all (+ i 1) #\?))) pos
-              (+ i 2) nil))))
+        (list (%fmt-cat out (%fmt-render-raw inner (%fmt-arg all (+ i 1) #\?)))
+              pos (+ i 2) nil))))
 
 ;;; ~P: ~:P re-uses the preceding argument instead of consuming a new one.
 (defun %fmt-plural (out pos all i colon at)
@@ -659,11 +620,11 @@
 (defun %fmt-field (v params colon at d)
   (cond
    ((or (char= d #\a) (char= d #\s)) (%fmt-field-aesthetic v params colon at d))
-   ;; ~W is `write` of the argument -- prin1 under the printer control variables.
-   ;; It takes no prefix parameters, and its modifiers bind variables the printer
-   ;; does not honor yet (~:W *print-pretty*, ~@W *print-level*/*print-length*),
-   ;; so all three spellings are the one conversion (.kb/format.md).
-   ((char= d #\w) (%prin1-piece v))
+   ;; ~W is `write` of the argument: prin1 while *print-escape* or
+   ;; *print-readably* is on, princ otherwise. It takes no prefix parameters;
+   ;; ~:W and ~@W bind nothing (.kb/format.md).
+   ((char= d #\w)
+    (if (or *print-escape* *print-readably*) (%prin1-piece v) (%princ-piece v)))
    ((char= d #\c) (%fmt-char-directive v colon at))
    ((char= d #\f) (%fmt-field-fixed v params at))
    ((char= d #\e) (%fmt-field-exp v params at))

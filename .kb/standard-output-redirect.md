@@ -177,9 +177,9 @@ not it could reach it and whose body asks, is left out where the name cannot be 
 (`BuiltinFunctionWrappers.reachesFreshLineValue`, or a program naming anything at run time). A statement takes the
 offer to answer nothing (`.kb/toplevel-statement-values.md`), so a `~&` keeps no `_t_sym` reachable.
 
-**A line start is no column.** One bit per stream is what `fresh-line` needs and what standard output always kept;
-`.kb/pretty-printer.md`, "What a stream with no column cannot do", wants a count, and those write paths are where it
-would be kept.
+**A line start is no column.** One bit per stream is what `fresh-line` needs and what standard output always kept.
+A logical block reads the column it starts at from a string output stream's text and takes 0 on every other stream
+(`.kb/pretty-printer.md`, "The layout of a logical block"); a count kept in these write paths would give the rest.
 
 ## Pinning tests
 Each name below exists in `LispEvaluatorTest` (`eval`-prefixed), `JvmLispCompilerTest` and

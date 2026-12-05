@@ -29,7 +29,8 @@
 | `princ-to-string` | `(princ-to-string '(1 "x"))` | `"(1 x)"` -- `princ` が印字する文字列 |
 | `prin1-to-string` | `(prin1-to-string "abc")` | `"\"abc\""` -- `prin1` が印字する文字列(読み戻し可能な形式) |
 | `write` | `(write "hi" :escape nil)` | `hi` を印字します。各キーワードはその 1 回の出力のあいだ対応する印字制御変数を束縛します |
-| `pprint` `pprint-newline` `pprint-indent` `pprint-tab` | `(pprint-newline :mandatory s)` | 改行するのは `:mandatory` のときだけです。ストリームが桁位置を持たないため折り返しは起きません |
+| `pprint` `pprint-newline` `pprint-indent` `pprint-tab` | `(pprint-newline :fill s)` | `s` で進行中の論理ブロックの条件付き改行、インデント、タブです。右マージンでの改行はブロックのレイアウトが決めます |
+| `pprint-fill` `pprint-linear` `pprint-tabular` | `(pprint-fill s '(1 2 3))` | リストを論理ブロックとして出力し、要素の後で fill、linear、tabular の行に改行します |
 | `copy-pprint-dispatch` `set-pprint-dispatch` `pprint-dispatch` | `(pprint-dispatch 21 table)` | プリティプリント・ディスパッチテーブル(エントリと検索は実装済み。通常の印字操作は参照しません) |
 | `concatenate` | `(concatenate 'string "foo" "bar")` | `"foobar"`(`'string` / `'list` / `'vector` の 3 系統) |
 | `string-upcase` | `(string-upcase "abc")` | `"ABC"`(全 Unicode 対応。各文字に `char-upcase` を適用するため長さは保存されます) |

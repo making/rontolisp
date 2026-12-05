@@ -247,21 +247,19 @@ constructor is a compile error there.
 - user macros are unknown to the runtime `eval` of compiled programs, and a
   `lambda` built at runtime by that `eval` does not parse lambda-list keywords
   (see [Compiled eval Limitations](eval-limitations.md)).
-- the PRETTY PRINTER produces the text a wide enough line holds, but never
-  changes the LAYOUT: no rontolisp stream carries a column, so a logical block
-  never wraps, every conditional line break (`pprint-newline` with `:linear` /
-  `:fill` / `:miser`, the format directives `~_` / `~:_` / `~@_` / `~i`) is a
-  no-op, and `*print-right-margin*` / `*print-miser-width*` / `*print-lines*` are
-  accepted and ignored. Only `(pprint-newline :mandatory)` and `~:@_` break a
-  line. Every other `*print-*` variable exists and holds the value the printer
-  really behaves as -- binding one to a non-default value is what has no effect,
-  except for `*print-escape*` / `*print-readably*` / `*print-pretty*` and
-  `*print-case*`, which are honored. `*print-case*` converts the case of the
-  symbols the printer spells but leaves a symbol nested in a structure, a CLOS
-  instance, a hash table or an array of rank other than one at its stored
-  spelling ([Reader Case](reader-case.md)). The ordinary printing operators do
-  not consult `*print-pprint-dispatch*`: an entry fires where the program calls
-  the entry function itself.
+- the PRETTY PRINTER lays out what the pretty-printing operators print: a logical
+  block (`pprint-logical-block`, `format`'s `~<...~:>`, `pprint-fill` /
+  `pprint-linear` / `pprint-tabular`) breaks its lines at `*print-right-margin*`.
+  The ordinary printing operators lay nothing out: `print`, `prin1`, `princ`,
+  `pprint`, `write` and `~a` / `~s` write a list on one line however long it is,
+  and they do not consult `*print-pprint-dispatch*` (an entry fires where the
+  program calls the entry function itself). A block opened on a stream other than
+  a string output stream starts at column 0, whatever the stream's column.
+  `*print-circle*`, a nil `*print-array*`, and `*print-level*` against a logical
+  block have no effect; every other `*print-*` variable is honored.
+  `*print-case*` converts the case of the symbols the printer spells but leaves a
+  symbol nested in a structure, a CLOS instance, a hash table or an array of rank
+  other than one at its stored spelling ([Reader Case](reader-case.md)).
 - In a `.asd` file, a `#.` inside a `defsystem` is evaluated only where its
   value decides what gets loaded; in ignored metadata (`:long-description`,
   `:version`, ...) it is dropped unevaluated, and a top-level one (an ASDF

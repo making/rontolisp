@@ -38376,6 +38376,170 @@ cases:
       "#{ 1 2... }"
       "1[23]4"
       "(1 NIL NIL)"
+  - name: pretty-printer-lays-out-logical-blocks
+    # Expected is SBCL 2.2.9's. The conditional newlines, indentations and tabs of a
+    # logical block are laid out when the block ends (.kb/pretty-printer.md); the
+    # format logical block, its directives, justification and ~W likewise.
+    source: |
+      ;; A logical block's lines break where its layout decides (CLHS 22.2.1), from the
+      ;; margins; every expectation is SBCL 2.2.9's.
+      (defun ppl-block (margin body &key (prefix "") per-line (suffix "") miser lines (start ""))
+        (let ((*print-right-margin* margin) (*print-miser-width* miser) (*print-lines* lines))
+          (with-output-to-string (s)
+            (write-string start s)
+            (if per-line
+                (pprint-logical-block (s nil :per-line-prefix prefix :suffix suffix) (funcall body s))
+                (pprint-logical-block (s nil :prefix prefix :suffix suffix) (funcall body s))))))
+      (defun ppl-words (s kind n)
+        (dotimes (i n)
+          (unless (zerop i) (write-char #\Space s) (pprint-newline kind s))
+          (write-string "word" s)))
+      ;; fill packs a line, linear breaks all or none, miser only in miser style,
+      ;; mandatory always; a block starts at its stream's column
+      (print (ppl-block 20 (lambda (s) (ppl-words s :fill 7)) :prefix "(" :suffix ")"))
+      (print (ppl-block 20 (lambda (s) (ppl-words s :linear 7)) :prefix "(" :suffix ")"))
+      (print (ppl-block 40 (lambda (s) (ppl-words s :linear 3)) :prefix "(" :suffix ")"))
+      (print (ppl-block 20 (lambda (s) (ppl-words s :miser 7)) :prefix "(" :suffix ")" :miser 10 :start "abcdefghij"))
+      (print (ppl-block 20 (lambda (s) (ppl-words s :miser 7)) :prefix "(" :suffix ")" :miser 10))
+      (print (ppl-block 80 (lambda (s) (write-string "ab" s) (pprint-newline :mandatory s) (write-string "cd" s))
+                        :prefix "<" :suffix ">" :start "xx"))
+      ;; indentation, per-line prefixes, a newline the body writes, *print-lines*
+      (print (ppl-block 80 (lambda (s) (write-string "abc" s) (pprint-indent :block 4 s) (pprint-newline :mandatory s)
+                             (write-string "x" s) (pprint-indent :current 2 s) (write-string "yy" s)
+                             (pprint-newline :mandatory s) (write-string "z" s))
+                        :prefix "("))
+      (print (ppl-block 80 (lambda (s) (write-string "ab" s) (terpri s) (write-string "cd" s)
+                             (pprint-newline :mandatory s) (write-string "ef" s))
+                        :prefix ";; " :per-line t :start "xx"))
+      (print (ppl-block 10 (lambda (s) (ppl-words s :linear 9)) :prefix "<" :suffix ">" :lines 2))
+      ;; tabs measure the line or the section
+      (print (ppl-block 40 (lambda (s) (write-string "ab" s) (pprint-tab :line 10 4 s) (write-string "cd" s)
+                             (pprint-tab :line 10 4 s) (write-string "ef" s) (pprint-tab :line-relative 3 5 s)
+                             (write-string "gh" s))
+                        :prefix "(" :suffix ")"))
+      (print (ppl-block 40 (lambda (s) (write-string "ab" s) (pprint-tab :section 10 4 s) (write-string "cd" s)
+                             (pprint-newline :mandatory s) (write-string "ef" s) (pprint-tab :section 6 4 s)
+                             (write-string "gh" s) (pprint-tab :section-relative 3 5 s) (write-string "ij" s))
+                        :prefix "(" :suffix ")" :start "xyz"))
+      ;; nested blocks; with *print-pretty* nil no newline is conditional, a prefix still per line
+      (print (ppl-block 16 (lambda (s) (dotimes (i 3)
+                                         (pprint-logical-block (s nil :prefix "[" :suffix "]") (ppl-words s :fill 3))
+                                         (write-char #\Space s) (pprint-newline :linear s)))))
+      (print (let ((*print-pretty* nil))
+               (ppl-block 10 (lambda (s) (ppl-words s :linear 4) (terpri s) (write-string "x" s))
+                          :prefix ";; " :per-line t :suffix "!")))
+      ;; on a stream no block is in progress on, the three do nothing
+      (print (let ((*print-pretty* t))
+               (with-output-to-string (s)
+                 (princ "a" s) (pprint-newline :mandatory s) (pprint-indent :block 2 s) (pprint-tab :line 9 1 s)
+                 (princ "b" s))))
+      (print (handler-case (pprint-newline :sideways) (type-error (e) (type-error-datum e))))
+      ;; the three list printers
+      (let ((*print-right-margin* 20))
+        (print (with-output-to-string (s) (pprint-fill s '(alpha beta gamma delta epsilon zeta))))
+        (print (with-output-to-string (s) (pprint-linear s '(alpha beta gamma delta))))
+        (print (with-output-to-string (s) (pprint-linear s '(alpha beta gamma))))
+        (print (with-output-to-string (s) (pprint-tabular s '(a bb ccc dddd e) nil nil 5)))
+        (print (with-output-to-string (s) (pprint-fill s 5) (pprint-linear s '(1 2) nil))))
+      ;; format's logical block and its directives
+      (let ((*print-right-margin* 20))
+        (print (format nil "~<(~;~@{~a~^ ~_~}~;)~:>" '(aaaa bbbb cccc dddd eeee)))
+        (print (format nil "~:<~@{~a~^ ~:_~}~:>" '(aaaa bbbb cccc dddd eeee)))
+        (print (format nil "~<xx ~;~a ~a ~a ~a ~a~:@>" '(aaaaaa bbbbbbb cc dd ee)))
+        (print (format nil "~<;; ~@;~a ~a ~a ~a ~a~:@>" '(aaaaaa bbbbbbb cc dd ee)))
+        (print (format nil "12~<abc~:@_def~10Tx~:>" nil))
+        (print (format nil "12~<abc~2I~:@_def~:>~<~a~:>|~a~_~a" nil 5 1 2))
+        (print (with-output-to-string (s)
+                 (pprint-logical-block (s nil :prefix "<<")
+                   (write-string "ab" s)
+                   (format s "~10Tx~_y")
+                   (pprint-newline :mandatory s)
+                   (format s "cd~10Tz")))))
+      ;; justification
+      (print (list (format nil "~10<a~;b~;c~>") (format nil "~10:@<abc~>") (format nil "~10,3,2<abcdefghijk~;x~>")
+                   (format nil "~1,,6<~a~>" "xyz") (format nil "~6<abc~;def~^~>")))
+      (print (substitute #\. #\Space (format nil "AA~4T~8,,,'*<~%BBBB~,11:;CCCC~;DDDD~>")))
+      (print (list (handler-case (format nil "~<foo~a~;~a~;bar~:>" '(x) '(y)) (error () :error))
+                   (handler-case (format nil "1~<X~<Y~:>Z~>2" nil nil nil) (error () :error))))
+      ;; ~W is write
+      (print (list (format nil "~W" "s") (let ((*print-escape* nil)) (format nil "~W|~:W" "s" #\a))))
+    expected: |
+      "(word word word
+       word word word
+       word)"
+      "(word
+       word
+       word
+       word
+       word
+       word
+       word)"
+      "(word word word)"
+      "abcdefghij(word
+                 word
+                 word
+                 word
+                 word
+                 word
+                 word)"
+      "(word word word word word word word)"
+      "xx<ab
+         cd>"
+      "(abc
+           xyy
+              z"
+      "xx;; ab
+        ;; cd
+        ;; ef"
+      "<word
+       word ..>"
+      "(ab       cd  ef    gh)"
+      "xyz(ab        cd
+          ef    gh       ij)"
+      "[word word
+       word]
+      [word word
+       word]
+      [word word
+       word]
+      "
+      ";; word word word word
+      ;; x!"
+      "ab"
+      :SIDEWAYS
+      "(ALPHA BETA GAMMA
+       DELTA EPSILON ZETA)"
+      "(ALPHA
+       BETA
+       GAMMA
+       DELTA)"
+      "(ALPHA BETA GAMMA)"
+      "A    BB   CCC  DDDD
+      E"
+      "51 2"
+      "(AAAA
+       BBBB
+       CCCC
+       DDDD
+       EEEE)"
+      "(AAAA BBBB CCCC
+       DDDD EEEE)"
+      "xx AAAAAA BBBBBBB
+         CC DD EE"
+      ";; AAAAAA BBBBBBB
+      ;; CC DD EE"
+      "12abc
+        def     x"
+      "12abc
+          def5|12"
+      "<<ab      x
+        y
+        cd      z"
+      ("a   b    c" "   abc    " "abcdefghijk    x" "xyz" "   abc")
+      "AA..
+      BBBBCCCCDDDD"
+      (:ERROR :ERROR)
+      ("\"s\"" "s|a")
   - name: read-base-reads-rationals-in-its-radix
     sbcl: 'deviation: one float format, 1s0 and 1f2 read as doubles (reference/data-types.md)'
     source: |

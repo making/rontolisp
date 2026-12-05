@@ -41,6 +41,7 @@ import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.MetalLibrary;
 import am.ik.rontolisp.eval.ObjcLibrary;
 import am.ik.rontolisp.eval.ObjcNativeLibrary;
+import am.ik.rontolisp.eval.PrettyPrinterLibrary;
 import am.ik.rontolisp.eval.SceneLibrary;
 import am.ik.rontolisp.eval.RegexLibrary;
 import am.ik.rontolisp.eval.SchemeLibrary;
@@ -1023,9 +1024,11 @@ final class CompileFrontend {
 		// written over.
 		List<LispVal> zoned = LocalTimeLibrary.process(UrlLibrary.process(ObjcNativeLibrary.process(macos, objcHost)),
 				spliceBackend, noWasi, options.runnerFetchAndZone());
+		// PrettyPrinterLibrary right OUTSIDE the prelude, whose pprint-newline family
+		// names it, and inside the Gray rewrite, which must reach its writes.
 		List<LispVal> program = UnreadCharLibrary.process(
-				WitLibrary.process(UsocketLibrary
-					.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(zoned, features), input.linked()))),
+				WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary.process(
+						PrettyPrinterLibrary.process(LispPreludeLibrary.process(zoned, features)), input.linked()))),
 				input.linked());
 		// uiop:getenv on the --component path is environment.lisp over a wit-imported
 		// wasi:cli/environment@0.3.0 -- bound FROM the fixed import block on the base /

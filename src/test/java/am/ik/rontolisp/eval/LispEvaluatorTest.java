@@ -7905,17 +7905,22 @@ class LispEvaluatorTest {
 				      (with-output-to-string (s)
 				        (pprint-logical-block (s nil) (princ "bare" s))))
 				""").print()).isEqualTo("(\"<body>\" \"5\" \"bare\")");
-		// No stream carries a column, so only the MANDATORY conditional newline breaks a
-		// line and *print-pretty* gates even that (.kb/pretty-printer.md).
+		// The layout operators steer the logical block in progress on the stream and do
+		// nothing on any other; the block's lines break at the right margin, and with
+		// *print-pretty* nil no newline is conditional (.kb/pretty-printer.md, ci-spec
+		// pretty-printer-lays-out-logical-blocks on every backend).
 		assertThat(eval("""
-				(list (with-output-to-string (s) (princ "a" s) (pprint-newline :fill s) (princ "b" s))
-				      (with-output-to-string (s) (princ "a" s) (pprint-indent :block 4 s) (princ "b" s))
-				      (length (with-output-to-string (s)
-				                (princ "a" s) (pprint-newline :mandatory s) (princ "b" s)))
-				      (let ((*print-pretty* nil))
-				        (with-output-to-string (s)
-				          (princ "a" s) (pprint-newline :mandatory s) (princ "b" s))))
-				""").print()).isEqualTo("(\"ab\" \"ab\" 3 \"ab\")");
+				(flet ((words (s) (dotimes (i 4)
+				                    (unless (zerop i) (princ " " s) (pprint-newline :linear s))
+				                    (princ "ab" s))))
+				  (list (with-output-to-string (s) (princ "a" s) (pprint-newline :mandatory s) (princ "b" s))
+				        (let ((*print-right-margin* 10))
+				          (with-output-to-string (s)
+				            (pprint-logical-block (s nil :prefix "<" :suffix ">") (words s))))
+				        (let ((*print-right-margin* 10) (*print-pretty* nil))
+				          (with-output-to-string (s)
+				            (pprint-logical-block (s nil :prefix "<" :suffix ">") (words s))))))
+				""").print()).isEqualTo("(\"ab\" \"<ab\n ab\n ab\n ab>\" \"<ab ab ab ab>\")");
 	}
 
 	@Test

@@ -5120,26 +5120,88 @@ public final class LispPreludeLibrary {
 				  (write object :stream stream :escape t :pretty t)
 				  (values))
 				""");
-		// A conditional line break needs the stream's current column; no backend tracks
-		// one, so only :mandatory breaks and the other three kinds are no-ops. That is
-		// the
-		// SAME rule the format logical block follows (.kb/format.md), and it is why
-		// *print-right-margin* is accepted and ignored rather than partly honored.
+		// The three operators that steer a logical block's layout write their marker
+		// onto the pretty stream of the block in progress, which the block's layout
+		// reads (pretty-printer.lisp, .kb/pretty-printer.md). On any other stream, or
+		// while *print-pretty* is nil, they do nothing (CLHS); a wrong kind signals a
+		// type-error whatever *print-pretty* is, as SBCL's do.
 		SOURCES.put(LispNames.PPRINT_NEWLINE, """
 				(defun pprint-newline (kind &optional (stream *standard-output*))
 				  (%check-stream stream 'pprint-newline t)
-				  (when (and *print-pretty* (eq kind :mandatory))
-				    (terpri stream))
+				  (let ((code (cond ((eq kind :linear) #\\l) ((eq kind :fill) #\\f)
+				                    ((eq kind :miser) #\\m) ((eq kind :mandatory) #\\M)
+				                    (t (%operand-type-error kind 'pprint-newline
+				                                            '(member :linear :fill :miser :mandatory)))))
+				        (target (%pp-target stream)))
+				    (when (and *print-pretty* (%pp-stream-p target))
+				      (%pp-emit target 3 code nil)))
 				  nil)
 				""");
 		SOURCES.put(LispNames.PPRINT_INDENT, """
 				(defun pprint-indent (relative-to n &optional (stream *standard-output*))
 				  (%check-stream stream 'pprint-indent t)
+				  (let ((code (cond ((eq relative-to :block) #\\b) ((eq relative-to :current) #\\c)
+				                    (t (%operand-type-error relative-to 'pprint-indent
+				                                            '(member :block :current)))))
+				        (target (%pp-target stream)))
+				    (unless (realp n)
+				      (%operand-type-error n 'pprint-indent 'real))
+				    (when (and *print-pretty* (%pp-stream-p target))
+				      (%pp-emit target 4 code (list (truncate n)))))
 				  nil)
 				""");
 		SOURCES.put(LispNames.PPRINT_TAB, """
 				(defun pprint-tab (kind colnum colinc &optional (stream *standard-output*))
 				  (%check-stream stream 'pprint-tab t)
+				  (let ((code (cond ((eq kind :line) #\\l) ((eq kind :section) #\\s)
+				                    ((eq kind :line-relative) #\\L) ((eq kind :section-relative) #\\S)
+				                    (t (%operand-type-error kind 'pprint-tab
+				                                            '(member :line :section :line-relative
+				                                              :section-relative)))))
+				        (target (%pp-target stream)))
+				    (unless (and (integerp colnum) (>= colnum 0))
+				      (%operand-type-error colnum 'pprint-tab '(integer 0 *)))
+				    (unless (and (integerp colinc) (>= colinc 0))
+				      (%operand-type-error colinc 'pprint-tab '(integer 0 *)))
+				    (when (and *print-pretty* (%pp-stream-p target))
+				      (%pp-emit target 5 code (list colnum colinc))))
+				  nil)
+				""");
+		// The three list printers CLHS defines through pprint-logical-block (its Notes
+		// give pprint-tabular's definition): a fill, a linear, and a fill newline after
+		// a tab to the next column, after each element.
+		SOURCES.put(LispNames.PPRINT_FILL, """
+				(defun pprint-fill (stream object &optional (colon-p t) at-sign-p)
+				  (declare (ignore at-sign-p))
+				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
+				    (pprint-exit-if-list-exhausted)
+				    (loop (write (pprint-pop) :stream stream)
+				          (pprint-exit-if-list-exhausted)
+				          (write-char #\\Space stream)
+				          (pprint-newline :fill stream)))
+				  nil)
+				""");
+		SOURCES.put(LispNames.PPRINT_LINEAR, """
+				(defun pprint-linear (stream object &optional (colon-p t) at-sign-p)
+				  (declare (ignore at-sign-p))
+				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
+				    (pprint-exit-if-list-exhausted)
+				    (loop (write (pprint-pop) :stream stream)
+				          (pprint-exit-if-list-exhausted)
+				          (write-char #\\Space stream)
+				          (pprint-newline :linear stream)))
+				  nil)
+				""");
+		SOURCES.put(LispNames.PPRINT_TABULAR, """
+				(defun pprint-tabular (stream object &optional (colon-p t) at-sign-p (tabsize 16))
+				  (declare (ignore at-sign-p))
+				  (pprint-logical-block (stream object :prefix (if colon-p "(" "") :suffix (if colon-p ")" ""))
+				    (pprint-exit-if-list-exhausted)
+				    (loop (write (pprint-pop) :stream stream)
+				          (pprint-exit-if-list-exhausted)
+				          (write-char #\\Space stream)
+				          (pprint-tab :section-relative 0 (or tabsize 16) stream)
+				          (pprint-newline :fill stream)))
 				  nil)
 				""");
 		// A pprint dispatch table is a one-element LIST holding the entry list, so

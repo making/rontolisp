@@ -306,29 +306,52 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   `format-runtime-control-signals-a-missing-argument`, whose `ci-fmt-both` rows run a `~{` body
   through BOTH paths. A `~^` ends only the current pass of a `~:{`/`~:@{` (CLHS 22.3.9.2); until
   2026-10-30 the renderer ended the whole iteration there.
-- **`~t`, `~p`, `~<...~>` and `~/name/` are renderer-only.** If the static path grows them, drop
-  them from this list, not from the renderer.
+- **`~t`, `~p`, `~<...~>`, `~_`, `~i` and `~/name/` are renderer-only.** If the static path grows them,
+  drop them from this list, not from the renderer.
 - **`~<...~>` is JUSTIFICATION, `~<...~:>` a LOGICAL BLOCK, and the closing directive decides.**
   A justification's `~;` segments consume arguments in turn; a logical block's first section is
   the prefix (a `~@;` separator makes it per-line) and, with three sections, the last is the
   suffix, neither consuming an argument, and a `~:<` block's prefix and suffix default to `(` and
   `)` (CLHS 22.3.5.2; petalisp prints a shape `(~ 3)` through one, which came out `~ 3` until
   2026-11-07; ci-spec `esrap-enablement-language-group`); a block WITHOUT `@` takes one LIST
-  argument as its whole argument list. The LAYOUT does not happen -- no `:mincol` padding, no
-  right-margin wrapping, only the mandatory `~:@_` (gated on `*print-pretty*`) breaks a line, `~i`
-  inert -- all for want of the stream's column. [pretty-printer.md](pretty-printer.md).
+  argument as its whole argument list, and prints any other as `write` does.
+- **The pretty arms are a stub pair** (`format-render-pretty.lisp` / `-stub.lisp`, like the slash arm):
+  the real one, taken exactly where the program defines `%pp-layout` (`FormatRenderer.definesPrettyLayout`),
+  writes a logical block, `~_`, `~I`, `~:T` and a block's `~T`/`~&` as the pretty printer's markers
+  ([pretty-printer.md](pretty-printer.md), "The layout of a logical block") and lays a rendered text out
+  where it is written: `%fmt-render` (a string) from column 0, `%fmt-render-to` (a written text, the
+  destination handed in by every write site, `FormatRenderer.callTo`) from the destination's column,
+  or not at all when the destination is the pretty stream of a block in progress. `~?` recurses through
+  `%fmt-render-raw`, never laid out half-way. `formatThroughDestination` renders a computed control, and
+  a literal one the static path declines, for its held destination (`rendersWholeAtRunTime`). **Trap:**
+  rendered through `(format nil ...)`, such a text is laid out apart from the block it is written into.
+  The stub renders as on a stream that is no pretty stream: a block unbroken, `~:@_` a newline, `~:T`
+  nothing. Cost: a
+  renderer program +1.6 KB P1 / +0.8 KB JVM (2026-12-05).
+- **Justification is a stub pair too** (`format-render-justify.lisp`, real where a string literal spells a
+  `~>` without colon, `FormatRenderer.spellsJustification`, or under `--dynamic`): segments padded into
+  `mincol` + k `colinc`, `minpad` in every gap but a lone right-justified segment's, uneven padding to the
+  LAST gaps (SBCL: `~10<a~;b~;c~>` is `"a   b    c"`), only the segments processed to their end; `~:;`
+  writes the first segment when `column + text + n` passes the width (72 by default). A justification
+  holding `~W`, `~_`, `~I`, `~:T` or a logical block, any of them anywhere in a control whose
+  justification spells `~:;`, and a logical block whose prefix or suffix holds a directive or that has
+  more than three segments signal (CLHS 22.3.5.2). Cost: +7.8 KB P1 for a program spelling one. The
+  pretty, justification and `~W` gates share the float gate's scanner and its test's rows (`FormatRendererTest`).
+- **Columns restart in a composite**: every `~(`, `~[`, `~{` pass and `~?` renders from an empty `out`, so
+  `~T`, `~&` and `~:;` inside one measure from where it starts (CLHS's own `~:;` example sits in a `~{`).
+  A base column threaded into `%fmt-run` would fix it; the static path's `~&` would have to follow
+  (`staticAndRuntimeRenderingAgree`).
 - **`~/name/` resolves as if by `find-symbol`, INTERNAL spelling first** (`:` and `::` equivalent,
   CLHS 22.3.5.4): `find-symbol`'s answer, then `PKG::NAME`, then `PKG:NAME`, first `fboundp`
   wins. It opens and closes its string stream by hand, never `with-output-to-string`, because the
   WASM EH gate scans for a `with-*` form and would put a tag section into modules that catch
   nothing.
-- **`~W` renders as `prin1` and never reads `*print-escape*`** (the static path expands in Pass 2,
-  AFTER `injectMvSpillGlobal` decides which printer-mode `defvar`s the program gets; a read would
-  need its own scan trigger, `LispMacroExpander.mentionsPrinterVariable` being the shape to
-  extend). All three spellings are one call, no prefix parameters; it DOES honor `*print-case*`.
-  `.todo/041` owns the remaining reads. **Trigger: when the printer entry points honor the control
-  variables past `write`'s own keywords, `~W` must consult `*print-escape*`/`*print-readably*` as
-  `write` does.** ci-spec `format-directive-write`.
+- **`~W` is `write`: `prin1` while `*print-escape*` or `*print-readably*` is on, `princ` otherwise**, on
+  both paths. The static path expands in Pass 2, after `injectMvSpillGlobal` chose the `defvar`s, so a
+  literal control spelling `~W` counts as a mention of both (`FormatRenderer.spellsWriteDirective`).
+  `~:W` and `~@W` bind nothing: `*print-level*`/`*print-length*` bound in the expansion would route
+  every such program through `%print-cased`. ci-spec `format-directive-write`,
+  `pretty-printer-lays-out-logical-blocks`.
 - `~r` without a radix (none, or `v` reading NIL) is renderer-only (the static parser declines it) and
   spells the integer: cardinal, `~:r` ordinal, `~@r` Roman 1..3999, `~:@r` old Roman 1..4999, every other
   parameter ignored; `|n| >= 10^66` (cardinal, ordinal) and the Roman ranges SIGNAL `simple-error` with

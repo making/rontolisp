@@ -102,6 +102,11 @@ public final class LispMacroExpander {
 		// injection runs after the gate is computed.
 		PRINTER_MODE_VARS.put(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR,
 				() -> new LispInstance(LispLayout.PATHNAME, new LispVal[] { new LispString("") }));
+		// The pretty printer's own state (pretty-printer.lisp): the pretty streams of the
+		// logical blocks in progress, and whether the format renderer renders into one.
+		// Bound like the rest, and seeded nil.
+		PRINTER_MODE_VARS.put(LispNames.PP_STREAMS_VAR, () -> LispNil.INSTANCE);
+		PRINTER_MODE_VARS.put(LispNames.PP_PRETTY_VAR, () -> LispNil.INSTANCE);
 	}
 
 	/**
@@ -12054,6 +12059,10 @@ public final class LispMacroExpander {
 
 	private static final String PLB_BLOCK = "__plb_block";
 
+	private static final String PLB_PREFIX_VAR = "__plb_prefix";
+
+	private static final String PLB_SUFFIX_VAR = "__plb_suffix";
+
 	/**
 	 * Expands {@code (pprint-logical-block (stream object &key prefix per-line-prefix
 	 * suffix) body...)}.
@@ -12062,22 +12071,24 @@ public final class LispMacroExpander {
 	 * (pprint-logical-block (s obj :prefix "(" :suffix ")") body...) ->
 	 *   (let ((__plb_object obj))
 	 *     (if (listp __plb_object)
-	 *         (progn (write-string "(" s)
-	 *                (let ((__plb_count 0) (__plb_stream s))
-	 *                  (block __plb_block body...))
-	 *                (write-string ")" s)
-	 *                nil)
+	 *         (let* ((__plb_prefix "(") (__plb_suffix ")")
+	 *                (__plb_stream (%pp-start s __plb_prefix nil)))
+	 *           (let ((%pp-streams (cons __plb_stream %pp-streams)))
+	 *             (let ((s __plb_stream) (__plb_count 0))
+	 *               (block __plb_block body...)))
+	 *           (%pp-end s __plb_stream __plb_suffix))
 	 *         (progn (write __plb_object :stream s) nil)))
 	 * </pre>
 	 *
-	 * The non-list arm is CL's own rule (an atom is printed with {@code write} and the
-	 * body is skipped), which is what makes the macro safe to wrap around a value that
-	 * may or may not be a list. What a stream with no column cannot do -- WRAP -- is
-	 * {@code pprint-newline}'s business, not this macro's: see
-	 * {@code .kb/pretty-printer.md}. {@code :per-line-prefix} is accepted as a synonym of
-	 * {@code :prefix} (no line ever gets a prefix, because the block never breaks a line
-	 * by itself). An object spelled as a literal list has no atom arm, so it does not
-	 * reach {@code write}: {@link #mayPprintLogicalBlockOfAnAtom}.
+	 * The body writes to the pretty stream {@code %pp-start} answers -- {@code s} itself
+	 * when it is one already, else a fresh one whose text {@code %pp-end} lays out and
+	 * writes to {@code s} ({@code pretty-printer.lisp}, {@code .kb/pretty-printer.md}). A
+	 * stream symbol {@code nil} is {@code *standard-output*} and {@code t}
+	 * {@code *terminal-io*}. The non-list arm is CL's own rule (an atom is printed with
+	 * {@code write} and the body is skipped), which is what makes the macro safe to wrap
+	 * around a value that may or may not be a list. An object spelled as a literal list
+	 * has no atom arm, so it does not reach {@code write}:
+	 * {@link #mayPprintLogicalBlockOfAnAtom}.
 	 * @param cons the pprint-logical-block expression
 	 * @return the expanded expression
 	 */
@@ -12093,46 +12104,72 @@ public final class LispMacroExpander {
 					LispNames.PPRINT_LOGICAL_BLOCK + " expects a (stream object ...) spec as the first argument");
 		}
 		LispVal stream = specParts.get(0);
+		if (stream instanceof LispNil) {
+			stream = new LispSymbol(LispNames.STANDARD_OUTPUT_VAR);
+		}
+		else if (stream instanceof LispTrue) {
+			stream = new LispSymbol(LispNames.TERMINAL_IO_VAR);
+		}
 		LispVal object = specParts.get(1);
 		LispVal prefix = null;
 		LispVal suffix = null;
+		boolean perLine = false;
 		for (int i = 2; i + 1 < specParts.size(); i += 2) {
 			if (!(specParts.get(i) instanceof LispSymbol key)) {
 				throw new IllegalArgumentException(LispNames.PPRINT_LOGICAL_BLOCK + " expects keyword options");
 			}
 			switch (key.name()) {
-				case ":PREFIX", ":PER-LINE-PREFIX" -> prefix = specParts.get(i + 1);
+				case ":PREFIX", ":PER-LINE-PREFIX" -> {
+					if (prefix != null) {
+						throw new IllegalArgumentException(
+								LispNames.PPRINT_LOGICAL_BLOCK + ": :prefix and :per-line-prefix are both given");
+					}
+					prefix = specParts.get(i + 1);
+					perLine = ":PER-LINE-PREFIX".equals(key.name());
+				}
 				case ":SUFFIX" -> suffix = specParts.get(i + 1);
 				default -> throw new UnsupportedOperationException(
 						LispNames.PPRINT_LOGICAL_BLOCK + ": unsupported option " + key.name());
 			}
 		}
 		LispSymbol objectVar = new LispSymbol(PLB_OBJECT_VAR);
-		List<LispVal> listArm = new ArrayList<>();
-		listArm.add(new LispSymbol(LispNames.PROGN));
-		if (prefix != null) {
-			listArm.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), prefix, stream)));
+		LispSymbol streamVar = new LispSymbol(PLB_STREAM_VAR);
+		LispSymbol prefixVar = new LispSymbol(PLB_PREFIX_VAR);
+		LispSymbol suffixVar = new LispSymbol(PLB_SUFFIX_VAR);
+		// Declarations open the body: they go to the binding of the stream symbol.
+		List<LispVal> body = parts.subList(2, parts.size());
+		int declarations = 0;
+		while (declarations < body.size() && body.get(declarations) instanceof LispCons form
+				&& form.car() instanceof LispSymbol head && LispNames.DECLARE.equals(head.name())) {
+			declarations++;
 		}
 		List<LispVal> block = new ArrayList<>(List.of(new LispSymbol(LispNames.BLOCK), new LispSymbol(PLB_BLOCK)));
-		for (LispVal form : parts.subList(2, parts.size())) {
+		for (LispVal form : body.subList(declarations, body.size())) {
 			block.add(withPprintOperatorsExpanded(form));
 		}
-		listArm.add(listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(new LispSymbol(PLB_COUNT_VAR), new LispInteger(0))),
-						listToCons(List.of(new LispSymbol(PLB_STREAM_VAR), stream)))),
-				listToCons(block))));
-		if (suffix != null) {
-			listArm.add(listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING), suffix, stream)));
-		}
-		listArm.add(LispNil.INSTANCE);
+		List<LispVal> inner = new ArrayList<>();
+		inner.add(new LispSymbol(LispNames.LET));
+		inner.add(listToCons(List.of(listToCons(List.of(stream, streamVar)),
+				listToCons(List.of(new LispSymbol(PLB_COUNT_VAR), new LispInteger(0))))));
+		inner.addAll(body.subList(0, declarations));
+		inner.add(listToCons(block));
+		LispVal registered = makeLet(LispNames.PP_STREAMS_VAR,
+				callOf(LispNames.CONS, streamVar, new LispSymbol(LispNames.PP_STREAMS_VAR)), listToCons(inner));
+		LispVal listArm = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(List.of(listToCons(List.of(prefixVar, prefix != null ? prefix : new LispString(""))),
+						listToCons(List.of(suffixVar, suffix != null ? suffix : new LispString(""))),
+						listToCons(List.of(streamVar,
+								listToCons(List.of(new LispSymbol(LispNames.PP_START_INTERNAL), stream, prefixVar,
+										perLine ? LispTrue.INSTANCE : LispNil.INSTANCE)))))),
+				registered,
+				listToCons(List.of(new LispSymbol(LispNames.PP_END_INTERNAL), stream, streamVar, suffixVar))));
 		if (isLiteralList(object)) {
-			return makeLet(PLB_OBJECT_VAR, object, listToCons(listArm));
+			return makeLet(PLB_OBJECT_VAR, object, listArm);
 		}
 		LispVal atomArm = listToCons(List.of(new LispSymbol(LispNames.PROGN), listToCons(
 				List.of(new LispSymbol(LispNames.WRITE), objectVar, new LispSymbol(LispNames.STREAM_KEYWORD), stream)),
 				LispNil.INSTANCE));
-		return makeLet(PLB_OBJECT_VAR, object,
-				makeIf(callOf(LispNames.LISTP, objectVar), listToCons(listArm), atomArm));
+		return makeLet(PLB_OBJECT_VAR, object, makeIf(callOf(LispNames.LISTP, objectVar), listArm, atomArm));
 	}
 
 	/**
@@ -33342,6 +33379,10 @@ public final class LispMacroExpander {
 				withRenderer.addAll(dynamic || FormatRenderer.namesFunctionDesignator(scanned)
 						? FormatRenderer.functionDesignatorDefuns() : FormatRenderer.functionDesignatorStubDefuns());
 				withRenderer.addAll(FormatRenderer.floatDefuns());
+				withRenderer.addAll(FormatRenderer.definesPrettyLayout(forms) ? FormatRenderer.prettyDefuns()
+						: FormatRenderer.prettyStubDefuns());
+				withRenderer.addAll(dynamic || FormatRenderer.spellsJustification(scanned)
+						? FormatRenderer.justifyDefuns() : FormatRenderer.justifyStubDefuns());
 				return withRenderer;
 			}
 		}
@@ -33878,6 +33919,31 @@ public final class LispMacroExpander {
 	 * @param cons the {@code (format destination control args...)} call
 	 * @return true when the expansion of this call contains a renderer call
 	 */
+	/**
+	 * Whether a {@code format} call's literal control is one the static expansion
+	 * declines, so the renderer renders it whole when the call runs
+	 * ({@link #expandFormat}).
+	 * @param call the format call
+	 * @return true for a literal control the static parser declines
+	 */
+	public static boolean rendersWholeAtRunTime(LispCons call) {
+		List<LispVal> parts = call.toList();
+		if (parts.size() < 3 || !(parts.get(2) instanceof LispString literal)) {
+			return false;
+		}
+		try {
+			List<LispVal> temps = formatArgExprs(parts.subList(3, parts.size()), null);
+			new FmtParser(literal.value()).parseTop(FmtArgs.forTemps(temps));
+			return false;
+		}
+		catch (UnsupportedOperationException declined) {
+			return true;
+		}
+		catch (RuntimeException malformed) {
+			return false;
+		}
+	}
+
 	private static boolean formatUsesRenderer(LispCons cons) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
@@ -35337,10 +35403,12 @@ public final class LispMacroExpander {
 			return FormatRenderer.call(parts.get(2), args);
 		}
 		// Written out, so the destination is asked about a ~& that opens the control: a
-		// computed control is held for that.
+		// computed control is held for that. The text is rendered for the destination,
+		// where a logical block in it is laid out.
 		boolean literal = parts.get(2) instanceof LispString;
 		LispVal control = literal ? parts.get(2) : new LispSymbol(FORMAT_CONTROL_VAR);
-		LispVal rendered = FormatRenderer.call(control, args);
+		LispVal rendered = FormatRenderer.callTo(control, args,
+				streamDest != null ? new LispSymbol(FORMAT_STREAM_VAR) : LispTrue.INSTANCE);
 		LispVal startsFresh = formatStartsFresh(control);
 		LispVal written;
 		if (streamDest != null) {
@@ -35910,14 +35978,19 @@ public final class LispMacroExpander {
 					flushFmtLiteral(lit, ops);
 					ops.add(new FmtFreshLine(fmtCount(params, 0, 1, directive)));
 				}
-				// ~W writes the argument as `write` does -- prin1 under the printer
-				// control variables. Its modifiers only bind variables the printer does
-				// not honor yet (~:W *print-pretty*, ~@W *print-level*/*print-length*),
-				// and it takes no prefix parameters, so all three spellings lower to the
-				// one call (.kb/format.md).
+				// ~W writes the argument as `write` does: prin1 while *print-escape* or
+				// *print-readably* is on, princ otherwise -- the variables a program
+				// spelling ~W carries (injectMvSpillGlobal). It takes no prefix
+				// parameters, and ~:W and ~@W bind nothing, so all three spellings lower
+				// to the one choice (.kb/format.md).
 				case 'w' -> {
 					flushFmtLiteral(lit, ops);
-					ops.add(new FmtString(fmtCall(LispNames.PRIN1_PIECE_INTERNAL, args.next(directive))));
+					LispVal arg = args.next(directive);
+					ops.add(new FmtString(makeIf(
+							listToCons(List.of(new LispSymbol(LispNames.OR), new LispSymbol(LispNames.PRINT_ESCAPE_VAR),
+									new LispSymbol(LispNames.PRINT_READABLY_VAR))),
+							fmtCall(LispNames.PRIN1_PIECE_INTERNAL, arg),
+							fmtCall(LispNames.PRINC_PIECE_INTERNAL, arg))));
 				}
 				case 'a', 's' -> {
 					flushFmtLiteral(lit, ops);
@@ -57522,6 +57595,7 @@ public final class LispMacroExpander {
 		// asking each as its own whole-program walk was measured (2026-09-24) at ~5% of
 		// a ci-spec corpus compile -- almost all of it walks for names that are absent.
 		java.util.Set<String> mentioned = symbolNames(program);
+		boolean writeDirective = FormatRenderer.spellsWriteDirective(program);
 		for (String name : PRINTER_MODE_VARS.keySet()) {
 			// print-unreadable-object READS *print-escape* to decide how it spells the
 			// :type designator, and its expansion happens in Pass 2 -- long after this
@@ -57535,6 +57609,12 @@ public final class LispMacroExpander {
 			boolean escapeReader = LispNames.PRINT_ESCAPE_VAR.equals(name);
 			if (mentioned.contains(name) || (escapeReader && (mentioned.contains(LispNames.PRINT_UNREADABLE_OBJECT)
 					|| mentioned.contains(LispNames.PRINT_OBJECT)))) {
+				printerVars.add(name);
+				continue;
+			}
+			// A literal control's ~W reads *print-escape* and *print-readably* in the
+			// Pass-2 expansion (expandFormat).
+			if ((escapeReader || LispNames.PRINT_READABLY_VAR.equals(name)) && writeDirective) {
 				printerVars.add(name);
 				continue;
 			}

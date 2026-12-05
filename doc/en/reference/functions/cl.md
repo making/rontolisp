@@ -29,7 +29,8 @@ page.
 | `princ-to-string` | `(princ-to-string '(1 "x"))` | `"(1 x)"` -- the string `princ` would print |
 | `prin1-to-string` | `(prin1-to-string "abc")` | `"\"abc\""` -- the string `prin1` would print (readable form) |
 | `write` | `(write "hi" :escape nil)` | Prints `hi`; each keyword binds the matching printer control variable around the one print |
-| `pprint` `pprint-newline` `pprint-indent` `pprint-tab` | `(pprint-newline :mandatory s)` | A newline for `:mandatory` only -- no stream carries a column, so nothing wraps |
+| `pprint` `pprint-newline` `pprint-indent` `pprint-tab` | `(pprint-newline :fill s)` | A conditional newline, an indentation or a tab in the logical block in progress on `s`, which its layout decides at the right margin |
+| `pprint-fill` `pprint-linear` `pprint-tabular` | `(pprint-fill s '(1 2 3))` | A list as a logical block, breaking after its elements as filled, linear or tabular lines |
 | `copy-pprint-dispatch` `set-pprint-dispatch` `pprint-dispatch` | `(pprint-dispatch 21 table)` | The pretty-print dispatch table (real entries + lookup; the ordinary printing operators do not consult it) |
 | `concatenate` | `(concatenate 'string "foo" "bar")` | `"foobar"` (`'string` / `'list` / `'vector` result families) |
 | `string-upcase` | `(string-upcase "abc")` | `"ABC"` (full-Unicode, and length-preserving: `char-upcase` per character) |

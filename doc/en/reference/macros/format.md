@@ -41,7 +41,7 @@ With destination `nil` the result is returned as a string instead of printed:
 |-----------|---------|
 | `~a`, `~A` | Aesthetic: prints the argument like `princ` (strings without quotes). With `:`, nil prints as `()` |
 | `~s`, `~S` | Standard: prints the argument like `prin1` (readable; a string is quoted and its embedded `"` / `\` escaped). With `:`, nil prints as `()` |
-| `~w`, `~W` | Write: prints the argument like `write` -- `prin1` under the printer control variables. It takes no prefix parameters, and its modifiers bind variables the printer does not honor (`~:W` binds `*print-pretty*`, `~@W` unbinds `*print-level*`/`*print-length*`), so all three spellings print the same text |
+| `~w`, `~W` | Write: prints the argument like `write` -- `prin1` while `*print-escape*` or `*print-readably*` is true, `princ` otherwise. It takes no prefix parameters, and `~:W` and `~@W` print what `~W` prints |
 | `~d`, `~D` | Decimal integer, whatever `*print-base*` and `*print-radix*` are; anything else prints as by `~a` in decimal. With `:`, digits are grouped with commas; with `@`, a `+` sign precedes non-negative values |
 | `~x`, `~o`, `~b` | Hexadecimal / octal / binary integer (uppercase digits), with the same parameters and modifiers as `~d` |
 | `~R` | Radix: `~NR` prints the integer in radix `N` (2-36). Without the radix parameter the integer is spelled: `~R` an English cardinal (`twelve`), `~:R` an ordinal (`twelfth`), `~@R` Roman numerals (`XIV`), `~:@R` old Roman numerals (`XIIII`); the other parameters are ignored |
@@ -137,7 +137,7 @@ body), but its `~:^`/`~@^` variants and prefix parameters are not. Further notes
   an argument-divergent `~[` nested inside another composite directive
   (`~(`/`~{`) is not supported.
 - `~:d` grouping and the radix directives `~x`/`~o`/`~b`/`~r` are exact for integers of any magnitude on every backend.
-- `~w` prints as `prin1` and does not read `*print-escape*` / `*print-readably*`, so binding one of them around it does not switch it to `princ` -- the same gap `write-to-string` has (`write` itself honors them).
+- `~:w` and `~@w` bind neither `*print-pretty*` nor `*print-level*` / `*print-length*`: they print what `~w` prints.
 
 ## Runtime control strings
 
@@ -161,22 +161,58 @@ differences follow from the control being data rather than source:
   outside the argument list. `~@{`, `~^` and `#` over an exhausted list still
   render.
 - The column-control directive `~t` (`~n,mT`, `~n@T`), the plural directive
-  `~p`, the logical-block / justification directive `~<...~>` and the
-  call-a-function directive `~/name/` are available here but not in the literal
-  expansion -- a literal control using one falls back to this renderer, so all
-  four work either way. `~t` measures the column from the text rendered so far.
+  `~p`, the logical-block / justification directive `~<...~>`, the pretty
+  printer's `~_` and `~i` and the call-a-function directive `~/name/` are
+  available here but not in the literal expansion -- a literal control using one
+  falls back to this renderer, so all of them work either way. Outside a logical
+  block, `~t` measures the column from the text its directive has rendered so far:
+  inside `~(`, `~[`, `~{` or `~?` that text starts where the composite starts.
 
 `~<...~>` is justification and `~<...~:>` a logical block; the closing directive
-decides which. Their SECTION rules are the standard ones: a justification's `~;`
-segments consume arguments in turn, while a logical block's first section is the
-prefix and, when there are three, the last is the suffix (neither consumes an
-argument), a `~:<` block's prefix and suffix default to `(` and `)`, and a block
-without `@` takes one argument -- a list -- as its whole argument list. What does
-not happen is the LAYOUT: no padding to a minimum column, no wrapping at the right
-margin, and of the conditional newlines only the mandatory `~:@_` breaks a line
-(`~_` / `~:_` / `~@_` and `~i` do nothing).
-Deciding the others needs the stream's current column, which no rontolisp stream
-carries -- the same reason `pprint-newline` only honors `:mandatory`.
+decides which.
+
+A justification `~mincol,colinc,minpad,padchar<...~>` processes its `~;` segments
+in turn, each consuming arguments, and spaces the texts out to a field at least
+`mincol` wide (else `mincol` plus the fewest `colinc`s that hold them with at least
+`minpad` pad characters between each): the space goes between the segments, before
+the first too with `:`, after the last too with `@`, and a lone segment without
+either is right-justified; space that does not divide evenly goes to the last gaps.
+A `~^` ends the processing, and only the segments processed to their end take part.
+When the first segment ends with `~n,w:;`, its text is written in front of the rest
+only when the rest does not fit on the line with `n` columns to spare, the line being
+`w` columns wide (72 when omitted).
+
+```lisp
+(list (format nil "~10<a~;b~;c~>") (format nil "~10:@<abc~>")) ; => ("a   b    c" "   abc    ")
+```
+
+A logical block `~<prefix~;body~;suffix~:>` is [`pprint-logical-block`](pprint-logical-block.md)
+over its argument: the first of two or three sections is the prefix (`~@;` after it
+makes it a per-line prefix) and the last of three the suffix, constant strings both;
+a `~:<` block's prefix and suffix default to `(` and `)`; a block without `@` takes
+one argument, a list, as its body's whole argument list, and prints any other value
+as `write` does; `~^` in the body ends the list. In the body `~_` (linear), `~:_`
+(fill), `~@_` (miser) and `~:@_` (mandatory) are `pprint-newline`, `~nI` and
+`~n:I` `pprint-indent` (`:block` and `:current`), and `~T`, `~@T`, `~:T` and `~:@T`
+`pprint-tab` (`:line`, `:line-relative`, `:section`, `:section-relative`); a
+`~:@>` close puts a fill newline after each group of blanks in the body's text.
+The block's lines break where its layout decides, as `pprint-logical-block`
+describes. Outside a logical block, unless the destination is the stream of one in
+progress, `~_`, `~I` and `~:T` do nothing. A justification holding a logical block
+or one of `~W`, `~_`, `~I`, `~:T`, and a logical block whose prefix or suffix holds
+a directive, signal an `error`.
+
+```lisp
+(let ((*print-right-margin* 20))
+  (princ (format nil "~:<~@{~a~^ ~_~}~:>" '(alpha beta gamma delta))))
+```
+
+```
+(ALPHA
+ BETA
+ GAMMA
+ DELTA)
+```
 
 `~/name/` calls the named function as `(name stream object colon-p at-p)` and
 splices what it writes. The name is looked up as if by `find-symbol`, where a

@@ -155,6 +155,7 @@ categories:
       - { slug: write-to-string, name: "write-to-string" }
       - { slug: write, name: "write" }
       - { slug: pprint, name: "pprint pprint-newline pprint-indent pprint-tab" }
+      - { slug: pprint-fill, name: "pprint-fill pprint-linear pprint-tabular" }
       - { slug: pprint-dispatch, name: "copy-pprint-dispatch set-pprint-dispatch pprint-dispatch" }
   - title: "文字列"
     index_page: reference/functions/cl.md

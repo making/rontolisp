@@ -6598,24 +6598,74 @@ public final class LispNames {
 	public static final String PPRINT_EXIT_IF_LIST_EXHAUSTED = "PPRINT-EXIT-IF-LIST-EXHAUSTED";
 
 	/**
-	 * The {@code pprint-newline} standard function: a line break for {@code :mandatory},
-	 * nothing for the three conditional kinds ({@code :linear} / {@code :fill} /
-	 * {@code :miser}) -- deciding those needs the stream's current column, which no
-	 * backend tracks. A prelude defun.
+	 * The {@code pprint-newline} standard function: a conditional newline of one of the
+	 * four kinds in the logical block on a pretty stream, which the block's layout breaks
+	 * or not ({@code pretty-printer.lisp}); no effect on any other stream. A prelude
+	 * defun.
 	 */
 	public static final String PPRINT_NEWLINE = "PPRINT-NEWLINE";
 
 	/**
-	 * The {@code pprint-indent} standard function: accepted and ignored (no column
-	 * tracking, so no indentation state exists to change). A prelude defun.
+	 * The {@code pprint-indent} standard function: the indentation of the lines a logical
+	 * block on a pretty stream breaks into. A prelude defun.
 	 */
 	public static final String PPRINT_INDENT = "PPRINT-INDENT";
 
 	/**
-	 * The {@code pprint-tab} standard function: accepted and ignored, like
-	 * {@link #PPRINT_INDENT}. A prelude defun.
+	 * The {@code pprint-tab} standard function: a tab in a logical block on a pretty
+	 * stream, measured where the block's layout puts it. A prelude defun.
 	 */
 	public static final String PPRINT_TAB = "PPRINT-TAB";
+
+	/**
+	 * The {@code pprint-fill} standard function: a list in a logical block with a fill
+	 * newline after each element. A prelude defun.
+	 */
+	public static final String PPRINT_FILL = "PPRINT-FILL";
+
+	/**
+	 * The {@code pprint-linear} standard function: a list in a logical block with a
+	 * linear newline after each element. A prelude defun.
+	 */
+	public static final String PPRINT_LINEAR = "PPRINT-LINEAR";
+
+	/**
+	 * The {@code pprint-tabular} standard function: {@link #PPRINT_FILL} with each
+	 * element in a column of its own. A prelude defun.
+	 */
+	public static final String PPRINT_TABULAR = "PPRINT-TABULAR";
+
+	/**
+	 * The internal {@code (%pp-start designator prefix per-line-p)}: the pretty stream a
+	 * {@code pprint-logical-block} expansion writes its body to
+	 * ({@code pretty-printer.lisp}).
+	 */
+	public static final String PP_START_INTERNAL = "%PP-START";
+
+	/**
+	 * The internal {@code (%pp-end designator stream suffix)}: the end of the logical
+	 * block {@link #PP_START_INTERNAL} opened.
+	 */
+	public static final String PP_END_INTERNAL = "%PP-END";
+
+	/**
+	 * The internal special {@code %pp-streams}: the pretty streams of the logical blocks
+	 * in progress, bound by the {@code pprint-logical-block} expansion.
+	 */
+	public static final String PP_STREAMS_VAR = "%PP-STREAMS";
+
+	/**
+	 * The internal special {@code %pp-pretty}: true while the format renderer renders
+	 * into a pretty stream or a logical block, where {@code ~_}, {@code ~I} and
+	 * {@code ~T} write their markers.
+	 */
+	public static final String PP_PRETTY_VAR = "%PP-PRETTY";
+
+	/**
+	 * The prefix every definition of {@code pretty-printer.lisp} carries: the
+	 * interpreter's cheap pre-test for loading it.
+	 */
+	public static final String PP_PREFIX = "%PP-";
 
 	/**
 	 * The {@code copy-pprint-dispatch} standard function: a fresh dispatch table holding
@@ -11618,6 +11668,13 @@ public final class LispNames {
 	 * {@code (%fmt-render control-string argument-list)} ({@code format-render.lisp}).
 	 */
 	public static final String FMT_RENDER = "%FMT-RENDER";
+
+	/**
+	 * The renderer's {@code (%fmt-render-to control-string argument-list destination)}:
+	 * {@link #FMT_RENDER} for a text written to a format destination, kept for the layout
+	 * of a logical block in progress when the destination is a pretty stream.
+	 */
+	public static final String FMT_RENDER_TO = "%FMT-RENDER-TO";
 
 	/**
 	 * The renderer's {@code (%fmt-apply stream control-string argument-list)}: what a

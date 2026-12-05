@@ -2689,7 +2689,8 @@ public final class BuiltinFunctionWrappers {
 	// freshLine: the (freshLine destination) call a ~& opening the control makes.
 	private static WrapperDef formatWrapper(String writer, String freshLine) {
 		LispSymbol strVar = new LispSymbol("__fmt_str");
-		LispVal rendered = am.ik.rontolisp.macro.FormatRenderer.call(new LispSymbol("ctrl"), new LispSymbol("r"));
+		LispVal rendered = am.ik.rontolisp.macro.FormatRenderer.callTo(new LispSymbol("ctrl"), new LispSymbol("r"),
+				new LispSymbol("dest"));
 		LispVal bindings = listToCons(List.of((LispVal) listToCons(List.of(strVar, rendered))));
 		LispVal writeForm = listToCons(List.of(new LispSymbol(LispNames.PROGN),
 				listToCons(List.of(new LispSymbol(LispNames.IF), call(LispNames.FMT_STARTS_FRESH, "ctrl"),
@@ -2707,7 +2708,8 @@ public final class BuiltinFunctionWrappers {
 	private static WrapperDef formatThroughDestinationWrapper() {
 		return new WrapperDef(LispNames.FORMAT, List.of("dest", "ctrl", LispNames.LAMBDA_REST, "r"),
 				List.of(callV(LispNames.FORMAT_WRITE_INTERNAL, call(LispNames.FORMAT_DESTINATION_INTERNAL, "dest"),
-						am.ik.rontolisp.macro.FormatRenderer.call(new LispSymbol("ctrl"), new LispSymbol("r")),
+						am.ik.rontolisp.macro.FormatRenderer.callTo(new LispSymbol("ctrl"), new LispSymbol("r"),
+								new LispSymbol("dest")),
 						call(LispNames.FMT_STARTS_FRESH, "ctrl"))));
 	}
 

@@ -171,6 +171,36 @@
       },
       {
         "condition": {
+          "typeReachable": "am.ik.rontolisp.macro.FormatRenderer"
+        },
+        "pattern": "am/ik/rontolisp/macro/format-render-pretty\\.lisp"
+      },
+      {
+        "condition": {
+          "typeReachable": "am.ik.rontolisp.macro.FormatRenderer"
+        },
+        "pattern": "am/ik/rontolisp/macro/format-render-pretty-stub\\.lisp"
+      },
+      {
+        "condition": {
+          "typeReachable": "am.ik.rontolisp.macro.FormatRenderer"
+        },
+        "pattern": "am/ik/rontolisp/macro/format-render-justify\\.lisp"
+      },
+      {
+        "condition": {
+          "typeReachable": "am.ik.rontolisp.macro.FormatRenderer"
+        },
+        "pattern": "am/ik/rontolisp/macro/format-render-justify-stub\\.lisp"
+      },
+      {
+        "condition": {
+          "typeReachable": "am.ik.rontolisp.eval.PrettyPrinterLibrary"
+        },
+        "pattern": "am/ik/rontolisp/eval/pretty-printer\\.lisp"
+      },
+      {
+        "condition": {
           "typeReachable": "am.ik.rontolisp.macro.MopProtocol"
         },
         "pattern": "am/ik/rontolisp/macro/mop-protocol\\.lisp"

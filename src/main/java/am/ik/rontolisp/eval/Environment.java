@@ -1485,13 +1485,16 @@ public final class Environment implements Scope {
 		env.define(LispNames.PRINT_ESCAPE_VAR, LispTrue.INSTANCE);
 		env.define(LispNames.PRINT_READABLY_VAR, LispNil.INSTANCE);
 		// The pretty-printer control variables. *print-pretty* is t as in most
-		// implementations, and gates the one thing the subset really does -- a MANDATORY
-		// line break; the three width variables are accepted and ignored because a
-		// conditional break needs a column no backend tracks (.kb/pretty-printer.md).
+		// implementations; the three widths are what a logical block's layout reads
+		// (pretty-printer.lisp, .kb/pretty-printer.md), nil meaning a margin of 80.
 		env.define(LispNames.PRINT_PRETTY_VAR, LispTrue.INSTANCE);
 		env.define(LispNames.PRINT_RIGHT_MARGIN_VAR, LispNil.INSTANCE);
 		env.define(LispNames.PRINT_MISER_WIDTH_VAR, LispNil.INSTANCE);
 		env.define(LispNames.PRINT_LINES_VAR, LispNil.INSTANCE);
+		// The pretty printer's own state: the pretty streams of the logical blocks in
+		// progress, and whether the format renderer renders into one.
+		env.define(LispNames.PP_STREAMS_VAR, LispNil.INSTANCE);
+		env.define(LispNames.PP_PRETTY_VAR, LispNil.INSTANCE);
 		// The remaining CL printer-control variables. Every default here is what the
 		// printer ACTUALLY does, so a program that only reads them sees the truth;
 		// binding one to a non-default value is what has no effect.

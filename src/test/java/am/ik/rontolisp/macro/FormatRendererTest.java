@@ -72,17 +72,38 @@ class FormatRendererTest {
 	}
 
 	/**
-	 * The gate that injects {@code format-float.lisp} into a program with no renderer: a
-	 * {@code ~G}, or an {@code ~E} with neither a width nor a digit count. A miss
-	 * compiles the literal site to a call of an undefined function.
+	 * The gates that give a compiled program definitions by the directives its string
+	 * literals spell: {@code format-float.lisp} for a {@code ~G} or an {@code ~E} with
+	 * neither a width nor a digit count, the pretty printer for {@code ~_}, {@code ~I},
+	 * {@code ~:T} and {@code ~:>}, the justification arm for a {@code ~>} without colon,
+	 * the printer variables for {@code ~W}. A miss compiles the literal site to a call of
+	 * an undefined function, or to the stub's text.
 	 */
 	@Test
-	void theFloatDefinitionsGateSeesEveryDirectiveThatCallsThem() {
+	void theDefinitionGatesSeeEveryDirectiveThatCallsThem() {
 		for (String control : List.of("~g", "x ~@G y", "~e", "~@E", "~,,2e", "~,,,0e", "~,,,,,,'dE")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isTrue();
 		}
 		for (String control : List.of("~10e", "~,4e", "~v,,,'eE", "~10,3,2,0e", "~~e", "~'eA", "~a ~d ~f", "")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isFalse();
+		}
+		for (String control : List.of("~_", "a~:@_b", "~2I", "~:i", "~3,2:T", "~:@t", "~<a~:>", "~:<x~:@>")) {
+			assertThat(FormatRenderer.spellsPrettyDirective(List.of(new LispString(control)))).as(control).isTrue();
+		}
+		for (String control : List.of("~T", "~10,2@T", "~<a~>", "~~_", "~'_A", "~a ~d")) {
+			assertThat(FormatRenderer.spellsPrettyDirective(List.of(new LispString(control)))).as(control).isFalse();
+		}
+		for (String control : List.of("~<a~>", "~10,2<a~;b~>", "~:@<x~>")) {
+			assertThat(FormatRenderer.spellsJustification(List.of(new LispString(control)))).as(control).isTrue();
+		}
+		for (String control : List.of("~<a~:>", "~<a~:@>", "~~>", "~'>A")) {
+			assertThat(FormatRenderer.spellsJustification(List.of(new LispString(control)))).as(control).isFalse();
+		}
+		for (String control : List.of("~W", "~:@w", "x~@Wy")) {
+			assertThat(FormatRenderer.spellsWriteDirective(List.of(new LispString(control)))).as(control).isTrue();
+		}
+		for (String control : List.of("~~W", "~'wA", "~A")) {
+			assertThat(FormatRenderer.spellsWriteDirective(List.of(new LispString(control)))).as(control).isFalse();
 		}
 	}
 
