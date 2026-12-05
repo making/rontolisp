@@ -1161,6 +1161,23 @@ class JavaLoweringTest {
 					form -> form.startsWith("(DEFUN |rontolisp.internal.HttpServing.Server.dispatch(Object,Object)| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |L9.hit()|") && form.contains("%JAVA-MONITOR-ENTER"))
 			.noneMatch(form -> form.contains("HttpServing.serve()"));
+		// Naming the server's file is not serving: the fields Headers.of makes are a
+		// class of it, and a program making them and no server holds no monitor, waits
+		// for no server at its end and, on one stack, has no scheduler.
+		String fields = """
+				import com.sun.net.httpserver.Headers;
+				class L9 {
+				    static int hits;
+				    static synchronized int hit() { return ++hits; }
+				    public static void main(String[] args) {
+				        System.out.println(Headers.of("Allow", "GET") + " " + hit());
+				    }
+				}
+				""";
+		assertThat(lower(fields, "L9.java")).anyMatch(form -> form.startsWith("(DEFUN |L9.hit()| NIL (SETQ "))
+			.noneMatch(form -> form.contains("HttpServing.serve()") || form.contains("%HTTP-SERVE"));
+		assertThat(Java.read(fields, "L9.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
+			.noneMatch(form -> form.contains("%JAVA-THREAD-MAIN") || form.contains("%JAVA-MONITOR-ENTER"));
 		// A reactor, which a host calls, has no process to end: the exit a Java program
 		// ends through -- what main left uncaught, System.exit -- is there the trap
 		// that ends the instance, and a program that is none is refused its quit.

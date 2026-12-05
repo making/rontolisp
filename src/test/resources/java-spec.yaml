@@ -32560,8 +32560,11 @@ standalone:
     # answer -- a file, a directory's index, its listing, its redirect, the page of a path
     # not found (a hidden name, a link, a dot or two, a context's path not ended by a
     # slash), the methods refused --, the attribute it leaves, the type of each extension
-    # it names and some it does not, and the characters a listing encodes and escapes. The
-    # output filter and a served handler: java-http-server-spec.yaml's `files`.
+    # it names and some it does not, and the characters a listing encodes and escapes; the
+    # output filter's lines around it at each level, and Headers.of's fields, which nothing
+    # changes (the exchange's request has them): a program naming them and no server is
+    # one with no thread, on every leg. A served handler and the fields its exchange
+    # adds: java-http-server-spec.yaml's `files`.
     file: FileHandling.java
     directory: true
     files:
@@ -32665,7 +32668,8 @@ standalone:
 
               final Place place;
 
-              final Headers request = new Headers();
+              // a request's fields, which nothing changes
+              final Headers request = Headers.of("X-Probe", "1", "x-probe", "2");
 
               final Headers response = new Headers();
 
@@ -32681,8 +32685,6 @@ standalone:
                   this.method = method;
                   this.uri = URI.create(uri);
                   this.place = place;
-                  request.add("X-Probe", "1");
-                  request.add("x-probe", "2");
               }
 
               public Headers getRequestHeaders() {
@@ -32834,7 +32836,30 @@ standalone:
                   show(handler, asked[0], "GET", asked[1]);
               }
 
-              System.out.println("--- the type of each extension");
+              System.out.println("--- the output filter");
+          System.out.println(Headers.of("Allow", "GET") + " " + attempt(() -> Headers.of("Allow")) + " " + attempt(() -> {
+              Headers.of("Allow", "GET").add("Allow", "HEAD");
+              return "added";
+          }) + " " + attempt(() -> new Asked("GET", "/", new Place("/")).getRequestHeaders().put("X", List.of("y"))));
+          HttpHandler failing = exchange -> {
+              throw new IOException("no file today");
+          };
+          for (OutputLevel level : new OutputLevel[] { OutputLevel.INFO, OutputLevel.VERBOSE }) {
+              for (String[] asked : new String[][] { { "GET", "/plain.txt" }, { "HEAD", "/sub" }, { "GET", "/absent" }, { "PUT", "/fail" } }) {
+                  ByteArrayOutputStream logged = new ByteArrayOutputStream();
+                  Asked exchange = new Asked(asked[0], asked[1], new Place("/"));
+                  String thrown = attempt(() -> {
+                      new Filter.Chain(List.of(SimpleFileServer.createOutputFilter(logged, level)), asked[1].equals("/fail") ? failing : handler)
+                              .doFilter(exchange);
+                      return "done";
+                  });
+                  // the time of the line is the host's now
+                  System.out.print(level + " " + thrown + ":" + exchange.told + "\n"
+                          + logged.toString(StandardCharsets.UTF_8).replaceAll(" \\[[^\\]]*\\] ", " [date] ").replace(ROOT, "<root>"));
+              }
+          }
+
+          System.out.println("--- the type of each extension");
               String[] extensions = { "7z", "aac", "ai", "aif", "aifc", "aiff", "au", "avi", "bcpio", "bmp", "bz2", "c", "c++", "cc", "cdf",
                       "cpio", "css", "csv", "doc", "docx", "dvi", "el", "eps", "etx", "flac", "fpx", "gif", "gtar", "gz", "h", "hdf",
                       "htm", "html", "ief", "jar", "java", "jfif", "jpe", "jpeg", "jpg", "js", "json", "latex", "m4a", "m4v", "man",
@@ -33128,6 +33153,40 @@ standalone:
       </body>
       </html>
 
+      --- the output filter
+      Headers { {Allow=[GET]} } java.lang.IllegalArgumentException: wrong number, 1, of elements java.lang.UnsupportedOperationException: unsupported operation java.lang.UnsupportedOperationException: unsupported operation
+      INFO done: attribute request-path=<root>/plain.txt (String) sent 200 11 closed
+      localhost - - [date] "GET /plain.txt HTTP/1.1" 200 -
+      INFO done: attribute request-path=<root>/sub (String) sent 301 -1 closed
+      localhost - - [date] "HEAD /sub HTTP/1.1" 301 -
+      INFO done: attribute request-path=could not resolve request URI path (String) sent 404 129 closed
+      localhost - - [date] "GET /absent HTTP/1.1" 404 -
+      INFO java.io.IOException: no file today:
+      Error: server exchange handling failed: no file today
+      VERBOSE done: attribute request-path=<root>/plain.txt (String) sent 200 11 closed
+      localhost - - [date] "GET /plain.txt HTTP/1.1" 200 -
+      Resource requested: <root>/plain.txt
+      > X-probe: 1, 2
+      >
+      < Last-modified: Sun, 9 Sep 2001 01:46:40 GMT
+      < Content-type: text/plain
+      <
+      VERBOSE done: attribute request-path=<root>/sub (String) sent 301 -1 closed
+      localhost - - [date] "HEAD /sub HTTP/1.1" 301 -
+      Resource requested: <root>/sub
+      > X-probe: 1, 2
+      >
+      < Location: /sub/
+      <
+      VERBOSE done: attribute request-path=could not resolve request URI path (String) sent 404 129 closed
+      localhost - - [date] "GET /absent HTTP/1.1" 404 -
+      Resource requested: could not resolve request URI path
+      > X-probe: 1, 2
+      >
+      < Content-type: text/html; charset=UTF-8
+      <
+      VERBOSE java.io.IOException: no file today:
+      Error: server exchange handling failed: no file today
       --- the type of each extension
       7z=application/x-7z-compressed aac=audio/aac ai=application/postscript aif=audio/x-aiff aifc=audio/x-aiff aiff=audio/x-aiff au=audio/basic avi=application/x-troff-msvideo bcpio=application/x-bcpio bmp=image/bmp bz2=application/bz2 c=text/plain c++=text/plain cc=text/plain cdf=application/x-netcdf cpio=application/x-cpio css=text/css csv=text/csv doc=application/msword docx=application/vnd.openxmlformats-officedocument.wordprocessingml.document dvi=application/x-dvi el=text/plain eps=application/postscript etx=text/x-setext flac=audio/flac fpx=image/vnd.fpx gif=image/gif gtar=application/x-gtar gz=application/gzip h=text/plain hdf=application/x-hdf htm=text/html html=text/html ief=image/ief jar=application/java-archive java=text/plain jfif=image/jpeg jpe=image/jpeg jpeg=image/jpeg jpg=image/jpeg js=text/javascript json=application/json latex=application/x-latex m4a=audio/mp4 m4v=video/mp4 man=application/x-troff-man markdown=text/markdown md=text/markdown me=application/x-troff-me mov=video/quicktime movie=video/x-sgi-movie mp2=audio/mpeg mp3=audio/mpeg mp4=video/mp4 mpe=video/mpeg mpeg=video/mpeg mpg=video/mpeg ms=application/x-troff-ms mv=video/x-sgi-movie nc=application/x-netcdf oda=application/oda odp=application/vnd.oasis.opendocument.presentation ods=application/vnd.oasis.opendocument.spreadsheet odt=application/vnd.oasis.opendocument.text oga=audio/ogg ogg=audio/ogg ogv=video/ogg opus=audio/ogg pbm=image/x-portable-bitmap pdf=application/pdf pgm=image/x-portable-graymap php=text/plain pl=text/plain png=image/png pnm=image/x-portable-anymap ppm=image/x-portable-pixmap ppt=application/vnd.ms-powerpoint pptx=application/vnd.openxmlformats-officedocument.presentationml.presentation ps=application/postscript py=text/plain qt=video/quicktime rar=application/vnd.rar ras=image/x-cmu-rast rgb=image/x-rgb roff=application/x-troff rtf=application/rtf sh=application/x-shar shar=application/x-shar snd=audio/basic spx=audio/ogg src=application/x-wais-source sv4cpio=application/x-sv4cpio sv4crc=application/x-sv4crc svg=image/svg+xml svgz=image/svg+xml t=application/x-troff tar=application/x-tar tex=application/x-tex texi=application/x-texinfo texinfo=application/x-texinfo text=text/plain tif=image/tiff tiff=image/tiff tr=application/x-troff tsv=text/tab-separated-values txt=text/plain ustar=application/x-ustar wasm=application/wasm wav=audio/x-wav webm=video/webm webp=image/webp xbm=image/x-xbitmap xls=application/vnd.ms-excel xlsx=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet xml=application/xml xpm=image/x-xbitmap xwd=image/x-xwindowdump zip=application/zip TXT=text/plain Html=text/html JsOn=application/json mjs=application/octet-stream ico=application/octet-stream woff=application/octet-stream yaml=application/octet-stream class=application/octet-stream exe=application/octet-stream zzz=application/octet-stream =application/octet-stream
       --- the names of a listing
