@@ -199,7 +199,9 @@ exception was raised in, and the method that statement is written in. The interp
 a JVM output write it; a `.wasm` output writes it when compiled with
 [`--report-locations`](../compiling/wasm.md#uncaught-condition-locations---report-locations).
 `printStackTrace()` writes the same lines but that one, to standard error or to the
-`PrintStream` or `PrintWriter` it is given. An exception keeps no frames:
+`PrintStream` or `PrintWriter` it is given. The lines are written once all of them are made,
+so what a `toString()` called for them writes comes before them; a JDK writes each line as
+soon as it is made. An exception keeps no frames:
 `getStackTrace()` answers an empty array, after `setStackTrace` too, and so does a
 thread's. In a run of tests ([Testing a Java program](testing.md)) it answers one frame,
 the test's own where the exception was made.

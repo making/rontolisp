@@ -1061,21 +1061,30 @@ class JavaSpecE2eTest {
 			}
 		}
 		Path errors = Files.createTempFile(workDir, "java-spec", ".err");
-		Thread drain = Thread.ofPlatform().start(() -> {
-			try (InputStream err = process.getErrorStream()) {
-				Files.write(errors, err.readAllBytes());
+		Path output = Files.createTempFile(workDir, "java-spec", ".out");
+		Thread drainErrors = drained(process.getErrorStream(), errors);
+		Thread drainOutput = drained(process.getInputStream(), output);
+		// the streams are read beside the wait, so a process that never ends times out
+		if (!process.waitFor(PROCESS_SECONDS, TimeUnit.SECONDS)) {
+			process.destroyForcibly().waitFor();
+			throw new IllegalStateException("the process timed out");
+		}
+		drainErrors.join();
+		drainOutput.join();
+		return new Ended(new String(Files.readAllBytes(output), StandardCharsets.UTF_8),
+				Files.readString(errors, StandardCharsets.UTF_8), process.exitValue());
+	}
+
+	// A thread copying a stream of a process into a file until the stream ends.
+	private static Thread drained(InputStream stream, Path file) {
+		return Thread.ofPlatform().start(() -> {
+			try (InputStream in = stream) {
+				Files.write(file, in.readAllBytes());
 			}
 			catch (IOException ex) {
 				throw new java.io.UncheckedIOException(ex);
 			}
 		});
-		String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-		if (!process.waitFor(PROCESS_SECONDS, TimeUnit.SECONDS)) {
-			process.destroyForcibly().waitFor();
-			throw new IllegalStateException("the process timed out");
-		}
-		drain.join();
-		return new Ended(stdout, Files.readString(errors, StandardCharsets.UTF_8), process.exitValue());
 	}
 
 	/**

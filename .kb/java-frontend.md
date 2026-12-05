@@ -7349,8 +7349,12 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   -- only where an exception can enclose another (`JavaLowering.enclosing`; some 2 KB of
   wasm). The trace is one string concatenation over exceptions numbered by the trace that wrote
   them (`Throwable.traces`): a `StringBuilder` made three `try`/`catch` 140,544 B against 59,949,
-  an array of the exceptions seen 3.6 KB against the numbers' 1.2 KB; two threads tracing at
-  once read each other's numbers. `MatchException` has a private constructor of a message for
+  an array of the exceptions seen 3.6 KB against the numbers' 1.2 KB. **A trace hands its number
+  down**: one made while it runs (a `toString()` that prints a trace, another thread) takes its
+  own and leaves the first's marks (re-reading the counter, such a `toString()` on a cycle traced
+  for ever; java-spec `print-stack-trace-writes-the-causes-and-the-suppressed`). Left: two traces
+  of ONE exception at once can take each other's marks. The lines are written once all are made
+  (`deviations.md`). `MatchException` has a private constructor of a message for
   `%lisp-error` (its API's takes a cause).
 - **`try`-with-resources is written by the parser as JLS 14.20.3.1 spells it**
   (`JavaParser.withResources`; `try-with-resources not applicable to variable type`).

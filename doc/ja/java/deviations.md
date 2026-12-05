@@ -195,6 +195,8 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in
 [`--report-locations`](../compiling/wasm.md#uncaught-condition-locations---report-locations)
 を付けてコンパイルしたときに書きます。`printStackTrace()` は、この 1 行を除いた同じ行を、標準エラー出力か、
 渡された `PrintStream` または `PrintWriter` に書きます。
+これらの行はすべてそろってから書くので、そのために呼ばれた `toString()` が書くものはこれらの行より
+先に出ます。JDK は行ができるたびに書きます。
 例外はフレームを保持しません。`getStackTrace()` は、`setStackTrace` のあとも空の配列を
 返し、スレッドのものも同じです。テストの実行（[Java のプログラムをテストする](testing.md)）
 では、その例外を作ったテスト自身のフレームを 1 つ返します。

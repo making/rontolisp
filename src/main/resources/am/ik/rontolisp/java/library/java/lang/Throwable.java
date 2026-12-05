@@ -139,31 +139,32 @@ public class Throwable implements Serializable {
     // What printStackTrace writes of an exception, and what is reported of one nothing
     // caught: the exception, then the suppressed exceptions and the cause under it,
     // each once, the second time a circular reference. An exception written keeps the
-    // number of the trace that wrote it, and the lines are one text built by
-    // concatenation: an array of the exceptions seen and a StringBuilder cost each
-    // program that reports an exception more than the trace itself
-    // (.kb/java-frontend.md, "Exceptions"). Two threads tracing at once read each
-    // other's numbers.
+    // number of the trace that wrote it, which the trace hands down: a trace made while
+    // it runs (by a toString() it calls, or on another thread) takes a number of its
+    // own and leaves its marks alone. The lines are one text built by concatenation:
+    // an array of the exceptions seen and a StringBuilder cost each program that
+    // reports an exception more than the trace itself (.kb/java-frontend.md,
+    // "Exceptions"). Two traces of one exception at once can take each other's marks.
     private static String trace(Throwable thrown) {
-        traces++;
-        thrown.traced = traces;
-        return thrown.enclosed("", thrown.toString());
+        int number = ++traces;
+        thrown.traced = number;
+        return thrown.enclosed(number, "", thrown.toString());
     }
 
-    private String enclosed(String prefix, String lines) {
+    private String enclosed(int number, String prefix, String lines) {
         for (int i = 0; i < suppressedCount; i++) {
-            lines = suppressed[i].under("Suppressed: ", prefix + "\t", lines);
+            lines = suppressed[i].under(number, "Suppressed: ", prefix + "\t", lines);
         }
         Throwable next = getCause();
-        return next == null ? lines : next.under("Caused by: ", prefix, lines);
+        return next == null ? lines : next.under(number, "Caused by: ", prefix, lines);
     }
 
-    private String under(String caption, String prefix, String lines) {
+    private String under(int number, String caption, String prefix, String lines) {
         String line = lines + "\n" + prefix + caption;
-        if (traced == traces) {
+        if (traced == number) {
             return line + "[CIRCULAR REFERENCE: " + toString() + "]";
         }
-        traced = traces;
-        return enclosed(prefix, line + toString());
+        traced = number;
+        return enclosed(number, prefix, line + toString());
     }
 }

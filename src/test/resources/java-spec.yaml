@@ -16937,11 +16937,27 @@ standalone:
     error: "java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 2"
     at: "OutOfBounds.java:5 in OutOfBounds.main(String[])"
   # printStackTrace writes the exception, its suppressed ones and its causes as a JDK
-  # does, without a JDK's frame lines.
+  # does, without a JDK's frame lines. A trace a toString() makes inside another leaves
+  # the other's circular reference found.
   - name: print-stack-trace-writes-the-causes-and-the-suppressed
     file: Traces.java
     source: |
+      import java.io.PrintWriter;
+      import java.io.StringWriter;
+
       public class Traces {
+          static class Loud extends RuntimeException {
+              Loud(String message) {
+                  super(message);
+              }
+
+              @Override
+              public String toString() {
+                  new IllegalStateException("inner").printStackTrace(new PrintWriter(new StringWriter()));
+                  return super.toString();
+              }
+          }
+
           public static void main(String[] args) {
               Exception top = new Exception("top");
               Exception middle = new IllegalStateException("middle", new Error("root"));
@@ -16952,6 +16968,9 @@ standalone:
               RuntimeException back = new RuntimeException("back", loop);
               loop.initCause(back);
               back.printStackTrace();
+              Loud loud = new Loud("loud");
+              loud.initCause(new RuntimeException("again", loud));
+              loud.printStackTrace();
               System.out.println("printed");
           }
       }
@@ -16965,6 +16984,9 @@ standalone:
       java.lang.RuntimeException: back
       Caused by: java.lang.Exception: loop
       Caused by: [CIRCULAR REFERENCE: java.lang.RuntimeException: back]
+      Traces$Loud: loud
+      Caused by: java.lang.RuntimeException: again
+      Caused by: [CIRCULAR REFERENCE: Traces$Loud: loud]
   # Top-level methods and fields are the members of a class named as the file; java.base
   # is imported, IO is java.lang's. A package imported on demand shadows what a module
   # import brings: Date is java.sql's, not java.util's.
