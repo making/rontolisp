@@ -427,6 +427,15 @@ public final class OperandTypes {
 			LispNames.FMAKUNBOUND, LispNames.FDEFINITION);
 
 	/**
+	 * The set operations, funnel-typed: a list argument that is no list lands
+	 * {@code LIST} under the operator, a dotted tail the outer walk meets too (the inner
+	 * membership scan's is {@code member}'s). Last in the table, after
+	 * {@link #COMPOUND_CHECKED_OPERATORS}.
+	 */
+	private static final List<String> SET_OPERATORS = List.of("UNION", "INTERSECTION", "SET-DIFFERENCE", "SUBSETP",
+			"ADJOIN", "PUSHNEW", "SET-EXCLUSIVE-OR", "NUNION", "NINTERSECTION", "NSET-DIFFERENCE", "NSET-EXCLUSIVE-OR");
+
+	/**
 	 * What a string designator position requires: {@code (OR STRING SYMBOL CHARACTER)},
 	 * SBCL's expected type.
 	 */
@@ -591,6 +600,10 @@ public final class OperandTypes {
 			order.add(op);
 		}
 		for (String op : COMPOUND_CHECKED_OPERATORS) {
+			OPERATOR_TYPES.put(op, FUNNEL_TYPE);
+			order.add(op);
+		}
+		for (String op : SET_OPERATORS) {
 			OPERATOR_TYPES.put(op, FUNNEL_TYPE);
 			order.add(op);
 		}

@@ -1282,6 +1282,16 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   5)` reports `MAPCAR`. Interpreter `Environment.requireListEnd`. Not covered: `member-if-not` & co.
   report under the `-if` operator; `nconc` ("A sequence, array or hash-table operand of the wrong
   kind").
+- **Set operations** (`union`, `intersection`, `set-difference`, `subsetp`, `adjoin`, `pushnew`,
+  `set-exclusive-or` and the four `n` spellings; SBCL 2.2.9 `type-error` LIST for each, both arguments,
+  even when the other is nil). `OperandTypes.SET_OPERATORS` (funnel-typed, last in the table). Expansions:
+  a list the scan does not walk is `(%check-list x 'op)` (`checkedListOperand`; `union` binds both first so
+  every argument form runs before the check); the walked list's end names the operator
+  (`listScanEndThen`, a dotted tail too). Trap: the inner membership scan of the OTHER list still reports
+  `MEMBER` for a dotted tail (`(union '(1 . 2) ...)`), and `set-exclusive-or`'s `dolist` walk reports
+  `ENDP`; the interpreter twin (`setOperationValues`) matches. The `n` spellings check under their own
+  name before delegating. Pinned by `WrongTypeArgumentFixture` and `ci-spec.yaml`'s
+  `list-consumers-beyond-the-first-set-name-the-operator`.
 - **String accesses**: `char`/`schar` check the subscript, then the string -- that order on every
   backend, because the compiled sites check the subscript ahead of the read. A `setf` place names its
   STORE: `%schar-set`'s optional fourth operand is the quoted place head

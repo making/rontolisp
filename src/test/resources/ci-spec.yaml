@@ -27123,6 +27123,10 @@ cases:
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-five*))))
       (print (ci-lcb (lambda () (funcall #'mapcar #'+ '(1 2) *ci-lcb-dotted*))))
       (print (ci-lcb (lambda () (funcall #'mapcan (lambda (x y) x) '(1 2) '(3 4)))))
+      (print (ci-lcb (lambda () (union '(1) *ci-lcb-five*))))
+      (print (ci-lcb (lambda () (subsetp *ci-lcb-five* '(1)))))
+      (print (ci-lcb (lambda () (intersection *ci-lcb-dotted* '(1)))))
+      (print (ci-lcb (lambda () (funcall #'set-difference nil *ci-lcb-five*))))
       (print (list (reverse '(1 2)) (member 1 *ci-lcb-dotted*) (member 3 '(1 2)) (assoc 2 '((1 . a) (2 . b)))
                    (append '(1) 2) (mapcan #'list '(1 2)) (list-length '(1 2)) (mapcar #'+ '(1 2 3) '(1 2))))
     expected: |
@@ -27153,6 +27157,10 @@ cases:
       ("MAPCAR: The value 5 is not of type LIST" 5 LIST)
       ("MAPCAR: The value 3 is not of type LIST" 3 LIST)
       ("MAPCAN: The value 1 is not of type LIST" 1 LIST)
+      ("UNION: The value 5 is not of type LIST" 5 LIST)
+      ("SUBSETP: The value 5 is not of type LIST" 5 LIST)
+      ("INTERSECTION: The value 3 is not of type LIST" 3 LIST)
+      ("SET-DIFFERENCE: The value 5 is not of type LIST" 5 LIST)
       ((2 1) (1 2 . 3) NIL (2 . B) (1 . 2) (1 2) 2 (2 4))
   # .kb/error-handling.md, "A wrong-type argument names its operator": char/schar
   # of a non-string (STRING), a (setf char|schar) place's string and subscript

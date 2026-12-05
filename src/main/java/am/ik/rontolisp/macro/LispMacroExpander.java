@@ -5226,7 +5226,8 @@ public final class LispMacroExpander {
 		List<LispVal> keywords = tail.parts();
 		LispVal keyForm = keywordValue(keywords, 3, LispNames.KEY_KEYWORD);
 		LispSymbol pushed = new LispSymbol(PUSH_VAR);
-		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), place, testSpec(keywords, 3), keyForm);
+		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), checkListOf(place, LispNames.PUSHNEW),
+				testSpec(keywords, 3), keyForm);
 		LispVal consExpr = listToCons(List.of(new LispSymbol(LispNames.CONS), pushed, place));
 		LispVal setfExpr = listToCons(List.of(new LispSymbol(LispNames.SETF), place, consExpr));
 		return makeLet(PUSH_VAR, item, temps.wrap(tail.wrap(makeIf(memberTest, place, setfExpr))));
@@ -9771,8 +9772,8 @@ public final class LispMacroExpander {
 		LispVal memberTest = memberCallForm(keyedForm(keyForm, item), lst, testForm, keyForm);
 		LispVal consCall = listToCons(List.of(new LispSymbol(LispNames.CONS), item, lst));
 		LispVal ifExpr = makeIf(memberTest, lst, consCall);
-		LispVal bindings = listToCons(
-				List.of(listToCons(List.of(item, parts.get(1))), listToCons(List.of(lst, parts.get(2)))));
+		LispVal bindings = listToCons(List.of(listToCons(List.of(item, parts.get(1))),
+				listToCons(List.of(lst, checkedListOperand(parts.get(2), LispNames.ADJOIN)))));
 		return tail.wrap(listToCons(List.of(new LispSymbol(LispNames.LET), bindings, ifExpr)));
 	}
 
@@ -9803,16 +9804,30 @@ public final class LispMacroExpander {
 		// (setq __un_acc (cons (car __un_cur) __un_acc))))
 		// The accumulator binds FIRST: a do evaluates its init forms left to right, and
 		// the call spells list-a before list-b (ANSI's union.order.1).
-		LispVal bindings = listToCons(List.of(listToCons(List.of(acc, parts.get(1))),
-				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), acc));
+		// A list argument that is no list is UNION's type-error, after both argument
+		// forms
+		// ran: a non-literal first list is bound with the second and checked ahead of the
+		// scan, the second where the walk ends (a dotted tail too).
+		boolean bindFirst = !isLiteralProperList(parts.get(1));
+		LispSymbol first = new LispSymbol("__un_a");
+		LispSymbol second = new LispSymbol("__un_b");
+		LispVal bindings = listToCons(List.of(listToCons(List.of(acc, bindFirst ? first : parts.get(1))),
+				listToCons(List.of(cur, bindFirst ? second : parts.get(2), callOf(LispNames.CDR, cur)))));
+		LispVal endClause = listScanEndThen(cur, parts.get(2), LispNames.UNION, acc);
 		LispVal elem = callOf(LispNames.CAR, cur);
 		LispVal match = memberCallForm(keyedForm(keyForm, elem), acc, testForm, keyForm);
 		LispVal prepend = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
 				listToCons(List.of(new LispSymbol(LispNames.CONS), elem, acc))));
 		LispVal body = makeIf(match, LispNil.INSTANCE, prepend);
-		return tail
-			.wrap(expandDo((LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body))));
+		LispVal scan = expandDo(
+				(LispCons) listToCons(List.of(new LispSymbol(LispNames.DO), bindings, endClause, body)));
+		if (!bindFirst) {
+			return tail.wrap(scan);
+		}
+		LispVal operands = listToCons(
+				List.of(listToCons(List.of(first, parts.get(1))), listToCons(List.of(second, parts.get(2)))));
+		return tail.wrap(listToCons(
+				List.of(new LispSymbol(LispNames.LET), operands, checkListOf(first, LispNames.UNION), scan)));
 	}
 
 	/**
@@ -9842,8 +9857,9 @@ public final class LispMacroExpander {
 		// (if (member (car __in_cur) __in_b [:test fn] [:key fn])
 		// (setq __in_acc (cons (car __in_cur) __in_acc)) nil))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(cur, parts.get(1), callOf(LispNames.CDR, cur))),
-				listToCons(List.of(b, parts.get(2))), listToCons(List.of(acc, LispNil.INSTANCE))));
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), acc));
+				listToCons(List.of(b, checkedListOperand(parts.get(2), LispNames.INTERSECTION))),
+				listToCons(List.of(acc, LispNil.INSTANCE))));
+		LispVal endClause = listScanEndThen(cur, parts.get(1), LispNames.INTERSECTION, acc);
 		LispVal elem = callOf(LispNames.CAR, cur);
 		LispVal match = memberCallForm(keyedForm(keyForm, elem), b, testForm, keyForm);
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
@@ -9880,8 +9896,9 @@ public final class LispMacroExpander {
 		// (if (member (car __sd_cur) __sd_b [:test fn] [:key fn]) nil
 		// (setq __sd_acc (cons (car __sd_cur) __sd_acc))))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(cur, parts.get(1), callOf(LispNames.CDR, cur))),
-				listToCons(List.of(b, parts.get(2))), listToCons(List.of(acc, LispNil.INSTANCE))));
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), acc));
+				listToCons(List.of(b, checkedListOperand(parts.get(2), LispNames.SET_DIFFERENCE))),
+				listToCons(List.of(acc, LispNil.INSTANCE))));
+		LispVal endClause = listScanEndThen(cur, parts.get(1), LispNames.SET_DIFFERENCE, acc);
 		LispVal elem = callOf(LispNames.CAR, cur);
 		LispVal match = memberCallForm(keyedForm(keyForm, elem), b, testForm, keyForm);
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.SETQ), acc,
@@ -9919,8 +9936,8 @@ public final class LispMacroExpander {
 		// list2 binds once, beside list1: inlined into the member call it was evaluated
 		// once per ELEMENT of list1, and after it (ANSI's subsetp.order.1).
 		LispVal bindings = listToCons(List.of(listToCons(List.of(cur, parts.get(1), callOf(LispNames.CDR, cur))),
-				listToCons(List.of(b, parts.get(2)))));
-		LispVal endClause = listToCons(List.of(callOf(LispNames.ATOM, cur), LispTrue.INSTANCE));
+				listToCons(List.of(b, checkedListOperand(parts.get(2), LispNames.SUBSETP)))));
+		LispVal endClause = listScanEndThen(cur, parts.get(1), LispNames.SUBSETP, LispTrue.INSTANCE);
 		LispVal elem = callOf(LispNames.CAR, cur);
 		LispVal match = memberCallForm(keyedForm(keyForm, elem), b, testForm, keyForm);
 		LispVal body = makeIf(match, LispNil.INSTANCE, makeReturn(LispNil.INSTANCE));
@@ -20659,6 +20676,35 @@ public final class LispMacroExpander {
 	static LispVal listScanEnd(LispSymbol cur, LispVal listForm, String operator) {
 		LispVal end = isLiteralProperList(listForm) ? LispNil.INSTANCE : checkListOf(cur, operator);
 		return listToCons(List.of(callOf(LispNames.ATOM, cur), end));
+	}
+
+	/**
+	 * {@link #listScanEnd} for a scan whose answer is {@code result}: {@code ((atom cur)
+	 * (%check-list cur 'op) result)}, the check dropped for a literal proper list.
+	 * @param cur the scan's cursor
+	 * @param listForm the list argument's form
+	 * @param operator the operator the report names
+	 * @param result the form answered once the walk ends
+	 * @return the end clause
+	 */
+	private static LispVal listScanEndThen(LispSymbol cur, LispVal listForm, String operator, LispVal result) {
+		if (isLiteralProperList(listForm)) {
+			return listToCons(List.of(callOf(LispNames.ATOM, cur), result));
+		}
+		return listToCons(List.of(callOf(LispNames.ATOM, cur), checkListOf(cur, operator), result));
+	}
+
+	/**
+	 * A list argument a set operation does not walk itself:
+	 * {@code (%check-list form 'op)} (one type test, so a non-list is the operator's
+	 * report even when the other list is empty), the form itself when it is a literal
+	 * proper list.
+	 * @param form the list argument's form
+	 * @param operator the operator the report names
+	 * @return the form to evaluate
+	 */
+	private static LispVal checkedListOperand(LispVal form, String operator) {
+		return isLiteralProperList(form) ? form : checkListOf(form, operator);
 	}
 
 	/** Whether a form is nil or a quoted proper list. */

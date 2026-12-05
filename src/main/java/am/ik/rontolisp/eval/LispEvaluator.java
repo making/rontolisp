@@ -20321,6 +20321,13 @@ public final class LispEvaluator {
 		LispVal keyFn = presentKeyword(args, 2, LispNames.KEY_KEYWORD);
 		LispVal first = args.get(0);
 		LispVal second = args.get(1);
+		// A list argument that is no list is the operator's type-error, as the expansions
+		// report it; a dotted tail where the walk ends (the inner membership scan's is
+		// MEMBER's, as on the compile paths).
+		Environment.requireListArgument(name, second);
+		if (op != SetOp.ADJOIN) {
+			Environment.requireListArgument(name, first);
+		}
 		if (op == SetOp.ADJOIN) {
 			// CL keys BOTH sides of the comparison but conses the item UNKEYED.
 			return setMember(test, keyFn, keyed(keyFn, first), second) ? second : new LispCons(first, second);
@@ -20336,6 +20343,7 @@ public final class LispEvaluator {
 				}
 				cursor = cell.cdr();
 			}
+			Environment.requireListEnd(name, cursor, OperandTypes.Kind.LIST);
 			return accumulator;
 		}
 		LispVal accumulator = LispNil.INSTANCE;
@@ -20352,6 +20360,7 @@ public final class LispEvaluator {
 			}
 			cursor = cell.cdr();
 		}
+		Environment.requireListEnd(name, cursor, OperandTypes.Kind.LIST);
 		return op == SetOp.SUBSETP ? LispTrue.INSTANCE : accumulator;
 	}
 
@@ -20365,6 +20374,7 @@ public final class LispEvaluator {
 			}
 			list = cell.cdr();
 		}
+		Environment.requireListEnd(LispNames.MEMBER, list, OperandTypes.Kind.LIST);
 		return false;
 	}
 

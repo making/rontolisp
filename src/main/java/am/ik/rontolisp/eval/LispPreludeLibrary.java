@@ -4324,7 +4324,9 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.SET_EXCLUSIVE_OR, """
 				(defun set-exclusive-or (list-1 list-2 &key test test-not key)
-				  (let ((out nil))
+				  (let ((list-1 (%check-list list-1 'set-exclusive-or))
+				        (list-2 (%check-list list-2 'set-exclusive-or))
+				        (out nil))
 				    (dolist (a list-1)
 				      (let ((found nil))
 				        (dolist (b list-2)
@@ -4344,24 +4346,32 @@ public final class LispPreludeLibrary {
 		// needs spelling out, since a :test spelled beside it would win.
 		SOURCES.put(LispNames.NUNION, """
 				(defun nunion (list-1 list-2 &key test test-not key)
+				  (%check-list list-1 'nunion)
+				  (%check-list list-2 'nunion)
 				  (if test-not
 				      (union list-1 list-2 :test-not test-not :key key)
 				      (union list-1 list-2 :test test :key key)))
 				""");
 		SOURCES.put(LispNames.NINTERSECTION, """
 				(defun nintersection (list-1 list-2 &key test test-not key)
+				  (%check-list list-1 'nintersection)
+				  (%check-list list-2 'nintersection)
 				  (if test-not
 				      (intersection list-1 list-2 :test-not test-not :key key)
 				      (intersection list-1 list-2 :test test :key key)))
 				""");
 		SOURCES.put(LispNames.NSET_DIFFERENCE, """
 				(defun nset-difference (list-1 list-2 &key test test-not key)
+				  (%check-list list-1 'nset-difference)
+				  (%check-list list-2 'nset-difference)
 				  (if test-not
 				      (set-difference list-1 list-2 :test-not test-not :key key)
 				      (set-difference list-1 list-2 :test test :key key)))
 				""");
 		SOURCES.put(LispNames.NSET_EXCLUSIVE_OR, """
 				(defun nset-exclusive-or (list-1 list-2 &key test test-not key)
+				  (%check-list list-1 'nset-exclusive-or)
+				  (%check-list list-2 'nset-exclusive-or)
 				  (set-exclusive-or list-1 list-2 :test test :test-not test-not :key key))
 				""");
 		// The -if-not spellings of the alist/list scans: the -if operator over the
