@@ -431,7 +431,10 @@ second payload reader, so both gates go broad; outside EH mode nothing is observ
   DEMAND (`ClosRegistry.ensureNoApplicableErrorSeeded`; %-fenced slot names). Injection sits BEFORE
   the report-renderer injection (its tag must be in `conditionNarrowing`'s set) and AFTER the routing
   answer (a dispatcher alone must not flip routing). A `(simple-error ...)` clause no longer matches
-  it (deliberate). The report strips the tag (`ClosRegistry.tagStrippedText`). With no stream the
+  it (deliberate). The report strips the tag (`ClosRegistry.tagStrippedText`) with `%substring`
+  behind a length test: a `subseq` there carried its run time, and the character-vector arms of
+  both value printers, into every program a dispatcher can fail (a Java program throwing one
+  exception: 9.6 KB of 42.7 KB of wasm, 2026-12-05). With no stream the
   report renders over a raw handle ([read-load-streams.md](read-load-streams.md), "A
   `with-output-to-string` the gate never saw").
 - **The remaining floor is a floor**: zlib still carries the value printers because the entry edge is

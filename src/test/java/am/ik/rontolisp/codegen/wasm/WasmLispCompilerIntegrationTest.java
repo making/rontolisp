@@ -64,6 +64,7 @@ import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import am.ik.rontolisp.testsupport.HostWasmtime.ExecResult;
 import am.ik.rontolisp.testsupport.ProcessScratch;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -21251,9 +21252,12 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
+	@Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void compileAndRunPrintObjectForANestedObject() throws Exception {
 		// The method decides the text wherever the instance sits, and the walk that makes
 		// that true reproduces the raw renderer exactly for everything it does not route.
+		// The walk is linear in what it writes: a list of 40,000 elements took 45 s when
+		// each element's text was concatenated onto the list's.
 		assertThat(compileAndRun("""
 				(defclass wpn-c () ((x :initarg :x)))
 				(defmethod print-object ((o wpn-c) s) (format s "#<C custom>"))
@@ -21266,9 +21270,10 @@ class WasmLispCompilerIntegrationTest {
 				  (print (cons 1 i))
 				  (print '(1 2 . 3))
 				  (princ (list 1 "s" 'sym))
-				  (terpri))
+				  (terpri)
+				  (print (length (prin1-to-string (list* i (make-list 40000 :initial-element 7))))))
 				""")).isEqualTo("#<C custom>\n(#<C custom>)\n(#<C custom>)\n#(#<C custom>)\n(1 \"s\" (#<C custom>) 2)\n"
-				+ "(1 . #<C custom>)\n(1 2 . 3)\n(1 s SYM)");
+				+ "(1 . #<C custom>)\n(1 2 . 3)\n(1 s SYM)\n80013");
 	}
 
 	@Test

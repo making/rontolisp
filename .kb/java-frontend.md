@@ -7449,6 +7449,16 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     call graph), and the walk is needed wherever a printed value can be a cons or a vector
     holding an instance -- a `type-error`'s datum is any value -- so "only where a program
     prints such a cons" holds for no program that can fail a struct accessor.
+  - **The walk writes to one stream, and no report cuts with `subseq`** (2026-12-05,
+    [clos.md](clos.md), "print-object"): `Throws` 47,892 -> 33,093 B of wasm (component
+    49,964 -> 35,184, class 70,282 -> 59,753), its code 41.7 -> 27.2 KB. The walk 11.8 -> 5.1
+    KB (`concatenate`'s `%seq-to-string` gone); the no-applicable-method report's tag strip
+    and the condition type's name take `%substring` behind their length tests, and with
+    `subseq` went its run time and the character-vector arms of both printers (`FUNC_PRINC_VAL`
+    2,955 -> 1,738 B). A program that spells `subseq` itself keeps them: `examples/java/shop`
+    286,140 -> 283,178 B. Every output of a program with no route byte-identical; a routed
+    one's printed text too (four backends). The walk leaves a compiled program only once
+    wasm's to-string capture is reentrant (clos.md).
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

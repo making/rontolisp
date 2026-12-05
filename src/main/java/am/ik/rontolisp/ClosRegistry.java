@@ -863,7 +863,8 @@ public final class ClosRegistry {
 	/**
 	 * The form answering a printed class designator without an instance's
 	 * {@code %struct-}/{@code %class-} tag: a type's name as the program wrote it. A
-	 * package-qualified type needs no strip, the tag being on its package half.
+	 * package-qualified type needs no strip, the tag being on its package half. The cuts
+	 * are {@code %substring}s behind the length test, as the condition type's name is.
 	 * @param text the variable holding the designator's text
 	 * @param size the variable holding its length
 	 * @return the {@code cond} form
@@ -874,9 +875,10 @@ public final class ClosRegistry {
 			LispInteger length = new LispInteger(tagPrefix.length());
 			LispVal test = list(new LispSymbol(LispNames.AND), list(new LispSymbol(LispNames.GT), size, length),
 					list(new LispSymbol(LispNames.STRING_EQ),
-							list(new LispSymbol(LispNames.SUBSEQ), text, new LispInteger(0), length),
+							list(new LispSymbol(LispNames.SUBSTRING_INTERNAL), text, new LispInteger(0), length),
 							new LispString(tagPrefix)));
-			clauses = new LispCons(list(test, list(new LispSymbol(LispNames.SUBSEQ), text, length)), clauses);
+			clauses = new LispCons(list(test, list(new LispSymbol(LispNames.SUBSTRING_INTERNAL), text, length, size)),
+					clauses);
 		}
 		return new LispCons(new LispSymbol(LispNames.COND), clauses);
 	}

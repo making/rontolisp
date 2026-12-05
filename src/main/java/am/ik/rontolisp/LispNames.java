@@ -11547,7 +11547,8 @@ public final class LispNames {
 	/**
 	 * The internal {@code (%print-object-leaf x escape)} renderer: the text for ONE value
 	 * that is not a walked container -- the {@code print-object} method route, the
-	 * condition {@code :report} route and the raw fallback. Generated beside
+	 * condition {@code :report} route and the raw fallback, or nil for an instance
+	 * nothing routes where the walk spells instances. Generated beside
 	 * {@link #PRINT_OBJECT_STR_INTERNAL}, which is the only caller: splitting the two
 	 * keeps the recursive walk one fixed piece of Lisp source while the routing stays the
 	 * program-dependent half.

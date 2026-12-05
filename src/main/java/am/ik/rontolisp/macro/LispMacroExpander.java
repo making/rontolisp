@@ -41780,45 +41780,53 @@ public final class LispMacroExpander {
 	 * unprinted rest when that rest is a cons), in lockstep with {@code %pc-walk}
 	 * ({@code LispPreludeLibrary}): a routed program walks HERE and hands
 	 * {@code %print-cased} only leaves, so the truncation has to live in both walks.
-	 * Under the defaults both variables are nil and the arms cost two tests.
+	 * Under the defaults both variables are nil and the arms cost two tests. Every piece
+	 * is written to the one stream of the print ({@code %pos-s}): a text built by
+	 * concatenation made printing a list quadratic in its length.
 	 */
 	private static final String PRINT_OBJECT_CONS_ARM = """
 			((consp %pos-x)
 			 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256))
-			     "#"
+			     (%pos-put "#" %pos-s)
 			     (let ((%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
 			           (%pos-subl (+ %pos-lvl 1)))
+			       (declare (type (integer 0 1000000000) %pos-subd %pos-subl))
 			       (cond ((and (symbolp (car %pos-x)) (consp (cdr %pos-x)) (null (cddr %pos-x))
 			                   (or (eq (car %pos-x) 'quote) (eq (car %pos-x) 'function)))
-			              (concatenate 'string (if (eq (car %pos-x) 'quote) "'" "#'")
-			                           (%pos-walk (cadr %pos-x) %pos-esc %pos-sub %pos-subd %pos-lvl)))
-			             ((and *print-level* (>= %pos-lvl *print-level*)) "#")
+			              (%pos-put (if (eq (car %pos-x) 'quote) "'" "#'") %pos-s)
+			              (%pos-walk (cadr %pos-x) %pos-esc %pos-s %pos-sub %pos-subd %pos-lvl))
+			             ((and *print-level* (>= %pos-lvl *print-level*)) (%pos-put "#" %pos-s))
 			             (t
-			              (let ((%pos-acc "(") (%pos-cur %pos-x) (%pos-sep "") (%pos-n 0)
+			              (%pos-put "(" %pos-s)
+			              (let ((%pos-cur %pos-x) (%pos-sep nil) (%pos-n 0)
 			                    (%pos-stop (%pos-chain-stop %pos-x)) (%pos-seen nil) (%pos-done nil))
+			                (declare (type (integer 0 1000000000) %pos-n))
 			                (while (and (consp %pos-cur) (not %pos-done))
 			                  (cond ((and %pos-seen (eq %pos-cur %pos-stop))
 			                         (setq %pos-done :cycle))
 			                        ((and *print-length* (>= %pos-n *print-length*))
-			                         (setq %pos-acc (concatenate 'string %pos-acc %pos-sep "..."))
+			                         (when %pos-sep
+			                           (%pos-put " " %pos-s))
+			                         (%pos-put "..." %pos-s)
 			                         (setq %pos-done :length))
 			                        (t
 			                         (when (eq %pos-cur %pos-stop)
 			                           (setq %pos-seen t))
-			                         (setq %pos-acc (concatenate 'string %pos-acc %pos-sep
-			                                                     (%pos-walk (car %pos-cur) %pos-esc %pos-sub %pos-subd %pos-subl)))
-			                         (setq %pos-sep " ")
+			                         (when %pos-sep
+			                           (%pos-put " " %pos-s))
+			                         (%pos-walk (car %pos-cur) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
+			                         (setq %pos-sep t)
 			                         (setq %pos-n (+ %pos-n 1))
 			                         (setq %pos-cur (cdr %pos-cur)))))
 			                (cond ((eq %pos-done :cycle)
-			                       (concatenate 'string %pos-acc " . #)"))
+			                       (%pos-put " . #)" %pos-s))
 			                      ((eq %pos-done :length)
-			                       (concatenate 'string %pos-acc ")"))
+			                       (%pos-put ")" %pos-s))
 			                      (t
 			                       (unless (null %pos-cur)
-			                         (setq %pos-acc (concatenate 'string %pos-acc " . "
-			                                                     (%pos-walk %pos-cur %pos-esc %pos-sub %pos-subd %pos-subl))))
-			                       (concatenate 'string %pos-acc ")")))))))))
+			                         (%pos-put " . " %pos-s)
+			                         (%pos-walk %pos-cur %pos-esc %pos-s %pos-sub %pos-subd %pos-subl))
+			                       (%pos-put ")" %pos-s)))))))))
 			""";
 
 	/**
@@ -41830,9 +41838,13 @@ public final class LispMacroExpander {
 	 * cell where the cycle begins (or nil), whose SECOND arrival the cons arm prints as
 	 * the {@code " . #"} improper tail. The depth literal (256) is
 	 * {@code RenderCycleGuard.MAX_RENDER_DEPTH}, spelled inline because {@code macro} may
-	 * reach the root package for AST types only.
+	 * reach the root package for AST types only. {@code %pos-put} is the walk's one
+	 * {@code write-string}: a write to a stream value is expanded where it is written
+	 * (some 90 bytes of JVM code a site, with a frame at each of its branches).
 	 */
 	private static final String PRINT_OBJECT_GUARD_HELPERS = """
+			(defun %pos-put (%pos-t %pos-s)
+			  (write-string %pos-t %pos-s))
 			(defun %pos-on-path (%pos-x %pos-path)
 			  (let ((%pos-c %pos-path) (%pos-hit nil))
 			    (while (consp %pos-c)
@@ -41905,10 +41917,9 @@ public final class LispMacroExpander {
 				      (equal (array-element-type %pos-x) 'bit))
 				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				         (and *print-level* (>= %pos-lvl *print-level*)))
-				     "#"
-				     (let ((%pos-n (length %pos-x)) (%pos-i 0) (%pos-ok t)
-				           (%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
-				           (%pos-subl (+ %pos-lvl 1)))
+				     (%pos-put "#" %pos-s)
+				     (let ((%pos-n (length %pos-x)) (%pos-i 0) (%pos-ok t))
+				       (declare (type (integer 0 1000000000) %pos-n %pos-i))
 				       (when (and *print-length* (< *print-length* %pos-n))
 				         (setq %pos-n *print-length*))
 				       (while (and %pos-ok (< %pos-i %pos-n))
@@ -41917,44 +41928,50 @@ public final class LispMacroExpander {
 				               (setq %pos-i (+ %pos-i 1))
 				             (setq %pos-ok nil))))
 				       (if %pos-ok
-				           (let ((%pos-acc "#*") (%pos-j 0))
+				           (let ((%pos-j 0))
+				             (declare (type (integer 0 1000000000) %pos-j))
+				             (%pos-put "#*" %pos-s)
 				             (while (< %pos-j %pos-n)
-				               (setq %pos-acc (concatenate 'string %pos-acc
-				                                          (if (eql (aref %pos-x %pos-j) 1) "1" "0")))
+				               (%pos-put (if (eql (aref %pos-x %pos-j) 1) "1" "0") %pos-s)
 				               (setq %pos-j (+ %pos-j 1)))
 				             (when (< %pos-n (length %pos-x))
-				               (setq %pos-acc (concatenate 'string %pos-acc "...")))
-				             %pos-acc)
-				           (let ((%pos-acc "#(") (%pos-k 0) (%pos-sep ""))
-				             (while (< %pos-k %pos-n)
-				               (setq %pos-acc (concatenate 'string %pos-acc %pos-sep
-				                                         (%pos-walk (aref %pos-x %pos-k) %pos-esc %pos-sub %pos-subd %pos-subl)))
-				               (setq %pos-sep " ")
-				               (setq %pos-k (+ %pos-k 1)))
-				             (when (< %pos-n (length %pos-x))
-				               (setq %pos-acc (concatenate 'string %pos-acc %pos-sep "...")))
-				             (concatenate 'string %pos-acc ")"))))))
-				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)"""
-				+ exclusions
-				+ """
-						 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
-						         (and *print-level* (>= %pos-lvl *print-level*)))
-						     "#"
-						     (let ((%pos-acc "#(") (%pos-i 0) (%pos-n (length %pos-x)) (%pos-sep "")
-						           (%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
-						           (%pos-subl (+ %pos-lvl 1)))
-						       (when (and *print-length* (< *print-length* %pos-n))
-						         (setq %pos-n *print-length*))
-						       (while (< %pos-i %pos-n)
-						         (setq %pos-acc (concatenate 'string %pos-acc %pos-sep
-						                                     (%pos-walk (aref %pos-x %pos-i) %pos-esc %pos-sub %pos-subd %pos-subl)))
-						         (setq %pos-sep " ")
-						         (setq %pos-i (+ %pos-i 1)))
-						       (when (< %pos-n (length %pos-x))
-						         (setq %pos-acc (concatenate 'string %pos-acc %pos-sep "...")))
-						       (concatenate 'string %pos-acc ")"))))
-						""";
+				               (%pos-put "..." %pos-s)))
+				           (%pos-vector %pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl %pos-n)))))
+				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)""" + exclusions + """
+				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
+				         (and *print-level* (>= %pos-lvl *print-level*)))
+				     (%pos-put "#" %pos-s)
+				     (let ((%pos-n (length %pos-x)))
+				       (declare (type (integer 0 1000000000) %pos-n))
+				       (when (and *print-length* (< *print-length* %pos-n))
+				         (setq %pos-n *print-length*))
+				       (%pos-vector %pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl %pos-n))))
+				""";
 	}
+
+	/**
+	 * The {@code #(...)} of a vector the walk spells, its first {@code n} elements the
+	 * walk's own: both vector arms' (a bit-stamped array holding a non-bit element is
+	 * spelled as a general one).
+	 */
+	private static final String PRINT_OBJECT_VECTOR_DEFUN = """
+			(defun %pos-vector (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl %pos-n)
+			  (declare (type (integer 0 1000000000) %pos-depth %pos-lvl %pos-n))
+			  (let ((%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1)) (%pos-subl (+ %pos-lvl 1))
+			        (%pos-i 0))
+			    (declare (type (integer 0 1000000000) %pos-subd %pos-subl %pos-i))
+			    (%pos-put "#(" %pos-s)
+			    (while (< %pos-i %pos-n)
+			      (when (> %pos-i 0)
+			        (%pos-put " " %pos-s))
+			      (%pos-walk (aref %pos-x %pos-i) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
+			      (setq %pos-i (+ %pos-i 1)))
+			    (when (< %pos-n (length %pos-x))
+			      (when (> %pos-n 0)
+			        (%pos-put " " %pos-s))
+			      (%pos-put "..." %pos-s))
+			    (%pos-put ")" %pos-s)))
+			""";
 
 	/**
 	 * The instance half of the walk, the twin of the raw renderers' slot loop
@@ -41975,52 +41992,58 @@ public final class LispMacroExpander {
 		String key = printControls ? "(%pc-fold (car %pos-key))" : "(car %pos-key)";
 		String readableCheck = printControls ? "(%pc-instance-check %pos-x %pos-esc)" : "";
 		return """
-				(defun %pos-instance (%pos-x %pos-esc %pos-path %pos-depth %pos-lvl)
+				(defun %pos-instance (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)
+				  (declare (type (integer 0 1000000000) %pos-depth %pos-lvl))
 				  (let ((%pos-frame (%obj-print-frame %pos-x)))
 				    (cond ((null %pos-frame)
+				           (%pos-put
 				""" + raw + """
-				)
+				 %pos-s))
 				      ((or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				           (and *print-level* (>= %pos-lvl *print-level*)))
-				       "#")
+				       (%pos-put "#" %pos-s))
 				      (t
 				""" + readableCheck + """
 
 				       (let* ((%pos-name (cadr %pos-frame))
 				              (%pos-i (length %pos-name)))
+				         (declare (type (integer 0 1000000000) %pos-i))
 				         (while (and (> %pos-i 0) (not (char= (char %pos-name (- %pos-i 1)) #\\:)))
 				           (setq %pos-i (- %pos-i 1)))
-				         (let* ((%pos-member (subseq %pos-name %pos-i))
-				                (%pos-acc (concatenate 'string (if (car %pos-frame) "#<" "#S(")
-				""" + name + """
-				))
+				         (let* ((%pos-member (%substring %pos-name %pos-i (length %pos-name)))
 				                (%pos-key (cddr %pos-frame)) (%pos-val (%obj-slots %pos-x)) (%pos-n 0)
 				                (%pos-sub (cons %pos-x %pos-path)) (%pos-subd (+ %pos-depth 1))
 				                (%pos-subl (+ %pos-lvl 1)))
+				           (declare (type (integer 0 1000000000) %pos-n %pos-subd %pos-subl))
+				           (%pos-put (if (car %pos-frame) "#<" "#S(") %pos-s)
+				           (%pos-put
+				""" + name + """
+				 %pos-s)
 				           (while (consp %pos-key)
 				             (if (and *print-length* (>= %pos-n *print-length*))
 				                 (progn
-				                   (setq %pos-acc (concatenate 'string %pos-acc " ..."))
+				                   (%pos-put " ..." %pos-s)
 				                   (setq %pos-key nil))
 				                 (progn
-				                   (setq %pos-acc (concatenate 'string %pos-acc " :"
-				""" + key
-				+ """
-						 " "
-						                                               (%pos-walk (car %pos-val) %pos-esc %pos-sub %pos-subd %pos-subl)))
-						                   (setq %pos-n (+ %pos-n 1))
-						                   (setq %pos-key (cdr %pos-key))
-						                   (setq %pos-val (cdr %pos-val)))))
-						           (concatenate 'string %pos-acc (if (car %pos-frame) ">" ")"))))))))
-						(defvar %pos-defaults nil)
-						(defun %pos-default (%pos-x %pos-esc)
-						  (if (%obj-p %pos-x)
-						      (if (%pos-on-path %pos-x %pos-defaults)
-						          "#"
-						          (let ((%pos-defaults (cons %pos-x %pos-defaults)))
-						            (%pos-instance %pos-x %pos-esc nil 0 0)))
-						      (%pos-walk %pos-x %pos-esc nil 0 0)))
-						""";
+				                   (%pos-put " :" %pos-s)
+				                   (%pos-put
+				""" + key + """
+				 %pos-s)
+				                   (%pos-put " " %pos-s)
+				                   (%pos-walk (car %pos-val) %pos-esc %pos-s %pos-sub %pos-subd %pos-subl)
+				                   (setq %pos-n (+ %pos-n 1))
+				                   (setq %pos-key (cdr %pos-key))
+				                   (setq %pos-val (cdr %pos-val)))))
+				           (%pos-put (if (car %pos-frame) ">" ")") %pos-s)))))))
+				(defvar %pos-defaults nil)
+				(defun %pos-default (%pos-x %pos-esc)
+				  (if (%obj-p %pos-x)
+				      (if (%pos-on-path %pos-x %pos-defaults)
+				          "#"
+				          (let ((%pos-defaults (cons %pos-x %pos-defaults)))
+				            (%pos-stream-of %pos-s (%pos-instance %pos-x %pos-esc %pos-s nil 0 0))))
+				      (%pos-text %pos-x %pos-esc)))
+				""";
 	}
 
 	/**
@@ -42033,7 +42056,8 @@ public final class LispMacroExpander {
 	 * method specializes on is rendered by calling the generic into a string stream, any
 	 * other instance by {@code %pos-instance}, which walks its slots, and everything else
 	 * falls back to the RAW ({@code print-object}-free) conversions, which is what makes
-	 * the recursion terminate.
+	 * the recursion terminate. A walked value is written piece by piece to one string
+	 * stream ({@code %pos-text}), so a print is linear in what it writes.
 	 *
 	 * <p>
 	 * The walk is fixed Lisp SOURCE rather than a hand-assembled AST because it is the
@@ -42053,34 +42077,69 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> printObjectStrDefuns(ClosRegistry closRegistry, boolean printControls,
 			boolean walkVectors, boolean walkInstances, boolean printReadably) {
-		String walk = "(%pos-walk %pos-x %pos-esc nil 0 0)";
+		String text = "(%pos-text %pos-x %pos-esc)";
 		String entry = printReadably ? "(if (and %pos-esc *print-readably* (or *print-length* *print-level*))"
-				+ " (let ((*print-length* nil) (*print-level* nil)) " + walk + ") " + walk + ")" : walk;
+				+ " (let ((*print-length* nil) (*print-level* nil)) " + text + ") " + text + ")" : text;
+		// A value the walk takes apart, or an instance nothing routes, is written to one
+		// stream; any other is the leaf's text.
+		String walked = walkVectors ? "(or (consp %pos-x) (and (vectorp %pos-x) (not (stringp %pos-x))))"
+				: "(consp %pos-x)";
+		String leafWritten = walkInstances
+				? "(let ((%pos-r (%print-object-leaf %pos-x %pos-esc))) (if %pos-r (%pos-put %pos-r %pos-s)"
+						+ " (%pos-instance %pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)))"
+				: "(%pos-put (%print-object-leaf %pos-x %pos-esc) %pos-s)";
 		String source = "(defun %print-object-str (%pos-x %pos-esc) " + entry + ")\n"
-				+ "(defun %pos-walk (%pos-x %pos-esc %pos-path %pos-depth %pos-lvl) (cond " + PRINT_OBJECT_CONS_ARM
-				+ (walkVectors ? printObjectVectorArm() : "") + "(t (%print-object-leaf %pos-x %pos-esc"
-				+ (walkInstances ? " %pos-path %pos-depth %pos-lvl" : "") + "))))\n" + PRINT_OBJECT_GUARD_HELPERS
+				+ "(defun %pos-text (%pos-x %pos-esc) (let ((%pos-r (if " + walked
+				+ " nil (%print-object-leaf %pos-x %pos-esc)))) (if %pos-r %pos-r"
+				+ " (%pos-stream-of %pos-s (%pos-walk %pos-x %pos-esc %pos-s nil 0 0)))))\n"
+				+ "(defun %pos-walk (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)"
+				+ " (declare (type (integer 0 1000000000) %pos-depth %pos-lvl)) (cond " + PRINT_OBJECT_CONS_ARM
+				+ (walkVectors ? printObjectVectorArm() : "") + "(t " + leafWritten + ")))\n"
+				+ (walkVectors ? PRINT_OBJECT_VECTOR_DEFUN : "") + PRINT_OBJECT_GUARD_HELPERS
 				+ (walkInstances ? printObjectInstanceDefun(printControls) : "");
-		List<LispVal> walker = LispReader.readAllFromString(source, Features.INTERPRETER);
+		List<LispVal> walker = new java.util.ArrayList<>();
+		for (LispVal form : LispReader.readAllFromString(source, Features.INTERPRETER)) {
+			walker.add(withPrintStreams(form));
+		}
 		LispSymbol value = new LispSymbol("__pox");
 		LispSymbol escape = new LispSymbol("__poe");
-		List<LispVal> leafParams = new java.util.ArrayList<>(List.of(value, escape));
-		LispVal instance = null;
-		if (walkInstances) {
-			LispSymbol path = new LispSymbol("__pop");
-			LispSymbol depth = new LispSymbol("__pod");
-			LispSymbol level = new LispSymbol("__pol");
-			leafParams.addAll(List.of(path, depth, level));
-			instance = listToCons(List.of(new LispSymbol("%POS-INSTANCE"), value, escape, path, depth, level));
-		}
+		// nil for an instance nothing routes, which the walk spells itself
+		LispVal instance = walkInstances ? LispNil.INSTANCE : null;
 		LispVal fallback = makeIf(escape, instanceOr(value, instance, rawRendering(value, true, printControls)),
 				princRendering(value, closRegistry.printsConditionReports(), printControls, instance));
 		LispVal body = printObjectRouting(value, fallback, closRegistry, escape, printReadably);
 		LispVal leaf = listToCons(List.of(new LispSymbol(LispNames.DEFUN),
-				new LispSymbol(LispNames.PRINT_OBJECT_LEAF_INTERNAL), listToCons(leafParams), body));
+				new LispSymbol(LispNames.PRINT_OBJECT_LEAF_INTERNAL), listToCons(List.of(value, escape)), body));
 		List<LispVal> out = new java.util.ArrayList<>(walker);
 		out.add(leaf);
 		return out;
+	}
+
+	/**
+	 * The walk's source with each {@code (%pos-stream-of s body)} made the text written
+	 * to a fresh string stream {@code s} by {@code body}: the expansion of
+	 * {@code with-output-to-string}, whose symbol the generated defuns may not hold
+	 * ({@link #renderedToString}).
+	 */
+	private static LispVal withPrintStreams(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		if (cons.car() instanceof LispSymbol head && "%POS-STREAM-OF".equals(head.name())) {
+			List<LispVal> parts = cons.toList();
+			return renderedToString((LispSymbol) parts.get(1), withPrintStreams(parts.get(2)));
+		}
+		List<LispVal> parts = new java.util.ArrayList<>();
+		LispVal rest = cons;
+		while (rest instanceof LispCons c) {
+			parts.add(withPrintStreams(c.car()));
+			rest = c.cdr();
+		}
+		LispVal rebuilt = rest;
+		for (int i = parts.size() - 1; i >= 0; i--) {
+			rebuilt = new LispCons(parts.get(i), rebuilt);
+		}
+		return rebuilt;
 	}
 
 	/**
@@ -43172,7 +43231,9 @@ public final class LispMacroExpander {
 	 * {@code %class-} prefix, which a class another package names does not show -- its
 	 * tag is qualified, and a qualified symbol's name is the member alone. Cutting the
 	 * prefix off that signalled a {@code SUBSEQ} bounds error instead (osicat's posix
-	 * errors). {@code type-of} would answer the same at the price of the printer.
+	 * errors). {@code type-of} would answer the same at the price of the printer. The
+	 * cuts are {@code %substring}s behind the length test: a {@code subseq} carried its
+	 * checked run time into every program that reports a condition.
 	 * @param value the (temp-bound) instance form
 	 * @return the name form
 	 */
@@ -43184,11 +43245,12 @@ public final class LispMacroExpander {
 						listToCons(List.of(new LispSymbol(LispNames.GT), callOf(LispNames.LENGTH, name),
 								new LispInteger(prefix.length()))),
 						listToCons(List.of(new LispSymbol(LispNames.STRING_EQ),
-								listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), name, new LispInteger(0),
-										new LispInteger(prefix.length()))),
+								listToCons(List.of(new LispSymbol(LispNames.SUBSTRING_INTERNAL), name,
+										new LispInteger(0), new LispInteger(prefix.length()))),
 								new LispString(prefix)))));
-		return makeLet(name.name(), callOf(LispNames.SYMBOL_NAME_RAW, objTag(value)), makeIf(prefixed,
-				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), name, new LispInteger(prefix.length()))), name));
+		return makeLet(name.name(), callOf(LispNames.SYMBOL_NAME_RAW, objTag(value)),
+				makeIf(prefixed, listToCons(List.of(new LispSymbol(LispNames.SUBSTRING_INTERNAL), name,
+						new LispInteger(prefix.length()), callOf(LispNames.LENGTH, name))), name));
 	}
 
 	/**

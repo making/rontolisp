@@ -657,8 +657,17 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
   JVM; a packed INTEGER vector is deliberately walked. Emitted only when `programUsesGeneralArrayOp`.
   The interpreter regenerates the defun pair whenever the routing moves
   (`ensurePrintObjectRuntimeLoaded`), so a method defined AFTER the first print takes effect.
-  **Still not walked (trigger)**: a hash table, an array of rank != 1. **Cost**: O(n^2) string
-  concatenation, like `%print-cased`'s.
+  **Still not walked (trigger)**: a hash table, an array of rank != 1. **Cost: linear** -- a
+  walked value is written to one string stream (`%pos-text`), every write through `%pos-put`
+  (a `write-string` to a stream value is expanded where written: ~90 B of JVM code a site,
+  a frame at each branch). Concatenated, a 20,000-element list in a program that can build a
+  condition printed in 32.8 / 14.9 / 5.5 s (wasm / JVM / interpreter), 0.10 / 0.16 / 1.4 s
+  written (2026-12-05); `WasmLispCompilerIntegrationTest#compileAndRunPrintObjectForANestedObject`
+  holds it to 20 s. `%print-cased`'s `%pc-walk` still concatenates.
+  **Not the native printers calling the leaf** (the lead that would drop the walk from a
+  compiled program): wasm's `_princ_to_str` captures into linear memory at `HEAP_PTR` under one
+  global flag, so Lisp code run mid-capture (a method, a report) restarts and clears the
+  capture and may allocate over it; the capture has to be reentrant first.
 - **An instance's slots are walked** (`%pos-instance`, frame from `%obj-print-frame`,
   `.kb/instance-syntax.md`), so a method applies in a slot at any depth (sento logged 353876
   characters for one idle actor otherwise). Honors `*print-level*`/`*print-length*` as SBCL 2.2.9
