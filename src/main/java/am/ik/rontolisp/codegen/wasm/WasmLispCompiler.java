@@ -16111,6 +16111,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					break;
 				}
 			}
+			// The same for an unmatched throw's control-error (lowerControlError).
+			for (String site : LispMacroExpander.CONTROL_ERROR_SITES) {
+				if (symbols.contains(site)) {
+					used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.CONTROL_ERROR_CLASS_NAME);
+					break;
+				}
+			}
 			// The same for a read-from-string's end-of-file / reader-error
 			// (expandReadFromStringFailure).
 			for (String site : LispMacroExpander.READ_FROM_STRING_FAILURE_SITES) {

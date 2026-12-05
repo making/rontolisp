@@ -476,11 +476,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * handle resolves through {@code MethodHandles} ({@code .kb/jvm-export.md}).
 	 */
 	/**
-	 * The handler and restart stacks, which every thread running the program's code keeps
-	 * of its own where more than one can ({@link JvmSetqCompiler#emitGlobalStore}).
+	 * The handler and restart stacks and the catch tags
+	 * ({@code compiler.CatchTagChecks}), which every thread running the program's code
+	 * keeps of its own where more than one can ({@link JvmSetqCompiler#emitGlobalStore}),
+	 * and an async body starts from its caller's.
 	 */
 	static final List<String> THREAD_OWN_STACKS = List.of(LispNames.HANDLER_CLUSTERS_VAR,
-			LispNames.RESTART_CLUSTERS_VAR);
+			LispNames.RESTART_CLUSTERS_VAR, am.ik.rontolisp.compiler.CatchTagChecks.CATCH_TAGS);
 
 	private static final Set<String> REFLECTIVELY_FOUND_METHODS = Set.of("_apply", "_strv", "_lispToString",
 			JvmFloatArrayRuntimeBuilder.BF16_VALUE, JvmHashRuntimeBuilder.VALUES, JvmJavaDirectSites.SIGNAL,

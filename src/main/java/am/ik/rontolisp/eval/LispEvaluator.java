@@ -394,8 +394,11 @@ public final class LispEvaluator {
 	 */
 	private final ThreadLocal<List<LispVal>> outerCatches = ThreadLocal.withInitial(ArrayList::new);
 
-	/** The tags of the catches in the dynamic extent on each thread, outermost first. */
-	private final ThreadLocal<List<LispVal>> catchTags = ThreadLocal.withInitial(ArrayList::new);
+	/**
+	 * The dynamic binding holding the tags of the catches in the extent
+	 * ({@link #evalCatch}).
+	 */
+	private static final String CATCH_TAGS = "%CATCH-TAGS";
 
 	private boolean usocketLibraryLoaded = false;
 
@@ -19075,8 +19078,7 @@ public final class LispEvaluator {
 		if (frame != null) {
 			frame.pushCatch(tag);
 		}
-		List<LispVal> tags = this.catchTags.get();
-		tags.add(tag);
+		this.dynamicBindings.push(CATCH_TAGS, new LispCons(tag, heldCatchTags()));
 		try {
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 2; i < parts.size(); i++) {
@@ -19091,7 +19093,7 @@ public final class LispEvaluator {
 			throw signal;
 		}
 		finally {
-			tags.removeLast();
+			this.dynamicBindings.pop(CATCH_TAGS);
 			if (frame != null) {
 				frame.popCatch();
 			}
@@ -19099,12 +19101,21 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * The tags of the catches in the dynamic extent, innermost first: a dynamic binding,
+	 * so an async body's eager part sees its caller's, as it sees its handlers.
+	 */
+	private LispVal heldCatchTags() {
+		LispVal held = this.dynamicBindings.isBound(CATCH_TAGS) ? this.dynamicBindings.get(CATCH_TAGS) : null;
+		return held != null ? held : LispNil.INSTANCE;
+	}
+
+	/**
 	 * Whether a catch in the dynamic extent takes {@code tag}: one {@link #evalCatch}
 	 * established on this thread, or a debugger's ({@link #catchingOutside}).
 	 */
 	private boolean catchHolds(LispVal tag) {
-		for (LispVal held : this.catchTags.get()) {
-			if (Environment.isEqStrict(tag, held)) {
+		for (LispVal held = heldCatchTags(); held instanceof LispCons cell; held = cell.cdr()) {
+			if (Environment.isEqStrict(tag, cell.car())) {
 				return true;
 			}
 		}
@@ -20576,7 +20587,7 @@ public final class LispEvaluator {
 		// from the channel it shares with every other thread.
 		String spawnerPackage = this.packageResolver.currentPackageName();
 		Map<String, LispVal> callerStacks = new HashMap<>();
-		for (String stack : List.of(LispNames.HANDLER_CLUSTERS_VAR, LispNames.RESTART_CLUSTERS_VAR)) {
+		for (String stack : List.of(LispNames.HANDLER_CLUSTERS_VAR, LispNames.RESTART_CLUSTERS_VAR, CATCH_TAGS)) {
 			LispVal bound = threadBinding(stack);
 			if (bound != null) {
 				callerStacks.put(stack, bound);
@@ -20603,9 +20614,10 @@ public final class LispEvaluator {
 
 	/**
 	 * Runs an async body starting from what a signal reads on its caller's thread: the
-	 * handler and restart stacks and the armed {@code handler-case} clauses. The part of
-	 * the body before its first suspension is a call, as on the backends that run it on
-	 * the caller's stack; what the body pushes from here on is its own.
+	 * handler and restart stacks, the armed {@code handler-case} clauses and the catch
+	 * tags a {@code throw} checks. The part of the body before its first suspension is a
+	 * call, as on the backends that run it on the caller's stack; what the body pushes
+	 * from here on is its own.
 	 */
 	private <T> T withCallersHandlers(Map<String, LispVal> stacks, ArrayDeque<List<LispVal>> handlerCases,
 			java.util.function.Supplier<T> body) {

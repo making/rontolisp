@@ -41,7 +41,7 @@ public final class CatchTagChecks {
 	/**
 	 * The special holding the tags of the catches in the dynamic extent, innermost first.
 	 */
-	static final String CATCH_TAGS = "%CATCH-TAGS";
+	public static final String CATCH_TAGS = "%CATCH-TAGS";
 
 	/** The function signalling the control-error a tag no catch holds earns. */
 	static final String CHECK_CATCH_TAG = "%CHECK-CATCH-TAG";

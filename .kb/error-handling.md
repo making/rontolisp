@@ -1669,17 +1669,24 @@ same condition with the same text** (wasm-GC: in EH mode).
   around an `await`** (a compile error), so there a catch pushes its own cell and takes it out with
   `%uncatch-tag` under an `unwind-protect` (interleaved tasks never pop each other's tag). The miss
   is `(%control-error (%string-concat "..." (%prin1-to-string tag)))` (`lowerControlError`, the
-  `%program-error` split; `CONTROL_ERROR_SITES` keeps the class through the narrowing);
+  `%program-error` split; `CONTROL_ERROR_SITES` keeps the class through the narrowing and bakes its
+  wasm layout);
   `control-error` is seeded with the format pair. **Trap: `(error 'control-error :format-control
   "...~S" ...)` pulled the runtime format renderer: zlib +74,901 B.** A catch or throw a lowering
-  builds after the pass (`restart-case`'s) is neither registered nor checked. Interpreter:
-  `LispEvaluator.catchTags`, per thread, plus a debugger's `outerCatches`.
+  builds after the pass (`restart-case`'s) is neither registered nor checked. Interpreter: a
+  dynamic binding of `%CATCH-TAGS` (`LispEvaluator.heldCatchTags`; **trap: a per-thread list missed
+  the catch around an async body's eager part**, which runs on another thread starting from the
+  caller's stacks, `%CATCH-TAGS` among them: `runAsync`), plus a debugger's `outerCatches`. The
+  JVM's async body starts from the caller's `%catch-tags` the same way
+  (`JvmLispCompiler.THREAD_OWN_STACKS`); ci-spec `an-async-bodys-eager-part-is-a-call` throws from
+  a handler in an eager part.
 - Cost (2026-12-05, against 8c3c70816): non-EH wasm byte-identical (bench-report's nine non-EH
   programs, P1 and `--component`; size-report's `hello_world`, `pi_approx`, `dom_reactor` at every
   level and `--no-gc`); JVM bench classes identical but `clos` +215 B (`class-name`). EH: bench
-  `string` +22 B; zlib (chipz's catch/throw) P1 +456 B, component +463 B, class +668 B;
-  `hello-clack` -9,847 B, `hello-ningle` -15,857 B (the shared landing replaced an inline `error`
-  per designator site); `httpbin` +491 B.
+  `string` +16 B; zlib (chipz's catch/throw) P1 +495 B, component +553 B, class +668 B;
+  `hello-clack` -10,398 B, `hello-ningle` -16,409 B (the shared landing replaced an inline `error`
+  per designator site); `httpbin` +467 B. The ci-spec corpus (one program, `truename-resolves-
+  symbolic-links` left out for its fixture) prints the same before and after on all four.
 - Pinned by `WrongTypeArgumentFixture` (its three backend tests, the component included),
   `LispEvaluatorTest.evalCatchAndThrow`, ci-spec `catch-throw` (a catch around an `await` on the
   component, the pass active).
