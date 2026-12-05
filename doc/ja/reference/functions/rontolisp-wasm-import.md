@@ -162,7 +162,7 @@ Lisp 側の名前は自由に選べますが、フィールド名とシグネチ
                        :params '(:u32) :returns :u32)
 (rontolisp:wasm-import '%load32 :from "rontolisp:memory" :as "load32"
                        :params '(:u32) :returns :u32)
-(rontolisp:wasm-import '%string :from "rontolisp:memory" :as "string"
+(rontolisp:wasm-import '%memory-string :from "rontolisp:memory" :as "string"
                        :params '(:u32 :u32) :returns :string)
 ;; A C-shaped host function: answers through two char**/size_t* out-pointers.
 (rontolisp:wasm-import '%get-value :from "env" :as "get_value"
@@ -171,7 +171,7 @@ Lisp 側の名前は自由に選べますが、フィールド名とシグネチ
 (defun get-value (key)
   (let ((cells (%alloc 8)))
     (when (= 0 (%get-value key cells (+ cells 4)))
-      (%string (%load32 cells) (%load32 (+ cells 4))))))
+      (%memory-string (%load32 cells) (%load32 (+ cells 4))))))
 ```
 
 [Proxy-Wasm のサンプル](https://github.com/making/rontolisp/tree/develop/examples/proxy-wasm)は、これを使って SDK 全体を構築しています。
