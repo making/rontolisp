@@ -230,6 +230,7 @@ public final class SpecialDeclarationScoping {
 					case LispNames.WITH_OPEN_STREAM -> LispMacroExpander.expandWithOpenStream(cons, true);
 					case LispNames.DO_SYMBOLS -> LispMacroExpander.expandDoSymbols(cons, false);
 					case LispNames.DO_EXTERNAL_SYMBOLS -> LispMacroExpander.expandDoSymbols(cons, true);
+					case LispNames.DO_ALL_SYMBOLS -> LispMacroExpander.expandDoAllSymbols(cons);
 					case LispNames.WITH_MUTEX_QUALIFIED, LispNames.WITH_LOCK_HELD_QUALIFIED,
 							LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED ->
 						LispMacroExpander.expandWithMutex(cons);

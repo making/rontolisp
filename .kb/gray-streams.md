@@ -156,6 +156,10 @@ stream and passes `(stream string start end)` with `end` never nil.
 - A call spelling NO bound passes `0` and `(length s)` too (SBCL 2.2.9: `write-string`,
   `write-line`, `princ`, `format` all `("hello" 0 5)`); `%gray-default-write-char` passes `0 1`.
   The unbounded helpers keep their own name only to skip the check.
+- `read-sequence`/`write-sequence` on a possible instance: the first occurrence of a repeated
+  `:start`/`:end` counts on every backend (the Gray rewrite and the shared expansion; ci-spec
+  `gray-stream-instance-dispatch`). A program spelling `broadcast-stream-streams` carries the Gray
+  layer, so the rewrite reaches every `read-sequence` of it (ANSI `read-sequence.string.12`).
 - `write-sequence` of a string: the default `stream-write-sequence` hands the range to
   `stream-write-string` in ONE call (SBCL: `("hello" 1 5)`).
 - **The arity break is accepted**: a method spelled `(stream string)` fails at its first write.

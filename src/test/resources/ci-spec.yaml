@@ -14689,6 +14689,7 @@ cases:
       (print (ie-try (lambda () (open "gonefs.txt" :direction :input))))
       (print (open "gonefs.txt" :direction :input :if-does-not-exist nil))
       (print (ie-try (lambda () (open "gonefs.txt" :direction :output :if-exists :append))))
+      (print (ie-try (lambda () (apply #'open "gonefs.txt" (list :direction :output :if-exists :append)))))
       (with-open-file (s "madefs.txt" :direction :output :if-exists :append
                          :if-does-not-exist :create)
         (write-string "z" s))
@@ -14707,6 +14708,7 @@ cases:
       NIL
       :FILE-ERROR
       NIL
+      :FILE-ERROR
       :FILE-ERROR
       "z"
       (T NIL T)
@@ -19020,7 +19022,8 @@ cases:
                    (let (acc) (dotimes (sds-a 2) (declare (special sds-a)) (push (sds-peek-a) acc)) acc)
                    (do ((sds-a 0 (1+ sds-a)) (acc nil (cons (sds-peek-a) acc)))
                        ((= sds-a 2) acc)
-                     (declare (special sds-a)))))
+                     (declare (special sds-a)))
+                   (let ((sds-a :outer)) (do-all-symbols (sds-a sds-a)))))
       (defmacro sds-with-a (v &body body) `(let ((sds-a ,v)) (declare (special sds-a)) ,@body))
       (print (list (sds-with-a :macro (sds-peek-a))
                    (let ((sds-a :special)) (declare (special sds-a))
@@ -19037,7 +19040,7 @@ cases:
       (T NIL)
       (42 (:LEXICAL :OUTER-SPECIAL :OUTER-SPECIAL))
       (((1) :KD) (2 3) (1 1) :FLET (:MVB 2))
-      ((2 1) (1 0) (1 0))
+      ((2 1) (1 0) (1 0) NIL)
       (:MACRO (:LEX2 :SPECIAL))
       (:GLOBAL :OTHER :LEX)
   - name: a-global-assigned-only-inside-a-function
@@ -20093,9 +20096,11 @@ cases:
       (let ((gsd-s (make-instance 'gsd-upcase)))
         (write-string "hello" gsd-s)
         (write-char #\! gsd-s)
+        ;; The first occurrence of a repeated keyword counts (CLHS 3.4.1.4).
+        (write-sequence "abcdefg" gsd-s :start 1 :start 3 :end 5 :end 2)
         (print (slot-value gsd-s 'gsd-acc)))
     expected: |
-      "HELLO!"
+      "HELLO!BCDE"
   - name: gray-stream-output-protocol-widening
     sbcl: 'extension: the rontolisp package'
     source: |

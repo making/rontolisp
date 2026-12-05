@@ -440,6 +440,10 @@ shadows the declaration.** Every backend answers SBCL's (`SpecialBindingScopeFix
   hit the global (ANSI `setf-symbol-macro.1`-`.3`, `psetq.4`, `psetf.4`). Pin:
   `SpecialBindingScopeFixture`'s last row. 2026-12-03: calc, sorting, word-frequency, llm, life,
   nn-vec byte-identical on P1, component and JVM.
+- `SpecialDeclarationScoping.expansionOf` walks a binding macro through its expansion; a native
+  binding macro missing from its switch (`do-all-symbols` was) keeps its variable un-renamed, so
+  the result form read the outer binding (`ci-spec` `special-bindings-are-dynamic-and-declarations-scoped`,
+  the `dolist`/`dotimes`/`do` row).
 - Cost: on the JVM a closure's read is now `_dget` (thread-scoped programs) where the capture was a
   field load; one-thread programs bind shallow ("One thread").
 

@@ -1020,16 +1020,17 @@ public final class GrayStreamsLibrary {
 			// macro expansion, the keywords must be literal; anything else is left
 			// for the expansion to reject. A missing :end stays nil and the
 			// dispatch helper normalizes it to (length seq) at run time.
-			LispVal start = new am.ik.rontolisp.LispInteger(0);
-			LispVal end = am.ik.rontolisp.LispNil.INSTANCE;
+			// The first occurrence of a repeated keyword counts (CLHS 3.4.1.4).
+			LispVal start = null;
+			LispVal end = null;
 			boolean literalKeywords = (parts.size() - 3) % 2 == 0;
 			if (literalKeywords) {
 				for (int i = 3; i + 1 < parts.size(); i += 2) {
 					if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":START".equals(kw.name())) {
-						start = rewrite(parts.get(i + 1), ctx);
+						start = start == null ? rewrite(parts.get(i + 1), ctx) : start;
 					}
 					else if (parts.get(i) instanceof am.ik.rontolisp.LispSymbol kw && ":END".equals(kw.name())) {
-						end = rewrite(parts.get(i + 1), ctx);
+						end = end == null ? rewrite(parts.get(i + 1), ctx) : end;
 					}
 					else {
 						literalKeywords = false;
@@ -1040,7 +1041,8 @@ public final class GrayStreamsLibrary {
 				String helper = LispNames.READ_SEQUENCE.equals(opName) ? READ_SEQUENCE_DISPATCH
 						: WRITE_SEQUENCE_DISPATCH;
 				return listOf(dispatchSymbol(helper, ctx), rewrite(parts.get(1), ctx), rewrite(parts.get(2), ctx),
-						start, end);
+						start == null ? new am.ik.rontolisp.LispInteger(0) : start,
+						end == null ? am.ik.rontolisp.LispNil.INSTANCE : end);
 			}
 		}
 		// (format t ...) writes to *standard-output*: in a program that binds it, the
