@@ -511,9 +511,11 @@ class UncaughtReportParityTest {
 	@Test
 	void aBodySplitIntoContinuationsStillNamesItsFunction() throws Exception {
 		// Enough statements that the tail-spine outliner moves the rest of BIG into a
-		// _k$N continuation (.kb/hot-path-method-size.md) before the failing form.
+		// _k$N continuation (.kb/hot-path-method-size.md) before the failing form: 600
+		// were 5,476 B of code once a setq for effect left nothing to pop, under the
+		// 6,000 B budget.
 		StringBuilder source = new StringBuilder("(defvar *n* 0)\n(defun big ()\n");
-		int statements = 600;
+		int statements = 1200;
 		for (int i = 0; i < statements; i++) {
 			source.append("  (setq *n* (+ *n* ").append(i).append("))\n");
 		}

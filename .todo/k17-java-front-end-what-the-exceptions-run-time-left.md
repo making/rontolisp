@@ -25,8 +25,11 @@ costs); an eager initialization raises such an error before `main`.
   they meet, so that no compiled program carries the walk -- needs wasm's to-string capture
   made reentrant first: `_princ_to_str` writes into linear memory at `HEAP_PTR` under one
   global flag, and Lisp code run in the middle of it (a method, a report) would start and end
-  a capture of its own there (`.kb/clos.md`, "print-object"). The JVM and the interpreter
-  hold no such state. Also: the prelude keeps a function a program names in ANY position
+  a capture of its own there (`.kb/clos.md`, "print-object"). The JVM's printers build Java
+  strings; their render path (`_renderPath`, `_renderDepth`) would be saved around the call,
+  and the call's own unwinding restored. The interpreter keeps the walk either way, so the
+  printers would have to stop where it does (an array of rank other than 1 is not walked).
+  Also: the prelude keeps a function a program names in ANY position
   (`LispPreludeLibrary.process`, `symbolNames`): `'bit` in `type-of`'s and `java.lisp`'s
   comparisons keeps `bit` in `examples/java/shop` (131 B).
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
