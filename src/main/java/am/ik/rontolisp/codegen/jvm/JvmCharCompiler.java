@@ -151,7 +151,7 @@ final class JvmCharCompiler {
 			ctx.body.athrow();
 			return;
 		}
-		String operator = OperandTypes.reportedOperator(form.operator());
+		String operator = OperandTypes.siteReportedOperator(form.operator());
 		if (operator != null) {
 			JvmEmitHelper.compileUnspelledLiteral(operator, ctx);
 			// The report names the operator's own type, as its wrappers do: the
@@ -162,6 +162,33 @@ final class JvmCharCompiler {
 			emitOpTypeErr(ctx, className, numberTyped ? OperandTypes.Kind.NUMBER.name() : OperandTypes.FUNNEL_TYPE);
 		}
 		ctx.body.athrow();
+	}
+
+	/**
+	 * Throws {@code operator}'s type-error over the value in {@code slot} for a compound
+	 * type, as {@link #compileOperandTypeError} does for a literal operator
+	 * ({@code _teOf}, renamed by {@code _opTypeErr}), through one shared helper per type:
+	 * a site is the value, the operator's name and the call.
+	 * @param ctx the emission context
+	 * @param className the class being compiled
+	 * @param slot the local holding the culprit
+	 * @param operator the reported name
+	 * @param compoundType the type the report names, as the Lisp value it spells
+	 * @param helperName the shared helper's name, one per type
+	 */
+	static void emitCompoundTypeError(JvmLispCompiler.Ctx ctx, String className, int slot, String operator,
+			LispVal compoundType, String helperName) {
+		ctx.body.aload(slot);
+		JvmEmitHelper.compileUnspelledLiteral(operator, ctx);
+		JvmEmitHelper.emitSharedCall(ctx, className, helperName, 2, helper -> {
+			helper.body.aload(0);
+			emitTypeValue(compoundType, helper);
+			helper.body.invokestatic(JvmEmitHelper.selfMethod(helper, className, JvmOperandTypeRuntime.TE_OF,
+					JvmOperandTypeRuntime.TE_OF_DESC));
+			helper.body.aload(1).checkcast(helper.stringClass);
+			emitOpTypeErr(helper, className, OperandTypes.FUNNEL_TYPE);
+		});
+		ctx.body.checkcast(ctx.cp.classEntry("java/lang/Throwable")).athrow();
 	}
 
 	// Pushes a compound type as the Lisp value it spells: a symbol its name (unspelled,

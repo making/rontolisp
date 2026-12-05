@@ -107,9 +107,10 @@ qualification, not the constant, tells them apart.
 - Gating: both join `usesEhForm` and widen the block-exit gate (`Ctx.blockExitTag` wasm /
   `Ctx.blockExitChannel` JVM); a program using neither is byte-identical. `--no-gc` rejects
   both.
-- An unmatched `throw` = an error message (interpreter),
-  `RuntimeException: THROW: no enclosing catch for the tag` (JVM, constant message, tag not
-  printed), a trap on wasm-GC. In wasm async mode the tag snapshot is skipped, so a
+- An unmatched `throw` is a `control-error` signalled before any unwinding, the same on all four
+  ([error-handling.md](error-handling.md), "A string designator, a `progv` list, ..."). Only a
+  throw a lowering builds after `CatchTagChecks` can still escape unmatched: JVM
+  `RuntimeException: THROW: no enclosing catch for the tag`, a trap on wasm-GC. In wasm async mode the tag snapshot is skipped, so a
   NON-CONSTANT catch tag inside an `async-defun` is re-evaluated on the unwind.
 
 ## `tagbody`/`go` + `prog`/`prog*`

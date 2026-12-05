@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.OperatorFunctions;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
 import org.jspecify.annotations.Nullable;
@@ -186,14 +187,16 @@ final class JvmSymbolApiCompiler {
 	 * only the characters: a symbol's name is a fresh string. {@code string} answers a
 	 * symbol's name as {@code symbol-name} does, one object per name
 	 * ({@link #SYMBOL_NAME_METHOD}). A compile-time-known designator folds to its
-	 * constant; a computed one gets {@link LispMacroExpander#strictStringDesignatorForm}
-	 * -- the guarded princ coercion, which type-checks like the interpreter instead of
-	 * stringifying anything handed to it.
+	 * constant; a computed one is type-checked like the interpreter's coercion instead of
+	 * stringifying anything handed to it: a value of no designator type is the
+	 * {@code type-error} of the operator the coercion names
+	 * ({@link LispMacroExpander#designatorOperator}, {@code STRING} when none).
 	 * @param canonical whether a symbol's name is the one object per name
 	 * ({@code string}) rather than a fresh string ({@code %string})
 	 */
 	static void compileString(LispCons cons, JvmLispCompiler.Ctx ctx, String className, boolean canonical) {
-		List<LispVal> parts = requireArgs(cons, 1, LispNames.STRING);
+		String operator = LispMacroExpander.designatorOperator(cons);
+		List<LispVal> parts = operator != null ? cons.toList().subList(0, 2) : requireArgs(cons, 1, LispNames.STRING);
 		// A keyword's package colon is a marker, not part of its name: (string :html) is
 		// "HTML" (matches CL; cl-who relies on it to emit <html>, not <:html>).
 		String literal = LispMacroExpander.literalStringDesignator(parts.get(1));
@@ -263,7 +266,8 @@ final class JvmSymbolApiCompiler {
 			ctx.body.goto_(done2);
 		}
 		ctx.body.labelBinding(notChar);
-		emitStringDesignatorThrow(tempSlot, ctx);
+		JvmCharCompiler.emitCompoundTypeError(ctx, className, tempSlot, operator != null ? operator : LispNames.STRING,
+				OperandTypes.typeForm(OperandTypes.STRING_DESIGNATOR_TYPE), "_strDesErr");
 		ctx.body.labelBinding(done);
 		ctx.body.labelBinding(done2);
 	}
@@ -276,21 +280,6 @@ final class JvmSymbolApiCompiler {
 		ctx.body.swap().invokevirtual(concat);
 		JvmEmitHelper.compileStringLiteral("\"", ctx);
 		ctx.body.invokevirtual(concat);
-	}
-
-	// throw new RuntimeException("string expects a string designator, got: " + value)
-	// -- the strict designator form's own wording.
-	private static void emitStringDesignatorThrow(int tempSlot, JvmLispCompiler.Ctx ctx) {
-		ClassEntry runtimeEx = ctx.cp.classEntry("java/lang/RuntimeException");
-		MethodRefEntry ctor = ctx.cp.methodRef(runtimeEx, "<init>", "(Ljava/lang/String;)V");
-		MethodRefEntry valueOf = ctx.cp.methodRef(ctx.stringClass, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;");
-		MethodRefEntry concat = ctx.cp.methodRef(ctx.stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
-		ctx.body.new_(runtimeEx).dup();
-		JvmEmitHelper.compileStringLiteral(LispNames.STRING + " expects a string designator, got: ", ctx);
-		ctx.body.aload(tempSlot);
-		// princ-render the value the way ~s would, so the report reads the same.
-		ctx.body.invokestatic(ctx.lispToDisplayString).invokestatic(valueOf);
-		ctx.body.invokevirtual(concat).invokespecial(ctor).athrow();
 	}
 
 	/** intern: strip the surrounding quotes from the runtime string. */

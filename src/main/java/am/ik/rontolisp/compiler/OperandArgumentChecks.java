@@ -140,22 +140,26 @@ public final class OperandArgumentChecks {
 
 	/**
 	 * Collects the operators the program's {@code %check-string} / {@code %check-symbol}
-	 * sites name that are no named operators of {@link OperandTypes} -- this pass's and
-	 * the prelude's ({@code symbol-package}, {@code %read-from-string-full}) -- each to
-	 * the type its check lands: what a backend that numbers the operators it reports (the
-	 * wasm-GC operator table) adds for them. A {@code %schar-set} store's check names a
-	 * named operator, which has its row already.
+	 * / {@code %check-character} sites name that are no named operators of
+	 * {@link OperandTypes} -- this pass's and the prelude's ({@code symbol-package},
+	 * {@code %read-from-string-full}, {@code character}) -- each to the type its check
+	 * lands: what a backend that numbers the operators it reports (the wasm-GC operator
+	 * table) adds for them. A {@code %schar-set} store's check names a named operator,
+	 * which has its row already.
 	 * @param form a form to scan
 	 * @param into the operator names to their kinds
 	 */
 	public static void collectCheckedOperators(LispVal form, Map<String, OperandTypes.Kind> into) {
-		if (form instanceof LispCons site && site.car() instanceof LispSymbol head
-				&& (LispNames.CHECK_STRING_INTERNAL.equals(head.name())
-						|| LispNames.CHECK_SYMBOL_INTERNAL.equals(head.name()))) {
-			String operator = LispMacroExpander.checkOperator(site);
+		if (form instanceof LispCons site && site.car() instanceof LispSymbol head) {
+			OperandTypes.Kind kind = switch (head.name()) {
+				case LispNames.CHECK_STRING_INTERNAL -> OperandTypes.Kind.STRING;
+				case LispNames.CHECK_SYMBOL_INTERNAL -> OperandTypes.Kind.SYMBOL;
+				case LispNames.CHECK_CHARACTER_INTERNAL -> OperandTypes.Kind.CHARACTER;
+				default -> null;
+			};
+			String operator = kind == null ? null : LispMacroExpander.checkOperator(site);
 			if (operator != null && OperandTypes.operatorType(operator) == null) {
-				into.put(operator, LispNames.CHECK_STRING_INTERNAL.equals(head.name()) ? OperandTypes.Kind.STRING
-						: OperandTypes.Kind.SYMBOL);
+				into.put(operator, kind);
 			}
 		}
 		while (form instanceof LispCons cons) {
@@ -344,7 +348,7 @@ public final class OperandArgumentChecks {
 			LispSymbol held = new LispSymbol(TEMP_PREFIX + "v");
 			LispVal test = type == OperandTypes.CODE_POINT_TYPE ? codePointTest(held) : functionNameTest(held);
 			LispVal signal = list(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), held, operator,
-					unspelled(typeForm(type))));
+					unspelled(OperandTypes.typeForm(type))));
 			return list(List.of(ReaderSymbols.LET, list(List.of(list(List.of(held, form)))),
 					list(List.of(ReaderSymbols.IF, test, held, signal))));
 		}
@@ -371,18 +375,6 @@ public final class OperandArgumentChecks {
 				list(List.of(ReaderSymbols.IF, call(LispNames.CONSP, rest), tail))));
 		return list(List.of(ReaderSymbols.IF, call(LispNames.SYMBOLP, v), LispTrue.INSTANCE,
 				list(List.of(ReaderSymbols.IF, call(LispNames.CONSP, v), setfHead))));
-	}
-
-	// A compound type as the list it spells: a name a symbol, a number an integer.
-	private static LispVal typeForm(Object type) {
-		if (type instanceof List<?> elements) {
-			List<LispVal> out = new ArrayList<>();
-			for (Object element : elements) {
-				out.add(typeForm(java.util.Objects.requireNonNull(element)));
-			}
-			return list(out);
-		}
-		return type instanceof Long n ? new LispInteger(n) : new LispSymbol((String) type);
 	}
 
 	private static LispVal unspelled(LispVal datum) {

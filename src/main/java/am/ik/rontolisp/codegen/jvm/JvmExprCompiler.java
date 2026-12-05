@@ -2402,6 +2402,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.lowerProgramError(cons, ctx.closRegistry,
 						ctx.hasLandingPad && ctx.mayUseInstances), ctx, className);
 			}
+			case LispNames.CONTROL_ERROR_INTERNAL -> JvmExprCompiler.compileExpr(LispMacroExpander
+				.lowerControlError(cons, ctx.closRegistry, ctx.hasLandingPad && ctx.mayUseInstances), ctx, className);
 			case LispNames.COMPILE_WARNING_INTERNAL ->
 				JvmExprCompiler.compileExpr(CompileWarnings.warnedForm(cons), ctx, className);
 			case LispNames.PARSE_ERROR_INTERNAL -> JvmExprCompiler.compileExpr(

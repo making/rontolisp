@@ -125,6 +125,13 @@ final class WasmOperandTypes {
 			map.put(shape, java.util.List.of("ARRAY-DIMENSIONS"));
 		}
 		map.put("LOOP", java.util.List.of("ENDP"));
+		// The lowerings the other backends report through: union's walk is member's,
+		// ldb and dpb are a logand, ldb-test an ash, nth-value an nthcdr.
+		map.put("UNION", java.util.List.of("MEMBER"));
+		map.put("LDB", java.util.List.of("LOGAND"));
+		map.put("DPB", java.util.List.of("LOGAND"));
+		map.put("LDB-TEST", java.util.List.of("ASH"));
+		map.put("NTH-VALUE", java.util.List.of("NTHCDR"));
 		// Its lowering and its fused fallback reject a non-integer in a logxor.
 		map.put(LispNames.MASK_SIGNED_FIELD, java.util.List.of("LOGXOR"));
 		for (String modify : java.util.List.of("SETF", "INCF", "DECF", "PUSH", "POP", "PUSHNEW")) {
@@ -334,6 +341,22 @@ final class WasmOperandTypes {
 		}
 		Integer row = ctx.operandOperators.ids().get(operator);
 		return row == null ? 0 : row;
+	}
+
+	/**
+	 * The register's value for a check site naming {@code operator}: its row as a named
+	 * operator ({@link #operatorId}), else the row the table holds for it when it is one
+	 * of {@link OperandTypes#siteOperators} -- 0 where it has none and outside EH mode.
+	 * @param ctx the emission context
+	 * @param operator the operator the site names, or null
+	 * @return the id
+	 */
+	static int siteOperatorId(WasmLispCompiler.Ctx ctx, @Nullable String operator) {
+		int id = operatorId(ctx, operator);
+		if (id != 0 || operator == null || !OperandTypes.siteOperators().contains(operator)) {
+			return id;
+		}
+		return checkSiteOperatorId(ctx, operator);
 	}
 
 	/**

@@ -394,6 +394,9 @@ public final class LispEvaluator {
 	 */
 	private final ThreadLocal<List<LispVal>> outerCatches = ThreadLocal.withInitial(ArrayList::new);
 
+	/** The tags of the catches in the dynamic extent on each thread, outermost first. */
+	private final ThreadLocal<List<LispVal>> catchTags = ThreadLocal.withInitial(ArrayList::new);
+
 	private boolean usocketLibraryLoaded = false;
 
 	private boolean witLibraryLoaded = false;
@@ -9651,7 +9654,11 @@ public final class LispEvaluator {
 
 	/** The error a {@code throw} with no matching {@code catch} surfaces as. */
 	private static String unmatchedThrowMessage(ThrowSignal signal) {
-		return LispNames.THROW + ": no enclosing catch for tag " + signal.tag().print();
+		return unmatchedThrowMessage(signal.tag());
+	}
+
+	private static String unmatchedThrowMessage(LispVal tag) {
+		return am.ik.rontolisp.compiler.CatchTagChecks.UNMATCHED_THROW_PREFIX + tag.print();
 	}
 
 	/**
@@ -13235,6 +13242,11 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						message instanceof LispString s ? s.value() : message.display());
 			}
+			case LispNames.CONTROL_ERROR_INTERNAL: {
+				LispVal message = cons.cdr() instanceof LispCons rest ? eval(rest.car(), env) : LispNil.INSTANCE;
+				throw LispEvalException.ofClass(ClosRegistry.CONTROL_ERROR_CLASS_NAME,
+						message instanceof LispString s ? s.value() : message.display());
+			}
 			case LispNames.COMPILE_WARNING_INTERNAL:
 				return eval(cons.toList().get(2), env);
 			case LispNames.PARSE_ERROR_INTERNAL: {
@@ -14265,6 +14277,18 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Defines the shared {@code %no-applicable-method} signal, seeding the condition
+	 * class its typed signal names, unless it is defined: a dispatcher's last resort, and
+	 * {@code class-name}'s (a prelude entry) of what is no class.
+	 */
+	private void defineNoApplicableMethodSignal(Environment env) {
+		if (this.globalEnv.lookupFunctionOrNull(LispNames.NO_APPLICABLE_METHOD_RUNTIME) == null) {
+			this.closRegistry.ensureNoApplicableErrorSeeded();
+			eval(LispMacroExpander.noApplicableMethodDefun(), env);
+		}
+	}
+
+	/**
 	 * Installs (or reinstalls) a generic function's dispatcher defun, stashing the
 	 * Java-backed built-in of the same name first so it survives as the generic's default
 	 * method.
@@ -14276,10 +14300,7 @@ public final class LispEvaluator {
 		// %no-applicable-method defun (one AST shape on every backend), so define it --
 		// and seed the condition class its typed signal names -- before the first
 		// dispatcher that may reach it.
-		if (this.globalEnv.lookupFunctionOrNull(LispNames.NO_APPLICABLE_METHOD_RUNTIME) == null) {
-			this.closRegistry.ensureNoApplicableErrorSeeded();
-			eval(LispMacroExpander.noApplicableMethodDefun(), env);
-		}
+		defineNoApplicableMethodSignal(env);
 		boolean producerWasMethoded = this.methodedProducerDispatch.containsKey(genericName);
 		String fallback = builtinDefaultMethodFor(genericName);
 		LispVal previous = this.globalEnv.lookupFunctionOrNull(genericName);
@@ -18112,6 +18133,9 @@ public final class LispEvaluator {
 	 * function of that name (a {@code (setf PLACE)} writer)
 	 */
 	private @Nullable LispVal loadPreludeDefinition(String name) {
+		if (LispNames.CLASS_NAME.equals(name)) {
+			defineNoApplicableMethodSignal(this.globalEnv);
+		}
 		// The reads in the form that tests the readtable: any program may change one.
 		for (LispVal form : LispPreludeLibrary.formsFor(name, true)) {
 			eval(form, this.globalEnv);
@@ -18732,8 +18756,12 @@ public final class LispEvaluator {
 		if (parts.size() < 3) {
 			throw new LispEvalException(LispNames.PROGV + " expects a symbols list, a values list, and a body");
 		}
-		List<LispVal> symbols = properListElements(eval(parts.get(1), env), LispNames.PROGV);
-		List<LispVal> values = properListElements(eval(parts.get(2), env), LispNames.PROGV);
+		// Both forms run first, then the lists are checked, the symbols first: a
+		// non-list or a dotted tail is LIST, an element no symbol SYMBOL (SBCL's types).
+		LispVal symbolList = eval(parts.get(1), env);
+		LispVal valueList = eval(parts.get(2), env);
+		List<LispVal> symbols = progvListElements(symbolList, true);
+		List<LispVal> values = progvListElements(valueList, false);
 		// From here on, variable reads must consult the dynamic store even for names that
 		// were never declared special (progv can bind an arbitrary symbol dynamically).
 		this.progvUsed = true;
@@ -18765,15 +18793,27 @@ public final class LispEvaluator {
 		}
 	}
 
-	/** Returns the elements of a proper list value ({@code nil} or a cons chain). */
-	private static List<LispVal> properListElements(LispVal value, String operator) {
-		if (value instanceof LispNil) {
-			return List.of();
+	/**
+	 * The elements of a {@code progv} list, refused as the compiled lowering refuses it
+	 * ({@code LispMacroExpander.progvChecks}): a tail that is not nil is {@code PROGV}'s
+	 * {@code LIST} type-error, and with {@code symbols} an element that is no symbol its
+	 * {@code SYMBOL} one.
+	 */
+	private static List<LispVal> progvListElements(LispVal value, boolean symbols) {
+		List<LispVal> out = new java.util.ArrayList<>();
+		LispVal rest = value;
+		while (rest instanceof LispCons cons) {
+			if (symbols && !(cons.car() instanceof LispSymbol || cons.car() instanceof LispNil
+					|| cons.car() instanceof LispTrue)) {
+				throw OperandTypeException.of(cons.car(), OperandTypes.Kind.SYMBOL, LispNames.PROGV);
+			}
+			out.add(cons.car());
+			rest = cons.cdr();
 		}
-		if (value instanceof LispCons cons) {
-			return cons.toList();
+		if (!(rest instanceof LispNil)) {
+			throw OperandTypeException.of(rest, OperandTypes.Kind.LIST, LispNames.PROGV);
 		}
-		throw new LispEvalException(operator + " expects a list, got " + value.print());
+		return out;
 	}
 
 	private LispVal evalSetq(LispCons cons, Environment env) {
@@ -19035,6 +19075,8 @@ public final class LispEvaluator {
 		if (frame != null) {
 			frame.pushCatch(tag);
 		}
+		List<LispVal> tags = this.catchTags.get();
+		tags.add(tag);
 		try {
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 2; i < parts.size(); i++) {
@@ -19049,10 +19091,24 @@ public final class LispEvaluator {
 			throw signal;
 		}
 		finally {
+			tags.removeLast();
 			if (frame != null) {
 				frame.popCatch();
 			}
 		}
+	}
+
+	/**
+	 * Whether a catch in the dynamic extent takes {@code tag}: one {@link #evalCatch}
+	 * established on this thread, or a debugger's ({@link #catchingOutside}).
+	 */
+	private boolean catchHolds(LispVal tag) {
+		for (LispVal held : this.catchTags.get()) {
+			if (Environment.isEqStrict(tag, held)) {
+				return true;
+			}
+		}
+		return caughtOutside(new ThrowSignal(tag, LispNil.INSTANCE));
 	}
 
 	/**
@@ -19067,6 +19123,11 @@ public final class LispEvaluator {
 		}
 		LispVal tag = eval(parts.get(1), env);
 		LispVal value = parts.size() == 3 ? eval(parts.get(2), env) : singleValue(LispNil.INSTANCE);
+		// No catch takes the tag: CL's control-error, signalled here, before anything
+		// unwinds, so a handler sees it (compiler/CatchTagChecks on the compile paths).
+		if (!catchHolds(tag)) {
+			throw LispEvalException.ofClass(ClosRegistry.CONTROL_ERROR_CLASS_NAME, unmatchedThrowMessage(tag));
+		}
 		throw new ThrowSignal(tag, value);
 	}
 

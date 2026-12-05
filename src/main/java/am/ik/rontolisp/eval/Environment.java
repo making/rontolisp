@@ -5256,8 +5256,13 @@ public final class Environment implements Scope {
 		// string: the CL string-designator coercion. A string is returned unchanged, a
 		// symbol yields its name (the same spelling princ prints), a character yields a
 		// one-character string. t/nil coerce like symbols ("t"/"nil").
-		LispFunction stringCoercion = new LispFunction(LispNames.STRING, args -> {
-			requireArgCount(LispNames.STRING, args, 1);
+		// A second argument -- the (%unspelled-quote OP) designatorCoercion writes, which
+		// the prelude's string comparisons hand %string -- names the operator a value of
+		// no designator type reports.
+		java.util.function.Function<List<LispVal>, LispVal> coerce = args -> {
+			if (args.size() != 2 || !(args.get(1) instanceof LispSymbol)) {
+				requireArgCount(LispNames.STRING, args, 1);
+			}
 			return switch (args.get(0)) {
 				case LispString s -> s;
 				// Coercing a symbol yields its name; a keyword's ':' and a gensym's
@@ -5272,15 +5277,13 @@ public final class Environment implements Scope {
 				// interpreter used to answer "t"/"nil").
 				case LispTrue ignored -> LispString.symbolName("T");
 				case LispNil ignored -> LispString.symbolName("NIL");
-				// Same wording the compile backends' guarded coercion signals with
-				// (LispMacroExpander.strictStringDesignatorForm), so a non-designator
-				// reads the same on all four.
-				default -> throw new LispEvalException(
-						LispNames.STRING + " expects a string designator, got: " + args.get(0).print());
+				default -> throw OperandTypeException.notOfType(args.get(0), OperandTypes.STRING_DESIGNATOR_TYPE,
+						args.size() == 2 ? ((LispSymbol) args.get(1)).name() : LispNames.STRING);
 			};
-		});
-		env.defineFunction(LispNames.STRING, stringCoercion);
-		env.defineFunction(LispNames.STRING_RAW, stringCoercion);
+		};
+		// %string is its own built-in: string's call shape takes one argument.
+		env.defineFunction(LispNames.STRING, new LispFunction(LispNames.STRING, coerce::apply));
+		env.defineFunction(LispNames.STRING_RAW, new LispFunction(LispNames.STRING_RAW, coerce::apply));
 		// %normalize-string: the transport boundary's explicit render. The interpreter
 		// has no framed-vs-charvec distinction, so the argument answers itself; the
 		// compile backends route a mutable character vector through their normalizer
@@ -5966,7 +5969,7 @@ public final class Environment implements Scope {
 			// whose scheme is nil, and CL answers false rather than signalling.
 			case LispNil ignored -> "NIL";
 			case LispTrue ignored -> "T";
-			default -> throw new LispEvalException(name + " expects a string designator, got: " + val.print());
+			default -> throw OperandTypeException.notOfType(val, OperandTypes.STRING_DESIGNATOR_TYPE, name);
 		};
 	}
 
@@ -6178,6 +6181,9 @@ public final class Environment implements Scope {
 		}
 		if (bagVal instanceof LispNil) {
 			return "";
+		}
+		if (!(bagVal instanceof LispCons || bagVal instanceof LispArray arr && arr.dimensions().length == 1)) {
+			throw OperandTypeException.of(bagVal, OperandTypes.Kind.SEQUENCE, name);
 		}
 		StringBuilder chars = new StringBuilder();
 		if (bagVal instanceof LispArray arr && arr.dimensions().length == 1) {

@@ -2352,6 +2352,8 @@ final class WasmExprCompiler {
 				WasmExprCompiler.compileExpr(LispMacroExpander.lowerProgramError(cons, ctx.closRegistry,
 						ctx.hasLandingPad && ctx.instanceTypeIndex >= 0), ctx);
 			}
+			case LispNames.CONTROL_ERROR_INTERNAL -> WasmExprCompiler.compileExpr(LispMacroExpander
+				.lowerControlError(cons, ctx.closRegistry, ctx.hasLandingPad && ctx.instanceTypeIndex >= 0), ctx);
 			case LispNames.COMPILE_WARNING_INTERNAL ->
 				WasmExprCompiler.compileExpr(CompileWarnings.warnedForm(cons), ctx);
 			case LispNames.PARSE_ERROR_INTERNAL -> WasmExprCompiler.compileExpr(

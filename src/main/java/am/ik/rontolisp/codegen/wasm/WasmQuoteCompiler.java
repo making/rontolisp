@@ -160,6 +160,21 @@ final class WasmQuoteCompiler {
 				List.of(), funcIndex, precompiled);
 	}
 
+	/**
+	 * Lands the value in {@code slot} as a type-error over a compound type through the
+	 * module's one function for it, keyed by {@code key}: {@code _type_err_of(value,
+	 * type)} under the operator the register holds, the type built there rather than at
+	 * every site. EH mode only.
+	 * @param key the type, as {@code OperandTypes} spells it
+	 * @param type the type as the Lisp value it spells
+	 * @param slot the local holding the culprit
+	 * @param ctx the compilation context
+	 */
+	static void emitTypeErrorCall(Object key, LispVal type, int slot, WasmLispCompiler.Ctx ctx) {
+		int builder = builderFunction(key, ctx, 1, b -> WasmCharCompiler.emitCompoundLanding(b, 1, type));
+		callBuilder(builder, ctx, slot);
+	}
+
 	/** Calls a builder over the null environment and the locals it takes. */
 	private static void callBuilder(int funcIndex, WasmLispCompiler.Ctx ctx, int... locals) {
 		refNull(ctx);

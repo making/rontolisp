@@ -12,8 +12,13 @@ package am.ik.rontolisp;
  * {@code SYMBOL}). Several of them answered silently (nil, the value itself, a symbol's
  * text for a string), refused with a {@code simple-error} or a host cast failure that
  * carried no datum, or trapped on wasm-GC. The trace rows pin that every argument form
- * runs before the check. Shared by the backend suites, so every backend is held to one
- * expected text; {@code ci-spec.yaml}'s
+ * runs before the check. {@code class-name} of what is no class is the generic function's
+ * no-applicable-method error, {@code progv}'s lists are a {@code LIST} and their symbols
+ * {@code SYMBOL}s, a string designator position names its operator, and a lowering
+ * reports the operator the other backends name ({@code ldb} as {@code LOGAND}). A
+ * {@code throw} no catch takes is a {@code control-error} signalled after its result form
+ * ran, before anything unwinds. Shared by the backend suites, so every backend is held to
+ * one expected text; {@code ci-spec.yaml}'s
  * {@code sequence-and-accessor-operators-name-their-wrong-type-argument} pins the same
  * rows on the native binary.
  */
@@ -128,16 +133,39 @@ public final class WrongTypeArgumentFixture {
 			(print (te (lambda () (code-char (- *wt-five* 6)))))
 			(print (te (lambda () (code-char (+ *wt-five* 1114107)))))
 			(print (te (lambda () (funcall #'code-char 1.5))))
+			(print (te (lambda () (class-name *wt-five*))))
+			(print (te (lambda () (class-name *wt-table*))))
+			(print (te (lambda () (progv *wt-five* nil))))
+			(print (te (lambda () (progv (cons 'wt-symbol 'wt-tail) nil))))
+			(print (te (lambda () (progv (list *wt-five*) nil))))
+			(print (te (lambda () (progv nil (cons 1 *wt-five*)))))
+			(print (te (lambda () (string *wt-five*))))
+			(print (te (lambda () (string-upcase *wt-five*))))
+			(print (te (lambda () (string= "wt" *wt-five*))))
+			(print (te (lambda () (string-equal *wt-five* "wt" :start1 0))))
+			(print (te (lambda () (string< "wt" *wt-five*))))
+			(print (te (lambda () (string-not-lessp *wt-five* "wt"))))
+			(print (te (lambda () (string-left-trim " " *wt-five*))))
+			(print (te (lambda () (funcall #'string-capitalize *wt-five*))))
+			(print (te (lambda () (string-right-trim *wt-five* "wt"))))
+			(print (te (lambda () (ldb (byte 2 0) 'wt-symbol))))
+			(print (te (lambda () (mask-field (byte 2 0) 'wt-symbol))))
+			(print (te (lambda () (nth-value 'wt-symbol (values 1 2)))))
+			(print (te (lambda () (character *wt-five*))))
+			(print (te (lambda () (union *wt-five* '(1)))))
 			(defvar *wt-trace* nil)
 			(print (te (lambda () (write-string *wt-five* (progn (push :stream *wt-trace*) nil)))))
 			(print (te (lambda () (set *wt-five* (progn (push :value *wt-trace*) 1)))))
 			(print (te (lambda () (intern *wt-five* (progn (push :package *wt-trace*) :keyword)))))
+			(print (te (lambda () (catch 'wt-other (throw 'wt-nowhere (push :result *wt-trace*))))))
 			(print (reverse *wt-trace*))
 			(print (list (symbol-name 'wt-symbol) (symbol-name nil) (symbol-name (make-symbol (copy-seq "WT")))
 			             (intern (copy-seq "WT-SYMBOL")) (find-symbol "CAR") (boundp :wt) (symbol-value :wt)
 			             (read-from-string (copy-seq "(1 2)")) (with-output-to-string (s) (write-string (copy-seq "ab") s))))
 			(print (list (char-code (code-char (+ *wt-five* 1114106))) (get 'wt-symbol 'wt-indicator) (not (fboundp 'te))
 			             (fboundp (list 'setf 'wt-symbol)) (symbol-plist 'wt-symbol)))
+			(print (list (class-name (class-of *wt-five*)) (progv (list 'wt-bound) (list 1) (symbol-value 'wt-bound))
+			             (string< "WT" 'wu) (string-upcase 'wt) (string-left-trim " " 'wt) (string #\\w)))
 			(print (list (find 2 (vector 1 2)) (coerce #(1 2) 'list) (sort (vector 3 1 2) #'<) (subseq "abc" 1)
 			             (coerce '(1 2) 'vector) (aref *wt-grid* 1 1) (gethash 1 *wt-table* :none)))
 			(let ((v (make-array 2 :fill-pointer 0 :adjustable t)))
@@ -246,12 +274,34 @@ public final class WrongTypeArgumentFixture {
 			("CODE-CHAR: The value -1 is not of type (MOD 1114112)" -1 (MOD 1114112))
 			("CODE-CHAR: The value 1114112 is not of type (MOD 1114112)" 1114112 (MOD 1114112))
 			("CODE-CHAR: The value 1.5 is not of type (MOD 1114112)" 1.5 (MOD 1114112))
+			(:NOT-A-TYPE-ERROR "No applicable method: CLASS-NAME on INTEGER")
+			(:NOT-A-TYPE-ERROR "No applicable method: CLASS-NAME on HASH-TABLE")
+			("PROGV: The value 5 is not of type LIST" 5 LIST)
+			("PROGV: The value WT-TAIL is not of type LIST" WT-TAIL LIST)
+			("PROGV: The value 5 is not of type SYMBOL" 5 SYMBOL)
+			("PROGV: The value 5 is not of type LIST" 5 LIST)
+			("STRING: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-UPCASE: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING=: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-EQUAL: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING<: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-NOT-LESSP: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-LEFT-TRIM: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-CAPITALIZE: The value 5 is not of type (OR STRING SYMBOL CHARACTER)" 5 (OR STRING SYMBOL CHARACTER))
+			("STRING-RIGHT-TRIM: The value 5 is not of type SEQUENCE" 5 SEQUENCE)
+			("LOGAND: The value WT-SYMBOL is not of type INTEGER" WT-SYMBOL INTEGER)
+			("LOGAND: The value WT-SYMBOL is not of type INTEGER" WT-SYMBOL INTEGER)
+			("NTHCDR: The value WT-SYMBOL is not of type INTEGER" WT-SYMBOL INTEGER)
+			("CHARACTER: The value 5 is not of type CHARACTER" 5 CHARACTER)
+			("MEMBER: The value 5 is not of type LIST" 5 LIST)
 			("WRITE-STRING: The value 5 is not of type STRING" 5 STRING)
 			("SET: The value 5 is not of type SYMBOL" 5 SYMBOL)
 			("INTERN: The value 5 is not of type STRING" 5 STRING)
-			(:STREAM :VALUE :PACKAGE)
+			(:NOT-A-TYPE-ERROR "THROW: no enclosing catch for tag WT-NOWHERE")
+			(:STREAM :VALUE :PACKAGE :RESULT)
 			("WT-SYMBOL" "NIL" "WT" WT-SYMBOL CAR T :WT (1 2) "ab")
 			(1114111 NIL NIL NIL NIL)
+			(INTEGER 1 1 "WT" "WT" "w")
 			(2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
 			(2 2 NIL T CHARACTER NIL 1)""";
 

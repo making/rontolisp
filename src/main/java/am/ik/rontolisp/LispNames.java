@@ -3423,6 +3423,13 @@ public final class LispNames {
 	public static final String PROGRAM_ERROR_INTERNAL = "%PROGRAM-ERROR";
 
 	/**
+	 * The internal {@code (%control-error message)}: {@link #PROGRAM_ERROR_INTERNAL} for
+	 * a {@code control-error} -- what a {@code throw} no catch takes signals on the
+	 * compile paths ({@code compiler.CatchTagChecks}).
+	 */
+	public static final String CONTROL_ERROR_INTERNAL = "%CONTROL-ERROR";
+
+	/**
 	 * Internal form {@code (%compile-warning "text" form)}: {@code form}, about which a
 	 * compiled backend prints the warning {@code text} when it compiles this occurrence
 	 * ({@code CompileWarnings.warnedForm}). The interpreter emits no compile warnings and

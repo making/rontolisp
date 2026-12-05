@@ -4,7 +4,7 @@
 
 タグが `tag` と `eq` であるもっとも内側のアクティブな [`catch`](catch.md) へ制御を移し、`result` をその `catch` フォームの値にします。スタックは実際に巻き戻されるため、途中の [`unwind-protect`](unwind-protect.md) の cleanup は内側から順にすべて実行されます。また、間にある `handler-case` はこれを**捕捉しません** — `throw` はシグナルされたコンディションではなく非局所脱出だからです。
 
-一致する `catch` がアクティブでない場合 `throw` はエラーです: インタプリタは `THROW: no enclosing catch for tag ...` を報告し、JVM バックエンドは対応するランタイムエラーを送出し、wasm-GC バックエンドは(捕捉されない `error` と同じく)トラップします。`result` フォームは巻き戻しが始まる前に評価されます。
+一致する `catch` がアクティブでない場合、`throw` はすべてのバックエンドで `control-error` を通知します。`result` を評価した後、何も巻き戻さないうちに通知するので、ハンドラはそれを受け取れ、`unwind-protect` のクリーンアップはまだ走っていません。`(throw 'nope 1)` は `THROW: no enclosing catch for tag NOPE` と報告します。`throw` を使うプログラムは、`catch` と `throw` のたびにこの検査のコストを払います。
 
 ```lisp
 (let ((log nil))

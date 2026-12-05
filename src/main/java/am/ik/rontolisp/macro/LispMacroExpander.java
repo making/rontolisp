@@ -5520,6 +5520,7 @@ public final class LispMacroExpander {
 				s -> listToCons(List.of(new LispSymbol(LispNames.PROGV_DYN_BIND), s, v.val)), LispNil.INSTANCE);
 		LispVal unbindArm = nameChain(v.name, names,
 				s -> listToCons(List.of(new LispSymbol(LispNames.PROGV_DYN_UNBIND), s, v.prev)), LispNil.INSTANCE);
+		protectedForm.add(progvChecks(v));
 		protectedForm.add(progvBindLoop(v, mirror, bindArm));
 		protectedForm.addAll(parts.subList(3, parts.size()));
 		if (parts.size() == 3) {
@@ -5547,7 +5548,7 @@ public final class LispMacroExpander {
 		ProgvVars v = ProgvVars.fresh(specials);
 		List<LispVal> out = new ArrayList<>();
 		LispVal bindBody = listToCons(List.of(new LispSymbol(LispNames.LET),
-				listToCons(List.of(listToCons(List.of(v.saved, LispNil.INSTANCE)))),
+				listToCons(List.of(listToCons(List.of(v.saved, LispNil.INSTANCE)))), progvChecks(v),
 				progvBindLoop(v, mirror, callOf(LispNames.PROGV_BIND_NAME, v.name, v.val)), v.saved));
 		out.add(runtimeDefinition(LispNames.PROGV_BIND_RUNTIME, List.of(v.syms, v.vals), bindBody));
 		out.add(runtimeDefinition(LispNames.PROGV_UNBIND_RUNTIME, List.of(v.saved),
@@ -5562,19 +5563,55 @@ public final class LispMacroExpander {
 
 	/** The variables of the {@code progv} lowering, none of them naming a special. */
 	private record ProgvVars(LispSymbol syms, LispSymbol vals, LispSymbol saved, LispSymbol name, LispSymbol val,
-			LispSymbol prev, LispSymbol entry, LispSymbol env, LispSymbol e) {
+			LispSymbol prev, LispSymbol entry, LispSymbol env, LispSymbol e, LispSymbol cursor) {
 
 		static ProgvVars fresh(java.util.Collection<String> specials) {
 			return new ProgvVars(fresh("__PROGV_SYMS", specials), fresh("__PROGV_VALS", specials),
 					fresh("__PROGV_SAVED", specials), fresh("__PROGV_NAME", specials), fresh("__PROGV_VAL", specials),
 					fresh("__PROGV_PREV", specials), fresh("__PROGV_ENTRY", specials), fresh("__PROGV_ENV", specials),
-					fresh("__PROGV_E", specials));
+					fresh("__PROGV_E", specials), fresh("__PROGV_CURSOR", specials));
 		}
 
 		private static LispSymbol fresh(String base, java.util.Collection<String> specials) {
 			return new LispSymbol(freshName(base, specials));
 		}
 
+	}
+
+	/**
+	 * The lists' checks, before anything is bound -- the interpreter's order
+	 * ({@code LispEvaluator.progvListElements}), SBCL's types: each element of
+	 * {@code v.syms} a symbol, else {@code PROGV}'s {@code SYMBOL} type-error; a
+	 * {@code v.syms} or {@code v.vals} ending in an atom other than nil (a non-list, a
+	 * dotted tail) its {@code LIST} one.
+	 *
+	 * <pre>
+	 * (let ((c syms))
+	 *   (while (consp c) (if (symbolp (car c)) nil (%operand-type-error (car c) 'progv 'symbol)) (setq c (cdr c)))
+	 *   (if c (%operand-type-error c 'progv 'list) nil)
+	 *   (setq c vals)
+	 *   (while (consp c) (setq c (cdr c)))
+	 *   (if c (%operand-type-error c 'progv 'list) nil))
+	 * </pre>
+	 */
+	private static LispVal progvChecks(ProgvVars v) {
+		LispSymbol c = v.cursor;
+		LispVal step = listToCons(List.of(new LispSymbol(LispNames.SETQ), c, callOf(LispNames.CDR, c)));
+		LispVal element = callOf(LispNames.CAR, c);
+		LispVal symbolCheck = makeIf(callOf(LispNames.SYMBOLP, element), LispNil.INSTANCE,
+				progvTypeError(element, "SYMBOL"));
+		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(c, v.syms)))),
+				listToCons(List.of(new LispSymbol(LispNames.WHILE), callOf(LispNames.CONSP, c), symbolCheck, step)),
+				makeIf(c, progvTypeError(c, "LIST"), LispNil.INSTANCE),
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), c, v.vals)),
+				listToCons(List.of(new LispSymbol(LispNames.WHILE), callOf(LispNames.CONSP, c),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), c, callOf(LispNames.CDR, c))))),
+				makeIf(c, progvTypeError(c, "LIST"), LispNil.INSTANCE)));
+	}
+
+	private static LispVal progvTypeError(LispVal datum, String type) {
+		return listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), datum,
+				quoteOf(LispNames.PROGV), quoteOf(type)));
 	}
 
 	/**
@@ -8470,17 +8507,34 @@ public final class LispMacroExpander {
 	 * @return the lowered form
 	 */
 	public static LispVal lowerProgramError(LispCons cons, ClosRegistry closRegistry, boolean typed) {
+		return lowerClassedError(cons, closRegistry, typed, ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
+	}
+
+	/**
+	 * Lowers {@code (%control-error message)} for a compiled backend: the
+	 * {@link #lowerProgramError} split over a {@code control-error}.
+	 * @param cons the {@code %control-error} form
+	 * @param closRegistry the class registry (for the seeded slot layout)
+	 * @param typed whether the signal may carry an instance
+	 * @return the lowered form
+	 */
+	public static LispVal lowerControlError(LispCons cons, ClosRegistry closRegistry, boolean typed) {
+		return lowerClassedError(cons, closRegistry, typed, ClosRegistry.CONTROL_ERROR_CLASS_NAME);
+	}
+
+	private static LispVal lowerClassedError(LispCons cons, ClosRegistry closRegistry, boolean typed,
+			String className) {
 		LispVal message = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
 		if (!typed) {
 			return callOf(LispNames.ERROR_INTERNAL, message);
 		}
 		if (message instanceof LispString) {
 			return listToCons(List.of(new LispSymbol(LispNames.ERROR_COND_INTERNAL),
-					reportingConditionForm(closRegistry, ClosRegistry.PROGRAM_ERROR_CLASS_NAME, message), message));
+					reportingConditionForm(closRegistry, className, message), message));
 		}
 		LispSymbol messageVar = new LispSymbol("__pe_msg");
 		return makeLet(messageVar.name(), message, listToCons(List.of(new LispSymbol(LispNames.ERROR_COND_INTERNAL),
-				reportingConditionForm(closRegistry, ClosRegistry.PROGRAM_ERROR_CLASS_NAME, messageVar), messageVar)));
+				reportingConditionForm(closRegistry, className, messageVar), messageVar)));
 	}
 
 	/**
@@ -9025,7 +9079,7 @@ public final class LispMacroExpander {
 		}
 		LispVal folded = literalCharBagString(bag);
 		List<LispVal> rewritten = new java.util.ArrayList<>(parts);
-		rewritten.set(1, folded != null ? folded : computedCharBagForm(bag));
+		rewritten.set(1, folded != null ? folded : computedCharBagForm(bag, ((LispSymbol) parts.get(0)).name()));
 		return (LispCons) listToCons(rewritten);
 	}
 
@@ -9034,14 +9088,14 @@ public final class LispMacroExpander {
 	// coerced to "" there, so (string-trim #\* "*x*") quietly trimmed nothing on the
 	// three compile backends where the interpreter (and SBCL) signal. Guarding here
 	// rather than in coerce keeps the change to the one position whose contract this
-	// pass owns.
-	private static LispVal computedCharBagForm(LispVal bag) {
+	// pass owns. A bag that is no sequence is the trim's SEQUENCE type-error (SBCL's).
+	private static LispVal computedCharBagForm(LispVal bag, String operator) {
 		LispSymbol b = new LispSymbol("__cb_x");
 		LispVal sequencep = fmtCall(LispNames.OR, callOf(LispNames.STRINGP, b), callOf(LispNames.LISTP, b),
 				callOf(LispNames.VECTORP, b));
 		LispVal coerced = fmtCall(LispNames.COERCE, b, quoteOf(LispNames.STRING));
-		LispVal signal = mvCall(LispNames.ERROR,
-				new LispString(LispNames.STRING_TRIM + " expects a sequence of characters as the bag, got: ~s"), b);
+		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), b, quoteOf(operator),
+				quoteOf("SEQUENCE")));
 		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(b, bag)))),
 				makeIf(sequencep, coerced, signal)));
 	}
@@ -40636,30 +40690,56 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> out = new java.util.ArrayList<>();
 		out.add(parts.get(0));
+		String operator = ((LispSymbol) parts.get(0)).name();
 		for (int i = 1; i < 3; i++) {
 			LispVal arg = parts.get(i);
-			out.add(designatorCoercion(arg));
+			out.add(designatorCoercion(arg, operator));
 		}
 		return listToCons(out);
 	}
 
 	/**
 	 * The designator position's coercion of {@code arg}: a literal string as it is, else
-	 * {@code (%string arg)} -- which a hand-written {@code (string x)} becomes rather
-	 * than gaining a second coercion. Only the characters are read there, so the fresh
-	 * string {@code %string} answers serves, where {@code string}'s one object per name
-	 * would give the module the run-time intern table.
+	 * {@code (%string arg (%unspelled-quote OPERATOR))} -- which a hand-written
+	 * {@code (string x)} becomes rather than gaining a second coercion, naming
+	 * {@code STRING}. Only the characters are read there, so the fresh string
+	 * {@code %string} answers serves, where {@code string}'s one object per name would
+	 * give the module the run-time intern table. The operator is the one a value of no
+	 * designator type reports ({@link #designatorOperator}).
 	 */
-	private static LispVal designatorCoercion(LispVal arg) {
+	private static LispVal designatorCoercion(LispVal arg, String operator) {
 		if (arg instanceof LispString) {
 			return arg;
 		}
 		if (arg instanceof LispCons cons && cons.car() instanceof LispSymbol op
 				&& (LispNames.STRING.equals(op.name()) || LispNames.STRING_RAW.equals(op.name())) && cons.isProperList()
-				&& cons.toList().size() == 2) {
-			return callOf(LispNames.STRING_RAW, cons.toList().get(1));
+				&& (cons.toList().size() == 2 || cons.toList().size() == 3 && designatorOperator(cons) != null)) {
+			String named = designatorOperator(cons);
+			return designatorCall(cons.toList().get(1),
+					named != null ? named : LispNames.STRING.equals(op.name()) ? LispNames.STRING : operator);
 		}
-		return callOf(LispNames.STRING_RAW, arg);
+		return designatorCall(arg, operator);
+	}
+
+	private static LispVal designatorCall(LispVal arg, String operator) {
+		return listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), arg, unspelledQuoteOf(operator)));
+	}
+
+	/**
+	 * The operator a {@code (string x)} / {@code (%string x)} coercion reports a value of
+	 * no designator type under: its {@code (%unspelled-quote OPERATOR)} second argument
+	 * ({@link #designatorCoercion}), or null for none (the report names {@code STRING}).
+	 * @param cons the coercion
+	 * @return the operator's symbol name, or null
+	 */
+	public static @Nullable String designatorOperator(LispCons cons) {
+		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispCons quote && quote.car() instanceof LispSymbol head
+				&& LispNames.UNSPELLED_QUOTE.equals(head.name()) && quote.cdr() instanceof LispCons body
+				&& body.car() instanceof LispSymbol op && rest.cdr() instanceof LispNil) {
+			return op.name();
+		}
+		return null;
 	}
 
 	/**
@@ -40701,7 +40781,7 @@ public final class LispMacroExpander {
 		}
 		LispSymbol s = new LispSymbol("__bcc_s");
 		List<LispVal> bindings = new ArrayList<>();
-		bindings.add(listToCons(List.of(s, designatorCoercion(parts.get(1)))));
+		bindings.add(listToCons(List.of(s, designatorCoercion(parts.get(1), op.name()))));
 		LispVal start = new LispInteger(0);
 		LispVal end = null;
 		for (int i = 2; i + 1 < parts.size(); i += 2) {
@@ -40756,7 +40836,7 @@ public final class LispMacroExpander {
 			return cons;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		out.set(index, designatorCoercion(arg));
+		out.set(index, designatorCoercion(arg, ((LispSymbol) parts.get(0)).name()));
 		return (LispCons) listToCons(out);
 	}
 
@@ -40826,47 +40906,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The type-checking lowering of a computed {@code (string x)} that the COMPILE paths
-	 * emit, so their designator coercion signals on a non-designator exactly as the
-	 * interpreter's does.
-	 *
-	 * <p>
-	 * Both compile backends render {@code (string x)} as the princ coercion, which is
-	 * total: {@code (string 42)} answered {@code "42"} where the interpreter signalled.
-	 * That leniency is not a harmless convenience -- every string-designator position
-	 * routes through this one call, so it silently turned a caller's type error into a
-	 * plausible-looking string in {@code string=}, in the {@code string<} family (whose
-	 * shared {@code %string-compare} walk opens with {@code (string a)}), and in every
-	 * position the designator was later widened to. Losing a type error where one belongs
-	 * is worse than the designator gap it was covering.
-	 *
-	 * <p>
-	 * The guard admits exactly the three CL designator types. {@code stringp} is true of
-	 * a mutable character vector on every backend, so a fill-pointer buffer still
-	 * coerces; {@code symbolp} covers {@code nil} and {@code t}, which are symbols and
-	 * therefore designate {@code "NIL"} and {@code "T"}. The accepted branch is the RAW
-	 * {@code princ} conversion ({@code %princ-to-string}), which is the emission
-	 * {@code (string x)} already had -- including dropping a keyword's package colon --
-	 * and NOT the {@code %princ-piece} the printing operators route through
-	 * {@code %print-cased}: {@code string} answers the symbol's NAME, so a
-	 * {@code *print-case*} in effect must not fold it ({@code (string 'foo)} is
-	 * {@code "FOO"} under {@code :downcase} on SBCL; it was {@code "foo"} on both compile
-	 * paths until 2026-09-02).
-	 * @param arg the argument expression of a computed (string ...) call
-	 * @return the guarded coercion
-	 */
-	public static LispVal strictStringDesignatorForm(LispVal arg) {
-		LispSymbol g = new LispSymbol("__sd_x");
-		LispVal designatorp = fmtCall(LispNames.OR, callOf(LispNames.STRINGP, g), callOf(LispNames.SYMBOLP, g),
-				callOf(LispNames.CHARACTERP, g));
-		LispVal coerced = callOf(LispNames.PRINC_TO_STRING_RAW, g);
-		LispVal signal = mvCall(LispNames.ERROR,
-				new LispString(LispNames.STRING + " expects a string designator, got: ~s"), g);
-		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(g, arg)))),
-				makeIf(designatorp, coerced, signal)));
-	}
-
-	/**
 	 * Expands (string= s1 s2 :start1 a :end1 b :start2 c :end2 d) -- and the identical
 	 * {@code string-equal} shape -- into (string= (subseq (string s1) a b) (subseq
 	 * (string s2) c d)), the coercion left out for a literal string, so the compile
@@ -40899,8 +40938,8 @@ public final class LispMacroExpander {
 		LispVal end1 = keywordValue(parts, 3, LispNames.END1_KEYWORD);
 		LispVal start2 = keywordValue(parts, 3, LispNames.START2_KEYWORD);
 		LispVal end2 = keywordValue(parts, 3, LispNames.END2_KEYWORD);
-		LispVal lowered = listToCons(List.of(parts.get(0), boundedSubstringForm(parts.get(1), start1, end1),
-				boundedSubstringForm(parts.get(2), start2, end2)));
+		LispVal lowered = listToCons(List.of(parts.get(0), boundedSubstringForm(parts.get(1), start1, end1, name),
+				boundedSubstringForm(parts.get(2), start2, end2, name)));
 		return tail == null ? lowered : tail.wrap(lowered);
 	}
 
@@ -40946,11 +40985,12 @@ public final class LispMacroExpander {
 	// symbol or a character is cut as its name (subseq of the symbol itself is no
 	// sequence). subseq accepts a nil end (the string's length), so an :end without a
 	// :start still becomes a single call.
-	private static LispVal boundedSubstringForm(LispVal string, @Nullable LispVal start, @Nullable LispVal end) {
+	private static LispVal boundedSubstringForm(LispVal string, @Nullable LispVal start, @Nullable LispVal end,
+			String operator) {
 		if (start == null && end == null) {
 			return string;
 		}
-		LispVal coerced = designatorCoercion(string);
+		LispVal coerced = designatorCoercion(string, operator);
 		LispVal startForm = (start == null) ? new LispInteger(0) : start;
 		if (end == null) {
 			return listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), coerced, startForm));
@@ -42074,6 +42114,10 @@ public final class LispMacroExpander {
 			if (scan.packageErrorSite) {
 				scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.PACKAGE_ERROR_CLASS_NAME);
 			}
+			// And the control-error of a throw no catch takes (lowerControlError).
+			if (scan.controlErrorSite) {
+				scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.CONTROL_ERROR_CLASS_NAME);
+			}
 			// And the parse-error of a parse-integer over no integer (lowerParseError).
 			if (scan.parseErrorSite) {
 				scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.PARSE_ERROR_CLASS_NAME);
@@ -42134,6 +42178,13 @@ public final class LispMacroExpander {
 	 */
 	public static final java.util.Set<String> PARSE_ERROR_SITES = java.util.Set.of(LispNames.PARSE_INTEGER,
 			LispNames.PARSE_ERROR_INTERNAL);
+
+	/**
+	 * The operator whose compiled form constructs a {@code control-error} instance in a
+	 * lowering that runs after the whole-program scans ({@link #lowerControlError},
+	 * behind a handler landing pad): the {@link #FILE_ERROR_SITES} situation.
+	 */
+	public static final java.util.Set<String> CONTROL_ERROR_SITES = java.util.Set.of(LispNames.CONTROL_ERROR_INTERNAL);
 
 	/**
 	 * The operators whose compiled form can construct an {@code end-of-file} or a
@@ -42241,6 +42292,11 @@ public final class LispMacroExpander {
 		boolean parseErrorSite;
 
 		/**
+		 * Whether a {@code %control-error} occurs ({@link #CONTROL_ERROR_SITES}).
+		 */
+		boolean controlErrorSite;
+
+		/**
 		 * Whether a {@code read-from-string} occurs, whose one-argument call signals
 		 * through a lowering after this scan ({@link #READ_FROM_STRING_FAILURE_SITES}).
 		 */
@@ -42252,6 +42308,9 @@ public final class LispMacroExpander {
 			}
 			if (PARSE_ERROR_SITES.contains(member)) {
 				this.parseErrorSite = true;
+			}
+			if (CONTROL_ERROR_SITES.contains(member)) {
+				this.controlErrorSite = true;
 			}
 			if (READ_FROM_STRING_FAILURE_SITES.contains(member)) {
 				this.readFromStringFailureSite = true;

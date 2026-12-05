@@ -2599,14 +2599,9 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalStringFamilyRejectsANonDesignator() {
-		// Widening the designator positions must not turn them into "stringify
-		// anything": losing a type error where one belongs is worse than the gap.
-		assertThatThrownBy(() -> evalMulti("(string-trim \"*\" 42)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("expects a string designator");
-		assertThatThrownBy(() -> evalMulti("(string-upcase 42)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("expects a string designator");
-		// The BAG stays a sequence of characters: a lone character is not a bag.
+	void evalStringTrimBagIsASequenceOfCharacters() {
+		// A designator position's non-designator: WrongTypeArgumentFixture. The BAG is
+		// no designator but a sequence of characters: a lone character is not a bag.
 		assertThatThrownBy(() -> evalMulti("(string-trim #\\* \"*x*\")")).isInstanceOf(LispEvalException.class);
 		// ... but ANY sequence is one, a general vector included (this used to be an
 		// interpreter-only refusal; the compile paths coerce it).
@@ -6297,9 +6292,9 @@ class LispEvaluatorTest {
 		// A throw is not a condition: handler-case must not intercept it.
 		assertThat(eval("(catch 'up (handler-case (throw 'up :through) (error (e) :caught)))").print())
 			.isEqualTo(":THROUGH");
-		// An unmatched throw is an ordinary error, not a raw signal.
-		assertThatThrownBy(() -> eval("(throw 'nope 1)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("no enclosing catch for tag NOPE");
+		// An unmatched throw is a control-error where it is thrown, not a raw signal.
+		assertThat(eval("(handler-case (catch 'up (throw 'nope 1)) (control-error (e) (princ-to-string e)))").print())
+			.isEqualTo("\"THROW: no enclosing catch for tag NOPE\"");
 	}
 
 	@Test
@@ -17263,14 +17258,6 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("(string t)").print()).isEqualTo("\"T\"");
 		assertThat(evalMulti("(string nil)").print()).isEqualTo("\"NIL\"");
 		assertThat(evalMulti("(gensym (string 'x))").print()).isEqualTo("#:X1");
-	}
-
-	@Test
-	void stringRejectsANonDesignator() {
-		assertThatThrownBy(() -> evalMulti("(string 1)")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("expects a string designator");
-		assertThatThrownBy(() -> evalMulti("(string '(1 2))")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("expects a string designator");
 	}
 
 	@Test

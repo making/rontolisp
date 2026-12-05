@@ -855,10 +855,14 @@ public final class LispPreludeLibrary {
 				""");
 		// class-name reads the metaobject's name slot -- index 0 of the seeded
 		// standard-class slot-order contract (ClosRegistry.ensureMopClassesSeeded),
-		// the same read the closer-mop shim's class-name does.
+		// the same read the closer-mop shim's class-name does. Anything but a class is
+		// the generic function's no-applicable-method error, as SBCL's: the slot read
+		// trapped wasm-GC on a non-instance and answered an instance's first slot.
 		SOURCES.put(LispNames.CLASS_NAME, """
 				(defun class-name (class)
-				  (%obj-ref class 0))
+				  (if (typep class 'class)
+				      (%obj-ref class 0)
+				      (%no-applicable-method "CLASS-NAME on " class)))
 				""");
 		// symbol-plist carries its own copy of the store's defvar: defvar assigns only
 		// when
@@ -4479,11 +4483,12 @@ public final class LispPreludeLibrary {
 		// the walk, string1's first: a bad one is subseq's type-error (%check-bounds), a
 		// nil start included -- only a nil end defaults, to the length. Two whole strings
 		// compared with no fold are ordered by the backend itself (%string-order), which
-		// answers the mismatch index too, unless it declines (a mutable string).
+		// answers the mismatch index too, unless it declines (a mutable string). Each
+		// operator coerces its two designators before the walk, naming itself to %string,
+		// so a value of no designator type reports that operator.
 		SOURCES.put(LispNames.STRING_COMPARE, """
-				(defun %string-compare (a b start1 end1 start2 end2 foldp)
-				  (let* ((sa (%string a)) (sb (%string b))
-				         (i start1) (j start2)
+				(defun %string-compare (sa sb start1 end1 start2 end2 foldp)
+				  (let* ((i start1) (j start2)
 				         (e1 (or end1 (length sa))) (e2 (or end2 (length sb)))
 				         (result nil))
 				    (%check-bounds sa start1 end1)
@@ -4511,52 +4516,72 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.STRING_LT, """
 				(defun string< (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 nil)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string<))
+				                            (%string string2 (%unspelled-quote string<))
+				                            start1 end1 start2 end2 nil)))
 				    (if (< (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_GT, """
 				(defun string> (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 nil)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string>))
+				                            (%string string2 (%unspelled-quote string>))
+				                            start1 end1 start2 end2 nil)))
 				    (if (> (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_LE, """
 				(defun string<= (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 nil)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string<=))
+				                            (%string string2 (%unspelled-quote string<=))
+				                            start1 end1 start2 end2 nil)))
 				    (if (<= (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_GE, """
 				(defun string>= (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 nil)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string>=))
+				                            (%string string2 (%unspelled-quote string>=))
+				                            start1 end1 start2 end2 nil)))
 				    (if (>= (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_NE, """
 				(defun string/= (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 nil)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string/=))
+				                            (%string string2 (%unspelled-quote string/=))
+				                            start1 end1 start2 end2 nil)))
 				    (if (= (car r) 0) nil (cdr r))))
 				""");
 		SOURCES.put(LispNames.STRING_LESSP, """
 				(defun string-lessp (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 t)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string-lessp))
+				                            (%string string2 (%unspelled-quote string-lessp))
+				                            start1 end1 start2 end2 t)))
 				    (if (< (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_GREATERP, """
 				(defun string-greaterp (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 t)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string-greaterp))
+				                            (%string string2 (%unspelled-quote string-greaterp))
+				                            start1 end1 start2 end2 t)))
 				    (if (> (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_NOT_GREATERP, """
 				(defun string-not-greaterp (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 t)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string-not-greaterp))
+				                            (%string string2 (%unspelled-quote string-not-greaterp))
+				                            start1 end1 start2 end2 t)))
 				    (if (<= (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_NOT_LESSP, """
 				(defun string-not-lessp (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 t)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string-not-lessp))
+				                            (%string string2 (%unspelled-quote string-not-lessp))
+				                            start1 end1 start2 end2 t)))
 				    (if (>= (car r) 0) (cdr r) nil)))
 				""");
 		SOURCES.put(LispNames.STRING_NOT_EQUAL, """
 				(defun string-not-equal (string1 string2 &key (start1 0) end1 (start2 0) end2)
-				  (let ((r (%string-compare string1 string2 start1 end1 start2 end2 t)))
+				  (let ((r (%string-compare (%string string1 (%unspelled-quote string-not-equal))
+				                            (%string string2 (%unspelled-quote string-not-equal))
+				                            start1 end1 start2 end2 t)))
 				    (if (= (car r) 0) nil (cdr r))))
 				""");
 		// The DESTRUCTIVE case family. The fold itself is delegated to the

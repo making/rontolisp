@@ -163,6 +163,9 @@ public final class ClosRegistry {
 	 */
 	public static final String PROGRAM_ERROR_CLASS_NAME = "PROGRAM-ERROR";
 
+	/** The condition a {@code throw} no catch takes signals. */
+	public static final String CONTROL_ERROR_CLASS_NAME = "CONTROL-ERROR";
+
 	/** The class a division by zero is signaled as. */
 	public static final String DIVISION_BY_ZERO_CLASS_NAME = "DIVISION-BY-ZERO";
 
@@ -493,7 +496,9 @@ public final class ClosRegistry {
 			seed("FLOATING-POINT-INVALID-OPERATION", ARITHMETIC_ERROR_CLASS_NAME),
 			seed("FLOATING-POINT-OVERFLOW", ARITHMETIC_ERROR_CLASS_NAME),
 			seed("FLOATING-POINT-UNDERFLOW", ARITHMETIC_ERROR_CLASS_NAME),
-			seed("STORAGE-CONDITION", "SERIOUS-CONDITION"), seed("CONTROL-ERROR", "ERROR"),
+			seed("STORAGE-CONDITION", "SERIOUS-CONDITION"),
+			// control-error carries the pair: a throw no catch takes signals it.
+			seed(CONTROL_ERROR_CLASS_NAME, "ERROR", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"),
 			seed(PROGRAM_ERROR_CLASS_NAME, "ERROR", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"),
 			seed(PACKAGE_ERROR_CLASS_NAME, "ERROR", "PACKAGE", "FORMAT-CONTROL", "FORMAT-ARGUMENTS"),
 			seed("CELL-ERROR", "ERROR", "NAME"),

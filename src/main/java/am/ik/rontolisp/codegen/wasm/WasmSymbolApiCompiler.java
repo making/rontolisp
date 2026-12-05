@@ -5,6 +5,7 @@ import java.util.List;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
@@ -55,17 +56,19 @@ final class WasmSymbolApiCompiler {
 	 * {@code string-trim} / case-fold arguments) and the run-time library, which read
 	 * only the characters: a symbol's name is a fresh string. {@code string} answers a
 	 * symbol's name as {@code symbol-name} does, one object per name ({@code _sym_name}).
-	 * A compile-time-known designator folds to its constant; a computed one gets
-	 * {@link LispMacroExpander#strictStringDesignatorForm} -- the guarded
-	 * {@code _princ_to_str} coercion, which type-checks like the interpreter instead of
-	 * stringifying anything handed to it.
+	 * A compile-time-known designator folds to its constant; a computed one is
+	 * type-checked like the interpreter's coercion instead of stringifying anything
+	 * handed to it: in EH mode a value of no designator type is the {@code type-error} of
+	 * the operator the coercion names ({@link LispMacroExpander#designatorOperator},
+	 * {@code STRING} when none); outside it a {@code simple-error} that traps.
 	 * @param canonical whether a symbol's name is the one object per name
 	 * ({@code string}) rather than a fresh string ({@code %string})
 	 */
 	static void compileString(LispCons cons, WasmLispCompiler.Ctx ctx, boolean canonical) {
 		// A keyword's package colon is a marker, not part of its name: (string :html) is
 		// "HTML" (matches CL; cl-who relies on it to emit <html>, not <:html>).
-		List<LispVal> parts = requireArgs(cons, LispNames.STRING);
+		String operator = LispMacroExpander.designatorOperator(cons);
+		List<LispVal> parts = operator != null ? cons.toList().subList(0, 2) : requireArgs(cons, LispNames.STRING);
 		String literal = LispMacroExpander.literalStringDesignator(parts.get(1));
 		if (literal != null) {
 			WasmEmitHelper.compileStringLiteral(new LispString(literal).literal(), ctx);
@@ -122,9 +125,20 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRINC_TO_STR);
 		ctx.writer.write(Instruction.ELSE);
-		WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.ERROR),
-				new LispCons(new LispString(LispNames.STRING + " expects a string designator"), LispNil.INSTANCE)),
-				ctx);
+		if (WasmEmitHelper.checksConsFields(ctx)) {
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(
+					WasmOperandTypes.siteOperatorId(ctx, operator != null ? operator : LispNames.STRING));
+			ctx.writer.write(Instruction.SET_GLOBAL);
+			ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+			WasmQuoteCompiler.emitTypeErrorCall(OperandTypes.STRING_DESIGNATOR_TYPE,
+					OperandTypes.typeForm(OperandTypes.STRING_DESIGNATOR_TYPE), nameSlot, ctx);
+		}
+		else {
+			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.ERROR),
+					new LispCons(new LispString(LispNames.STRING + " expects a string designator"), LispNil.INSTANCE)),
+					ctx);
+		}
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);

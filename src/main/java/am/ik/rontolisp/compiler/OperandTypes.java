@@ -245,7 +245,8 @@ public final class OperandTypes {
 	 * {@code (not (some ...))}/{@code (not (every ...))}, {@code copy-seq} is
 	 * {@code (subseq x 0)}. {@code %set-fill-pointer} is a {@code fill-pointer} place's
 	 * store, {@code %array-disp-target} {@code array-displacement}'s primary value and
-	 * {@code %elt-cell} {@code elt}'s list arm.
+	 * {@code %elt-cell} {@code elt}'s list arm. {@code mask-field} and
+	 * {@code deposit-field} are a {@code logand} on the compiled backends.
 	 */
 	private static final Map<String, String> REWRITTEN = Map.ofEntries(Map.entry("1+", "+"), Map.entry("1-", "-"),
 			Map.entry("/=", "="), Map.entry("ZEROP", "="), Map.entry("PLUSP", ">"), Map.entry("MINUSP", "<"),
@@ -255,7 +256,8 @@ public final class OperandTypes {
 			Map.entry("%ROW-MAJOR-ASET", SETF_ROW_MAJOR_AREF), Map.entry("NOTANY", "SOME"),
 			Map.entry("NOTEVERY", "EVERY"), Map.entry("COPY-SEQ", "SUBSEQ"), Map.entry("%PUTHASH", SETF_GETHASH),
 			Map.entry("%SET-FILL-POINTER", SETF_FILL_POINTER), Map.entry("%ARRAY-DISP-TARGET", "ARRAY-DISPLACEMENT"),
-			Map.entry("%ELT-CELL", "ELT"), Map.entry("%SYMBOL-NAME", "SYMBOL-NAME"));
+			Map.entry("%ELT-CELL", "ELT"), Map.entry("%SYMBOL-NAME", "SYMBOL-NAME"), Map.entry("MASK-FIELD", "LOGAND"),
+			Map.entry("DEPOSIT-FIELD", "LOGAND"));
 
 	/**
 	 * The funnel-typed operators ({@link #expectedType}): {@code (setf aref)} is the
@@ -425,6 +427,27 @@ public final class OperandTypes {
 			LispNames.FMAKUNBOUND, LispNames.FDEFINITION);
 
 	/**
+	 * What a string designator position requires: {@code (OR STRING SYMBOL CHARACTER)},
+	 * SBCL's expected type.
+	 */
+	public static final List<Object> STRING_DESIGNATOR_TYPE = List.of("OR", Kind.STRING.name(), Kind.SYMBOL.name(),
+			Kind.CHARACTER.name());
+
+	/**
+	 * The operators a check SITE reports by name, never a funnel inside their forms: they
+	 * are no named operators ({@link #reportedOperator} answers null), so no helper call
+	 * their compiled forms make is attributed to them. {@code progv}'s list checks, and
+	 * the operators taking a string designator, whose coercion names them
+	 * ({@link #STRING_DESIGNATOR_TYPE}).
+	 */
+	private static final List<String> SITE_OPERATORS = List.of(LispNames.PROGV, LispNames.STRING,
+			LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_EQ,
+			LispNames.STRING_NE, LispNames.STRING_LT, LispNames.STRING_GT, LispNames.STRING_LE, LispNames.STRING_GE,
+			LispNames.STRING_EQUAL, LispNames.STRING_NOT_EQUAL, LispNames.STRING_LESSP, LispNames.STRING_GREATERP,
+			LispNames.STRING_NOT_GREATERP, LispNames.STRING_NOT_LESSP, LispNames.STRING_TRIM,
+			LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM);
+
+	/**
 	 * The character comparisons, fixed-typed {@code CHARACTER}: every argument is
 	 * checked, the single one of a one-argument call included. Last in the table, after
 	 * the hash-table accessors.
@@ -575,6 +598,60 @@ public final class OperandTypes {
 	}
 
 	private OperandTypes() {
+	}
+
+	/**
+	 * A compound type as the Lisp value it spells: a name a symbol, a number an integer,
+	 * a list a list.
+	 * @param type the type, as {@link #STRING_DESIGNATOR_TYPE} spells one
+	 * @return the value
+	 */
+	public static am.ik.rontolisp.LispVal typeForm(Object type) {
+		if (type instanceof List<?> elements) {
+			am.ik.rontolisp.LispVal tail = am.ik.rontolisp.LispNil.INSTANCE;
+			for (int i = elements.size() - 1; i >= 0; i--) {
+				tail = new am.ik.rontolisp.LispCons(typeForm(java.util.Objects.requireNonNull(elements.get(i))), tail);
+			}
+			return tail;
+		}
+		return type instanceof Long n ? new am.ik.rontolisp.LispInteger(n)
+				: new am.ik.rontolisp.LispSymbol((String) type);
+	}
+
+	/**
+	 * The operators a check site reports by name without being named operators
+	 * ({@link #SITE_OPERATORS}).
+	 * @return the operators' symbol names
+	 */
+	public static List<String> siteOperators() {
+		return SITE_OPERATORS;
+	}
+
+	/**
+	 * The kind a site operator's check lands besides its compound types, for a backend
+	 * that selects a landing's text by the kinds its rows can name: {@code progv}'s
+	 * {@code SYMBOL}, a trim's bag {@code SEQUENCE}, null for none.
+	 * @param operator one of {@link #siteOperators}
+	 * @return the kind, or null
+	 */
+	public static @Nullable Kind siteKind(String operator) {
+		return switch (operator) {
+			case LispNames.PROGV -> Kind.SYMBOL;
+			case LispNames.STRING_TRIM, LispNames.STRING_LEFT_TRIM, LispNames.STRING_RIGHT_TRIM -> Kind.SEQUENCE;
+			default -> null;
+		};
+	}
+
+	/**
+	 * The name a check site's report gives the operator it names: its
+	 * {@link #reportedOperator}, else the operator itself when it is one of
+	 * {@link #siteOperators}, else null (an unnamed report).
+	 * @param operator the operator's symbol name, or null
+	 * @return the reported name, or null
+	 */
+	public static @Nullable String siteReportedOperator(@Nullable String operator) {
+		String reported = reportedOperator(operator);
+		return reported != null || !SITE_OPERATORS.contains(operator) ? reported : operator;
 	}
 
 	/**

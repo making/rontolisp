@@ -9129,6 +9129,11 @@ public final class NoGcWasmCompiler implements LispCompiler {
 	// (string x): a string is itself; a character -- here its code point -- a fresh
 	// one-character string (__char_string).
 	private Ty compileString(List<LispVal> args, Fn fn) {
+		if (args.size() == 3 && args.get(2) instanceof LispCons operator && operator.car() instanceof LispSymbol head
+				&& LispNames.UNSPELLED_QUOTE.equals(head.name())) {
+			// the coercion's reported operator (LispMacroExpander.designatorCoercion)
+			args = args.subList(0, 2);
+		}
 		if (args.size() != 2) {
 			throw new UnsupportedOperationException("--no-gc: string takes one argument in '" + fn.fnName + "'");
 		}

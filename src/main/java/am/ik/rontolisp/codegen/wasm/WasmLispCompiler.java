@@ -4040,6 +4040,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (checksArguments) {
 			program = am.ik.rontolisp.compiler.OperandArgumentChecks.process(program);
 		}
+		// A throw no catch holds signals where it is thrown (compiler/CatchTagChecks); a
+		// program that spells throw is in EH mode. The component's tasks interleave, and
+		// no special is bound around their awaits.
+		program = am.ik.rontolisp.compiler.CatchTagChecks.process(program, this.asyncMode);
 		program = LispMacroExpander.expandTopLevelDefinitions(program, structAccessors, closRegistry,
 				packageResolver::internedSpelling, this.dynamic,
 				entryReportOnly ? SignalMessages.ENTRY_REPORT
@@ -5429,6 +5433,18 @@ public final class WasmLispCompiler implements LispCompiler {
 					argumentChecked));
 			wrappers.forEach(form -> am.ik.rontolisp.compiler.OperandArgumentChecks.collectCheckedOperators(form,
 					argumentChecked));
+			// The operators a site the lowerings build names
+			// (OperandTypes.siteOperators):
+			// progv's list checks, which land SYMBOL, and the string designator
+			// coercions, which land a compound type -- one row each the program spells,
+			// STRING's for a bare %string too.
+			for (String site : am.ik.rontolisp.compiler.OperandTypes.siteOperators()) {
+				boolean spelled = programUsesSymbol(program, site)
+						|| LispNames.STRING.equals(site) && programUsesSymbol(program, LispNames.STRING_RAW);
+				if (spelled && !argumentChecked.containsKey(site)) {
+					argumentChecked.put(site, am.ik.rontolisp.compiler.OperandTypes.siteKind(site));
+				}
+			}
 		}
 		// The _type_err_int/_type_err_num/_type_err_real texts, interned HERE -- before
 		// any body compiles -- because the landing bodies are built after the data

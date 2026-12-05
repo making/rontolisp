@@ -1431,6 +1431,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// wrote the call, before the built-in lowerings build calls of their own
 		// (compiler/OperandArgumentChecks).
 		program = am.ik.rontolisp.compiler.OperandArgumentChecks.process(program);
+		// A throw no catch holds signals where it is thrown (compiler/CatchTagChecks).
+		program = am.ik.rontolisp.compiler.CatchTagChecks.process(program, false);
 		program = LispMacroExpander.expandTopLevelDefinitions(program, structAccessors, closRegistry,
 				packageResolver::internedSpelling, this.dynamic, SignalMessages.RENDERED,
 				this.optimize.eliminatesDeadCode() && !this.dynamic

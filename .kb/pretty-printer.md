@@ -205,7 +205,8 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
   raw conversion. A program never leaving `cl-user` is byte-identical.
 - Two bugs found alongside: a computed `(string x)` went through the routed `%princ-piece` on both
   compile paths, so `(string 'foo)` under `:downcase` answered `"foo"` —
-  `strictStringDesignatorForm` now takes raw `%princ-to-string`; and a `write-to-string` keyword
+  the computed coercion (`JvmSymbolApiCompiler`/`WasmSymbolApiCompiler.compileString`) takes the
+  raw conversion; and a `write-to-string` keyword
   that was a program's ONLY binding of a printer variable failed the JVM compile because
   `SpecialVarCollector` never saw the Pass-2 `let`, which it now walks.
 - **An instance's type name is a symbol under `prin1`** (2026-11-04, `%pc-instance-text`, the walk's

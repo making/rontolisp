@@ -120,16 +120,11 @@ final class WasmCharCompiler {
 			}
 			else {
 				ctx.writer.write(Instruction.I32_CONST);
-				ctx.writer.writeSignedLeb128(WasmOperandTypes.operatorId(ctx, form.operator()));
+				ctx.writer.writeSignedLeb128(WasmOperandTypes.siteOperatorId(ctx, form.operator()));
 				ctx.writer.write(Instruction.SET_GLOBAL);
 				ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
 			}
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(slot);
-			emitTypeValue(compoundType, ctx);
-			ctx.writer.write(Instruction.CALL);
-			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
-			ctx.writer.write(Instruction.UNREACHABLE);
+			emitCompoundLanding(ctx, slot, compoundType);
 			return;
 		}
 		OperandTypes.Kind kind = OperandTypes.Kind.named(java.util.Objects.requireNonNull(form.kind()));
@@ -143,7 +138,29 @@ final class WasmCharCompiler {
 			WasmOperandTypes.emitLanding(ctx.writer, kind);
 			return;
 		}
+		if (OperandTypes.reportedOperator(form.operator()) == null
+				&& OperandTypes.siteOperators().contains(form.operator())) {
+			WasmOperandTypes.emitTypeError(ctx, slot, kind, WasmOperandTypes.siteOperatorId(ctx, form.operator()));
+			return;
+		}
 		WasmOperandTypes.withOperator(ctx, form.operator(), () -> WasmOperandTypes.emitTypeError(ctx, slot, kind));
+	}
+
+	/**
+	 * Emits the compound landing over the value in {@code slot}, under the operator the
+	 * register holds: {@code _type_err_of(value, type)}, which never returns. EH mode
+	 * only.
+	 * @param ctx the emission context
+	 * @param slot the local holding the culprit
+	 * @param compoundType the type the report names, as the Lisp value it spells
+	 */
+	static void emitCompoundLanding(WasmLispCompiler.Ctx ctx, int slot, LispVal compoundType) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		emitTypeValue(compoundType, ctx);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_OF);
+		ctx.writer.write(Instruction.UNREACHABLE);
 	}
 
 	/**

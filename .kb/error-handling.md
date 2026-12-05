@@ -1625,21 +1625,73 @@ signals a `type-error` for every row.
     `code-char` site in a module with no compound landing +~810 B (`_type_err_of` and the row),
     then ~66 B per site; a computed `fboundp` ~165 B per site; zlib +146 B, `http-hello` +107 B,
     `kv-server` +121 B, `str-demo` +1,627 B (P1).
-- Not covered (the open item): the string designators (`string`, `string-upcase`, ...
-  `simple-error` texts that differ per backend), `progv`.
+- The string designators, `progv`, `class-name` and an unmatched `throw`: the next section.
 - Pinned by `WrongTypeArgumentFixture` (`LispEvaluatorTest`, `JvmLispCompilerTest`,
   `WasmLispCompilerIntegrationTest` on Preview 1 and the component) and seven rows of ci-spec
   `sequence-and-accessor-operators-name-their-wrong-type-argument`.
 
+## A string designator, a `progv` list, `class-name`, an unmatched `throw`
+**Invariant (2026-12-05, SBCL 2.2.9 the reference for each type): all four backends signal the
+same condition with the same text** (wasm-GC: in EH mode).
+
+| Form | Condition |
+| --- | --- |
+| `(string 5)`, `(string-upcase 5)`, `(string= 5 "a")`, `(string< "a" 5)`, the trims' string | `OP: The value 5 is not of type (OR STRING SYMBOL CHARACTER)` |
+| `(string-trim 5 "a")`, `(string-left-trim #\a "a")` (the bag) | `OP: The value 5 is not of type SEQUENCE` |
+| `(progv 5 nil)`, `(progv '(a . b) nil)`, `(progv nil 5)` / `(progv (list 5) nil)` | `PROGV: ... LIST` / `PROGV: ... SYMBOL`, before anything is bound |
+| `(class-name 5)`, of an instance | `no-applicable-method-error`, `No applicable method: CLASS-NAME on INTEGER` |
+| `(throw 'nope 1)` with no catch of `nope` | `control-error`, `THROW: no enclosing catch for tag NOPE`, after `result` ran, before any unwinding |
+| `(ldb (byte 2 0) 'a)`, `dpb`, `mask-field`, `deposit-field` / `ldb-test` / `nth-value` / `union` / `character` | named `LOGAND` / `ASH` / `NTHCDR` / `MEMBER` / `CHARACTER` on wasm too |
+
+- **Site operators** (`OperandTypes.siteOperators`: `PROGV` and the designator operators) are
+  reported by name where a CHECK names them (`siteReportedOperator`; wasm `siteOperatorId`), but
+  are no named operators: a funnel inside their forms is not attributed to them. Making `STRING=`
+  a named operator would wrap every JVM helper its forms call and give every EH module spelling it
+  a row. wasm rows: `WasmLispCompiler` puts each one the program spells into `argumentChecked`
+  (STRING for a bare `%string` too) with `OperandTypes.siteKind` (`PROGV` SYMBOL, the trims
+  SEQUENCE) so the landing can select that text.
+- **The designator coercion names its operator**: `LispMacroExpander.designatorCoercion` emits
+  `(%string x (%unspelled-quote OP))` (`designatorOperator` reads it); the string-comparison
+  prelude defuns coerce their two arguments before `%string-compare`, naming themselves. The
+  miss: JVM one shared `_strDesErr(x, op)` per class; wasm EH one builder function per module
+  (`WasmQuoteCompiler.emitTypeErrorCall`, the type built there), a site ~12 B. Outside EH mode the
+  arm stays `(error "STRING expects a string designator")` and the module its bytes.
+- **`progv`**: `LispMacroExpander.progvChecks` walks both lists ahead of the bind loop (the
+  shared `%progv-bind` and the inline one); interpreter `LispEvaluator.progvListElements`, both
+  forms evaluated first.
+- **`class-name`**: the prelude defun tests `(typep class 'class)` and calls the shared
+  `%no-applicable-method` (the interpreter defines it before loading the entry). The slot read
+  trapped wasm on a non-instance and answered an instance's first slot everywhere.
+- **`throw`: `compiler.CatchTagChecks`**, after `OperandArgumentChecks` in both compiled backends,
+  only where the program spells `throw`. Each `catch` binds the special `%catch-tags` (its tag
+  consed on); each `throw` runs its result form, then `%check-catch-tag` (`eql`: wasm's catch
+  compares with `eql`, the JVM's with `eq`). **Trap: the `--component` async mode binds no special
+  around an `await`** (a compile error), so there a catch pushes its own cell and takes it out with
+  `%uncatch-tag` under an `unwind-protect` (interleaved tasks never pop each other's tag). The miss
+  is `(%control-error (%string-concat "..." (%prin1-to-string tag)))` (`lowerControlError`, the
+  `%program-error` split; `CONTROL_ERROR_SITES` keeps the class through the narrowing);
+  `control-error` is seeded with the format pair. **Trap: `(error 'control-error :format-control
+  "...~S" ...)` pulled the runtime format renderer: zlib +74,901 B.** A catch or throw a lowering
+  builds after the pass (`restart-case`'s) is neither registered nor checked. Interpreter:
+  `LispEvaluator.catchTags`, per thread, plus a debugger's `outerCatches`.
+- Cost (2026-12-05, against 8c3c70816): non-EH wasm byte-identical (bench-report's nine non-EH
+  programs, P1 and `--component`; size-report's `hello_world`, `pi_approx`, `dom_reactor` at every
+  level and `--no-gc`); JVM bench classes identical but `clos` +215 B (`class-name`). EH: bench
+  `string` +22 B; zlib (chipz's catch/throw) P1 +456 B, component +463 B, class +668 B;
+  `hello-clack` -9,847 B, `hello-ningle` -15,857 B (the shared landing replaced an inline `error`
+  per designator site); `httpbin` +491 B.
+- Pinned by `WrongTypeArgumentFixture` (its three backend tests, the component included),
+  `LispEvaluatorTest.evalCatchAndThrow`, ci-spec `catch-throw` (a catch around an `await` on the
+  component, the pass active).
+
 ## What still traps in EH mode
 Measured 2026-12-02 by handing ~160 operators a value of the wrong type under a `handler-case` on
-all four backends: every one but `class-name` of a non-instance signals there now (`code-char`
-since 2026-12-03). Still a raw trap or a silent answer in an EH module:
+all four backends: every one signals there now (`code-char` since 2026-12-03, `class-name` since
+2026-12-05). Still a raw trap or a silent answer in an EH module:
 
-- `class-name` of a non-class traps (interpreter: `%OBJ-REF expects an instance`; SBCL:
-  `no-applicable-method`).
-- `(throw tag v)` to no catch: wasm traps, and the interpreter and the JVM do not let a handler
-  catch it either (SBCL: `control-error`).
+- `(union '(1) 5)`, `(intersection 5 '(1))`, `(set-difference 5 '(1))`, `(subsetp 5 '(1))` answer
+  silently on all four (SBCL 2.2.9: a type-error; `(union 5 '(1))` reports `MEMBER: ... LIST` here,
+  SBCL `SEQUENCE`).
 - A false declaration ("The false-declaration policy", [declarations-type-checks.md](declarations-type-checks.md)):
   deliberate.
 - The ANSI suite on wasm-GC (`ansi-test/results/wasm.md`, 2026-12-01): 39 tests ended the run. 30
@@ -1647,7 +1699,7 @@ since 2026-12-03). Still a raw trap or a silent answer in an EH module:
   through the `t` designator (14), a broadcast stream under the pretty printer (6), `load` of a
   string stream (7), `vector-push-extend` of a displaced adjustable packed vector (2), `describe`
   of an instance (1) -- and 9 erroneous ones:
-  `throw` to no catch, `logical-pathname` of a stream (4), `file-length` of a concatenated stream,
+  `throw` to no catch (signals now), `logical-pathname` of a stream (4), `file-length` of a concatenated stream,
   `(symbol-function)` and `(make-string 10 :initial-element)` through the compiled `eval`, and
   `make-symbol` of a list (checked now).
 

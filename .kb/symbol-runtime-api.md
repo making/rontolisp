@@ -16,13 +16,14 @@ rules; route the position through `string`.**
 
 Positions, and nothing else: `string`/`symbol-name`; `string-upcase`/`-downcase`/`-capitalize`; the
 `string-trim` family's trimmed value, **not** its character bag (a sequence); `string=`/
-`string-equal`; `string<` and the other ordering predicates (inside `%string-compare`).
+`string-equal`; `string<` and the other ordering predicates (each coerces before `%string-compare`).
 `concatenate` arguments are not designators; `~A` is `princ`, total.
 
 **The coercion SIGNALS on a non-designator, on all four** -- the bare princ coercion is total
-(`(string 42)` -> `"42"`) and silently turned type errors into strings. A computed argument goes
-through `strictStringDesignatorForm`; a compile-time-known one costs nothing
-(`literalStringDesignator`). Pinned by ci-spec `string-designators` and the `stringDesignators`
+(`(string 42)` -> `"42"`) and silently turned type errors into strings. The signal is the
+position's operator's `type-error` over `(OR STRING SYMBOL CHARACTER)` (the coercion carries the
+operator: [error-handling.md](error-handling.md), "A string designator, a `progv` list, ...");
+a compile-time-known argument costs nothing (`literalStringDesignator`). Pinned by ci-spec `string-designators` and the `stringDesignators`
 tests on all three engines. **Re-evaluate when** a new operator names a string designator in CLHS:
 one `normalizeStringDesignatorArg` call at its dispatch site, not a new coercion.
 
