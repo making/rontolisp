@@ -157,6 +157,29 @@ class StdinLibraryTest {
 		assertThat(imports).containsExactlyEntriesOf(HostSockets.FIELDS);
 		assertThat(imports.keySet()).containsAll(HostSockets.SUSPENDING);
 		assertThat(dispatchShapes(SocketsLibrary.process(tcp, COMPONENT, false, true))).isEqualTo(sockets);
+		// The host's resolver is each provider's, of one shape, spliced where the program
+		// looks names up -- a socket program that does not keeps its module -- and alone
+		// where it opens no socket: on a component the resolver over ip-name-lookup, or
+		// for a served one the resolver of none, which imports nothing.
+		Map<String, String> resolver = Map.of("RONTOLISP::%HOST-LOOKUP", "1/0", "RONTOLISP::%HOST-NAME-OF", "1/0",
+				"RONTOLISP::%HOST-LOCAL", "0/0");
+		List<LispVal> names = LispReader.readAllFromString("(print (rontolisp::%host-lookup \"localhost\"))");
+		List<LispVal> both = new java.util.ArrayList<>(tcp);
+		both.addAll(names);
+		for (List<LispVal> spliced : List.of(SocketsLibrary.process(both, COMPONENT),
+				SocketsLibrary.process(both, WitExportDirective.Backend.WASM_GC, true),
+				SocketsLibrary.process(both, WitExportDirective.Backend.WASM_GC, false, true),
+				SocketsLibrary.process(names, COMPONENT), SocketsLibrary.process(names, COMPONENT, false, false, true),
+				SocketsLibrary.process(names, WitExportDirective.Backend.WASM_GC, true))) {
+			assertThat(shapes(spliced, "RONTOLISP::%HOST-")).isEqualTo(resolver);
+		}
+		for (List<LispVal> spliced : List.of(socketsForms, runnerForms, host)) {
+			assertThat(shapes(spliced, "RONTOLISP::%HOST-")).isEmpty();
+			assertThat(spliced).noneMatch(form -> String.valueOf(form).contains("RLTCP-LOOKUP"));
+		}
+		assertThat(dispatchShapes(SocketsLibrary.process(names, COMPONENT))).isEmpty();
+		assertThat(SocketsLibrary.process(names, COMPONENT, false, false, true))
+			.noneMatch(form -> String.valueOf(form).contains("ip-name-lookup"));
 	}
 
 	private static BoundaryType boundaryType(String designator) {
@@ -169,6 +192,14 @@ class StdinLibraryTest {
 	// names the rewrite can target are compared; each file is free to carry its own
 	// internals (sockets.lisp's %sock-* helpers) beside them.
 	private static Map<String, String> dispatchShapes(List<LispVal> forms) {
+		Map<String, String> shapes = shapes(forms, "RONTOLISP::%IO-");
+		shapes.putAll(shapes(forms, "-FUTURE"));
+		return shapes;
+	}
+
+	// name -> "required/optional" for every defun whose name starts (or, for a
+	// "-"-led text, ends) with TEXT.
+	private static Map<String, String> shapes(List<LispVal> forms, String text) {
 		Map<String, String> shapes = new java.util.LinkedHashMap<>();
 		for (LispVal form : forms) {
 			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)
@@ -178,7 +209,7 @@ class StdinLibraryTest {
 				continue;
 			}
 			String member = name.name();
-			if (!member.startsWith("RONTOLISP::%IO-") && !member.endsWith("-FUTURE")) {
+			if (text.startsWith("-") ? !member.endsWith(text) : !member.startsWith(text)) {
 				continue;
 			}
 			int required = 0;

@@ -8019,6 +8019,47 @@ public final class LispNames {
 	public static final String TCP_OPTION_INTERNAL_QUALIFIED = "RONTOLISP::" + TCP_OPTION_INTERNAL;
 
 	/**
+	 * The internal {@code rontolisp::%host-lookup} primitive,
+	 * {@code (%host-lookup name)}: the addresses the host's resolver gives NAME, a list
+	 * of {@code (unsigned-byte 8)} vectors of four or sixteen octets -- those of four
+	 * first, each family in the resolver's order -- or a string, the host's words for why
+	 * there are none. Never signalling. The interpreter's and the JVM's JDK
+	 * ({@code runtime/RontoNames}), the {@code --native} runner's {@code getaddrinfo}, a
+	 * component's {@code wasi:sockets/ip-name-lookup} (none in a served component that
+	 * opens no socket); Preview 1's call-time refusal. The Java subset's
+	 * {@code InetAddress} is its caller.
+	 */
+	public static final String HOST_LOOKUP_INTERNAL = "%HOST-LOOKUP";
+
+	/** The canonical spelling of {@code rontolisp::%host-lookup}. */
+	public static final String HOST_LOOKUP_INTERNAL_QUALIFIED = "RONTOLISP::" + HOST_LOOKUP_INTERNAL;
+
+	/**
+	 * The internal {@code rontolisp::%host-name-of} primitive,
+	 * {@code (%host-name-of octets)}: the name the host's resolver gives an address of
+	 * four or sixteen octets, or nil for none. Never signalling. The interpreter's and
+	 * the JVM's JDK, the {@code --native} runner's {@code getnameinfo}; a component has
+	 * no reverse lookup and answers nil; Preview 1's call-time refusal.
+	 */
+	public static final String HOST_NAME_OF_INTERNAL = "%HOST-NAME-OF";
+
+	/** The canonical spelling of {@code rontolisp::%host-name-of}. */
+	public static final String HOST_NAME_OF_INTERNAL_QUALIFIED = "RONTOLISP::" + HOST_NAME_OF_INTERNAL;
+
+	/**
+	 * The internal {@code rontolisp::%host-local} primitive, {@code (%host-local)}: the
+	 * host's own name followed by its addresses, a list, or a string, the words of why
+	 * there are none. Never signalling. The interpreter's and the JVM's JDK
+	 * ({@code getLocalHost}), the {@code --native} runner's {@code gethostname} and
+	 * lookup; a component is told no name and answers the string; Preview 1's call-time
+	 * refusal.
+	 */
+	public static final String HOST_LOCAL_INTERNAL = "%HOST-LOCAL";
+
+	/** The canonical spelling of {@code rontolisp::%host-local}. */
+	public static final String HOST_LOCAL_INTERNAL_QUALIFIED = "RONTOLISP::" + HOST_LOCAL_INTERNAL;
+
+	/**
 	 * The {@code tls-connect} function provided by the {@code rontolisp} package. Opens a
 	 * blocking TCP connection to {@code host} and {@code port}, performs a TLS handshake
 	 * (the server certificate is validated against the JDK default trust store and the

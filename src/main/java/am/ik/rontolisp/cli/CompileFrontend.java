@@ -909,7 +909,7 @@ final class CompileFrontend {
 		// module keeps the call-time error). The trigger includes any usocket:
 		// reference: the usocket shim rides tcp-*, and its own splice runs later in
 		// this pipeline.
-		loaded = SocketsLibrary.process(loaded, spliceBackend, options.runnerHosted(), hostSockets(options));
+		loaded = SocketsLibrary.process(loaded, spliceBackend, options.runnerHosted(), hostSockets(options), serve);
 		// Component stdin over wit-imported wasi:cli/stdin@0.3.0 (stdin.lisp), bound
 		// FROM the fixed import block. Two shapes: the %stdin-*-or-raw-f helpers
 		// sockets.lisp's dispatchers fall through to (a serve program gets the

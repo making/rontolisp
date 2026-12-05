@@ -1127,11 +1127,8 @@ JSPI を通じてプログラムを待ちます。時刻を待つ待機はホス
 チャンクで送るボディを閉じたあとに書き込むと、`stream closed` というメッセージの
 `IOException` になります。JDK は、この場合に独自のクラスの例外を投げます。
 
-**名前解決は行いません。** `InetAddress.getByName` と、ホストを指定した `InetSocketAddress`
-が受け付けるのは、数値で書いたアドレスと `localhost` です。それ以外の名前を渡すと、
-`getByName` は `UnknownHostException` を投げ、`InetSocketAddress` は未解決のままになります。
-未解決の `InetSocketAddress` の名前は、トランスポートがバインドします。
-`InetAddress.getLocalHost` と逆引きのメソッドはありません。
+**`InetSocketAddress` の名前は、サーバーがバインドするときに解決します。**
+[名前](#names)を参照してください。
 
 ## ソケット
 
@@ -1164,7 +1161,7 @@ JSPI を通じてプログラムを待ちます。時刻を待つ待機はホス
 一緒に終わります。
 
 **名前は、ソケットが接続、バインドまたは待ち受けをするときに解決します**
-（`InetSocketAddress` は [HTTP サーバー](#the-http-server)を参照）。`createUnresolved` で
+（`InetSocketAddress` は[名前](#names)を参照）。`createUnresolved` で
 作ったアドレスは、JDK と同じく、そこで `UnknownHostException` になります。
 
 **接続したソケットのオプションはホストのものです。** `TCP_NODELAY`、`SO_KEEPALIVE`、
@@ -1212,6 +1209,50 @@ JVM で 0.2 秒です。JDK では数ミリ秒です。
 
 **次のものはありません。** 名前を示して拒否します。`getChannel`、`Proxy` を取る
 `Socket`、`SSLSocket` と `javax.net.ssl`、`DatagramSocket` です。
+
+## 名前
+
+**アドレスは 4 オクテットか 16 オクテットです。** `InetAddress.getByName` は、数値で書いた
+アドレスを JDK と同じように読み、`Inet4Address` か `Inet6Address` を返します。4 オクテットは
+1 個から 4 個の 10 進数で書き、16 オクテットは RFC 4291 の形式で書きます。16 オクテットは
+角括弧で囲んでもよく、番号によるスコープを付けられます。4 オクテットのアドレスを対応付けた
+16 オクテットは、4 オクテットのアドレスになります。C の `inet_aton` が読み、JDK が読まない
+テキスト（`0x7f.1`）は、JDK と同じく、名前を引く前に拒否します。インターフェイスの名前による
+スコープは `no such interface` で拒否します。JDK はホストのインターフェイスの名前を受け付けますが、
+ここではインターフェイスを調べません。
+
+**名前は、ホストのリゾルバーに問い合わせます。** 対象はインタープリター、JVM、
+コンポーネント、`--native` 実行ファイルです。`getByName` と `getAllByName` は名前の
+アドレスを返し、4 オクテットのアドレスを先に並べます。`getHostName` と
+`getCanonicalHostName` はアドレスの名前を返し、名前がなければ数値を返します。
+`getLocalHost` は、ホスト自身の名前を引いた結果です。コンポーネントは
+`wasi:sockets/ip-name-lookup` に問い合わせます。wasmtime は `-S allow-ip-name-lookup=y` の
+もとで答え、それがなければ `localhost` 以外の名前はすべて `UnknownHostException` になります。
+コンポーネントには逆引きがないので、アドレスの名前は数値になります。ホストの名前も
+伝えられないので、`getLocalHost` は `UnknownHostException` を投げます。ソケットを開かずに
+サービスを提供するコンポーネントは名前を引かず、`wasi:sockets` を何もインポートしません。
+`wasmtime serve` が `wasi:sockets` を提供するのは、`-S cli=y` を付けたときだけだからです。
+プレーンな Preview 1 モジュールと `--no-wasi` モジュールにはリゾルバーがありません。
+そこでは名前は `UnknownHostException` になり、`getLocalHost` も同じ例外を投げます。
+どのターゲットでも、リゾルバーが `localhost` を知らなければ、JDK と同じくループバック
+アドレスを返します。
+
+**見つからない名前のメッセージは、ホストの言葉です。** インタープリターと JVM では JDK の言葉です。
+`--native` 実行ファイルでは C ライブラリの言葉で、Linux では、アドレスのない名前と答えない
+リゾルバーの言葉を、Linux の JDK と同じく glibc の言葉にします。コンポーネントでは、エラーコードを
+glibc の言葉にしたものです。JDK 25 は、
+`getLocalHost` が投げる `UnknownHostException` のメッセージで、ホストの名前の前に
+オブジェクトの名前を置きます。`--native` 実行ファイルのメッセージは、名前と理由です。
+
+**名前で作った `InetSocketAddress` は未解決のままです。** ソケットがそのアドレスで接続または
+バインドするときに、名前を解決します。JDK は、アドレスを作るときに名前を解決します。作った時点で
+アドレスを持つのは、`localhost` と数値で書いたアドレスだけです。
+
+**16 オクテットのアドレスでも、ソケットは接続、バインド、待ち受けができます。** 対象は
+インタープリター、JVM、コンポーネント、`--native` 実行ファイルです。すべてのインターフェイスで待ち受ける
+サーバーソケットが 16 オクテットの接続を受け付けるのは、インタープリターと JVM だけです。
+コンポーネントと `--native` 実行ファイルは、4 オクテットのすべてのインターフェイスに
+バインドします。
 
 ## ダイジェストと鍵
 

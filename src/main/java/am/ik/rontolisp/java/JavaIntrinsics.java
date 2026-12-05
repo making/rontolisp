@@ -2982,6 +2982,18 @@ final class JavaIntrinsics {
 		natives.put(sockets + "peerPort(Object)", runtime("socket-peer-port"));
 		natives.put(sockets + "failed(Object)", host("stringp"));
 		natives.put(sockets + "text(Object)", (lowering, call) -> call.argument(0));
+		// java.net's InetAddress over the target's own lookups (java.lisp's name
+		// functions; eval/SocketsLibrary splices a wasm target's provider): a lookup
+		// answers a list of octet vectors or the text of why it found nothing
+		String names = "rontolisp.internal.Names.";
+		natives.put(names + "lookup(String)", runtime("name-lookup"));
+		natives.put(names + "nameOf(byte[])", runtime("name-of"));
+		natives.put(names + "local()", runtime("name-local"));
+		natives.put(names + "failed(Object)", host("stringp"));
+		natives.put(names + "text(Object)", (lowering, call) -> call.argument(0));
+		natives.put(names + "first(Object)", host("car"));
+		natives.put(names + "rest(Object)", host("cdr"));
+		natives.put(names + "octets(Object)", host("car"));
 		// the values of a WIT boundary, which a @WitImport interface's generated binding
 		// reads and makes (JavaWitImports): the settled Common Lisp tier, a label the
 		// keyword its constant names

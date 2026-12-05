@@ -1,0 +1,3 @@
+listener none
+wildcard address: "0.0.0.0"
+six to a wildcard: "none"

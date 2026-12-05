@@ -1,0 +1,3 @@
+getByName 0: java.net.UnknownHostException: no-such-host.invalid: Name or service not known
+getByName 1: java.net.UnknownHostException: no-such-host.invalid
+getAllByName after: java.net.UnknownHostException: no-such-host.invalid

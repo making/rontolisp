@@ -1,0 +1,147 @@
+[a:b] -> java.net.UnknownHostException: a:b: invalid IPv6 address literal
+[1.2.3.4:80] -> java.net.UnknownHostException: 1.2.3.4:80: invalid IPv6 address literal
+[::1%] -> java.net.UnknownHostException: ::1%: invalid IPv6 address literal
+[::1%0] -> Inet6Address /0:0:0:0:0:0:0:1%0 scope 0 compatible true
+[fe80::1%01] -> Inet6Address /fe80:0:0:0:0:0:0:1%1 scope 1 compatible false
+[fe80::1%4294967295] -> java.net.UnknownHostException: no such interface 4294967295
+[fe80::1%2147483647] -> Inet6Address /fe80:0:0:0:0:0:0:1%2147483647 scope 2147483647 compatible false
+[fe80::1%2147483648] -> java.net.UnknownHostException: no such interface 2147483648
+[fe80::1%-1] -> java.net.UnknownHostException: no such interface -1
+[fe80::1%+1] -> java.net.UnknownHostException: no such interface +1
+[fe80::1% 1] -> java.net.UnknownHostException: no such interface  1
+[1::2::3] -> java.net.UnknownHostException: 1::2::3: invalid IPv6 address literal
+[1:2:3:4:5:6:1.2.3.4] -> Inet6Address /1:2:3:4:5:6:102:304 scope 0 compatible false
+[1:2:3:4:5:6:7:1.2.3.4] -> java.net.UnknownHostException: 1:2:3:4:5:6:7:1.2.3.4: invalid IPv6 address literal
+[::1.2.3] -> java.net.UnknownHostException: ::1.2.3: invalid IPv6 address literal
+[::1.2.3.4.5] -> java.net.UnknownHostException: ::1.2.3.4.5: invalid IPv6 address literal
+[::01.2.3.4] -> Inet6Address /0:0:0:0:0:0:102:304 scope 0 compatible true
+[::001.2.3.4] -> Inet6Address /0:0:0:0:0:0:102:304 scope 0 compatible true
+[::256.1.1.1] -> java.net.UnknownHostException: ::256.1.1.1: invalid IPv6 address literal
+[0000:0000::1] -> Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true
+[00000::1] -> Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true
+[::FFFF:1.2.3.4] -> Inet4Address /1.2.3.4
+[::ffff:0:1.2.3.4] -> Inet6Address /0:0:0:0:ffff:0:102:304 scope 0 compatible false
+[[fe80::1%1]] -> Inet6Address /fe80:0:0:0:0:0:0:1%1 scope 1 compatible false
+[[::ffff:1.2.3.4]] -> Inet4Address /1.2.3.4
+[1:2:3:4:5:6:7::] -> Inet6Address /1:2:3:4:5:6:7:0 scope 0 compatible false
+[::2:3:4:5:6:7:8] -> Inet6Address /0:2:3:4:5:6:7:8 scope 0 compatible false
+[1:2:3:4:5:6:7::8] -> java.net.UnknownHostException: 1:2:3:4:5:6:7::8: invalid IPv6 address literal
+[1::2:3:4:5:6:7] -> Inet6Address /1:0:2:3:4:5:6:7 scope 0 compatible false
+[::] -> Inet6Address /0:0:0:0:0:0:0:0 scope 0 compatible true
+[:] -> java.net.UnknownHostException: :: invalid IPv6 address literal
+[:::] -> java.net.UnknownHostException: :::: invalid IPv6 address literal
+[1:] -> java.net.UnknownHostException: 1:: invalid IPv6 address literal
+[:1] -> java.net.UnknownHostException: :1: invalid IPv6 address literal
+[1::2:] -> java.net.UnknownHostException: 1::2:: invalid IPv6 address literal
+[::1:] -> java.net.UnknownHostException: ::1:: invalid IPv6 address literal
+[1.2.3.4::] -> java.net.UnknownHostException: 1.2.3.4::: invalid IPv6 address literal
+[::1.2.3.4:5] -> java.net.UnknownHostException: ::1.2.3.4:5: invalid IPv6 address literal
+[1:2:3:4:5::1.2.3.4] -> Inet6Address /1:2:3:4:5:0:102:304 scope 0 compatible false
+[::ffff:1.2.3.4%1] -> java.net.UnknownHostException: ::ffff:1.2.3.4%1: invalid IPv4-mapped address
+[fe80::1%1%2] -> java.net.UnknownHostException: no such interface 1%2
+[[::1]%1] -> java.net.UnknownHostException: [::1]%1: invalid IPv6 address literal
+[[]] -> java.net.UnknownHostException: []: invalid IPv6 address literal
+[[] -> java.net.UnknownHostException: [: invalid IPv6 address literal
+[]] -> java.net.UnknownHostException: ]: Name or service not known
+[[a]] -> java.net.UnknownHostException: [a]: invalid IPv6 address literal
+[::0x1] -> java.net.UnknownHostException: ::0x1: invalid IPv6 address literal
+[::1 ] -> java.net.UnknownHostException: ::1 : invalid IPv6 address literal
+[ ::1] -> java.net.UnknownHostException:  ::1: Name or service not known
+[::١] -> java.net.UnknownHostException: ::١: invalid IPv6 address literal
+[ffff::ffff:ffff:ffff:ffff:ffff:ffff:ffff] -> java.net.UnknownHostException: ffff::ffff:ffff:ffff:ffff:ffff:ffff:ffff: invalid IPv6 address literal
+[::ffff:ffff] -> Inet6Address /0:0:0:0:0:0:ffff:ffff scope 0 compatible true
+[::ffff:255.255.255.255] -> Inet4Address /255.255.255.255
+[::0.0.0.0] -> Inet6Address /0:0:0:0:0:0:0:0 scope 0 compatible true
+[::0.0.0.1] -> Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true
+[::0.0.1.0] -> Inet6Address /0:0:0:0:0:0:0:100 scope 0 compatible true
+[::1.0.0.0] -> Inet6Address /0:0:0:0:0:0:100:0 scope 0 compatible true
+[::ffff:0.0.0.0] -> Inet4Address /0.0.0.0
+[1.2.3.4.5] -> java.net.UnknownHostException: 1.2.3.4.5: Name or service not known
+[256.1.1.1] -> java.net.UnknownHostException: 256.1.1.1: Name or service not known
+[1.2.3.4.] -> java.net.UnknownHostException: 1.2.3.4.: Name or service not known
+[.1.2.3] -> java.net.UnknownHostException: .1.2.3: Name or service not known
+[0x7f.1] -> java.net.UnknownHostException: 0x7f.1
+[017.0.0.1] -> Inet4Address /17.0.0.1
+[4294967295] -> Inet4Address /255.255.255.255
+[4294967296] -> java.net.UnknownHostException: 4294967296: Temporary failure in name resolution
+[1.16777215] -> Inet4Address /1.255.255.255
+[1.16777216] -> java.net.UnknownHostException: 1.16777216: Name or service not known
+[1.2.65535] -> Inet4Address /1.2.255.255
+[1.2.65536] -> java.net.UnknownHostException: 1.2.65536: Name or service not known
+{0.0.0.0} Inet4Address -A--------
+{0.0.0.1} Inet4Address ----------
+{127.0.0.0} Inet4Address L---------
+{127.255.255.255} Inet4Address L---------
+{126.255.255.255} Inet4Address ----------
+{128.0.0.0} Inet4Address ----------
+{10.0.0.0} Inet4Address ---S------
+{10.255.255.255} Inet4Address ---S------
+{11.0.0.0} Inet4Address ----------
+{9.255.255.255} Inet4Address ----------
+{172.15.255.255} Inet4Address ----------
+{172.16.0.0} Inet4Address ---S------
+{172.31.255.255} Inet4Address ---S------
+{172.32.0.0} Inet4Address ----------
+{192.167.255.255} Inet4Address ----------
+{192.168.0.0} Inet4Address ---S------
+{192.168.255.255} Inet4Address ---S------
+{192.169.0.0} Inet4Address ----------
+{169.253.255.255} Inet4Address ----------
+{169.254.0.0} Inet4Address --K-------
+{169.254.255.255} Inet4Address --K-------
+{169.255.0.0} Inet4Address ----------
+{223.255.255.255} Inet4Address ----------
+{224.0.0.0} Inet4Address ----M--l--
+{224.0.0.255} Inet4Address ----M--l--
+{224.0.1.0} Inet4Address ----Mg----
+{224.0.1.255} Inet4Address ----Mg----
+{238.255.255.255} Inet4Address ----Mg----
+{239.0.0.0} Inet4Address ----M-----
+{239.192.0.0} Inet4Address ----M----o
+{239.195.255.255} Inet4Address ----M----o
+{239.196.0.0} Inet4Address ----M-----
+{239.255.0.0} Inet4Address ----M---s-
+{239.255.255.255} Inet4Address ----M---s-
+{240.0.0.0} Inet4Address ----------
+{255.255.255.255} Inet4Address ----------
+{::} Inet6Address -A--------
+{::1} Inet6Address L---------
+{::2} Inet6Address ----------
+{fe7f::} Inet6Address ----------
+{fe80::} Inet6Address --K-------
+{febf:ffff::} Inet6Address --K-------
+{fec0::} Inet6Address ---S------
+{feff::} Inet6Address ---S------
+{ff00::} Inet6Address ----M-----
+{ff01::1} Inet6Address ----M-n---
+{ff02::1} Inet6Address ----M--l--
+{ff05::1} Inet6Address ----M---s-
+{ff08::1} Inet6Address ----M----o
+{ff0e::1} Inet6Address ----Mg----
+{ff0f::1} Inet6Address ----M-----
+{ff11::1} Inet6Address ----M-n---
+{ff12::1} Inet6Address ----M--l--
+{ff15::1} Inet6Address ----M---s-
+{ff18::1} Inet6Address ----M----o
+{ff1e::1} Inet6Address ----Mg----
+{ff03::1} Inet6Address ----M-----
+{ff04::1} Inet6Address ----M-----
+{fe00::} Inet6Address ----------
+{fc00::} Inet6Address ----------
+{::127.0.0.1} Inet6Address ----------
+{::ffff:127.0.0.1} Inet4Address L---------
+{::ffff:10.0.0.1} Inet4Address ---S------
+{::0.0.0.1} Inet6Address L---------
+scoped by number: Inet6Address n/fe80:0:0:0:0:0:0:1%5 scope 5 compatible false | Inet6Address /fe80:0:0:0:0:0:0:1%0 scope 0 compatible false | Inet6Address /fe80:0:0:0:0:0:0:1 scope 0 compatible false | java.net.UnknownHostException: addr is of illegal length | java.net.UnknownHostException: addr is of illegal length
+mapped with a scope: Inet6Address /0:0:0:0:0:ffff:0:1%3 scope 3 compatible false
+getByAddress of null: java.net.UnknownHostException: addr is of illegal length | java.net.UnknownHostException: addr is of illegal length | java.net.UnknownHostException: addr is of illegal length
+getByAddress of an empty name: /0:0:0:0:0:0:0:1 | /1.2.3.4 | 
+equal across families: false false
+a scope by number equal: true
+hash of four: -1 -2147483647
+addresses: [1, 2, 3, 4] [-2, -128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4]
+ofLiteral: Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true | Inet4Address /1.2.0.3 | Inet4Address /1.2.3.4 | Inet4Address /1.2.3.4 | Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true | java.lang.IllegalArgumentException: Invalid IP address literal: localhost | java.lang.IllegalArgumentException: Invalid IP address literal: | java.lang.NullPointerException | Inet6Address /fe80:0:0:0:0:0:0:1%1 scope 1 compatible false | java.lang.IllegalArgumentException: Invalid IP address literal: fe80::1%lo | Inet4Address /1.2.3.4
+Inet4 ofLiteral: Inet4Address /1.2.3.4 | Inet4Address /1.2.0.3 | java.lang.IllegalArgumentException: Invalid IP address literal: ::1 | Inet4Address /1.2.3.4 | java.lang.IllegalArgumentException: Invalid IP address literal: 1.2.3.256 | Inet4Address /255.255.255.255
+Inet4 ofPosixLiteral: Inet4Address /127.0.0.1 | Inet4Address /15.0.0.1 | Inet4Address /1.2.0.3 | java.lang.IllegalArgumentException: Invalid IP address literal: 08.1.1.1 | Inet4Address /255.255.255.255
+Inet6 ofLiteral: Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true | Inet4Address /1.2.3.4 | java.lang.IllegalArgumentException: Invalid IP address literal: 1.2.3.4 | Inet6Address /0:0:0:0:0:0:0:1 scope 0 compatible true | Inet6Address /fe80:0:0:0:0:0:0:1%1 scope 1 compatible false
+Inet6 hash: -41943039 to string x/fe80:0:0:0:0:0:0:1%3

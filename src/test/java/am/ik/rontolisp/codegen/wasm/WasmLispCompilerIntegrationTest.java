@@ -18279,19 +18279,35 @@ class WasmLispCompilerIntegrationTest {
 	void componentTcpConnectRefusedOrUnresolvedReturnsNil() throws Exception {
 		// Connecting to a closed port returns nil instead of trapping (the fetch error
 		// convention), and so does a host name the lookup cannot answer -- `.invalid`
-		// never resolves (RFC 6761), and ip6-localhost names ::1 at most (Docker's
-		// /etc/hosts), no IPv4 address. Deterministic, no server.
+		// never resolves (RFC 6761) -- and ip6-localhost, which names ::1 at most
+		// (Docker's /etc/hosts), port 1 of which refuses too. The host's resolver
+		// (rontolisp::%host-lookup) answers an address in numbers as its octets and a
+		// name of no address in glibc's words; a component has no reverse lookup and is
+		// told no name of its host. Deterministic, no server.
 		String program = """
 				(print (rontolisp:tcp-connect "127.0.0.1" 1))
 				(print (rontolisp:tcp-connect "no-such-host.invalid" 1))
 				(print (rontolisp:tcp-connect "ip6-localhost" 1))
+				(print (rontolisp::%host-lookup "127.0.0.1"))
+				(print (rontolisp::%host-lookup "::1"))
+				(print (rontolisp::%host-lookup "no-such-host.invalid"))
+				(print (rontolisp::%host-name-of (car (rontolisp::%host-lookup "127.0.0.1"))))
+				(print (rontolisp::%host-local))
 				""";
 		byte[] componentBytes = compileFetchComponent(program);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("tcp-refused.component.wasm"));
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "-S", "tcp=y", "-S", "inherit-network=y", "-S",
 				"allow-ip-name-lookup=y", path("tcp-refused.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL\nNIL");
+		assertThat(result.getStdout().trim()).isEqualTo("""
+				NIL
+				NIL
+				NIL
+				(#(127 0 0 1))
+				(#(0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
+				"Name or service not known"
+				NIL
+				"a component is told no name of its host\"""");
 	}
 
 	@Test
@@ -18299,13 +18315,18 @@ class WasmLispCompilerIntegrationTest {
 		// Unlike wasi:http (whose absence fails instantiation without -S http=y),
 		// wasmtime always hosts wasi:sockets and gates it by permission: a socket
 		// component still instantiates without -S tcp / -S inherit-network, and the
-		// socket operations fail, so the built-ins yield nil.
-		String program = "(print (rontolisp:tcp-listen 0 \"127.0.0.1\"))";
+		// socket operations fail, so the built-ins yield nil -- and without
+		// -S allow-ip-name-lookup its resolver refuses every text, an address in numbers
+		// too.
+		String program = """
+				(print (rontolisp:tcp-listen 0 "127.0.0.1"))
+				(print (rontolisp::%host-lookup "127.0.0.1"))
+				""";
 		byte[] componentBytes = compileFetchComponent(program);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("tcp-noflag.component.wasm"));
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", path("tcp-noflag.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("NIL");
+		assertThat(result.getStdout().trim()).isEqualTo("NIL\n\"Non-recoverable failure in name resolution\"");
 	}
 
 	@Test

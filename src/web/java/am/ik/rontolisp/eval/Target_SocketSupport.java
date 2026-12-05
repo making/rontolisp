@@ -49,6 +49,21 @@ final class Target_SocketSupport {
 	}
 
 	@Substitute
+	static Object lookup(String name) {
+		return "no name is looked up in the browser playground";
+	}
+
+	@Substitute
+	static @Nullable String nameOf(byte[] octets) {
+		return null;
+	}
+
+	@Substitute
+	static Object local() {
+		return "the browser playground has no host name";
+	}
+
+	@Substitute
 	static Socket connectTls(String host, int port, boolean insecure) {
 		throw new LispEvalException("tls-connect: TCP sockets are not supported in the browser playground");
 	}

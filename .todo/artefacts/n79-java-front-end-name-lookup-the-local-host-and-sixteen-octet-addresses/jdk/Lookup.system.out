@@ -1,0 +1,35 @@
+getByName(localhost) -> localhost/127.0.0.1
+getAllByName(localhost) -> [localhost/127.0.0.1]
+getByName(LocalHost) -> LocalHost/127.0.0.1
+getAllByName(LocalHost) -> [LocalHost/127.0.0.1]
+getByName(LOCALHOST) -> LOCALHOST/127.0.0.1
+getAllByName(LOCALHOST) -> [LOCALHOST/127.0.0.1]
+getByName(ip6-localhost) -> ip6-localhost/0:0:0:0:0:0:0:1
+getAllByName(ip6-localhost) -> [ip6-localhost/0:0:0:0:0:0:0:1]
+getByName(no-such-host.invalid) -> java.net.UnknownHostException: no-such-host.invalid: Name or service not known
+getAllByName(no-such-host.invalid) -> java.net.UnknownHostException: no-such-host.invalid
+getByName() -> localhost/127.0.0.1
+getAllByName() -> [localhost/127.0.0.1]
+getByName(a b) -> java.net.UnknownHostException: a b: Name or service not known
+getAllByName(a b) -> java.net.UnknownHostException: a b
+getByName(x..y) -> java.net.UnknownHostException: x..y: Name or service not known
+getAllByName(x..y) -> java.net.UnknownHostException: x..y
+getByName(-) -> java.net.UnknownHostException: -: Name or service not known
+getAllByName(-) -> java.net.UnknownHostException: -
+socket address of alpha: alpha/<unresolved>:80
+socket address of no-such-host.invalid: no-such-host.invalid/<unresolved>:80 unresolved true
+socket address of six-only: six-only/<unresolved>:80
+reverse [10, 1, 2, 3]: before /10.1.2.3 name 10.1.2.3 after 10.1.2.3/10.1.2.3 canonical 10.1.2.3 last 10.1.2.3/10.1.2.3
+reverse [10, 1, 2, 4]: before /10.1.2.4 name 10.1.2.4 after 10.1.2.4/10.1.2.4 canonical 10.1.2.4 last 10.1.2.4/10.1.2.4
+reverse [10, 9, 9, 9]: before /10.9.9.9 name 10.9.9.9 after 10.9.9.9/10.9.9.9 canonical 10.9.9.9 last 10.9.9.9/10.9.9.9
+reverse [127, 0, 0, 1]: before /127.0.0.1 name localhost after localhost/127.0.0.1 canonical localhost last localhost/127.0.0.1
+reverse [10, 7, 7, 7]: before /10.7.7.7 name 10.7.7.7 after 10.7.7.7/10.7.7.7 canonical 10.7.7.7 last 10.7.7.7/10.7.7.7
+reverse [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]: before /0:0:0:0:0:0:0:1 name ip6-localhost after ip6-localhost/0:0:0:0:0:0:0:1 canonical ip6-localhost last ip6-localhost/0:0:0:0:0:0:0:1
+reverse [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]: before /0:0:0:0:0:0:0:2 name 0:0:0:0:0:0:0:2 after 0:0:0:0:0:0:0:2/0:0:0:0:0:0:0:2 canonical 0:0:0:0:0:0:0:2 last 0:0:0:0:0:0:0:2/0:0:0:0:0:0:0:2
+named alpha's canonical: java.net.UnknownHostException: alpha
+given name: given canonical 10.1.2.3 then given/10.1.2.3
+literal 10.1.2.3: /10.1.2.3 name 10.1.2.3 then 10.1.2.3/10.1.2.3
+local host: Inet4Address <machine>/<address> loopback false canonical <machine>
+local host twice the same object: true
+loopback: localhost/127.0.0.1 Inet4Address
+null: localhost/127.0.0.1 all [localhost/127.0.0.1]

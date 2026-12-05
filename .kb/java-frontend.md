@@ -6292,9 +6292,8 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the begin form,
   the scheduler's entry), `#theLibrarysSourceIsJavaAJdkCompiles`, the `doc/*/java/index.md`
   example, `examples/java/http/` (`ExamplesE2eTest`).
-- **`InetAddress.getByName` reads numbers and `localhost`**, as a JDK 25 answered (`1.2.3`
-  is `1.2.0.3`, `65536` is `0.1.0.0`; `null` and `""` the loopback address). Any other name
-  is an `UnknownHostException`: no target has a name service the four share.
+- **A server's `InetSocketAddress` of a name is unresolved until the server binds**, where
+  the transport looks the name up ("java.net's names and addresses of sixteen octets").
 - **Trap: an interface's static method is no member of a class implementing it**
   (`Headers.of("Allow", "GET")` resolved to `Map.of`): `JavaLowering.methods` leaves it to
   its interface; `java-spec.yaml`
@@ -6321,11 +6320,7 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   client sends `X-Probe` under two spellings, so on two lines, the second value with a comma:
   `[p1, p2, p3] 2 p1`; the reactor `1 p1, p2, p3`) and `serve.rs`'s
   `a_kept_alive_connection_carries_requests_and_their_bodies_both_framings`.
-- **Not made**: `HttpsServer` (`.todo/050`); a name looked up,
-  `InetAddress.getLocalHost` and an address of sixteen octets (`.todo/n79`: a JDK 25's
-  answers for the addresses measured, their hash code's rule included; no name service the
-  targets share and no name-resolution primitive: [tcp-sockets.md](tcp-sockets.md)).
-  `--native` and a reactor send a body whole: the runner frames a response by its length
+- **Not made**: `HttpsServer` (`.todo/050`). `--native` and a reactor send a body whole: the runner frames a response by its length
   ([http-server.md](http-server.md), "--native: the runner's server"), the envelope's body is
   one JSON string. **A second server stays refused by name** (decided k15): under `wasmtime
   serve` the host binds one address and calls one exported handler, so two servers of one
@@ -6637,8 +6632,8 @@ documentation and JDK 25's answers to probes.
   (`Address in use`), which `Sockets.failure` maps to a JDK's class and words; a component's,
   the host's error code (`*sock-last-error*`) in the operating system's words. A name not
   found is an `UnknownHostException` of the host everywhere. A name is looked up where the
-  socket connects or listens (no name service the four targets share:
-  "com.sun.net.httpserver"); one `createUnresolved` made is refused there, as a JDK's is.
+  socket connects or listens ("java.net's names and addresses of sixteen octets"); one
+  `createUnresolved` made is refused there, as a JDK's is.
 - **A thread's wait for a socket keeps its time limit** (a "general" suspension of
   `JavaResumable`). A component awaits the host's future in a frame of its own. On `--native`
   the runner blocks the module on every call, so the thread parks until the runner says its
@@ -6693,6 +6688,87 @@ documentation and JDK 25's answers to probes.
   264,039 -> 178,624 / 114,320 / 267,180 (`given()`, the native, `_tcpOption`); a program
   without sockets byte-identical; a Lisp tcp component +162 B (`%tcp-option` spliced).
 - **Not made**: TLS sockets (`javax.net.ssl`, pgjdbc's `sslmode`: `.todo/l15`).
+
+## java.net's names and addresses of sixteen octets (2026-12-05, n79)
+
+**Invariant: an `InetAddress` is four octets (`Inet4Address`) or sixteen (`Inet6Address`),
+read from numbers by Java source that answers what a JDK 25 answers; a name is asked of the
+target's own resolver through three internal primitives every provider defines --
+`rontolisp::%host-lookup` (a name's addresses as octet vectors, four-octet ones first, or the
+host's words of why there are none), `%host-name-of` (an address's name or nil) and
+`%host-local` (the host's name and its addresses, or why none).** Evidence:
+`.todo/artefacts/n79-*/` (probes and outputs, JDK 25.0.5.1, wasmtime 51.0.0) and k15's
+`addresses/`.
+
+- **Which texts are numbers** (`InetAddress.literal`; probes `Literals`, `Gate`, `Digits`,
+  `Posix`, `Rest`): a text in brackets must be sixteen octets; a text whose first character is
+  a hexadecimal digit or `:` is tried as four octets (one to four decimal numbers, fifteen
+  characters at most), then, holding a `:`, as sixteen (RFC 4291 section 2.2; a group any
+  number of digits up to 0xffff, a dotted tail four octets); any other text is a name, but
+  one C's `inet_aton` reads (`Inet4Address.ofPosixLiteral`'s forms) is refused with the text
+  alone before any lookup. A scope is digits that fit an int, else `no such interface X`: no
+  interface is looked up (a JDK's `%lo` answers `no scope_id found`).
+- **`localhost`, any case, is the loopback address where the resolver does not know it**, as a
+  JDK answers (a hosts file holding `localhost`: `getByName("LocalHost")` was
+  `localhost/127.0.0.1`): a component without lookup permission, Preview 1 and a reactor too.
+- **Four octets first**: a JDK's `getAllByName` partitions the resolver's answer, each family
+  in its order (the hosts-file probe); every provider answers that order.
+- **The hash code of sixteen octets**: each octet as a byte shifted left by 24, 16, 8 or 0 by
+  its place in its group of four, summed in an int, the scope not counted (k15 `Hashes.out`).
+- **An `InetSocketAddress` of a name stays unresolved until a socket uses it** (decided). A
+  JDK resolves it when it is made, but then every program building one from a string would
+  reach the lookup, and a served component reaching it imports
+  `wasi:sockets/ip-name-lookup`, which `wasmtime serve` 51.0.0 links only under `-S cli=y`
+  (measured: `instance export resolve-addresses has the wrong type`). For the same reason a
+  served component that opens no socket is spliced the resolver of none (`SocketsLibrary`,
+  `UNSERVED_NAMES`), and a command component that opens none the resolver alone: the
+  ip-name-lookup directive and the three defuns, no `tcp-socket` import.
+- **A component's resolver**: wasmtime 51.0.0 answers `resolve-addresses` only under
+  `-S allow-ip-name-lookup=y` (without it `permanent-resolver-failure`, a literal's too),
+  parses literals itself (`[::1]`, `1.2.3` as `1.2.0.3`), refuses a scope (`invalid-argument`)
+  and keeps `::ffff:1.2.3.4` sixteen octets. An error code is put in glibc's words
+  (`name-unresolvable` and `invalid-argument` are `Name or service not known`). No reverse
+  lookup and no host name: `%host-name-of` is nil, `%host-local` a text.
+- **The runner's resolver** (`tcp.rs` `lookup`, `name_of`, `host_name`; the `rltcp` imports
+  `lookup`, `nameOf`, `hostName`): musl's `getaddrinfo`, `getnameinfo` (`NI_NAMEREQD`) and
+  `gethostname`. musl's words for EAI_NONAME (`Name does not resolve`) and EAI_AGAIN (`Try
+  again`) become glibc's. musl reads `0x7f.1` as 127.0.0.1 (a connect reached it), one reason
+  the library refuses those texts itself.
+- **Trap: a JDK caches a name of no address for 10 s**, and `getByName` of it then says the
+  name alone (`Twice.java`): `RontoNames` asks `getByName` before `getAllByName` so the
+  reason survives the first ask, and the corpus looks up a fresh `.invalid` name per run (the
+  interpreter and JVM legs share one JDK).
+- **Trap: the program-wide scans read a provider before the tree shaker prunes it**: the
+  resolver's defuns spliced into every socket program changed a `--native` Lisp tcp module
+  (+191 B of data: `POSITION: `, `%class-PARSE-ERROR`) though their functions were pruned. So
+  they are spliced only where a program names the resolver (`withoutResolver`).
+- **`getLocalHost`**: a JDK 25's `UnknownHostException` for a host name of no address starts
+  with an object's identity (`jdk.internal.util.Exceptions$NonSocketInfo@...`); the runner's
+  says `name: why`. A component, a reactor and Preview 1 are told no name: an
+  `UnknownHostException` (decided against a loopback address under a name the host lacks).
+- **Sizes** (bytes, 2026-12-05, against the tree before; `--native` over the same runner): a
+  program naming no address, Lisp or Java, byte-identical on every target; a Lisp tcp
+  program's `.class`, Preview 1 and `--native` module identical, its component +6,362
+  (218,390 -> 224,752: `sockets.lisp`'s sixteen-octet parser, a char-code walk of 4,833 B,
+  where one over `search` and `parse-integer` cost +14,697); a Java socket program making its
+  address of a string (`new Socket("127.0.0.1", p)`) +9,720 Preview 1 (121,973 -> 131,693),
+  +16,355 component, +20,484 `.class`, +50,248 `--native`: the two parsers and the text of
+  sixteen octets; `rlrun-net` +16,384 (3,446,184 -> 3,462,568), in every network `--native`
+  output. `Integer.toHexString` in `Inet6Address.getHostAddress` cost a socket program the
+  radix printer (+18,098 B of Preview 1): the digits are written out instead.
+- **Not made**: a scope by an interface's name and the members of a `NetworkInterface`;
+  `isReachable`; a dual-stack wildcard listener on `--native` (the runner binds `0.0.0.0`; a
+  component cannot: wasi:sockets' IPv6 sockets are v6-only); usocket's `get-host-by-name`
+  over the resolver (`.todo/n86`).
+- **Pinned by** `java-spec.yaml` `an-address-of-sixteen-octets-is-read-and-written-as-numbers`
+  (the JDK, the interpreter, the JVM, Preview 1, a component without lookup permission),
+  `java-socket-spec.yaml` `sockets-on-the-loopback-of-sixteen-octets` (four legs) and `names`
+  (forward, reverse and the local host on the JDK, the interpreter, the JVM and `--native`),
+  `WasmLispCompilerIntegrationTest#componentTcpConnectRefusedOrUnresolvedReturnsNil` and
+  `#componentTcpWithoutNetworkFlagsReturnsNil` (the component's resolver with and without
+  permission), `StdinLibraryTest#theThreeDispatchSplicesDefineTheSameNamesAndShapes`,
+  `WasmLispCompilerTest#socketBuiltinsInPreview1ModeAreCallTimeErrors`, the runner's
+  `tcp::tests::the_resolver_answers_names_addresses_and_the_hosts_own_name`.
 
 ## java.security and javax.crypto (2026-11-21, k99; 2026-11-24, l18; providers and a DRBG's parameters: 2026-11-25, l72)
 

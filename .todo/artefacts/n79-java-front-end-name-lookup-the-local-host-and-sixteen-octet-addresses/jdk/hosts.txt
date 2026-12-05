@@ -1,0 +1,8 @@
+# written here for the probe
+10.1.2.3 alpha alpha.example alias-of-alpha
+10.1.2.4 alpha
+::1 alpha
+0:0:0:0:0:0:0:2 six-only
+::3 both-six-first
+10.3.3.3 both-six-first
+10.9.9.9 localhost

@@ -180,6 +180,29 @@
                        :params '()
                        :returns :string)
 
+;; The runner's resolver: lookup answers the addresses a name has, those of four
+;; octets first, each address its octets in hexadecimal and the addresses apart by
+;; spaces, or an empty text, lastError then holding why; nameOf the name an address
+;; has, and hostName the host's own name, each an empty text for none.
+#-rontolisp-host-sockets
+(rontolisp:wasm-import 'rontolisp::%rltcp-lookup
+                       :from "rltcp"
+                       :as "lookup"
+                       :params '(:string)
+                       :returns :string)
+#-rontolisp-host-sockets
+(rontolisp:wasm-import 'rontolisp::%rltcp-name-of
+                       :from "rltcp"
+                       :as "nameOf"
+                       :params '(:octets)
+                       :returns :string)
+#-rontolisp-host-sockets
+(rontolisp:wasm-import 'rontolisp::%rltcp-host-name
+                       :from "rltcp"
+                       :as "hostName"
+                       :params '()
+                       :returns :string)
+
 ;; The host of a --no-wasi module (--host-sockets): the same numbers and the same
 ;; lastError, over a host that only connects and answers by suspending the module.
 ;; socket makes a socket not connected yet; begin starts its connect and answers 0,
@@ -1398,3 +1421,55 @@
     (if e
         (rontolisp::%sock-send-buffered e "finish-output")
         (rontolisp::%force-output-raw stream))))
+
+;;; --- the host's resolver (LispNames.HOST_LOOKUP_INTERNAL, HOST_NAME_OF_INTERNAL,
+;;; HOST_LOCAL_INTERNAL): the runner's getaddrinfo, getnameinfo and gethostname. A
+;;; --no-wasi module's host has none, and tells it no name of its own. ---
+
+#-rontolisp-host-sockets
+(defun rontolisp::%host-lookup (name)
+  ;; The addresses NAME has, octet vectors, or the words of why there are none.
+  (let ((text (rontolisp::%rltcp-lookup name)) (found nil) (start 0))
+    (if (= (length text) 0)
+        (rontolisp::%rltcp-last-error)
+        (progn
+          (while (< start (length text))
+            (let* ((end (or (position #\Space text :start start) (length text)))
+                   (octets
+                    (make-array (floor (- end start) 2)
+                                :element-type '(unsigned-byte 8)))
+                   (i 0))
+              (while (< i (length octets))
+                (setf (aref octets i)
+                      (parse-integer text
+                                     :start (+ start (* 2 i))
+                                     :end (+ start (* 2 i) 2)
+                                     :radix 16))
+                (setq i (+ i 1)))
+              (setq found (cons octets found))
+              (setq start (+ end 1))))
+          (nreverse found)))))
+
+#-rontolisp-host-sockets
+(defun rontolisp::%host-name-of (octets)
+  (let ((name (rontolisp::%rltcp-name-of octets)))
+    (if (= (length name) 0) nil name)))
+
+#-rontolisp-host-sockets
+(defun rontolisp::%host-local ()
+  ;; The host's own name and its addresses, or the name and why it has none.
+  (let ((name (rontolisp::%rltcp-host-name)))
+    (if (= (length name) 0)
+        "the host tells no name of its own"
+        (let ((found (rontolisp::%host-lookup name)))
+          (if (stringp found)
+              (concatenate 'string name ": " found)
+              (cons name found))))))
+
+#+rontolisp-host-sockets
+(defun rontolisp::%host-lookup (name) "no name is looked up by a reactor")
+
+#+rontolisp-host-sockets (defun rontolisp::%host-name-of (octets) nil)
+
+#+rontolisp-host-sockets
+(defun rontolisp::%host-local () "a reactor is told no name of its host")

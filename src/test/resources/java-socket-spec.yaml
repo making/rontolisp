@@ -13,7 +13,8 @@
 # refusal's words (doc/*/java/deviations.md, "Sockets").
 programs:
   # one thread: an unconnected socket, a server socket in each state, a connection whose
-  # server end the same thread accepts (the connection waits in the backlog), a deadline
+  # server end the same thread accepts (the connection waits in the backlog), a deadline,
+  # and connections on the loopback address of sixteen octets
   - name: sockets
     file: Sockets.java
     source: |
@@ -460,6 +461,46 @@ programs:
               ask("closed set", () -> { server.setSoTimeout(-1); return "set"; });
           }
 
+          static void sixteen() throws Exception {
+              System.out.println("== sockets-on-the-loopback-of-sixteen-octets");
+              ServerSocket server = new ServerSocket();
+              server.bind(new InetSocketAddress("::1", 0));
+              int port = server.getLocalPort();
+              ask("bound", () -> server + " " + server.getInetAddress().getClass().getSimpleName() + " "
+                      + server.getLocalSocketAddress(), port);
+              Socket client = new Socket("::1", port);
+              Socket served = server.accept();
+              int local = client.getLocalPort();
+              ask("client", () -> client + " " + client.getInetAddress() + " " + client.getLocalAddress() + " "
+                      + client.getRemoteSocketAddress() + " " + client.getLocalSocketAddress(), port, local);
+              ask("served", () -> served + " " + served.getInetAddress().getClass().getSimpleName() + " "
+                      + served.getRemoteSocketAddress() + " " + served.getLocalSocketAddress(), port, local);
+              OutputStream out = client.getOutputStream();
+              out.write(new byte[] { 6, 1, 6 });
+              out.flush();
+              InputStream in = served.getInputStream();
+              ask("carried", () -> in.read() + " " + in.read() + " " + in.read());
+              client.close();
+              served.close();
+              Socket made = new Socket();
+              made.connect(new InetSocketAddress(InetAddress.getByName("0:0:0:0:0:0:0:1"), port), 5000);
+              Socket madeServed = server.accept();
+              ask("made, then connected", () -> made.getInetAddress() + " " + made.getLocalAddress() + " "
+                      + (madeServed.getPort() == made.getLocalPort()), port);
+              made.close();
+              madeServed.close();
+              Socket bound = new Socket();
+              bound.bind(new InetSocketAddress("::1", 0));
+              int from = bound.getLocalPort();
+              bound.connect(new InetSocketAddress("::1", port));
+              Socket boundServed = server.accept();
+              ask("bound, then connected", () -> bound.getLocalSocketAddress() + " " + boundServed.getRemoteSocketAddress(),
+                      port, from);
+              bound.close();
+              boundServed.close();
+              server.close();
+          }
+
           public static void main(String[] args) throws Exception {
               unconnected();
               listener();
@@ -469,6 +510,7 @@ programs:
               limited();
               halves();
               acceptDeadline();
+              sixteen();
           }
       }
     expected: |
@@ -607,6 +649,13 @@ programs:
       set before the bind: java.net.SocketTimeoutException: Accept timed out
       closed: java.net.SocketException: Socket is closed
       closed set: java.net.SocketException: Socket is closed
+      == sockets-on-the-loopback-of-sixteen-octets
+      bound: ServerSocket[addr=/0:0:0:0:0:0:0:1,localport=<0>] Inet6Address /[0:0:0:0:0:0:0:1]:<0>
+      client: Socket[addr=/0:0:0:0:0:0:0:1,port=<0>,localport=<1>] /0:0:0:0:0:0:0:1 /0:0:0:0:0:0:0:1 /[0:0:0:0:0:0:0:1]:<0> /[0:0:0:0:0:0:0:1]:<1>
+      served: Socket[addr=/0:0:0:0:0:0:0:1,port=<1>,localport=<0>] Inet6Address /[0:0:0:0:0:0:0:1]:<1> /[0:0:0:0:0:0:0:1]:<0>
+      carried: 6 1 6
+      made, then connected: /0:0:0:0:0:0:0:1 /0:0:0:0:0:0:0:1 true
+      bound, then connected: /[0:0:0:0:0:0:0:1]:<1> /[0:0:0:0:0:0:0:1]:<1>
   # threads: a server thread answering a client of the same program, a thread waiting for
   # its bytes while the others go on, a socket and a server socket closed under the threads
   # waiting in them -- on one stack each wait is a thread's, never the program's
@@ -1258,3 +1307,90 @@ programs:
       inline: 97 85 98
       == a-close-that-lingers-for-no-time-resets-the-connection
       read: java.net.SocketException: Connection reset
+  # the host's resolver: a name, an address's name, kept, and the local host its name
+  # looked up, as a JDK answers on every target with a resolver; a component has no
+  # reverse lookup and is told no name of its host, and a plain Preview 1 module, with no
+  # resolver, ends at the socket made last (doc/*/java/deviations.md, "Names")
+  - name: names
+    file: Names.java
+    skip:
+      component: wasi:sockets has no reverse lookup and tells no host name
+    source: |
+      import java.net.InetAddress;
+      import java.net.ServerSocket;
+      import java.net.UnknownHostException;
+
+      public class Names {
+
+          interface Asked {
+              Object run() throws Exception;
+          }
+
+          static void ask(String what, Asked asked) {
+              try {
+                  System.out.println(what + ": " + asked.run());
+              }
+              catch (Exception e) {
+                  System.out.println(what + ": " + e);
+              }
+          }
+
+          public static void main(String[] args) throws Exception {
+              System.out.println("== a-name-is-asked-of-the-host-s-resolver");
+              ask("localhost", () -> InetAddress.getByName("localhost"));
+              ask("its first address", () -> InetAddress.getAllByName("localhost")[0]);
+              ask("in numbers", () -> InetAddress.getByName("127.0.0.1"));
+              // a name never asked before: a JDK's cache answers a name it holds no address of
+              // with the name alone
+              String unknown = "no-such-host-" + Long.toHexString(System.nanoTime()) + ".invalid";
+              ask("a name of no address", () -> {
+                  try {
+                      return InetAddress.getByName(unknown);
+                  }
+                  catch (UnknownHostException e) {
+                      return e.getMessage().startsWith(unknown + ": ") + " " + (e.getMessage().length() > unknown.length() + 2);
+                  }
+              });
+              ask("all of it", () -> {
+                  try {
+                      return InetAddress.getAllByName(unknown);
+                  }
+                  catch (UnknownHostException e) {
+                      return e.getMessage().equals(unknown);
+                  }
+              });
+              System.out.println("== an-address-s-name-is-asked-of-the-host-s-resolver-and-kept");
+              InetAddress loop = InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 });
+              ask("before", () -> loop);
+              ask("its name", loop::getHostName);
+              ask("after", () -> loop);
+              InetAddress given = InetAddress.getByAddress("given", new byte[] { 127, 0, 0, 1 });
+              ask("a given name's canonical", () -> given.getCanonicalHostName() + " " + given);
+              System.out.println("== the-local-host-is-its-name-looked-up");
+              ask("local host", () -> {
+                  try {
+                      InetAddress local = InetAddress.getLocalHost();
+                      return local.equals(InetAddress.getByName(local.getHostName())) + " " + local.getHostName().isEmpty();
+                  }
+                  catch (UnknownHostException e) {
+                      return "its name has no address";
+                  }
+              });
+              // a plain Preview 1 module has no socket: it ends here
+              new ServerSocket(0).close();
+          }
+      }
+    expected: |
+      == a-name-is-asked-of-the-host-s-resolver
+      localhost: localhost/127.0.0.1
+      its first address: localhost/127.0.0.1
+      in numbers: /127.0.0.1
+      a name of no address: true true
+      all of it: true
+      == an-address-s-name-is-asked-of-the-host-s-resolver-and-kept
+      before: /127.0.0.1
+      its name: localhost
+      after: localhost/127.0.0.1
+      a given name's canonical: localhost given/127.0.0.1
+      == the-local-host-is-its-name-looked-up
+      local host: true false

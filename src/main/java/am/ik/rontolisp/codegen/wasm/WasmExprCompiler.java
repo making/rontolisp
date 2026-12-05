@@ -927,6 +927,19 @@ final class WasmExprCompiler {
 									+ " (guest-created streams are not available on the WASM backends yet; a"
 									+ " --component program's streams come from fetch / http-handler bodies)");
 				}
+				if ((LispNames.HOST_LOOKUP_INTERNAL.equals(qn.member())
+						|| LispNames.HOST_NAME_OF_INTERNAL.equals(qn.member())
+						|| LispNames.HOST_LOCAL_INTERNAL.equals(qn.member()))
+						&& !ctx.functions.containsKey(LispNames.RONTOLISP_PKG + "::" + qn.member())) {
+					// The host's resolver is a spliced defun where the target has one
+					// (sockets.lisp on --component, runner-sockets.lisp on --native),
+					// which the symbol then falls through to; elsewhere a call-time
+					// error, as for the tcp built-ins below.
+					WasmExprCompiler.compileExpr(LispMacroExpander.callTimeUnsupportedStub("rontolisp:" + qn.member()
+							+ " requires the interpreter, the JVM backend, --component or --native"
+							+ " (no host resolver is wired on Preview 1 WASM or a --no-wasi module)"), ctx);
+					return;
+				}
 				if ((LispNames.TCP_CONNECT.equals(qn.member()) || LispNames.TCP_LISTEN.equals(qn.member())
 						|| LispNames.TCP_ACCEPT.equals(qn.member()) || LispNames.TCP_LOCAL_PORT.equals(qn.member())
 						|| LispNames.TCP_LOCAL_ADDRESS.equals(qn.member())

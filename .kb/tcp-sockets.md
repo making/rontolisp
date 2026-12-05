@@ -94,6 +94,13 @@ words).
   `:want-stream t` body through `listen` before the connection returns to the pool; a chunk-only
   `listen` stopped at the chunk's end and left the pooled connection unusable (its retry hid it).
 - A module importing `rltcp` starts with `rlrun-net` like one importing `rlhttp`.
+- **An address is written as a JDK writes it** (`address_text`: eight groups of sixteen octets,
+  none left out; a mapped address its four octets), so `tcp-local-address` agrees with the
+  interpreter's. A wildcard listener binds `0.0.0.0`, not dual-stack as a JDK's; a bracketed
+  name (`[::1]`) is asked of musl's resolver, which does not read it.
+- **The resolver** (`lookup`, `nameOf`, `hostName`: [java-frontend.md](java-frontend.md),
+  "java.net's names and addresses of sixteen octets") is spliced only into a program that names
+  it (`SocketsLibrary.withoutResolver`), so a socket program's module is what it was.
 - Pins: `NativeTcpTest` (the imports; the loopback programs of the `componentTcp*`/`componentUsocket*`
   tests with the error texts, then the `LineStartFixture`, `UsocketWaitFixture` and
   `TcpOutputBufferFixture` programs -- skips without the host pair),
@@ -326,10 +333,17 @@ so fetch+tcp and serve+tcp compose in one component.
   option for it (`examples/db/shiori` on Linux: `/books` 0.47 s write-through, 0.025 s with delayed
   ACK off; macOS loopback has no delayed ACK, so the stall does not show there). Pin:
   `componentTcpBuffersWritesUntilTheProgramWaitsOnASocket` (`TcpOutputBufferFixture`).
-- **Addresses**: an IPv4 literal (and `localhost`) needs no lookup permission; any other name goes
-  to `wasi:sockets/ip-name-lookup@0.3.0` (wasmtime: `-S allow-ip-name-lookup=y`, else
-  `permanent-resolver-failure`). The first IPv4 address in the resolver's order is taken (the JDK's
-  choice with its default IPv4 preference); an IPv6-only name is `nil`. Every tcp component imports
+- **Addresses**: four and sixteen octets in numbers (and `localhost`) are parsed here and need no
+  lookup permission (`%sock-parse-ipv4`, `%sock-parse-ipv6`: char-code walks; a parse over
+  `search` and `parse-integer` doubled what IPv6 cost a component, [java-frontend.md](java-frontend.md),
+  "java.net's names and addresses of sixteen octets"); any other name goes to
+  `wasi:sockets/ip-name-lookup@0.3.0` (wasmtime: `-S allow-ip-name-lookup=y`, else
+  `permanent-resolver-failure` for every text, a literal's too). The first IPv4 address in the
+  resolver's order is taken, else its first (the JDK's choice with its default IPv4 preference).
+  A socket is made of its address's family; one made before its connect and not bound
+  (`%tcp-socket host nil`) is `:unmade` until its connect makes it of the address's family. A
+  wildcard listener is `0.0.0.0`: wasi:sockets' IPv6 sockets are v6-only. An address reads as a
+  JDK writes it (`%sock-addr-string`: eight groups, none left out). Every tcp component imports
   the interface; wasmtime always hosts it, other hosts unmeasured.
 - ACCEPT is the ONE non-u8 stream lift (`accept-stream`; `validateAsyncAlias` admits
   resource-handle elements).
@@ -583,8 +597,9 @@ backends.** cl-postgres reads every text value and every message's framing one `
 
 ## Address accessors
 For the usocket shim's `get-local-*`/`get-peer-*`. A wrong-kind entry is the refusal text on
-interpreter/JVM; WASM component: REAL (the dotted quad formatted in Lisp), a wrong-kind handle or
-host error yields `nil`. Preview 1: the call-time error.
+interpreter/JVM; WASM component: REAL (the dotted quad, or the JDK's eight groups, formatted in
+Lisp), a wrong-kind handle or host error yields `nil`. Preview 1: the call-time error. An
+address of sixteen octets reads `0:0:0:0:0:0:0:1` on all four.
 
 ## Read deadlines and the usocket timeout/wait decisions
 `tcp-set-timeout` (nil clears) sets a per-socket READ deadline, and on a listener its ACCEPT
@@ -648,11 +663,10 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
 - `usocket:*wildcard-host*`/`*auto-port*` are defparameters, so `LispEvaluator.evalSymbolRef` has a
   variable-read lazy-load hook besides the `resolveFunction` one. `boundp`/`symbol-value` are NOT
   hooked (lite edge).
-- `get-host-by-name` is LITE -- it renders through `host-to-hostname` instead of resolving, because
-  rontolisp has NO name-resolution primitive (the component's lookup lives inside sockets.lisp's
-  connect/bind), and resolving on some backends only would be a backend divergence in a library
-  SPLICED INTO EVERY socket program. Neither dexador nor drakma calls it. **Trigger**: the day a
-  resolver primitive exists on all four, return upstream's real vector quad there.
+- `get-host-by-name` is LITE -- it renders through `host-to-hostname` instead of resolving.
+  Neither dexador nor drakma calls it; clack's normalize step does. The resolver it waited for
+  exists on all four now (`rontolisp::%host-lookup`); returning upstream's vector there is
+  `.todo/n86`.
 - The four `with-*` macros are backend-parameterized expansions: no `unwind-protect` on WASM.
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
   an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before
@@ -693,7 +707,9 @@ included, a call-time error). Its one consumer measured end to end is dexador
   `-S tls=y`) and splices sockets.lisp, which no corpus case should pay.
 
 ## Not supported
-UDP; IPv6 on the WASM component (literals, and a name with only IPv6 addresses); TLS on `--native`
+UDP; a dual-stack wildcard listener on the WASM component and `--native` (a wildcard is
+`0.0.0.0` there); a bracketed address on `--native`, and on the component without lookup
+permission; TLS on `--native`
 and TLS servers on WASM (permanent, client-only proposal); mutual TLS; a CONNECT timeout on
 `tcp-connect` (the OS bounds it; `%tcp-connect-socket` takes one); `--no-gc`; a plain Preview 1
 `.wasm`; a listener and TLS on a `--no-wasi` module; the browser playground.
@@ -738,7 +754,7 @@ interpreter, the JVM, `--native` and the component, the JDK the oracle, and the 
 The one test taking the shim to a real server is `ClPostgresE2eTest` (runs by DEFAULT, all 13 legs;
 Docker is its only gate): verbatim cl-postgres over the usocket shim against a Testcontainers
 PostgreSQL, on the interpreter, the JVM and a component -- the component by the server's network
-ALIAS, so its leg is also the name-lookup pin (the refusals, `.invalid` and an IPv6-only name are
-`componentTcpConnectRefusedOrUnresolvedReturnsNil`). The single-threaded echo choreography (listen 0
+ALIAS, so its leg is also the name-lookup pin (the refusals, `.invalid`, an IPv6-only name and the
+resolver's answers are `componentTcpConnectRefusedOrUnresolvedReturnsNil`). The single-threaded echo choreography (listen 0
 -> tcp-local-port -> connect -> write -> accept -> read) never deadlocks because the connection
 waits in the listen backlog.

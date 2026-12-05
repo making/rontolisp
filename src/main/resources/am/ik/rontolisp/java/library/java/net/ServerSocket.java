@@ -98,7 +98,7 @@ public class ServerSocket implements Closeable {
         if (inet == null && !at.looksUp()) {
             throw new SocketException("Unresolved address");
         }
-        String host = inet == null ? at.getHostName() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
+        String host = inet == null ? at.getHostString() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
         Object answer = Sockets.listen(host, at.getPort());
         if (Sockets.failed(answer)) {
             IOException failed = Sockets.failure(answer, host == null ? "*" : host, Sockets.BINDING);
@@ -113,7 +113,7 @@ public class ServerSocket implements Closeable {
         port = Sockets.localPort(handle);
         if (inet == null) {
             String numbers = Sockets.localAddress(handle);
-            inet = new InetAddress(at.getHostName(), numbers == null ? "0.0.0.0" : numbers);
+            inet = InetAddress.of(at.getHostString(), numbers);
         }
         address = inet;
     }

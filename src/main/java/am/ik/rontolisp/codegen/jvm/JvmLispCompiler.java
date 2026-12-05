@@ -309,6 +309,22 @@ public final class JvmLispCompiler implements LispCompiler {
 	private boolean needsFileModesRuntime;
 
 	/**
+	 * The host's resolver ({@code rontolisp::%host-lookup}, {@code %host-name-of},
+	 * {@code %host-local}), in internal form: the class {@code JvmExprCompiler} calls
+	 * them on, which travels with the output.
+	 */
+	static final String NAMES_CLASS = "am/ik/rontolisp/runtime/RontoNames";
+
+	/** The resolver primitives' class file. */
+	static final List<String> NAMES_RUNTIME_CLASS_FILES = List.of(NAMES_CLASS + ".class");
+
+	/**
+	 * Whether the last {@link #compile} asks the host's resolver, i.e. whether the
+	 * emitted class needs {@code RontoNames} beside it.
+	 */
+	private boolean needsNamesRuntime;
+
+	/**
 	 * Whether the last {@link #compile} uses hash tables, i.e. whether the emitted class
 	 * needs {@code RontoHashTable} beside it: every table is one, and the key fold for an
 	 * {@code equalp} table lives there too.
@@ -1103,10 +1119,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!this.needsHandleRuntime && !this.needsHttpRuntime && !this.needsFetchRuntime && !this.needsAsyncRuntime
 				&& !this.needsInflateRuntime && !this.needsConditionVariableRuntime && !this.needsProcessRuntime
 				&& !this.needsConsCasRuntime && !this.needsSignalRuntime && !this.needsInterruptRuntime
-				&& !this.needsTerminalRuntime && !this.needsFileModesRuntime && !this.needsHashTableRuntime
-				&& !this.needsComplexRuntime && !this.needsQuantizedRuntime && !this.needsIoStreamRuntime
-				&& !this.needsCharFileRuntime && !this.needsStringInputRuntime && !this.needsSocketRuntime
-				&& !this.needsJavaValueRuntime && this.partClassFiles.isEmpty() && this.bridgeClassFiles.isEmpty()) {
+				&& !this.needsTerminalRuntime && !this.needsFileModesRuntime && !this.needsNamesRuntime
+				&& !this.needsHashTableRuntime && !this.needsComplexRuntime && !this.needsQuantizedRuntime
+				&& !this.needsIoStreamRuntime && !this.needsCharFileRuntime && !this.needsStringInputRuntime
+				&& !this.needsSocketRuntime && !this.needsJavaValueRuntime && this.partClassFiles.isEmpty()
+				&& this.bridgeClassFiles.isEmpty()) {
 			return Map.of();
 		}
 		// A program too large for one class brings its $PartN classes, and a bridged
@@ -1176,6 +1193,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		if (this.needsFileModesRuntime) {
 			files.putAll(JvmRuntimeClassFiles.read(FILE_MODES_RUNTIME_CLASS_FILES));
+		}
+		if (this.needsNamesRuntime) {
+			files.putAll(JvmRuntimeClassFiles.read(NAMES_RUNTIME_CLASS_FILES));
 		}
 		if (this.needsHttpRuntime) {
 			files.putAll(JvmHttpHandlerRuntimeBuilder.runtimeClassFiles());
@@ -2947,6 +2967,9 @@ public final class JvmLispCompiler implements LispCompiler {
 				|| programUsesSymbol(program, LispNames.CONS_CAS_CDR_INTERNAL_QUALIFIED);
 		this.needsStubClassesRuntime = programUsesSymbol(program, LispNames.HOST_STUB_CLASS_INTERNAL_QUALIFIED);
 		this.needsTerminalRuntime = programUsesSymbol(program, LispNames.TERMINAL_P_INTERNAL);
+		this.needsNamesRuntime = programUsesSymbol(program, LispNames.HOST_LOOKUP_INTERNAL_QUALIFIED)
+				|| programUsesSymbol(program, LispNames.HOST_NAME_OF_INTERNAL_QUALIFIED)
+				|| programUsesSymbol(program, LispNames.HOST_LOCAL_INTERNAL_QUALIFIED);
 		this.needsFileModesRuntime = programUsesSymbol(program, LispNames.FILE_ACCESS_INTERNAL)
 				|| programUsesSymbol(program, LispNames.FILE_SPACE_INTERNAL)
 				|| programUsesSymbol(program, LispNames.FILE_SET_MODE_INTERNAL)

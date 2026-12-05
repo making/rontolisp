@@ -1,0 +1,26 @@
+== wasmtime run
+"localhost" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"::1" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"127.0.0.1" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"[::1]" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"0:0:0:0:0:0:0:1" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"fe80::1%1" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"::ffff:1.2.3.4" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"1.2.3" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"no-such-host.invalid" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"ip6-localhost" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"a b" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+"" -> "error the WIT call answered its error arm: :PERMANENT-RESOLVER-FAILURE"
+== wasmtime run -S allow-ip-name-lookup=y
+"localhost" -> ((:IPV4 127 0 0 1))
+"::1" -> ((:IPV6 0 0 0 0 0 0 0 1))
+"127.0.0.1" -> ((:IPV4 127 0 0 1))
+"[::1]" -> ((:IPV6 0 0 0 0 0 0 0 1))
+"0:0:0:0:0:0:0:1" -> ((:IPV6 0 0 0 0 0 0 0 1))
+"fe80::1%1" -> "error the WIT call answered its error arm: :INVALID-ARGUMENT"
+"::ffff:1.2.3.4" -> ((:IPV6 0 0 0 0 0 65535 258 772))
+"1.2.3" -> ((:IPV4 1 2 0 3))
+"no-such-host.invalid" -> "error the WIT call answered its error arm: :NAME-UNRESOLVABLE"
+"ip6-localhost" -> ((:IPV6 0 0 0 0 0 0 0 1))
+"a b" -> "error the WIT call answered its error arm: :INVALID-ARGUMENT"
+"" -> "error the WIT call answered its error arm: :INVALID-ARGUMENT"

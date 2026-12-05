@@ -1,0 +1,13 @@
+server: /0:0:0:0:0:0:0:1 Inet6Address /[0:0:0:0:0:0:0:1]:P ServerSocket[addr=/0:0:0:0:0:0:0:1,localport=P]
+client: /0:0:0:0:0:0:0:1 /0:0:0:0:0:0:0:1 /[0:0:0:0:0:0:0:1]:P /[0:0:0:0:0:0:0:1]:L Socket[addr=/0:0:0:0:0:0:0:1,port=P,localport=L]
+accepted: /0:0:0:0:0:0:0:1 /0:0:0:0:0:0:0:1 /[0:0:0:0:0:0:0:1]:L /[0:0:0:0:0:0:0:1]:P Socket[addr=/0:0:0:0:0:0:0:1,port=L,localport=P]
+read 4 six
+bracketed: /0:0:0:0:0:0:0:1
+wildcard: 0.0.0.0/0.0.0.0 Inet4Address 0.0.0.0/0.0.0.0:P
+to a wildcard from ::1: client local /0:0:0:0:0:0:0:1, accepted peer /0:0:0:0:0:0:0:1 Inet6Address, accepted local /0:0:0:0:0:0:0:1
+to a wildcard from 127.0.0.1: client local /127.0.0.1, accepted peer /127.0.0.1 Inet4Address, accepted local /127.0.0.1
+six to four: java.net.ConnectException Connection refused
+bound to ::: /0:0:0:0:0:0:0:0 /[0:0:0:0:0:0:0:0]:P
+four to ::: accepted peer /127.0.0.1
+bound to a mapped address: /127.0.0.1
+socket address forms: /[0:0:0:0:0:0:0:1]:8080 /[fe80:0:0:0:0:0:0:1%1]:1 named/[0:0:0:0:0:0:0:1]:2 ::1/<unresolved>:3 ip6-localhost 0:0:0:0:0:0:0:1

@@ -407,6 +407,15 @@ own" is a number of our own, not a JDK's.
   2396's character classes too. Corpus `java-http-spec.yaml`.
 - **k04 the HTTP server** (`com.sun.net.httpserver`, `java.net`'s address classes): corpus
   `java-http-server-spec.yaml`.
+- **n79 `InetAddress`'s names, `Inet4Address`, `Inet6Address`**: also RFC 4291 section 2.2
+  (the text of sixteen octets, the prefixes the predicates test) and C's `inet_aton` forms
+  (its manual page), each bound checked against JDK 25's answers; which texts are numbers,
+  which a JDK refuses before asking, the scope's rule, the predicates' ranges, the hash code,
+  the order of a name's addresses, the loopback answered for `localhost` and every word from
+  JDK 25's answers (`.todo/artefacts/n79-*/`, k15's `addresses/`). The runner's resolver is
+  the C library's (`getaddrinfo`, `getnameinfo`, `gethostname`, POSIX's manual pages), musl's
+  words measured through it; a component's, `wasi:sockets/ip-name-lookup` as the WIT states it
+  and wasmtime 51.0.0 answered. Corpora `java-spec.yaml` and `java-socket-spec.yaml`.
 - **k05 `java.time.Duration`, the client's time limits**: the runner's timeouts (`wire.rs`)
   are Rust's `connect_timeout` and socket read timeouts.
 - **k08 the field updaters, `invokeAll` with a limit, `join(Duration)`**; also which abstract

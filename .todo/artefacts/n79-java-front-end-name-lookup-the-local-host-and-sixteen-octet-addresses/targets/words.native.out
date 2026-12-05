@@ -1,0 +1,4 @@
+"no-such-host.invalid": tcp-connect: cannot connect to no-such-host.invalid:1: failed to lookup address information: Name does not resolve
+"[::1]": tcp-connect: cannot connect to [::1]:1: failed to lookup address information: Try again
+"a b": tcp-connect: cannot connect to a b:1: failed to lookup address information: Try again
+"": tcp-connect: cannot connect to :1: failed to lookup address information: Name does not resolve

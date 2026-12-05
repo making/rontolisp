@@ -1,0 +1,11 @@
+listener made
+listener address: "0:0:0:0:0:0:0:1"
+client made
+client local: "0:0:0:0:0:0:0:1"
+client peer: "0:0:0:0:0:0:0:1"
+accepted peer: "0:0:0:0:0:0:0:1"
+read: "over six"
+bracketed connect: "made"
+full-form connect: "made"
+wildcard address: "0.0.0.0"
+six to a wildcard: "made"

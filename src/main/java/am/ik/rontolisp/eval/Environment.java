@@ -5817,6 +5817,21 @@ public final class Environment implements Scope {
 	}
 
 	/**
+	 * What a lookup answered as a program reads it: the addresses' octets a list of octet
+	 * vectors, the words of why there are none a string.
+	 */
+	private static LispVal addressList(Object found) {
+		if (!(found instanceof byte[][] octets)) {
+			return new LispString(String.valueOf(found));
+		}
+		LispVal list = LispNil.INSTANCE;
+		for (int i = octets.length - 1; i >= 0; i--) {
+			list = new LispCons(LispIntVector.wrapOctets(octets[i]), list);
+		}
+		return list;
+	}
+
+	/**
 	 * A listener's optional host: absent or nil binds every interface (the JVM runtime
 	 * cannot tell the two apart), anything else must be a string.
 	 */
@@ -8616,6 +8631,39 @@ public final class Environment implements Scope {
 			}
 			SocketSupport.option(socket, (int) option.value(), (int) value.value());
 			return LispNil.INSTANCE;
+		}));
+		// (%host-lookup name): the addresses the host's resolver gives NAME, a list of
+		// octet vectors, or the words of why there are none
+		// (LispNames.HOST_LOOKUP_INTERNAL).
+		String hostLookupName = LispNames.HOST_LOOKUP_INTERNAL_QUALIFIED;
+		env.defineFunction(hostLookupName, new LispFunction(hostLookupName, args -> {
+			requireArgCount(LispNames.HOST_LOOKUP_INTERNAL, args, 1);
+			return addressList(SocketSupport.lookup(socketString(LispNames.HOST_LOOKUP_INTERNAL, args.get(0))));
+		}));
+		// (%host-name-of octets): the name the host's resolver gives an address, or nil
+		// (LispNames.HOST_NAME_OF_INTERNAL).
+		String hostNameOfName = LispNames.HOST_NAME_OF_INTERNAL_QUALIFIED;
+		env.defineFunction(hostNameOfName, new LispFunction(hostNameOfName, args -> {
+			requireArgCount(LispNames.HOST_NAME_OF_INTERNAL, args, 1);
+			if (!(args.get(0) instanceof LispIntVector octets) || octets.width() != 8
+					|| (octets.length() != 4 && octets.length() != 16)) {
+				throw new LispEvalException(
+						LispNames.HOST_NAME_OF_INTERNAL + " expects an octet vector of four or sixteen octets");
+			}
+			String name = SocketSupport.nameOf(java.util.Arrays.copyOf(octets.octets(), octets.length()));
+			return name == null ? LispNil.INSTANCE : new LispString(name);
+		}));
+		// (%host-local): the host's own name and its address, a list, or the words of
+		// why there is none (LispNames.HOST_LOCAL_INTERNAL).
+		String hostLocalName = LispNames.HOST_LOCAL_INTERNAL_QUALIFIED;
+		env.defineFunction(hostLocalName, new LispFunction(hostLocalName, args -> {
+			requireArgCount(LispNames.HOST_LOCAL_INTERNAL, args, 0);
+			Object found = SocketSupport.local();
+			if (found instanceof Object[] pair) {
+				return new LispCons(new LispString((String) pair[0]),
+						new LispCons(LispIntVector.wrapOctets((byte[]) pair[1]), LispNil.INSTANCE));
+			}
+			return new LispString(String.valueOf(found));
 		}));
 		// (%tcp-socket host port): a socket not connected yet, bound when PORT is an
 		// integer (LispNames.TCP_SOCKET_INTERNAL).

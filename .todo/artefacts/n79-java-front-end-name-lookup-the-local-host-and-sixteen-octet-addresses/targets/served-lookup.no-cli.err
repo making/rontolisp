@@ -1,0 +1,6 @@
+Error: component imports instance `wasi:sockets/ip-name-lookup@0.3.0`, but a matching implementation was not found in the linker
+
+Caused by:
+    0: instance export `resolve-addresses` has the wrong type
+    1: function implementation is missing
+

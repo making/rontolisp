@@ -1,0 +1,38 @@
+[g:1] -> java.net.UnknownHostException: g:1: Name or service not known
+[G::1] -> java.net.UnknownHostException: G::1: Name or service not known
+[z::1] -> java.net.UnknownHostException: z::1: Name or service not known
+[-::1] -> java.net.UnknownHostException: -::1: Name or service not known
+[x:1] -> java.net.UnknownHostException: x:1: Name or service not known
+[f:1] -> java.net.UnknownHostException: f:1: invalid IPv6 address literal
+[F::1] -> Inet6Address /f:0:0:0:0:0:0:1
+[0x7f.1] -> java.net.UnknownHostException: 0x7f.1
+[0X7F.1] -> java.net.UnknownHostException: 0X7F.1
+[0x7f000001] -> java.net.UnknownHostException: 0x7f000001
+[0x7F000001] -> java.net.UnknownHostException: 0x7F000001
+[1.0x2.3] -> java.net.UnknownHostException: 1.0x2.3
+[0x1g] -> java.net.UnknownHostException: 0x1g: Temporary failure in name resolution
+[0x] -> java.net.UnknownHostException: 0x: Temporary failure in name resolution
+[0xffffffff] -> java.net.UnknownHostException: 0xffffffff
+[0x100000000] -> java.net.UnknownHostException: 0x100000000: Temporary failure in name resolution
+[08.1.1.1] -> Inet4Address /8.1.1.1
+[1.2.3.08] -> Inet4Address /1.2.3.8
+[010.1.1.1] -> Inet4Address /10.1.1.1
+[0.0.0.010] -> Inet4Address /0.0.0.10
+[1.2.3.4x] -> java.net.UnknownHostException: 1.2.3.4x: Name or service not known
+[1.2.3.-4] -> java.net.UnknownHostException: 1.2.3.-4: Name or service not known
+[+1.2.3.4] -> java.net.UnknownHostException: +1.2.3.4: Name or service not known
+[1..2] -> java.net.UnknownHostException: 1..2: Name or service not known
+[1.2.3.4 ] -> java.net.UnknownHostException: 1.2.3.4 : Name or service not known
+[1 .2.3.4] -> java.net.UnknownHostException: 1 .2.3.4: Name or service not known
+[00] -> Inet4Address /0.0.0.0
+[0] -> Inet4Address /0.0.0.0
+[1.2.3.00000000004] -> java.net.UnknownHostException: 1.2.3.00000000004
+[0xa.0xb.0xc.0xd] -> java.net.UnknownHostException: 0xa.0xb.0xc.0xd
+[0x7f.0.0.1] -> java.net.UnknownHostException: 0x7f.0.0.1
+[01234567] -> Inet4Address /0.18.214.135
+[037777777777] -> java.net.UnknownHostException: 037777777777
+[040000000000] -> java.net.UnknownHostException: 040000000000: Temporary failure in name resolution
+[999] -> Inet4Address /0.0.3.231
+[1.2] -> Inet4Address /1.0.0.2
+[1.65536] -> Inet4Address /1.1.0.0
+[1.16777215.1] -> java.net.UnknownHostException: 1.16777215.1: Name or service not known

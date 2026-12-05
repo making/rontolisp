@@ -482,6 +482,9 @@ class WasmLispCompilerTest {
 		// tls-upgrade on its https branch, which an http:// program never runs.
 		assertThat(compile("(rontolisp:tls-connect \"example.com\" 443)")).isNotEmpty();
 		assertThat(compile("(rontolisp:tls-upgrade 200 \"example.com\")")).isNotEmpty();
+		// And the host's resolver, which no Preview 1 host has either.
+		assertThat(compile("(rontolisp::%host-lookup \"localhost\")")).isNotEmpty();
+		assertThat(compile("(rontolisp::%host-name-of (rontolisp::%host-local))")).isNotEmpty();
 	}
 
 	@Test

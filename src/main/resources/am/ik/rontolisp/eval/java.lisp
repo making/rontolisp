@@ -4818,6 +4818,33 @@ Caused by: " (%substring line 27 (length line)))
   (or (handler-case (rontolisp:tcp-peer-port handle) (error (condition) nil))
       0))
 
+;; --- java.net.InetAddress's lookups ---------------------------------------------------
+
+;; The host's resolver as the library's rontolisp.internal.Names reaches it: the
+;; addresses of NAME, a list of octet vectors, or the words of why it has none; the
+;; name of an address, or nil; the host's own name and its addresses, a list, or the
+;; words of why there is none. A Preview 1 module and a reactor have no resolver and
+;; are told no name of their host.
+#-(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-lookup (name) (rontolisp::%host-lookup name))
+
+#-(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-of (octets) (rontolisp::%host-name-of octets))
+
+#-(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-local () (rontolisp::%host-local))
+
+#+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-lookup (name)
+  "no name is looked up by a Preview 1 module or a reactor: compile with --component or with --native")
+
+#+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-of (octets) nil)
+
+#+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native))
+(defun rontolisp::%java-name-local ()
+  "a Preview 1 module and a reactor are told no name of their host")
+
 ;; Preview 1, and a reactor without its host's sockets: no socket is made, so no
 ;; thread waits for one.
 #+(and rontolisp-wasm (not rontolisp-component) (not rontolisp-native) (not rontolisp-host-sockets))

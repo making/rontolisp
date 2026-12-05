@@ -27,6 +27,10 @@ imports: |
   import java.lang.ref.ReferenceQueue;
   import java.lang.ref.SoftReference;
   import java.lang.ref.WeakReference;
+  import java.net.Inet4Address;
+  import java.net.Inet6Address;
+  import java.net.InetAddress;
+  import java.net.InetSocketAddress;
   import java.nio.Buffer;
   import java.nio.BufferOverflowException;
   import java.nio.ByteBuffer;
@@ -13356,6 +13360,212 @@ cases:
       decode null name ! java.lang.NullPointerException
       decode null charset ! java.lang.NullPointerException
       encode null ! java.lang.NullPointerException
+  # An address of sixteen octets and the texts InetAddress reads as numbers: RFC 4291's
+  # forms, a scope by number, an address of four octets written in sixteen made one of
+  # four, a text C's inet_aton reads refused before any lookup, a text of four octets of
+  # fifteen characters at most; the text, the predicates' ranges, the hash code, a socket
+  # address in brackets and the readers of a literal. Every answer and refusal is a JDK
+  # 25's; a name is asked only of localhost and of a name of no address.
+  - name: an-address-of-sixteen-octets-is-read-and-written-as-numbers
+    main: SixteenOctets
+    source: |
+      class SixteenOctets {
+          interface Asked {
+              Object run() throws Exception;
+          }
+
+          static String attempt(Asked asked) {
+              try {
+                  Object value = asked.run();
+                  return value instanceof byte[] b ? Arrays.toString(b) : String.valueOf(value);
+              }
+              catch (Exception e) {
+                  return e.toString();
+              }
+          }
+
+          static String kind(InetAddress a) {
+              return a.getClass().getSimpleName() + " " + a + (a instanceof Inet6Address six ? " %" + six.getScopeId() : "");
+          }
+
+          static String predicates(InetAddress a) {
+              return (a.isLoopbackAddress() ? "L" : "-") + (a.isAnyLocalAddress() ? "A" : "-")
+                      + (a.isLinkLocalAddress() ? "K" : "-") + (a.isSiteLocalAddress() ? "S" : "-")
+                      + (a.isMulticastAddress() ? "M" : "-") + (a.isMCGlobal() ? "g" : "-") + (a.isMCNodeLocal() ? "n" : "-")
+                      + (a.isMCLinkLocal() ? "l" : "-") + (a.isMCSiteLocal() ? "s" : "-") + (a.isMCOrgLocal() ? "o" : "-");
+          }
+
+          public static void main(String[] args) {
+              try {
+                  all();
+              }
+              catch (Exception e) {
+                  System.out.println("failed: " + e);
+              }
+          }
+
+          static void all() throws Exception {
+              for (String text : new String[] { "::1", "[::1]", "::", "2001:DB8::8:800:200C:417A", "fe80::1%1", "::1%0",
+                      "fe80::1%01", "::ffff:1.2.3.4", "[::ffff:1.2.3.4]", "::1.2.3.4", "::ffff:102:304", "1:2:3:4:5:6:1.2.3.4",
+                      "1:2:3:4:5::1.2.3.4", "00000::1", "1:2:3:4:5:6:7::", "F::1", "fe80::1%nosuchif", "fe80::1%2147483648",
+                      "::ffff:1.2.3.4%1", "[::ffff:1.2.3.4%1]", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7::8", ":::1", "12345::1", "::g",
+                      "[::1", "::1]", "[1.2.3.4]", "::1%", "f:1", "1.2.3.4:80", "::1.2.3", "::256.1.1.1", "0x7f.1",
+                      "1.2.3.00000000004", "017.0.0.1", "4294967295", "1.16777215", "localhost" }) {
+                  System.out.println(text + " -> " + attempt(() -> kind(InetAddress.getByName(text))));
+              }
+              // a name of no address, never asked before: a JDK's cache answers a name it holds
+              // no address of with the name alone
+              String unknown = "no-such-host-" + Long.toHexString(System.nanoTime()) + ".invalid";
+              System.out.println("a name of no address: "
+                      + attempt(() -> InetAddress.getByName(unknown))
+                          .startsWith("java.net.UnknownHostException: " + unknown + ": ")
+                      + " " + attempt(() -> InetAddress.getAllByName(unknown))
+                          .equals("java.net.UnknownHostException: " + unknown));
+              for (String text : new String[] { "0.0.0.0", "127.255.255.255", "10.0.0.0", "172.15.255.255", "172.16.0.0",
+                      "172.31.255.255", "192.168.0.0", "169.254.0.0", "224.0.0.255", "224.0.1.0", "238.255.255.255",
+                      "239.0.0.0", "239.192.0.0", "239.195.255.255", "239.255.0.0", "240.0.0.0", "::", "::1", "fe80::",
+                      "febf:ffff::", "fec0::", "feff::", "ff00::", "ff01::1", "ff02::1", "ff05::1", "ff08::1", "ff0e::1",
+                      "ff1e::1", "ff0f::1", "::127.0.0.1", "::ffff:127.0.0.1", "::0.0.0.1" }) {
+                  System.out.println("{" + text + "} " + attempt(() -> predicates(InetAddress.getByName(text))));
+              }
+              byte[] loop = new byte[16];
+              loop[15] = 1;
+              byte[] mapped = new byte[16];
+              mapped[10] = (byte) 0xff;
+              mapped[11] = (byte) 0xff;
+              mapped[12] = 1;
+              mapped[13] = 2;
+              mapped[14] = 3;
+              mapped[15] = 4;
+              byte[] link = new byte[16];
+              link[0] = (byte) 0xfe;
+              link[1] = (byte) 0x80;
+              link[15] = 1;
+              System.out.println("of octets: " + attempt(() -> kind(InetAddress.getByAddress(loop))) + " | "
+                      + attempt(() -> kind(InetAddress.getByAddress("[named]", loop))) + " | "
+                      + attempt(() -> kind(InetAddress.getByAddress(mapped))) + " | "
+                      + attempt(() -> InetAddress.getByAddress(new byte[5])) + " | "
+                      + attempt(() -> InetAddress.getByAddress(null)) + " | "
+                      + attempt(() -> InetAddress.getByAddress("", loop).getHostName().isEmpty()));
+              System.out.println("with a scope: " + attempt(() -> kind(Inet6Address.getByAddress("n", link, 5))) + " | "
+                      + attempt(() -> kind(Inet6Address.getByAddress(null, link, 0))) + " | "
+                      + attempt(() -> kind(Inet6Address.getByAddress(null, link, -1))) + " | "
+                      + attempt(() -> kind(Inet6Address.getByAddress(null, mapped, 3))) + " | "
+                      + attempt(() -> Inet6Address.getByAddress(null, new byte[4], 1)));
+              System.out.println("compatible: " + ((Inet6Address) InetAddress.getByName("::1.2.3.4")).isIPv4CompatibleAddress()
+                      + " " + ((Inet6Address) InetAddress.getByName("1::")).isIPv4CompatibleAddress());
+              System.out.println("equal: " + InetAddress.getByName("::1").equals(InetAddress.getByAddress(loop)) + " "
+                      + InetAddress.getByName("::ffff:1.2.3.4").equals(InetAddress.getByName("1.2.3.4")) + " "
+                      + InetAddress.getByName("fe80::1%1").equals(InetAddress.getByName("fe80::1%2")) + " "
+                      + InetAddress.getByName("::1.2.3.4").equals(InetAddress.getByName("1.2.3.4")));
+              StringBuilder hashes = new StringBuilder("hashes:");
+              for (String text : new String[] { "::1", "::", "1::", "1:2:3:4:5:6:7:8", "2001:db8::8:800:200c:417a",
+                      "fe80::1%3", "ff80:8000:80:8000:ff:ffff:fffe:ffff", "255.255.255.255", "128.0.0.1" }) {
+                  hashes.append(' ').append(Integer.toHexString(InetAddress.getByName(text).hashCode()));
+              }
+              System.out.println(hashes);
+              System.out.println("octets: " + attempt(() -> InetAddress.getByName("fe80::1%7").getAddress()) + " "
+                      + attempt(() -> InetAddress.getByName("::ffff:1.2.3.4").getAddress()));
+              System.out.println("socket addresses: " + new InetSocketAddress("::1", 8080) + " "
+                      + new InetSocketAddress(InetAddress.getByName("fe80::1%1"), 1) + " "
+                      + new InetSocketAddress(InetAddress.getByAddress("named", loop), 2) + " "
+                      + InetSocketAddress.createUnresolved("::1", 3) + " " + new InetSocketAddress("::1", 4).getHostString()
+                      + " " + new InetSocketAddress("f:1", 5) + " " + new InetSocketAddress("0x7f.1", 6).isUnresolved());
+              System.out.println("literals: " + attempt(() -> kind(InetAddress.ofLiteral("[::1]"))) + " | "
+                      + attempt(() -> kind(InetAddress.ofLiteral("1.2.3"))) + " | "
+                      + attempt(() -> InetAddress.ofLiteral("localhost")) + " | "
+                      + attempt(() -> InetAddress.ofLiteral("fe80::1%lo")) + " | " + attempt(() -> InetAddress.ofLiteral(null))
+                      + " | " + attempt(() -> kind(Inet4Address.ofLiteral("4294967295"))) + " | "
+                      + attempt(() -> Inet4Address.ofLiteral("::1")) + " | "
+                      + attempt(() -> kind(Inet4Address.ofPosixLiteral("0x7f.1"))) + " | "
+                      + attempt(() -> kind(Inet4Address.ofPosixLiteral("017.0.0.1"))) + " | "
+                      + attempt(() -> Inet4Address.ofPosixLiteral("08")) + " | "
+                      + attempt(() -> kind(Inet6Address.ofLiteral("::ffff:1.2.3.4"))) + " | "
+                      + attempt(() -> Inet6Address.ofLiteral("1.2.3.4")));
+          }
+      }
+    expected: |
+      ::1 -> Inet6Address /0:0:0:0:0:0:0:1 %0
+      [::1] -> Inet6Address /0:0:0:0:0:0:0:1 %0
+      :: -> Inet6Address /0:0:0:0:0:0:0:0 %0
+      2001:DB8::8:800:200C:417A -> Inet6Address /2001:db8:0:0:8:800:200c:417a %0
+      fe80::1%1 -> Inet6Address /fe80:0:0:0:0:0:0:1%1 %1
+      ::1%0 -> Inet6Address /0:0:0:0:0:0:0:1%0 %0
+      fe80::1%01 -> Inet6Address /fe80:0:0:0:0:0:0:1%1 %1
+      ::ffff:1.2.3.4 -> Inet4Address /1.2.3.4
+      [::ffff:1.2.3.4] -> Inet4Address /1.2.3.4
+      ::1.2.3.4 -> Inet6Address /0:0:0:0:0:0:102:304 %0
+      ::ffff:102:304 -> Inet4Address /1.2.3.4
+      1:2:3:4:5:6:1.2.3.4 -> Inet6Address /1:2:3:4:5:6:102:304 %0
+      1:2:3:4:5::1.2.3.4 -> Inet6Address /1:2:3:4:5:0:102:304 %0
+      00000::1 -> Inet6Address /0:0:0:0:0:0:0:1 %0
+      1:2:3:4:5:6:7:: -> Inet6Address /1:2:3:4:5:6:7:0 %0
+      F::1 -> Inet6Address /f:0:0:0:0:0:0:1 %0
+      fe80::1%nosuchif -> java.net.UnknownHostException: no such interface nosuchif
+      fe80::1%2147483648 -> java.net.UnknownHostException: no such interface 2147483648
+      ::ffff:1.2.3.4%1 -> java.net.UnknownHostException: ::ffff:1.2.3.4%1: invalid IPv4-mapped address
+      [::ffff:1.2.3.4%1] -> java.net.UnknownHostException: ::ffff:1.2.3.4%1: invalid IPv4-mapped address
+      1:2:3:4:5:6:7 -> java.net.UnknownHostException: 1:2:3:4:5:6:7: invalid IPv6 address literal
+      1:2:3:4:5:6:7::8 -> java.net.UnknownHostException: 1:2:3:4:5:6:7::8: invalid IPv6 address literal
+      :::1 -> java.net.UnknownHostException: :::1: invalid IPv6 address literal
+      12345::1 -> java.net.UnknownHostException: 12345::1: invalid IPv6 address literal
+      ::g -> java.net.UnknownHostException: ::g: invalid IPv6 address literal
+      [::1 -> java.net.UnknownHostException: [::1: invalid IPv6 address literal
+      ::1] -> java.net.UnknownHostException: ::1]: invalid IPv6 address literal
+      [1.2.3.4] -> java.net.UnknownHostException: [1.2.3.4]: invalid IPv6 address literal
+      ::1% -> java.net.UnknownHostException: ::1%: invalid IPv6 address literal
+      f:1 -> java.net.UnknownHostException: f:1: invalid IPv6 address literal
+      1.2.3.4:80 -> java.net.UnknownHostException: 1.2.3.4:80: invalid IPv6 address literal
+      ::1.2.3 -> java.net.UnknownHostException: ::1.2.3: invalid IPv6 address literal
+      ::256.1.1.1 -> java.net.UnknownHostException: ::256.1.1.1: invalid IPv6 address literal
+      0x7f.1 -> java.net.UnknownHostException: 0x7f.1
+      1.2.3.00000000004 -> java.net.UnknownHostException: 1.2.3.00000000004
+      017.0.0.1 -> Inet4Address /17.0.0.1
+      4294967295 -> Inet4Address /255.255.255.255
+      1.16777215 -> Inet4Address /1.255.255.255
+      localhost -> Inet4Address localhost/127.0.0.1
+      a name of no address: true true
+      {0.0.0.0} -A--------
+      {127.255.255.255} L---------
+      {10.0.0.0} ---S------
+      {172.15.255.255} ----------
+      {172.16.0.0} ---S------
+      {172.31.255.255} ---S------
+      {192.168.0.0} ---S------
+      {169.254.0.0} --K-------
+      {224.0.0.255} ----M--l--
+      {224.0.1.0} ----Mg----
+      {238.255.255.255} ----Mg----
+      {239.0.0.0} ----M-----
+      {239.192.0.0} ----M----o
+      {239.195.255.255} ----M----o
+      {239.255.0.0} ----M---s-
+      {240.0.0.0} ----------
+      {::} -A--------
+      {::1} L---------
+      {fe80::} --K-------
+      {febf:ffff::} --K-------
+      {fec0::} ---S------
+      {feff::} ---S------
+      {ff00::} ----M-----
+      {ff01::1} ----M-n---
+      {ff02::1} ----M--l--
+      {ff05::1} ----M---s-
+      {ff08::1} ----M----o
+      {ff0e::1} ----Mg----
+      {ff1e::1} ----Mg----
+      {ff0f::1} ----M-----
+      {::127.0.0.1} ----------
+      {::ffff:127.0.0.1} L---------
+      {::0.0.0.1} L---------
+      of octets: Inet6Address /0:0:0:0:0:0:0:1 %0 | Inet6Address named/0:0:0:0:0:0:0:1 %0 | Inet4Address /1.2.3.4 | java.net.UnknownHostException: addr is of illegal length | java.net.UnknownHostException: addr is of illegal length | true
+      with a scope: Inet6Address n/fe80:0:0:0:0:0:0:1%5 %5 | Inet6Address /fe80:0:0:0:0:0:0:1%0 %0 | Inet6Address /fe80:0:0:0:0:0:0:1 %0 | Inet6Address /0:0:0:0:0:ffff:102:304%3 %3 | java.net.UnknownHostException: addr is of illegal length
+      compatible: true false
+      equal: true true true false
+      hashes: 1 0 10000 100014 40155632 fd800001 fcfbfdfe ffffffff 80000001
+      octets: [-2, -128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] [1, 2, 3, 4]
+      socket addresses: /[0:0:0:0:0:0:0:1]:8080 /[fe80:0:0:0:0:0:0:1%1]:1 named/[0:0:0:0:0:0:0:1]:2 ::1/<unresolved>:3 0:0:0:0:0:0:0:1 f:1/<unresolved>:5 true
+      literals: Inet6Address /0:0:0:0:0:0:0:1 %0 | Inet4Address /1.2.0.3 | java.lang.IllegalArgumentException: Invalid IP address literal: localhost | java.lang.IllegalArgumentException: Invalid IP address literal: fe80::1%lo | java.lang.NullPointerException | Inet4Address /255.255.255.255 | java.lang.IllegalArgumentException: Invalid IP address literal: ::1 | Inet4Address /127.0.0.1 | Inet4Address /15.0.0.1 | java.lang.IllegalArgumentException: Invalid IP address literal: 08 | Inet4Address /1.2.3.4 | java.lang.IllegalArgumentException: Invalid IP address literal: 1.2.3.4
   # java.util.Date is the milliseconds since the epoch; java.sql's Timestamp keeps the
   # whole seconds there and the rest as nanoseconds. A wall time is read in the host's
   # zone, Julian before 1582-10-15, each field past its range carried; the texts a

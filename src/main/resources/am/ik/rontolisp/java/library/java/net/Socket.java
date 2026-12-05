@@ -131,22 +131,20 @@ public class Socket implements Closeable {
         made.handle = handle;
         made.bound = true;
         made.connected = true;
-        made.address = new InetAddress(null, numbers(Sockets.peerAddress(handle)));
+        made.address = InetAddress.of(null, Sockets.peerAddress(handle));
         made.port = Sockets.peerPort(handle);
         made.ends();
         return made;
-    }
-
-    private static String numbers(String address) {
-        return address == null ? "0.0.0.0" : address;
     }
 
     // What the host says of the local end, kept for after the close: every interface's
     // address is named by its numbers.
     private void ends() {
         localPort = Sockets.localPort(handle);
-        String at = numbers(Sockets.localAddress(handle));
-        localAddress = new InetAddress(at.equals("0.0.0.0") ? at : null, at);
+        localAddress = InetAddress.of(null, Sockets.localAddress(handle));
+        if (localAddress.isAnyLocalAddress()) {
+            localAddress.name = localAddress.getHostAddress();
+        }
     }
 
     public void connect(SocketAddress endpoint) throws IOException {
@@ -175,9 +173,9 @@ public class Socket implements Closeable {
         InetAddress at = to.getAddress();
         if (at == null && !to.looksUp()) {
             close();
-            throw new UnknownHostException(to.getHostName());
+            throw new UnknownHostException(to.getHostString());
         }
-        String host = at == null ? to.getHostName() : at.getHostAddress();
+        String host = at == null ? to.getHostString() : at.getHostAddress();
         if (handle == null) {
             made(Sockets.socket(null, -1), null);
         }
@@ -190,7 +188,7 @@ public class Socket implements Closeable {
         }
         bound = true;
         connected = true;
-        address = at == null ? new InetAddress(to.getHostName(), numbers(Sockets.peerAddress(handle))) : at;
+        address = at == null ? InetAddress.of(to.getHostString(), Sockets.peerAddress(handle)) : at;
         port = to.getPort();
         ends();
         if (soTimeout > 0) {
@@ -270,7 +268,7 @@ public class Socket implements Closeable {
         if (inet == null && !at.looksUp()) {
             throw new SocketException("Unresolved address");
         }
-        String host = inet == null ? at.getHostName() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
+        String host = inet == null ? at.getHostString() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
         made(Sockets.socket(host, at.getPort()), host == null ? "*" : host);
         bound = true;
         ends();
@@ -281,7 +279,7 @@ public class Socket implements Closeable {
     }
 
     public InetAddress getLocalAddress() {
-        return localAddress != null && !closed ? localAddress : new InetAddress("0.0.0.0", "0.0.0.0");
+        return localAddress != null && !closed ? localAddress : InetAddress.of("0.0.0.0", "0.0.0.0");
     }
 
     public int getPort() {

@@ -209,31 +209,142 @@
               (let ((quad (reverse (cons n octets))))
                 (if (= (length quad) 4) quad nil)))))))
 
+(defun rontolisp::%sock-parse-ipv6 (host)
+  ;; "h:h:h:h:h:h:h:h" in hexadecimal, a :: standing for one or more groups of
+  ;; zeros, then perhaps a % and the scope in decimal -> (groups scope); nil for any
+  ;; other text. A plain char-code walk, as %sock-parse-ipv4's: cut is where the
+  ;; scope starts, head and tail the groups before and after the ::, last first,
+  ;; gap where the :: ends.
+  (let ((len (length host))
+        (cut 0)
+        (i 0)
+        (head nil)
+        (tail nil)
+        (gap nil)
+        (n -1)
+        (count 0)
+        (scope 0)
+        (bad nil))
+    (while (and (< cut len) (/= (char-code (char host cut)) 37))
+      (setq cut (+ cut 1)))
+    (while (and (< i cut) (not bad))
+      (let* ((c (char-code (char host i))) (d (digit-char-p (char host i) 16)))
+        (cond (d
+               (setq n (+ (* (if (< n 0) 0 n) 16) d))
+               (if (> n 65535) (setq bad t)))
+              ((and (= c 58) (>= n 0))
+               (if gap (setq tail (cons n tail)) (setq head (cons n head)))
+               (setq count (+ count 1))
+               (setq n -1))
+              ((and (= c 58) (not gap) (= i 0) (< 1 cut)
+                    (= (char-code (char host 1)) 58))
+               (setq gap 1)
+               (setq i 1))
+              ((and (= c 58) (not gap) (> i 0)
+                    (= (char-code (char host (- i 1))) 58))
+               (setq gap i))
+              (t (setq bad t))))
+      (setq i (+ i 1)))
+    (if (>= n 0)
+        (progn
+          (if gap (setq tail (cons n tail)) (setq head (cons n head)))
+          (setq count (+ count 1)))
+        (if (not (and gap (= gap (- cut 1)))) (setq bad t)))
+    (if (< cut len)
+        (progn
+          (setq i (+ cut 1))
+          (if (= i len) (setq bad t))
+          (while (and (< i len) (not bad))
+            (let ((e (digit-char-p (char host i))))
+              (if e (setq scope (+ (* scope 10) e)) (setq bad t)))
+            (setq i (+ i 1)))))
+    (if (or bad (if gap (> count 7) (/= count 8)))
+        nil
+        (let ((groups (nreverse tail)) (zeros (- 8 count)))
+          (while (> zeros 0)
+            (setq groups (cons 0 groups))
+            (setq zeros (- zeros 1)))
+          (while head
+            (setq groups (cons (car head) groups))
+            (setq head (cdr head)))
+          (list groups scope)))))
+
 (rontolisp:async-defun rontolisp::%sock-addr-f (host port)
-  ;; The ip-socket-address of HOST:PORT for tcp-socket-connect / -bind. An IPv4
-  ;; literal, and localhost, is parsed here and needs no lookup permission; any
+  ;; The ip-socket-address of HOST:PORT for tcp-socket-connect / -bind. An address
+  ;; in numbers, and localhost, is parsed here and needs no lookup permission; any
   ;; other name goes to wasi:sockets/ip-name-lookup (wasmtime's
   ;; -S allow-ip-name-lookup=y), and the first IPv4 address in the resolver's
-  ;; preference order is the one taken -- the address the JDK's InetAddress
-  ;; picks on the interpreter and the JVM, IPv4 first. The sockets here are IPv4
-  ;; only, so a name with no IPv4 address fails like a lookup error: a wit-error,
-  ;; which the tcp-* surface turns into nil.
+  ;; preference order is the one taken, else its first -- the address the JDK's
+  ;; InetAddress picks on the interpreter and the JVM, IPv4 first. A socket is made
+  ;; of its address's family (tcp-socket-create of the variant's tag).
   (let ((quad
          (rontolisp::%sock-parse-ipv4
-          (if (string= host "localhost") "127.0.0.1" host))))
-    (if quad
-        (cons :ipv4 (list :port port :address quad))
-        (let ((addrs (rontolisp:await (%sock-dns:resolve-addresses host))))
-          ;; An ip-address lifts as (:IPV4 a b c d) / (:IPV6 h ...); this file's
-          ;; :ipv4 reads :IPV4 under the reader's upcase premise.
-          (while (and addrs (not (eq (car (car addrs)) :ipv4)))
-            (setq addrs (cdr addrs)))
-          (if addrs
-              (cons :ipv4 (list :port port :address (cdr (car addrs))))
-              (error 'rontolisp:wit-error
-                     :payload :name-unresolvable
-                     :message (concatenate 'string "tcp: no IPv4 address for "
-                                           host)))))))
+          (if (string= host "localhost") "127.0.0.1" host)))
+        (six (rontolisp::%sock-parse-ipv6 host)))
+    (cond (quad (cons :ipv4 (list :port port :address quad)))
+          (six (cons :ipv6 (list :port port
+                                 :flow-info 0
+                                 :address (car six)
+                                 :scope-id (car (cdr six)))))
+          (t (let* ((addrs (rontolisp:await (%sock-dns:resolve-addresses host)))
+                    (four addrs))
+               ;; An ip-address lifts as (:IPV4 a b c d) / (:IPV6 h ...); this
+               ;; file's :ipv4 reads :IPV4 under the reader's upcase premise.
+               (while (and four (not (eq (car (car four)) :ipv4)))
+                 (setq four (cdr four)))
+               (if four
+                   (cons :ipv4 (list :port port :address (cdr (car four))))
+                   (cons :ipv6 (list :port port
+                                     :flow-info 0
+                                     :address (cdr (car addrs))
+                                     :scope-id 0))))))))
+
+;;; --- the host's resolver (LispNames.HOST_LOOKUP_INTERNAL, HOST_NAME_OF_INTERNAL,
+;;; HOST_LOCAL_INTERNAL) over wasi:sockets/ip-name-lookup, which wasmtime answers
+;;; under -S allow-ip-name-lookup=y. It has no reverse lookup, and a component is
+;;; told no name of its host. A program that looks names up and opens no socket is
+;;; spliced these three alone, with the ip-name-lookup directive
+;;; (eval/SocketsLibrary), so each stands on its own. ---
+
+(defun rontolisp::%host-lookup (name)
+  ;; The addresses NAME has, octet vectors, those of four octets first, each family
+  ;; in the resolver's order; or the words glibc gives the getaddrinfo error each
+  ;; error code stands for, which a JDK on Linux reports (an invalid-argument is a
+  ;; name glibc does not know).
+  (handler-case (let ((fours nil) (sixteens nil))
+                  (dolist (address
+                           (rontolisp::%future-force
+                            (%sock-dns:resolve-addresses name)))
+                    (let* ((parts (cdr address))
+                           (wide (if (eq (car address) :ipv4) 1 2))
+                           (octets
+                            (make-array (* (length parts) wide)
+                                        :element-type '(unsigned-byte 8)))
+                           (i 0))
+                      (dolist (part parts)
+                        (when (= wide 2)
+                          (setf (aref octets i) (ash part -8))
+                          (setq i (+ i 1)))
+                        (setf (aref octets i) (logand part 255))
+                        (setq i (+ i 1)))
+                      (if (= wide 1)
+                          (setq fours (cons octets fours))
+                          (setq sixteens (cons octets sixteens)))))
+                  (nconc (nreverse fours) (nreverse sixteens)))
+    (rontolisp:wit-error (c)
+      (let ((code (rontolisp:wit-error-payload c)))
+        (cond ((or (eq code :name-unresolvable) (eq code :invalid-argument))
+               "Name or service not known")
+              ((eq code :temporary-resolver-failure)
+               "Temporary failure in name resolution")
+              ((eq code :permanent-resolver-failure)
+               "Non-recoverable failure in name resolution")
+              ((eq code :access-denied) "Permission denied")
+              (t (princ-to-string code)))))))
+
+(defun rontolisp::%host-name-of (octets) nil)
+
+(defun rontolisp::%host-local () "a component is told no name of its host")
 
 ;;; --- plumbing (the old adapter's $plumb): the recv stream eagerly, the send
 ;;; half DEFERRED to the first write ---
@@ -274,7 +385,7 @@
   (rontolisp:await (rontolisp::%sock-flush-all-f))
   (handler-case (let* ((addr
                         (rontolisp:await (rontolisp::%sock-addr-f host port)))
-                       (sock (%sock:tcp-socket-create :ipv4)))
+                       (sock (%sock:tcp-socket-create (car addr))))
                   (rontolisp:await (%sock:tcp-socket-connect sock addr))
                   (rontolisp::%sock-plumb sock 1))
     (rontolisp:wit-error (c) (rontolisp::%sock-failed c))))
@@ -283,11 +394,12 @@
   (rontolisp::%future-force (rontolisp::%tcp-connect-f host port)))
 
 (defun rontolisp:tcp-listen (port &optional host)
-  (handler-case (let ((sock (%sock:tcp-socket-create :ipv4)))
-                  (%sock:tcp-socket-bind sock
-                                         (rontolisp::%future-force
-                                          (rontolisp::%sock-addr-f
-                                           (if host host "0.0.0.0") port)))
+  (handler-case (let* ((addr
+                        (rontolisp::%future-force
+                         (rontolisp::%sock-addr-f (if host host "0.0.0.0")
+                                                  port)))
+                       (sock (%sock:tcp-socket-create (car addr))))
+                  (%sock:tcp-socket-bind sock addr)
                   (rontolisp::%sock-register sock 2
                                              (%sock:tcp-socket-listen sock)
                                              nil))
@@ -332,20 +444,24 @@
 
 (defun rontolisp::%tcp-socket (host port)
   ;; A socket not connected yet, bound to HOST:PORT for an integer PORT (every
-  ;; interface for a nil HOST), else not bound; nil for a failure, its reason
-  ;; kept. A socket whose bind failed is dropped.
-  (handler-case (let ((sock (%sock:tcp-socket-create :ipv4)) (failed nil))
-                  (when port
-                    (handler-case (%sock:tcp-socket-bind sock
-                                   (rontolisp::%future-force
-                                    (rontolisp::%sock-addr-f
-                                     (if host host "0.0.0.0") port)))
-                      (rontolisp:wit-error (c) (setq failed c))))
-                  (if failed
-                      (progn
-                        (%sock:tcp-socket-drop sock)
-                        (rontolisp::%sock-failed failed))
-                      (rontolisp::%sock-register sock 3 nil nil)))
+  ;; interface for a nil HOST), else not bound -- and not made, :unmade, until its
+  ;; connect makes it of the family of the address it connects to; nil for a
+  ;; failure, its reason kept. A socket whose bind failed is dropped.
+  (handler-case (if port
+                    (let* ((addr
+                            (rontolisp::%future-force
+                             (rontolisp::%sock-addr-f (if host host "0.0.0.0")
+                                                      port)))
+                           (sock (%sock:tcp-socket-create (car addr)))
+                           (failed nil))
+                      (handler-case (%sock:tcp-socket-bind sock addr)
+                        (rontolisp:wit-error (c) (setq failed c)))
+                      (if failed
+                          (progn
+                            (%sock:tcp-socket-drop sock)
+                            (rontolisp::%sock-failed failed))
+                          (rontolisp::%sock-register sock 3 nil nil)))
+                    (rontolisp::%sock-register :unmade 3 nil nil))
     (rontolisp:wit-error (c) (rontolisp::%sock-failed c))))
 
 (defun rontolisp::%sock-drop-after (sock connecting)
@@ -381,7 +497,12 @@
                         (setq rontolisp::*sock-last-error*
                               (if e :invalid-state :closed))
                         nil)
-                      (let* ((sock (rontolisp::%sock-e-sock e))
+                      (let* ((sock
+                              (if (eq (rontolisp::%sock-e-sock e) :unmade)
+                                  (car
+                                   (rplaca e
+                                    (%sock:tcp-socket-create (car addr))))
+                                  (rontolisp::%sock-e-sock e)))
                              (connecting (%sock:tcp-socket-connect sock addr))
                              (closing (rontolisp::%future-new))
                              (winner 0))
@@ -460,7 +581,7 @@
 
 (defun rontolisp::%sock-local-address (fd)
   (let ((e (rontolisp::%sock-entry fd)))
-    (if e
+    (if (and e (not (eq (rontolisp::%sock-e-sock e) :unmade)))
         (handler-case (%sock:tcp-socket-get-local-address
                        (rontolisp::%sock-e-sock e))
           (rontolisp:wit-error () nil))
@@ -468,7 +589,7 @@
 
 (defun rontolisp::%sock-remote-address (fd)
   (let ((e (rontolisp::%sock-entry fd)))
-    (if e
+    (if (and e (not (eq (rontolisp::%sock-e-sock e) :unmade)))
         (handler-case (%sock:tcp-socket-get-remote-address
                        (rontolisp::%sock-e-sock e))
           (rontolisp:wit-error () nil))
@@ -492,13 +613,35 @@
             (setq n (floor n 10)))
           s))))
 
+(defun rontolisp::%sock-hex-string (n)
+  (let ((s ""))
+    (if (= n 0)
+        "0"
+        (progn
+          (while (> n 0)
+            (setq s
+                  (concatenate 'string
+                   (%princ-piece (char "0123456789abcdef" (mod n 16))) s))
+            (setq n (floor n 16)))
+          s))))
+
 (defun rontolisp::%sock-addr-string (addr)
-  ;; (:ipv4 . (:port N :address (a b c d))) -> "a.b.c.d"; ipv6 unsupported -> nil.
-  ;; The lifted variant tag reads UPCASED (:IPV4), and this file's own :ipv4 reads
-  ;; :IPV4 too under the reader's upcase premise, so one upcased arm suffices.
-  (if (and (consp addr) (eq (car addr) :ipv4))
-      (rontolisp::%sock-format-quad (getf (cdr addr) :ADDRESS))
-      nil))
+  ;; (:ipv4 . (:port N :address (a b c d))) -> "a.b.c.d", (:ipv6 . (... :address
+  ;; (h ...) ...)) -> the eight groups in hexadecimal, none left out, as a JDK writes
+  ;; them. The lifted variant tag reads UPCASED (:IPV4), and this file's own :ipv4
+  ;; reads :IPV4 too under the reader's upcase premise, so one upcased arm suffices.
+  (cond ((and (consp addr) (eq (car addr) :ipv4))
+         (rontolisp::%sock-format-quad (getf (cdr addr) :ADDRESS)))
+        ((and (consp addr) (eq (car addr) :ipv6))
+         (let ((text nil))
+           (dolist (group (getf (cdr addr) :ADDRESS))
+             (setq text
+                   (if text
+                       (concatenate 'string text ":"
+                                    (rontolisp::%sock-hex-string group))
+                       (rontolisp::%sock-hex-string group))))
+           text))
+        (t nil)))
 
 (defun rontolisp:tcp-local-port (fd)
   (let ((addr (rontolisp::%sock-local-address fd)))
@@ -1366,7 +1509,8 @@
                  (cond ((rontolisp::%sock-e-recv e)
                         (rontolisp::%future-settle (rontolisp::%sock-e-recv e)
                                                    nil))
-                       ((rontolisp::%sock-e-sock e)
+                       ((and (rontolisp::%sock-e-sock e)
+                             (not (eq (rontolisp::%sock-e-sock e) :unmade)))
                         (%sock:tcp-socket-drop (rontolisp::%sock-e-sock e)))))
                 (t
                  ;; A never-written socket has no tx (the send half is deferred

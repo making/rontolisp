@@ -1,0 +1,51 @@
+[0x] posix IllegalArgumentException:Invalid IP address literal: 0x byName resolver
+[0X] posix IllegalArgumentException:Invalid IP address literal: 0X byName resolver
+[0x0] posix 0.0.0.0 byName refused
+[0x1g] posix IllegalArgumentException:Invalid IP address literal: 0x1g byName resolver
+[0xg] posix IllegalArgumentException:Invalid IP address literal: 0xg byName resolver
+[0x7f.1] posix 127.0.0.1 byName refused
+[0x7F.0X1] posix 127.0.0.1 byName refused
+[08] posix IllegalArgumentException:Invalid IP address literal: 08 byName 0.0.0.8
+[07] posix 0.0.0.7 byName 0.0.0.7
+[0] posix 0.0.0.0 byName 0.0.0.0
+[00] posix 0.0.0.0 byName 0.0.0.0
+[000] posix 0.0.0.0 byName 0.0.0.0
+[0x00000000007f.1] posix 127.0.0.1 byName refused
+[0177.1] posix 127.0.0.1 byName 177.0.0.1
+[01777777777777.1] posix IllegalArgumentException:Invalid IP address literal: 01777777777777.1 byName resolver
+[0xffffffff] posix 255.255.255.255 byName refused
+[0x100000000] posix IllegalArgumentException:Invalid IP address literal: 0x100000000 byName resolver
+[037777777777] posix 255.255.255.255 byName refused
+[040000000000] posix IllegalArgumentException:Invalid IP address literal: 040000000000 byName resolver
+[4294967295] posix 255.255.255.255 byName 255.255.255.255
+[4294967296] posix IllegalArgumentException:Invalid IP address literal: 4294967296 byName resolver
+[1.0xffffff] posix 1.255.255.255 byName refused
+[1.0x1000000] posix IllegalArgumentException:Invalid IP address literal: 1.0x1000000 byName resolver
+[1.2.0xffff] posix 1.2.255.255 byName refused
+[1.2.0x10000] posix IllegalArgumentException:Invalid IP address literal: 1.2.0x10000 byName resolver
+[1.2.3.0xff] posix 1.2.3.255 byName refused
+[1.2.3.0x100] posix IllegalArgumentException:Invalid IP address literal: 1.2.3.0x100 byName resolver
+[1.2.3.4.5] posix IllegalArgumentException:Invalid IP address literal: 1.2.3.4.5 byName resolver
+[1..2] posix IllegalArgumentException:Invalid IP address literal: 1..2 byName resolver
+[.1] posix IllegalArgumentException:Invalid IP address literal: .1 byName resolver
+[1.] posix IllegalArgumentException:Invalid IP address literal: 1. byName resolver
+[] posix IllegalArgumentException:Invalid IP address literal: byName 127.0.0.1
+[ 1] posix IllegalArgumentException:Invalid IP address literal: 1 byName resolver
+[1 ] posix IllegalArgumentException:Invalid IP address literal: 1 byName resolver
+[+1] posix IllegalArgumentException:Invalid IP address literal: +1 byName resolver
+[-1] posix IllegalArgumentException:Invalid IP address literal: -1 byName resolver
+[1.2.3.4] posix 1.2.3.4 byName 1.2.3.4
+[1.2.3] posix 1.2.0.3 byName 1.2.0.3
+[1.2] posix 1.0.0.2 byName 1.0.0.2
+[1] posix 0.0.0.1 byName 0.0.0.1
+[0x7f.0.0.1] posix 127.0.0.1 byName refused
+[0x7f.0.0.01] posix 127.0.0.1 byName refused
+[0x7f.0.0.08] posix IllegalArgumentException:Invalid IP address literal: 0x7f.0.0.08 byName resolver
+[1.2.3.00000000004] posix 1.2.3.4 byName refused
+[09.1.1.1] posix IllegalArgumentException:Invalid IP address literal: 09.1.1.1 byName 9.1.1.1
+[1.2.3.09] posix IllegalArgumentException:Invalid IP address literal: 1.2.3.09 byName 1.2.3.9
+[0xAbCd] posix 0.0.171.205 byName refused
+[1.0x2.3] posix 1.2.0.3 byName refused
+[00000000000000000000001] posix 0.0.0.1 byName refused
+[0x00000000000000000001] posix 0.0.0.1 byName refused
+null: NullPointerException

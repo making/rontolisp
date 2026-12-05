@@ -677,6 +677,12 @@ final class JvmExprCompiler {
 					JvmTcpCompiler.compile(qn.member(), cons, ctx, className);
 					return;
 				}
+				if (LispNames.HOST_LOOKUP_INTERNAL.equals(qn.member())
+						|| LispNames.HOST_NAME_OF_INTERNAL.equals(qn.member())
+						|| LispNames.HOST_LOCAL_INTERNAL.equals(qn.member())) {
+					compileHostNames(qn.member(), cons, ctx, className);
+					return;
+				}
 				if (LispNames.HTTP_HANDLER.equals(qn.member())) {
 					JvmHttpHandlerCompiler.compile(cons, ctx, className);
 					return;
@@ -2848,6 +2854,33 @@ final class JvmExprCompiler {
 			default -> "fileMake";
 		};
 		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.FILE_MODES_CLASS), method,
+				"(" + "Ljava/lang/Object;".repeat(arity) + ")Ljava/lang/Object;"));
+	}
+
+	/**
+	 * Compiles the host's resolver ({@code rontolisp::%host-lookup},
+	 * {@code %host-name-of}, {@code %host-local}) onto {@code runtime/RontoNames}, which
+	 * travels with the class.
+	 */
+	private static void compileHostNames(String name, LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> items = cons.toList();
+		int arity = LispNames.HOST_LOCAL_INTERNAL.equals(name) ? 0 : 1;
+		if (items.size() != arity + 1) {
+			throw new UnsupportedOperationException(name.toLowerCase(java.util.Locale.ROOT) + " expects " + arity
+					+ " argument" + (arity == 1 ? "" : "s") + ", got " + (items.size() - 1));
+		}
+		if (arity == 1) {
+			compileExpr(items.get(1), ctx, className);
+			if (LispNames.HOST_LOOKUP_INTERNAL.equals(name)) {
+				JvmArrayCompiler.emitStrvNormalize(ctx, className);
+			}
+		}
+		String method = switch (name) {
+			case LispNames.HOST_LOOKUP_INTERNAL -> "lookup";
+			case LispNames.HOST_NAME_OF_INTERNAL -> "nameOfValue";
+			default -> "localValue";
+		};
+		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.NAMES_CLASS), method,
 				"(" + "Ljava/lang/Object;".repeat(arity) + ")Ljava/lang/Object;"));
 	}
 

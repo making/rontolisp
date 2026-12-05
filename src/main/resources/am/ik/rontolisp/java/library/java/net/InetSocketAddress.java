@@ -2,10 +2,12 @@
 // and behaviour; nothing here is copied or translated from a JDK
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 //
-// A host and a port. A host written as four numbers, or localhost, has its address;
-// any other name has none here, where a JDK would ask a name service for it: the host
-// a socket connects or listens with looks it up then, which an address made
-// unresolved is refused.
+// A host and a port. A host written in numbers, or localhost, has its address; any
+// other name has none here, where a JDK would look it up when the address is made: the
+// host a socket connects or listens with looks it up then. A text a JDK refuses to look
+// up (C's inet_aton forms, sixteen octets that are none) is unresolved, as an address
+// made unresolved is. An address of sixteen octets prints in brackets, as a JDK 25
+// printed it (.todo/artefacts/n79-*/README.md).
 package java.net;
 
 public class InetSocketAddress extends SocketAddress {
@@ -33,7 +35,7 @@ public class InetSocketAddress extends SocketAddress {
 
     public InetSocketAddress(InetAddress addr, int port) {
         this.port = checked(port);
-        this.address = addr == null ? new InetAddress("0.0.0.0", "0.0.0.0") : addr;
+        this.address = addr == null ? new Inet4Address("0.0.0.0", new byte[4]) : addr;
         this.hostname = null;
         this.lookup = false;
     }
@@ -43,9 +45,18 @@ public class InetSocketAddress extends SocketAddress {
         if (hostname == null) {
             throw new IllegalArgumentException("hostname can't be null");
         }
-        this.address = InetAddress.spelled(hostname);
-        this.hostname = this.address == null ? hostname : null;
-        this.lookup = this.address == null;
+        InetAddress found = null;
+        boolean name = false;
+        try {
+            found = InetAddress.spelled(hostname);
+            name = found == null && InetAddress.four(hostname, true) == null;
+        }
+        catch (UnknownHostException refused) {
+            found = null;
+        }
+        this.address = found;
+        this.hostname = found == null ? hostname : null;
+        this.lookup = name;
     }
 
     private InetSocketAddress(int port, String hostname) {
@@ -80,8 +91,9 @@ public class InetSocketAddress extends SocketAddress {
         return address == null ? hostname : address.getHostName();
     }
 
+    // The name, or the address in numbers: nothing is looked up.
     public final String getHostString() {
-        return address == null ? hostname : address.getHostName();
+        return address == null ? hostname : address.name != null ? address.name : address.getHostAddress();
     }
 
     public final boolean isUnresolved() {
@@ -107,6 +119,11 @@ public class InetSocketAddress extends SocketAddress {
     }
 
     public String toString() {
-        return (address == null ? hostname + "/<unresolved>" : address.toString()) + ":" + port;
+        if (address == null) {
+            return hostname + "/<unresolved>:" + port;
+        }
+        String numbers = address.getHostAddress();
+        return (address.name == null ? "" : address.name) + "/"
+                + (address instanceof Inet6Address ? "[" + numbers + "]" : numbers) + ":" + port;
     }
 }

@@ -27,6 +27,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.runtime.RontoNames;
 import am.ik.rontolisp.runtime.RontoSocketInput;
 import am.ik.rontolisp.runtime.RontoSockets;
 
@@ -251,6 +252,33 @@ final class SocketSupport {
 			throw new LispEvalException(
 					LispNames.TCP_OPTION_INTERNAL.toLowerCase(java.util.Locale.ROOT) + ": " + ex.getMessage());
 		}
+	}
+
+	/**
+	 * The addresses the host's resolver gives a name ({@code rontolisp::%host-lookup}):
+	 * the JDK's, those of four octets first.
+	 * @param name the name
+	 * @return the octets of each address, or the JDK's words for why there are none
+	 */
+	static Object lookup(String name) {
+		return RontoNames.addresses(name);
+	}
+
+	/**
+	 * The name the host's resolver gives an address ({@code rontolisp::%host-name-of}).
+	 * @param octets four or sixteen octets
+	 * @return the name, or {@code null} for none
+	 */
+	static @Nullable String nameOf(byte[] octets) {
+		return RontoNames.nameOf(octets);
+	}
+
+	/**
+	 * The host's own name and address ({@code rontolisp::%host-local}).
+	 * @return the name and the octets, or the JDK's words for why there are none
+	 */
+	static Object local() {
+		return RontoNames.local();
 	}
 
 	/**

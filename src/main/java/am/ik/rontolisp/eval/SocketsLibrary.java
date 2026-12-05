@@ -75,6 +75,30 @@ public final class SocketsLibrary {
 	 */
 	private static final String JAVA_SOCKETS = "RONTOLISP::%JAVA-SOCKET-";
 
+	/**
+	 * The prefix of the Java subset's name functions ({@code java.lisp}), which a lowered
+	 * program calls in its canonical spelling.
+	 */
+	private static final String JAVA_NAMES = "RONTOLISP::%JAVA-NAME-";
+
+	private static final List<String> RESOLVER_MEMBERS = List.of(LispNames.HOST_LOOKUP_INTERNAL,
+			LispNames.HOST_NAME_OF_INTERNAL, LispNames.HOST_LOCAL_INTERNAL);
+
+	/** The runner's imports only its resolver calls ({@code runner-sockets.lisp}). */
+	private static final Set<String> RESOLVER_IMPORTS = Set.of("RONTOLISP::%RLTCP-LOOKUP", "RONTOLISP::%RLTCP-NAME-OF",
+			"RONTOLISP::%RLTCP-HOST-NAME");
+
+	/**
+	 * The resolver of a served component that opens no socket: none, so that it imports
+	 * nothing of {@code wasi:sockets}.
+	 */
+	private static final String UNSERVED_NAMES = """
+			(defun rontolisp::%host-lookup (name)
+			  "no name is looked up by a served component that opens no socket")
+			(defun rontolisp::%host-name-of (octets) nil)
+			(defun rontolisp::%host-local () "a component is told no name of its host")
+			""";
+
 	private static final List<String> TCP_MEMBERS = List.of(LispNames.TCP_CONNECT, LispNames.TCP_LISTEN,
 			LispNames.TCP_ACCEPT, LispNames.TCP_LOCAL_PORT, LispNames.TCP_LOCAL_ADDRESS, LispNames.TCP_PEER_ADDRESS,
 			LispNames.TCP_PEER_PORT, LispNames.TCP_SET_TIMEOUT);
@@ -134,6 +158,29 @@ public final class SocketsLibrary {
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean runnerHosted,
 			boolean hostSockets) {
+		return process(program, backend, runnerHosted, hostSockets, false);
+	}
+
+	/**
+	 * The compile-path splice for every target, the host's resolver included
+	 * ({@code rontolisp::%host-lookup}, {@code %host-name-of}, {@code %host-local}, and
+	 * the Java subset's name functions over them): each provider defines it, and a
+	 * component program that looks names up and opens no socket is spliced it alone --
+	 * {@code sockets.lisp}'s {@code wasi:sockets/ip-name-lookup} directive and its three
+	 * defuns, or, for a served component, the three answering that it has no resolver: a
+	 * served component that imports {@code wasi:sockets} instantiates under
+	 * {@code wasmtime serve} only with {@code -S cli=y}, which serving alone does not ask
+	 * for.
+	 * @param program the top-level forms
+	 * @param backend the backend being compiled for
+	 * @param runnerHosted whether the module runs under the {@code --native} runner
+	 * @param hostSockets whether the module is a {@code --no-wasi} core module compiled
+	 * with {@code --host-sockets}
+	 * @param serve whether the component serves ({@code wasi:http/handler})
+	 * @return the program, spliced when applicable
+	 */
+	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean runnerHosted,
+			boolean hostSockets, boolean serve) {
 		boolean host = hostSockets && backend == WitExportDirective.Backend.WASM_GC;
 		boolean runner = host || (runnerHosted && backend == WitExportDirective.Backend.WASM_GC);
 		if (backend != WitExportDirective.Backend.WASM_COMPONENT && !runner) {
@@ -149,15 +196,28 @@ public final class SocketsLibrary {
 				break;
 			}
 		}
-		if (!referenced || definesTcpConnect(program)) {
+		boolean names = false;
+		for (LispVal form : program) {
+			if (referencesNames(form)) {
+				names = true;
+				break;
+			}
+		}
+		if ((!referenced && !names) || definesTcpConnect(program)) {
 			return program;
 		}
 		if (runner) {
-			List<LispVal> out = new ArrayList<>(host ? hostForms() : runnerForms());
+			List<LispVal> provider = host ? hostForms() : runnerForms();
+			List<LispVal> out = new ArrayList<>(names ? provider : withoutResolver(provider));
 			out.addAll(program);
 			return out;
 		}
-		List<LispVal> sockForms = forms();
+		if (!referenced) {
+			List<LispVal> out = new ArrayList<>(serve ? unservedNames() : nameForms());
+			out.addAll(program);
+			return out;
+		}
+		List<LispVal> sockForms = names ? forms() : withoutResolver(forms());
 		// The WIT member filter: every name a sockets.lisp defun mentions (the
 		// WaitForLibrary derivation).
 		Set<String> members = new HashSet<>();
@@ -209,6 +269,39 @@ public final class SocketsLibrary {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Whether a form names the host's resolver or a name function of the Java subset's
+	 * run time ({@code java.lisp}'s calls of the resolver are spliced after this pass).
+	 * @param form a top-level form
+	 * @return whether it looks names up
+	 */
+	static boolean referencesNames(@Nullable LispVal form) {
+		while (true) {
+			switch (form) {
+				case LispSymbol sym -> {
+					return namesResolver(sym.name());
+				}
+				case LispCons cons -> {
+					if (referencesNames(cons.car())) {
+						return true;
+					}
+					form = cons.cdr();
+				}
+				case null, default -> {
+					return false;
+				}
+			}
+		}
+	}
+
+	private static boolean namesResolver(String symbolName) {
+		if (symbolName.startsWith(JAVA_NAMES)) {
+			return true;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && RESOLVER_MEMBERS.contains(qn.member());
 	}
 
 	// Whether the symbol names a rontolisp tcp built-in or ANY usocket-package member,
@@ -284,6 +377,65 @@ public final class SocketsLibrary {
 			}
 			return;
 		}
+	}
+
+	/**
+	 * A provider's forms without its resolver -- the three defuns and the runner's
+	 * imports only they call -- for a program that looks no name up: the program-wide
+	 * scans read the forms before the tree shaker drops what is not reached, so a socket
+	 * program's module stays what it was.
+	 */
+	private static List<LispVal> withoutResolver(List<LispVal> forms) {
+		List<LispVal> kept = new ArrayList<>();
+		for (LispVal form : forms) {
+			if (!(form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+					&& resolverOnly(rest.car() instanceof LispCons quoted && quoted.cdr() instanceof LispCons named
+							? named.car() : rest.car()))) {
+				kept.add(form);
+			}
+		}
+		return kept;
+	}
+
+	// Whether a defun's name, or a runner import's, is the resolver's alone.
+	private static boolean resolverOnly(LispVal name) {
+		return name instanceof LispSymbol symbol
+				&& (namesResolver(symbol.name()) || RESOLVER_IMPORTS.contains(symbol.name()));
+	}
+
+	// sockets.lisp's resolver alone: its ip-name-lookup directive, lowered for the
+	// members the three defuns name, and the defuns.
+	private static List<LispVal> nameForms() {
+		List<LispVal> defuns = new ArrayList<>();
+		LispCons lookup = null;
+		for (LispVal form : forms()) {
+			if (WitImportDirective.isDirective(form)) {
+				WitImportDirective.Directive directive = WitImportDirective.parse((LispCons) form);
+				if (directive.iface().contains("ip-name-lookup")) {
+					lookup = (LispCons) form;
+				}
+			}
+			else if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && namesResolver(name.name())) {
+				defuns.add(form);
+			}
+		}
+		if (lookup == null) {
+			throw new IllegalStateException("sockets.lisp imports no wasi:sockets/ip-name-lookup");
+		}
+		Set<String> members = new HashSet<>();
+		for (LispVal form : defuns) {
+			collectNames(form, members);
+		}
+		WitImportDirective.Directive directive = WitImportDirective.parse(lookup);
+		List<LispVal> out = new ArrayList<>(WitImportDirective.lower(directive, witText(), directive.path(),
+				WitExportDirective.Backend.WASM_COMPONENT, members, members));
+		out.addAll(defuns);
+		return out;
+	}
+
+	private static List<LispVal> unservedNames() {
+		return LispReader.readAllFromString(UNSERVED_NAMES, Features.INTERPRETER);
 	}
 
 	private static List<LispVal> forms() {

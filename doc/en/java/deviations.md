@@ -1121,10 +1121,8 @@ where a JDK's `stop` waits its whole delay once a handler threw.
 end of a body in chunks is an `IOException` saying `stream closed`, where a JDK throws a
 class of its own.
 
-**No name is looked up.** `InetAddress.getByName` and an `InetSocketAddress` of a host
-take an address written in numbers and `localhost`; any other name is an
-`UnknownHostException` from `getByName`, and an unresolved `InetSocketAddress`, whose name
-the transport binds. `InetAddress.getLocalHost` and the reverse lookups are not there.
+**The name of an `InetSocketAddress` is looked up where the server binds**, as
+[Names](#names) says.
 
 ## Sockets
 
@@ -1153,9 +1151,9 @@ socket can be waited for while `main` runs: the instance ends there. Built with
 `--host-timer` too, `main` can wait for one, and a socket it made ends with the first
 request.
 
-**A name is looked up where the socket connects, binds or listens** (see [The HTTP
-server](#the-http-server) for `InetSocketAddress`), and an address made with
-`createUnresolved` is refused there with an `UnknownHostException`, as a JDK refuses it.
+**A name is looked up where the socket connects, binds or listens** (see
+[Names](#names) for `InetSocketAddress`), and an address made with `createUnresolved` is
+refused there with an `UnknownHostException`, as a JDK refuses it.
 
 **A connected socket's options are the host's.** `TCP_NODELAY`, `SO_KEEPALIVE`,
 `SO_LINGER`, `SO_OOBINLINE` and `IP_TOS` (`setTcpNoDelay`, `setKeepAlive`, `setSoLinger`,
@@ -1202,6 +1200,46 @@ through an 8 KiB array takes about 40 ms in a `--native` executable and in a com
 
 **Not there**, refused by name: `getChannel`, a `Socket` of a `Proxy`, `SSLSocket` and
 `javax.net.ssl`, `DatagramSocket`.
+
+## Names
+
+**An address has four octets or sixteen.** `InetAddress.getByName` reads an address
+written in numbers as a JDK does -- four octets in one to four decimal numbers, sixteen in
+the forms of RFC 4291, in brackets or not, with a scope by number -- and answers an
+`Inet4Address` or an `Inet6Address`; sixteen octets that map an address of four are one of
+four. A text C's `inet_aton` reads and a JDK does not (`0x7f.1`) is refused before any
+lookup, as a JDK refuses it. A scope by an interface's name is refused with `no such
+interface`: no interface is looked up, where a JDK takes the name of one of the host's.
+
+**A name is asked of the host's resolver** on the interpreter, the JVM, a component and a
+`--native` executable: `getByName` and `getAllByName` answer its addresses, those of four
+octets first; `getHostName` and `getCanonicalHostName` the name an address has, else its
+numbers; and `getLocalHost` the host's own name looked up. A component asks
+`wasi:sockets/ip-name-lookup`, which wasmtime answers under `-S allow-ip-name-lookup=y`;
+without it every name but `localhost` is an `UnknownHostException`. A component has no
+reverse lookup, so an address's name is its numbers, and is told no name of its host, so
+`getLocalHost` throws an `UnknownHostException`. A served component that opens no socket
+looks no name up, so that it imports nothing of `wasi:sockets`, which `wasmtime serve`
+grants only under `-S cli=y`. A plain Preview 1 module and a `--no-wasi` module have no
+resolver: a name there is an `UnknownHostException`, and `getLocalHost` throws one. On
+every target `localhost` is the loopback address where the resolver does not know it, as on
+a JDK.
+
+**The words of a name not found are the host's**: a JDK's on the interpreter and the JVM;
+the C library's in a `--native` executable, on Linux those of a name of no address and of a
+resolver that does not answer in glibc's words, as a JDK there reports them; and a
+component's error code in glibc's words. A JDK 25 puts an object's name in front of
+the host's name in the message of `getLocalHost`'s `UnknownHostException`; here a
+`--native` executable's says the name and why.
+
+**An `InetSocketAddress` of a name is unresolved** until a socket connects or binds with it
+and the name is looked up there; a JDK looks the name up when the address is made. Only
+`localhost` and an address in numbers have their address at once.
+
+**A socket connects, binds and listens on an address of sixteen octets** on the
+interpreter, the JVM, a component and a `--native` executable. A server socket on every
+interface takes connections of sixteen octets only on the interpreter and the JVM: a
+component's and a `--native` executable's binds every interface of four octets.
 
 ## Digests and keys
 

@@ -1,0 +1,43 @@
+getByName(localhost) -> localhost/10.9.9.9
+getAllByName(localhost) -> [localhost/10.9.9.9]
+getByName(LocalHost) -> localhost/127.0.0.1
+getAllByName(LocalHost) -> [localhost/127.0.0.1]
+getByName(alpha) -> alpha/10.1.2.3
+getAllByName(alpha) -> [alpha/10.1.2.3, alpha/10.1.2.4, alpha/0:0:0:0:0:0:0:1]
+getByName(ALPHA) -> java.net.UnknownHostException: Unable to resolve host ALPHA in hosts file hosts.txt
+getAllByName(ALPHA) -> java.net.UnknownHostException: ALPHA
+getByName(six-only) -> six-only/0:0:0:0:0:0:0:2
+getAllByName(six-only) -> [six-only/0:0:0:0:0:0:0:2]
+getByName(both-six-first) -> both-six-first/10.3.3.3
+getAllByName(both-six-first) -> [both-six-first/10.3.3.3, both-six-first/0:0:0:0:0:0:0:3]
+getByName(no-such-host.invalid) -> java.net.UnknownHostException: Unable to resolve host no-such-host.invalid in hosts file hosts.txt
+getAllByName(no-such-host.invalid) -> java.net.UnknownHostException: no-such-host.invalid
+getByName(alpha.) -> java.net.UnknownHostException: Unable to resolve host alpha. in hosts file hosts.txt
+getAllByName(alpha.) -> java.net.UnknownHostException: alpha.
+getByName(a b) -> java.net.UnknownHostException: Unable to resolve host a b in hosts file hosts.txt
+getAllByName(a b) -> java.net.UnknownHostException: a b
+getByName() -> localhost/127.0.0.1
+getAllByName() -> [localhost/127.0.0.1]
+getByName(-) -> java.net.UnknownHostException: Unable to resolve host - in hosts file hosts.txt
+getAllByName(-) -> java.net.UnknownHostException: -
+getByName(..) -> java.net.UnknownHostException: Unable to resolve host .. in hosts file hosts.txt
+getAllByName(..) -> java.net.UnknownHostException: ..
+getByName(x..y) -> java.net.UnknownHostException: Unable to resolve host x..y in hosts file hosts.txt
+getAllByName(x..y) -> java.net.UnknownHostException: x..y
+socket address of alpha: alpha/10.1.2.3:80
+socket address of no-such-host.invalid: no-such-host.invalid/<unresolved>:80 unresolved true
+socket address of six-only: six-only/[0:0:0:0:0:0:0:2]:80
+reverse [10, 1, 2, 3]: before /10.1.2.3 name alpha after alpha/10.1.2.3 canonical alpha last alpha/10.1.2.3
+reverse [10, 1, 2, 4]: before /10.1.2.4 name alpha after alpha/10.1.2.4 canonical alpha last alpha/10.1.2.4
+reverse [10, 9, 9, 9]: before /10.9.9.9 name localhost after localhost/10.9.9.9 canonical localhost last localhost/10.9.9.9
+reverse [127, 0, 0, 1]: before /127.0.0.1 name 127.0.0.1 after 127.0.0.1/127.0.0.1 canonical 127.0.0.1 last 127.0.0.1/127.0.0.1
+reverse [10, 7, 7, 7]: before /10.7.7.7 name 10.7.7.7 after 10.7.7.7/10.7.7.7 canonical 10.7.7.7 last 10.7.7.7/10.7.7.7
+reverse [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]: before /0:0:0:0:0:0:0:1 name alpha after alpha/0:0:0:0:0:0:0:1 canonical alpha last alpha/0:0:0:0:0:0:0:1
+reverse [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]: before /0:0:0:0:0:0:0:2 name six-only after six-only/0:0:0:0:0:0:0:2 canonical six-only last six-only/0:0:0:0:0:0:0:2
+named alpha's canonical: alpha then alpha/10.1.2.3
+given name: given canonical alpha then given/10.1.2.3
+literal 10.1.2.3: /10.1.2.3 name alpha then alpha/10.1.2.3
+local host: java.net.UnknownHostException: jdk.internal.util.Exceptions$NonSocketInfo@7db12bb6Unable to resolve host <machine> in hosts file hosts.txt
+local host twice the same object: java.net.UnknownHostException: jdk.internal.util.Exceptions$NonSocketInfo@272113c4Unable to resolve host <machine> in hosts file hosts.txt
+loopback: localhost/127.0.0.1 Inet4Address
+null: localhost/127.0.0.1 all [localhost/127.0.0.1]

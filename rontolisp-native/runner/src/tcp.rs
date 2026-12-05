@@ -15,6 +15,11 @@
 //! written to (`wait`) or a time limit has come, then ended (`end`) -- the Java subset's
 //! `Socket` (`.kb/java-frontend.md`, "java.net.Socket and ServerSocket").
 //!
+//! The resolver is the C library's (`lookup`, `name_of`, `host_name`): a name's addresses,
+//! an address's name and the host's own name, which the Java subset's `InetAddress` asks
+//! for (`LispNames.HOST_LOOKUP_INTERNAL`). An address is written as the JDK writes it: four
+//! decimal octets, or eight groups in hexadecimal, none left out.
+//!
 //! A connected socket BUFFERS its writes (`Conn`): written through, each piece of a
 //! message waited for the peer's delayed ACK of the one before under the kernel's Nagle.
 //! The buffer goes out before every call that waits on ANY socket (`read`, `readable`,
@@ -24,9 +29,9 @@
 //! (`flush_all` from `main`).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_int, c_short, c_ulong};
+use std::ffi::{c_char, c_int, c_short, c_ulong, c_void};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -601,6 +606,134 @@ fn set_timeout(handle: i32, millis: i32) -> Result<(), String> {
     }
 }
 
+/// The text of an address as the JDK writes it: four decimal octets, or eight groups of
+/// sixteen bits in lower-case hexadecimal, none left out -- an address of four octets
+/// mapped into sixteen is one of four.
+fn address_text(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(four) => four.to_string(),
+        IpAddr::V6(six) => match six.to_ipv4_mapped() {
+            Some(four) => four.to_string(),
+            None => six
+                .segments()
+                .iter()
+                .map(|g| format!("{g:x}"))
+                .collect::<Vec<_>>()
+                .join(":"),
+        },
+    }
+}
+
+/// The words a lookup failed with, the resolver's: the C library's text of the
+/// `getaddrinfo` error after Rust's own words, and on musl the text glibc -- whose words a
+/// JDK on Linux reports -- gives the same error.
+fn lookup_reason(e: &std::io::Error) -> String {
+    let text = reason(e);
+    let text = text
+        .strip_prefix("failed to lookup address information: ")
+        .unwrap_or(&text);
+    if cfg!(target_env = "musl") {
+        match text {
+            "Name does not resolve" => return "Name or service not known".into(),
+            "Try again" => return "Temporary failure in name resolution".into(),
+            _ => {}
+        }
+    }
+    text.to_owned()
+}
+
+/// The addresses `name` has (an address in numbers is its own): those of four octets first,
+/// each family in the resolver's order, each address its octets in hexadecimal and the
+/// addresses apart by spaces.
+fn lookup(name: &str) -> Result<String, String> {
+    let found: Vec<SocketAddr> = (name, 0u16).to_socket_addrs().map_err(|e| lookup_reason(&e))?.collect();
+    let mut text = String::new();
+    for four in [true, false] {
+        for at in found.iter().filter(|a| a.is_ipv4() == four) {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            let octets = match at.ip() {
+                IpAddr::V4(v4) => v4.octets().to_vec(),
+                IpAddr::V6(v6) => v6.octets().to_vec(),
+            };
+            for octet in octets {
+                text.push_str(&format!("{octet:02x}"));
+            }
+        }
+    }
+    if text.is_empty() {
+        return Err("Name or service not known".into());
+    }
+    Ok(text)
+}
+
+/// `NI_NAMEREQD`: `getnameinfo` fails where the address has no name, rather than writing
+/// it in numbers (`netdb.h`: Linux's 8, macOS's 4).
+#[cfg(target_os = "linux")]
+const NI_NAMEREQD: c_int = 8;
+#[cfg(target_os = "macos")]
+const NI_NAMEREQD: c_int = 4;
+
+/// `NI_MAXHOST`, the room a name takes (`netdb.h`).
+const NI_MAXHOST: usize = 1025;
+
+unsafe extern "C" {
+    fn getnameinfo(
+        addr: *const c_void,
+        addrlen: u32,
+        host: *mut c_char,
+        hostlen: u32,
+        serv: *mut c_char,
+        servlen: u32,
+        flags: c_int,
+    ) -> c_int;
+    fn gethostname(name: *mut c_char, len: usize) -> c_int;
+}
+
+/// The name the resolver gives an address of four or sixteen octets, if any.
+fn name_of(octets: &[u8]) -> Option<String> {
+    let ip = match octets.len() {
+        4 => IpAddr::from(<[u8; 4]>::try_from(octets).ok()?),
+        16 => IpAddr::from(<[u8; 16]>::try_from(octets).ok()?),
+        _ => return None,
+    };
+    let at = socket2::SockAddr::from(SocketAddr::new(ip, 0));
+    let mut host = [0 as c_char; NI_MAXHOST];
+    // SAFETY: `at` holds a socket address of its length, and getnameinfo writes at most
+    // `host.len()` bytes, a terminating NUL included, into `host`; no service is asked.
+    let failed = unsafe {
+        getnameinfo(
+            at.as_ptr().cast(),
+            at.len(),
+            host.as_mut_ptr(),
+            host.len() as u32,
+            std::ptr::null_mut(),
+            0,
+            NI_NAMEREQD,
+        )
+    };
+    if failed != 0 {
+        return None;
+    }
+    // SAFETY: getnameinfo answered 0, so `host` holds a NUL-terminated name.
+    let name = unsafe { std::ffi::CStr::from_ptr(host.as_ptr()) };
+    Some(name.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+}
+
+/// The host's own name, as `gethostname` answers it, if any.
+fn host_name() -> Option<String> {
+    let mut name = [0 as c_char; 256];
+    // SAFETY: gethostname writes at most `name.len()` bytes into `name`; the last one is
+    // left NUL below whatever it wrote.
+    if unsafe { gethostname(name.as_mut_ptr(), name.len() - 1) } != 0 {
+        return None;
+    }
+    // SAFETY: the array ends in a NUL gethostname never wrote over.
+    let text = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+    Some(text.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+}
+
 /// -1 after leaving `e` for `lastError`.
 fn fail(e: String) -> i32 {
     *lock(&ERROR) = e;
@@ -715,7 +848,7 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
         MODULE,
         "localAddress",
         |mut caller: Caller<'_, WasiP1Ctx>, handle: i32| -> wasmtime::Result<(i32, i32)> {
-            let text = local_addr(handle).map(|a| a.ip().to_string()).unwrap_or_else(|e| {
+            let text = local_addr(handle).map(|a| address_text(a.ip())).unwrap_or_else(|e| {
                 fail(e);
                 String::new()
             });
@@ -726,7 +859,7 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
         MODULE,
         "peerAddress",
         |mut caller: Caller<'_, WasiP1Ctx>, handle: i32| -> wasmtime::Result<(i32, i32)> {
-            let text = peer_addr(handle).map(|a| a.ip().to_string()).unwrap_or_else(|e| {
+            let text = peer_addr(handle).map(|a| address_text(a.ip())).unwrap_or_else(|e| {
                 fail(e);
                 String::new()
             });
@@ -789,6 +922,45 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
                 at if at > count => count,
                 at => at,
             })
+        },
+    )?;
+    // lookup(name) -> the addresses the name has (lookup's text), or an empty text, why
+    // left for lastError: blocks while the resolver asks.
+    linker.func_wrap(
+        MODULE,
+        "lookup",
+        |mut caller: Caller<'_, WasiP1Ctx>, p: i32, n: i32| -> wasmtime::Result<(i32, i32)> {
+            let name = memory_string(&mut caller, p, n)?;
+            let text = lookup(&name).unwrap_or_else(|e| {
+                fail(e);
+                String::new()
+            });
+            return_string(&mut caller, &text)
+        },
+    )?;
+    // nameOf(octets) -> the name the address has, or an empty text for none.
+    linker.func_wrap(
+        MODULE,
+        "nameOf",
+        |mut caller: Caller<'_, WasiP1Ctx>, ptr: i32, len: i32| -> wasmtime::Result<(i32, i32)> {
+            let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
+                wasmtime::bail!("the module exports no memory");
+            };
+            let (start, end) = (ptr as u32 as usize, ptr as u32 as usize + len as u32 as usize);
+            let Some(octets) = memory.data(&caller).get(start..end) else {
+                wasmtime::bail!("an address lies outside linear memory");
+            };
+            let name = name_of(octets).unwrap_or_default();
+            return_string(&mut caller, &name)
+        },
+    )?;
+    // hostName() -> the host's own name, or an empty text for none.
+    linker.func_wrap(
+        MODULE,
+        "hostName",
+        |mut caller: Caller<'_, WasiP1Ctx>| -> wasmtime::Result<(i32, i32)> {
+            let name = host_name().unwrap_or_default();
+            return_string(&mut caller, &name)
         },
     )?;
     // lastError() -> why the last call that answered -1 failed.
@@ -1051,5 +1223,34 @@ mod tests {
         let taken = open("127.0.0.1", port).unwrap_err();
         assert!(!taken.is_empty() && !taken.contains("os error"), "{taken}");
         assert_eq!(set_timeout(-5, 1).unwrap_err(), "not an open socket");
+    }
+
+    /// The resolver: an address in numbers is its own, a name of every host's hosts file
+    /// has the loopback address among its own, those of four octets first, and a name
+    /// RFC 6761 keeps from every resolver has none, in the words of a JDK on the host's
+    /// C library; the loopback address of four octets is named, and the host has a name.
+    /// An address of sixteen octets reads as a JDK writes it, and over a socket too.
+    #[test]
+    fn the_resolver_answers_names_addresses_and_the_hosts_own_name() {
+        assert_eq!(lookup("127.0.0.1").unwrap(), "7f000001");
+        assert_eq!(lookup("::1").unwrap(), "00000000000000000000000000000001");
+        let local = lookup("localhost").unwrap();
+        assert!(local.split(' ').any(|a| a == "7f000001"), "{local}");
+        let fours = local.split(' ').take_while(|a| a.len() == 8).count();
+        assert!(local.split(' ').skip(fours).all(|a| a.len() == 32), "four octets first: {local}");
+        let why = lookup("no-such-host.invalid").unwrap_err();
+        assert!(!why.contains("lookup address") && !why.contains("os error"), "{why}");
+        assert_eq!(name_of(&[127, 0, 0, 1]).as_deref(), Some("localhost"));
+        assert_eq!(name_of(&[1, 2, 3]), None);
+        assert!(host_name().is_some_and(|name| !name.is_empty()));
+        assert_eq!(address_text("::1".parse().unwrap()), "0:0:0:0:0:0:0:1");
+        assert_eq!(address_text("2001:DB8::8:800:200C:417A".parse().unwrap()), "2001:db8:0:0:8:800:200c:417a");
+        assert_eq!(address_text("::ffff:1.2.3.4".parse().unwrap()), "1.2.3.4");
+        let listener = listen("::1", 0).unwrap();
+        let port = local_addr(listener).unwrap().port();
+        let client = connect("0:0:0:0:0:0:0:1", i32::from(port)).unwrap();
+        assert_eq!(address_text(peer_addr(client).unwrap().ip()), "0:0:0:0:0:0:0:1");
+        close(client);
+        close(listener);
     }
 }
