@@ -783,7 +783,7 @@ Runtime: `src/main/resources/am/ik/rontolisp/eval/wit.lisp` via `eval/WitLibrary
   host IS the provider, so a top-level `wit-provide` is dropped** -- inert, not a compile error.
 - Spliced only when the program REFERENCES its names (WASM output stays byte-identical); the
   interpreter loads lazily, so a provider may be bound BEFORE the directive. **`wit.lisp` is not in
-  `LibraryDefunPruner`'s prunable set**, like `usocket`.
+  `LibraryDefunPruner`'s prunable set.**
 
 ### Name mapping and the two type tiers
 A resource `bucket`'s method `get` binds `bucket-get` with the handle FIRST; `constructor` ->

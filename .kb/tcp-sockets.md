@@ -644,9 +644,8 @@ seconds)` rides it.
   `LispEvaluatorTest#usocketReceiveTimeoutAndWaitForInputAreReal`, its JVM twin,
   `WasmLispCompilerIntegrationTest#componentUsocketReceiveTimeoutAndWaitForInputAreReal`,
   `NativeTcpTest`.
-- `listen` on a plain Preview 1 module is a CALL-time error for any stream but a string one: the shim
-  is spliced UNPRUNED into every usocket program (`LibraryDefunPruner` excludes it), so
-  wait-for-input's listen site is dead code that must build. Consequence: cl-postgres/postmodern/mito
+- `listen` on a plain Preview 1 module is a CALL-time error for any stream but a string one: a
+  program calling `wait-for-input` builds its listen site on every target. Consequence: cl-postgres/postmodern/mito
   programs COMPILE on Preview 1 and fail loudly at the first socket call.
 - The `WaitForLibrary` trigger fires on any usocket, tcp or client-tls reference (their libraries
   race a `wait-for` timer and splice later); non-CLI component pipelines must run
@@ -686,18 +685,34 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
 - **The name service is `usocket-names.lisp`, spliced only where a program names one of its
   members** (`get-host-by-name`, `host-or-ip`, `ns-condition`, `ns-error`,
   `ns-host-not-found-error`; `UsocketLibrary.process`; the interpreter loads it with
-  `usocket.lisp`): usocket is never pruned, and a body naming `%host-lookup` would carry the
-  resolver into every usocket program (the JDK class beside a `.class`, the resolver's
-  defuns on a component and `--native`). `SocketsLibrary.referencesNames` counts
+  `usocket.lisp`): a body naming `%host-lookup` makes the resolver's splices fire
+  (`SocketsLibrary.referencesNames`), which run before the pruner and would carry the resolver
+  into every usocket program (the JDK class beside a `.class`, the resolver's defuns on a
+  component and `--native`). `SocketsLibrary.referencesNames` counts
   `usocket:get-host-by-name`, bare too (it runs before `PackageResolver`). `ns-error` moved
   there with upstream's parent (`ns-condition`, not `socket-condition`): a usocket program
   naming none shrinks by its class (-56 B to -3.2 KB measured).
 - Sizes (bytes, against the tree before; the artefacts' README has the table): clack's
   hello +22,257 Preview 1, +25,352 component, +30,161 `.class` and travelling classes,
-  +190,616 `--native` (about 1%); a dexador client -1,081 / -1,143 / -3,254 / -24,800. Trap: `(print 'usocket:ns-error)`
-  alone is 149,640 B of Preview 1 against 5,466 for `(print 'usocket:socket-error)`: a
-  printing program keeping a class or function named by an EXPORTED `usocket:` symbol grows
-  about 144 KB, an internal name of the same shape does not (`.todo/n87`).
+  +190,616 `--native` (about 1%); a dexador client -1,081 / -1,143 / -3,254 / -24,800.
+- **The shim is pruned like a bundled library** ([library-defun-pruning.md](library-defun-pruning.md)):
+  unpruned, a dead body fed the whole-program gates. Bytes 2026-12-05, before -> after (Preview 1 /
+  component / `.class` + travelling):
+
+  | program | Preview 1 | component | `.class` |
+  |---|---|---|---|
+  | `(print 'usocket:ns-error)` | 149,640 -> 2,669 | 171,293 -> 168,348 | 153,181 -> 7,507 |
+  | `(print 'usocket:socket-error)` | 5,466 -> 2,673 | 169,726 -> 169,049 | 142,477 -> 7,532 |
+  | `(print (get-host-by-name "127.0.0.1"))` | 162,583 -> 33,263 | 188,786 -> 187,316 | 166,026 -> 88,709 |
+  | usocket echo (`with-client-socket`, `host-to-hostname`) | 148,925 -> 33,815 | 233,668 -> 232,841 | 159,189 -> 79,920 |
+  | `examples/net/hello-clack.lisp` | 2,184,370 -> 2,149,817 | 2,448,408 -> 2,414,324 | 2,781,561 -> 2,707,140 |
+  | `examples/net/dexador-client.lisp` | 6,992,383 -> 6,956,124 | 7,286,783 -> 7,252,020 | 9,785,681 -> 9,727,735 |
+
+  `--native`: the `get-host-by-name` program 4,453,136 -> 3,966,656. A program naming no usocket
+  symbol is byte-identical. The component's residue is the socket
+  provider, which a usocket MENTION splices before the pruner runs: `(print 1) 'usocket::zz` is
+  6,381 B, `(print 'usocket::zz)` 168,227 (the provider's arrays turn the printer's vector walk
+  on); a program that connects carries it anyway (a bare `tcp-connect`: 190,976).
 - The four `with-*` macros are backend-parameterized expansions: no `unwind-protect` on WASM.
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
   an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before

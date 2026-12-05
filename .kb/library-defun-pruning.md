@@ -41,9 +41,14 @@ six of them -- see `.kb/architecture.md`, "Package rules".
   a Java program is suspended in on wasm. Kept as roots they named `sleep` in every Java
   program that starts a thread, and the component refused one that never sleeps for want
   of the `wait.lisp` binding. The async-defuns of every other library stay roots.
-- **usocket is excluded entirely**: its `with-*` built-in macros synthesize
-  `usocket:socket-close` / `usocket::%usock-guard` / `%usock-resignal` calls absent from the
-  pre-expansion AST.
+- **usocket (`usocket.lisp`, `usocket-names.lisp`) is prunable; the calls its `with-*` built-in
+  macros and `usocket::%usock-guard` expand into after this pass are edges of the macro's name**
+  (`LispMacroExpander.usocketExpansionCalls`, beside the expansions; the `torch:no-grad` pattern).
+  Unpruned, a dead body still fed the whole-program gates read before the shakers:
+  `get-host-by-name`'s `make-array` turned on `%print-object-str`'s vector walk
+  (`programUsesGeneralArrayOp`), and `(print 'usocket:ns-error)` was 149,640 B of Preview 1
+  against 5,466 for `socket-error` (measured 2026-12-05; pruned, 2,669). Pinned by
+  `LibraryDefunPrunerTest#usocketKeepsWhatItsMacrosExpandIntoAndNothingElse`.
 - **Part 2 — an ASDF-spliced third-party tree**: the same four kinds for every form
   `LoadInliner` spliced for a system.
 - **A bundled library's `define-condition` is keyed too** (2026-09-18, `.todo/865`), under
@@ -155,8 +160,7 @@ dropped by the pruner). **The provenance must ride IN the form list**: an identi
 `UserMacroExpander.expand`, an index map dies because five passes between inliner and pruner
 insert, expand 1->N, delete and splice N->M. Brackets NEST with `:depends-on`, innermost wins,
 and a `BuiltinSystems` splice gets its OWN bracket so it does not inherit a dependent system's
-prunability (without it `USOCKET::%USOCK-RESIGNAL` is pruned and a cl-postgres program dies at
-the `with-*` guard expansion). Unbalanced brackets disable third-party pruning rather than
+prunability: the shim prunes by its definition names and macro edges, not the third-party rules. Unbalanced brackets disable third-party pruning rather than
 guess.
 
 ### The CLOS definition kinds are candidates too (third-party provenance only)

@@ -13196,7 +13196,38 @@ public final class LispMacroExpander {
 
 	private static final String USOCKET_SOCKET_LISTEN_QUALIFIED = LispNames.USOCKET_PKG + ":SOCKET-LISTEN";
 
+	private static final String USOCKET_RESIGNAL_QUALIFIED = LispNames.USOCKET_PKG + "::%USOCK-RESIGNAL";
+
 	private static final String USOCKET_RESULT_VAR = "__usocket_result";
+
+	/**
+	 * The usocket functions the expansion of a usocket built-in macro, or of the shim's
+	 * {@code usocket::%usock-guard}, calls without the call being written. The library
+	 * pruner runs before these expansions, so it reads each as an edge of the macro's
+	 * name; the list lives beside the expansions so the two move together.
+	 * @param name a symbol name, package-qualified
+	 * @return the qualified names the expansion calls, empty for any other name
+	 */
+	public static List<String> usocketExpansionCalls(String name) {
+		// The pruner asks this of every symbol it walks.
+		if (!name.startsWith(LispNames.USOCKET_PKG + ":")) {
+			return List.of();
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		if (qn == null || !LispNames.USOCKET_PKG.equals(qn.pkg())) {
+			return List.of();
+		}
+		return switch (qn.member()) {
+			case LispNames.USOCKET_WITH_CLIENT_SOCKET -> List.of(USOCKET_SOCKET_CONNECT_QUALIFIED,
+					USOCKET_SOCKET_STREAM_QUALIFIED, USOCKET_SOCKET_CLOSE_QUALIFIED);
+			case LispNames.USOCKET_WITH_CONNECTED_SOCKET, LispNames.USOCKET_WITH_SERVER_SOCKET ->
+				List.of(USOCKET_SOCKET_CLOSE_QUALIFIED);
+			case LispNames.USOCKET_WITH_SOCKET_LISTENER ->
+				List.of(USOCKET_SOCKET_LISTEN_QUALIFIED, USOCKET_SOCKET_CLOSE_QUALIFIED);
+			case LispNames.USOCKET_GUARD -> List.of(USOCKET_RESIGNAL_QUALIFIED);
+			default -> List.of();
+		};
+	}
 
 	/**
 	 * Expands {@code (usocket:with-client-socket (socket stream host port
@@ -13381,7 +13412,7 @@ public final class LispMacroExpander {
 			return parts.get(1);
 		}
 		LispSymbol condVar = new LispSymbol("__usock_cond");
-		LispVal resignal = callOf(LispNames.USOCKET_PKG + "::%USOCK-RESIGNAL", condVar);
+		LispVal resignal = callOf(USOCKET_RESIGNAL_QUALIFIED, condVar);
 		LispVal clause = listToCons(List.of(new LispSymbol("ERROR"), listToCons(List.<LispVal>of(condVar)), resignal));
 		return listToCons(List.of(new LispSymbol(LispNames.HANDLER_CASE), parts.get(1), clause));
 	}

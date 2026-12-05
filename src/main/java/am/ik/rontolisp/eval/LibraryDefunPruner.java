@@ -64,10 +64,10 @@ import org.jspecify.annotations.Nullable;
  * never pruned) and follows references transitively through kept library
  * definitions;</li>
  * <li>the one reference the later macro expansion synthesizes out of thin air,
- * {@code (setf (vec:aref ...))} -> {@code vec:aset}, is a hardcoded edge; usocket is
- * excluded from pruning entirely because its {@code with-*} built-in macros synthesize
- * {@code usocket:socket-close}/{@code usocket::%usock-guard} calls that are not textually
- * present, and so is every other system {@link BuiltinSystems} stands in for;</li>
+ * {@code (setf (vec:aref ...))} -> {@code vec:aset}, is a hardcoded edge, and so are the
+ * calls usocket's {@code with-*} built-in macros and {@code usocket::%usock-guard} expand
+ * into ({@code LispMacroExpander.usocketExpansionCalls}); no other system
+ * {@link BuiltinSystems} stands in for is pruned;</li>
  * <li>the pass bails (prunes nothing) when a runtime {@code load}/{@code require}
  * survives the {@code LoadInliner} -- loaded code can call anything by name. The CLI
  * additionally skips the pass under {@code --dynamic} (late binding can resolve any name
@@ -1002,11 +1002,9 @@ public final class LibraryDefunPruner {
 
 		/**
 		 * Whether the form at the index was spliced from a system whose definitions may
-		 * be pruned. A built-in system is excluded: {@code usocket}'s {@code with-*}
-		 * built-in macros synthesize
-		 * {@code usocket:socket-close}/{@code usocket::%usock-guard} calls that are not
-		 * textually present in the pre-expansion AST, and the same reasoning covers every
-		 * other shim {@code BuiltinSystems} stands in for.
+		 * be pruned under the third-party rules. A built-in system is excluded: its shim
+		 * is ours, pruned (usocket) by its definition names with the edges its built-in
+		 * macros synthesize, or not at all.
 		 */
 		boolean isPrunableSystem(int index) {
 			String system = this.systemAt[index];
@@ -1486,16 +1484,15 @@ public final class LibraryDefunPruner {
 
 	/**
 	 * The union of every definition name in the prunable libraries (linalg, geom, metal,
-	 * scene, torch, vec, json + its {@code #'} wrappers, url, prelude), the front ends'
-	 * aside ({@link #isBundledName}). geom's four {@code defclass} forms are not keyed
-	 * here and stay roots (the class-shaped candidates below are the third-party trees'),
-	 * which is what a program using {@code geom:box} alone carries beyond its own
-	 * reachable defuns: the type model, not {@code geom:revolution}'s tessellator.
-	 * usocket is deliberately absent: its {@code with-*} built-in macros synthesize calls
-	 * not textually present in the pre-expansion AST; torch's one built-in macro
-	 * ({@code torch:no-grad}) synthesizes only {@code torch::*grad-enabled*}, which is a
-	 * hardcoded edge of the macro name (see {@code collectReferences}), so the rest of
-	 * the library stays prunable.
+	 * scene, torch, vec, json + its {@code #'} wrappers, url, usocket, prelude), the
+	 * front ends' aside ({@link #isBundledName}). geom's four {@code defclass} forms are
+	 * not keyed here and stay roots (the class-shaped candidates below are the
+	 * third-party trees'), which is what a program using {@code geom:box} alone carries
+	 * beyond its own reachable defuns: the type model, not {@code geom:revolution}'s
+	 * tessellator. The calls a library's built-in macros synthesize after this pass are
+	 * hardcoded edges of the macro's name (see {@code collectReferences}): torch's
+	 * {@code torch:no-grad} names {@code torch::*grad-enabled*}, usocket's {@code with-*}
+	 * macros and {@code usocket::%usock-guard} the shim functions they call.
 	 */
 	private static Set<String> prunableNames() {
 		Set<String> cached = prunableNames;
@@ -1517,6 +1514,8 @@ public final class LibraryDefunPruner {
 					collectDefinitionNames(JsonLibrary.forms(), names);
 					collectDefinitionNames(JsonLibrary.wrapperForms(), names);
 					collectDefinitionNames(UrlLibrary.forms(), names);
+					collectDefinitionNames(UsocketLibrary.forms(), names);
+					collectDefinitionNames(UsocketLibrary.nameForms(), names);
 					collectDefinitionNames(InflateLibrary.forms(), names);
 					collectDefinitionNames(LocalTimeLibrary.forms(), names);
 					collectDefinitionNames(LocalTimeLibrary.utcForms(), names);
@@ -1617,9 +1616,9 @@ public final class LibraryDefunPruner {
 	/**
 	 * Collects every reference to a prunable name inside {@code form}: any symbol
 	 * occurrence (any position, including quoted data) plus any string literal containing
-	 * a prunable name as a substring. The one synthesized edge -- the later
-	 * {@code (setf (vec:aref ...))} expansion calls {@code vec:aset} -- is added
-	 * alongside {@code vec:aref}.
+	 * a prunable name as a substring. A name a later expansion synthesizes -- the
+	 * {@code (setf (vec:aref ...))} expansion calls {@code vec:aset}, a usocket macro the
+	 * shim's functions -- is added alongside the name that expands into it.
 	 */
 	private static void collectReferences(LispVal form, Prunable prunable, Set<String> out) {
 		collectReferences(form, prunable, out, null);
@@ -1679,6 +1678,9 @@ public final class LibraryDefunPruner {
 					if (LispNames.VEC_QUALIFIED_AREF.equals(name)) {
 						out.add(LispNames.VEC_QUALIFIED_ASET);
 					}
+					// usocket's with-* macros and %usock-guard expand AFTER this pass
+					// too, into calls of the shim's functions.
+					out.addAll(LispMacroExpander.usocketExpansionCalls(name));
 					if (LispNames.TORCH_NO_GRAD_QUALIFIED.equals(name)) {
 						// (torch:no-grad ...) expands to a let over torch::*grad-enabled*
 						// AFTER the pruner runs (LispMacroExpander.expandTorchNoGrad), so

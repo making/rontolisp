@@ -209,12 +209,23 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void usocketDefinitionsAreNeverPruned() {
-		// usocket's with-* macros synthesize socket calls the AST does not contain, so
-		// the whole package is excluded from pruning.
-		List<String> names = definedNames(
-				spliceAndPrune("(print (usocket:socket-stream (usocket:socket-connect \"127.0.0.1\" 1234)))"));
-		assertThat(names).contains("USOCKET:SOCKET-CLOSE", "USOCKET::%USOCK-RESIGNAL", "USOCKET:GET-PEER-ADDRESS");
+	void usocketKeepsWhatItsMacrosExpandIntoAndNothingElse() {
+		// usocket's with-* macros and %usock-guard expand after this pass, into calls the
+		// AST does not contain: each is an edge of the macro's name.
+		assertThat(definedNames(
+				spliceAndPrune("(usocket:with-client-socket (s st \"127.0.0.1\" 1234) (print (read-line st)))")))
+			.contains("USOCKET:SOCKET-CONNECT", "USOCKET:SOCKET-STREAM", "USOCKET:SOCKET-CLOSE",
+					"USOCKET::%USOCK-RESIGNAL")
+			.doesNotContain("USOCKET:SOCKET-LISTEN", "USOCKET:GET-PEER-ADDRESS", "USOCKET:WAIT-FOR-INPUT");
+		assertThat(definedNames(spliceAndPrune("(usocket:with-socket-listener (l \"127.0.0.1\" 0) (print l))")))
+			.contains("USOCKET:SOCKET-LISTEN", "USOCKET:SOCKET-CLOSE")
+			.doesNotContain("USOCKET:SOCKET-CONNECT");
+		// A printed condition name keeps its class and not the name service's defuns,
+		// whose make-array turned the printer's vector walk on (about 144 KB of wasm).
+		List<LispVal> printed = spliceAndPrune("(print 'usocket:ns-error)");
+		assertThat(printed.stream().map(LispVal::print))
+			.anyMatch(form -> form.startsWith("(DEFINE-CONDITION USOCKET:NS-ERROR "));
+		assertThat(definedNames(printed)).isEmpty();
 	}
 
 	@Test
@@ -783,11 +794,10 @@ class LibraryDefunPrunerTest {
 	}
 
 	@Test
-	void aBuiltinSystemSplicedAsADependencyIsNeverPruned() {
-		// usocket's with-* built-in macros synthesize socket-close/%usock-guard calls
-		// that
-		// are not textually present, so the shim stays whole -- and its own provenance
-		// bracket is what stops it inheriting the depending system's prunability.
+	void aBuiltinSystemSplicedAsADependencyPrunesAsTheBundledLibrary() {
+		// Its own provenance bracket stops the shim inheriting the depending system's
+		// third-party rules; it prunes by its definition names, with the %usock-guard
+		// edge to %usock-resignal.
 		List<String> names = systemDefinedNames("(asdf:load-system :netapp) (print (netapp:connect))",
 				Map.of("netapp.asd", "(defsystem :netapp :depends-on (:usocket) :components ((:file \"netapp\")))",
 						"netapp.lisp", """
@@ -795,7 +805,8 @@ class LibraryDefunPrunerTest {
 								(in-package :netapp)
 								(defun connect () (usocket:socket-connect "127.0.0.1" 1234))
 								"""));
-		assertThat(names).contains("SOCKET-CLOSE", "%USOCK-RESIGNAL", "GET-PEER-ADDRESS");
+		assertThat(names).contains("SOCKET-CONNECT", "%USOCK-RESIGNAL", "%USOCK-FAILED")
+			.doesNotContain("SOCKET-CLOSE", "GET-PEER-ADDRESS");
 	}
 
 	@Test
