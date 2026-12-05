@@ -16,21 +16,19 @@ both in `deviations.md`, each waiting for a program that needs it: a later use a
 with no cause (nothing holds the error's text; holding it is the 31 KB of wasm a handler
 costs); an eager initialization raises such an error before `main`.
 
-- **A program that throws one exception is 47,843 B of wasm** (`Fib` 2,687 B). Measured
-  (`.kb/java-frontend.md`, "What a program that throws carries"): every print operator of
-  such a program goes through the print-object seam, in `Throws` from six places, three of
-  them the report arms a raw failure needs; with the other three gone, its IR compiled back
-  is 46,861 B of 48,145. What only the walk (`%pos-walk`) reaches is 12.0 KB of code; the
-  printer stays for the raw failures' report, which `%java-host-report` reads. The walk is
-  needed wherever a printed value can be a cons or a vector holding an instance, and a
-  `type-error`'s datum is any value, so the earlier lead ("only where a program prints such a
-  cons") holds for no program with a checked accessor. Lead, the pipeline's: the native
-  printers (wasm, JVM, interpreter) call the generated leaf for an instance they meet inside
-  a cons or a vector, so no program carries the walk; its `*print-level*`,
-  `*print-length*` and cycle guards (`%pos-on-path`, `%pos-chain-stop`) move with it. Also:
-  the prelude keeps a function a program names in ANY position
-  (`LispPreludeLibrary.process`, `symbolNames`): `'character` and `'bit` still keep two small
-  functions.
+- **A program that throws one exception is 33,093 B of wasm** (`Fib` 2,687 B; the
+  artefacts' `README.md`, "walk/"). The print-object walk every such program carries
+  (`%print-object-str`: a `type-error`'s datum is any value) writes to one stream and is
+  5.1 KB of code; what else a raw failure's report needs is the value printers (1.7 KB
+  each), `%condition-report-str` and its report lambdas (2.7 KB), `%signal-text` (1.0 KB).
+  The lead this item held -- the value printers calling the generated leaf for an instance
+  they meet, so that no compiled program carries the walk -- needs wasm's to-string capture
+  made reentrant first: `_princ_to_str` writes into linear memory at `HEAP_PTR` under one
+  global flag, and Lisp code run in the middle of it (a method, a report) would start and end
+  a capture of its own there (`.kb/clos.md`, "print-object"). The JVM and the interpreter
+  hold no such state. Also: the prelude keeps a function a program names in ANY position
+  (`LispPreludeLibrary.process`, `symbolNames`): `'bit` in `type-of`'s and `java.lisp`'s
+  comparisons keeps `bit` in `examples/java/shop` (131 B).
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
   program that needs it.
 - **A `NullPointerException` the run time raises has no message**; a JDK's names the null
@@ -42,8 +40,9 @@ costs); an eager initialization raises such an error before `main`.
   `ExceptionInInitializerError` out of the class the program starts at has no line (the
   wrapping `throw` is generated, at no position); a thread's report has none. An
   expression inside a statement is not located (`JavaLowering.located`).
-- **Two threads tracing exceptions at once read each other's numbers**
-  (`Throwable.traces`): a circular reference could be written twice, or a line as one. A
-  set of identities costs each program that reports an exception 2.4 KB more (measured:
-  `.kb/java-frontend.md`, "Exceptions"). Lead, not measured: a trace hands its own number
-  down instead of reading the counter again, which leaves only the increment to race.
+- **Two traces of ONE exception at once can take each other's marks** (`Throwable.traces`;
+  each trace hands its own number down, so traces of different exceptions, a trace inside
+  another included, do not meet). Two threads printing the same exception, or exceptions
+  sharing a cause, could write a circular reference twice or a line as one. A set of
+  identities per trace costs each program that reports an exception 2.4 KB more (measured:
+  `.kb/java-frontend.md`, "Exceptions").

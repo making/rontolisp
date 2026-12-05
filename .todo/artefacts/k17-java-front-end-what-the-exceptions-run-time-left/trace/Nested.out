@@ -1,0 +1,6 @@
+java.lang.IllegalStateException: inner
+Nested$Loud: outer
+Caused by: java.lang.RuntimeException: middle
+java.lang.IllegalStateException: inner
+Caused by: [CIRCULAR REFERENCE: Nested$Loud: outer]
+done

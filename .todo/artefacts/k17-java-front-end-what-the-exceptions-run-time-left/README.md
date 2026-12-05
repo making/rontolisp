@@ -80,3 +80,49 @@ the module (`-Drontolisp.wasm.debug-func-sizes`, `wasm-tools print`), the code o
 `%print-object-str` reaches is 12.0 KB (`%pos-walk` 7,135 B, `%pos-instance` 1,923 B,
 `%seq-to-string` 1,795 B, ...), the printers (`FUNC_PRINC_VAL`, `FUNC_PRINT_VAL`) stay,
 reached from `%signal-text` and the report arms of the raw failures' classes.
+
+## trace/: a trace made inside another (2026-12-05)
+
+`Nested.java` (JDK 25.0.5.1, `Nested.out`, frames aside): a `toString()` that prints a trace,
+on an exception whose cause leads back to it. A JDK writes each line once it is made, so the
+inner trace comes before the line whose `toString()` made it, and the cycle ends in
+`[CIRCULAR REFERENCE: ..]`. "before" (`b7f762919`) traced for ever on the interpreter (cut at
+60 s, 383 KB of inner traces written): each step read the shared counter, which the inner trace
+moved. After, the four backends write the JDK's lines, the two inner traces first
+(`deviations.md`); java-spec `print-stack-trace-writes-the-causes-and-the-suppressed` holds the
+cycle with the inner trace written to a discarded `PrintWriter`.
+
+## walk/: the print-object walk (2026-12-05)
+
+`big-routed.lisp`, wasmtime 51.0.0, GraalVM JDK 25.0.5: "before" `b7f762919`, "after" the walk
+writing to one stream.
+
+| | wasm | JVM class | interpreter |
+|---|---|---|---|
+| before | 32.76 s | 14.88 s | 5.52 s |
+| after | 0.10 s | 0.16 s | 1.40 s |
+| the same list, no condition in the program | 0.05 s | 0.12 s | 0.89 s |
+
+Sizes, before -> after (B; the condition type's name and the no-applicable-method report's tag
+strip by `%substring` included):
+
+| Program | wasm | component | class |
+|---|---|---|---|
+| `init/size/Throws.java` | 47,892 -> 33,093 | 49,964 -> 35,184 | 70,282 -> 59,753 |
+| `init/CanThrow.java` | 136,771 -> 133,980 | 138,897 -> 136,112 | 187,516 -> 188,184 |
+| `init/size/Lazy2T.java` | 120,436 -> 117,642 | 122,825 -> 120,037 | 138,319 -> 138,987 |
+| `examples/console/error-handling.lisp` | 42,546 -> 31,092 | 44,474 -> 32,935 | 68,181 -> 56,134 |
+| `examples/java/shop` | 286,140 -> 283,178 | 293,988 -> 291,028 | 376,818 -> 376,972 |
+| `examples/clojure/state.clj` | 376,101 -> 373,222 | 378,612 -> 375,736 | 358,406 -> 358,099 |
+
+Of 149 outputs (`init/`, `examples/console`, `scheme`, `clojure`, `starlark`, `java/shop`,
+`java/hello-java`), every program with no route is byte-identical. The printed text of
+ci-spec's `print-object-nested` (with and without its printer controls), `instances-follow-the-
+printer-controls-in-a-program-with-no-method`, five more print-object cases, a probe of every
+arm of the walk under both modes, and every `init/` probe is byte-identical on the four
+backends.
+
+The lead the todo held, the value printers calling the leaf for an instance so that no
+compiled program carries the walk, does not hold on wasm: `_princ_to_str` captures into
+linear memory at `HEAP_PTR` under one global flag, and Lisp code run in the middle of a capture
+(a method, a report) would start and end a capture of its own over it.
