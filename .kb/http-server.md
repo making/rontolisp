@@ -73,6 +73,8 @@ beside the program's sockets (pinned by `tcp::tests`'s
   `serve.rs`'s tests.
 - **Never returns**: no second thread, so `join`/`:use-thread`/`:join? false` are ignored. An
   exchange the collector drops unanswered answers 500.
+- **A name is bound at the address a JDK takes** (`tcp::address`: the first IPv4 one), not the
+  resolver's first ([tcp-sockets.md](tcp-sockets.md), "A name is bound where a JDK binds it").
 - **The end waits for the last response** (5 s at most after `_start` returns): without it a
   program that answers and exits lost its last response (`a-servlet-counts-the-stop-down`,
   macOS CI only). `FetchSpecE2eTest#javaHttpServer`'s native leg pins it.

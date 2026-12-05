@@ -98,6 +98,16 @@ words).
   none left out; a mapped address its four octets), so `tcp-local-address` agrees with the
   interpreter's. A wildcard listener binds `0.0.0.0`, not dual-stack as a JDK's; a bracketed
   name (`[::1]`) is asked of musl's resolver, which does not read it.
+- **A name is bound where a JDK binds it** (2026-12-06): `listen`, `open` and the HTTP
+  server's `serve` take `address`'s choice, the first IPv4 address, else the first, as
+  `InetAddress.getByName` does on the interpreter and the JVM, and the component's resolver.
+  Trap: Rust's `bind((name, port))` takes the resolver's first, `::1` for `localhost` where
+  the hosts file gives it both (CI's runners): such a listener took no connection to
+  127.0.0.1. `connect` still tries each address in turn. Pinned by
+  `a_loopback_connection_carries_bytes_both_ways_and_ends_at_the_close` (listens on
+  `localhost`, asserts 127.0.0.1) and `serve.rs`'s tests (served on `localhost`), which fail
+  under such a hosts file without it ([test-execution.md](test-execution.md), "A hosts file
+  like CI's"). `rlrun-net` 3,462,568 B either way; `rlrun` byte-identical.
 - **The resolver** (`lookup`, `nameOf`, `hostName`: [java-frontend.md](java-frontend.md),
   "java.net's names and addresses of sixteen octets") is spliced only into a program that names
   it (`SocketsLibrary.withoutResolver`), so a socket program's module is what it was.

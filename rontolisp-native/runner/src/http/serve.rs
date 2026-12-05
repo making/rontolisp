@@ -172,13 +172,15 @@ pub(crate) fn reason(e: &io::Error) -> String {
     }
 }
 
-/// Binds `host:port` (an empty host is every interface) and starts accepting.
+/// Binds `host:port` (an empty host is every interface; a name at the address a JDK
+/// takes, `tcp::address`) and starts accepting.
 fn serve(host: &str, port: i32) -> Result<i32, String> {
     let bind = if host.is_empty() { "0.0.0.0" } else { host };
     let shown = if host.is_empty() { "*" } else { host };
     let listener = u16::try_from(port)
         .map_err(|_| format!("port {port} is out of range"))
-        .and_then(|p| TcpListener::bind((bind, p)).map_err(|e| reason(&e)))
+        .and_then(|p| crate::tcp::address(bind, p, None))
+        .and_then(|at| TcpListener::bind(at).map_err(|e| reason(&e)))
         .map_err(|e| format!("cannot listen on {shown}:{port}: {e}"))?;
     let bound = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     let (heard, ring) = UnixStream::pair()
@@ -730,9 +732,10 @@ mod tests {
 
     /// Sends `raw` on one connection to a fresh server and answers the request heads the
     /// module would read, the bodies, and what the client read back after each request is
-    /// answered with `head` (a body chunk handed over first).
+    /// answered with `head` (a body chunk handed over first). The server is bound by name,
+    /// so at the address a JDK binds, whatever the resolver answers first.
     fn run(raw: &'static [u8], head: &'static str) -> (Vec<String>, Vec<Vec<u8>>, String) {
-        let index = serve("127.0.0.1", 0).unwrap();
+        let index = serve("localhost", 0).unwrap();
         let server = lock(&SERVERS)[index as usize].clone();
         let mut client = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
         let reader = {

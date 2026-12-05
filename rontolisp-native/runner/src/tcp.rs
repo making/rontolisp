@@ -215,8 +215,10 @@ fn connect(host: &str, port: i32) -> Result<i32, String> {
 }
 
 /// The address `host:port` names -- a name is looked up -- the JDK's choice among several:
-/// the first IPv4 one, else the first, or with `family` the first of it.
-fn address(host: &str, port: u16, family: Option<Domain>) -> Result<SocketAddr, String> {
+/// the first IPv4 one, else the first, or with `family` the first of it. Every bind of a
+/// name takes it, as a JDK binds: the resolver's own first is `::1` for `localhost` where
+/// the hosts file gives it both.
+pub(crate) fn address(host: &str, port: u16, family: Option<Domain>) -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs().map_err(|e| reason(&e))?.collect();
     let of = |a: &&SocketAddr| family.is_none_or(|f| Domain::for_address(**a) == f);
     addrs
@@ -316,8 +318,8 @@ fn end(handle: i32) -> Result<(), String> {
 
 /// Binds `host:port` (an empty host is every interface) and answers the listener's number.
 fn listen(host: &str, port: i32) -> Result<i32, String> {
-    let bind = if host.is_empty() { "0.0.0.0" } else { host };
-    let listener = TcpListener::bind((bind, port_of(port)?)).map_err(|e| reason(&e))?;
+    let at = address(if host.is_empty() { "0.0.0.0" } else { host }, port_of(port)?, None)?;
+    let listener = TcpListener::bind(at).map_err(|e| reason(&e))?;
     Ok(register(Socket::Listener(Arc::new(Listen {
         listener,
         deadline: Mutex::new(None),
@@ -1004,15 +1006,16 @@ mod tests {
     }
 
     /// A loopback exchange through the host functions as the module drives them, with
-    /// no module: listen, a socket bound before its connect and connected from there by
-    /// name, accept, both directions, the output buffer a wait sends, what `readable`
-    /// answers before, while and after bytes wait, the addresses, the deadline, half the
-    /// connection ended and the close.
+    /// no module: listen by name, a socket bound before its connect and connected from
+    /// there by name, accept, both directions, the output buffer a wait sends, what
+    /// `readable` answers before, while and after bytes wait, the addresses, the deadline,
+    /// half the connection ended and the close.
     #[test]
     fn a_loopback_connection_carries_bytes_both_ways_and_ends_at_the_close() {
         let _alone = lock(&SOCKET_TESTS);
-        let listener = listen("127.0.0.1", 0).unwrap();
+        let listener = listen("localhost", 0).unwrap();
         let port = local_addr(listener).unwrap().port();
+        // where a JDK binds it, whatever the resolver answers first
         assert_eq!(local_addr(listener).unwrap().ip().to_string(), "127.0.0.1");
         assert!(peer_addr(listener).is_err(), "a listener has no peer");
         let client = open("127.0.0.1", 0).unwrap();
