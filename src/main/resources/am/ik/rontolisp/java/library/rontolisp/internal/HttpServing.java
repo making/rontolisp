@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.BindException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -353,8 +354,10 @@ public final class HttpServing {
                 throw new UnsupportedOperationException("a second HttpServer bound while one is is not supported by"
                         + " the experimental Java subset: a program serves through one server");
             }
-            String host = addr.getAddress() != null && addr.getAddress().isAnyLocalAddress() ? null
-                    : addr.getHostString();
+            // an address is bound at its numbers, whatever its name: only an address of a
+            // name has the transport look the name up
+            InetAddress inet = addr.getAddress();
+            String host = inet == null ? addr.getHostString() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
             shared0();
             Object opened = open0(this, addr.getPort(), host);
             if (failed0(opened)) {

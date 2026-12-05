@@ -6292,8 +6292,24 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the begin form,
   the scheduler's entry), `#theLibrarysSourceIsJavaAJdkCompiles`, the `doc/*/java/index.md`
   example, `examples/java/http/` (`ExamplesE2eTest`).
-- **A server's `InetSocketAddress` of a name is unresolved until the server binds**, where
-  the transport looks the name up ("java.net's names and addresses of sixteen octets").
+- **A server binds the address it is given; only an `InetSocketAddress` of a name is looked
+  up, by the transport where it binds** ("java.net's names and addresses of sixteen
+  octets"): `HttpServing.bind` hands the transport an address's numbers, as `Socket` and
+  `ServerSocket` do. **Trap, measured** (2026-12-06): handed `getHostString()`, the name of
+  `getLoopbackAddress()` (`localhost`) was looked up again, and where the hosts file gives
+  `localhost` both addresses the runner's resolver answers `::1` first: `files` listened on
+  `[::1]` and its 17 requests to 127.0.0.1 were refused on CI's three native legs, while
+  every local run passed ([test-execution.md](test-execution.md), "A hosts file like CI's").
+  JDK 25.0.5.1 binds 127.0.0.1 named `files.invalid` or `127.0.0.2` alike. Not matched
+  (`deviations.md`): an address made with `createUnresolved` is looked up, which a JDK
+  refuses (`SocketException: Unresolved address`), since the library cannot tell it from an
+  address of a name; `getAddress()` keeps what was given (`localhost/127.0.0.1:p`, the
+  wildcard `0.0.0.0/0.0.0.0:p`) where a JDK answers the socket bound (`/127.0.0.1:p`,
+  `/[0:0:0:0:0:0:0:0]:p`). Pinned by `java-http-server-spec.yaml` `files` (127.0.0.1 named
+  `files.invalid`, a lookup of which fails on every host). Sizes (B):
+  `examples/java/http/Server.java` `.class` 336,937 -> 336,994, Preview 1, component and
+  reactor -14 each; a Java program of no server and Lisp programs byte-identical on every
+  target, but a network `--native` output's runner ([tcp-sockets.md](tcp-sockets.md)).
 - **Trap: an interface's static method is no member of a class implementing it**
   (`Headers.of("Allow", "GET")` resolved to `Map.of`): `JavaLowering.methods` leaves it to
   its interface; `java-spec.yaml`
