@@ -84,7 +84,7 @@
                        :from "rontolisp:memory"
                        :as "store64"
                        :params '(:u32 :s64))
-(rontolisp:wasm-import '%string
+(rontolisp:wasm-import '%memory-string
                        :from "rontolisp:memory"
                        :as "string"
                        :params '(:u32 :u32)
@@ -259,7 +259,7 @@
 (defun %found-p (status)
   (if (or (= status 1) (= status 7)) nil (%check status)))
 
-(defun %cell-string (cells) (%string (%load32 cells) (%load32 (+ cells 4))))
+(defun %cell-string (cells) (%memory-string (%load32 cells) (%load32 (+ cells 4))))
 
 ;; Whether the string NEEDLE is in the SIZE bytes at ADDRESS: about 3.5 instructions per
 ;; byte, where `char` would walk from the start at every index.
@@ -325,9 +325,9 @@
                 (,count (%load32 ,sizes))
                 (,data (+ ,sizes 4 (* 8 ,count))))
            (dotimes (,i ,count)
-             (let* ((,name (%string ,data (%load32 (+ ,sizes 4 (* 8 ,i)))))
+             (let* ((,name (%memory-string ,data (%load32 (+ ,sizes 4 (* 8 ,i)))))
                     (,value
-                     (%string (+ ,data (%size ,name) 1)
+                     (%memory-string (+ ,data (%size ,name) 1)
                               (%load32 (+ ,sizes 8 (* 8 ,i))))))
                ,@body
                (setq ,data (+ ,data (%size ,name) (%size ,value) 2)))))))))
@@ -364,7 +364,7 @@
          (sizes (* 8 count))
          (data-size (%load32 pairs)))
     (%copy-bytes (+ pairs 12 sizes) (%pairs-data pairs) data-size)
-    (%string (+ pairs 8) (+ 4 sizes data-size))))
+    (%memory-string (+ pairs 8) (+ 4 sizes data-size))))
 
 ;; PAIRS is a quoted literal alist, spelled out here at compile time, or a form answering
 ;; (finish-pairs ...).
@@ -400,7 +400,7 @@
 (defmacro get-buffer (buffer start length)
   (let ((address (gensym "ADDRESS")) (size (gensym "SIZE")))
     `(with-buffer (,address ,size ,buffer ,start ,length)
-       (%string ,address ,size))))
+       (%memory-string ,address ,size))))
 
 ;; Replaces LENGTH bytes from START by a string. A START past the end appends.
 (defmacro set-buffer (buffer start length value)
@@ -509,7 +509,7 @@
 
 (defun %string-field (id offset)
   (let ((field (+ (%context-fields id) offset)))
-    (%string (+ field 4) (%load32 field))))
+    (%memory-string (+ field 4) (%load32 field))))
 
 ;; T, or NIL when VALUE does not fit, and the field stays as it was.
 (defun %set-string-field (id offset capacity value)
