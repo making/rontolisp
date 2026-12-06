@@ -68,9 +68,11 @@ A `t` destination lowers to print calls, a `nil` one to `%string-concat` pieces
   the temps exist so an argument is evaluated once, left to right, even when a directive reads
   a position twice (`~:*`). **The renderer gate calls the same function**, so predicted and
   built shapes cannot diverge.
-- The radix directives answer a NON-NUMBER as if by `~A` (CLHS 22.3.2): `radixIntegerExpr` and
-  `decimalExpr` close with `(if (integerp x) DIGITS (%princ-piece x))`, `numberp` for
-  `~:D`/`~@D`.
+- The radix directives answer a NON-INTEGER as if by `~A` (CLHS 22.3.2): `radixIntegerExpr` and
+  `decimalExpr` close with `(if (integerp x) DIGITS (%princ-piece x))`, and `integerPadExpr` pads
+  only an integer: SBCL 2.2.9 (2026-12-06) prints `~5d`/`~5,'*d`/`~5:d`/`~@d`/`~5x`/`~5,8r` of
+  `:x`, `"ab"`, `1.5`, `1/2`, `#c(1 2)` with no padding, sign or grouping. The renderer's
+  `%fmt-field-decimal`/`-integer`/`-radix` likewise.
 - `~D` prints in decimal without a radix whatever `*print-base*`/`*print-radix*` say (CLHS
   22.3.2.2; SBCL binds both): both paths print it through the leaf `%decimal-piece` (stream twin
   `%decimal-princ`, what `printPiece` makes of it), which `expandDecimalLeaf` lowers to the
@@ -155,8 +157,8 @@ builds it; the destination is still evaluated and checked first.
 ## `~F` / `~$` lower to ONE call, and must keep doing so
 `decimalFloatExpr` emits exactly `(%fixed-decimal value places int-digits plus-p)` --
 `compiler/FixedDecimal` in the interpreter, `_fixdec` on the JVM (`JvmNumericRuntimeBuilder`),
-`_fixed_dec` on WASM (`WasmFixedDecimalRuntimeBuilder`); the renderer's `%fmt-fixed` is a
-`numberp` guard in front of the same call.
+`_fixed_dec` on WASM (`WasmFixedDecimalRuntimeBuilder`); the renderer's `%fmt-fixed` is the
+same call, its callers passing reals only.
 
 - Cross-backend contract: `10^places` by repeated multiplication (WASM has no `pow`),
   `Math.rint` = `f64.nearest` = round half to even. A scaled magnitude `>= 2^54` (the product
@@ -178,6 +180,10 @@ builds it; the destination is still evaluated and checked first.
 - **A future `~F` case the primitive cannot express goes INTO the primitive, never back into an
   inline arm**; `LispMacroExpanderTest.aFixedDecimalDirectiveIsOneCallAndNotAnInlinedScaleRoundSliceExpansion`
   fails the moment `round`/`princ-to-string`/`subseq`/`%string-concat` reappear.
+- `~F` WITHOUT `d` is not this primitive: it is one call of `%fmt-fixed-field` (below), because
+  it needs the shortest digits and an exact tie, which `_fixed_dec` has no way to decide on WASM
+  (no bignum in the hand-written body). A `~,2F` program is byte-identical across that change
+  (2026-12-06: 3,510 B P1, 4,913 B component, 11,575 B JVM class).
 
 ## The shortest-digit directives: free `~E` and `~G`
 `~E` with neither `w` nor `d` (CLHS 22.3.3.2's free-format output) and `~G` (CLHS 22.3.3.3: `n`
@@ -194,11 +200,51 @@ the free-format printer's text, so nothing is computed per backend.
 - Cost (2026-12-02): a renderer program +5,368 B P1 (97,430 -> 102,798); the `(integer 0 4096)`
   declarations on the index loops took a third off. A program without either directive is
   byte-identical.
-- `~E` with `w` and no `d` keeps the 7-significant-digit path (CLHS: as many as `w` holds).
+- `~E` with `w` and no `d` keeps the 7-significant-digit path (CLHS: as many as `w` holds), and
+  `~G` ignores its parameters. SBCL 2.2.9 fits `~8e` of 1/3 to `3.333e-1` and pads `~10g` of 4
+  (`"    4.    "`); neither is matched.
 - SBCL 2.2.9 differs on its own: free `~E` of 1234.5 is `1.2344999999999999e+3`, and `~G`'s `~E`
   branch prints `dd` fraction digits (`1.23450000e-4`; CLHS says `d`, `1.23450e-4`).
 - Pinned by `FormatRendererTest` (both paths, and the gate's rows), ci-spec
   `format-exponential`, `format-directive-exponential`, `format-general-float` (two).
+
+## `~F` without a digit count: `%fmt-fixed-field`
+`(%fmt-fixed-field x w k overflowchar padchar at)` in `format-float.lisp` is the whole field, the
+literal expansion's one call and the renderer's arm; the gate is the float gate's (`~f` whose
+second parameter is absent). Each rule's source, CLHS 22.3.3.1 or a probe of SBCL 2.2.9
+(2026-12-06, `*read-default-float-format*` `double-float`):
+
+- A rational is converted by `(float x 1.0)` (CLHS; SBCL's single-float gives `0.33333334` for
+  `~f` of 1/3, here `0.3333333333333333`).
+- No `w`: the shortest digits in fixed notation at any magnitude, `k` a digit shift (probe:
+  `~f` of 1d7, 1d-5, 1d100, 1.7976931348623157d308 never take an exponent).
+- `w`: `f = w - sign - integer digits - 1` fraction digits; the shortest digits when they fit,
+  else rounded at `f` on the EXACT value, a tie away from zero (probe: `~2f` of 0.95 is `.9`,
+  `~4f` of 1.015 `1.01`, `~3f` of 0.125 `.13`, `~3f` of -2.5 `-3.`). Only a dropped tail of
+  exactly `5` needs the exact value (the shortest digits are then the tie point itself), so
+  `rational` runs only there. Trailing zeros go; an empty fraction takes `0` and an empty integer
+  part `0` only where `w` holds them (CLHS; `~3f` of 1d-10 `0.0`, `~2f` `.0`). One column past
+  the sign holds nothing, so it takes every digit (probe: `~1f` of 0.3333333333333333 is
+  `.3333333333333333`, `~2@f` likewise). `-0.0` keeps its sign (read off the printed text; probe `-.0` in `~3f`).
+- A non-real: its `princ` text padded on the RIGHT with padchar to `w`, the overflow character
+  unused; a complex on the LEFT with spaces (probe: `~5,,,'*,'-f` of `'abcdefg` `ABCDEFG`,
+  `~10,,,,'*f` of `#c(1 2)` `   #C(1 2)`). `%fmt-nonreal-field` serves `~E`/`~G`/`~,dF` in the
+  renderer the same way, and `~$` with spaces on the left for both kinds (probe: `~,,5,'*$` of
+  `:x` is `    X`).
+- Not matched: a rounding that carries into a new integer digit. SBCL prints `~3f` of 0.999 as
+  `.999` (`***` with an overflow character), `~2f` of 0.995 as `.99`, `~4f` of 99.96 as `99.96`;
+  here `1.0`, `1.`, `100.` -- what `w` holds. And `k` with `w`: SBCL fits the unscaled value
+  (`~2,,-1f` of 0.5 is `.05`, `~2,,2f` of 1d-10 `00.`); here the scaled one (`.1`, `.0`).
+- Under a LITERAL control, a non-real argument of `~,dF`, `~$` and `~E` with `w` or `d` still
+  signals a `type-error` from `%fixed-decimal` or the inline `~E` arithmetic; the renderer prints
+  it as above. The literal path would need a `realp` arm with `%princ-piece` behind it at every
+  such site: +1,596 B P1 / +1,322 B JVM on a `~,2F`-only program (2026-12-06), for an argument
+  that is a bug in the program. Not made.
+- Cost (2026-12-06): `(format t "~f" x)` 3,803 -> 17,135 B P1, 11,518 -> 42,076 B JVM; `~8f`
+  5,182 -> 27,931 B P1 -- the shortest-digit string code `~G` already pays (a `~g` program is
+  18,633 B). A renderer program +8,156 B P1 (106,515 -> 114,671). A native shortest mode of
+  `_fixed_dec` would be the route if that size matters.
+- Pinned by ci-spec `format-fixed-overflow` (both paths, SBCL leg) and `FormatRendererTest`.
 
 ## `~E`'s scale factor
 `decimalExpExpr` and `%fmt-exp` share one rule (CLHS 22.3.3.2): `k > 0` puts `k` digits before

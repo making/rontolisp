@@ -146,9 +146,10 @@ public final class FormatRenderer {
 
 	/**
 	 * The float directives that print the shortest digits -- {@code ~E} with neither a
-	 * width nor a digit count, and {@code ~G} ({@code format-float.lisp}). Both paths
-	 * call them: a consumer splices them beside {@link #defuns()}, and into a program
-	 * whose literal controls spell one of the two ({@link #spellsFloatDirective}).
+	 * width nor a digit count, {@code ~F} without a digit count, and {@code ~G}
+	 * ({@code format-float.lisp}). Both paths call them: a consumer splices them beside
+	 * {@link #defuns()}, and into a program whose literal controls spell one of them
+	 * ({@link #spellsFloatDirective}).
 	 * @return the definitions
 	 */
 	public static List<LispVal> floatDefuns() {
@@ -253,7 +254,7 @@ public final class FormatRenderer {
 	 * @return true when one does
 	 */
 	public static boolean spellsJustification(List<LispVal> program) {
-		return anyLiteralSpells(program, (directive, colon, widthOrDigits) -> directive == '>' && !colon);
+		return anyLiteralSpells(program, (directive, colon, width, digits) -> directive == '>' && !colon);
 	}
 
 	/**
@@ -269,7 +270,7 @@ public final class FormatRenderer {
 		return anyLiteralSpells(program, FormatRenderer::laysOut);
 	}
 
-	private static boolean laysOut(char directive, boolean colon, boolean widthOrDigits) {
+	private static boolean laysOut(char directive, boolean colon, boolean width, boolean digits) {
 		return directive == '_' || directive == 'i' || colon && (directive == '>' || directive == 't');
 	}
 
@@ -281,7 +282,7 @@ public final class FormatRenderer {
 	 * @return true when one does
 	 */
 	public static boolean spellsWriteDirective(List<LispVal> program) {
-		return anyLiteralSpells(program, (directive, colon, widthOrDigits) -> directive == 'w');
+		return anyLiteralSpells(program, (directive, colon, width, digits) -> directive == 'w');
 	}
 
 	/**
@@ -311,9 +312,10 @@ public final class FormatRenderer {
 
 	/**
 	 * Whether any string literal in the program spells a directive whose literal
-	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, or an {@code ~E} with neither
-	 * a width nor a digit count. A false positive costs the program definitions it never
-	 * calls; a miss is a call to an undefined function.
+	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, an {@code ~E} with neither a
+	 * width nor a digit count, or an {@code ~F} without a digit count. A false positive
+	 * costs the program definitions it never calls; a miss is a call to an undefined
+	 * function.
 	 * @param program the top-level forms
 	 * @return true when the definitions have to be injected
 	 */
@@ -324,14 +326,15 @@ public final class FormatRenderer {
 	/**
 	 * The control-string half of {@link #spellsFloatDirective(List)}.
 	 * @param control a string literal
-	 * @return true when it spells {@code ~G} or a free-format {@code ~E}
+	 * @return true when it spells {@code ~G}, a free-format {@code ~E} or an {@code ~F}
+	 * without a digit count
 	 */
 	static boolean spellsFloatDirective(String control) {
 		return spells(control, FormatRenderer::callsFloatDefuns);
 	}
 
-	private static boolean callsFloatDefuns(char directive, boolean colon, boolean widthOrDigits) {
-		return directive == 'g' || directive == 'e' && !widthOrDigits;
+	private static boolean callsFloatDefuns(char directive, boolean colon, boolean width, boolean digits) {
+		return directive == 'g' || directive == 'e' && !width && !digits || directive == 'f' && !digits;
 	}
 
 	/**
@@ -345,10 +348,11 @@ public final class FormatRenderer {
 		 * Whether the directive opens the gate.
 		 * @param directive the directive character, lower-cased
 		 * @param colon whether the directive carries the colon modifier
-		 * @param widthOrDigits whether one of its first two prefix parameters is given
+		 * @param width whether its first prefix parameter is given
+		 * @param digits whether its second prefix parameter is given
 		 * @return true when it does
 		 */
-		boolean opens(char directive, boolean colon, boolean widthOrDigits);
+		boolean opens(char directive, boolean colon, boolean width, boolean digits);
 
 	}
 
@@ -379,7 +383,8 @@ public final class FormatRenderer {
 		while (i >= 0 && i + 1 < n) {
 			int j = i + 1;
 			int param = 0;
-			boolean widthOrDigits = false;
+			boolean width = false;
+			boolean digits = false;
 			while (j < n) {
 				char c = control.charAt(j);
 				int start = j;
@@ -395,8 +400,9 @@ public final class FormatRenderer {
 						j++;
 					}
 				}
-				if (j > start && param < 2) {
-					widthOrDigits = true;
+				if (j > start) {
+					width = width || param == 0;
+					digits = digits || param == 1;
 				}
 				if (j < n && control.charAt(j) == ',') {
 					param++;
@@ -414,7 +420,7 @@ public final class FormatRenderer {
 			if (j >= n) {
 				return false;
 			}
-			if (gate.opens(Character.toLowerCase(control.charAt(j)), colon, widthOrDigits)) {
+			if (gate.opens(Character.toLowerCase(control.charAt(j)), colon, width, digits)) {
 				return true;
 			}
 			i = control.indexOf('~', j + 1);

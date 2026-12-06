@@ -57,6 +57,10 @@ class FormatRendererTest {
 			// %fixed-decimal primitive, so both answer the same digits; before it they
 			// scaled by different powers of ten and answered different ones.
 			"~,25F ~,30F|3.14159 1.5", "~,2F ~,0F|1e30 -1e30", "~,2F|-0.0", "~,3$|-0.5",
+			// ~F without d: the shortest digits fitted to w, and the padding of a
+			// non-real or non-integer argument (format-float.lisp on both paths).
+			"[~5f][~7f][~3f][~1f][~3@f][~2f][~4,,,'*f]|123.456 6.67e-4 0.125 1/3 -0.0 0.95 123.456",
+			"[~f][~f][~,,-2f][~5,,,'*,'-f][~10f][~e][~g][~5d][~5,'*x]|4 1e22 1.5e-7 :x #c(1 2) \"ab\" :x 1.5 :x",
 			// The logical block / justification family. The static expansion DECLINES
 			// every one of these, so both columns are the runtime renderer -- the rows
 			// are here so a future static implementation has to match it.
@@ -74,18 +78,21 @@ class FormatRendererTest {
 
 	/**
 	 * The gates that give a compiled program definitions by the directives its string
-	 * literals spell: {@code format-float.lisp} for a {@code ~G} or an {@code ~E} with
-	 * neither a width nor a digit count, the pretty printer for {@code ~_}, {@code ~I},
-	 * {@code ~:T} and {@code ~:>}, the justification arm for a {@code ~>} without colon,
-	 * the printer variables for {@code ~W}. A miss compiles the literal site to a call of
-	 * an undefined function, or to the stub's text.
+	 * literals spell: {@code format-float.lisp} for a {@code ~G}, an {@code ~E} with
+	 * neither a width nor a digit count or an {@code ~F} without a digit count, the
+	 * pretty printer for {@code ~_}, {@code ~I}, {@code ~:T} and {@code ~:>}, the
+	 * justification arm for a {@code ~>} without colon, the printer variables for
+	 * {@code ~W}. A miss compiles the literal site to a call of an undefined function, or
+	 * to the stub's text.
 	 */
 	@Test
 	void theDefinitionGatesSeeEveryDirectiveThatCallsThem() {
-		for (String control : List.of("~g", "x ~@G y", "~e", "~@E", "~,,2e", "~,,,0e", "~,,,,,,'dE")) {
+		for (String control : List.of("~g", "x ~@G y", "~e", "~@E", "~,,2e", "~,,,0e", "~,,,,,,'dE", "~f", "~10F",
+				"~v,,2@f")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isTrue();
 		}
-		for (String control : List.of("~10e", "~,4e", "~v,,,'eE", "~10,3,2,0e", "~~e", "~'eA", "~a ~d ~f", "")) {
+		for (String control : List.of("~10e", "~,4e", "~v,,,'eE", "~10,3,2,0e", "~~e", "~'eA", "~a ~d ~,2f", "~8,vF",
+				"")) {
 			assertThat(FormatRenderer.spellsFloatDirective(control)).as(control).isFalse();
 		}
 		for (String control : List.of("~_", "a~:@_b", "~2I", "~:i", "~3,2:T", "~:@t", "~<a~:>", "~:<x~:@>")) {

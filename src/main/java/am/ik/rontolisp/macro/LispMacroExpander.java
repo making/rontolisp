@@ -36367,7 +36367,7 @@ public final class LispMacroExpander {
 							? decimalExpr(arg, colon, fmtCommaChar(params, 2), fmtInterval(params, 3), at)
 							: fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg);
 					if (fmtHasParam(params, 0)) {
-						base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 1, ' '), true);
+						base = integerPadExpr(base, arg, fmtParam(params, 0), fmtPadChar(params, 1, ' '));
 					}
 					ops.add(new FmtString(base));
 				}
@@ -36382,7 +36382,7 @@ public final class LispMacroExpander {
 					LispVal digits = radixIntegerExpr(arg, new LispInteger(base), colon, fmtCommaChar(params, 2),
 							fmtInterval(params, 3), at);
 					if (fmtHasParam(params, 0)) {
-						digits = padExpr(digits, fmtParam(params, 0), fmtPadChar(params, 1, ' '), true);
+						digits = integerPadExpr(digits, arg, fmtParam(params, 0), fmtPadChar(params, 1, ' '));
 					}
 					ops.add(new FmtString(digits));
 				}
@@ -36397,7 +36397,7 @@ public final class LispMacroExpander {
 					LispVal digits = radixIntegerExpr(arg, fmtParam(params, 0), colon, fmtCommaChar(params, 3),
 							fmtInterval(params, 4), at);
 					if (fmtHasParam(params, 1)) {
-						digits = padExpr(digits, fmtParam(params, 1), fmtPadChar(params, 2, ' '), true);
+						digits = integerPadExpr(digits, arg, fmtParam(params, 1), fmtPadChar(params, 2, ' '));
 					}
 					ops.add(new FmtString(digits));
 				}
@@ -36423,16 +36423,11 @@ public final class LispMacroExpander {
 				case 'f' -> {
 					flushFmtLiteral(lit, ops);
 					LispVal arg = args.next(directive);
-					int scale = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
-					LispVal value = (scale == 0) ? arg
-							: fmtCall(LispNames.MUL, arg, new LispDouble(StrictMath.pow(10, scale)));
-					LispVal base = fmtHasParam(params, 1) ? decimalFloatExpr(value, fmtParam(params, 1), null, at)
-							: fmtCall(LispNames.PRINC_PIECE_INTERNAL, value);
-					if (fmtHasParam(params, 0)) {
-						base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 4, ' '), true);
-					}
-					base = maybeOverflow(base, params, 0, 3, directive);
-					ops.add(new FmtString(base));
+					ops.add(new FmtString(fmtHasParam(params, 1) ? fixedWithDigitsExpr(arg, params, at, directive)
+							: fmtCall(LispNames.FMT_FIXED_FIELD, arg, fmtParam(params, 0),
+									fmtHasParam(params, 2) ? fmtParam(params, 2) : new LispInteger(0),
+									fmtCharArg(params, 3), fmtCharArg(params, 4),
+									at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
 				}
 				case 'e' -> {
 					flushFmtLiteral(lit, ops);
@@ -36867,6 +36862,23 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Left-pads the text of a radix directive ({@code ~D}, {@code ~B}, {@code ~O},
+	 * {@code ~X}, {@code ~R}) to {@code mincol} only when the argument is an integer: any
+	 * other argument prints as its {@code ~A} text with no padding, as SBCL 2.2.9 does
+	 * (the renderer's {@code %fmt-field-decimal}). A literal argument decides here.
+	 */
+	private static LispVal integerPadExpr(LispVal strExpr, LispVal arg, LispVal mincolExpr, LispVal padChar) {
+		if (arg instanceof LispInteger) {
+			return padExpr(strExpr, mincolExpr, padChar, true);
+		}
+		if (!(arg instanceof LispSymbol) && !(arg instanceof LispCons)) {
+			return strExpr;
+		}
+		return padExpr(strExpr, makeIf(fmtCall(LispNames.INTEGERP, arg), mincolExpr, new LispInteger(0)), padChar,
+				true);
+	}
+
+	/**
 	 * Builds {@code (let ((r strExpr)) (while (< (length r) mincol) (setq r ...)) r)},
 	 * which pads {@code strExpr} with the single-character {@code padChar} until it
 	 * reaches {@code mincol} columns. When {@code left} is true the padding is prepended
@@ -36904,7 +36916,7 @@ public final class LispMacroExpander {
 		// The same CLHS 22.3.2 rule as radixIntegerExpr, and the same runtime renderer
 		// to agree with (%fmt-dec). Plain ~D is already %decimal-piece; this is the
 		// ~:D / ~@D arm, which would otherwise compare a non-number against zero.
-		return makeIf(fmtCall(LispNames.NUMBERP, arg), digits, fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg));
+		return makeIf(fmtCall(LispNames.INTEGERP, arg), digits, fmtCall(LispNames.DECIMAL_PIECE_INTERNAL, arg));
 	}
 
 	/** Builds the comma-grouping loop over a string of digits. */
@@ -36947,6 +36959,22 @@ public final class LispMacroExpander {
 		LispVal intDigits = (nbefore == null) ? new LispInteger(1) : nbefore;
 		return fmtCall(LispNames.FIXED_DECIMAL, arg, placesExpr, intDigits,
 				plus ? LispTrue.INSTANCE : LispNil.INSTANCE);
+	}
+
+	/**
+	 * {@code ~w,d,k,overflowchar,padcharF} with its digit count: the one
+	 * {@code %fixed-decimal} call, padded and overflowed. Without {@code d} the directive
+	 * is one call of {@code %fmt-fixed-field} ({@code format-float.lisp}) instead, which
+	 * needs the shortest digits.
+	 */
+	private static LispVal fixedWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
+		int scale = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
+		LispVal value = (scale == 0) ? arg : fmtCall(LispNames.MUL, arg, new LispDouble(StrictMath.pow(10, scale)));
+		LispVal base = decimalFloatExpr(value, fmtParam(params, 1), null, at);
+		if (fmtHasParam(params, 0)) {
+			base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 4, ' '), true);
+		}
+		return maybeOverflow(base, params, 0, 3, directive);
 	}
 
 	private static long pow10(long n) {
@@ -37130,6 +37158,17 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal vParam(LispVal arg) {
 		return arg instanceof LispChar c ? new LispInteger(c.codePoint()) : arg;
+	}
+
+	/**
+	 * A character prefix parameter as an argument of a run-time call: the character, a
+	 * runtime ({@code v}) parameter's expression, or nil when absent.
+	 */
+	private static LispVal fmtCharArg(List<LispVal> params, int idx) {
+		if (idx < params.size() && params.get(idx) instanceof LispInteger code) {
+			return new LispChar((char) code.value());
+		}
+		return fmtParam(params, idx);
 	}
 
 	/** A literal character parameter (e.g. the ~e exponent marker), or the default. */

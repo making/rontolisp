@@ -42,11 +42,11 @@ With destination `nil` the result is returned as a string instead of printed:
 | `~a`, `~A` | Aesthetic: prints the argument like `princ` (strings without quotes). With `:`, nil prints as `()` |
 | `~s`, `~S` | Standard: prints the argument like `prin1` (readable; a string is quoted and its embedded `"` / `\` escaped). With `:`, nil prints as `()` |
 | `~w`, `~W` | Write: prints the argument like `write` -- `prin1` while `*print-escape*` or `*print-readably*` is true, `princ` otherwise. It takes no prefix parameters, and `~:W` and `~@W` print what `~W` prints |
-| `~d`, `~D` | Decimal integer, whatever `*print-base*` and `*print-radix*` are; anything else prints as by `~a` in decimal. With `:`, digits are grouped with commas; with `@`, a `+` sign precedes non-negative values |
+| `~d`, `~D` | Decimal integer, whatever `*print-base*` and `*print-radix*` are; anything else prints as by `~a` in decimal, with no padding, sign or grouping. With `:`, digits are grouped with commas; with `@`, a `+` sign precedes non-negative values |
 | `~x`, `~o`, `~b` | Hexadecimal / octal / binary integer (uppercase digits), with the same parameters and modifiers as `~d` |
 | `~R` | Radix: `~NR` prints the integer in radix `N` (2-36). Without the radix parameter the integer is spelled: `~R` an English cardinal (`twelve`), `~:R` an ordinal (`twelfth`), `~@R` Roman numerals (`XIV`), `~:@R` old Roman numerals (`XIIII`); the other parameters are ignored |
 | `~c`, `~C` | Character: prints the glyph like `write-char`. With `@`, the `#\` reader syntax (like `prin1`); with `:`, non-graphic characters print their name (`Newline`, `Space`, ...) |
-| `~f`, `~F` | Fixed-format floating point. `~,Df` prints `D` digits after the decimal point (rounded); with `@`, a leading `+`. A value too large for its digits to be exact at that position prints its shortest round-trip digits followed by zeros (`(format nil "~,2f" 1e30)` is `"1000000000000000000000000000000.00"`). Full parameters: `~w,d,k,overflowchar,padchar F` |
+| `~f`, `~F` | Fixed-format floating point. `~,Df` prints `D` digits after the decimal point (rounded); with `@`, a leading `+`. A value too large for its digits to be exact at that position prints its shortest round-trip digits followed by zeros (`(format nil "~,2f" 1e30)` is `"1000000000000000000000000000000.00"`). Without `D`, the shortest digits that read back as the value, in fixed notation however large or small (`(format nil "~f" 1e7)` is `"10000000.0"`); with a width `w` as well, as many fraction digits as `w` holds, rounded on the exact value with a tie away from zero, and the zero before the point only where it fits (`(format nil "~5f" 1/3)` is `".3333"`). A rational is converted to a float first. Full parameters: `~w,d,k,overflowchar,padchar F` |
 | `~e`, `~E` | Exponential (scientific) floating point: `[-]d.ddde[+/-]xx`. `~,De` prints `D` digits after the decimal point (rounded); with neither a width nor `D`, the shortest digits that read back as the value (`(format nil "~e" pi)` is `"3.141592653589793e+0"`); with a width and no `D`, up to 7 significant digits; with `@`, a leading `+`. Full parameters: `~w,d,e,k,overflowchar,padchar,exponentchar E`; the scale factor `k` (default 1) puts `k` digits before the point when positive and `-k` zeros after it otherwise (`(format nil "~,,,0e" 2.5)` is `"0.25e+1"`) |
 | `~g`, `~G` | General floating point, chosen as Common Lisp specifies: with `n` the exponent (`10^(n-1) <= abs(x) < 10^n`, 1 for zero), `q` the number of shortest digits, `d = max(q, min(n, 7))` and `dd = d - n`, a value with `0 <= dd <= d` prints as `~,ddF` followed by four spaces (`(format nil "~g" 0.5)` is `"0.5    "`), any other as `~,dE` (`(format nil "~g" 1.2345e-4)` is `"1.23450e-4"`) |
 | `~$` | Monetary: `~D$` prints `D` digits after the decimal point (default 2); with `@`, a leading `+` |
@@ -65,7 +65,10 @@ the `:`/`@` modifiers. A parameter is a decimal number, a character (`'c`), `v`
 arguments). Field directives (`~a`/`~s`/`~d`/`~x`/`~o`/`~b`/`~f`/`~e`/`~$`) take
 a leading minimum-width parameter; text shorter than the width is padded (with
 the pad-character parameter -- a `'c` literal or a runtime `v` -- space by
-default). `~a`/`~s` pad on the right (left with `@`); numbers pad on the left.
+default). `~a`/`~s` pad on the right (left with `@`); numbers pad on the left. An argument of
+`~f`/`~e`/`~g` that is no real number prints as by `~a`, padded on the right with the
+pad character; a complex, and any such argument of `~$`, is padded on the left with
+spaces.
 
 ```lisp
 (format t "Hello ~a, you are ~d years old.~%" 'world 42)
@@ -112,10 +115,11 @@ supported at the top level and inside `~{ ... ~}` / `~@{ ... ~}` bodies (the
 join idiom `"~{~a~^, ~}"`; inside `~:{ ... ~}` it ends the current sublist's
 body), but its `~:^`/`~@^` variants and prefix parameters are not. Further notes:
 
-- A `~f` without a digit count falls back to the free-format float printing (the
-  shortest round-trip decimal, identical on every backend), which may use exponent
-  notation where `~f` with a digit count never would; supply a digit count for a
-  fixed decimal layout. `~,0f` keeps the decimal point with no digits after it
+- A `~wf` whose rounding carries into a new integer digit prints what `w` holds
+  (`(format nil "~3f" 0.999)` is `"1.0"`, where SBCL prints `".999"`). Under a
+  literal control string, a non-real argument of `~$`, of `~f` with a digit count
+  and of `~e` with a width or a digit count signals a `type-error` (a runtime control
+  prints it as above). `~,0f` keeps the decimal point with no digits after it
   (`(format nil "~,0f" 2.7)` is `"3."`). `~g` accepts no prefix parameters.
 - `~e` with a digit count builds its mantissa from integer arithmetic (so the output is identical on
   every backend) and the digit count must be a literal, not a runtime `v`. The scaled mantissa is computed in 64-bit arithmetic, which limits `~,De` to roughly `D` <= 17 digits of precision (identically on every backend). With a width and no digit count, `~e` prints up to 7 significant digits where Common Lisp prints as many as the width holds. The overflow character of `~f`/`~e` requires a literal width.

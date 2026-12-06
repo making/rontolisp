@@ -11816,6 +11816,13 @@ public final class LispNames {
 	public static final String FMT_GENERAL = "%FMT-GENERAL";
 
 	/**
+	 * {@code (%fmt-fixed-field x w k overflowchar padchar at)}: {@code ~F} without a
+	 * digit count, the whole padded field ({@code macro/format-float.lisp}). Both
+	 * {@code format} paths call it.
+	 */
+	public static final String FMT_FIXED_FIELD = "%FMT-FIXED-FIELD";
+
+	/**
 	 * The internal {@code (%print-cased x escape)} renderer: the text the printer writes
 	 * for a value with the printer-control variables applied -- {@link #PRINT_CASE_VAR}
 	 * to every SYMBOL it spells, {@link #PRINT_LENGTH_VAR} / {@link #PRINT_LEVEL_VAR} to

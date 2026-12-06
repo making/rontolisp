@@ -296,10 +296,10 @@
       (setq rem (subseq rem 0 (- (length rem) iv))))
     (%fmt-cat rem out)))
 
-;;; ~D. A non-number argument prints as if by ~A, as Common Lisp specifies; both
+;;; ~D. A non-integer argument prints as if by ~A, as Common Lisp specifies; both
 ;;; in decimal without a radix, whatever *print-base* and *print-radix* say.
 (defun %fmt-dec (n colon comma interval at)
-  (if (not (numberp n))
+  (if (not (integerp n))
       (%decimal-piece n)
       (let* ((str (%decimal-piece n))
              (neg (< n 0))
@@ -322,14 +322,11 @@
                (grouped (if colon (%fmt-group g comma interval) g)))
           (%fmt-cat (if neg "-" (if at "+" "")) grouped)))))
 
-;;; ~F / ~$: one call to the %fixed-decimal primitive, which is also what the
+;;; ~,dF / ~$: one call to the %fixed-decimal primitive, which is also what the
 ;;; static path expands the directive to -- one renderer, so the two paths cannot
-;;; disagree about a digit. A non-number argument prints as if by ~A (CLHS
-;;; 22.3.3.1); the primitive itself takes numbers only.
+;;; disagree about a digit. The callers pass reals only.
 (defun %fmt-fixed (x places nbefore at)
-  (if (not (numberp x))
-      (%princ-piece x)
-      (%fixed-decimal x places (if (null nbefore) 1 nbefore) at)))
+  (%fixed-decimal x places (if (null nbefore) 1 nbefore) at))
 
 (defun %fmt-strip-zeros (s)
   (let ((g s))
@@ -632,7 +629,11 @@
    ((char= d #\c) (%fmt-char-directive v colon at))
    ((char= d #\f) (%fmt-field-fixed v params at))
    ((char= d #\e) (%fmt-field-exp v params at))
-   ((char= d #\g) (%fmt-general v at))
+   ((char= d #\g)
+    (if (realp v)
+        (%fmt-general v at)
+        (%fmt-nonreal-field v (%fmt-nth params 0)
+                            (%fmt-float-char-text (%fmt-nth params 5) " "))))
    ((char= d #\$) (%fmt-field-money v params at))
    ((char= d #\r) (%fmt-field-radix v params colon at))
    ((char= d #\d) (%fmt-field-decimal v params colon at))
@@ -645,16 +646,20 @@
     (%fmt-pad base (%fmt-int params 0 0) (%fmt-int params 1 1)
               (%fmt-int params 2 0) (%fmt-pad-char params 3 " ") at)))
 
-;;; ~mincol,padchar,commachar,comma-interval D -- numbers pad on the left.
+;;; ~mincol,padchar,commachar,comma-interval D -- integers pad on the left; any
+;;; other argument is its ~A text with no padding (SBCL 2.2.9), here and in the
+;;; radix directives.
 (defun %fmt-field-decimal (v params colon at)
   (%fmt-pad
    (%fmt-dec v colon (%fmt-pad-char params 2 ",") (%fmt-int params 3 3) at)
-   (%fmt-int params 0 0) 1 0 (%fmt-pad-char params 1 " ") t))
+   (if (integerp v) (%fmt-int params 0 0) 0) 1 0 (%fmt-pad-char params 1 " ")
+   t))
 
 (defun %fmt-field-integer (v params colon at d)
   (let ((base (cond ((char= d #\x) 16) ((char= d #\o) 8) (t 2))))
     (%fmt-pad (%fmt-radix v base colon (%fmt-pad-char params 2 ",")
-                          (%fmt-int params 3 3) at) (%fmt-int params 0 0) 1 0
+                          (%fmt-int params 3 3) at)
+              (if (integerp v) (%fmt-int params 0 0) 0) 1 0
               (%fmt-pad-char params 1 " ") t)))
 
 ;;; ~radix,mincol,padchar,commachar,comma-interval R. Without a radix parameter
@@ -666,8 +671,9 @@
       (%fmt-spelled v colon at)
       (let ((base (%fmt-int params 0 10)))
         (%fmt-pad (%fmt-radix v base colon (%fmt-pad-char params 3 ",")
-                              (%fmt-int params 4 3) at) (%fmt-int params 1 0) 1
-                  0 (%fmt-pad-char params 2 " ") t))))
+                              (%fmt-int params 4 3) at)
+                  (if (integerp v) (%fmt-int params 1 0) 0) 1 0
+                  (%fmt-pad-char params 2 " ") t))))
 
 ;;; A non-integer argument prints as if by ~A, like every other numeric directive
 ;;; here (the renderer never rejects an argument's type); only the range limits
@@ -789,23 +795,32 @@
          (%fmt-cat (subseq w 0 (- (length w) 1)) "ieth"))
         (t (%fmt-cat w "th"))))
 
-;;; ~w,d,k,overflowchar,padchar F
+;;; ~w,d,k,overflowchar,padchar F. Without d, %fmt-fixed-field
+;;; (format-float.lisp), which the literal expansion calls too.
 (defun %fmt-field-fixed (v params at)
-  (let* ((k (%fmt-int params 2 0))
-         (scaled (if (or (= k 0) (not (numberp v))) v (* v (expt 10.0 k))))
-         (d (%fmt-nth params 1))
-         (base
-          (if (null d)
-              (%princ-piece scaled)
-              (%fmt-fixed scaled (%fmt-int params 1 0) nil at)))
-         (padded
-          (%fmt-pad base (%fmt-int params 0 0) 1 0 (%fmt-pad-char params 4 " ")
-                    t)))
-    (%fmt-overflow padded params 0 3)))
+  (let ((k (%fmt-int params 2 0)) (d (%fmt-nth params 1)))
+    (cond ((null d)
+           (%fmt-fixed-field v (%fmt-nth params 0) k (%fmt-nth params 3)
+                             (%fmt-nth params 4) at))
+          ((not (realp v))
+           (%fmt-nonreal-field v (%fmt-nth params 0)
+                               (%fmt-float-char-text (%fmt-nth params 4) " ")))
+          (t (let ((s
+                    (%fmt-fixed (if (= k 0) v (* v (expt 10.0 k)))
+                                (%fmt-int params 1 0) nil at))
+                   (pad (%fmt-pad-char params 4 " ")))
+               (%fmt-overflow (%fmt-pad s (%fmt-int params 0 0) 1 0 pad t)
+                              params 0 3))))))
 
 ;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Neither w nor d: the shortest
 ;;; digits (%fmt-exp-free, format-float.lisp).
 (defun %fmt-field-exp (v params at)
+  (if (realp v)
+      (%fmt-field-exp-real v params at)
+      (%fmt-nonreal-field v (%fmt-nth params 0)
+                          (%fmt-float-char-text (%fmt-nth params 5) " "))))
+
+(defun %fmt-field-exp-real (v params at)
   (let* ((d (%fmt-nth params 1))
          (places (if (null d) 6 (%fmt-int params 1 6)))
          (base
@@ -822,10 +837,13 @@
 (defun %fmt-marker (params k)
   (let ((p (%fmt-nth params k))) (if (characterp p) p #\e)))
 
-;;; ~d,n,w,padchar $
+;;; ~d,n,w,padchar $. A non-real pads on the left with spaces whatever padchar
+;;; says (SBCL 2.2.9).
 (defun %fmt-field-money (v params at)
-  (let* ((base (%fmt-fixed v (%fmt-int params 0 2) (%fmt-int params 1 1) at)))
-    (%fmt-pad base (%fmt-int params 2 0) 1 0 (%fmt-pad-char params 3 " ") t)))
+  (if (realp v)
+      (%fmt-pad (%fmt-fixed v (%fmt-int params 0 2) (%fmt-int params 1 1) at)
+                (%fmt-int params 2 0) 1 0 (%fmt-pad-char params 3 " ") t)
+      (%fmt-nonreal-field v (%fmt-nth params 2) nil)))
 
 ;;; A field wider than w collapses to w copies of the overflow character.
 (defun %fmt-overflow (s params width-idx ovf-idx)

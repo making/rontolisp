@@ -458,8 +458,8 @@ public final class PackageRegistry {
 			LispNames.DECIMAL_PRINC_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL, LispNames.FMT_RENDER,
 			LispNames.FMT_RENDER_TO, LispNames.PP_START_INTERNAL, LispNames.PP_END_INTERNAL, LispNames.PP_STREAMS_VAR,
 			LispNames.PP_PRETTY_VAR, LispNames.FMT_APPLY, LispNames.FMT_STARTS_FRESH, LispNames.FMT_EXP_FREE,
-			LispNames.FMT_GENERAL, LispNames.STRICT_MATH_INTERNAL, LispNames.REGISTER_COMPILED_TEMPLATE,
-			LispNames.TEMPLATE_HOLE, LispNames.TEMPLATE_GENSYM);
+			LispNames.FMT_GENERAL, LispNames.FMT_FIXED_FIELD, LispNames.STRICT_MATH_INTERNAL,
+			LispNames.REGISTER_COMPILED_TEMPLATE, LispNames.TEMPLATE_HOLE, LispNames.TEMPLATE_GENSYM);
 
 	/**
 	 * The standard lambda-list keywords: {@code cl}'s symbols, read as such in every

@@ -522,6 +522,11 @@ class LispMacroExpanderTest {
 			.doesNotContain("SUBSEQ")
 			.doesNotContain("%STRING-CONCAT");
 		assertThat(expandOne("(format nil \"~,3$\" x)")).contains("%FIXED-DECIMAL").doesNotContain("ROUND");
+		// Without a digit count it is one call too, of format-float.lisp's field.
+		assertThat(expandOne("(format nil \"~8,,,'*F\" x)")).contains("%FMT-FIXED-FIELD")
+			.doesNotContain("ROUND")
+			.doesNotContain("SUBSEQ")
+			.doesNotContain("%STRING-CONCAT");
 	}
 
 	@Test

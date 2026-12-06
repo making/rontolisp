@@ -34878,12 +34878,37 @@ cases:
       (terpri)
     expected: |
       1234.5     0.5     0.     100.    |
+  # ~F without a digit count is the shortest digits: free-format fixed notation,
+  # or as many fraction digits as w holds, rounded on the exact value (.kb/format.md).
+  # A rational is coerced to a float; a non-real argument of ~F/~E/~G/~$ and a
+  # non-integer one of the radix directives print as SBCL 2.2.9 pads them. Each
+  # ci-fmt-fit line repeats the literal line above it through the runtime renderer; the
+  # last is runtime-only, since the literal path signals on a non-real ~,dF.
   - name: format-fixed-overflow
     source: |
       (format t "[~10,8,,'*,'0f][~10,9,,'*,'0f]" pi pi)
       (terpri)
+      (defun ci-fmt-fit (c &rest args) (apply #'format t c args) (terpri))
+      (format t "[~5f][~5f][~7f][~3f][~5f][~12f][~3f][~1f][~4@f][~2f][~5,,,'*f]~%"
+              123.456 1.118034 6.67e-4 0.125 0.5 1e10 -0.0 0.3333333333333333 0.5 2.5 123.456)
+      (ci-fmt-fit "[~5f][~5f][~7f][~3f][~5f][~12f][~3f][~1f][~4@f][~2f][~5,,,'*f]"
+                  123.456 1.118034 6.67e-4 0.125 0.5 1e10 -0.0 0.3333333333333333 0.5 2.5 123.456)
+      (format t "[~f][~f][~f][~,,2f][~f][~5f][~f][~3f]~%" 4 1e7 1.5e-7 1e7 -0.0 1/3 1/8 1/2)
+      (ci-fmt-fit "[~f][~f][~f][~,,2f][~f][~5f][~f][~3f]" 4 1e7 1.5e-7 1e7 -0.0 1/3 1/8 1/2)
+      (format t "[~5f][~5,,,'*,'-f][~10f][~5,,,,'*e][~5g][~5d][~5,'*x][~5:d][~@d][~5,2r][~5d]~%"
+              :x 'abcdefg #c(1 2) :x "ab" :x :x 1234.5 1.5 1/2 42)
+      (ci-fmt-fit "[~5f][~5,,,'*,'-f][~10f][~5,,,,'*e][~5g][~5d][~5,'*x][~5:d][~@d][~5,2r][~5d]"
+                  :x 'abcdefg #c(1 2) :x "ab" :x :x 1234.5 1.5 1/2 42)
+      (ci-fmt-fit "[~5,2f][~,2f][~,,6$][~,,6,'*$][~5e][~5g]" :x #c(1 2) :x #c(1 2) "ab" #c(1 2))
     expected: |
       [3.14159265][**********]
+      [123.5][1.118][.000667][.13][  0.5][10000000000.][-.0][.3333333333333333][+0.5][3.][123.5]
+      [123.5][1.118][.000667][.13][  0.5][10000000000.][-.0][.3333333333333333][+0.5][3.][123.5]
+      [4.0][10000000.0][0.00000015][1000000000.0][-0.0][.3333][0.125][0.5]
+      [4.0][10000000.0][0.00000015][1000000000.0][-0.0][.3333][0.125][0.5]
+      [X    ][ABCDEFG][   #C(1 2)][X    ][ab   ][X][X][1234.5][1.5][1/2][   42]
+      [X    ][ABCDEFG][   #C(1 2)][X    ][ab   ][X][X][1234.5][1.5][1/2][   42]
+      [X    ][#C(1 2)][     X][#C(1 2)][ab   ][#C(1 2)]
   - name: concatenate-list-and-vector-result-types
     source: |
       (print (concatenate 'list '(1 2) "ab" #(3)))
