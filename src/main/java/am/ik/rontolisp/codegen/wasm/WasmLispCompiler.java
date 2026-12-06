@@ -4196,9 +4196,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// kinds apart), so either one emits the tag and makes handler-case aware of it.
 		// Restart mode rides it too: the restart-case expansion transfers through
 		// catch/throw, invisible to the surface scans (blockExitTag also implies EH
-		// mode below, which the expansions' unwind-protects need).
+		// mode below, which the expansions' unwind-protects need). A direct call of the
+		// internal pair the cross-lambda lowering emits throws or catches on it too.
 		boolean blockExitTag = crossLambda.used() || programUsesSymbol(program, LispNames.CATCH)
-				|| programUsesSymbol(program, LispNames.THROW) || restartMode;
+				|| programUsesSymbol(program, LispNames.THROW) || restartMode
+				|| programUsesSymbol(program, LispNames.NLX_CATCH_INTERNAL)
+				|| programUsesSymbol(program, LispNames.NLX_THROW_INTERNAL);
 		// Read before the lambda lists lose their &optional bounds.
 		Set<String> builtinShapedDefuns = BuiltinCallArity.builtinShapedDefuns(program);
 		// A binding of a name that only local special declarations make special is
@@ -4824,13 +4827,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the real _intern body without pulling in the rest of the reader.
 		// uiop:symbol-call lowers to (funcall (intern ...) ...) inside the expression
 		// compiler, after this scan -- its pre-lowering spelling counts.
-		boolean usesIntern = usesRead || programUsesSymbol(program, LispNames.INTERN)
-				|| programUsesSymbol(program, LispNames.UIOP_SYMBOL_CALL)
-				// A computed find-symbol (call position or the reference-gated #'
-				// wrapper) lowers to intern, so it needs the _intern runtime too.
-				|| programUsesSymbol(program, LispNames.FIND_SYMBOL)
-				// So does a (setf place) function name built at run time.
-				|| programUsesSymbol(program, LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
+		// A computed find-symbol (call position or the reference-gated #' wrapper)
+		// lowers to intern, so it needs the _intern runtime too, and so does a (setf
+		// place) function name built at run time (%setf-function-symbol). Each of
+		// INTERN_SITES is a package-error site as well: the #'intern wrapper the gate
+		// injects constructs one.
+		boolean usesIntern = usesRead || programUsesSymbol(program, LispNames.UIOP_SYMBOL_CALL)
+				|| !java.util.Collections.disjoint(SymbolCensus.of(program).names(), LispMacroExpander.INTERN_SITES);
 
 		// Whether a mutable CHARACTER VECTOR can exist at run time
 		// (Ctx.charvecPossible). The question is decided by an ALLOWLIST -- the gate

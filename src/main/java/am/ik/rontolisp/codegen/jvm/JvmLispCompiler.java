@@ -568,6 +568,16 @@ public final class JvmLispCompiler implements LispCompiler {
 	private static final String GROUP_LINE_STARTS = "line-starts";
 
 	/**
+	 * The operators whose lowering calls the embedded reader ({@code _readFromString}):
+	 * any one of them turns the reader runtime on. The internal ones are what
+	 * {@code read-from-string}'s expansions emit, and a program reaches them alone only
+	 * by a direct {@code cl::} call.
+	 */
+	private static final List<String> READER_OPERATORS = List.of(LispNames.READ, LispNames.READ_FROM_STRING,
+			LispNames.READ_FROM_STRING_END, LispNames.READ_FROM_STRING_RAW_INTERNAL,
+			LispNames.READ_FROM_STRING_END_RAW_INTERNAL);
+
+	/**
 	 * Which gate emits a given runtime helper, i.e. which gate to force on when the
 	 * finished class turns out to call that helper without it having been emitted. A
 	 * helper absent from this table is not recoverable and makes the compile fail loudly
@@ -2171,9 +2181,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean usesLoad = programUsesSymbol(program, LispNames.LOAD);
 		// An :s-expr jvm-export parameter is parsed through the embedded reader
 		// (_readFromString), so it forces the reader runtime exactly as
-		// read-from-string in the source would.
-		boolean usesRead = programUsesSymbol(program, LispNames.READ)
-				|| programUsesSymbol(program, LispNames.READ_FROM_STRING) || usesLoad
+		// read-from-string in the source would. So does a direct call of an internal
+		// operator lowered onto _readFromString (READER_OPERATORS).
+		boolean usesRead = programUsesAnySymbol(program, READER_OPERATORS) || usesLoad
 				|| JvmExportRuntimeBuilder.needsReader(exportDecls);
 		// Whether the program can produce a function NAME at run time that the registry
 		// then has to answer -- read/load, or one of the symbol producers. Read here
@@ -3540,12 +3550,15 @@ public final class JvmLispCompiler implements LispCompiler {
 				// Keep the type: callers (and tests) distinguish an unsupported form
 				// from an emitter invariant violation. A literal form compiled ahead is
 				// left to the compiled eval when its function fails (CompiledAheadSite).
-				throw new UnsupportedOperationException("while compiling defun " + defun.name + ": " + ex.getMessage(),
-						CompiledAheadSite.mark(ex, defun.name));
+				throw SourceProvenance.rethrownAs(ex,
+						new UnsupportedOperationException(
+								"while compiling defun " + defun.name + ": " + ex.getMessage(),
+								CompiledAheadSite.mark(ex, defun.name)));
 			}
 			catch (RuntimeException ex) {
-				throw new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(),
-						CompiledAheadSite.mark(ex, defun.name));
+				throw SourceProvenance.rethrownAs(ex,
+						new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(),
+								CompiledAheadSite.mark(ex, defun.name)));
 			}
 			funcCtxs.add(funcCtx);
 			if (tailMember != null) {
@@ -3679,7 +3692,8 @@ public final class JvmLispCompiler implements LispCompiler {
 				if (shown.length() > 120) {
 					shown = shown.substring(0, 120) + "...";
 				}
-				throw new IllegalStateException("while compiling top-level form " + shown + ": " + ex.getMessage(), ex);
+				throw SourceProvenance.rethrownAs(ex, new IllegalStateException(
+						"while compiling top-level form " + shown + ": " + ex.getMessage(), ex));
 			}
 			boolean taken = offered && chunkCtx.valueDropped == null;
 			chunkCtx.valueDropped = null;
@@ -3878,8 +3892,10 @@ public final class JvmLispCompiler implements LispCompiler {
 				// A literal form compiled ahead is left to the compiled eval when a
 				// lambda
 				// of its function fails (CompiledAheadSite).
-				throw new IllegalStateException("while compiling lambda " + lambda.methodName + ": " + ex.getMessage(),
-						CompiledAheadSite.mark(ex, lambda.writtenIn()));
+				throw SourceProvenance.rethrownAs(ex,
+						new IllegalStateException(
+								"while compiling lambda " + lambda.methodName + ": " + ex.getMessage(),
+								CompiledAheadSite.mark(ex, lambda.writtenIn())));
 			}
 			catch (RuntimeException ex) {
 				throw CompiledAheadSite.mark(ex, lambda.writtenIn());
@@ -4785,16 +4801,23 @@ public final class JvmLispCompiler implements LispCompiler {
 		// grows _open and adds the _streamPaths side table, so a program that never asks
 		// for it must not pay for either.
 		// An indexed with-input-from-string asks its stream's position in an expansion
-		// built after this census, so it counts as asking file-position.
+		// built after this census, so it counts as asking file-position; so does a direct
+		// call of %file-octet-position, which a wide stream's file-position lowers to.
 		final boolean asksFilePosition = programUsesSymbol(program, LispNames.FILE_POSITION)
+				|| programUsesSymbol(program, LispNames.FILE_OCTET_POSITION_INTERNAL)
 				|| (programUsesSymbol(program, LispNames.WITH_INPUT_FROM_STRING)
 						&& LispMacroExpander.indexesStringInput(program));
 		final JvmIoRuntimeBuilder.FileMeta fileMeta = new JvmIoRuntimeBuilder.FileMeta(
 				programUsesSymbol(program, LispNames.FILE_WRITE_DATE),
 				programUsesSymbol(program, LispNames.MAKE_DIRECTORIES),
 				// file-position's :end (or a computed position that may be :end) resolves
-				// through file-length (LispMacroExpander.rewriteFilePositionArg).
+				// through file-length (LispMacroExpander.rewriteFilePositionArg); a
+				// direct
+				// call of %file-octet-length, which a wide stream's file-length lowers
+				// to,
+				// is one.
 				programUsesSymbol(program, LispNames.FILE_LENGTH)
+						|| programUsesSymbol(program, LispNames.FILE_OCTET_LENGTH_INTERNAL)
 						|| LispMacroExpander.filePositionMayNeedLength(program),
 				programUsesSymbol(program, LispNames.DELETE_FILE_INTERNAL),
 				programUsesSymbol(program, LispNames.RENAME_FILE_INTERNAL), asksFilePosition,

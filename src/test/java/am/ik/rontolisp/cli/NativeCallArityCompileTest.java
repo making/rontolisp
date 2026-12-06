@@ -75,12 +75,37 @@ class NativeCallArityCompileTest {
 
 	// A form only the compilers know has no interpreter function, so no count to report
 	// at run time: a call too short for its lowering is refused at its position, not
-	// crashed (compiler/InternalOperatorCalls).
+	// crashed (compiler/InternalOperatorCalls). One its lowering takes compiles, or is
+	// refused at its position: alone, a call of one of these failed the whole compile
+	// with none -- a runtime it needs turned on only by the public operator whose
+	// expansion emits it, or a wrapper's exception that dropped the position.
 	@ParameterizedTest
 	@ValueSource(strings = { "jvm", "wasm", "component" })
-	void aShortCallOfACompilerOnlyFormIsRefusedNotCrashed(String target) throws Exception {
+	void aDirectCallOfACompilerOnlyFormCompilesOrIsRefusedAtItsPosition(String target) throws Exception {
+		assertThatThrownBy(() -> compile(target, "(print (%subseq-core 1))"))
+			.hasMessageContaining("internal-arity.lisp:1:8:")
+			.hasMessageContaining("%SUBSEQ-CORE")
+			.hasMessageContaining("got 1")
+			.hasMessageNotContaining("out of bounds");
+		List<String> unplaced = new ArrayList<>();
+		for (String call : List.of("(%read-from-string-raw nil)", "(%read-from-string-end-raw nil)",
+				"(%file-octet-length nil)", "(%file-octet-position nil)", "(%function-name nil)", "(%nlx-catch nil)",
+				"(%nlx-throw nil nil)", "(%run-top-group nil)")) {
+			try {
+				compile(target, "(ignore-errors " + call + ")");
+			}
+			catch (RuntimeException ex) {
+				if (!String.valueOf(ex.getMessage()).contains("internal-arity.lisp:1:")) {
+					unplaced.add(call + " => " + ex);
+				}
+			}
+		}
+		assertThat(unplaced).isEmpty();
+	}
+
+	private void compile(String target, String source) throws Exception {
 		Path file = this.dir.resolve("internal-arity.lisp");
-		Files.writeString(file, "(print (%subseq-core 1))\n");
+		Files.writeString(file, source + "\n");
 		List<String> args = new ArrayList<>(List.of(file.toString(), "-o"));
 		switch (target) {
 			case "jvm" -> args
@@ -89,12 +114,8 @@ class NativeCallArityCompileTest {
 			default ->
 				args.addAll(List.of(this.dir.resolve("internal-arity-component.wasm").toString(), "--component"));
 		}
-		RontoLispCli cli = new RontoLispCli(new ByteArrayInputStream(new byte[0]),
-				new PrintStream(new ByteArrayOutputStream()));
-		assertThatThrownBy(() -> cli.run(args.toArray(String[]::new))).hasMessageContaining("internal-arity.lisp:1:8:")
-			.hasMessageContaining("%SUBSEQ-CORE")
-			.hasMessageContaining("got 1")
-			.hasMessageNotContaining("out of bounds");
+		new RontoLispCli(new ByteArrayInputStream(new byte[0]), new PrintStream(new ByteArrayOutputStream()))
+			.run(args.toArray(String[]::new));
 	}
 
 }

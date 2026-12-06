@@ -42538,12 +42538,24 @@ public final class LispMacroExpander {
 			LispNames.WITH_OPEN_FILE, LispNames.LOAD, LispNames.FILE_ERROR_INTERNAL);
 
 	/**
+	 * The operators that make a WASM module intern at run time ({@code usesIntern}): it
+	 * then carries the {@code #'intern} wrapper, whose {@code intern} lowers to a
+	 * {@code package-error} construction, so each is one of the
+	 * {@link #PACKAGE_ERROR_SITES} too. {@code %setf-function-symbol} is what the spliced
+	 * function-name helpers call, and a program reaches it alone only by a direct
+	 * {@code cl::} call.
+	 */
+	public static final java.util.Set<String> INTERN_SITES = java.util.Set.of(LispNames.INTERN, LispNames.FIND_SYMBOL,
+			LispNames.SETF_FUNCTION_SYMBOL_INTERNAL);
+
+	/**
 	 * The operators whose compiled form can construct a {@code package-error} instance in
 	 * a lowering that runs after the whole-program scans ({@link #lowerPackageError},
 	 * behind a handler landing pad): the {@link #FILE_ERROR_SITES} situation.
 	 */
-	public static final java.util.Set<String> PACKAGE_ERROR_SITES = java.util.Set.of(LispNames.INTERN,
-			LispNames.FIND_SYMBOL, LispNames.PACKAGE_ERROR_INTERNAL);
+	public static final java.util.Set<String> PACKAGE_ERROR_SITES = java.util.stream.Stream
+		.concat(INTERN_SITES.stream(), java.util.stream.Stream.of(LispNames.PACKAGE_ERROR_INTERNAL))
+		.collect(java.util.stream.Collectors.toUnmodifiableSet());
 
 	/**
 	 * The operators whose compiled form can construct a {@code parse-error} instance in a

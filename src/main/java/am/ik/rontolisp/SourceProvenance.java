@@ -471,6 +471,24 @@ public final class SourceProvenance {
 	}
 
 	/**
+	 * Hands the location noted for an in-flight failure ({@link #noteFailure}) to the
+	 * exception a pass throws in its place to add context ({@code while compiling defun
+	 * f: ...}), so the compile boundary reports the replacement where the original was
+	 * raised rather than nowhere.
+	 * @param <E> the replacement's type
+	 * @param original the exception caught
+	 * @param replacement the exception thrown in its place
+	 * @return {@code replacement}, for {@code throw rethrownAs(...)}
+	 */
+	public static <E extends RuntimeException> E rethrownAs(RuntimeException original, E replacement) {
+		State state = STATE.get();
+		if (state != null && state.failing == original) {
+			state.failing = replacement;
+		}
+		return replacement;
+	}
+
+	/**
 	 * The innermost location noted for {@code exception} while it unwound, falling back
 	 * to the top-level form the frontend was on ({@link #enterTopLevelForm}) when no
 	 * frame knew one -- a pass without a hook still names the file and the form that

@@ -151,10 +151,26 @@ Quicklisp systems.
   the interpreter has no function for it, so there is no run-time count to agree with.
   `compiler/InternalOperatorCalls.refusal` turns a lowering's index past the form into
   `%SUBSEQ-CORE expects more arguments, got 1` at the call's position (pin:
-  `NativeCallArityCompileTest#aShortCallOfACompilerOnlyFormIsRefusedNotCrashed`); a surplus is
-  dropped and a non-literal operand some of them need crashes with a cast. Not counts, and not
-  fixed: a direct call of `%read-from-string-end` (JVM: `_readFromString` undeclared) or
-  `%setf-function-symbol` (wasm: no `package-error` layout baked) fails the whole compile.
+  `NativeCallArityCompileTest#aDirectCallOfACompilerOnlyFormCompilesOrIsRefusedAtItsPosition`); a
+  surplus is dropped and a non-literal operand some of them need crashes with a cast.
+- **A runtime gate names the internal operators that reach its runtime, not only the public
+  operator whose expansion emits them**: a direct `cl::` call is the program's only spelling.
+  JVM `READER_OPERATORS` (`_readFromString`), the JVM file-length/position gates
+  (`%file-octet-length`/`-position`), `LispMacroExpander.INTERN_SITES` (wasm `usesIntern`, a
+  subset of `PACKAGE_ERROR_SITES`: the `#'intern` wrapper it injects constructs a
+  `package-error`), wasm's block-exit tag (`%nlx-catch`/`%nlx-throw`; without it the ref-type
+  fold indexed a missing tag). A JVM rewrap (`while compiling defun/lambda/top-level form`) hands
+  the noted position to its replacement (`SourceProvenance.rethrownAs`). Measured 2026-12-06,
+  each call compiled ALONE with nil arguments on jvm/wasm/component (217 shaped internals at
+  their counts, the 1,190 other implementation names at 0..3, natives and wrappers at their
+  counts): 10 names failed with no position, all fixed; in a program of every call another call
+  turned the gate on, so `BuiltinCallArityCompileTest` compiles each internal call alone (253
+  per target; natives and wrappers, none masked, stay one program: the test went 56 s to 36 s
+  as the internals' literal refusals left the retry loop). The 1,426 ci-spec cases one by one and
+  the 245 examples: same size on all three targets, bytes differing only by the build timestamp
+  and, in up to 9 programs (tiny-routes, bbs-api, shiori), the counter in a generated
+  `%dep-notified-` name, which differs between a 20-thread and a one-thread run of the same build
+  (compiles in one process share it; a CLI run is one compile).
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
   `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted
