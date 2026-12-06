@@ -17,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A direct call of a native built-in outside the wrapper catalog with a count its shape
@@ -67,6 +68,27 @@ class NativeCallArityCompileTest {
 		}
 		assertThat(err.toString().lines().map(line -> line.substring(line.indexOf("warning: "))).toList())
 			.containsAll(expected);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "jvm", "wasm", "component" })
+	void aWrongCountOfAnInternalOperatorIsRefusedNotCrashed(String target) throws Exception {
+		Path file = this.dir.resolve("internal-arity.lisp");
+		Files.writeString(file, "(print (%remf-tail 1))\n");
+		List<String> args = new ArrayList<>(List.of(file.toString(), "-o"));
+		switch (target) {
+			case "jvm" -> args
+				.addAll(List.of(this.dir.resolve("InternalArity.class").toString(), "--class-name", "InternalArity"));
+			case "wasm" -> args.add(this.dir.resolve("internal-arity.wasm").toString());
+			default ->
+				args.addAll(List.of(this.dir.resolve("internal-arity-component.wasm").toString(), "--component"));
+		}
+		RontoLispCli cli = new RontoLispCli(new ByteArrayInputStream(new byte[0]),
+				new PrintStream(new ByteArrayOutputStream()));
+		assertThatThrownBy(() -> cli.run(args.toArray(String[]::new))).hasMessageContaining("internal-arity.lisp:1:8:")
+			.hasMessageContaining("%REMF-TAIL")
+			.hasMessageContaining("got 1")
+			.hasMessageNotContaining("out of bounds");
 	}
 
 }

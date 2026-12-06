@@ -122,8 +122,14 @@ Quicklisp systems.
   (`PackageResolver.qualifyClInternalDefinitions`, every `ImplementationNames` name; a bare one in a
   resolved form is the implementation's, and its definition there can only be a library's), or the
   dump read back is refused. Kept on purpose: `::` reaches past the package's exports by design.
-  What it reaches, a direct call of an internal operator, fails as it does without any
-  definition (`(%remf-tail 1)`: JVM and wasm compile `Index 2 out of bounds`).
+  What it reaches, a direct call of an internal operator, has no call shape (`NativeCallShapes`
+  lists none): a lowering reading past the form threw `Index 2 out of bounds` from `(%remf-tail 1)`.
+  `compiler/InternalOperatorCalls.refusal` (from `Jvm/WasmExprCompiler.compileCons`) turns that
+  index-past-the-form failure of an `ImplementationNames` head into `%REMF-TAIL expects more
+  arguments, got 1` at the call's position (pin: `NativeCallArityCompileTest`). Measured 2026-12-06:
+  a 0 / 6-argument call of each of 666 `%` names crashed 83 on JVM or wasm (the interpreter's own
+  count is no uniform source: ~30 of them take any count, so a per-operator table was not built).
+  A surplus argument is dropped silently by the lowerings; only too few is refused.
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
   `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted

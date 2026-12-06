@@ -17,6 +17,7 @@ import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.BuiltinCallArity;
 import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
+import am.ik.rontolisp.compiler.InternalOperatorCalls;
 import am.ik.rontolisp.compiler.ClRedefinitionWarnings;
 import am.ik.rontolisp.compiler.NestedDefunNamespace;
 import am.ik.rontolisp.compiler.RuntimeFunctionNames;
@@ -520,7 +521,7 @@ final class WasmExprCompiler {
 		catch (RuntimeException ex) {
 			// The innermost cons that came from source names the position; the exception
 			// itself is rethrown untouched, since passes above catch it by type.
-			throw SourceProvenance.noteFailure(cons, ex);
+			throw SourceProvenance.noteFailure(cons, InternalOperatorCalls.refusal(cons, ex));
 		}
 		finally {
 			ctx.operator = outerOperator;
