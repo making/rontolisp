@@ -6679,13 +6679,13 @@ class LispEvaluatorTest {
 				""").print()).isEqualTo("(\"1,2,3\" \"1,2,3,4,5,6,7,8,9,10,11,12\" \"\" \"[1 2][3 4][5 6][7 8][9 10]\" "
 				+ "\"|1-2-3-4-5-6-7-8-9\")");
 		// Only a PROPER list is materialized; everything else keeps the (nth i x) /
-		// (length x) the renderer always made -- so ~{ over a non-sequence is length's
-		// SEQUENCE type-error.
+		// (nth i x) the renderer always made -- so ~{ reading a non-list is a LIST
+		// type-error, as SBCL's.
 		assertThat(evalMulti("""
 				(let ((c "~{~a~}[~a]"))
 				  (list (handler-case (format nil c 5 'tail) (type-error (e) (type-error-expected-type e)))
 				        (format nil c nil 'tail)))
-				""").print()).isEqualTo("(SEQUENCE \"[TAIL]\")");
+				""").print()).isEqualTo("(LIST \"[TAIL]\")");
 		assertThatThrownBy(() -> evalMulti("(let ((c \"~{~a~}\")) (format nil c \"abc\"))"))
 			.hasMessageContaining("CAR: The value \"abc\" is not of type LIST");
 		// Long enough that the head-walk showed: 2.5 ms a call before, and every
