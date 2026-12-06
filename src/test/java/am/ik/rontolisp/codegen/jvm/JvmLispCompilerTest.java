@@ -3870,7 +3870,7 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(print (boundp '*error-output*)) (print (symbol-value '*error-output*))"
 				+ "(print (boundp '*standard-output*)) (print (symbol-value '*standard-output*))"
 				+ "(print (boundp '*standard-input*)) (print (symbol-value '*standard-input*))"))
-			.isEqualTo("T\n#<STREAM>\nT\nT\nT\nT");
+			.isEqualTo("T\n#<STREAM>\nT\n#<STREAM>\nT\n#<STREAM>");
 	}
 
 	@Test
@@ -6364,8 +6364,8 @@ class JvmLispCompilerTest {
 
 	@Test
 	void makeSynonymStreamIsAStreamValue() throws Exception {
-		// A synonym stream is a VALUE, not the nil designator: it answers true, it is a
-		// stream in both directions, close is a no-op t, and it prints the symbol it
+		// A synonym stream is a VALUE, not the nil designator: it answers true, it has
+		// its target's direction, close is a no-op t, and it prints the symbol it
 		// forwards to.
 		assertThat(compileAndRun("""
 				(defvar *sink* (make-synonym-stream '*standard-output*))
@@ -6375,7 +6375,7 @@ class JvmLispCompilerTest {
 				(princ (output-stream-p *sink*))
 				(princ (close *sink*))
 				(princ (synonym-stream-symbol *sink*))
-				(princ *sink*)""")).isEqualTo("yesTTTT*STANDARD-OUTPUT*#<SYNONYM-STREAM :SYMBOL *STANDARD-OUTPUT*>");
+				(princ *sink*)""")).isEqualTo("yesTNILTT*STANDARD-OUTPUT*#<SYNONYM-STREAM :SYMBOL *STANDARD-OUTPUT*>");
 	}
 
 	@Test

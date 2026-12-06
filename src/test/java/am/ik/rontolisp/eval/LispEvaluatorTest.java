@@ -17974,9 +17974,11 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("(boundp '*error-output*)")).isEqualTo(LispTrue.INSTANCE);
 		assertThat(evalMulti("(symbol-value '*error-output*)")).isEqualTo(StreamDesignators.standardErrorValue());
 		assertThat(evalMulti("(boundp '*standard-output*)")).isEqualTo(LispTrue.INSTANCE);
-		assertThat(evalMulti("(symbol-value '*standard-output*)")).isEqualTo(LispTrue.INSTANCE);
+		assertThat(evalMulti("(symbol-value '*standard-output*)"))
+			.isEqualTo(StreamDesignators.standardStreamValue(am.ik.rontolisp.LispLayout.Kinds.STANDARD_OUTPUT));
 		assertThat(evalMulti("(boundp '*standard-input*)")).isEqualTo(LispTrue.INSTANCE);
-		assertThat(evalMulti("(symbol-value '*standard-input*)")).isEqualTo(LispTrue.INSTANCE);
+		assertThat(evalMulti("(symbol-value '*standard-input*)"))
+			.isEqualTo(StreamDesignators.standardStreamValue(am.ik.rontolisp.LispLayout.Kinds.STANDARD_INPUT));
 		assertThat(evalMulti("(defvar *sv-stream-name* '*error-output*) (symbol-value *sv-stream-name*)"))
 			.isEqualTo(StreamDesignators.standardErrorValue());
 	}
