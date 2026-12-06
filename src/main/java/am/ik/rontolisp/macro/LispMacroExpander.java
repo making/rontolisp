@@ -41964,10 +41964,9 @@ public final class LispMacroExpander {
 	 * which no {@code eq} spans); a packed INTEGER vector needs no exclusion at all -- it
 	 * renders {@code #(...)} and its elements are integers, so the walk reproduces the
 	 * raw text exactly. A rank-1 {@code bit}-stamped array renders {@code #*01} ahead of
-	 * it when every printed element is 0/1 (validated over the
-	 * {@code *print-length*}-clamped prefix, with the same {@code ...} truncation); a
-	 * non-bit element falls back to the general rendering, since {@code make-array} never
-	 * validates stores.
+	 * it when every element is 0/1, whatever {@code *print-length*} and
+	 * {@code *print-level*} say (SBCL's {@code #*} ignores both); a non-bit element falls
+	 * back to the general rendering, since {@code make-array} never validates stores.
 	 * <p>
 	 * <b>This is a width asked for BY NAME</b>, outside the sealed switch's reach -- the
 	 * {@code bfloat16} width was missing here once and rendered as a general
@@ -41992,29 +41991,21 @@ public final class LispMacroExpander {
 		exclusions.append(")\n");
 		return """
 				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)
-				      (equal (array-element-type %pos-x) 'bit))
-				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
-				         (and *print-level* (>= %pos-lvl *print-level*)))
-				     (%pos-put "#" %pos-s)
-				     (let ((%pos-n (length %pos-x)) (%pos-i 0) (%pos-ok t))
-				       (declare (type (integer 0 1000000000) %pos-n %pos-i))
-				       (when (and *print-length* (< *print-length* %pos-n))
-				         (setq %pos-n *print-length*))
-				       (while (and %pos-ok (< %pos-i %pos-n))
-				         (let ((%pos-e (aref %pos-x %pos-i)))
-				           (if (or (eql %pos-e 0) (eql %pos-e 1))
-				               (setq %pos-i (+ %pos-i 1))
-				             (setq %pos-ok nil))))
-				       (if %pos-ok
-				           (let ((%pos-j 0))
-				             (declare (type (integer 0 1000000000) %pos-j))
-				             (%pos-put "#*" %pos-s)
-				             (while (< %pos-j %pos-n)
-				               (%pos-put (if (eql (aref %pos-x %pos-j) 1) "1" "0") %pos-s)
-				               (setq %pos-j (+ %pos-j 1)))
-				             (when (< %pos-n (length %pos-x))
-				               (%pos-put "..." %pos-s)))
-				           (%pos-vector %pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl %pos-n)))))
+				      (equal (array-element-type %pos-x) 'bit)
+				      (let ((%pos-i 0) (%pos-ok t))
+				        (declare (type (integer 0 1000000000) %pos-i))
+				        (while (and %pos-ok (< %pos-i (length %pos-x)))
+				          (let ((%pos-e (aref %pos-x %pos-i)))
+				            (if (or (eql %pos-e 0) (eql %pos-e 1))
+				                (setq %pos-i (+ %pos-i 1))
+				                (setq %pos-ok nil))))
+				        %pos-ok))
+				 (let ((%pos-j 0))
+				   (declare (type (integer 0 1000000000) %pos-j))
+				   (%pos-put "#*" %pos-s)
+				   (while (< %pos-j (length %pos-x))
+				     (%pos-put (if (eql (aref %pos-x %pos-j) 1) "1" "0") %pos-s)
+				     (setq %pos-j (+ %pos-j 1)))))
 				((and (vectorp %pos-x) (not (stringp %pos-x)) (eql (array-rank %pos-x) 1)""" + exclusions + """
 				 (if (or (%pos-on-path %pos-x %pos-path) (>= %pos-depth 256)
 				         (and *print-level* (>= %pos-lvl *print-level*)))

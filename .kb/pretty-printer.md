@@ -117,6 +117,12 @@ level for `*print-level*`, and its values are the walk's own. Text as SBCL 2.2.9
 having slots at all, and `:|A|` under a `*print-base*` reading `A` as a digit, differ. ci-spec
 `instances-follow-the-printer-controls-in-a-program-with-no-method`.
 
+**A rank-1 `bit` array whose elements are all 0/1 prints `#*bits` in BOTH walks** (`%pc-walk`, `%pos-walk`), ahead of
+the general vector arm, and ignores `*print-length*` and `*print-level*` (SBCL 2.2.9, probed 2026-12-06: `#*101` under
+length 2 and level 0). A walk without the arm printed `#(1 0 1)` wherever the raw renderer was bypassed: a package of
+the program's own, any print control. A non-bit element falls to the general vector. ci-spec
+`a-bare-symbol-prints-qualified-where-the-package-reads-another`, `print-length-level-gensym-base-radix`.
+
 **Known gap (all seven):** a symbol inside a hash table, array of rank != 1 or packed float vector is
 neither cased nor truncated. `%print-object-str`'s walk (`.kb/clos.md`) has the SAME guard and gap — read
 them together. A structure goes through one of the two: a program with a `print-object` route and a
