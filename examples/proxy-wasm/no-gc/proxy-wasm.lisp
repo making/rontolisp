@@ -259,7 +259,8 @@
 (defun %found-p (status)
   (if (or (= status 1) (= status 7)) nil (%check status)))
 
-(defun %cell-string (cells) (%memory-string (%load32 cells) (%load32 (+ cells 4))))
+(defun %cell-string (cells)
+  (%memory-string (%load32 cells) (%load32 (+ cells 4))))
 
 ;; Whether the string NEEDLE is in the SIZE bytes at ADDRESS: about 3.5 instructions per
 ;; byte, where `char` would walk from the start at every index.
@@ -325,10 +326,11 @@
                 (,count (%load32 ,sizes))
                 (,data (+ ,sizes 4 (* 8 ,count))))
            (dotimes (,i ,count)
-             (let* ((,name (%memory-string ,data (%load32 (+ ,sizes 4 (* 8 ,i)))))
+             (let* ((,name
+                     (%memory-string ,data (%load32 (+ ,sizes 4 (* 8 ,i)))))
                     (,value
                      (%memory-string (+ ,data (%size ,name) 1)
-                              (%load32 (+ ,sizes 8 (* 8 ,i))))))
+                                     (%load32 (+ ,sizes 8 (* 8 ,i))))))
                ,@body
                (setq ,data (+ ,data (%size ,name) (%size ,value) 2)))))))))
 
