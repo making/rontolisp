@@ -145,11 +145,10 @@ public final class FormatRenderer {
 	}
 
 	/**
-	 * The float directives that print the shortest digits -- {@code ~E} with neither a
-	 * width nor a digit count, {@code ~F} without a digit count, and {@code ~G}
-	 * ({@code format-float.lisp}). Both paths call them: a consumer splices them beside
-	 * {@link #defuns()}, and into a program whose literal controls spell one of them
-	 * ({@link #spellsFloatDirective}).
+	 * The float directives that print the shortest digits -- {@code ~E} and {@code ~F}
+	 * without a digit count, and {@code ~G} ({@code format-float.lisp}). Both paths call
+	 * them: a consumer splices them beside {@link #defuns()}, and into a program whose
+	 * literal controls spell one of them ({@link #spellsFloatDirective}).
 	 * @return the definitions
 	 */
 	public static List<LispVal> floatDefuns() {
@@ -312,10 +311,9 @@ public final class FormatRenderer {
 
 	/**
 	 * Whether any string literal in the program spells a directive whose literal
-	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, an {@code ~E} with neither a
-	 * width nor a digit count, or an {@code ~F} without a digit count. A false positive
-	 * costs the program definitions it never calls; a miss is a call to an undefined
-	 * function.
+	 * expansion calls {@link #floatDefuns()}: a {@code ~G}, or an {@code ~E} or
+	 * {@code ~F} without a digit count. A false positive costs the program definitions it
+	 * never calls; a miss is a call to an undefined function.
 	 * @param program the top-level forms
 	 * @return true when the definitions have to be injected
 	 */
@@ -326,15 +324,15 @@ public final class FormatRenderer {
 	/**
 	 * The control-string half of {@link #spellsFloatDirective(List)}.
 	 * @param control a string literal
-	 * @return true when it spells {@code ~G}, a free-format {@code ~E} or an {@code ~F}
-	 * without a digit count
+	 * @return true when it spells {@code ~G}, or an {@code ~E} or {@code ~F} without a
+	 * digit count
 	 */
 	static boolean spellsFloatDirective(String control) {
 		return spells(control, FormatRenderer::callsFloatDefuns);
 	}
 
 	private static boolean callsFloatDefuns(char directive, boolean colon, boolean width, boolean digits) {
-		return directive == 'g' || directive == 'e' && !width && !digits || directive == 'f' && !digits;
+		return directive == 'g' || (directive == 'e' || directive == 'f') && !digits;
 	}
 
 	/**

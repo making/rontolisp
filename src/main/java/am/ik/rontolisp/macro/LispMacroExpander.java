@@ -36429,40 +36429,16 @@ public final class LispMacroExpander {
 									fmtCharArg(params, 3), fmtCharArg(params, 4),
 									at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
 				}
-				case 'e' -> {
+				case 'e', 'g' -> {
 					flushFmtLiteral(lit, ops);
 					LispVal arg = args.next(directive);
-					boolean dGiven = fmtHasParam(params, 1);
-					int places = dGiven ? fmtIntParam(params, 1, directive) : DEFAULT_EXP_PLACES;
-					if (places < 0) {
-						throw new IllegalArgumentException("format: ~e precision must be non-negative");
+					if (Character.toLowerCase(directive) == 'e' && fmtHasParam(params, 1)) {
+						ops.add(new FmtString(exponentWithDigitsExpr(arg, params, at, directive)));
 					}
-					int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
-					int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
-					char marker = fmtCharParam(params, 6, 'e');
-					// Neither w nor d: free-format output, the shortest digits (CLHS
-					// 22.3.3.2), in format-float.lisp like the renderer's arm.
-					LispVal base = !dGiven && !fmtHasParam(params, 0)
-							? fmtCall(LispNames.FMT_EXP_FREE, arg, at ? LispTrue.INSTANCE : LispNil.INSTANCE,
-									new LispInteger(expDigits), new LispChar(marker), new LispInteger(scale))
-							: decimalExpExpr(arg, places, !dGiven, at, expDigits, marker, scale);
-					if (fmtHasParam(params, 0)) {
-						base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 5, ' '), true);
+					else {
+						ops.add(new FmtString(
+								shortestFloatExpr(arg, params, at, Character.toLowerCase(directive) == 'g')));
 					}
-					base = maybeOverflow(base, params, 0, 4, directive);
-					ops.add(new FmtString(base));
-				}
-				case 'g' -> {
-					flushFmtLiteral(lit, ops);
-					for (LispVal p : params) {
-						if (!(p instanceof LispNil)) {
-							throw new UnsupportedOperationException(
-									"format: ~g prefix parameters are not supported; use ~f or ~e");
-						}
-					}
-					LispVal arg = args.next(directive);
-					ops.add(new FmtString(
-							fmtCall(LispNames.FMT_GENERAL, arg, at ? LispTrue.INSTANCE : LispNil.INSTANCE)));
 				}
 				case '$' -> {
 					flushFmtLiteral(lit, ops);
@@ -36986,12 +36962,44 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The number of fractional digits used by {@code ~e} when the {@code d} parameter is
-	 * omitted (matching C's {@code printf("%e")} default). Kept small enough that the
-	 * scaled mantissa fits in a WASM {@code i31}, so the directive renders identically on
-	 * all three backends.
+	 * {@code ~E} without a digit count, or {@code ~G}: the shortest digits, one call into
+	 * {@code format-float.lisp} as the renderer's arms make. With {@code w}, {@code d}
+	 * and {@code ~G}'s {@code k} absent nothing rounds, and the call is to an entry that
+	 * carries no rounding.
 	 */
-	private static final int DEFAULT_EXP_PLACES = 6;
+	private static LispVal shortestFloatExpr(LispVal arg, List<LispVal> params, boolean at, boolean general) {
+		LispVal atArg = at ? LispTrue.INSTANCE : LispNil.INSTANCE;
+		if (fmtHasParam(params, 0) || fmtHasParam(params, 1) || general && fmtHasParam(params, 3)) {
+			return fmtCall(LispNames.FMT_EXP_FIELD, arg, fmtParam(params, 0), fmtParam(params, 1), fmtParam(params, 2),
+					fmtParam(params, 3), fmtCharArg(params, 4), fmtCharArg(params, 5), fmtCharArg(params, 6), atArg,
+					general ? LispTrue.INSTANCE : LispNil.INSTANCE);
+		}
+		if (general) {
+			return fmtCall(LispNames.FMT_GENERAL_FREE, arg, fmtParam(params, 2), fmtCharArg(params, 6), atArg);
+		}
+		return fmtCall(LispNames.FMT_EXP_FREE, arg, fmtParam(params, 2), fmtParam(params, 3), fmtCharArg(params, 6),
+				atArg);
+	}
+
+	/**
+	 * {@code ~w,d,e,k,overflowchar,padchar,exponentcharE} with its digit count, inlined:
+	 * {@link #decimalExpExpr}, padded and overflowed. Without {@code d} the directive is
+	 * one call of {@code %fmt-exp-field} ({@code format-float.lisp}) instead, which needs
+	 * the shortest digits.
+	 */
+	private static LispVal exponentWithDigitsExpr(LispVal arg, List<LispVal> params, boolean at, char directive) {
+		int places = fmtIntParam(params, 1, directive);
+		if (places < 0) {
+			throw new IllegalArgumentException("format: ~e precision must be non-negative");
+		}
+		int expDigits = fmtHasParam(params, 2) ? fmtIntParam(params, 2, directive) : 0;
+		int scale = fmtHasParam(params, 3) ? fmtIntParam(params, 3, directive) : 1;
+		LispVal base = decimalExpExpr(arg, places, at, expDigits, fmtCharParam(params, 6, 'e'), scale);
+		if (fmtHasParam(params, 0)) {
+			base = padExpr(base, fmtParam(params, 0), fmtPadChar(params, 5, ' '), true);
+		}
+		return maybeOverflow(base, params, 0, 4, directive);
+	}
 
 	/**
 	 * Builds the string-valued expansion of an exponential-notation float ({@code ~e}).
@@ -37001,22 +37009,18 @@ public final class LispMacroExpander {
 	 * integer arithmetic and renders identically on every backend, unlike a direct
 	 * {@code princ-to-string} of a float), and assembled as
 	 * {@code [sign]d.ddd...e[+/-]xx}. A mantissa that rounds up to {@code 10.0} bumps the
-	 * exponent and renormalizes to {@code 1.0}. When {@code strip} is true (the {@code d}
-	 * parameter was omitted) trailing fractional zeros are dropped down to a single
-	 * digit. When {@code expDigits} is positive the exponent magnitude is zero-padded to
-	 * that many digits, and {@code marker} is the exponent-marker character (default
-	 * {@code e}). The scale factor {@code k} follows CLHS 22.3.3.2: {@code k > 0} puts
-	 * {@code k} digits before the point and {@code places - k + 1} after it,
-	 * {@code k <= 0} puts {@code -k} zeros after the point followed by {@code places + k}
-	 * significant digits; the printed exponent is the normalized one plus {@code 1 - k}.
+	 * exponent and renormalizes to {@code 1.0}. When {@code expDigits} is positive the
+	 * exponent magnitude is zero-padded to that many digits, and {@code marker} is the
+	 * exponent-marker character (default {@code e}). The scale factor {@code k} follows
+	 * CLHS 22.3.3.2: {@code k > 0} puts {@code k} digits before the point and
+	 * {@code places - k + 1} after it, {@code k <= 0} puts {@code -k} zeros after the
+	 * point followed by {@code places + k} significant digits; the printed exponent is
+	 * the normalized one plus {@code 1 - k}.
 	 */
-	private static LispVal decimalExpExpr(LispVal arg, int places, boolean strip, boolean plus, int expDigits,
-			char marker, int k) {
+	private static LispVal decimalExpExpr(LispVal arg, int places, boolean plus, int expDigits, char marker, int k) {
 		// Significant digits rendered; an out-of-range k (CLHS requires -places < k <
 		// places + 2) still renders, with at least one digit and no negative digit count.
-		int defaultDigits = DEFAULT_EXP_PLACES + 1;
-		int digits = (k > 0) ? (strip ? Math.max(defaultDigits, k + 1) : Math.max(places + 1, k))
-				: (strip ? defaultDigits : Math.max(1, places + k));
+		int digits = (k > 0) ? Math.max(places + 1, k) : Math.max(1, places + k);
 		int leadingZeros = (k > 0) ? 0 : -k;
 		int fracLen = digits - k;
 		long pd = pow10(digits - 1L);
@@ -37064,8 +37068,7 @@ public final class LispMacroExpander {
 			eabs = padExpr(eabs, new LispInteger(expDigits), new LispString("0"), true);
 		}
 		LispVal sign = makeIf(neg, new LispString("-"), new LispString(plus ? "+" : ""));
-		LispVal frFinal = strip ? stripTrailingZeros(fr) : fr;
-		LispVal mant = fmtConcat(ip, new LispString("."), frFinal);
+		LispVal mant = fmtConcat(ip, new LispString("."), fr);
 		LispVal body = fmtConcat(sign, mant, new LispString(String.valueOf(marker)), esign, eabs);
 		List<LispVal> innerBindings = List.of(listToCons(List.of(sc, scInit)), listToCons(List.of(ovf, ovfInit)),
 				listToCons(List.of(sc2, sc2Init)), listToCons(List.of(eef, eefInit)), listToCons(List.of(s, sInit)),
@@ -37073,7 +37076,7 @@ public final class LispMacroExpander {
 		LispVal innerLet = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(innerBindings), body));
 		LispVal normal = listToCons(List.of(new LispSymbol(LispNames.PROGN), up, down, innerLet));
 		// Zero needs no normalization (it would loop forever), so short-circuit it.
-		String zeroMant = strip ? "0.0" : "0." + "0".repeat(fracLen);
+		String zeroMant = "0." + "0".repeat(fracLen);
 		int zeroExp = 1 - k;
 		String zeroExpDigits = String.valueOf(Math.abs(zeroExp));
 		zeroExpDigits = "0".repeat(Math.max(0, expDigits - zeroExpDigits.length())) + zeroExpDigits;
@@ -37084,25 +37087,6 @@ public final class LispMacroExpander {
 		List<LispVal> outerBindings = List.of(listToCons(List.of(v, vInit)), listToCons(List.of(neg, negInit)),
 				listToCons(List.of(a, aInit)), listToCons(List.of(ee, new LispInteger(1L - k))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(outerBindings), outerBody));
-	}
-
-	/**
-	 * Builds
-	 * {@code (let ((g frExpr)) (while (and (> (length g) 1) (string= last "0")) ...)
-	 * g)}, trimming trailing {@code 0} characters from a fractional-digit string down to
-	 * a single remaining digit. Pure-Lisp so all three backends share it.
-	 */
-	private static LispVal stripTrailingZeros(LispVal frExpr) {
-		LispSymbol g = new LispSymbol("__eg");
-		LispVal last = fmtCall(LispNames.SUBSEQ, g,
-				fmtCall(LispNames.SUB, fmtCall(LispNames.LENGTH, g), new LispInteger(1)));
-		LispVal cond = fmtCall(LispNames.AND, fmtCall(LispNames.GT, fmtCall(LispNames.LENGTH, g), new LispInteger(1)),
-				fmtCall(LispNames.STRING_EQ, last, new LispString("0")));
-		LispVal trimmed = fmtCall(LispNames.SUBSEQ, g, new LispInteger(0),
-				fmtCall(LispNames.SUB, fmtCall(LispNames.LENGTH, g), new LispInteger(1)));
-		LispVal loop = fmtCall(LispNames.WHILE, cond, fmtCall(LispNames.SETQ, g, trimmed));
-		LispVal binding = listToCons(List.of(listToCons(List.of(g, frExpr))));
-		return listToCons(List.of(new LispSymbol(LispNames.LET), binding, loop, g));
 	}
 
 	/**

@@ -185,28 +185,60 @@ same call, its callers passing reals only.
   (no bignum in the hand-written body). A `~,2F` program is byte-identical across that change
   (2026-12-06: 3,510 B P1, 4,913 B component, 11,575 B JVM class).
 
-## The shortest-digit directives: free `~E` and `~G`
-`~E` with neither `w` nor `d` (CLHS 22.3.3.2's free-format output) and `~G` (CLHS 22.3.3.3: `n`
-with `10^(n-1) <= |x| < 10^n`, `q` shortest digits, `d = max(q, min(n, 7))`, `dd = d - n`;
-`0 <= dd <= d` is `~,ddF` plus four spaces, else `~,dE`; zero takes `n = 1`, `"0.    "` as SBCL)
-are `%fmt-exp-free` / `%fmt-general` in `macro/format-float.lisp`, called by BOTH paths: the
-literal expansion emits the call, the renderer's arms call them. The digits are parsed out of
-the free-format printer's text, so nothing is computed per backend.
+## The shortest-digit directives: `~E` without `d`, and `~G`
+`format-float.lisp`, called by BOTH paths. Entries: `(%fmt-exp-field x w d e k ovf pad marker at
+general)` (the renderer's `~E`-without-`d` and `~G` arms, and the literal call when `w` or `d` --
+for `~G` also `k` -- is given), `%fmt-exp-free` / `%fmt-general-free` (the literal call otherwise).
+`~E` WITH `d` stays inline (`decimalExpExpr`) and in the renderer's `%fmt-exp`: a `~,2e` program
+carries no float printer's digits (14,132 B P1, byte-identical across this). The digits are parsed
+out of the free-format printer's text, so nothing is computed per backend.
 
-- Injection: `withFormatRenderer` appends `FormatRenderer.floatDefuns()` with the renderer, and
-  alone where a string literal spells such a directive (`FormatRenderer.spellsFloatDirective`,
-  generous: any string, so clojure.lisp's two docstrings that said `~E` were reworded). The
-  interpreter loads them with the renderer (`%FMT-` prefix).
-- Cost (2026-12-02): a renderer program +5,368 B P1 (97,430 -> 102,798); the `(integer 0 4096)`
-  declarations on the index loops took a third off. A program without either directive is
-  byte-identical.
-- `~E` with `w` and no `d` keeps the 7-significant-digit path (CLHS: as many as `w` holds), and
-  `~G` ignores its parameters. SBCL 2.2.9 fits `~8e` of 1/3 to `3.333e-1` and pads `~10g` of 4
-  (`"    4.    "`); neither is matched.
-- SBCL 2.2.9 differs on its own: free `~E` of 1234.5 is `1.2344999999999999e+3`, and `~G`'s `~E`
-  branch prints `dd` fraction digits (`1.23450000e-4`; CLHS says `d`, `1.23450e-4`).
-- Pinned by `FormatRendererTest` (both paths, and the gate's rows), ci-spec
-  `format-exponential`, `format-directive-exponential`, `format-general-float` (two).
+- **Why two free entries**: they never round (every digit is printed; `~G`'s `d` is at least
+  `q`), and the exact-tie rounding (`%fmt-fixed-round-up-p`'s `rational`) is what costs: routing
+  them through `%fmt-exp-field` made a `~e`-only program 17,861 -> 29,893 B P1 (+12 KB, and the
+  call was the only one, so no shaker could drop the arm). Their texts are `%fmt-exp-field`'s with
+  `w` and `d` absent; `FormatRendererTest` compares them (literal free entry vs runtime field).
+  `%fmt-fixed-finish` + `%fmt-float-trim-zeros` cost ~3.5 KB P1 there, so the free entries join
+  with `%fmt-float-join` instead (zero takes `f = 0`, so no trailing zeros arise).
+- Rules, each from CLHS 22.3.3.2/22.3.3.3 or a probe of SBCL 2.2.9 (2026-12-06, double-float
+  default): `~wE` fits `f = w - sign - exponent - max(k,0) - 1` fraction digits, at least one
+  significant digit (`k <= 0`: `1 - k` places), no trailing zeros, the fraction's `0` and then an
+  integer `0` only where `w` holds them (probe: `~5e` of 0.0 `.0e+0`, `~6e` of -0.0 `-.0e+0`,
+  `~8,,,0e` of 1d10 ` 0.1e+11`). One column or none left past the sign and the exponent prints
+  every digit (probe: `~4e`/`~3e` of 1/3 `3.333333333333333e-1`, `~4,,,3e` likewise; `~5,,,3e` of
+  1/3 `333.e-3`). Rounding is `%fmt-fixed-digits`' (exact value, tie away from zero: `~6e` of 1.25
+  `1.3e+0`, `~5e` of 2.5 `3.e+0`); a carry starts over one power up. `e` too small: a larger `e`,
+  or `w` overflow characters (probe `~9,,1,,'*e` of 1d10). A non-real is `%fmt-nonreal-field`'s
+  (both paths); an infinity prints unpadded (SBCL prints it unpadded under `~E`/`~G`).
+  `-0.0` keeps its sign (`~e` `-0.0e+0`, `~g` `-0.    `, as SBCL).
+- `~G` (CLHS): `ee = e + 2` (4), `ww = w - ee`; the F branch is `~ww,dd,,ovf,padF` plus `ee`
+  spaces, `k` reaches only the E branch. An F-branch overflow prints `max(ww, 0) + ee` overflow
+  characters (probe: `~8,,,,'*g` of 123.456 `********`, `~1,,,,'*g` of 1.5 `****`). `n` comes from
+  the unrounded value (`~,2g` of 9.999 `10.0    `).
+- Not matched, SBCL 2.2.9's (2026-12-06; a 2,100-row grid, `~1e`..`~13e`, k -2..3, 26 `~G`
+  controls, 30 values; 249 rows differ, every one below):
+  - `~E` rounding at `w` on a float-scaled value: ties either way (`~5e` of 1.5 `1.e+0`, of 3.5
+    `3.e+0`), non-ties too (`~8e` of 1.0005 `1.001e+0`, the exact value is below the tie); the
+    every-digit case prints that value's digits (`~4e` of 1.5 `1.4999999999999997e+0`).
+  - A carry is not renormalized or is dodged: `~5e` of 9.99 `10.e+0`, `~7e` of 9.999 `9.999e+0`
+    (8 columns), `~6e` of 9.96 `9.96e+0`; here `1.e+1`, ` 1.0e+1`, `1.0e+1`.
+  - `~G` without `d`: more than 7 integer digits, more than the shortest digits, print in fixed
+    notation (`~g` of 1d10 `10000000000.    `; SBCL counts the integer's trailing zeros in `q`),
+    here `1.0000000e+10` (CLHS's `q` has no trailing zeros); the
+    E branch prints `dd` fraction digits (`1.23450000e-4`; CLHS `d`, `1.23450e-4`), which also
+    overflows `~8,,,,'*g` of 1d-5 to stars where this prints `  1.0e-5`.
+  - A rational: SBCL converts to single-float (`~8e` of 1/3 `3.333f-1`), here to double.
+  - SBCL's own free `~E` of 1234.5 is `1.2344999999999999e+3`.
+- Cost (2026-12-06, P1 / JVM class, before -> after): `~8e` 17,808 -> 32,204 / 20,175 -> 47,329
+  (the rounding, which `~8f` already carries: 27,540); `~8,2g` 113,908 -> 30,588 / 107,384 ->
+  47,335 (the renderer is gone); `~e` 17,861 -> 18,310 / 34,585 -> 37,158; `~g` 18,477 ->
+  18,887 / 35,248 -> 37,023; a renderer program 114,486 -> 116,853 / 107,989 -> 112,088. No
+  float directive, `~,2f`, `~$`, `~,2e`: byte-identical. `~f`/`~8f`: the same code, but the file
+  is injected whole before the shakers, so its helper numbering and one 6-byte dead constant
+  slot moved (P1 -6 B, JVM same size, different bytes).
+- Pinned by `FormatRendererTest` (both paths, the gate's rows) and ci-spec `format-fixed-overflow`
+  (both paths, SBCL leg), `format-exponential`, `format-directive-exponential`,
+  `format-general-float` (two).
 
 ## `~F` without a digit count: `%fmt-fixed-field`
 `(%fmt-fixed-field x w k overflowchar padchar at)` in `format-float.lisp` is the whole field, the
@@ -235,14 +267,13 @@ second parameter is absent). Each rule's source, CLHS 22.3.3.1 or a probe of SBC
   `.999` (`***` with an overflow character), `~2f` of 0.995 as `.99`, `~4f` of 99.96 as `99.96`;
   here `1.0`, `1.`, `100.` -- what `w` holds. And `k` with `w`: SBCL fits the unscaled value
   (`~2,,-1f` of 0.5 is `.05`, `~2,,2f` of 1d-10 `00.`); here the scaled one (`.1`, `.0`).
-- Under a LITERAL control, a non-real argument of `~,dF`, `~$` and `~E` with `w` or `d` still
+- Under a LITERAL control, a non-real argument of `~,dF`, `~$` and `~E` with `d` still
   signals a `type-error` from `%fixed-decimal` or the inline `~E` arithmetic; the renderer prints
   it as above. The literal path would need a `realp` arm with `%princ-piece` behind it at every
   such site: +1,596 B P1 / +1,322 B JVM on a `~,2F`-only program (2026-12-06), for an argument
   that is a bug in the program. Not made.
 - Cost (2026-12-06): `(format t "~f" x)` 3,803 -> 17,135 B P1, 11,518 -> 42,076 B JVM; `~8f`
-  5,182 -> 27,931 B P1 -- the shortest-digit string code `~G` already pays (a `~g` program is
-  18,633 B). A renderer program +8,156 B P1 (106,515 -> 114,671). A native shortest mode of
+  5,182 -> 27,931 B P1 -- of which the exact-tie rounding is ~8 KB, absent from `~f` without `w`. A renderer program +8,156 B P1 (106,515 -> 114,671). A native shortest mode of
   `_fixed_dec` would be the route if that size matters.
 - Pinned by ci-spec `format-fixed-overflow` (both paths, SBCL leg) and `FormatRendererTest`.
 

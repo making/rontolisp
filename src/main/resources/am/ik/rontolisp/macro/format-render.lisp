@@ -328,33 +328,25 @@
 (defun %fmt-fixed (x places nbefore at)
   (%fixed-decimal x places (if (null nbefore) 1 nbefore) at))
 
-(defun %fmt-strip-zeros (s)
-  (let ((g s))
-    (while (and (> (length g) 1) (string= (subseq g (- (length g) 1)) "0"))
-      (setq g (subseq g 0 (- (length g) 1))))
-    g))
-
-;;; ~E: the magnitude is normalized into [1, 10) by a divide/multiply loop that
+;;; ~E with d: the magnitude is normalized into [1, 10) by a divide/multiply loop that
 ;;; tracks the decimal exponent, then rounded through integer scaling so the
 ;;; digits are identical on every backend. The scale factor k (CLHS 22.3.3.2):
 ;;; k > 0 puts k digits before the point, k <= 0 puts -k zeros after it; the
 ;;; exponent starts at 1 - k so the loop leaves the scaled one.
-(defun %fmt-exp (x places strip at expdigits marker k)
+(defun %fmt-exp (x places at expdigits marker k)
   (if (not (numberp x))
       (%princ-piece x)
       (let* ((v (* x 1.0)) (neg (< v 0.0)) (a (if neg (- 0.0 v) v)))
         (if (= a 0.0)
-            (%fmt-exp-zero places strip at expdigits marker k)
-            (%fmt-exp-value a neg places strip at expdigits marker k)))))
+            (%fmt-exp-zero places at expdigits marker k)
+            (%fmt-exp-value a neg places at expdigits marker k)))))
 
 ;;; The significant digits ~E renders; an out-of-range k still renders at least
 ;;; one digit and no negative digit count.
-(defun %fmt-exp-digits (places strip k)
+(defun %fmt-exp-digits (places k)
   (if (> k 0)
-      (if strip
-          (if (> (+ k 1) 7) (+ k 1) 7)
-          (if (> k (+ places 1)) k (+ places 1)))
-      (if strip 7 (if (< (+ places k) 1) 1 (+ places k)))))
+      (if (> k (+ places 1)) k (+ places 1))
+      (if (< (+ places k) 1) 1 (+ places k))))
 
 (defun %fmt-exp-suffix (e expdigits marker)
   (let* ((eneg (< e 0))
@@ -362,16 +354,13 @@
          (eabs (if (> expdigits 0) (%fmt-pad eabs0 expdigits 1 0 "0" t) eabs0)))
     (%fmt-cat (%string marker) (%fmt-cat (if eneg "-" "+") eabs))))
 
-(defun %fmt-exp-zero (places strip at expdigits marker k)
+(defun %fmt-exp-zero (places at expdigits marker k)
   (let ((mant
-         (if strip
-             "0.0"
-             (%fmt-cat "0."
-              (%fmt-repeat "0" (- (%fmt-exp-digits places strip k) k))))))
+         (%fmt-cat "0." (%fmt-repeat "0" (- (%fmt-exp-digits places k) k)))))
     (%fmt-cat (if at "+" "")
               (%fmt-cat mant (%fmt-exp-suffix (- 1 k) expdigits marker)))))
 
-(defun %fmt-exp-value (a neg places strip at expdigits marker k)
+(defun %fmt-exp-value (a neg places at expdigits marker k)
   (let ((m a) (ee (- 1 k)))
     (while (>= m 10.0)
       (setq m (/ m 10.0))
@@ -379,14 +368,13 @@
     (while (< m 1.0)
       (setq m (* m 10.0))
       (setq ee (- ee 1)))
-    (let* ((pd (%fmt-pow10 (- (%fmt-exp-digits places strip k) 1)))
+    (let* ((pd (%fmt-pow10 (- (%fmt-exp-digits places k) 1)))
            (sc (round (* m (* pd 1.0))))
            (ovf (>= sc (* pd 10)))
            (s (%princ-piece (if ovf pd sc)))
            (ip (if (> k 0) (subseq s 0 k) "0"))
-           (fr0
-            (if (> k 0) (subseq s k) (%fmt-cat (%fmt-repeat "0" (- 0 k)) s)))
-           (fr (if strip (%fmt-strip-zeros fr0) fr0)))
+           (fr
+            (if (> k 0) (subseq s k) (%fmt-cat (%fmt-repeat "0" (- 0 k)) s))))
       (%fmt-cat (if neg "-" (if at "+" ""))
                 (%fmt-cat (%fmt-cat (%fmt-cat ip ".") fr)
                  (%fmt-exp-suffix (if ovf (+ ee 1) ee) expdigits marker))))))
@@ -629,11 +617,7 @@
    ((char= d #\c) (%fmt-char-directive v colon at))
    ((char= d #\f) (%fmt-field-fixed v params at))
    ((char= d #\e) (%fmt-field-exp v params at))
-   ((char= d #\g)
-    (if (realp v)
-        (%fmt-general v at)
-        (%fmt-nonreal-field v (%fmt-nth params 0)
-                            (%fmt-float-char-text (%fmt-nth params 5) " "))))
+   ((char= d #\g) (%fmt-field-float v params at t))
    ((char= d #\$) (%fmt-field-money v params at))
    ((char= d #\r) (%fmt-field-radix v params colon at))
    ((char= d #\d) (%fmt-field-decimal v params colon at))
@@ -812,23 +796,23 @@
                (%fmt-overflow (%fmt-pad s (%fmt-int params 0 0) 1 0 pad t)
                               params 0 3))))))
 
-;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Neither w nor d: the shortest
-;;; digits (%fmt-exp-free, format-float.lisp).
+;;; ~w,d,e,k,overflowchar,padchar,exponentchar E. Without d, %fmt-exp-field
+;;; (format-float.lisp), which the literal expansion calls too, as ~G does.
 (defun %fmt-field-exp (v params at)
-  (if (realp v)
-      (%fmt-field-exp-real v params at)
-      (%fmt-nonreal-field v (%fmt-nth params 0)
-                          (%fmt-float-char-text (%fmt-nth params 5) " "))))
+  (cond ((null (%fmt-nth params 1)) (%fmt-field-float v params at nil))
+        ((realp v) (%fmt-field-exp-real v params at))
+        (t (%fmt-nonreal-field v (%fmt-nth params 0)
+            (%fmt-float-char-text (%fmt-nth params 5) " ")))))
+
+(defun %fmt-field-float (v params at general)
+  (%fmt-exp-field v (%fmt-nth params 0) (%fmt-nth params 1) (%fmt-nth params 2)
+                  (%fmt-nth params 3) (%fmt-nth params 4) (%fmt-nth params 5)
+                  (%fmt-nth params 6) at general))
 
 (defun %fmt-field-exp-real (v params at)
-  (let* ((d (%fmt-nth params 1))
-         (places (if (null d) 6 (%fmt-int params 1 6)))
-         (base
-          (if (and (null d) (null (%fmt-nth params 0)))
-              (%fmt-exp-free v at (%fmt-int params 2 0) (%fmt-marker params 6)
-                             (%fmt-int params 3 1))
-              (%fmt-exp v places (null d) at (%fmt-int params 2 0)
-                        (%fmt-marker params 6) (%fmt-int params 3 1))))
+  (let* ((base
+          (%fmt-exp v (%fmt-int params 1 6) at (%fmt-int params 2 0)
+                    (%fmt-marker params 6) (%fmt-int params 3 1)))
          (padded
           (%fmt-pad base (%fmt-int params 0 0) 1 0 (%fmt-pad-char params 5 " ")
                     t)))

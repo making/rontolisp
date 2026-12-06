@@ -11802,18 +11802,26 @@ public final class LispNames {
 	public static final String FMT_STARTS_FRESH = "%FMT-STARTS-FRESH-P";
 
 	/**
-	 * {@code (%fmt-exp-free x at expdigits marker k)}: {@code ~E} with neither a width
-	 * nor a digit count, the shortest digits ({@code macro/format-float.lisp}). Both
-	 * {@code format} paths call it.
+	 * {@code (%fmt-exp-field x w d e k overflowchar padchar exponentchar at general)}:
+	 * {@code ~E} without a digit count, or with {@code general} true {@code ~G}, the
+	 * whole padded field ({@code macro/format-float.lisp}). Both {@code format} paths
+	 * call it.
+	 */
+	public static final String FMT_EXP_FIELD = "%FMT-EXP-FIELD";
+
+	/**
+	 * {@code (%fmt-exp-free x e k exponentchar at)}: {@code ~E} with neither a width nor
+	 * a digit count, where nothing rounds -- the literal expansion's call there
+	 * ({@code macro/format-float.lisp}).
 	 */
 	public static final String FMT_EXP_FREE = "%FMT-EXP-FREE";
 
 	/**
-	 * {@code (%fmt-general x at)}: {@code ~G} as CLHS 22.3.3.3 chooses between {@code ~F}
-	 * and {@code ~E} ({@code macro/format-float.lisp}). Both {@code format} paths call
-	 * it.
+	 * {@code (%fmt-general-free x e exponentchar at)}: {@code ~G} with neither a width, a
+	 * digit count nor a scale factor, where nothing rounds -- the literal expansion's
+	 * call there ({@code macro/format-float.lisp}).
 	 */
-	public static final String FMT_GENERAL = "%FMT-GENERAL";
+	public static final String FMT_GENERAL_FREE = "%FMT-GENERAL-FREE";
 
 	/**
 	 * {@code (%fmt-fixed-field x w k overflowchar padchar at)}: {@code ~F} without a
