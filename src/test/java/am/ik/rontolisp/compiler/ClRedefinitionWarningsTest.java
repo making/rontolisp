@@ -1,12 +1,24 @@
 package am.ik.rontolisp.compiler;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
@@ -120,9 +132,13 @@ class ClRedefinitionWarningsTest {
 		// its calls and the expansions' (string= coerces through %string) would meet,
 		// silently or in a broken module. Every path refuses it alike, the interpreter
 		// included, before anything runs; a package of the program's own takes it.
+		// So is a name only a backend's dispatcher claims (%check-string: the JVM
+		// type-checked its argument, wasm answered it) or only a bundled library defines
+		// (bit-and calls the prelude's %bit-check-2).
 		for (String definition : List.of("(defun %string (x) x)",
 				"(rontolisp:wasm-import '%string :from \"host\" :as \"string\" :params '(:int) :returns :int)",
-				"(progn (defmacro %remf-tail (x) x))")) {
+				"(progn (defmacro %remf-tail (x) x))", "(defun %check-string (x y) (list x y))",
+				"(defun %bit-check-2 (name a b) (list name a b))")) {
 			String source = definition + "\n(print (string= 'abc \"ABC\"))\n";
 			LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
 			assertThatThrownBy(() -> {
@@ -135,6 +151,13 @@ class ClRedefinitionWarningsTest {
 				.as(definition)
 				.hasMessageContaining("an implementation-internal name")
 				.hasMessageContaining("define it in a package of your own");
+			// The CLI's front end asks it of what the load inliner read, ahead of the
+			// ASDF
+			// runtime it splices (which defines such names itself).
+			assertThatThrownBy(
+					() -> am.ik.rontolisp.cli.CompileFrontendAccess.withSystemPath(source, List.of(), false, false))
+				.as(definition)
+				.hasMessageContaining("an implementation-internal name");
 		}
 		// There it is the package's own symbol on the interpreter too, read ahead of the
 		// definition as the compile paths' whole-program resolution reads it, and the
@@ -158,6 +181,79 @@ class ClRedefinitionWarningsTest {
 		}
 		assertThat(out.toString().strip()).isEqualTo("((1) T)");
 		assertThat(last == null ? null : last.print()).isEqualTo("((1) 2)");
+		// The refused names are the implementation's: every % name its Java declares as a
+		// constant or its bundled Lisp defines outside a package of its own, no more.
+		Set<String> census = implementationNameCensus();
+		assertThat(census.stream().filter(name -> !ImplementationNames.contains(name)).sorted().toList())
+			.as("spelled by the implementation but not in ImplementationNames")
+			.isEmpty();
+		assertThat(ImplementationNames.beyondClInternals()
+			.stream()
+			.filter(name -> !census.contains(name) || PackageRegistry.isClInternal(name))
+			.sorted()
+			.toList()).as("in ImplementationNames but no longer spelled, or a cl internal").isEmpty();
+	}
+
+	private static final Pattern NAME_CONSTANT = Pattern.compile("static final String \\w+ = \"(%[^\"\\s]*)\";");
+
+	private static final Pattern FUNCTION_DEFINITION = Pattern
+		.compile("\\((?:defun|defmacro|defgeneric|defmethod)\\s+(%[^\\s()]+)", Pattern.CASE_INSENSITIVE);
+
+	private static final Pattern IN_PACKAGE = Pattern.compile("^\\s*\\(in-package\\s+[#:\"]*([^)\\s\"]+)",
+			Pattern.CASE_INSENSITIVE);
+
+	// The % names the main sources spell: a String constant's (a whole upper-case name,
+	// not a prefix), and a function definition's in Java-embedded Lisp (a .formatted
+	// text block spells % as %%; a template's <name> or %s is no name) or in a bundled
+	// .lisp file outside a package of its own. Comment lines are skipped.
+	private static Set<String> implementationNameCensus() {
+		Set<String> names = new TreeSet<>();
+		try (Stream<Path> files = Files.walk(Path.of("src/main"))) {
+			for (Path file : files.filter(Files::isRegularFile).toList()) {
+				String name = file.getFileName().toString();
+				boolean java = name.endsWith(".java");
+				if (!java && !name.endsWith(".lisp")) {
+					continue;
+				}
+				String text = Files.readString(file);
+				if (java) {
+					Matcher constant = NAME_CONSTANT.matcher(text);
+					while (constant.find()) {
+						String spelled = constant.group(1);
+						if (spelled.equals(spelled.toUpperCase(Locale.ROOT)) && !spelled.endsWith("-")) {
+							names.add(spelled);
+						}
+					}
+				}
+				boolean own = false;
+				for (String line : text.lines().toList()) {
+					String trimmed = line.strip();
+					Matcher inPackage = IN_PACKAGE.matcher(line);
+					if (!java && inPackage.find()) {
+						own = !List.of("CL-USER", "COMMON-LISP-USER", "CL", "COMMON-LISP")
+							.contains(inPackage.group(1).toUpperCase(Locale.ROOT));
+					}
+					if (own || trimmed.startsWith(";") || trimmed.startsWith("*") || trimmed.startsWith("//")
+							|| trimmed.startsWith("/*")) {
+						continue;
+					}
+					Matcher definition = FUNCTION_DEFINITION.matcher(line);
+					while (definition.find()) {
+						String spelled = definition.group(1).toUpperCase(Locale.ROOT);
+						if (java && spelled.startsWith("%%")) {
+							spelled = spelled.substring(1);
+						}
+						if (!spelled.equals("%S") && !spelled.substring(1).matches(".*([<>$]|%S$).*")) {
+							names.add(spelled);
+						}
+					}
+				}
+			}
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		return names;
 	}
 
 	@Test

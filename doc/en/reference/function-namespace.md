@@ -101,10 +101,12 @@ name of your own or `shadow` the symbol into a package of your own. A `defmethod
 built-in name is a different case and does work on every backend: it becomes the
 generic's default method.
 
-A `%` name the expansions of standard operators call (`%string`, which `string=` coerces
-its arguments through, `%remf-tail`, `%error`) is the implementation's own in `cl-user`.
-A program defining one there -- `defun`, `defmacro`, `defgeneric`, `defmethod` or
-`rontolisp:wasm-import` -- is refused on every backend, naming the definition, since it
-would replace what those operators call. In a package of your own the name is that
+A `%` name the implementation defines or calls itself is its own in `cl-user`: one the
+expansions of standard operators call (`%string`, which `string=` coerces its arguments
+through, `%remf-tail`), one a backend handles as an operator (`%check-string`), or a
+helper of a bundled library (`%bit-check-2`, which `bit-and` calls). A program defining
+one there -- `defun`, `defmacro`, `defgeneric`, `defmethod` or `rontolisp:wasm-import` --
+is refused on every backend, naming the definition, since it would replace what the
+implementation calls. In a package of your own the name is that
 package's, also in a call written ahead of the definition: the definition and the standard
 operators each keep their own on every backend.

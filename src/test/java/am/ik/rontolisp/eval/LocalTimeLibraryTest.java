@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -115,8 +116,10 @@ class LocalTimeLibraryTest {
 
 	private static LispEvaluator evaluator() {
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+		// The library's own definitions, spelled as the implementation's (a cl-user
+		// definition of %local-time-offset is a program's, which is refused).
 		for (LispVal form : LocalTimeLibrary.forms()) {
-			evaluator.eval(form);
+			evaluator.eval(PackageResolver.qualifyClInternalDefinitions(form));
 		}
 		return evaluator;
 	}

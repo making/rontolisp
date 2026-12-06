@@ -1836,7 +1836,9 @@ class LispMacroExpanderTest {
 		call.append(")) (if (%standard-name-p n) (push n hits))) (nreverse hits))");
 		am.ik.rontolisp.eval.LispEvaluator evaluator = new am.ik.rontolisp.eval.LispEvaluator(
 				new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
-		LispReader.readAllFromString(LispMacroExpander.standardNameDefinition()).forEach(evaluator::eval);
+		// Spelled as the implementation's own definition, which the interpreter admits.
+		LispReader.readAllFromString(LispMacroExpander.standardNameDefinition())
+			.forEach(form -> evaluator.eval(am.ik.rontolisp.PackageResolver.qualifyClInternalDefinitions(form)));
 		List<String> hits = new ArrayList<>();
 		for (LispVal hit = evaluator
 			.eval(LispReader.readFromString(call.toString())); hit instanceof LispCons cell; hit = cell.cdr()) {

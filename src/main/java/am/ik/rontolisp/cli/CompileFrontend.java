@@ -4,8 +4,6 @@ import java.util.List;
 import java.util.Objects;
 
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.PackageResolver;
-import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
@@ -39,7 +37,6 @@ import am.ik.rontolisp.eval.SafetensorsLibrary;
 import am.ik.rontolisp.eval.LibraryDefunPruner;
 import am.ik.rontolisp.eval.LinalgLibrary;
 import am.ik.rontolisp.eval.LinkedDefinitions;
-import am.ik.rontolisp.eval.LispEvalException;
 import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.MetalLibrary;
 import am.ik.rontolisp.eval.ObjcLibrary;
@@ -503,9 +500,13 @@ final class CompileFrontend {
 	 * FRAGMENT, {@link JvmRunTimeLowering}), what the classes it links against define: it
 	 * takes only the library definitions they lack, and its stream call sites take the
 	 * host's shapes; {@code null} for a whole program
+	 * @param programChecked whether the load inliner refused the forms' cl-user
+	 * definitions of implementation names already
+	 * ({@link LoadInliner#refuseClUserImplementationDefinitions}): it splices the ASDF
+	 * runtime, which defines such names, behind that
 	 */
 	record Loaded(List<LispVal> forms, Features features, SourceStandards standards, boolean lowersAtRunTime,
-			@Nullable LinkedDefinitions linked) {
+			@Nullable LinkedDefinitions linked, boolean programChecked) {
 
 		/**
 		 * Forms read against every language's default standard.
@@ -523,7 +524,7 @@ final class CompileFrontend {
 		 * @param standards what the forms were read against
 		 */
 		Loaded(List<LispVal> forms, Features features, SourceStandards standards) {
-			this(forms, features, standards, false, null);
+			this(forms, features, standards, false, null, false);
 		}
 
 	}
@@ -672,7 +673,7 @@ final class CompileFrontend {
 			// evaluation of the forms before it left (.kb/readtables.md).
 			List<LispVal> loaded = LoadInliner.inlineSource(request.source(), files, options.baseDir(),
 					request.systemPath(), features, request.dists(), request.standards(), entryFile);
-			return expand(new Loaded(loaded, features, request.standards(), false, null), options);
+			return expand(new Loaded(loaded, features, request.standards(), false, null, true), options);
 		}
 		List<LispVal> read;
 		RunTimeImage image = null;
@@ -696,7 +697,7 @@ final class CompileFrontend {
 		// The other languages have no *load-truename* to answer.
 		List<LispVal> loaded = LoadInliner.inline(read, files, options.baseDir(), request.systemPath(), features,
 				request.dists(), request.standards(), null);
-		Result result = expand(new Loaded(loaded, features, request.standards(), image != null, null), options)
+		Result result = expand(new Loaded(loaded, features, request.standards(), image != null, null, true), options)
 			.ofLoweredSource();
 		return image == null ? result : result.lowersAtRunTime(image.encode());
 	}
@@ -737,10 +738,10 @@ final class CompileFrontend {
 	static Result expand(Loaded input, Options options) {
 		List<LispVal> loaded = input.forms();
 		// The program's own definitions, before any library is spliced in front of them:
-		// the interpreter refuses the same form as it reaches it.
-		PackageResolver.Refusal refusal = new PackageResolver().clUserInternalDefinitionRefusal(loaded);
-		if (refusal != null) {
-			throw SourceProvenance.noteFailure(refusal.form(), new LispEvalException(refusal.message()));
+		// the interpreter refuses the same form as it reaches it. The load inliner asked
+		// its forms before the ASDF runtime it splices.
+		if (!input.programChecked()) {
+			LoadInliner.refuseClUserImplementationDefinitions(loaded);
 		}
 		Features features = input.features();
 		String baseDir = options.baseDir();

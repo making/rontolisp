@@ -105,8 +105,13 @@ Quicklisp systems.
 - **`cl-user` is refused, on every path** (`PackageResolver.clUserInternalDefinitionRefusal`): its
   canonical shape is bare, so the compilers' `resolveProgram`, which also sees the spliced libraries'
   own `cl-user` definitions of these names, cannot tell the program's apart. Asked of program source
-  only: `CompileFrontend.expand` on the loaded forms, before any splice; the interpreter per top-level
-  form (`evalSourceForm`, `evalValues`). A raw-form scan, not resolution: `UserMacroExpander` returns a
+  only: `LoadInliner.refuseClUserImplementationDefinitions` on what the entry and its loaded files
+  read to, before the ASDF runtime splice (asdf.lisp defines `%asdf-*` in `cl-user`), honoring the
+  inliner's push/pop package markers; `CompileFrontend.expand` again only for input that skipped the
+  inliner (`Loaded.programChecked`: playground, tests); the interpreter per top-level form
+  (`evalSourceForm`, `evalValues`; its libraries load through `eval(form, env)`). A test running the
+  implementation's own Lisp through `LispEvaluator.eval` passes each form through
+  `PackageResolver.qualifyClInternalDefinitions` first. A raw-form scan, not resolution: `UserMacroExpander` returns a
   macro-free program unresolved. Before: silently the operator (JVM/wasm `%string`), a compiler crash
   (`%remf-tail`: index out of bounds), an invalid module (`--no-gc`, wasm-GC traps), or the
   library's helper replaced on all four (`%string-compare` breaks `string<`). Pin: `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`;
@@ -114,8 +119,11 @@ Quicklisp systems.
 - **A `CL::`-qualified definition is not refused**: the scan reads the raw name, and `cl::%x`
   names the implementation's symbol on purpose (resolution makes it bare). `--dump-ir` relies on
   it: a spliced library's definition prints `(DEFUN CL::%STRING-COMPARE ...)`
-  (`PackageResolver.qualifyClInternalDefinitions`; a bare internal in a resolved form is `cl`'s,
-  and its definition there can only be a library's), or the dump read back is refused.
+  (`PackageResolver.qualifyClInternalDefinitions`, every `ImplementationNames` name; a bare one in a
+  resolved form is the implementation's, and its definition there can only be a library's), or the
+  dump read back is refused. Kept on purpose: `::` reaches past the package's exports by design.
+  What it reaches, a direct call of an internal operator, fails as it does without any
+  definition (`(%remf-tail 1)`: JVM and wasm compile `Index 2 out of bounds`).
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
   `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted
@@ -130,12 +138,24 @@ Quicklisp systems.
   costs about 40 us/KB hot (`java.lisp`, 286 KB: 12 ms).
 - Measured 2026-12-06: no example, test or ci-spec program defines an internal in `cl-user`; the
   proxy-wasm filters and a sample of examples compile byte-identical.
-- 259 `%` names the dispatchers or runtime claim are outside `CL_INTERNALS` (`%check-string`: a
-  `cl-user` definition runs on the interpreter, the JVM type-errors, wasm takes the operator), and
-  ~620 library-only `%` helpers are too; neither is refused.
+- **The refusal reads a wider set than resolution: `ImplementationNames`** = `CL_INTERNALS` plus 990
+  names (2026-12-06): every upper-case `%` `static final String` in main Java (`LispNames`' 302
+  beyond the internals; `WasmArityBundler.CHECK`) and every `%` function the bundled Lisp defines
+  outside a package of its own (prelude `%bit-check-2`, `eval-macros.lisp`, `http.lisp`). These
+  stay out of `CL_INTERNALS`: no lowering emits them before resolution, so a package of the
+  program's own already reads them as its own symbol, and widening resolution would put ~1,000
+  more names under the read ahead and `definedClInternals`. Plain strings, not reflection
+  (native image, Web Image); the census test (below) is the generator: it fails naming each name
+  missing or stale. Not covered: generated families (`%asdf-test-op-NAME`, `%EVAL-AHEAD-n`,
+  `%top-defun$NAME`) and `%` literals outside a constant. Measured before: of the 302 `LispNames`
+  names, a one-call `cl-user` definition diverged on the JVM for 36 (`%check-string` type-errors,
+  `%progv-genv` `NoSuchFieldError`, compiler casts) and on wasm for 40; a library helper is
+  replaced on all four once the library is spliced (`bit-and` over `%bit-check-2`: interpreter and
+  JVM `MAKE-ARRAY` type error, wasm traps). Census: no example, test or ci-spec program and no
+  Quicklisp file (5,216) defines one in `cl-user`; examples compile byte-identical.
 ci-spec `a-package-defining-an-implementation-internal-name-keeps-its-own-function` (`string<` over
 the package's `%string-compare`); `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`
-(the interpreter's read ahead and form-at-a-time noting);
+(the interpreter's read ahead and form-at-a-time noting; `ImplementationNames` against its census);
 `NoGcWasmCompilerTest#aConsumedPackageDeclarationIsDroppedRatherThanRefused` (a package's
 `wasm-import '%string`, `--no-gc` and wasm-GC, through the front end).
 

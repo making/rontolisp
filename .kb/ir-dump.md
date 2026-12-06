@@ -48,8 +48,9 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   those bytes as U+FFFD. Not covered: a symbol name holding one. Measured 2026-11-29: java-spec's
   `the-buffers-are-arrays-read-in-an-order` round-trips to its direct output; a dump with no
   lone surrogate is unchanged by construction.
-- **A library's definition of a `cl` internal prints `CL::`-qualified** (`(DEFUN
-  CL::%PP-START ...)`): bare, it reads back as a `cl-user` definition every path refuses
+- **A library's definition of an implementation name prints `CL::`-qualified** (`(DEFUN
+  CL::%PP-START ...)`, `CL::%BIT-CHECK-2`; `ImplementationNames`): bare, it reads back as a
+  `cl-user` definition every path refuses
   (`.kb/packages.md`, "A package defining a name of `cl`'s implementation"). Only those names
   change; a dump splicing none is byte-identical. A dump of a dump re-splices the libraries
   (the program's definitions do not suppress every splice), so it is longer, not identical.

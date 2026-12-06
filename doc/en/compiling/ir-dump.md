@@ -35,7 +35,7 @@ entered. The lowered dump runs identically -- the CLI suite round-trips one.
 
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
-definition of a `%` name the standard operators call prints qualified, as
+definition of a `%` name the implementation calls itself prints qualified, as
 `(DEFUN CL::%STRING-COMPARE ...)`: read back, it is the implementation's own definition,
 not a `cl-user` one, which is refused ([Function namespace](../reference/function-namespace.md)). Warnings
 print as on a compile, on standard error; the dump itself is the whole standard output.

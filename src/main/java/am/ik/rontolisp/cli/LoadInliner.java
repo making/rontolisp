@@ -21,12 +21,14 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
 import am.ik.rontolisp.eval.AsdfSystems;
 import am.ik.rontolisp.eval.BuiltinSystems;
 import am.ik.rontolisp.eval.DistClient;
+import am.ik.rontolisp.eval.LispEvalException;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.ReadTimeImage;
 import am.ik.rontolisp.eval.ReaderMacroReads;
@@ -254,6 +256,22 @@ public final class LoadInliner {
 
 	}
 
+	/**
+	 * Refuses a program whose forms define, in {@code cl-user}, a name the implementation
+	 * defines or calls there itself
+	 * ({@link PackageResolver#clUserInternalDefinitionRefusal}), naming the definition's
+	 * position: asked of the forms the program's source and the files it loads read to,
+	 * before any library is spliced in front of them. The interpreter refuses the same
+	 * form as it reaches it.
+	 * @param program the program's top-level forms
+	 */
+	static void refuseClUserImplementationDefinitions(List<LispVal> program) {
+		PackageResolver.Refusal refusal = new PackageResolver().clUserInternalDefinitionRefusal(program);
+		if (refusal != null) {
+			throw SourceProvenance.noteFailure(refusal.form(), new LispEvalException(refusal.message()));
+		}
+	}
+
 	private static List<LispVal> inline(EntryForms entry, SourceLoader loader, @Nullable String baseDir,
 			List<String> systemPath, Features features, DistClient dists, SourceStandards standards,
 			@Nullable String entryFile) {
@@ -277,6 +295,9 @@ public final class LoadInliner {
 			expandInto(program, result, ctx, new Origin(baseDir, entryFile, truename));
 			result.add(marker(LispNames.END_FILE));
 		}
+		// Every form so far was read from the program's source or a file it loads; the
+		// ASDF runtime spliced below defines implementation names in cl-user itself.
+		refuseClUserImplementationDefinitions(result);
 		// A require or provide left in the program (nested, or a computed name) loads
 		// nothing at run time; the provided set is complete here.
 		result = NestedModuleCalls.lower(result, ctx.provided());
