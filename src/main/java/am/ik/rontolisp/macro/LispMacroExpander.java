@@ -20686,13 +20686,16 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The operators the {@code %check-stream} sites of a form name.
+	 * The operators the {@code %check-stream} sites of a form name. A site naming none (a
+	 * direct call of a count the call's arity check turns into a signal) adds nothing.
 	 * @param form a form
 	 * @param into receives the operators' names
 	 */
 	public static void collectStreamCheckOperators(LispVal form, java.util.Set<String> into) {
 		if (form instanceof LispCons site && site.car() instanceof LispSymbol head
-				&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name())) {
+				&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name()) && site.cdr() instanceof LispCons args
+				&& args.cdr() instanceof LispCons rest && rest.car() instanceof LispCons quote
+				&& quote.cdr() instanceof LispCons body && body.car() instanceof LispSymbol) {
 			into.add(checkListOperator(site));
 		}
 		while (form instanceof LispCons cons) {
@@ -41034,6 +41037,18 @@ public final class LispMacroExpander {
 			return op.name();
 		}
 		return null;
+	}
+
+	/**
+	 * Whether a {@code (%string x nil)} names no operator: nil in the operator's place,
+	 * which the interpreter's {@code %string} takes as none (the report names
+	 * {@code STRING}).
+	 * @param cons the coercion
+	 * @return true for a literal nil second argument
+	 */
+	public static boolean namesNoDesignatorOperator(LispCons cons) {
+		return cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispNil && rest.cdr() instanceof LispNil;
 	}
 
 	/**

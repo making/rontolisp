@@ -28,11 +28,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The report names the operator the way the interpreter's implementation always has: the
  * member name of a {@code rontolisp:} operator ({@code TCP-CONNECT expects 2 arguments,
- * got 1}). Internal {@code %} operators are not listed: they are forms the expansions
- * emit with a fixed shape, not functions a program calls. Kept in step with the
- * implementations by {@code LispEvaluatorTest} and {@code NativeCallArityCompileTest}. No
- * dependency on {@link BuiltinCallArity}, so the catalog's
- * {@link BuiltinFunctionWrappers#arityOperator} can read it without a class cycle.
+ * got 1}). The internal {@code %} operators are {@link InternalCallShapes}'s. Kept in
+ * step with the implementations by {@code LispEvaluatorTest} and
+ * {@code NativeCallArityCompileTest}. No dependency on {@link BuiltinCallArity}, so the
+ * catalog's {@link BuiltinFunctionWrappers#arityOperator} can read it without a class
+ * cycle.
  */
 final class NativeCallShapes {
 

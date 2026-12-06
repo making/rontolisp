@@ -2456,9 +2456,8 @@ public final class LispEvaluator {
 		// built-in rather than a flag on the one above: the two are separate reads over
 		// the same argument temps on every backend.
 		this.globalEnv.defineFunction(LispNames.SUBTYPEP_VALID, new LispFunction(LispNames.SUBTYPEP_VALID, args -> {
-			if (args.size() < 2) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.SUBTYPEP_VALID + " expects 2 arguments, got " + args.size());
+			if (args.size() != 2) {
+				Environment.requireCallShape(LispNames.SUBTYPEP_VALID, args);
 			}
 			return subtypepValid(args.get(0), args.get(1)) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
@@ -2495,21 +2494,34 @@ public final class LispEvaluator {
 			inst.becomeLayout(layout);
 			return inst;
 		}));
+		// The trailing operand the arm above evaluates when the object is no instance is,
+		// in a function call, its value: the answer for a value that is none.
 		this.globalEnv.defineFunction(LispNames.OBJ_REF, new LispFunction(LispNames.OBJ_REF, args -> {
+			if (args.size() != 2 && args.size() != 3) {
+				Environment.requireCallShape(LispNames.OBJ_REF, args);
+			}
+			if (args.size() == 3 && !(args.get(0) instanceof LispInstance)) {
+				return args.get(2);
+			}
 			LispInstance inst = requireInstance(LispNames.OBJ_REF, args);
 			return inst.slot(requireSlotIndex(LispNames.OBJ_REF, inst, args));
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_SET, new LispFunction(LispNames.OBJ_SET, args -> {
-			if (args.size() != 3) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.OBJ_SET + " expects 3 arguments, got " + args.size());
+			if (args.size() != 3 && args.size() != 4) {
+				Environment.requireCallShape(LispNames.OBJ_SET, args);
+			}
+			if (args.size() == 4 && !(args.get(0) instanceof LispInstance)) {
+				return args.get(3);
 			}
 			LispInstance inst = requireInstance(LispNames.OBJ_SET, args);
 			inst.setSlot(requireSlotIndex(LispNames.OBJ_SET, inst, args), args.get(2));
 			return args.get(2);
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_IS, new LispFunction(LispNames.OBJ_IS, args -> {
-			if (args.isEmpty() || !(args.get(0) instanceof LispInstance inst)) {
+			if (args.isEmpty()) {
+				Environment.requireCallShape(LispNames.OBJ_IS, args);
+			}
+			if (!(args.get(0) instanceof LispInstance inst)) {
 				return LispNil.INSTANCE;
 			}
 			for (int i = 1; i < args.size(); i++) {
@@ -2520,6 +2532,9 @@ public final class LispEvaluator {
 			return LispNil.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.OBJ_WHICH, new LispFunction(LispNames.OBJ_WHICH, args -> {
+			if (args.isEmpty()) {
+				Environment.requireCallShape(LispNames.OBJ_WHICH, args);
+			}
 			if (args.size() < 2 || !(args.get(0) instanceof LispInstance inst)) {
 				return LispNil.INSTANCE;
 			}
@@ -2948,9 +2963,13 @@ public final class LispEvaluator {
 					return valueList(rows);
 				}));
 		this.globalEnv.defineFunction(MethodCombinations.QUALIFIERS_MATCH,
-				new LispFunction(MethodCombinations.QUALIFIERS_MATCH,
-						args -> MethodCombinations.qualifiersMatch(args.get(0), args.get(1)) ? LispTrue.INSTANCE
-								: LispNil.INSTANCE));
+				new LispFunction(MethodCombinations.QUALIFIERS_MATCH, args -> {
+					if (args.size() != 2) {
+						Environment.requireCallShape(MethodCombinations.QUALIFIERS_MATCH, args);
+					}
+					return MethodCombinations.qualifiersMatch(args.get(0), args.get(1)) ? LispTrue.INSTANCE
+							: LispNil.INSTANCE;
+				}));
 		this.globalEnv.defineFunction(LispNames.REGISTER_CLASS_METAOBJECT,
 				new LispFunction(LispNames.REGISTER_CLASS_METAOBJECT, args -> {
 					// (%register-class-metaobject name metaobject) -- primes the registry
@@ -3986,7 +4005,10 @@ public final class LispEvaluator {
 		// one function rather than a status flag threaded through the spill.
 		this.globalEnv.defineFunction(LispNames.FIND_SYMBOL_STATUS,
 				new LispFunction(LispNames.FIND_SYMBOL_STATUS, args -> {
-					if (!args.isEmpty() && !(args.get(0) instanceof LispString)) {
+					if (args.isEmpty() || args.size() > 2) {
+						Environment.requireCallShape(LispNames.FIND_SYMBOL_STATUS, args);
+					}
+					if (!(args.get(0) instanceof LispString)) {
 						// No name, no status: the primary beside it -- find-symbol, or
 						// intern, whose status is taken first -- signals its own
 						// type-error.
@@ -4225,10 +4247,11 @@ public final class LispEvaluator {
 		// The walk's stream: the compile paths lower the pair after their stream-value
 		// gate (LispMacroExpander.expandPrintCasedStream).
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_OPEN_INTERNAL,
-				new LispFunction(LispNames.PRINT_CASED_OPEN_INTERNAL,
-						args -> eval(
-								new LispCons(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM), LispNil.INSTANCE),
-								this.globalEnv)));
+				new LispFunction(LispNames.PRINT_CASED_OPEN_INTERNAL, args -> {
+					Environment.requireCallShape(LispNames.PRINT_CASED_OPEN_INTERNAL, args);
+					return eval(new LispCons(new LispSymbol(LispNames.MAKE_STRING_OUTPUT_STREAM), LispNil.INSTANCE),
+							this.globalEnv);
+				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_CLOSE_INTERNAL,
 				new LispFunction(LispNames.PRINT_CASED_CLOSE_INTERNAL, args -> {
 					requireSingleArg(LispNames.PRINT_CASED_CLOSE_INTERNAL, args);
@@ -4817,11 +4840,14 @@ public final class LispEvaluator {
 		// for.
 		String httpServerTakeName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_TAKE);
-		this.globalEnv.defineFunction(httpServerTakeName,
-				new LispFunction(httpServerTakeName, args -> new LispJavaObject(RontoHttpServer.take())));
+		this.globalEnv.defineFunction(httpServerTakeName, new LispFunction(httpServerTakeName, args -> {
+			Environment.requireCallShape(httpServerTakeName, args);
+			return new LispJavaObject(RontoHttpServer.take());
+		}));
 		String httpServerReplyName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 				LispNames.HTTP_SERVER_REPLY);
 		this.globalEnv.defineFunction(httpServerReplyName, new LispFunction(httpServerReplyName, args -> {
+			Environment.requireCallShape(httpServerReplyName, args);
 			RontoHttpServer.Reply reply = RontoHttpServer.dispatching();
 			return reply == null ? LispNil.INSTANCE : new LispJavaObject(reply);
 		}));
@@ -5336,7 +5362,7 @@ public final class LispEvaluator {
 		// lack's find-package-or-load probes (asdf:find-system name nil) and loads on
 		// a hit -- the route by which (clackup app :server :rontolisp) pulls in the
 		// clack-handler-rontolisp backend at run time.
-		String systemRecordName = "%ASDF-SYSTEM-RECORD";
+		String systemRecordName = LispNames.ASDF_SYSTEM_RECORD_INTERNAL;
 		this.globalEnv.defineFunction(systemRecordName, new LispFunction(systemRecordName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(systemRecordName + " expects a system name string");
@@ -5351,7 +5377,7 @@ public final class LispEvaluator {
 			}
 			return LispNil.INSTANCE;
 		}));
-		String systemNamesName = "%ASDF-SYSTEM-NAMES";
+		String systemNamesName = LispNames.ASDF_SYSTEM_NAMES_INTERNAL;
 		this.globalEnv.defineFunction(systemNamesName, new LispFunction(systemNamesName, args -> {
 			if (!args.isEmpty()) {
 				throw new LispEvalException(systemNamesName + " expects no arguments");
@@ -5379,8 +5405,9 @@ public final class LispEvaluator {
 		// asdf:perform, asdf:operate and asdf:test-system over them): loading one
 		// component, and the test-op wiring a system's .asd recorded.
 		// And what moves the registry: a find-system search, clear-system, load-asd.
-		String searchPathName = "%ASDF-SEARCH-PATH";
+		String searchPathName = LispNames.ASDF_SEARCH_PATH_INTERNAL;
 		this.globalEnv.defineFunction(searchPathName, new LispFunction(searchPathName, args -> {
+			Environment.requireCallShape(searchPathName, args);
 			LispVal dirs = LispNil.INSTANCE;
 			List<String> path = searchPathDirs(true);
 			for (int i = path.size() - 1; i >= 0; i--) {
@@ -5388,7 +5415,7 @@ public final class LispEvaluator {
 			}
 			return dirs;
 		}));
-		String searchPathLocateName = "%ASDF-SEARCH-PATH-LOCATE";
+		String searchPathLocateName = LispNames.ASDF_SEARCH_PATH_LOCATE_INTERNAL;
 		this.globalEnv.defineFunction(searchPathLocateName, new LispFunction(searchPathLocateName, args -> {
 			if (args.size() != 2 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(searchPathLocateName + " expects a system name string and a flag");
@@ -5402,14 +5429,14 @@ public final class LispEvaluator {
 				return LispNil.INSTANCE;
 			}
 		}));
-		String inferSystemName = "%ASDF-INFER-SYSTEM";
+		String inferSystemName = LispNames.ASDF_INFER_SYSTEM_INTERNAL;
 		this.globalEnv.defineFunction(inferSystemName, new LispFunction(inferSystemName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(inferSystemName + " expects a system name string");
 			}
 			return inferSystem(key.value());
 		}));
-		String noteFoundSystemName = "%ASDF-NOTE-FOUND-SYSTEM";
+		String noteFoundSystemName = LispNames.ASDF_NOTE_FOUND_SYSTEM_INTERNAL;
 		this.globalEnv.defineFunction(noteFoundSystemName, new LispFunction(noteFoundSystemName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(noteFoundSystemName + " expects a system name string");
@@ -5417,14 +5444,14 @@ public final class LispEvaluator {
 			this.asdfSystems.computeIfAbsent(key.value(), this::emptySystem);
 			return LispNil.INSTANCE;
 		}));
-		String locateSystemName = "%ASDF-LOCATE-SYSTEM";
+		String locateSystemName = LispNames.ASDF_LOCATE_SYSTEM_INTERNAL;
 		this.globalEnv.defineFunction(locateSystemName, new LispFunction(locateSystemName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(locateSystemName + " expects a system name string");
 			}
 			return locateSystem(key.value());
 		}));
-		String clearSystemName = "%ASDF-CLEAR-SYSTEM";
+		String clearSystemName = LispNames.ASDF_CLEAR_SYSTEM_INTERNAL;
 		this.globalEnv.defineFunction(clearSystemName, new LispFunction(clearSystemName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(clearSystemName + " expects a system name string");
@@ -5433,7 +5460,7 @@ public final class LispEvaluator {
 			this.loadedSystems.remove(key.value());
 			return LispNil.INSTANCE;
 		}));
-		String loadAsdName = "%ASDF-LOAD-ASD";
+		String loadAsdName = LispNames.ASDF_LOAD_ASD_INTERNAL;
 		this.globalEnv.defineFunction(loadAsdName, new LispFunction(loadAsdName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString path)) {
 				throw new LispEvalException(loadAsdName + " expects a namestring");
@@ -5444,7 +5471,7 @@ public final class LispEvaluator {
 		// command line's builder, and the check asdf's image ops make before any of
 		// their build runs. The compile paths' halves refuse: a compiled program has no
 		// compiler (AsdfRuntimeLibrary's seam, uiop-image.lisp).
-		String checkImageBuildName = "%ASDF-CHECK-IMAGE-BUILD";
+		String checkImageBuildName = LispNames.ASDF_CHECK_IMAGE_BUILD_INTERNAL;
 		this.globalEnv.defineFunction(checkImageBuildName, new LispFunction(checkImageBuildName, args -> {
 			if (args.size() != 2 || !(args.get(1) instanceof LispString system)) {
 				throw new LispEvalException(checkImageBuildName + " expects an operation and a system name");
@@ -5463,7 +5490,7 @@ public final class LispEvaluator {
 			}
 			return dumpImage(file.value(), isTruthy(args.get(1)), args.get(2));
 		}));
-		String loadComponentName = "%ASDF-LOAD-COMPONENT";
+		String loadComponentName = LispNames.ASDF_LOAD_COMPONENT_INTERNAL;
 		this.globalEnv.defineFunction(loadComponentName, new LispFunction(loadComponentName, args -> {
 			if (args.size() != 2 || !(args.get(0) instanceof LispString system)
 					|| !(args.get(1) instanceof LispInteger index)) {
@@ -5472,7 +5499,7 @@ public final class LispEvaluator {
 			loadComponent(system.value(), (int) index.value());
 			return LispTrue.INSTANCE;
 		}));
-		String testOpEdgesName = "%ASDF-TEST-OP-EDGES";
+		String testOpEdgesName = LispNames.ASDF_TEST_OP_EDGES_INTERNAL;
 		this.globalEnv.defineFunction(testOpEdgesName, new LispFunction(testOpEdgesName, args -> {
 			if (args.size() != 1 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(testOpEdgesName + " expects a system name string");
@@ -5489,7 +5516,7 @@ public final class LispEvaluator {
 		// The recorded :perform (test-op (o c) BODY): the LAST parameter is the
 		// component, every earlier one the operation (fukamachi's .asd shape:
 		// :perform (test-op (op c) (symbol-call :rove :run c))).
-		String recordedTestOpName = "%ASDF-RUN-RECORDED-TEST-OP";
+		String recordedTestOpName = LispNames.ASDF_RUN_RECORDED_TEST_OP_INTERNAL;
 		this.globalEnv.defineFunction(recordedTestOpName, new LispFunction(recordedTestOpName, args -> {
 			if (args.size() != 3 || !(args.get(0) instanceof LispString key)) {
 				throw new LispEvalException(
@@ -5647,7 +5674,14 @@ public final class LispEvaluator {
 		}, true));
 		publishSecondValue(LispNames.FIND_SYMBOL, LispNames.FIND_SYMBOL_STATUS);
 		publishSecondValue(LispNames.INTERN, LispNames.FIND_SYMBOL_STATUS, true);
-		publishSecondValue(LispNames.SUBTYPEP, LispNames.SUBTYPEP_VALID);
+		// subtypep's environment is no part of %subtypep-valid's two types.
+		LispFunction subtypepValid = registeredBuiltin(LispNames.SUBTYPEP_VALID);
+		LispFunction subtypep = registeredBuiltin(LispNames.SUBTYPEP);
+		installValuePublishing(subtypep, new LispFunction(LispNames.SUBTYPEP, args -> {
+			LispVal value = subtypep.body().apply(args);
+			this.globalEnv.publishSpill(new LispCons(subtypepValid.body().apply(args.subList(0, 2)), LispNil.INSTANCE));
+			return value;
+		}, true));
 		// read-from-string given more than the string is the prelude defun, which
 		// answers both values itself -- as the call position does
 		// (rareOperatorExpansion).
@@ -12190,6 +12224,9 @@ public final class LispEvaluator {
 									break dispatch;
 								}
 								case LispNames.SCHAR_SET:
+									if ((next = wrongCountCall(cons, sym.name(), properLength)) != null) {
+										break dispatch;
+									}
 									// Not a plain builtin call: a write through a place
 									// holding a string LITERAL rebinds that place instead
 									// of mutating the source constant, which the callee

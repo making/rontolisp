@@ -36,8 +36,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * The built-ins outside the catalog that the interpreter implements natively take their
- * shapes from {@link NativeCallShapes} and are judged the same way, reported under the
- * interpreter's name for them ({@code TCP-CONNECT expects 2 arguments, got 1}).
+ * shapes from {@link NativeCallShapes}, and the internal {@code %} operators it binds as
+ * Java functions from {@link InternalCallShapes}; both are judged the same way, reported
+ * under the interpreter's name for them ({@code TCP-CONNECT expects 2 arguments, got 1}).
  */
 public final class BuiltinCallArity {
 
@@ -130,14 +131,26 @@ public final class BuiltinCallArity {
 	}
 
 	/**
+	 * {@return the internal operators the interpreter binds as Java functions that have a
+	 * shape here} ({@link InternalCallShapes})
+	 */
+	public static Set<String> internalNames() {
+		return InternalCallShapes.names();
+	}
+
+	/**
 	 * The operator a wrong-count report names for a built-in with a shape here: the name
-	 * the interpreter's implementation reports under ({@link NativeCallShapes#operator})
-	 * for a native one, the name itself for a wrapped one.
+	 * the interpreter's implementation reports under ({@link NativeCallShapes#operator},
+	 * {@link InternalCallShapes#operator}) for a native or internal one, the name itself
+	 * for a wrapped one.
 	 * @param name the operator's canonical name
 	 * @return the operator to report
 	 */
 	public static String operator(String name) {
 		String nativeOperator = NativeCallShapes.operator(name);
+		if (nativeOperator == null) {
+			nativeOperator = InternalCallShapes.operator(name);
+		}
 		return nativeOperator != null ? nativeOperator : name;
 	}
 
@@ -155,16 +168,20 @@ public final class BuiltinCallArity {
 
 	/**
 	 * The top-level {@code defun}s of a program whose lambda list takes exactly the
-	 * counts of the NATIVE built-in they are named after ({@link NativeCallShapes}): a
-	 * library's own implementation of that built-in on a compiled backend (sockets.lisp's
+	 * counts of the NATIVE built-in or internal operator they are named after
+	 * ({@link NativeCallShapes}, {@link InternalCallShapes}): a library's own
+	 * implementation of it on a compiled backend (sockets.lisp's
 	 * {@code rontolisp:tcp-listen} on the component, the prelude's {@code char-name} and
-	 * {@code find-class}), where the interpreter runs the built-in itself. A direct call
-	 * of one is judged by {@link #wrongCountSignal} rather than by the defun's own count
-	 * check, so it reports as the built-in on every backend -- the defun's check says
+	 * {@code find-class}, the wasm inflate decoder's {@code %inflate-new}), where the
+	 * interpreter runs the built-in itself. A direct call of one is judged by
+	 * {@link #wrongCountSignal} rather than by the defun's own count check, so it reports
+	 * as the built-in on every backend -- the defun's check says
 	 * {@code Function expects at most 3 arguments} from inside the callee for the surplus
 	 * past an {@code &optional} tail. A paired shape is taken by the range its lambda
-	 * list spells ({@code (host port &optional opt value)}). A catalog name is not
-	 * listed: a defun of one keeps its own call path, as before.
+	 * list spells ({@code (host port &optional opt value)}). A
+	 * {@code rontolisp:wasm-import} of an internal operator counts as a defun of its
+	 * parameters ({@code %host-exit} on Preview 1). A catalog name is not listed: a defun
+	 * of one keeps its own call path, as before.
 	 * @param program the top-level forms, before their lambda lists are desugared
 	 * @return the names
 	 */
@@ -174,6 +191,9 @@ public final class BuiltinCallArity {
 		Set<String> names = new HashSet<>();
 		for (Map.Entry<String, @Nullable Shape> entry : defined.entrySet()) {
 			NativeCallShapes.Row builtin = NativeCallShapes.of(entry.getKey());
+			if (builtin == null) {
+				builtin = InternalCallShapes.of(entry.getKey());
+			}
 			Shape own = entry.getValue();
 			if (builtin != null && own != null && builtin.min() == own.min() && builtin.max() == own.max()) {
 				names.add(entry.getKey());
@@ -200,7 +220,19 @@ public final class BuiltinCallArity {
 					&& nameCell.car() instanceof LispSymbol name && nameCell.cdr() instanceof LispCons listCell) {
 				defined.put(name.name(), definedShape(listCell.car()));
 			}
+			else if (WasmImportDirective.isImportForm(cons) && InternalCallShapes.of(importedName(cons)) != null) {
+				// a Preview 1 import binding an internal operator (exit.lisp's
+				// %host-exit)
+				int params = WasmImportDirective.parse(cons).paramTypes().size();
+				defined.put(importedName(cons), new Shape(params, params));
+			}
 		}
+	}
+
+	// The name a rontolisp:wasm-import binds, or "" when it is not a quoted symbol.
+	private static String importedName(LispCons directive) {
+		return directive.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispCons quoted
+				&& quoted.cdr() instanceof LispCons body && body.car() instanceof LispSymbol name ? name.name() : "";
 	}
 
 	// A defun's lambda list: required parameters, &optional, &rest/&body, &key (and
@@ -313,6 +345,12 @@ public final class BuiltinCallArity {
 				throw new IllegalStateException(name + " is a wrapped built-in; drop it from NativeCallShapes");
 			}
 			shapes.put(name, new Shape(row.min(), row.max(), row.paired()));
+		}
+		for (String name : InternalCallShapes.names()) {
+			NativeCallShapes.Row row = java.util.Objects.requireNonNull(InternalCallShapes.of(name));
+			if (shapes.put(name, new Shape(row.min(), row.max(), row.paired())) != null) {
+				throw new IllegalStateException(name + " is a built-in; drop it from InternalCallShapes");
+			}
 		}
 		return Map.copyOf(shapes);
 	}

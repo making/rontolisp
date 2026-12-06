@@ -21158,6 +21158,7 @@ class LispEvaluatorTest {
 		java.util.Set<String> names = new java.util.TreeSet<>(
 				am.ik.rontolisp.compiler.BuiltinFunctionWrappers.wrapperNames());
 		names.addAll(am.ik.rontolisp.compiler.BuiltinCallArity.nativeNames());
+		names.addAll(am.ik.rontolisp.compiler.BuiltinCallArity.internalNames());
 		for (String name : names) {
 			am.ik.rontolisp.compiler.BuiltinCallArity.Shape shape = java.util.Objects
 				.requireNonNull(am.ik.rontolisp.compiler.BuiltinCallArity.of(name));
@@ -21190,6 +21191,7 @@ class LispEvaluatorTest {
 		java.util.Set<String> names = new java.util.TreeSet<>(
 				am.ik.rontolisp.compiler.BuiltinFunctionWrappers.wrapperNames());
 		names.addAll(am.ik.rontolisp.compiler.BuiltinCallArity.nativeNames());
+		names.addAll(am.ik.rontolisp.compiler.BuiltinCallArity.internalNames());
 		List<String> refused = new java.util.ArrayList<>();
 		for (String name : names) {
 			am.ik.rontolisp.compiler.BuiltinCallArity.Shape shape = java.util.Objects
@@ -21233,11 +21235,30 @@ class LispEvaluatorTest {
 	}
 
 	// The built-ins outside the wrapper catalog the interpreter implements natively
-	// (compiler/NativeCallShapes) report a wrong direct count by their shape, under the
-	// interpreter's name for them.
+	// (compiler/NativeCallShapes) and the internal operators it binds as Java functions
+	// (compiler/InternalCallShapes) report a wrong direct count by their shape, under the
+	// interpreter's name for them. Every such internal has a row, and every row is one: a
+	// rontolisp internal or a bare implementation name (ImplementationNames) bound to a
+	// LispFunction, the generated %check-keywords- family and the wrapper catalog's own
+	// (%seq-string) aside.
 	@Test
 	void everyNativeBuiltinReportsAWrongDirectCountWithItsCallShape() {
-		for (String name : new java.util.TreeSet<>(am.ik.rontolisp.compiler.BuiltinCallArity.nativeNames())) {
+		Environment global = new LispEvaluator(new PrintStream(new ByteArrayOutputStream())).globalEnvironment();
+		java.util.Set<String> bound = new java.util.TreeSet<>();
+		for (String name : global.functionNames()) {
+			am.ik.rontolisp.PackageRegistry.QualifiedName qn = am.ik.rontolisp.PackageRegistry.splitQualified(name);
+			boolean internal = qn == null ? am.ik.rontolisp.ImplementationNames.contains(name)
+					: am.ik.rontolisp.LispNames.RONTOLISP_PKG.equals(qn.pkg()) && qn.member().startsWith("%");
+			if (internal && !name.startsWith("%CHECK-KEYWORDS-")
+					&& !am.ik.rontolisp.compiler.BuiltinFunctionWrappers.wrapperNames().contains(name)
+					&& global.lookupFunctionOrNull(name) instanceof am.ik.rontolisp.LispFunction) {
+				bound.add(name);
+			}
+		}
+		assertThat(new java.util.TreeSet<>(am.ik.rontolisp.compiler.BuiltinCallArity.internalNames())).isEqualTo(bound);
+		java.util.Set<String> names = new java.util.TreeSet<>(am.ik.rontolisp.compiler.BuiltinCallArity.nativeNames());
+		names.addAll(bound);
+		for (String name : names) {
 			am.ik.rontolisp.compiler.BuiltinCallArity.Shape shape = java.util.Objects
 				.requireNonNull(am.ik.rontolisp.compiler.BuiltinCallArity.of(name));
 			String spelled = name.indexOf(':') > 0 ? name : "|" + name + "|";

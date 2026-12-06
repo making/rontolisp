@@ -8,11 +8,12 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
 
 /**
- * A direct call of an internal operator ({@link ImplementationNames}) with fewer
- * arguments than its lowering reads. The internal operators have no call shape of their
- * own ({@link NativeCallShapes}), so the lowering indexes past the form; this turns that
- * {@link IndexOutOfBoundsException} into a refusal that names the operator and the count,
- * at the call's position, the same on every compiled backend.
+ * A direct call of an internal operator ({@link ImplementationNames}) with no call shape
+ * ({@link InternalCallShapes}) and fewer arguments than its lowering reads: a form only
+ * the compilers know ({@code %nlx-throw}), which the interpreter has no function for, so
+ * there is no count of its to report at run time. The lowering indexes past the form;
+ * this turns that {@link IndexOutOfBoundsException} into a refusal that names the
+ * operator and the count, at the call's position, the same on every compiled backend.
  */
 public final class InternalOperatorCalls {
 

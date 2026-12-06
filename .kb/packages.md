@@ -122,14 +122,39 @@ Quicklisp systems.
   (`PackageResolver.qualifyClInternalDefinitions`, every `ImplementationNames` name; a bare one in a
   resolved form is the implementation's, and its definition there can only be a library's), or the
   dump read back is refused. Kept on purpose: `::` reaches past the package's exports by design.
-  What it reaches, a direct call of an internal operator, has no call shape (`NativeCallShapes`
-  lists none): a lowering reading past the form threw `Index 2 out of bounds` from `(%remf-tail 1)`.
-  `compiler/InternalOperatorCalls.refusal` (from `Jvm/WasmExprCompiler.compileCons`) turns that
-  index-past-the-form failure of an `ImplementationNames` head into `%REMF-TAIL expects more
-  arguments, got 1` at the call's position (pin: `NativeCallArityCompileTest`). Measured 2026-12-06:
-  a 0 / 6-argument call of each of 666 `%` names crashed 83 on JVM or wasm (the interpreter's own
-  count is no uniform source: ~30 of them take any count, so a per-operator table was not built).
-  A surplus argument is dropped silently by the lowerings; only too few is refused.
+  What it reaches, a direct call of an internal operator, is judged by a call shape like a
+  native built-in's: `compiler/InternalCallShapes` (217 rows, 2026-12-06), read by
+  `BuiltinCallArity`, so a wrong count evaluates the arguments and signals the interpreter's
+  `program-error` text on all four backends (`%REMF-TAIL expects 2 arguments, got 3`); the
+  interpreter's direct call is judged by the same row before its body runs. Measured before
+  (2026-12-06, counts 0..6 of each interpreter-native internal): 183 of 217 differed between the
+  interpreter and JVM/wasm -- a compile-time refusal in a lowering's own words, an index crash, or
+  the surplus dropped silently. A row is the counts the interpreter's implementation takes, NOT
+  what its function body alone takes; traps found by tracing every rejected call through the
+  suite: an evaluator arm takes one operand more (`%obj-ref`/`%obj-set`'s FAILURE form,
+  `%schar-set`'s quoted place head), the compile paths' coercions pass `%string` an operator to
+  report under, `subtypep`'s publishing pair handed `%subtypep-valid` its environment (now cut to
+  two), and a stub body answering any count (`%string-split`) takes the emitters' count. A body
+  that would ANSWER an out-of-row count calls `Environment.requireCallShape` (only on a count
+  the fast path does not take: `%obj-is` is hot). Census (`LispEvaluatorTest.everyNativeBuiltinReportsAWrongDirectCountWithItsCallShape`):
+  the rows are exactly the `ImplementationNames` and `rontolisp::%` names a fresh interpreter
+  binds to a `LispFunction`, minus the wrapper catalog's (`%seq-string`) and the generated
+  `%check-keywords-` family; `objc::%` is a package of its own. Pins: that test,
+  `everyBuiltinFunctionValueReportsAWrongCountWithItsCallShape`,
+  `everyCountABuiltinCallShapeAdmitsReachesItsBody`, `NativeCallArityCompileTest`,
+  `BuiltinCallArityCompileTest`. A spliced implementation of one on a compiled backend reports
+  as the operator when its lambda list (or a Preview 1 `wasm-import`'s params: `%host-exit`)
+  takes the row's counts (`builtinShapedDefuns`). Measured 2026-12-06: the 1,517 ci-spec cases
+  one by one and the 245 examples compile byte-identical on wasm and the JVM (the three printing
+  `rontolisp:version` differ by its build timestamp only).
+- **A form only the compilers know keeps a compile-time refusal** (`%nlx-throw`, `%subseq-core`):
+  the interpreter has no function for it, so there is no run-time count to agree with.
+  `compiler/InternalOperatorCalls.refusal` turns a lowering's index past the form into
+  `%SUBSEQ-CORE expects more arguments, got 1` at the call's position (pin:
+  `NativeCallArityCompileTest#aShortCallOfACompilerOnlyFormIsRefusedNotCrashed`); a surplus is
+  dropped and a non-literal operand some of them need crashes with a cast. Not counts, and not
+  fixed: a direct call of `%read-from-string-end` (JVM: `_readFromString` undeclared) or
+  `%setf-function-symbol` (wasm: no `package-error` layout baked) fails the whole compile.
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
   `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted

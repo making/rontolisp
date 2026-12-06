@@ -6971,6 +6971,51 @@ public final class LispNames {
 	public static final String ASDF_SYSTEM_OP = "%ASDF-SYSTEM-OP";
 
 	/**
+	 * The interpreter's ASDF registry seams, which its {@code asdf-search.lisp} and
+	 * {@code asdf.lisp} call: the record and names of the declared systems, the search
+	 * path and a search along it, the inference, notation, location and clearing of a
+	 * system, an {@code .asd} load, an image build's check, one component's load and a
+	 * system's recorded test-op.
+	 */
+	public static final String ASDF_SYSTEM_RECORD_INTERNAL = "%ASDF-SYSTEM-RECORD";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_SYSTEM_NAMES_INTERNAL = "%ASDF-SYSTEM-NAMES";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_SEARCH_PATH_INTERNAL = "%ASDF-SEARCH-PATH";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_SEARCH_PATH_LOCATE_INTERNAL = "%ASDF-SEARCH-PATH-LOCATE";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_INFER_SYSTEM_INTERNAL = "%ASDF-INFER-SYSTEM";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_NOTE_FOUND_SYSTEM_INTERNAL = "%ASDF-NOTE-FOUND-SYSTEM";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_LOCATE_SYSTEM_INTERNAL = "%ASDF-LOCATE-SYSTEM";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_CLEAR_SYSTEM_INTERNAL = "%ASDF-CLEAR-SYSTEM";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_LOAD_ASD_INTERNAL = "%ASDF-LOAD-ASD";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_CHECK_IMAGE_BUILD_INTERNAL = "%ASDF-CHECK-IMAGE-BUILD";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_LOAD_COMPONENT_INTERNAL = "%ASDF-LOAD-COMPONENT";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_TEST_OP_EDGES_INTERNAL = "%ASDF-TEST-OP-EDGES";
+
+	/** See {@link #ASDF_SYSTEM_RECORD_INTERNAL}. */
+	public static final String ASDF_RUN_RECORDED_TEST_OP_INTERNAL = "%ASDF-RUN-RECORDED-TEST-OP";
+
+	/**
 	 * Internal marker {@code (%top-group N)} opening a TOP-LEVEL GROUP: the top-level
 	 * forms up to the matching {@link #TOP_GROUP_END} are compiled as top-level forms
 	 * (the static passes see them where they stand) but are not run in sequence -- their

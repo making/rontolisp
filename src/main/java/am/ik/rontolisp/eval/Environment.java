@@ -2421,7 +2421,9 @@ public final class Environment implements Scope {
 		// array-displacement's primary value; the offset is the second value, read
 		// through %array-disp-offset by the multiple-value consumers (syntactic tier).
 		env.defineFunction(LispNames.ARRAY_DISPLACEMENT, dispTarget);
-		env.defineFunction(LispNames.ARRAY_DISP_TARGET, dispTarget);
+		// Its own function, so a wrong count reports under the name the call spelled.
+		env.defineFunction(LispNames.ARRAY_DISP_TARGET,
+				new LispFunction(LispNames.ARRAY_DISP_TARGET, dispTarget.body()));
 		env.defineFunction(LispNames.ARRAY_DISP_OFFSET, new LispFunction(LispNames.ARRAY_DISP_OFFSET, args -> {
 			requireArgCount(LispNames.ARRAY_DISP_OFFSET, args, 1);
 			if (args.get(0) instanceof LispFloatArray || args.get(0) instanceof LispIntVector) {
@@ -3998,13 +4000,17 @@ public final class Environment implements Scope {
 				int at = text.indexOf(part.value());
 				return new LispInteger(at < 0 ? -1 : text.codePointCount(0, at));
 			}
+			requireCallShape(LispNames.STRING_SEARCH, args);
 			return am.ik.rontolisp.LispNil.INSTANCE;
 		}));
 		// %string-split, %string-join, %string-count, %sort-by-keys: no arm here either,
 		// the callers' loops run (.kb/bulk-primitives.md).
 		for (String bulk : List.of(LispNames.STRING_SPLIT, LispNames.STRING_JOIN, LispNames.STRING_COUNT,
 				LispNames.SORT_BY_KEYS)) {
-			env.defineFunction(bulk, new LispFunction(bulk, args -> am.ik.rontolisp.LispNil.INSTANCE));
+			env.defineFunction(bulk, new LispFunction(bulk, args -> {
+				requireCallShape(bulk, args);
+				return am.ik.rontolisp.LispNil.INSTANCE;
+			}));
 		}
 		// bfloat16 <-> double: the top sixteen bits of an f32, round-to-nearest-even
 		// on the way down and exact on the way back. Sixteen bits fit a fixnum, so
@@ -5252,7 +5258,7 @@ public final class Environment implements Scope {
 			};
 		});
 		env.defineFunction(LispNames.SYMBOL_NAME, symbolName);
-		env.defineFunction(LispNames.SYMBOL_NAME_RAW, symbolName);
+		env.defineFunction(LispNames.SYMBOL_NAME_RAW, new LispFunction(LispNames.SYMBOL_NAME_RAW, symbolName.body()));
 		// string: the CL string-designator coercion. A string is returned unchanged, a
 		// symbol yields its name (the same spelling princ prints), a character yields a
 		// one-character string. t/nil coerce like symbols ("t"/"nil").
@@ -5283,7 +5289,9 @@ public final class Environment implements Scope {
 		};
 		// %string is its own built-in: string's call shape takes one argument.
 		env.defineFunction(LispNames.STRING, new LispFunction(LispNames.STRING, coerce::apply));
-		env.defineFunction(LispNames.STRING_RAW, new LispFunction(LispNames.STRING_RAW, coerce::apply));
+		// %string's second argument is that operator, or nil for none.
+		env.defineFunction(LispNames.STRING_RAW, new LispFunction(LispNames.STRING_RAW,
+				args -> coerce.apply(args.size() == 2 && args.get(1) instanceof LispNil ? args.subList(0, 1) : args)));
 		// %normalize-string: the transport boundary's explicit render. The interpreter
 		// has no framed-vs-charvec distinction, so the argument answers itself; the
 		// compile backends route a mutable character vector through their normalizer
@@ -9103,8 +9111,14 @@ public final class Environment implements Scope {
 		// %schar-set: the (setf (schar s i) c) lowering -- mutate in place, return c.
 		// One indexed slot holds one full code point (including supplementary code
 		// points), matching the JVM and WASM char-vec representations.
-		env.defineFunction(LispNames.SCHAR_SET,
-				new LispFunction(LispNames.SCHAR_SET, args -> scharSet(args, null, null)));
+		env.defineFunction(LispNames.SCHAR_SET, new LispFunction(LispNames.SCHAR_SET, args -> {
+			// The quoted head of the place a store reports under, as the
+			// interpreter's arm and the compiled stores take it.
+			requireCallShape(LispNames.SCHAR_SET, args);
+			String operator = args.size() == 4 && args.get(3) instanceof LispSymbol head ? "(SETF " + head.name() + ")"
+					: null;
+			return scharSet(args.subList(0, 3), null, operator);
+		}));
 		env.defineFunction(LispNames.CHAR_CODE, new LispFunction(LispNames.CHAR_CODE, args -> {
 			requireArgCount(LispNames.CHAR_CODE, args, 1);
 			return new LispInteger(requireChar(LispNames.CHAR_CODE, args.get(0)).codePoint());

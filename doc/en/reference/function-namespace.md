@@ -110,3 +110,10 @@ is refused on every backend, naming the definition, since it would replace what 
 implementation calls. In a package of your own the name is that
 package's, also in a call written ahead of the definition: the definition and the standard
 operators each keep their own on every backend.
+
+Calling one of these directly (`(cl::%remf-tail plist)`) is not a supported interface, but a
+wrong number of arguments behaves alike on every backend: the arguments are evaluated and a
+`program-error` is signaled at run time (`%REMF-TAIL expects 2 arguments, got 1`). The
+exception is a form only the compilers know, which the interpreter does not define at all
+(`%subseq-core`): a call of it too short for the compiler is refused when the program
+compiles, naming the operator and the call's position.

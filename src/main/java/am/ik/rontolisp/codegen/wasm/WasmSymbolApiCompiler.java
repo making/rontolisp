@@ -68,7 +68,8 @@ final class WasmSymbolApiCompiler {
 		// A keyword's package colon is a marker, not part of its name: (string :html) is
 		// "HTML" (matches CL; cl-who relies on it to emit <html>, not <:html>).
 		String operator = LispMacroExpander.designatorOperator(cons);
-		List<LispVal> parts = operator != null ? cons.toList().subList(0, 2) : requireArgs(cons, LispNames.STRING);
+		List<LispVal> parts = operator != null || LispMacroExpander.namesNoDesignatorOperator(cons)
+				? cons.toList().subList(0, 2) : requireArgs(cons, LispNames.STRING);
 		String literal = LispMacroExpander.literalStringDesignator(parts.get(1));
 		if (literal != null) {
 			WasmEmitHelper.compileStringLiteral(new LispString(literal).literal(), ctx);

@@ -20,14 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * A direct call of a native built-in outside the wrapper catalog with a count its shape
- * rules out compiles, through the CLI's whole front end, to the interpreter's run-time
+ * A direct call of a native built-in outside the wrapper catalog, or of an internal
+ * operator the interpreter binds as a function, with a count its shape rules out
+ * compiles, through the CLI's whole front end, to the interpreter's run-time
  * {@code program-error} on every compiled target: the per-operator lowerings used to fail
- * the compile ({@code (boundp)}, {@code (rontolisp:tcp-connect "h")}), answer
- * ({@code (export 'x p 3)} was {@code T}) or report {@code Function} from a spliced
- * library defun. The compile-time warning carries the signal's literal message, so
- * matching it here pins the run-time report without running anything; the interpreter's
- * side is
+ * the compile ({@code (boundp)}, {@code (rontolisp:tcp-connect "h")}, {@code (%string)}),
+ * answer ({@code (export 'x p 3)} was {@code T}, {@code (%remf-tail p k 3)} dropped the
+ * 3) or report {@code Function} from a spliced library defun. The compile-time warning
+ * carries the signal's literal message, so matching it here pins the run-time report
+ * without running anything; the interpreter's side is
  * {@code LispEvaluatorTest.everyNativeBuiltinReportsAWrongDirectCountWithItsCallShape}.
  */
 class NativeCallArityCompileTest {
@@ -40,7 +41,9 @@ class NativeCallArityCompileTest {
 	void everyWrongDirectCountOfANativeBuiltinCompilesToItsReport(String target) throws Exception {
 		StringBuilder source = new StringBuilder();
 		List<String> expected = new ArrayList<>();
-		for (String name : new TreeSet<>(BuiltinCallArity.nativeNames())) {
+		TreeSet<String> names = new TreeSet<>(BuiltinCallArity.nativeNames());
+		names.addAll(BuiltinCallArity.internalNames());
+		for (String name : names) {
 			BuiltinCallArity.Shape shape = Objects.requireNonNull(BuiltinCallArity.of(name));
 			String spelled = name.indexOf(':') > 0 ? name : "|" + name + "|";
 			int last = shape.max() == BuiltinCallArity.UNBOUNDED ? shape.min() : shape.max() + 1;
@@ -70,11 +73,14 @@ class NativeCallArityCompileTest {
 			.containsAll(expected);
 	}
 
+	// A form only the compilers know has no interpreter function, so no count to report
+	// at run time: a call too short for its lowering is refused at its position, not
+	// crashed (compiler/InternalOperatorCalls).
 	@ParameterizedTest
 	@ValueSource(strings = { "jvm", "wasm", "component" })
-	void aWrongCountOfAnInternalOperatorIsRefusedNotCrashed(String target) throws Exception {
+	void aShortCallOfACompilerOnlyFormIsRefusedNotCrashed(String target) throws Exception {
 		Path file = this.dir.resolve("internal-arity.lisp");
-		Files.writeString(file, "(print (%remf-tail 1))\n");
+		Files.writeString(file, "(print (%subseq-core 1))\n");
 		List<String> args = new ArrayList<>(List.of(file.toString(), "-o"));
 		switch (target) {
 			case "jvm" -> args
@@ -86,7 +92,7 @@ class NativeCallArityCompileTest {
 		RontoLispCli cli = new RontoLispCli(new ByteArrayInputStream(new byte[0]),
 				new PrintStream(new ByteArrayOutputStream()));
 		assertThatThrownBy(() -> cli.run(args.toArray(String[]::new))).hasMessageContaining("internal-arity.lisp:1:8:")
-			.hasMessageContaining("%REMF-TAIL")
+			.hasMessageContaining("%SUBSEQ-CORE")
 			.hasMessageContaining("got 1")
 			.hasMessageNotContaining("out of bounds");
 	}

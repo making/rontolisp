@@ -45,6 +45,7 @@ class BuiltinCallArityCompileTest {
 	void everyCountABuiltinCallShapeAdmitsCompiles(String target, @TempDir Path dir) throws Exception {
 		TreeSet<String> names = new TreeSet<>(BuiltinFunctionWrappers.wrapperNames());
 		names.addAll(BuiltinCallArity.nativeNames());
+		names.addAll(BuiltinCallArity.internalNames());
 		List<String> calls = new ArrayList<>();
 		// tls-listen-pem embeds the certificate files it names, which the compile reads:
 		// no call of it compiles without two real files.
@@ -62,7 +63,7 @@ class BuiltinCallArityCompileTest {
 			}
 		}
 		Pattern refusal = Pattern
-			.compile("(?i)(expects|requires) (at (most|least) )?(\\d+|one)( (to|or) \\d+)? argument");
+			.compile("(?i)(expects|requires) (at (most|least) )?(\\d+|one|more)( (to|or) \\d+)? argument");
 		Pattern located = Pattern.compile("admitted-arity\\.lisp:(\\d+):");
 		Set<String> refused = new LinkedHashSet<>();
 		// A lowering may refuse a nil argument that must be a literal (open's direction,
