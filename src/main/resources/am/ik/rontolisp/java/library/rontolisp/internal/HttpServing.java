@@ -32,6 +32,7 @@ import java.io.OutputStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -266,6 +267,10 @@ public final class HttpServing {
         if (lower.contains("address already in use") || lower.contains("address in use")) {
             return new BindException("Address already in use");
         }
+        if (lower.endsWith("unresolved address")) {
+            // a name the transport found no address of
+            return new SocketException("Unresolved address");
+        }
         if (lower.contains("requires --component")) {
             // the words of the transport a plain Preview 1 module lacks
             return new IOException("an HttpServer needs a transport: compile with --component, for `wasmtime serve`,"
@@ -350,13 +355,16 @@ public final class HttpServing {
             if (address != null) {
                 throw new BindException("HttpServer already bound");
             }
+            InetAddress inet = addr.getAddress();
+            if (inet == null && !ofName(addr)) {
+                throw new SocketException("Unresolved address");
+            }
             if (bound != null) {
                 throw new UnsupportedOperationException("a second HttpServer bound while one is is not supported by"
                         + " the experimental Java subset: a program serves through one server");
             }
             // an address is bound at its numbers, whatever its name: only an address of a
             // name has the transport look the name up
-            InetAddress inet = addr.getAddress();
             String host = inet == null ? addr.getHostString() : inet.isAnyLocalAddress() ? null : inet.getHostAddress();
             shared0();
             Object opened = open0(this, addr.getPort(), host);
@@ -364,10 +372,10 @@ public final class HttpServing {
                 throw failure(text0(opened));
             }
             handle = opened;
-            int port = port0(opened);
-            address = port <= 0 || port == addr.getPort() ? addr
-                    : addr.isUnresolved() ? InetSocketAddress.createUnresolved(addr.getHostString(), port)
-                            : new InetSocketAddress(addr.getAddress(), port);
+            // the socket's own address, as a JDK answers it: in numbers, with no name;
+            // where the host owns the socket, the address given
+            byte[] octets = address0(opened);
+            address = octets == null ? addr : new InetSocketAddress(InetAddress.getByAddress(octets), port0(opened));
             bound = this;
             last = this;
         }
@@ -1130,6 +1138,12 @@ public final class HttpServing {
 
     /** The port bound, 0 where the transport cannot tell. */
     private static native int port0(Object handle);
+
+    /** The octets of the address bound, as the socket has it, or null where the transport cannot tell. */
+    private static native byte[] address0(Object handle);
+
+    /** Whether an address without one is of a name the transport looks up: not one made unresolved. */
+    private static native boolean ofName(InetSocketAddress address);
 
     /**
      * Closes the transport's server. Answered: no request is in hand, so what the

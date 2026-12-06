@@ -71,6 +71,11 @@ public class InetSocketAddress extends SocketAddress {
         return lookup;
     }
 
+    // The same, for a class outside this package (HttpServing's ofName).
+    static boolean ofName(InetSocketAddress address) {
+        return address.lookup;
+    }
+
     public static InetSocketAddress createUnresolved(String host, int port) {
         checked(port);
         if (host == null) {

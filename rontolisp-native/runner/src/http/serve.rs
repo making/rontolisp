@@ -24,7 +24,7 @@
 //! keep-alive`); one idle for [`IDLE`] is closed.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -34,7 +34,7 @@ use std::time::Duration;
 use wasmtime::{Caller, ExternRef, Linker, Rooted};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
-use super::{MODULE, json, memory_string, return_string};
+use super::{MODULE, json, memory_string, return_octets, return_string};
 use crate::tcp::{self, Bell};
 
 /// How long a kept-alive connection may wait for its next request.
@@ -72,6 +72,8 @@ struct Server {
     bell: UnixStream,
     /// The port bound, which `serve` was asked for unless that was 0.
     port: u16,
+    /// The address bound, four octets or sixteen: what a name was looked up to.
+    address: Vec<u8>,
 }
 
 impl Server {
@@ -173,16 +175,19 @@ pub(crate) fn reason(e: &io::Error) -> String {
 }
 
 /// Binds `host:port` (an empty host is every interface; a name at the address a JDK
-/// takes, `tcp::address`) and starts accepting.
+/// takes, `tcp::address`) and starts accepting. A name of no address is a JDK's
+/// `Unresolved address`, the words the module tells apart.
 fn serve(host: &str, port: i32) -> Result<i32, String> {
     let bind = if host.is_empty() { "0.0.0.0" } else { host };
     let shown = if host.is_empty() { "*" } else { host };
     let listener = u16::try_from(port)
         .map_err(|_| format!("port {port} is out of range"))
-        .and_then(|p| crate::tcp::address(bind, p, None))
+        .and_then(|p| crate::tcp::address(bind, p, None).map_err(|_| "Unresolved address".to_owned()))
         .and_then(|at| TcpListener::bind(at).map_err(|e| reason(&e)))
         .map_err(|e| format!("cannot listen on {shown}:{port}: {e}"))?;
-    let bound = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    let local = listener
+        .local_addr()
+        .map_err(|e| format!("cannot listen on {shown}:{port}: {}", reason(&e)))?;
     let (heard, ring) = UnixStream::pair()
         .and_then(|(heard, ring)| {
             heard.set_nonblocking(true)?;
@@ -204,7 +209,11 @@ fn serve(host: &str, port: i32) -> Result<i32, String> {
         requests: Mutex::new(requests),
         arrived: Mutex::new(None),
         bell: heard,
-        port: bound,
+        port: local.port(),
+        address: match local.ip() {
+            IpAddr::V4(four) => four.octets().to_vec(),
+            IpAddr::V6(six) => six.octets().to_vec(),
+        },
     }));
     Ok(servers.len() as i32 - 1)
 }
@@ -658,6 +667,15 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
         "port",
         |_: Caller<'_, WasiP1Ctx>, server: i32| -> wasmtime::Result<i32> { Ok(i32::from(server_of(server)?.port)) },
     )?;
+    // address(server) -> the address bound, its four octets or sixteen.
+    linker.func_wrap(
+        MODULE,
+        "address",
+        |mut caller: Caller<'_, WasiP1Ctx>, server: i32| -> wasmtime::Result<(i32, i32)> {
+            let octets = server_of(server)?.address.clone();
+            return_octets(&mut caller, &octets)
+        },
+    )?;
     linker.func_wrap(
         MODULE,
         "requestHead",
@@ -813,7 +831,7 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_request_is_answered_400_and_an_occupied_port_is_refused() {
+    fn a_malformed_request_is_answered_400_and_an_occupied_port_or_a_name_of_no_address_is_refused() {
         let (heads, _, wire) = run(b"NOT A REQUEST\r\n\r\n", r#"{"status":200,"headers":[]}"#);
         assert!(heads.is_empty());
         assert!(wire.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{wire}");
@@ -824,5 +842,12 @@ mod tests {
             why.starts_with(&format!("cannot listen on 127.0.0.1:{port}: ")),
             "{why}"
         );
+        assert_eq!(
+            serve("no-address.invalid", 0).unwrap_err(),
+            "cannot listen on no-address.invalid:0: Unresolved address"
+        );
+        // a name is bound at the address it was looked up to, which the module is told
+        let index = serve("localhost", 0).unwrap();
+        assert_eq!(lock(&SERVERS)[index as usize].address, [127, 0, 0, 1]);
     }
 }

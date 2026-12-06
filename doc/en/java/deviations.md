@@ -1124,11 +1124,9 @@ where a JDK's `stop` waits its whole delay once a handler threw.
 end of a body in chunks is an `IOException` saying `stream closed`, where a JDK throws a
 class of its own.
 
-**An `InetSocketAddress` of a name is looked up where the server binds**, as
-[Names](#names) says, and so is one made with `createUnresolved`, which a JDK refuses with
-a `SocketException`. `getAddress()` answers the address given with the port bound
-(`localhost/127.0.0.1:8000`), where a JDK answers the one its socket has, with no name
-(`/127.0.0.1:8000`; every interface is `/[0:0:0:0:0:0:0:0]:8000` there on a host with IPv6).
+**A `--native` executable's server on every interface is one of four octets**, as its
+sockets are ([Sockets](#sockets)): `getAddress()` answers `/0.0.0.0:8000`, where a JDK on a
+host with IPv6 answers `/[0:0:0:0:0:0:0:0]:8000`.
 
 ## Sockets
 

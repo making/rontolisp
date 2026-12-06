@@ -4832,6 +4832,12 @@ public final class LispEvaluator {
 			return new LispInteger(
 					RontoHttpServer.serverPort(requireHttpServerHandle(LispNames.HTTP_SERVER_PORT, args)));
 		}));
+		String httpServerAddressName = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.HTTP_SERVER_ADDRESS);
+		this.globalEnv.defineFunction(httpServerAddressName, new LispFunction(httpServerAddressName, args -> {
+			byte[] octets = RontoHttpServer.serverAddress(requireHttpServerHandle(LispNames.HTTP_SERVER_ADDRESS, args));
+			return octets == null ? LispNil.INSTANCE : LispIntVector.wrapOctets(octets);
+		}));
 		// An exchange the application answers itself, from any thread (the two-step
 		// serve of http-serve.lisp): taken on the thread that dispatches it, then its
 		// head -- sent at once for a body in chunks --, its octets and its end, which
@@ -18046,10 +18052,12 @@ public final class LispEvaluator {
 				synchronized (this.libraryLoadLock) {
 					if (!this.httpServeLoaded) {
 						this.httpServeLoaded = true;
-						// with the function an adapter tells a request's fields apart by:
-						// what is loaded costs a running program nothing it would save
-						for (LispVal form : HttpServeLibrary
-							.forms(Features.INTERPRETER.with(List.of(HttpServeLibrary.FIELDS_APART)))) {
+						// with the functions an adapter tells a request's fields apart
+						// and
+						// the address bound by: what is loaded costs a running program
+						// nothing it would save
+						for (LispVal form : HttpServeLibrary.forms(Features.INTERPRETER
+							.with(List.of(HttpServeLibrary.FIELDS_APART, HttpServeLibrary.ADDRESS_ASKED)))) {
 							eval(form, this.globalEnv);
 						}
 					}

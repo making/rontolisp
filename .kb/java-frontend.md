@@ -6368,16 +6368,38 @@ No class of a package of our own was needed (`deviations.md`, "The HTTP server")
   `localhost` both addresses the runner's resolver answers `::1` first: `files` listened on
   `[::1]` and its 17 requests to 127.0.0.1 were refused on CI's three native legs, while
   every local run passed ([test-execution.md](test-execution.md), "A hosts file like CI's").
-  JDK 25.0.5.1 binds 127.0.0.1 named `files.invalid` or `127.0.0.2` alike. Not matched
-  (`deviations.md`): an address made with `createUnresolved` is looked up, which a JDK
-  refuses (`SocketException: Unresolved address`), since the library cannot tell it from an
-  address of a name; `getAddress()` keeps what was given (`localhost/127.0.0.1:p`, the
-  wildcard `0.0.0.0/0.0.0.0:p`) where a JDK answers the socket bound (`/127.0.0.1:p`,
-  `/[0:0:0:0:0:0:0:0]:p`). Pinned by `java-http-server-spec.yaml` `files` (127.0.0.1 named
-  `files.invalid`, a lookup of which fails on every host). Sizes (B):
-  `examples/java/http/Server.java` `.class` 336,937 -> 336,994, Preview 1, component and
-  reactor -14 each; a Java program of no server and Lisp programs byte-identical on every
-  target, but a network `--native` output's runner ([tcp-sockets.md](tcp-sockets.md)).
+  JDK 25.0.5.1 binds 127.0.0.1 named `files.invalid` or `127.0.0.2` alike. Pinned by
+  `java-http-server-spec.yaml` `files` (127.0.0.1 named `files.invalid`, a lookup of which
+  fails on every host).
+- **An unresolved address is refused, and `getAddress()` is the socket's own** (JDK 25.0.5.1,
+  `.todo/artefacts/o00-*/`): `createUnresolved` (a name or numbers) and a name of no address
+  are `SocketException: Unresolved address`, after `HttpServer already bound`, the server
+  left unbound; `getAddress()` is a new address in numbers with no name (`/127.0.0.1:p` for
+  `localhost`, numbers or a named address alike), every interface `/[0:0:0:0:0:0:0:0]:p` on
+  a host with IPv6 (`/0.0.0.0:p` under `preferIPv4Stack`). `createUnresolved` is told from an
+  address of a name by `InetSocketAddress`'s `lookup` flag: `HttpServing.ofName` is a native
+  the lowering answers with the package-private static `InetSocketAddress.ofName` (a class
+  of `rontolisp.internal` cannot reach a `java.net` member, and a JDK compiles the library).
+  A name of no address is the transport's `... Unresolved address` (the JDK's words on the
+  interpreter and the JVM, the runner's on `--native`), which `failure` maps. The address is
+  the transport's octets, `%http-serve-address` (`%http-server-address`: the JDK server's;
+  `rlhttp` `address`: the runner listener's `local_addr`), made an address by
+  `getByAddress`, not by parsing text (that cost Server.java +22,589 B `.class`, +5,244
+  Preview 1: the parsers); nil where the host owns the socket, which keeps the address given.
+  `http-serve.lisp` defines it, and a `--native` module imports it, only for a program
+  naming it (`HttpServeLibrary.ADDRESS_ASKED`, as `FIELDS_APART`): ungated, the unused import
+  changed every Lisp `--native` server module. `--native` binds every interface as
+  `0.0.0.0` (`deviations.md`). Pinned by `java-http-server-spec.yaml` `server` (the two
+  refusals, every leg) and `files` (a name of no address, the address), the runner's
+  `a_malformed_request_is_answered_400_and_an_occupied_port_or_a_name_of_no_address_is_refused`.
+  Sizes (B, 2026-12-06): `examples/java/http/Server.java` `.class` 333,032 -> 340,972,
+  Preview 1 353,698 -> 356,256, component 439,645 -> 442,237, reactor 526,510 -> 531,136,
+  `--native` 7,687,760 -> 7,742,048 (`SocketException`, `getByAddress`, `Inet6Address`);
+  `RontoHttpServer.class` +161 in every JVM server output; a program whose output carries the
+  table of call shapes (`BuiltinCallArity`, the new row of `InternalCallShapes`) +32..36
+  (`hello-clack.lisp` on every target), the cost of any new internal operator; `rlrun-net` rebuilt (same size, 3,462,568), so a network `--native` output
+  differs in its runner; every other program (a Java program of no server, a Java socket
+  program, Lisp, Clojure Ring) byte-identical on every target, its `--native` module too.
 - **Trap: an interface's static method is no member of a class implementing it**
   (`Headers.of("Allow", "GET")` resolved to `Map.of`): `JavaLowering.methods` leaves it to
   its interface; `java-spec.yaml`

@@ -590,6 +590,18 @@ programs:
                   return "bound";
               });
               log("the address", () -> server.getAddress().getHostString() + " " + (server.getAddress().getPort() > 0));
+              // refused before a port is asked for, on every leg
+              log("an unresolved address", () -> HttpServer.create(InetSocketAddress.createUnresolved("localhost", 0), 0));
+              log("an unresolved address bound", () -> {
+                  HttpServer other = HttpServer.create();
+                  try {
+                      other.bind(InetSocketAddress.createUnresolved("127.0.0.1", 0), 0);
+                      return "bound";
+                  }
+                  catch (IOException refused) {
+                      return refused + ", unbound: " + other.getAddress();
+                  }
+              });
               log("a server with a context", () -> {
                   HttpServer.create(null, 0, "/", null);
                   return "made";
@@ -643,6 +655,8 @@ programs:
       | an executor once started: java.lang.IllegalStateException: server already started
       | bound twice: java.net.BindException: HttpServer already bound
       | the address: 127.0.0.1 true
+      | an unresolved address: java.net.SocketException: Unresolved address
+      | an unresolved address bound: java.net.SocketException: Unresolved address, unbound: null
       | a server with a context: java.lang.NullPointerException
       | an address in numbers: /1.2.0.3 0.1.0.0 localhost/127.0.0.1 localhost/127.0.0.1 [10, 1, 2, -56] h/10.1.2.3 /1.2.3.4:80
       | numbers that are no address: true java.net.UnknownHostException: addr is of illegal length
@@ -697,6 +711,8 @@ programs:
         | an executor once started: java.lang.IllegalStateException: server already started
         | bound twice: java.net.BindException: HttpServer already bound
         | the address: 127.0.0.1 false
+        | an unresolved address: java.net.SocketException: Unresolved address
+        | an unresolved address bound: java.net.SocketException: Unresolved address, unbound: null
         | a server with a context: java.lang.NullPointerException
         | an address in numbers: /1.2.0.3 0.1.0.0 localhost/127.0.0.1 localhost/127.0.0.1 [10, 1, 2, -56] h/10.1.2.3 /1.2.3.4:80
         | numbers that are no address: true java.net.UnknownHostException: addr is of illegal length
@@ -2728,6 +2744,8 @@ programs:
       | no directory: java.lang.NullPointerException
       | a relative directory: java.lang.IllegalArgumentException: Path does not exist: absent
       | a file: java.lang.IllegalArgumentException: Path is not a directory: <root>/plain.txt
+      | a name of no address: java.net.SocketException: Unresolved address
+      | the address: /127.0.0.1:<port> 127.0.0.1
     source: |
       import com.sun.net.httpserver.HttpServer;
       import com.sun.net.httpserver.SimpleFileServer;
@@ -2803,8 +2821,15 @@ programs:
               System.out.println("| a file: " + attempt(() -> SimpleFileServer.createFileServer(address, root.resolve("plain.txt"),
                       OutputLevel.INFO)).replace(root.toString(), "<root>"));
 
+              // a name is looked up where the server binds: one of no address is refused
+              System.out.println("| a name of no address: "
+                      + attempt(() -> HttpServer.create(new InetSocketAddress("no-address.invalid", @PORT@), 0)));
+
               // its filter writes each exchange's line on the standard output
               HttpServer server = SimpleFileServer.createFileServer(address, root, OutputLevel.INFO);
+              // the address of the socket, with no name
+              System.out.println("| the address: " + server.getAddress().toString()
+                      .replace(":" + server.getAddress().getPort(), ":<port>") + " " + server.getAddress().getHostString());
               ByteArrayOutputStream verbose = new ByteArrayOutputStream();
               server.createContext("/files", SimpleFileServer.createFileHandler(root))
                   .getFilters()

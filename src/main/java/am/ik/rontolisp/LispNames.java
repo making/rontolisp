@@ -9084,6 +9084,13 @@ public final class LispNames {
 	public static final String HTTP_SERVER_PORT = "%HTTP-SERVER-PORT";
 
 	/**
+	 * The internal {@code rontolisp::%http-server-address} function: the octets of the
+	 * address a running server's socket is bound to ({@code nil} after stop) -- what a
+	 * name was looked up to, and every interface as the socket has it.
+	 */
+	public static final String HTTP_SERVER_ADDRESS = "%HTTP-SERVER-ADDRESS";
+
+	/**
 	 * The internal {@code rontolisp::%http-server-take} function: the exchange the
 	 * calling thread dispatches, which its application answers itself -- from any thread,
 	 * after its handler returned or before -- through {@link #HTTP_SERVER_HEAD},

@@ -417,16 +417,21 @@ pub(crate) fn memory_string(caller: &mut Caller<'_, WasiP1Ctx>, ptr: i32, len: i
 
 /// A `:string` result: bytes written into a block `__ronto_alloc` reserves.
 pub(crate) fn return_string(caller: &mut Caller<'_, WasiP1Ctx>, s: &str) -> wasmtime::Result<(i32, i32)> {
+    return_octets(caller, s.as_bytes())
+}
+
+/// An `:octets` result: the octets written into a block `__ronto_alloc` reserves.
+pub(crate) fn return_octets(caller: &mut Caller<'_, WasiP1Ctx>, octets: &[u8]) -> wasmtime::Result<(i32, i32)> {
     let alloc: TypedFunc<i32, i32> = match caller.get_export("__ronto_alloc") {
         Some(Extern::Func(f)) => f.typed(&caller)?,
         _ => wasmtime::bail!("the module exports no __ronto_alloc"),
     };
-    let ptr = alloc.call(&mut *caller, s.len() as i32)?;
+    let ptr = alloc.call(&mut *caller, octets.len() as i32)?;
     let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
         wasmtime::bail!("the module exports no memory");
     };
-    memory.write(&mut *caller, ptr as u32 as usize, s.as_bytes())?;
-    Ok((ptr, s.len() as i32))
+    memory.write(&mut *caller, ptr as u32 as usize, octets)?;
+    Ok((ptr, octets.len() as i32))
 }
 
 /// Binds every `rlhttp` import.

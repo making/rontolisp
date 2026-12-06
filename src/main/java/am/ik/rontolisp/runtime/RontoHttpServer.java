@@ -635,6 +635,19 @@ public final class RontoHttpServer {
 	}
 
 	/**
+	 * Returns the address the given server's socket is bound to, its four octets or
+	 * sixteen -- what the name it was given was looked up to, every interface as the
+	 * socket has it -- or {@code null} for an unknown or already-stopped handle.
+	 * @param handle a handle returned by {@link #startServer}
+	 * @return the bound address's octets, or {@code null}
+	 */
+	@SuppressWarnings("NullAway")
+	public static byte[] serverAddress(long handle) {
+		StoppableServer stoppable = HANDLES.get(handle);
+		return stoppable == null ? null : stoppable.server().getAddress().getAddress().getAddress();
+	}
+
+	/**
 	 * Blocks the calling thread until the given server is stopped ({@link #stopServer})
 	 * or the thread is interrupted ({@code rontolisp:destroy-thread} on the acceptor
 	 * thread -- clack's {@code :use-thread t} stop path); both return normally, so a Lisp

@@ -1,0 +1,31 @@
+given new InetSocketAddress(0): 0.0.0.0/0.0.0.0:0 Inet4Address
+unresolved localhost create threw java.net.SocketException: Unresolved address
+unresolved 127.0.0.1 create threw java.net.SocketException: Unresolved address
+name of no address create threw java.net.SocketException: Unresolved address
+name localhost create: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+name localhost after stop: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+numbers 127.0.0.1 create: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+numbers 127.0.0.1 after stop: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+loopback create: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+loopback after stop: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+127.0.0.1 named files.invalid create: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+127.0.0.1 named files.invalid after stop: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+numbers ::1 create threw java.net.SocketException: Unsupported address type
+wildcard port create: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+wildcard port after stop: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+wildcard null address create: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+wildcard null address after stop: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+numbers 0.0.0.0 create: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+numbers 0.0.0.0 after stop: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+getByName 0.0.0.0 create: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+getByName 0.0.0.0 after stop: /0.0.0.0:p name=0.0.0.0 unresolved=false any=true class=Inet4Address
+numbers :: create threw java.net.SocketException: Unsupported address type
+fixed port localhost: /127.0.0.1:P same object=false
+unbound getAddress: null
+bind unresolved threw java.net.SocketException: Unresolved address
+after the refused bind getAddress: null
+bind again: /127.0.0.1:p name=127.0.0.1 unresolved=false any=false class=Inet4Address
+start and stop: fine
+bound, then bind unresolved threw java.net.BindException: HttpServer already bound
+bind a name of no address threw java.net.SocketException: Unresolved address
+bind null threw java.lang.NullPointerException: null address

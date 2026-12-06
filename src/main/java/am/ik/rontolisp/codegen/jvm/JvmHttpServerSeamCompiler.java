@@ -38,7 +38,7 @@ final class JvmHttpServerSeamCompiler {
 	static boolean handles(String member) {
 		return LispNames.HTTP_SERVER_START.equals(member) || LispNames.HTTP_SERVER_JOIN.equals(member)
 				|| LispNames.HTTP_SERVER_STOP.equals(member) || LispNames.HTTP_SERVER_PORT.equals(member)
-				|| replies(member) >= 0;
+				|| LispNames.HTTP_SERVER_ADDRESS.equals(member) || replies(member) >= 0;
 	}
 
 	/**
@@ -160,6 +160,11 @@ final class JvmHttpServerSeamCompiler {
 			MethodRefEntry port = ctx.cp.methodRef(supportClass, "serverPort", "(J)J");
 			ctx.body.invokestatic(port);
 			JvmEmitHelper.boxLong(ctx);
+			return;
+		}
+		if (LispNames.HTTP_SERVER_ADDRESS.equals(member)) {
+			// the octets, a byte[], or null
+			ctx.body.invokestatic(ctx.cp.methodRef(supportClass, "serverAddress", "(J)[B"));
 			return;
 		}
 		if (drainFlag) {

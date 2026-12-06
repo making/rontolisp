@@ -58,7 +58,11 @@
 ;;;; it -- the runner has been accepting since begin and holds what arrived --
 ;;;; until %http-serve-stop was called; where the host calls the module run
 ;;;; answers at once. %http-serve-port is the port a socket leg or the runner
-;;;; bound, nil where the leg cannot tell.
+;;;; bound, nil where the leg cannot tell; %http-serve-address the four octets or
+;;;; sixteen of its address, as the socket has it (a name looked up, every
+;;;; interface the socket's own), nil there too. The libraries have it for a
+;;;; program that names it alone (HttpServeLibrary's rontolisp-serve-address,
+;;;; as rontolisp-fields-apart below; the interpreter always).
 ;;;;
 ;;;; An adapter with a scheduler of its own (the Java subset's threads on one
 ;;;; stack) serves in steps instead of run: %http-serve-step SERVER LIMIT
@@ -141,6 +145,10 @@
 (defun rontolisp::%http-serve-port (server)
   (rontolisp::%http-server-port server))
 
+#+(and rontolisp-serve-address (not rontolisp-wasm) (not rontolisp-servlet))
+(defun rontolisp::%http-serve-address (server)
+  (rontolisp::%http-server-address server))
+
 ;; Where the host owns the port -- the war's container, wasmtime serve, the host
 ;; of a reactor -- begin is the serve that returns, and there is nothing to wait
 ;; for or to tell.
@@ -156,6 +164,12 @@
 
 #+(or rontolisp-servlet (and rontolisp-wasm (not rontolisp-native)))
 (defun rontolisp::%http-serve-port (server)
+  (declare (ignore server))
+  nil)
+
+#+(and rontolisp-serve-address
+       (or rontolisp-servlet (and rontolisp-wasm (not rontolisp-native))))
+(defun rontolisp::%http-serve-address (server)
   (declare (ignore server))
   nil)
 
@@ -190,8 +204,8 @@
 ;; runner releases when the collector finds the handle dead (answering 500 if
 ;; nothing was answered); awaitRequest waits so many milliseconds at most and
 ;; answers 1 when a request has arrived, which the next nextRequest answers;
-;; port is the port bound; respond sends the response the head and the body
-;; handed over before it make up.
+;; port is the port bound and address its four octets or sixteen; respond
+;; sends the response the head and the body handed over before it make up.
 #+rontolisp-native
 (rontolisp:wasm-import 'rontolisp::%http-serve-listen
                        :from "rlhttp"
@@ -222,6 +236,12 @@
                        :as "port"
                        :params '(:s32)
                        :returns :s32)
+#+(and rontolisp-native rontolisp-serve-address)
+(rontolisp:wasm-import 'rontolisp::%http-serve-bound-address
+                       :from "rlhttp"
+                       :as "address"
+                       :params '(:s32)
+                       :returns :octets)
 #+rontolisp-native
 (rontolisp:wasm-import 'rontolisp::%http-serve-head
                        :from "rlhttp"
@@ -399,6 +419,10 @@
 #+rontolisp-native
 (defun rontolisp::%http-serve-port (server)
   (rontolisp::%http-serve-bound (aref server 0)))
+
+#+(and rontolisp-native rontolisp-serve-address)
+(defun rontolisp::%http-serve-address (server)
+  (rontolisp::%http-serve-bound-address (aref server 0)))
 
 ;; The runner's number of the server: a wait of the runner's for sockets
 ;; (runner-sockets.lisp's %sock-wait) can end at its next request too.

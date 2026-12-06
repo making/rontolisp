@@ -61,6 +61,12 @@ public final class HttpServeLibrary {
 	public static final String PORT = "RONTOLISP::%HTTP-SERVE-PORT";
 
 	/**
+	 * The octets of the address a begun server's socket is bound to, nil where the host
+	 * owns the socket: {@code (server)}.
+	 */
+	public static final String ADDRESS = "RONTOLISP::%HTTP-SERVE-ADDRESS";
+
+	/**
 	 * A request's fields as they were sent: {@code (env responder)}, a pair for each
 	 * value of a field sent more than once.
 	 */
@@ -76,7 +82,14 @@ public final class HttpServeLibrary {
 	 */
 	public static final String FIELDS_APART = "rontolisp-fields-apart";
 
-	private static final Set<String> ENTRY_POINTS = Set.of(SERVE, STOP, BEGIN, RUN, PORT, FIELDS);
+	/**
+	 * The feature the serving libraries are read with for a program that names
+	 * {@link #ADDRESS}, as {@link #FIELDS_APART} for {@link #FIELDS}: no other served
+	 * program carries the function or a {@code --native} module's import of it.
+	 */
+	public static final String ADDRESS_ASKED = "rontolisp-serve-address";
+
+	private static final Set<String> ENTRY_POINTS = Set.of(SERVE, STOP, BEGIN, RUN, PORT, ADDRESS, FIELDS);
 
 	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
@@ -112,7 +125,7 @@ public final class HttpServeLibrary {
 	 * library for.
 	 * @param symbolName the symbol name, in its canonical spelling
 	 * @return {@code true} for {@link #SERVE}, {@link #STOP} and the two-step serve's
-	 * {@link #BEGIN}, {@link #RUN}, {@link #PORT} and {@link #FIELDS}
+	 * {@link #BEGIN}, {@link #RUN}, {@link #PORT}, {@link #ADDRESS} and {@link #FIELDS}
 	 */
 	public static boolean isServeFunction(String symbolName) {
 		return ENTRY_POINTS.contains(symbolName);
@@ -120,20 +133,29 @@ public final class HttpServeLibrary {
 
 	/**
 	 * The features the serving libraries ({@code http-serve.lisp},
-	 * {@code http-server.lisp}) are read with for a program: the target's, and
-	 * {@link #FIELDS_APART} where the program names {@link #FIELDS}. Asked before the
-	 * library is spliced, whose own definition names it.
+	 * {@code http-server.lisp}) are read with for a program: the target's,
+	 * {@link #FIELDS_APART} where the program names {@link #FIELDS} and
+	 * {@link #ADDRESS_ASKED} where it names {@link #ADDRESS}. Asked before the library is
+	 * spliced, whose own definitions name them.
 	 * @param program the top-level forms, the library not yet among them
 	 * @param features the target's reader features
 	 * @return the features to read the serving libraries with
 	 */
 	public static Features serving(List<LispVal> program, Features features) {
+		boolean fields = false;
+		boolean address = false;
 		for (LispVal form : program) {
-			if (names(form, FIELDS)) {
-				return features.with(List.of(FIELDS_APART));
-			}
+			fields = fields || names(form, FIELDS);
+			address = address || names(form, ADDRESS);
 		}
-		return features;
+		List<String> extra = new ArrayList<>();
+		if (fields) {
+			extra.add(FIELDS_APART);
+		}
+		if (address) {
+			extra.add(ADDRESS_ASKED);
+		}
+		return extra.isEmpty() ? features : features.with(extra);
 	}
 
 	private static boolean names(LispVal form, String name) {

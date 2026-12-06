@@ -2969,6 +2969,13 @@ final class JavaIntrinsics {
 		natives.put(serving + "text0(Object)", (lowering, call) -> call.argument(0));
 		natives.put(serving + "port0(Object)", (lowering, call) -> call("or",
 				list(new LispSymbol("RONTOLISP::%HTTP-SERVE-PORT"), call.argument(0)), integer(0)));
+		// the octets the transport's socket is bound to: naming the function is what has
+		// the serving library define it (HttpServeLibrary.ADDRESS_ASKED)
+		natives.put(serving + "address0(Object)",
+				(lowering, call) -> list(new LispSymbol("RONTOLISP::%HTTP-SERVE-ADDRESS"), call.argument(0)));
+		// java.net's own account, which a class of another package cannot ask
+		natives.put(serving + "ofName(java.net.InetSocketAddress)", (lowering, call) -> lowering
+			.library("java.net.InetSocketAddress", "ofName", List.of(call.argument(0))));
 		natives.put(serving + "close0(Object,boolean)", (lowering,
 				call) -> list(new LispSymbol("RONTOLISP::%HTTP-SERVE-STOP"), call.argument(0), call.argument(1)));
 		// the thread the program started on waits for the stop where the host's threads
