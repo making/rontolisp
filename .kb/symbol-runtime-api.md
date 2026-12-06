@@ -51,12 +51,17 @@ Upcased because the compile paths' spelling comes from reader-upcased literals.
 - **2-argument `find-symbol`**: interpreter registry-backed (`PackageResolver.accessible`: present
   member, inherited export, standard name, keyword -- `.kb/packages.md` "The member table"; the
   keyword package keeps no table so it answers every name, where SBCL answers `NIL NIL` for one never
-  interned; `gentemp` must not ask it, it hung coalton's `make-local-vars`). Compiled, a symbol IS its
+  interned; `gentemp` must not ask it for a keyword, it hung coalton's `make-local-vars`). Compiled, a symbol IS its
   spelling: for a read/compile-time package `expandFindSymbolInPackage` BUILDS it; a `make-package`
   package answers from its `%runtime-packages%` member table (`runtimeMemberLookup`). What the
   registry knows a baked package reaches (import, re-export, `:use`-inherited, recorded own member)
   answers as interpreted (`.kb/packages.md`, "Compiled lookups answer through the registry"). Else
   the build: `PKG::NAME :internal` in a program package, `PKG:NAME :external` in a pre-seeded one.
+  **`gentemp` treats a name as taken only when `find-symbol` answers nil for a name nothing
+  interned too** (`%gt-taken-p`): the compiled lookup of a computed name, 1- or 2-argument on
+  `cl-user`, answers a built `NAME :internal`, so a bare `(gentemp)` looped forever on the JVM and
+  WASM (measured 2026-12-06; ci-spec `gensym-and-macroexpand`). Fixing `find-symbol` itself needs
+  symbol identity; not done.
   **Deviation: an unknown name yields a symbol instead of nil.** Not harmless: sxql's `find-make-op`
   probes with `:errorp nil` expecting nil, so every sxql SQL function operator dies on JVM and WASM.
   The honest fix is symbol identity. Tripwire: `MitoE2eTest#countDaoIsUndefinedOnTheCompiledBackends`.

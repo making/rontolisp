@@ -254,6 +254,13 @@ public final class LispPreludeLibrary {
 		// (.kb/symbol-runtime-api.md), so a keyword gentemp asks it nothing.
 		SOURCES.put(LispNames.GENTEMP, """
 				(defvar %gentemp-counter 0)
+				(defun %gt-taken-p (%gt-name %gt-package)
+				  (flet ((%gt-find (n)
+				           (if %gt-package (find-symbol n %gt-package) (find-symbol n))))
+				    ;; The compiled backends answer a built symbol for a computed name nothing
+				    ;; interned, so a name is taken only when a name nothing interned is not.
+				    (and (%gt-find %gt-name)
+				         (not (%gt-find (concatenate 'string "%GENTEMP-" "ABSENT%"))))))
 				(defun gentemp (&optional %gt-prefix %gt-package)
 				  (let ((%gt-stem (if %gt-prefix (%string %gt-prefix) "T")))
 				    (do ((%gt-name nil))
@@ -261,10 +268,9 @@ public final class LispPreludeLibrary {
 				      (setq %gentemp-counter (+ %gentemp-counter 1))
 				      (setq %gt-name
 				            (concatenate 'string %gt-stem (write-to-string %gentemp-counter)))
-				      (unless (if %gt-package
-				                  (and (not (string= (%string %gt-package) "KEYWORD"))
-				                       (find-symbol %gt-name %gt-package))
-				                  (find-symbol %gt-name))
+				      (unless (and (not (and %gt-package
+				                             (string= (%string %gt-package) "KEYWORD")))
+				                   (%gt-taken-p %gt-name %gt-package))
 				        (return (if %gt-package
 				                    (intern %gt-name %gt-package)
 				                    (intern %gt-name)))))))

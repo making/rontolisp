@@ -12696,7 +12696,9 @@ cases:
       (print (macroexpand-1 '(+ 1 2)))
       ;; find-symbol answers every keyword name, and gentemp asks it for a free one.
       (print (list (keywordp (gentemp "CI-GT-" :keyword))
-                   (keywordp (gentemp "CI-GT-" (find-package :keyword)))))
+                   (keywordp (gentemp "CI-GT-" (find-package :keyword)))
+                   (symbolp (gentemp))
+                   (symbolp (gentemp "CI-GT-" :cl-user))))
       ;; macroexpand-all (trivial-macroexpand-all's arm) expands a symbol macro where
       ;; it is referenced and a macrolet's macro there, so a macro finds the variables
       ;; an expression mentions as it expands (petalisp's transform); a binding hides
@@ -12721,7 +12723,7 @@ cases:
       (IF C NIL X)
       (+ 41 1)
       (+ 1 2)
-      (T T)
+      (T T T T)
       ((I) (J) (J I))
   # JSON: the Lisp-source library (json.lisp) is spliced by the compile path and
   # loaded lazily by the interpreter; on the wasm-GC backends its entry points call
