@@ -275,9 +275,12 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
 - Only a PROPER list is materialized, and only at 8+ elements; a dotted list, a non-sequence, a
   string, a vector and a short list get `(list x nil)`.
 - `(%fmt-arg all i d)` reads index `i` for directive `d` and SIGNALS past either end
-  (`%fmt-no-arg`, below); a non-list keeps `(nth i x)`'s answer. `%fmt-count` falls back to
-  `(length x)`, so `(format nil "~{~a~}" 5)` is `LENGTH`'s `SEQUENCE` type-error (it rendered
-  nothing until 2026-09-26). `%fmt-shape` scans with a nil `all`, so `%fmt-param` reads a `v`
+  (`%fmt-no-arg`, below); a non-list keeps `(nth i x)`'s answer. `%fmt-count` of a non-list is 1
+  (the argument is never inspected), so `(format nil "~{~a~}" 5)` is `(nth 0 5)`'s type-error on
+  the body's first read, while `(format nil "~v{ ~}" 2 0)` is `"  "` (SBCL 2.2.9, 2026-12-06: a
+  body reading nothing runs to the count over any argument but nil). A pass that consumes nothing
+  ends the loop only without a count (SBCL would not end). ci-spec `format-runtime-control-string`;
+  the static path declines such a body, so only the renderer implements it. `%fmt-shape` scans with a nil `all`, so `%fmt-param` reads a `v`
   only when `all` is non-nil.
 - The pair is rebuilt per NESTED level: `~{`'s list argument, `~:{`/`~:@{`'s per-pass sublist, a
   logical block's list argument, `~?`'s list through `%fmt-render`.

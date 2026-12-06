@@ -145,7 +145,7 @@ verification against the actual Quicklisp dist at probe time)
   - Load and run on all four: `cl-dot` (`generate-graph-from-roots` + `print-graph`).
   - Interpreter only: `cl-heap` (JVM/WASM: h84), `lquery` (`$ ... (text)` answers `#("x")` as
     SBCL; JVM/WASM: `plump:node` not external, the computed re-export of 386).
-  - Load, report fails: `trivial-benchmark` (`with-timing`'s table, h85).
+  - Load, report fails: `trivial-benchmark` (`with-timing`, n96).
   - Do not load: `cl-qrencode` (h82, then h83 compiled), `cl-ansi-text` (h81), `cl-graph`
     (h79), `fare-quasiquote` (no `:asdf3`; loads as of 2026-11-05), `contextl`, `lisp-binary` (h80).
 - **Probe round 4 (2026-11-04), chosen for how they use ASDF; SBCL 2.2.9 loads all ten over the same

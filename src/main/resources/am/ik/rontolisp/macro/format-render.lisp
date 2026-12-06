@@ -68,7 +68,10 @@
 ;;;
 ;;; A read past either end of the list signals, as CLHS 22.3 requires and the
 ;;; literal expansion does: `d` names the directive that wanted the argument.
-;;; A non-list keeps whatever (nth i x) / (length x) makes it do.
+;;; A non-list counts as one argument that the first read answers by (nth 0 x)'s
+;;; type error: a body that reads nothing never inspects it, so ~v{ ~} over a
+;;; dummy argument is a repeat. A pass that consumes nothing ends the iteration
+;;; only when no count bounds it (SBCL would not end).
 
 (defun %fmt-args (x)
   (let ((c x) (n 0))
@@ -88,7 +91,8 @@
   (error "format: not enough arguments for directive ~~~a" d))
 
 (defun %fmt-count (all)
-  (let ((v (nth 1 all))) (if v (length v) (length (nth 0 all)))))
+  (let ((v (nth 1 all)))
+    (cond (v (length v)) ((listp (nth 0 all)) (length (nth 0 all))) (t 1))))
 
 ;;; ------------------------------------------------------- joining the output
 ;;; The iteration directives used to grow one accumulator with (%fmt-cat acc
@@ -936,8 +940,8 @@
                      (next (if sublists (+ cur 1) (nth 1 r))))
                 (setq pieces (cons (nth 0 r) pieces))
                 (setq passes (+ passes 1))
-                (if (or (and (nth 2 r) (not sublists)) (<= next cur)
-                        (>= next n))
+                (if (or (and (nth 2 r) (not sublists))
+                        (and (< maxn 0) (<= next cur)) (>= next n))
                     (setq go nil))
                 (setq cur next)))))
     (list (%fmt-join pieces) after i nil)))
@@ -962,8 +966,8 @@
                      (next (if sublists (+ cur 1) (nth 1 r))))
                 (setq pieces (cons (nth 0 r) pieces))
                 (setq passes (+ passes 1))
-                (if (or (and (nth 2 r) (not sublists)) (<= next cur)
-                        (>= next n))
+                (if (or (and (nth 2 r) (not sublists))
+                        (and (< maxn 0) (<= next cur)) (>= next n))
                     (setq go nil))
                 (setq cur next)))))
     (list (%fmt-join pieces) after cur nil)))

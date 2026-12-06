@@ -6290,6 +6290,13 @@ cases:
         (princ (list (with-output-to-string (s) (princ (funcall ci-fmtr s 1 2 3) s))
                      (format nil ci-fmtr 4 5) (format nil "~?|" ci-fmtr '(6 7)))))
       (terpri)
+      ;; A ~{ body that reads no argument never inspects the argument it was given: the
+      ;; usual "repeat n times" idiom passes a dummy, and the passes run to the count.
+      (defun ci-fmt-rep (c n x) (format nil c n x))
+      (princ (list (ci-fmt-rep "[~v{ ~}]" 2 0) (ci-fmt-rep "[~v{ ~}]" 2 nil)
+                   (ci-fmt-rep "[~v{~^x~}]" 3 "ab") (ci-fmt-rep "[~v{x~:}]" 2 0)))
+      (princ (ci-fmt-iter "~{~v{-~}~^+~:*~}" '(3 4 0)))
+      (terpri)
     expected: |
       A=1 S="s" D=42 00007% 1,2 cond=c ~ end
       A | B (00007) 1,234,567
@@ -6303,6 +6310,7 @@ cases:
       many X|1-2-3-4-5-6-7-8-9
       TYPE-ERROR[TAIL]
       (<1>(3) <4> <6>|)
+      ([  ] [] [xxx] [xx])---+----
   # A run-time control signals where a directive reads past the argument list, as
   # the literal path does and SBCL does; ~@{, ~^, ~# and a forced pass reading
   # nothing still render. ci-fmt-both runs a ~{ body through both paths and prints
