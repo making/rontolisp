@@ -4,7 +4,7 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,128 / 21,920 tests pass (87.3%)** -- 1,271 fail, 1,465 signal an error, 34 were refused by the compiler, 22 ended the run.
+**19,129 / 21,920 tests pass (87.3%)** -- 1,270 fail, 1,465 signal an error, 34 were refused by the compiler, 22 ended the run.
 
 0 top-level forms could not be read, 240 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 862 | 568 | 90 | 201 | 3 | 0 | 65.9% | 38 |
 | packages | 499 | 443 | 36 | 20 | 0 | 0 | 88.8% | 9 |
 | pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 8 |
-| printer | 2,438 | 1,919 | 351 | 162 | 0 | 6 | 78.7% | 11 |
+| printer | 2,438 | 1,920 | 350 | 162 | 0 | 6 | 78.8% | 11 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 8 |
 | reader | 670 | 504 | 126 | 40 | 0 | 0 | 75.2% | 9 |
 | sequences | 3,287 | 3,187 | 38 | 61 | 0 | 1 | 97.0% | 8 |
@@ -38,7 +38,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | system-construction | 77 | 29 | 2 | 39 | 0 | 7 | 37.7% | 8 |
 | types-and-classes | 626 | 409 | 119 | 98 | 0 | 0 | 65.3% | 9 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,920** | **19,128** | **1,271** | **1,465** | **34** | **22** | **87.3%** | **243** |
+| **total** | **21,920** | **19,129** | **1,270** | **1,465** | **34** | **22** | **87.3%** | **243** |
 
 ## Gap against the interpreter
 
@@ -60,18 +60,18 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | structures | 1,140 | 1,138 | 2 | 81.8% | 81.6% |
 | system-construction | 31 | 29 | 2 | 40.3% | 37.7% |
 | arrays | 1,333 | 1,332 | 1 | 98.3% | 98.2% |
+| packages | 444 | 443 | 1 | 88.8% | 88.8% |
 | symbols | 1,099 | 1,098 | 1 | 96.0% | 95.9% |
 | characters | 233 | 233 | 0 | 90.0% | 90.0% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | hash-tables | 145 | 145 | 0 | 92.4% | 92.4% |
-| packages | 443 | 443 | 0 | 88.8% | 88.8% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | sequences | 3,187 | 3,187 | 0 | 97.0% | 97.0% |
 | conditions | 602 | 605 | -3 | 89.5% | 89.9% |
 | types-and-classes | 405 | 409 | -4 | 64.8% | 65.3% |
-| printer | 1,914 | 1,919 | -5 | 78.5% | 78.7% |
+| printer | 1,914 | 1,920 | -6 | 78.5% | 78.8% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| **total** | **19,312** | **19,128** | **184** | **88.2%** | **87.3%** |
+| **total** | **19,313** | **19,129** | **184** | **88.2%** | **87.3%** |
 
 ## Most frequent failure reasons
 
