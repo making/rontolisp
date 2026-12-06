@@ -38,7 +38,8 @@
     (proxy-wasm:store8 (+ at 1) 255)
     (proxy-wasm:store8 (+ at 2) 255)
     (proxy-wasm:store8 (+ at 3) 127)
-    (proxy-wasm::%proxy-set-header-map-pairs 0 (proxy-wasm::%memory-string at 4))))
+    (proxy-wasm::%proxy-set-header-map-pairs 0
+     (proxy-wasm::%memory-string at 4))))
 
 (defun set-pairs ()
   (let ((pairs (proxy-wasm:make-pairs 256 65536)))
