@@ -155,6 +155,10 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   the 246 example programs compile to byte-identical `.class` files and `.wasm` with the same logs (180 compile, the rest
   need a download and fail alike). ANSI JVM, passing counts against the checked-in `results/jvm.md` (same suite
   revision): `cons` 1,626 -> 1,794, `arrays` 1,265 -> 1,332.
+- **Corpus contract** (`UndefinedWarnings.forbid`): the ci-spec program compiles with no undefined-function warning, and
+  one a source-spelled variable excuses is only the variable's. So a ci-spec case never calls directly a function
+  only an `eval` defines (`(uem-t1)` warned): it calls it by name (`(mapcar #'funcall '(uem-t1 ...))`). The row's
+  parameter names (`%EVAL-USER-ARGS`, `%EVAL-USER-ENV`) are implementation names (`ImplementationNames`).
 - **Not carried** (calling one signals `undefined-function`): a `defmacro` below the top level, one expanded from a macro
   (`stripDefmacroDefinitions`), one a form defines at run time, a library's. `&environment` is nil.
 

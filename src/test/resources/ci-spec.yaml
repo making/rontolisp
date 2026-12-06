@@ -36620,7 +36620,9 @@ cases:
       ;; expands it as the interpreter does -- &whole, &optional, &body, destructuring, &key,
       ;; &environment, a helper function the expander calls, a macro expanding into another and
       ;; into a built-in one, a return-from the macro's block -- also from a compile call, a
-      ;; loop defining tests, and a package-qualified name. An unknown operator still signals.
+      ;; loop defining tests (called by name: a function an eval defines is no compile-time
+      ;; definition, so a direct call would be an undefined-function warning of the
+      ;; corpus), and a package-qualified name. An unknown operator still signals.
       (defpackage :uem-pkg (:use :cl))
       (defvar *uem-results* nil)
       (defun uem-helper (x) (* x 10))
@@ -36649,7 +36651,7 @@ cases:
       (print (eval (list 'uem-pkg::uem-twice 3)))
       (loop for (name form value) in '((uem-t1 (+ 1 2) 3) (uem-t2 (list 1) (1)) (uem-t3 (+ 1 1) 5))
             do (eval `(uem-deftest ,name ,form ,value)))
-      (print (list (uem-t1) (uem-t2) (uem-t3) (reverse *uem-results*)))
+      (print (list (mapcar #'funcall '(uem-t1 uem-t2 uem-t3)) (reverse *uem-results*)))
       (print (handler-case (eval (list 'uem-none 1)) (undefined-function (c) (cell-error-name c))))
     expected: |
       (:M 5)
@@ -36662,7 +36664,7 @@ cases:
       (:M 8)
       ((:M 9) 10)
       3
-      ((3) ((1)) (2) ((UEM-T1 T) (UEM-T2 T) (UEM-T3 NIL)))
+      (((3) ((1)) (2)) ((UEM-T1 T) (UEM-T2 T) (UEM-T3 NIL)))
       UEM-NONE
   - name: defvar-below-the-top-level-binds-only-while-unbound
     source: |
