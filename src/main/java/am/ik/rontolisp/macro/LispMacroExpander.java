@@ -1402,8 +1402,9 @@ public final class LispMacroExpander {
 	 * {@code t} on normal completion),</li>
 	 * <li>control: {@code while}/{@code until} (honoring their textual position),
 	 * {@code repeat N}, {@code do FORM...}, {@code return EXPR}, {@code (loop-finish)}
-	 * inside body forms (jumps to the {@code finally}+result epilogue),
-	 * {@code initially FORM...}, {@code finally FORM...}, and the conditionals
+	 * anywhere in a clause expression outside a nested {@code loop} (jumps to the
+	 * {@code finally}+result epilogue), {@code initially FORM...},
+	 * {@code finally FORM...}, and the conditionals
 	 * {@code when}/{@code if}/{@code unless} with an optional {@code else} and
 	 * {@code end} (selectable clauses chainable with {@code and}, supporting the
 	 * anaphoric {@code it}).</li>
@@ -1418,11 +1419,10 @@ public final class LispMacroExpander {
 	 * <p>
 	 * Limitations: {@code being} hash-table iteration ({@code hash-key}/
 	 * {@code hash-value}), {@code named}/ {@code return-from}, and lambda-list keywords
-	 * inside destructuring patterns. {@code (loop-finish)} may sit anywhere in a clause
-	 * expression but not inside a nested iteration form or a lambda. Accumulation clauses
-	 * without {@code into} must all be of the same kind (collecting clauses build the
-	 * list in order; the result list is produced with {@code nreverse}) and cannot be
-	 * combined with {@code thereis}/{@code always}/ {@code never}.
+	 * inside destructuring patterns. Accumulation clauses without {@code into} must all
+	 * be of the same kind (collecting clauses build the list in order; the result list is
+	 * produced with {@code nreverse}) and cannot be combined with
+	 * {@code thereis}/{@code always}/ {@code never}.
 	 * @param cons the loop expression
 	 * @return the expanded expression
 	 */
@@ -1442,6 +1442,43 @@ public final class LispMacroExpander {
 			return makeBlock(listToCons(whileParts));
 		}
 		return new LoopExpander(toks).build();
+	}
+
+	/**
+	 * Whether a {@code loop}'s clauses call {@code (loop-finish)} from inside a
+	 * {@code lambda}, {@code function}, {@code flet} or {@code labels}, outside a nested
+	 * {@code loop}: its exit then crosses a lambda, so the cross-lambda pass reads the
+	 * loop through its expansion.
+	 * @param cons the loop form
+	 * @return whether a closure in it calls {@code (loop-finish)}
+	 */
+	public static boolean finishesLoopFromClosure(LispCons cons) {
+		return finishesLoopFromClosure(cons.cdr(), false);
+	}
+
+	private static boolean finishesLoopFromClosure(LispVal val, boolean inClosure) {
+		if (val instanceof LispCons form && form.car() instanceof LispSymbol head) {
+			switch (head.name()) {
+				case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE, LispNames.LOOP -> {
+					return false;
+				}
+				case LispNames.LAMBDA, LispNames.ASYNC_LAMBDA_QUALIFIED, LispNames.FUNCTION, LispNames.FLET,
+						LispNames.LABELS ->
+					inClosure = true;
+				default -> {
+					if (inClosure && "LOOP-FINISH".equals(memberName(head.name()))) {
+						return true;
+					}
+				}
+			}
+		}
+		while (val instanceof LispCons cons) {
+			if (finishesLoopFromClosure(cons.car(), inClosure)) {
+				return true;
+			}
+			val = cons.cdr();
+		}
+		return false;
 	}
 
 	/**
@@ -1587,14 +1624,20 @@ public final class LispMacroExpander {
 		private static final LispSymbol EPILOGUE_MARKER = new LispSymbol("__loop_epilogue_exit");
 
 		/**
-		 * Form heads the epilogue-exit substitution must not descend into: quoted data,
-		 * function values, and forms that establish their own {@code %block} boundary
-		 * (the epilogue exit is a {@code return} to the nearest block, so it is only
-		 * valid directly inside this loop's block).
+		 * Form heads the epilogue-exit substitution must not descend into: quoted data
+		 * and a nested {@code loop}, whose own {@code (loop-finish)} leaves that loop.
 		 */
 		private static final java.util.Set<String> EXIT_SKIP_HEADS = java.util.Set.of(LispNames.QUOTE,
-				LispNames.UNSPELLED_QUOTE, LispNames.FUNCTION, LispNames.LAMBDA, LispNames.DEFUN, LispNames.LOOP,
-				LispNames.DO, LispNames.DO_STAR, LispNames.DOLIST, LispNames.DOTIMES, LispNames.BLOCK_INTERNAL);
+				LispNames.UNSPELLED_QUOTE, LispNames.LOOP);
+
+		/**
+		 * The block {@code (loop-finish)} leaves, made on the first call found: a
+		 * {@code return-from} of it, unlike a bare {@code return}, is not captured by a
+		 * {@code dolist}, a {@code (block nil ...)} or any other nil block around the
+		 * call, and still reaches the loop from inside a lambda. The block holds
+		 * {@code initially} and the iteration, so the epilogue runs after it.
+		 */
+		private @Nullable LispSymbol finishBlock;
 
 		LoopExpander(List<LispVal> toks) {
 			this.toks = toks;
@@ -1648,6 +1691,14 @@ public final class LispMacroExpander {
 			List<LispVal> letBody = new java.util.ArrayList<>();
 			letBody.addAll(initially);
 			letBody.add(listToCons(whileParts));
+			if (this.finishBlock != null) {
+				List<LispVal> block = new java.util.ArrayList<>();
+				block.add(new LispSymbol(LispNames.BLOCK));
+				block.add(this.finishBlock);
+				block.addAll(letBody);
+				letBody = new java.util.ArrayList<>();
+				letBody.add(listToCons(block));
+			}
 			letBody.addAll(postLoop);
 			letBody.addAll(finallyForms);
 			letBody.add(resultExpr());
@@ -2789,8 +2840,7 @@ public final class LispMacroExpander {
 		/**
 		 * The loop's normal-completion epilogue as an inline exit statement: the
 		 * accumulator finish forms, then {@code finally}, then a {@code return} of the
-		 * loop result. Substituted for positional {@code while}/{@code until} exits and
-		 * {@code (loop-finish)} calls.
+		 * loop result. Substituted for positional {@code while}/{@code until} exits.
 		 */
 		private LispVal epilogueExit() {
 			List<LispVal> parts = new java.util.ArrayList<>();
@@ -2802,18 +2852,24 @@ public final class LispMacroExpander {
 		}
 
 		/**
-		 * Replaces every epilogue marker and {@code (loop-finish)} call in the given
-		 * statements with the epilogue exit.
+		 * Replaces every epilogue marker in the given statements with the epilogue exit,
+		 * and every {@code (loop-finish)} call with a {@code return-from} of
+		 * {@link #finishBlock}.
 		 */
-		private static void substituteEpilogueExits(List<LispVal> stmts, LispVal epilogue) {
-			stmts.replaceAll(stmt -> substituteTree(stmt, EXIT_SKIP_HEADS, v -> isEpilogueExit(v) ? epilogue : null));
-		}
-
-		private static boolean isEpilogueExit(LispVal v) {
-			if (v instanceof LispSymbol s && EPILOGUE_MARKER.name().equals(s.name())) {
-				return true;
-			}
-			return v instanceof LispCons c && c.car() instanceof LispSymbol head && namesMember(head, "LOOP-FINISH");
+		private void substituteEpilogueExits(List<LispVal> stmts, LispVal epilogue) {
+			stmts.replaceAll(stmt -> substituteTree(stmt, EXIT_SKIP_HEADS, v -> {
+				if (v instanceof LispSymbol s && EPILOGUE_MARKER.name().equals(s.name())) {
+					return epilogue;
+				}
+				if (v instanceof LispCons c && c.car() instanceof LispSymbol head && namesMember(head, "LOOP-FINISH")) {
+					if (this.finishBlock == null) {
+						this.finishBlock = gensym("finish");
+					}
+					return listToCons(
+							List.of(new LispSymbol(LispNames.RETURN_FROM), this.finishBlock, LispNil.INSTANCE));
+				}
+				return null;
+			}));
 		}
 
 		/**

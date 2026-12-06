@@ -228,7 +228,8 @@
         (cons :named nil) (cons :driver-ends nil) (cons :group-drivers nil)
         (cons :equals-groups nil) (cons :accumulator nil)
         (cons :accumulator-init nil) (cons :accumulator-reverse nil)
-        (cons :termination nil) (cons :into nil) (cons :its nil)))
+        (cons :termination nil) (cons :into nil) (cons :its nil)
+        (cons :finish nil)))
 
 (defun %eval-loop-piece ()
   (list (cons :binds nil) (cons :steps nil) (cons :syncs nil)
@@ -1082,18 +1083,22 @@
                    tree
                    (cons head tail)))))))
 
-;; The epilogue's exit for its marker and for (loop-finish). It is a return, so it stands
-;; only directly inside this loop's block.
-(defun %eval-soft-loop-substitute-exits (forms exit)
-  (mapcar (lambda (form)
-            (%eval-soft-loop-substitute form
-             '(quote function lambda defun loop do do* dolist dotimes)
-             (lambda (node)
-               (if (or (eq node '%eval-loop-epilogue)
-                       (and (consp node) (symbolp (car node)) (car node)
-                            (string= (symbol-name (car node)) "LOOP-FINISH")))
-                   exit
-                   nil)))) forms))
+;; The epilogue's exit for its marker, and for (loop-finish) a return-from of the block
+;; %eval-loop-finish holding the iteration: a nil block around the call (a dolist's, a
+;; (block nil ...)) does not capture it, and it leaves the loop from a lambda. A nested loop
+;; has its own (loop-finish).
+(defun %eval-soft-loop-substitute-exits (state forms exit)
+  (let ((replace
+         (lambda (node)
+           (cond ((eq node '%eval-loop-epilogue) exit)
+                 ((and (consp node) (symbolp (car node)) (car node)
+                       (string= (symbol-name (car node)) "LOOP-FINISH"))
+                  (%eval-loop-put state :finish t)
+                  '(return-from %eval-loop-finish nil))
+                 (t nil)))))
+    (mapcar
+     (lambda (form) (%eval-soft-loop-substitute form '(quote loop) replace))
+     forms)))
 
 (defun %eval-loop-expansion (tokens)
   (let ((state (%eval-loop-state tokens)))
@@ -1105,17 +1110,20 @@
                   (append (%eval-loop-get state :finally)
                           (list (%eval-loop-exit state result)))))
            (heads
-            (%eval-soft-loop-substitute-exits (%eval-loop-get state :heads)
+            (%eval-soft-loop-substitute-exits state
+                                              (%eval-loop-get state :heads)
                                               exit))
            (first (%eval-loop-get state :first))
            (initially
-            (%eval-soft-loop-substitute-exits (%eval-loop-get state :initially)
+            (%eval-soft-loop-substitute-exits state
+                                              (%eval-loop-get state :initially)
                                               exit))
            (body
-            (%eval-soft-loop-substitute-exits (%eval-loop-get state :body)
+            (%eval-soft-loop-substitute-exits state (%eval-loop-get state :body)
                                               exit))
            (steps
-            (%eval-soft-loop-substitute-exits (%eval-loop-get state :steps)
+            (%eval-soft-loop-substitute-exits state
+                                              (%eval-loop-get state :steps)
                                               exit))
            (bindings (%eval-loop-get state :bindings))
            (test
@@ -1125,13 +1133,17 @@
            (run
             (append (list 'while test) body steps
                     (if first (list (%eval-loop-set first nil)) nil)))
+           (iteration
+            (append initially
+             (list (if (or body steps first) run (append run (list nil))))))
            (form
             `(let* ((%eval-loop (make-list ,(%eval-loop-get state :count)))
                     ,@(mapcar
                        #'%eval-loop-let-binding
                        (if first (cons (list first t) bindings) bindings)))
-               ,@initially
-               ,(if (or body steps first) run (append run (list nil)))
+               ,@(if (%eval-loop-get state :finish)
+                     (list (cons 'block (cons '%eval-loop-finish iteration)))
+                     iteration)
                ,@(%eval-loop-get state :finally)
                ,result))
            (named (%eval-loop-get state :named)))
