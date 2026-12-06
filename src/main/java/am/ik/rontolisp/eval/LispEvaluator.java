@@ -946,7 +946,7 @@ public final class LispEvaluator {
 	 */
 	private java.util.List<String> providedModules() {
 		List<String> names = new java.util.ArrayList<>();
-		LispVal modules = this.globalEnv.lookupOrNull(LispNames.MODULES_VAR);
+		LispVal modules = symbolValueOf(LispNames.MODULES_VAR);
 		while (modules instanceof LispCons cons) {
 			if (cons.car() instanceof LispString name) {
 				names.add(name.value());
@@ -1309,6 +1309,9 @@ public final class LispEvaluator {
 		this.specialVars.add(LispNames.DEBUGGER_HOOK_VAR);
 		this.specialVars.add(LispNames.COMPILE_VERBOSE_VAR);
 		this.specialVars.add(LispNames.COMPILE_PRINT_VAR);
+		// *modules* joins them: a program binds it around a provide ((let ((*modules*
+		// *modules*)) (provide ...))), and provide and require read the binding.
+		this.specialVars.add(LispNames.MODULES_VAR);
 		// java:*warn-on-reflection*: a program binds it around the code it wants reports
 		// for, as in Clojure.
 		this.specialVars.add(LispNames.JAVA_WARN_ON_REFLECTION_QUALIFIED);
@@ -5261,13 +5264,20 @@ public final class LispEvaluator {
 			}
 			String name = moduleDesignator(LispNames.PROVIDE, args.get(0));
 			// A duplicate provide is a no-op, like Common Lisp. Module names go onto
-			// *modules* as STRINGS, which is what CL specifies and what a (member "X"
-			// *modules* :test #'string=) probe expects.
+			// *modules* -- its current binding -- as STRINGS, which is what CL specifies
+			// and what a (member "X" *modules* :test #'string=) probe expects. The value
+			// is implementation-dependent (CLHS): t, as SBCL's and the compile paths'
+			// nested provide answer.
 			if (!providedModules().contains(name)) {
-				this.globalEnv.set(LispNames.MODULES_VAR,
-						new LispCons(new LispString(name), this.globalEnv.lookup(LispNames.MODULES_VAR)));
+				LispVal modules = new LispCons(new LispString(name), symbolValueOf(LispNames.MODULES_VAR));
+				if (this.dynamicBindings.isBound(LispNames.MODULES_VAR)) {
+					this.dynamicBindings.setCurrent(LispNames.MODULES_VAR, modules);
+				}
+				else {
+					this.globalEnv.set(LispNames.MODULES_VAR, modules);
+				}
 			}
-			return new LispSymbol(name);
+			return LispTrue.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.REQUIRE, new LispFunction(LispNames.REQUIRE, args -> {
 			if (args.size() != 1 && args.size() != 2) {
@@ -5275,24 +5285,27 @@ public final class LispEvaluator {
 						LispNames.REQUIRE + " expects 1 or 2 arguments, got " + args.size());
 			}
 			String name = moduleDesignator(LispNames.REQUIRE, args.get(0));
-			if (!providedModules().contains(name) && !AsdfSystems.isImplementationModule(name)) {
-				String path;
-				if (args.size() == 2) {
-					if (!(args.get(1) instanceof LispString str)) {
-						throw new LispEvalException(
-								LispNames.REQUIRE + " expects a string file path, got " + args.get(1).print());
-					}
-					path = str.value();
-				}
-				else {
-					// Downcased like ASDF's coerce-name (see LoadInliner): the spelling
-					// lives in the source-language seam, beside the extension.
-					path = SourceLanguage.fileNameForModule(name);
-				}
-				// The required file is expected to (provide name) itself, which marks
-				// the module; requiring loads the file either way (like Common Lisp).
-				loadFile(LispNames.REQUIRE, path);
+			// A module already present answers nil, as SBCL's does (the value is
+			// implementation-dependent) and the compile paths' nested require.
+			if (providedModules().contains(name) || AsdfSystems.isImplementationModule(name)) {
+				return LispNil.INSTANCE;
 			}
+			String path;
+			if (args.size() == 2) {
+				if (!(args.get(1) instanceof LispString str)) {
+					throw new LispEvalException(
+							LispNames.REQUIRE + " expects a string file path, got " + args.get(1).print());
+				}
+				path = str.value();
+			}
+			else {
+				// Downcased like ASDF's coerce-name (see LoadInliner): the spelling
+				// lives in the source-language seam, beside the extension.
+				path = SourceLanguage.fileNameForModule(name);
+			}
+			// The required file is expected to (provide name) itself, which marks
+			// the module; requiring loads the file either way (like Common Lisp).
+			loadFile(LispNames.REQUIRE, path);
 			return new LispSymbol(name);
 		}));
 		// asdf:load-system lives here, next to load/require, because it drives the same
@@ -7071,6 +7084,15 @@ public final class LispEvaluator {
 			if (inCode && value instanceof LispSymbol sym && !sym.name().startsWith(":")) {
 				return new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(value, LispNil.INSTANCE));
 			}
+			// A global function's object (#.(symbol-function 'name)) is #'name: the
+			// same object here, and the one a compiled program can name.
+			String functionName = value instanceof LispLambda lambda ? lambda.name()
+					: value instanceof LispFunction fn ? fn.name() : null;
+			if (inCode && functionName != null && this.globalEnv.lookupFunctionOrNull(functionName) != null
+					&& value == symbolFunction(functionName)) {
+				return new LispCons(new LispSymbol(LispNames.FUNCTION),
+						new LispCons(new LispSymbol(functionName), LispNil.INSTANCE));
+			}
 			return value;
 		}
 		if (cons.car() instanceof LispSymbol head && LispNames.READ_EVAL_TEMPLATE.equals(head.name())
@@ -8557,6 +8579,8 @@ public final class LispEvaluator {
 		return switch (designator) {
 			case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 			case LispString str -> str.value();
+			// A module name is a string designator (CLHS provide).
+			case LispChar ch -> Character.toString(ch.codePoint());
 			default -> throw new LispEvalException(
 					operator + " expects a module name (symbol or string), got " + designator.print());
 		};
@@ -13139,6 +13163,17 @@ public final class LispEvaluator {
 				}
 				break;
 			}
+			case LispNames.CONCATENATE: {
+				// A literal null result type takes the compile paths' lowering (the list
+				// family, checked empty); every other call is the builtin's, which, like
+				// the #'concatenate wrapper, names no null family.
+				if (cons.cdr() instanceof LispCons args && args.car() instanceof LispCons quoted
+						&& quoted.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
+						&& quoted.cdr() instanceof LispCons datum && ConcatenateForms.isNullResultType(datum.car())) {
+					return builtinMacroExpansion(cons, ConcatenateForms::expand);
+				}
+				return NO_OPERATOR_ARM;
+			}
 			case LispNames.SORT: {
 				// (sort seq pred :key ...) routes through stable-sort; a plain
 				// (sort seq pred) falls through to the native 2-argument builtin.
@@ -15979,7 +16014,7 @@ public final class LispEvaluator {
 		LispSymbol accessor = (LispSymbol) place.car();
 		List<LispVal> args = place.cdr() instanceof LispCons c ? c.toList() : List.of();
 		if (entry instanceof SetfExpanderForm exp) {
-			return callSetfExpander(exp, args);
+			return callSetfExpander(exp, accessor, args);
 		}
 		List<LispVal> temps = new ArrayList<>();
 		for (int i = 0; i < args.size(); i++) {
@@ -15999,7 +16034,7 @@ public final class LispEvaluator {
 		for (int i = 0; i < Math.max(1, lng.storeParams().size()); i++) {
 			storeSyms.add(freshSetfTemp("new"));
 		}
-		LispVal storeForm = evalDefsetfLongBody(lng, temps, storeSyms);
+		LispVal storeForm = evalDefsetfLongBody(lng, accessor, temps, storeSyms);
 		return List.of(consList(temps), consList(new ArrayList<>(args)), consList(storeSyms), storeForm,
 				consList(prepend(accessor, temps)));
 	}
@@ -16009,7 +16044,7 @@ public final class LispEvaluator {
 	 * its five values as a Java list. The expander is rebuilt as a lambda and applied to
 	 * the quoted argument forms; {@code multiple-value-list} collects the five values.
 	 */
-	private List<LispVal> callSetfExpander(SetfExpanderForm exp, List<LispVal> args) {
+	private List<LispVal> callSetfExpander(SetfExpanderForm exp, LispSymbol accessor, List<LispVal> args) {
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(exp.lambdaList());
@@ -16017,11 +16052,11 @@ public final class LispEvaluator {
 			List<LispVal> letForm = new ArrayList<>();
 			letForm.add(new LispSymbol(LispNames.LET));
 			letForm.add(consList(List.of(consList(List.of(new LispSymbol(exp.envVar()), LispNil.INSTANCE)))));
-			letForm.addAll(exp.body());
+			letForm.addAll(blockedBody(accessor, exp.body()));
 			lambdaForm.add(consList(letForm));
 		}
 		else {
-			lambdaForm.addAll(exp.body());
+			lambdaForm.addAll(blockedBody(accessor, exp.body()));
 		}
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
@@ -16040,7 +16075,8 @@ public final class LispEvaluator {
 	 * Evaluates a {@code defsetf} long-form body with its params bound to the temp
 	 * symbols.
 	 */
-	private LispVal evalDefsetfLongBody(DefsetfLong lng, List<LispVal> temps, List<LispVal> storeSyms) {
+	private LispVal evalDefsetfLongBody(DefsetfLong lng, LispSymbol accessor, List<LispVal> temps,
+			List<LispVal> storeSyms) {
 		List<LispVal> params = new ArrayList<>();
 		for (LispVal p : lng.argParams()) {
 			if (p instanceof LispSymbol s && "&ENVIRONMENT".equals(s.name())) {
@@ -16052,7 +16088,7 @@ public final class LispEvaluator {
 		List<LispVal> lambdaForm = new ArrayList<>();
 		lambdaForm.add(new LispSymbol(LispNames.LAMBDA));
 		lambdaForm.add(consList(params));
-		lambdaForm.addAll(lng.body());
+		lambdaForm.addAll(blockedBody(accessor, lng.body()));
 		List<LispVal> call = new ArrayList<>();
 		call.add(consList(lambdaForm));
 		for (int i = 0; i < params.size(); i++) {
@@ -16060,6 +16096,22 @@ public final class LispEvaluator {
 			call.add(quoteForm(arg));
 		}
 		return eval(consList(call), this.globalEnv);
+	}
+
+	/**
+	 * A {@code defsetf} long form's or a {@code define-setf-expander}'s body inside the
+	 * block named by the access function, as CLHS specifies for both; its leading
+	 * declarations and documentation stay outside the block.
+	 */
+	private static List<LispVal> blockedBody(LispSymbol accessor, List<LispVal> body) {
+		int start = LispMacroExpander.bodyPreambleLength(body);
+		List<LispVal> block = new ArrayList<>();
+		block.add(new LispSymbol(LispNames.BLOCK));
+		block.add(accessor);
+		block.addAll(body.subList(start, body.size()));
+		List<LispVal> blocked = new ArrayList<>(body.subList(0, start));
+		blocked.add(consList(block));
+		return blocked;
 	}
 
 	private LispSymbol freshSetfTemp(String prefix) {
@@ -19182,6 +19234,10 @@ public final class LispEvaluator {
 		}
 		if (designator instanceof LispSymbol sym) {
 			return sym.name();
+		}
+		if (designator instanceof LispTrue) {
+			// t is a symbol too (an flet of t names its block so).
+			return "T";
 		}
 		throw new LispEvalException(LispNames.BLOCK + ": block name must be a symbol, got " + designator.print());
 	}

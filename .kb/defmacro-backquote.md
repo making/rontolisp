@@ -230,6 +230,10 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   time like a top-level one and the form is replaced by the quoted name it answers
   (`registerNestedSetfDefinitions`); registration is eager, so a definition in a branch never run
   still takes effect. Pins: `compileAndRunDefsetf` (JVM), `defineSetfExpanderAndDefsetf` (wasm).
+- **A long `defsetf`'s and a `define-setf-expander`'s body run inside `(block ACCESS-FN ...)`**
+  (CLHS; `LispEvaluator.blockedBody`, leading declarations outside), on the one macro-time evaluator
+  every backend uses. ANSI `defsetf.5a`, `define-setf-expander.5`; ci-spec
+  `user-setf-expander-and-defsetf`.
 - **A `defmacro` below the top level** (a function body, a `let` -- ANSI `defmacro.1`-`.19`'s test
   bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`), replayed
   inside the `let`s around it with each binding whose init is a constant and that the body never

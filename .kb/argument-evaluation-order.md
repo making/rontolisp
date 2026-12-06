@@ -31,6 +31,11 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
 - **`the`/`values`/`ldb`/`mask-field` places hoist nothing** -- their non-atomic argument is
   read STRUCTURALLY by the `setf` expanders. An `apply` place hoists like a call: its `#'name`
   stays written out, in `psetf` too.
+- **`(setf (ldb|mask-field bytespec place) v)`** (`expandSetfByteField`): the bytespec, then the
+  inner place's subforms (hoisted by `PlaceTemps`), then the value, each once, then `dpb` /
+  `deposit-field` into the place. Before 2026-12-06 the value ran before the place's subforms and
+  those ran twice, and a `mask-field` place was refused. ANSI `ldb.place.order`,
+  `mask-field.place.*`; ci-spec `mask-field-and-scale-float`.
 
 ## Sibling: a setf-function place evaluates its arguments before the value
 

@@ -663,6 +663,9 @@ public final class OperandTypes {
 	 * @return the reported name, or null
 	 */
 	public static @Nullable String siteReportedOperator(@Nullable String operator) {
+		if (operator == null) {
+			return null;
+		}
 		String reported = reportedOperator(operator);
 		return reported != null || !SITE_OPERATORS.contains(operator) ? reported : operator;
 	}

@@ -300,6 +300,10 @@ Traps:
   position IS code; a caller wanting list DATA spells `'#.`. A marker inside a well-formed
   `(quote DATUM)` splices raw, a whole `defpackage` form is data, and one inside backquote
   construction arrives as the reader's renamed TEMPLATE variant, which always spliced quoted.
+  **A value that is the current global function of its name splices as `#'name`** (ANSI
+  `handler-bind.9`'s `#.(symbol-function 'f)`): the same object to the interpreter, and one a
+  compiled program can name (`Cannot compile: #<function F>` before 2026-12-06). Any other
+  function object still cannot compile. ci-spec `read-time-eval-residue`.
   Downstream `eval` re-resolves, which is why `packageDesignator` takes a designator by its MEMBER
   name (`LispSymbol.memberName`).
 - Pinned by `LispEvaluatorTest.evalRuntimeReadSharpDotEvaluates`,

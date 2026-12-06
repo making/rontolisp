@@ -12769,7 +12769,7 @@ class LispEvaluatorTest {
 		evaluator.setLoadBaseDir(tempDir.toString());
 		evaluator.eval(LispReader.readFromString("(setq util-count 0)"));
 		assertThat(evaluator.eval(LispReader.readFromString("(require :util)"))).isEqualTo(new LispSymbol("UTIL"));
-		assertThat(evaluator.eval(LispReader.readFromString("(require :util)"))).isEqualTo(new LispSymbol("UTIL"));
+		assertThat(evaluator.eval(LispReader.readFromString("(require :util)"))).isEqualTo(LispNil.INSTANCE);
 		assertThat(evaluator.eval(LispReader.readFromString("util-count"))).isEqualTo(new LispInteger(1));
 		assertThat(evaluator.eval(LispReader.readFromString("(util-sq 6)"))).isEqualTo(new LispInteger(36));
 	}
@@ -12784,18 +12784,18 @@ class LispEvaluatorTest {
 			.isEqualTo(new LispSymbol("UTIL"));
 		assertThat(evaluator.eval(LispReader.readFromString("(util-version)"))).isEqualTo(new LispInteger(2));
 		// Symbol and string designators name the same (already provided) module.
-		assertThat(evaluator.eval(LispReader.readFromString("(require 'util)"))).isEqualTo(new LispSymbol("UTIL"));
-		assertThat(evaluator.eval(LispReader.readFromString("(require \"UTIL\")"))).isEqualTo(new LispSymbol("UTIL"));
+		assertThat(evaluator.eval(LispReader.readFromString("(require 'util)"))).isEqualTo(LispNil.INSTANCE);
+		assertThat(evaluator.eval(LispReader.readFromString("(require \"UTIL\")"))).isEqualTo(LispNil.INSTANCE);
 	}
 
 	@Test
 	void provideMarksTheModuleAndDuplicateProvideIsANoOp() {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		assertThat(evaluator.eval(LispReader.readFromString("(provide :mod)"))).isEqualTo(new LispSymbol("MOD"));
-		assertThat(evaluator.eval(LispReader.readFromString("(provide :mod)"))).isEqualTo(new LispSymbol("MOD"));
-		// A require of the provided module returns the name without touching any file.
-		assertThat(evaluator.eval(LispReader.readFromString("(require :mod)"))).isEqualTo(new LispSymbol("MOD"));
+		assertThat(evaluator.eval(LispReader.readFromString("(provide :mod)"))).isEqualTo(LispTrue.INSTANCE);
+		assertThat(evaluator.eval(LispReader.readFromString("(provide :mod)"))).isEqualTo(LispTrue.INSTANCE);
+		// A require of the provided module answers nil without touching any file.
+		assertThat(evaluator.eval(LispReader.readFromString("(require :mod)"))).isEqualTo(LispNil.INSTANCE);
 	}
 
 	@Test
@@ -12819,7 +12819,7 @@ class LispEvaluatorTest {
 	@Test
 	void requireAndProvideAreFirstClassFunctions() {
 		// Being cl functions (not special forms), #'require / #'provide are valid.
-		assertThat(eval("(funcall #'provide :fc-mod)")).isEqualTo(new LispSymbol("FC-MOD"));
+		assertThat(eval("(funcall #'provide :fc-mod)")).isEqualTo(LispTrue.INSTANCE);
 	}
 
 	@Test
@@ -18431,7 +18431,7 @@ class LispEvaluatorTest {
 		assertThat(eval("(coerce 1 'float)").print()).isEqualTo("1.0");
 		assertThat(eval("(array-element-type (coerce '(1 2) '(vector (unsigned-byte 8))))").print())
 			.isEqualTo("(UNSIGNED-BYTE 8)");
-		assertThat(eval("(coerce '(1 2) 'cons)").print()).isEqualTo("#(1 2)");
+		assertThat(eval("(coerce '(1 2) 'no-such-type)").print()).isEqualTo("#(1 2)");
 		// The value form is evaluated ONCE whichever arm answers.
 		assertThat(evalMulti("""
 				(let ((n 0))

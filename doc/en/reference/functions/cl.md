@@ -144,7 +144,7 @@ page.
 | `class-name` | `(class-name (class-of 42))` | The name symbol of a class metaobject |
 | `copy-structure` | `(copy-structure s)` | A fresh instance of `s`'s type sharing its slot VALUES (shallow copy); the generic counterpart of the `copy-<name>` copier `defstruct` generates for one known type |
 | `get` | `(get 'sym 'prop)`, `(setf (get 'sym 'prop) v)` | Symbol property lists over one program-global name-keyed store |
-| `symbol-plist` | `(symbol-plist 'sym)` | The whole property list `get` indexes into, out of the same store; no `(setf symbol-plist)` |
+| `symbol-plist` | `(symbol-plist 'sym)` | The whole property list `get` indexes into, out of the same store; `setf` replaces it |
 | `remprop` | `(remprop 'sym 'prop)` | Drop one property from the same store; `t` when it was there, `nil` when not |
 | `lower-case-p` `upper-case-p` | `(lower-case-p #\a)`, `(upper-case-p #\A)` | `t`, `t` -- true when up/down-casing changes the character (follows the Unicode case tables) |
 | `digit-char-p` | `(digit-char-p #\7)`, `(digit-char-p #\f 16)` | `7`, `15` -- the digit weight in the given radix (default 10), or nil |

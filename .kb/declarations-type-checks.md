@@ -213,6 +213,10 @@ catchable `type-error`, and so does an integer past `long` an exact local stores
 delegates to it, so `typecase`/`etypecase` heads accept the same specs as `check-type`. The value
 form may be evaluated several times, so callers bind a temp.
 
+- **A class object** (a `#.(find-class 'name)` clause key, made by the read-time evaluator's
+  registry) designates its proper name's class. Any standard metaclass's instance is recognized by
+  its layout tag, since that registry is not the expansion's. ci-spec `typecase`.
+
 - **EMPTY types** (constant-nil, agreeing with runtime `typep`, all in `PackageRegistry.CL_TYPES`):
   `generic-function`/`standard-generic-function` (a defgeneric dispatcher is a plain function value
   with no marker), `structure-class` (a defstruct class metaobject IS a standard-class) -- routing

@@ -31,6 +31,18 @@
   brings a wrapper the shakers remove. Rewriting the call in that walk instead is not an option, it
   walks lists without knowing their position. A quoted designator naming no family is still refused
   at compile time.
+- **`cons` and `null` are list families on every sequence constructor** (`make-sequence`, `map`,
+  `concatenate`, `coerce`, literal and computed): `LispMacroExpander.checkedListResult` signals
+  SBCL's `make-sequence` type-error over the length, `(integer 1)` for `cons` and `(eql 0)` for
+  `null`, for a literal result type (`ConcatenateForms.isNullResultType`; the interpreter takes
+  the same lowering for a literal `concatenate`). A computed `cons`/`null` signals on all four:
+  arms in the `#'make-sequence`/`#'concatenate` wrappers cost every program taking those values
+  +541 B wasm / +1,691 B `.class` and +251 / +1,034 (2026-12-06), for no caller. **Trap: the signal is `%operand-type-error`, not `(error 'type-error ...)`**
+  -- the expansion runs after the whole-program gates, so a program with no condition class of its
+  own failed to compile (`%OBJ-NEW reached the compiler`). SBCL answers a list for
+  `(map 'null f '(1))`. A
+  literal `(coerce x 'null)`/`'cons` read as an unresolved deftype and built a VECTOR until
+  2026-12-06. ci-spec `concatenate-result-families`.
 
 ## Packed `(unsigned-byte 8|16|32)` vector results
 ANSI requires the result to BE the requested type, so these build the PACKED representation

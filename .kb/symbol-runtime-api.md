@@ -571,8 +571,9 @@ symbol, so the compiled build path is unchanged; tripwire
 `MitoE2eTest#countDaoIsUndefinedOnTheCompiledBackends`.
 
 `symbol-plist`/`remprop`: prelude entries over the `%symbol-plists` store `get` uses, each with its
-OWN `(defvar %symbol-plists nil)` (`defvar` assigns only when unbound, so one table). No
-`(setf symbol-plist)`; `remprop` answers `t`/`nil` where SBCL answers the plist tail. Pinned by
+OWN `(defvar %symbol-plists nil)` (`defvar` assigns only when unbound, so one table).
+`(setf symbol-plist)` is a prelude setf function beside the reader: it replaces the entry's list, so
+the reader answers that list itself (ci-spec `symbol-plist`). `remprop` answers `t`/`nil` where SBCL answers the plist tail. Pinned by
 `LispEvaluatorTest#{rempropDropsOnePropertyFromThePlist,
 findSymbolAnswersTheAccessibilityStatusAsItsSecondValue, symbolPlistReadsTheWholePropertyList}`, the
 matching pairs in the two compiler tests, ci-spec `symbol-plist-remprop` / `symbol-runtime-api`.
