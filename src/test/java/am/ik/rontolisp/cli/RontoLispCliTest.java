@@ -2260,7 +2260,10 @@ class RontoLispCliTest {
 		// output, not the call site -- and feeding the dump back in must run the same
 		// program to the same output, a form nested past the depth a printed value is
 		// cut at (RenderCycleGuard.MAX_RENDER_DEPTH) printed whole, and a lone surrogate,
-		// which the UTF-8 output cannot carry, spelled so it reads back.
+		// which the UTF-8 output cannot carry, spelled so it reads back. string< splices
+		// its library, whose definition of the implementation-internal %string-compare
+		// prints CL:: qualified: unqualified, it reads back as a cl-user definition of
+		// that name, which every path refuses.
 		String program = """
 				(defmacro inc (v) `(+ ,v 1))
 				(defun classify (n)
@@ -2273,12 +2276,17 @@ class RontoLispCliTest {
 				(print (deep 0))
 				(print (map 'list #'char-code '#.(concatenate 'string "a\\\\" (string (code-char #xD800)) "b")))
 				(print (map 'list #'char-code (list #\\U+DC00)))
+				(print (string< "a" "b"))
 				""".formatted("(+ 1 ".repeat(300) + "n" + ")".repeat(300));
 		String ran = runCli("", "-e", program);
 		assertThat(ran).contains("(97 92 55296 98)").contains("(56320)");
 		String dump = runCli("", "-e", program, "--dump-ir");
-		// One top-level form per line, in source order.
-		assertThat(dump.lines().count()).isEqualTo(7);
+		// One top-level form per line, in source order, after the definitions the
+		// splice put ahead of them.
+		List<String> lines = dump.lines().toList();
+		assertThat(lines.get(0)).startsWith("(DEFUN CL::%STRING-COMPARE ");
+		assertThat(lines.get(lines.size() - 9)).startsWith("(DEFUN STRING< ");
+		assertThat(lines.get(lines.size() - 8)).startsWith("(DEFUN CLASSIFY ");
 		// The macro call site is gone, expanded to the core-form call.
 		assertThat(dump).contains("(PRINT (+ 41 1))").doesNotContain("INC");
 		assertThat(dump.lines().filter((line) -> line.contains("DEEP"))).hasSize(2)
@@ -2321,12 +2329,18 @@ class RontoLispCliTest {
 	void dumpIrDumpsTheLoweredSchemeForms() throws Exception {
 		// The scheme frontend lowers to the same core forms; the dump proves the lowering
 		// is visible through the same flag -- and the dump still runs, scheme output and
-		// all, re-read as Common Lisp.
+		// all, re-read as Common Lisp. display splices the pretty printer, whose
+		// definitions of implementation-internal names print CL:: qualified: read back,
+		// they are the implementation's own, which neither the interpreter nor a
+		// compile's front end refuses as a cl-user program's.
 		Path program = this.tempDir.resolve("prog.scm");
 		Files.writeString(program, "(define (square x) (* x x))\n(display (square 7))\n(newline)\n");
 		String dump = runCli("", program.toString(), "--dump-ir");
-		assertThat(dump).contains("|square|").doesNotContain("DEFINE (");
+		assertThat(dump).contains("|square|").doesNotContain("DEFINE (").contains("(DEFUN CL::%PP-");
 		assertThat(runCli("", "-e", dump, "--source-language", "common-lisp")).isEqualTo("49\n");
+		// A compile's front end takes it too.
+		assertThat(runCli("", "-e", dump, "--source-language", "common-lisp", "--dump-ir", "--no-gc"))
+			.contains("(DEFUN CL::%PP-START ");
 	}
 
 	@Test

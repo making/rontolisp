@@ -25,6 +25,7 @@ import am.ik.maven.MavenResolver;
 import am.ik.maven.RemoteRepository;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
@@ -1102,8 +1103,11 @@ public final class RontoLispCli {
 			// interpreter knows only the defstruct itself, whose generated defuns
 			// already ride the stream. The dump carries the payload, so the output runs
 			// as it stands.
-			LispVal lowered = BuiltinMacroLowering
-				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form);
+			// A spliced library's definition of an implementation-internal name prints
+			// CL:: qualified, the implementation's symbol, or it reads back as a
+			// cl-user definition of that name, which every path refuses.
+			LispVal lowered = PackageResolver.qualifyClInternalDefinitions(BuiltinMacroLowering
+				.lower(LispMacroExpander.structDefinitionPayload(form) instanceof LispCons payload ? payload : form));
 			this.out.println(RenderCycleGuard.readBack(lowered::print));
 		}
 		this.out.flush();

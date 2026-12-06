@@ -111,6 +111,11 @@ Quicklisp systems.
   (`%remf-tail`: index out of bounds), an invalid module (`--no-gc`, wasm-GC traps), or the
   library's helper replaced on all four (`%string-compare` breaks `string<`). Pin: `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`;
   a test that fakes an internal uses `(setf (symbol-function '%nano-time) ...)`.
+- **A `CL::`-qualified definition is not refused**: the scan reads the raw name, and `cl::%x`
+  names the implementation's symbol on purpose (resolution makes it bare). `--dump-ir` relies on
+  it: a spliced library's definition prints `(DEFUN CL::%STRING-COMPARE ...)`
+  (`PackageResolver.qualifyClInternalDefinitions`; a bare internal in a resolved form is `cl`'s,
+  and its definition there can only be a library's), or the dump read back is refused.
 - **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
   `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
   top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted

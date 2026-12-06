@@ -478,6 +478,67 @@ public final class PackageResolver {
 		return null;
 	}
 
+	/**
+	 * The resolved top-level form with each definition it makes of a {@code cl}
+	 * implementation-internal name spelled {@code CL::NAME}, for a program printed to be
+	 * read back ({@code --dump-ir}). A bare internal name in a resolved form is
+	 * {@code cl}'s symbol, and its definition there is a spliced library's (the program's
+	 * own in {@code cl-user} is refused, in a package of its own is {@code PKG::NAME}):
+	 * read back unqualified it is a {@code cl-user} definition
+	 * {@link #clUserInternalDefinitionRefusal} refuses; qualified it names the
+	 * implementation's symbol, which that raw-form scan leaves alone and resolution reads
+	 * as the same bare name.
+	 * @param form a resolved top-level form
+	 * @return the form, rebuilt where a definition's name is qualified
+	 */
+	public static LispVal qualifyClInternalDefinitions(LispVal form) {
+		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& cons.cdr() instanceof LispCons rest)) {
+			return form;
+		}
+		String member = operatorMember(op);
+		switch (member) {
+			case LispNames.PROGN, LispNames.EVAL_WHEN -> {
+				List<LispVal> members = new ArrayList<>();
+				boolean changed = false;
+				for (LispVal node = rest; node instanceof LispCons cell; node = cell.cdr()) {
+					LispVal qualified = qualifyClInternalDefinitions(cell.car());
+					changed |= qualified != cell.car();
+					members.add(qualified);
+				}
+				if (!changed) {
+					return form;
+				}
+				LispVal rebuilt = LispNil.INSTANCE;
+				for (int i = members.size() - 1; i >= 0; i--) {
+					rebuilt = new LispCons(members.get(i), rebuilt);
+				}
+				return new LispCons(op, rebuilt);
+			}
+			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DEFGENERIC, LispNames.DEFMETHOD -> {
+				return rest.car() instanceof LispSymbol name && PackageRegistry.isClInternal(name.name())
+						? new LispCons(op, new LispCons(clInternalSymbol(name), rest.cdr())) : form;
+			}
+			case LispNames.WASM_IMPORT -> {
+				return rest.car() instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
+						&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons quotedRest
+						&& quotedRest.car() instanceof LispSymbol name && PackageRegistry.isClInternal(name.name())
+								? new LispCons(op,
+										new LispCons(
+												new LispCons(q, new LispCons(clInternalSymbol(name), quotedRest.cdr())),
+												rest.cdr()))
+								: form;
+			}
+			default -> {
+				return form;
+			}
+		}
+	}
+
+	private static LispSymbol clInternalSymbol(LispSymbol name) {
+		return new LispSymbol(PackageRegistry.qualifyInternal(LispNames.CL_PKG, name.name()));
+	}
+
 	/** Whether the current package defines the {@code cl} internal name itself. */
 	private boolean currentDefinesClInternal(String name) {
 		Set<String> packages = this.definedClInternals.get(name);
