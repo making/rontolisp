@@ -1551,14 +1551,15 @@ public final class Environment implements Scope {
 		// compile paths seed the same variable with their own target set
 		// (LispMacroExpander.injectMvSpillGlobal); see .kb/reader-features.md.
 		env.define(LispNames.FEATURES_VAR, featureKeywordList(am.ik.rontolisp.reader.Features.INTERPRETER.names()));
-		// The standard streams are the t designator (the process standard stream), which
-		// the whole print / read family accepts as a stream argument. The exception is
-		// *error-output*: t already names the process standard OUTPUT, so the error
-		// stream is a stream VALUE over the reserved handle 2 instead (the WASI fd every
-		// backend writes stderr through) -- see StreamDesignators.
-		env.define(LispNames.STANDARD_OUTPUT_VAR, LispTrue.INSTANCE);
+		// The standard streams are stream VALUES (StreamDesignators): *standard-output*
+		// and *standard-input* over the t designator every operation resolves them back
+		// to, *error-output* over the reserved handle 2 (the WASI fd every backend
+		// writes stderr through), which t cannot name.
+		env.define(LispNames.STANDARD_OUTPUT_VAR,
+				StreamDesignators.standardStreamValue(am.ik.rontolisp.LispLayout.Kinds.STANDARD_OUTPUT));
 		env.define(LispNames.ERROR_OUTPUT_VAR, StreamDesignators.standardErrorValue());
-		env.define(LispNames.STANDARD_INPUT_VAR, LispTrue.INSTANCE);
+		env.define(LispNames.STANDARD_INPUT_VAR,
+				StreamDesignators.standardStreamValue(am.ik.rontolisp.LispLayout.Kinds.STANDARD_INPUT));
 		// A #. marker that survives into code position (a backquote template splits the
 		// marker list into construction code, so the load-time substitution walk never
 		// sees it whole) is called as an ordinary function: its argument -- the datum
@@ -7424,14 +7425,19 @@ public final class Environment implements Scope {
 				return LispTrue.INSTANCE;
 			}
 			if (args.get(0) instanceof LispTrue) {
-				// The standard-stream designator *standard-output* holds: a standard
-				// stream survives a close, below.
+				// The standard-stream designator: a standard stream survives a close,
+				// below.
 				return LispTrue.INSTANCE;
 			}
 			if (!isStreamValue(args.get(0))) {
 				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STREAM, LispNames.CLOSE);
 			}
-			if (!(streamTarget(args.get(0)) instanceof LispInteger handle)) {
+			LispVal target = streamTarget(args.get(0));
+			if (target instanceof LispTrue) {
+				// *standard-output* / *standard-input*: a value over that designator.
+				return LispTrue.INSTANCE;
+			}
+			if (!(target instanceof LispInteger handle)) {
 				throw new LispEvalException(LispNames.CLOSE + " expects a stream");
 			}
 			if (handle.value() < StreamDesignators.FIRST_USER_HANDLE) {

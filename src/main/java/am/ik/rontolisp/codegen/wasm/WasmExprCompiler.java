@@ -331,9 +331,11 @@ final class WasmExprCompiler {
 			return;
 		}
 		if (LispNames.STANDARD_OUTPUT_VAR.equals(name) || LispNames.STANDARD_INPUT_VAR.equals(name)) {
-			// The standard stream variables hold the designator t (the interpreter's
-			// permanent value; the program never binds this one, so print/read-family
-			// redirection through it does not exist here).
+			// A read the source scan cannot see -- the stream an omitted
+			// print/read-family
+			// argument denotes -- in a program that never names the variable, which a
+			// global would hold otherwise (StreamDesignators): the designator t, the
+			// process standard stream, which nothing can tell from the root value there.
 			compileExpr(LispTrue.INSTANCE, ctx);
 			return;
 		}
@@ -3265,7 +3267,9 @@ final class WasmExprCompiler {
 		// t answers t and a non-stream is close's type-error before anything is closed
 		// (LispMacroExpander.checkedClose); the inner call, over the checked temporary,
 		// comes back here.
-		LispVal checked = LispMacroExpander.checkedClose(cons);
+		LispVal checked = LispMacroExpander.checkedClose(cons,
+				ctx.usesStreamValues && (ctx.globalIndices.containsKey(LispNames.STANDARD_OUTPUT_VAR)
+						|| ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR)));
 		if (checked != null) {
 			WasmExprCompiler.compileExpr(checked, ctx);
 			return;

@@ -458,9 +458,11 @@ final class JvmExprCompiler {
 			JvmDynamicCallCompiler.compileVarRef(name, ctx);
 		}
 		else if (LispNames.STANDARD_OUTPUT_VAR.equals(name) || LispNames.STANDARD_INPUT_VAR.equals(name)) {
-			// The standard stream variables hold the designator t (the interpreter's
-			// permanent value; the program never binds this one, so print/read-family
-			// redirection through it does not exist here).
+			// A read the source scan cannot see -- the stream an omitted
+			// print/read-family
+			// argument denotes -- in a program that never names the variable, which a
+			// global would hold otherwise (StreamDesignators): the designator t, the
+			// process standard stream, which nothing can tell from the root value there.
 			JvmEmitHelper.compileTrue(ctx);
 		}
 		else if (LispNames.ERROR_OUTPUT_VAR.equals(name)) {
@@ -1335,7 +1337,9 @@ final class JvmExprCompiler {
 				// t answers t and a non-stream is close's type-error before anything
 				// is closed (LispMacroExpander.checkedClose); the inner call, over the
 				// checked temporary, comes back here.
-				LispVal checkedClose = LispMacroExpander.checkedClose(cons);
+				LispVal checkedClose = LispMacroExpander.checkedClose(cons,
+						ctx.usesStreamValues && (ctx.globals.contains(LispNames.STANDARD_OUTPUT_VAR)
+								|| ctx.globals.contains(LispNames.STANDARD_INPUT_VAR)));
 				if (checkedClose != null) {
 					JvmExprCompiler.compileExpr(checkedClose, ctx, className);
 					break;

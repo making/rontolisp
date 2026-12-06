@@ -283,7 +283,8 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 			return switch (kind) {
 				case Kinds.STRING_INPUT -> INPUT | CHARACTER;
 				case Kinds.STRING_OUTPUT -> OUTPUT | CHARACTER;
-				case Kinds.STANDARD -> OUTPUT | CHARACTER | BINARY;
+				case Kinds.STANDARD, Kinds.STANDARD_OUTPUT -> OUTPUT | CHARACTER | BINARY;
+				case Kinds.STANDARD_INPUT -> INPUT | CHARACTER | BINARY;
 				default -> 0;
 			};
 		}
@@ -354,17 +355,17 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 
 		/**
 		 * The process standard OUTPUT as a value over the {@code t} designator, which is
-		 * its handle: what a Clojure program's {@code *out*} reads at the root, where
-		 * {@code *standard-output*} holds {@code t} -- Clojure's {@code true}. Every
-		 * operation resolves it to {@code t}, so no backend writes through a handle of
-		 * its own.
+		 * its handle: what {@code *standard-output*} holds at the root, and a Clojure
+		 * program's {@code *out*} where the variable still holds {@code t} -- Clojure's
+		 * {@code true}. Every operation resolves it to {@code t}, so no backend writes
+		 * through a handle of its own.
 		 */
 		public static final String STANDARD_OUTPUT = ":STANDARD-OUTPUT";
 
 		/**
-		 * The process standard INPUT as a value over the {@code t} designator: what a
-		 * Clojure program's {@code *in*} reads at the root ({@link #STANDARD_OUTPUT}'s
-		 * input twin).
+		 * The process standard INPUT as a value over the {@code t} designator:
+		 * {@code *standard-input*}'s root value and a Clojure program's {@code *in*}
+		 * ({@link #STANDARD_OUTPUT}'s input twin).
 		 */
 		public static final String STANDARD_INPUT = ":STANDARD-INPUT";
 

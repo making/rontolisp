@@ -17699,7 +17699,7 @@ cases:
       "z"
       ("A" "B")
       ("test" "TEST" "Test" "sym-api-kw" "abc")
-      (T #<STREAM> T T T T)
+      (T #<STREAM> T #<STREAM> T #<STREAM>)
       #<STREAM>
       (CAR :EXTERNAL)
       (NIL NIL)
@@ -22160,7 +22160,7 @@ cases:
     sbcl: 'extension: the rontolisp package'
     source: |
       ;; A synonym stream is a distinct VALUE, not the nil designator: it is
-      ;; true, it is a stream in both directions, close is a no-op t, and it
+      ;; true, it has its target's direction, close is a no-op t, and it
       ;; remembers the symbol it forwards to (rove's *report-stream* shape,
       ;; whose (when stream ...) guard the nil designator failed).
       (defvar syn-sink (make-synonym-stream '*standard-output*))
@@ -22192,7 +22192,7 @@ cases:
       (dolist (syn-line (syn-report)) (write-line syn-line))
     expected: |
       syn-true
-      (T T T T)
+      (T NIL T T)
       *STANDARD-OUTPUT*
       #<SYNONYM-STREAM :SYMBOL *STANDARD-OUTPUT*>
       user-bound
@@ -22250,10 +22250,27 @@ cases:
         (list (input-stream-p in) (output-stream-p in)
               (input-stream-p out) (output-stream-p out)))
       (print (eo-directions (make-string-input-stream "a") (make-string-output-stream)))
+      ;; *standard-output* and *standard-input* hold stream values as well, never
+      ;; the t designator, so a method on (eql t) forwarding to *standard-output*
+      ;; reaches the stream method (trivial-benchmark's report-to looped).
+      (print (list (eq *standard-output* t) (eq *standard-input* t)
+                   (eq *standard-output* *standard-output*)
+                   (eq *standard-input* (symbol-value '*standard-input*))
+                   (streamp *standard-output*) (streamp *standard-input*)))
+      (print (eo-directions *standard-input* *standard-output*))
+      (defgeneric eo-report-to (stream thing))
+      (defmethod eo-report-to ((stream (eql t)) thing)
+        (eo-report-to *standard-output* thing))
+      (defmethod eo-report-to ((stream stream) thing)
+        (format stream "~&eo-report ~a~%" thing))
+      (eo-report-to t 1)
     expected: |
       (T T T)
       (NIL T NIL NIL)
       (T NIL NIL T)
+      (NIL NIL T T T T)
+      (T NIL NIL T)
+      eo-report 1
 
   - name: binary-standard-output
     sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'

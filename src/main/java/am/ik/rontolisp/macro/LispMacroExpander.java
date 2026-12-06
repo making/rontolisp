@@ -13001,10 +13001,13 @@ public final class LispMacroExpander {
 	/**
 	 * Wraps a {@code close} call (or its {@code %close-raw} alias) in the check of its
 	 * argument the compile paths make before closing anything: {@code t} -- the
-	 * standard-stream designator {@code *standard-output*} holds -- answers {@code t}
-	 * like any standard stream, which survives a close, and a value that is no stream is
-	 * {@code close}'s {@code STREAM} type-error, as in SBCL. Returns null for the call
-	 * the wrapper itself makes, over its own temporary, which closes as before. An
+	 * standard-stream designator -- answers {@code t} like any standard stream, which
+	 * survives a close, and a value that is no stream is {@code close}'s {@code STREAM}
+	 * type-error, as in SBCL. Where the program can hold {@code *standard-output*} /
+	 * {@code *standard-input*}'s stream value over {@code t}, that value answers
+	 * {@code t} the same way: unwrapped it would reach the raw close as {@code t}, and
+	 * wasm's closed mark would close the variable's stream for good. Returns null for the
+	 * call the wrapper itself makes, over its own temporary, which closes as before. An
 	 * {@code :abort} pair is dropped unevaluated, as every close compiler drops it.
 	 *
 	 * <pre>
@@ -13013,11 +13016,14 @@ public final class LispMacroExpander {
 	 *   (if (eq __close_chk t) t
 	 *       (if (streamp __close_chk) (close __close_chk)
 	 *           (%operand-type-error __close_chk 'close 'stream))))
-	 * </pre>
+	 * </pre> With {@code standardStreamValues}, the first test is
+	 * {@code (if (%obj-is __close_chk '%STREAM) (eq (%obj-ref __close_chk 0) t) (eq __close_chk t))}.
 	 * @param cons the close call
+	 * @param standardStreamValues whether the program names a standard stream variable
+	 * whose value is a stream over {@code t}
 	 * @return the checked call, or null when {@code cons} is already the inner call
 	 */
-	public static @Nullable LispVal checkedClose(LispCons cons) {
+	public static @Nullable LispVal checkedClose(LispCons cons, boolean standardStreamValues) {
 		if (stripCloseAbort(cons) instanceof LispCons stripped) {
 			cons = stripped;
 		}
@@ -13030,8 +13036,12 @@ public final class LispMacroExpander {
 		LispVal checked = makeIf(callOf(LispNames.STREAMP, stream), close,
 				listToCons(List.of(new LispSymbol(LispNames.OPERAND_TYPE_ERROR_INTERNAL), stream,
 						quoteOf(LispNames.CLOSE), quoteOf("STREAM"))));
-		return makeLet(CLOSE_CHECKED_VAR, parts.get(1),
-				makeIf(callOf(LispNames.EQ_GENERAL, stream, LispTrue.INSTANCE), LispTrue.INSTANCE, checked));
+		LispVal standard = callOf(LispNames.EQ_GENERAL, stream, LispTrue.INSTANCE);
+		if (standardStreamValues) {
+			standard = makeIf(objIs(stream, List.of(LispLayout.STREAM_TAG)),
+					callOf(LispNames.EQ_GENERAL, objRef(stream, 0), LispTrue.INSTANCE), standard);
+		}
+		return makeLet(CLOSE_CHECKED_VAR, parts.get(1), makeIf(standard, LispTrue.INSTANCE, checked));
 	}
 
 	/**
@@ -26799,8 +26809,8 @@ public final class LispMacroExpander {
 	/**
 	 * The names whose presence in a program means an OPEN stream VALUE
 	 * ({@code LispLayout.STREAM}) can exist in it -- every constructor, every surface
-	 * macro that expands into one, and the {@code *error-output*} variable whose seeded
-	 * default IS one.
+	 * macro that expands into one, and the standard stream variables whose seeded
+	 * defaults ARE one.
 	 *
 	 * <p>
 	 * ONE set, read by {@link #mayCreateStreamValues} and by nothing else, because both
@@ -26814,11 +26824,11 @@ public final class LispMacroExpander {
 	private static final java.util.Set<String> STREAM_VALUE_PRODUCERS = streamValueProducers();
 
 	private static java.util.Set<String> streamValueProducers() {
-		java.util.Set<String> names = new java.util.HashSet<>(
-				List.of(LispNames.OPEN, LispNames.WITH_OPEN_FILE, LispNames.MAKE_STRING_OUTPUT_STREAM,
-						LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL, LispNames.MAKE_STRING_INPUT_STREAM,
-						LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL, LispNames.WITH_OUTPUT_TO_STRING,
-						LispNames.WITH_INPUT_FROM_STRING, LispNames.MAKE_BROADCAST_STREAM, LispNames.ERROR_OUTPUT_VAR));
+		java.util.Set<String> names = new java.util.HashSet<>(List.of(LispNames.OPEN, LispNames.WITH_OPEN_FILE,
+				LispNames.MAKE_STRING_OUTPUT_STREAM, LispNames.MAKE_STRING_OUTPUT_STREAM_INTERNAL,
+				LispNames.MAKE_STRING_INPUT_STREAM, LispNames.MAKE_STRING_INPUT_STREAM_INTERNAL,
+				LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_INPUT_FROM_STRING, LispNames.MAKE_BROADCAST_STREAM,
+				LispNames.ERROR_OUTPUT_VAR, LispNames.STANDARD_OUTPUT_VAR, LispNames.STANDARD_INPUT_VAR));
 		for (String socketOp : List.of(LispNames.TCP_CONNECT, LispNames.TCP_LISTEN, LispNames.TCP_ACCEPT,
 				LispNames.TLS_CONNECT, LispNames.TLS_LISTEN, LispNames.TLS_LISTEN_PEM, LispNames.TLS_LISTEN_P12,
 				LispNames.TLS_UPGRADE)) {

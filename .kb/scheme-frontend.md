@@ -63,7 +63,7 @@ help, the title of `doc/*/scheme/index.md`). `--no-gc` is refused by name
 | `(cond-expand (req body..)..)` | `(begin <the taken clause's body>)`, decided while lowering, spliced before macro expansion | "`cond-expand`" |
 | `define-syntax` / `let-syntax` / `letrec-syntax` with `syntax-rules` | expanded away before the lowering (`SchemeExpander`) | "Macros" |
 | `#u8(...)`, `bytevector`, `make-bytevector`, `bytevector-append`, `string->utf8` | the `(unsigned-byte 8)` pack (`.kb/packed-integer-vectors.md`); the literal is a self-evaluating 8-bit `LispIntVector` datum | "Bytevectors" |
-| a port procedure; the optional port argument of `display`, `read-char`, ...; `(current-output-port)` | a `%scheme-` helper over a `%scheme-port` record (binds `*standard-output*` around the printer); no port argument: the old template. A current port's VALUE is `(%scheme-port-parameter 1)` | the standard streams are the `t` designator on the compiled backends, not values ("Ports") |
+| a port procedure; the optional port argument of `display`, `read-char`, ...; `(current-output-port)` | a `%scheme-` helper over a `%scheme-port` record (binds `*standard-output*` around the printer); no port argument: the old template. A current port's VALUE is `(%scheme-port-parameter 1)` | the standard streams are values only where the program names their variables ("Ports") |
 | `(eval datum env)` and every environment specifier | `(%scheme-eval-in datum '\|#[environment]\|)`: a Scheme evaluator over DATUMS in `scheme.lisp`; every specifier is the one global environment | the backends' run-time `eval` evaluates core forms, so one evaluator serves all four ("`eval`") |
 
 `symbol?` excludes `T`, `NIL` and the false value; `boolean?` is `#t`/`#f` only; `vector?`
@@ -686,11 +686,10 @@ reaches neither; temporaries are `%SCM-` symbols no identifier spells.
 
 ## Ports
 
-**A port is a `defstruct`, `%scheme-port`, never a bare Common Lisp stream**: the standard
-streams are the `t` designator on the compiled backends (not a value,
-`.kb/read-load-streams.md`), and the JVM and wasm answer a NEW wrapper for every read of
-`*error-output*` (`eq` NIL, `equal` T), so neither can be told apart or compared. CL's stream
-predicates do not help either: `input-stream-p` of a string OUTPUT stream is T on all four.
+**A port is a `defstruct`, `%scheme-port`, never a bare Common Lisp stream**: a compiled program
+that never names a standard stream variable keeps the bare `t` designator for it
+([standard-output-redirect.md](standard-output-redirect.md)), so a port could not be told apart
+or compared there.
 
 - **Output with a port** binds `*standard-output*` to the port's stream around the unchanged
   printer (`%scheme-display-to` & co), so the printer keeps its one shape.

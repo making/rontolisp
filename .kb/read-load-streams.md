@@ -1020,9 +1020,9 @@ no `structure-object`/`standard-object` enumeration and no `%class-slot-defs` an
 - Reserved cells past the declared slots (pushback `.kb/gray-streams.md`, path `.kb/pathnames.md`,
   ability `.kb/error-handling.md`) are invisible to printing and `equal`. The KIND keyword is compared
   with `equal`, not `eq`.
-- **`*error-output*` holds one** (`:STANDARD` over handle 2). `*standard-output*` / `*standard-input*`
-  keep the `t` DESIGNATOR. A Clojure `*out*`/`*in*` is a value whose handle IS `t`
-  (`.kb/clojure-frontend.md` "Streams as values").
+- **The standard stream variables hold one**: `*error-output*` `:STANDARD` over handle 2,
+  `*standard-output*` / `*standard-input*` `:STANDARD-OUTPUT` / `:STANDARD-INPUT` over the handle
+  `t` where the program names them ([standard-output-redirect.md](standard-output-redirect.md)).
 - **One gate, both halves**: `LispMacroExpander.mayCreateStreamValues(program)` answers
   `Ctx.usesStreamValues`, gating the WRAP a producer emits AND the UNWRAP a consumer emits, so the two
   can never disagree. It also forces `mayCreateInstances` on.

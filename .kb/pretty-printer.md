@@ -403,7 +403,7 @@ per variable the program MENTIONS — run after `expandTopLevelDefinitions`; "me
 Every default is what the printer ACTUALLY does, so a program that only READS one sees the truth;
 binding an inert one to a non-default value is what has no effect. The four standard STREAM
 variables (`*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*`) ride the same table with
-the `t` designator `*standard-output*` holds — esrap's rule tracing formats to `*trace-output*`
+the `t` designator — esrap's rule tracing formats to `*trace-output*`
 from inside a closure, and a captured free variable must be a declared global.
 `*read-eval*`, `*read-suppress*`, `*read-base*` and `*read-default-float-format*` ride it too, each
 special on all four since 2026-11-05 (the float format was a `setq`-seeded global, so a `let` of it
@@ -467,7 +467,7 @@ spelling of a table with entries). Consumer: serapeum's `same-literal-p`, where 
   method and a table in it apply; the raw renderer does not walk it. Elements and table entries go through
   `prin1-to-string`, the program's own route. A table or array holding itself signals (`%pc-readable-path`);
   SBCL does not finish.
-- **Not signalled, by the value model**: a package is a keyword and `*standard-output*` is `t`, both readable text.
+- **Not signalled, by the value model**: a package is a keyword, readable text.
   **Signalled where SBCL prints**: a random state (`#S(RANDOM-STATE ...)` there). A cons cycle still prints `#`.
 
 ## Tests

@@ -2,7 +2,7 @@
 
 `(interactive-stream-p stream)`
 
-Whether the stream is attached to a terminal. A process standard stream answers what the host reports: `*error-output*` is true when standard error is a terminal, and `t` (the default `*standard-output*`, `*standard-input*` and `*terminal-io*`) when standard input and standard output both are. A synonym stream answers for the stream its variable holds. Every other stream -- a string, a file, a socket, a composite -- answers nil. The argument is a stream, not a stream designator -- anything else is a `type-error`.
+Whether the stream is attached to a terminal. A process standard stream answers what the host reports: `*error-output*` is true when standard error is a terminal, `*standard-output*` when standard output is, `*standard-input*` when standard input is, and `t` (the default `*terminal-io*`) when standard input and standard output both are. A synonym stream answers for the stream its variable holds. Every other stream -- a string, a file, a socket, a composite -- answers nil. The argument is a stream, not a stream designator -- anything else is a `type-error`.
 
 | Backend | How it asks |
 |---------|-------------|

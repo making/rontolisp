@@ -5,7 +5,8 @@
 read family (`read-line`/`read-char`/`read`/`peek-char`/`listen`) resolve their stream from
 the CURRENT — dynamic-first — value of `*standard-output*` / `*standard-input*` at call time,
 on all four backends, so `(with-output-to-string (*standard-output*) ...)` captures output
-from CALLED functions. `t` (the seeded default) means process standard output.
+from CALLED functions. `t` means process standard output; the seeded defaults are stream
+VALUES (next-but-one section).
 
 ## Designator rules
 - **Omitted stream argument == explicit `nil`**; only `t` names process stdout. The argument
@@ -54,7 +55,35 @@ through `WasmEmitHelper.streamFdOrStdin`.
   `(with-input-from-string (*standard-input* ...) (read-line))` must sit inside a plain
   `defun`.
 
-## `*error-output*` is a stream VALUE, not the `t` designator
+## The standard stream variables hold stream VALUES, never the `t` designator
+`*standard-output*` / `*standard-input*` hold a `%STREAM` over the HANDLE `t`, kind
+`:standard-output` / `:standard-input` (`StreamDesignators.standardStream`, interpreter
+`standardStreamValue`), which every consumer resolves back to `t`. CLHS 21.2 makes the variable a
+stream: while it held `t` itself, a method on `(eql t)` forwarding to `*standard-output*` called
+itself forever (trivial-benchmark's `report-to`: `with-timing` spun on all four backends, measured
+2026-12-06), and `(eq *standard-output* t)` was T. The same "one value, one home" rule as
+`*error-output*` below: naming the variable is a stream-value producer
+(`LispMacroExpander.STREAM_VALUE_PRODUCERS`) and gives it a global seeded once; a program that never
+names it keeps the bare `t` (the fallback read arm, and a global only a `progv` or threads give it:
+`StreamDesignators.standardStreamDefault`), so its bytes do not change.
+
+- Cost (2026-12-06): naming the variable turns the instance and stream-value gates on.
+  `(format *standard-output* "hi~%")` alone: P1 1,191 -> 2,115 B, component 2,347 -> 3,276, class
+  4,082 -> 8,935 (what `(format *error-output* ...)` already cost); a program already carrying
+  stream values +60..200 B. `--component` socket programs grow ~305 B without naming either: the
+  `sockets.lisp` / `stdin-dispatch.lisp` dispatchers name `*standard-input*`. Not narrowed to
+  "named as a value" (an escaping read, not a stream argument): that is a second position-aware
+  scan the gate and the seed would have to agree on.
+- **Trap: a consumer that unwraps the value hands its raw close `t`**, which no raw close takes, and
+  wasm's `markingClose` would set the variable's closed mark for good. `close` answers t first
+  (`LispMacroExpander.checkedClose`'s flag, interpreter `Environment`'s `close`); ci-spec
+  `load-and-stream-operators-signal-their-condition`.
+- `interactive-stream-p` asks fd 1 for `*standard-output*` and fd 0 for `*standard-input*` (SBCL
+  2.2.9 the same); `t` / `*terminal-io*` both.
+- `*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*` still hold `t` (`PRINTER_MODE_VARS`).
+- Pinned by ci-spec `error-output-identity-and-top-level-stream-direction`.
+
+### `*error-output*`
 `t` already names stdout, so `*error-output*` is seeded with a stream VALUE over the reserved
 handle `2` — `StreamDesignators.standardError()` (compile backends) / `standardErrorValue()`
 (interpreter) — whose handle is literally the WASI stderr fd. Self-describing, so

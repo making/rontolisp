@@ -5138,13 +5138,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// union them in before indices are assigned; a let/let* of one of these names
 		// becomes a dynamic binding (WasmLetCompiler).
 		globals.addAll(specialVars);
-		// *error-output*'s default is a stream VALUE, not a constant like the t the other
-		// two standard stream variables hold, so a program that names it reads it from a
-		// module global seeded once in _start: a read that built the value afresh would
-		// answer a new object each time, and (eq *error-output* *error-output*) would be
-		// false.
-		if (programUsesSymbol(program, LispNames.ERROR_OUTPUT_VAR)) {
-			globals.add(LispNames.ERROR_OUTPUT_VAR);
+		// The standard stream variables' defaults are stream VALUES
+		// (StreamDesignators), so a program that names one reads it from a module global
+		// seeded once: a read that built the value afresh would answer a new object
+		// each time, and (eq *standard-output* *standard-output*) would be false.
+		for (String streamVar : StreamDesignators.standardStreamDefaults().keySet()) {
+			if (programUsesSymbol(program, streamVar)) {
+				globals.add(streamVar);
+			}
 		}
 		// A name a function body or a top-level form assigns with no lexical binding in
 		// scope is a global, as on the interpreter and in SBCL. Last, so a name already a
@@ -6124,13 +6125,16 @@ public final class WasmLispCompiler implements LispCompiler {
 			startWriter.writeUnsignedLeb128(Objects.requireNonNull(ctx.globalIndices.get(name)));
 		}
 
-		// A program that redirects *standard-output* / *standard-input* (the variable has
-		// a module global only then) seeds its global default with the designator t (the
-		// process standard stream), matching the interpreter's permanent value;
-		// *error-output*'s default is the handle 2 instead -- the process standard ERROR,
-		// which the t designator does not name; here it is literally the WASI fd the
-		// write helpers send stderr to. One table (StreamDesignators) for both.
-		for (Map.Entry<String, LispVal> streamVar : StreamDesignators.standardStreamDefaults().entrySet()) {
+		// A program that names or binds a standard stream variable (the variable has a
+		// module global only then) seeds its global default from StreamDesignators'
+		// table, as the interpreter does: a stream value over the t designator (the
+		// process standard stream) for *standard-output* / *standard-input*, the bare t
+		// where the program never names the variable; *error-output*'s is over the
+		// handle 2 instead -- the process standard ERROR, which the t designator does not
+		// name; here it is literally the WASI fd the write helpers send stderr to.
+		for (String streamVarName : StreamDesignators.standardStreamDefaults().keySet()) {
+			Map.Entry<String, LispVal> streamVar = Map.entry(streamVarName,
+					StreamDesignators.standardStreamDefault(streamVarName, programUsesSymbol(program, streamVarName)));
 			Integer streamGlobal = ctx.globalIndices.get(streamVar.getKey());
 			if (streamGlobal != null) {
 				emitStandardStreamDefault(startWriter, streamVar.getValue(), ctx);
@@ -11923,12 +11927,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Pushes a standard stream variable's seeded default onto the {@code _start} body:
-	 * the designator {@code t} (the interned {@code t} symbol) for the two stdio
-	 * variables, an i31 stream handle for {@code *error-output*}. The two homes that need
-	 * the value -- the variable's module global and the eval runtime's {@code GLOBAL_ENV}
-	 * mirror -- both push it through here, so neither can drift from
-	 * {@link StreamDesignators}' table.
+	 * Pushes a standard stream variable's seeded default onto the {@code _start} body: a
+	 * stream value, the bare designator {@code t} (the interned {@code t} symbol) or an
+	 * i31 stream handle where no instance can be built. The two homes that need the value
+	 * -- the variable's module global and the eval runtime's {@code GLOBAL_ENV} mirror --
+	 * both push it through here, so neither can drift from {@link StreamDesignators}'
+	 * table.
 	 */
 	private static void emitStandardStreamDefault(WasmWriter w, LispVal value, Ctx ctx) {
 		if (value instanceof LispInteger handle) {
@@ -11938,19 +11942,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			return;
 		}
 		if (value instanceof LispCons) {
-			// *error-output*'s default is the stream VALUE over the reserved handle 2,
-			// i.e. the (%obj-new '%STREAM 2 :standard) form StreamDesignators hands out.
-			// ctx.writer IS this start-function writer here, so the ordinary expression
-			// compiler builds it -- no second copy of the instance layout.
+			// A stream VALUE, the (%obj-new '%STREAM <handle> :<kind> ...) form
+			// StreamDesignators hands out. ctx.writer IS this start-function writer here,
+			// so the ordinary expression compiler builds it -- no second copy of the
+			// instance layout.
 			//
 			// With the instance gate OFF there is nothing to build it out of: a program
 			// can be given a module global for a standard stream variable it never
 			// NAMES (progv gives every special one), and with no %obj-is in it either
 			// the raw handle is the same answer to everything it can ask.
 			if (ctx.instanceTypeIndex < 0) {
-				w.write(Instruction.I32_CONST);
-				w.writeSignedLeb128((int) StreamDesignators.STANDARD_ERROR_HANDLE);
-				w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+				emitStandardStreamDefault(w, StreamDesignators.streamValueHandle(value), ctx);
 				return;
 			}
 			WasmExprCompiler.compileExpr(value, ctx);

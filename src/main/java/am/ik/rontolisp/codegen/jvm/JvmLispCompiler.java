@@ -2575,12 +2575,14 @@ public final class JvmLispCompiler implements LispCompiler {
 				callOnlyRuntimes.add(defuns.getLast().name);
 			}
 		}
-		// *error-output*'s default is a stream VALUE, not a constant like the t the
-		// other two standard stream variables hold, so a program that names it reads it
-		// from a field seeded once: a read that built the value afresh would answer a new
-		// object each time, and (eq *error-output* *error-output*) would be false.
-		if (programUsesSymbol(program, LispNames.ERROR_OUTPUT_VAR)) {
-			globals.add(LispNames.ERROR_OUTPUT_VAR);
+		// The standard stream variables' defaults are stream VALUES
+		// (StreamDesignators), so a program that names one reads it from a field
+		// seeded once: a read that built the value afresh would answer a new object
+		// each time, and (eq *standard-output* *standard-output*) would be false.
+		for (String streamVar : StreamDesignators.standardStreamDefaults().keySet()) {
+			if (programUsesSymbol(program, streamVar)) {
+				globals.add(streamVar);
+			}
 		}
 		// A name a function body or a top-level form assigns with no lexical binding in
 		// scope is a global, as on the interpreter and in SBCL. Last, so a name already a
@@ -5049,11 +5051,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		final MethodCode envLookupBody = envLookupCode;
 		final List<MethodCode> lookupBodies = lookupSegments;
 
-		// A program that redirects *standard-output* (the variable is in globals only
-		// then) seeds its global default from StreamDesignators' table -- the designator
-		// t = stdout for the two stdio variables, a stream VALUE over handle 2 for
-		// *error-output*, which t cannot name; the constants are minted here for the
-		// same serialization-order reason as the layout half below.
+		// A program that names or binds a standard stream variable (the variable is in
+		// globals only then) seeds its global default from StreamDesignators' table -- a
+		// stream VALUE, over t for the two stdio variables and over handle 2 for
+		// *error-output*, which t cannot name; the bare t for a stdio variable the
+		// program never names (a progv's, a thread's), which nothing reads as a value.
+		// The constants are minted here for the same serialization-order reason as the
+		// layout half below.
 		final Map<String, FieldRefEntry> streamGlobalSeeds = new LinkedHashMap<>();
 		// The eval runtime's global-environment mirror is the SECOND home of the same
 		// value, and symbol-value/boundp/eval read only that one -- so it seeds from the
@@ -5063,34 +5067,40 @@ public final class JvmLispCompiler implements LispCompiler {
 		// scan the --component stderr narrowing uses, so the two cannot disagree about
 		// whether the reserved handle 2 is reachable.
 		final Map<String, StringEntry> streamGenvSeeds = new LinkedHashMap<>();
-		boolean seedsTDesignator = false;
-		for (Map.Entry<String, LispVal> streamVar : StreamDesignators.standardStreamDefaults().entrySet()) {
-			FieldRefEntry globalField = globalFields.get(streamVar.getKey());
+		final Map<String, LispVal> streamSeedValues = new LinkedHashMap<>();
+		for (String streamVar : StreamDesignators.standardStreamDefaults().keySet()) {
+			FieldRefEntry globalField = globalFields.get(streamVar);
 			if (globalField != null) {
-				streamGlobalSeeds.put(streamVar.getKey(), globalField);
+				streamGlobalSeeds.put(streamVar, globalField);
 			}
-			if (usesEval && programUsesSymbol(program, streamVar.getKey())) {
-				streamGenvSeeds.put(streamVar.getKey(), cp.stringEntry(streamVar.getKey()));
+			if (usesEval && programUsesSymbol(program, streamVar)) {
+				streamGenvSeeds.put(streamVar, cp.stringEntry(streamVar));
 			}
-			seedsTDesignator |= streamVar.getValue() instanceof LispTrue
-					&& (globalField != null || streamGenvSeeds.containsKey(streamVar.getKey()));
+			if (globalField != null || streamGenvSeeds.containsKey(streamVar)) {
+				streamSeedValues.put(streamVar,
+						StreamDesignators.standardStreamDefault(streamVar, programUsesSymbol(program, streamVar)));
+			}
 		}
 		final boolean seedsStandardStream = !streamGlobalSeeds.isEmpty() || !streamGenvSeeds.isEmpty();
-		final StringEntry standardOutputTStr = seedsTDesignator ? cp.stringEntry("T") : null;
-		// *error-output*'s default is a stream VALUE, so its layout constant has to be
-		// interned BEFORE the layout half of <clinit> is assembled just below -- and
-		// emitted before the seed reads it, which is why the seed loop comes after
-		// layoutClinitSteps in the <clinit> assembly.
-		boolean seedsStreamValue = false;
-		for (Map.Entry<String, LispVal> streamVar : StreamDesignators.standardStreamDefaults().entrySet()) {
-			seedsStreamValue |= streamVar.getValue() instanceof LispCons
-					&& (streamGlobalSeeds.containsKey(streamVar.getKey())
-							|| streamGenvSeeds.containsKey(streamVar.getKey()));
+		// A stream value's layout constant has to be interned BEFORE the layout half of
+		// <clinit> is assembled just below -- and emitted before the seed reads it,
+		// which is why the seed loop comes after layoutClinitSteps in the <clinit>
+		// assembly. Each value names its kind and the t designator its handle.
+		final Map<String, StringEntry> streamSeedConstants = new HashMap<>();
+		@Nullable FieldRefEntry seedLayoutField = null;
+		for (LispVal seed : streamSeedValues.values()) {
+			if (seed instanceof LispCons) {
+				if (seedLayoutField == null) {
+					seedLayoutField = mainCtx.layoutPool.intern(cp, className, am.ik.rontolisp.LispLayout.STREAM);
+				}
+				String kind = StreamDesignators.streamValueKind(seed);
+				streamSeedConstants.computeIfAbsent(kind, cp::stringEntry);
+			}
+			if (seed instanceof LispTrue || StreamDesignators.streamValueHandle(seed) instanceof LispTrue) {
+				streamSeedConstants.computeIfAbsent("T", cp::stringEntry);
+			}
 		}
-		final @Nullable FieldRefEntry streamLayoutField = seedsStreamValue
-				? mainCtx.layoutPool.intern(cp, className, am.ik.rontolisp.LispLayout.STREAM) : null;
-		final @Nullable StringEntry streamKindStandardStr = seedsStreamValue
-				? cp.stringEntry(am.ik.rontolisp.LispLayout.Kinds.STANDARD) : null;
+		final @Nullable FieldRefEntry streamLayoutField = seedLayoutField;
 		// The layout half of <clinit>, assembled HERE because it mints CONSTANT_String
 		// entries and the constant pool is serialized by .writeConstantPool(cp) below,
 		// before the writeFields/writeMethods lambdas run.
@@ -5784,8 +5794,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			for (Map.Entry<String, LispVal> streamVar : StreamDesignators.standardStreamDefaults().entrySet()) {
 				FieldRefEntry globalField = streamGlobalSeeds.get(streamVar.getKey());
 				if (globalField != null) {
-					emitStreamDefault(clinitHeadCode, streamVar.getValue(), standardOutputTStr, longValueOf,
-							objectClass, streamLayoutField, streamKindStandardStr);
+					emitStreamDefault(clinitHeadCode, streamSeedValues.get(streamVar.getKey()), streamSeedConstants,
+							longValueOf, objectClass, streamLayoutField);
 					clinitHeadCode.putstatic(globalField);
 				}
 				StringEntry seedName = streamGenvSeeds.get(streamVar.getKey());
@@ -5812,8 +5822,8 @@ public final class JvmLispCompiler implements LispCompiler {
 						clinitHeadCode.getstatic(globalField);
 					}
 					else {
-						emitStreamDefault(clinitHeadCode, streamVar.getValue(), standardOutputTStr, longValueOf,
-								objectClass, streamLayoutField, streamKindStandardStr);
+						emitStreamDefault(clinitHeadCode, streamSeedValues.get(streamVar.getKey()), streamSeedConstants,
+								longValueOf, objectClass, streamLayoutField);
 					}
 					clinitHeadCode.aastore();
 					clinitHeadCode.aastore();
@@ -7327,19 +7337,18 @@ public final class JvmLispCompiler implements LispCompiler {
 
 	/**
 	 * Pushes a standard stream variable's seeded default onto a {@code <clinit>} body:
-	 * the designator {@code t} (a bare {@code "T"} symbol) for the two stdio variables, a
-	 * boxed stream handle for {@code *error-output*}. The two homes that need the value
-	 * -- the variable's global field and the eval runtime's {@code _genv} mirror -- both
-	 * push it through here, so neither can drift from {@code StreamDesignators}' table.
+	 * the bare designator {@code t} (a {@code "T"} symbol), or a stream value
+	 * {@code Object[]{layout, handle, kind, ..., abilities}} over {@code t} or a boxed
+	 * handle -- the same shape {@code JvmObjCompiler.emitWrapStream} builds at a
+	 * producer, written out here because {@code <clinit>} has no expression compiler. The
+	 * two homes that need the value -- the variable's global field and the eval runtime's
+	 * {@code _genv} mirror -- both push it through here, so neither can drift from
+	 * {@code StreamDesignators}' table.
 	 */
-	private static void emitStreamDefault(MethodCode code, LispVal value, @Nullable StringEntry tDesignator,
-			MethodRefEntry longValueOf, ClassEntry objectClass, @Nullable FieldRefEntry streamLayoutField,
-			@Nullable StringEntry streamKindStr) {
+	private static void emitStreamDefault(MethodCode code, @Nullable LispVal value, Map<String, StringEntry> constants,
+			MethodRefEntry longValueOf, ClassEntry objectClass, @Nullable FieldRefEntry streamLayoutField) {
 		if (value instanceof LispCons) {
-			// *error-output*'s default is the stream VALUE over the reserved handle 2:
-			// Object[]{layout, Long(2), ":STANDARD"} -- the same shape
-			// JvmObjCompiler.emitWrapStream builds at a producer, written out here
-			// because <clinit> has no expression compiler.
+			String kind = StreamDesignators.streamValueKind(value);
 			code.loadConstant(1 + am.ik.rontolisp.LispLayout.STREAM.capacity());
 			code.anewarray(objectClass);
 			code.dup();
@@ -7348,17 +7357,16 @@ public final class JvmLispCompiler implements LispCompiler {
 			code.aastore();
 			code.dup();
 			code.iconst_1();
-			code.loadConstant((int) StreamDesignators.STANDARD_ERROR_HANDLE);
-			code.i2l();
-			code.invokestatic(longValueOf);
+			emitStreamDefault(code, StreamDesignators.streamValueHandle(value), constants, longValueOf, objectClass,
+					streamLayoutField);
 			code.aastore();
 			code.dup();
 			code.iconst_2();
-			code.ldc(java.util.Objects.requireNonNull(streamKindStr));
+			code.ldc(java.util.Objects.requireNonNull(constants.get(kind)));
 			code.aastore();
 			code.dup();
 			code.loadConstant(1 + am.ik.rontolisp.LispLayout.STREAM_ABILITY_CELL);
-			code.loadConstant(am.ik.rontolisp.LispLayout.Abilities.ofKind(am.ik.rontolisp.LispLayout.Kinds.STANDARD));
+			code.loadConstant(am.ik.rontolisp.LispLayout.Abilities.ofKind(kind));
 			code.i2l();
 			code.invokestatic(longValueOf);
 			code.aastore();
@@ -7370,7 +7378,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			code.invokestatic(longValueOf);
 			return;
 		}
-		code.ldc(java.util.Objects.requireNonNull(tDesignator));
+		code.ldc(java.util.Objects.requireNonNull(constants.get("T")));
 	}
 
 	/**

@@ -4532,9 +4532,10 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `ClojureSessionTest#aDeclaredNameStaysOpenForALaterBuffer`,
   `ClojureLibraryTest#aProgramMakingNoUnboundRootSplicesTheLibraryWithoutItsUnboundArms`,
   `ClojureArmsTest#theUnboundRootFamilyStripsOnlyItsOwnArms`.
-- **Streams as values.** At the root `*standard-output*`/`*standard-input*` hold the `t`
-  designator, the same object as Clojure's `true`, so a value read of `*out*`/`*in*`
-  (`ClojureLowering.specialRead`) lowers to the bound stream, or at the root to a library stream
+- **Streams as values.** A value read of `*out*`/`*in*` (`ClojureLowering.specialRead`) lowers to
+  the bound stream: at the root the Common Lisp variable's own stream value over `t`
+  ([standard-output-redirect.md](standard-output-redirect.md)), since the read names the variable.
+  Bound to `t` itself (Clojure's `true`), it answers a library stream
   value (`:standard-output`/`:standard-input`) whose handle is `t` itself, which every operation
   resolves back to `t`: no backend learned a handle (not a `%STREAM` over handles 1/0: the JVM's
   `emitStderrBranch` treatment for both, a second stdin buffer on wasm). Trap:

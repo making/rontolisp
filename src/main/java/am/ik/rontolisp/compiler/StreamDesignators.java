@@ -88,11 +88,9 @@ public final class StreamDesignators {
 	/**
 	 * The VALUE the {@code *error-output*} variable holds by default: the process
 	 * standard error as a stream value over the reserved handle
-	 * {@link #STANDARD_ERROR_HANDLE}. Unlike {@code *standard-output*}'s {@code t} this
-	 * one cannot be a designator, because {@code t} already names the process standard
-	 * OUTPUT -- so it is a real {@code %STREAM} instance, and {@code (streamp
-	 * *error-output*)} answers t off the value itself rather than off "it happens to be
-	 * an integer".
+	 * {@link #STANDARD_ERROR_HANDLE}: {@code t} already names the process standard
+	 * OUTPUT, so its handle is a number, and {@code (streamp *error-output*)} answers t
+	 * off the value itself rather than off "it happens to be an integer".
 	 *
 	 * <p>
 	 * Returned as the CONSTRUCTOR EXPRESSION rather than a built instance because the
@@ -114,6 +112,29 @@ public final class StreamDesignators {
 	}
 
 	/**
+	 * The VALUE {@code *standard-output*} ({@link LispLayout.Kinds#STANDARD_OUTPUT}) or
+	 * {@code *standard-input*} ({@link LispLayout.Kinds#STANDARD_INPUT}) holds at the
+	 * root: a stream over the {@code t} designator, which every operation resolves it
+	 * back to. The variable is a stream (CLHS 21.2), never {@code eq} to {@code t}, so a
+	 * method on {@code (eql t)} forwarding to it reaches the stream method.
+	 * @param kind the kind
+	 * @return the interpreter's built instance
+	 */
+	public static LispInstance standardStreamValue(String kind) {
+		return streamValue(LispTrue.INSTANCE, kind);
+	}
+
+	/**
+	 * The constructor form of {@link #standardStreamValue}, which the compile backends
+	 * seed the variable's global with.
+	 * @param kind the kind
+	 * @return the {@code (%obj-new '%STREAM t :<kind> ...)} form
+	 */
+	public static LispVal standardStream(String kind) {
+		return streamValueForm(LispTrue.INSTANCE, kind);
+	}
+
+	/**
 	 * Builds a stream VALUE over a backend handle -- the interpreter's half of what the
 	 * compile backends emit at every stream producer.
 	 * @param handle the stream table index / file descriptor
@@ -121,8 +142,12 @@ public final class StreamDesignators {
 	 * @return the stream instance
 	 */
 	public static LispInstance streamValue(long handle, String kind) {
+		return streamValue(new LispInteger(handle), kind);
+	}
+
+	private static LispInstance streamValue(LispVal handle, String kind) {
 		LispInstance stream = LispInstance.ofNilSlots(LispLayout.STREAM);
-		stream.setSlot(0, new LispInteger(handle));
+		stream.setSlot(0, handle);
 		stream.setSlot(1, new LispSymbol(kind));
 		int abilities = LispLayout.Abilities.ofKind(kind);
 		if (abilities != 0) {
@@ -168,18 +193,21 @@ public final class StreamDesignators {
 
 	private static Map<String, LispVal> standardStreamDefaultTable() {
 		Map<String, LispVal> defaults = new LinkedHashMap<>();
-		defaults.put(LispNames.STANDARD_OUTPUT_VAR, LispTrue.INSTANCE);
-		defaults.put(LispNames.STANDARD_INPUT_VAR, LispTrue.INSTANCE);
+		defaults.put(LispNames.STANDARD_OUTPUT_VAR, standardStream(LispLayout.Kinds.STANDARD_OUTPUT));
+		defaults.put(LispNames.STANDARD_INPUT_VAR, standardStream(LispLayout.Kinds.STANDARD_INPUT));
 		defaults.put(LispNames.ERROR_OUTPUT_VAR, standardError());
 		return Collections.unmodifiableMap(defaults);
 	}
 
 	/**
-	 * The three standard stream variables, each paired with the designator its global
-	 * default holds: {@code t} (the process standard stream) for
-	 * {@code *standard-output*} and {@code *standard-input*}, the reserved handle
-	 * {@link #STANDARD_ERROR_HANDLE} for {@code *error-output*}, which {@code t} cannot
-	 * name. Iteration order is fixed.
+	 * The three standard stream variables, each paired with the stream value its global
+	 * default holds: one over the {@code t} designator (the process standard stream) for
+	 * {@code *standard-output*} and {@code *standard-input*}, one over the reserved
+	 * handle {@link #STANDARD_ERROR_HANDLE} for {@code *error-output*}, which {@code t}
+	 * cannot name. Naming a variable turns the stream-value gate on
+	 * ({@code LispMacroExpander.mayCreateStreamValues}); a global the program gets
+	 * without naming one is seeded as {@link #standardStreamDefault} says. Iteration
+	 * order is fixed.
 	 *
 	 * <p>
 	 * ONE table, because a compiled program keeps the value in TWO homes: the per-name
@@ -193,6 +221,43 @@ public final class StreamDesignators {
 	 */
 	public static Map<String, LispVal> standardStreamDefaults() {
 		return STANDARD_STREAM_DEFAULTS;
+	}
+
+	/**
+	 * What a compiled program seeds a standard stream variable with: its
+	 * {@link #standardStreamDefaults() default}, except the bare {@code t} for a value
+	 * over {@code t} the program never names. Such a variable has a global only because a
+	 * {@code progv} or threads give every special one; nothing reads it as a value, and
+	 * the stream-value gate its name turns on may be off, leaving no consumer that
+	 * unwraps one.
+	 * @param name the variable name
+	 * @param named whether the program names the variable
+	 * @return the default form
+	 */
+	public static LispVal standardStreamDefault(String name, boolean named) {
+		LispVal value = java.util.Objects.requireNonNull(STANDARD_STREAM_DEFAULTS.get(name), name);
+		return !named && streamValueHandle(value) instanceof LispTrue ? LispTrue.INSTANCE : value;
+	}
+
+	/**
+	 * The handle expression of a {@link #streamValueForm} construction.
+	 * @param form the constructor form
+	 * @return its handle
+	 */
+	public static LispVal streamValueHandle(LispVal form) {
+		return form instanceof LispCons cons && cons.cdr() instanceof LispCons tag
+				&& tag.cdr() instanceof LispCons handle ? handle.car() : LispNil.INSTANCE;
+	}
+
+	/**
+	 * The kind of a {@link #streamValueForm} construction.
+	 * @param form the constructor form
+	 * @return its kind, one of {@link LispLayout.Kinds}
+	 */
+	public static String streamValueKind(LispVal form) {
+		return form instanceof LispCons cons && cons.cdr() instanceof LispCons tag
+				&& tag.cdr() instanceof LispCons handle && handle.cdr() instanceof LispCons kind
+				&& kind.car() instanceof LispSymbol sym ? sym.name() : "";
 	}
 
 	/**
