@@ -244,8 +244,15 @@ radius). The scalar `vec.lisp` reference stays the f64-accumulating oracle. `#d`
   engines). `MATVEC_ACC_THRESHOLD = 2 * MATVEC_ACCUMULATORS * lanes = 32` COLUMNS, above
   `MATVEC_ROW_THRESHOLD = 16`. **It must be a pure function of the COLUMN count** -- the row count
   predicts better but is not something the four implementations agree on call for call. 32 is a
-  PERFORMANCE number (aarch64); the lane-count pin is a CORRECTNESS one. The f64 `matvecRows` has
-  one chain and is unmeasured. Re-measured on stories15M: gate off / 32 / 96 = 343.9 / 393.1 /
+  PERFORMANCE number (aarch64); the lane-count pin is a CORRECTNESS one. The f64 `matvecRows` keeps
+  ONE chain, measured 2026-12-07 (Xeon E5-2697A v4, one thread, medians of 7, load 3.5; standalone
+  `DoubleVector` harness, row loop inside the timed method, 1/2/4/8 accumulators): at the host's
+  preferred f64x4 no accumulator count gains (0.91-1.05x at 288/1024/4096, both Graal and C2); with
+  `SPECIES_128` (the f64x2 of aarch64 and wasm) 2/4/8 gain 1.2-1.3x (Graal) / 1.3-1.5x (C2) at
+  288 and 1024 but 0.91-1.06x at 4096 (memory-bound). The gain exists only in the two-lane,
+  cache-resident regime, no `#d` GEMV is hot (inference is `#f`), and it would change four
+  implementations and the `#d` fold on inexact inputs; not landed. aarch64 and a wasm engine were
+  not measured, so re-measure there before reopening. Re-measured on stories15M: gate off / 32 / 96 = 343.9 / 393.1 /
   402.6 tok/s, so moving it to 96 is noise.
 - **The region BETWEEN the two gates (16-31 columns) is pinned on all four and in the corpus**,
   because nothing else reaches it: the 2^24 probe at 24 columns (`16777234` everywhere) and
