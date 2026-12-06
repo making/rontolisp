@@ -2295,6 +2295,22 @@ class RontoLispCliTest {
 			.contains("#\\U+DC00");
 		// The dump is Common Lisp the CLI reads back: same output as running the source.
 		assertThat(runCli("", "-e", dump)).isEqualTo(ran);
+		// The boundary of that promise: a program a runtime splice reached
+		// (rename-package
+		// pulls the package prelude in) dumps the splice's defuns, which read state only
+		// the compile backends inject (%BAKED-PACKAGES%), so the interpreter re-run of
+		// that dump fails. Documented in doc/en/compiling/ir-dump.md; a change that
+		// closes the gap updates the claim there.
+		String splicing = """
+				(make-package "A98Q" :use '("COMMON-LISP"))
+				(rename-package "A98Q" "A98R")
+				(print (package-name (find-package "A98R")))
+				""";
+		String splicingRan = runCli("", "-e", splicing);
+		assertThat(splicingRan).contains("\"A98R\"");
+		String splicingDump = runCli("", "-e", splicing, "--dump-ir");
+		assertThat(splicingDump).contains("(DEFUN CL::%BAKED-PACKAGE-FIND ");
+		assertThatThrownBy(() -> runCli("", "-e", splicingDump)).hasMessageContaining("%BAKED-PACKAGES% is unbound");
 	}
 
 	@Test

@@ -33,6 +33,11 @@ call whose lowering is the compile path's own runtime machinery (the condition d
 the definition forms), prints as it stands for the consumer to expand; quoted data is never
 entered. The lowered dump runs identically -- the CLI suite round-trips one.
 
+The round trip holds for a dump of plain core forms. A dump carrying the compile path's runtime
+splices (a package function such as `rename-package` pulls its definitions in) re-runs the same
+on every compile backend, but on the interpreter it can diverge: those definitions read state only
+the compile backends supply.
+
 The library splices a program triggers ride the dump too, so a dump of a program using
 `scheme` or `vec:` carries their definitions ahead of the program's own forms. A library's
 definition of a `%` name the implementation calls itself prints qualified, as

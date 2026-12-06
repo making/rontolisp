@@ -60,3 +60,11 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   `dumpIrShowsTheExpandedCoreFormsAndRoundTrips` a body 300 deep, a lone surrogate in a
   string and a character, and `string<`'s `%string-compare`; `dumpIrDumpsTheLoweredSchemeForms`
   the pretty printer's `%pp-start` read back by the interpreter and a compile's front end).
+- **Round-trip boundary** (measured 2026-12-07): a dump of plain core forms re-runs identically
+  on the interpreter. A dump carrying runtime splices (`rename-package` after `make-package`
+  dumps `%BAKED-PACKAGE-FIND`, `%RUNTIME-EXTERNAL-FIND`, `MAKE-PACKAGE`, ...) re-runs the same
+  on JVM, wasm and the component, but the interpreter fails `The variable %BAKED-PACKAGES% is
+  unbound` (the compile path injects the table; a99). Plain `find-package`/`package-name`
+  dumps happen to re-run equal. `rename-package` of a READ-time package is refused on the
+  compile backends, so a probe must create the package at run time. Pinned (divergence
+  asserted) in `dumpIrShowsTheExpandedCoreFormsAndRoundTrips`.
