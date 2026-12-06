@@ -240,17 +240,15 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   assigns. Decided 2026-12-04 over lowering it to the run-time `(setf macro-function)` path:
   - The compiled `eval` runs a literal form compiled ahead with the compile-time macros
     ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead"), and a literal
-    `macroexpand-1` folds at compile time; a run-time-only macro would reach neither, so lowering
-    also needs `_eval` to expand user macros -- which it cannot do for a top-level `defmacro` either
-    (`.todo/384`). Two macro tables would split the one environment the narrow compile-ahead choice
-    keeps whole.
+    `macroexpand-1` folds at compile time; a run-time-only macro would reach neither. A form built at run
+    time reaches `_eval`, which expands only a top-level macro ([eval-runtime.md](eval-runtime.md), "A macro of the
+    program"), so lowering to the run-time `(setf macro-function)` path is not what this takes.
   - It is how a nested `defsetf` already registers, and as `compile-file` makes a top-level one
     available. Cost, measured on the probe of the ci-spec lines: the macro exists from the start
     of the compile (a call written before the definition runs expands); an expander closing over a
     binding the program assigns or computes (`defmacro.3`) is replayed without it and fails when it
-    expands; a computed `eval` (`` (eval `(m ...)) ``, `(mapcar #'eval '((m ...)))`) still reaches
-    `_eval`, which knows no user macro (`.todo/384`). Each fails that one test at run time, not the
-    build. A replay the evaluator refuses leaves the form to the compilers, as before.
+    expands. A computed `eval` of a call of it is the top-level `defmacro`'s case only; a nested one is not carried.
+    Each fails that one test at run time, not the build. A replay the evaluator refuses leaves the form to the compilers, as before.
   - Measured (2026-12-04, ANSI `eval-and-compile`): `defmacro.1`-`.21` no longer refused; `.4` and
     `.15` pass on wasm and the JVM, the rest end in `_eval`'s undefined function (backquoted or
     `mapcar`'d `eval`).

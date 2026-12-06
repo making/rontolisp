@@ -13,6 +13,7 @@ import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
+import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackage;
@@ -94,6 +95,21 @@ public final class UserMacroExpander {
 	 * @return the program with macro definitions consumed and macro calls expanded
 	 */
 	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features) {
+		return expand(program, programHead, features, rows -> {
+		});
+	}
+
+	/**
+	 * Expands user macros like {@link #expand(List, LispVal, Features)}, handing the
+	 * program's own macros to {@code rows} for a compiled {@code eval} to run.
+	 * @param program the top-level forms
+	 * @param programHead the program's own first form before any splice, or null
+	 * @param features the feature set the program was read with
+	 * @param rows receives the macros the pass consumed, unless it defined none
+	 * @return the program with macro definitions consumed and macro calls expanded
+	 */
+	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
+			java.util.function.Consumer<UserMacroRows> rows) {
 		// Splice top-level (progn ...)/(eval-when ...) first so a defmacro nested in
 		// the (eval-when (:compile-toplevel ...) (defmacro ...)) idiom is seen (and
 		// nested defuns become top-level for the compilers' Pass 1). The members an
@@ -170,6 +186,9 @@ public final class UserMacroExpander {
 			session.accept(rawForm, compileTime.contains(rawForm));
 		}
 		List<LispVal> expanded = session.finish();
+		if (!session.macroDefinitions.isEmpty()) {
+			rows.accept(session.macroRows());
+		}
 		// What the last forms' code did to the packages, for the baked tables.
 		session.emitPackages();
 		LispVal readSymbols = asksWhatWasRead ? session.macroEval.readSymbolsMarker() : null;
@@ -260,6 +279,14 @@ public final class UserMacroExpander {
 		// while it loads the system, so here they keep compile-file semantics, as a
 		// user file's do, and systemDepth is 0 inside it.
 		private final java.util.Deque<Integer> openComponents = new java.util.ArrayDeque<>();
+
+		// The program's own top-level defmacro forms by name, last definition winning,
+		// and
+		// the names among them defined outside every spliced system: what a compiled
+		// eval can run (macroRows).
+		private final java.util.Map<String, LispCons> macroDefinitions = new java.util.LinkedHashMap<>();
+
+		private final Set<String> programMacros = new java.util.TreeSet<>();
 
 		// The program's own first form, as CompileFrontend saw it before any library
 		// splice (the entry file's (%begin-file ...) marker when there is one), or null.
@@ -573,6 +600,7 @@ public final class UserMacroExpander {
 			LispVal resolved = resolveTopLevel(form, this.implementationPrefix);
 			if (isOperator(resolved, LispNames.DEFMACRO)) {
 				macroEval.evalResolved(resolved);
+				recordMacroDefinition(resolved);
 				LispVal ownSymbol = ownSymbolMarker(form, resolved);
 				if (ownSymbol != null) {
 					emit(ownSymbol);
@@ -806,6 +834,49 @@ public final class UserMacroExpander {
 				}
 				this.mopSplice.clear();
 			}
+		}
+
+		/** Remembers a top-level {@code defmacro} the program's own forms made. */
+		private void recordMacroDefinition(LispVal resolved) {
+			if (this.shallow || this.implementationPrefix || !(resolved instanceof LispCons definition)
+					|| !(definition.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol name)) {
+				return;
+			}
+			this.macroDefinitions.put(name.name(), definition);
+			if (this.systemDepth == 0) {
+				this.programMacros.add(name.name());
+			}
+			else {
+				this.programMacros.remove(name.name());
+			}
+		}
+
+		/**
+		 * The macros the run so far consumed, as a compiled {@code eval} can run them.
+		 */
+		UserMacroRows macroRows() {
+			return new UserMacroRows() {
+				@Override
+				public Set<String> names() {
+					return Set.copyOf(Session.this.macroDefinitions.keySet());
+				}
+
+				@Override
+				public Set<String> programNames() {
+					return Set.copyOf(Session.this.programMacros);
+				}
+
+				@Override
+				public @Nullable LispVal row(String name, String rowName) {
+					LispCons definition = Session.this.macroDefinitions.get(name);
+					return definition == null ? null : emitted(expand(MacroRow.definition(definition, name, rowName)));
+				}
+
+				@Override
+				public LispVal trailing(LispVal form) {
+					return emitted(form);
+				}
+			};
 		}
 
 		/**

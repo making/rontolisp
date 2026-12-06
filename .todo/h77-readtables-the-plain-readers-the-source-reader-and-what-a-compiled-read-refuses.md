@@ -7,7 +7,7 @@ readtable that is not plain is one prelude definition on all four backends; the 
 readers refuse a backquote where a datum starts; a failed feature guard skips a reader
 macro's datum in source; rutils runs on all four. ANSI `reader` by passing names, none lost:
 interpreter 562 -> 573, JVM and wasm 478 -> 490; what the backends still miss against the
-interpreter is the 87 trait tests an `eval`ed macro builds (`.todo/384`), nothing else. What
+interpreter was the 87 trait tests an `eval`ed macro builds (closed 2026-12-06, `.kb/eval-runtime.md`, "A macro of the program"), nothing else. What
 is left, measured the same day:
 
 1. **An undefined `#` sub-character under a plain readtable is a symbol** (`"#!x"` is `#!X`

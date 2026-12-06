@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +70,45 @@ class EvalReferencesTest {
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
 		assertThat(definitions("(compile nil '(lambda () (let* ((a 1)) a)))")).contains("%EVAL-ROW-LET*");
+	}
+
+	@Test
+	void aMacroOfTheProgramIsCarriedWhenAFormSpellsItOrIsReadAtRunTime() {
+		UserMacroRows macros = new UserMacroRows() {
+			public Set<String> names() {
+				return Set.of("M", "N", "LIB");
+			}
+
+			public Set<String> programNames() {
+				return Set.of("M", "N");
+			}
+
+			public LispVal row(String name, String rowName) {
+				return LispReader.readAllFromString("(defun " + rowName + " (args env) (list 'n args))").get(0);
+			}
+
+			public LispVal trailing(LispVal form) {
+				return form;
+			}
+		};
+		Set<String> spelled = new TreeSet<>();
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (list 'm 1))"), macros)) {
+			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name) {
+				spelled.add(name.name());
+			}
+		}
+		// m's row spells n, so n comes along; a library's lib is no spelling of the
+		// program's.
+		assertThat(spelled).contains("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1", LispNames.EVAL_EXPANSION);
+		spelled.clear();
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (read))"), macros)) {
+			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name) {
+				spelled.add(name.name());
+			}
+		}
+		assertThat(spelled).contains("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1").doesNotContain("%EVAL-USER-ROW-2");
 	}
 
 	@Test

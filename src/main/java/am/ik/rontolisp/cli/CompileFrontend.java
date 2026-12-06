@@ -67,6 +67,7 @@ import am.ik.rontolisp.eval.WitExportInliner;
 import am.ik.rontolisp.eval.WitImportInliner;
 import am.ik.rontolisp.eval.WitLibrary;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.Features;
 import org.jspecify.annotations.Nullable;
 
@@ -996,8 +997,9 @@ final class CompileFrontend {
 		// What the forms a compiled eval runs can reach, ahead of the splices: a
 		// wrapper's
 		// body reaches the prelude. Not on --no-gc, which has no eval runtime.
-		List<LispVal> expanded = CurrentPackageIntern
-			.rewrite(UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features));
+		UserMacroRows[] macros = { UserMacroRows.NONE };
+		List<LispVal> expanded = CurrentPackageIntern.rewrite(UserMacroExpander.expand(ObjcLibrary.withMacros(loaded),
+				programHead, features, consumed -> macros[0] = new RewrittenRows(consumed)));
 		// RegexLibrary right OUTSIDE the front ends' libraries too: the engine is named
 		// only by clojure.lisp and java.lisp. UriLibrary beside it: java.net.URI's rules
 		// are named only by clojure.lisp and a lowered Java program.
@@ -1015,8 +1017,8 @@ final class CompileFrontend {
 																SchemeLibrary.process(
 																		StarlarkLibrary.process(JavaLibrary.process(
 																				noGc ? expanded
-																						: EvalReferences
-																							.process(expanded),
+																						: EvalReferences.process(
+																								expanded, macros[0]),
 																				features)),
 																		features, input.standards()),
 																!wasm, input.lowersAtRunTime(), input.linked())))),
@@ -1122,6 +1124,32 @@ final class CompileFrontend {
 			return component ? WitExportDirective.Backend.WASM_NO_GC_COMPONENT : WitExportDirective.Backend.WASM_NO_GC;
 		}
 		return component ? WitExportDirective.Backend.WASM_COMPONENT : WitExportDirective.Backend.WASM_GC;
+	}
+
+	/** The program's macros with the same rewrite its own forms had. */
+	private record RewrittenRows(UserMacroRows rows) implements UserMacroRows {
+
+		@Override
+		public java.util.Set<String> names() {
+			return this.rows.names();
+		}
+
+		@Override
+		public java.util.Set<String> programNames() {
+			return this.rows.programNames();
+		}
+
+		@Override
+		public @Nullable LispVal row(String name, String rowName) {
+			LispVal row = this.rows.row(name, rowName);
+			return row == null ? null : CurrentPackageIntern.rewrite(List.of(row)).get(0);
+		}
+
+		@Override
+		public LispVal trailing(LispVal form) {
+			return this.rows.trailing(form);
+		}
+
 	}
 
 }

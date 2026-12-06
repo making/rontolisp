@@ -124,6 +124,40 @@ function to a warning or to `UndefinedWarnings`; every call already worked (2026
 Pinned by ci-spec `character-and-compile-of-a-name`,
 `RontoLispCliStreamsTest#anUndefinedNameAProgramCanBindAtRunTimeWarnsThatItIsLookedUp`.
 
+## A macro of the program (`eval/MacroRow`, `macro/UserMacroRows`, 2026-12-06)
+
+**Invariant: a form built or read at run time that calls a macro the program defines at its top level expands as the
+interpreter's does, on all four backends** -- before, `_eval` answered `undefined-function` (the floor: an unknown
+operator never answers nil; measured 2026-12-06 on `(eval (list 'm 1))`, `--dynamic`, and a reference-gated built-in, all
+signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
+
+- **Row, not a second macro table.** `UserMacroExpander.Session` keeps each top-level `defmacro` (`recordMacroDefinition`,
+  the program's own forms only, no `implementationPrefix`) and hands `EvalReferences.process` a `UserMacroRows`;
+  `MacroRow.definition` writes `(defun %EVAL-USER-ROW-n (args env) ...)`: `&whole` bound to `(cons 'name args)`,
+  `&environment` to nil, the rest of the lambda list a `destructuring-bind` over `args`, the body in `(block name ...)`.
+  A leading docstring and declarations are dropped. The row's body is expanded lazily (`row`), only for a selected
+  macro: expanding it runs other macros and `gensym`, so a program that carries none stays byte-identical.
+- **Dispatch.** The rows join `%eval-expansion` ahead of the built-in macros', so a user macro shadowing one wins. The names
+  are compared as the macro-function table spells them (`CL-USER::M`). **The dispatch and the rows stand at the END of the
+  program** (`Selection.macroDispatch`, `UserMacroRows.trailing`): a macro in a package the program makes needs that
+  package to exist where the quoted name is resolved, and `requalifyShadowedClNames` spells the generated names for the
+  package the program ends in. Everything else of the table stays at the head.
+- **Selection** (`EvalReferences.macroRows`): a macro whose name the program's own quoted data spells (alone or at a list's
+  head: ``(eval (list 'm 1))``, ``(eval `(m ,x))``, `(mapcar #'eval '((m 1)))`), every macro defined outside a spliced system when
+  the forms are read at run time (`readForms`), and, to a fixpoint, those the selected rows spell; what a row quotes
+  selects built-in rows as any quoted data does. A spliced library's quoted names select nothing: a library macro its own
+  `eval` builds is not carried. **Trap: the `macro-function` table the macro pass appends quotes every macro's name**
+  (`emitMacroFunctionTable`), so `Scan` takes no symbol from that defun (`definesMacroTable`); without that rule a
+  program naming `macro-function` carried every library macro and 10 example programs grew. A deferred ASDF component
+  (`SplicedComponentGroups`) is at system depth 0, so its macros count as the program's for `readForms`.
+- **Measured** (2026-12-06): 7 macros (`&whole`, `&key`, a helper call) cost +5,949 B JVM / +5,780 wasm / +5,797
+  component; the ci-spec corpus as one program (every program macro carried, `readForms`) 16,559,628 -> 16,700,585 B wasm;
+  the 246 example programs compile to byte-identical `.class` files and `.wasm` with the same logs (180 compile, the rest
+  need a download and fail alike). ANSI JVM, passing counts against the checked-in `results/jvm.md` (same suite
+  revision): `cons` 1,626 -> 1,794, `arrays` 1,265 -> 1,332.
+- **Not carried** (calling one signals `undefined-function`): a `defmacro` below the top level, one expanded from a macro
+  (`stripDefmacroDefinitions`), one a form defines at run time, a library's. `&environment` is nil.
+
 ## Shape
 
 Interpreter: a `LispFunction` registered in `LispEvaluator`'s constructor (avoids a circular dep).
@@ -488,6 +522,8 @@ A user global assigned in a loop still pays the walk.
 
 ## Tests
 
+- ci-spec `eval-and-compile-run-the-macros-of-the-program` (a `&whole`/`&key`/`&body` macro, a helper call, a loop of
+  `eval`'d `deftest`s, a package-qualified macro, `compile`, `read-from-string`).
 - `JvmLispCompilerTest.aProgramThatNeverMentionsEvalCarriesNoEvalRuntime`,
   `namingOneOfTheApplyingWrappersBringsTheEvalRuntimeBack`
 - `WasmLispCompilerTest.onlyAnUnreadableDesignatorPullsInTheNameRegistry`,

@@ -72,10 +72,12 @@ public final class EvalMacroRows {
 	 * What a selection brings into a program.
 	 *
 	 * @param forms the definitions and the generated dispatches, the variables first
+	 * @param macroDispatch the dispatch over the rows of the program's own macros, which
+	 * has to stand where the program's packages exist: null with no such macro
 	 * @param quoted every symbol the selected definitions quote: what their expansions
 	 * call, which the operator gates have to see
 	 */
-	public record Selection(List<LispVal> forms, Set<String> quoted) {
+	public record Selection(List<LispVal> forms, @Nullable LispVal macroDispatch, Set<String> quoted) {
 
 	}
 
@@ -135,6 +137,20 @@ public final class EvalMacroRows {
 	 * @return the selection, empty when nothing is selected
 	 */
 	public static Selection select(Collection<String> operators, boolean specialLet) {
+		return select(operators, specialLet, Map.of());
+	}
+
+	/**
+	 * The rows of {@code operators}, what they need, and the dispatches over them, with
+	 * the rows of the program's own macros in the dispatch ahead of the built-ins'.
+	 * @param operators the operators a program's forms spell
+	 * @param specialLet whether an eval'd {@code let} has to ask whether it binds a
+	 * special, which a run-time {@code defvar} always makes so
+	 * @param userRows the macros whose rows the program carries, by name, with the name
+	 * of the definition holding each row ({@code (row args env)} answers the expansion)
+	 * @return the selection, empty when nothing is selected
+	 */
+	public static Selection select(Collection<String> operators, boolean specialLet, Map<String, String> userRows) {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
@@ -167,14 +183,18 @@ public final class EvalMacroRows {
 			}
 		}
 		List<String> rows = selectedOperators(selected, ROW_PREFIX);
-		if (!rows.isEmpty()) {
-			forms.add(expansion(rows));
+		LispVal macroDispatch = null;
+		if (!userRows.isEmpty()) {
+			macroDispatch = expansion(rows, userRows);
+		}
+		else if (!rows.isEmpty()) {
+			forms.add(expansion(rows, userRows));
 		}
 		List<String> places = selectedOperators(selected, PLACE_PREFIX);
 		if (!places.isEmpty()) {
 			forms.add(placeExpansion(places));
 		}
-		return new Selection(List.copyOf(forms), Set.copyOf(quoted));
+		return new Selection(List.copyOf(forms), macroDispatch, Set.copyOf(quoted));
 	}
 
 	/**
@@ -225,13 +245,19 @@ public final class EvalMacroRows {
 	 * {@code (defun %eval-expansion (op form env) (if (%symbol-is op 'NAME) (row (cdr
 	 * form) env) ... form))}. A chain the compilers turn into a search.
 	 */
-	private static LispVal expansion(List<String> operators) {
+	private static LispVal expansion(List<String> builtIns, Map<String, String> userRows) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
+		List<String> operators = new ArrayList<>(userRows.keySet());
+		for (String builtIn : builtIns) {
+			if (!userRows.containsKey(builtIn)) {
+				operators.add(builtIn);
+			}
+		}
 		LispVal chain = LispMacroExpander.nameChain(op, operators,
-				(name) -> list(new LispSymbol(ROW_PREFIX + name.name()), list(new LispSymbol(LispNames.CDR), form),
-						env),
+				(name) -> list(new LispSymbol(userRows.getOrDefault(name.name(), ROW_PREFIX + name.name())),
+						list(new LispSymbol(LispNames.CDR), form), env),
 				form);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_EXPANSION), list(op, form, env),
 				chain);

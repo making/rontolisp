@@ -1,8 +1,10 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -15,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.EvalMacroRows;
+import am.ik.rontolisp.macro.UserMacroRows;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -122,6 +125,18 @@ public final class EvalReferences {
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
+		return process(program, UserMacroRows.NONE);
+	}
+
+	/**
+	 * The program with the references its evaluated forms need at its head, and the
+	 * macros of the program they can name at its end.
+	 * @param program the program after user-macro expansion, before any library splice,
+	 * which has to see the references: a wrapper's body reaches the prelude
+	 * @param macros the macros the expansion consumed
+	 * @return the program, itself when it evaluates no form or needs no reference
+	 */
+	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros) {
 		Scan library = new Scan();
 		Scan user = new Scan();
 		List<LispVal> userForms = new ArrayList<>();
@@ -158,8 +173,12 @@ public final class EvalReferences {
 				}
 			}
 		}
+		List<LispVal> macroRows = new ArrayList<>();
+		Map<String, String> macroRowNames = macroRows(macros, readForms, user, macroRows);
+		rowOperators = new TreeSet<>(rowOperators);
+		rowOperators.addAll(user.spelled);
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators,
-				readForms || user.bindsSpecial(library) || library.bindsSpecial(user));
+				readForms || user.bindsSpecial(library) || library.bindsSpecial(user), macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
 		operators.retainAll(GATED_OPERATORS);
@@ -167,7 +186,7 @@ public final class EvalReferences {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 		}
 		operators.addAll(stringNamed);
-		if (operators.isEmpty() && rows.forms().isEmpty() && !readForms) {
+		if (operators.isEmpty() && rows.forms().isEmpty() && rows.macroDispatch() == null && !readForms) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size() + operators.size() + rows.forms().size() + 1);
@@ -183,7 +202,69 @@ public final class EvalReferences {
 		}
 		out.addAll(rows.forms());
 		out.addAll(program);
+		out.addAll(macroRows);
+		if (rows.macroDispatch() != null) {
+			out.add(macros.trailing(rows.macroDispatch()));
+		}
 		return out;
+	}
+
+	/**
+	 * Selects the macros of the program a form its {@code eval} runs can name -- every
+	 * one of the program's own when the forms are read at run time, else those a quoted
+	 * form spells, and those the rows of those spell -- and makes their rows.
+	 * @param rowDefinitions receives the definitions
+	 * @return the dispatch names of the macros by name, and what their rows spell is
+	 * added to {@code user}
+	 */
+	private static Map<String, String> macroRows(UserMacroRows macros, boolean readForms, Scan user,
+			List<LispVal> rowDefinitions) {
+		Map<String, String> byName = new LinkedHashMap<>();
+		if (macros.names().isEmpty()) {
+			return byName;
+		}
+		Set<String> candidates = new TreeSet<>(macros.names());
+		Set<String> wanted = new TreeSet<>();
+		if (readForms) {
+			wanted.addAll(macros.programNames());
+		}
+		boolean grew = true;
+		while (grew) {
+			grew = false;
+			for (String name : candidates) {
+				if (byName.containsKey(dispatchName(name))) {
+					continue;
+				}
+				if (!wanted.contains(name) && !user.symbols.contains(unqualified(name))) {
+					continue;
+				}
+				LispVal row = macros.row(name, MACRO_ROW_PREFIX + byName.size());
+				if (row == null) {
+					continue;
+				}
+				byName.put(dispatchName(name), MACRO_ROW_PREFIX + byName.size());
+				rowDefinitions.add(row);
+				user.code(row);
+				grew = true;
+			}
+		}
+		return byName;
+	}
+
+	private static final String MACRO_ROW_PREFIX = "%EVAL-USER-ROW-";
+
+	/**
+	 * The spelling the dispatch compares a name with: a name of {@code cl-user}
+	 * qualified.
+	 */
+	private static String dispatchName(String name) {
+		return PackageRegistry.splitQualified(name) == null ? LispNames.CL_USER_PKG + "::" + name : name;
+	}
+
+	/** A name without the {@code cl-user} qualifier a spelling may carry. */
+	private static String unqualified(String name) {
+		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
+		return qualified != null && LispNames.CL_USER_PKG.equals(qualified.pkg()) ? qualified.member() : name;
 	}
 
 	private static LispVal form(String operator, LispVal argument) {
@@ -212,6 +293,9 @@ public final class EvalReferences {
 
 		final Set<String> spelled = new TreeSet<>();
 
+		/** Every symbol quoted data spells alone or at the head of a list. */
+		final Set<String> symbols = new TreeSet<>();
+
 		/** The built-ins ({@link #STRING_NAMED}) a string spells. */
 		final Set<String> stringNamed = new TreeSet<>();
 
@@ -222,6 +306,9 @@ public final class EvalReferences {
 		final Set<String> declaredSpecial = new TreeSet<>();
 
 		boolean evaluates;
+
+		/** Whether the symbols of the data walked are no spelling ({@link #code}). */
+		private boolean quiet;
 
 		boolean compiles;
 
@@ -246,6 +333,30 @@ public final class EvalReferences {
 
 		/** Walks code: the head of every list, and the data of a {@code quote}. */
 		void code(LispVal form) {
+			boolean table = definesMacroTable(form);
+			boolean wasQuiet = this.quiet;
+			this.quiet = wasQuiet || table;
+			try {
+				walk(form);
+			}
+			finally {
+				this.quiet = wasQuiet;
+			}
+		}
+
+		/**
+		 * Whether the form is the {@code macro-function} or
+		 * {@code compiler-macro-function} the macro pass appends: its quoted table names
+		 * every macro of the program, so what it quotes is no spelling of one.
+		 */
+		private static boolean definesMacroTable(LispVal form) {
+			return form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
+					&& LispNames.DEFUN.equals(standardName(definer)) && definition.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && (LispNames.MACRO_FUNCTION.equals(standardName(name))
+							|| LispNames.COMPILER_MACRO_FUNCTION.equals(standardName(name)));
+		}
+
+		private void walk(LispVal form) {
 			if (form instanceof LispString string) {
 				nameIn(string.value());
 				return;
@@ -301,11 +412,17 @@ public final class EvalReferences {
 				nameIn(string.value());
 			}
 			else if (datum instanceof LispSymbol symbol) {
+				if (!this.quiet) {
+					this.symbols.add(unqualified(symbol.name()));
+				}
 				spell(symbol);
 				loopWord(symbol);
 			}
 			else if (datum instanceof LispCons list) {
 				if (list.car() instanceof LispSymbol head) {
+					if (!this.quiet) {
+						this.symbols.add(unqualified(head.name()));
+					}
 					spell(head);
 					String name = standardName(head);
 					if ((LispNames.LET.equals(name) || LispNames.LET_STAR.equals(name))

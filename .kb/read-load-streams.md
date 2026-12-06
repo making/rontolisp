@@ -241,7 +241,7 @@ Pinned by `LispEvaluatorTest#read*`, `JvmLispCompilerTest#compileAndRunRead*`,
   a colon-leading uninterned name) JVM and wasm 461 -> 478, interpreter 562, none lost; then
   (2026-12-04, the readtable reader, [readtables.md](readtables.md)) JVM and wasm 478 -> 490,
   interpreter 562 -> 573, none lost. What the interpreter passes and the backends do not is the 87
-  `set-syntax-from-char` trait tests an `eval`ed macro builds (`.todo/384`), nothing else; the
+  `set-syntax-from-char` trait tests an `eval`ed macro builds, nothing else; the
   backends pass `read-symbol.11`-`.13` and `.25` where the interpreter does not.
 - **`read` must stay SINGLE-valued**: its prelude body ends in `(values (read-from-string
   %rd-text))`; without that `values` the index rides out of the tail.
