@@ -8862,6 +8862,7 @@ public final class LispEvaluator {
 		}
 		// Resolve packages at the top-level entry only; nested evaluation and macro
 		// expansion operate on the already-resolved canonical form.
+		refuseClUserInternalDefinition(expr);
 		LispVal resolved = prepareJavaSites(resolveStructLiterals(this.packageResolver.resolve(expr)));
 		if (resolvedForm != null) {
 			resolvedForm.accept(resolved);
@@ -8958,6 +8959,7 @@ public final class LispEvaluator {
 		}
 		// Resolution is not idempotent under a :shadow package (see evalResolved), so the
 		// form is resolved once here and evaluated through evalResolved.
+		refuseClUserInternalDefinition(expr);
 		LispVal resolved = this.packageResolver.resolve(expr);
 		if (resolvedForm != null) {
 			resolvedForm.accept(resolved);
@@ -9711,6 +9713,20 @@ public final class LispEvaluator {
 	 */
 	public LispVal resolvePackages(LispVal form) {
 		return this.packageResolver.resolve(form);
+	}
+
+	/**
+	 * Refuses a top-level form of the program's source that defines, in {@code cl-user},
+	 * a {@code cl} implementation-internal name
+	 * ({@link PackageResolver#clUserInternalDefinitionRefusal}), before it runs. The
+	 * compile paths refuse the program alike, ahead of user-macro expansion.
+	 * @param form the top-level form as read
+	 */
+	private void refuseClUserInternalDefinition(LispVal form) {
+		PackageResolver.Refusal refusal = this.packageResolver.clUserInternalDefinitionRefusal(List.of(form));
+		if (refusal != null) {
+			throw new LispEvalException(refusal.message());
+		}
 	}
 
 	/**

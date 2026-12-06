@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Objects;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
@@ -37,6 +39,7 @@ import am.ik.rontolisp.eval.SafetensorsLibrary;
 import am.ik.rontolisp.eval.LibraryDefunPruner;
 import am.ik.rontolisp.eval.LinalgLibrary;
 import am.ik.rontolisp.eval.LinkedDefinitions;
+import am.ik.rontolisp.eval.LispEvalException;
 import am.ik.rontolisp.eval.LispPreludeLibrary;
 import am.ik.rontolisp.eval.MetalLibrary;
 import am.ik.rontolisp.eval.ObjcLibrary;
@@ -733,6 +736,12 @@ final class CompileFrontend {
 	 */
 	static Result expand(Loaded input, Options options) {
 		List<LispVal> loaded = input.forms();
+		// The program's own definitions, before any library is spliced in front of them:
+		// the interpreter refuses the same form as it reaches it.
+		PackageResolver.Refusal refusal = new PackageResolver().clUserInternalDefinitionRefusal(loaded);
+		if (refusal != null) {
+			throw SourceProvenance.noteFailure(refusal.form(), new LispEvalException(refusal.message()));
+		}
 		Features features = input.features();
 		String baseDir = options.baseDir();
 		boolean wasm = options.wasm();

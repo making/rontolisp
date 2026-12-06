@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
@@ -323,21 +324,44 @@ public final class PackageResolver {
 
 	/**
 	 * The {@code cl} implementation-internal names the program defines at top level as a
-	 * function or macro, each with the packages (as {@code in-package} spells them) it
-	 * does so in. The operator of that name is one a built-in lowering emits, and cxml's
-	 * {@code (defun %error ...)} is the package's own function: read as {@code cl}'s, its
-	 * calls compile to the operator and the definition is never reached.
+	 * function or macro, or binds to a host import, each with the packages (as
+	 * {@code in-package} spells them) it does so in. The operator of that name is one a
+	 * built-in lowering emits, and cxml's {@code (defun %error ...)} is the package's own
+	 * function: read as {@code cl}'s, its calls compile to the operator and the
+	 * definition is never reached.
 	 */
 	private Map<String, Set<String>> definedClInternals(List<LispVal> program) {
 		Map<String, Set<String>> defined = new HashMap<>();
 		String[] current = { current() };
 		for (LispVal form : program) {
-			collectDefinedClInternals(form, current, defined);
+			collectDefinedClInternals(form, current,
+					definition -> defined.computeIfAbsent(definition.name(), key -> new HashSet<>())
+						.add(definition.pkg()));
 		}
 		return defined;
 	}
 
-	private static void collectDefinedClInternals(LispVal form, String[] current, Map<String, Set<String>> defined) {
+	/**
+	 * A top-level definition of a {@code cl} implementation-internal name.
+	 *
+	 * @param form the defining form
+	 * @param operator the defining operator's member name
+	 * @param name the name defined
+	 * @param pkg the package it is defined in, as {@code in-package} spells it
+	 */
+	private record InternalDefinition(LispCons form, String operator, String name, String pkg) {
+	}
+
+	/**
+	 * A refusal of a program's top-level form.
+	 *
+	 * @param form the form refused
+	 * @param message what to say
+	 */
+	public record Refusal(LispVal form, String message) {
+	}
+
+	private static void collectDefinedClInternals(LispVal form, String[] current, Consumer<InternalDefinition> sink) {
 		if (!(form instanceof LispCons cons && cons.car() instanceof LispSymbol op
 				&& cons.cdr() instanceof LispCons rest)) {
 			return;
@@ -351,17 +375,56 @@ public final class PackageResolver {
 			}
 			case LispNames.PROGN, LispNames.EVAL_WHEN -> {
 				for (LispVal node = rest; node instanceof LispCons cell; node = cell.cdr()) {
-					collectDefinedClInternals(cell.car(), current, defined);
+					collectDefinedClInternals(cell.car(), current, sink);
 				}
 			}
-			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DEFGENERIC, LispNames.DEFMETHOD -> {
-				if (rest.car() instanceof LispSymbol name && PackageRegistry.isClInternal(name.name())) {
-					defined.computeIfAbsent(name.name(), key -> new HashSet<>()).add(current[0]);
+			case LispNames.DEFUN, LispNames.DEFMACRO, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
+					LispNames.WASM_IMPORT -> {
+				LispVal name = rest.car();
+				if (LispNames.WASM_IMPORT.equals(member)) {
+					name = name instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
+							&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons quotedRest
+									? quotedRest.car() : null;
+				}
+				if (name instanceof LispSymbol symbol && PackageRegistry.isClInternal(symbol.name())) {
+					sink.accept(new InternalDefinition(cons, member, symbol.name(), current[0]));
 				}
 			}
 			default -> {
 			}
 		}
+	}
+
+	/**
+	 * The refusal of a top-level definition the program's source makes, in
+	 * {@code cl-user}, of a {@code cl} implementation-internal name -- or {@code null}.
+	 * There the program's symbol IS the implementation's: {@code cl-user} spells its
+	 * symbols bare, as {@code cl} does, so the compile paths cannot give the program a
+	 * symbol of its own, as {@link #definedClInternals} does in a package of the
+	 * program's own, and the interpreter, reading a form at a time, cannot see the
+	 * definition ahead of the calls. Asked of the program's source only (the
+	 * interpreter's top-level forms, the compile paths' loaded program): the libraries
+	 * spliced later define some of these names in {@code cl-user} themselves.
+	 * @param forms top-level forms as read, starting in the current package
+	 * @return the refusal, whose message names the definition and the way out
+	 */
+	public synchronized @Nullable Refusal clUserInternalDefinitionRefusal(List<LispVal> forms) {
+		List<InternalDefinition> found = new ArrayList<>();
+		String[] current = { current() };
+		for (LispVal form : forms) {
+			collectDefinedClInternals(form, current, found::add);
+		}
+		for (InternalDefinition definition : found) {
+			if (LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())))) {
+				String spelled = LispNames.WASM_IMPORT.equals(definition.operator())
+						? "rontolisp:wasm-import '" + definition.name()
+						: definition.operator().toLowerCase(java.util.Locale.ROOT) + " " + definition.name();
+				return new Refusal(definition.form(), "(" + spelled + " ...) in COMMON-LISP-USER names an"
+						+ " implementation-internal name the expansions of standard operators call: rename it, or"
+						+ " define it in a package of your own");
+			}
+		}
+		return null;
 	}
 
 	/** Whether the current package defines the {@code cl} internal name itself. */

@@ -16,6 +16,7 @@ import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The cross-backend pin for {@code (defun <cl-function> ...)}: the interpreter calls the
@@ -111,6 +112,41 @@ class ClRedefinitionWarningsTest {
 		finally {
 			SourceProvenance.stopRecording();
 		}
+	}
+
+	@Test
+	void aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath() {
+		// cl-user spells the name bare, as the implementation does: on the compile paths
+		// its calls and the expansions' (string= coerces through %string) would meet,
+		// silently or in a broken module. Every path refuses it alike, the interpreter
+		// included, before anything runs; a package of the program's own takes it.
+		for (String definition : List.of("(defun %string (x) x)",
+				"(rontolisp:wasm-import '%string :from \"host\" :as \"string\" :params '(:int) :returns :int)",
+				"(progn (defmacro %remf-tail (x) x))")) {
+			String source = definition + "\n(print (string= 'abc \"ABC\"))\n";
+			LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+			assertThatThrownBy(() -> {
+				for (LispVal expr : read(source)) {
+					evaluator.eval(expr);
+				}
+			}).as(definition).hasMessageContaining("an implementation-internal name");
+			assertThatThrownBy(
+					() -> am.ik.rontolisp.cli.CompileFrontendAccess.corpus(source, Features.JVM, false, false))
+				.as(definition)
+				.hasMessageContaining("an implementation-internal name")
+				.hasMessageContaining("define it in a package of your own");
+		}
+		LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+		LispVal last = null;
+		for (LispVal expr : read("""
+				(defpackage :own-internal (:use :cl))
+				(in-package :own-internal)
+				(defun %string (x) (list x))
+				(%string 1)
+				""")) {
+			last = evaluator.eval(expr);
+		}
+		assertThat(last == null ? null : last.print()).isEqualTo("(1)");
 	}
 
 	@Test

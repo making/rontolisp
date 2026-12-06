@@ -98,13 +98,34 @@ Pinned by ci-spec `a-standard-name-read-in-a-package-using-no-cl-is-its-own`,
 ## A package defining a name of `cl`'s implementation
 `PackageRegistry.CL_INTERNALS` (names lowerings emit) read as `cl`'s in every package, since an
 expansion may land anywhere. A program defining one (cxml's `%error`) would otherwise call the
-operator: `resolveProgram` first lists top-level `defun`/`defmacro`/`defgeneric`/`defmethod` of such
-names per `in-package` (`definedClInternals`), and there the name is the package's own. Census: of
-245 internals, cxml's `%error` is the only one defined across 226 Quicklisp systems.
-Deliberate gaps: **the interpreter** (form by form, cannot see ahead; the `defun` replaces the global,
-safe because only compile-path lowerings emit the operator) and **`cl-user`** (canonical shape is
-bare, indistinguishable from the prelude's own definitions; census has none).
-ci-spec `a-package-defining-an-implementation-internal-name-keeps-its-own-function`.
+operator: `resolveProgram` first lists top-level `defun`/`defmacro`/`defgeneric`/`defmethod`/
+`rontolisp:wasm-import` of such names per `in-package` (`definedClInternals`), and there the name is
+the package's own. Census: of 245 internals, cxml's `%error` is the only one defined across 226
+Quicklisp systems.
+- **`cl-user` is refused, on every path** (`PackageResolver.clUserInternalDefinitionRefusal`): its
+  canonical shape is bare, so the compilers' `resolveProgram`, which also sees the spliced libraries'
+  own `cl-user` definitions of these names, cannot tell the program's apart. Asked of program source
+  only: `CompileFrontend.expand` on the loaded forms, before any splice; the interpreter per top-level
+  form (`evalSourceForm`, `evalValues`). A raw-form scan, not resolution: `UserMacroExpander` returns a
+  macro-free program unresolved. Before: silently the operator (JVM/wasm `%string`), a compiler crash
+  (`%remf-tail`: index out of bounds), an invalid module (`--no-gc`, wasm-GC traps), or the
+  library's helper replaced on all four (`%string-compare` breaks `string<`). Why not a `cl-user`
+  symbol of its own: the interpreter reads a form at a time, so calls before the definition are
+  already the operator. Pin: `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`;
+  a test that fakes an internal uses `(setf (symbol-function '%nano-time) ...)`.
+- **The interpreter in a package of its own is a gap, and not a safe one**: form by form, it cannot see
+  ahead, so the definition replaces the global. 174 of the 364 internals are defined by spliced Lisp
+  (the prelude's `%string-compare`, `gentemp`'s `%string`), so the interpreter's library calls the
+  program's definition: `(defun %string-compare ...)` in a package makes `string<` fail there only;
+  a `rontolisp:wasm-import '%string` makes it call the stub.
+- Measured 2026-12-06: no example, test or ci-spec program defines an internal in `cl-user`; the
+  proxy-wasm filters and a sample of examples compile byte-identical.
+- 259 `%` names the dispatchers or runtime claim are outside `CL_INTERNALS` (`%check-string`: a
+  `cl-user` definition runs on the interpreter, the JVM type-errors, wasm takes the operator), and
+  ~620 library-only `%` helpers are too; neither is refused.
+ci-spec `a-package-defining-an-implementation-internal-name-keeps-its-own-function`;
+`NoGcWasmCompilerTest#aConsumedPackageDeclarationIsDroppedRatherThanRefused` (a package's
+`wasm-import '%string`, `--no-gc` and wasm-GC, through the front end).
 
 ## External vs internal (`:` / `::`)
 - `cl` exports `CL_EXTERNALS` (= `CL_SYMBOLS` minus `CL_INTERNALS`, plus `CL_EXPORTED_ONLY` and the

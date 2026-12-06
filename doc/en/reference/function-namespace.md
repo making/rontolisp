@@ -100,3 +100,12 @@ definition is still reachable that way. To have one definition everywhere, give 
 name of your own or `shadow` the symbol into a package of your own. A `defmethod` on a
 built-in name is a different case and does work on every backend: it becomes the
 generic's default method.
+
+A `%` name the expansions of standard operators call (`%string`, which `string=` coerces
+its arguments through, `%remf-tail`, `%error`) is the implementation's own in `cl-user`.
+A program defining one there -- `defun`, `defmacro`, `defgeneric`, `defmethod` or
+`rontolisp:wasm-import` -- is refused on every backend, naming the definition, since it
+would replace what those operators call. In a package of your own the name is that
+package's: on the compile backends the definition and the standard operators each keep
+their own, while the interpreter replaces the implementation's, so a standard operator
+written over that name calls your definition there.

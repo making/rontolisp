@@ -945,10 +945,11 @@ class JavaSpecE2eTest {
 			LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
 			evaluator.eval(LispReader.readFromString("(defvar *readings* (cons 0 (rontolisp:make-mutex)))"));
 			evaluator.eval(LispReader.readFromString("""
-					(defun %nano-time ()
-					  (rontolisp:with-mutex ((cdr *readings*))
-					    (rplaca *readings* (+ (car *readings*) 1000000))
-					    (car *readings*)))
+					(setf (symbol-function '%nano-time)
+					      (lambda ()
+					        (rontolisp:with-mutex ((cdr *readings*))
+					          (rplaca *readings* (+ (car *readings*) 1000000))
+					          (car *readings*))))
 					"""));
 			for (LispVal form : SourceLanguage.JAVA.read(source, Features.INTERPRETER, file.toString())) {
 				evaluator.eval(form);

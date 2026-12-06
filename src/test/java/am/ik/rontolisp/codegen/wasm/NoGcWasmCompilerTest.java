@@ -3775,6 +3775,26 @@ class NoGcWasmCompilerTest {
 				(rontolisp:wasm-export 'app:run :as "run" :params '(:int) :returns :int)
 				""");
 		assertThat(exportNames(Objects.requireNonNull(sections(packaged).get(7)))).contains("run");
+		// A package's own import named like an operator the expansions emit is the
+		// package's (%string: the designator coercion string= expands to), on the GC
+		// backend too; the coercion stays the operator.
+		String ownImport = """
+				(defpackage app (:use cl))
+				(in-package app)
+				(rontolisp:wasm-import '%string :from "host" :as "string" :params '(:int) :returns :int)
+				(defun run (n) (* (%string n) 2))
+				(defun same (s) (if (string= s "a") 1 0))
+				(rontolisp:wasm-export 'run :params '(:int) :returns :int)
+				(rontolisp:wasm-export 'same :params '(:string) :returns :int)
+				""";
+		assertThat(importedFunctions(new NoGcWasmCompiler()
+			.compile(am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactor(ownImport, ".", true))))
+			.contains("host.string");
+		assertThat(importedFunctions(WasmLispCompiler.builder()
+			.noWasi(true)
+			.build()
+			.compile(am.ik.rontolisp.cli.CompileFrontendAccess.wasmReactor(ownImport, ".", false))))
+			.contains("host.string");
 	}
 
 	// The "module.field" of every function import, in index order.
