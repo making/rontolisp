@@ -179,6 +179,10 @@ qualification, not the constant, tells them apart.
 - **Still unsupported on the compile path**: a `go` whose tag is not lexically visible at all
   — the loud `GO tag X has no lexically enclosing tagbody` stub.
 - `prog`/`prog*` = `%block` + `let`/`let*` + `tagbody`, so `(return x)` exits the prog.
+- The pass runs on UNEXPANDED forms, so an exit a macro only spells in its expansion is
+  invisible to it unless the pass expands that form first: `pprint-logical-block` with
+  `pprint-pop`, and a `loop` whose `(loop-finish)` sits in a closure
+  (`.kb/loop-iteration-heads.md`).
 
 ## Tests
 `JvmLispCompilerTest.compileAndRunReturnInArgumentPosition`,

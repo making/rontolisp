@@ -73,13 +73,24 @@ named it, so a loop without `it` expands as before. Pinned by
 `loop-variable-after-termination`. Expectations were measured against SBCL 2.6.5 — measure new
 forms there too.
 
-## `(loop-finish)` position (measured 2026-12-06, SBCL 2.6.5 against all four backends)
-`(loop-finish)` agrees with SBCL anywhere inside a clause expression (`if`/`and`/`or`/`case`,
-`let` init, a `for x = ...` init, a function argument, `unwind-protect`, `handler-case`, `catch`,
-`block`, `multiple-value-list`): the substitution walks the whole expression, so a mid-expression
-position is not a limit. The one gap is a nested iteration form (`dolist`, `dotimes`, `do`, a nested
-`loop`) or a `lambda`, which the substitution skips; there the call is an undefined function, a
-compile-time warning plus a call-time error on every backend alike, where SBCL exits the loop.
-The epilogue exit is a `return`, so supporting those needs a named block. `(loop-finish)` in
-`finally` is undefined behavior in SBCL. ci-spec `loop-anaphoric-it-and-loop-finish` pins the
-expression positions.
+## `(loop-finish)` (SBCL 2.6.5, all four backends agree)
+**Invariant: `(loop-finish)` is a `return-from` of a gensym block (`LoopExpander.finishBlock`,
+`%eval-loop-finish` in the port) wrapping `initially` + the `while`; the epilogue (accumulator
+finish, `finally`, result) runs after it.** A bare `return` (the old inline epilogue) was captured
+by any nil block around the call: `(block nil (loop-finish))` and `prog` returned the
+`nreverse`d accumulator from that block and kept iterating (`(2 3 4 5)` for SBCL's `(1 2)`), and
+`dolist`/`dotimes`/`do`/`lambda` were skipped, leaving an undefined function. The substitution
+now descends everywhere but `quote` and a nested `loop` (which has its own). The block is made
+only when a `(loop-finish)` is found, so a loop without one expands as before (40 loop-heavy
+ci-spec programs byte-identical on JVM/wasm/component, 2026-12-06); a loop with a direct one is
+smaller (8276 -> 8115 bytes wasm: the epilogue is no longer copied per call site). Positional
+`while`/`until` keep the inline epilogue.
+
+- **Trap: the compile paths expand `loop` inside the backends, after `CrossLambdaExitLowering`.**
+  A `(loop-finish)` in a closure is no `return-from` yet when that pass runs, so the exit stayed
+  inside the lambda (`(1 2 3 4 5)`, no warning). The pass now reads such a loop through its
+  expansion (`LispMacroExpander.finishesLoopFromClosure`), as it does `pprint-logical-block`.
+- `(loop-finish)` in `finally` is undefined behavior in SBCL and is left alone.
+- Pins: ci-spec `loop-anaphoric-it-and-loop-finish` (positions, nil blocks, closures, nested
+  loops, `initially`, `always`), `eval-runs-the-keyword-clauses-of-loop`;
+  `LispEvaluatorTest#evalLoopFinish`; `WasmLispCompilerIntegrationTest#loopExtendedClausesCompileAndRun`.

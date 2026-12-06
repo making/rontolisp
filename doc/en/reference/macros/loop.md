@@ -23,7 +23,7 @@ Otherwise it is an **extended loop** built from clauses. The supported clauses a
 - Type declaration: `for`/`as`/`with` accept an optional type spec right after `VAR`, in either ANSI spelling — `of-type TYPE` or the simple bare `fixnum`/`float`/`t`/`nil` — before the rest of the clause. It is parsed and discarded: rontolisp's loop expansion is untyped, so the declaration carries no semantics.
 - Accumulation: `collect`, `append`, `nconc`, `sum`, `count`, `maximize`, `minimize`, each with an optional `into VAR`.
 - Termination tests: `thereis EXPR`, `always EXPR`, `never EXPR`.
-- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` inside body forms, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` as the form of a selected `return` or accumulation clause).
+- Control: `while`/`until` (honoring their textual position), `repeat N`, `do FORM...`, `return EXPR`, `(loop-finish)` in a clause expression, `initially FORM...`, `finally FORM...`, and the conditionals `when`/`if`/`unless` with optional `else` and `end` (the tested value is available as `it` as the form of a selected `return` or accumulation clause).
 
 Multiple `for` clauses step together, and the loop ends as soon as the shortest driver is exhausted — the idiomatic indexed map. Sequential clauses step in order (a later clause's init and step forms see the values the earlier clauses just produced, and stepping stops at the first exhausted driver, so `for x in xs for a = (f x) then (g a x)` works as in CL):
 
@@ -84,7 +84,7 @@ Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produ
 (loop for x in '(nil nil 7 9) thereis x) ; => 7
 ```
 
-`(loop-finish)` inside a body form terminates the iteration normally: `finally` still runs and the loop result is produced (unlike `return`, which skips both):
+`(loop-finish)` in a clause expression terminates the iteration normally: `finally` still runs and the loop result is produced (unlike `return`, which skips both):
 
 ```lisp
 (loop for i from 1
@@ -92,6 +92,8 @@ Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produ
       do (when (>= i 3) (loop-finish))
       finally (return (length xs))) ; => 3
 ```
+
+It leaves the loop from inside a `dolist`, a `(block nil ...)` or a `lambda` as well; inside a nested `loop` it leaves that inner loop.
 
 `loop named NAME ...` wraps the loop in `(block NAME ...)`, so `(return-from NAME value)` leaves it from an inner loop:
 
@@ -150,4 +152,4 @@ A type spec after the variable — either spelling — is accepted and ignored:
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-Limitations: destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `(loop-finish)` works anywhere inside an expression of a clause, but not inside a nested iteration form (`dolist`, `dotimes`, `do`, a nested `loop`) or a `lambda`, where it is an undefined function. `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order.
+Limitations: destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order.

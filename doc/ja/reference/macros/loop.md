@@ -23,7 +23,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 - 型宣言: `for`/`as`/`with` は `VAR` の直後、残りの節より前に、ANSI のいずれかの綴りによる型宣言を省略可能な要素として受け付けます — `of-type TYPE` の明示形式、または `fixnum`/`float`/`t`/`nil` の単純形式です。rontolisp の loop 展開は型を扱わないため、この宣言は解析されるだけで意味を持ちません。
 - 集約: `collect`、`append`、`nconc`、`sum`、`count`、`maximize`、`minimize`。それぞれ省略可能な `into VAR` を取れます。
 - 終了判定: `thereis EXPR`、`always EXPR`、`never EXPR`。
-- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、本体形式内の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、選択された `return` 節や蓄積節の形式として `it` と書くと判定値を参照可能)。
+- 制御: `while`/`until` (記述位置で判定)、`repeat N`、`do FORM...`、`return EXPR`、節の式の中の `(loop-finish)`、`initially FORM...`、`finally FORM...`、および条件節 `when`/`if`/`unless` (省略可能な `else` と `end` を伴い、選択された `return` 節や蓄積節の形式として `it` と書くと判定値を参照可能)。
 
 複数の `for` 節は一緒にステップし、最も短いドライバが尽きた時点でループは終了します。これがインデックス付き map の定石です。逐次的な節は順にステップします (後の節の初期化式・ステップ式は直前の節が生成した値を参照でき、最初に尽きたドライバでステップは停止するため、`for x in xs for a = (f x) then (g a x)` は CL と同様に動作します)。
 
@@ -84,7 +84,7 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for x in '(nil nil 7 9) thereis x) ; => 7
 ```
 
-本体形式内の `(loop-finish)` は反復を正常終了させます。`finally` は実行され、ループの結果値も生成されます (両方をスキップする `return` とは異なります)。
+節の式の中の `(loop-finish)` は反復を正常終了させます。`finally` は実行され、ループの結果値も生成されます (両方をスキップする `return` とは異なります)。
 
 ```lisp
 (loop for i from 1
@@ -92,6 +92,8 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
       do (when (>= i 3) (loop-finish))
       finally (return (length xs))) ; => 3
 ```
+
+`dolist`、`(block nil ...)`、`lambda` の内側からもループを抜けます。内側の `loop` の中では、その内側のループを抜けます。
 
 `loop named NAME ...` はループを `(block NAME ...)` で包むため、内側のループから `(return-from NAME value)` で抜けられます。
 
@@ -150,4 +152,4 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-制限事項: 分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`(loop-finish)` は節の式の途中でも使えますが、ネストした反復形式 (`dolist`、`dotimes`、`do`、内側の `loop`) や `lambda` の内側では未定義関数になります。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。
+制限事項: 分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。

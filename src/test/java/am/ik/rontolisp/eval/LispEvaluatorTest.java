@@ -4636,6 +4636,14 @@ class LispEvaluatorTest {
 		assertThat(eval(
 				"(loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish)) finally (return (length xs)))"))
 			.isEqualTo(new LispInteger(3));
+		// loop-finish is lexical: it leaves the loop from a form that establishes its own
+		// nil block or from a lambda (SBCL 2.6.5).
+		assertThat(eval("(loop for i from 1 to 5 collect i do (dolist (x '(a)) (when (= i 3) (loop-finish))))").print())
+			.isEqualTo("(1 2 3)");
+		assertThat(eval("(loop for i from 1 to 5 collect i do (block nil (when (= i 2) (loop-finish))))").print())
+			.isEqualTo("(1 2)");
+		assertThat(eval("(loop for i from 1 to 5 collect i do (mapc (lambda (x) (when (= i x) (loop-finish))) '(2)))")
+			.print()).isEqualTo("(1 2)");
 	}
 
 	@Test

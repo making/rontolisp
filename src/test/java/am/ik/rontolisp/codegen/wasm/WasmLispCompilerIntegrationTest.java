@@ -5618,6 +5618,9 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(compileAndRun(
 				"(print (loop for i from 1 collect i into xs do (when (>= i 3) (loop-finish)) finally (return (length xs))))"))
 			.isEqualTo("3");
+		assertThat(compileAndRun(
+				"(print (loop for i from 1 to 5 collect i do (dolist (x '(a)) (when (= i 3) (loop-finish)))))"))
+			.isEqualTo("(1 2 3)");
 		assertThat(compileAndRun("(print (loop for a = 0 then b and b = 1 then (+ a b) repeat 8 collect b))"))
 			.isEqualTo("(1 1 2 3 5 8 13 21)");
 		assertThat(compileAndRun("(print (loop for (a b) in '((1 2) (3 4) (5 6)) collect (+ a b)))"))

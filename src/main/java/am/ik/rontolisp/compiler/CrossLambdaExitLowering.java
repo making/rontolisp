@@ -241,7 +241,14 @@ public final class CrossLambdaExitLowering {
 					case LispNames.RETURN -> {
 						return transformReturn(cons, lambdaDepth);
 					}
-					case LispNames.LOOP, LispNames.DO, LispNames.DO_STAR, LispNames.DOTIMES, LispNames.DOLIST,
+					case LispNames.LOOP -> {
+						// A (loop-finish) in a closure exits through the expansion's
+						// own block, which only the expansion spells.
+						return LispMacroExpander.finishesLoopFromClosure(cons)
+								? transform(LispMacroExpander.expandLoop(cons), lambdaDepth)
+								: transformNilBlockForm(cons, lambdaDepth);
+					}
+					case LispNames.DO, LispNames.DO_STAR, LispNames.DOTIMES, LispNames.DOLIST,
 							LispNames.BLOCK_INTERNAL -> {
 						return transformNilBlockForm(cons, lambdaDepth);
 					}
