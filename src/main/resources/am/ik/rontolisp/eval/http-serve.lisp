@@ -167,8 +167,7 @@
   (declare (ignore server))
   nil)
 
-#+(and rontolisp-serve-address
-       (or rontolisp-servlet (and rontolisp-wasm (not rontolisp-native))))
+#+(and rontolisp-serve-address (or rontolisp-servlet (and rontolisp-wasm (not rontolisp-native))))
 (defun rontolisp::%http-serve-address (server)
   (declare (ignore server))
   nil)
