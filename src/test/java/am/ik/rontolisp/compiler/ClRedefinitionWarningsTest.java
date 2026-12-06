@@ -136,17 +136,28 @@ class ClRedefinitionWarningsTest {
 				.hasMessageContaining("an implementation-internal name")
 				.hasMessageContaining("define it in a package of your own");
 		}
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
-		LispVal last = null;
-		for (LispVal expr : read("""
+		// There it is the package's own symbol on the interpreter too, read ahead of the
+		// definition as the compile paths' whole-program resolution reads it, and the
+		// library's expansions keep calling cl's (string= coerces through %string).
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true));
+		evaluator.evalSource("""
 				(defpackage :own-internal (:use :cl))
 				(in-package :own-internal)
+				(defun ahead (x) (%string x))
 				(defun %string (x) (list x))
-				(%string 1)
+				(print (list (ahead 1) (string= 'abc "ABC")))
+				""", null);
+		// A form at a time, as the REPL reads, from its definition on.
+		LispVal last = null;
+		for (LispVal expr : read("""
+				(defun %string-compare (&rest arguments) arguments)
+				(list (%string-compare 1) (string< "abc" "abd"))
 				""")) {
 			last = evaluator.eval(expr);
 		}
-		assertThat(last == null ? null : last.print()).isEqualTo("(1)");
+		assertThat(out.toString().strip()).isEqualTo("((1) T)");
+		assertThat(last == null ? null : last.print()).isEqualTo("((1) 2)");
 	}
 
 	@Test

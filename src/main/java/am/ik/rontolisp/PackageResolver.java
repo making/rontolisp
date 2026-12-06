@@ -188,8 +188,11 @@ public final class PackageResolver {
 	 */
 	private final Map<String, Set<String>> declaredExternals = new HashMap<>();
 
-	/** See {@link #definedClInternals}. */
-	private Map<String, Set<String>> definedClInternals = Map.of();
+	/**
+	 * See {@link #definedClInternals}: a whole program's, or what the interpreter noted
+	 * so far ({@link #noteDefinedClInternals}).
+	 */
+	private Map<String, Set<String>> definedClInternals = new HashMap<>();
 
 	/**
 	 * The nicknames the program being resolved gives a package in a {@code defpackage} or
@@ -342,6 +345,55 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Notes the {@code cl} implementation-internal names the given top-level forms
+	 * define, as {@link #resolveProgram} notes a whole program's: from now on the name
+	 * read in the package defining it is that package's own symbol. The interpreter's
+	 * resolution a form at a time, which notes each file's forms read ahead and every
+	 * form again as it runs ({@code .kb/packages.md}). A definition in {@code cl-user} is
+	 * left to {@link #clUserInternalDefinitionRefusal}.
+	 * @param forms top-level forms as read, starting in the current package
+	 */
+	public synchronized void noteDefinedClInternals(List<LispVal> forms) {
+		String[] current = { current() };
+		for (LispVal form : forms) {
+			collectDefinedClInternals(form, current, definition -> {
+				if (!definedInClUser(definition)) {
+					this.definedClInternals.computeIfAbsent(definition.name(), key -> new HashSet<>())
+						.add(definition.pkg());
+				}
+			});
+		}
+	}
+
+	private boolean definedInClUser(InternalDefinition definition) {
+		return LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())));
+	}
+
+	/**
+	 * Whether the source text spells a {@code cl} implementation-internal name at all:
+	 * every one starts with {@code %}, so one pass over the text finds it. A source that
+	 * does not defines none, and the interpreter skips its read ahead.
+	 * @param source the program text
+	 * @return {@code true} when a token of the text names one
+	 */
+	public static boolean mentionsClInternal(String source) {
+		for (int at = source.indexOf('%'); at >= 0; at = source.indexOf('%', at + 1)) {
+			int end = at + 1;
+			while (end < source.length() && !isTokenEnd(source.charAt(end))) {
+				end++;
+			}
+			if (PackageRegistry.isClInternal(source.substring(at, end).toUpperCase(java.util.Locale.ROOT))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isTokenEnd(char c) {
+		return Character.isWhitespace(c) || "()'\"`,;|".indexOf(c) >= 0;
+	}
+
+	/**
 	 * A top-level definition of a {@code cl} implementation-internal name.
 	 *
 	 * @param form the defining form
@@ -399,12 +451,11 @@ public final class PackageResolver {
 	 * The refusal of a top-level definition the program's source makes, in
 	 * {@code cl-user}, of a {@code cl} implementation-internal name -- or {@code null}.
 	 * There the program's symbol IS the implementation's: {@code cl-user} spells its
-	 * symbols bare, as {@code cl} does, so the compile paths cannot give the program a
-	 * symbol of its own, as {@link #definedClInternals} does in a package of the
-	 * program's own, and the interpreter, reading a form at a time, cannot see the
-	 * definition ahead of the calls. Asked of the program's source only (the
-	 * interpreter's top-level forms, the compile paths' loaded program): the libraries
-	 * spliced later define some of these names in {@code cl-user} themselves.
+	 * symbols bare, as {@code cl} does, so no path can give the program a symbol of its
+	 * own, as {@link #definedClInternals} does in a package of the program's own. Asked
+	 * of the program's source only (the interpreter's top-level forms, the compile paths'
+	 * loaded program): the libraries spliced later define some of these names in
+	 * {@code cl-user} themselves.
 	 * @param forms top-level forms as read, starting in the current package
 	 * @return the refusal, whose message names the definition and the way out
 	 */
@@ -415,7 +466,7 @@ public final class PackageResolver {
 			collectDefinedClInternals(form, current, found::add);
 		}
 		for (InternalDefinition definition : found) {
-			if (LispNames.CL_USER_PKG.equals(registeredPackageName(this.registry.canonicalName(definition.pkg())))) {
+			if (definedInClUser(definition)) {
 				String spelled = LispNames.WASM_IMPORT.equals(definition.operator())
 						? "rontolisp:wasm-import '" + definition.name()
 						: definition.operator().toLowerCase(java.util.Locale.ROOT) + " " + definition.name();

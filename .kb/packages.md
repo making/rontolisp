@@ -109,21 +109,28 @@ Quicklisp systems.
   form (`evalSourceForm`, `evalValues`). A raw-form scan, not resolution: `UserMacroExpander` returns a
   macro-free program unresolved. Before: silently the operator (JVM/wasm `%string`), a compiler crash
   (`%remf-tail`: index out of bounds), an invalid module (`--no-gc`, wasm-GC traps), or the
-  library's helper replaced on all four (`%string-compare` breaks `string<`). Why not a `cl-user`
-  symbol of its own: the interpreter reads a form at a time, so calls before the definition are
-  already the operator. Pin: `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`;
+  library's helper replaced on all four (`%string-compare` breaks `string<`). Pin: `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`;
   a test that fakes an internal uses `(setf (symbol-function '%nano-time) ...)`.
-- **The interpreter in a package of its own is a gap, and not a safe one**: form by form, it cannot see
-  ahead, so the definition replaces the global. 174 of the 364 internals are defined by spliced Lisp
-  (the prelude's `%string-compare`, `gentemp`'s `%string`), so the interpreter's library calls the
-  program's definition: `(defun %string-compare ...)` in a package makes `string<` fail there only;
-  a `rontolisp:wasm-import '%string` makes it call the stub.
+- **The interpreter notes them too** (`PackageResolver.noteDefinedClInternals`): each entry or
+  `load`ed Common Lisp file is read ahead (`LispEvaluator.noteClInternalDefinitionsAhead`), and every
+  top-level form again as it runs (`admitClInternalDefinition`, which also refuses `cl-user`'s). Noted
+  names accumulate across files; `cl-user` is never noted. Without it the definition replaced the
+  global, and 174 of the 364 internals are called by spliced Lisp (`string<` -> `%string-compare`,
+  `gentemp` -> `%string`). The read ahead uses the standard syntax (runs no reader macro function)
+  and the features at the file's start, and stops at the first form it cannot read: a definition past
+  that (cxml's `xml-parse.lisp` stops at form 6 on `#"`) is noted when it runs, so only a call read
+  ahead of it there stays `cl`'s (cxml has none). Only a file whose text holds a token naming an
+  internal is read twice (`PackageResolver.mentionsClInternal`; all 364 start with `%`). Measured
+  2026-12-06: 25 of 5,216 Quicklisp files (0.9 of 55 MB), 0 of 245 example files; the read itself
+  costs about 40 us/KB hot (`java.lisp`, 286 KB: 12 ms).
 - Measured 2026-12-06: no example, test or ci-spec program defines an internal in `cl-user`; the
   proxy-wasm filters and a sample of examples compile byte-identical.
 - 259 `%` names the dispatchers or runtime claim are outside `CL_INTERNALS` (`%check-string`: a
   `cl-user` definition runs on the interpreter, the JVM type-errors, wasm takes the operator), and
   ~620 library-only `%` helpers are too; neither is refused.
-ci-spec `a-package-defining-an-implementation-internal-name-keeps-its-own-function`;
+ci-spec `a-package-defining-an-implementation-internal-name-keeps-its-own-function` (`string<` over
+the package's `%string-compare`); `ClRedefinitionWarningsTest#aClUserDefinitionOfAnImplementationInternalIsRefusedOnEveryPath`
+(the interpreter's read ahead and form-at-a-time noting);
 `NoGcWasmCompilerTest#aConsumedPackageDeclarationIsDroppedRatherThanRefused` (a package's
 `wasm-import '%string`, `--no-gc` and wasm-GC, through the front end).
 

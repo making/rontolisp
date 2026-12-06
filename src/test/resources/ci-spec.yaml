@@ -4492,12 +4492,18 @@ cases:
       ;; The operator itself stays cl's for what the built-ins lower to, here too.
       (print (handler-case (error "plain ~A" 1) (error (e) (format nil "~A" e))))
       (print (handler-case (parse-integer "x") (parse-error () :parse-error)))
+      ;; A name the library's own Lisp calls: string< keeps cl's.
+      (defun %string-compare (a b c d e f g)
+        (declare (ignore b c d e f g))
+        (list :mine a))
+      (print (list (%string-compare 1 2 3 4 5 6 7) (string< "abc" "abd")))
       (in-package :cl-user)
     expected: |
       (CI-OI-CONDITION "ahead")
       (CI-OI-CONDITION "value")
       "plain 1"
       :PARSE-ERROR
+      ((:MINE 1) 2)
   - name: a-standard-name-read-in-a-package-using-no-cl-is-its-own
     source: |
       ;; Whatever the name turns out to be there: a parameter (vom's SECOND), a LOOP

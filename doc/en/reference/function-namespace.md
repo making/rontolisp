@@ -106,6 +106,5 @@ its arguments through, `%remf-tail`, `%error`) is the implementation's own in `c
 A program defining one there -- `defun`, `defmacro`, `defgeneric`, `defmethod` or
 `rontolisp:wasm-import` -- is refused on every backend, naming the definition, since it
 would replace what those operators call. In a package of your own the name is that
-package's: on the compile backends the definition and the standard operators each keep
-their own, while the interpreter replaces the implementation's, so a standard operator
-written over that name calls your definition there.
+package's, also in a call written ahead of the definition: the definition and the standard
+operators each keep their own on every backend.

@@ -5879,6 +5879,7 @@ public final class LispEvaluator {
 				// Form at a time: each form is read with the readtable the forms before
 				// it left (.kb/readtables.md), and with the *features* they left -- the
 				// pushes of this file and of every file loaded before it.
+				noteClInternalDefinitionsAhead(source, sourceFeatures(features), resolved);
 				loadForms(SourceLanguage.readForms(source, sourceFeatures(features), resolved)
 					.readingTOrNil(this.packageResolver::readsClTOrNil), resolved, source, markers);
 				return;
@@ -5954,6 +5955,7 @@ public final class LispEvaluator {
 	 */
 	public void evalSource(String source, @Nullable String file) {
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
+		noteClInternalDefinitionsAhead(source, sourceFeatures(), file);
 		SourceLanguage.Forms forms = SourceLanguage.readForms(source, sourceFeatures(), file)
 			.readingTOrNil(this.packageResolver::readsClTOrNil);
 		Set<String> featuresAtOpen = printedFeatures(currentFeatures());
@@ -8862,7 +8864,7 @@ public final class LispEvaluator {
 		}
 		// Resolve packages at the top-level entry only; nested evaluation and macro
 		// expansion operate on the already-resolved canonical form.
-		refuseClUserInternalDefinition(expr);
+		admitClInternalDefinition(expr);
 		LispVal resolved = prepareJavaSites(resolveStructLiterals(this.packageResolver.resolve(expr)));
 		if (resolvedForm != null) {
 			resolvedForm.accept(resolved);
@@ -8959,7 +8961,7 @@ public final class LispEvaluator {
 		}
 		// Resolution is not idempotent under a :shadow package (see evalResolved), so the
 		// form is resolved once here and evaluated through evalResolved.
-		refuseClUserInternalDefinition(expr);
+		admitClInternalDefinition(expr);
 		LispVal resolved = this.packageResolver.resolve(expr);
 		if (resolvedForm != null) {
 			resolvedForm.accept(resolved);
@@ -9719,14 +9721,46 @@ public final class LispEvaluator {
 	 * Refuses a top-level form of the program's source that defines, in {@code cl-user},
 	 * a {@code cl} implementation-internal name
 	 * ({@link PackageResolver#clUserInternalDefinitionRefusal}), before it runs. The
-	 * compile paths refuse the program alike, ahead of user-macro expansion.
+	 * compile paths refuse the program alike, ahead of user-macro expansion. A definition
+	 * in a package of the program's own is noted, so the form resolves the name as that
+	 * package's: a form read ahead noted it already, unless the read ahead could not
+	 * reach it ({@link #noteClInternalDefinitionsAhead}).
 	 * @param form the top-level form as read
 	 */
-	private void refuseClUserInternalDefinition(LispVal form) {
-		PackageResolver.Refusal refusal = this.packageResolver.clUserInternalDefinitionRefusal(List.of(form));
+	private void admitClInternalDefinition(LispVal form) {
+		List<LispVal> forms = List.of(form);
+		PackageResolver.Refusal refusal = this.packageResolver.clUserInternalDefinitionRefusal(forms);
 		if (refusal != null) {
 			throw new LispEvalException(refusal.message());
 		}
+		this.packageResolver.noteDefinedClInternals(forms);
+	}
+
+	/**
+	 * Reads a Common Lisp source ahead of running it, for the {@code cl}
+	 * implementation-internal names its top-level forms define in a package of the
+	 * program's own ({@link PackageResolver#noteDefinedClInternals}): there a call read
+	 * before the definition is the package's function too, as the compile paths resolve
+	 * the whole program first. Only a source spelling such a name is read twice. The read
+	 * ahead uses the standard syntax, which runs no code, and the features in force at
+	 * the start; it stops at the first form it cannot read (a readtable of the source's
+	 * own), and a definition past that is noted when its form runs.
+	 */
+	private void noteClInternalDefinitionsAhead(String source, Features features, @Nullable String file) {
+		if (!PackageResolver.mentionsClInternal(source)) {
+			return;
+		}
+		SourceLanguage.Forms ahead = SourceLanguage.readForms(source, features, file);
+		List<LispVal> forms = new ArrayList<>();
+		try {
+			for (LispVal form = ahead.next(null); form != null; form = ahead.next(null)) {
+				forms.add(form);
+			}
+		}
+		catch (LispReadException error) {
+			// The run reads the source itself and signals what does not read there.
+		}
+		this.packageResolver.noteDefinedClInternals(forms);
 	}
 
 	/**
