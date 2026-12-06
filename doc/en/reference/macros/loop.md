@@ -93,6 +93,14 @@ Inside a `when`/`if`/`unless`, the anaphoric `it` names the value the test produ
       finally (return (length xs))) ; => 3
 ```
 
+`loop named NAME ...` wraps the loop in `(block NAME ...)`, so `(return-from NAME value)` leaves it from an inner loop:
+
+```lisp
+(loop named outer for i from 1 to 3
+      do (loop for j from 1 to 3
+               when (= (* i j) 4) do (return-from outer (list i j)))) ; => (2 2)
+```
+
 A `for`/`with` variable may be a destructuring pattern — a list of variables (nested patterns allowed, `nil` ignores a position):
 
 ```lisp
@@ -142,4 +150,4 @@ A type spec after the variable — either spelling — is accepted and ignored:
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-Limitations: `named`/`return-from` is not supported. Destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `(loop-finish)` must appear in statement position (not mid-expression) and not inside a nested iteration form. `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order.
+Limitations: destructuring patterns do not recognize lambda-list keywords (`&optional` and friends bind as ordinary variables rather than signalling). `(loop-finish)` must appear in statement position (not mid-expression) and not inside a nested iteration form. `thereis`/`always`/`never` cannot be combined with accumulation into the default result (use `into`). Accumulation clauses without `into` must all be of the same kind; collecting clauses build the result list in source order.

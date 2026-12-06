@@ -110,11 +110,13 @@ only **signaled** conditions are catchable — a runtime trap still aborts.
 
 A bounded subset of the extended [`loop`](../reference/macros/loop.md) is
 available -- that page lists the supported clauses, which include destructuring
-patterns, parallel `and`, the anaphoric `it`, `loop-finish` and
-`thereis`/`always`/`never`. What is out of scope: `named` (and the
-`return-from` it would name); a destructuring pattern does not recognize
-lambda-list keywords (`&optional` and friends bind as ordinary variables instead
-of signalling).
+patterns, parallel `and`, `being` over hash tables and packages, the anaphoric
+`it`, `named`, `loop-finish` and `thereis`/`always`/`never`. What is limited:
+a destructuring pattern does not recognize lambda-list keywords (`&optional` and
+friends bind as ordinary variables instead of signalling); `(loop-finish)` must
+be in statement position; `thereis`/`always`/`never` cannot be combined with
+accumulation into the default result (use `into`); and accumulation clauses
+without `into` must all be of the same kind.
 
 ## Structures and objects
 

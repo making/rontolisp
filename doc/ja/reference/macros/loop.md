@@ -93,6 +93,14 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
       finally (return (length xs))) ; => 3
 ```
 
+`loop named NAME ...` はループを `(block NAME ...)` で包むため、内側のループから `(return-from NAME value)` で抜けられます。
+
+```lisp
+(loop named outer for i from 1 to 3
+      do (loop for j from 1 to 3
+               when (= (* i j) 4) do (return-from outer (list i j)))) ; => (2 2)
+```
+
 `for`/`with` の変数には分配束縛パターン — 変数のリスト (ネスト可能。`nil` はその位置を無視) — を指定できます。
 
 ```lisp
@@ -142,4 +150,4 @@ ANSI `loop` マクロの限定的なサブセットです。既存の反復コ�
 (loop for v of-type fixnum = 0 then (1+ v) for i from 1 to 3 collect v) ; => (0 1 2)
 ```
 
-制限事項: `named`/`return-from` は未対応です。分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`(loop-finish)` は文の位置 (式の途中は不可) に置く必要があり、ネストした反復形式の内側では使えません。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。
+制限事項: 分配束縛パターンはラムダリストキーワードを認識しません (`&optional` などはエラーにはならず、通常の変数として束縛されます)。`(loop-finish)` は文の位置 (式の途中は不可) に置く必要があり、ネストした反復形式の内側では使えません。`thereis`/`always`/`never` はデフォルト結果への集約とは併用できません (`into` を使ってください)。`into` を伴わない集約節はすべて同種でなければならず、収集系の節は結果リストをソース順に構築します。
