@@ -69,9 +69,17 @@ LOCAL, not the operand stack: landing pads run with the caught `exnref` beneath 
 ## `handler-case`'s `:no-error` clause is a multiple-value consumer
 The variable list binds the protected form's full VALUES list, nil-padded and surplus dropped, as
 `multiple-value-bind` does; the protected form goes through `spillEscapingMvProducers`.
-- REQUIRED-ONLY variables (`&optional`/`&rest`/`&key` signal on parse). SBCL lowers `:no-error`
-  through `multiple-value-call`, which requires exact arity; rontolisp nil-pads -- a deliberate
-  divergence, the same `multiple-value-bind` makes.
+- The backends' binder takes REQUIRED-ONLY variables. SBCL lowers `:no-error` through
+  `multiple-value-call`, which requires exact arity; rontolisp nil-pads plain variables -- a
+  deliberate divergence, the same `multiple-value-bind` makes.
+- **Any other lambda list** (`&optional`/`&rest`/`&key`/`&aux`; ANSI `handler-case.29`) is rewritten
+  after CLHS's own expansion, `(block B (apply #'(lambda ll . body) (handler-case
+  (multiple-value-list form) (type (v) decls (return-from B (progn . forms)))...)))`
+  (`LispMacroExpander.expandNoErrorLambdaList`): exact arity there, as SBCL. Two call sites: the
+  interpreter's `handler-case` dispatch, and `UserMacroExpander`'s walk -- which must see it before
+  `FreeVarAnalyzer` and the other pre-codegen walks, which read a clause's variables as symbols --
+  activated by `usesNoErrorLambdaList`, so no other program changes. Pin: ci-spec
+  `handler-case-dispatch-rethrow-no-error-and-signal`.
 - `usesMvOperator` includes `HANDLER_CASE` with `:no-error`, so a `handler-case` without it stays
   byte-identical and one with it in an otherwise mv-free program still publishes.
 - `LispEvaluator.evalHandlerCase`, `JvmHandlerCaseCompiler` / `WasmHandlerCaseCompiler

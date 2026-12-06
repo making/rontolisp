@@ -27,7 +27,10 @@ The checks name the store (`%schar-set`'s quoted place head; `%check-string` onl
   four-call `list`, 2026-12-02). Test: `LispMacroExpanderTest`, the string-write-runtime case.
 - `scharSetRuntimeDefun()` answers **the string the write leaves behind** -- the same object for a
   mutable character vector, a fresh one for an immutable string; one call-site shape serves both.
-  The `setq` is why the place must be a VARIABLE (lite semantics).
+  The `setq` stores an immutable string's rebuild back into its VARIABLE (lite semantics). A string
+  form that is no variable (ANSI `char.order.2`, `(progn ... s)`) binds it once and compares the
+  answer with `eq`: a mutable string was written in place; an immutable one signals at run time,
+  where the compile used to refuse. Pin: ci-spec `string-fill-pointer-inactive-slots`.
 - **The rebuild uses `%subseq-core`, not `subseq`**: it runs only where `%arrayp` said no, so
   `expandSubseqCompat`'s general-array copy arm is dead there. 7,187-byte helper vs **665**.
 - **Injection**: `withScharSetRuntime` in `expandTopLevelDefinitions`, at both exits (the same two

@@ -234,6 +234,11 @@ registry with plain top-level CALLS was invisible (trivia's `(set-vector-matcher
   (CLHS; `LispEvaluator.blockedBody`, leading declarations outside), on the one macro-time evaluator
   every backend uses. ANSI `defsetf.5a`, `define-setf-expander.5`; ci-spec
   `user-setf-expander-and-defsetf`.
+- **Both bodies run in the lexical environment of the definition** (CLHS defsetf; ANSI
+  `defsetf.6a`): `DefsetfLong` / `SetfExpanderForm` keep the `Environment`. A nested one is replayed
+  inside the constant `let`s around it, as a nested `defmacro` is (below); a binding the program
+  assigns or computes is not there at expansion and the compile fails, as `defmacro.3`'s does. Pin:
+  ci-spec `user-setf-expander-and-defsetf`.
 - **A `defmacro` below the top level** (a function body, a `let` -- ANSI `defmacro.1`-`.19`'s test
   bodies) registers the same way and answers its quoted name (`registerNestedDefinitions`), replayed
   inside the `let`s around it with each binding whose init is a constant and that the body never

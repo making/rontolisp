@@ -493,6 +493,11 @@ mode — the dispatch IS the mechanism.
   types wider and narrower than one octet") or `:io` / `:overwrite` ("`:direction :io` and
   `:if-exists :overwrite`") is refused at call time, by a measured trade; the interpreter's own `open`
   cannot tell computed from literal and takes every value.
+- **A computed option KEY** (CLHS opens with `(open filespec . options)`; ANSI `with-open-file.6`,
+  `.8`) builds the plist at run time, path first, then keys and values left to right
+  (`lowerComputedOpenKeys`), and reads it with the `#'open` wrapper's `getf` options
+  (`openPlistOptions`) -- inline, since the wrapper is reference-gated and an expansion made during
+  codegen is no reference. Pin: ci-spec `open-if-exists-append-keeps-the-existing-content`.
 - **Three entries, one lowering**: `expandWithOpenFile`, `OpenModes.lowerRuntimeOptions` in front of
   `Jvm/WasmOpenCompiler`, and `BuiltinFunctionWrappers.openWrapper`. The interpreter's runtime `open`
   is the fourth reading of the same table; **keep the two in step**.

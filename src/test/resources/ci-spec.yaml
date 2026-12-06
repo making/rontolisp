@@ -8973,9 +8973,19 @@ cases:
           (setf (fill-pointer s) 6)
           (print s)))
       (ci-string-inactive-aref)
+      ;; A string no variable holds: written in place, the string, the index and the
+      ;; value evaluated in that order.
+      (let ((i 0) a b c (s (make-string 5 :initial-element #\z)) (l (list (copy-seq "abc"))))
+        (print (list (setf (char (progn (setf a (incf i)) s) (progn (setf b (incf i)) 1))
+                           (progn (setf c (incf i)) #\a))
+                     s a b c))
+        (setf (schar (car l) 2) #\x)
+        (print l))
     expected: |
       (3 "abc" #\. #\.)
       "abc.Z."
+      (#\a "zazzz" 1 2 3)
+      ("abx")
 
   - name: fill-pointer-arrays-cross-backend
     sbcl: 'implementation-dependent: whether a non-expressly-adjustable array is actually adjustable'
@@ -14676,9 +14686,24 @@ cases:
                             :element-type '(unsigned-byte 8))
         (write-byte 33 out))
       (with-open-file (in "app.dat") (print (read-line in)))
+      ;; An option KEY is a form too: the plist is built at run time, keys and values
+      ;; left to right after the file name.
+      (let ((seen '()))
+        (with-open-file (out (progn (push :name seen) "app.dat")
+                             (progn (push :key seen) (cdr '(nil . :direction)))
+                             (progn (push :value seen) :output) :if-exists :append)
+          (write-string "3" out))
+        (print (reverse seen)))
+      (let ((in (open "app.dat" (car '(:direction)) :input)))
+        (print (read-line in))
+        (close in))
+      (print (block done (with-open-file (s "app.dat" (return-from done :left) :input) :opened)))
     expected: |
       "onetwo"
       "onetwo!"
+      (:NAME :KEY :VALUE)
+      "onetwo!3"
+      :LEFT
   - name: composite-stream-constructors
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
@@ -16359,12 +16384,22 @@ cases:
         (let ((s (gensym)))
           (return-from ci-first-early (values '() '() (list s) `(setf (car ,x) ,s) `(car ,x)))))
       (print (let ((b (list 1 2))) (list (setf (ci-ref-early b) 3) (setf (ci-first-early (cdr b)) 4) b)))
+      ;; Both expanders are defined in the lexical environment the definition is in.
+      (defun ci-ref-let (x) (car x))
+      (defun ci-tail-let (x) (cdr x))
+      (let ((z 'car) (op 'cdr))
+        (defsetf ci-ref-let (y) (v) `(setf (,z ,y) ,v))
+        (define-setf-expander ci-tail-let (place)
+          (let ((v (gensym)) (s (gensym)))
+            (values (list v) (list place) (list s) `(setf (,op ,v) ,s) `(,op ,v)))))
+      (print (let ((x (cons 'a 'b))) (list (setf (ci-ref-let x) 'c) (setf (ci-tail-let x) 'd) x)))
     expected: |
       (105 2)
       (9)
       (1 (1 . 9))
       ((5 6 7) (:CM 1))
       (3 4 (3 4))
+      (C D (C . D))
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
@@ -16446,6 +16481,9 @@ cases:
                (list (nil) (t) (funcall #'t) (cond (nil 1) (t 2)) (cond ((t) 3)))))
       (print (labels ((:ci-foo () 10) (:ci-bar () (1+ (:ci-foo))))
                (list (:ci-bar) (funcall #':ci-bar))))
+      ;; So do local macros; a case clause stays a clause.
+      (print (macrolet ((nil () ''a) (t (x) `(list ,x 'b)))
+               (list (nil) (t 1) (case 2 (1 :one) (t :other)))))
     expected: |
       (1 4 9)
       42
@@ -16482,6 +16520,7 @@ cases:
       (:MACRO 6)
       (A B B 2 3)
       (11 11)
+      (A (1 B) :OTHER)
   - name: macrolet-compiler-macro-restart-case
     sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
     source: |
@@ -19095,6 +19134,12 @@ cases:
       (defun sds-mk2 () (let ((sds-g :bound)) (declare (special sds-g)) (lambda () sds-g)))
       (print (list (funcall (sds-mk2)) (let ((sds-g :other)) (declare (special sds-g)) (funcall (sds-mk2)))
                    (let ((sds-p :lex)) (progv '(sds-p) '(:dyn) sds-p))))
+      ;; A free declaration in a function body leaves its &optional / &aux init forms
+      ;; out (CLHS 3.3.4).
+      (print (let ((sds-x :bad)) (declare (special sds-x))
+               (let ((sds-x :good))
+                 (list (funcall (lambda (&aux (y sds-x)) (declare (special sds-x)) y))
+                       (funcall (lambda (&optional (y sds-x)) (declare (special sds-x)) (list y sds-x)))))))
 
     expected: |
       (:TOP :OUTER :TOP :OUTER :SET)
@@ -19106,6 +19151,7 @@ cases:
       ((2 1) (1 0) (1 0) NIL)
       (:MACRO (:LEX2 :SPECIAL))
       (:GLOBAL :OTHER :LEX)
+      (:GOOD (:GOOD :BAD))
   - name: a-global-assigned-only-inside-a-function
     source: |
       ;; A name assigned only inside a function body -- a defun, a lambda or labels
@@ -19601,12 +19647,23 @@ cases:
       (print (handler-case (+ 1 2) (error (e) :err) (:no-error (v) (list :ok v))))
       (print (handler-case (progn (signal "quiet") :not-raised) (condition (c) :raised)))
       (print (signal "quiet"))
+      ;; A :no-error lambda list is a full one: the clause applies it to the values.
+      (print (handler-case (values 1 2 3) (:no-error (a &optional b &rest r) (list a b r))))
+      (print (handler-case (values 1 :k 4) (:no-error (a &key k (j 9 jp)) (list a k j jp))))
+      (print (let ((x :good))
+               (handler-case nil (:no-error (z &aux (y x)) (declare (ignore z)) y))))
+      (print (multiple-value-list
+              (handler-case (error "x") (error () (values 7 8)) (:no-error (&rest r) r))))
     expected: |
       :PARSE
       :OUTER
       (:OK 3)
       :RAISED
       NIL
+      (1 2 (3))
+      (1 4 9 NIL)
+      :GOOD
+      (7 8)
   # :no-error binds the protected form's full VALUES -- a (values ...) tail, a
   # values-list and a producing call (gethash) all spread. Missing values are
   # nil, surplus values are dropped, as in multiple-value-bind.

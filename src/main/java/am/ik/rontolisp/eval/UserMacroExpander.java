@@ -140,6 +140,7 @@ public final class UserMacroExpander {
 				&& !LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(program)
 				&& program.stream().noneMatch(UserMacroExpander::usesMacroexpand)
 				&& program.stream().noneMatch(UserMacroExpander::usesMacrolet)
+				&& program.stream().noneMatch(UserMacroExpander::usesNoErrorLambdaList)
 				&& program.stream().noneMatch(form -> isOperator(form, LispNames.SYMBOL_MACROLET))
 				&& program.stream().noneMatch(UserMacroExpander::usesDefineSymbolMacro)
 				&& program.stream().noneMatch(UserMacroExpander::usesReadEvalMarker)
@@ -1136,6 +1137,7 @@ public final class UserMacroExpander {
 
 	// A macro call expanded until it is not one; any other form unchanged.
 	static LispVal expandMacroCall(LispVal form, LispEvaluator macroEval) {
+		form = constantHeadedMacroCall(form, macroEval);
 		while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 				&& isMacroInWalk(sym.name(), macroEval)) {
 			form = foldNativeExpansion(SourceProvenance.inherit(cons, macroEval.expandUserMacro(cons)));
@@ -2649,7 +2651,7 @@ public final class UserMacroExpander {
 	 * {@code defmacro} stays, for the walk to answer its name where it stands as code
 	 * ({@link #expandAll}): a macro of the program may expand around it into a top-level
 	 * {@code let} that closes over it, whose replay registers it again with the binding.
-	 * It is replayed inside the {@code let}s around it, each binding whose init is a
+	 * Each is replayed inside the {@code let}s around it, each binding whose init is a
 	 * constant kept, so its expander sees what a lexical the definition closes over holds
 	 * at the start; a binding the program changes later, or computes, is not replayed. A
 	 * definition the replay refuses stays the compilers'.
@@ -2681,11 +2683,11 @@ public final class UserMacroExpander {
 			LispVal rewritten = part;
 			if (i > 0 && isNestedDefinition(part) && part instanceof LispCons definition
 					&& definition.cdr() instanceof LispCons nameCell) {
+				LispVal replay = definition;
+				for (int k = inner.size() - 1; k >= 0; k--) {
+					replay = properList(List.of(new LispSymbol(LispNames.LET_STAR), inner.get(k), replay));
+				}
 				if (isOperator(definition, LispNames.DEFMACRO)) {
-					LispVal replay = definition;
-					for (int k = inner.size() - 1; k >= 0; k--) {
-						replay = properList(List.of(new LispSymbol(LispNames.LET_STAR), inner.get(k), replay));
-					}
 					try {
 						// Registered only: the walk answers the name where the form
 						// stands as code (expandAll), and a macro's expansion that
@@ -2698,7 +2700,7 @@ public final class UserMacroExpander {
 					}
 				}
 				else {
-					macroEval.evalResolved(definition);
+					macroEval.evalResolved(replay);
 					rewritten = properList(List.of(new LispSymbol(LispNames.QUOTE), nameCell.car()));
 				}
 			}
@@ -2768,6 +2770,21 @@ public final class UserMacroExpander {
 		return false;
 	}
 
+	// A handler-case whose :no-error lambda list the walk rewrites
+	// (LispMacroExpander.expandNoErrorLambdaList).
+	private static boolean usesNoErrorLambdaList(LispVal form) {
+		while (form instanceof LispCons cons) {
+			if (isOperator(cons, LispNames.HANDLER_CASE) && LispMacroExpander.expandNoErrorLambdaList(cons) != null) {
+				return true;
+			}
+			if (usesNoErrorLambdaList(cons.car())) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return false;
+	}
+
 	/**
 	 * Recursively expands every user macro call in the form. The walk is aware of the
 	 * special-form shapes whose subforms are not expressions (binding lists, parameter
@@ -2823,6 +2840,7 @@ public final class UserMacroExpander {
 	}
 
 	private static LispVal expandAllLocated(LispVal form, LispEvaluator macroEval, boolean topLevel) {
+		form = constantHeadedMacroCall(form, macroEval);
 		// Expand head-position user macros repeatedly; the expansion may itself be a
 		// macro call (or an atom, which needs no further walking).
 		while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
@@ -3198,10 +3216,13 @@ public final class UserMacroExpander {
 					// (with-slots (entry...) instance body...), (the type form):
 					// the entries and the type are data.
 					return parts.size() < 2 ? form : rebuild(cons, parts, 2, macroEval, parts.get(1));
-				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE:
+				case LispNames.HANDLER_CASE, LispNames.RESTART_CASE: {
 					// (handler-case form (type ([var]) body...)...): a clause's type (a
 					// restart's name) and lambda list are data, its body expressions.
-					return expandClauses(cons, parts, 2, macroEval);
+					LispVal noError = LispNames.HANDLER_CASE.equals(sym.name())
+							? LispMacroExpander.expandNoErrorLambdaList(cons) : null;
+					return noError != null ? expandAll(noError, macroEval) : expandClauses(cons, parts, 2, macroEval);
+				}
 				case LispNames.HANDLER_BIND, LispNames.RESTART_BIND: {
 					// (handler-bind ((type handler)...) body...): a binding's type (a
 					// restart's name) is data, the rest of it expressions.
@@ -3548,7 +3569,7 @@ public final class UserMacroExpander {
 		for (LispVal def : defs) {
 			if (def instanceof LispCons defCons && defCons.isProperList()) {
 				List<LispVal> dp = defCons.toList();
-				if (dp.size() >= 2 && dp.get(0) instanceof LispSymbol name) {
+				if (dp.size() >= 2 && macroletName(dp.get(0)) instanceof LispSymbol name) {
 					Object previous = macroEval.pushLocalMacro(name, dp.get(1), dp.subList(2, dp.size()));
 					// Only remember the binding present before this macrolet (a duplicate
 					// name pushed twice must still restore to the outermost prior value).
@@ -3589,6 +3610,29 @@ public final class UserMacroExpander {
 				macroEval.popLocalMacro(entry.getKey(), entry.getValue());
 			}
 		}
+	}
+
+	/**
+	 * The name a {@code macrolet} definition binds: a symbol, or {@code nil} / {@code t},
+	 * which CLHS 11.1.2.1.2.1 lets a local macro name and which read as no symbol.
+	 * @param name the definition's name
+	 * @return the name as a symbol, or null for anything else
+	 */
+	static @Nullable LispSymbol macroletName(LispVal name) {
+		return name instanceof LispSymbol symbol ? symbol : name instanceof LispNil ? new LispSymbol("NIL")
+				: name instanceof LispTrue ? new LispSymbol("T") : null;
+	}
+
+	// A call headed by nil or t that a local macro of that name answers, headed by the
+	// name's symbol; any other form as it is.
+	private static LispVal constantHeadedMacroCall(LispVal form, LispEvaluator macroEval) {
+		if (form instanceof LispCons cons && (cons.car() instanceof LispNil || cons.car() instanceof LispTrue)) {
+			LispSymbol name = macroletName(cons.car());
+			if (name != null && isMacroInWalk(name.name(), macroEval)) {
+				return SourceProvenance.inherit(cons, new LispCons(name, cons.cdr()));
+			}
+		}
+		return form;
 	}
 
 	// Whether the walk expands a call of this name: a macro no local function shadows.

@@ -305,10 +305,13 @@ public final class LambdaLists {
 		boolean bounded = parsed.rest() == null && !parsed.sawKey();
 		// The prologue moves the body under a let*, away from the head of the function
 		// body, where a special declaration names the required and rest parameters it
-		// makes special: it heads both, and the let*'s own head is where it names the
-		// prologue's variables (SpecialDeclarations.hoisted; nothing for a body that
-		// declares nothing special).
+		// makes special: the let*'s own head is where it names the prologue's variables
+		// and every free name (SpecialDeclarations.hoisted; nothing for a body that
+		// declares nothing special), and the function body's head keeps only the
+		// parameters bound there -- a free declaration there would reach the prologue's
+		// init forms, which CLHS 3.3.4 keeps out of its scope.
 		List<LispVal> hoisted = SpecialDeclarations.hoisted(body, true);
+		List<LispVal> headSpecials = parameterSpecials(body, parsed);
 		if (bounded && parsed.optionals().isEmpty()) {
 			// (a &aux x): FIXED arity -- the native shape checks the count, so an extra
 			// argument signals like any other wrong count.
@@ -316,7 +319,7 @@ public final class LambdaLists {
 			appendPrologueBindings(parsed, List.of(), new LispSymbol(REST_VAR), false, bindings);
 			List<LispVal> auxBody = new ArrayList<>(hoisted);
 			auxBody.addAll(body);
-			List<LispVal> expandedBody = new ArrayList<>(hoisted);
+			List<LispVal> expandedBody = new ArrayList<>(headSpecials);
 			expandedBody.add(letStar(bindings, auxBody));
 			return new Expanded(parsed.required(), null, expandedBody);
 		}
@@ -355,7 +358,7 @@ public final class LambdaLists {
 				testSuppliedPInPlace(suppliedP, optionals.get(i), bindings, letBody);
 			}
 		}
-		List<LispVal> expandedBody = new ArrayList<>(hoisted);
+		List<LispVal> expandedBody = new ArrayList<>(headSpecials);
 		expandedBody.add(letStar(bindings, letBody));
 		return new Expanded(parsed.required(), optionals, restVar, expandedBody);
 	}
@@ -1250,6 +1253,26 @@ public final class LambdaLists {
 	}
 
 	private record AuxParam(LispSymbol name, LispVal initForm) {
+	}
+
+	// The special declaration of the names a body declares special that the function
+	// body's head binds: its required parameters and its rest list.
+	private static List<LispVal> parameterSpecials(List<LispVal> body, Parsed parsed) {
+		Set<String> names = SpecialDeclarations.leading(body, true);
+		if (names.isEmpty()) {
+			return List.of();
+		}
+		List<String> bound = new ArrayList<>();
+		for (String name : names) {
+			boolean parameter = parsed.rest() != null && parsed.rest().name().equals(name);
+			for (LispSymbol required : parsed.required()) {
+				parameter |= required.name().equals(name);
+			}
+			if (parameter) {
+				bound.add(name);
+			}
+		}
+		return bound.isEmpty() ? List.of() : List.of(SpecialDeclarations.declaration(bound));
 	}
 
 	private record Parsed(List<LispSymbol> required, List<OptionalParam> optionals, @Nullable LispSymbol rest,

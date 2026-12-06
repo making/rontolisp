@@ -1145,9 +1145,11 @@ public final class LispEvaluator {
 	/**
 	 * A {@code define-setf-expander}: its parameter lambda list (already stripped of
 	 * {@code &environment}) and body; the optional environment variable is bound to nil.
+	 * The body runs in the lexical environment the definition appears in ({@code env}),
+	 * as CLHS defines the expansion function.
 	 */
 	private record SetfExpanderForm(LispVal lambdaList, java.util.List<LispVal> body,
-			@org.jspecify.annotations.Nullable String envVar) implements UserSetf {
+			@org.jspecify.annotations.Nullable String envVar, Environment env) implements UserSetf {
 	}
 
 	/**
@@ -1159,10 +1161,11 @@ public final class LispEvaluator {
 
 	/**
 	 * A {@code defsetf} long form: the access lambda list, the store-value variable list,
-	 * and the body evaluated at expansion time to yield the store form.
+	 * and the body evaluated at expansion time, in the lexical environment the definition
+	 * appears in ({@code env}, CLHS defsetf), to yield the store form.
 	 */
 	private record DefsetfLong(java.util.List<LispVal> argParams, java.util.List<LispVal> storeParams,
-			java.util.List<LispVal> body) implements UserSetf {
+			java.util.List<LispVal> body, Environment env) implements UserSetf {
 	}
 
 	/**
@@ -12023,6 +12026,9 @@ public final class LispEvaluator {
 											this.restartRuntimeLoaded);
 									break dispatch;
 								case LispNames.HANDLER_CASE:
+									if ((next = LispMacroExpander.expandNoErrorLambdaList(cons)) != null) {
+										break dispatch;
+									}
 									ensureWitLoadedForConditionClass(cons);
 									ensureAsdfConditionsFor(cons);
 									ensureConditionReportRuntimeLoaded();
@@ -13362,9 +13368,9 @@ public final class LispEvaluator {
 				return singleValue(cons.toList().get(1));
 			}
 			case LispNames.DEFINE_SETF_EXPANDER:
-				return singleValue(registerSetfExpander(cons));
+				return singleValue(registerSetfExpander(cons, env));
 			case LispNames.DEFSETF:
-				return singleValue(registerDefsetf(cons));
+				return singleValue(registerDefsetf(cons, env));
 			case LispNames.DEFINE_COMPILER_MACRO:
 				return singleValue(evalDefineCompilerMacro(cons, env));
 			case LispNames.DEFINE_METHOD_COMBINATION:
@@ -15207,7 +15213,7 @@ public final class LispEvaluator {
 		java.util.Set<String> added = new java.util.HashSet<>();
 		for (LispVal def : defs) {
 			if (!(def instanceof LispCons defCons) || !defCons.isProperList() || defCons.toList().size() < 2
-					|| !(defCons.toList().get(0) instanceof LispSymbol name)) {
+					|| !(UserMacroExpander.macroletName(defCons.toList().get(0)) instanceof LispSymbol name)) {
 				throw new LispEvalException(LispNames.MACROLET + " definition must be (name lambda-list body...)");
 			}
 			List<LispVal> dp = defCons.toList();
@@ -15814,7 +15820,7 @@ public final class LispEvaluator {
 	 * @param cons the define-setf-expander form
 	 * @return the accessor name symbol
 	 */
-	private LispVal registerSetfExpander(LispCons cons) {
+	private LispVal registerSetfExpander(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol nameSym)) {
 			throw new LispEvalException(
@@ -15834,7 +15840,7 @@ public final class LispEvaluator {
 			cleaned.add(llItems.get(i));
 		}
 		this.setfExpanders.put(nameSym.name(),
-				new SetfExpanderForm(consList(cleaned), new ArrayList<>(parts.subList(3, parts.size())), envVar));
+				new SetfExpanderForm(consList(cleaned), new ArrayList<>(parts.subList(3, parts.size())), envVar, env));
 		return nameSym;
 	}
 
@@ -15844,7 +15850,7 @@ public final class LispEvaluator {
 	 * @param cons the defsetf form
 	 * @return the accessor name symbol
 	 */
-	private LispVal registerDefsetf(LispCons cons) {
+	private LispVal registerDefsetf(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || !(parts.get(1) instanceof LispSymbol nameSym)) {
 			throw new LispEvalException(LispNames.DEFSETF + " expects an accessor name: " + cons.print());
@@ -15859,7 +15865,7 @@ public final class LispEvaluator {
 			List<LispVal> argParams = parts.get(2) instanceof LispCons c ? c.toList() : List.of();
 			List<LispVal> storeParams = parts.get(3) instanceof LispCons c ? c.toList() : List.of();
 			this.setfExpanders.put(nameSym.name(),
-					new DefsetfLong(argParams, storeParams, new ArrayList<>(parts.subList(4, parts.size()))));
+					new DefsetfLong(argParams, storeParams, new ArrayList<>(parts.subList(4, parts.size())), env));
 			return nameSym;
 		}
 		throw new LispEvalException(LispNames.DEFSETF + " unsupported form: " + cons.print());
@@ -16157,7 +16163,7 @@ public final class LispEvaluator {
 			call.add(quoteForm(a));
 		}
 		LispVal mvl = consList(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_LIST), consList(call)));
-		List<LispVal> five = new ArrayList<>(asJavaList(eval(mvl, this.globalEnv)));
+		List<LispVal> five = new ArrayList<>(asJavaList(eval(mvl, exp.env())));
 		while (five.size() < 5) {
 			five.add(LispNil.INSTANCE);
 		}
@@ -16188,7 +16194,7 @@ public final class LispEvaluator {
 			LispVal arg = i < temps.size() ? temps.get(i) : storeSyms.get(i - temps.size());
 			call.add(quoteForm(arg));
 		}
-		return eval(consList(call), this.globalEnv);
+		return eval(consList(call), lng.env());
 	}
 
 	/**
@@ -19453,9 +19459,8 @@ public final class LispEvaluator {
 			// multiple-value-bind uses (.kb/multiple-values.md, "handler-case's :no-error
 			// clause is
 			// a multiple-value consumer"). The variable list here is the
-			// required-only shape; &optional/&rest/&key are not accepted in this
-			// backend (see .kb/multiple-values.md, "handler-case's :no-error clause is a
-			// multiple-value consumer").
+			// required-only shape: any other lambda list was rewritten before
+			// (LispMacroExpander.expandNoErrorLambdaList).
 			if (clauseParts.get(1) instanceof LispCons varList) {
 				List<LispVal> varVals = varList.toList();
 				for (int i = 0; i < varVals.size(); i++) {

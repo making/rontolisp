@@ -314,6 +314,83 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A {@code handler-case} whose {@code :no-error} clause has a lambda list beyond
+	 * required variables -- {@code &optional}, {@code &rest}, {@code &key}, {@code &aux}
+	 * -- rewritten after CLHS handler-case's own expansion, which applies
+	 * {@code #'(lambda ll . body)} to the form's values; the backends' {@code :no-error}
+	 * binder takes required variables only. Null for any other form.
+	 *
+	 * <pre>
+	 * (handler-case form (type (v) decls... forms...)... (:no-error ll . body)) ->
+	 *   (block __hc_no_error
+	 *     (apply #'(lambda ll . body)
+	 *            (handler-case (multiple-value-list form)
+	 *              (type (v) decls... (return-from __hc_no_error (progn forms...)))...)))
+	 * </pre>
+	 * @param cons the handler-case form
+	 * @return the rewritten form, or null
+	 */
+	public static @Nullable LispVal expandNoErrorLambdaList(LispCons cons) {
+		if (!cons.isProperList()) {
+			return null;
+		}
+		List<LispVal> parts = cons.toList();
+		LispCons noError = null;
+		for (LispVal clause : parts.subList(Math.min(2, parts.size()), parts.size())) {
+			if (!(clause instanceof LispCons clauseCons) || !clauseCons.isProperList()
+					|| !(clauseCons.cdr() instanceof LispCons)) {
+				return null;
+			}
+			if (clauseCons.car() instanceof LispSymbol head && ":NO-ERROR".equals(head.name())) {
+				noError = clauseCons;
+			}
+		}
+		if (noError == null || isRequiredOnly(((LispCons) noError.cdr()).car())) {
+			return null;
+		}
+		LispSymbol block = new LispSymbol(NO_ERROR_BLOCK);
+		List<LispVal> inner = new ArrayList<>();
+		inner.add(parts.get(0));
+		inner.add(listToCons(List.of(new LispSymbol(LispNames.MULTIPLE_VALUE_LIST), parts.get(1))));
+		for (LispVal clause : parts.subList(2, parts.size())) {
+			if (clause == noError) {
+				continue;
+			}
+			List<LispVal> clauseParts = ((LispCons) clause).toList();
+			List<LispVal> body = clauseParts.subList(2, clauseParts.size());
+			int decls = 0;
+			while (decls < body.size() && body.get(decls) instanceof LispCons decl
+					&& decl.car() instanceof LispSymbol declHead && LispNames.DECLARE.equals(declHead.name())) {
+				decls++;
+			}
+			List<LispVal> rewritten = new ArrayList<>(clauseParts.subList(0, 2 + decls));
+			List<LispVal> forms = new ArrayList<>();
+			forms.add(new LispSymbol(LispNames.PROGN));
+			forms.addAll(body.subList(decls, body.size()));
+			rewritten.add(listToCons(List.of(new LispSymbol(LispNames.RETURN_FROM), block, listToCons(forms))));
+			inner.add(listToCons(rewritten));
+		}
+		LispVal lambda = listToCons(List.of(new LispSymbol(LispNames.FUNCTION),
+				new LispCons(new LispSymbol(LispNames.LAMBDA), noError.cdr())));
+		return listToCons(List.of(new LispSymbol(LispNames.BLOCK), block,
+				listToCons(List.of(new LispSymbol(LispNames.APPLY), lambda, listToCons(inner)))));
+	}
+
+	private static final String NO_ERROR_BLOCK = "__hc_no_error";
+
+	// A lambda list of plain variables: no lambda-list keyword, no (var init) entry.
+	private static boolean isRequiredOnly(LispVal lambdaList) {
+		LispVal rest = lambdaList;
+		while (rest instanceof LispCons cell) {
+			if (!(cell.car() instanceof LispSymbol var) || ClConstants.LAMBDA_LIST_KEYWORD_NAMES.contains(var.name())) {
+				return false;
+			}
+			rest = cell.cdr();
+		}
+		return rest instanceof LispNil;
+	}
+
+	/**
 	 * {@code (defun name ll . body)} as {@code (%defun 'name #'(lambda ll [doc] [decls]
 	 * (block block-name . forms)))}: the body a walker must reach is a lambda body, with
 	 * the implicit block spelled out as CL's expansion spells it.
@@ -10993,6 +11070,12 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
+		if (hasComputedOpenOptionKey(options)) {
+			// CLHS with-open-file opens with (open filespec . options): a KEY is an
+			// argument form too.
+			return buildWithOpenFileFrom(var, lowerComputedOpenKeys(LispNames.WITH_OPEN_FILE, filename, options),
+					parts.subList(2, parts.size()), unwindProtect, true);
+		}
 		if (hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options)) {
 			// A COMPUTED option value -- a function taking the options as arguments and
 			// passing them down is how every portable file wrapper opens a file (uiop's
@@ -11232,6 +11315,89 @@ public final class LispMacroExpander {
 	 * @param optionPairs the flat option list
 	 * @return true when at least one value is computed
 	 */
+	/**
+	 * The option list {@link #lowerRuntimeOpenOptions} takes for an option plist bound to
+	 * {@code plist} at run time: every option read with {@code getf}, whose DEFAULT is
+	 * what makes an absent option mean the CL default rather than nil -- the dispatch
+	 * rejects nil like any other unsupported value. The {@code #'open} wrapper and a
+	 * {@code with-open-file} whose option keys are computed both open through it.
+	 * @param plist the variable the option plist is bound to
+	 * @return the flat option list
+	 */
+	public static List<LispVal> openPlistOptions(LispSymbol plist) {
+		return List.of(new LispSymbol(LispNames.DIRECTION_KEYWORD),
+				openGetf(plist, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD)),
+				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
+				openGetf(plist, LispNames.ELEMENT_TYPE_KEYWORD,
+						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.CHARACTER_TYPE)))),
+				new LispSymbol(":IF-EXISTS"), openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
+				new LispSymbol(":IF-DOES-NOT-EXIST"),
+				// CL's default depends on the DIRECTION and :if-exists: an output open
+				// creates the file unless it appends or overwrites, an input open
+				// signals.
+				openGetf(plist, ":IF-DOES-NOT-EXIST",
+						listToCons(List.of(new LispSymbol(LispNames.IF),
+								listToCons(List.of(new LispSymbol(LispNames.AND),
+										listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
+												openGetf(plist, LispNames.DIRECTION_KEYWORD,
+														new LispSymbol(LispNames.INPUT_KEYWORD)),
+												new LispSymbol(LispNames.OUTPUT_KEYWORD))),
+										listToCons(List.of(new LispSymbol(LispNames.NOT),
+												listToCons(List.of(new LispSymbol(LispNames.MEMBER),
+														openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
+														listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+																listToCons(List.of(new LispSymbol(":APPEND"),
+																		new LispSymbol(":OVERWRITE"))))))))))),
+								new LispSymbol(":CREATE"), new LispSymbol(":ERROR")))),
+				new LispSymbol(":EXTERNAL-FORMAT"), openGetf(plist, ":EXTERNAL-FORMAT", new LispSymbol(":UTF-8")));
+	}
+
+	/**
+	 * An {@code open} whose option list has a computed key
+	 * ({@link #hasComputedOpenOptionKey}): the file name and then the keys and values,
+	 * left to right, build the option plist at run time, which the plist dispatch the
+	 * {@code #'open} wrapper runs opens.
+	 * @param operator the surface operator, for the error messages
+	 * @param pathExpr the file-name expression
+	 * @param optionPairs the flat option list as written
+	 * @return the lowered expression
+	 */
+	public static LispVal lowerComputedOpenKeys(String operator, LispVal pathExpr, List<LispVal> optionPairs) {
+		List<LispVal> plist = new ArrayList<>();
+		plist.add(new LispSymbol(LispNames.LIST));
+		plist.addAll(optionPairs);
+		LispSymbol path = new LispSymbol(OPEN_KEYS_PATH_VAR);
+		LispSymbol plistVar = new LispSymbol(OPEN_KEYS_PLIST_VAR);
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(
+						List.of(listToCons(List.of(path, pathExpr)), listToCons(List.of(plistVar, listToCons(plist))))),
+				lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar))));
+	}
+
+	private static final String OPEN_KEYS_PATH_VAR = "__open_keys_path";
+
+	private static final String OPEN_KEYS_PLIST_VAR = "__open_keys_plist";
+
+	// (getf plist :option <default>)
+	private static LispVal openGetf(LispSymbol plist, String option, LispVal fallback) {
+		return listToCons(List.of(new LispSymbol(LispNames.GETF), plist, new LispSymbol(option), fallback));
+	}
+
+	/**
+	 * Whether an {@code open}/{@code with-open-file} option list has a key that is no
+	 * literal keyword: a form whose value names the option at run time.
+	 * @param optionPairs the flat option list
+	 * @return true when a key is computed
+	 */
+	public static boolean hasComputedOpenOptionKey(List<LispVal> optionPairs) {
+		for (int i = 0; i < optionPairs.size(); i += 2) {
+			if (!(optionPairs.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static boolean hasRuntimeOpenOption(List<LispVal> optionPairs) {
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
 			if (optionPairs.get(i) instanceof LispSymbol key && key.name().startsWith(":")
@@ -48815,10 +48981,9 @@ public final class LispMacroExpander {
 	 * fill-pointered {@code make-array :element-type 'character} result, represented as a
 	 * general vector) is written IN PLACE and answers itself; an immutable string is
 	 * rebuilt with the character replaced and answers the fresh string. Lite semantics:
-	 * the place must be a variable (an immutable string has nowhere else to store the
-	 * rebuilt result), and for an immutable string the update is visible through that
-	 * variable only -- an alias made before the write still sees the old content (the
-	 * interpreter mutates in place).
+	 * an immutable string's update is stored back into the variable that holds it, and is
+	 * visible through that variable only -- an alias made before the write still sees the
+	 * old content (the interpreter mutates in place); one no variable holds signals.
 	 *
 	 * <p>
 	 * <strong>Why a call and not the rebuild inline.</strong> The rebuild is two
@@ -48837,10 +49002,7 @@ public final class LispMacroExpander {
 		if (parts.size() != 4 && parts.size() != 5) {
 			throw new IllegalArgumentException(LispNames.SCHAR_SET + " expects a string, an index and a character");
 		}
-		if (!(parts.get(1) instanceof LispSymbol var)) {
-			throw new UnsupportedOperationException("setf on " + LispNames.SCHAR + "/" + LispNames.CHAR
-					+ " requires a variable string place on the compiled backends, got " + parts.get(1).print());
-		}
+		LispSymbol var = parts.get(1) instanceof LispSymbol symbol ? symbol : new LispSymbol("__schar_s");
 		LispSymbol idxVar = new LispSymbol("__schar_i");
 		LispSymbol chVar = new LispSymbol("__schar_c");
 		// The checks the runtime defun cannot make under the store's name: the string of
@@ -48851,9 +49013,20 @@ public final class LispMacroExpander {
 		String operator = scharSetOperator(cons);
 		LispVal string = LispNames.CHAR.equals(head) || LispNames.SCHAR.equals(head)
 				? checkOf(LispNames.CHECK_STRING_INTERNAL, var, operator) : var;
-		LispVal assign = listToCons(List.of(new LispSymbol(LispNames.SETQ), var,
-				fmtCall(LispNames.SCHAR_SET_RUNTIME, string, checkOf(LispNames.CHECK_INDEX_INTERNAL, idxVar, operator),
-						checkOf(LispNames.CHECK_CHARACTER_INTERNAL, chVar, operator))));
+		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, string,
+				checkOf(LispNames.CHECK_INDEX_INTERNAL, idxVar, operator),
+				checkOf(LispNames.CHECK_CHARACTER_INTERNAL, chVar, operator));
+		if (var != parts.get(1)) {
+			// A string no variable holds: a mutable one is written in place, as CL
+			// writes it; an immutable one has nowhere to keep the rebuilt string, so the
+			// store signals at run time, where a refusal would cost the whole build.
+			LispVal stored = makeIf(callOf(LispNames.EQ_GENERAL, write, var), chVar,
+					callTimeUnsupportedStub("setf of " + (head == null ? LispNames.CHAR : head)
+							+ " cannot store into an immutable string that no variable holds"));
+			return makeLet(var.name(), parts.get(1),
+					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), stored)));
+		}
+		LispVal assign = listToCons(List.of(new LispSymbol(LispNames.SETQ), var, write));
 		return makeLet(idxVar.name(), parts.get(2),
 				makeLet(chVar.name(), parts.get(3), makeProgn(List.of(assign, chVar))));
 	}

@@ -34,6 +34,13 @@ perturb pinned introspection counts). Earmuffs are style.
   head (no lexical twin); `finally` pops. A declared name gets `Environment.SPECIAL` in the body's
   scope (free declarations too), so a reference reads the dynamic binding even past an outer lexical
   one. `let*` (`expandLetStar`) keeps each declaration on its own `let`.
+- A function with an `&optional`/`&key`/`&aux` prologue (`LambdaLists.desugared`): the function
+  body's head keeps the special declaration of its required and rest parameters only
+  (`parameterSpecials`); the prologue `let*`'s head takes every name. A free name at the head
+  marked the call scope special and reached the prologue's init forms, which CLHS 3.3.4 keeps out
+  (ANSI `handler-case.29`'s `(z &aux (y x))`, `defun.5`-`.7`, `flet.62`/`.63`/`.67`,
+  `labels.41`/`.42`/`.46` -- interpreter only; the compile paths rename first). Pin: ci-spec
+  `special-bindings-are-dynamic-and-declarations-scoped`.
 - `evalSymbolRef` / `assignVariable`: a proclaimed special reads `DynamicBindings` then the global;
   any other name its innermost LEXICAL binding, and on a miss or a mark the dynamic store -- gated on
   `progvUsed || localSpecials.contains(name)` -- so a lexical read never touches the thread-local.

@@ -3029,36 +3029,8 @@ public final class BuiltinFunctionWrappers {
 	 * behavior does not implement, none of which its own two-way dispatch had.
 	 */
 	private static WrapperDef openWrapper() {
-		LispSymbol opts = new LispSymbol("o");
-		// getf's DEFAULT is what makes an absent option mean the CL default rather than
-		// nil -- the dispatch rejects nil like any other unsupported value.
-		List<LispVal> options = List.of(new LispSymbol(LispNames.DIRECTION_KEYWORD),
-				getfWithDefault(opts, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD)),
-				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
-				getfWithDefault(opts, LispNames.ELEMENT_TYPE_KEYWORD,
-						listToCons(List.of(new LispSymbol(LispNames.QUOTE), new LispSymbol(LispNames.CHARACTER_TYPE)))),
-				new LispSymbol(":IF-EXISTS"), getfWithDefault(opts, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
-				new LispSymbol(":IF-DOES-NOT-EXIST"),
-				// CL's default depends on the DIRECTION and :if-exists: an output open
-				// creates the file unless it appends or overwrites, an input open
-				// signals. Passing one fixed keyword down made the dispatch read the
-				// wrong half of the table for whichever direction it was not.
-				getfWithDefault(opts, ":IF-DOES-NOT-EXIST", listToCons(List.of(new LispSymbol(LispNames.IF),
-						listToCons(List.of(new LispSymbol(LispNames.AND),
-								listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
-										getfWithDefault(opts, LispNames.DIRECTION_KEYWORD,
-												new LispSymbol(LispNames.INPUT_KEYWORD)),
-										new LispSymbol(LispNames.OUTPUT_KEYWORD))),
-								listToCons(List.of(new LispSymbol(LispNames.NOT),
-										callV(LispNames.MEMBER,
-												getfWithDefault(opts, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
-												listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-														listToCons(List.of(new LispSymbol(":APPEND"),
-																new LispSymbol(":OVERWRITE")))))))))),
-						new LispSymbol(":CREATE"), new LispSymbol(":ERROR")))),
-				new LispSymbol(":EXTERNAL-FORMAT"),
-				getfWithDefault(opts, ":EXTERNAL-FORMAT", new LispSymbol(":UTF-8")));
-		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"), options);
+		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"),
+				LispMacroExpander.openPlistOptions(new LispSymbol("o")));
 		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, "o"), List.of(body));
 	}
 

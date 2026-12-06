@@ -31,6 +31,10 @@ lambdas; `labels` = letrec -- bind to nil, then `setq` each lambda, so
   under an flet of `t` keeps its clause (before, any clause headed by a local's name became a
   `funcall`). Other clause-shaped operators (`handler-case`, `do`'s end clause) still read a clause
   headed by a local's name as a call.
+- **`macrolet` of `nil` / `t`** (ANSI `macrolet.15`): `UserMacroExpander.macroletName` keys them
+  `NIL` / `T` (the compile walk and the interpreter's `evalMacrolet`), and `constantHeadedMacroCall`
+  reads a call `(nil ...)` as that macro's when one is active. A `case` clause `(t ...)` stays a
+  clause. Pin: ci-spec `flet-and-labels-local-functions`.
 - Wiring: `expandBuiltinMacro` + evaluator + Jvm/WasmExprCompiler + `NoGcWasmCompiler.expandMacro`
   + `FreeVarAnalyzer` (both walks) + a `UserMacroExpander.expandAll` case.
 - **A `(setf place)` local** (`localFunctionKey`) is keyed `%setf-PLACE`, its block named `PLACE`.

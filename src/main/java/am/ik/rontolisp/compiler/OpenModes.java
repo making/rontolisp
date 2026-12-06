@@ -104,14 +104,20 @@ public final class OpenModes {
 	 * Lowers an {@code open} carrying a COMPUTED option value onto the runtime dispatch
 	 * over the literal shapes ({@code LispMacroExpander.lowerRuntimeOpenOptions}), which
 	 * is what lets a portable wrapper pass {@code :element-type} / {@code :direction}
-	 * down as an argument. Returns null when every option value is literal -- then
-	 * {@link #normalizeKeywordForm} plus {@link #staticMode} pick the mode at compile
-	 * time exactly as before, and the emitted code is unchanged.
+	 * down as an argument; a computed option KEY builds the option plist at run time
+	 * ({@code LispMacroExpander.lowerComputedOpenKeys}). Returns null when every option
+	 * key and value is literal -- then {@link #normalizeKeywordForm} plus
+	 * {@link #staticMode} pick the mode at compile time exactly as before, and the
+	 * emitted code is unchanged.
 	 * @param cons the open form as written
 	 * @return the lowered expression, or null when the form folds statically
 	 */
 	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons) {
 		List<LispVal> parts = cons.toList();
+		if (parts.size() >= 3 && LispMacroExpander.hasComputedOpenOptionKey(parts.subList(2, parts.size()))) {
+			return LispMacroExpander.lowerComputedOpenKeys(LispNames.OPEN, parts.get(1),
+					parts.subList(2, parts.size()));
+		}
 		if (!isKeywordForm(parts)) {
 			return null;
 		}
