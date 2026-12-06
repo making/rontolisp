@@ -1418,11 +1418,11 @@ public final class LispMacroExpander {
 	 * <p>
 	 * Limitations: {@code being} hash-table iteration ({@code hash-key}/
 	 * {@code hash-value}), {@code named}/ {@code return-from}, and lambda-list keywords
-	 * inside destructuring patterns. {@code (loop-finish)} must appear in statement
-	 * position and not inside a nested iteration form. Accumulation clauses without
-	 * {@code into} must all be of the same kind (collecting clauses build the list in
-	 * order; the result list is produced with {@code nreverse}) and cannot be combined
-	 * with {@code thereis}/{@code always}/ {@code never}.
+	 * inside destructuring patterns. {@code (loop-finish)} may sit anywhere in a clause
+	 * expression but not inside a nested iteration form or a lambda. Accumulation clauses
+	 * without {@code into} must all be of the same kind (collecting clauses build the
+	 * list in order; the result list is produced with {@code nreverse}) and cannot be
+	 * combined with {@code thereis}/{@code always}/ {@code never}.
 	 * @param cons the loop expression
 	 * @return the expanded expression
 	 */

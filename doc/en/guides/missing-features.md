@@ -113,8 +113,8 @@ available -- that page lists the supported clauses, which include destructuring
 patterns, parallel `and`, `being` over hash tables and packages, the anaphoric
 `it`, `named`, `loop-finish` and `thereis`/`always`/`never`. What is limited:
 a destructuring pattern does not recognize lambda-list keywords (`&optional` and
-friends bind as ordinary variables instead of signalling); `(loop-finish)` must
-be in statement position; `thereis`/`always`/`never` cannot be combined with
+friends bind as ordinary variables instead of signalling); `(loop-finish)` is
+undefined inside a nested iteration form or a `lambda`; `thereis`/`always`/`never` cannot be combined with
 accumulation into the default result (use `into`); and accumulation clauses
 without `into` must all be of the same kind.
 

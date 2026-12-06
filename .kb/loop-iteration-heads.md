@@ -72,3 +72,14 @@ named it, so a loop without `it` expands as before. Pinned by
 `#evalLoopRepeatAndWhileAreClauseOrdered`, `#evalLoopSequentialDriverStepping`; ci-spec
 `loop-variable-after-termination`. Expectations were measured against SBCL 2.6.5 — measure new
 forms there too.
+
+## `(loop-finish)` position (measured 2026-12-06, SBCL 2.6.5 against all four backends)
+`(loop-finish)` agrees with SBCL anywhere inside a clause expression (`if`/`and`/`or`/`case`,
+`let` init, a `for x = ...` init, a function argument, `unwind-protect`, `handler-case`, `catch`,
+`block`, `multiple-value-list`): the substitution walks the whole expression, so a mid-expression
+position is not a limit. The one gap is a nested iteration form (`dolist`, `dotimes`, `do`, a nested
+`loop`) or a `lambda`, which the substitution skips; there the call is an undefined function, a
+compile-time warning plus a call-time error on every backend alike, where SBCL exits the loop.
+The epilogue exit is a `return`, so supporting those needs a named block. `(loop-finish)` in
+`finally` is undefined behavior in SBCL. ci-spec `loop-anaphoric-it-and-loop-finish` pins the
+expression positions.
