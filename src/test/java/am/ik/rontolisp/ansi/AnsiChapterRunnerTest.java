@@ -33,17 +33,22 @@ class AnsiChapterRunnerTest {
 	@Test
 	void aRawExceptionEscapingADeftestIsCountedAsAnErrorNotALostForm(@TempDir Path tempDir) throws Exception {
 		Path suite = chapter(tempDir);
+		// A form lost in a shared prefix file is every chapter's loss, not this one's.
+		Files.writeString(suite.resolve("universe.lsp"), "(%no-such-function-in-universe)\n");
 
 		String output = runChapter(suite, "mychapter", Path.of("ansi-test/rt-shim.lisp"));
 
 		assertThat(output).isEqualToNormalizingWhitespace("""
-				%%%FILE mychapter/test.lsp
+				%%%FILE universe.lsp
 				%%%AT 0
+				%%%EVAL 0 CellErrorException: The function %NO-SUCH-FUNCTION-IN-UNIVERSE is undefined
+				%%%FILE mychapter/test.lsp
+				%%%AT 1
 				ERROR MY-BROKEN-TEST UnsupportedOperationException: setf does not support place: LENGTH
 				%%%FILE mychapter/sub/ok.lsp
-				%%%AT 1
+				%%%AT 2
 				PASS MY-OK-TEST
-				%%%END 2
+				%%%END 3
 				""");
 
 		AnsiCompliance.ChapterResult result = AnsiCompliance.ChapterResult.parse("mychapter", output);
@@ -53,6 +58,11 @@ class AnsiChapterRunnerTest {
 		assertThat(result.evalFailures()).isZero();
 		assertThat(result.readFailures()).isZero();
 		assertThat(result.total()).isEqualTo(2);
+		// one row per test in reasons, the shared lost form in its own table
+		assertThat(result.reasons()).hasSize(1);
+		assertThat(result.formReasons()).isEmpty();
+		assertThat(result.sharedLost()).isEqualTo(1);
+		assertThat(result.sharedReasons()).hasSize(1);
 	}
 
 	/**

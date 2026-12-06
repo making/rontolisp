@@ -230,8 +230,17 @@ public final class AnsiCompliance {
 	 * compile path lost (the compiler refused the test's form, or the form ended the
 	 * run); both are zero on the interpreter.
 	 */
+	/**
+	 * One chapter's counts. {@code reasons} is one row per TEST ({@code ERROR},
+	 * {@code REFUSED}, {@code TRAP}); {@code formReasons} is one row per lost top-level
+	 * FORM of the chapter's own files. A lost form of a shared prefix file
+	 * ({@link AnsiChapterRunner.SuiteLayout#PREFIX}) is loaded by every chapter, so it is
+	 * kept apart as {@code sharedLost} / {@code sharedReasons} and the report counts it
+	 * once, not once per chapter.
+	 */
 	record ChapterResult(String chapter, int pass, int fail, int error, int refused, int trapped, int readFailures,
-			int evalFailures, int skipped, Map<String, Integer> reasons, Map<String, int[]> perFile) {
+			int evalFailures, int skipped, Map<String, Integer> reasons, Map<String, Integer> formReasons,
+			int sharedLost, Map<String, Integer> sharedReasons, Map<String, int[]> perFile) {
 
 		static ChapterResult parse(String chapter, String output) {
 			int pass = 0;
@@ -242,7 +251,10 @@ public final class AnsiCompliance {
 			int read = 0;
 			int eval = 0;
 			int hung = 0;
+			int shared = 0;
 			Map<String, Integer> reasons = new TreeMap<>();
+			Map<String, Integer> formReasons = new TreeMap<>();
+			Map<String, Integer> sharedReasons = new TreeMap<>();
 			Map<String, int[]> perFile = new LinkedHashMap<>();
 			String file = "";
 			for (String raw : output.split("\n")) {
@@ -251,17 +263,26 @@ public final class AnsiCompliance {
 					file = line.substring(8).strip();
 					perFile.computeIfAbsent(file, k -> new int[3]);
 				}
-				else if (line.startsWith("%%%READ ")) {
-					read++;
-					reasons.merge(Reasons.normalize(line.substring(8)), 1, Integer::sum);
-				}
-				else if (line.startsWith("%%%EVAL ") || line.startsWith("%%%ABORT ")) {
-					eval++;
-					reasons.merge(Reasons.normalize(line.substring(line.indexOf(' ') + 1)), 1, Integer::sum);
-				}
-				else if (line.startsWith("%%%COMPILE ")) {
-					eval++;
-					reasons.merge("refused: " + Reasons.normalize(line.substring(11)), 1, Integer::sum);
+				else if (line.startsWith("%%%READ ") || line.startsWith("%%%EVAL ") || line.startsWith("%%%ABORT ")
+						|| line.startsWith("%%%COMPILE ")) {
+					boolean compile = line.startsWith("%%%COMPILE ");
+					String reason = Reasons.normalize(line.substring(line.indexOf(' ') + 1));
+					if (compile) {
+						reason = "refused: " + reason;
+					}
+					if (AnsiChapterRunner.SuiteLayout.PREFIX.contains(file)) {
+						shared++;
+						sharedReasons.merge(reason, 1, Integer::sum);
+					}
+					else {
+						if (line.startsWith("%%%READ ")) {
+							read++;
+						}
+						else {
+							eval++;
+						}
+						formReasons.merge(reason, 1, Integer::sum);
+					}
 				}
 				else if (line.startsWith("%%%HANG ")) {
 					hung++;
@@ -288,7 +309,8 @@ public final class AnsiCompliance {
 					reasons.merge(Reasons.normalize(line), 1, Integer::sum);
 				}
 			}
-			return new ChapterResult(chapter, pass, fail, error, refused, trapped, read, eval, hung, reasons, perFile);
+			return new ChapterResult(chapter, pass, fail, error, refused, trapped, read, eval, hung, reasons,
+					formReasons, shared, sharedReasons, perFile);
 		}
 
 		int total() {

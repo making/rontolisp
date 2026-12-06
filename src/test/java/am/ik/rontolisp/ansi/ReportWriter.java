@@ -49,6 +49,7 @@ final class ReportWriter {
 		int read = results.stream().mapToInt(ChapterResult::readFailures).sum();
 		int eval = results.stream().mapToInt(ChapterResult::evalFailures).sum();
 		int hung = results.stream().mapToInt(ChapterResult::skipped).sum();
+		int shared = sharedLost(results);
 		int total = pass + fail + error + refused + trapped;
 		sb.append("Suite: `").append(suiteRevision(suite)).append("`\n\n");
 		sb.append(String.format("**%,d / %,d tests pass (%.1f%%)** -- %,d fail, %,d signal an error", pass, total,
@@ -61,6 +62,11 @@ final class ReportWriter {
 				"%,d top-level forms could not be read, %,d could not be %s, %,d did not terminate; "
 						+ "every test those forms would have defined is missing from the counts above.%n%n",
 				read, eval, compiled ? "compiled or ended the run" : "evaluated", hung));
+		sb.append(
+				String.format(
+						"A further %,d forms of the auxiliary files every chapter loads were lost; each chapter "
+								+ "meets the same ones, so they are counted once, in their own row and table.%n%n",
+						shared));
 		if (compiled) {
 			sb.append("| chapter | tests | pass | fail | error | refused | ended the run | pass rate "
 					+ "| top-level forms lost |\n");
@@ -79,11 +85,14 @@ final class ReportWriter {
 			sb.append(String.format(" %.1f%% | %,d |%n", percent(r.pass(), r.total()),
 					r.readFailures() + r.evalFailures() + r.skipped()));
 		}
+		sb.append("| shared auxiliary files |")
+			.append(compiled ? " | | | | | | |" : " | | | | |")
+			.append(String.format(" %,d |%n", shared));
 		sb.append(String.format("| **total** | **%,d** | **%,d** | **%,d** | **%,d** |", total, pass, fail, error));
 		if (compiled) {
 			sb.append(String.format(" **%,d** | **%,d** |", refused, trapped));
 		}
-		sb.append(String.format(" **%.1f%%** | **%,d** |%n%n", percent(pass, total), read + eval + hung));
+		sb.append(String.format(" **%.1f%%** | **%,d** |%n%n", percent(pass, total), read + eval + hung + shared));
 	}
 
 	/**
@@ -147,13 +156,42 @@ final class ReportWriter {
 		return rows;
 	}
 
+	/**
+	 * The chapter-independent lost forms, counted once: every chapter meets the same
+	 * ones.
+	 */
+	private static int sharedLost(List<ChapterResult> results) {
+		return results.stream().mapToInt(ChapterResult::sharedLost).max().orElse(0);
+	}
+
 	private static void reasons(StringBuilder sb, List<ChapterResult> results) {
 		sb.append("## Most frequent failure reasons\n\n");
-		sb.append("| count | reason |\n|---:|---|\n");
-		Map<String, Integer> reasons = new TreeMap<>();
+		sb.append("One row per test.\n\n");
+		table(sb, "tests", merged(results, ChapterResult::reasons));
+		sb.append("## Top-level forms lost\n\n");
+		sb.append("One row per top-level form of a chapter's own files; a lost form costs every test it would "
+				+ "have defined.\n\n");
+		table(sb, "forms", merged(results, ChapterResult::formReasons));
+		sb.append("## Shared auxiliary forms lost\n\n");
+		sb.append("Forms of the auxiliary files every chapter loads, counted once.\n\n");
+		table(sb, "forms",
+				results.stream()
+					.max(Comparator.comparingInt(ChapterResult::sharedLost))
+					.map(ChapterResult::sharedReasons)
+					.orElse(Map.of()));
+	}
+
+	private static Map<String, Integer> merged(List<ChapterResult> results,
+			java.util.function.Function<ChapterResult, Map<String, Integer>> part) {
+		Map<String, Integer> merged = new TreeMap<>();
 		for (ChapterResult r : results) {
-			r.reasons().forEach((k, v) -> reasons.merge(k, v, Integer::sum));
+			part.apply(r).forEach((k, v) -> merged.merge(k, v, Integer::sum));
 		}
+		return merged;
+	}
+
+	private static void table(StringBuilder sb, String unit, Map<String, Integer> reasons) {
+		sb.append("| ").append(unit).append(" | reason |\n|---:|---|\n");
 		List<Map.Entry<String, Integer>> top = new ArrayList<>(reasons.entrySet());
 		top.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed());
 		for (Map.Entry<String, Integer> e : top.subList(0, Math.min(40, top.size()))) {

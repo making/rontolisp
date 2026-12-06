@@ -113,10 +113,18 @@ call comes from the suite's real `auxiliary/*.lsp`.
   `tests` denominator. The report's gap table ranks the chapters by passing tests the
   interpreter has and the backend does not, which is the ranking input for compile-path
   work.
-- `top-level forms lost` counts FORMS the driver could not read, could not evaluate (on a
-  compiled backend: could not compile, or ended the run), or had to skip. Every test such a
-  form would have defined is missing from the other columns, so a chapter with a high count
-  is measured optimistically.
+- `top-level forms lost` counts FORMS of the chapter's own files the driver could not read,
+  could not evaluate (on a compiled backend: could not compile, or ended the run), or had to
+  skip. Every test such a form would have defined is missing from the other columns, so a
+  chapter with a high count is measured optimistically.
+- The auxiliary files every chapter loads (`SuiteLayout.PREFIX`) hold forms that fail
+  identically in all of them. They are counted ONCE, in the `shared auxiliary files` row and
+  the `Shared auxiliary forms lost` table, not once per chapter. They hold no `deftest`:
+  the three `deftest` forms of `auxiliary/ansi-aux.lsp` are inside backquoted macro
+  templates, so no prefix file contributes a result line (0 of 21,890, 2026-12-06).
+- The reason tables never mix units: `Most frequent failure reasons` is one row per TEST,
+  `Top-level forms lost` one row per FORM. A form that cannot be loaded is a count of
+  forms, not of the tests behind it.
 
 ## What the count is
 
@@ -137,10 +145,19 @@ differ in ways that have nothing to do with conformance:
   every report;
 - a different unit -- the suite's own RT framework keys its test database by name, so a
   redefinition (a duplicate `deftest` name) REPLACES an entry rather than adding one; a
-  per-form report like this one counts every execution;
+  per-form report like this one counts every execution (deliberately: one duplicate name in
+  the whole suite, `reader` 670 executions over 669 names, 2026-12-06);
 - macro-generated tests, per the paragraph above -- a chapter that unrolls its `deftest`
   macro more aggressively reports a denominator many times another driver's, independent of
   how much of the chapter passes.
+
+## `in-package`
+
+The driver skips every top-level `(in-package ...)` form: the shim's names must stay
+reachable, so every form runs in `COMMON-LISP-USER`. A test that needs another current
+package reports the error it gets. At the pinned revision that is one `No such package`
+error in the whole suite (`packages` 443 / 499, 2026-12-06), so the `packages` rate is a
+capability measurement.
 
 ## What the numbers are not
 

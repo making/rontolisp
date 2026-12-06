@@ -23,11 +23,10 @@ stream-constructor and reader-syntax items below landed.
 
 ## How to count
 
-The report's "Most frequent failure reasons" table merges two units: `ERROR
-<test>` lines, one per TEST, and `%%%EVAL`/`%%%READ` lines, one per lost FORM
-**per chapter** -- and the aux files are loaded by all 25 chapters, so one
-failing aux form appears many times beside rows that are test counts. **Every
-number below is TEST-level `ERROR`/`FAIL` lines from `results/logs/`.**
+The report's "Most frequent failure reasons" table is TEST-level (`ERROR`
+lines); lost forms are in their own tables and shared aux forms are counted
+once. **Every number below is TEST-level `ERROR`/`FAIL` lines from
+`results/logs/`.**
 
 Even then a count is an UPPER bound, and it is blind in both directions:
 
@@ -87,8 +86,8 @@ may then fail.
   read-eval, not an operator. (`set-up-packages` was listed here too and was
   wrong about WHY: it is a plain defun whose body holds `defpackage` forms, and
   `.todo/904` made those evaluate.)
-- `packages` at 35.2% is partly the DRIVER: it skips every `(in-package ...)`
-  (`.todo/739` section 3). Settle 739 before treating that rate as a capability.
+- The driver skipping `(in-package ...)` costs one test now (`ansi-test/README.md`,
+  "`in-package`"); the `packages` rate is a capability measurement.
 
 ## The compile paths (wasm-GC, JVM)
 
