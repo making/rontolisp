@@ -281,7 +281,7 @@ class TokenizersLibraryTest {
 	}
 
 	/**
-	 * {@code tokenizer::%complete-byte-prefix} answers "how many bytes", not "what
+	 * {@code tokenizer:complete-byte-prefix} answers "how many bytes", not "what
 	 * character" -- it is FRAMING, deliberately kept separate from decoding
 	 * ({@code .kb/characters-code-points.md}). Conflating the two questions is a defect
 	 * that was found and fixed twice over: a round-trip-through-the-codec test looks like
@@ -291,9 +291,8 @@ class TokenizersLibraryTest {
 	 * it through immediately, which is what a stray one of those needs. This pins
 	 * {@code tokenizer::%utf8-lead-length} BY VALUE over the entire byte range so the
 	 * classifier can never drift from what a byte-fallback token actually needs, and so
-	 * it stays byte-for-byte the SAME table examples/llm/llm.lisp's utf8-length
-	 * hand-writes independently (an example may reach only {@code tokenizer:} public
-	 * symbols, so the two cannot share the definition itself).
+	 * it is the ONE table behind the public {@code tokenizer:complete-byte-prefix}, which
+	 * examples/llm/llm.lisp's streaming printer calls too.
 	 */
 	@Test
 	void utf8LeadLengthIsHowManyBytesNotWhatCharacterOverEveryLeadByte() {
@@ -318,6 +317,18 @@ class TokenizersLibraryTest {
 			assertThat(eval(evaluator, "(tokenizer::%%utf8-lead-length %d)".formatted(b))).as("byte %d", b)
 				.isEqualTo(String.valueOf(expected));
 		}
+		// The public framer over the table: stray bytes pass through at once (not held,
+		// not dropped); an incomplete tail is held back; a fill-pointer vector counts
+		// only its active length.
+		String[][] cases = { { "#(192 65)", "2" }, { "#(193)", "1" }, { "#(245 65)", "2" }, { "#(65 230 151)", "1" },
+				{ "#(230 151)", "0" }, { "#(230 151 165)", "3" }, { "#()", "0" } };
+		for (String[] c : cases) {
+			assertThat(eval(evaluator, "(tokenizer:complete-byte-prefix %s)".formatted(c[0]))).as(c[0]).isEqualTo(c[1]);
+		}
+		assertThat(eval(evaluator,
+				"(let ((v (make-array 4 :element-type '(unsigned-byte 8) :fill-pointer 0)))"
+						+ " (vector-push 65 v) (vector-push 230 v) (tokenizer:complete-byte-prefix v))"))
+			.isEqualTo("1");
 	}
 
 	// --- the splice ---------------------------------------------------------------

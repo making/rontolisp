@@ -20,6 +20,7 @@ anywhere: a GGUF's `tokenizer.ggml.tokens` / `merges` fields, a
 | `tokenizer:encode` | `(tokenizer:encode tk "hello world" :bos t)` | the token ids, special tokens matched whole before pre-tokenization |
 | `tokenizer:decode` | `(tokenizer:decode tk ids)` | the text a WHOLE id sequence stands for; round-trips `tokenizer:encode` |
 | `tokenizer:decode-bytes` | `(tokenizer:decode-bytes tk ids)` | the raw bytes, for a generation loop decoding one token at a time |
+| `tokenizer:complete-byte-prefix` | `(tokenizer:complete-byte-prefix bytes)` | how many leading bytes form whole UTF-8 sequences, for a streaming printer |
 | `tokenizer:pre-tokenize` | `(tokenizer:pre-tokenize :qwen2 "a 12")` | the text cut into pre-tokens by one of the five shapes |
 | `tokenizer:token-string` | `(tokenizer:token-string tk 17)` | the byte-level spelling the vocabulary gives an id |
 | `tokenizer:token-id` | `(tokenizer:token-id tk "hello")` | the id of a token string, or `nil` |

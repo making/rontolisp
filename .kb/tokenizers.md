@@ -31,7 +31,7 @@ playground and compile to both WASM backends. Pinned by
 
 `tokenizer:decode` = reverse table + UTF-8 decode over the WHOLE id list (a multi-byte character
 straddles tokens routinely), with an incomplete TRAILING sequence DROPPED rather than shown as
-spurious bytes (`tokenizer::%complete-byte-prefix`, a length CLASSIFIER answering "how many bytes",
+spurious bytes (`tokenizer:complete-byte-prefix`, public so a streaming printer holds back an incomplete tail with the same table, a length CLASSIFIER answering "how many bytes",
 never a decode -- `.kb/characters-code-points.md`'s codec-pair section says why a round trip
 through `rontolisp:octets-to-string`/`string-to-octets` cannot answer that question instead);
 `tokenizer:decode-bytes` is the streaming half.

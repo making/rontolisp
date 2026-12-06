@@ -21,6 +21,7 @@ SentencePiece 形式の BPE を、ひとつの `tokenizer:encode` / `tokenizer:d
 | `tokenizer:encode` | `(tokenizer:encode tk "hello world" :bos t)` | トークン id 列。特殊トークンは事前トークナイズより前に丸ごと一致 |
 | `tokenizer:decode` | `(tokenizer:decode tk ids)` | id 列**全体**が表すテキスト。`tokenizer:encode` と往復する |
 | `tokenizer:decode-bytes` | `(tokenizer:decode-bytes tk ids)` | 生バイト列。1 トークンずつデコードする生成ループ向け |
+| `tokenizer:complete-byte-prefix` | `(tokenizer:complete-byte-prefix bytes)` | 先頭から何バイトが完結した UTF-8 列になっているか。ストリーミング表示用 |
 | `tokenizer:pre-tokenize` | `(tokenizer:pre-tokenize :qwen2 "a 12")` | 5 種類の形のいずれかでテキストを事前トークンに分割 |
 | `tokenizer:token-string` | `(tokenizer:token-string tk 17)` | 語彙が id に与えているバイトレベル表記 |
 | `tokenizer:token-id` | `(tokenizer:token-id tk "hello")` | トークン文字列の id、なければ `nil` |

@@ -303,15 +303,11 @@ is not: a byte that leads NO valid sequence at all (a real SentencePiece byte-fa
 `<0xC0>`) never round-trips at any prefix length, so the technique either stalls several calls
 waiting for bytes that will never validate it, or -- worse, over a FIXED buffer that never grows
 past the point a fallback would flush it -- drops the byte silently. Tried and reverted while
-landing 691; `examples/llm/llm.lisp`'s `utf8-length`/`complete-prefix`/`print-complete` and
-`eval/tokenizers.lisp`'s `tokenizer::%utf8-lead-length`/`%complete-byte-prefix` each keep their OWN
-hand-written lead-byte length table for exactly this reason -- FRAMING ("how many bytes"), never
-DECODING ("what character"), and 691's own verify step ("no continuation-byte mask in `examples/`")
-did not anticipate the distinction and was not fully satisfiable as written. `.todo/699` tracks
-folding the two copies (kept in step today only by a comment in each pointing at the other, plus
-`TokenizersLibraryTest`'s exhaustive 0..255 pin on the library half) into one shared surface, with
-the same constraint that made this non-trivial: an example may reach only a package's PUBLIC
-symbols, and the framer must stay separable from the decoder.
+landing 691. The ONE lead-byte length table is `tokenizer::%utf8-lead-length`, exposed as the public
+framer `tokenizer:complete-byte-prefix` (used by `tokenizer:decode` and `examples/llm/llm.lisp`'s
+streaming printer) -- FRAMING ("how many bytes"), never DECODING ("what character"); pinned by value
+over 0..255 plus `#(0xC0 0x41)`, `#(0xC1)`, `#(0xF5 0x41)` in `TokenizersLibraryTest`.
+`%http-utf8-length` (http-server.lisp) is a different table (decoder, `#xF8` bound) and stays.
 
 ## Tests
 ci-spec `code-point-characters-beyond-ascii`, `eq-on-characters-by-code-point`,

@@ -1169,36 +1169,12 @@
 ;;; --- printing tokens as they come ------------------------------------------------
 ;;; A token is bytes, and a character straddles two tokens routinely, so the
 ;;; loop accumulates bytes and prints what is complete: the streaming half of
-;;; the tokenizer package (tokenizer:decode-bytes) plus the UTF-8 arithmetic.
-
-(defun utf8-length (b)
-  ;; The length of the sequence lead byte B starts; 1 for anything that is not
-  ;; a lead byte, so a stray byte -- a real SentencePiece byte-fallback token
-  ;; like <0xC0> is one -- is passed through immediately rather than held
-  ;; waiting for continuation bytes that will never arrive. FRAMING, not
-  ;; decoding: it only measures how many bytes a sequence claims, it never
-  ;; assembles or inspects one (rontolisp:octets-to-string does that, once
-  ;; complete-prefix below has found where it is safe to call it).
-  (cond ((< b 128) 1)
-        ((< b 194) 1)
-        ((< b 224) 2)
-        ((< b 240) 3)
-        ((< b 245) 4)
-        (t 1)))
-
-(defun complete-prefix (pending)
-  ;; How many bytes of PENDING form whole sequences.
-  (let ((n (fill-pointer pending)) (i 0))
-    (loop
-      (when (>= i n) (return n))
-      (let ((len (utf8-length (aref pending i))))
-        (when (> (+ i len) n) (return i))
-        (setq i (+ i len))))))
+;;; the tokenizer package (tokenizer:decode-bytes, tokenizer:complete-byte-prefix).
 
 (defun print-complete (pending)
   ;; Print the complete prefix of PENDING (leniently when a byte is malformed)
   ;; and keep the incomplete tail for the next token.
-  (let ((k (complete-prefix pending)) (n (fill-pointer pending)))
+  (let ((k (tokenizer:complete-byte-prefix pending)) (n (fill-pointer pending)))
     (when (> k 0)
       (let ((bytes (make-array k :element-type '(unsigned-byte 8))))
         (dotimes (i k) (setf (aref bytes i) (aref pending i)))

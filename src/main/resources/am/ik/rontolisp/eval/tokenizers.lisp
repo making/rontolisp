@@ -690,9 +690,7 @@ two tokens, so a generation loop accumulates bytes and decodes what is complete.
   ;; The length of the sequence lead byte B starts; 1 for anything that is not
   ;; a lead byte, so a stray byte -- a real SentencePiece byte-fallback token
   ;; like <0xC0> is one -- is passed through immediately rather than held
-  ;; waiting for continuation bytes that will never arrive. Mirrors
-  ;; examples/llm/llm.lisp's utf8-length (kept in step deliberately): both
-  ;; need the SAME lead-byte ranges, for the same reason.
+  ;; waiting for continuation bytes that will never arrive.
   (cond ((< b 128) 1)
         ((< b 194) 1)
         ((< b 224) 2)
@@ -700,7 +698,7 @@ two tokens, so a generation loop accumulates bytes and decodes what is complete.
         ((< b 245) 4)
         (t 1)))
 
-(defun tokenizer::%complete-byte-prefix (bytes)
+(defun tokenizer:complete-byte-prefix (bytes)
   ;; How many of BYTES's leading bytes are NOT part of a sequence the
   ;; buffer's end cuts short: FRAMING, not decoding -- it never inspects a
   ;; continuation byte's value or assembles a code point, only walks forward
@@ -710,7 +708,8 @@ two tokens, so a generation loop accumulates bytes and decodes what is complete.
   ;; different question: it also rejects a byte that leads no valid sequence
   ;; at all, which %utf8-lead-length above passes through instead of holding.
   ;; What tokenizer:decode uses to DROP a trailing sequence decode-bytes has
-  ;; not finished handing back yet.
+  ;; not finished handing back yet, and what a streaming printer uses to hold
+  ;; one back until its next token.
   (let ((n (length bytes)) (i 0))
     (loop
       (when (>= i n) (return n))
@@ -726,7 +725,7 @@ sequence DROPPED rather than shown as spurious bytes -- a generation loop that w
 see every byte as it arrives calls tokenizer:decode-bytes instead, which never touches
 what it is given."
   (let* ((%tk-bytes (tokenizer:decode-bytes tk ids))
-         (%tk-k (tokenizer::%complete-byte-prefix %tk-bytes))
+         (%tk-k (tokenizer:complete-byte-prefix %tk-bytes))
          (text
           (rontolisp:octets-to-string (tokenizer::%packed %tk-bytes %tk-k))))
     (if (and (eq (tokenizer::%tk-model tk) :sentencepiece) (> (length text) 0)

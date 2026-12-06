@@ -730,7 +730,8 @@ public final class PackageRegistry {
 	 * resolve here.
 	 */
 	private static final Set<String> TOKENIZER_FUNCTIONS = Set.of("MAKE-BPE", "MAKE-SENTENCEPIECE", "ENCODE", "DECODE",
-			"DECODE-BYTES", "PRE-TOKENIZE", "TOKEN-STRING", "TOKEN-ID", "VOCABULARY-SIZE", "BOS-ID", "EOS-ID");
+			"DECODE-BYTES", "COMPLETE-BYTE-PREFIX", "PRE-TOKENIZE", "TOKEN-STRING", "TOKEN-ID", "VOCABULARY-SIZE",
+			"BOS-ID", "EOS-ID");
 
 	private static final List<String> TOKENIZER_FUNCTION_NAMES = sorted(TOKENIZER_FUNCTIONS);
 
