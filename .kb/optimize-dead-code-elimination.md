@@ -542,6 +542,27 @@ Measured 2026-12-07 (raw / gzip -9): spring-di `--optimize=size` 3,589,333 -> 3,
 ci-spec corpus at size -207 KB, its output the same. Pins: `WasmBracketedCallsTest`,
 `WasmTreeShakerCorpusTest`.
 
+### The indices by use
+`am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`): an
+index is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
+functions and globals the code names most take the short ones; imports keep theirs, a global
+follows any its initializer reads. **The ones that take indices of one length keep the order
+they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but gzip
+1,632,468 (+50 KB: bodies moved away from the ones they resemble); by length, 1,578,292 (-4 KB).
+`WasmSections.scanFinishedBody` reads the `array.new_data`, `memory.init` and `data.drop` the
+literal table and the packed memory leave, their data indices kept; the shake still refuses
+them. `-Drontolisp.wasm.debug-func-sizes` composes the order with the shake's renumbering.
+
+Measured 2026-12-07 (raw / gzip -9), behind the call above at the size level: spring-di
+Preview 1 4,706,858 -> 4,615,432 (1,582,254 -> 1,578,292), `--optimize=size` 3,483,224 ->
+3,400,217 (1,269,182 -> 1,265,646), the component 4,713,724 -> 4,622,408 (1,581,925 ->
+1,578,654), at size 3,489,182 -> 3,406,503 (1,268,927 -> 1,266,530); the Worker 14,232,144 ->
+13,824,605 (30,469 functions: the 2/3-byte boundary; 2,927,654 -> 2,922,813); the ci-spec corpus
+-300 KB at the default level, -280 KB at size, output the same; size-report every row equal or
+smaller raw, gzip up to +872 B on the small modules (zlib, httpbin) and down to -8 KB on the
+ningle Workers. Pins: `WasmIndexOrderTest`, `WasmTreeShakerCorpusTest` (never grows the module,
+validates and round-trips).
+
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
 rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving

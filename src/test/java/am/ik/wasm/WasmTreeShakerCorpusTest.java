@@ -136,10 +136,17 @@ class WasmTreeShakerCorpusTest {
 			byte[] ordered = WasmLocalOrder.reorder(withMove);
 			assertThat(ordered.length).as("the local renumbering must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(withMove.length);
+			// The functions and globals renumbered by use, the compile path's last step:
+			// a
+			// permutation too, so it may never grow the module either.
+			byte[] indexed = WasmIndexOrder.reorder(ordered).module();
+			assertThat(indexed.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
+				.isLessThanOrEqualTo(ordered.length);
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withoutMove, "peepholed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withMove, "inlined-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(ordered, "ordered-" + mode))));
+				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(indexed, "indexed-" + mode))));
 			}
 
 			byte[] optimized = await(optimizedCompile);

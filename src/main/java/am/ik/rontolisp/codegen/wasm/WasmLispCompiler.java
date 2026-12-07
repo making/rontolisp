@@ -11357,10 +11357,32 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
 			shaken = am.ik.wasm.WasmDataPack.pack(shaken);
 		}
+		// Last, the indices themselves: what the code names most takes the indices a
+		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by
+		// use"). A permutation, over the finished module.
+		am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
+		shaken = ordered.module();
 		if (funcNames != null) {
-			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), remap);
+			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(),
+					composed(remap, ordered.funcRemap()));
 		}
 		return shaken;
+	}
+
+	// The shake's renumbering followed by the index order's; a function the shake did
+	// not renumber keeps its index into the second.
+	private static int @Nullable [] composed(int @Nullable [] shake, int @Nullable [] order) {
+		if (order == null) {
+			return shake;
+		}
+		if (shake == null) {
+			return order;
+		}
+		int[] out = new int[shake.length];
+		for (int i = 0; i < shake.length; i++) {
+			out[i] = shake[i] < 0 ? -1 : order[shake[i]];
+		}
+		return out;
 	}
 
 	/**

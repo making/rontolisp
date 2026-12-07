@@ -383,7 +383,7 @@ public final class WasmSections {
 	// A constant initializer expression: instructions up to its terminating `end`.
 	private static void scanConstExpr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants) {
 		while ((buf[p[0]] & 0xff) != 0x0B) {
-			scanInstr(buf, p, refs, i32Constants);
+			scanInstr(buf, p, refs, i32Constants, false);
 		}
 		p[0]++; // end
 	}
@@ -490,6 +490,22 @@ public final class WasmSections {
 	}
 
 	static List<Ref> scanBody(byte[] entry, @Nullable IntList i32Constants) {
+		return scanBody(entry, i32Constants, false);
+	}
+
+	/**
+	 * Every function, type and global reference of one code entry of a finished module:
+	 * as {@link #scanBody(byte[])}, and an {@code array.new_data},
+	 * {@code array.init_data}, {@code memory.init} or {@code data.drop} too, whose data
+	 * index such a pass leaves as it is.
+	 * @param entry a code section entry (locals + body)
+	 * @return the references in body order
+	 */
+	static List<Ref> scanFinishedBody(byte[] entry) {
+		return scanBody(entry, null, true);
+	}
+
+	private static List<Ref> scanBody(byte[] entry, @Nullable IntList i32Constants, boolean dataIndices) {
 		List<Ref> refs = new ArrayList<>();
 		int[] p = { 0 };
 		// Local declarations: count, then (count, valtype) pairs.
@@ -500,7 +516,7 @@ public final class WasmSections {
 		}
 		// Instruction stream up to the end of the entry.
 		while (p[0] < entry.length) {
-			scanInstr(entry, p, refs, i32Constants);
+			scanInstr(entry, p, refs, i32Constants, dataIndices);
 		}
 		return refs;
 	}
@@ -522,7 +538,8 @@ public final class WasmSections {
 	}
 
 	// Advances p past one instruction, recording every function and type immediate.
-	private static void scanInstr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants) {
+	private static void scanInstr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants,
+			boolean dataIndices) {
 		int op = buf[p[0]++] & 0xff;
 		if (op >= 0x45 && op <= 0xC4) {
 			return; // numeric / comparison / conversion / sign-extension: no immediate
@@ -589,7 +606,7 @@ public final class WasmSections {
 			case 0x3F, 0x40 -> p[0]++; // memory.size / memory.grow: one memidx byte
 			case 0x43 -> p[0] += 4; // f32.const
 			case 0x44 -> p[0] += 8; // f64.const
-			case 0xFB -> scanGc(buf, p, refs); // wasm-GC prefix
+			case 0xFB -> scanGc(buf, p, refs, dataIndices); // wasm-GC prefix
 			// Misc prefix: the saturating truncations (0x00-0x07) carry no immediate;
 			// memory.copy (0x0A) carries two memory indices, memory.fill (0x0B) one.
 			case 0xFC -> {
@@ -597,6 +614,22 @@ public final class WasmSections {
 				switch (sub) {
 					case 0x0A -> p[0] += 2;
 					case 0x0B -> p[0]++;
+					// memory.init (dataidx, memidx) and data.drop (dataidx), read only in
+					// a
+					// finished module, whose data indices stay.
+					case 0x08 -> {
+						if (!dataIndices) {
+							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x08");
+						}
+						skipLeb(buf, p);
+						p[0]++;
+					}
+					case 0x09 -> {
+						if (!dataIndices) {
+							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x09");
+						}
+						skipLeb(buf, p);
+					}
 					default -> {
 						if (sub > 0x07) {
 							throw new IllegalStateException(
@@ -641,8 +674,14 @@ public final class WasmSections {
 	}
 
 	// Scans a wasm-GC instruction (after the 0xFB prefix) by its sub-opcode.
-	private static void scanGc(byte[] buf, int[] p, List<Ref> refs) {
+	private static void scanGc(byte[] buf, int[] p, List<Ref> refs, boolean dataIndices) {
 		int sub = readU(buf, p);
+		if (dataIndices && (sub == 0x09 || sub == 0x12)) {
+			// array.new_data / array.init_data: typeidx + dataidx, the data index kept.
+			recordTypeIdx(buf, p, refs);
+			skipLeb(buf, p);
+			return;
+		}
 		switch (sub) {
 			// struct.new / struct.new_default / array.new / array.new_default /
 			// array.get(_s|_u) / array.set / array.fill: one typeidx.
