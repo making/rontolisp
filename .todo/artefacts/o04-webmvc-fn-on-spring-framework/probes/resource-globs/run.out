@@ -1,0 +1,253 @@
+== Probe: { "glob": "g1/*.txt" }, { "glob": "g2/**" }, { "glob": "**/x.txt" }, { "glob": "g4/a\\*b.txt" }, { "glob": "g5/dir" }, { "glob": "g6/y.txt", "condition": { "typeReached": "p.Never" } }, { "glob": "g7/*/b/z.txt" }
+loader g1/a.txt stream=found(g1/a.txt\n) url=url all=1
+loader g1/b.md stream=null url=null all=0
+loader g1/s/c.txt stream=null url=null all=0
+loader g2/a.txt stream=found(g2/a.txt\n) url=url all=1
+loader g2/s/b.txt stream=found(g2/s/b.txt\n) url=url all=1
+loader g2/s/t/c.txt stream=found(g2/s/t/c.txt\n) url=url all=1
+loader g2 stream=null url=null all=0
+loader g2/ stream=null url=null all=0
+loader g2/s stream=found(b.txt\nt) url=url all=1
+loader g2/s/ stream=found(b.txt\nt) url=url all=1
+loader g3/x.txt stream=found(g3/x.txt\n) url=url all=1
+loader g3/s/x.txt stream=found(g3/s/x.txt\n) url=url all=1
+loader x.txt stream=found(x.txt\n) url=url all=1
+loader g4/a*b.txt stream=found(g4/a*b.txt\n) url=url all=1
+loader g4/aXb.txt stream=null url=null all=0
+loader g5/dir stream=found(f.txt\nin) url=url all=1
+loader g5/dir/ stream=found(f.txt\nin) url=url all=1
+loader g5/dir/f.txt stream=null url=null all=0
+loader g5/dir/in/f.txt stream=null url=null all=0
+loader g6/y.txt stream=null url=null all=0
+loader g7/a/b/z.txt stream=found(g7/a/b/z.txt\n) url=url all=1
+loader u/z.txt stream=null url=null all=0
+loader /u/z.txt stream=null url=null all=0
+loader /g1/a.txt stream=null url=null all=0
+loader p/k.txt stream=found(p/k.txt\n) url=url all=1
+loader k2.txt stream=null url=null all=0
+loader p/k3.txt stream=found(p/k3.txt\n) url=url all=1
+class k.txt stream=found(p/k.txt\n)
+class /g1/a.txt stream=found(g1/a.txt\n)
+class /u/z.txt stream=null
+class ../u/z.txt stream=null
+const class k.txt found(p/k.txt\n)
+const loader k2.txt null
+const class /p/k3.txt url url
+-- the JDK
+loader g1/a.txt stream=found(g1/a.txt\n) url=url all=1
+loader g1/b.md stream=found(g1/b.md\n) url=url all=1
+loader g1/s/c.txt stream=found(g1/s/c.txt\n) url=url all=1
+loader g2/a.txt stream=found(g2/a.txt\n) url=url all=1
+loader g2/s/b.txt stream=found(g2/s/b.txt\n) url=url all=1
+loader g2/s/t/c.txt stream=found(g2/s/t/c.txt\n) url=url all=1
+loader g2 stream=found(a.txt\ns\n) url=url all=1
+loader g2/ stream=found(a.txt\ns\n) url=url all=1
+loader g2/s stream=found(b.txt\nt\n) url=url all=1
+loader g2/s/ stream=found(b.txt\nt\n) url=url all=1
+loader g3/x.txt stream=found(g3/x.txt\n) url=url all=1
+loader g3/s/x.txt stream=found(g3/s/x.txt\n) url=url all=1
+loader x.txt stream=found(x.txt\n) url=url all=1
+loader g4/a*b.txt stream=found(g4/a*b.txt\n) url=url all=1
+loader g4/aXb.txt stream=found(g4/aXb.txt\n) url=url all=1
+loader g5/dir stream=found(f.txt\nin\n) url=url all=1
+loader g5/dir/ stream=found(f.txt\nin\n) url=url all=1
+loader g5/dir/f.txt stream=found(g5/dir/f.txt\n) url=url all=1
+loader g5/dir/in/f.txt stream=found(g5/dir/in/f.txt\n) url=url all=1
+loader g6/y.txt stream=found(g6/y.txt\n) url=url all=1
+loader g7/a/b/z.txt stream=found(g7/a/b/z.txt\n) url=url all=1
+loader u/z.txt stream=found(u/z.txt\n) url=url all=1
+loader /u/z.txt stream=null url=null all=0
+loader /g1/a.txt stream=null url=null all=0
+loader p/k.txt stream=found(p/k.txt\n) url=url all=1
+loader k2.txt stream=found(k2.txt\n) url=url all=1
+loader p/k3.txt stream=found(p/k3.txt\n) url=url all=1
+class k.txt stream=found(p/k.txt\n)
+class /g1/a.txt stream=found(g1/a.txt\n)
+class /u/z.txt stream=found(u/z.txt\n)
+class ../u/z.txt stream=found(u/z.txt\n)
+const class k.txt found(p/k.txt\n)
+const loader k2.txt found(k2.txt\n)
+const class /p/k3.txt url url
+== Probe2: { "glob": "h1/**/b.txt" }, { "glob": "h2/*.txt" }, { "glob": "h3/*" }, { "glob": "h5/**/r.txt" }
+h1/b.txt found(h1/b.txt\n)
+h1/b/b.txt found(h1/b/b.txt\n)
+h1/x/y/b.txt found(h1/x/y/b.txt\n)
+h1/b null
+h1/x null
+h2/.txt found(h2/.txt\n)
+h2/t.txt found(h2/t.txt\n)
+h3/d1 found(f.txt)
+h3/d1/ found(f.txt)
+h3/d1/f.txt null
+h4/a?c.txt null
+h4/abc.txt null
+h5/q/r.txt found(h5/q/r.txt\n)
+h5/q null
+h5 null
+top.txt null
+META-INF/native-image/probe/probe/reachability-metadata.json null
+-- the JDK
+h1/b.txt found(h1/b.txt\n)
+h1/b/b.txt found(h1/b/b.txt\n)
+h1/x/y/b.txt found(h1/x/y/b.txt\n)
+h1/b found(b.txt\n)
+h1/x found(y\n)
+h2/.txt found(h2/.txt\n)
+h2/t.txt found(h2/t.txt\n)
+h3/d1 found(f.txt\n)
+h3/d1/ found(f.txt\n)
+h3/d1/f.txt found(h3/d1/f.txt\n)
+h4/a?c.txt found(h4/a?c.txt\n)
+h4/abc.txt found(h4/abc.txt\n)
+h5/q/r.txt found(h5/q/r.txt\n)
+h5/q found(r.txt\n)
+h5 found(q\n)
+top.txt found(top.txt\n)
+META-INF/native-image/probe/probe/reachability-metadata.json found({ "resources": [ { "glob": "h1/**/b.txt" }, { "glob": "h2/*.txt" }, { "glob": "h3/*" }, { "glob": "h5/**/r.txt" } ] }\n)
+== Probe2: { "glob": "**" }
+h1/b.txt found(h1/b.txt\n)
+h1/b/b.txt found(h1/b/b.txt\n)
+h1/x/y/b.txt found(h1/x/y/b.txt\n)
+h1/b found(b.txt)
+h1/x found(y)
+h2/.txt found(h2/.txt\n)
+h2/t.txt found(h2/t.txt\n)
+h3/d1 found(f.txt)
+h3/d1/ found(f.txt)
+h3/d1/f.txt found(h3/d1/f.txt\n)
+h4/a?c.txt null
+h4/abc.txt found(h4/abc.txt\n)
+h5/q/r.txt found(h5/q/r.txt\n)
+h5/q found(r.txt)
+h5 found(q)
+top.txt found(top.txt\n)
+META-INF/native-image/probe/probe/reachability-metadata.json found({ "resources": [ { "glob": "**" } ] }\n)
+== Probe2: { "glob": "h1/**" }
+h1/b.txt found(h1/b.txt\n)
+h1/b/b.txt found(h1/b/b.txt\n)
+h1/x/y/b.txt found(h1/x/y/b.txt\n)
+h1/b found(b.txt)
+h1/x found(y)
+h2/.txt null
+h2/t.txt null
+h3/d1 null
+h3/d1/ null
+h3/d1/f.txt null
+h4/a?c.txt null
+h4/abc.txt null
+h5/q/r.txt null
+h5/q null
+h5 null
+top.txt null
+META-INF/native-image/probe/probe/reachability-metadata.json null
+== Probe2: { "glob": "h1//b.txt" }
+h1/b.txt found(h1/b.txt\n)
+h1/b/b.txt null
+h1/x/y/b.txt null
+h1/b null
+h1/x null
+h2/.txt null
+h2/t.txt null
+h3/d1 null
+h3/d1/ null
+h3/d1/f.txt null
+h4/a?c.txt null
+h4/abc.txt null
+h5/q/r.txt null
+h5/q null
+h5 null
+top.txt null
+META-INF/native-image/probe/probe/reachability-metadata.json null
+== Probe2: { "glob": "/top.txt" }
+h1/b.txt null
+h1/b/b.txt null
+h1/x/y/b.txt null
+h1/b null
+h1/x null
+h2/.txt null
+h2/t.txt null
+h3/d1 null
+h3/d1/ null
+h3/d1/f.txt null
+h4/a?c.txt null
+h4/abc.txt null
+h5/q/r.txt null
+h5/q null
+h5 null
+top.txt found(top.txt\n)
+META-INF/native-image/probe/probe/reachability-metadata.json null
+== Probe2: { "glob": "h1/" }
+h1/b.txt null
+h1/b/b.txt null
+h1/x/y/b.txt null
+h1/b null
+h1/x null
+h2/.txt null
+h2/t.txt null
+h3/d1 null
+h3/d1/ null
+h3/d1/f.txt null
+h4/a?c.txt null
+h4/abc.txt null
+h5/q/r.txt null
+h5/q null
+h5 null
+top.txt null
+META-INF/native-image/probe/probe/reachability-metadata.json null
+== Probe2: { "glob": "h4/a?c.txt" }
+Error: Error: invalid glob patterns found:
+Pattern ALL_UNNAMED/h4/a?c.txt : Pattern contains unescaped character ?. 
+== Probe2: { "glob": "h1/***/b.txt" }
+Error: Error: invalid glob patterns found:
+Pattern ALL_UNNAMED/h1/***/b.txt : Pattern contains more than two consecutive * characters. 
+== Probe3: { "glob": "a**" }
+ab/c.txt null
+a.txt found
+b.txt null
+abc.txt found
+[ab].txt null
+{a,b}.txt null
+ab found
+x\y.txt null
+-- the JDK
+ab/c.txt found
+a.txt found
+b.txt found
+abc.txt found
+[ab].txt found
+{a,b}.txt found
+ab found
+x\y.txt found
+== Probe3: { "glob": "**.txt" }
+ab/c.txt null
+a.txt found
+b.txt found
+abc.txt found
+[ab].txt found
+{a,b}.txt found
+ab null
+x\y.txt found
+== Probe3: { "glob": "[ab].txt" }
+Error: Error: invalid glob patterns found:
+Pattern ALL_UNNAMED/[ab].txt : Pattern contains unescaped character [. Pattern contains unescaped character ]. 
+== Probe3: { "glob": "{a,b}.txt" }
+Error: Error: invalid glob patterns found:
+Pattern ALL_UNNAMED/{a,b}.txt : Pattern contains unescaped character {. Pattern contains unescaped character }. 
+== Probe3: { "glob": "x\\y.txt" }
+ab/c.txt null
+a.txt null
+b.txt null
+abc.txt null
+[ab].txt null
+{a,b}.txt null
+ab null
+x\y.txt found
+== Probe3: { "glob": "a*" }
+ab/c.txt null
+a.txt found
+b.txt null
+abc.txt found
+[ab].txt null
+{a,b}.txt null
+ab found
+x\y.txt null

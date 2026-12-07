@@ -3586,6 +3586,11 @@ final class JavaLowering implements JavaEmitter.Context {
 				forms.add(fieldFunction(name));
 			}
 		}
+		// what a computed resource name finds where the program's metadata declares
+		// resources: the entries whose condition names a class the program reaches
+		if (this.classes.computesNames() && this.classes.resourcesDeclared()) {
+			this.classes.countResources(reachedTypes());
+		}
 		// ahead of the tests a class object asks for
 		classObjects(forms, deepestFirst);
 		for (JavaClass tested : this.interfaceTests) {

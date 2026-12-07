@@ -17,5 +17,9 @@
     { "type": "org.springframework.web.servlet.view.DefaultRequestToViewNameTranslator" },
     { "type": "org.springframework.web.servlet.view.InternalResourceViewResolver" },
     { "type": "org.springframework.web.servlet.support.SessionFlashMapManager" }
+  ],
+  "resources": [
+    { "glob": "org/springframework/web/servlet/DispatcherServlet.properties" },
+    { "glob": "META-INF/spring.factories" }
   ]
 }

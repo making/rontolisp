@@ -347,6 +347,23 @@ InputStream in = Main.class.getResourceAsStream("data.txt");   // app/Main.java 
 InputStream top = Main.class.getResourceAsStream("/top.txt");  // ツリーの最上位の top.txt
 ```
 
+プログラム自身の到達可能性メタデータがリソースを宣言しているとき、つまりソースツリーかソースパスの
+ディレクトリにある `reachability-metadata.json` が `glob` を持つ `resources` の項目を含むとき
+（[到達可能性メタデータによるリフレクション](#reflection-from-reachability-metadata)）は、実行時に
+組み立てた名前はメタデータが宣言したものだけを見つけます。GraalVM の `native-image` と同じです。
+含めるファイルもそれだけです。パスに glob が一致するファイルとディレクトリ（ディレクトリのストリームは
+すべての項目を列挙します）です。glob の
+`*` はパスの一つのセグメントの中の任意の文字に、セグメント `**` は任意の数のセグメント（glob の末尾では
+一つ以上）に一致し、`\*` は `*` そのものです。エスケープしていない `?`、`[`、`]`、`{`、`}` と三つ以上
+続く `*` は、`native-image` と同じくコンパイル時に拒否します。`typeReached` の条件はリフレクションの
+項目と同じく数えます。`module` か `bundle` を指定した項目は読みません。ライブラリの jar がリソースを
+宣言しても何も決まりません。その項目は、プログラム自身のメタデータがリソースを宣言しているときに
+数えます。定数の名前は従来どおりファイルを見つけ、`getBundle` はバンドルを見つけます。
+
+```json
+{ "resources": [ { "glob": "app/templates/*.html" }, { "glob": "META-INF/spring.factories" } ] }
+```
+
 クラスローダーは `java` ランチャーのものと同じです。プログラムのクラスはプログラムのローダーを
 持ち、ソースツリーを探してから、ソースパスの各ルートを順に探します。ソースパス上のライブラリの
 クラスはシステムローダー（`ClassLoader.getSystemClassLoader()`）を持ち、ルートだけを探します。
@@ -408,9 +425,9 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
 各ルートの `META-INF/native-image/` の下から深さを問わず読みます（慣例では
 `META-INF/native-image/<groupId>/<artifactId>/`）。ライブラリの jar や sources jar は自身の
 メタデータを含み、Maven プロジェクトではプログラムのメタデータを `src/main/resources` に置きます。
-`reachability-metadata.json` からは `reflection` セクションの項目を、旧形式の `reflect-config.json`
-からはその項目を読みます。ほかのセクションは読みません（リソース、バンドル、サービスは、メタデータの
-内容にかかわらずコンパイル時に見つけます）。
+`reachability-metadata.json` からは `reflection` セクションの項目と、`glob` を持つ `resources` の
+項目（[リソース](#resources)）を、旧形式の `reflect-config.json` からはその項目を読みます。ほかの
+セクションは読みません（バンドルとサービスは、メタデータの内容にかかわらずコンパイル時に見つけます）。
 
 ```json
 {

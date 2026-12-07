@@ -17,10 +17,10 @@ import org.jspecify.annotations.Nullable;
  * ({@code .kb/java-frontend.md}, "Reflection from reachability metadata"). Read where the
  * program is compiled, from {@code META-INF/native-image/} of the source tree and of each
  * root of the source path: {@code reachability-metadata.json}, whose {@code reflection}
- * entries name a class by {@code type}, and the older {@code reflect-config.json}, an
- * array of entries naming it by {@code name}. Only the reflection entries are read; a
- * program's resources, bundles and services are found while it is compiled whatever the
- * metadata says.
+ * entries name a class by {@code type} and whose {@code resources} entries match resource
+ * paths by a {@code glob}, and the older {@code reflect-config.json}, an array of entries
+ * naming a class by {@code name}. A program's bundles and services are found while it is
+ * compiled whatever the metadata says.
  */
 final class JavaReachabilityMetadata {
 
@@ -243,6 +243,179 @@ final class JavaReachabilityMetadata {
 			entries.add(new Entry(typeName(named), condition, flags, List.copyOf(methods), List.copyOf(fields)));
 		}
 		return entries;
+	}
+
+	/**
+	 * A resource entry of the metadata: the resources whose paths a glob matches.
+	 *
+	 * @param glob what it matches
+	 * @param condition the binary name of the class that has to be reached for the entry
+	 * to count, or {@code null} where it always counts
+	 */
+	record Resource(Glob glob, @Nullable String condition) {
+	}
+
+	/**
+	 * The resource entries of a {@code reachability-metadata.json}: those of its
+	 * {@code resources} section that give a {@code glob} and name no module (a module's
+	 * resources are the JDK's, which no place of the program holds). An entry naming a
+	 * bundle is not read: bundles are carried as the program names them.
+	 * @param path where the file is, for a refusal's position
+	 * @param text its text
+	 * @throws LispReadException where the file is no JSON, no metadata of its format, or
+	 * holds a glob native image refuses
+	 */
+	static List<Resource> resources(String path, String text) {
+		Object document = new Json(path, text).document();
+		if (!(document instanceof Map<?, ?> sections)) {
+			throw malformed(path, text, "an object of sections");
+		}
+		Object section = sections.get("resources");
+		List<Resource> resources = new ArrayList<>();
+		if (section == null) {
+			return resources;
+		}
+		if (!(section instanceof List<?> list)) {
+			throw malformed(path, text, "an array of resource entries");
+		}
+		for (Object each : list) {
+			if (!(each instanceof Map<?, ?> entry)) {
+				throw malformed(path, text, "an object for each entry");
+			}
+			if (!(entry.get("glob") instanceof String written) || entry.get("module") != null) {
+				continue;
+			}
+			String condition = null;
+			if (entry.get("condition") instanceof Map<?, ?> conditional
+					&& conditional.get("typeReached") instanceof String name) {
+				condition = typeName(name);
+			}
+			String refused = Glob.refused(written);
+			if (refused != null) {
+				throw JavaClasses.error(new JavaClass.Source(path, text, JavaClass.Origin.DEPENDENCY), 0,
+						"reachability metadata " + path + " holds the glob \"" + written + "\", which " + refused);
+			}
+			resources.add(new Resource(new Glob(written), condition));
+		}
+		return resources;
+	}
+
+	/**
+	 * A glob of resource paths, as GraalVM's native image 25.0.5.1 reads one (its
+	 * published documentation, and its answers to probes of every case here): a {@code *}
+	 * matches any characters, none included, within one segment of the path; a segment
+	 * {@code **} any segments, none included but where it ends the glob, which matches
+	 * what is below the segments before it and not the last of them; a {@code **} among
+	 * other characters is a {@code *}; {@code \} takes a {@code *}, or a character
+	 * refused unescaped, after it as it is, and is itself before any other. A leading
+	 * {@code /} and an empty segment are dropped; a glob ending in {@code /} matches
+	 * nothing. A path is a file's, or a directory's without its last {@code /}.
+	 */
+	static final class Glob {
+
+		/** What a {@code \} before it takes as it is. */
+		private static final String ESCAPED = "*?[]{}";
+
+		private final String written;
+
+		private final List<String> segments;
+
+		private final boolean none;
+
+		Glob(String written) {
+			this.written = written;
+			this.none = written.endsWith("/");
+			List<String> segments = new ArrayList<>();
+			for (String segment : written.split("/", -1)) {
+				if (!segment.isEmpty()) {
+					segments.add(segment);
+				}
+			}
+			this.segments = List.copyOf(segments);
+		}
+
+		/**
+		 * Why native image refuses a glob, in its words, or {@code null} where it reads
+		 * it: a {@code ?}, {@code [}, {@code ]}, {@code {} or {@code }} not escaped, more
+		 * than two {@code *} in a row.
+		 */
+		static @Nullable String refused(String written) {
+			int stars = 0;
+			for (int i = 0; i < written.length(); i++) {
+				char c = written.charAt(i);
+				if (c == '\\' && i + 1 < written.length() && ESCAPED.indexOf(written.charAt(i + 1)) >= 0) {
+					i++;
+					stars = 0;
+					continue;
+				}
+				stars = c == '*' ? stars + 1 : 0;
+				if (stars > 2) {
+					return "contains more than two consecutive * characters";
+				}
+				if ("?[]{}".indexOf(c) >= 0) {
+					return "contains an unescaped " + c;
+				}
+			}
+			return null;
+		}
+
+		/** Whether the glob matches a path, which starts with no {@code /}. */
+		boolean matches(String path) {
+			if (this.none || path.isEmpty()) {
+				return false;
+			}
+			return matches(0, List.of(path.split("/", -1)), 0);
+		}
+
+		private boolean matches(int at, List<String> path, int from) {
+			if (at == this.segments.size()) {
+				return from == path.size();
+			}
+			String segment = this.segments.get(at);
+			if (segment.equals("**")) {
+				if (at == this.segments.size() - 1) {
+					return from < path.size();
+				}
+				for (int next = from; next <= path.size(); next++) {
+					if (matches(at + 1, path, next)) {
+						return true;
+					}
+				}
+				return false;
+			}
+			return from < path.size() && segment(segment, 0, path.get(from), 0) && matches(at + 1, path, from + 1);
+		}
+
+		/** Whether a segment of the glob matches one of the path, from two places on. */
+		private static boolean segment(String glob, int at, String name, int from) {
+			if (at == glob.length()) {
+				return from == name.length();
+			}
+			char c = glob.charAt(at);
+			if (c == '*') {
+				int next = at;
+				while (next < glob.length() && glob.charAt(next) == '*') {
+					next++;
+				}
+				for (int end = from; end <= name.length(); end++) {
+					if (segment(glob, next, name, end)) {
+						return true;
+					}
+				}
+				return false;
+			}
+			if (c == '\\' && at + 1 < glob.length() && ESCAPED.indexOf(glob.charAt(at + 1)) >= 0) {
+				at++;
+				c = glob.charAt(at);
+			}
+			return from < name.length() && name.charAt(from) == c && segment(glob, at + 1, name, from + 1);
+		}
+
+		@Override
+		public String toString() {
+			return this.written;
+		}
+
 	}
 
 	/**

@@ -669,7 +669,10 @@ those of the file at the compile. A name computed when the program runs finds no
 file (`.java`), no class file and no file or directory whose name starts with a dot, where
 the launcher finds them;
 a program whose loaders may find more than it carries is refused when it is compiled
-([Resources](index.md#resources)). The names a directory's stream reads are in the order of
+([Resources](index.md#resources)). Where the program's own reachability metadata declares
+resources, such a name finds only what it declares, as `native-image` finds it, where the
+launcher finds any file; a constant name still finds its file, where `native-image` finds
+only a class literal's and finds it by a computed name too. The names a directory's stream reads are in the order of
 their characters, where the launcher sorts them as the host's default locale does. The stream is a
 `ByteArrayInputStream`. A JDK class finds no resource, not even the JDK's own, and the
 platform loader none. A resource's URL names the file at the compile and reads the bytes

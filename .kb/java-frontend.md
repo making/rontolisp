@@ -521,6 +521,35 @@ top, whose directory rule then answers (`../top.txt` found).
     parsed in a static initializer (`HashMap`, `ArrayList`, `Integer.parseInt`), 194,314 B
     of wasm for a program computing one name against 50,285 walking the text (43,195 by a
     constant name). A program computing no name has no `ResourceTable`.
+  - **Where the program's own metadata declares resources, a computed name finds what it
+    declares** (2026-12-07, native-image's rule): `resources` entries giving a `glob` (one
+    naming a `module` or a `bundle` is not read), counted by `typeReached` as reflection
+    entries are (`JavaClasses.countResources`, each pass; a count that grows selects
+    again). "Own": the tree or a directory root; a jar's entries join only then,
+    so a library shipping some changes no program. The glob is native-image 25.0.5.1's,
+    probed (`.todo/artefacts/o04-webmvc-fn-on-spring-framework/probes/resource-globs/`): `*`
+    within a segment, none included; a segment `**` any number of segments, at least one
+    where it ends the glob (`g2/**` finds `g2/s`, not `g2`); `a**` is `a*`; `\*` a star,
+    a `\` before any other character itself (`x\y.txt` finds `x\y.txt`);
+    a leading `/` and empty segments dropped; a last `/` matches nothing; unescaped `?[]{}`
+    or `***` refused at the build. A directory a glob matches lists every entry. Kept the
+    JDK's: a directory's listing ends in a newline (native-image's does not), and a class
+    loader's constant name finds its file (native-image's finds only a class literal's).
+    Not made: native-image registers a class literal's constant name, so a computed name
+    finds that file too; carried, the Worker's table held `mime.types` and three
+    `.properties` files a second time (+33 KB), each already where its constant lookup is.
+    A file whose name holds a `?` native-image does not find even under `**` (`h4/a?c.txt`);
+    found here, as by the JDK.
+    **No static bound reaches Spring's lookups**: the some 40 the hello world reaches take
+    their names from configuration (`DefaultResourceLoader.getResource(location)`,
+    `PathMatchingResourcePatternResolver.getResources(pattern)`, `ClassPathResource`'s
+    `cleanPath`), so no constant start or end. The Worker's metadata names
+    `DispatcherServlet.properties` and `META-INF/spring.factories` (what the
+    `native-image-agent` traced a JDK run reading): the table 2,303,527 B -> 19,471 (the two and the `.properties` a computed
+    `getBundle` carries), the
+    module 18,413,359 -> 16,129,208 B, gzip -9 3,376,892 -> 3,079,503. Pinned by
+    `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`Found`, four
+    legs; a refused glob; the jar's own entry).
 - **`ResourceBundle`**, probed: a library's `getBundle` asks the system's loader, which
   misses the tree; one bundle a loader, name and locale (`getBundle(US)` and
   `getBundle(CANADA)` one object); a `PropertyResourceBundle`'s keys a `HashMap` copied from
@@ -1410,8 +1439,9 @@ Nobody read GraalVM's or OpenJDK's sources
   as a JDK does.
 - **Read only where the program reaches a member of `Class` that reflects** (`REFLECTED`;
   `JavaReachabilityMetadata`), by a JSON reader of its own (RFC 8259; no JSON is a compile error at
-  `file:line:column`). Not read: proxies, lambdas, `unsafeAllocated`, `serializable`, JNI,
-  `allRecordComponents`.
+  `file:line:column`); the `resources` entries where it computes a resource's name ("Resources").
+  Not read: proxies, lambdas, `unsafeAllocated`, `serializable`, JNI, `allRecordComponents`,
+  bundles.
 - **`Class.forName`** of a name no entry declares is `ClassNotFoundException`, GraalVM's default
   answer, which a library probing for an optional class (SLF4J, Commons Logging) catches.
 - **A library's class an entry names** is described as k89 does a program's; `runs` decides what

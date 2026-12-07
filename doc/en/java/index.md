@@ -339,6 +339,23 @@ InputStream in = Main.class.getResourceAsStream("data.txt");   // app/data.txt b
 InputStream top = Main.class.getResourceAsStream("/top.txt");  // top.txt at the top of the tree
 ```
 
+Where the program's own reachability metadata declares resources -- a `resources` entry
+with a `glob` in a `reachability-metadata.json` of the source tree or of a directory of the
+source path ([Reflection from reachability metadata](#reflection-from-reachability-metadata))
+--, a name computed when the program runs finds only what the metadata declares, as GraalVM's
+`native-image` finds it, and only those files are brought: a file or a directory whose path a
+glob matches (a directory's stream still lists all its entries). A glob's `*` matches any characters within one segment of the
+path, a segment `**` any number of segments (at least one where it ends the glob), `\*` a
+star; an unescaped `?`, `[`, `]`, `{` or `}`, or three stars in a row, is refused when the
+program is compiled, as `native-image` refuses it. A `typeReached` condition counts as a
+reflection entry's does; an entry naming a `module` or a `bundle` is not read. A library's
+jar declaring resources decides nothing: its entries count where the program's own metadata
+declares some. A constant name finds its file as before, and `getBundle` its bundles.
+
+```json
+{ "resources": [ { "glob": "app/templates/*.html" }, { "glob": "META-INF/spring.factories" } ] }
+```
+
 The loaders are those of the `java` launcher. A class of the program has the program's
 loader, which looks in the source tree and then under each root of the source path, in
 order. A class of a library on the source path has the system loader
@@ -404,9 +421,10 @@ file serves both compilers. They are read when the program is compiled, from
 `META-INF/native-image/` of the source tree and of each root of the source path, at any
 depth (`META-INF/native-image/<groupId>/<artifactId>/` by convention): a library's jar or
 sources jar brings its own, and a Maven project's `src/main/resources` holds the program's.
-Of each file `reachability-metadata.json`, its `reflection` entries are read, and of the
-older `reflect-config.json` its entries; the other sections are not (resources, bundles and
-services are found when the program is compiled whatever the metadata says).
+Of each file `reachability-metadata.json`, its `reflection` entries and its `resources`
+entries giving a `glob` ([Resources](#resources)) are read, and of the older
+`reflect-config.json` its entries; the other sections are not (bundles and services are
+found when the program is compiled whatever the metadata says).
 
 ```json
 {

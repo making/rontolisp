@@ -3058,7 +3058,9 @@ final class JavaClasses {
 	 * @throws JavaResourceTable.Bounded where the files are too many to carry
 	 */
 	void carry(boolean tree) throws JavaResourceTable.Bounded {
-		select(tree, JavaResourceTable.Selection.EVERY, JavaResourceTable.Selection.EVERY, true, "*");
+		this.computesNames = true;
+		select(tree, declared(JavaResourceTable.Selection.EVERY), declared(JavaResourceTable.Selection.EVERY), true,
+				"*\0" + this.resourcesGrown);
 	}
 
 	/**
@@ -3080,6 +3082,7 @@ final class JavaClasses {
 			carry(tree);
 			return;
 		}
+		this.computesNames = true;
 		int length = prefix.length() + suffix.length();
 		java.util.function.Predicate<String> named = name -> name.length() >= length && name.startsWith(prefix)
 				&& name.endsWith(suffix);
@@ -3096,7 +3099,8 @@ final class JavaClasses {
 				: new JavaResourceTable.Selection("", directory -> true,
 						path -> path.endsWith("/") ? path.substring(0, path.length() - 1).endsWith(last)
 								: JavaResourceTable.anyFile(path) && path.endsWith(last));
-		select(tree, written, resolved, true, "* " + prefix + "\0" + suffix);
+		select(tree, declared(written), declared(resolved), true,
+				"* " + prefix + "\0" + suffix + "\0" + this.resourcesGrown);
 	}
 
 	/**
@@ -3798,19 +3802,7 @@ final class JavaClasses {
 			return known;
 		}
 		List<JavaReachabilityMetadata.Entry> entries = new ArrayList<>();
-		String entry = this.entry;
-		metadataFiles(
-				path -> entry == null ? this.files.treeListing(path) : this.files.findListing(entry, this.root + path),
-				path -> entry == null ? this.files.treeResource(path)
-						: this.files.findResource(entry, this.root + path),
-				path -> java.util.Objects.requireNonNullElse(
-						entry == null ? this.files.treePath(path) : this.files.findPath(entry, this.root + path), path),
-				entries);
-		for (int i = 0; i < this.files.libraryRoots(); i++) {
-			int root = i;
-			metadataFiles(path -> this.files.libraryListing(root, path), path -> this.files.libraryResource(root, path),
-					path -> this.files.libraryPath(root, path), entries);
-		}
+		metadataPlaces((path, text, legacy, own) -> entries.addAll(JavaReachabilityMetadata.read(path, text, legacy)));
 		if (this.files.ownAssertj()) {
 			for (String name : ASSERTJ_BY_NAME) {
 				entries.add(new JavaReachabilityMetadata.Entry(name, null,
@@ -3822,6 +3814,25 @@ final class JavaClasses {
 				.of(JavaReachabilityMetadata.member("<init>", List.of("java.lang.String", "java.lang.Throwable"))),
 					List.of()));
 		}
+		for (JavaFiles.Source document : repositoryMetadata()) {
+			// what a JDK's own classes ask by reflection, traced where the metadata was
+			// made, is nothing the library's classes ask
+			for (JavaReachabilityMetadata.Entry read : JavaReachabilityMetadata.read(document.path(), document.text(),
+					false)) {
+				if (!JavaReachabilityMetadata.ofTheJdk(read.type())) {
+					entries.add(read);
+				}
+			}
+		}
+		this.metadata = List.copyOf(entries);
+		return this.metadata;
+	}
+
+	/**
+	 * The shared repository's metadata of the program's dependencies, where it has some.
+	 */
+	private List<JavaFiles.Source> repositoryMetadata() {
+		List<JavaFiles.Source> documents = new ArrayList<>();
 		for (String coordinate : this.files.dependencies()) {
 			String[] parts = coordinate.split(":");
 			if (parts.length != 3) {
@@ -3834,24 +3845,56 @@ final class JavaClasses {
 			JavaFiles.Source document = version == null ? null
 					: this.files.metadataRepository(directory + version + "/" + JavaReachabilityMetadata.FILE);
 			if (document != null) {
-				// what a JDK's own classes ask by reflection, traced where the metadata
-				// was made, is nothing the library's classes ask
-				for (JavaReachabilityMetadata.Entry read : JavaReachabilityMetadata.read(document.path(),
-						document.text(), false)) {
-					if (!JavaReachabilityMetadata.ofTheJdk(read.type())) {
-						entries.add(read);
-					}
-				}
+				documents.add(document);
 			}
 		}
-		this.metadata = List.copyOf(entries);
-		return this.metadata;
+		return documents;
 	}
 
-	/** Reads the metadata files below a place's {@code META-INF/native-image/}. */
-	private static void metadataFiles(Function<String, @Nullable List<String>> listing,
-			Function<String, byte @Nullable []> reading, Function<String, String> named,
-			List<JavaReachabilityMetadata.Entry> into) {
+	/** What reads a metadata file: where it is, its text, its format, whose it is. */
+	@FunctionalInterface
+	private interface MetadataReader {
+
+		/**
+		 * Reads one file.
+		 * @param path where it is
+		 * @param text its text
+		 * @param legacy whether it is a {@code reflect-config.json}
+		 * @param own whether it is of the program's own places: the source tree, a
+		 * directory of the source path
+		 */
+		void read(String path, String text, boolean legacy, boolean own);
+
+	}
+
+	/**
+	 * Hands the metadata files of the source tree, then of each root of the source path,
+	 * to a reader.
+	 */
+	private void metadataPlaces(MetadataReader reader) {
+		String entry = this.entry;
+		metadataDocuments(
+				path -> entry == null ? this.files.treeListing(path) : this.files.findListing(entry, this.root + path),
+				path -> entry == null ? this.files.treeResource(path)
+						: this.files.findResource(entry, this.root + path),
+				path -> java.util.Objects.requireNonNullElse(
+						entry == null ? this.files.treePath(path) : this.files.findPath(entry, this.root + path), path),
+				true, reader);
+		for (int i = 0; i < this.files.libraryRoots(); i++) {
+			int root = i;
+			metadataDocuments(path -> this.files.libraryListing(root, path),
+					path -> this.files.libraryResource(root, path), path -> this.files.libraryPath(root, path),
+					!this.files.libraryArchive(root), reader);
+		}
+	}
+
+	/**
+	 * Hands the metadata files below a place's {@code META-INF/native-image/} to a
+	 * reader, in the order of their directories and names.
+	 */
+	private static void metadataDocuments(Function<String, @Nullable List<String>> listing,
+			Function<String, byte @Nullable []> reading, Function<String, String> named, boolean own,
+			MetadataReader reader) {
 		Set<String> directories = new java.util.TreeSet<>();
 		directories(listing, JavaReachabilityMetadata.DIRECTORY, directories);
 		for (String directory : directories) {
@@ -3864,11 +3907,136 @@ final class JavaClasses {
 				}
 				byte[] octets = reading.apply(directory + name);
 				if (octets != null) {
-					into.addAll(JavaReachabilityMetadata.read(named.apply(directory + name),
-							new String(octets, StandardCharsets.UTF_8), legacy));
+					reader.read(named.apply(directory + name), new String(octets, StandardCharsets.UTF_8), legacy, own);
 				}
 			}
 		}
+	}
+
+	/**
+	 * The resource entries of the reachability metadata of the source tree, of each root
+	 * of the source path and of the documents {@link JavaFiles#metadata} hands in, read
+	 * the first time a name is computed; {@code null} until then.
+	 */
+	private @Nullable List<JavaReachabilityMetadata.Resource> metadataResources;
+
+	/**
+	 * Whether the metadata of the program's own places -- its source tree, a directory of
+	 * its source path -- declares a resource: then a name computed where the program runs
+	 * finds only what the metadata declares, as GraalVM's native image finds it, and not
+	 * every file it may name. A library's jar does not decide it.
+	 */
+	private boolean resourcesDeclared;
+
+	/**
+	 * The resource entries of the metadata, read once ({@link #metadataResources}).
+	 */
+	List<JavaReachabilityMetadata.Resource> metadataResources() {
+		List<JavaReachabilityMetadata.Resource> known = this.metadataResources;
+		if (known != null) {
+			return known;
+		}
+		List<JavaReachabilityMetadata.Resource> resources = new ArrayList<>();
+		boolean[] declared = new boolean[1];
+		metadataPlaces((path, text, legacy, own) -> {
+			if (!legacy) {
+				List<JavaReachabilityMetadata.Resource> read = JavaReachabilityMetadata.resources(path, text);
+				declared[0] |= own && !read.isEmpty();
+				resources.addAll(read);
+			}
+		});
+		for (JavaFiles.Source document : repositoryMetadata()) {
+			resources.addAll(JavaReachabilityMetadata.resources(document.path(), document.text()));
+		}
+		this.resourcesDeclared = declared[0];
+		this.metadataResources = List.copyOf(resources);
+		List<JavaReachabilityMetadata.Glob> counted = new ArrayList<>();
+		for (JavaReachabilityMetadata.Resource resource : resources) {
+			if (resource.condition() == null) {
+				counted.add(resource.glob());
+			}
+		}
+		this.declaredResources = List.copyOf(counted);
+		return this.metadataResources;
+	}
+
+	/**
+	 * The globs of the resource entries that count, where the program's own metadata
+	 * declares resources: those whose condition names a class the program reaches, or
+	 * none. Made again over the passes, as the reach grows ({@link #countResources}).
+	 */
+	private List<JavaReachabilityMetadata.Glob> declaredResources = List.of();
+
+	/** How often what a computed name may find has grown: a selection is made again. */
+	private int resourcesGrown;
+
+	/**
+	 * Whether the metadata of the program's own places declares resources, so a name
+	 * computed where the program runs finds what the metadata declares alone.
+	 */
+	boolean resourcesDeclared() {
+		metadataResources();
+		return this.resourcesDeclared;
+	}
+
+	/**
+	 * Counts the resource entries whose condition names a class the program reaches, or
+	 * none; where they changed, what a computed name may find is selected again and the
+	 * passes go on.
+	 * @param reached the binary names of the classes the program reaches
+	 */
+	void countResources(Set<String> reached) {
+		List<JavaReachabilityMetadata.Glob> counted = new ArrayList<>();
+		for (JavaReachabilityMetadata.Resource resource : metadataResources()) {
+			if (resource.condition() == null || reached.contains(resource.condition())) {
+				counted.add(resource.glob());
+			}
+		}
+		if (!counted.equals(this.declaredResources)) {
+			this.declaredResources = List.copyOf(counted);
+			this.resourcesGrown++;
+			changed();
+		}
+	}
+
+	/** Whether a lookup of some pass computes a resource's name. */
+	private boolean computesNames;
+
+	/**
+	 * Whether a lookup of some pass computes a resource's name, so the program carries
+	 * the files it may find.
+	 */
+	boolean computesNames() {
+		return this.computesNames;
+	}
+
+	/**
+	 * Whether a computed name may find a file or a directory of a place: every one, or
+	 * where the program's metadata declares resources, one an entry that counts matches.
+	 * @param path a file's path, or a directory's ending in {@code /}
+	 */
+	private boolean declares(String path) {
+		if (!this.resourcesDeclared) {
+			return true;
+		}
+		String named = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+		for (JavaReachabilityMetadata.Glob glob : this.declaredResources) {
+			if (glob.matches(named)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A selection of what a computed name finds, bounded by what the metadata declares.
+	 */
+	private JavaResourceTable.Selection declared(JavaResourceTable.Selection selection) {
+		if (!resourcesDeclared()) {
+			return selection;
+		}
+		return new JavaResourceTable.Selection(selection.directory(), selection.descends(),
+				path -> selection.wanted().test(path) && declares(path));
 	}
 
 	/**

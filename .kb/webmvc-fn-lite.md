@@ -57,7 +57,10 @@ implementor reads it, `URI.toASCIIString`.
 - **Metadata, no source change**: `DispatcherServlet` makes its default strategies by the
   names `DispatcherServlet.properties` lists, and Commons Logging its logger by name: twelve
   `reflection` entries. Without them: `Could not find DispatcherServlet's default strategy
-  class`, `No suitable Log implementation`.
+  class`, `No suitable Log implementation`. Two `resources` entries
+  (`DispatcherServlet.properties`, `META-INF/spring.factories`, what `native-image-agent`
+  traced a JDK run reading) make the module carry those two files, not every file of the
+  14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
 - **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
   --optimize=size`) 18,413,359 / 3,376,880 (`wrangler deploy`: 3,351.51 KiB gzip, over the
   Free plan's 3 MiB), its glue 11,090; the component 18,650,718; the JVM jar 5,523,950;

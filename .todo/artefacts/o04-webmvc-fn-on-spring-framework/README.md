@@ -12,3 +12,10 @@ what JDK 25.0.5.1 and Oracle GraalVM `native-image` 25.0.5.1 printed.
   densities x 6 thread counts (and the refusals), by the order two keys of one remainder walk
   in; `Chm.jdk.out` JDK 25's lines. `Fit.java` checks the rule the item wrote against them
   (0 of 490 rows differ).
+- `probes/resource-globs/`: what a resource name computed where the program runs finds under
+  `native-image` for each glob of a `reachability-metadata.json`'s `resources` section (a
+  segment's `*`, `**` at the start, middle and end, a `**` among other characters, `\*`, a
+  backslash before another character, a directory, a condition never reached, a leading or
+  doubled `/`, a last `/`) and which globs its build refuses; `run.sh` makes each case's
+  files and metadata and builds it, `run.out` what each executable printed, with the JDK's
+  lines for three of them.

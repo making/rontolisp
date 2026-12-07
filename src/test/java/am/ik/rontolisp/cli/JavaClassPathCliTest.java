@@ -17,6 +17,7 @@ import am.ik.maven.MavenResolver;
 import am.ik.maven.MavenSettings;
 import am.ik.maven.RemoteRepository;
 import am.ik.maven.RepositoryPolicy;
+import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.JavaLibraryJar;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.jspecify.annotations.Nullable;
@@ -516,8 +517,61 @@ class JavaClassPathCliTest {
 		assertThatThrownBy(() -> runCli(declared.toString(), "--java-metadata-repository", "1.0"))
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("--java-metadata-repository is read for the libraries --java-source-dep resolves");
-		// metadata that is no JSON is refused where it stops being JSON
+		// where the program's own metadata declares resources, a computed name finds what
+		// it declares alone, as native image finds it: a glob's * within a segment, a
+		// ** over segments, not an entry whose condition the program does not reach,
+		// nor a file a constant name beside a class literal finds (which native image
+		// registers); the jar's own metadata declares one too, which decided nothing
+		// for Greets above
 		Path written = root.resolve("META-INF/native-image/local/local/reachability-metadata.json");
+		Files.writeString(root.resolve("local").resolve("other.txt"), "other");
+		Files.writeString(root.resolve("local").resolve("gated.txt"), "gated");
+		Files.writeString(root.resolve("local").resolve("named.txt"), "named");
+		Files.writeString(written, """
+				{ "resources": [ { "glob": "local/n*e.txt" }, { "glob": "**/kept.txt" },
+				  { "glob": "local/gated.txt", "condition": { "typeReached": "local.Plugin" } } ] }
+				""");
+		Path found = program("Found.java", """
+				public class Found {
+				    static String found(String name) {
+				        StringBuilder built = new StringBuilder();
+				        for (char c : name.toCharArray()) {
+				            built.append(c);
+				        }
+				        return Found.class.getClassLoader().getResourceAsStream(built.toString()) == null ? "n" : "y";
+				    }
+
+				    public static void main(String[] args) {
+				        System.out.println((Found.class.getResourceAsStream("/local/named.txt") != null) + " "
+				                + found("local/note.txt") + found("local/other.txt") + found("fixture/app/kept.txt")
+				                + found("fixture/app/none.txt") + found("local/gated.txt") + found("local/named.txt")
+				                + found("local"));
+				    }
+				}
+				""");
+		Path foundModule = this.tempDir.resolve("found.wasm");
+		Path foundComponent = this.tempDir.resolve("found-component.wasm");
+		Path foundJar = this.tempDir.resolve("found.jar");
+		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
+			assertThat(runCli(resolver, concat(new String[] { found.toString() }, sourcePath)))
+				.isEqualTo("true ynynnnn\n");
+			runCli(resolver, concat(new String[] { found.toString(), "-o", foundJar.toString() }, sourcePath));
+			runCli(resolver, concat(new String[] { found.toString(), "-o", foundModule.toString() }, sourcePath));
+			runCli(resolver, concat(new String[] { found.toString(), "-o", foundComponent.toString(), "--component" },
+					sourcePath));
+		}
+		assertThat(run("-jar", foundJar.toString())).isEqualTo("true ynynnnn\n");
+		for (Path built : HostWasmtime.isAvailable() ? List.of(foundModule, foundComponent) : List.<Path>of()) {
+			HostWasmtime.ExecResult ran = HostWasmtime.INSTANCE.execInContainer("wasmtime", "run", built.toString());
+			assertThat(ran.exitCode()).as("wasmtime: %s", ran.stderr()).isZero();
+			assertThat(ran.stdout()).isEqualTo("true ynynnnn\n");
+		}
+		// a glob native image refuses is refused
+		Files.writeString(written, "{ \"resources\": [ { \"glob\": \"local/?.txt\" } ] }\n");
+		assertThatThrownBy(() -> runCli(resolver, concat(new String[] { found.toString() }, sourcePath)))
+			.hasMessageContaining("reachability metadata " + written
+					+ " holds the glob \"local/?.txt\", which contains an unescaped ?");
+		// metadata that is no JSON is refused where it stops being JSON
 		Files.writeString(written, "{ \"reflection\": [ { \"type\": \"local.Plugin\" ]\n}\n");
 		assertThatThrownBy(() -> runCli(resolver, concat(new String[] { declared.toString() }, sourcePath)))
 			.hasMessageContaining(
@@ -579,6 +633,11 @@ class JavaClassPathCliTest {
 			zip.closeEntry();
 			zip.putNextEntry(new ZipEntry("fixture/app/kept.txt"));
 			zip.write("kept".getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+			// a library's own resource entry, which bounds no name the program computes
+			zip.putNextEntry(new ZipEntry("META-INF/native-image/test.fixture/fixture-app/reachability-metadata.json"));
+			zip.write(
+					"{ \"resources\": [ { \"glob\": \"fixture/app/none.txt\" } ] }\n".getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
 		}
 		write(Files.createDirectories(repo.resolve("test/fixture/fixture-app/1.0"))
