@@ -219,6 +219,36 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   `let`-temporary tail costs nothing measurable on the JVM, and on wasm the same as a bare tail once
   the generic helpers' i31 head landed (`.kb/wasm-int-fusion.md`).
 
+## A store no consumer reads (wasm-GC)
+**Invariant: on wasm-GC (every `--optimize` level but `off`), a store to the channel goes when
+every path from it stores the channel again before reading it** (`am.ik.wasm.WasmDeadGlobalStores`,
+behind the peepholes in `shakeCore`). A tail's settling clear is read only where a consumer's
+producer reaches the function through tail positions, an `unwind-protect` cleanup's save and
+restore only where what the restore puts back is read: in a program whose consumers call only
+built-ins (a Java program: `java.lisp`'s `integer-decode-float` consumers), all of them go.
+- The liveness is interprocedural: per function, may it read the channel before writing it,
+  return or throw without writing it (least fixed point over the call graph); what is live
+  after a call is what is live after the callee returns or throws. The module's entries leave
+  the channel to each other only where one reads it before writing it; a host call may run one.
+- **A save is a read only where its restore is live**: a local written only by `global.get;
+  local.set S` and read only by `local.get S; global.set` (the cleanup emitter's) carries the
+  channel's value, the least fixed point grown from none. **Traps**, each seen on spring-di: the
+  peephole makes an empty cleanup's pair `global.get; local.tee S; global.set` (a save whose
+  store writes back what the channel held, not a read); a save carried across a block on the
+  operand stack (`WasmCarriedLocals`' carry) keeps its value through it; a `local.tee` feeding a
+  dead store becomes a `local.set`, so the sink takes the value with it. Miss any of the three and
+  the channel is live in two thirds of the functions (spring-di: 15,071 of 37,157 stores dead
+  before them, 35,924 of 35,926 after).
+- Not reached: a value held in a heap frame across a suspension (`struct.set` of the channel,
+  6,219 of the Spring Worker's 6,665 reads) is a read; the JVM keeps its clears.
+
+Measured 2026-12-07 (raw / gzip -9): spring-di Preview 1 4,615,432 -> 4,472,403 (1,578,292 ->
+1,553,093), `--optimize=size` 3,400,217 -> 3,306,984 (1,265,646 -> 1,243,804), the component
+4,622,408 -> 4,479,351, at size 3,406,503 -> 3,313,242; hello-mvcfn-spring's Worker 13,824,605
+-> 13,799,169 (2,922,813 -> 2,915,447); the ci-spec corpus -2 KB (consumers everywhere, and run
+-time `eval`), its output the same. Pins: `WasmDeadGlobalStoresTest`, `WasmTreeShakerCorpusTest`,
+the `multiple-values-*` ci-spec cases.
+
 ## The interpreter's value-count register
 **Invariant: on the interpreter the channel reflects the LAST value-producing step, exactly -- a
 native implementation's value-count register.** Every primitive step that is not a publish and not

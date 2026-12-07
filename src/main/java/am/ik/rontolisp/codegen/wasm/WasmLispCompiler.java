@@ -10812,7 +10812,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed());
+						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -10902,7 +10902,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed());
+					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11238,7 +11238,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments,
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
-			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize) {
+			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
+			int mvSpillGlobal) {
 		// The type-test fold first, then the call redirection through the forwarders it
 		// leaves, then the adjacent-instruction peepholes: all three rewrite bodies in
 		// place and renumber nothing, so the segment and range claims above still speak
@@ -11298,6 +11299,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// consumer only tests for nil. Before the move below, so a body it shrinks can
 		// still fit the move's budget.
 		coreModule = am.ik.wasm.WasmPeephole.rewrite(coreModule, peepholePureNonNullCalls(importShift));
+		// Then the stores to the multiple-value channel no read can see: a tail's clear
+		// where no consumer's producer reaches the function, a cleanup's save and restore
+		// where nothing reads what it restores (.kb/multiple-values.md, "A store no
+		// consumer reads"). In front of the move, whose budget a shorter body meets.
+		if (mvSpillGlobal >= 0) {
+			coreModule = am.ik.wasm.WasmDeadGlobalStores.drop(coreModule, mvSpillGlobal);
+		}
 		// Then the single-call-site move, which needs both of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
 		// unreferences the callee rather than deleting it). The case-fold owners and the

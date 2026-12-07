@@ -396,6 +396,12 @@ written. Value position is untouched, and state-machine mode does not reach it (
 resumes through its arms). Pinned by
 `WasmLispCompilerIntegrationTest#aConditionalInStatementPositionCompilesForEffect`.
 
+### The multiple-value channel's dead stores
+`am.ik.wasm.WasmDeadGlobalStores.drop`, behind the peepholes and in front of the move (GC
+backend, the `%mv-spill` global's index from the compiler): an interprocedural liveness of one
+global, every store no read can see deleted -- [multiple-values.md](multiple-values.md), "A
+store no consumer reads", for the rules, the traps and the numbers.
+
 ### The single-call-site move
 `am.ik.wasm.WasmInliner.inline` runs between `WasmPeephole.rewrite` and `WasmTreeShaker.shake` on
 BOTH wasm backends, at every `eliminatesDeadCode()` level. A defined function `call`ed from exactly
