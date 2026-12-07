@@ -56,8 +56,7 @@ final class WasmSetqCompiler {
 				int lo = ctx.asyncResume.nextState;
 				ctx.writer.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 				ctx.wasmCtrlDepth++;
-				WasmAsyncEmit.emitRangeGuard(ctx, lo, lo + n - 1);
-				ctx.writer.write(Instruction.I32_EQZ);
+				WasmAsyncEmit.emitRangeSkip(ctx, lo, lo + n - 1);
 				ctx.writer.write(Instruction.BR_IF, 0);
 				ctx.asyncSpine = true;
 				compilePair(name, valueExpr, ctx);

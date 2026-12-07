@@ -272,20 +272,14 @@ final class WasmLetCompiler {
 		// (reverse order) after the body.
 		List<int[]> dynamicRestores = null;
 		Set<String> savedBoundSpecials = ctx.boundSpecials;
-		if (bindings instanceof LispCons bindingsCons) {
+		if (async && bindings instanceof LispCons asyncBindings) {
+			compileAsyncBindings(asyncBindings.toList(), capturedInLet, ctx);
+		}
+		else if (bindings instanceof LispCons bindingsCons) {
 			for (LispVal binding : bindingsCons.toList()) {
 				LispCons pair = (LispCons) binding;
 				List<LispVal> pairList = pair.toList();
 				String name = ((LispSymbol) pairList.get(0)).name();
-				if (async && ctx.specialVars.contains(name)) {
-					throw new UnsupportedOperationException("a dynamic (special) binding of " + name
-							+ " around rontolisp:await is not supported on the --component backend"
-							+ " (the saved global cannot be restored across a suspension)");
-				}
-				if (async) {
-					compileAsyncBinding(name, pairList.get(1), capturedInLet.contains(name), ctx);
-					continue;
-				}
 				if (ctx.specialVars.contains(name)) {
 					// The global is saved and overwritten with the init: the binding
 					// every read of the name sees while it is active -- the body's, a
@@ -840,6 +834,62 @@ final class WasmLetCompiler {
 	}
 
 	/**
+	 * State-machine mode: the bindings in turn, each guarded
+	 * ({@link #compileAsyncBinding}), but a run of bindings with no await under ONE
+	 * guard: their inits run when executing normally and are skipped when resuming, the
+	 * locals coming back from the frame's spill restore, as under a guard each
+	 * ({@code $rt} changes in none of them).
+	 */
+	private static void compileAsyncBindings(List<LispVal> bindings, Set<String> captured, WasmLispCompiler.Ctx ctx) {
+		int b = 0;
+		while (b < bindings.size()) {
+			int run = b;
+			while (run < bindings.size()
+					&& WasmAwaitAnalysis.countAwaits(((LispCons) bindings.get(run)).toList().get(1)) == 0) {
+				run++;
+			}
+			if (run <= b + 1) {
+				List<LispVal> pairList = ((LispCons) bindings.get(b)).toList();
+				String name = asyncBound(pairList, ctx);
+				compileAsyncBinding(name, pairList.get(1), captured.contains(name), ctx);
+				b++;
+				continue;
+			}
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(WasmAsyncEmit.RT_SLOT);
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			ctx.wasmCtrlDepth++;
+			for (int k = b; k < run; k++) {
+				List<LispVal> pairList = ((LispCons) bindings.get(k)).toList();
+				String name = asyncBound(pairList, ctx);
+				int slot = ctx.allocTemp();
+				WasmAsyncEmit.spine(pairList.get(1), ctx);
+				if (captured.contains(name)) {
+					WasmEmitHelper.emitNewCell(ctx);
+				}
+				ctx.writer.write(Instruction.SET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(slot);
+				ctx.locals.put(name, slot);
+			}
+			ctx.wasmCtrlDepth--;
+			ctx.writer.write(Instruction.END);
+			b = run;
+		}
+	}
+
+	/** A binding's name in a body that can suspend: no dynamic binding there. */
+	private static String asyncBound(List<LispVal> pairList, WasmLispCompiler.Ctx ctx) {
+		String name = ((LispSymbol) pairList.get(0)).name();
+		if (ctx.specialVars.contains(name)) {
+			throw new UnsupportedOperationException("a dynamic (special) binding of " + name
+					+ " around rontolisp:await is not supported on the --component backend"
+					+ " (the saved global cannot be restored across a suspension)");
+		}
+		return name;
+	}
+
+	/**
 	 * State-machine mode: one guarded binding -- {@code init; [box]; local.set} runs when
 	 * executing normally or when the resume target lies inside the init (it dispatches
 	 * there); otherwise it is skipped, the local's value coming back from the frame's
@@ -863,8 +913,7 @@ final class WasmLetCompiler {
 		}
 		ctx.wasmCtrlDepth++;
 		if (n > 0) {
-			WasmAsyncEmit.emitRangeGuard(ctx, lo, lo + n - 1);
-			ctx.writer.write(Instruction.I32_EQZ);
+			WasmAsyncEmit.emitRangeSkip(ctx, lo, lo + n - 1);
 			ctx.writer.write(Instruction.BR_IF, 0);
 		}
 		WasmAsyncEmit.spine(init, ctx);

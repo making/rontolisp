@@ -263,13 +263,16 @@ narrowed, so the narrowing sees them.
   (the frame, its future, the caller's handler and restart stacks in the spill array's slots 3 and
   4, which no local mirrors), `_async_leave` (suspended: the body's stacks saved and the caller's
   back; else the future settled) and `_async_fail` (rejected): ~100 -> ~45 B and 9 B a parameter.
-  A run of statements with no await is one `$rt == 0` guard, not one each. The four helpers are
+  A run of statements with no await is one `$rt == 0` guard, not one each, and so is a run of a
+  `let`'s bindings with no await; a guard that skips branches on `$rt > hi` itself. The four helpers are
   ~300 B a module the shake keeps where a resume body names them. Measured: hello-mvcfn-spring's
   Worker (21,066 sites helped) 15,165,956 -> 14,556,198 B, gzip -9 2,960,374 -> 2,945,338; of 24
   Java programs the 13 with a resume body shrink (raw -6 to -3,877 B); gzip grows 44 to 80 B in
   three with two resume bodies or none (`httpbin`, `examples/java/http/Server.java` as a component
   and as a Worker): the block's four more functions renumber the rest, and two bodies save less
-  than the helpers cost. The other 11 are byte-identical.
+  than the helpers cost. The other 11 are byte-identical. The `let` runs and `$rt > hi`: the Worker
+  14,556,198 -> 14,527,293 B (gzip 2,945,338 -> 2,943,598), the 13 programs -2 to -166 B. The
+  size-report's Lisp Workers hold no resume body: byte-identical through all of it.
 - Pinned by `WasmMirroredLocalsTest`,
   `WasmLispCompilerTest#aLocalBoundOnceCostsTheSuspendSitesThatNeedItNothing`,
   `WasmLispCompilerIntegrationTest#componentAsyncSuspensionResumesOnSettle` (both wasm legs) and the

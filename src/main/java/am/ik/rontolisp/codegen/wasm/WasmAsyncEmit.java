@@ -732,8 +732,7 @@ final class WasmAsyncEmit {
 		int lo = ar.nextState;
 		ctx.writer.write(Instruction.BLOCK, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		ctx.wasmCtrlDepth++;
-		emitRangeGuard(ctx, lo, lo + n - 1);
-		ctx.writer.write(Instruction.I32_EQZ);
+		emitRangeSkip(ctx, lo, lo + n - 1);
 		ctx.writer.write(Instruction.BR_IF, 0);
 		statement.run();
 		ctx.writer.write(Instruction.DROP);
@@ -787,6 +786,22 @@ final class WasmAsyncEmit {
 	 */
 	static void emitRangeGuard(WasmLispCompiler.Ctx ctx, int lo, int hi) {
 		emitInRange(ctx, lo, hi);
+	}
+
+	/**
+	 * Pushes the i32 complement of {@link #emitRangeGuard}, {@code $rt > hi}: a region
+	 * whose guard skips it branches on it.
+	 * @param ctx the compilation context
+	 * @param lo the first state of the guarded region
+	 * @param hi the last state of the guarded region
+	 */
+	static void emitRangeSkip(WasmLispCompiler.Ctx ctx, int lo, int hi) {
+		WasmWriter w = ctx.writer;
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(RT_SLOT);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(hi);
+		w.write(Instruction.I32_GT_S);
 	}
 
 	/**
