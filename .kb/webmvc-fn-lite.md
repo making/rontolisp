@@ -62,22 +62,39 @@ implementor reads it, `URI.toASCIIString`.
   traced a JDK run reading) make the module carry those two files, not every file of the
   14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
 - **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
-  --optimize=size`) 18,413,359 / 3,376,880 (`wrangler deploy`: 3,351.51 KiB gzip, over the
-  Free plan's 3 MiB), its glue 11,090; the component 18,650,718; the JVM jar 5,523,950;
-  mvcfn's Worker 18,612,385. The lite hello world's Worker: 828,647.
-- **What the module is made of** (Worker, 2026-12-07): code 13,833,088 B (gzip 2,492,532) in
-  30,462 functions, of which `_async_resume_*` 7,729,649 in 6,159: 8,744 of 23,192 functions
-  and lambdas are resumable (`-Drontolisp.java.resumable`), the regions Spring's monitors
-  hold around calls of `Runnable`, `%string` and the like feeding one another. Data
-  4,398,175 B (gzip 876,466; not packed under `--no-wasi`), the resources a computed name
-  carries among it (60 XSDs, 7 TLDs, 9 GIFs, FreeMarker macros). Spring's plain functions
-  1.09 MB of the code.
-- **Start-up**: the first request of an instance 585 ms under node 24, 605-631 ms under
-  `wrangler dev`; deployed, `wrangler tail` reports 372-381 ms CPU (391-403 ms wall) for a
-  request that makes the instance, 2 ms for one that does not.
+  --optimize=size`) 14,527,293 / 2,943,586 (`wrangler deploy`: 2,910.04 KiB gzip, within the
+  Free plan's 3 MiB), its glue 11,090; 18,413,359 / 3,376,880 (3,351.51 KiB) before the
+  resources were declared and the resume bodies cut. The component 14,643,080 (18,650,718),
+  the JVM jar 5,220,959 (5,523,950: the resources alone); mvcfn's Worker 14,700,985
+  (18,612,385), its component 14,826,757. The lite hello world's Worker: 827,105.
+- **What the module is made of** (Worker, 2026-12-07, after both): code 12,189,450 B in
+  30,468 functions, of which the resume bodies 5,647,028 in 6,120 (46%; 7,729,649 in 6,159,
+  56%, before): 8,744 of 23,192 functions and lambdas are resumable
+  (`-Drontolisp.java.resumable`). Data 2,140,901 B (gzip 587,219; not packed under
+  `--no-wasi`), of which the resource table 19,471 (2,303,527 before: every file of 14 places,
+  jakarta.servlet-api's XSDs 1.84 MB of it); the reflection tables' member texts 576 KB of the
+  rest.
+- **Why the resumable functions stay, measured 2026-12-07**: no seed holds the rest. The
+  dispatchers every caller reaches through a receiver the flow finds anything of (`%string`,
+  `%hash`, `%equals`, `Map.get(Object)%v`, `Iterator.hasNext()%v`, `Supplier.get()%v`,
+  `Runnable.run()%v`) have 20-40 resumable arms each (`Map.get%v` 25, `HashMap.get` among them
+  through `%hash`); 3,153 resumable arms in all. Cut and counted (of 8,744): locks told apart by
+  what the flow finds of each beside its type, 0; a receiver the flow finds only lambdas of
+  reading the lambda arms alone, -14; a `lock(); try { } finally { unlock(); }` on `this` read
+  as a region, 0; and, unsound, `ReentrantLock.regain`'s lock taken by no other, every lock of
+  `Object` or an interface type the flow knows nothing of, and every loop's turn, all three at
+  once, -144. The resume bodies are 4.8x the plain bodies of the same functions (5,278
+  compared: 1.62 MB plain, 7.77 MB resume body and entry), so the levers were the resume
+  lowering's own bytes ([async-await.md](async-await.md), "What a suspend site costs") and,
+  on a JS host, a thread's own stack: the module with every function plain is 8,661,256 B /
+  gzip 1,924,792 (with the resources bounded; it no longer runs threads).
+- **Start-up**: the first request of an instance 507-519 ms under node 24 (585 before);
+  deployed, `wrangler tail` reports 305-364 ms CPU (324-380 ms wall) for a request that makes
+  the instance (372-381 before), 3-10 ms for one that does not.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
-  bean, whose class is the library's own); the resumable functions; the resources.
+  bean, whose class is the library's own); the resumable functions on a JS host
+  (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
 
 ## What it is
 

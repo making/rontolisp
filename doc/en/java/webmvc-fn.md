@@ -139,14 +139,16 @@ program, as far as it reaches them (`--java-source-dep org.springframework:sprin
 on every target. What Spring finds by a name it computes where the program runs is declared
 by [reachability metadata](index.md#reflection-from-reachability-metadata), as `native-image`
 needs it: the classes `DispatcherServlet.properties` lists, which `DispatcherServlet` makes
-when the context holds no bean of their kinds, and Commons Logging's `java.util.logging`
-logger:
+when the context holds no bean of their kinds, Commons Logging's `java.util.logging`
+logger, and the two resources Spring reads by computed names, `DispatcherServlet.properties`
+and `META-INF/spring.factories`, so the output carries those and not every file of the jars
+([Resources](index.md#resources)):
 [`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources).
 `examples/java/hello-mvcfn` and `examples/java/mvcfn` answer as a JDK does on it, on the
 interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
-The price is size: the hello world's Worker module is some 18 MB, 3.4 MB with gzip, where
-`webmvc-fn-lite`'s is 0.8 MB. More than half of its code is the second form of each function
-a thread can be suspended in, which Spring's synchronized regions make of most of what the
-program reaches.
+The price is size: the hello world's Worker module is some 14.5 MB, 2.9 MB with gzip, within
+the Workers Free plan's limit, where `webmvc-fn-lite`'s is 0.8 MB. Nearly half of its code is
+the second form of each function a thread can be suspended in, which Spring's synchronized
+regions make of most of what the program reaches.

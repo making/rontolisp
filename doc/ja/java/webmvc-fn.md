@@ -144,12 +144,15 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 どのターゲットでも同じです。Spring が実行時に計算した名前で探すものは、`native-image` と同じく
 [到達可能性メタデータ](index.md#reflection-from-reachability-metadata)で宣言します。
 `DispatcherServlet.properties` が挙げるクラス（コンテキストにその種類の bean がないとき
-`DispatcherServlet` が作るもの）と、Commons Logging の `java.util.logging` のロガーです。
+`DispatcherServlet` が作るもの）、Commons Logging の `java.util.logging` のロガー、そして Spring が
+計算した名前で読む 2 つのリソース `DispatcherServlet.properties` と `META-INF/spring.factories` です。
+出力に含めるのはこの 2 つで、jar のすべてのファイルではありません（[リソース](index.md#resources)）。
 [`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources)
 にあります。`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、この上でも JDK と同じ
 レスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは約 18 MB、gzip で 3.4 MB で、
-`webmvc-fn-lite` では 0.8 MB です。コードの半分以上は、スレッドが中断されうる関数ごとの
-2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半がそうなります。
+代わりにサイズが大きくなります。hello world の Worker モジュールは約 14.5 MB、gzip で 2.9 MB で、
+Workers の Free プランの上限に収まります。`webmvc-fn-lite` では 0.8 MB です。コードの半分近くは、
+スレッドが中断されうる関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが
+到達するものの大半がそうなります。
