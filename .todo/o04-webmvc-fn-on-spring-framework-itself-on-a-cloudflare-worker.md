@@ -2,44 +2,43 @@
 
 Difficulty: High
 
-Goal: `examples/java/hello-mvcfn` and then `examples/java/mvcfn` compiled against Spring
-Framework's own `spring-webmvc` 7.1.0 (from its sources jars, as `examples/java/spring-di`
-compiles `spring-context`), not `webmvc-fn-lite`, deployable as a Cloudflare Worker: `--no-wasi
---host-output --optimize=size --emit-worker-entry`, as
-`examples/cloudflare-workers/hello-mvcfn-one-source/build.sh` builds the lite one. The bundle
-limit is 3 MB gzip on the Free plan (`size-report/results/cloudflare-workers.md`); a Worker's
-start-up has its own limit, measured under `wrangler dev`.
+Goal: `examples/java/hello-mvcfn` and `examples/java/mvcfn` compiled against Spring Framework's
+own `spring-webmvc` 7.1.0 (from its sources jars), deployable as a Cloudflare Worker: `--no-wasi
+--host-output --optimize=size --emit-worker-entry`, within the 3 MB gzip of the Free plan
+(`size-report/results/cloudflare-workers.md`).
 
-Measured 2026-12-07 on develop `2d6398133`: `HelloMvcfn.java` with `--java-source-path
-servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0
---java-source-dep org.springframework:spring-webmvc:7.1.0` and the flags above stops at the first
-error after 5 s:
-`spring-web-7.1.0-sources.jar!/org/springframework/http/ReadOnlyHttpHeaders.java:177`,
-"inference variable R has incompatible bounds" --
-`stream().map(SimpleImmutableEntry::new).collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), Collections::unmodifiableSet))`,
-reached from `DefaultServerResponseBuilder.body(Object)`. On 2026-11-22 the same application's
-reach was 282 refusals in 5,565 methods and at least 11.6 MB (`.kb/webmvc-fn-lite.md`, "Spring
-Framework measured"); spring-di (`spring-context`) has compiled since 2026-11-30, at 5.5 MB with
-`--optimize=size`.
+Measured 2026-12-07 (integration after `c0cffb34a`): both programs compile and answer the served
+corpus's requests (1 and 14) as a JDK does on the interpreter, the JVM, a component under
+`wasmtime serve`, a Worker module under node and under `wrangler dev`.
+`examples/cloudflare-workers/hello-mvcfn-spring` is the Worker (deployed as
+`rontolisp-hello-mvcfn-spring`: `wrangler deploy` 17,987.54 KiB / gzip 3,351.51 KiB; the first
+request of an instance 372-381 ms CPU, later ones 2 ms, `wrangler tail`). What it took and
+what the module is made of: `.kb/webmvc-fn-lite.md`, "Spring Framework itself, compiled";
+`.kb/java-frontend.md` (the seven fixes, each in its section).
 
-1. **A census**: every error and refusal the two programs meet, not the first one (the census
-   tools of `.kb/java-frontend.md`, "A census of a library"); classed as the front end's
-   (inference, a language shape), the Java library's (a JDK class or member the subset lacks),
-   or a host's (what a Worker does not give: `examples/cloudflare-workers/hello-servlet-one-source`).
-2. **Fix the front end's and the library's** in the order of what they unblock, each a JDK's
-   answer pinned in the java-spec cases, the four backends alike. What a JDK names and the
-   program never runs stays a warning, as spring-di's.
-3. **Run**: `hello-mvcfn` on the interpreter, the JVM, a component under `wasmtime serve`, and a
-   Worker under `wrangler dev` (`FetchSpecE2eTest`), answering what the JDK
-   answers on `-Pspring`; then `mvcfn`'s routes (JSON by tiny-json, path variables, the error
-   handler).
-4. **Size**: raw and gzip of the Worker module against the 3 MB limit; what the program reaches
-   of Spring by kind, and what keeps the largest alive; the levers shared with spring-di's
-   (`.todo/o03-spring-di-the-wasm-as-small-as-it-goes.md`).
-5. **The example**: a Worker example on Spring Framework itself beside
-   `hello-mvcfn-one-source` (its `build.sh` with the Spring dependency), `doc/{en,ja}` saying
-   what it is, its size and limits.
-6. **Deploy**: `npx wrangler deploy` from the example's directory (wrangler 4 is logged in on
-   this host with Workers write access, checked 2026-12-07) and the routes answered by the
-   deployed Worker's URL, as under `wrangler dev`. Record the start-up the platform reports.
-   Never put the account's e-mail or id in the tree.
+Left:
+
+1. **Under 3 MiB gzip.** The Worker module is 18,413,359 B / 3,376,880 gzip -9: 232 KB of gzip
+   over. Its code is 13,833,088 B, of which the resume bodies are 7,729,649 (6,159 functions;
+   8,744 of 23,192 functions and lambdas resumable). The roots (`-Drontolisp.java.resumable`):
+   regions of the library's and Spring's monitors held around a call some thread may suspend
+   in (`Synchronized.Each.toString()` around `%string`, `CopyOnWriteArrayList.addAll` around
+   `Collection.toArray()`, `ConcurrentHashMap.forEach` around `BiConsumer.accept`,
+   `SimpleAsyncTaskExecutor.TaskTrackingRunnable.run()`), whose locks a `mayBe` of an
+   interface or `Object` type makes every entry's; loops' turns on a volatile access (247
+   roots; making Spring's loops turn as the library's do took 7 functions off: measured, not
+   made); `ReentrantLock`s taken where no `try` gives them back (76). Each feeds the others: a
+   cut must find which seeds keep the cycle. The data, 4,398,175 B (gzip 876,466), carries the
+   source path's resources a computed name can find (60 XSDs, 7 TLDs, 9 GIFs, FreeMarker
+   macros): a name bounded by what reaches `ClassPathResource`'s path. The backend levers of
+   `.todo/o03-spring-di-the-wasm-as-small-as-it-goes.md` scale with the module.
+2. **Pinned by a test**: the served corpus (`FetchSpecE2eTest`, `java-http-server-spec.yaml`)
+   and `examples.yaml` hold the lite programs only. Each leg of a Spring one compiles Spring
+   (2 min, 7 min of CPU on 64 cores): its cost on CI's 4 vCPUs (240 s a process) first.
+3. **The log**: two INFO lines a JDK's has not (`Failed to introspect annotations on class
+   rontolisp.internal.Environment`: Spring scans the `systemEnvironment` bean, whose class is
+   the library's own, for `@ControllerAdvice`).
+4. **`mvn -Pspring package`** of `examples/java/hello-mvcfn` skips the wasm goal: the metadata
+   lives in the Worker example.
+5. **A library class's own generic signature costs `examples/java/spring-di` +21,350 B** as
+   arms of `%class-generic`; the JDK classes' lines of text (`jdkGenericLine`) would carry them.
