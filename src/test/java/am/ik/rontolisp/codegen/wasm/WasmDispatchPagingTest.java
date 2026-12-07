@@ -103,6 +103,29 @@ class WasmDispatchPagingTest {
 		assertThat(ladder(1025, false).pages()).as("past it, paged").hasSize(5);
 		assertThat(ladder(512, true).pages()).as("the spread one at half the bound, flat").isEmpty();
 		assertThat(ladder(513, true).pages()).as("past it, paged").hasSize(3);
+		// Where a wrong count is reported, the spread one hands a list of one to the
+		// arity-1 dispatcher (return_call _dispatch_1) and keeps no case of a callable
+		// that dispatcher serves: the 513 are misses _arity_chk reports, one arm, flat.
+		java.util.Set<Integer> all = new java.util.HashSet<>();
+		for (int id = 0; id < 513; id++) {
+			all.add(id);
+		}
+		WasmLispCompiler.StringTable st = new WasmLispCompiler.StringTable(0, false, false);
+		WasmRuntimeBuilder.ArityReport report = new WasmRuntimeBuilder.ArityReport(st, 0, 0, 8, 0, false,
+				new java.util.TreeMap<>(), new java.util.TreeMap<>(), new java.util.TreeMap<>(), 4242, false);
+		WasmRuntimeBuilder.DispatchFunctions routed = WasmRuntimeBuilder.buildDispatch(1, List.of(), lambdas(513, all),
+				0, st, false, false, 0, true, null, 1_000_000, report, 77, false, null, false, -1, null,
+				new java.util.TreeSet<>(java.util.Set.of(1)), -1);
+		assertThat(routed.pages()).as("routed, flat").isEmpty();
+		java.io.ByteArrayOutputStream returnCall = new java.io.ByteArrayOutputStream();
+		returnCall.write(0x12);
+		for (int index = WasmLispCompiler.FUNC_DISPATCH_BASE + 1;; index >>>= 7) {
+			returnCall.write(index < 0x80 ? index : index & 0x7F | 0x80);
+			if (index < 0x80) {
+				break;
+			}
+		}
+		assertThat(indexOf(routed.body(), returnCall.toByteArray())).as("return_call _dispatch_1").isNotNegative();
 	}
 
 	// A ladder over count lambdas of arity 1: the arity-1 one, or the spread one.

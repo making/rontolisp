@@ -402,6 +402,31 @@ not bytes. Pinned by `WasmDispatchPagingTest#aSparseLadderSelectsByComparisonAnd
 `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (a ladder of each shape
 dispatching the same).
 
+### The spread dispatcher hands a short list to a per-arity one
+`WasmRuntimeBuilder.buildDispatch`'s routes (`emitSpreadRoutes`): where the module reports a wrong
+count (an `ArityReport` and `_arity_chk`), the spread dispatcher is also built ROUTED -- the list
+walked a cell at a time, a proper list of a length some per-arity dispatcher takes (the arities
+the program funcalls, up to `MAX_CALLABLE_ARITY`) handed to that one, the cases left to the
+callables no route serves (a variadic one, or a required count with no dispatcher), every other
+callable a miss whose arm calls `_arity_chk` on the list: the report its case would have made,
+the improper list's simple-error included. Of the two, the fewer bytes, within the pages a
+rebuild may take. Outside EH mode there is no route: a spread case binds nil where a miss
+would trap. **Trap: the function handed over is cast to a closure** -- the type-test fold reads
+the per-arity dispatcher's parameter as what its callers pass, and the spread one's local is an
+eqref: uncast, `_dispatch_0`'s prologue kept its symbol and non-function arms (+367 B on the
+test program).
+**Routes are what the module reaches** (`narrowLadders`, over the module built with the spread
+dispatcher routing nothing): routed to every arity a funcall site of the program has, a
+per-arity dispatcher only dead code called came back with every function it calls (the Clack
+Workers +120 KB). Measured 2026-12-08 (raw / gzip -9): hello-mvcfn-spring's Worker 5,820,588 /
+1,610,033 -> 5,664,416 / 1,595,690 (the spread pages 172 KB -> one body of 7 KB; a lambda its
+cases called besides a per-arity page's is called once now and moved into it); the lite hello
+world's Worker 566,950 -> 557,823 (182,461 -> 180,946); hello-clack's 1,867,780 -> 1,830,026, the
+ningle ones -107 KB, every other Worker equal or smaller raw (httpbin-component gzip +253 B);
+spring-di and size-report byte-identical. Pins: `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (routed, flat,
+the `return_call`), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (each
+route's hit and miss, a count no route takes, an improper list).
+
 ### A char comparison pair is one code-point compare
 
 `WasmCharCompiler.compileChain` compiles a two-operand `char=`/`char<`/`char<=` as

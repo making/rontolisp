@@ -135,6 +135,8 @@ implementor reads it, `URI.toASCIIString`.
   edges read off `wasm-tools print`.
 - **The ladders' ids in two digits** ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
   "Sparse arity ladders"): the Worker module 6,046,096 / 1,609,291 -> 5,820,588 / 1,610,033.
+  The spread dispatcher handing a short list to a per-arity one (same file): 5,664,416 /
+  1,595,690; the lite hello world's 557,823 / 180,946, so 10.2x.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

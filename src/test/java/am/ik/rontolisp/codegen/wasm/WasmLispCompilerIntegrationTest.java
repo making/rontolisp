@@ -20973,6 +20973,39 @@ class WasmLispCompilerIntegrationTest {
 			.compile(LispReader.readAllFromString(src.toString()));
 		assertThat(runModule(small, "sparse-ladder-size.wasm")).isEqualTo(expected);
 		assertThat(compileAndRun(src.toString())).isEqualTo(expected);
+		// The spread dispatcher where a report exists hands a proper list of a length a
+		// funcall of the program has (0, 1 and 2 here) to that arity's dispatcher, and
+		// keeps cases for the rest: a hit and a miss of each route, five arguments to a
+		// five-parameter function and to a variadic one (no route), a miss past the
+		// routes and an improper list, each what the interpreter answers.
+		assertThat(compileAndRunEh(
+				"""
+						(defun one (x) x)
+						(defun two (x y) (list x y))
+						(defun five (a b c d e) (list a e))
+						(defun more (x &rest r) (list x r))
+						(defvar *fs* (list #'one #'two #'five #'more))
+						(defun try (thunk)
+						  (handler-case (funcall thunk)
+						    (program-error (c) (princ-to-string c))
+						    (simple-error (c) (list :simple (princ-to-string c)))))
+						(print (list (funcall (nth 0 *fs*) 1) (funcall (nth 1 *fs*) 1 2)))
+						(print (list (apply (nth 0 *fs*) '(7)) (apply (nth 1 *fs*) '(7 8)) (apply (nth 3 *fs*) '(1))
+						             (apply (nth 2 *fs*) '(1 2 3 4 5)) (apply (nth 3 *fs*) '(1 2 3 4 5)) (apply (nth 3 *fs*) 1 2 '(3))))
+						(print (try (lambda () (apply (nth 0 *fs*) '(1 2)))))
+						(print (try (lambda () (apply (nth 0 *fs*) '(1 2 3 4 5)))))
+						(print (try (lambda () (apply (nth 2 *fs*) '(1 2)))))
+						(print (try (lambda () (apply (nth 1 *fs*) '(1 . 2)))))
+						(print (try (lambda () (apply (nth 3 *fs*) '()))))
+						"""))
+			.isEqualTo("""
+					(1 (1 2))
+					(7 (7 8) (1 NIL) (1 5) (1 (2 3 4 5)) (1 (2 3)))
+					"Function expects 1 argument, got 2"
+					"Function expects 1 argument, got 5"
+					"Function expects 5 arguments, got 2"
+					(:SIMPLE "APPLY: last argument must be a list")
+					"Function expects at least 1 argument, got 0\"""");
 	}
 
 	@Test

@@ -7350,17 +7350,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// program defining a funcallable class gets the prologue arm.
 		final @Nullable WasmFuncallableInstances ladderFuncallable = WasmFuncallableInstances.of(closRegistry,
 				layoutAddresses, this.usesInstances ? instanceTypeBase() : -1);
-		LadderBuilder ladderBuilder = (ladder, dispatchable) -> WasmRuntimeBuilder.buildDispatch(ladder.arity(), defuns,
-				lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval, ladderProbesNamespace, ladderUserFuncBase,
-				ladder.spread(), dispatchable, ladder.pageBase(), ladderArityReport, ladderArityChkIndex,
-				this.optimize.prefersSizeOverSpeed(), ladderNotFunction, this.usesIdentityHashTables, ladderRawSentinel,
-				ladderFuncallable);
+		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes) -> WasmRuntimeBuilder.buildDispatch(
+				ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
+				ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
+				ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
+				this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages);
 		List<Ladder> ladders = new ArrayList<>();
 		for (int arity = 0; arity <= MAX_CALLABLE_ARITY; arity++) {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(FUNC_DISPATCH_BASE + arity, arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
 				ladders.add(ladder.withPages(built.pages().size()));
 				dispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -7384,7 +7384,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesApplyRuntime) {
 			Ladder ladder = new Ladder(FUNC_DISPATCH_SPREAD, 0, true, dispatchPageFuncBase + dispatchPageBodies.size(),
 					0);
-			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds);
+			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
 			ladders.add(ladder.withPages(built.pages().size()));
 			dispatchBodies.add(built.body());
 			for (byte[] page : built.pages()) {
@@ -7413,7 +7413,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(extraDispatchFuncBase() + (arity - MAX_CALLABLE_ARITY - 1), arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
 				ladders.add(ladder.withPages(built.pages().size()));
 				extraDispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -10941,7 +10941,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	@FunctionalInterface
 	private interface LadderBuilder {
 
-		WasmRuntimeBuilder.DispatchFunctions build(Ladder ladder, Set<Integer> dispatchable);
+		/**
+		 * The ladder over the funcIds.
+		 * @param maxPages the pages it may take (a rebuild keeps the slots it was given),
+		 * or -1 for any number
+		 * @param routes the per-arity dispatchers the spread one may hand a list to, or
+		 * {@code null}
+		 */
+		WasmRuntimeBuilder.DispatchFunctions build(Ladder ladder, Set<Integer> dispatchable, int maxPages,
+				java.util.@Nullable SortedSet<Integer> routes);
 
 	}
 
@@ -11092,10 +11100,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			reportMadeValues(live, makers, alwaysMade, userBase, defuns, lambdaDecls);
 		}
 		Map<Integer, byte[]> rebuilt = new HashMap<>();
-		if (live.size() != dispatchable.size()) {
+		// The per-arity dispatchers the spread one may hand a list to (buildDispatch's
+		// routes): the ones the module reaches as built, its spread dispatcher handing
+		// nothing to them. A route to one only dead code calls would bring it back, and
+		// every function it calls (the Clack Workers +120 KB).
+		java.util.SortedSet<Integer> routes = new java.util.TreeSet<>();
+		boolean spreads = false;
+		for (Ladder ladder : ladders) {
+			spreads |= ladder.spread();
+			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY
+					&& reach.reached().contains(ladder.funcIndex())) {
+				routes.add(ladder.arity());
+			}
+		}
+		if (live.size() != dispatchable.size() || spreads && !routes.isEmpty()) {
 			int interned = stringTable.entries().size();
 			for (Ladder ladder : ladders) {
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, live);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, live, ladder.pages(),
+						ladder.spread() && !routes.isEmpty() ? routes : null);
 				if (built.pages().size() > ladder.pages()) {
 					// Fewer cases never need more pages; keep the ladder as it was if one
 					// did.
