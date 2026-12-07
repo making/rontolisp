@@ -2017,6 +2017,21 @@ class JavaLoweringTest {
 				        return new BufferedInputStream(opened()).read();
 				    }
 
+				    static final Map<String, Runnable> callbacks = new LinkedHashMap<>(8);
+				    static final Hashtable<String, String> table = new Hashtable<>();
+
+				    static void called() {
+				        synchronized (callbacks) {
+				            for (Runnable each : callbacks.values()) {
+				                each.run();
+				            }
+				        }
+				    }
+
+				    static String tabled() {
+				        return table.get("a");
+				    }
+
 				    public static void main(String[] args) throws Exception {
 				        Thread slept = new Thread(() -> {
 				            try { Thread.sleep(1); } catch (InterruptedException e) { }
@@ -2028,6 +2043,11 @@ class JavaLoweringTest {
 				                + tested("x") + bundled(new HashMap<>()) + zoned() + loaded() + buffered() + guarded()
 				                + rowed(new Rows()));
 				        polled();
+				        callbacks.put("s", () -> {
+				            try { Thread.sleep(1); } catch (InterruptedException e) { }
+				        });
+				        called();
+				        System.out.println(tabled());
 				        kept.lock();
 				        System.out.println(read(new Socket("localhost", 1)) + readHolding(new Socket("localhost", 1))
 				                + keeping());
@@ -2048,13 +2068,16 @@ class JavaLoweringTest {
 					"Census.sized()", "Census.tested(Object)", "Class.isInstance(Object)", "Census.zoned()",
 					"java.util.HashMap.get(Object)", "%hash", "Census.loaded()",
 					"java.util.Properties.load(java.io.Reader)", "Census.buffered()",
-					"java.io.BufferedInputStream.read()", "Census.guarded()", "Census.rowed(Census.Rows)");
+					"java.io.BufferedInputStream.read()", "Census.guarded()", "Census.rowed(Census.Rows)",
+					"Census.tabled()", "java.util.Hashtable.get(Object)");
 		assertThat(census.resumable()).contains(
 				"Census.polled(): a loop's turn: its body calls java.util.concurrent.ConcurrentHashMap.get(Object) "
 						+ "(enters a monitor)",
 				"Census.keeping(): takes a lock Census.main(String[]) takes where no try gives it back");
-		assertThat(census.held()).isEmpty();
-		assertThat(census.blocking()).isZero();
+		// a final field's map made with <> is that map alone: its region held across a
+		// callback that sleeps makes no other monitor's entry wait for it
+		assertThat(census.held()).containsExactly("Census.called(): calls Runnable.run()%v");
+		assertThat(census.blocking()).isEqualTo(1);
 		assertThat(census.locksHeld())
 			.containsExactly("Census.readHolding(java.net.Socket): calls java.io.InputStream.read()%v");
 		assertThat(census.locksBlocking()).isEqualTo(2);

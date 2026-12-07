@@ -19906,11 +19906,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Field field = written == null ? null : finalField(written);
 		if (field != null && field.declaration != null && field.declaration.initializer() instanceof JavaSyntax.New made
-				&& made.body() == null && made.type().arguments().isEmpty()) {
+				&& made.body() == null) {
 			try {
-				if (type(made.type()) instanceof ClassType exact) {
-					return new JavaResumable.Lock(exact.declaration(), true, false,
-							field.owner.name + "." + field.name);
+				// the class made, with <> or type arguments or none, named where the
+				// field is
+				JavaClass exact = this.classes.require(made.type().name(), made.type().pos(), field.owner,
+						this.classes.unit(field.owner));
+				if (exact.absent == null) {
+					return new JavaResumable.Lock(exact, true, false, field.owner.name + "." + field.name);
 				}
 			}
 			catch (LispReadException ex) {

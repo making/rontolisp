@@ -8202,7 +8202,11 @@ The interpreter and the JVM keep host threads. Preview 1 runs `WasmAsyncEmit`'s 
   yield, a wait, a loop's turn, the entry of a monitor whose lock may be a region's held across
   a suspension ("The regions a suspended thread can hold"; `Lock.mayBe`: a `final` field made
   by `new C()` holds exactly a `C`, which no other such field holds, so the `new Object()` a
-  program sleeps under is no library class's `this`). What the listing showed of a library
+  program sleeps under is no library class's `this`; with `<>` or type arguments too, the
+  class named where the field is (`lockOf`, 2026-12-07: Spring's
+  `AbstractRequestAttributes.requestDestructionCallbacks`, a `new LinkedHashMap<>(8)` held
+  around a `Runnable.run()`, made every `Hashtable`'s and `ConcurrentHashMap`'s entry a
+  suspension; the 24 programs of the o04 corpus byte-identical). What the listing showed of a library
   written without it: [webmvc-fn-lite.md](webmvc-fn-lite.md), "Written for the compiler".
 - **A function value reaches only the lambdas handed to the parameter it is** ("What a receiver
   may be"). Reaching every lambda of its interface, `Sharing` had 395 resumable of 853 and 49
