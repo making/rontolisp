@@ -32,7 +32,9 @@ where it is not the smaller emission (`.kb/wasm-int-fusion.md`) and unboxed dual
 locals (`.kb/wasm-unboxed-locals.md`),
 both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller inline fast paths
 (vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, host string
-copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list.
+copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and three
+module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
+operator register's, a null test's and a trusted read's (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical

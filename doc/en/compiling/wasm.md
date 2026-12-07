@@ -321,7 +321,7 @@ back.
 
 ### Optimizing for Size (`--optimize=size`)
 
-Nine wasm-GC emissions deliberately spend bytes to gain speed, and all nine
+Eleven wasm-GC emissions deliberately spend bytes to gain speed, and all eleven
 are on at `--optimize=off` and `--optimize=default` alike:
 
 - an integer expression tree like `(logand (+ (ash x 7) i) #xFFFFFFFF)` compiles
@@ -354,9 +354,17 @@ are on at `--optimize=off` and `--optimize=default` alike:
   `i64`: a count whose integer range the compiler knows is unboxed once, and
   any other count is tested where the loop starts, a short body compiling
   **twice** — the second copy the ordinary loop a count that is no fixnum
-  takes.
+  takes;
+- in a program that catches errors, a generic helper that may reject an
+  operand — arithmetic or a comparison past the fixnum fast path — runs with
+  its operator stored for the type error it would raise, set and cleared
+  around the call, 10 bytes a site;
+- a Java member reached through a reference that may be `null` tests it
+  inline, ahead of the member, about 12 bytes a site.
 
-`--optimize=size` declines all nine, except where the first is the smaller code:
+`--optimize=size` declines all eleven — the last two become one shared function
+a helper and operator, and one the `null` report — except where the first is
+the smaller code:
 the compiler measures each integer tree both ways and keeps it unboxed when that
 is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into
