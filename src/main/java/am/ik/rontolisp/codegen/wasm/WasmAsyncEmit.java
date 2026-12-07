@@ -65,22 +65,35 @@ final class WasmAsyncEmit {
 	static final int RT_SLOT = 2;
 
 	/**
-	 * First resume-function slot mirrored by the frame's spill array; the frame's own
-	 * {@link WasmFutureRuntimeBuilder.HandlerState} takes the slots below it.
+	 * Resume-function slot of the frame as the frame's own type, read once from the first
+	 * parameter: no read or write of a field casts it again.
 	 */
-	static final int SPILL_BASE = 3;
+	static final int FRAME_SLOT = 3;
+
+	/**
+	 * Resume-function slot of the frame's spill array as the array's own type, read once:
+	 * no store or restore of a mirrored local casts it again.
+	 */
+	static final int ARRAY_SLOT = 4;
+
+	/**
+	 * First resume-function slot mirrored by the frame's spill array; the frame's own
+	 * {@link WasmFutureRuntimeBuilder.HandlerState} takes the slots below it, and those
+	 * of the two typed locals above stay empty.
+	 */
+	static final int SPILL_BASE = 5;
 
 	/**
 	 * What restoring one local costs a resume's prologue, in bytes: its size counts
 	 * toward the budget of a top-level resume with what the body costs.
 	 */
-	private static final int RESTORE_BYTES = 13;
+	private static final int RESTORE_BYTES = 10;
 
 	/**
 	 * What storing one local in the spill array costs, in bytes, at most: what a suspend
 	 * site's stores count toward that budget before the placement makes them.
 	 */
-	private static final int STORE_BYTES = 13;
+	private static final int STORE_BYTES = 10;
 
 	/**
 	 * The compiled resume half of an async function.
@@ -150,11 +163,11 @@ final class WasmAsyncEmit {
 		else {
 			ctx.closureEnvSlot = -1;
 		}
-		// Declared before the body, so before every region: a landing pad keeps them as
-		// it keeps any local declared ahead of it. The prologue loads the one, an await
-		// writes the other before it reads it.
-		asyncResume.spillArraySlot = ctx.allocTemp();
-		asyncResume.deadSlots.set(asyncResume.spillArraySlot);
+		// The spill array is the typed slot the prologue loads. The future every await
+		// polls is declared before the body, so before every region: a landing pad keeps
+		// it as it keeps any local declared ahead of it, and an await writes it before it
+		// reads it.
+		asyncResume.spillArraySlot = ARRAY_SLOT;
 		asyncResume.futureSlot = ctx.allocTemp();
 		asyncResume.deadSlots.set(asyncResume.futureSlot);
 		Set<String> capturedVars = WasmLandingPad.regionAssignedVars(bodyExprs, new HashSet<>(paramNames),
@@ -212,6 +225,12 @@ final class WasmAsyncEmit {
 		ByteArrayOutputStream prologueBuf = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter p = new WasmWriter(prologueBuf);
 		WasmLispCompiler.Ctx prologueCtx = freshCtx(proto, p, prologueBuf);
+		p.write(Instruction.GET_LOCAL);
+		p.writeUnsignedLeb128(0);
+		p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		p.writeHeapType(ctx.frameTypeIndex);
+		p.write(Instruction.SET_LOCAL);
+		p.writeUnsignedLeb128(FRAME_SLOT);
 		frameField(p, ctx, 0);
 		p.write(Instruction.SET_LOCAL);
 		p.writeUnsignedLeb128(RT_SLOT);
@@ -219,6 +238,8 @@ final class WasmAsyncEmit {
 		int restoreFrom = asyncResume.sites.isEmpty() ? -1 : arr;
 		if (restoreFrom >= 0) {
 			frameField(p, ctx, 1);
+			p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			p.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 			p.write(Instruction.SET_LOCAL);
 			p.writeUnsignedLeb128(arr);
 		}
@@ -264,7 +285,8 @@ final class WasmAsyncEmit {
 		// typed scratch locals the body named) + prologue + body, its i64 placeholders
 		// resolved and its landing-pad pushes narrowed to the locals live after each pad
 		// (WasmLandingPad.narrowCarries).
-		byte[] bytes = WasmLispCompiler.assembleEntry(ctx, List.of(Type.I32), ctx.nextLocal - SPILL_BASE,
+		byte[] bytes = WasmLispCompiler.assembleEntry(ctx, List.of(Type.I32),
+				List.of(ctx.frameTypeIndex, WasmLispCompiler.TYPE_HASH_BUCKETS), ctx.nextLocal - SPILL_BASE,
 				prologueBuf.toByteArray(), body);
 		proto.lambdaDecls.set(lambdaIdx, new WasmLispCompiler.LambdaInfo(funcId, "_async_resume_" + funcId,
 				List.of("%resume-value"), false, List.of(), List.of(), funcIndex, bytes));
@@ -280,9 +302,9 @@ final class WasmAsyncEmit {
 		}
 		else {
 			frameField(p, ctx, 1);
+			p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			p.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		}
-		p.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		p.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		p.write(Instruction.I32_CONST);
 		p.writeSignedLeb128(slot);
 		p.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
@@ -297,8 +319,6 @@ final class WasmAsyncEmit {
 		WasmWriter w = new WasmWriter(out);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(arr);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(slot);
 		w.write(Instruction.GET_LOCAL);
@@ -806,22 +826,22 @@ final class WasmAsyncEmit {
 	}
 
 	/**
-	 * Pushes the i32 guard {@code $rt == 0 || (lo <= $rt <= hi)}.
+	 * Pushes the i32 guard {@code $rt == 0 || (lo <= $rt <= hi)}, as {@code $rt <= hi}:
+	 * where a region's guard is read, {@code $rt} is 0 or at least its first state. The
+	 * states are numbered in the order the regions are emitted, so a target before
+	 * {@code lo} lies in a region read earlier, which its guard entered, and whose await
+	 * of the target zeroed {@code $rt} before this guard.
 	 * @param ctx the compilation context
 	 * @param lo the first state of the guarded region
 	 * @param hi the last state of the guarded region
 	 */
 	static void emitRangeGuard(WasmLispCompiler.Ctx ctx, int lo, int hi) {
-		WasmWriter w = ctx.writer;
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(RT_SLOT);
-		w.write(Instruction.I32_EQZ);
 		emitInRange(ctx, lo, hi);
-		w.write(Instruction.I32_OR);
 	}
 
 	/**
-	 * Pushes the i32 test {@code lo <= $rt <= hi}.
+	 * Pushes the i32 test {@code lo <= $rt <= hi} where {@code $rt} is at least
+	 * {@code lo} (or 0, which passes): {@code $rt <= hi}.
 	 * @param ctx the compilation context
 	 * @param lo the range start
 	 * @param hi the range end
@@ -831,14 +851,8 @@ final class WasmAsyncEmit {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(RT_SLOT);
 		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(lo);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(RT_SLOT);
-		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(hi);
 		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
 	}
 
 	/**
@@ -1015,20 +1029,16 @@ final class WasmAsyncEmit {
 				&& form.car() instanceof LispSymbol head && LispNames.HC_DEPTH_DEC_INTERNAL.equals(head.name());
 	}
 
-	// frame (local 0) cast to TYPE_ASYNC_FRAME
+	// the frame, as TYPE_ASYNC_FRAME
 	private static void frameCast(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(ctx.frameTypeIndex);
+		ctx.writer.writeUnsignedLeb128(FRAME_SLOT);
 	}
 
-	// frame field via a fresh writer (the prologue), reading through slot 0
+	// frame field via a fresh writer (the prologue), reading through the frame's slot
 	private static void frameField(WasmWriter w, WasmLispCompiler.Ctx ctx, int field) {
 		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(ctx.frameTypeIndex);
+		w.writeUnsignedLeb128(FRAME_SLOT);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(ctx.frameTypeIndex);
 		w.writeUnsignedLeb128(field);

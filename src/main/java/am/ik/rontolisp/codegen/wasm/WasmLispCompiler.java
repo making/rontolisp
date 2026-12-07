@@ -12995,16 +12995,29 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the complete code-section entry
 	 */
 	static byte[] assembleEntry(Ctx ctx, List<Type> leading, int eqLocals, byte[] prologue, byte[] body) {
+		return assembleEntry(ctx, leading, List.of(), eqLocals, prologue, body);
+	}
+
+	/**
+	 * {@link #assembleEntry(Ctx, List, int, byte[], byte[])} with typed reference locals
+	 * after the leading ones: one {@code (ref null T)} local of each type index given.
+	 */
+	static byte[] assembleEntry(Ctx ctx, List<Type> leading, List<Integer> leadingRefs, int eqLocals, byte[] prologue,
+			byte[] body) {
 		int numI64 = ctx.maxI64Locals;
 		int numF64 = ctx.maxF64Locals;
 		int numF64Arr = ctx.maxF64ArrLocals;
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter writer = new WasmWriter(out);
-		writer.writeUnsignedLeb128(leading.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
+		writer.writeUnsignedLeb128(leading.size() + leadingRefs.size() + (eqLocals > 0 ? 1 : 0) + (numI64 > 0 ? 1 : 0)
 				+ ctx.usedScratch.size() + (numF64 > 0 ? 1 : 0) + (numF64Arr > 0 ? 1 : 0));
 		for (Type type : leading) {
 			writer.writeUnsignedLeb128(1);
 			writer.write(type);
+		}
+		for (int heap : leadingRefs) {
+			writer.writeUnsignedLeb128(1);
+			writer.writeRefType(true, heap);
 		}
 		if (eqLocals > 0) {
 			writer.writeUnsignedLeb128(eqLocals);

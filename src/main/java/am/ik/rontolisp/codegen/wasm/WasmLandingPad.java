@@ -107,7 +107,9 @@ final class WasmLandingPad {
 		int[] slots = new int[ctx.nextLocal];
 		int next = 0;
 		for (int slot = 0; slot < ctx.nextLocal; slot++) {
-			if ((!resume || slot != WasmAsyncEmit.RT_SLOT) && !WasmUncaughtLocations.positionSlot(ctx, slot)) {
+			// the frame and its spill array a resume holds are read once and never change
+			if ((!resume || (slot != WasmAsyncEmit.RT_SLOT && slot != WasmAsyncEmit.FRAME_SLOT
+					&& slot != WasmAsyncEmit.ARRAY_SLOT)) && !WasmUncaughtLocations.positionSlot(ctx, slot)) {
 				slots[next++] = slot;
 			}
 		}

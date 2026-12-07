@@ -216,10 +216,22 @@ narrowed, so the narrowing sees them.
   prologue stores the box behind it).
 - **Trap**: the store behind the set of a carried block's result goes behind the write-back, which
   must follow that set directly (`WasmCarriedLocals` refuses the carry otherwise).
-- The spill array is read into a local in the prologue, and the future every await polls is one
-  local: both declared before the body, so a pad keeps them like any local declared ahead of it
-  (`.kb/wasm-landing-pad-refresh.md`). Only a resumed segment restores the locals other than the
-  parameters: the first finds null in both.
+- The future every await polls is one local declared before the body, so a pad keeps it like any
+  local declared ahead of it (`.kb/wasm-landing-pad-refresh.md`). Only a resumed segment restores
+  the locals other than the parameters: the first finds null in both.
+- **The frame and its spill array are typed locals** (2026-12-07): the prologue reads `local 0` as
+  `TYPE_ASYNC_FRAME` into slot 3 and the frame's spill array as `$buckets` into slot 4
+  (`FRAME_SLOT`, `ARRAY_SLOT`; `SPILL_BASE` 5, the array's slots 3 and 4 empty), so a store, a
+  restore and a field read cast nothing (3 B each). A pad leaves both, as it leaves `$rt`.
+- **A guard is `$rt <= hi`** (2026-12-07): where a region's guard is read, `$rt` is 0 or at least
+  the region's first state -- states are numbered in the order regions are emitted, and a target
+  before `lo` lies in a region read earlier, whose guard entered it and whose await zeroed `$rt` --
+  so `$rt == 0 || lo <= $rt <= hi` is `$rt <= hi` (15 -> 5 B), and an `if`'s branch test the same.
+- **Measured** (2026-12-07): hello-mvcfn-spring's Worker (6,160 resume bodies, 22,581 sites;
+  198,219 casts of the array, 41,148 of the frame, 32,975 guards) 16,129,208 -> 15,165,956 B,
+  gzip -9 3,079,503 -> 2,960,374; mvcfn's 18,612,385 -> 15,350,050 with the resources. Of 24
+  Java programs (Preview 1, components, Workers) the 13 with a resume body shrink, 119 to 6,404 B
+  (the shiori), gzip 6 to 765 B; the 11 without are byte-identical.
 - **Measured** (2026-11-30, wasmtime 51.0.0; one `async-defun` of N `(await (wait-for 1))` after L
   locals bound once, read at its end; component resume bytes, before -> after): N=1/11/21, L=0: 213
   / 1,561 / 2,941 -> 203 / 1,107 / 2,057; L=20: 1,385 / 5,165 / 8,945 -> 1,221 / 2,171 / 3,121. A
