@@ -8,54 +8,46 @@ The goal is the smallest wasm a Java program over a large library compiles to;
 and must not be what pays (`.kb/size-measurement.md`). A smaller module is also a shorter
 Cranelift compile, which is spring-di's start-up without wasmtime's cache.
 
-Measured 2026-12-07 (the exec jar, `-o x.wasm`), develop `2d6398133` -> integration after the
-census and four levers:
+Measured 2026-12-08 (the exec jar, `-o x.wasm`), integration after this round's eight levers,
+each with its bytes in `.kb`: the operator register's call, a null test a call answers and the
+trusted read (the size level's, `.kb/optimize-dead-code-elimination.md`), the indices by use,
+the channel's dead stores (`.kb/multiple-values.md`), a variable read in place and the cast's
+miss (`.kb/defstruct.md`), spring-di's declared resources (`.kb/java-frontend.md`):
 
-| flags | bytes | gzip -9 | on `2d6398133` |
-|---|---|---|---|
-| default | 4,685,025 | 1,578,235 | 6,490,350 / 1,654,892 |
-| `--optimize=size` | 3,567,557 | 1,270,929 | 5,525,125 / 1,383,106 |
-| `--component` | 4,691,606 | 1,577,309 | 6,473,367 / 1,654,704 |
-| `--component --optimize=size` | 3,573,319 | 1,270,546 | 5,514,284 / 1,382,121 |
+| flags | bytes | gzip -9 | at `ce2e5a5e9` | on develop `2d6398133` |
+|---|---|---|---|---|
+| default | 4,340,602 | 1,457,509 | 4,706,858 / 1,582,254 | 6,490,350 / 1,654,892 |
+| `--optimize=size` | 3,107,859 | 1,163,608 | 3,589,333 / 1,276,359 | 5,525,125 / 1,383,106 |
+| `--component` | 4,347,537 | 1,458,234 | 4,713,724 / 1,581,925 | 6,473,367 / 1,654,704 |
+| `--component --optimize=size` | 3,114,157 | 1,163,445 | 3,595,305 / 1,274,749 | 5,514,284 / 1,382,121 |
 
-`--native` 34,924,272 -> 32,144,440 B; the JVM jar 3,715,955 -> 3,223,249 B. Start-up (median
-of 7, in turn): Preview 1 0.247 -> 0.229 s cached, 1.457 -> 1.487 s uncached; the component
-0.246 -> 0.227 / 1.453 -> 1.327 s.
+hello-mvcfn-spring's Worker (`--no-wasi --optimize=size`): 14,527,293 / 2,943,586 ->
+13,645,166 / 2,887,106. `--native` 31,860,704 B (32,286,304 with `ce2e5a5e9`'s jar over
+today's metadata; `rontolisp-native/build.sh` into a scratch directory on the class path).
+Start-up (median of 7, load 6-19, from `ce2e5a5e9`): Preview 1 0.224 -> 0.220 s cached,
+1.397 -> 1.304 s uncached; at size 0.201 -> 0.194 / 1.335 -> 1.273 s; the component 0.215 ->
+0.200 / 1.277 -> 1.343 s (within noise).
 
-The census and the levers made, with their numbers: `.kb/java-frontend.md` ("What the wasm is
-made of, 2026-12-07"), `.kb/optimize-dead-code-elimination.md` (the `%unspelled-quote` bullet,
-"A parameter no body reads", "The initial memory, packed"), `.kb/wasm-int-fusion.md` (the size
-level's box and unbox). The module now: code 4.04 MB in 14,685 functions (Spring 1.72 MB, the
-JDK's library 774 KB, `java.lisp` 333 KB, the reflection tables 325 KB, dispatchers 162 KB),
-data 577 KB (a 1.86 MB image packed).
+Left, each sized on today's modules:
 
-Left, each sized on today's Preview 1 module (default / `--optimize=size`):
-
-1. **The inlined slot read** of the speed levels (`WasmStructAccess`): 10,082 sites of ~34 B,
-   343 KB / none -- the default level's largest idiom, most of the 977 KB it holds over
-   `--optimize=size` (the rest is fusion's fast paths). Its miss path re-reads a temp to call
-   the accessor; with the accessor's environment gone it could take the value the
-   `br_on_cast_fail` carries, and its multiple-value clear is dead wherever the read is no
-   settled tail.
-2. **The multiple-value clear** at a function tail (`ref.null; global.set`): 28,591 / 16,002
-   sites, 114 / 64 KB. Needed only where a consumer can read the channel behind the tail: a
-   whole-program set of the functions a consumer's producer reaches through tail positions
-   (`funcall` and dispatch included) decides which tails keep it.
-3. **The operator register** set and cleared around a generic helper (`i32.const K;
-   global.set; call; i32.const 0; global.set`): 5,369 / 11,355 sites, 67 / 141 KB. A helper of
-   the callee's own signature per (helper, operator), or the code as an argument.
-4. **A member's null test**, `(or x (%java-npe))`: ~9,400 sites of ~12 B, ~110 KB at both
-   levels; a call of one helper at the size level.
-5. **gzip**: the packed memory costs +38 KB gzip (+2.5 %); its sequences compress worse than
-   the text did. Streams split by kind (tokens, literals, distances) would cost the decoder
-   little.
-6. **What the program reaches**: SpEL 249 KB, ASM 338 KB, CGLIB 109 KB of code no JDK run of
-   this program calls, and the resources a computed name carries (253 KB of the image:
-   Spring's XSDs, a DTD, a `pom.xml`, a LICENSE), all reached through values decided where the
-   program runs; a resource name bounded by the constants every caller passes would need the
-   values a parameter takes.
-7. **The empty passive segments** the pack leaves ahead of the literal table's (2 B each,
+1. **The default level's speed paths**, each a trade the size level declines: the inline slot
+   read (10,073 sites, ~290 KB), a dereference's null test (~9,400 sites of ~12 B; a
+   `br_on_non_null` shape is 2-3 B shorter, but the opcode is outside `WasmSections` and
+   `WasmCodeModel` and every pass that follows branches would need it), the operator register
+   around a generic helper (5,375 sites, 44 KB; as a function, +7 % on a generic float loop),
+   the trusted 32-bit unbox's inline i31 test.
+2. **The Worker's channel**: its async frames hold `%mv-spill` across a suspension (6,219
+   `struct.set` of the channel of its 6,665 reads), which the dead-store analysis counts as
+   reads, so its tail clears stay (-25 KB where spring-di lost 143 KB). A frame field written
+   only from the channel and read only back into it is a save slot in the heap.
+3. **What the program reaches**: SpEL, ASM, CGLIB (some 400 KB of code at the size level), no
+   JDK run of this program calls them, all reached through values decided where it runs
+   (`ConfigurationClassParser` reads `AppConfig.class` through ASM for the `@Bean` order and
+   falls back to reflection where no class file is a resource, as in a compiled program).
+4. **The literal globals' start**: 8,364 `call; global.set` in one start function (41 KB).
+5. **The empty passive segments** the pack leaves ahead of the literal table's (2 B each,
    ~3 KB): renumbering the data index `array.new_data` names instead.
+6. **gzip**: the packed memory costs +38 KB gzip; its sequences compress worse than the text.
 
 Every change: the four backends' output the same, spring-di's `Hello, Spring!` on Preview 1,
 the component and `--native`; the other Java examples' and `size-report/`'s wasm not larger
