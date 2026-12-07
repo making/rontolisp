@@ -1410,7 +1410,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * lowered again, and the analysis is as long as a pass's lowering.
 	 */
 	private List<LispVal> resumed(List<LispVal> forms) {
-		if (!this.suspended || !scheduled()) {
+		if (!this.suspended || !scheduled() || this.classes.wit.boundary.oneThread()) {
+			// on one thread a thread started runs to its end where the thread running
+			// waits: nothing is suspended (.kb/java-frontend.md, "One thread")
 			return segmented(forms);
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());

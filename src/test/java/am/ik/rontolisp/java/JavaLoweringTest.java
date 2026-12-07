@@ -2207,6 +2207,16 @@ class JavaLoweringTest {
 							+ "(THE (SIGNED-BYTE 32) (|Cell.held| |cell|)))) (THE (SIGNED-BYTE 32) (PROGN "
 							+ "(|Lazy.<clinit>|) |Lazy.made|)))) (THE (SIGNED-BYTE 32) (PROGN (|Late.<clinit>|) "
 							+ "|Late.made|)))))))))");
+		// on one thread (--optimize=closed) a thread started runs to its end where the
+		// thread running waits: no function is lowered to be suspended
+		assertThat(Java
+			.read(threads, "T1.java", JavaFiles.NONE, null, true,
+					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, false, false, true, null))
+			.stream()
+			.map(LispVal::print)
+			.toList()).noneMatch(form -> form.contains("RONTOLISP:ASYNC-DEFUN") || form.contains("RONTOLISP:AWAIT"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Cell.twice(Object)| "))
+			.anyMatch(form -> form.startsWith("(DEFUN |T1.main(String[])| "));
 		// a loop whose one suspension is its turn is a function of its own, called until
 		// it says it ended, so no body a thread is resumed in holds the loop; an exit of
 		// a block around the loop is taken once the function has returned
@@ -2235,9 +2245,10 @@ class JavaLoweringTest {
 					&& form.contains(
 							"(IF (< (SETQ RONTOLISP::%JAVA-SLICE (- RONTOLISP::%JAVA-SLICE 1)) 0) (RETURN-FROM |%w")
 					&& form.contains(" 1) (RETURN-FROM |%fn| |%w") && !form.contains("(WHILE (PROGN (IF (< (SETQ"));
-		// the run time's thread functions come in three variants under the same names:
-		// the host's threads, a loop over the threads on one stack, and under a
-		// component the host's events giving the threads their turns
+		// the run time's thread functions come in four variants under the same names:
+		// the host's threads, a loop over the threads on one stack, under a component
+		// the host's events giving the threads their turns, and on one thread a thread
+		// started run to its end where the thread running waits
 		java.util.function.Function<am.ik.rontolisp.reader.Features, List<String>> defined = target -> JavaLibrary
 			.forms(target)
 			.stream()
@@ -2253,6 +2264,12 @@ class JavaLoweringTest {
 			.apply(am.ik.rontolisp.reader.Features.WASM.with(List.of(am.ik.rontolisp.reader.Features.COMPONENT))))
 			.contains("RONTOLISP::%JAVA-THREAD-PUMP")
 			.doesNotContain("RONTOLISP::%JAVA-THREAD-RUN");
+		assertThat(defined.apply(
+				am.ik.rontolisp.reader.Features.WASM_REACTOR.with(List.of(am.ik.rontolisp.reader.Features.ONE_THREAD))))
+			.contains("RONTOLISP::%JAVA-THREAD-RUN-ABOVE")
+			.doesNotContain("RONTOLISP::%JAVA-THREAD-PUMP");
+		assertThat(defined.apply(am.ik.rontolisp.reader.Features.WASM))
+			.doesNotContain("RONTOLISP::%JAVA-THREAD-RUN-ABOVE");
 		// a program that starts no thread and neither waits nor asks cannot tell a
 		// monitor
 		// held from one that is not: synchronized leaves the exception a null has, the

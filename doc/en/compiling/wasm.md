@@ -308,8 +308,10 @@ every library definition in that case.
 The flag takes an optional level. `--optimize` and `--optimize=default` are the
 same thing — everything above, and what an absent flag already selects — and the
 bare spelling keeps that meaning permanently; `--optimize=size` is that plus the
-trades in the next section; `--optimize=off` is none of it, and emits what a
-build before the flag was on by default emitted.
+trades in the next section; `--optimize=closed` is `size` plus what it assumes of the
+program ([Assuming One Thread](#assuming-one-thread---optimizeclosed));
+`--optimize=off` is none of it, and emits what a build before the flag was on by
+default emitted.
 
 `--optimize=off` exists for two jobs, and neither of them is making a program
 work: comparing a module against one built before a compiler change, and
@@ -396,6 +398,35 @@ The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
 trade: the [JVM](jvm.md) and [`--no-gc`](../guides/wasm-nogc.md) outputs are
 byte-for-byte what `--optimize=default` produces.
+
+### Assuming One Thread (`--optimize=closed`)
+
+`--optimize=closed` is `--optimize=size` plus an assumption about the program: that it
+runs on one thread. A program the assumption does not hold for stops with a message
+where it runs; it never answers differently.
+
+The assumption changes a Java program that starts threads or serves requests, compiled to
+a Preview 1 module or a `--no-wasi` one. Under the other levels the threads of such a
+program take turns on the module's one stack, so every function a thread can wait in is
+compiled twice, the second time as a body that can be suspended and resumed
+([Threads](../java/deviations.md#threads)). Under `closed` a thread the program starts
+runs, to its end, where the thread running waits -- in `join`, `wait`, `sleep`, a lock,
+`yield` -- or ends, the one started first first, and no function is compiled twice. A
+request of a `--no-wasi` module runs on the host's call, with the threads it starts, until
+its response has ended. A thread that would wait for one below it, which cannot go on
+before it has ended, stops the program with a message and the status 1: two threads
+handing work back and forth, a pool's worker waiting for its next task while the thread
+it ran a task for waits below it.
+
+| program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
+| --- | --- | --- |
+| `hello-mvcfn` | 13,645,166 B (gzip -9 2,887,118) | 7,951,760 B (1,852,423), **-41.7%** |
+| `mvcfn` | 13,809,821 B (2,908,280) | 8,031,653 B (1,864,664), **-41.8%** |
+
+Where the host has events of its own to hand among the threads -- `--component`,
+`--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
+`closed` emits what `size` does; so it does for a program that starts no thread and
+serves nothing, and on the JVM and `--no-gc`.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

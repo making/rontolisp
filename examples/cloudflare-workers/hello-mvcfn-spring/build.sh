@@ -10,8 +10,10 @@
 #   where the program runs -- the classes DispatcherServlet.properties lists and Commons
 #   Logging's java.util.logging logger -- read where the program is compiled, as
 #   native-image reads it.
-# The flags are ../hello-mvcfn-one-source's (its build.sh says what each does):
-#   --no-wasi --host-output --optimize=size --emit-worker-entry.
+# The flags are ../hello-mvcfn-one-source's (its build.sh says what each does), but
+# --optimize=closed for --optimize=size: the program runs on one thread, so no function is
+# compiled a second time to be suspended (a request's thread runs to its end on the
+# host's call).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,7 +32,7 @@ java -jar "$jar" "$repo_root/examples/java/hello-mvcfn/src/main/java/HelloMvcfn.
   --java-source-path "$here/resources:$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   --java-source-dep org.springframework:spring-webmvc:7.1.0 \
-  -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=size --emit-worker-entry
+  -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=closed --emit-worker-entry
 
 ls -l "$here/src/worker.wasm" "$here/src/worker.js" "$here/src/index.js"
 echo "done. Run it with:  npx wrangler dev"

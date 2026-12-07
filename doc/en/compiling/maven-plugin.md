@@ -428,7 +428,7 @@ command line's name in camel case: `--warnings-as-errors` is `warningsAsErrors`.
 | `gpu` | `rontolisp.gpu` | `false` | [`--gpu`](../guides/gpu-acceleration.md) |
 | `parallel` | `rontolisp.parallel` | `false` | [`--parallel`](../guides/simd-acceleration.md#using-more-than-one-core---parallel); needs `simd` |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
-| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`, `size` or `off` |
+| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`, `size`, `closed` or `off` |
 | `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: keep every spliced library definition |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `systemPath` | | | `--system-path`: a list of directories the ASDF loader searches |
@@ -477,7 +477,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `emitWit` | `rontolisp.emitWit` | `false` | `--emit-wit`: the component's world beside the output |
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: the host glue beside the output |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): the Cloudflare Worker's `index.js` beside the glue, written only where none is there; implies `emitJsGlue` |
-| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`, `size` or `off` |
+| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`, `size`, `closed` or `off` |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 kernels |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): a native executable |

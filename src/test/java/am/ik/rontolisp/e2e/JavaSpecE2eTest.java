@@ -862,7 +862,9 @@ class JavaSpecE2eTest {
 	 * monitor the other enters -- is known to be one that cannot go on: refused by name
 	 * with the status 1, where a JDK, the interpreter and the JVM wait for ever. The
 	 * programs that do go on are the corpus's
-	 * {@code threads-wait-for-one-another-again-and-again}.
+	 * {@code threads-wait-for-one-another-again-and-again}. On one thread
+	 * ({@code --optimize=closed}) the second thread runs where the first sleeps holding
+	 * its monitor, and its own sleep would hold the first past its time: refused so.
 	 */
 	@TestFactory
 	Stream<DynamicNode> aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns() {
@@ -899,19 +901,30 @@ class JavaSpecE2eTest {
 				    }
 				}
 				""";
-		return Stream.of(false, true).map(component -> {
-			String leg = component ? "WASM_COMPONENT" : "WASM";
-			return dynamicTest(leg, () -> {
-				if (!HostWasmtime.isAvailable()) {
-					abort("no usable wasmtime on PATH");
-				}
-				Path module = compileWasm(write("Stuck-" + leg, "Stuck.java", source), source, component, "stuck");
-				Ended ended = ended(new ProcessBuilder("wasmtime", "run", module.toString()).start());
-				assertThat(ended.stdout()).as("%s", ended.stderr()).isEqualTo("started\n");
-				assertThat(ended.stderr()).contains("every thread of the program waits for another and none can go on");
-				assertThat(ended.exit()).isEqualTo(1);
-			});
-		});
+		return Stream.of("WASM", "WASM_COMPONENT", "WASM_CLOSED").map(leg -> dynamicTest(leg, () -> {
+			if (!HostWasmtime.isAvailable()) {
+				abort("no usable wasmtime on PATH");
+			}
+			Path file = write("Stuck-" + leg, "Stuck.java", source);
+			Path module;
+			if (leg.equals("WASM_CLOSED")) {
+				module = workDir.resolve("stuck.closed.wasm");
+				Files.write(module,
+						new am.ik.rontolisp.cli.WasmSourceCompiler()
+							.optimize(am.ik.rontolisp.compiler.OptimizeLevel.CLOSED)
+							.compile(source, file.toString())
+							.module());
+			}
+			else {
+				module = compileWasm(file, source, leg.equals("WASM_COMPONENT"), "stuck");
+			}
+			Ended ended = ended(new ProcessBuilder("wasmtime", "run", module.toString()).start());
+			assertThat(ended.stdout()).as("%s", ended.stderr()).isEqualTo("started\n");
+			assertThat(ended.stderr()).contains(leg.equals("WASM_CLOSED")
+					? "a thread waits while a thread below it, which cannot go on before this one has ended, could"
+					: "every thread of the program waits for another and none can go on");
+			assertThat(ended.exit()).isEqualTo(1);
+		}));
 	}
 
 	/**

@@ -8556,6 +8556,61 @@ server's next request -- until the soonest time a thread waits for.**
   their order) and `http::tests::a_served_reply_arrives_whole_and_a_refused_one_as_an_error`
   (an end rings).
 
+### One thread (`--optimize=closed`, 2026-12-07, o06)
+
+**Invariant: under `Features.ONE_THREAD` (`--optimize=closed` on a Preview 1 or `--no-wasi`
+wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant`, component or runner)
+nothing is lowered resumable (`JavaLowering.resumed` skips `JavaResumable` where
+`JavaBoundary.oneThread()`), and a thread the program starts runs to its end, as itself, on
+the stack of the thread running where that one waits, yields or ends -- the oldest started
+first. A thread that would wait for one below it, which cannot go on before it has ended,
+is refused by name; every execution that runs is one the language allows.** Other targets
+take `closed` as `size` (their hosts' events go among the threads). User doc: `doc/*/compiling/wasm.md`,
+"Assuming One Thread"; `doc/*/java/deviations.md`, "Threads".
+
+- **Why not refuse `Thread.start`** (the first plan): servlet-httpserver runs every request
+  on `Executors.newVirtualThreadPerTaskExecutor()`, so every request of every servlet
+  program starts a thread. Measured 2026-12-07 on hello-mvcfn on Spring: `Thread.start()`
+  reached from `ThreadPerTaskExecutor.execute`, `SimpleAsyncTaskExecutor.doExecute`,
+  servlet-httpserver's `Timeouts.arm` and `%jdk-methods` (reflection).
+- **Run where the starter waits, not at `start()`**: a thread started inside a
+  `synchronized` region runs once the starter has left it, and a consumer started ahead of
+  its producer finds the queue filled. `%java-thread-start` queues `(carrier daemon .
+  body)` on `%java-started`; `%java-thread-run-above` runs the oldest with `%java-carrier`
+  and `%java-waits` bound. The points: `%java-thread-wait` (sleep, `wait`, `join`, locks --
+  everything of `java.util.concurrent` waits there), `%java-thread-yield`,
+  `%java-thread-finish` (while a thread that is no daemon lives), and a request's call
+  (`%java-http-request`'s one-thread arm: the dispatcher runs on the call, then the threads
+  until the exchange ended, then the reactor's 500 / "left unanswered").
+- **Refused, never hung**: `%java-waits` holds each wait below the thread running,
+  `(ended . deadline)`. A wait with nothing left to run refuses (`%java-held-up`) where a
+  wait below has ended or ends before its own deadline, else sleeps to its deadline, else
+  is `%java-stuck`; a monitor another thread holds is `%java-unforeseen` (its holder is
+  below). Without the rule an idle pool worker slept out its 60 s keep-alive above the
+  thread waiting for its result, and a scheduled pool's worker the hour of a task `main` had
+  cancelled. On a reactor a sleep that no thread ends is the reactor's refusal anyway.
+- **What it costs a program** (java-spec's eight standalone thread programs on Preview 1,
+  2026-12-07): `threads-are-started-joined-and-hold-monitors` (an initializer joining a
+  thread included), `an-uncaught-exception-ends-its-thread-alone` and
+  `the-program-ends-when-its-threads-have` print what a JDK prints; the other five are
+  refused by name (threads handing work back and forth, pools waited on before shutdown,
+  `CompletableFuture`'s common pool). Pools: a pool shut down before its futures are waited
+  for runs its tasks. A loop only another thread ends that neither waits nor yields turns
+  for ever (no turns are counted).
+- **Not made**: the common pool's workers ending when idle under `closed` (keep-alive 0, a
+  legal configuration) would let `supplyAsync(..).join()` run; the library cannot see the
+  level without a native of its own.
+- **Measured** (2026-12-07; raw / `gzip -9`): hello-mvcfn on Spring, Worker module
+  13,645,166 / 2,887,118 -> 7,954,218 / 1,852,601; mvcfn on Spring 13,809,821 / 2,908,280
+  -> 8,031,774 / 1,865,429, its 14 requests answered as at `size`; the first request of an
+  instance under node 24 504-516 -> 356-373 ms. Outputs without the level byte-identical.
+- **Pinned by** `OptimizeLevelTest`, `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes`
+  (no async form; the variant's names), `FetchSpecE2eTest#javaHttpServer`'s `closed` leg
+  (the reactor's flags plus the level; a request's `reactor` deviation and skip are the
+  leg's too; `hostTimer`/`tcp` programs skipped) and
+  `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns`'s
+  `WASM_CLOSED` leg.
+
 ## The lowering table
 
 | Java | core forms |

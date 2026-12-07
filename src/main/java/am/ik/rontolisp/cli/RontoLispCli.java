@@ -1408,6 +1408,7 @@ public final class RontoLispCli {
 					// macOS / Apple-silicon one the rlobjc imports, so only that target
 					// accepts an objc: program (.kb/objc.md, "--native").
 					.nativePlatform(nativeTarget != null ? nativeTarget.platform() : null)
+					.oneThread(optimize.assumesOneThread())
 					.build())
 				.build());
 			if (dumpIr) {

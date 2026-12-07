@@ -884,6 +884,20 @@ thread a turn. Four kinds of program show it.
 - A Java file with no `main` that a Common Lisp program loads is refused when it starts a
   thread or a server.
 
+**Under `--optimize=closed` a `.wasm` has one thread.** A thread the program starts runs,
+to its end, where the thread running waits -- in `join`, `wait`, `sleep`, a lock, `yield`
+-- or ends, the one started first first; a request of a `--no-wasi` module runs on the
+host's call with the threads it starts until its response has ended
+([Assuming One Thread](../compiling/wasm.md#assuming-one-thread---optimizeclosed)). Every
+such execution is one the language allows. A thread that would wait for one below it,
+which cannot go on before it has ended, ends the program with a message on standard error
+and the status 1, where a JDK goes on: two threads handing work back and forth, a pool's
+worker waiting for its next task while the thread it ran a task for could go on. A pool
+shut down before its futures are waited for runs its tasks; one whose future is waited for
+first ends the program, as do the `...Async` methods of a `CompletableFuture` given no
+executor, whose pool is never shut down. A loop that only another thread ends, and that
+neither waits nor yields, never ends.
+
 **In a browser a program that starts threads runs as a `.wasm`.** **Run** on these pages
 and the playground run a program on the interpreter, which in a browser has one stack and
 cannot leave a thread waiting on it. A whole program that can start a thread is therefore

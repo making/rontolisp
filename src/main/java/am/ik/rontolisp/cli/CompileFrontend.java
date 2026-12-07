@@ -298,7 +298,7 @@ final class CompileFrontend {
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, boolean pageHosted, SourceLoader loader) {
+			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -367,6 +367,8 @@ final class CompileFrontend {
 			private @Nullable String nativePlatform;
 
 			private boolean pageHosted;
+
+			private boolean oneThread;
 
 			private @Nullable SourceLoader loader;
 
@@ -465,6 +467,19 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets whether the program may be taken to run on one thread
+			 * ({@code --optimize=closed}): honoured on a wasm-GC module that is a Preview
+			 * 1 command or a {@code --no-wasi} reactor with neither {@code --host-timer}
+			 * nor {@code --host-sockets}, ignored elsewhere.
+			 * @param oneThread whether the level assumes one thread
+			 * @return this builder
+			 */
+			Builder oneThread(boolean oneThread) {
+				this.oneThread = oneThread;
+				return this;
+			}
+
+			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
 			 * @return this builder
@@ -478,7 +493,7 @@ final class CompileFrontend {
 				return new Options(this.baseDir, this.wasm, this.servlet, this.dynamic, this.component, this.noWasi,
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
-						this.noPrune, this.nativePlatform, this.pageHosted,
+						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread,
 						this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
@@ -624,6 +639,16 @@ final class CompileFrontend {
 		// follows the flag alone, as the two above do.
 		if (options.hostTimer() && wasm && noWasi && !component && !noGc) {
 			features = features.with(List.of(Features.HOST_TIMER));
+		}
+		// And #+rontolisp-one-thread names a module whose program runs on one thread
+		// (--optimize=closed): a Java program's threads run each to its end where the
+		// thread running waits, and nothing is lowered to be suspended. Where the host
+		// has events of its own to deliver among the threads -- a component, the
+		// --native runner, --host-timer's idle, --host-sockets' waits -- the threads
+		// keep their scheduler, and the level is size's.
+		if (options.oneThread() && wasm && !noGc && !component && !options.runnerHosted() && !options.hostTimer()
+				&& !hostSockets(options) && !options.reentrant()) {
+			features = features.with(List.of(Features.ONE_THREAD));
 		}
 		// And LAST, whatever the user declared with --feature: names a portable library's
 		// #+ chain expects from the HOST implementation and no rontolisp target could

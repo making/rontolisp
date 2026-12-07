@@ -151,6 +151,17 @@ public interface JavaBoundary {
 	boolean hostLogs();
 
 	/**
+	 * Whether the target runs the program on one thread ({@code --optimize=closed}): a
+	 * thread it starts runs to its end where the thread running waits or ends, so no
+	 * function is lowered to be suspended and resumed ({@code .kb/java-frontend.md}, "One
+	 * thread").
+	 * @return {@code true} where the module runs one thread
+	 */
+	default boolean oneThread() {
+		return false;
+	}
+
+	/**
 	 * The house representation of a WIT type, the compiler's {@code WitTypeMapper.Rep}
 	 * spelled member for member (the implementation maps one onto the other by name).
 	 */

@@ -44,16 +44,18 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 14.5 MB, 2.9 MB with `gzip -9` (`wrangler deploy`: 2,910 KiB gzip),
-within the 3 MB of the Workers Free plan. Nearly half of its code is the second form of every
-function a thread can be suspended in, which Spring's synchronized regions make of most of
-what the program reaches; the lite Worker's module is 0.8 MB.
+The module is some 8 MB, 1.85 MB with `gzip -9`; the lite Worker's module is 0.8 MB.
+`build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
+request's thread runs to its end on the host's call, so no function is compiled a second
+time to be suspended and resumed. At `--optimize=size` the module is 13.6 MB, 2.9 MB with
+`gzip -9`, nearly half of its code that second form, which Spring's synchronized regions
+make of most of what the program reaches.
 
 The instance is made on a request: the first request of an isolate runs `main` and
 the servlet's initialization, some 0.3 s of CPU time as the platform reports it
 (`wrangler tail`), every later one a few milliseconds.
 
-The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the flags of
+The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and
 [what a Worker does not give a Java program](../hello-servlet-one-source/README.md#what-a-worker-does-not-give-a-java-program).
 

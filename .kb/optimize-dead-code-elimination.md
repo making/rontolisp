@@ -5,11 +5,18 @@ On by default in the CLI (`--optimize[=LEVEL]`). `WasmLispCompiler` / `JvmLispCo
 
 ## The levels
 
-| spelling | `eliminatesDeadCode()` | `prefersSizeOverSpeed()` |
-| --- | --- | --- |
-| `--optimize=off` — `NONE` | no | no |
-| (absent), `--optimize`, `--optimize=default` — `DEFAULT` | yes | no |
-| `--optimize=size` — `SIZE` | yes | yes |
+| spelling | `eliminatesDeadCode()` | `prefersSizeOverSpeed()` | `assumesOneThread()` |
+| --- | --- | --- | --- |
+| `--optimize=off` — `NONE` | no | no | no |
+| (absent), `--optimize`, `--optimize=default` — `DEFAULT` | yes | no | no |
+| `--optimize=size` — `SIZE` | yes | yes | no |
+| `--optimize=closed` — `CLOSED` | yes | yes | yes |
+
+`CLOSED` pays with what the program may do: a program its assumption does not hold for is
+refused by name where it runs. The one assumption so far is one thread
+([java-frontend.md](java-frontend.md), "One thread": the `rontolisp-one-thread` feature,
+-41.7% on the Spring Worker); outside a Java program that starts threads or serves on a
+Preview 1 or `--no-wasi` module its output is `SIZE`'s.
 
 - **Invariant: the level-less compiler constructors are `DEFAULT`, not `NONE`** -- the browser
   playground (`RontoPlayground.compileJvm`/`compileWasm`) calls exactly those and has no flags.
@@ -17,7 +24,7 @@ On by default in the CLI (`--optimize[=LEVEL]`). `WasmLispCompiler` / `JvmLispCo
 - **Invariant: the bare `--optimize` is `DEFAULT`**; an ABSENT flag is `DEFAULT` too
   (`OptimizeLevel.parse(null)`), and `NONE` is spelled `--optimize=off`. A near-miss spelling
   (`none`, `no`, `high`) is an `IllegalArgumentException`, never a silent `DEFAULT`.
-- Those two predicates ARE the level: `OptimizeLevelTest.everyLevelIsDistinguishableAndSpellable`
+- Those predicates ARE the level: `OptimizeLevelTest.everyLevelIsDistinguishableAndSpellable`
   fails if two levels answer both the same way -- **do not ship a level that is an alias**.
 - **A VALUE, not a second flag**: `--optimize` stays an `OPTIONAL` entry of `CliOptionTable` (no following value) and the
   parser takes the `--key=value` form -- making it a `VALUE` would make

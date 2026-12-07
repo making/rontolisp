@@ -42,6 +42,8 @@ public final class JavaHostBoundary implements JavaBoundary {
 
 	private final boolean hostLogs;
 
+	private final boolean oneThread;
+
 	private final @Nullable String entry;
 
 	/**
@@ -58,11 +60,29 @@ public final class JavaHostBoundary implements JavaBoundary {
 	 */
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, @Nullable String entry) {
+		this(loader, hostImports, component, reactor, hostLogs, false, entry);
+	}
+
+	/**
+	 * A boundary reading through a loader, for a target that may run the program on one
+	 * thread.
+	 * @param loader where the WIT is read from, or {@code null} for none
+	 * @param hostImports whether the target is a WASM backend
+	 * @param component whether that backend's output is a component
+	 * @param reactor whether that output is a reactor
+	 * @param hostLogs whether the build hands the program's log records to its host's log
+	 * @param oneThread whether the module runs the program on one thread
+	 * ({@code --optimize=closed})
+	 * @param entry the file the program starts at, or {@code null} for none
+	 */
+	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
+			boolean hostLogs, boolean oneThread, @Nullable String entry) {
 		this.loader = loader;
 		this.hostImports = hostImports;
 		this.component = component;
 		this.reactor = reactor;
 		this.hostLogs = hostLogs;
+		this.oneThread = oneThread;
 		this.entry = entry;
 	}
 
@@ -113,6 +133,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	@Override
 	public boolean hostLogs() {
 		return this.hostLogs;
+	}
+
+	@Override
+	public boolean oneThread() {
+		return this.oneThread;
 	}
 
 	@Override

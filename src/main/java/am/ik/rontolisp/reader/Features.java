@@ -193,6 +193,17 @@ public final class Features {
 	 */
 	public static final String HOST_TIMER = "rontolisp-host-timer";
 
+	/**
+	 * The feature naming a wasm-GC module compiled under {@code --optimize=closed} that
+	 * runs a program on one thread ({@link #with}): a Preview 1 command module or a
+	 * {@code --no-wasi} core module with neither {@code --host-timer} nor
+	 * {@code --host-sockets}. The Java front end lowers no function to be suspended
+	 * there, and its run time runs a thread started to its end where the thread running
+	 * waits or ends ({@code .kb/java-frontend.md}, "One thread"). It follows the flag,
+	 * which no target feature can.
+	 */
+	public static final String ONE_THREAD = "rontolisp-one-thread";
+
 	private static final String STATIC_SPELLING = "static";
 
 	private static final String RUNTIME_SPELLING = "runtime";

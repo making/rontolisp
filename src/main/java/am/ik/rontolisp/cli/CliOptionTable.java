@@ -305,7 +305,14 @@ final class CliOptionTable {
 				           -20% of any module, but only integer arithmetic
 				           fuses, so the price runs from ~+10% on a float
 				           kernel to ~4x on integer crypto.
-				           Accepted and identical to default on JVM and --no-gc"""),
+				           Accepted and identical to default on JVM and --no-gc
+				  closed   size, plus: the program runs on one thread. A Java
+				           program's thread runs to its end where the thread
+				           running waits or ends, so no function is compiled
+				           twice to be suspended (Spring's hello world: -42%);
+				           a thread that would wait for one below it stops the
+				           program by name. On a Preview 1 or --no-wasi module
+				           without --host-timer/--host-sockets; size elsewhere"""),
 		flag("--no-prune", COMPILED, """
 				Keep every spliced library function in the compiled output
 				By default unreachable library definitions (linalg:/vec:/...)

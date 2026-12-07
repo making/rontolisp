@@ -148,7 +148,9 @@ and `META-INF/spring.factories`, so the output carries those and not every file 
 interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
-The price is size: the hello world's Worker module is some 14.5 MB, 2.9 MB with gzip, within
-the Workers Free plan's limit, where `webmvc-fn-lite`'s is 0.8 MB. Nearly half of its code is
-the second form of each function a thread can be suspended in, which Spring's synchronized
-regions make of most of what the program reaches.
+The price is size: the hello world's Worker module is some 8 MB, 1.85 MB with gzip, where
+`webmvc-fn-lite`'s is 0.8 MB. It is compiled
+[`--optimize=closed`](../compiling/wasm.md#assuming-one-thread---optimizeclosed): at
+`--optimize=size` it is 13.6 MB, 2.9 MB with gzip, nearly half of its code the second form
+of each function a thread can be suspended in, which Spring's synchronized regions make of
+most of what the program reaches; on one thread no function has one.

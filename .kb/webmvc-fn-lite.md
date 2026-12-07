@@ -91,10 +91,16 @@ implementor reads it, `URI.toASCIIString`.
 - **Start-up**: the first request of an instance 507-519 ms under node 24 (585 before);
   deployed, `wrangler tail` reports 305-364 ms CPU (324-380 ms wall) for a request that makes
   the instance (372-381 before), 3-10 ms for one that does not.
+- **One thread** (`--optimize=closed`, what `build.sh` passes since 2026-12-07;
+  [java-frontend.md](java-frontend.md), "One thread"): the Worker module 13,645,166 /
+  2,887,118 -> 7,954,218 / 1,852,601 (code 5,704,051 B in 23,004 functions, data 2,081,875,
+  globals 144,550), mvcfn's 13,809,821 / 2,908,280 -> 8,031,774 / 1,865,429; the first
+  request of an instance under node 24 504-516 -> 356-373 ms. A request's virtual thread
+  (servlet-httpserver's executor) runs to its end on the host's call.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
-  bean, whose class is the library's own); the resumable functions on a JS host
-  (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
+  bean, whose class is the library's own); the resumable functions of a program whose threads
+  must interleave, on a JS host (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
 
 ## What it is
 

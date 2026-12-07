@@ -428,7 +428,8 @@ public final class WasmSourceCompiler {
 			// Every runner answers the rlhttp imports of a fetch; only the macOS /
 			// Apple-silicon one the rlobjc imports, so only that target accepts an
 			// objc: program (.kb/objc.md, "--native").
-			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null);
+			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
+			.oneThread(this.optimize.assumesOneThread());
 	}
 
 	/**

@@ -283,7 +283,8 @@ public enum SourceLanguage {
 	 */
 	static JavaHostBoundary javaBoundary(@Nullable SourceLoader loader, Features features, @Nullable String file) {
 		return new JavaHostBoundary(loader, features.contains("rontolisp-wasm"), features.contains(Features.COMPONENT),
-				features.contains("rontolisp-reactor"), features.contains(Features.WASI_LOGGING), file);
+				features.contains("rontolisp-reactor"), features.contains(Features.WASI_LOGGING),
+				features.contains(Features.ONE_THREAD), file);
 	}
 
 	/**

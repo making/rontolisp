@@ -150,6 +150,27 @@ class FetchSpecE2eTest {
 	 */
 	private static final String REACTOR = "reactor";
 
+	/**
+	 * The key of the reactor leg compiled {@code --optimize=closed}: the program runs on
+	 * one thread. Where a request names no deviation or skip of its own, the reactor's
+	 * are its.
+	 */
+	private static final String CLOSED = "closed";
+
+	/** Whether a leg is a reactor its host calls for each request. */
+	private static boolean reactorKind(String leg) {
+		return leg.equals(REACTOR) || leg.equals(CLOSED);
+	}
+
+	/** What a map by leg holds for a leg: the closed leg falls back to the reactor's. */
+	private static <T> @Nullable T onLeg(@Nullable Map<String, T> byLeg, String leg) {
+		if (byLeg == null) {
+			return null;
+		}
+		T held = byLeg.get(leg);
+		return (held == null && leg.equals(CLOSED)) ? byLeg.get(REACTOR) : held;
+	}
+
 	/** Whether the reactor leg's {@code node} has JSPI (node 22 has not). */
 	private static final boolean REACTOR_JSPI = am.ik.rontolisp.testsupport.HostBoundaryRuns.jspiAvailable();
 
@@ -392,11 +413,11 @@ class FetchSpecE2eTest {
 			@Nullable Map<String, String> deviates, @Nullable Map<String, String> skip) {
 
 		boolean sentOn(String leg) {
-			return this.skip == null || !this.skip.containsKey(leg);
+			return onLeg(this.skip, leg) == null;
 		}
 
 		List<String> expectedOn(String leg) {
-			String deviation = (this.deviates != null) ? this.deviates.get(leg) : null;
+			String deviation = onLeg(this.deviates, leg);
 			return lines((deviation != null) ? deviation : this.expected);
 		}
 
@@ -1095,6 +1116,7 @@ class FetchSpecE2eTest {
 			legs.add(leg.key());
 		}
 		legs.add(REACTOR);
+		legs.add(CLOSED);
 		List<DynamicNode> programs = new ArrayList<>();
 		for (Served program : spec.programs()) {
 			if (ONLY != null && !program.name().equals(ONLY)) {
@@ -1112,9 +1134,14 @@ class FetchSpecE2eTest {
 			}
 			Map<String, Callable<Answers>> runs = new java.util.LinkedHashMap<>();
 			for (String leg : legs) {
-				String skipped = (program.skip() != null) ? program.skip().get(leg) : null;
-				runs.put(leg, (skipped != null) ? () -> {
-					throw new Skipped(skipped);
+				String skipped = onLeg(program.skip(), leg);
+				if (skipped == null && leg.equals(CLOSED)
+						&& (Boolean.TRUE.equals(program.hostTimer()) || Boolean.TRUE.equals(program.tcp()))) {
+					skipped = "--host-timer and --host-sockets keep the threads' scheduler: closed is size there";
+				}
+				String skip = skipped;
+				runs.put(leg, (skip != null) ? () -> {
+					throw new Skipped(skip);
 				} : started(program.name() + "-served-" + leg, () -> serve(leg, program, libraries, originUrl)));
 			}
 			List<DynamicNode> ran = new ArrayList<>();
@@ -1150,20 +1177,20 @@ class FetchSpecE2eTest {
 		}
 		// the host starts a component as often as it likes, and never ends it; a
 		// reactor's host never ends either
-		String log = (program.logDeviates() != null && program.logDeviates().containsKey(leg))
-				? program.logDeviates().get(leg) : program.log();
+		String deviated = onLeg(program.logDeviates(), leg);
+		String log = (deviated != null) ? deviated : program.log();
 		if (!leg.equals(Leg.COMPONENT.key()) && log != null) {
 			tests.add(dynamicTest("the-lines-it-logged",
 					() -> assertThat(answers.log()).as("the log of %s on %s", program.name(), leg)
 						.isEqualTo(lines(log))));
 		}
 		// a trap is all a reactor's host sees of its end, unless the report reaches it
-		if (leg.equals(REACTOR) && program.reactorReports() != null) {
+		if (reactorKind(leg) && program.reactorReports() != null) {
 			tests.add(dynamicTest("what-ended-an-instance-it-reported",
 					() -> assertThat(answers.errors()).as("the standard error of %s's host", program.name())
 						.containsAll(program.reactorReports())));
 		}
-		if (!leg.equals(Leg.COMPONENT.key()) && !leg.equals(REACTOR) && program.ends()) {
+		if (!leg.equals(Leg.COMPONENT.key()) && !reactorKind(leg) && program.ends()) {
 			tests.add(dynamicTest("it-ends-once-its-server-stopped",
 					() -> assertThat(answers.exit()).as("the status %s ended with on %s", program.name(), leg)
 						.isEqualTo(0)));
@@ -1175,9 +1202,9 @@ class FetchSpecE2eTest {
 	// in hand, or in a turn of its own -- and its host never ends, so its log and its
 	// reports are read once they have as many lines as the program is to give there, or
 	// once ten seconds have passed.
-	private static void loggedOnceWhole(Served program, Path stdout, Path stderr) throws Exception {
-		String log = (program.logDeviates() != null && program.logDeviates().containsKey(REACTOR))
-				? program.logDeviates().get(REACTOR) : program.log();
+	private static void loggedOnceWhole(Served program, String leg, Path stdout, Path stderr) throws Exception {
+		String deviated = onLeg(program.logDeviates(), leg);
+		String log = (deviated != null) ? deviated : program.log();
 		int logged = (log != null) ? lines(log).size() : 0;
 		List<String> reports = Objects.requireNonNullElse(program.reactorReports(), List.of());
 		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -1192,7 +1219,7 @@ class FetchSpecE2eTest {
 	// What the reactor's host said on its standard error, where the glue reports why it
 	// answered its own 500: the one place that says it.
 	private static String hostErrors(String leg, Answers answers) {
-		if (!leg.equals(REACTOR) || answers.errors().isEmpty()) {
+		if (!reactorKind(leg) || answers.errors().isEmpty()) {
 			return "";
 		}
 		return "; its host's standard error begins:\n"
@@ -1207,9 +1234,8 @@ class FetchSpecE2eTest {
 			return "";
 		}
 		List<String> errors = answers.errors();
-		return "; no response: " + why
-				+ ((leg.equals(REACTOR) || errors.isEmpty()) ? "" : "; its standard error ends:\n"
-						+ String.join("\n", errors.subList(Math.max(0, errors.size() - 10), errors.size())));
+		return "; no response: " + why + ((reactorKind(leg) || errors.isEmpty()) ? "" : "; its standard error ends:\n"
+				+ String.join("\n", errors.subList(Math.max(0, errors.size() - 10), errors.size())));
 	}
 
 	// Starts a program as a server on one leg, asks it the requests in turn and ends
@@ -1220,7 +1246,7 @@ class FetchSpecE2eTest {
 		String stem = name.substring(0, name.lastIndexOf('.'));
 		Path dir = Files.createDirectories(workDir.resolve(stem + "-served-" + leg));
 		boolean component = leg.equals(Leg.COMPONENT.key());
-		boolean reactor = leg.equals(REACTOR);
+		boolean reactor = reactorKind(leg);
 		boolean nativeLeg = leg.equals(Leg.NATIVE.key());
 		// every leg that binds a port tells the one it got
 		int reserved = 0;
@@ -1325,6 +1351,9 @@ class FetchSpecE2eTest {
 			if (timer) {
 				flags.add("--host-timer");
 			}
+			if (leg.equals(CLOSED)) {
+				flags.add("--optimize=closed");
+			}
 			compile(source, dir.resolve("worker.wasm"), with(options, flags.toArray(String[]::new)));
 			Path host = dir.resolve("host.mjs");
 			Files.writeString(host, REACTOR_HOST, StandardCharsets.UTF_8);
@@ -1390,7 +1419,7 @@ class FetchSpecE2eTest {
 				exit = process.exitValue();
 			}
 			if (reactor) {
-				loggedOnceWhole(program, stdout, stderr);
+				loggedOnceWhole(program, leg, stdout, stderr);
 			}
 			List<String> log = new ArrayList<>();
 			for (String line : lines(Files.readString(stdout, StandardCharsets.UTF_8))) {
@@ -1468,7 +1497,7 @@ class FetchSpecE2eTest {
 		if (meanwhile != null) {
 			// a chunk is on its way when its write returns but where a response goes
 			// whole: a --native executable and a reactor
-			boolean streamed = !leg.equals(Leg.NATIVE.key()) && !leg.equals(REACTOR);
+			boolean streamed = !leg.equals(Leg.NATIVE.key()) && !reactorKind(leg);
 			int told = streamed ? Objects.requireNonNull(first).getBytes(StandardCharsets.UTF_8).length : 0;
 			CountDownLatch waiting = new CountDownLatch(1);
 			Callable<List<String>> held = started("held-" + leg, () -> answered(why, () -> {

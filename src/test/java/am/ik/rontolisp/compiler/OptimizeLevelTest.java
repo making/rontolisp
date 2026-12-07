@@ -38,10 +38,17 @@ class OptimizeLevelTest {
 	}
 
 	@Test
-	void theSizeLevelAlsoTradesSpeedForSize() {
+	void theSizeLevelAlsoTradesSpeedForSizeAndTheClosedOneAssumesOneThread() {
 		assertThat(OptimizeLevel.parse("size")).isEqualTo(OptimizeLevel.SIZE);
 		assertThat(OptimizeLevel.SIZE.eliminatesDeadCode()).isTrue();
 		assertThat(OptimizeLevel.SIZE.prefersSizeOverSpeed()).isTrue();
+		assertThat(OptimizeLevel.SIZE.assumesOneThread()).isFalse();
+		assertThat(OptimizeLevel.parse("closed")).isEqualTo(OptimizeLevel.CLOSED);
+		assertThat(OptimizeLevel.CLOSED.eliminatesDeadCode()).isTrue();
+		assertThat(OptimizeLevel.CLOSED.prefersSizeOverSpeed()).isTrue();
+		assertThat(OptimizeLevel.CLOSED.assumesOneThread()).isTrue();
+		assertThat(OptimizeLevel.DEFAULT.assumesOneThread()).isFalse();
+		assertThat(OptimizeLevel.NONE.assumesOneThread()).isFalse();
 	}
 
 	@Test
@@ -50,7 +57,7 @@ class OptimizeLevelTest {
 		// content of its own would be a synonym of default, and a synonym teaches a
 		// reader that levels are decoration.
 		assertThatThrownBy(() -> OptimizeLevel.parse("high")).isInstanceOf(IllegalArgumentException.class)
-			.hasMessage("unknown --optimize level 'high' (accepted: off, default, size)");
+			.hasMessage("unknown --optimize level 'high' (accepted: off, default, size, closed)");
 		assertThatThrownBy(() -> OptimizeLevel.parse("SIZE")).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> OptimizeLevel.parse("2")).isInstanceOf(IllegalArgumentException.class);
 		// A near-miss for the off switch is an error, not a silent DEFAULT: the level
@@ -61,15 +68,16 @@ class OptimizeLevelTest {
 
 	@Test
 	void everyLevelIsDistinguishableAndSpellable() {
-		// A level that answers both questions the same way as another IS that other
+		// A level that answers every question the same way as another IS that other
 		// level under a second name; the answers are the whole of what a level is.
 		Set<String> answers = new HashSet<>();
 		for (OptimizeLevel level : OptimizeLevel.values()) {
-			assertThat(answers.add(level.eliminatesDeadCode() + "/" + level.prefersSizeOverSpeed()))
+			assertThat(answers
+				.add(level.eliminatesDeadCode() + "/" + level.prefersSizeOverSpeed() + "/" + level.assumesOneThread()))
 				.as("%s duplicates another level's behavior", level)
 				.isTrue();
 		}
-		assertThat(OptimizeLevel.spellings()).isEqualTo("off, default, size");
+		assertThat(OptimizeLevel.spellings()).isEqualTo("off, default, size, closed");
 	}
 
 }

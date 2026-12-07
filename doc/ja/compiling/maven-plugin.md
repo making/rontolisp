@@ -436,7 +436,7 @@ $ mvn test
 | `gpu` | `rontolisp.gpu` | `false` | [`--gpu`](../guides/gpu-acceleration.md) |
 | `parallel` | `rontolisp.parallel` | `false` | [`--parallel`](../guides/simd-acceleration.md#using-more-than-one-core---parallel)。`simd` が必要 |
 | `dynamic` | `rontolisp.dynamic` | `false` | [`--dynamic`](dynamic.md) |
-| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`、`size`、`off` |
+| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](jvm.md#optimize-dead-code-elimination): `default`、`size`、`closed`、`off` |
 | `noPrune` | `rontolisp.noPrune` | `false` | `--no-prune`: 差し込んだライブラリの定義をすべて残す |
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `systemPath` | | | `--system-path`: ASDF のローダーが探すディレクトリのリスト |
@@ -485,7 +485,7 @@ $ mvn test
 | `emitWit` | `rontolisp.emitWit` | `false` | `--emit-wit`: コンポーネントの world を出力の隣に書く |
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: ホストのグルーを出力の隣に書く |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): Cloudflare Worker の `index.js` をグルーの隣に書く。すでにあれば書かない。`emitJsGlue` を含意する |
-| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`、`size`、`off` |
+| `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`、`size`、`closed`、`off` |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 のカーネル |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): ネイティブ実行ファイル |

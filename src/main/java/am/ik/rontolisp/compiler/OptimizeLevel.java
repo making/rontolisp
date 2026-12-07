@@ -37,11 +37,14 @@ import org.jspecify.annotations.Nullable;
  * — integer expression-tree fusion ({@code .kb/wasm-int-fusion.md}), which emits every
  * fused tree twice, and unboxed dual-representation locals
  * ({@code .kb/wasm-unboxed-locals.md}).</li>
+ * <li>{@link #CLOSED} additionally pays with what the program may do: its passes assume
+ * what a Worker program is, so a program the assumption does not hold for fails by name
+ * where it runs, never answering differently. Today the assumption is one thread
+ * ({@link #assumesOneThread()}).</li>
  * </ul>
  *
- * There is deliberately no third level. A level that is a synonym of another teaches a
- * reader that levels are decoration, and nothing in the compiler today is held back for
- * being too aggressive, so a "higher" level would have nothing to switch on.
+ * A level that is a synonym of another teaches a reader that levels are decoration, so
+ * every level answers some question differently from every other.
  *
  * @see #parse(String)
  */
@@ -68,7 +71,16 @@ public enum OptimizeLevel {
 	 * {@code --no-gc} emit the same bytes as {@link #DEFAULT}, which the docs state
 	 * rather than leaving a reader to measure.
 	 */
-	SIZE("size");
+	SIZE("size"),
+
+	/**
+	 * {@code --optimize=closed}: {@link #SIZE} plus the assumptions of a closed program,
+	 * which a program that does not hold to them pays for with a failure by name where it
+	 * runs: one thread ({@link #assumesOneThread()}). Only a Java program on a wasm-GC
+	 * module that is a Preview 1 command or a {@code --no-wasi} reactor has anything to
+	 * assume; everywhere else the output is {@link #SIZE}'s.
+	 */
+	CLOSED("closed");
 
 	private final String spelling;
 
@@ -98,10 +110,21 @@ public enum OptimizeLevel {
 	 * Whether an emitter that can spend bytes to gain speed should decline to. Asked at
 	 * the emission decision points themselves, so a backend with no such trade simply
 	 * never asks and its output is unchanged.
-	 * @return {@code true} only for {@link #SIZE}
+	 * @return {@code true} for {@link #SIZE} and {@link #CLOSED}
 	 */
 	public boolean prefersSizeOverSpeed() {
-		return this == SIZE;
+		return this == SIZE || this == CLOSED;
+	}
+
+	/**
+	 * Whether the program may be taken to run on one thread: a thread it starts runs to
+	 * its end where the thread running waits or ends, so no function is lowered to be
+	 * suspended and resumed, and a thread that would wait for one below it ends the
+	 * program by name ({@code .kb/java-frontend.md}, "One thread").
+	 * @return {@code true} only for {@link #CLOSED}
+	 */
+	public boolean assumesOneThread() {
+		return this == CLOSED;
 	}
 
 	/**

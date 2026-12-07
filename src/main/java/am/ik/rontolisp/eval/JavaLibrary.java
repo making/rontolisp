@@ -87,7 +87,16 @@ public final class JavaLibrary {
 		 * call waits in the host's sockets, for the soonest time a thread waits for at
 		 * most, and idles otherwise.
 		 */
-		HOST_TIMER_SOCKETS(Features.WASM_REACTOR.with(List.of(Features.HOST_TIMER, Features.HOST_SOCKETS)));
+		HOST_TIMER_SOCKETS(Features.WASM_REACTOR.with(List.of(Features.HOST_TIMER, Features.HOST_SOCKETS))),
+
+		/**
+		 * One stack and one thread ({@code --optimize=closed}): a thread started runs to
+		 * its end where the thread running waits or ends, and nothing is suspended.
+		 */
+		ONE_THREAD(Features.WASM.with(List.of(Features.ONE_THREAD))),
+
+		/** A reactor of one thread: its requests run on the host's call. */
+		REACTOR_ONE_THREAD(Features.WASM_REACTOR.with(List.of(Features.ONE_THREAD)));
 
 		private final Features features;
 
@@ -100,6 +109,9 @@ public final class JavaLibrary {
 		static Variant of(Features target) {
 			if (!target.contains("rontolisp-wasm")) {
 				return HOST;
+			}
+			if (target.contains(Features.ONE_THREAD)) {
+				return target.contains("rontolisp-reactor") ? REACTOR_ONE_THREAD : ONE_THREAD;
 			}
 			if (target.contains(Features.HOST_TIMER)) {
 				return target.contains(Features.HOST_SOCKETS) ? HOST_TIMER_SOCKETS : HOST_TIMER;
