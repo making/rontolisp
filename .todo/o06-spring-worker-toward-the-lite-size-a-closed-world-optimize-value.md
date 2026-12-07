@@ -1,46 +1,56 @@
-# The Spring Worker toward the lite one's size: a closed-world `--optimize` value
+# The Spring Worker toward the lite one's size: what a closed program reaches
 
 Difficulty: High
 
 Goal: `examples/cloudflare-workers/hello-mvcfn-spring` (Spring Framework's own spring-webmvc
-7.1.0) close to the lite hello world's Worker module, by a new `--optimize` value whose passes
-may assume what a Worker program is: one thread, a known entry, start-up done once. The
-answers stay those of a JDK (the served corpus's requests); a program the assumption does not
-hold for is refused at compile time or fails loudly at run time, never answers differently.
+7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 581,008 B).
+The answers stay those of a JDK (the served corpus's requests); a program an assumption does
+not hold for is refused at compile time or fails by name at run time, never answers
+differently.
 
-Measured 2026-12-07 (`.kb/webmvc-fn-lite.md`, "Spring Framework itself, compiled"): the
-Spring Worker module 14,527,293 B / gzip -9 2,943,586; the lite one 827,105 (17.6x). Code
-12.19 MB in 30,468 functions, resume bodies 5.65 MB of it (8,744 of 23,192 functions
-resumable); data 2.14 MB, the reflection tables' member texts 576 KB of it. The same compile
-with every function plain: 8,661,256 / 1,924,792. The first request of an instance 305-364 ms
-CPU deployed: start-up (context refresh, annotation scans, reflection) runs on it.
+Measured 2026-12-08 (`.kb/webmvc-fn-lite.md`, "Spring Framework itself, compiled"): the
+Worker module (`--optimize=closed`) 6,046,096 B / gzip -9 1,609,291, 10.4x the lite one's;
+14,527,293 / 2,943,586 on 2026-12-07. Done: one thread under `--optimize=closed`
+(`.kb/java-frontend.md`, "One thread": 13,645,166 -> 7,954,218), the reactor envelope's head
+without json-stringify's instance arm (`.kb/json.md`: -1.9 MB at every level). Of its code,
+3,847,256 B in 22,684 functions, the requests after the first run 571,897 B (14.9%), start-up
+alone 718,797 (18.7%), never run 2,556,562 (66.5%); data 2,076,591 B, globals 71,204.
 
-Levers, in order; measure each first and rewrite this plan if the measurement says otherwise:
+Left, each sized on that module; measure first and rewrite this plan if the measurement says
+otherwise:
 
-1. **One thread**: under the new value `Thread.start` (and what reaches it: executors, timers)
-   is refused, so no lock is ever contended and no thread-induced suspension exists; only the
-   host's own awaits (fetch, a served body) stay resumable. Expected: toward the all-plain
-   8.66 MB. Decide the refusal's form (compile-time error where a start is reached from the
-   entry vs. a thrown error where it is only reachable through dispatch) by what Spring's
-   hello world reaches. This is the Worker-only shortcut beside
-   `.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`, which stays for programs that
-   do start threads.
-2. **Measure the split before building lever 3**: which functions run only during start-up
-   (static initializers, the servlet's `init`, the context refresh) and which a request
-   reaches after it; the bytes of each set and of the reflection data the request path still
-   reads. This number decides whether lever 3 is worth its size.
-3. **Start-up at build time**: run the static initializers and the served program's
-   initialization (through `init` of the servlet) at compile time, and emit the object graph
-   it leaves as the module's initial heap (wasm-GC constants built at instantiation, as quoted
-   data is: `.kb/quoted-data.md`); tree-shake from the request entry plus what that heap
-   references. What the design has to answer: values that must not be frozen (time, random,
-   environment, identity hashes keyed into hash tables), lambdas and method handles in the
-   heap, `Class`/`Method` objects held by Spring's caches (they pull reflection data back),
-   weak and soft references, thread locals, and which backends get it (the JVM output may stay
-   as it is).
+1. **What a funcall and a receiver may be**: the 2.56 MB never run stays reachable because a
+   funcall goes through dispatch ladders that call every function taken as a value (the
+   module has no `ref.func`; not following the ladders, the module's roots reach 520 of its
+   22,684 functions) and a dispatcher reads every arm of a class made anywhere. Measure
+   first what closures as function references (`ref.func`, `call_ref`) would leave: a
+   lambda then reachable where it is made (`i32.const K ... struct.new` of the closure type,
+   K >> 8 the ladder's slot), which needs the slot-to-function map from the compiler. Never
+   run, by package: Spring's ASM 167 KB, SpEL ~140 KB, CGLIB ~75 KB, `beans.factory.support` 61 KB,
+   `web.util` 71 KB; `java.util` 121 KB; `_dispatch_page_*` 191 KB and two ladders 77 KB;
+   `%jdk-methods%*` 54 KB, `%class-generic%placed` 29 KB. A closed-world flow (what
+   `JavaResumable.Flow` finds of values, program-wide) would let the lowering and the
+   ladders keep the arms a value can reach. o03's item 3 is the same question for spring-di.
+2. **The data**, 2.08 MB in 2,735 segments: one segment of 576,987 B is the reflection
+   tables' member texts (every method's signature, `write(org.springframework.expression.
+   EvaluationContext,Object,Object,Object)` and the rest), two of the run time's strings
+   334,229 and 229,041 B. Which classes need their members' texts at request time, and which
+   only at start-up or never, decides the first; the strings follow 1. Not packed under
+   `--no-wasi` (`WasmLispCompiler.packsData`: a Worker's limit counts gzip, which a packed
+   segment grows); on spring-di the pack took -1.08 MB raw for +38 KB gzip, and this module
+   is far inside the 3 MiB gzip limit.
+3. **Start-up at build time** (the plan's lever 3): measured 2026-12-08 it is no size lever
+   while the dispatch is as in 1 -- `_initialize` alone reached 339 KB of code (6%), the rest of
+   the start-up's stays reachable from the requests. Its value is the first request's CPU
+   (270-330 ms deployed): run the static initializers and the servlet's `init` where the
+   program is compiled and emit the heap they leave (time, random, identity hashes, lambdas
+   and `Class` objects in it, weak references, thread locals: what must not be frozen).
+4. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
+   `--component`, `--native` take `closed` as `size`. The common pool's idle workers keep
+   `CompletableFuture`'s `...Async` methods refused under one thread (a keep-alive of 0 there,
+   a legal pool, would let them run).
 
-Constraints: provenance rules of `.kb/java-frontend-provenance.md` (Spring's behavior from its
-sources and probes; no JDK internals). The other targets' outputs do not change unless the new
-value is passed. Record each lever's bytes (raw and gzip -9, the Worker module and the
-component) and the first-request CPU under node in `.kb/webmvc-fn-lite.md`; redeploy only the
-Worker `rontolisp-hello-mvcfn-spring` when it is smaller.
+Constraints: provenance rules of `.kb/java-frontend-provenance.md`. Outputs without the level
+change only where a lever is a pure size win; record each lever's bytes (raw and gzip -9, the
+Worker module) and the first-request CPU in `.kb/webmvc-fn-lite.md`; redeploy only the Worker
+`rontolisp-hello-mvcfn-spring` when it is smaller.
