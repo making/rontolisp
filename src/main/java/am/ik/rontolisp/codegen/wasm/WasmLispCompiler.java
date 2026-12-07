@@ -11312,6 +11312,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
 		coreModule = am.ik.wasm.WasmLocalSink.sink(coreModule, true);
+		// Then the parameters no body reads, with the argument each call pushes for them:
+		// a defun's closure environment, which every direct call passes as ref.null. In
+		// front of the shake, which drops the types the trimmed functions stopped naming.
+		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
 		// Last, over the shaken bodies, the local renumbering: a function with more than
 		// 128 locals (Ctx.allocTemp never recycles one) gets its one-byte indices for
 		// the locals it uses most. A permutation inside each function, so it can follow

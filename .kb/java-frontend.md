@@ -949,6 +949,25 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     (`ClojureArms.isFamilyName`, asked of every symbol of every program): 101 -> 94 s
     (two runs each, 64 cores), every output byte-identical. Fewer passes is the lever left
     in the lowering.
+- **What the wasm is made of, 2026-12-07** (develop `2d6398133`; Preview 1 6,490,342 B: code
+  4,301,777 in 15,192 functions, data 2,119,298 in 1,691 segments, globals 52,704; the code
+  decoded instruction by instruction, each data write's caller logged): **code by owner** --
+  Spring 1.81 MB (core/beans/context 1.08 MB, ASM 355 KB, SpEL 261 KB, CGLIB 114 KB), the
+  JDK's library 810 KB, the reflection tables 341 KB, `java.lisp`'s run time 336 KB, the
+  dispatchers 289 KB; **code by idiom** (default / `--optimize=size`) -- an inlined slot read
+  (`WasmStructAccess`, ~34 B a site) 364 KB / none, a defun call's `ref.null` environment
+  137 / 169 KB, a trusted 32-bit unbox (~36 B) 141 / 136 KB, the multiple-value clear
+  (`ref.null; global.set`) 116 / 66 KB, the root box (~22 B) 85 / 71 KB, the operator
+  register set and cleared around a generic helper (~12 B) 67 / 142 KB, a member's null test
+  (`(or x (%java-npe))`, ~13 B, 9,367 sites) ~120 KB, a field's sign extension by two shifts
+  23 KB; **data by its writer** -- string literals 1.32 MB (the resources a computed name
+  carries 253 KB, `%declared-methods` 163 KB, `%class-members` 133 KB, the accessors' report
+  texts 197 KB, the zones' names and rules 101 KB, Spring's messages ~230 KB), `_lookup`'s
+  names 348 KB (5,295 of 5,640 accessors) and rows, the intern table 164 KB, the instance
+  layouts 177 KB. The registry's rows and the environment argument are gone since
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), the
+  `%unspelled-quote` bullet and "A parameter no body reads"): Preview 1 5,789,454 B,
+  `--optimize=size` 4,812,338, the component 5,769,113 and 4,798,162.
 - **What the wasm is made of** (2026-12-01; Preview 1 12,114,043 B: functions
   9,676,455, data 2,285,132, globals 113,202; `-Drontolisp.wasm.debug-func-sizes`): the
   tables over the class objects 4.47 MB of the functions -- `%class-members` 2.56 MB,

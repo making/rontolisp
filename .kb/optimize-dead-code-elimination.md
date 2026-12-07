@@ -478,6 +478,27 @@ round-trips) and `WasmLispCompilerIntegrationTest.mapcanMapconLongInput` /
 `sequenceBoundingKeywords` (a closure's cell mutated across iterations -- the two that caught the
 allocation rule).
 
+### A parameter no body reads
+`am.ik.wasm.WasmUnusedParams.drop`, behind the sink and in front of the shake (GC backend; `--no-gc`
+has no closure environment). Every compiled defun takes the closure environment as parameter 0 and
+reads none: each direct call pushed a `ref.null eq` for it. A parameter goes, with its argument at
+every call, when the function is reached by `call`/`return_call` alone (no export, start or table),
+its body names no such local, and every call pushes the argument with one deletable instruction
+(`ref.null`, a constant, `local.get`, `global.get`). The argument is found by following the operand
+stack from the body's start; a value a branch may carry out of its block (`br_if`, `br_on_cast*`)
+is nobody's to delete, and a body outside `WasmCodeModel`'s subset keeps every parameter of every
+function it calls. The function takes a type of the module's, else one appended (the shake drops
+the types nothing names any more); its locals move down. A dispatcher case of a defun passes
+`ref.null eq`, not the closure's environment field (a defun's value is `{funcId, null}`), so the
+ladders do not keep the parameter.
+
+Measured 2026-12-07 (raw / gzip): spring-di Preview 1 5,951,220 -> 5,789,454 B (1,563,203 ->
+1,541,715), `--optimize=size` 4,986,438 -> 4,812,338, the component 5,930,931 -> 5,769,113, the
+component at size 4,972,292 -> 4,798,162; the ci-spec corpus -348 to -351 KB at each level and
+target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib -1.6 KB, the
+`--optimize=off` rows -14 B with gzip +4 to +12 B). Pins: `WasmUnusedParamsTest`,
+`WasmTreeShakerCorpusTest` (the corpus validates at every level).
+
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
 rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving

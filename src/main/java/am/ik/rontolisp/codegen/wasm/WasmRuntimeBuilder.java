@@ -2454,7 +2454,8 @@ final class WasmRuntimeBuilder {
 	 * arguments, then {@code optionals} physical optionals (an argument or the UNSUPPLIED
 	 * marker, {@link WasmPhysicalArgs}), then for a variadic callee the rest list.
 	 */
-	private record DispatchTarget(int funcId, int funcIndex, int required, int optionals, boolean variadic) {
+	private record DispatchTarget(int funcId, int funcIndex, int required, int optionals, boolean variadic,
+			boolean defun) {
 
 		int positional() {
 			return this.required + this.optionals;
@@ -3947,7 +3948,8 @@ final class WasmRuntimeBuilder {
 			}
 			int required = defun.required();
 			if (spread || (defun.variadic() ? arity >= required : required == arity)) {
-				targets.add(new DispatchTarget(i, userFuncBase + i, required, defun.optionals(), defun.variadic()));
+				targets
+					.add(new DispatchTarget(i, userFuncBase + i, required, defun.optionals(), defun.variadic(), true));
 			}
 		}
 		for (int i = 0; i < lambdaDecls.size(); i++) {
@@ -3958,7 +3960,7 @@ final class WasmRuntimeBuilder {
 			int required = lambda.required();
 			if (spread || (lambda.variadic() ? arity >= required : required == arity)) {
 				targets.add(new DispatchTarget(lambda.funcId(), lambda.funcIndex(), required, lambda.optionals(),
-						lambda.variadic()));
+						lambda.variadic(), false));
 			}
 		}
 		// One counter hands out every funcId -- the defuns first (index == funcId), then
@@ -4493,14 +4495,22 @@ final class WasmRuntimeBuilder {
 					w.writeUnsignedLeb128(argListLocal);
 				}
 			}
-			// Extract env from closure struct
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0); // funcval
-			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
-			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CLOSURE);
-			w.writeUnsignedLeb128(1); // field 1: env
+			if (target.defun()) {
+				// A defun's value is {funcId, null}: no environment to read off it, and a
+				// ref.null is an argument WasmUnusedParams can drop with the parameter.
+				w.write(Instruction.REF_NULL);
+				w.writeHeapType(Type.EQ.code());
+			}
+			else {
+				// Extract env from closure struct
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0); // funcval
+				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+				w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+				w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+				w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CLOSURE);
+				w.writeUnsignedLeb128(1); // field 1: env
+			}
 			if (spread) {
 				// Push car(cursor) per required parameter, stepping the cursor; a short
 				// argument list yields nil rather than trapping, like car/cdr do. A
