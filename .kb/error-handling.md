@@ -997,6 +997,9 @@ operator it serves:
   as blanks**; so it holds only spelled operators, their rewrites, the `+ - * / = < > <= >=` family and
   `WasmOperandTypes.LOWERED_TO`. Boxing, the fused raw i64 helpers and fdlibm take no register
   (`mayReject`). Non-EH module byte-identical; outside EH mode the landings stay a bare `unreachable`.
+  At the size level a (helper, operator) pair's sites call one function doing the set, the call
+  and the clear ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A call
+  under the operator register").
 - **wasm-GC, one landing body**: `_type_err_int`/`_num`/`_real`/`_list` are stubs handing their kind
   to `_type_err(culprit, kind)` (`buildSharedLandingBody`); its type chain covers only codes a landing
   or row can produce (`Operators.rowCodes`).

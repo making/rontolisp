@@ -10811,7 +10811,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
-						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData());
+						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
+						this.optimize.prefersSizeOverSpeed());
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -10900,7 +10901,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
-					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData());
+					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
+					this.optimize.prefersSizeOverSpeed());
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11236,7 +11238,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments,
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
-			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData) {
+			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize) {
 		// The type-test fold first, then the call redirection through the forwarders it
 		// leaves, then the adjacent-instruction peepholes: all three rewrite bodies in
 		// place and renumber nothing, so the segment and range claims above still speak
@@ -11332,7 +11334,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// everything that reads function indices or moves bodies between them.
 		am.ik.wasm.WasmTreeShaker.ShakeResult res = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule,
 				caseFoldSegments, stringRanges, hostCellHooks);
-		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(res.module());
+		// At the size level, over the shaken bodies, a helper call under the operator
+		// register -- set before the call, cleared after -- is a call of a function of
+		// the helper's type doing all three, one per helper and operator, as the JVM's
+		// wrappers are (.kb/optimize-dead-code-elimination.md, "A call under the operator
+		// register"): a frame more on a generic call, so not at the speed level. It
+		// appends functions and renumbers none.
+		byte[] shaken = am.ik.wasm.WasmLocalOrder
+			.reorder(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(res.module()) : res.module());
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
@@ -11396,7 +11405,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					int finalIndex = importedAfter + i;
 					int pre = preOfFinal == null ? finalIndex
 							: finalIndex < preOfFinal.length ? preOfFinal[finalIndex] : -1;
-					String name = funcNames.getOrDefault(pre - importShift, "_func_" + (pre - importShift));
+					// A function a pass behind the shake appended has no index before it.
+					String name = pre < 0 ? "_appended_" + finalIndex
+							: funcNames.getOrDefault(pre - importShift, "_func_" + (pre - importShift));
 					rows.add(new Row(bodySize, finalIndex, name));
 					p[0] += bodySize;
 				}

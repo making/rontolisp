@@ -524,6 +524,24 @@ worse than the text; raw bytes are what this minimizes ([size-measurement.md](si
 Pins: `WasmDataPackTest` (the memory read back, a far segment left active, the passive index
 kept, the module left alone under the saving), `WasmTreeShakerCorpusTest`, `JavaSpecE2eTest`.
 
+### A call under the operator register (`--optimize=size`)
+`am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of
+`WasmLocalOrder`: a call between two stores of constants to one global -- `i32.const K;
+global.set G; call F; i32.const C; global.set G`, or the first store alone -- is a call of a
+function of F's own type doing all of it, one per (F, G, K, C), made where its sites pay for it.
+The global is the operator register around a helper that may reject an operand
+([error-handling.md](error-handling.md), "A non-number reaching arithmetic signals a catchable
+type-error"), as the JVM's per-(helper, operator) wrappers: spring-di's 11,363 sites at the size
+level are 67 pairs over 31 helpers. **Not at the default level: the frame is paid on every
+generic call** -- four generic float operations a step under a `handler-case`, 20M steps,
+774 -> 829 ms (median of 11, +7 %), for 50 KB of spring-di's default module.
+
+Measured 2026-12-07 (raw / gzip -9): spring-di `--optimize=size` 3,589,333 -> 3,483,224
+(1,276,359 -> 1,269,182), the component at size 3,595,305 -> 3,489,182 (1,274,749 ->
+1,268,927); hello-mvcfn-spring's Worker 14,527,293 -> 14,232,144 (2,943,586 -> 2,927,654); the
+ci-spec corpus at size -207 KB, its output the same. Pins: `WasmBracketedCallsTest`,
+`WasmTreeShakerCorpusTest`.
+
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
 rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving
