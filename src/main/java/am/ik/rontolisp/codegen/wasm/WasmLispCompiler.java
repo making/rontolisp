@@ -11306,6 +11306,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (mvSpillGlobal >= 0) {
 			coreModule = am.ik.wasm.WasmDeadGlobalStores.drop(coreModule, mvSpillGlobal);
 		}
+		// At the size level, a local's null test whose null a call answers -- a Java
+		// dereference, (or x (%java-npe)) -- is a call of a function testing its
+		// parameter (.kb/optimize-dead-code-elimination.md, "A null test a call
+		// answers"): a frame more on every dereference, so not at the speed level. In
+		// front of the sink, which takes the tees nothing reads any more.
+		if (prefersSize) {
+			coreModule = am.ik.wasm.WasmNullTests.outline(coreModule);
+		}
 		// Then the single-call-site move, which needs both of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
 		// unreferences the callee rather than deleting it). The case-fold owners and the

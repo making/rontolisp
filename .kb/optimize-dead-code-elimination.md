@@ -548,6 +548,21 @@ Measured 2026-12-07 (raw / gzip -9): spring-di `--optimize=size` 3,589,333 -> 3,
 ci-spec corpus at size -207 KB, its output the same. Pins: `WasmBracketedCallsTest`,
 `WasmTreeShakerCorpusTest`.
 
+### A null test a call answers (`--optimize=size`)
+`am.ik.wasm.WasmNullTests.outline`, at the size level, behind the channel's dead stores and in
+front of the move: `local.get L` (or `local.tee L`), then `ref.is_null; if (result T) call F else
+local.get L end` -- a value tested for null where a call answers null -- is `call W` of a function
+of type (L's type) -> T testing its parameter, one per (call, type), made where its sites pay for
+it. The call may take the `ref.null` of an environment `WasmUnusedParams` drops after; the sink
+takes the tees nothing reads any more. It is the Java subset's dereference, `(or x
+(%java-npe))`: spring-di's 9,404 sites, one function. Not at the default level: a frame on every
+dereference.
+
+Measured 2026-12-07 (raw / gzip -9): spring-di `--optimize=size` 3,306,984 -> 3,230,354
+(1,243,804 -> 1,223,292); hello-mvcfn-spring's Worker 13,799,169 -> 13,683,558 (2,915,447 ->
+2,892,188); size-report's Java Worker rows -1.4 to -5.4 KB, the rest the same; the ci-spec corpus
+the same output. Pins: `WasmNullTestsTest`, `WasmTreeShakerCorpusTest`.
+
 ### The indices by use
 `am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`): an
 index is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
