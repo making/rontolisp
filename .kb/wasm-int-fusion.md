@@ -289,6 +289,13 @@ scratch locals, landing-pad carries), and the winner is written for real.
   -17 KB, every other row byte-identical; the ci-spec corpus -46 B (default) / -578 B (size).
   The machine code of `--native` grew 8,160 B on the same module (Cranelift's choice of
   registers around the sign extension; the raw module is what this level minimizes).
+- **The size level's trusted read and its two traps are one function a reader and width**
+  (`am.ik.wasm.WasmCheckedReads`, in front of the sink, 2026-12-07): `call _fx_val; i32.eqz;
+  if unreachable end; local.tee T; i64.extendN_s; local.get T; i64.ne; if unreachable end` is
+  `call W; local.set T`, made where its sites pay for it -- spring-di's 3,945, 17 B each:
+  `--optimize=size` 3,173,811 -> 3,107,859 B (gzip 1,173,982 -> 1,163,608), the Spring Worker
+  13,683,558 -> 13,645,166 (2,892,188 -> 2,887,106), size-report's Java Worker rows -2.3 to
+  -7.4 KB. The default level keeps its inline i31 test.
 - Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`
   (masked 32-bit fields over trusted leaves: no larger at `size` than at `default`; 3,299 against
   1,044 before) and

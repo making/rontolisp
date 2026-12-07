@@ -11313,6 +11313,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// front of the sink, which takes the tees nothing reads any more.
 		if (prefersSize) {
 			coreModule = am.ik.wasm.WasmNullTests.outline(coreModule);
+			// And a trusted integer read with its two traps, one function a reader
+			// and width (.kb/wasm-int-fusion.md, "The size level: the smaller
+			// emission of each site").
+			coreModule = am.ik.wasm.WasmCheckedReads.outline(coreModule);
 		}
 		// Then the single-call-site move, which needs both of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
