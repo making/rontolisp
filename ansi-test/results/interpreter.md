@@ -2,9 +2,9 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,312 / 21,893 tests pass (88.2%)** -- 1,284 fail, 1,297 signal an error.
+**19,342 / 21,891 tests pass (88.4%)** -- 1,258 fail, 1,291 signal an error.
 
-0 top-level forms could not be read, 19 could not be evaluated, 2 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 19 could not be evaluated, 4 did not terminate; every test those forms would have defined is missing from the counts above.
 
 A further 8 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
@@ -12,11 +12,11 @@ A further 8 forms of the auxiliary files every chapter loads were lost; each cha
 |---|---:|---:|---:|---:|---:|---:|
 | arrays | 1,356 | 1,333 | 3 | 20 | 98.3% | 0 |
 | characters | 259 | 233 | 4 | 22 | 90.0% | 0 |
-| conditions | 673 | 602 | 29 | 42 | 89.5% | 0 |
+| conditions | 673 | 603 | 29 | 41 | 89.6% | 0 |
 | cons | 1,882 | 1,767 | 66 | 49 | 93.9% | 0 |
-| data-and-control-flow | 1,428 | 1,316 | 48 | 64 | 92.2% | 0 |
+| data-and-control-flow | 1,428 | 1,328 | 38 | 62 | 93.0% | 0 |
 | environment | 210 | 142 | 11 | 57 | 67.6% | 0 |
-| eval-and-compile | 306 | 259 | 25 | 22 | 84.6% | 0 |
+| eval-and-compile | 306 | 262 | 22 | 22 | 85.6% | 0 |
 | files | 87 | 37 | 10 | 40 | 42.5% | 0 |
 | hash-tables | 157 | 145 | 6 | 6 | 92.4% | 2 |
 | iteration | 843 | 777 | 44 | 22 | 92.2% | 0 |
@@ -25,18 +25,18 @@ A further 8 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 846 | 610 | 122 | 114 | 72.1% | 11 |
 | packages | 500 | 444 | 32 | 24 | 88.8% | 0 |
 | pathnames | 215 | 144 | 27 | 44 | 67.0% | 0 |
-| printer | 2,438 | 1,912 | 359 | 167 | 78.4% | 3 |
+| printer | 2,437 | 1,926 | 345 | 166 | 79.0% | 4 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 0 |
 | reader | 670 | 574 | 57 | 39 | 85.7% | 1 |
 | sequences | 3,287 | 3,187 | 36 | 64 | 97.0% | 0 |
-| streams | 801 | 703 | 41 | 57 | 87.8% | 0 |
-| strings | 509 | 458 | 47 | 4 | 90.0% | 1 |
+| streams | 801 | 705 | 41 | 55 | 88.0% | 0 |
+| strings | 509 | 457 | 48 | 4 | 89.8% | 1 |
 | structures | 1,394 | 1,140 | 57 | 197 | 81.8% | 0 |
 | symbols | 1,145 | 1,099 | 23 | 23 | 96.0% | 0 |
 | system-construction | 77 | 31 | 0 | 46 | 40.3% | 0 |
-| types-and-classes | 626 | 406 | 132 | 88 | 64.9% | 0 |
+| types-and-classes | 625 | 405 | 132 | 88 | 64.8% | 1 |
 | shared auxiliary files | | | | | | 8 |
-| **total** | **21,893** | **19,312** | **1,284** | **1,297** | **88.2%** | **29** |
+| **total** | **21,891** | **19,342** | **1,258** | **1,291** | **88.4%** | **31** |
 
 ## Most frequent failure reasons
 
