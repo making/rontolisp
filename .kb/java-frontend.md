@@ -1003,6 +1003,12 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), the
   `%unspelled-quote` bullet and "A parameter no body reads"): Preview 1 5,789,454 B,
   `--optimize=size` 4,812,338, the component 5,769,113 and 4,798,162.
+- **The resources a computed name finds are the metadata's** (2026-12-07): spring-di's
+  metadata names what the `native-image` agent traced a JDK run reading
+  (`META-INF/spring.factories` and four no jar holds; `com/example/spring/AppConfig.class` left
+  out: no class file is a resource of a compiled program), so the 253 KB of XSDs, a DTD, a
+  `pom.xml` and a LICENSE stay out. Preview 1 4,429,328 -> 4,372,935 B (gzip 1,512,578 ->
+  1,463,109), `--optimize=size` 3,230,354 -> 3,173,811 (1,223,292 -> 1,173,982).
 - **What the wasm is made of** (2026-12-01; Preview 1 12,114,043 B: functions
   9,676,455, data 2,285,132, globals 113,202; `-Drontolisp.wasm.debug-func-sizes`): the
   tables over the class objects 4.47 MB of the functions -- `%class-members` 2.56 MB,

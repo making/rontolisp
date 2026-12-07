@@ -25,7 +25,12 @@ Commons Logging, which Spring logs through, finds its `java.util.logging` logger
 it holds, which a compiled program finds where reachability metadata declares it:
 [`reachability-metadata.json`](src/main/resources/META-INF/native-image/com.example/spring-di/reachability-metadata.json)
 ([Commons Logging](../../../doc/en/java/logging.md#commons-logging)). Without it, the context
-fails with `LogConfigurationException: No suitable Log implementation`.
+fails with `LogConfigurationException: No suitable Log implementation`. Spring and Commons
+Logging also read files by names they compute where the program runs; the metadata's
+`resources` section names the ones the `native-image` agent traced a JDK run of this program
+reading (`META-INF/spring.factories`, `spring.properties` ..), so the module carries those and
+not every file of Spring's jars (its XSDs, a DTD, a `pom.xml`), as `native-image` does
+([Resources](../../../doc/en/java/index.md#resources)).
 
 It is a Maven project ([`examples/java/`](../README.md)):
 
@@ -52,5 +57,5 @@ standard error, of each statement of Spring the program reaches that names what 
 lacks (`java.beans`, Kotlin, Reactor, CGLIB's class definition ..): such a statement throws
 where it runs, and none of them runs here
 ([Using a third-party library](../../../doc/en/java/index.md#using-a-third-party-library)).
-`spring-di.wasm` is about 8 MB, what the program reaches of Spring, and takes a minute or so
+`spring-di.wasm` is about 4.4 MB, what the program reaches of Spring, and takes a minute or so
 to compile.

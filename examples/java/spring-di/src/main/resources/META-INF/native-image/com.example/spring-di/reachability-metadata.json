@@ -6,5 +6,12 @@
         { "name": "<init>", "parameterTypes": [ "java.lang.String" ] }
       ]
     }
+  ],
+  "resources": [
+    { "glob": "META-INF/services/org.apache.commons.logging.LogFactory" },
+    { "glob": "META-INF/spring.components" },
+    { "glob": "META-INF/spring.factories" },
+    { "glob": "commons-logging.properties" },
+    { "glob": "spring.properties" }
   ]
 }
