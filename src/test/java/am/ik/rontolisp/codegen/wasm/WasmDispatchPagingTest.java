@@ -61,6 +61,16 @@ class WasmDispatchPagingTest {
 				false, 0, false);
 		byte[] dense = WasmRuntimeBuilder.buildDispatchBody(1, List.of(),
 				lambdas(6, java.util.Set.of(0, 1, 2, 3, 4, 5)), 0, st, false, 0, false);
+		// 42 live ids in four 256-id pages of 2,000: the page digit selects a page and
+		// the page's own selector the case, where a table would spend a label on each of
+		// the 2,000 ids and a chain some 7 bytes on each live one (a Java program's
+		// ladders: some 4,000 live ids of 37,000, 37 KB a table).
+		java.util.Set<Integer> clustered = new java.util.HashSet<>(java.util.Set.of(3, 1999));
+		for (int id = 1000; id < 1040; id++) {
+			clustered.add(id);
+		}
+		byte[] wide = WasmRuntimeBuilder.buildDispatchBody(1, List.of(), lambdas(2000, clustered), 0, st, false, 0,
+				false);
 
 		// i64.extend_i32_u; i64.const 416; i64.sub; i32.wrap_i64; br_table 1
 		assertThat(indexOf(one, new byte[] { (byte) 0xAD, 0x42, (byte) 0xA0, 0x03, 0x7D, (byte) 0xA7, 0x0E, 1 }))
@@ -75,6 +85,12 @@ class WasmDispatchPagingTest {
 			.isNotNegative();
 		assertThat(indexOf(two, new byte[] { 0x0E })).as("no br_table in the chain").isNegative();
 		assertThat(indexOf(dense, new byte[] { 0x0E, 6 })).as("a six-label br_table").isNotNegative();
+		// i32.const 8; i32.shr_u; ... br_table 8 (the digits 0..7); a page's slot:
+		// local.get; i32.const 255; i32.and
+		assertThat(indexOf(wide, new byte[] { 0x41, 0x08, 0x76 })).as("the page digit").isNotNegative();
+		assertThat(indexOf(wide, new byte[] { 0x0E, 8 })).as("a table over the eight digits").isNotNegative();
+		assertThat(indexOf(wide, new byte[] { 0x41, (byte) 0xFF, 0x01, 0x71 })).as("a page's slot").isNotNegative();
+		assertThat(wide.length).as("the 42-id chain's body was 1,163 bytes").isLessThan(900);
 	}
 
 	@Test

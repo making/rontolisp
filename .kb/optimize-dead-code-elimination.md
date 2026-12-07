@@ -380,11 +380,27 @@ so a library program's ladders are sparse by nature. Two rules, each a measureme
   do: spelled as `i32.const`, the chains pinned a large slice of `zlib`'s string blob. An i64 is
   never an address: the bias is `i64.extend_i32_u; i64.const min; i64.sub; i32.wrap_i64`.
 
+**In two digits where that is fewer bytes** (`WasmRuntimeBuilder.pagedSelector`): the page digit
+(`id >>> 8`) selects a block per 256-id page holding a live id, and the page its case by a table
+over its slots (plain or biased) or a chain -- taken only where strictly fewer bytes than the shape
+the rules above pick, so every other ladder is byte-identical. A miss is a live id too (a callee of
+another arity, reported by shape), so a Java program's flat ladders tabled every id of the space:
+the Spring Worker's `_dispatch_0/2/3/4/8` held some 4,000 live of 36,918, 270 KB, now 45 KB. **Trap:
+a block takes nothing off the stack** -- the selector drops the id the caller pushed and reads it
+again inside the page blocks (the first cut, `WasmRefTypeFolder`: operand stack underflow).
+Measured 2026-12-08 (raw / gzip -9): hello-mvcfn-spring's Worker 6,046,096 / 1,609,291 ->
+5,820,588 / 1,610,033; spring-di Preview 1 4,340,602 -> 4,210,869 (1,457,532 -> 1,457,170), at
+size 3,107,859 -> 2,978,126, the component 4,347,537 -> 4,217,784; the lite hello world's Worker
+581,008 -> 566,950 (183,767 -> 182,455); every other Worker and size-report row equal or smaller
+raw, gzip -1.7 KB to +0.7 KB (the Clack Workers -11 KB raw, +0.1 to +0.6 KB gzip).
+
 The paged dispatcher's leaf pages use the same selector. `wasm-function-body-size.md`'s early-out
 ("the flat shape is not built when its label count alone settles the gate") is conservative rather
 than exact now, and stays, because paging is always correct and the gate is about the body bound,
 not bytes. Pinned by `WasmDispatchPagingTest#aSparseLadderSelectsByComparisonAndADenseOneByTable`
-and `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`.
+(each shape, the two digits among them) and
+`WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (a ladder of each shape
+dispatching the same).
 
 ### A char comparison pair is one code-point compare
 
