@@ -148,8 +148,15 @@ final class WasmStructAccess {
 		return true;
 	}
 
+	// The local the argument is read from: a variable's own, read in place, else a temp
+	// holding its value.
 	private static int compileArgument(LispCons call, WasmLispCompiler.Ctx ctx) {
-		WasmExprCompiler.compileExpr(((LispCons) call.cdr()).car(), ctx);
+		LispVal argument = ((LispCons) call.cdr()).car();
+		int own = WasmExprCompiler.plainLocalSlot(argument, ctx);
+		if (own >= 0) {
+			return own;
+		}
+		WasmExprCompiler.compileExpr(argument, ctx);
 		int slot = ctx.allocTemp();
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);

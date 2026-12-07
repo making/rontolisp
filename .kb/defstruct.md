@@ -134,6 +134,7 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
 - **Not made, measured (2026-11-16): one instance test for several readers of one variable.** Each reader casts its argument again (five in a Starlark element store). On a hand-written index helper pair the repeated casts and their channel clears were 0.01 s of `listidx.star`'s 0.79; a typed local holding the narrowed instance would also have to ride every landing pad's refresh (`.kb/wasm-landing-pad-refresh.md`).
 - The definition stays for `#'point-x` and the tree-shaker drops it when nothing reaches it. The size level keeps the call.
 - Cost: 34 B a site over the call for a reader, 23 B for a predicate in a test (one type test where the smaller shape makes two). Measured: `listidx.star` 3.15 -> 2.82 s on wasm with the array arm already in (four structure reads per element store, two per read).
+- **A variable is read where it lives** (`WasmExprCompiler.plainLocalSlot`, 2026-12-07): no temp holds an argument that is a plain local, 9,398 of spring-di's 10,082 sites -- Preview 1 4,472,403 -> 4,429,328 B (gzip 1,553,093 -> 1,512,578).
 - Pinned by `WasmLispCompilerIntegrationTest.ehAStructAccessorOnANonInstanceSignalsATypeError` (every level and the component; a program holding `eval` replaces a reader and a predicate at run time and the call answers the replacement; the fuel budget) and ci-spec `a-vector-element-and-a-structure-slot-through-a-parameter`.
 
 ## `:include` (single inheritance)
