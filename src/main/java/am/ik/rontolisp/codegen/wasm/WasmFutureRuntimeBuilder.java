@@ -29,7 +29,7 @@ import am.ik.wasm.WasmWriter;
 final class WasmFutureRuntimeBuilder {
 
 	/** Number of functions this block appends (in {@code build} index order). */
-	static final int FUNC_COUNT = 16;
+	static final int FUNC_COUNT = 20;
 
 	/**
 	 * A future's state besides 0 (pending), 1 (fulfilled) and 2 (rejected): a resumed
@@ -259,6 +259,44 @@ final class WasmFutureRuntimeBuilder {
 	static final int OFF_ASYNC_CB = 15;
 
 	/**
+	 * {@code _suspend (frame, future, i31 (state << SUSPEND_RESUME_BITS | resume)) ->
+	 * frame}: a resume body's suspension at an await of a pending future -- the frame's
+	 * state, and the closure over the resume and the frame the future wakes when it
+	 * settles -- for every site whose state and resume fit in the i31.
+	 */
+	static final int OFF_SUSPEND = 16;
+
+	/** The low bits of {@link #OFF_SUSPEND}'s i31, which hold the resume. */
+	static final int SUSPEND_RESUME_BITS = 19;
+
+	/**
+	 * {@code _async_enter (spill, env) -> frame}: an async function's entry before it
+	 * calls its resume: the frame of the spill array, a new pending future and the
+	 * environment, owned by the current task, and the caller's handler and restart stacks
+	 * in the spill array's slots 3 and 4, which no local mirrors
+	 * ({@link WasmAsyncEmit#SPILL_BASE}).
+	 */
+	static final int OFF_ENTER = 17;
+
+	/**
+	 * {@code _async_leave (result, frame) -> future}: the entry after its resume
+	 * returned: suspended (the result is the frame), the body's stacks go into the spill
+	 * array and the caller's come back; else the future settles with the result.
+	 */
+	static final int OFF_LEAVE = 18;
+
+	/**
+	 * {@code _async_fail (payload, frame) -> future}: the entry after its resume
+	 * signalled: the future is rejected with the payload.
+	 */
+	static final int OFF_FAIL = 19;
+
+	/** The spill array's slots holding the caller's stacks while the entry runs. */
+	private static final int CALLERS_HANDLERS = 3;
+
+	private static final int CALLERS_RESTARTS = 4;
+
+	/**
 	 * The module-level scheduler wiring {@code _subtask_future}, {@code _sched_loop} and
 	 * the pending-read side of {@code _wasi_stream_read} embed, or {@code null} when the
 	 * program binds no async-calling interface (their bodies are then unreachable stubs
@@ -346,6 +384,8 @@ final class WasmFutureRuntimeBuilder {
 			case OFF_SETTLE, OFF_REJECT, OFF_ADD_WAITER, OFF_SUBTASK_FUTURE -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1; // (eq,eq)->eq
 			case OFF_SCHED_DISPATCH, OFF_ASYNC_CB -> asyncCbTypeIndex; // (i32,i32,i32)->i32
 			case OFF_TASK_SUSPEND, OFF_TASK_FINISH -> WasmLispCompiler.TYPE_RAT_GET; // (eq)->i32
+			case OFF_SUSPEND -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2; // (eq,eq,eq)->eq
+			case OFF_ENTER, OFF_LEAVE, OFF_FAIL -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1; // (eq,eq)->eq
 			default -> WasmLispCompiler.TYPE_CALLABLE_BASE; // (eq)->eq
 		};
 	}
@@ -407,8 +447,184 @@ final class WasmFutureRuntimeBuilder {
 			case OFF_TASK_FINISH -> cb == null ? buildUnreachableStub()
 					: buildTaskFinish(base, futureType, currentTaskGlobal, cb, sched, identityHash);
 			case OFF_ASYNC_CB -> cb == null ? buildUnreachableStub() : buildAsyncCb(base, currentTaskGlobal, cb);
+			case OFF_SUSPEND -> buildSuspend(base, frameType, identityHash);
+			case OFF_ENTER -> buildEnter(base, frameType, currentTaskGlobal, handlerState);
+			case OFF_LEAVE -> buildLeave(base, frameType, spillGlobal, handlerState);
+			case OFF_FAIL -> buildFail(base, frameType, spillGlobal);
 			default -> throw new IllegalArgumentException("unknown future runtime member: " + off);
 		};
+	}
+
+	// _suspend (frame, future, i31) -> frame: the frame's state from the i31's high bits,
+	// and _add_waiter(future, closure(the resume of its low bits, frame)).
+	private static byte[] buildSuspend(int base, int frameType, boolean identityHash) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int PACKED = 3;
+		// locals: 1x i32
+		w.write(1);
+		w.writeUnsignedLeb128(1);
+		w.write(Type.I32);
+		getLocal(w, 2);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_U);
+		setLocal(w, PACKED);
+		getLocal(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(frameType);
+		getLocal(w, PACKED);
+		i32(w, SUSPEND_RESUME_BITS);
+		w.write(Instruction.I32_SHR_U);
+		structSet(w, frameType, 0);
+		getLocal(w, 1);
+		getLocal(w, PACKED);
+		i32(w, (1 << SUSPEND_RESUME_BITS) - 1);
+		w.write(Instruction.I32_AND);
+		getLocal(w, 0);
+		WasmEmitHelper.emitNewClosure(w, identityHash);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(base + OFF_ADD_WAITER);
+		w.write(Instruction.DROP);
+		getLocal(w, 0);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// _async_enter (spill, env) -> frame: the caller's stacks into the spill array, then
+	// the frame {state 0, spill, a new future, env, the current task}.
+	private static byte[] buildEnter(int base, int frameType, int currentTaskGlobal,
+			@org.jspecify.annotations.Nullable HandlerState handlerState) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		if (handlerState != null) {
+			callersSlot(w, CALLERS_HANDLERS, handlerState.handlers());
+			if (handlerState.restarts() >= 0) {
+				callersSlot(w, CALLERS_RESTARTS, handlerState.restarts());
+			}
+		}
+		i32(w, 0);
+		getLocal(w, 0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(base + OFF_NEW);
+		getLocal(w, 1);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(currentTaskGlobal);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+		w.writeUnsignedLeb128(frameType);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// spill[slot] = global, the spill array the first parameter
+	private static void callersSlot(WasmWriter w, int slot, int global) {
+		getLocal(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		i32(w, slot);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(global);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+	}
+
+	// global = spill[slot], the spill array the frame's
+	private static void callersBack(WasmWriter w, int frameType, int slot, int global) {
+		getLocal(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(frameType);
+		structGet(w, frameType, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		i32(w, slot);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(Instruction.SET_GLOBAL);
+		w.writeUnsignedLeb128(global);
+	}
+
+	// _async_leave (result, frame) -> future
+	private static byte[] buildLeave(int base, int frameType, int spillGlobal,
+			@org.jspecify.annotations.Nullable HandlerState handlerState) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int FUTURE = 2;
+		// locals: 1x (ref null eq)
+		w.write(1);
+		w.writeUnsignedLeb128(1);
+		w.writeRefType(true, Type.EQ.code());
+		getLocal(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(frameType);
+		structGet(w, frameType, 2);
+		setLocal(w, FUTURE);
+		getLocal(w, 0);
+		getLocal(w, 1);
+		w.write(Instruction.REF_EQ);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		if (handlerState != null) {
+			// the stacks the body left are its own from here, its caller's come back
+			handlerState.save(w, () -> {
+				getLocal(w, 1);
+				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+				w.writeHeapType(frameType);
+				structGet(w, frameType, 1);
+			});
+			callersBack(w, frameType, CALLERS_HANDLERS, handlerState.handlers());
+			if (handlerState.restarts() >= 0) {
+				callersBack(w, frameType, CALLERS_RESTARTS, handlerState.restarts());
+			}
+		}
+		clearChannel(w, spillGlobal);
+		getLocal(w, FUTURE);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		getLocal(w, FUTURE);
+		getLocal(w, 0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(base + OFF_SETTLE);
+		w.write(Instruction.DROP);
+		clearChannel(w, spillGlobal);
+		getLocal(w, FUTURE);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// _async_fail (payload, frame) -> future
+	private static byte[] buildFail(int base, int frameType, int spillGlobal) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int FUTURE = 2;
+		// locals: 1x (ref null eq)
+		w.write(1);
+		w.writeUnsignedLeb128(1);
+		w.writeRefType(true, Type.EQ.code());
+		getLocal(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(frameType);
+		structGet(w, frameType, 2);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(FUTURE);
+		getLocal(w, 0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(base + OFF_REJECT);
+		w.write(Instruction.DROP);
+		clearChannel(w, spillGlobal);
+		getLocal(w, FUTURE);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// The entry answers ONE value, its future, whatever the body left in the channel
+	// (its values travel in the future) -- in a program whose spill global exists.
+	private static void clearChannel(WasmWriter w, int spillGlobal) {
+		if (spillGlobal < 0) {
+			return;
+		}
+		refNullEq(w);
+		w.write(Instruction.SET_GLOBAL);
+		w.writeUnsignedLeb128(spillGlobal);
 	}
 
 	// _future_new () -> (ref null eq): a fresh pending future.

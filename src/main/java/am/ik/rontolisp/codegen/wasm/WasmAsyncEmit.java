@@ -366,19 +366,14 @@ final class WasmAsyncEmit {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		int spillArr = paramCount + 1;
-		int fut = paramCount + 2;
-		int frame = paramCount + 3;
-		int r = paramCount + 4;
-		int callersHandlers = paramCount + 5;
-		int callersRestarts = paramCount + 6;
-		Integer spillGlobal = proto.globalIndices.get(LispNames.MV_SPILL);
-		WasmFutureRuntimeBuilder.@Nullable HandlerState handlerState = WasmFutureRuntimeBuilder.HandlerState
-			.of(proto.globalIndices, proto.ehDepthGlobalIndex);
-		// locals: 4x (ref null eq), and the caller's stacks where a frame keeps its own
+		int frame = paramCount + 2;
+		// locals: the spill array as its own type, the frame
+		w.write(2);
 		w.write(1);
-		w.writeUnsignedLeb128(handlerState != null ? 6 : 4);
+		w.writeRefType(true, WasmLispCompiler.TYPE_HASH_BUCKETS);
+		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		// spill = array.new_default(resume local count); spill[3+i] = param i
+		// spill = array.new_default(resume local count); spill[SPILL_BASE+i] = param i
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(resume.localCount());
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DEFAULT);
@@ -388,8 +383,6 @@ final class WasmAsyncEmit {
 		for (int i = 0; i < paramCount; i++) {
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(spillArr);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(SPILL_BASE + i);
 			w.write(Instruction.GET_LOCAL);
@@ -397,17 +390,9 @@ final class WasmAsyncEmit {
 			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
 			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		}
-		// future + frame
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_NEW);
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(fut);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
+		// the frame, its future and the caller's stacks (_async_enter)
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(spillArr);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
 		if (envFromLocal0) {
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(0);
@@ -416,28 +401,14 @@ final class WasmAsyncEmit {
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ.code());
 		}
-		// owner = the CURRENT task record (null at a synchronous boundary): the
-		// routing key of _wake_list's cross-task doorbell deferral.
-		w.write(Instruction.GET_GLOBAL);
-		w.writeUnsignedLeb128(proto.currentTaskGlobalIndex);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(proto.frameTypeIndex);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_ENTER);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(frame);
-		if (handlerState != null) {
-			w.write(Instruction.GET_GLOBAL);
-			w.writeUnsignedLeb128(handlerState.handlers());
-			w.write(Instruction.SET_LOCAL);
-			w.writeUnsignedLeb128(callersHandlers);
-			if (handlerState.restarts() >= 0) {
-				w.write(Instruction.GET_GLOBAL);
-				w.writeUnsignedLeb128(handlerState.restarts());
-				w.write(Instruction.SET_LOCAL);
-				w.writeUnsignedLeb128(callersRestarts);
-			}
-		}
-		// block $h (result eq) { try_table (catch $lisp-cond -> $h) { r = resume(frame,
-		// nil) } ... } -- the landing rejects the future with the payload.
+		// block $h (result eq) { try_table (catch $lisp-cond -> $h) { resume(frame, nil)
+		// }
+		// return _async_leave(r, frame) } _async_fail(payload, frame) -- a suspension
+		// leaves the future pending, a completion settles it, a signal rejects it.
 		w.write(Instruction.BLOCK);
 		w.writeRefType(true, Type.EQ.code());
 		w.write(Instruction.TRY_TABLE);
@@ -453,76 +424,18 @@ final class WasmAsyncEmit {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(resume.funcIndex());
 		w.write(Instruction.END); // try_table
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(r);
-		// Suspended: the future stays pending.
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(r);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(frame);
-		w.write(Instruction.REF_EQ);
-		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		if (handlerState != null) {
-			// The stacks the body left are its own from here, its caller's come back.
-			handlerState.save(w, () -> {
-				w.write(Instruction.GET_LOCAL);
-				w.writeUnsignedLeb128(spillArr);
-			});
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(callersHandlers);
-			w.write(Instruction.SET_GLOBAL);
-			w.writeUnsignedLeb128(handlerState.handlers());
-			if (handlerState.restarts() >= 0) {
-				w.write(Instruction.GET_LOCAL);
-				w.writeUnsignedLeb128(callersRestarts);
-				w.write(Instruction.SET_GLOBAL);
-				w.writeUnsignedLeb128(handlerState.restarts());
-			}
-		}
-		clearSpill(w, spillGlobal);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// Completed: settle and return the future.
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(r);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_SETTLE);
-		w.write(Instruction.DROP);
-		clearSpill(w, spillGlobal);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
+		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_LEAVE);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // block $h; the payload is on the stack
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(r);
 		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(r);
+		w.writeUnsignedLeb128(frame);
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_REJECT);
-		w.write(Instruction.DROP);
-		clearSpill(w, spillGlobal);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(fut);
+		w.writeUnsignedLeb128(proto.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_FAIL);
 		w.write(Instruction.END);
 		return body.toByteArray();
-	}
-
-	// The entry answers ONE value, its future, whatever the body left in the channel
-	// (its values travel in the future) -- in a program whose spill global exists.
-	private static void clearSpill(WasmWriter w, @org.jspecify.annotations.Nullable Integer spillGlobal) {
-		if (spillGlobal == null) {
-			return;
-		}
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		w.write(Instruction.SET_GLOBAL);
-		w.writeUnsignedLeb128(spillGlobal);
 	}
 
 	/**
@@ -643,10 +556,47 @@ final class WasmAsyncEmit {
 			compileTopLevelChunkedProgn(stmts, ctx);
 			return;
 		}
-		for (int i = 0; i < stmts.size() - 1; i++) {
-			compileGuardedStatement(stmts.get(i), ctx);
+		int last = stmts.size() - 1;
+		int i = 0;
+		while (i < last) {
+			int run = i;
+			while (run < last && WasmAwaitAnalysis.countAwaits(stmts.get(run)) == 0) {
+				run++;
+			}
+			if (run > i + 1) {
+				compileGuardedRun(stmts.subList(i, run), ctx);
+				i = run;
+			}
+			else {
+				compileGuardedStatement(stmts.get(i), ctx);
+				i++;
+			}
 		}
-		spine(stmts.get(stmts.size() - 1), ctx);
+		spine(stmts.get(last), ctx);
+	}
+
+	/**
+	 * Compiles statements with no await, their values dropped, under ONE guard: entered
+	 * when executing normally, skipped when resuming, as each would be under its own
+	 * ({@code $rt} changes in none of them).
+	 * @param run the statements
+	 * @param ctx the resume compilation context
+	 */
+	private static void compileGuardedRun(List<LispVal> run, WasmLispCompiler.Ctx ctx) {
+		WasmLispCompiler.AsyncResume ar = java.util.Objects.requireNonNull(ctx.asyncResume);
+		int firstSlot = ctx.nextLocal;
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(RT_SLOT);
+		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		ctx.wasmCtrlDepth++;
+		for (LispVal stmt : run) {
+			spine(stmt, ctx);
+			ctx.writer.write(Instruction.DROP);
+		}
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END);
+		retireSlots(ctx, ar, firstSlot);
 	}
 
 	// The top-level resume body: await-free runs are outlined into chunk functions
@@ -938,13 +888,18 @@ final class WasmAsyncEmit {
 		// Suspend: record the state, claim the locals still read after this site -- the
 		// future first, which the landing reads -- for the stores the placement makes
 		// here or after their writes, register this frame as a waiter, repair the
-		// handler-depth counter, and return the frame sentinel.
-		frameCast(ctx);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(k);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
-		w.writeUnsignedLeb128(ctx.frameTypeIndex);
-		w.writeUnsignedLeb128(0);
+		// handler-depth counter, and return the frame sentinel. A site whose state and
+		// resume fit _suspend's i31 hands the state and the waiter's registration to it.
+		boolean helped = ar.resumeFuncId < 1 << WasmFutureRuntimeBuilder.SUSPEND_RESUME_BITS
+				&& k < 1 << (31 - WasmFutureRuntimeBuilder.SUSPEND_RESUME_BITS);
+		if (!helped) {
+			frameCast(ctx);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(k);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+			w.writeUnsignedLeb128(ctx.frameTypeIndex);
+			w.writeUnsignedLeb128(0);
+		}
 		int spillBound = ctx.nextLocal;
 		List<Integer> live = new ArrayList<>();
 		live.add(futSlot);
@@ -958,29 +913,52 @@ final class WasmAsyncEmit {
 		}
 		ar.sites.add(new am.ik.wasm.WasmMirroredLocals.Site(ctx.bodyStream.size(), locals));
 		ar.siteStoreBytes += STORE_BYTES * locals.length;
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(futSlot);
 		// The waiter closure over the resume function: a third place a funcId becomes a
 		// callable value (Ctx.valueFuncIds), and the only one outside
 		// WasmFunctionFormCompiler/WasmLambdaCompiler -- the future runtime calls the
 		// waiter back through the arity-1 dispatcher, so its case must survive.
 		ctx.noteFunctionValue(ar.resumeFuncId);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(ar.resumeFuncId);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(0);
-		WasmEmitHelper.emitNewClosure(ctx);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_ADD_WAITER);
-		w.write(Instruction.DROP);
-		for (WasmLispCompiler.UnwindScope scope : ctx.unwindScopes) {
-			if (isHandlerDepthScope(scope)) {
-				WasmHandlerCaseCompiler.emitDepthAdjust(ctx, false);
-			}
+		if (helped) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(futSlot);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(k << WasmFutureRuntimeBuilder.SUSPEND_RESUME_BITS | ar.resumeFuncId);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_SUSPEND);
 		}
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.RETURN);
+		else {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(futSlot);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(ar.resumeFuncId);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			WasmEmitHelper.emitNewClosure(ctx);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_ADD_WAITER);
+		}
+		boolean adjusts = false;
+		for (WasmLispCompiler.UnwindScope scope : ctx.unwindScopes) {
+			adjusts |= isHandlerDepthScope(scope);
+		}
+		if (helped && !adjusts) {
+			// _suspend answers the frame, the sentinel returned
+			w.write(Instruction.RETURN);
+		}
+		else {
+			w.write(Instruction.DROP);
+			for (WasmLispCompiler.UnwindScope scope : ctx.unwindScopes) {
+				if (isHandlerDepthScope(scope)) {
+					WasmHandlerCaseCompiler.emitDepthAdjust(ctx, false);
+				}
+			}
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.RETURN);
+		}
 		ctx.wasmCtrlDepth--;
 		w.write(Instruction.END);
 		w.write(Instruction.GET_LOCAL);

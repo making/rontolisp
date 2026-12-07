@@ -250,10 +250,26 @@ narrowed, so the narrowing sees them.
   95 B of a site: the routing guard 21, the landing's dispatch 15, the poll 11, the suspension 40
   (the state 11, the future's store 12, the waiter's registration 13, the return 3), the awaited
   call 8; a run-time helper taking the state, the registration and the return would save 14 B a site
-  (`Handing`'s 469: 6.6 KB, 0.75%), a one-state guard as `$rt == k` 6 B (4.3 KB, 0.5%). A
+  (`Handing`'s 469: 6.6 KB, 0.75%; made since, below), a one-state guard as `$rt == k` 6 B (4.3 KB,
+  0.5%; the guard is `$rt <= hi` since, above). A
   `synchronized` region's body ending in an await counted as a tail (`JavaResumable.forwards`) would
   let 2 of `Handing`'s 104 resumable functions answer their call's future, none of the shiori's 115:
   the guarded wait (`while (!ready) wait();`) never ends in its wait.
+- **What a site's suspension and an entry hand to the run time** (2026-12-07): a site whose state
+  and resume fit an i31 (state above 19 bits of resume) calls `_suspend (frame, future, i31)`, which
+  sets the state and registers the closure over the resume and the frame, and returns the frame
+  the site returns (no `handler-case` around it); some 12 B a site. An entry (`buildEntryBody`)
+  stores its parameters in the spill array, a typed local, and hands the rest to `_async_enter`
+  (the frame, its future, the caller's handler and restart stacks in the spill array's slots 3 and
+  4, which no local mirrors), `_async_leave` (suspended: the body's stacks saved and the caller's
+  back; else the future settled) and `_async_fail` (rejected): ~100 -> ~45 B and 9 B a parameter.
+  A run of statements with no await is one `$rt == 0` guard, not one each. The four helpers are
+  ~300 B a module the shake keeps where a resume body names them. Measured: hello-mvcfn-spring's
+  Worker (21,066 sites helped) 15,165,956 -> 14,556,198 B, gzip -9 2,960,374 -> 2,945,338; of 24
+  Java programs the 13 with a resume body shrink (raw -6 to -3,877 B); gzip grows 44 to 80 B in
+  three with two resume bodies or none (`httpbin`, `examples/java/http/Server.java` as a component
+  and as a Worker): the block's four more functions renumber the rest, and two bodies save less
+  than the helpers cost. The other 11 are byte-identical.
 - Pinned by `WasmMirroredLocalsTest`,
   `WasmLispCompilerTest#aLocalBoundOnceCostsTheSuspendSitesThatNeedItNothing`,
   `WasmLispCompilerIntegrationTest#componentAsyncSuspensionResumesOnSettle` (both wasm legs) and the
