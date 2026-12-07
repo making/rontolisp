@@ -1558,6 +1558,13 @@ Nobody read GraalVM's or OpenJDK's sources
   are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
   java-spec with every such table a text (the threshold 1): the JDK's lines on the four
   backends.
+  **Rejected (2026-12-08): a text's words written each as one character** (U+0100 up, the
+  word at its code less 255 of a text of the words; `%java-text-line`'s three tables over 1
+  KB saved): the lines repeat names (`toString` 646 times among Spring's declared methods),
+  but the compressor every host or pack applies had the repetition already --
+  hello-mvcfn-spring's Worker 5,664,416 / gzip 1,595,690 -> 5,532,583 / 1,609,022 (-132 KB
+  raw, +13 KB gzip), spring-di +10 KB raw and gzip at every level (its data LZ4-packed,
+  `WasmDataPack`); the Worker trade is the pack's, declined for `--no-wasi` for its gzip.
 - **`%class-members`' arms of the JDK's classes are lines of one text** (2026-12-02,
   `JavaLowering.jdkMembersText`; `%java-line-field`, `%java-line-number`,
   `%java-line-numbers` in `java.lisp`): where 64 classes of the JDK or more (`TEXT_TABLE`)

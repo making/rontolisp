@@ -115,10 +115,6 @@ implementor reads it, `URI.toASCIIString`.
   1,590.86 KiB (2,910.04 before); `GET /` the corpus's 200 `Hello World!`, `/nope` a 404;
   `wrangler tail`: a request that makes the instance 270-330 ms CPU (two of nine 539-550),
   a later one 2-3 ms.
-- **So start-up at build time is no size lever as the dispatch stands**: its heap would
-  take out the 339 KB `_initialize` alone reaches; the 4.07 MB never run stays reachable
-  until what a funcall and a receiver may be is narrowed to what the requests and that heap
-  hold. Its value is the first request's CPU (300+ ms deployed).
 - **What the dispatch keeps, measured** (2026-12-08, the module of 6,046,096 B: code 3,847,256 B
   in 22,684 functions, 1,290,694 B of it run by `_initialize` and five requests): the ladders
   themselves 487 KB -- the five flat ones 270 KB, nine tenths of it a `br_table` label per id of
@@ -133,10 +129,30 @@ implementor reads it, `URI.toASCIIString`.
   (`%class-tests`, a lambda each) cost 51 KB of bodies, 52 KB of `_dispatch_1`'s pages and
   103 KB of the spread one's. The probes (not kept): a store at each function's entry, the
   edges read off `wasm-tools print`.
+- **Start-up at build time, bounded** (2026-12-08, the same module, the heap taken as what
+  start-up made): from `handle-request` alone, an RTA over that heap reaches 3,497,686 B of
+  code (-0.35 MB); with every ladder and `%v` dispatcher followed only to what the later
+  requests (two `/`, two 404s) ran, 1,943,759 B, 1,371,983 of it never run by them -- direct
+  calls on branches not taken over state such a heap freezes (a logger's level, an empty
+  cache, a bean definition's flags); what they ran, 571,897 B. Only an evaluation of those
+  branches over the frozen heap goes below the second number; without it, start-up at
+  build time is worth the first request's CPU (221-386 ms deployed), not bytes.
+- **A whole-program 0-CFA, measured** (2026-12-08, a prototype over `--dump-ir`, not kept):
+  values as structures by type, lambdas and functions by identity, containers by
+  allocation site; a structure predicate or `%is` test of a local nothing assigns refines
+  it in each arm, which is walked once its set holds something; a function once called;
+  what reaches no model escapes. It reached 14,967 of the IR's 20,036 defuns: ASM (517 of
+  the module's 517), CGLIB (408 of 411) and the zone tables whole -- what keeps them is the
+  branch on `hasMethodOverrides()` and the like, not what a value may be. It left SpEL at 79
+  of 581, but missed the request's path (the serving closure passes through an operator it
+  does not model): 478 defuns that run were among the 3,519 (583 KB) it left out, so 583 KB
+  is a loose upper bound of what such a flow takes.
 - **The ladders' ids in two digits** ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
   "Sparse arity ladders"): the Worker module 6,046,096 / 1,609,291 -> 5,820,588 / 1,610,033.
   The spread dispatcher handing a short list to a per-arity one (same file): 5,664,416 /
-  1,595,690; the lite hello world's 557,823 / 180,946, so 10.2x.
+  1,595,690; the lite hello world's 557,823 / 180,946, so 10.2x. Deployed: `wrangler deploy`
+  5,537.40 KiB / gzip 1,574.42 KiB; the corpus's two answers; a request that makes the
+  instance 221-386 ms CPU (one of seven 527), a later one 2-3 ms.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

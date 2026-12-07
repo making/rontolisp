@@ -3,48 +3,46 @@
 Difficulty: High
 
 Goal: `examples/cloudflare-workers/hello-mvcfn-spring` (Spring Framework's own spring-webmvc
-7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 581,008 B).
+7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 557,823 B).
 The answers stay those of a JDK (the served corpus's requests); a program an assumption does
 not hold for is refused at compile time or fails by name at run time, never answers
 differently.
 
 Measured 2026-12-08 (`.kb/webmvc-fn-lite.md`, "Spring Framework itself, compiled"): the
-Worker module (`--optimize=closed`) 6,046,096 B / gzip -9 1,609,291, 10.4x the lite one's;
-14,527,293 / 2,943,586 on 2026-12-07. Done: one thread under `--optimize=closed`
-(`.kb/java-frontend.md`, "One thread": 13,645,166 -> 7,954,218), the reactor envelope's head
-without json-stringify's instance arm (`.kb/json.md`: -1.9 MB at every level). Of its code,
-3,847,256 B in 22,684 functions, the requests after the first run 571,897 B (14.9%), start-up
-alone 718,797 (18.7%), never run 2,556,562 (66.5%); data 2,076,591 B, globals 71,204.
+Worker module (`--optimize=closed`) 5,664,416 B / gzip -9 1,595,690, 10.2x the lite one's
+(6,046,096 / 1,609,291 at the round's start). Done this round: the ladders' funcIds in two
+digits (-225 KB) and the spread dispatcher handing a short list to a per-arity one (-156 KB),
+`.kb/optimize-dead-code-elimination.md`; deployed, a request making the instance 221-386 ms
+CPU. Of the code (3,847,256 B at the start), 1,290,694 B runs.
 
 Left, each sized on that module; measure first and rewrite this plan if the measurement says
 otherwise:
 
-1. **What a funcall and a receiver may be**: the 2.56 MB never run stays reachable because a
-   funcall goes through dispatch ladders that call every function taken as a value (the
-   module has no `ref.func`; not following the ladders, the module's roots reach 520 of its
-   22,684 functions) and a dispatcher reads every arm of a class made anywhere. Measure
-   first what closures as function references (`ref.func`, `call_ref`) would leave: a
-   lambda then reachable where it is made (`i32.const K ... struct.new` of the closure type,
-   K >> 8 the ladder's slot), which needs the slot-to-function map from the compiler. Never
-   run, by package: Spring's ASM 167 KB, SpEL ~140 KB, CGLIB ~75 KB, `beans.factory.support` 61 KB,
-   `web.util` 71 KB; `java.util` 121 KB; `_dispatch_page_*` 191 KB and two ladders 77 KB;
-   `%jdk-methods%*` 54 KB, `%class-generic%placed` 29 KB. A closed-world flow (what
-   `JavaResumable.Flow` finds of values, program-wide) would let the lowering and the
-   ladders keep the arms a value can reach. o03's item 3 is the same question for spring-di.
-2. **The data**, 2.08 MB in 2,735 segments: one segment of 576,987 B is the reflection
-   tables' member texts (every method's signature, `write(org.springframework.expression.
-   EvaluationContext,Object,Object,Object)` and the rest), two of the run time's strings
-   334,229 and 229,041 B. Which classes need their members' texts at request time, and which
-   only at start-up or never, decides the first; the strings follow 1. Not packed under
-   `--no-wasi` (`WasmLispCompiler.packsData`: a Worker's limit counts gzip, which a packed
-   segment grows); on spring-di the pack took -1.08 MB raw for +38 KB gzip, and this module
-   is far inside the 3 MiB gzip limit.
-3. **Start-up at build time** (the plan's lever 3): measured 2026-12-08 it is no size lever
-   while the dispatch is as in 1 -- `_initialize` alone reached 339 KB of code (6%), the rest of
-   the start-up's stays reachable from the requests. Its value is the first request's CPU
-   (270-330 ms deployed): run the static initializers and the servlet's `init` where the
-   program is compiled and emit the heap they leave (time, random, identity hashes, lambdas
-   and `Class` objects in it, weak references, thread locals: what must not be frozen).
+1. **Branches over a frozen heap** -- the one lever measured to go far. With start-up at build
+   time and every dispatch followed only to what the later requests run (a perfect flow over
+   that heap), the code is still 1.94 MB, 1.37 MB of it never run: direct calls on branches
+   not taken over state the heap would freeze (a logger's level, an empty cache, a bean
+   definition's flags); an RTA over the heap alone leaves 3.50 MB. Run the static
+   initializers, `main` and the servlet's `init` where the program is compiled, emit the heap
+   they leave (what must not be frozen: time, random, identity hashes, lambdas and `Class`
+   objects in it, weak references, thread locals), then fold the branches that read frozen
+   state. Its first value is the first request's CPU (221-386 ms deployed).
+2. **What a funcall and a receiver may be**: a 0-CFA (a prototype, `.kb/webmvc-fn-lite.md`, "A
+   whole-program 0-CFA, measured") reaches ASM, CGLIB and the zone tables whole; SpEL
+   (138 KB) is undecided -- the prototype missed the request's path (the serving closure
+   passes through an operator it does not model). Worth building as 1's seed (the heap's
+   objects as what a value may be), not alone. The class objects' instance tests are a
+   lambda each (2,798; their bodies 44 KB and `_dispatch_1`'s pages some 55 KB): a test of
+   the class's tags read as data would leave no lambda.
+3. **The data**, 2.06 MB in 2,735 segments: the reflection tables' texts ~615 KB (declared
+   methods 246 KB, class members 153 KB, constructors 55 KB, array-of 40 KB, the JDK's named
+   methods 38 KB and generics 33 KB, class records 30 KB), reached as `getDeclaredMethods` is
+   (an `OPTIONS` request runs `HttpServlet.getAllDeclaredMethods`); a dictionary of their
+   words was rejected (`.kb/java-frontend.md`: -132 KB raw for +13 KB gzip, spring-di larger,
+   the LZ4 pack had the repetition). The class objects' names: 2,923 literals, 154 KB of text
+   (585 of them also literals elsewhere), each a global and its start: one text by place
+   with a package index each, some -75 KB. The zones (~127 KB), MIME types (27 KB) and Unicode
+   tables (~50 KB) follow 1.
 4. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`. The common pool's idle workers keep
    `CompletableFuture`'s `...Async` methods refused under one thread (a keep-alive of 0 there,
