@@ -38,4 +38,8 @@ Framework measured"); spring-di (`spring-context`) has compiled since 2026-11-30
    (`.todo/o03-spring-di-the-wasm-as-small-as-it-goes.md`).
 5. **The example**: a Worker example on Spring Framework itself beside
    `hello-mvcfn-one-source` (its `build.sh` with the Spring dependency), `doc/{en,ja}` saying
-   what it is, its size and limits; the deploy itself is the user's (`npx wrangler deploy`).
+   what it is, its size and limits.
+6. **Deploy**: `npx wrangler deploy` from the example's directory (wrangler 4 is logged in on
+   this host with Workers write access, checked 2026-12-07) and the routes answered by the
+   deployed Worker's URL, as under `wrangler dev`. Record the start-up the platform reports.
+   Never put the account's e-mail or id in the tree.
