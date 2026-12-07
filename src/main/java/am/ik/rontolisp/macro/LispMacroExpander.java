@@ -24297,14 +24297,16 @@ public final class LispMacroExpander {
 	 * Builds {@code (%struct-type-error obj "OPERATOR" 'TYPE store)}. The operator is
 	 * report text only, a string; a store reports it as {@code (SETF OPERATOR)}, built by
 	 * the helper so the place shares the reader's string. The type is the condition's
-	 * {@code expected-type}, a symbol in {@code %unspelled-quote}: the compiler
-	 * synthesized it, the user spelled no designator.
+	 * {@code expected-type}, a symbol. Both ride in {@code %unspelled-quote}: the
+	 * compiler synthesized them, the user spelled no designator. A plain string spelling
+	 * the accessor armed its registry row wherever a symbol builder is live, which kept
+	 * every accessor's row, dispatch case and body.
 	 */
 	private static LispVal structTypeError(LispVal objVar, String operator, String structName, boolean store) {
-		return listToCons(
-				List.of(new LispSymbol(LispNames.STRUCT_TYPE_ERROR_INTERNAL), objVar, new LispString(operator),
-						listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(structName))),
-						store ? LispTrue.INSTANCE : LispNil.INSTANCE));
+		return listToCons(List.of(new LispSymbol(LispNames.STRUCT_TYPE_ERROR_INTERNAL), objVar,
+				listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispString(operator))),
+				listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(structName))),
+				store ? LispTrue.INSTANCE : LispNil.INSTANCE));
 	}
 
 	/**

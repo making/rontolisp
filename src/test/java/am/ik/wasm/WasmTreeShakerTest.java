@@ -558,6 +558,16 @@ class WasmTreeShakerTest {
 		Module.parse(colliding).assertWellFormed();
 		assertThat(Module.parse(colliding).definedFunctionCount())
 			.isEqualTo(Module.parse(plain).definedFunctionCount());
+		// A defstruct accessor's type-error report names the accessor in a string, as
+		// synthesized as the quote: with a symbol builder present it held the row,
+		// ladder case and body of every accessor alive. PT-Y, which nothing calls,
+		// shakes with its report and its row; PT-X's report stays.
+		String struct = base + "(print (intern (string-upcase \"zz\"))) (defstruct pt x y) "
+				+ "(print (pt-x (make-pt :x 1))) (print (handler-case (pt-x 5) (type-error (e) -1)))";
+		byte[] shakenStruct = compile(struct, false, OptimizeLevel.DEFAULT);
+		Module.parse(shakenStruct).assertWellFormed();
+		assertThat(contains(shakenStruct, "PT-Y")).isFalse();
+		assertThat(contains(shakenStruct, "PT-X")).isTrue();
 	}
 
 	@Test

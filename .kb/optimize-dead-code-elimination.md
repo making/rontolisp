@@ -617,6 +617,13 @@ would arm rows for slot names and layout tables.
   call, its datum is a variable reference, and inside a lambda `FreeVarAnalyzer` fails with
   `Cannot find variable for closure`. Consequence: `(funcall (cell-error-name e) ...)` /
   `(funcall (type-of x) ...)` stop resolving like any forged name, loudly; `--dynamic` restores them.
+  A `defstruct` accessor's report text rides in it too (`(%unspelled-quote "PT-X")`, the backends
+  take a string datum): as a plain string it spelled the accessor's own name, so with a symbol
+  builder live every accessor kept its row, ladder case, body and name -- spring-di's 5,644 rows,
+  every Java class's slot accessors (2026-12-07: Preview 1 6,490,342 -> 5,951,220 B, `--optimize=size`
+  5,525,117 -> 4,986,438, the component 6,473,367 -> 5,930,931, the JVM jar 3,715,955 -> 3,223,249;
+  the servlet / WebMvc.fn / session Workers -74 to -94 KB; size-report's other rows and the
+  ci-spec corpus's modules, which read with `eval`, unchanged).
 - **A package walk's spellings count as spelled** (`RuntimeNameProducers.packageWalkSpellings`):
   the baked package table carries each universe as one packed string that `%split-packed` decodes
   and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder

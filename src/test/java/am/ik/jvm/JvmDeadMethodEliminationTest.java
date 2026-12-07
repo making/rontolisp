@@ -228,6 +228,16 @@ class JvmDeadMethodEliminationTest {
 		byte[] shaken = compile(collide, OptimizeLevel.DEFAULT);
 		assertThat(declaredMethodNames(shaken)).doesNotContain("RUNTASK");
 		assertThat(run(shaken)).isEqualTo("1\n-1");
+		// A defstruct accessor's type-error report names the accessor in a string, as
+		// synthesized as the quote: with a symbol builder present it held every
+		// accessor's row and dispatch case alive. PT-Y, which nothing calls, shakes; the
+		// report still names PT-X.
+		String struct = "(defun f () 1) (print (funcall (car (list #'f)))) (print (intern (string-upcase \"zz\"))) "
+				+ "(defstruct pt x y) (print (pt-x (make-pt :x 1))) "
+				+ "(print (handler-case (pt-x 5) (type-error (e) (princ-to-string e))))";
+		byte[] structShaken = compile(struct, OptimizeLevel.DEFAULT);
+		assertThat(declaredMethodNames(structShaken)).doesNotContain("PT-Y");
+		assertThat(run(structShaken)).isEqualTo("1\nZZ\n1\n\"PT-X: The value 5 is not of type PT\"");
 	}
 
 	@Test

@@ -2330,7 +2330,8 @@ final class WasmExprCompiler {
 			// quote for a compiler-synthesized name: same value, but the spelling is
 			// not recorded as program-spelled (see LispNames.UNSPELLED_QUOTE).
 			case LispNames.UNSPELLED_QUOTE ->
-				WasmEmitHelper.compileUnspelledLiteral(((LispSymbol) ((LispCons) cons.cdr()).car()).name(), ctx);
+				WasmEmitHelper.compileUnspelledLiteral(((LispCons) cons.cdr()).car() instanceof LispString text
+						? text.literal() : ((LispSymbol) ((LispCons) cons.cdr()).car()).name(), ctx);
 			case LispNames.IF -> WasmIfCompiler.compile(cons, ctx, tail);
 			case LispNames.WHILE -> WasmWhileCompiler.compile(cons, ctx);
 			case LispNames.LET -> WasmLetCompiler.compile(cons, ctx, false, tail);
