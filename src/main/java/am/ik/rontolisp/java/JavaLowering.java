@@ -20,6 +20,7 @@ import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
@@ -8427,6 +8428,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean inferring = inference != null && JavaTypes.mentions(wanted, inference.variables);
 		boolean discard = wanted == Primitive.VOID;
 		JavaType hint = inferring || discard ? null : wanted;
+		if (inference != null && inferring && reference.name().equals("new") && wanted instanceof Variable variable
+				&& inference.variables.contains(variable.parameter())) {
+			// a class's constructor of a parameter a bound says the type of:
+			// LinkedHashSet::new for C extends Collection<T>, T found, makes a
+			// LinkedHashSet<T> (JLS 18.2.1)
+			hint = inference.foundBound(variable.parameter());
+		}
 		List<LispVal> parameters = new ArrayList<>();
 		List<Expression> arguments = new ArrayList<>();
 		for (JavaType type : function.parameters()) {
@@ -9497,15 +9505,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (Method candidate : fitting) {
 			boolean mostSpecific = true;
 			for (Method other : fitting) {
+				// a creation with <> has the class's type parameters among each
+				// constructor's own (JLS 15.9.3): new HttpEntity<>(headers) picks
+				// HttpEntity(HttpHeaders) over HttpEntity(T)
+				List<TypeParameter> generic = inferred.isEmpty() ? other.typeParameters
+						: Stream.concat(other.typeParameters.stream(), inferred.stream()).toList();
 				Map<TypeParameter, JavaType> theirs = new HashMap<>();
-				for (TypeParameter parameter : other.typeParameters) {
+				for (TypeParameter parameter : generic) {
 					theirs.put(parameter, this.types.open(parameter, Map.of(), null));
 				}
 				// what the other's type parameters are inferred to be from this one's
 				// parameter types is within their bounds (JLS 18.5.4): <T> f(T) is not
 				// as specific as <T extends Throwable> f(T)
-				Inference bounded = other == candidate || other.raw || other.typeParameters.isEmpty() ? null
-						: this.types.new Inference(other.typeParameters, this.types.bindings(site, other.owner));
+				Inference bounded = other == candidate || other.raw || generic.isEmpty() ? null
+						: this.types.new Inference(generic, this.types.bindings(site, other.owner));
 				for (int i = 0; i < arguments.size() && mostSpecific; i++) {
 					JavaType mine = parameterAt(candidate, i, site, spreads);
 					JavaType against = JavaTypes.substitute(parameterAt(other, i, site, spreads), theirs);
@@ -13425,10 +13438,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * names them, made of the class objects of the classes they name; {@code NIL} where
 	 * it names no generic type there, which reflection answers with the erased types. A
 	 * type variable of the method or the constructor asked is of the declaration the
-	 * function is told ({@code %d}). A class of the JDK answers from its line of a text
-	 * read where the program runs ({@link #jdkGenericLine}), the last arm's. Any other
-	 * class is refused where the program runs. Only what the program can ask
-	 * ({@link #generics}).
+	 * function is told ({@code %d}). A class of a library the program uses that no
+	 * reachability metadata names answers its own type parameters, superclass and
+	 * interfaces alone, as {@code native-image} does with no metadata. A class of the JDK
+	 * answers from its line of a text read where the program runs
+	 * ({@link #jdkGenericLine}), the last arm's. Any other class is refused where the
+	 * program runs. Only what the program can ask ({@link #generics}).
 	 */
 	private LispVal classGenericFunction(Making making) {
 		Generics generics = generics(making.reached());
@@ -13457,11 +13472,21 @@ final class JavaLowering implements JavaEmitter.Context {
 					this.jdkGenericLines.put(jdkPlace(raw(declaration), making), line);
 					continue;
 				}
-				if (!reflected(declaration)) {
+				boolean members = reflected(declaration);
+				if (!members && !Boolean.FALSE.equals(loader(declaration))) {
 					// any other class is the last arm's
 					continue;
 				}
-				LispVal answer = declaredGenerics(declaration, member, what, asking, generics, making);
+				// a library's class no metadata names answers its own signature, not its
+				// members': what native-image answers with no metadata
+				LispVal answer;
+				try {
+					answer = declaredGenerics(declaration, member, what, asking, generics, making, members);
+				}
+				catch (JavaClass.Absent ex) {
+					answer = describedAbsent(declaration,
+							declaration.declaration == null ? 0 : declaration.declaration.pos(), ex);
+				}
 				LispVal test = call("eq", RECEIVER, object.getValue());
 				if (answer == NIL) {
 					none.add(test);
@@ -13556,9 +13581,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What a class of the program answers of its declarations' generic signatures, by the
 	 * declaration and what is asked ({@link #classGenericFunction}), or {@code NIL} where
 	 * none names a generic type.
+	 * @param members whether its members' are answered too, or the class's own alone
 	 */
 	private LispVal declaredGenerics(JavaClass declaration, LispSymbol member, LispSymbol what, LispSymbol asking,
-			Generics generics, Making making) {
+			Generics generics, Making making, boolean members) {
 		LispVal object = classObject(raw(declaration), making);
 		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> own = new ArrayList<>();
@@ -13584,6 +13610,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (!own.isEmpty()) {
 			byMember.add(list(call("null", member), caseOf(what, own)));
+		}
+		if (!members) {
+			return byMember.size() == 1 ? NIL : list(byMember);
 		}
 		List<LispVal> fields = new ArrayList<>(List.of(cl("cond")));
 		for (Field field : generics.ofFields() ? reflectedFields(declaration) : List.<Field>of()) {

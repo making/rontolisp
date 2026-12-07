@@ -377,9 +377,8 @@ final class Types {
         }
     }
 
-    // a class whose generic signatures the program does not keep: one of a library the
-    // program uses, the library's own that is no public class of the JDK, or one of the
-    // JDK no table of the program's describes
+    // a class whose generic signatures the program does not keep: the library's own that
+    // is no public class of the JDK, or one of the JDK no table of the program's describes
     static Object unknown(Class<?> holder, int what) {
         throw new UnsupportedOperationException("the generic signatures of " + holder.getName()
                 + ", whose members the program does not keep, are not supported by the experimental Java subset yet");

@@ -444,7 +444,8 @@ services are found when the program is compiled whatever the metadata says).
   ([Deviations](deviations.md#what-differs)). A class of the program needs no entry: it
   answers and runs all of its members. Nor does a library's annotation interface the program
   holds: it answers its elements, their defaults (`getDefaultValue`) and a call of one, as
-  `native-image` answers one no entry names. Every class answers its modifiers.
+  `native-image` answers one no entry names. Every class answers its modifiers, and its own
+  type parameters, generic superclass and interfaces, as `native-image` does with no entry.
 - **A member of the JDK an entry names is in the program**, as a lookup naming it by
   constants puts it there: `{"type": "java.lang.String", "methods": [{"name": "isBlank",
   "parameterTypes": []}]}` lets a template engine's `{{blank}}` of a `String` run.

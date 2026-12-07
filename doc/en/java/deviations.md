@@ -530,16 +530,17 @@ object's and `toString` is refused where the program runs. An annotation where i
 `getGenericParameterTypes`, `getGenericExceptionTypes`, `getGenericType` and
 `toGenericString` answer, of a class of the program, of a library's class reachability
 metadata declares and of a class of the JDK (as a JDK 25's: its own, and its members' where
-it answers its members), the types the declaration names: a `ParameterizedType`, a
-`TypeVariable`, a `WildcardType` or a `GenericArrayType`, written, equal and hashed as a
-JDK's, else the class object. A constructor of an inner class or of an enum whose generic
-signature javac keeps leaves out the parameters the compiler adds, as a JDK's does. The
-types are objects of the subset's own classes, a new one each lookup.
-`getRecordComponents()` answers a record's components with their types, signatures,
-accessors and annotations. A parameter (`getParameters()`) has the name javac keeps without
-`-parameters` -- a record's canonical constructor's, else `arg` and its place -- and the
-modifiers javac records of an inner class's instance around it, of an enum's name and
-ordinal and of the parameter of an enum's `valueOf`.
+it answers its members), the types the declaration names; of any other class of a library,
+its own type parameters, superclass and interfaces, as `native-image` answers them with no
+metadata. The types are a `ParameterizedType`, a `TypeVariable`, a `WildcardType` or a
+`GenericArrayType`, written, equal and hashed as a JDK's, else the class object. A
+constructor of an inner class or of an enum whose generic signature javac keeps leaves out
+the parameters the compiler adds, as a JDK's does. The types are objects of the subset's own
+classes, a new one each lookup. `getRecordComponents()` answers a record's components with
+their types, signatures, accessors and annotations. A parameter (`getParameters()`) has the
+name javac keeps without `-parameters` -- a record's canonical constructor's, else `arg` and
+its place -- and the modifiers javac records of an inner class's instance around it, of an
+enum's name and ordinal and of the parameter of an enum's `valueOf`.
 
 **A type annotation is read as a JDK reads it.** `getAnnotatedType`,
 `getAnnotatedReturnType`, `getAnnotatedParameterTypes`, `getAnnotatedExceptionTypes`,

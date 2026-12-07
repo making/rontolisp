@@ -1061,6 +1061,26 @@ final class JavaTypes implements JavaClasses.Relations {
 			}
 		}
 
+		/**
+		 * A parameter's declared bound naming the others, where they are found: the type
+		 * a value made for the parameter with {@code <>} is wanted as -- {@code C extends
+		 * Collection<T>} of {@code toCollection(LinkedHashSet::new)}, {@code T} found --;
+		 * {@code null} where no such bound names only parameters found.
+		 */
+		@Nullable JavaType foundBound(TypeParameter parameter) {
+			Map<TypeParameter, JavaType> found = null;
+			for (JavaType bound : bounds(parameter)) {
+				if (bound instanceof ClassType && mentions(bound, this.variables)) {
+					found = found != null ? found : solution(false);
+					JavaType known = substitute(bound, found);
+					if (!mentions(known, this.variables)) {
+						return known;
+					}
+				}
+			}
+			return null;
+		}
+
 		/** Whether nothing was said of a parameter. */
 		boolean isFree(TypeParameter parameter) {
 			return resolved(parameter) == null;

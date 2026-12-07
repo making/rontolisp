@@ -852,6 +852,21 @@ cases:
       class OverloadsSquare extends OverloadsShape {
       }
 
+      // made with <>, a constructor of the class's type parameter beside one of a class
+      class OverloadsBox<T> {
+          static final OverloadsBox<?> EMPTY = new OverloadsBox<>(new OverloadsSquare());
+
+          final String said;
+
+          OverloadsBox(T body) {
+              this.said = "body";
+          }
+
+          OverloadsBox(OverloadsShape head) {
+              this.said = "head";
+          }
+      }
+
       class Overloads {
           static String f(int x) { return "int"; }
           static String f(long x) { return "long"; }
@@ -890,6 +905,8 @@ cases:
               System.out.println(add(1, 2) + " " + add(1.5, 2) + " " + add("a", "b") + " " + new Overloads().m("s") + " " + new Overloads().m(o) + " " + new Overloads().m(null));
               Throwable thrown = new IllegalStateException();
               System.out.println(k(thrown) + " " + k(new IllegalStateException()) + " " + k((Throwable) null) + " " + k("s") + " " + k(1) + " " + k(o) + " " + k(shape));
+              OverloadsBox<Object> boxed2 = new OverloadsBox<>("s");
+              System.out.println(OverloadsBox.EMPTY.said + " " + new OverloadsBox<>(shape).said + " " + boxed2.said + " " + new OverloadsBox<>(o).said);
           }
       }
     expected: |
@@ -898,6 +915,7 @@ cases:
       long Integer double Object double Object
       3 3.5 ab instance String instance Object instance String
       Throwable Throwable Throwable Comparable Comparable T T
+      head head body body
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
   # private method are direct.
@@ -9410,6 +9428,10 @@ cases:
               List<String> first = words.stream().collect(Collectors.collectingAndThen(Collectors.toList(), l -> Collections.unmodifiableList(l)));
               List<String> second = words.stream().collect(Collectors.collectingAndThen(Collectors.toList(), Collections::unmodifiableList));
               System.out.println(words.stream().collect(frozen).size() + " " + words.stream().collect(frozenToo).size() + " " + first.size() + " " + second.get(0));
+              // a constructor made for a parameter whose bound names another the target says
+              Set<CharSequence> held = words.stream().collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), Collections::unmodifiableSet));
+              Collector<String, ?, Set<String>> sorted = Collectors.collectingAndThen(Collectors.toCollection(TreeSet::new), s -> Collections.unmodifiableSet(s));
+              System.out.println(held + " " + words.stream().collect(sorted));
           }
 
           // both halves collected apart and combined, as a parallel stream would
@@ -9659,6 +9681,7 @@ cases:
       {3=1, 4=3, 5=1, 6=1}
       4 true
       6 6 6 apple
+      [apple, fig, kiwi, plum, pear, banana] [apple, banana, fig, kiwi, pear, plum]
       {3=[fig], 4=[pear, kiwi, plum, date, lime], 5=[apple, peach]} in a ConcurrentHashMap
       {3=1, 4=5, 5=2} in a ConcurrentHashMap
       {p=pear+plum+peach, a=apple, d=date, f=fig, k=kiwi, l=lime} in a ConcurrentHashMap
@@ -24802,6 +24825,33 @@ standalone:
               Set<Integer> set = ConcurrentHashMap.newKeySet();
               System.out.println(numbers.keySet() + " " + set.add(3) + " " + set.add(3) + " " + set.add(19) + " " + set + " "
                       + set.contains(19) + " " + set.remove(3) + " " + set.size());
+              // the table a map is made with, for so many keys at so dense a table and so many
+              // threads, which the order of keys of one remainder shows
+              List<ConcurrentHashMap<Integer, Integer>> sized = List.of(new ConcurrentHashMap<>(2, 0.25f),
+                      new ConcurrentHashMap<>(16, 0.75f, 16), new ConcurrentHashMap<>(0, 0.5f, 64),
+                      new ConcurrentHashMap<>(5, 2f, 1), new ConcurrentHashMap<>(3, 1f));
+              StringBuilder orders = new StringBuilder();
+              for (ConcurrentHashMap<Integer, Integer> map : sized) {
+                  for (int key : new int[] { 256, 128, 64, 32, 16, 8, 0 }) {
+                      map.put(key, key);
+                  }
+                  orders.append(map.keySet()).append(' ');
+              }
+              for (float density : new float[] { 0f, -1f, Float.NaN }) {
+                  try {
+                      new ConcurrentHashMap<Integer, Integer>(16, density, 1);
+                  }
+                  catch (IllegalArgumentException e) {
+                      orders.append("refused ");
+                  }
+              }
+              try {
+                  new ConcurrentHashMap<Integer, Integer>(16, 0.75f, 0);
+              }
+              catch (IllegalArgumentException e) {
+                  orders.append("no threads");
+              }
+              System.out.println(orders);
 
               // a list whose walk is of the list there was; a queue no thread waits on
               List<String> words = new CopyOnWriteArrayList<>(List.of("a", "b", "c"));
@@ -25874,6 +25924,7 @@ standalone:
       no null key
       no null value
       [0, 384, 1, 144, 528, 288, 48, 432, 192, 576, 336, 96, 480, 240, 624] true false true [3, 19] true true 1
+      [256, 128, 64, 32, 16, 0, 8] [256, 128, 64, 32, 0, 8, 16] [256, 0, 8, 16, 32, 64, 128] [16, 32, 64, 128, 256, 0, 8] [16, 32, 64, 128, 256, 0, 8] refused refused refused no threads
       a walk changes nothing
       [b, c, d] false true b 3 false 4 c
       Index 9 out of bounds for length 4
@@ -26663,7 +26714,9 @@ standalone:
   # every kind of element, written and by default, one inherited, one whose retention is
   # not RUNTIME, and the constructor of no parameter of each: made, refused to a class that
   # may not call it, of an abstract class, throwing, and none; and the two questions of a
-  # library the lowering answers, what the other answer would run being left out.
+  # library the lowering answers, what the other answer would run being left out. A
+  # library's class no metadata names answers its own generic signature, as native-image
+  # does with none: a type token's superclass.
   - name: a-program-uses-a-library-read-as-source-from-its-source-path
     file: tables/Main.java
     source: |
@@ -27142,6 +27195,11 @@ standalone:
                       + geo.Folded.class.getDeclaredField("value").get(null));
               System.out.println(Class.forName(named("java.util.LinkedList")).getDeclaredConstructor().newInstance() + " "
                       + String.class.getMethod(named("isBlank")).invoke("  "));
+              // a library's class no metadata names: its own generic signature, a type token's
+              System.out.println(Arrays.toString(geo.Sized.class.getTypeParameters()) + " "
+                      + Arrays.toString(geo.Sized.class.getTypeParameters()[0].getBounds()) + " "
+                      + Arrays.toString(geo.Sized.class.getGenericInterfaces()) + " " + geo.Sized.class.getGenericSuperclass()
+                      + " " + geo.Sized.SIZES.type());
           }
 
           // a Control: the library's, one of the program's, and the order getBundle asks it
@@ -27838,6 +27896,39 @@ standalone:
             { "condition": { "typeReached": "geo.Gate" }, "type": "geo.Gated", "allPublicMethods": true }
           ]
         }
+      geo/Sized.java: |
+        package geo;
+
+        import java.util.List;
+        import java.util.function.Supplier;
+
+        public class Sized<T extends CharSequence> implements Supplier<List<T>> {
+
+            public static final Token<List<Integer>> SIZES = new Token<List<Integer>>() {
+            };
+
+            public List<T> get() {
+                return List.of();
+            }
+        }
+      geo/Token.java: |
+        package geo;
+
+        import java.lang.reflect.ParameterizedType;
+        import java.lang.reflect.Type;
+
+        public abstract class Token<V> {
+
+            private final Type type;
+
+            protected Token() {
+                this.type = ((ParameterizedType) getClass().getGenericSuperclass()).getActualTypeArguments()[0];
+            }
+
+            public Type type() {
+                return this.type;
+            }
+        }
       geo/Formats.java: |
         package geo;
 
@@ -27962,6 +28053,7 @@ standalone:
       geo.Plugin mine greets you mine Plugin plugin [count, greet1, label, secret0, toString0] public 2
       legacy hello gated run Folded folded run 5
       [] true
+      [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
       made Mine
       [geo.Hello] [] Optional[tables.Main$Mine] geo.Hello
       java.util.PropertyResourceBundle [en_GB] member file en_GB member x
@@ -27983,8 +28075,9 @@ standalone:
   # such a class -- a value of it taken as an interface it implements, a catch clause of
   # it -- is refused where it is first linked, every call of it throwing, and so is a
   # class under it; one naming such a class with no loading conversion (as Object, the
-  # same type, a type test) is not. Where the program is compiled each such statement is
-  # a warning (its words: JavaLoweringTest).
+  # same type, a type test) is not. A class of org.xml.sax is a JDK's the subset lacks, not
+  # one missing where the program runs: a value taken as one links. Where the program is
+  # compiled each such statement is a warning (its words: JavaLoweringTest).
   - name: a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream
     file: many/Main.java
     source: |
@@ -28138,6 +28231,8 @@ standalone:
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " watch");
               }
+              // a value taken as an interface of a JDK's org.xml.sax, which the subset lacks
+              System.out.println(geo.Entities.name());
           }
       }
     library:
@@ -28298,6 +28393,41 @@ standalone:
 
             Class<?> type();
         }
+      geo/Entities.java: |
+        package geo;
+
+        import org.xml.sax.EntityResolver;
+
+        public final class Entities {
+
+            private EntityResolver resolver;
+
+            public static String name() {
+                return "entities";
+            }
+
+            void resolveLocally() {
+                use(new LocalResolver());
+            }
+
+            void use(EntityResolver given) {
+                this.resolver = given;
+            }
+        }
+      geo/LocalResolver.java: |
+        package geo;
+
+        import java.io.StringReader;
+
+        import org.xml.sax.EntityResolver;
+        import org.xml.sax.InputSource;
+
+        public final class LocalResolver implements EntityResolver {
+
+            public InputSource resolveEntity(String publicId, String systemId) {
+                return new InputSource(new StringReader(""));
+            }
+        }
       geo/Watch.java: |
         package geo;
 
@@ -28358,6 +28488,7 @@ standalone:
       java.lang.NoClassDefFoundError adapter
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch
+      entities
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

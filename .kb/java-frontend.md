@@ -350,6 +350,12 @@ the program's own files refused where written.** Asked for YAVI
   library's body names that the subset lacks"). Counting them too was rejected unmeasured on
   its blast radius: `jdbc-postgresql`'s `Tls.wrap` returns an `SSLSocket` as a `Socket`, so
   `Tls` would be refused and `Session`'s `Tls.of` throw uncaught.
+  **A JDK's packages** (`JavaClasses.isPlatform`) are `java.`, `javax.`,
+  `com.sun.net.httpserver.` and the other Java SE ones JDK 25's boot layer exports:
+  `org.w3c.dom.`, `org.xml.sax.`, `org.ietf.jgss.` (2026-12-07). Before, a class of them was
+  gone, so Spring's `XmlWebApplicationContext` (a `ResourceEntityResolver` passed as an
+  `EntityResolver`) could not be linked and `FrameworkServlet`'s initializer, naming its
+  class literal, threw. Pinned: java-spec `a-library-s-code-naming-..` (`geo.Entities`).
 - **A NESTED class whose supertype is gone goes alone** (with the classes under it), as a JVM
   loads each class apart (probe: `.todo/artefacts/n33-nested-class-absent-supertype`); a
   top-level one still takes its file. **A nested class whose supertype the subset lacks
@@ -1398,6 +1404,10 @@ Nobody read GraalVM's or OpenJDK's sources
   reach, `reachedTypes`: an entry counts from the start of a program reaching its class anywhere).
   A JDK class is no different (`String.strip` no entry names is refused). On the probes every line
   this prints that differs from the JDK's, `native-image` prints differently from the JDK too.
+- **What `native-image` answers of a class no entry names, beyond its members, measured
+  2026-12-07** (the probe of "Generic types, records and the annotations of members"): its
+  generic superclass and interfaces, its type parameters and their bounds, its annotations,
+  as a JDK does.
 - **Read only where the program reaches a member of `Class` that reflects** (`REFLECTED`;
   `JavaReachabilityMetadata`), by a JSON reader of its own (RFC 8259; no JSON is a compile error at
   `file:line:column`). Not read: proxies, lambdas, `unsafeAllocated`, `serializable`, JNI,
@@ -1701,6 +1711,18 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   `JavaLoweringTest` (`L15`: Optional's line, StringBuilder's `_`), java-spec
   `a-class-is-a-value` (`generics()`: a member class's owner, an array of a variable, a
   variable thrown, a constructor of a JDK class).
+- **A library's class no metadata names answers its own type parameters, superclass and
+  interfaces** (`declaredGenerics(.., members=false)`), what Oracle GraalVM `native-image`
+  25.0.5.1 answers with no metadata, measured 2026-12-07 beside JDK 25 (identical lines:
+  `.todo/artefacts/o04-webmvc-fn-on-spring-framework/probes/native-image/`: a type token's
+  superclass, a generic interface, a type parameter's bound, a class annotation). Spring
+  WebMvc asks them of `FrameworkServlet$ContextRefreshListener` (an `ApplicationListener<E>`)
+  and of its `ParameterizedTypeReference` tokens; refused before. A signature naming a
+  class the subset lacks throws `NoClassDefFoundError` where asked (`describedAbsent`).
+  Cost: `examples/java/spring-di` +21,350 B (Preview 1, 4,685,502 -> 4,706,852), the arms
+  of its classes of a generic signature; a test for each class naming none +99 B. Every
+  other Java example byte-identical. Lever: the classes' lines in the JDK classes' text
+  (`jdkGenericLine`) instead of arms.
 - **A record's components** (`%class-components`): a JDK's, a new `RecordComponent` each.
 - **Parameters** (`%class-parameters`): what javac with no `-parameters` keeps (a record's
   canonical constructor's names, the modifiers of what a compiler adds), read off its class
@@ -3454,6 +3476,19 @@ upper, else OPEN.
   parameter it stands at (`tie`: `collectingAndThen(toList(), l -> ..)` gives the lambda a
   `List<String>`), and one met at a `? super T` is `T` wherever else the value's type names
   it (l22: `toMap(M::getName, Function.identity())` under `collectingAndThen`).
+- **A constructor reference made for a parameter its declared bound speaks of takes the
+  bound, its parameters found, as its target** (`Inference.foundBound`; JLS 18.2.1:
+  `LinkedHashSet::new` for `C extends Collection<T>`, `T` found, makes a `LinkedHashSet<T>`).
+  `collectingAndThen(toCollection(LinkedHashSet::new), Collections::unmodifiableSet)` wanted
+  as a `Set<Entry<..>>` (Spring's `ReadOnlyHttpHeaders.headerSet()`) was `inference variable
+  R has incompatible bounds`: the constructor's open element type grounded to `Object` in the
+  finisher. The eager pass still fails; the retry with the argument waiting finds `T`.
+  Pinned: java-spec `a-collector-gathers-..` (`own()`: `held`, `sorted`).
+- **A creation with `<>` compares its constructors with the class's type parameters among
+  each one's own** (JLS 15.9.3; `resolve`'s most specific, `inferred`):
+  `new HttpEntity<>(HttpHeaders.EMPTY)` picks `HttpEntity(HttpHeaders)` over
+  `HttpEntity(T)`, where it was `reference to HttpEntity is ambiguous`. Pinned: java-spec
+  `an-overload-is-chosen-..` (`OverloadsBox`).
 - **A type variable in scope is never the one a call finds** (met by YAVI's schema
   example): the inference's variables are the callee's type parameters, so
   `nest(List.of(value), depth - 1)` in `<T> List<T> nest(T, int)` would solve `T` by a type
@@ -8064,6 +8099,13 @@ as it does on a host.**
   table doubles when the count REACHES three quarters (12, not 13). Not kept, as for a
   `HashMap`: a chain of more than eight keys in a table of 64 or more (a JDK's tree, whose
   order after a removal depends on its shape).
+  **The first table of `(capacity, density[, threads])`** is the power of two at or above
+  `1 + max(capacity, threads) / density` (two arguments: one thread), measured 2026-12-07 on
+  516 rows of 14 capacities x 5 densities x 6 thread counts, by the order a key of one
+  remainder walks in (`.todo/artefacts/o04-webmvc-fn-on-spring-framework/probes/Chm.java`);
+  a density not above zero, NaN or a thread count below one is `IllegalArgumentException`.
+  The two-argument constructor ignored the density before. Spring's `ConcurrentLruCache`
+  makes `(16, 0.75f, 16)`. Pinned: java-spec `threads-share-concurrent-..` (`sized`).
 - **What a program can tell of a JDK's messages, measured**: a cancelled `CompletableFuture`'s
   `join` / `get` throw a NEW `CancellationException`, the member's name its message and the
   cancelling its cause; a stage's own exception and one taken over are held in a

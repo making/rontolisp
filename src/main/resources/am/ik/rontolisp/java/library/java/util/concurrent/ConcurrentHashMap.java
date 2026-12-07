@@ -74,7 +74,17 @@ public class ConcurrentHashMap<K, V> extends AbstractMap<K, V> implements Concur
     }
 
     public ConcurrentHashMap(int initialCapacity, float loadFactor) {
-        this(initialCapacity);
+        this(initialCapacity, loadFactor, 1);
+    }
+
+    // The first table, measured against a JDK 25 (.kb/java-frontend.md, "java.util.concurrent"):
+    // one more place than the elements over the density, at least as many elements as
+    // updating threads, rounded up to a power of two.
+    public ConcurrentHashMap(int initialCapacity, float loadFactor, int concurrencyLevel) {
+        if (!(loadFactor > 0.0f) || initialCapacity < 0 || concurrencyLevel <= 0) {
+            throw new IllegalArgumentException();
+        }
+        this.first = powerOfTwo((long) (1.0 + Math.max(initialCapacity, concurrencyLevel) / (double) loadFactor));
     }
 
     public ConcurrentHashMap(Map<? extends K, ? extends V> m) {

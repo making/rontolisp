@@ -74,11 +74,15 @@ final class JavaClasses {
 
 	/**
 	 * Whether a qualified name is one of a JDK's packages: a class of it that the library
-	 * does not have is refused by name, and no file of the program is looked for.
+	 * does not have is refused by name, and no file of the program is looked for. Beside
+	 * {@code java} and {@code javax}, the Java SE modules export {@code org.w3c.dom},
+	 * {@code org.xml.sax} ({@code java.xml}) and {@code org.ietf.jgss}
+	 * ({@code java.security.jgss}) and their subpackages.
 	 */
 	boolean isPlatform(String name) {
 		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith(SERVER_PACKAGE + ".")
-				|| (testLibrary(name) && !this.files.ownAssertj());
+				|| name.startsWith("org.w3c.dom.") || name.startsWith("org.xml.sax.")
+				|| name.startsWith("org.ietf.jgss.") || (testLibrary(name) && !this.files.ownAssertj());
 	}
 
 	/**

@@ -515,6 +515,8 @@ JDK 25 と同じアノテーションを持ちます（`Runnable` の `@Function
 `getGenericParameterTypes`、`getGenericExceptionTypes`、`getGenericType`、`toGenericString` は、
 プログラムのクラス、到達可能性メタデータが宣言するライブラリのクラス、JDK のクラス（JDK 25 と同じ。
 クラス自身の分と、メンバーを答えるクラスではメンバーの分）について、宣言が名指す型を返します。
+それ以外のライブラリのクラスは、`native-image` がメタデータなしで答えるのと同じく、クラス自身の
+型パラメータ、スーパークラス、インターフェースを返します。
 `ParameterizedType`、`TypeVariable`、`WildcardType`、`GenericArrayType` の文字列、等価性、
 ハッシュ値は JDK と同じで、ジェネリックな型でなければクラスオブジェクトを返します。javac が
 ジェネリックなシグネチャを残す内部クラスや列挙型のコンストラクタでは、JDK と同じように、

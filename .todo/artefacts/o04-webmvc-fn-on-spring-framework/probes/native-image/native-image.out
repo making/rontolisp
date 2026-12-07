@@ -1,0 +1,10 @@
+lib.Token | class java.lang.Object | [] | [T] bounds [class java.lang.Object] | []
+lib.Listener | class java.lang.Object | [java.util.function.Consumer<java.lang.String>] | [] | []
+lib.Annotated | class java.lang.Object | [] | [] | [@lib.Mark("on-class")]
+lib.Base | class java.lang.Object | [] | [T] bounds [interface java.lang.CharSequence] | []
+lib.Sub | lib.Base<java.lang.String> | [java.lang.Comparable<java.util.List<lib.Sub>>] | [] | []
+lib.Sub$1 | lib.Token<java.util.List<java.lang.Integer>> | [] | [] | []
+token java.util.List<java.lang.Integer>
+true
+java.util.HashMap | java.util.AbstractMap<K, V> | [java.util.Map<K, V>, interface java.lang.Cloneable, interface java.io.Serializable] | [K, V] bounds [class java.lang.Object] | []
+java.util.Collections$UnmodifiableMap | class java.lang.Object | [java.util.Map<K, V>, interface java.io.Serializable] | [K, V] bounds [class java.lang.Object] | []
