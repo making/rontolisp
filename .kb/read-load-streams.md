@@ -337,6 +337,12 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
 `LispPreludeLibraryTest.theFullReadFromStringIsSplicedOnlyWhereACallCanPassMoreThanTheString`.
 
 ## `read-line`, `read-char`, `peek-char`
+- **`#'read-line`'s eof-error-p defaults to nil**, as the call site's does. The Gray and pushback
+  wrappers (`BuiltinFunctionWrappers` dispatch tables, only beside their dispatch defuns) pass it
+  through; the plain `readLineWrapper` is not reference-gated, so it cannot construct the
+  `end-of-file` and maps a true one to the one-argument call: `(funcall f s t)` answers nil at the
+  end there, where the interpreter signals (`.todo/n66`). Pin: ci-spec
+  `gray-stream-operators-as-function-values`, `stream-operators-refuse-a-stream-of-the-wrong-direction`.
 - `read-line`'s second value, missing-newline-p, comes off a separate read that sees the
   terminator, used only where a consumer or a tail can observe it ([[multiple-values]],
   "read-line's missing-newline-p").
@@ -498,6 +504,10 @@ mode — the dispatch IS the mechanism.
   (`lowerComputedOpenKeys`), and reads it with the `#'open` wrapper's `getf` options
   (`openPlistOptions`) -- inline, since the wrapper is reference-gated and an expansion made during
   codegen is no reference. Pin: ci-spec `open-if-exists-append-keeps-the-existing-content`.
+- **A key `open` does not take is a call-time error** (CLHS 3.5.1.4): the plist's keys are checked
+  before the dispatch (`checkOpenPlistKeys`), and a LITERAL unknown key takes the computed-key
+  lowering, so it signals after the file name and every option are evaluated instead of refusing
+  the compile. The `getf` reads alone skipped it (ANSI `open.error.18` through `eval`). Same pin.
 - **Three entries, one lowering**: `expandWithOpenFile`, `OpenModes.lowerRuntimeOptions` in front of
   `Jvm/WasmOpenCompiler`, and `BuiltinFunctionWrappers.openWrapper`. The interpreter's runtime `open`
   is the fourth reading of the same table; **keep the two in step**.

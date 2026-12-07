@@ -133,7 +133,7 @@ public final class EvalMacroRows {
 	 * The rows of {@code operators}, what they need, and the dispatches over them.
 	 * @param operators the operators a program's forms spell
 	 * @param specialLet whether an eval'd {@code let} has to ask whether it binds a
-	 * special, which a run-time {@code defvar} always makes so
+	 * special, which a run-time {@code defvar} or {@code declaim} always makes so
 	 * @return the selection, empty when nothing is selected
 	 */
 	public static Selection select(Collection<String> operators, boolean specialLet) {
@@ -145,7 +145,7 @@ public final class EvalMacroRows {
 	 * the rows of the program's own macros in the dispatch ahead of the built-ins'.
 	 * @param operators the operators a program's forms spell
 	 * @param specialLet whether an eval'd {@code let} has to ask whether it binds a
-	 * special, which a run-time {@code defvar} always makes so
+	 * special, which a run-time {@code defvar} or {@code declaim} always makes so
 	 * @param userRows the macros whose rows the program carries, by name, with the name
 	 * of the definition holding each row ({@code (row args env)} answers the expansion)
 	 * @return the selection, empty when nothing is selected
@@ -162,7 +162,8 @@ public final class EvalMacroRows {
 				queue.add(PLACE_PREFIX + operator);
 			}
 		}
-		if (specialLet || operators.contains(LispNames.DEFVAR) || operators.contains(LispNames.DEFPARAMETER)) {
+		if (specialLet || operators.contains(LispNames.DEFVAR) || operators.contains(LispNames.DEFPARAMETER)
+				|| operators.contains(LispNames.DECLAIM)) {
 			queue.add(LispNames.EVAL_SPECIAL_LET);
 		}
 		while (!queue.isEmpty()) {

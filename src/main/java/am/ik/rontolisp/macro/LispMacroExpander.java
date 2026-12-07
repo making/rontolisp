@@ -11070,7 +11070,7 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
-		if (hasComputedOpenOptionKey(options)) {
+		if (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)) {
 			// CLHS with-open-file opens with (open filespec . options): a KEY is an
 			// argument form too.
 			return buildWithOpenFileFrom(var, lowerComputedOpenKeys(LispNames.WITH_OPEN_FILE, filename, options),
@@ -11371,8 +11371,41 @@ public final class LispMacroExpander {
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
 				listToCons(
 						List.of(listToCons(List.of(path, pathExpr)), listToCons(List.of(plistVar, listToCons(plist))))),
-				lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar))));
+				checkOpenPlistKeys(plistVar, lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar)))));
 	}
+
+	/**
+	 * The refusal of an option an option plist built at run time names but {@code open}
+	 * does not take (CLHS 3.5.1.4: an unknown keyword argument is an error), which
+	 * {@link #openPlistOptions}' {@code getf} reads would skip: the {@code #'open}
+	 * wrapper's and a computed-key {@code with-open-file}'s, as the interpreter's
+	 * {@code open} function refuses it.
+	 *
+	 * <pre>
+	 * (do ((k plist (cddr k))) ((null k))
+	 *   (unless (member (car k) '(:direction ...)) (error "OPEN: unsupported option ~s" (car k))))
+	 * </pre>
+	 * @param plist the variable the option plist is bound to
+	 * @param body what runs once every key is one {@code open} takes
+	 * @return the checking form
+	 */
+	public static LispVal checkOpenPlistKeys(LispSymbol plist, LispVal body) {
+		LispSymbol cursor = new LispSymbol(OPEN_KEYS_CURSOR_VAR);
+		LispVal key = callOf(LispNames.CAR, cursor);
+		LispVal known = quoteOf(listToCons(List.of(new LispSymbol(LispNames.DIRECTION_KEYWORD),
+				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD), new LispSymbol(IF_EXISTS_KEYWORD),
+				new LispSymbol(IF_DOES_NOT_EXIST_KEYWORD), new LispSymbol(EXTERNAL_FORMAT_KEYWORD))));
+		LispVal refuse = listToCons(List.of(new LispSymbol(LispNames.UNLESS), callOf(LispNames.MEMBER, key, known),
+				listToCons(List.of(new LispSymbol(LispNames.ERROR),
+						new LispString(LispNames.OPEN + ": unsupported option ~s"), key))));
+		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.DO),
+				listToCons(List
+					.of(listToCons(List.of(cursor, plist, callOf(LispNames.CDR, callOf(LispNames.CDR, cursor)))))),
+				listToCons(List.of(callOf(LispNames.NULL, cursor))), refuse));
+		return listToCons(List.of(new LispSymbol(LispNames.PROGN), loop, body));
+	}
+
+	private static final String OPEN_KEYS_CURSOR_VAR = "__open_keys_k";
 
 	private static final String OPEN_KEYS_PATH_VAR = "__open_keys_path";
 
@@ -11397,6 +11430,28 @@ public final class LispMacroExpander {
 		}
 		return false;
 	}
+
+	/**
+	 * Whether a keyword-shaped {@code open}/{@code with-open-file} option list names a
+	 * literal key {@code open} does not take. Such a call is an error when it runs (CLHS
+	 * 3.5.1.4), not a program the compiler refuses: it builds its plist at run time like
+	 * a computed key, whose check ({@link #checkOpenPlistKeys}) signals after the file
+	 * name and every option are evaluated.
+	 * @param optionPairs the flat option list
+	 * @return true when a literal key is unknown
+	 */
+	public static boolean hasUnknownOpenOptionKey(List<LispVal> optionPairs) {
+		for (int i = 0; i < optionPairs.size(); i += 2) {
+			if (optionPairs.get(i) instanceof LispSymbol key && key.name().startsWith(":")
+					&& !OPEN_OPTION_KEYS.contains(key.name())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static final java.util.Set<String> OPEN_OPTION_KEYS = java.util.Set.of(LispNames.DIRECTION_KEYWORD,
+			LispNames.ELEMENT_TYPE_KEYWORD, ":IF-EXISTS", ":IF-DOES-NOT-EXIST", ":EXTERNAL-FORMAT");
 
 	public static boolean hasRuntimeOpenOption(List<LispVal> optionPairs) {
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
@@ -13300,6 +13355,22 @@ public final class LispMacroExpander {
 	 * @return the lowered form, or null when the call cannot reach the signalling branch
 	 */
 	public static @Nullable LispVal expandReadEofSignal(LispCons cons, boolean signalsByDefault) {
+		return expandReadEofSignal(cons, signalsByDefault, false);
+	}
+
+	/**
+	 * {@link #expandReadEofSignal(LispCons, boolean)}, the condition reporting the stream
+	 * the read resolved: an omitted or nil stream designates {@code *standard-input*}
+	 * (CLHS 21.1.1.1), whose value {@code stream-error-stream} answers when the program
+	 * binds the variable ({@code standardInputBound}); nil otherwise, as before.
+	 * @param cons the read-family call
+	 * @param signalsByDefault whether an omitted eof-error-p means "signal"
+	 * @param standardInputBound whether {@code *standard-input*} is a variable of the
+	 * program, the gate the read's own designator resolution takes
+	 * @return the lowered form, or null when the call cannot reach the signalling branch
+	 */
+	public static @Nullable LispVal expandReadEofSignal(LispCons cons, boolean signalsByDefault,
+			boolean standardInputBound) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() > 4 || !(cons.car() instanceof LispSymbol op)) {
 			return null;
@@ -13326,7 +13397,13 @@ public final class LispMacroExpander {
 			bindings.add(listToCons(List.of(valueVar, eofValue)));
 		}
 		bindings.add(listToCons(List.of(resultVar, fmtCall(op.name(), streamVar, LispNil.INSTANCE, LispNil.INSTANCE))));
-		LispVal signal = endOfFileSignal(streamVar);
+		LispVal reported = streamVar;
+		if (standardInputBound) {
+			LispSymbol standardInput = new LispSymbol(LispNames.STANDARD_INPUT_VAR);
+			reported = isLiteralNil(stream) ? standardInput
+					: listToCons(List.of(new LispSymbol(LispNames.OR), streamVar, standardInput));
+		}
+		LispVal signal = endOfFileSignal(reported);
 		LispVal onEof = staticSignal ? signal
 				: listToCons(List.of(new LispSymbol(LispNames.IF), errpVar, signal, valueVar));
 		LispVal test = listToCons(
@@ -39797,7 +39874,19 @@ public final class LispMacroExpander {
 		if (parts.size() != 2) {
 			throw new UnsupportedOperationException("array-displacement expects 1 argument");
 		}
-		return callOf(LispNames.ARRAY_DISP_TARGET, parts.get(1));
+		LispSymbol arr = new LispSymbol("__disp_a");
+		return makeLet("__disp_a", parts.get(1), undisplacedOr(arr, LispNil.INSTANCE, LispNames.ARRAY_DISP_TARGET));
+	}
+
+	/**
+	 * {@code (if (%simple-array-p a) undisplaced (accessor a))}: a SIMPLE array is never
+	 * displaced, and a packed vector, simple by construction, has no header the two
+	 * displacement accessors could read -- which they refuse on the JVM and trap on wasm,
+	 * as {@code adjust-array} relies on. {@code %simple-array-p} is total, so a value
+	 * that is no array still reaches the accessor's own type-error.
+	 */
+	private static LispVal undisplacedOr(LispSymbol array, LispVal undisplaced, String accessor) {
+		return makeIf(callOf(LispNames.SIMPLE_ARRAY_P_INTERNAL, array), undisplaced, mvCall(accessor, array));
 	}
 
 	/**
@@ -50249,11 +50338,14 @@ public final class LispMacroExpander {
 				}
 				case LispNames.ARRAY_DISPLACEMENT: {
 					// (array-displacement array) -> target (or nil) + offset (or 0),
-					// read through the two internal accessors over one array temp.
+					// read through the two internal accessors over one array temp,
+					// neither asked of a simple array (undisplacedOr).
 					LispSymbol arr = new LispSymbol(prefix + "_arr");
+					LispSymbol simple = new LispSymbol(prefix + "_simple");
 					bindings.add(new MvBinding(arr, parts.get(1)));
-					values.add(mvCall(LispNames.ARRAY_DISP_TARGET, arr));
-					values.add(mvCall(LispNames.ARRAY_DISP_OFFSET, arr));
+					bindings.add(new MvBinding(simple, callOf(LispNames.SIMPLE_ARRAY_P_INTERNAL, arr)));
+					values.add(makeIf(simple, LispNil.INSTANCE, mvCall(LispNames.ARRAY_DISP_TARGET, arr)));
+					values.add(makeIf(simple, new LispInteger(0), mvCall(LispNames.ARRAY_DISP_OFFSET, arr)));
 					return new MvProducer(bindings, values, null);
 				}
 				case LispNames.SUBTYPEP: {
@@ -50468,7 +50560,11 @@ public final class LispMacroExpander {
 		}
 		LispSymbol pair = new LispSymbol(prefix + "_p");
 		bindings.add(new MvBinding(pair, mvCall(LispNames.READ_LINE_PAIR_INTERNAL, pairArgs.toArray(LispVal[]::new))));
-		LispVal eofStream = pairArgs.isEmpty() ? LispNil.INSTANCE : pairArgs.get(0);
+		// An omitted or nil stream designates *standard-input*, the stream the
+		// condition reports (CLHS 21.1.1.1).
+		LispSymbol standardInput = new LispSymbol(LispNames.STANDARD_INPUT_VAR);
+		LispVal eofStream = pairArgs.isEmpty() || isLiteralNil(parts.get(1)) ? standardInput
+				: listToCons(List.of(new LispSymbol(LispNames.OR), pairArgs.get(0), standardInput));
 		LispVal onEof = isLiteralNil(errorRef) ? valueRef
 				: errorRef instanceof LispSymbol sym && !sym.isKeyword() && !"T".equals(sym.name())
 						? makeIf(errorRef, endOfFileSignal(eofStream), valueRef) : endOfFileSignal(eofStream);

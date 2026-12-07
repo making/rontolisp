@@ -24,15 +24,15 @@
 ;;; The stream DESIGNATOR is resolved HERE, before the nil test -- a synonym
 ;;; stream included. See the same comment in sockets.lisp.
 (defun rontolisp::%io-read-line (&optional s)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-line-raw in)
+        (rontolisp::%read-line-raw designator)
         (rontolisp::%future-force (rontolisp::%read-line-future in)))))
 
 (defun rontolisp::%io-read-char (&optional s)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-char-raw in)
+        (rontolisp::%read-char-raw designator)
         (rontolisp::%future-force (rontolisp::%read-char-future in)))))
 
 (defun rontolisp::%io-read-byte (&optional s)
@@ -91,9 +91,9 @@
   (rontolisp::%read-byte-raw s eof-error-p eof-value))
 
 (defun rontolisp::%io-read-char-eof (s eof-error-p &optional eof-value)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-char-raw in eof-error-p eof-value)
+        (rontolisp::%read-char-raw designator eof-error-p eof-value)
         (rontolisp::%future-force
          (rontolisp::%read-char-eof-future in eof-error-p eof-value)))))
 
@@ -103,9 +103,9 @@
    (rontolisp::%stdin-read-char-eof-or-raw-f s eof-error-p eof-value)))
 
 (defun rontolisp::%io-read-line-eof (s eof-error-p &optional eof-value)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-line-raw in eof-error-p eof-value)
+        (rontolisp::%read-line-raw designator eof-error-p eof-value)
         (rontolisp::%future-force
          (rontolisp::%read-line-eof-future in eof-error-p eof-value)))))
 

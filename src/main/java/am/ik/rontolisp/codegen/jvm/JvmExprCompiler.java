@@ -1239,7 +1239,8 @@ final class JvmExprCompiler {
 				}
 			}
 			case LispNames.READ_LINE -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, false);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, false,
+						ctx.globals.contains(LispNames.STANDARD_INPUT_VAR));
 				LispVal compat = typed == null ? LispMacroExpander.expandReadLineCompat(cons) : null;
 				if (typed != null) {
 					JvmExprCompiler.compileExpr(typed, ctx, className);
@@ -1258,7 +1259,8 @@ final class JvmExprCompiler {
 			}
 			case LispNames.READ_LINE_PAIR_INTERNAL -> JvmReadLineCompiler.compilePair(cons, ctx, className);
 			case LispNames.READ_CHAR -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globals.contains(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					JvmExprCompiler.compileExpr(typed, ctx, className);
 				}
@@ -1273,7 +1275,8 @@ final class JvmExprCompiler {
 			case LispNames.UNREAD_CHAR ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandUnreadChar(cons), ctx, className);
 			case LispNames.PEEK_CHAR_INTERNAL -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globals.contains(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					JvmExprCompiler.compileExpr(typed, ctx, className);
 				}
@@ -1520,7 +1523,8 @@ final class JvmExprCompiler {
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;
-				LispVal typed = wide != null ? wide : LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = wide != null ? wide : LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globals.contains(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					JvmExprCompiler.compileExpr(typed, ctx, className);
 				}

@@ -1000,14 +1000,19 @@ public final class BuiltinFunctionWrappers {
 		}
 		// (&optional stream (eof-error-p t) eof-value recursive-p).
 		for (String[] op : new String[][] { { LispNames.READ_CHAR, "%GRAY-READ-CHAR-DISPATCH" },
-				{ LispNames.READ_CHAR_NO_HANG, "%GRAY-READ-CHAR-NO-HANG-DISPATCH" },
-				{ LispNames.READ_LINE, "%GRAY-READ-LINE-DISPATCH" } }) {
+				{ LispNames.READ_CHAR_NO_HANG, "%GRAY-READ-CHAR-NO-HANG-DISPATCH" } }) {
 			String helper = rontolispInternal(op[1]);
 			table.put(op[0],
 					new DispatchWrapper(List.of(helper),
 							new WrapperDef(op[0], List.of(LispNames.LAMBDA_OPTIONAL, "s", "e" + DEFAULT_TRUE, "v", "r"),
 									List.of(call(helper, "s", "e", "v")))));
 		}
+		// read-line's eof-error-p defaults to nil, as the interpreter's read-line
+		// (and every call site) reads it; this wrapper exists only beside the Gray
+		// dispatch, which constructs the end-of-file itself.
+		String grayReadLine = rontolispInternal("%GRAY-READ-LINE-DISPATCH");
+		table.put(LispNames.READ_LINE, new DispatchWrapper(List.of(grayReadLine), new WrapperDef(LispNames.READ_LINE,
+				List.of(LispNames.LAMBDA_OPTIONAL, "s", "e", "v", "r"), List.of(call(grayReadLine, "s", "e", "v")))));
 		String peekChar = rontolispInternal("%GRAY-PEEK-CHAR-DISPATCH");
 		table.put(LispNames.PEEK_CHAR,
 				new DispatchWrapper(List.of(peekChar),
@@ -1074,15 +1079,11 @@ public final class BuiltinFunctionWrappers {
 						new WrapperDef(LispNames.PEEK_CHAR,
 								List.of(LispNames.LAMBDA_OPTIONAL, "a", "b", "e" + DEFAULT_TRUE, "v", "r"),
 								List.of(call(peekChar, "a", "b", "e", "v")))));
-		// read-line keeps the catalog wrapper's lite eof convention (readLineWrapper):
-		// a true eof-error-p is the one-argument call, which the call-site rewrite
-		// sends to the pushback defun with eof-error-p nil.
+		// read-line: eof-error-p defaults to nil and passes through, as at a call
+		// site the pushback rewrite sends to the same defun.
 		String readLine = rontolispInternal(LispNames.UNREAD_READ_LINE_INTERNAL);
-		LispVal readLineBody = listToCons(List.of(new LispSymbol(LispNames.IF), new LispSymbol("e"),
-				callV(readLine, new LispSymbol("s"), LispNil.INSTANCE, LispNil.INSTANCE),
-				callV(readLine, new LispSymbol("s"), LispNil.INSTANCE, new LispSymbol("v"))));
 		table.put(LispNames.READ_LINE, new DispatchWrapper(List.of(readLine), new WrapperDef(LispNames.READ_LINE,
-				List.of(LispNames.LAMBDA_OPTIONAL, "s", "e" + DEFAULT_TRUE, "v", "r"), List.of(readLineBody))));
+				List.of(LispNames.LAMBDA_OPTIONAL, "s", "e", "v", "r"), List.of(call(readLine, "s", "e", "v")))));
 		String listen = rontolispInternal(LispNames.UNREAD_LISTEN_INTERNAL);
 		table.put(LispNames.LISTEN, new DispatchWrapper(List.of(listen),
 				new WrapperDef(LispNames.LISTEN, List.of(LispNames.LAMBDA_OPTIONAL, "s"), List.of(call(listen, "s")))));
@@ -3029,8 +3030,9 @@ public final class BuiltinFunctionWrappers {
 	 * behavior does not implement, none of which its own two-way dispatch had.
 	 */
 	private static WrapperDef openWrapper() {
-		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"),
-				LispMacroExpander.openPlistOptions(new LispSymbol("o")));
+		LispSymbol plist = new LispSymbol("o");
+		LispVal body = LispMacroExpander.checkOpenPlistKeys(plist, LispMacroExpander
+			.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"), LispMacroExpander.openPlistOptions(plist)));
 		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, "o"), List.of(body));
 	}
 

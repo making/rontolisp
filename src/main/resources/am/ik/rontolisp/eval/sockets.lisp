@@ -945,16 +945,18 @@
 ;;; send a read through one to the host stdin cache. This rewrite replaces the read
 ;;; built-ins, so the compiler's own designator seam never sees these call sites.
 (defun rontolisp::%io-read-line (&optional s)
-  (let ((in (rontolisp::%sock-handle (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*))
+         (in (rontolisp::%sock-handle designator)))
     (if (or (rontolisp::%sock-entry in) (not (integerp in)))
         (rontolisp::%future-force (rontolisp::%read-line-future in))
-        (rontolisp::%read-line-raw in))))
+        (rontolisp::%read-line-raw designator))))
 
 (defun rontolisp::%io-read-char (&optional s)
-  (let ((in (rontolisp::%sock-handle (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*))
+         (in (rontolisp::%sock-handle designator)))
     (if (or (rontolisp::%sock-entry in) (not (integerp in)))
         (rontolisp::%future-force (rontolisp::%read-char-future in))
-        (rontolisp::%read-char-raw in))))
+        (rontolisp::%read-char-raw designator))))
 
 ;; A byte the chunk holds is taken here, with no future: a byte a call is what a
 ;; program decoding the wire calls (cl-postgres reads every text value so), and
@@ -1172,11 +1174,12 @@
          (rontolisp::%stdin-read-char-eof-or-raw-f s eof-error-p eof-value)))))
 
 (defun rontolisp::%io-read-char-eof (s eof-error-p &optional eof-value)
-  (let ((in (rontolisp::%sock-handle (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*))
+         (in (rontolisp::%sock-handle designator)))
     (if (or (rontolisp::%sock-entry in) (not (integerp in)))
         (rontolisp::%future-force
          (rontolisp::%read-char-eof-future in eof-error-p eof-value))
-        (rontolisp::%read-char-raw in eof-error-p eof-value))))
+        (rontolisp::%read-char-raw designator eof-error-p eof-value))))
 
 (rontolisp:async-defun rontolisp::%read-line-eof-future
     (s eof-error-p &optional eof-value)
@@ -1195,11 +1198,12 @@
          (rontolisp::%stdin-read-line-eof-or-raw-f s eof-error-p eof-value)))))
 
 (defun rontolisp::%io-read-line-eof (s eof-error-p &optional eof-value)
-  (let ((in (rontolisp::%sock-handle (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*))
+         (in (rontolisp::%sock-handle designator)))
     (if (or (rontolisp::%sock-entry in) (not (integerp in)))
         (rontolisp::%future-force
          (rontolisp::%read-line-eof-future in eof-error-p eof-value))
-        (rontolisp::%read-line-raw in eof-error-p eof-value))))
+        (rontolisp::%read-line-raw designator eof-error-p eof-value))))
 
 ;;; The sequence ops carry :start / :end all the way down: the bounds are NOT a
 ;;; caller convenience here, they are the shape the Gray-streams fall-through arm

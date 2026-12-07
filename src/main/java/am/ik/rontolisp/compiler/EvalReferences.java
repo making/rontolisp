@@ -63,7 +63,9 @@ public final class EvalReferences {
 	 * The directives {@code _eval} answers nil for instead of reporting an undefined
 	 * function: a file a run-time {@code load} reads may start with them, and packages
 	 * are resolved when a program compiles, so they have nothing to do. A program
-	 * carrying a directive's row ({@code EvalMacroRows.DIRECTIVES}) runs that instead.
+	 * carrying a directive's row (a package directive's,
+	 * {@code EvalMacroRows.DIRECTIVES}, or {@code declaim}'s, which makes a
+	 * {@code special} proclamation's names special) runs that instead.
 	 */
 	public static final List<String> UNPROCESSED_DIRECTIVES = List.of(LispNames.IN_PACKAGE, LispNames.DEFPACKAGE,
 			LispNames.DECLAIM);
@@ -425,9 +427,8 @@ public final class EvalReferences {
 					}
 					spell(head);
 					String name = standardName(head);
-					if ((LispNames.LET.equals(name) || LispNames.LET_STAR.equals(name))
-							&& list.cdr() instanceof LispCons rest) {
-						boundNames(rest.car());
+					if (list.cdr() instanceof LispCons rest && name != null) {
+						dataBinding(name, rest.car());
 					}
 					if (LispNames.LOOP.equals(name)) {
 						loopWords(list.cdr());
@@ -468,6 +469,27 @@ public final class EvalReferences {
 					loopWord(word);
 				}
 				cursor = cons.cdr();
+			}
+		}
+
+		/**
+		 * The names a quoted binding form binds: every form whose row in
+		 * {@code eval-macros.lisp} binds through {@code let}, so through the hook that
+		 * asks whether a name is special.
+		 */
+		private void dataBinding(String operator, LispVal spec) {
+			switch (operator) {
+				case LispNames.LET, LispNames.LET_STAR, LispNames.DO, LispNames.DO_STAR, LispNames.PROG,
+						LispNames.PROG_STAR, LispNames.MULTIPLE_VALUE_BIND ->
+					boundNames(spec);
+				case LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_OPEN_FILE,
+						LispNames.WITH_OPEN_STREAM, LispNames.DOLIST, LispNames.DOTIMES -> {
+					if (spec instanceof LispCons first && first.car() instanceof LispSymbol variable) {
+						this.boundInData.add(variable.name());
+					}
+				}
+				default -> {
+				}
 			}
 		}
 

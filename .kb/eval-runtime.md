@@ -189,8 +189,9 @@ stubs to hold fixed function indices, JVM needs none.
   `_apply`'s symbol probe, the path fmakunbound's tombstone already took; so does `#'name` and
   `symbol-function` of one, and of a retired one. Before, each answered NIL, which is why
   `(eval '(typep 1 'integer))` was NIL. `EvalReferences.UNPROCESSED_DIRECTIVES` (`in-package`,
-  `defpackage`, `declaim`) stay NIL on purpose: a file a runtime `load` reads may hold them, and the
-  doc says they are not processed.
+  `defpackage`, `declaim`) stay NIL on purpose where no row of theirs is carried: a file a runtime `load`
+  reads may hold them. `declaim` is an ordinary row (carried by every program reading forms), the package
+  directives only where the program's data spells them.
 - **What the corpus relied on (measured 2026-11-05, before signalling).** Baseline jar against the change:
   every ci-spec case that can reach `_eval`, alone on JVM and P1 and the component; the library E2E classes
   whose sources call `eval` (Alexandria, clsql, cl-who, esrap, ironclad, iterate, trivia, contextl). The
@@ -235,7 +236,13 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `specialVars`, `LispMacroExpander.compiledSpecialRuntime`). `_eval`'s `let` asks `%eval-special-let` first, which
   rewrites a let binding a special into `%eval-progv` over a closure; a compiled `progv` binds a name in no arm in the
   mirror. Before, `_eval` bound every name lexically, so `(eval '(let ((*x* 2)) (f)))` left `f` reading 1. The hook exists only
-  where a `let` can bind one: a `defvar` row, or data binding an earmuffed name or one the code declares special.
+  where a `let` can bind one: a `defvar` or `declaim` row, or data binding an earmuffed name or one the code declares
+  special. "Binding" is every quoted form whose row binds through `let` (`EvalReferences.Scan.dataBinding`: `let`/`let*`,
+  `do`/`do*`, `prog`/`prog*`, `multiple-value-bind`, the `with-*` string/file/stream macros, `dolist`, `dotimes`);
+  `let` alone missed `(with-input-from-string (*standard-input* ...))`, which then bound the variable lexically.
+  `declaim`'s row (`%eval-proclaim-specials`) registers a `special` proclamation's names and answers nil; any other
+  specifier is ignored. It replaces the directive's nil arm on both backends like the package directives' rows
+  (ANSI `declaim.11`; ci-spec `eval-expands-the-built-in-macros`).
 - **Values** (`.kb/multiple-values.md`). The channel is what a consumer reads of an eval'd form, so `_eval` empties it on
   entry, after a call's arguments, and on every arm that answers one value after evaluating something else (`if` with
   no else, `cond`, an `and`/`or` stopping before its last form, `while`, `setq`/`setf`/`push`/`pop`, `+`, a `c[ad]+r`),

@@ -79,7 +79,7 @@ The n-dimensional copy stays OUT of per-backend codegen: interpreter `Environmen
 ## Displacement (`:displaced-to`)
 No `:initial-element` / `:initial-contents` beside `:displaced-to` (compile-time `UnsupportedOperationException` on JVM/WASM, runtime error on the interpreter). Bounds-checked at creation (`total + offset <= target total`); rank may differ; chains resolve through the CURRENT storage of each hop, so a view keeps aliasing an adjustable target grown in place.
 
-`array-displacement` returns two values via the syntactic multiple-value tier (`isMvProducerForm` / `lowerMvProducer` over `%array-disp-target` / `%array-disp-offset`); no `%mv-spill`.
+`array-displacement` returns two values via the syntactic multiple-value tier (`isMvProducerForm` / `lowerMvProducer` over `%array-disp-target` / `%array-disp-offset`); no `%mv-spill`. A packed vector (no header, simple by construction) answers nil / 0 on all four: the lowering asks `%simple-array-p` before either accessor (`undisplacedOr`), so the accessors keep refusing a packed vector for `adjust-array`, which still refuses one (interpreter and JVM by message, wasm by trap; CL answers a fresh array) (ANSI `vector-push-extend.26`/`.30`; ci-spec `adjust-displaced-arrays-cross-backend`).
 
 ### Displacing a STRING
 A view over a STRING is a **string view**: `stringp`, its own length, the target's characters from the offset, NO copy; views chain.

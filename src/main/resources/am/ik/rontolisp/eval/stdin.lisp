@@ -143,9 +143,9 @@
 ;;; goes to the native built-in. A synonym stream resolves to what it names
 ;;; first (%stream-target), or it would read as a non-handle.
 (rontolisp:async-defun rontolisp::%stdin-read-line-or-raw-f (s)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-line-raw in)
+        (rontolisp::%read-line-raw designator)
         (rontolisp:await (rontolisp::%stdin-read-line-f)))))
 
 (rontolisp:async-defun rontolisp::%stdin-read-char-or-raw-f (s)
@@ -155,9 +155,9 @@
   ;; look-alike message: a (handler-case (read-char) (end-of-file () ...)) has to
   ;; catch it here exactly as it does on the interpreter and the JVM. The socket
   ;; arm of %read-char-future signals the same class for the same reason.
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-char-raw in)
+        (rontolisp::%read-char-raw designator)
         (let ((c (rontolisp:await (rontolisp::%stdin-read-char-f))))
           (if c c (error 'end-of-file))))))
 
@@ -169,9 +169,9 @@
 ;;; keeps the native built-in with the eof arguments passed through.
 (rontolisp:async-defun rontolisp::%stdin-read-line-eof-or-raw-f
     (s eof-error-p eof-value)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-line-raw in eof-error-p eof-value)
+        (rontolisp::%read-line-raw designator eof-error-p eof-value)
         (let* ((vals
                 (%quiet-multiple-value-list
                  (rontolisp:await (rontolisp::%stdin-read-line-f))))
@@ -183,9 +183,9 @@
 
 (rontolisp:async-defun rontolisp::%stdin-read-char-eof-or-raw-f
     (s eof-error-p eof-value)
-  (let ((in (%stream-target (or s *standard-input*))))
+  (let* ((designator (or s *standard-input*)) (in (%stream-target designator)))
     (if (integerp in)
-        (rontolisp::%read-char-raw in eof-error-p eof-value)
+        (rontolisp::%read-char-raw designator eof-error-p eof-value)
         (let ((c (rontolisp:await (rontolisp::%stdin-read-char-f))))
           (if c c (if eof-error-p (error 'end-of-file) eof-value))))))
 

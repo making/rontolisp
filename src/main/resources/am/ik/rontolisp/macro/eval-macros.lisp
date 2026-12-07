@@ -1292,6 +1292,17 @@
 (defun %eval-row-defconstant (args env)
   `(%eval-define ',(car args) (lambda () ,(cadr args)) nil nil))
 
+;; A proclamation run at run time: a special one makes its names special for every
+;; binding _eval makes after it (CLHS declaim, 3.3.4); no other one changes what
+;; _eval does.
+(defun %eval-row-declaim (args env) `(%eval-proclaim-specials ',args))
+
+(defun %eval-proclaim-specials (specifiers)
+  (dolist (specifier specifiers)
+    (if (and (consp specifier) (eq (car specifier) 'special))
+        (dolist (name (cdr specifier)) (%eval-define name nil nil t))))
+  nil)
+
 ;; A package made at run time, and one made current: %defpackage-run and
 ;; %in-package-run (LispPreludeLibrary) on the run-time package table. Only a program
 ;; whose data spells the operator carries its row.

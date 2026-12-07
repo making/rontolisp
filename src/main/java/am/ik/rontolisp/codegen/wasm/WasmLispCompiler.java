@@ -11525,12 +11525,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return {@code true} when at least one defun name is reachable as a designator
 	 */
 	/**
-	 * The package directives whose run-time macro rows the program carries
-	 * ({@link am.ik.rontolisp.macro.EvalMacroRows#DIRECTIVES}).
+	 * The directives whose run-time macro rows the program carries instead of
+	 * {@code _eval}'s nil arm ({@link EvalReferences#UNPROCESSED_DIRECTIVES}).
 	 */
 	private static Set<String> evalDirectiveRows(Set<String> functions) {
 		Set<String> rows = new java.util.TreeSet<>();
-		for (String directive : am.ik.rontolisp.macro.EvalMacroRows.DIRECTIVES) {
+		for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 			if (functions.contains(am.ik.rontolisp.macro.EvalMacroRows.rowName(directive))) {
 				rows.add(directive);
 			}

@@ -216,7 +216,7 @@ inside a cleanup while another was on its way out read or took the outer one.
 - Compiled: one shared CALL-SITE lowering, `LispMacroExpander.expandReadEofSignal`: call with
   `(nil nil)` eof parameters and test the nil result. Sound for exactly these three operators
   because a successful read never answers nil; runtime helpers keep their throw as a BACKSTOP.
-- The signal carries the stream (`(error 'end-of-file :stream s)`, `expandReadEofSignal`, `lowerReadLine`), so `stream-error-stream` reads it back as on the interpreter. Pin: the `ferr-missing` program's last form in `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest#FILE_ERROR_PROGRAM`.
+- The signal carries the stream (`(error 'end-of-file :stream s)`, `expandReadEofSignal`, `lowerReadLine`), so `stream-error-stream` reads it back as on the interpreter. An omitted or nil stream reports `*standard-input*`'s value (CLHS 21.1.1.1), behind the gate the read's own designator resolution takes (the program has the variable); a computed one `(or s *standard-input*)`. The multiple-value tier (`lowerReadLine`, which the unread-char library's `read-line` reaches) names the variable unconditionally, and the `--component` stdin/socket dispatchers hand the raw read the DESIGNATOR, not its handle, or the condition carried an integer. Pin: ci-spec `stream-operators-refuse-a-stream-of-the-wrong-direction` (last line); ANSI `peek-char.error.2`. Pin: the `ferr-missing` program's last form in `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest#FILE_ERROR_PROGRAM`.
 - **Two gates easy to miss**: `mayCreateInstances` scans the SOURCE program, so the read family is
   in `constructsInstance`; `#'read-char`/`#'peek-char`/`#'read-byte` are in
   `BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS`.
@@ -1714,14 +1714,14 @@ all four backends: every one signals there now (`code-char` since 2026-12-03, `c
   SBCL `SEQUENCE`).
 - A false declaration ("The false-declaration policy", [declarations-type-checks.md](declarations-type-checks.md)):
   deliberate.
-- The ANSI suite on wasm-GC (`ansi-test/results/wasm.md`, 2026-12-01): 39 tests ended the run. 30
-  are valid programs that crash -- `*terminal-io*` bound to a two-way stream and written or read
-  through the `t` designator (14), a broadcast stream under the pretty printer (6), `load` of a
-  string stream (7), `vector-push-extend` of a displaced adjustable packed vector (2), `describe`
-  of an instance (1) -- and 9 erroneous ones:
-  `throw` to no catch (signals now), `logical-pathname` of a stream (4), `file-length` of a concatenated stream,
-  `(symbol-function)` and `(make-string 10 :initial-element)` through the compiled `eval`, and
-  `make-symbol` of a list (checked now).
+- The ANSI suite on wasm-GC (2026-12-07, every chapter but `objects`): 19 tests end the run. Valid
+  programs: `load` of a string stream (7; the interpreter and JVM refuse it as no pathname
+  designator), `formatter` `~C`/`~A` and `format` `~A`/`~S` over every code below #x10000 (5,
+  `out of bounds array access`; the interpreter and JVM signal an index error there). Erroneous:
+  `logical-pathname` of a stream (4), `file-length` of a concatenated stream, `(symbol-function)`
+  through the compiled `eval`, `elt.error.5`. The 2026-12-01 rows `*terminal-io*` as a two-way
+  stream, a broadcast stream under the pretty printer and `describe` of an instance end no run
+  now; `array-displacement` of a packed vector (`vector-push-extend.26`/`.30`) answers.
 
 ## An out-of-range subscript is a type-error naming its bound
 **Invariant: a subscript outside its dimension reports `OP: The value S is not of type (INTEGER 0

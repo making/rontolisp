@@ -751,8 +751,10 @@ final class WasmExprCompiler {
 					LispVal typedRaw = switch (qn.member()) {
 						case LispNames.READ_CHAR_RAW_INTERNAL, LispNames.READ_BYTE_RAW_INTERNAL,
 								LispNames.PEEK_CHAR_RAW_INTERNAL ->
-							LispMacroExpander.expandReadEofSignal(cons, true);
-						case LispNames.READ_LINE_RAW_INTERNAL -> LispMacroExpander.expandReadEofSignal(cons, false);
+							LispMacroExpander.expandReadEofSignal(cons, true,
+									ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
+						case LispNames.READ_LINE_RAW_INTERNAL -> LispMacroExpander.expandReadEofSignal(cons, false,
+								ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
 						default -> null;
 					};
 					if (typedRaw != null) {
@@ -1526,7 +1528,8 @@ final class WasmExprCompiler {
 				}
 			}
 			case LispNames.READ_LINE -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, false);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, false,
+						ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
 				LispVal compat = typed == null ? LispMacroExpander.expandReadLineCompat(cons) : null;
 				if (typed != null) {
 					WasmExprCompiler.compileExpr(typed, ctx);
@@ -1547,7 +1550,8 @@ final class WasmExprCompiler {
 				compileExpansion(WasmReadLineCompiler.pairExpansion(cons), ctx, tail);
 			case WasmReadLineCompiler.LINE_END_FLAG -> WasmReadLineCompiler.compileLineEndFlag(ctx);
 			case LispNames.READ_CHAR -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					WasmExprCompiler.compileExpr(typed, ctx);
 				}
@@ -1560,7 +1564,8 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandReadCharNoHang(cons), ctx, tail);
 			case LispNames.UNREAD_CHAR -> compileExpansion(LispMacroExpander.expandUnreadChar(cons), ctx, tail);
 			case LispNames.PEEK_CHAR_INTERNAL -> {
-				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					WasmExprCompiler.compileExpr(typed, ctx);
 				}
@@ -1847,7 +1852,8 @@ final class WasmExprCompiler {
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;
-				LispVal typed = wide != null ? wide : LispMacroExpander.expandReadEofSignal(cons, true);
+				LispVal typed = wide != null ? wide : LispMacroExpander.expandReadEofSignal(cons, true,
+						ctx.globalIndices.containsKey(LispNames.STANDARD_INPUT_VAR));
 				if (typed != null) {
 					WasmExprCompiler.compileExpr(typed, ctx);
 				}

@@ -1210,6 +1210,12 @@ cases:
                      (list #'input-stream-p #'output-stream-p #'stream-element-type)))
       (print (list (with-output-to-string (s) (funcall #'write-string "plain" s) (funcall #'princ 1 s))
                    (with-input-from-string (s "x") (funcall #'read-char s))))
+      ;; #'read-line's eof-error-p defaults to nil, as read-line's does here; a true one signals.
+      (print (mapcar (lambda (gfv-s gfv-f)
+                       (list (funcall gfv-f gfv-s)
+                             (handler-case (funcall gfv-f gfv-s t) (end-of-file () :eof))))
+                     (list (make-string-input-stream "") (make-instance 'gfv-in :text ""))
+                     (list #'read-line #'read-line)))
     expected: |
       (("hello" ("hello")) ("hello" ("el")) ("hello" ("hello" "
       ")) ("hello" ("he" "
@@ -1223,6 +1229,7 @@ cases:
       (1 2 :DONE)
       ((NIL T) (T NIL) (CHARACTER CHARACTER))
       ("plain1" #\x)
+      ((NIL :EOF) (NIL :EOF))
   # write-char, write-byte and unread-char are FUNCTIONS: as values they reach a Gray
   # instance's stream-write-char / stream-write-byte / stream-unread-char, a stream
   # handle's built-in, and the handle-side pushback the read family taken as values
@@ -9266,12 +9273,14 @@ cases:
                (pv (make-array 2 :element-type '(unsigned-byte 8) :displaced-to pb
                                  :displaced-index-offset 1)))
           (setf (aref pv 1) 200)
-          (print (list (aref pv 0) (aref pv 1) (aref pb 2) (array-element-type pv) pv)))
+          (print (list (aref pv 0) (aref pv 1) (aref pb 2) (array-element-type pv) pv
+                       (multiple-value-list (array-displacement pb)))))
         (let* ((fb (make-array 4 :element-type 'double-float :initial-element 1.5d0))
                (fv2 (make-array 2 :element-type 'double-float :displaced-to fb
                                   :displaced-index-offset 1)))
           (setf (aref fv2 1) 2.5d0)
-          (print (list (aref fv2 0) (aref fb 2) (array-element-type fv2))))
+          (print (list (aref fv2 0) (aref fb 2) (array-element-type fv2)
+                       (multiple-value-list (array-displacement fb)) (array-displacement fb))))
         (let* ((gb (make-array 4 :element-type '(unsigned-byte 8) :initial-element 7))
                (gv (make-array 2 :element-type '(unsigned-byte 8) :displaced-to gb
                                  :displaced-index-offset 1 :fill-pointer 1 :adjustable t)))
@@ -9304,8 +9313,8 @@ cases:
       (T 2)
       (NIL 0)
       55
-      (7 200 200 (UNSIGNED-BYTE 8) #(7 200))
-      (1.5 2.5 DOUBLE-FLOAT)
+      (7 200 200 (UNSIGNED-BYTE 8) #(7 200) (NIL 0))
+      (1.5 2.5 DOUBLE-FLOAT (NIL 0) NIL)
       (7 5 6 (UNSIGNED-BYTE 8) (NIL 0) (7 7 5 7) 3)
       (T 3 (3) T (#(1 2 3 4 5 6) 0))
       (T "wx" T (2) T ("wxyz" 0))
@@ -14698,12 +14707,17 @@ cases:
         (print (read-line in))
         (close in))
       (print (block done (with-open-file (s "app.dat" (return-from done :left) :input) :opened)))
+      ;; A key open does not take is an error at run time, as a computed key and #'open see it.
+      (print (handler-case (apply #'open "app.dat" (list :direction :input :external-form 1)) (error () :error)))
+      (print (handler-case (open "app.dat" (car '(:external-form)) 1) (error () :error)))
     expected: |
       "onetwo"
       "onetwo!"
       (:NAME :KEY :VALUE)
       "onetwo!3"
       :LEFT
+      :ERROR
+      :ERROR
   - name: composite-stream-constructors
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
@@ -39268,6 +39282,9 @@ cases:
       (print (eval '(with-compilation-unit (:override t) 1 2)))
       (print (eval '(do-symbols (s :cl) (return 1))))
       (print (eval '(do-external-symbols (s :cl (quote none)) (return 1))))
+      (print (eval '(declaim (optimize) (special em-dv))))
+      (print (eval '(flet ((em-f () em-dv)) (let ((em-dv :good)) (em-f)))))
+      (print (eval '(with-input-from-string (*standard-input* "q") (read-char))))
       (print (em-report '(em-no-such-macro)))
     expected: |
       (1 1)
@@ -39369,6 +39386,9 @@ cases:
       2
       1
       1
+      NIL
+      :GOOD
+      #\q
       (:ERROR "The function EM-NO-SUCH-MACRO is undefined")
   - name: eval-runs-the-keyword-clauses-of-loop
     sbcl: 'harness: short-float 1.5 is a double under the driver''s *read-default-float-format*'
@@ -40442,7 +40462,7 @@ cases:
       ((:STREAM-ERROR T T "#<STREAM> is closed"))
       (T "abc")
   - name: stream-operators-refuse-a-stream-of-the-wrong-direction
-    sbcl: 'implementation-dependent: report text; reading an output stream, clear-input on a file stream'
+    sbcl: 'implementation-dependent: report text; reading an output stream, clear-input on a file stream. deviation: read-line''s eof-error-p defaults to nil (functions/read-line.md)'
     source: |
       (defvar *wds-target* nil)
       (defun wds-writers (s)
@@ -40502,6 +40522,17 @@ cases:
         (format t "x")
         (write-string "y"))
       (print (with-input-from-string (*standard-input* "(a) bc") (list (read) (read-char) (read-line))))
+      (print (mapcar (lambda (f) (list (funcall f (make-string-input-stream ""))
+                                       (handler-case (funcall f (make-string-input-stream "") t)
+                                         (end-of-file () :eof))))
+                     (list #'read-line)))
+      ;; The end of a standard input the read was not handed reports that stream.
+      (print (list (handler-case (with-input-from-string (*standard-input* "") (peek-char))
+                     (end-of-file (c) (streamp (stream-error-stream c))))
+                   (handler-case (with-input-from-string (*standard-input* "") (read-char))
+                     (end-of-file (c) (streamp (stream-error-stream c))))
+                   (handler-case (with-input-from-string (*standard-input* "") (read-line nil t))
+                     (end-of-file (c) (streamp (stream-error-stream c))))))
     expected: |
       ((:TYPE-ERROR T (SATISFIES OUTPUT-STREAM-P)))
       ((:TYPE-ERROR T (SATISFIES OUTPUT-STREAM-P)))
@@ -40520,6 +40551,8 @@ cases:
       (NIL NIL NIL NIL #\a NIL #\a)
       NIL
       ((A) #\b "c")
+      ((NIL :EOF))
+      (T T T)
 standalone:
   - name: a-format-of-tilde-a-under-a-package-spells-no-qualifier
     source: |
