@@ -563,6 +563,14 @@ Measured 2026-12-07 (raw / gzip -9): spring-di `--optimize=size` 3,306,984 -> 3,
 2,892,188); size-report's Java Worker rows -1.4 to -5.4 KB, the rest the same; the ci-spec corpus
 the same output. Pins: `WasmNullTestsTest`, `WasmTreeShakerCorpusTest`.
 
+### A trusted integer read, a slot read's miss
+Two more shapes the emitter leaves, each recovered by a module pass: at the size level a
+trusted 32-bit read and its two traps are one function a reader and width
+(`am.ik.wasm.WasmCheckedReads`, in front of the sink: [wasm-int-fusion.md](wasm-int-fusion.md),
+"The size level: the smaller emission of each site"); at the speed levels an inline slot read's
+miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmUnusedParams`:
+[defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive").
+
 ### The indices by use
 `am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`): an
 index is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined

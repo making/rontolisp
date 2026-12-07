@@ -11348,6 +11348,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
 		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
+		// Then an inline slot read's miss takes the value its cast failed on, with the
+		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
+		// of a predicate or a reader is the primitive").
+		coreModule = am.ik.wasm.WasmCastMisses.rewrite(coreModule);
 		// Last, over the shaken bodies, the local renumbering: a function with more than
 		// 128 locals (Ctx.allocTemp never recycles one) gets its one-byte indices for
 		// the locals it uses most. A permutation inside each function, so it can follow
