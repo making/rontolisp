@@ -989,6 +989,19 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().noWasi(true).build().compile(program)).isNotEmpty();
 		assertThat(new WasmLispCompiler()
 			.compile(am.ik.rontolisp.eval.JsonLibrary.process(LispReader.readAllFromString(source)))).isNotEmpty();
+		// a transport's head (http-reactor.lisp's envelope) holds no instance: written
+		// without the instance's arm unless the program names json-stringify itself,
+		// where the two share the program's serializer
+		String head = "(print (rontolisp::%json-stringify-head (rontolisp:json-parse \"[1, \\\"a\\\"]\")))";
+		for (String program2 : java.util.List.of(head, head + source)) {
+			java.util.List<am.ik.rontolisp.LispVal> headed = am.ik.rontolisp.eval.JsonLibrary.process(
+					LispReader.readAllFromString(program2),
+					am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_GC);
+			String printed = headed.get(headed.size() - (program2.equals(head) ? 1 : 2)).print();
+			assertThat(printed)
+				.contains(program2.equals(head) ? "RONTOLISP::%JSON-NATIVE-HEAD" : "RONTOLISP::%JSON-NATIVE-STRINGIFY");
+			assertThat(WasmLispCompiler.builder().noWasi(true).build().compile(headed)).isNotEmpty();
+		}
 	}
 
 	@Test

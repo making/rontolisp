@@ -97,6 +97,24 @@ implementor reads it, `URI.toASCIIString`.
   globals 144,550), mvcfn's 13,809,821 / 2,908,280 -> 8,031,774 / 1,865,429; the first
   request of an instance under node 24 504-516 -> 356-373 ms. A request's virtual thread
   (servlet-httpserver's executor) runs to its end on the host's call.
+- **What runs, measured** (2026-12-08, the closed module, a store at each function's entry,
+  node 24): code 5,675,773 B in 23,004 functions. `_initialize` and the first request (which
+  initializes `DispatcherServlet`) run 4,931 functions, 1,589,966 B; the later requests (`/`,
+  a 404) 2,041 / 575,270 B (10.1%); start-up only 3,005 / 1,031,130 (18.2%, `_initialize`
+  alone 661 / 550,888); never run 17,958 / 4,069,373 (71.7%). Statically `handle-request`
+  reaches 22,942 functions (5,220,762 B): a value funcalled goes through the dispatch
+  ladders, which call every function taken as a value (the module has no `ref.func`), so
+  what `_initialize` alone reaches is 59 functions, 339,454 B.
+- **The envelope's head, written without json-stringify's instance arm** (2026-12-08;
+  [json.md](json.md), "The wasm-GC codec"): 1,467,732 B of that code was the arm's slot reads
+  by a computed name over every class. The Worker module 7,954,218 / 1,852,601 ->
+  6,046,096 / 1,609,291 (at size 13,645,166 / 2,887,118 -> 11,722,093 / 2,642,943); mvcfn's
+  8,031,774 -> 6,109,080 (1,626,993; at size 11,872,048 / 2,666,015); the lite hello world's
+  780,594 -> 581,008 (183,772). Every Worker example smaller or the same.
+- **So start-up at build time is no size lever as the dispatch stands**: its heap would
+  take out the 339 KB `_initialize` alone reaches; the 4.07 MB never run stays reachable
+  until what a funcall and a receiver may be is narrowed to what the requests and that heap
+  hold. Its value is the first request's CPU (300+ ms deployed).
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

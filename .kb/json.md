@@ -42,6 +42,16 @@ carries. `%json-native-parse` maps the decoder's i31 error code to json.lisp's m
 symbol, a character, an instance, a vector it cannot walk: their text, `%json-out-instance`
 taking `#'%json-native-out` for its fragments) and `%json-key-name`, which it calls through the
 one-argument dispatcher.
+- **A transport's head is written without the instance arm** (2026-12-08):
+  `http-reactor.lisp`'s envelope calls `%json-stringify-head`, the walk elsewhere and on the
+  codec `%json-native-head` over `%json-native-plain` (`%json-native-other` but an instance,
+  which is refused as an unsupported value). The arm reads slots by a name computed where it
+  runs, `%slot-boundp-runtime` and `%slot-value-runtime`: a dispatch over every class of the
+  program, 1,467,732 B of hello-mvcfn on Spring's code. Where the program names
+  `json-stringify` itself (`JsonLibrary.stringifies`, a scan of every form) the head shares
+  `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
+  No instance reaches a head: a header value is rendered as `princ` renders it before the
+  envelope (a Clack app's `defstruct` header answered `#S(THING :NAME x)` before and after).
 - **One loop each, no recursion.** The decoder keeps values on one stack, a container opened
   under an i31 marker of the one it is in, and builds a container when it closes; an object's
   pairs are (key, placement hash, value) triples. The encoder keeps a frame per container, the

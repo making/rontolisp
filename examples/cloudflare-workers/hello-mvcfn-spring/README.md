@@ -44,10 +44,10 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 8 MB, 1.85 MB with `gzip -9`; the lite Worker's module is 0.8 MB.
+The module is some 6 MB, 1.6 MB with `gzip -9`; the lite Worker's module is 0.6 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 13.6 MB, 2.9 MB with
+time to be suspended and resumed. At `--optimize=size` the module is 11.7 MB, 2.6 MB with
 `gzip -9`, nearly half of its code that second form, which Spring's synchronized regions
 make of most of what the program reaches.
 

@@ -72,6 +72,21 @@ public final class JsonLibrary {
 	public static final String HELPER_VALUE = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 			"%JSON-SPAN-VALUE");
 
+	/**
+	 * The stringify of a transport's own head ({@code http-reactor.lisp}'s envelope),
+	 * which holds no instance: json-stringify's walk where the target has no native
+	 * codec.
+	 */
+	static final String HELPER_STRINGIFY_HEAD = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+			"%JSON-STRINGIFY-HEAD");
+
+	/**
+	 * The wasm-GC entry point of a head's stringify: the native serializer without the
+	 * instance's arm, whose reads of slots by a name computed where it runs are a
+	 * dispatch over every class of the program (a Spring Worker's 1.47 MB of code).
+	 */
+	static final String NATIVE_HEAD = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%JSON-NATIVE-HEAD");
+
 	/** The wasm-GC parse entry point, over the backend's native parser. */
 	static final String NATIVE_PARSE = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, "%JSON-NATIVE-PARSE");
 
@@ -228,9 +243,13 @@ public final class JsonLibrary {
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend) {
 		boolean nativeCodec = backend == WitExportDirective.Backend.WASM_GC
 				|| backend == WitExportDirective.Backend.WASM_COMPONENT;
+		// a head's stringify shares the program's own, instances and all, where the
+		// program names json-stringify: the arm is linked anyway, and one serializer is
+		// smaller than two
+		String head = !nativeCodec ? HELPER_STRINGIFY_HEAD : stringifies(program) ? NATIVE_STRINGIFY : NATIVE_HEAD;
 		Walker walker = new Walker(nativeCodec ? NATIVE_PARSE : HELPER_PARSE,
 				nativeCodec ? NATIVE_STRINGIFY : HELPER_STRINGIFY, nativeCodec ? NATIVE_SPAN : HELPER_SPAN,
-				nativeCodec ? NATIVE_VALUE : HELPER_VALUE);
+				nativeCodec ? NATIVE_VALUE : HELPER_VALUE, head);
 		List<LispVal> rewritten = new ArrayList<>(program.size());
 		for (LispVal form : program) {
 			walker.trackTopLevelInPackage(form);
@@ -245,6 +264,21 @@ public final class JsonLibrary {
 		return out;
 	}
 
+	/**
+	 * Whether a program names {@code json-stringify} anywhere -- a call, a function
+	 * value, quoted data -- so that it may hand the serializer an instance.
+	 */
+	private static boolean stringifies(List<LispVal> program) {
+		Walker scan = new Walker(HELPER_PARSE, HELPER_STRINGIFY, HELPER_SPAN, HELPER_VALUE, HELPER_STRINGIFY_HEAD);
+		for (LispVal form : program) {
+			scan.trackTopLevelInPackage(form);
+			if (scan.mentionsStringify(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static final class Walker {
 
 		private final String parseHelper;
@@ -255,13 +289,36 @@ public final class JsonLibrary {
 
 		private final String valueHelper;
 
+		private final String headHelper;
+
 		private boolean found;
 
-		Walker(String parseHelper, String stringifyHelper, String spanHelper, String valueHelper) {
+		Walker(String parseHelper, String stringifyHelper, String spanHelper, String valueHelper, String headHelper) {
 			this.parseHelper = parseHelper;
 			this.stringifyHelper = stringifyHelper;
 			this.spanHelper = spanHelper;
 			this.valueHelper = valueHelper;
+			this.headHelper = headHelper;
+		}
+
+		/** Whether a form names json-stringify, the cdr spine walked in a loop. */
+		private boolean mentionsStringify(LispVal form) {
+			while (true) {
+				switch (form) {
+					case LispSymbol sym -> {
+						return matches(sym.name(), LispNames.JSON_STRINGIFY);
+					}
+					case LispCons cons -> {
+						if (mentionsStringify(cons.car())) {
+							return true;
+						}
+						form = cons.cdr();
+					}
+					default -> {
+						return false;
+					}
+				}
+			}
 		}
 
 		private String currentPackage = LispNames.CL_USER_PKG;
@@ -326,6 +383,10 @@ public final class JsonLibrary {
 				if (matches(op.name(), LispNames.JSON_STRINGIFY)) {
 					this.found = true;
 					return rewriteCall(cons, this.stringifyHelper, 1, 1, false);
+				}
+				if (matches(op.name(), "%JSON-STRINGIFY-HEAD")) {
+					this.found = true;
+					return rewriteCall(cons, this.headHelper, 1, 1, false);
 				}
 				if (matches(op.name(), LispNames.JSON_SPAN)) {
 					this.found = true;

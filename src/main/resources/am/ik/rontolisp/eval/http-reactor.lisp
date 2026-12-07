@@ -582,7 +582,7 @@
   (let ((head
          (list :status status
                :headers (rontolisp::%http-reactor-header-pairs headers))))
-    (rontolisp:json-stringify
+    (rontolisp::%json-stringify-head
      (rontolisp:plist-hash-table
       (append (if sink head (append head (list :body body)))
               (if report (list :error report)))))))

@@ -837,6 +837,13 @@
                  (rontolisp:octets-to-string (subseq o (car r) (cadr r)))) t)
         (values nil nil))))
 
+;; A transport's own head -- a status, its fields, a body's text, a report -- written
+;; as json-stringify writes it, but that it holds no instance: the head of
+;; http-reactor.lisp's envelope. A target with the native codec writes it without the
+;; instance's arm (%json-native-head), whose reads of slots by a name computed where it
+;; runs are a dispatch over every class of the program.
+(defun rontolisp::%json-stringify-head (v) (rontolisp::%json-stringify v))
+
 ;; --- the wasm-GC entry points -----------------------------------------------
 ;; On a wasm-GC target JsonLibrary routes json-parse, json-stringify, json-span and
 ;; json-value here, and to nothing above but what these call: %json-decode and
@@ -897,6 +904,25 @@
 
 (defun rontolisp::%json-native-out (v acc)
   (cons (rontolisp::%json-native-stringify v) acc))
+
+;; A head's text (%json-stringify-head): an instance is a value it has no arm for.
+(defun rontolisp::%json-native-head (v)
+  (let ((r
+         (rontolisp::%json-encode v 'null #'rontolisp::%json-native-plain
+                                  #'rontolisp::%json-key-name)))
+    (if (stringp r) r (error "json-stringify: improper list"))))
+
+(defun rontolisp::%json-native-plain (v)
+  (cond ((integerp v) (rontolisp::%json-decimal v))
+        ((floatp v) (%princ-piece v))
+        ((rationalp v) (%princ-piece (float v)))
+        ((vectorp v)
+         (if (= (length v) 0)
+             "[]"
+             (rontolisp::%json-native-head (coerce v 'list))))
+        ((symbolp v) (rontolisp::%json-native-head (%string v)))
+        ((characterp v) (rontolisp::%json-native-head (%string v)))
+        (t (error "json-stringify: unsupported value"))))
 
 (defun rontolisp::%json-native-scan (document path mode)
   ;; What %json-scan answers for PATH in DOCUMENT -- a string, octets, or an address

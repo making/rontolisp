@@ -420,8 +420,8 @@ it ran a task for waits below it.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 13,645,166 B (gzip -9 2,887,118) | 7,951,760 B (1,852,423), **-41.7%** |
-| `mvcfn` | 13,809,821 B (2,908,280) | 8,031,653 B (1,864,664), **-41.8%** |
+| `hello-mvcfn` | 11,722,093 B (gzip -9 2,642,943) | 6,046,096 B (1,609,291), **-48.4%** |
+| `mvcfn` | 11,872,048 B (2,666,015) | 6,109,080 B (1,626,993), **-48.5%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and

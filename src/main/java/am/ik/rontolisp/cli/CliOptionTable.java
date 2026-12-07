@@ -309,7 +309,7 @@ final class CliOptionTable {
 				  closed   size, plus: the program runs on one thread. A Java
 				           program's thread runs to its end where the thread
 				           running waits or ends, so no function is compiled
-				           twice to be suspended (Spring's hello world: -42%);
+				           twice to be suspended (Spring's hello world: -48%);
 				           a thread that would wait for one below it stops the
 				           program by name. On a Preview 1 or --no-wasi module
 				           without --host-timer/--host-sockets; size elsewhere"""),
