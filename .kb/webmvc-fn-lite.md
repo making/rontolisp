@@ -111,6 +111,10 @@ implementor reads it, `URI.toASCIIString`.
   6,046,096 / 1,609,291 (at size 13,645,166 / 2,887,118 -> 11,722,093 / 2,642,943); mvcfn's
   8,031,774 -> 6,109,080 (1,626,993; at size 11,872,048 / 2,666,015); the lite hello world's
   780,594 -> 581,008 (183,772). Every Worker example smaller or the same.
+- **Deployed** (2026-12-08, the closed module): `wrangler deploy` 5,910.14 KiB / gzip
+  1,590.86 KiB (2,910.04 before); `GET /` the corpus's 200 `Hello World!`, `/nope` a 404;
+  `wrangler tail`: a request that makes the instance 270-330 ms CPU (two of nine 539-550),
+  a later one 2-3 ms.
 - **So start-up at build time is no size lever as the dispatch stands**: its heap would
   take out the 339 KB `_initialize` alone reaches; the 4.07 MB never run stays reachable
   until what a funcall and a receiver may be is narrowed to what the requests and that heap

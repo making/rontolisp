@@ -44,7 +44,8 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 6 MB, 1.6 MB with `gzip -9`; the lite Worker's module is 0.6 MB.
+The module is some 6 MB, 1.6 MB with `gzip -9` (`wrangler deploy`: 1,591 KiB gzip); the
+lite Worker's module is 0.6 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
 time to be suspended and resumed. At `--optimize=size` the module is 11.7 MB, 2.6 MB with
@@ -53,7 +54,7 @@ make of most of what the program reaches.
 
 The instance is made on a request: the first request of an isolate runs `main` and
 the servlet's initialization, some 0.3 s of CPU time as the platform reports it
-(`wrangler tail`), every later one a few milliseconds.
+(`wrangler tail`: 270-330 ms), every later one a few milliseconds.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and
