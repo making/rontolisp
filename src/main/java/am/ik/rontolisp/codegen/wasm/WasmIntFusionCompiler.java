@@ -1604,6 +1604,20 @@ final class WasmIntFusionCompiler {
 		}
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
+		if (!speedTradesEnabled(ctx)) {
+			// The size level and a cold copy: _fx_val reads either representation, and
+			// anything else -- answered not ok -- traps here as the cast would.
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_FX_VAL);
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			ctx.writer.write(Instruction.UNREACHABLE);
+			ctx.writer.write(Instruction.END);
+			if (!within(Range.FULL, range)) {
+				emitRangeTrap(range, ctx);
+			}
+			return;
+		}
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(Type.I31.code());
 		ctx.writer.write(Instruction.IF);
@@ -1936,6 +1950,11 @@ final class WasmIntFusionCompiler {
 	private static void emitBoxI64FromSlot(int i64Slot, WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writeI64LocalIndex(i64Slot);
+		if (!speedTradesEnabled(ctx)) {
+			// The size level and a cold copy: _int_new makes the same test.
+			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_NEW);
+			return;
+		}
 		ctx.writer.write(Instruction.I64_CONST);
 		ctx.writer.writeSignedLeb128(33);
 		ctx.writer.write(Instruction.I64_SHL);
@@ -4263,7 +4282,15 @@ final class WasmIntFusionCompiler {
 				if (LispNames.MASK_SIGNED_FIELD.equals(op.op())) {
 					long size = ((ConstLeaf) op.args().get(0)).value();
 					emitFastWrapped(op.args().get(1), ctx);
-					if (size < 64) {
+					int extend = size == 8 ? Instruction.I64_EXTEND8_S
+							: size == 16 ? Instruction.I64_EXTEND16_S : size == 32 ? Instruction.I64_EXTEND32_S : -1;
+					if (extend >= 0) {
+						// A byte, a short or an int: one instruction where the shifts
+						// were
+						// four.
+						ctx.writer.write(extend);
+					}
+					else if (size < 64) {
 						ctx.writer.write(Instruction.I64_CONST);
 						ctx.writer.writeSignedLeb128(64 - size);
 						ctx.writer.write(Instruction.I64_SHL);

@@ -278,6 +278,17 @@ scratch locals, landing-pad carries), and the winner is written for real.
   size-report: no row grew raw; the Java Servlet and WebMvc.fn rows -35 to -47 KB (gzip -1.7 to
   -2.9 KB), `zlib` -52 B; every clack Worker -17 B from one comparison
   (`(< (raw) 22)` raw instead of boxed through `_rat_cmp_bits`), its gzip moving -61 to +8 B.
+- **The size level's box and trusted unbox are calls** (and a cold copy's: `speedTradesEnabled`
+  false): a root boxes through `_int_new`, which makes the i31 test itself, where the speed levels
+  test inline (~22 B a site); a trusted leaf past the fixnum range reads through `_fx_val`,
+  not ok trapping as the cast would, then its range check (~36 B a site inline). A byte, short
+  or int field (`%mask-signed-field` 8 / 16 / 32) is `i64.extend8_s` / `16_s` / `32_s` at every
+  level, where two shifts were four instructions. Measured 2026-12-07 on spring-di: Preview 1
+  5,789,454 -> 5,770,038 B, `--optimize=size` 4,812,338 -> 4,652,683 (gzip 1,269,728 ->
+  1,233,161), the component at size 4,798,162 -> 4,631,410; size-report's Java rows -5 to
+  -17 KB, every other row byte-identical; the ci-spec corpus -46 B (default) / -578 B (size).
+  The machine code of `--native` grew 8,160 B on the same module (Cranelift's choice of
+  registers around the sign extension; the raw module is what this level minimizes).
 - Pinned by `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`
   (masked 32-bit fields over trusted leaves: no larger at `size` than at `default`; 3,299 against
   1,044 before) and
