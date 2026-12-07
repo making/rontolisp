@@ -499,6 +499,31 @@ target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib 
 `--optimize=off` rows -14 B with gzip +4 to +12 B). Pins: `WasmUnusedParamsTest`,
 `WasmTreeShakerCorpusTest` (the corpus validates at every level).
 
+### The initial memory, packed
+`am.ik.wasm.WasmDataPack.pack`, the last step of `shakeCore` (after `WasmLiteralTable`): the
+active data segments -- string literals, tables, layouts, the registry, a third of a large Java
+program's module -- become one passive segment of LZ4-style sequences, and a function the start
+section now names reads it as a GC byte array (`array.new_data`, no room taken in linear memory),
+writes each sequence's literals a byte at a time and its match by `memory.copy` (the copied span
+doubling while a match overlaps itself), drops the segment and calls the start function the module
+had. **It writes only the run of segments no gap of 64 KiB interrupts holding the most bytes**,
+the gaps inside it as the zeros they were: a component's core imports its memory, and the pages
+below its data (`0x60000` on) are the adapter's, where the low cells' two segments stay active.
+An active segment ahead of a passive one becomes an empty passive segment (2 B) so an
+instruction naming a passive segment by index stays as it is (`WasmLiteralTable`'s). Not for
+`--no-wasi` (a Worker's platform limit counts the compressed bytes) nor a served component
+(decoded per instance); not where it saves under `MIN_SAVING` (16 KiB).
+
+Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,235 -> 1,578,234),
+`--optimize=size` 4,652,683 -> 3,567,557 (gzip 1,233,161 -> 1,270,928), the component 5,749,697 ->
+4,691,606, at size 4,631,410 -> 3,573,319; the ci-spec corpus -2.0 MB at each level and target
+(gzip -4 KB to +1.2 KB); size-report byte-identical (its rows are `--no-wasi` or under the
+saving). Start-up the same within noise (median of 7, cached 0.237 -> 0.226 s, uncached 1.476 ->
+1.486 s): decoding 1.86 MB of image is a few milliseconds. Gzip grows because sequences compress
+worse than the text; raw bytes are what this minimizes ([size-measurement.md](size-measurement.md)).
+Pins: `WasmDataPackTest` (the memory read back, a far segment left active, the passive index
+kept, the module left alone under the saving), `WasmTreeShakerCorpusTest`, `JavaSpecE2eTest`.
+
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
 rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving

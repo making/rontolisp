@@ -10811,7 +10811,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
-						hostImports.size(), quoteGlobals::isLiteralGlobal);
+						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData());
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -10900,7 +10900,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
-					hostImports.size(), quoteGlobals::isLiteralGlobal);
+					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData());
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11172,6 +11172,16 @@ public final class WasmLispCompiler implements LispCompiler {
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_SUBTASK_DROP));
 	}
 
+	/**
+	 * Whether the finished module's initial memory is packed ({@code WasmDataPack}): not
+	 * for a {@code --no-wasi} module, whose hosts (a Worker's platform limit) count the
+	 * compressed bytes the packed segment no longer compresses to, nor for a served
+	 * component, instantiated per request batch, which would pay the decoding each time.
+	 */
+	private boolean packsData() {
+		return !this.noWasi && !this.serve;
+	}
+
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
@@ -11226,7 +11236,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments,
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
-			int importShift, java.util.function.IntPredicate literalGlobals) {
+			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData) {
 		// The type-test fold first, then the call redirection through the forwarders it
 		// leaves, then the adjacent-instruction peepholes: all three rewrite bodies in
 		// place and renumber nothing, so the segment and range claims above still speak
@@ -11332,6 +11342,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
+		if (packData) {
+			// Last, the initial memory packed: the active data segments one passive
+			// segment of LZ77 sequences the start function writes back first
+			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
+			shaken = am.ik.wasm.WasmDataPack.pack(shaken);
+		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), remap);
 		}

@@ -141,6 +141,15 @@ the type definitions nothing left names, and the static string data no surviving
 code still addresses — a printed literal's module is a few hundred bytes rather
 than the whole runtime's string table.
 
+What static data survives is stored compressed where that saves 16 KiB or more:
+the module's start function writes it back into linear memory before anything
+else runs, a few milliseconds for a megabyte. A large program's module loses
+about a fifth of its bytes that way (the Spring example's, 5.8 MB to 4.7 MB),
+while its gzipped size grows a little, since compressed data compresses no
+further. A `--no-wasi` module keeps its data as it is, because its hosts (a
+Cloudflare Worker's size limit) count the compressed bytes, and so does a
+`wasmtime serve` component, which would decode it once per instance.
+
 Definitions that compile to byte-for-byte identical bodies — typically the
 accessors a `defstruct` or `define-condition` generates — are emitted once, with
 every call redirected to the shared body. Only the code is shared: each function
