@@ -3,14 +3,14 @@
 Spring MVC の
 [Functional Endpoints](https://docs.spring.io/spring-framework/reference/web/webmvc-functional.html)
 （WebMvc.fn）の書き方でルーティングを関数として書いたプログラムは、[サブセット](index.md)の
-すべてのターゲットで動きます。Spring Framework そのものは、このサブセットではコンパイル
-できません。アプリケーションコンテキストも `DispatcherServlet` も Jackson も、リフレクションを
-前提にしているからです。代わりに
-[`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite) を使います。
-これは WebMvc.fn の一部を、Spring Framework と同じクラス名とシグネチャで、Servlet API だけの
-上に実装したモジュールです。名前とシグネチャが同じなので、同じソースが Spring Framework に
-対してもコンパイルできます。いまはこのリポジトリに置いてありますが、rontolisp には依存して
-いません。Spring Framework そのものではなく、その開発元の製品でもありません。
+すべてのターゲットで動きます。使うのは
+[`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite) か、
+Spring Framework 自身の `spring-webmvc` です（[後述](#on-spring-framework-itself)）。
+`webmvc-fn-lite` は WebMvc.fn の一部を、Spring Framework と同じクラス名とシグネチャで、
+Servlet API だけの上に実装したモジュールです。名前とシグネチャが同じなので、同じソースが
+どちらに対してもコンパイルでき、これを使うプログラムはずっと小さくなります。いまはこの
+リポジトリに置いてありますが、rontolisp には依存していません。Spring Framework そのもの
+ではなく、その開発元の製品でもありません。
 
 ルーティングは次のように書きます。
 
@@ -136,3 +136,20 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 [`examples/java/shiori/`](https://github.com/making/rontolisp/tree/develop/examples/java/shiori)
 は、この書き方で HTML のページを返す Web アプリケーションです。ハンドラーは jmustache の
 テンプレートで作った文字列を返し、フォームは `params()` から YAVI のスキーマで読みます。
+
+## Spring Framework 自身の上で
+
+`spring-webmvc` 7.1.0 と、それが依存するライブラリは、ソース jar からプログラムと一緒に、
+プログラムが到達する範囲でコンパイルされます（`--java-source-dep org.springframework:spring-webmvc:7.1.0`）。
+どのターゲットでも同じです。Spring が実行時に計算した名前で探すものは、`native-image` と同じく
+[到達可能性メタデータ](index.md#reflection-from-reachability-metadata)で宣言します。
+`DispatcherServlet.properties` が挙げるクラス（コンテキストにその種類の bean がないとき
+`DispatcherServlet` が作るもの）と、Commons Logging の `java.util.logging` のロガーです。
+[`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources)
+にあります。`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、この上でも JDK と同じ
+レスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
+（[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
+
+代わりにサイズが大きくなります。hello world の Worker モジュールは約 18 MB、gzip で 3.4 MB で、
+`webmvc-fn-lite` では 0.8 MB です。コードの半分以上は、スレッドが中断されうる関数ごとの
+2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半がそうなります。

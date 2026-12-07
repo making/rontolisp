@@ -7,10 +7,10 @@ API alone. An application written against it compiles against Spring Framework u
 and the other way round as far as it stays inside the part.
 
 It is not Spring Framework and not a product of its authors (`META-INF/NOTICE`). It is for
-where Spring Framework itself cannot go: an application compiled from source by
-[rontolisp](https://github.com/making/rontolisp), which has no reflection for an
-application context, a `DispatcherServlet` or Jackson to stand on. On a JDK, use Spring
-Framework.
+an application compiled from source by [rontolisp](https://github.com/making/rontolisp),
+where Spring Framework's own `spring-webmvc` compiles too but makes a program some twenty
+times the size: a hello world's Cloudflare Worker module is 0.8 MB on this module and 18 MB
+on `spring-webmvc`. On a JDK, use Spring Framework.
 
 ```java
 public class Routing {

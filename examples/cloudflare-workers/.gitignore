@@ -17,9 +17,13 @@ hello-clack/src/index.js
 hello-clack-one-source/src/index.js
 hello-config/src/index.js
 hello-mvcfn-one-source/src/index.js
+hello-mvcfn-spring/src/index.js
 hello-ningle/src/index.js
 hello-servlet-one-source/src/index.js
 hello-session-one-source/src/index.js
 hello-tiny-routes/src/index.js
 ring-hello-one-source/src/index.js
 uploads-one-source/src/index.js
+
+# The glue of a module only its build makes, which no test pins: written by build.sh.
+hello-mvcfn-spring/src/worker.js

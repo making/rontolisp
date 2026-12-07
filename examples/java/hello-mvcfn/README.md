@@ -23,9 +23,12 @@ The same file, unchanged, is a Cloudflare Worker:
 ## On Spring Framework
 
 `webmvc-fn-lite` has the names and the signatures of the part of Spring MVC it covers, so the
-source is the same. It is not Spring Framework. `-Pspring` swaps the dependency for Spring Framework's own `spring-webmvc`
-(7.1.0) and skips the wasm goal, which cannot compile Spring Framework
-([`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite)):
+source is the same. It is not Spring Framework. `-Pspring` swaps the dependency for Spring
+Framework's own `spring-webmvc` (7.1.0) and skips the wasm goal: compiled with Spring, the
+program needs the reachability metadata
+[`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring) carries,
+which builds it as a Worker of some 18 MB
+([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
 mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK

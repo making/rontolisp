@@ -2,13 +2,13 @@
 
 Routes written as functions, in the style of Spring MVC's
 [functional endpoints](https://docs.spring.io/spring-framework/reference/web/webmvc-functional.html)
-(WebMvc.fn), serve on every target of the [subset](index.md). Spring Framework itself is out
-of the subset's reach: its application context, its `DispatcherServlet` and Jackson stand on
-reflection. [`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite)
-stands for it: a part of WebMvc.fn under the names and the signatures of Spring Framework's
-classes, on the Servlet API alone, so that the same source compiles against Spring Framework.
-It lives in this repository for now and depends on nothing of rontolisp. It is not Spring
-Framework and not a product of its authors.
+(WebMvc.fn), serve on every target of the [subset](index.md), on
+[`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite) or on
+Spring Framework's own `spring-webmvc` ([below](#on-spring-framework-itself)).
+`webmvc-fn-lite` is a part of WebMvc.fn under the names and the signatures of Spring
+Framework's classes, on the Servlet API alone, so that the same source compiles against both;
+a program on it is a fraction of the size. It lives in this repository for now and depends on
+nothing of rontolisp. It is not Spring Framework and not a product of its authors.
 
 The routes:
 
@@ -131,3 +131,22 @@ a converter of the example's own (an `AbstractHttpMessageConverter`) in the plac
 [`examples/java/shiori/`](https://github.com/making/rontolisp/tree/develop/examples/java/shiori)
 is a web application of HTML pages written this way: its handlers answer the text of
 jmustache's templates, and a form is read from `params()` by a YAVI schema.
+
+## On Spring Framework itself
+
+`spring-webmvc` 7.1.0 and what it depends on are compiled from their sources jars with the
+program, as far as it reaches them (`--java-source-dep org.springframework:spring-webmvc:7.1.0`),
+on every target. What Spring finds by a name it computes where the program runs is declared
+by [reachability metadata](index.md#reflection-from-reachability-metadata), as `native-image`
+needs it: the classes `DispatcherServlet.properties` lists, which `DispatcherServlet` makes
+when the context holds no bean of their kinds, and Commons Logging's `java.util.logging`
+logger:
+[`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources).
+`examples/java/hello-mvcfn` and `examples/java/mvcfn` answer as a JDK does on it, on the
+interpreter, the JVM, a component and a Cloudflare Worker
+([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
+
+The price is size: the hello world's Worker module is some 18 MB, 3.4 MB with gzip, where
+`webmvc-fn-lite`'s is 0.8 MB. More than half of its code is the second form of each function
+a thread can be suspended in, which Spring's synchronized regions make of most of what the
+program reaches.

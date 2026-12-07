@@ -1,0 +1,21 @@
+{
+  "reflection": [
+    {
+      "type": "org.apache.commons.logging.impl.Jdk14Logger",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [ "java.lang.String" ] }
+      ]
+    },
+    { "type": "org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver" },
+    { "type": "org.springframework.web.servlet.mvc.HttpRequestHandlerAdapter" },
+    { "type": "org.springframework.web.servlet.mvc.SimpleControllerHandlerAdapter" },
+    { "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter" },
+    { "type": "org.springframework.web.servlet.function.support.HandlerFunctionAdapter" },
+    { "type": "org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver" },
+    { "type": "org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver" },
+    { "type": "org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver" },
+    { "type": "org.springframework.web.servlet.view.DefaultRequestToViewNameTranslator" },
+    { "type": "org.springframework.web.servlet.view.InternalResourceViewResolver" },
+    { "type": "org.springframework.web.servlet.support.SessionFlashMapManager" }
+  ]
+}

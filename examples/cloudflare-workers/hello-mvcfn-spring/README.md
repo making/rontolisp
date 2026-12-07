@@ -1,0 +1,61 @@
+# hello-mvcfn-spring — WebMvc.fn on Spring Framework itself, as a Worker
+
+There is **no Java in this directory**. The program is
+[`java/hello-mvcfn`](../../java/hello-mvcfn)'s
+[`HelloMvcfn.java`](../../java/hello-mvcfn/src/main/java/HelloMvcfn.java), the file
+[`../hello-mvcfn-one-source`](../hello-mvcfn-one-source) compiles, here over Spring
+Framework's own `spring-webmvc` 7.1.0 in the place of
+[`webmvc-fn-lite`](https://github.com/making/rontolisp/tree/develop/webmvc-fn-lite):
+its sources jar and those of what it depends on (`spring-web`, `spring-context`,
+`spring-beans`, `spring-core`, `spring-aop`, `spring-expression`, Commons Logging,
+Micrometer's observation API) are compiled with the program by rontolisp's
+**experimental** subset of the Java language, as far as the program reaches them.
+
+```bash
+./build.sh          # ../../java/hello-mvcfn/src/main/java/HelloMvcfn.java -> src/worker.wasm + src/worker.js + src/index.js
+npx wrangler dev    # http://localhost:8787
+```
+
+```console
+$ curl -i http://localhost:8787/
+HTTP/1.1 200 OK
+Content-Type: text/plain;charset=ISO-8859-1
+
+Hello World!
+$ curl -i http://localhost:8787/nope
+HTTP/1.1 404 Not Found
+```
+
+What a JDK answers on `mvn -Pspring exec:exec` in `java/hello-mvcfn`.
+
+## What it needs that the lite one does not
+
+`DispatcherServlet` makes its default strategies from the class names
+`DispatcherServlet.properties` lists, and Commons Logging finds its
+`java.util.logging` logger by a name it holds. A compiled program finds a class by
+a name computed where it runs only where reachability metadata declares it, as
+`native-image` does: [`resources/META-INF/native-image/com.example/hello-mvcfn-spring/reachability-metadata.json`](resources/META-INF/native-image/com.example/hello-mvcfn-spring/reachability-metadata.json)
+names those twelve classes. Without it the servlet's initialization fails with
+`Could not find DispatcherServlet's default strategy class`.
+
+## Size and start-up
+
+The module is some 18 MB, 3.4 MB with `gzip -9` (`wrangler deploy`: 3,351 KiB): over
+the 3 MB of the Workers Free plan. More than half of its code is the second form of every function a thread can be
+suspended in, which Spring's synchronized regions make of most of what the program
+reaches; the lite Worker's module is 0.8 MB.
+
+The instance is made on a request: the first request of an isolate runs `main` and
+the servlet's initialization, some 0.4 s of CPU time as the platform reports it
+(`wrangler tail`), every later one some 2 ms.
+
+The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the flags of
+`build.sh`, the generated glue, and
+[what a Worker does not give a Java program](../hello-servlet-one-source/README.md#what-a-worker-does-not-give-a-java-program).
+
+## Rebuilding
+
+```bash
+./mvnw clean package -DskipTests   # from the repository root
+examples/cloudflare-workers/hello-mvcfn-spring/build.sh
+```

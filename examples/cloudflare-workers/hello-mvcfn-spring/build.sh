@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Compile the Worker's module from examples/java/hello-mvcfn's HelloMvcfn.java, the same
+# file ../hello-mvcfn-one-source compiles, over Spring Framework's own spring-webmvc in the
+# place of webmvc-fn-lite: its sources jar and those of what it depends on (spring-web,
+# spring-context, spring-beans, spring-core, spring-aop, spring-expression, Commons
+# Logging, Micrometer's observation API), from the local Maven repository or Maven
+# Central.
+#
+# resources/: the reachability metadata naming what Spring finds by a name it computes
+#   where the program runs -- the classes DispatcherServlet.properties lists and Commons
+#   Logging's java.util.logging logger -- read where the program is compiled, as
+#   native-image reads it.
+# The flags are ../hello-mvcfn-one-source's (its build.sh says what each does):
+#   --no-wasi --host-output --optimize=size --emit-worker-entry.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo_root="$(cd "$here/../../.." && pwd)"
+
+jar="$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar"
+if [[ ! -f "$jar" ]]; then
+  echo "JAR not found: $jar" >&2
+  echo "Build it first from the repo root: ./mvnw clean package" >&2
+  exit 1
+fi
+
+echo "compiling ../../java/hello-mvcfn/src/main/java/HelloMvcfn.java on spring-webmvc 7.1.0 -> src/worker.wasm + src/worker.js + src/index.js"
+mkdir -p "$here/src"
+java -jar "$jar" "$repo_root/examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java" \
+  --java-source-path "$here/resources:$repo_root/servlet-httpserver/src/main/java" \
+  --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
+  --java-source-dep org.springframework:spring-webmvc:7.1.0 \
+  -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=size --emit-worker-entry
+
+ls -l "$here/src/worker.wasm" "$here/src/worker.js" "$here/src/index.js"
+echo "done. Run it with:  npx wrangler dev"

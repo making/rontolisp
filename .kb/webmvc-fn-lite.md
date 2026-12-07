@@ -18,7 +18,8 @@ runs on a change of its `src/main` (the served corpus compiles it).
 
 ## Spring Framework measured (2026-11-22)
 
-**Spring Framework 7.1.0 does not compile from its sources jars, at any of three depths**
+**Spring Framework 7.1.0 did not compile from its sources jars, at any of three depths**
+(it does since 2026-12-07: "Spring Framework itself, compiled")
 (measured as pgjdbc was: [java-frontend.md](java-frontend.md), "pgjdbc measured", "A census
 of a library").
 Several refusals named here are gone since (reflection k89/l64-l66, `Cloneable` k16); the
@@ -41,6 +42,39 @@ a servlet program. Copying and trimming was rejected: the hello world's reach is
 lines written for a JVM (logging and assertions in every method, caches, reactive branches),
 each trimmed file a fork; written here the surface is 45 files of 5,642 lines, pinned
 against the original by a test instead of by its text.
+
+## Spring Framework itself, compiled (2026-12-07)
+
+**`examples/java/hello-mvcfn` and `examples/java/mvcfn` compile against spring-webmvc 7.1.0
+from its sources jars and answer as a JDK does** -- the served corpus's 1 and 14 requests --
+on the interpreter, the JVM, a component under `wasmtime serve`, a Worker module under node
+and `wrangler dev`, and deployed (`examples/cloudflare-workers/hello-mvcfn-spring`). What it
+took is in [java-frontend.md](java-frontend.md): the platform packages, `<>` against the
+class's type parameters, a constructor reference's bound, a library class's own generic
+signature, `ConcurrentHashMap(int, float, int)`, an interface initialized where an
+implementor reads it, `URI.toASCIIString`.
+
+- **Metadata, no source change**: `DispatcherServlet` makes its default strategies by the
+  names `DispatcherServlet.properties` lists, and Commons Logging its logger by name: twelve
+  `reflection` entries. Without them: `Could not find DispatcherServlet's default strategy
+  class`, `No suitable Log implementation`.
+- **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
+  --optimize=size`) 18,413,359 / 3,376,880 (`wrangler deploy`: 3,351.51 KiB gzip, over the
+  Free plan's 3 MiB), its glue 11,090; the component 18,650,718; the JVM jar 5,523,950;
+  mvcfn's Worker 18,612,385. The lite hello world's Worker: 828,647.
+- **What the module is made of** (Worker, 2026-12-07): code 13,833,088 B (gzip 2,492,532) in
+  30,462 functions, of which `_async_resume_*` 7,729,649 in 6,159: 8,744 of 23,192 functions
+  and lambdas are resumable (`-Drontolisp.java.resumable`), the regions Spring's monitors
+  hold around calls of `Runnable`, `%string` and the like feeding one another. Data
+  4,398,175 B (gzip 876,466; not packed under `--no-wasi`), the resources a computed name
+  carries among it (60 XSDs, 7 TLDs, 9 GIFs, FreeMarker macros). Spring's plain functions
+  1.09 MB of the code.
+- **Start-up**: the first request of an instance 585 ms under node 24, 605-631 ms under
+  `wrangler dev`; deployed, `wrangler tail` reports 372-381 ms CPU (391-403 ms wall) for a
+  request that makes the instance, 2 ms for one that does not.
+- **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
+  class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
+  bean, whose class is the library's own); the resumable functions; the resources.
 
 ## What it is
 
