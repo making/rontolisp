@@ -323,6 +323,45 @@ public final class URI implements Comparable<URI>, Serializable {
         return text;
     }
 
+    // The text in Normalization Form C, each character above US-ASCII written as the %XX
+    // of its UTF-8 octets, the escapes already there kept as written; the text itself
+    // where it is US-ASCII. A lone half of a surrogate pair, which has no UTF-8 octets,
+    // is the NullPointerException a JDK 25 throws (measured, .kb/java-frontend.md,
+    // "java.net.http").
+    public String toASCIIString() {
+        int at = 0;
+        while (at < text.length() && text.charAt(at) < 0x80) {
+            at++;
+        }
+        if (at == text.length()) {
+            return text;
+        }
+        String normal = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC);
+        int length = normal.length();
+        StringBuilder out = new StringBuilder(length * 2);
+        int i = 0;
+        while (i < length) {
+            if (normal.charAt(i) < 0x80) {
+                out.append(normal.charAt(i));
+                i++;
+                continue;
+            }
+            int start = i;
+            while (i < length && normal.charAt(i) >= 0x80) {
+                if (Character.isSurrogate(normal.charAt(i))) {
+                    throw new NullPointerException();
+                }
+                i++;
+            }
+            for (byte octet : normal.substring(start, i).getBytes(StandardCharsets.UTF_8)) {
+                out.append('%').append(HEX.charAt((octet >> 4) & 0xF)).append(HEX.charAt(octet & 0xF));
+            }
+        }
+        return out.toString();
+    }
+
+    private static final String HEX = "0123456789ABCDEF";
+
     private static native Object refusal0(String text);
 
     private static native String reason0(Object refusal);

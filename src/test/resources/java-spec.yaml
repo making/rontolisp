@@ -3081,7 +3081,8 @@ cases:
   # A class whose static initialization prints, or reads what another class can change,
   # is initialized at its first use, its superclass first and a cycle as the language
   # runs it; any other is initialized before main, where nothing tells the difference.
-  # A field read ahead of its initializer holds its type's default.
+  # A field read ahead of its initializer holds its type's default. An interface is
+  # initialized at the first read of its field, a class implementing it reading it too.
   - name: static-initialization-runs-at-first-use-where-it-shows
     main: StaticInit
     source: |
@@ -3155,6 +3156,20 @@ cases:
 
       interface InitConsts { int BASE = StaticInit.counter + 1; String NAME = "consts"; }
 
+      // an interface is initialized at the first read of its field, a class implementing
+      // it included, whose own initialization does not initialize it
+      interface InitShown {
+          List<String> ALL = InitShown.made();
+
+          static List<String> made() { System.out.println("the interface"); return List.of("all"); }
+      }
+
+      class InitShowing implements InitShown {
+          static { System.out.println("the class"); }
+
+          static List<String> all() { return ALL; }
+      }
+
       class StaticInit {
           static int counter = 1;
           static { System.out.println("the class of main first"); }
@@ -3169,6 +3184,7 @@ cases:
               System.out.println(InitLoud.Y + " " + InitLoud.X.ordinal() + " " + InitCycle1.a + " " + InitCycle2.b);
               System.out.println(InitTable.CODES.get("b") + " " + InitTable.NAMES.get(0) + " " + InitTable.SQUARES[3] + " " + InitTable.SIZE + " " + InitTable.DEFAULT.n + " " + InitUses.FROM + InitUses.FIRST);
               System.out.println(InitForward.a + " " + InitForward.b + InitForward.s + InitForward.early + InitForward.late);
+              System.out.println(InitShowing.all());
           }
       }
     expected: |
@@ -3188,6 +3204,9 @@ cases:
       2 first 9 3 3 6X
       ahead of its initializer: 0 null
       1 5x517
+      the class
+      the interface
+      [all]
   # A static initialization that throws ends as the language ends it: an exception that
   # is no Error is the cause of an ExceptionInInitializerError, an Error passes as it
   # is, and every later use of the class -- and of a class whose own initialization
@@ -15416,6 +15435,18 @@ cases:
                       System.out.println(spec + " " + ex);
                   }
               }
+              // a URI's text in US-ASCII: in Normalization Form C, each other character the
+              // %XX of its UTF-8 octets, an escape as written
+              for (String spec : new String[] { "/tasks/2", "/tasks/\u00e9?q=\u00fc#\u00df", "/e\u0301/%e2%82%ac/\u20ac",
+                      "http://b\u00fccher.de/\u212b", "/\ud83d\ude00/x", "/\uff21" }) {
+                  System.out.println(java.net.URI.create(spec).toASCIIString());
+              }
+              try {
+                  java.net.URI.create("/a\ud83db").toASCIIString();
+              }
+              catch (NullPointerException ex) {
+                  System.out.println("a lone surrogate: " + ex.getClass().getName());
+              }
               try {
                   url(null);
               }
@@ -15522,6 +15553,13 @@ cases:
       xyz:/x java.net.MalformedURLException: unknown protocol: xyz
       file:///x file:/x | file  null [] -1 -1 /x /x null null true
       urn:isbn:1 java.net.MalformedURLException: unknown protocol: urn
+      /tasks/2
+      /tasks/%C3%A9?q=%C3%BC#%C3%9F
+      /%C3%A9/%e2%82%ac/%E2%82%AC
+      http://b%C3%BCcher.de/%C3%85
+      /%F0%9F%98%80/x
+      /%EF%BC%A1
+      a lone surrogate: java.lang.NullPointerException
       Cannot invoke "String.length()" because "spec" is null
   # Object.clone() copies the fields of a Cloneable instance into a new object of its
   # class, and refuses any other by its binary name; a call reaching it through a class

@@ -6681,14 +6681,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		return stored;
 	}
 
-	/** Whether a class is initialized wherever the code being lowered runs. */
+	/**
+	 * Whether a class is initialized wherever the code being lowered runs: the code is of
+	 * the class or of one under it, whose initialization initialized it first. A class's
+	 * initialization initializes no interface above it (JLS 12.4.1), so an interface is
+	 * one only in its own code.
+	 */
 	private boolean initialized(JavaClass owner) {
-		if (this.launched != null && this.launched.isSubclassOf(owner)) {
+		if (this.launched != null && (owner.isInterface ? this.launched == owner : this.launched.isSubclassOf(owner))) {
 			return true;
 		}
 		for (JavaClass type = this.currentClass; type != null; type = type.isLocal || type.hasOuterInstance()
 				? type.outer : null) {
-			if (type.isSubclassOf(owner)) {
+			if (owner.isInterface ? type == owner : type.isSubclassOf(owner)) {
 				return true;
 			}
 		}

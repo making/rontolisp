@@ -6160,7 +6160,12 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   a base with no scheme or authority resolves too (`a/b` + `c` is `a/c`). From a JDK 25's
   answers (76 references, 18 refusals): an opaque part (`Illegal character in opaque part`,
   `Expected scheme-specific part`), an address in brackets (not its syntax), an authority's
-  host.
+  host. **`toASCIIString`** (2026-12-07, 16 references measured: an `e` and a combining
+  acute, U+212B, U+FF21, an escape in lower case, a host): the text itself where it is
+  US-ASCII; else in NFC, each run of other characters the upper-case `%XX` of its UTF-8
+  octets; a lone surrogate a `NullPointerException`. Spring's `HttpHeaders.setLocation`
+  calls it, so a program setting a `Location` holds the normalization tables
+  ([unicode-normalization.md](unicode-normalization.md), "What a program pays").
 - **Measured against JDK 25** (the corpus's cases): the builders' refusals and their order,
   `hashCode`, `toString`, a blocking `send`'s exception holding the failure as its cause; a
   refused connection is a `ConnectException` by the transports'
@@ -7493,7 +7498,13 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **LAZY** otherwise: `|C.<clinit>|` runs once (its `%done` flag set first, the superclass's
   first), called by the class's static methods and instance makers and around a static field's
   read or write from a class not known to be initialized (itself, a subclass, a non-static
-  class inside one). The class the program starts at is initialized by the entry form.
+  class inside one). The class the program starts at is initialized by the entry form. **An
+  interface is known initialized in its own code alone** (`initialized`, 2026-12-07): a
+  class's initialization initializes no interface above it, so Spring's
+  `HeaderContentNegotiationStrategy` read `ContentNegotiationStrategy.MEDIA_TYPE_ALL_LIST` as
+  `null` where no other code had read it first (a request with no `Accept` field made a
+  no-route 404 a 500). Pinned: java-spec `static-initialization-runs-at-first-use-..`
+  (`InitShown`).
 - Every static field is `(defvar |C.f| <default>)` (JLS 12.4), as is each `%done` flag, class
   object and interned string: a special without a value costs every read a test of the UNBOUND
   marker ([dynamic-special-variables.md](dynamic-special-variables.md), "A read of a special
