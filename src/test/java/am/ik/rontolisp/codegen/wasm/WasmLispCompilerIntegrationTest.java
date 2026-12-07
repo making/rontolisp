@@ -20946,20 +20946,27 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void aSparseArityLadderDispatchesTheSame() throws Exception {
-		// 300 defuns nobody takes as a value, then function values whose funcIds sit far
+		// 2,000 defuns nobody takes as a value, then function values whose funcIds sit
+		// far
 		// apart: under --optimize the ladders carry only the values, so the arity-0 one
-		// has two live ids 292 apart, the arity-1 one a single lambda at 300, and the
-		// spread dispatcher one defun at 150 -- each a comparison chain or a biased table
-		// rather than a label per hole. The values flow through a list so the compiler
-		// cannot read the designator and call directly.
+		// has 43 live ids in five pages of 256 (0, 1, 3, 4 and 7: a table over each page
+		// the digit selects), the arity-1 one a single lambda at 2,000, and the spread
+		// dispatcher one defun at 150 -- a biased table each -- rather than a label per
+		// hole. The values flow through a list so the compiler cannot read the designator
+		// and call directly.
 		StringBuilder src = new StringBuilder();
-		for (int i = 0; i < 300; i++) {
+		for (int i = 0; i < 2000; i++) {
 			src.append("(defun d").append(i).append(" () ").append(i).append(")\n");
 		}
 		src.append("(print (mapcar #'funcall (list #'d7 #'d299)))\n");
+		src.append("(print (apply #'+ (mapcar #'funcall (list");
+		for (int i = 1000; i < 1040; i++) {
+			src.append(" #'d").append(i);
+		}
+		src.append(" #'d1999))))\n");
 		src.append("(let ((fs (list (lambda (x) (* x 2))))) (print (funcall (car fs) 21)))\n");
 		src.append("(print (apply (car (list #'d150)) nil))\n");
-		String expected = "(7 299)\n42\n150";
+		String expected = "(7 299)\n42779\n42\n150";
 		byte[] small = WasmLispCompiler.builder()
 			.optimize(OptimizeLevel.SIZE)
 			.build()

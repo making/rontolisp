@@ -119,6 +119,22 @@ implementor reads it, `URI.toASCIIString`.
   take out the 339 KB `_initialize` alone reaches; the 4.07 MB never run stays reachable
   until what a funcall and a receiver may be is narrowed to what the requests and that heap
   hold. Its value is the first request's CPU (300+ ms deployed).
+- **What the dispatch keeps, measured** (2026-12-08, the module of 6,046,096 B: code 3,847,256 B
+  in 22,684 functions, 1,290,694 B of it run by `_initialize` and five requests): the ladders
+  themselves 487 KB -- the five flat ones 270 KB, nine tenths of it a `br_table` label per id of
+  a 36,918-id space holding some 4,000 live; the spread one's pages 172 KB, reached only
+  through `_apply` (`%fmt-render-raw`'s function control, `MAP`'s wrapper), which nothing
+  runs; `_dispatch_1`'s pages 45 KB. Were every ladder and `%v` dispatcher followed only to
+  what runs (a perfect flow's bound), the code would be 2,367,581 B (-1.48 MB); were what a
+  run makes the made set (an exact RTA), 3,046,177 B (-0.80 MB). The 1.08 MB never run past
+  that bound sits behind a direct call on a branch not taken (CGLIB behind
+  `hasMethodOverrides()`, SpEL behind a bean definition's string, the exception resolvers'
+  caches): no flow of values reaches it. The 2,798 class objects' instance tests
+  (`%class-tests`, a lambda each) cost 51 KB of bodies, 52 KB of `_dispatch_1`'s pages and
+  103 KB of the spread one's. The probes (not kept): a store at each function's entry, the
+  edges read off `wasm-tools print`.
+- **The ladders' ids in two digits** ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "Sparse arity ladders"): the Worker module 6,046,096 / 1,609,291 -> 5,820,588 / 1,610,033.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

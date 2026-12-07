@@ -4662,9 +4662,11 @@ final class WasmRuntimeBuilder {
 	 * -- when the live ids are sparse enough for it to be under HALF the table -- a
 	 * comparison chain, one {@code i64.eq; br_if} per live id and a {@code br} to the
 	 * default. Exact byte counts decide, and a tie keeps the plainer shape, so a dense
-	 * ladder (every Worker's) is byte-identical to what it was. What it was:
-	 * {@code zlib}'s arity-0 ladder tabled 419 labels for one callable at 418, and its
-	 * six ladders together carried 3,799 default labels
+	 * ladder (every Worker's) is byte-identical to what it was. Where the one the rules
+	 * pick is larger, the ids are selected in two digits ({@link #pagedSelector}): a Java
+	 * program's ladders hold a few thousand live ids spread over some 37,000. What it
+	 * was: {@code zlib}'s arity-0 ladder tabled 419 labels for one callable at 418, and
+	 * its six ladders together carried 3,799 default labels
 	 * ({@code .kb/optimize-dead-code-elimination.md}, "Sparse arity ladders").
 	 * <p>
 	 * The half rule: a chain's bytes are incompressible (a distinct id per case) where a
@@ -4690,6 +4692,12 @@ final class WasmRuntimeBuilder {
 			int id = ids.get(i);
 			chain += (i == 0 ? 0 : 1 + unsignedLebBytes(funcIdLocal)) + 1 + 1 + signedLebBytes(id) + 1 + 1
 					+ unsignedLebBytes(caseLabel(funcIdToCase, id, numCases));
+		}
+		int picked = chain * 2 < biased ? chain : Math.min(plain, biased);
+		byte[] paged = pagedSelector(funcIdToCase, ids, numCases, funcIdLocal);
+		if (paged != null && paged.length < picked) {
+			w.write(paged);
+			return;
 		}
 		if (chain * 2 < biased) {
 			for (int i = 0; i < ids.size(); i++) {
@@ -4724,6 +4732,139 @@ final class WasmRuntimeBuilder {
 			w.writeUnsignedLeb128(caseLabel(funcIdToCase, fid, numCases));
 		}
 		w.writeUnsignedLeb128(numCases); // default label
+	}
+
+	/**
+	 * The selector of {@link #emitCaseSelector} in two digits, or {@code null} where the
+	 * live ids sit in one 256-id page: the page digit ({@code id >>> 8}) selects one
+	 * block per page holding a live id, and each page selects its case by a table over
+	 * its own slots ({@code id & 255}, plain or biased) or a comparison chain, whichever
+	 * is the fewest bytes. The ids of a Java program's ladders are some 4,000 live of
+	 * 37,000 in a few dozen pages: a table over all of them spends a label on each.
+	 *
+	 * <pre>
+	 * drop  block $p_{k-1} .. block $p_0  id >>> 8  br_table (digit -> $p_j)  end $p_0
+	 * page 0's selector  end $p_1  page 1's selector .. end $p_{k-1}  page k-1's selector
+	 * </pre>
+	 *
+	 * Page j's code runs with the k - 1 - j page blocks after it still open, so its
+	 * labels are the cases' depths plus those. The bias of the digit is an i64 constant,
+	 * as the flat table's: an i32 one could read as an address into the string blob.
+	 */
+	private static byte @Nullable [] pagedSelector(Map<Integer, Integer> funcIdToCase, List<Integer> ids, int numCases,
+			int funcIdLocal) {
+		SortedMap<Integer, List<Integer>> pages = new TreeMap<>();
+		for (int id : ids) {
+			pages.computeIfAbsent(id >>> DISPATCH_PAGE_BITS, digit -> new ArrayList<>()).add(id);
+		}
+		int k = pages.size();
+		if (k < 2) {
+			return null;
+		}
+		List<Integer> digits = new ArrayList<>(pages.keySet());
+		List<List<Integer>> pageIds = new ArrayList<>(pages.values());
+		Map<Integer, Integer> digitToPage = new HashMap<>();
+		for (int j = 0; j < k; j++) {
+			digitToPage.put(digits.get(j), j);
+		}
+		int minDigit = digits.get(0);
+		int maxDigit = digits.get(k - 1);
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// a block takes nothing off the stack: the id is read again inside the pages'
+		w.write(Instruction.DROP);
+		for (int j = 0; j < k; j++) {
+			w.write(Instruction.BLOCK, 0x40);
+		}
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(funcIdLocal);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(DISPATCH_PAGE_BITS);
+		w.write(Instruction.I32_SHR_U);
+		int fromDigit = 0;
+		int plainDigits = digitTableBytes(digitToPage, 0, maxDigit, numCases + k);
+		int biasedDigits = 1 + 1 + signedLebBytes(minDigit) + 1 + 1
+				+ digitTableBytes(digitToPage, minDigit, maxDigit, numCases + k);
+		if (minDigit > 0 && biasedDigits < plainDigits) {
+			w.write(Instruction.I64_EXTEND_U_I32);
+			w.write(Instruction.I64_CONST);
+			w.writeSignedLeb128(minDigit);
+			w.write(Instruction.I64_SUB);
+			w.write(Instruction.I32_WRAP_I64);
+			fromDigit = minDigit;
+		}
+		w.write(Instruction.BR_TABLE);
+		w.writeUnsignedLeb128(maxDigit - fromDigit + 1);
+		for (int digit = fromDigit; digit <= maxDigit; digit++) {
+			Integer page = digitToPage.get(digit);
+			w.writeUnsignedLeb128(page != null ? page : numCases + k);
+		}
+		w.writeUnsignedLeb128(numCases + k);
+		for (int j = 0; j < k; j++) {
+			w.write(Instruction.END);
+			w.write(pageSelector(funcIdToCase, pageIds.get(j), numCases, k - 1 - j, funcIdLocal));
+		}
+		return body.toByteArray();
+	}
+
+	// A page's selector of pagedSelector: the fewest bytes of a table over the page's
+	// slots, the same biased to its first live slot, and a chain over its ids; every
+	// label
+	// past the open page blocks.
+	private static byte[] pageSelector(Map<Integer, Integer> funcIdToCase, List<Integer> pageIds, int numCases,
+			int open, int funcIdLocal) {
+		int minSlot = pageIds.get(0) & (DISPATCH_PAGE_SIZE - 1);
+		int maxSlot = pageIds.get(pageIds.size() - 1) & (DISPATCH_PAGE_SIZE - 1);
+		int base = pageIds.get(0) & ~(DISPATCH_PAGE_SIZE - 1);
+		byte[] best = null;
+		for (int from : minSlot > 0 ? new int[] { 0, minSlot } : new int[] { 0 }) {
+			ByteArrayOutputStream table = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			WasmWriter w = new WasmWriter(table);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(funcIdLocal);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(DISPATCH_PAGE_SIZE - 1);
+			w.write(Instruction.I32_AND);
+			if (from > 0) {
+				w.write(Instruction.I32_CONST);
+				w.writeSignedLeb128(from);
+				w.write(Instruction.I32_SUB);
+			}
+			w.write(Instruction.BR_TABLE);
+			w.writeUnsignedLeb128(maxSlot - from + 1);
+			for (int slot = from; slot <= maxSlot; slot++) {
+				w.writeUnsignedLeb128(caseLabel(funcIdToCase, base + slot, numCases) + open);
+			}
+			w.writeUnsignedLeb128(numCases + open);
+			if (best == null || table.size() < best.length) {
+				best = table.toByteArray();
+			}
+		}
+		ByteArrayOutputStream chain = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(chain);
+		for (int id : pageIds) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(funcIdLocal);
+			w.write(Instruction.I64_EXTEND_U_I32);
+			w.write(Instruction.I64_CONST);
+			w.writeSignedLeb128(id);
+			w.write(Instruction.I64_EQ);
+			w.write(Instruction.BR_IF);
+			w.writeUnsignedLeb128(caseLabel(funcIdToCase, id, numCases) + open);
+		}
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(numCases + open);
+		return chain.size() < Objects.requireNonNull(best).length ? chain.toByteArray() : best;
+	}
+
+	// The bytes of pagedSelector's table over the page digits [from, maxDigit].
+	private static int digitTableBytes(Map<Integer, Integer> digitToPage, int from, int maxDigit, int defaultLabel) {
+		int bytes = 1 + unsignedLebBytes(maxDigit - from + 1) + unsignedLebBytes(defaultLabel);
+		for (int digit = from; digit <= maxDigit; digit++) {
+			Integer page = digitToPage.get(digit);
+			bytes += unsignedLebBytes(page != null ? page : defaultLabel);
+		}
+		return bytes;
 	}
 
 	// The br_table's label for an id: its case's depth, or the default's for a hole.
