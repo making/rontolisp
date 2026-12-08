@@ -8107,6 +8107,20 @@ as it does on a host.**
   program's own object, used under the pool's monitor the workers wait on, so a task put into
   `getQueue()` waits for the next `execute`. The refusals' messages are a JDK 25's
   (`corePoolSize must be non-negative` ..).
+- **A monitor the library wakes with `notify()` has one kind of waiter**: `notify()` takes
+  the OLDEST waiter (`%java-monitor-notify`; a rested worker's ticket among them under
+  `--optimize=closed`), so `execute`'s notify, with a thread in `awaitTermination` on the pool's
+  monitor ahead of the idle worker, woke that thread and the task never ran -- on every backend
+  (a JDK runs it at once; `closed` refused the program). `awaitTermination` waits on the list of
+  workers, `over` written under both monitors. The other `notify()`s (2026-12-08):
+  `ReentrantLock`'s (only threads taking the lock wait on it) and `Waiting`'s (a ticket a
+  thread); every other monitor is woken by `notifyAll()`. Cost (2026-12-08, the o07
+  artefacts' `Pools.java` / `Wake.java`): +166 / +108 B of wasm at `closed`, +170 / +122 at
+  `size`, +378 / +330 at the default, +93 / +78 B of jar; an `Object` of its own and a
+  `synchronized` reader of `over` cost +373 / +369 at `closed`. Programs naming no pool and the
+  Spring Worker byte-identical. Pinned by
+  `a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up` (`main` in `awaitTermination`
+  before the worker goes idle).
 - **What depends on a `CompletableFuture` runs in the order a JDK runs it, measured**: of the
   future set first, the dependent added LAST first; of a future one of those sets, right after
   it, the one added FIRST first (`d3 e3a d2 e2a e2b g1 g2 e2c d1 e1a e1b`); a stage of two

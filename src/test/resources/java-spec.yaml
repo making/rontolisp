@@ -26557,7 +26557,9 @@ standalone:
     error: "java.lang.IllegalStateException: main is gone"
   # A pool's idle worker waits for its next task as the same thread, its locals kept, an
   # interrupt spent on the wait, until its keep-alive is up; one that is no daemon keeps the
-  # program until then. Under --optimize=closed it rests off the stack meanwhile.
+  # program until then. A task handed over while a thread waits for the pool's end, which
+  # waited before the worker did, is the worker's. Under --optimize=closed it rests off the
+  # stack meanwhile.
   - name: a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up
     file: IdleWorkers.java
     closed: true
@@ -26625,6 +26627,27 @@ standalone:
 
               System.out.println("the common pool's: " + CompletableFuture.supplyAsync(() -> Thread.currentThread().isDaemon()).join());
 
+              // main waits for the pool's end before its worker goes idle: a task handed over
+              // then is the worker's
+              ExecutorService awaited = Executors.newFixedThreadPool(1);
+              Thread handing = new Thread(() -> {
+                  try {
+                      Thread.sleep(300);
+                      System.out.println(awaited.submit(() -> "the idle worker runs it").get(6, TimeUnit.SECONDS));
+                  }
+                  catch (Exception e) {
+                      System.out.println("not run: " + e);
+                  }
+                  awaited.shutdown();
+              });
+              handing.start();
+              awaited.submit(() -> {
+                  Thread.sleep(100);
+                  return null;
+              });
+              System.out.println("the end awaited: " + awaited.awaitTermination(3, TimeUnit.SECONDS));
+              handing.join();
+
               // a worker that is no daemon, idle at the end: the program ends once its time is up
               ThreadPoolExecutor left = new ThreadPoolExecutor(1, 1, 300, TimeUnit.MILLISECONDS,
                       new LinkedBlockingQueue<>());
@@ -26643,6 +26666,8 @@ standalone:
       TIMED_WAITING the same thread true, its mark cached
       0 false TERMINATED the same thread false, its mark null
       the common pool's: true
+      the idle worker runs it
+      the end awaited: true
       main ends with 1 false
   # System.exit on a thread the program started: the shutdown hooks are started together, on
   # threads of their own, and waited for -- a hook the program started is not started again,

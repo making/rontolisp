@@ -115,6 +115,10 @@ public class ThreadPoolExecutor implements ExecutorService {
     /** The tasks a queue that holds nothing would hand an idle worker. */
     private final ArrayDeque<Runnable> handed;
 
+    /**
+     * The workers; also the monitor the threads in awaitTermination wait on, which nothing
+     * else waits on: on the pool's, a task's notify could wake one of them for a worker.
+     */
     private final ArrayList<Worker> workers = new ArrayList<>();
 
     /**
@@ -128,7 +132,10 @@ public class ThreadPoolExecutor implements ExecutorService {
 
     private boolean shutdown;
 
-    /** Whether terminated() was called, and whether it has answered. */
+    /**
+     * Whether terminated() was called, and whether it has answered: the latter written
+     * under the workers' monitor too, which awaitTermination reads it under.
+     */
     private boolean closing;
 
     private boolean over;
@@ -495,8 +502,10 @@ public class ThreadPoolExecutor implements ExecutorService {
         }
         finally {
             synchronized (this) {
-                this.over = true;
-                notifyAll();
+                synchronized (this.workers) {
+                    this.over = true;
+                    this.workers.notifyAll();
+                }
             }
         }
     }
@@ -545,9 +554,9 @@ public class ThreadPoolExecutor implements ExecutorService {
             throw new InterruptedException();
         }
         long deadline = Timing.deadline(timeout, unit);
-        synchronized (this) {
+        synchronized (this.workers) {
             while (!this.over) {
-                if (!Timing.await(this, deadline)) {
+                if (!Timing.await(this.workers, deadline)) {
                     return false;
                 }
             }
