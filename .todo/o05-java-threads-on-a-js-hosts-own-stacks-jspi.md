@@ -11,7 +11,7 @@ go on. No function of such a target is resumable, and `JavaResumable` does not r
 
 **Deferred (2026-12-08): not made while no program a JS host is to run needs it.** Such a
 module is `--optimize=closed`'s size (nothing lowered twice) plus the per-thread state saved at
-every park, and closed already runs every Java Worker example but one. What only this would
+every park, and closed already takes every Java Worker example but one. What only this would
 shrink is what closed refuses, and none of that is a deployed program.
 
 Measured 2026-12-08 (raw / gzip -9; `.kb/java-frontend.md`, "A thread suspended and resumed:

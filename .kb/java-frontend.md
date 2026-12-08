@@ -8699,7 +8699,8 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   (no async form; the variant's names), `FetchSpecE2eTest#javaHttpServer`'s `closed` leg
   (the reactor's flags plus the level; a request's `reactor` deviation and skip are the
   leg's too; `hostTimer`/`tcp` programs skipped; `async-handlers`: `sendAsync`,
-  `supplyAsync`, a pool of a request's own, one the requests share, `orTimeout`),
+  `supplyAsync`, a pool of a request's own, one the requests share, `orTimeout` -- skipped
+  since its `hostTimer` mark, `.todo/o12-async-handlers-lost-its-closed-leg.md`),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns`'s
   `WASM_CLOSED` leg and `JavaSpecE2eTest#standalone`'s `WASM_CLOSED` leg of the cases marked
   `closed` (`a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up`: a JDK's answers

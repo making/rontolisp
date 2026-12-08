@@ -21,7 +21,9 @@ Measured 2026-12-08 (raw / gzip -9; each example's `build.sh` flags, `size` -> c
 | `hello-blobstore` | 355,203 / 120,547 | 350,894 / 119,004 | 0 of 389 |
 | `hello-java` | 3,047 / 1,705 | 3,038 / 1,697 | none |
 
-The generated `worker.js` is byte-identical at both levels, and to the checked-in one.
+The generated `worker.js` is byte-identical at both levels, and to the checked-in one. Under
+node 24 through `worker()`, `hello-servlet-one-source` and `hello-mvcfn-one-source` answer `/`
+and `/nope` the same at both levels.
 `hello-jdbc` is `--host-sockets`, where closed is `size`
 (`.todo/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value.md`, item 5).
 

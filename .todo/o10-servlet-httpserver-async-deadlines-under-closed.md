@@ -34,10 +34,9 @@ Plan (measure first):
    On a JDK the class must stay what Tomcat and Jetty are measured against
    (`ServletContainerTest`).
 2. Its pin on the closed leg: `FetchSpecE2eTest#javaHttpServer` runs no async servlet there
-   (`servlet` is `hostTimer`: a request it completes from another needs the host's wait). The
-   `async-handlers` program lost its closed leg when it was marked `hostTimer` to be skipped
-   where node has no JSPI (its handlers fetch, a promise of the host): a mark of its own for
-   "the reactor legs need JSPI" gives it back.
+   (`servlet` is `hostTimer`: a request it completes from another needs the host's wait), and
+   `async-handlers`, the handlers handing work to pools, has lost that leg
+   (`.todo/o12-async-handlers-lost-its-closed-leg.md`).
 3. Sizes: every servlet example and Worker, the corpus's programs at `size`, the default and
    closed; the Spring Worker must not grow, or the growth listed with its reason; redeploy
    `rontolisp-hello-mvcfn-spring` if its module changes.
