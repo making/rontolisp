@@ -83,6 +83,16 @@ public final class StartupImage {
 	 */
 	public static final boolean REQUESTED = Boolean.getBoolean("rontolisp.startup-image");
 
+	/**
+	 * Whether the image folds what its heap decides
+	 * ({@code -Drontolisp.startup-image.fold}, on with the image): an arm no run takes, a
+	 * function no kept code names, a global no kept code reads ({@link StartupFold}).
+	 */
+	private static final boolean FOLD = !"false".equals(System.getProperty("rontolisp.startup-image.fold"));
+
+	/** Makes each trap of the fold an error naming what the fold decided there. */
+	private static final boolean TRACE = Boolean.getBoolean("rontolisp.startup-image.fold.trace");
+
 	/** Prints why a start-up was not frozen and what was, on standard error. */
 	private static final boolean DEBUG = Boolean.getBoolean("rontolisp.startup-image.debug");
 
@@ -577,6 +587,25 @@ public final class StartupImage {
 		/** The index of the object a value named last. */
 		private int lastObject;
 
+		/**
+		 * Of each {@code if} the fold decided, its arm no run takes: 1 the consequent, 2
+		 * the alternative.
+		 */
+		private final IdentityHashMap<LispCons, Integer> deadArms = new IdentityHashMap<>();
+
+		private final IdentityHashMap<LispCons, LispVal> tailCauses = new IdentityHashMap<>();
+
+		/** The rests of bodies no run reaches: what follows a form that never returns. */
+		private final Set<LispCons> deadTails = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+		/** The definitions of the functions no kept code names. */
+		private final Set<LispVal> deadDefuns = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+		/** The globals kept code reads, or {@code null} for every one. */
+		private @Nullable Set<String> keptGlobals;
+
+		private @Nullable String foldSummary;
+
 		Image(Run run, List<LispVal> program, int entry) {
 			this.run = run;
 			this.program = program;
@@ -683,16 +712,19 @@ public final class StartupImage {
 					computed++;
 				}
 			}
-			return this.objects.size() + " objects (" + closures + " closures, " + this.literals.size()
-					+ " literal strings, " + computed + " computed ones), " + this.atoms.size() + " atoms, "
-					+ this.makers.size() + " makers, " + this.closureDefuns.size() + " closure functions, "
-					+ this.globals.size() + " globals, " + this.bytes.size() + " bytes, " + this.run.written.size()
-					+ " writes";
+			return (this.foldSummary != null ? "fold: " + this.foldSummary + "; " : "") + this.objects.size()
+					+ " objects (" + closures + " closures, " + this.literals.size() + " literal strings, " + computed
+					+ " computed ones), " + this.atoms.size() + " atoms, " + this.makers.size() + " makers, "
+					+ this.closureDefuns.size() + " closure functions, " + this.globals.size() + " globals, "
+					+ this.bytes.size() + " bytes, " + this.run.written.size() + " writes";
 		}
 
 		/** The program that starts from the heap. */
 		List<LispVal> rewrite() {
 			checkInterpreterGlobals();
+			if (FOLD) {
+				fold();
+			}
 			// The globals' values, every object they reach indexed.
 			List<LispVal> values = new ArrayList<>();
 			List<LispSymbol> objectGlobals = new ArrayList<>();
@@ -707,6 +739,12 @@ public final class StartupImage {
 				LispVal literal = literal(value);
 				if (literal != null) {
 					literals.put(symbol.name(), literal);
+					continue;
+				}
+				if (this.keptGlobals != null && !this.keptGlobals.contains(symbol.name())) {
+					// no kept code reads it: left unbound, so a read the fold missed
+					// fails
+					unbound.add(symbol.name());
 					continue;
 				}
 				objectGlobals.add(symbol);
@@ -758,11 +796,13 @@ public final class StartupImage {
 						out.add(list(cons.car(), name, literal != null ? literal : LispNil.INSTANCE));
 					}
 				}
-				else if (isDefinition(form)) {
-					out.add(this.replacements.isEmpty() ? form : replaced(form));
+				else if (isDefinition(form) && !this.deadDefuns.contains(form)) {
+					out.add(replaced(form));
 				}
 			}
-			out.addAll(this.closureDefuns);
+			for (LispVal closure : this.closureDefuns) {
+				out.add(folded(closure));
+			}
 			out.add(instanceMaker());
 			out.addAll(LispReader.readAllFromString(StartupImageSource.TEXT));
 			out.addAll(globalsSet(objectGlobals));
@@ -772,9 +812,287 @@ public final class StartupImage {
 			}
 			for (int i = this.entry + 1; i < this.program.size(); i++) {
 				LispVal form = this.program.get(i);
-				out.add(this.replacements.isEmpty() ? form : replaced(form));
+				if (!this.deadDefuns.contains(form)) {
+					out.add(replaced(form));
+				}
 			}
 			return out;
+		}
+
+		// --- the fold ----------------------------------------------------------------
+
+		/**
+		 * Runs {@link StartupFold} over the program and the heap: the arms it finds no
+		 * run takes become a trap, a function of the Java program it finds no run calls
+		 * is dropped where no kept code names it, and a global no kept code -- or kept
+		 * closure -- reads is left out of the image.
+		 */
+		private void fold() {
+			long started = System.nanoTime();
+			List<LispVal> heap = new ArrayList<>();
+			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
+			for (LispSymbol global : this.globals.values()) {
+				LispVal value = this.run.valueOf(global);
+				if (value != null) {
+					heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
+				}
+			}
+			StartupFold analysis = new StartupFold(this.program, definition -> {
+				if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
+					LispVal value = this.run.valueOf(name);
+					return value == null || value == Environment.SPECIAL ? null : value;
+				}
+				return null;
+			}, heap, closure -> this.lambdaForms.get(closure.body()));
+			analysis.run();
+			this.deadArms.putAll(analysis.deadArms());
+			this.deadTails.addAll(analysis.deadTails());
+			this.tailCauses.putAll(analysis.tailCauses());
+			// The functions of the Java program no run calls, by the names kept code may
+			// spell them with.
+			Set<String> reached = analysis.reachedFunctions();
+			Map<String, List<LispVal>> candidates = new HashMap<>();
+			for (LispVal form : this.program) {
+				if (LispNames.DEFUN.equals(member(form))) {
+					String resolved = analysis.resolvedName(form);
+					if (resolved != null && !reached.contains(resolved) && isJavaName(resolved)) {
+						candidates.computeIfAbsent(memberName(resolved), key -> new ArrayList<>()).add(form);
+					}
+				}
+			}
+			Map<String, LispSymbol> globalsByName = new HashMap<>();
+			for (LispSymbol global : this.globals.values()) {
+				globalsByName.put(memberName(global.name()), global);
+			}
+			boolean strings = am.ik.rontolisp.compiler.RuntimeNameProducers.anySymbolBuilder(this.program);
+			Set<String> named = new HashSet<>();
+			Set<String> kept = new HashSet<>();
+			ArrayDeque<LispVal> scan = new ArrayDeque<>();
+			for (int i = 0; i < this.program.size(); i++) {
+				LispVal form = this.program.get(i);
+				if (i < this.entry && !isDefinition(form) || isGlobalDefiner(form) && i < this.entry) {
+					continue;
+				}
+				scan.add(form);
+			}
+			Set<LispVal> pending = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			candidates.values().forEach(pending::addAll);
+			scan.removeIf(pending::contains);
+			IdentityHashMap<LispVal, Boolean> walked = new IdentityHashMap<>();
+			while (!scan.isEmpty()) {
+				for (String name : names(scan.poll(), strings)) {
+					if (!named.add(name)) {
+						continue;
+					}
+					List<LispVal> defined = candidates.remove(name);
+					if (defined != null) {
+						scan.addAll(defined);
+					}
+					LispSymbol global = globalsByName.get(name);
+					if (global != null && kept.add(global.name())) {
+						LispVal value = this.run.valueOf(global);
+						if (value != null) {
+							List<LispCons> closures = new ArrayList<>();
+							Set<String> calls = new HashSet<>();
+							heap(value, walked, new ArrayList<>(), closures, calls);
+							scan.addAll(closures);
+							for (String call : calls) {
+								scan.add(new LispSymbol(call));
+							}
+						}
+					}
+				}
+			}
+			candidates.values().forEach(this.deadDefuns::addAll);
+			this.keptGlobals = analysis.readsUnknown() ? null : kept;
+			this.foldSummary = analysis.summary() + ", " + this.deadDefuns.size() + " functions dropped, "
+					+ (this.keptGlobals == null ? "every global" : this.keptGlobals.size() + " globals") + " kept, "
+					+ (System.nanoTime() - started) / 1_000_000 + " ms";
+		}
+
+		/**
+		 * Walks the heap from a value: its objects, its closures' lambda forms, its named
+		 * functions.
+		 */
+		private void heap(LispVal root, IdentityHashMap<LispVal, Boolean> seen, List<LispVal> objects,
+				List<LispCons> lambdas, Set<String> functions) {
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(root);
+			while (!work.isEmpty()) {
+				LispVal value = work.pop();
+				if (seen.put(value, Boolean.TRUE) != null) {
+					continue;
+				}
+				objects.add(value);
+				switch (value) {
+					case LispCons cons -> {
+						work.push(cons.car());
+						work.push(cons.cdr());
+					}
+					case LispArray array -> {
+						for (LispVal element : array.data()) {
+							if (element != null) {
+								work.push(element);
+							}
+						}
+					}
+					case LispInstance instance -> {
+						for (int i = 0; i < instance.cellCount(); i++) {
+							LispVal slot = instance.slot(i);
+							if (slot != null) {
+								work.push(slot);
+							}
+						}
+					}
+					case LispHashTable table -> {
+						for (LispHashTable.Entry entry : table.entries()) {
+							work.push(entry.key());
+							work.push(entry.value());
+						}
+					}
+					case LispLambda closure -> {
+						if (closure.name() != null) {
+							functions.add(closure.name());
+							continue;
+						}
+						LispCons form = this.lambdaForms.get(closure.body());
+						if (form != null) {
+							lambdas.add(form);
+							for (String free : FreeVarAnalyzer.findFreeVars(List.of(form), Set.of(), this.functionNames,
+									this.globalNames)) {
+								LispVal captured = ((Environment) closure.closure()).lookupOrNull(free);
+								if (captured != null && captured != Environment.SPECIAL) {
+									work.push(captured);
+								}
+							}
+						}
+					}
+					case LispFunction function -> functions.add(function.name());
+					default -> {
+					}
+				}
+			}
+		}
+
+		/** The names a form spells, past dead arms, by member; and its strings' texts. */
+		private List<String> names(LispVal form, boolean strings) {
+			List<String> out = new ArrayList<>();
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(form);
+			while (!work.isEmpty()) {
+				LispVal next = work.pop();
+				switch (next) {
+					case LispSymbol symbol -> out.add(memberName(symbol.name()));
+					case LispString string -> {
+						if (strings) {
+							out.add(string.value());
+							out.add(string.value().toUpperCase(java.util.Locale.ROOT));
+						}
+					}
+					case LispCons cons -> {
+						// a form: its elements, but a decided if's dead arm
+						Integer dead = this.deadArms.get(cons);
+						int at = 0;
+						LispVal rest = cons;
+						for (; rest instanceof LispCons cell
+								&& (at == 0 || !this.deadTails.contains(cell)); rest = cell.cdr(), at++) {
+							if (dead == null || at != 1 + dead) {
+								work.push(cell.car());
+							}
+						}
+						if (!(rest instanceof LispCons)) {
+							work.push(rest);
+						}
+					}
+					case LispArray array -> {
+						for (LispVal element : array.data()) {
+							if (element != null) {
+								work.push(element);
+							}
+						}
+					}
+					default -> {
+					}
+				}
+			}
+			return out;
+		}
+
+		/**
+		 * A form with the arms the fold decided as a trap, where they are code: a run
+		 * that takes one is no run the build saw, and fails by name.
+		 */
+		private LispVal folded(LispVal form) {
+			if (this.deadArms.isEmpty() || !(form instanceof LispCons cons)) {
+				return form;
+			}
+			Integer dead = this.deadArms.get(cons);
+			if (dead != null) {
+				return foldedIf(cons, dead, this::folded);
+			}
+			if (isQuote(cons)) {
+				return cons;
+			}
+			LispVal car = folded(cons.car());
+			LispVal cdr = cons.cdr() instanceof LispCons tail && this.deadTails.contains(tail) ? unreachedTail(tail)
+					: folded(cons.cdr());
+			return car == cons.car() && cdr == cons.cdr() ? cons : LispCons.rebuilt(cons, car, cdr);
+		}
+
+		private LispVal foldedIf(LispCons cons, int dead, java.util.function.UnaryOperator<LispVal> inner) {
+			List<LispVal> items = new ArrayList<>(cons.toList());
+			for (int i = 1; i < items.size(); i++) {
+				LispVal item = items.get(i);
+				items.set(i, i == 1 + dead && item instanceof LispCons ? trap(cons) : inner.apply(item));
+			}
+			return LispCons.rebuiltList(cons, items);
+		}
+
+		/** The trap in place of an arm of a decided {@code if}. */
+		private static LispVal trap(LispCons decided) {
+			return trap("the test " + decided.print());
+		}
+
+		/** What stands for the rest of a body no run reaches: a trap. */
+		private LispVal unreachedTail(LispCons tail) {
+			LispVal cause = this.tailCauses.get(tail);
+			return list(trap("what follows " + (cause == null ? "a form" : cause.print())));
+		}
+
+		/**
+		 * A call of {@code %startup-unreached}; under
+		 * {@code -Drontolisp.startup-image.fold.trace} an error naming what the fold
+		 * decided, to find a decision a run contradicts.
+		 */
+		private static LispVal trap(String decided) {
+			if (!TRACE) {
+				return list(new LispSymbol(RONTOLISP + "%STARTUP-UNREACHED"));
+			}
+			return list(new LispSymbol("ERROR"),
+					LispString.literal("unreached: " + decided.substring(0, Math.min(400, decided.length()))));
+		}
+
+		/** A name past its package's prefix. */
+		private static String memberName(String name) {
+			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+			return qn != null ? qn.member() : name;
+		}
+
+		/**
+		 * Whether a function is one of the lowered Java program's: its name has a letter
+		 * the reader would have upcased. A function of the run-time library may be named
+		 * by the backend where no form does, so only these are dropped.
+		 */
+		private static boolean isJavaName(String name) {
+			if (name.contains("::") || name.startsWith(":")) {
+				return false;
+			}
+			for (int i = 0; i < name.length(); i++) {
+				if (Character.isLowerCase(name.charAt(i))) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/**
@@ -1618,7 +1936,9 @@ public final class StartupImage {
 			for (int start = 0; start < this.makers.size(); start += MAKER_CHUNK) {
 				List<LispVal> chunk = new ArrayList<>();
 				chunk.add(new LispSymbol(LispNames.VECTOR));
-				chunk.addAll(this.makers.subList(start, Math.min(this.makers.size(), start + MAKER_CHUNK)));
+				for (LispVal maker : this.makers.subList(start, Math.min(this.makers.size(), start + MAKER_CHUNK))) {
+					chunk.add(folded(maker));
+				}
 				chunks.add(toList(chunk));
 			}
 			List<LispVal> literalVector = new ArrayList<>();
@@ -1646,6 +1966,10 @@ public final class StartupImage {
 			if (replacement != null) {
 				return replacement;
 			}
+			Integer dead = this.deadArms.get(cons);
+			if (dead != null) {
+				return foldedIf(cons, dead, this::replaced);
+			}
 			if (isQuote(cons)) {
 				return cons;
 			}
@@ -1657,11 +1981,15 @@ public final class StartupImage {
 		private LispVal replacedTail(LispVal tail) {
 			List<LispCons> spine = new ArrayList<>();
 			LispVal rest = tail;
-			while (rest instanceof LispCons cell && !this.replacements.containsKey(cell)) {
+			while (rest instanceof LispCons cell && !this.replacements.containsKey(cell)
+					&& !this.deadTails.contains(cell)) {
 				spine.add(cell);
 				rest = cell.cdr();
 			}
 			LispVal replacement = rest instanceof LispCons cell ? this.replacements.get(cell) : null;
+			if (replacement == null && rest instanceof LispCons cell && this.deadTails.contains(cell)) {
+				replacement = unreachedTail(cell);
+			}
 			LispVal built = replacement != null ? replacement : rest;
 			boolean changed = built != rest;
 			for (int i = spine.size() - 1; i >= 0; i--) {

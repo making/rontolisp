@@ -86,6 +86,36 @@ the frozen heap holds and no later code writes
   eq 0, eql 1, equal 2, equalp 3; read as the same, `%classes-by-tag` came back an `eq` table and
   every `getClass()` of a request refused.
 
+## The fold (`eval/StartupFold`)
+
+**Invariant: with the image, what the module runs after its start-up is analyzed over the
+frozen heap, and only three rewrites follow: an `if` arm no run takes becomes
+`(rontolisp::%startup-unreached)` -- an error by name, never another answer --, the rest of a
+body after a form that never returns becomes that trap too, and a function of the Java program
+no reached code calls is dropped where no kept form names it (`StartupImage.Image.fold`: a
+syntactic fixpoint from every kept form, quoted data included, and the strings' texts where the
+program builds symbols); a global no kept form or kept closure names is left out of the image,
+unbound.** `-Drontolisp.startup-image.fold=false` turns it off;
+`-Drontolisp.startup-image.fold.trace=true` makes each trap an error naming the test it decided.
+
+- **The model**: values are bounded sets of immediates, the heap's objects by identity,
+  instances made after the start-up by class, containers made after it by site, functions and
+  closures by code; past 24 objects a value is widened to their classes, past 96 elements to
+  anything. A slot of a heap object is what the start-up left there joined with what reached
+  code writes to it (per object, per class, per slot name for an unknown receiver); a type test
+  of a variable refines it in each arm; dispatchers (`...%v`, `%equals`, `%hash`, `%string`)
+  are evaluated where called; a call whose argument never has a value is none. Flow- and
+  context-insensitive otherwise, a worklist of what each function read; 60 s budget, past it
+  nothing is decided.
+- **Soundness traps found on the Spring Worker** (each a request answering 500 through a
+  trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
+  a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
+  nil (`Consumer%lambda`'s function slot looked nil, the dispatch "never returned", and the
+  rest of a body became a trap); a `return-from` in a lambda exits the block of the code that
+  made it; a closure of the heap may be called through a path the walk loses (an element read
+  of anything): every one is walked as called with anything, and what a container holds
+  escapes.
+
 ## Measured (2026-12-08, `hello-mvcfn-spring`, node 24)
 
 - **The start-up's heap after `main`**: 13,721 objects reached from 2,995 program globals (3,033
@@ -115,6 +145,18 @@ the frozen heap holds and no later code writes
 - A small served program (the one "Pinned by" names: 196 objects, 167 globals) is smaller with
   the image, 345,827 -> 337,342 B: its start-up's code (the server's set-up) is the start-up's
   alone.
+- **The fold** (same day, the servlet initialized at the build): 119,406 walks, 37 s; 18,788 of
+  20,040 functions reached, 716 of 17,613 tests decided, 572 functions dropped, 1,727 of 2,995
+  globals kept. The module 5,657,234 B (gzip -9 1,615,705): code 3,494,636 -> 3,367,675,
+  data 2,076,591 -> 2,204,042 against the base module -- the fold's -127 KB of code is the
+  image's 133,570 bytes of data again. First request 230-262 ms wall (base 250-306), process
+  CPU 711-782 ms (544-602). It reaches 94% of the functions: the flows through shared library
+  methods join every caller's values -- `ThreadPerTaskExecutor.execute`'s lambda captures
+  every `Runnable` any caller hands it, `ArrayList.remove`'s argument every object any list
+  removes, so `Runnable.run()%v` and `%equals` reach every implementation, and with them the
+  bean factory's creation paths, CGLIB, ASM and SpEL. Walking each function of at most 400
+  conses once per calling place and each closure once per maker: 826,009 walks in 118 s, no
+  better (18,620 reached); not kept.
 - Where the first request's time goes without the image: instantiation 110 ms (`main` 52 --
   `RouterFunctions.<clinit>` 24, `StaticWebApplicationContext.new()` 13 --, the eager
   initializations 8, the top-level forms 4), `DispatcherServlet`'s initialization 62, the
@@ -123,8 +165,10 @@ the frozen heap holds and no later code writes
 ## Pinned by
 
 `StartupImageTest`: the heap a start-up left made again from the image on the interpreter,
-global by global with one object for each, the writes in order; a start-up reading the clock
-frozen with the build's time, one drawing entropy declined. The module's side was checked by hand (2026-12-08): a served program whose start-up
+global by global with one object for each (closures' code but the fold's traps), the writes in
+order, the globals no handler code reads left out; the flag the start-up set deciding the
+handler's test into a trap; a start-up reading the clock frozen with the build's time, one
+drawing entropy declined. The module's side was checked by hand (2026-12-08): a served program whose start-up
 leaves maps by string and by identity, closures over `main`'s locals and a static field's,
 arrays of every element type, a builder, an enum, a record and one string twice answered as a
 JDK does, twice in a row, under node; Spring's hello world as above. Turning the image on needs

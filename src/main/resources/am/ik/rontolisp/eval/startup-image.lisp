@@ -184,3 +184,8 @@
   (setq rontolisp::%startup-objects nil)
   (setq rontolisp::%startup-atoms nil)
   nil)
+
+;; Where the fold found that no run takes an arm: a run that does is none the build saw.
+(defun rontolisp::%startup-unreached ()
+  (error
+   "the program took a branch its start-up image found no run takes (--optimize=closed)"))

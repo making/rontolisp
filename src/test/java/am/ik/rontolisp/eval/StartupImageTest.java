@@ -33,11 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StartupImageTest {
 
 	// A served program whose start-up leaves something of every kind the image makes
-	// again:
-	// a map of strings and one of objects by identity, closures capturing a main's locals
-	// and a static field's, arrays of each element type, a builder, an enum, a record,
-	// one
-	// string twice; it writes on both streams.
+	// again -- a map of strings and one of objects by identity, closures capturing a
+	// main's
+	// locals and a static field's, arrays of each element type, a builder, an enum, a
+	// record, one string twice -- which its handler reads, and a flag the handler tests;
+	// it writes on both streams.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -95,6 +95,8 @@ class StartupImageTest {
 
 			    static int identity;
 
+			    static boolean started;
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -106,8 +108,22 @@ class StartupImageTest {
 			        MADE.add(() -> greeting + " " + point + " " + Shade.DARK.code);
 			        identity = System.identityHashCode(KEYS[0]);
 			        BUFFER.append('!');
+			        started = true;
 			        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-			        server.createContext("/", exchange -> exchange.sendResponseHeaders(204, -1));
+			        server.createContext("/", exchange -> {
+			            StringBuilder out = new StringBuilder();
+			            if (!started) {
+			                out.append("not yet started");
+			            }
+			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
+			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
+			                .append(DOUBLES[0]).append(BYTES[0]).append(CHARS[0]).append(HOLDERS[0] == HOLDERS[1])
+			                .append(identity);
+			            byte[] body = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			            exchange.sendResponseHeaders(200, body.length);
+			            exchange.getResponseBody().write(body);
+			            exchange.close();
+			        });
 			        server.start();
 			        System.err.println("on the error stream");
 			        System.out.println("listening " + server.getAddress().getPort());
@@ -121,6 +137,9 @@ class StartupImageTest {
 		CompileFrontendAccess.Program program = closedReactor(dir, "Heap", HEAP);
 		StartupImage.Outcome outcome = StartupImage.apply(program.forms(), program.features());
 		assertThat(outcome.declined()).isNull();
+		// the flag the start-up set decides the handler's test: its other arm is a trap
+		assertThat(outcome.program().stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"));
 		StartupImage.Run started = new StartupImage.Run(program.features());
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
@@ -134,16 +153,22 @@ class StartupImageTest {
 				globals.add(name.name());
 			}
 		}
-		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 		IdentityHashMap<LispVal, LispVal> pairs = new IdentityHashMap<>();
+		List<String> leftOut = new ArrayList<>();
 		for (String name : globals) {
 			LispVal was = started.valueOf(new LispSymbol(name));
 			LispVal is = made.valueOf(new LispSymbol(name));
-			assertThat(is == null).as(name).isEqualTo(was == null);
-			if (was != null && is != null) {
+			if (is == null) {
+				// no code kept after the start-up reads it: left unbound
+				leftOut.add(name);
+			}
+			else {
+				assertThat(was).as(name).isNotNull();
 				sameHeap(name, was, is, pairs);
 			}
 		}
+		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
+		assertThat(leftOut).isNotEmpty().doesNotContain("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 	}
 
 	@Test
@@ -183,6 +208,21 @@ class StartupImageTest {
 			}
 		}
 		throw new AssertionError("no entry");
+	}
+
+	/**
+	 * Whether made code is the code it was made of, but where a form the fold found no
+	 * run reaches is the trap.
+	 */
+	private static boolean sameCode(LispVal was, LispVal is) {
+		if (is instanceof LispCons trap && trap.car() instanceof LispSymbol head
+				&& "RONTOLISP::%STARTUP-UNREACHED".equals(head.name()) && was instanceof LispCons) {
+			return true;
+		}
+		if (was instanceof LispCons a && is instanceof LispCons b) {
+			return sameCode(a.car(), b.car()) && sameCode(a.cdr(), b.cdr());
+		}
+		return was.print().equals(is.print());
 	}
 
 	/**
@@ -262,8 +302,12 @@ class StartupImageTest {
 				case LispLambda closure -> {
 					LispLambda other = (LispLambda) b;
 					assertThat(other.name()).as(at).isEqualTo(closure.name());
-					assertThat(other.body().stream().map(LispVal::print).toList()).as(at)
-						.isEqualTo(closure.body().stream().map(LispVal::print).toList());
+					assertThat(other.body()).as(at).hasSameSizeAs(closure.body());
+					for (int i = 0; i < closure.body().size(); i++) {
+						assertThat(sameCode(closure.body().get(i), other.body().get(i)))
+							.as(at + ": " + other.body().get(i).print())
+							.isTrue();
+					}
 				}
 				default -> {
 				}
