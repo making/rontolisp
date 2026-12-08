@@ -2832,6 +2832,16 @@ final class JavaIntrinsics {
 		natives.put("rontolisp.internal.Introspected.fieldNames0(Class)",
 				(lowering, call) -> lowering.classReflection(call, 47));
 		arrays(natives);
+		nativesB(natives);
+		nativesC(natives);
+		return Map.copyOf(natives);
+	}
+
+	/**
+	 * A group of the natives, split off to keep each method under HotSpot's
+	 * HugeMethodLimit.
+	 */
+	private static void nativesB(Map<String, JavaEmitter> natives) {
 		String thread = THREAD + ".";
 		natives.put("java.lang.Runtime.halt0(int)", runtime("exit"));
 		natives.put(thread + "carrier0(Thread)", runtime("thread-carrier"));
@@ -3135,6 +3145,13 @@ final class JavaIntrinsics {
 		natives.put(wit + "outBytes(byte[])", (lowering, call) -> call.argument(0));
 		natives.put(wit + "inHandle(Object)", (lowering, call) -> call.argument(0));
 		natives.put(wit + "outHandle(int)", (lowering, call) -> call.argument(0));
+	}
+
+	/**
+	 * A group of the natives, split off to keep each method under HotSpot's
+	 * HugeMethodLimit.
+	 */
+	private static void nativesC(Map<String, JavaEmitter> natives) {
 		// java.security and javax.crypto: the digests are the library's Java source, with
 		// a kernel of the target's own where it has one -- the interpreter's
 		// (eval/JavaDigestNative); java.lisp answers that there is none elsewhere. The
@@ -3462,7 +3479,6 @@ final class JavaIntrinsics {
 		natives.put("java.util.ServiceLoader.loadInstalled(Class)", (lowering, call) -> lowering.services(call, 2));
 		// java.util.Date and java.sql: the host's offset at any instant, as above
 		natives.put("rontolisp.internal.Dates.local0(long)", host("%local-time-offset"));
-		return Map.copyOf(natives);
 	}
 
 	/**

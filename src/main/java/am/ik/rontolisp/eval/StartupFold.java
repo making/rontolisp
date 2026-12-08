@@ -1687,6 +1687,18 @@ final class StartupFold {
 				Value v = rest instanceof LispCons a ? eval(a.car(), scope, walk) : Value.TOP;
 				return v.isNil() ? Value.T : v.isNotNil() ? Value.NIL : v.isBottom() ? Value.BOTTOM : Value.TOP;
 			}
+			default -> {
+				return evalDataCons(cons, op, rest, scope, walk);
+			}
+		}
+	}
+
+	/**
+	 * The data-structure, string and arithmetic operators of {@link #evalCons}, split off
+	 * to stay under HotSpot's 8,000-byte HugeMethodLimit.
+	 */
+	private Value evalDataCons(LispCons cons, String op, LispVal rest, Scope scope, Walk walk) {
+		switch (op) {
 			case "%OBJ-NEW" -> {
 				List<Value> args = values(rest, scope, walk);
 				if (blocked(args)) {
