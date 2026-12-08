@@ -160,7 +160,12 @@ implementor reads it, `URI.toASCIIString`.
   profile at 100 us, the module before): instantiation 110 ms -- the 64 MiB array 51, `main`
   52 (`RouterFunctions.<clinit>` 24, Commons Logging's discovery in it 14,
   `StaticWebApplicationContext.new()` 13), the eager initializations 8, the top-level forms
-  4 -- then `DispatcherServlet`'s initialization 62 and the request 22.
+  4 -- then `DispatcherServlet`'s initialization 62 and the request 22. Deployed
+  (`wrangler deploy` 5,537.39 KiB / gzip 1,574.41 KiB): the corpus's two answers; a request that
+  makes the instance 144-387 ms CPU (nine), a later one 1-11 ms.
+- **The start-up run where the program is compiled** ([startup-image.md](startup-image.md)):
+  built, off by default -- the module is +333 KB and making the heap slower than `main`
+  (instantiation 124-126 -> 225-240 ms); it is what folding the frozen heap's reads needs.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

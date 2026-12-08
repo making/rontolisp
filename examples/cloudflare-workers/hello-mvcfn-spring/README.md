@@ -53,8 +53,8 @@ time to be suspended and resumed. At `--optimize=size` the module is 11.7 MB, 2.
 make of most of what the program reaches.
 
 The instance is made on a request: the first request of an isolate runs `main` and
-the servlet's initialization, some 0.3 s of CPU time as the platform reports it
-(`wrangler tail`: 270-330 ms), every later one a few milliseconds.
+the servlet's initialization, 0.15-0.4 s of CPU time as the platform reports it
+(`wrangler tail`: 144-387 ms), every later one a few milliseconds.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

@@ -50,6 +50,7 @@ import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.eval.SourceLoader;
 import am.ik.rontolisp.eval.JavaLibrary;
+import am.ik.rontolisp.eval.StartupImage;
 import am.ik.rontolisp.eval.StarlarkLibrary;
 import am.ik.rontolisp.eval.StdinLibrary;
 import am.ik.rontolisp.eval.TlsLibrary;
@@ -1116,6 +1117,17 @@ final class CompileFrontend {
 		// those two flags emit the artifact they emitted before the markers existed.
 		program = (!dynamic && !noPrune) ? LibraryDefunPruner.prune(program)
 				: LibraryDefunPruner.stripSystemMarkers(program);
+		// --optimize=closed on a --no-wasi module: a Java program's start-up -- its
+		// top-level forms, its static initialization, main -- runs here, and the module
+		// starts from the heap it left (eval/StartupImage). AFTER the pruner, whose
+		// program is the one the module holds, and before the exit splice, so that a
+		// start-up ending the program stops the run instead of reaching exit.lisp's trap.
+		// Off unless -Drontolisp.startup-image=true: the image does not pay yet
+		// (.kb/startup-image.md, "Measured").
+		if (StartupImage.REQUESTED && noWasi && !component && features.contains(Features.ONE_THREAD)
+				&& JavaLibrary.runs(program)) {
+			program = StartupImage.apply(program, features).program();
+		}
 		// uiop:quit on the WASM backends is exit.lisp over wasi_snapshot_preview1's
 		// proc_exit (Preview 1) / wit-imported wasi:cli/exit@0.3.0 (--component, an
 		// appended user import: the fixed block does not declare that interface), and a

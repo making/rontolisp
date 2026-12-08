@@ -81,6 +81,7 @@ class SourceLanguageSeamTest {
 			Map.entry("am.ik.rontolisp.eval.Environment", RUNTIME_DATA),
 			Map.entry("am.ik.rontolisp.eval.EnvironmentLibrary", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.eval.ExitLibrary", SHIPPED_SOURCE),
+			Map.entry("am.ik.rontolisp.eval.StartupImage", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.eval.GeomLibrary", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.eval.GgufLibrary", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.eval.GrayStreamsLibrary", SHIPPED_SOURCE),

@@ -327,6 +327,19 @@ public final class Environment implements Scope {
 		@Nullable private Supplier<@Nullable LispVal> defaultError;
 
 		/**
+		 * Where the process standard error -- the stream handle 2 -- is written when not
+		 * the process's own ({@code System.err} as it is at the write): what an evaluator
+		 * that runs a program's start-up where it is compiled records
+		 * ({@link #recordProcessError}).
+		 */
+		@Nullable private PrintStream processError;
+
+		PrintStream processError() {
+			PrintStream recorded = this.processError;
+			return recorded != null ? recorded : System.err;
+		}
+
+		/**
 		 * Resolves the read family's default source at call time -- the input mirror of
 		 * {@link #defaultOutput}. Set by the evaluator to read the current --
 		 * dynamic-first -- value of {@code *standard-input*}, so a
@@ -532,6 +545,16 @@ public final class Environment implements Scope {
 	 */
 	public void setDefaultError(Supplier<@Nullable LispVal> supplier) {
 		this.globals.defaultError = supplier;
+	}
+
+	/**
+	 * Writes what the program writes to its standard error (the stream handle 2) to a
+	 * stream of the caller's instead of the process's: the start-up a compile runs
+	 * ({@code StartupImage}) keeps it for the module to write when it starts.
+	 * @param err the stream
+	 */
+	void recordProcessError(PrintStream err) {
+		this.globals.processError = err;
 	}
 
 	/**
@@ -983,6 +1006,15 @@ public final class Environment implements Scope {
 			scope = scope.parent;
 		}
 		return scope;
+	}
+
+	/**
+	 * The names this scope itself binds, for a caller in this package that reads what a
+	 * program left in the global environment ({@code StartupImage}).
+	 * @return the names, a copy
+	 */
+	List<String> boundNames() {
+		return this.bindings.names();
 	}
 
 	/**
@@ -6445,13 +6477,13 @@ public final class Environment implements Scope {
 		streams.put(StreamDesignators.STANDARD_ERROR_HANDLE, new Writer() {
 			@Override
 			public void write(char[] cbuf, int off, int len) {
-				System.err.print(new String(cbuf, off, len));
-				System.err.flush();
+				env.globals.processError().print(new String(cbuf, off, len));
+				env.globals.processError().flush();
 			}
 
 			@Override
 			public void flush() {
-				System.err.flush();
+				env.globals.processError().flush();
 			}
 
 			@Override
@@ -8091,8 +8123,8 @@ public final class Environment implements Scope {
 				return value;
 			}
 			if (dest instanceof LispInteger err && err.value() == StreamDesignators.STANDARD_ERROR_HANDLE) {
-				System.err.write((int) value.value());
-				System.err.flush();
+				env.globals.processError().write((int) value.value());
+				env.globals.processError().flush();
 				return value;
 			}
 			if (!(dest instanceof LispInteger handle)) {
@@ -8230,7 +8262,7 @@ public final class Environment implements Scope {
 				out2 = out;
 			}
 			else if (dest instanceof LispInteger err && err.value() == StreamDesignators.STANDARD_ERROR_HANDLE) {
-				out2 = System.err;
+				out2 = env.globals.processError();
 			}
 			else if (dest instanceof LispInteger handle && streams.get(handle.value()) instanceof OutputStream entry) {
 				out2 = entry;
@@ -8248,7 +8280,7 @@ public final class Environment implements Scope {
 			buf.store(ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN), start, end - start);
 			try {
 				out2.write(bytes);
-				if (out2 == System.err) {
+				if (out2 == env.globals.processError()) {
 					out2.flush();
 				}
 				if (dest instanceof LispInteger handle && streamPaths.containsKey(handle.value())) {

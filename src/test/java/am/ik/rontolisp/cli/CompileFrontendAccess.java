@@ -172,18 +172,32 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms
 	 */
 	public static List<LispVal> wasmReactorFile(String source, String entryFile) {
-		return CompileFrontend
-			.run(CompileFrontend.Request.builder()
-				.source(source)
-				.entryFile(entryFile)
-				.options(CompileFrontend.Options.builder()
-					.baseDir(java.util.Objects.requireNonNull(Path.of(entryFile).toAbsolutePath().getParent())
-						.toString())
-					.wasm(true)
-					.noWasi(true)
-					.build())
+		return reactorFile(source, entryFile, false).forms();
+	}
+
+	/**
+	 * {@link #wasmReactorFile} at {@code --optimize=closed}: the program runs on one
+	 * thread, and the features say so.
+	 * @param source the program text
+	 * @param entryFile the path the text was read from
+	 * @return the expanded, spliced and pruned top-level forms, with their features
+	 */
+	public static Program closedReactorFile(String source, String entryFile) {
+		return reactorFile(source, entryFile, true);
+	}
+
+	private static Program reactorFile(String source, String entryFile, boolean oneThread) {
+		CompileFrontend.Result result = CompileFrontend.run(CompileFrontend.Request.builder()
+			.source(source)
+			.entryFile(entryFile)
+			.options(CompileFrontend.Options.builder()
+				.baseDir(java.util.Objects.requireNonNull(Path.of(entryFile).toAbsolutePath().getParent()).toString())
+				.wasm(true)
+				.noWasi(true)
+				.oneThread(oneThread)
 				.build())
-			.program();
+			.build());
+		return new Program(result.program(), result.features());
 	}
 
 	/**
