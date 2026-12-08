@@ -20,7 +20,8 @@ void main() throws Exception {
             () -> new RouterFunctionMapping(routes));
     ServletHttpServer server = ServletHttpServer.builder()
         .port(port)
-        .servlet("dispatcherServlet", new DispatcherServlet(context), servlet -> servlet.urlPatterns("/"))
+        .servlet("dispatcherServlet", new DispatcherServlet(context),
+                servlet -> servlet.urlPatterns("/").loadOnStartup(1))
         .start();
     IO.println("Listening on http://localhost:" + server.port() + "/");
 }

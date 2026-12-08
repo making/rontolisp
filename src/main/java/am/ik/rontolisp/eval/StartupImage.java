@@ -58,27 +58,28 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The start-up runs in the interpreter over the program's own forms, read and lowered for
  * the module, with the module's answers where the two differ: a lock is nothing on one
- * thread, a {@code --no-wasi} module has no environment. What a module reads of its host
- * as it starts -- the clock, entropy, input, a host call -- has no answer here: the run
- * stops, and the program is handed on as it came (the reason in
- * {@link Outcome#declined}). So does a heap holding a value this class cannot make again.
- * What the start-up wrote is written again as the module starts, in order.
+ * thread, a {@code --no-wasi} module has no environment, and its clock reads the time its
+ * host set, here the build machine's. What else a module reads of its host as it starts
+ * -- entropy, input, a host call -- has no answer here: the run stops, and the program is
+ * handed on as it came (the reason in {@link Outcome#declined}). So does a heap holding a
+ * value this class cannot make again. What the start-up wrote is written again as the
+ * module starts, in order.
  *
  * <p>
- * The heap becomes {@code startup-image.lisp}'s decoder over a text of digits, a vector
- * of atoms, the makers of its closures and instances and the text of its strings; each
- * global the program defines is set from it. A closure is made by its own {@code lambda}
- * form given what it captured: a form the start-up's top-level forms held moves into the
- * maker, one a definition holds becomes a function both the definition and the maker
- * call.
+ * The heap becomes {@code startup-image.lisp}'s decoder over a vector of bytes, a vector
+ * of atoms, the program's literals of the heap's strings and the makers of its closures;
+ * a string the start-up made is a copy of a literal or two literals joined, and an
+ * instance is made by the tag {@code %startup-new} names it by. Each global the program
+ * defines is set from it. A closure is made by its own {@code lambda} form given what it
+ * captured: a form the start-up's top-level forms held moves into the maker, one a
+ * definition holds becomes a function both the definition and the maker call.
  */
 public final class StartupImage {
 
 	/**
 	 * Whether a compile runs the start-up where it compiles at all
-	 * ({@code -Drontolisp.startup-image=true}): off, since the image is larger than the
-	 * code it replaces and slower to make than the start-up it stands for
-	 * ({@code .kb/startup-image.md}, "Measured").
+	 * ({@code -Drontolisp.startup-image=true}): off, since the module is larger with the
+	 * image than with the code it replaces ({@code .kb/startup-image.md}, "Measured").
 	 */
 	public static final boolean REQUESTED = Boolean.getBoolean("rontolisp.startup-image");
 
@@ -89,14 +90,15 @@ public final class StartupImage {
 
 	private static final String CLOSURE_PREFIX = RONTOLISP + "%STARTUP-CLOSURE-";
 
-	private static final int DIGIT_BASE = '0';
-
 	// The kinds of object the decoder makes (startup-image.lisp, %startup-make).
 	private static final int CONS = 0;
 
 	private static final int VECTOR = 1;
 
-	private static final int STRING = 2;
+	/**
+	 * A string the program's literal of its text is: the next of the literals' vector.
+	 */
+	private static final int LITERAL = 2;
 
 	private static final int INSTANCE = 3;
 
@@ -113,6 +115,15 @@ public final class StartupImage {
 	private static final int DOUBLES = 9;
 
 	private static final int TYPED = 10;
+
+	/** A string a run made: a copy of a literal of its text. */
+	private static final int COPY = 11;
+
+	/** A string a run made: the concatenation of two literals' texts. */
+	private static final int CONCAT = 12;
+
+	/** The longest head a computed string is cut into as a literal piece. */
+	private static final int PIECE_HEAD_LIMIT = 64;
 
 	// A value's two low bits (startup-image.lisp, %startup-value).
 	private static final int TAG_OBJECT = 0;
@@ -346,13 +357,18 @@ public final class StartupImage {
 			// A --no-wasi module has no environment: environ_sizes_get reports none.
 			answer(LispNames.HOST_GETENV, LispNil.INSTANCE);
 			answer(LispNames.HOST_ENVIRON, LispNil.INSTANCE);
-			// What the module reads of its host as it starts has no answer here.
-			for (String name : List.of(LispNames.NANO_TIME, LispNames.UNIX_NANO_TIME, LispNames.LOCAL_TIME_OFFSET,
-					LispNames.GET_UNIVERSAL_TIME, LispNames.GET_INTERNAL_REAL_TIME, LispNames.GET_INTERNAL_RUN_TIME,
-					LispNames.GET_DECODED_TIME, LispNames.RANDOM, LispNames.MAKE_RANDOM_STATE, LispNames.SLEEP,
-					LispNames.HOST_GETCWD, LispNames.HOST_EXIT, LispNames.MAKE_THREAD, "READ-LINE", "READ-CHAR",
-					"READ-BYTE", "PEEK-CHAR", "READ", "LISTEN", "OPEN", "PROBE-FILE", "DIRECTORY", "LOAD", "EVAL",
-					"COMPILE")) {
+			// Its clock is the epoch nanoseconds its host set before the start-up, which
+			// moves only when the host moves it: here the build machine's, at one reading
+			// for the whole run, and a later reading where the module runs is later.
+			LispInteger now = new LispInteger(System.currentTimeMillis() * 1_000_000L);
+			answer(LispNames.NANO_TIME, now);
+			answer(LispNames.UNIX_NANO_TIME, now);
+			// What else the module reads of its host as it starts has no answer here.
+			for (String name : List.of(LispNames.LOCAL_TIME_OFFSET, LispNames.GET_UNIVERSAL_TIME,
+					LispNames.GET_INTERNAL_REAL_TIME, LispNames.GET_INTERNAL_RUN_TIME, LispNames.GET_DECODED_TIME,
+					LispNames.RANDOM, LispNames.MAKE_RANDOM_STATE, LispNames.SLEEP, LispNames.HOST_GETCWD,
+					LispNames.HOST_EXIT, LispNames.MAKE_THREAD, "READ-LINE", "READ-CHAR", "READ-BYTE", "PEEK-CHAR",
+					"READ", "LISTEN", "OPEN", "PROBE-FILE", "DIRECTORY", "LOAD", "EVAL", "COMPILE")) {
 				stop(name);
 			}
 			for (String name : this.global.boundNames()) {
@@ -519,6 +535,12 @@ public final class StartupImage {
 
 		private final Map<String, Integer> layoutMakers = new HashMap<>();
 
+		/** The tags of the instances, by the number %startup-new makes each by. */
+		private final List<String> layoutTags = new ArrayList<>();
+
+		/** The maker a closure named last. */
+		private int lastMaker;
+
 		private final IdentityHashMap<LispCons, Integer> closureMakers = new IdentityHashMap<>();
 
 		private final IdentityHashMap<LispCons, Integer> closureCounts = new IdentityHashMap<>();
@@ -532,11 +554,28 @@ public final class StartupImage {
 
 		private final IdentityHashMap<LispLambda, Captured> captures = new IdentityHashMap<>();
 
-		private final StringBuilder strings = new StringBuilder();
+		/**
+		 * The strings the objects begin with, each the program's literal of its text: a
+		 * literal the heap holds, or a piece a computed string is made of.
+		 */
+		private final List<LispString> literals = new ArrayList<>();
 
-		private int stringPoints;
+		/** The literal string of each text, one object for every literal of that text. */
+		private final Map<String, LispVal> literalByText = new HashMap<>();
 
-		private final StringBuilder text = new StringBuilder();
+		/** A literal string the heap holds by its text's one object. */
+		private final IdentityHashMap<LispVal, LispVal> aliases = new IdentityHashMap<>();
+
+		/**
+		 * A computed string's literal pieces -- one for a copy, two for a concatenation
+		 * -- and a fill string's content.
+		 */
+		private final IdentityHashMap<LispVal, LispVal[]> pieces = new IdentityHashMap<>();
+
+		private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+		/** The index of the object a value named last. */
+		private int lastObject;
 
 		Image(Run run, List<LispVal> program, int entry) {
 			this.run = run;
@@ -638,10 +677,17 @@ public final class StartupImage {
 					closures++;
 				}
 			}
-			return this.objects.size() + " objects (" + closures + " closures), " + this.atoms.size() + " atoms, "
+			int computed = 0;
+			for (Made made : this.objects) {
+				if (made.kind() == COPY || made.kind() == CONCAT) {
+					computed++;
+				}
+			}
+			return this.objects.size() + " objects (" + closures + " closures, " + this.literals.size()
+					+ " literal strings, " + computed + " computed ones), " + this.atoms.size() + " atoms, "
 					+ this.makers.size() + " makers, " + this.closureDefuns.size() + " closure functions, "
-					+ this.globals.size() + " globals, " + this.text.length() + " digits, " + this.strings.length()
-					+ " characters of strings, " + this.run.written.size() + " writes";
+					+ this.globals.size() + " globals, " + this.bytes.size() + " bytes, " + this.run.written.size()
+					+ " writes";
 		}
 
 		/** The program that starts from the heap. */
@@ -669,11 +715,14 @@ public final class StartupImage {
 			for (LispVal value : values) {
 				reach(value);
 			}
-			orderClosures();
-			// The digits: every object made, then filled, the tables' entries, the
-			// globals.
+			cutStrings();
+			order();
+			// The bytes: every object made but the literals, then filled, the tables'
+			// entries, the globals.
 			for (Made made : this.objects) {
-				make(made);
+				if (made.kind() != LITERAL) {
+					make(made);
+				}
 			}
 			for (Made made : this.objects) {
 				fill(made);
@@ -682,7 +731,7 @@ public final class StartupImage {
 				if (made.kind() == HASH_TABLE) {
 					LispHashTable table = (LispHashTable) made.object();
 					List<LispHashTable.Entry> entries = table.entries();
-					digits(entries.size());
+					number(entries.size());
 					for (LispHashTable.Entry entry : entries) {
 						value(entry.key());
 						value(entry.value());
@@ -714,8 +763,9 @@ public final class StartupImage {
 				}
 			}
 			out.addAll(this.closureDefuns);
+			out.add(instanceMaker());
 			out.addAll(LispReader.readAllFromString(StartupImageSource.TEXT));
-			out.add(globalsSet(objectGlobals));
+			out.addAll(globalsSet(objectGlobals));
 			for (Written written : this.run.written) {
 				out.add(list(new LispSymbol("WRITE-STRING"), LispString.literal(decode(written.bytes())),
 						new LispSymbol(written.error() ? LispNames.ERROR_OUTPUT_VAR : LispNames.STANDARD_OUTPUT_VAR)));
@@ -772,10 +822,20 @@ public final class StartupImage {
 			work.add(root);
 			while (!work.isEmpty()) {
 				LispVal value = work.poll();
-				if (!isObject(value) || this.index.containsKey(value)) {
+				if (!isObject(value) || this.index.containsKey(value) || this.aliases.containsKey(value)) {
 					continue;
 				}
 				int kind = kindOf(value);
+				if (kind == LITERAL) {
+					// Two literals of one text are one object where the program is
+					// compiled (a string's identity is its text's place there), and the
+					// interpreter compares two literals by their texts.
+					LispVal one = this.literalByText.putIfAbsent(((LispString) value).value(), value);
+					if (one != null) {
+						this.aliases.put(value, one);
+						continue;
+					}
+				}
 				this.index.put(value, this.objects.size());
 				this.objects.add(new Made(value, kind));
 				switch (value) {
@@ -852,7 +912,11 @@ public final class StartupImage {
 					if (string.displacedTo() != null) {
 						throw new Declined("a displaced string");
 					}
-					return string.adjustable() || string.fillPointer() >= 0 ? FILL_STRING : STRING;
+					if (string.adjustable() || string.fillPointer() >= 0) {
+						return FILL_STRING;
+					}
+					// A copy until cutStrings finds the literals it is made of.
+					return string.sourceLiteral() ? LITERAL : COPY;
 				}
 				case LispArray array -> {
 					if (array.displacedTo() != null || array.dimensions().length != 1) {
@@ -1159,16 +1223,139 @@ public final class StartupImage {
 		}
 
 		/**
-		 * Puts the closures after every other object, each after the closures it
-		 * captures: the decoder makes a closure from objects already made.
+		 * Finds the literals each string a run made is cut from: the literal of its text
+		 * (a copy), or a head and a literal tail (a concatenation), the head a literal of
+		 * the program or a piece several strings share; else the literal of the whole
+		 * text. A fill string's content is a literal of its own.
 		 */
-		private void orderClosures() {
+		private void cutStrings() {
+			List<Made> computed = new ArrayList<>();
+			List<LispString> filled = new ArrayList<>();
+			for (Made made : this.objects) {
+				if (made.kind() == COPY) {
+					computed.add(made);
+				}
+				else if (made.kind() == FILL_STRING) {
+					filled.add((LispString) made.object());
+				}
+			}
+			for (LispString string : filled) {
+				StringBuilder content = new StringBuilder();
+				for (int i = 0; i < string.capacity(); i++) {
+					content.appendCodePoint(string.charAt(i));
+				}
+				this.pieces.put(string, new LispVal[] { piece(content.toString()) });
+			}
+			// Each head a computed string has before a literal tail, and how many have
+			// it.
+			Map<String, Integer> heads = new HashMap<>();
+			IdentityHashMap<LispVal, List<String>> candidates = new IdentityHashMap<>();
+			for (Made made : computed) {
+				String text = ((LispString) made.object()).value();
+				if (this.literalByText.containsKey(text)) {
+					continue;
+				}
+				List<String> found = new ArrayList<>();
+				for (int cut = 1; cut < text.length() && cut <= PIECE_HEAD_LIMIT; cut++) {
+					if (Character.isLowSurrogate(text.charAt(cut))) {
+						continue;
+					}
+					if (this.literalByText.containsKey(text.substring(cut))) {
+						String head = text.substring(0, cut);
+						found.add(head);
+						heads.merge(head, 1, Integer::sum);
+					}
+				}
+				candidates.put(made.object(), found);
+			}
+			List<Made> cut = new ArrayList<>();
+			for (Made made : computed) {
+				LispString string = (LispString) made.object();
+				String text = string.value();
+				LispVal whole = this.literalByText.get(text);
+				if (whole != null) {
+					this.pieces.put(string, new LispVal[] { whole });
+					cut.add(made);
+					continue;
+				}
+				// A head that is a literal already, else the one most strings share.
+				String best = null;
+				int bestScore = 0;
+				for (String head : candidates.getOrDefault(string, List.of())) {
+					int score = (this.literalByText.containsKey(head) ? Integer.MAX_VALUE / 2 : 0)
+							+ heads.getOrDefault(head, 0);
+					if (score > bestScore) {
+						best = head;
+						bestScore = score;
+					}
+				}
+				if (best != null && bestScore > 1) {
+					this.pieces.put(string,
+							new LispVal[] { piece(best), this.literalByText.get(text.substring(best.length())) });
+					cut.add(new Made(string, CONCAT));
+				}
+				else {
+					this.pieces.put(string, new LispVal[] { piece(text) });
+					cut.add(made);
+				}
+			}
+			IdentityHashMap<LispVal, Made> recut = new IdentityHashMap<>();
+			for (Made made : cut) {
+				recut.put(made.object(), made);
+			}
+			for (int i = 0; i < this.objects.size(); i++) {
+				Made made = recut.get(this.objects.get(i).object());
+				if (made != null) {
+					this.objects.set(i, made);
+				}
+			}
+		}
+
+		private LispVal[] piecesOf(LispVal string) {
+			LispVal[] found = this.pieces.get(string);
+			if (found == null) {
+				throw new IllegalStateException("a string not cut: " + string.print());
+			}
+			return found;
+		}
+
+		/** The literal of a text: the heap's, or a piece of its own. */
+		private LispVal piece(String text) {
+			LispVal known = this.literalByText.get(text);
+			if (known != null) {
+				return known;
+			}
+			LispString piece = LispString.literal(text);
+			this.literalByText.put(text, piece);
+			this.index.put(piece, this.objects.size());
+			this.objects.add(new Made(piece, LITERAL));
+			return piece;
+		}
+
+		/**
+		 * Puts the literals first, the strings made of them next, the closures after
+		 * every other object, each after the closures it captures: the decoder makes a
+		 * string from literals and a closure from objects already made.
+		 */
+		private void order() {
+			List<Made> literal = new ArrayList<>();
+			List<Made> made = new ArrayList<>();
 			List<Made> plain = new ArrayList<>();
 			List<Made> closures = new ArrayList<>();
-			for (Made made : this.objects) {
-				(made.kind() == CLOSURE ? closures : plain).add(made);
+			for (Made object : this.objects) {
+				switch (object.kind()) {
+					case LITERAL -> literal.add(object);
+					case COPY, CONCAT -> made.add(object);
+					case CLOSURE -> closures.add(object);
+					default -> plain.add(object);
+				}
 			}
-			List<Made> ordered = new ArrayList<>(plain);
+			for (Made object : literal) {
+				this.literals.add((LispString) object.object());
+			}
+			List<Made> ordered = new ArrayList<>(literal);
+			ordered.addAll(made);
+			ordered.addAll(plain);
 			IdentityHashMap<LispVal, Integer> state = new IdentityHashMap<>();
 			for (Made closure : closures) {
 				placeClosure(closure, ordered, state);
@@ -1205,37 +1392,36 @@ public final class StartupImage {
 		// -----------------------------------------------------------------
 
 		private void make(Made made) {
-			digits(made.kind());
+			number(made.kind());
 			switch (made.kind()) {
 				case CONS, HASH_TABLE -> {
 					if (made.object() instanceof LispHashTable table) {
 						// The decoder's codes: eq, eql, equal, equalp.
 						int test = table.testCode();
-						digits(test == LispHashTable.TEST_EQ ? 0
+						number(test == LispHashTable.TEST_EQ ? 0
 								: test == LispHashTable.TEST_EQL ? 1 : test == LispHashTable.TEST_EQUAL ? 2 : 3);
 					}
 				}
-				case VECTOR -> digits(((LispArray) made.object()).data().length);
-				case STRING -> {
-					LispString string = (LispString) made.object();
-					digits(this.stringPoints);
-					digits(string.codePointCount());
-					appendString(string.value());
+				case VECTOR -> number(((LispArray) made.object()).data().length);
+				case COPY, CONCAT -> {
+					for (LispVal piece : piecesOf(made.object())) {
+						value(piece);
+					}
 				}
-				case INSTANCE -> digits(layoutMaker(((LispInstance) made.object()).layout().tag()));
+				case INSTANCE -> number(layoutMaker(((LispInstance) made.object()).layout().tag()));
 				case CLOSURE -> {
 					if (made.object() instanceof LispFunction function) {
-						digits(functionMaker(function, function.name()));
-						digits(0);
+						maker(functionMaker(function, function.name()));
+						number(0);
 					}
 					else {
 						Captured captured = capture((LispLambda) made.object());
-						digits(captured.maker());
+						maker(captured.maker());
 						if (captured.direct()) {
-							digits(0);
+							number(0);
 						}
 						else {
-							digits(captured.values().size() + 1);
+							number(captured.values().size() + 1);
 							for (LispVal value : captured.values()) {
 								value(value);
 							}
@@ -1244,35 +1430,31 @@ public final class StartupImage {
 				}
 				case PACKED -> {
 					LispIntVector vector = (LispIntVector) made.object();
-					digits(vector.width() == 8 ? 0 : vector.width() == 16 ? 1 : 2);
-					digits(vector.length());
+					number(vector.width() == 8 ? 0 : vector.width() == 16 ? 1 : 2);
+					number(vector.length());
 				}
 				case FILL_VECTOR -> {
 					LispArray array = (LispArray) made.object();
-					digits(array.data().length);
-					digits(array.hasFillPointer() ? array.fillPointer() : array.data().length);
-					digits(array.adjustable() ? 1 : 0);
+					number(array.data().length);
+					number(array.hasFillPointer() ? array.fillPointer() : array.data().length);
+					number(array.adjustable() ? 1 : 0);
 					if (!array.hasFillPointer()) {
 						throw new Declined("an adjustable vector with no fill pointer");
 					}
 				}
 				case FILL_STRING -> {
 					LispString string = (LispString) made.object();
-					int size = string.capacity();
-					digits(size);
-					digits(string.fillPointer() >= 0 ? string.fillPointer() : size);
-					digits(this.stringPoints);
-					StringBuilder content = new StringBuilder();
-					for (int i = 0; i < size; i++) {
-						content.appendCodePoint(string.charAt(i));
-					}
-					appendString(content.toString());
+					number(string.capacity());
+					// The fill pointer plus one, or 0 for none; then whether adjustable.
+					number(string.fillPointer() >= 0 ? string.fillPointer() + 1 : 0);
+					number(string.adjustable() ? 1 : 0);
+					value(piecesOf(string)[0]);
 				}
-				case DOUBLES -> digits(((LispDoubleFloatArray) made.object()).data().length);
+				case DOUBLES -> number(((LispDoubleFloatArray) made.object()).data().length);
 				case TYPED -> {
 					LispArray array = (LispArray) made.object();
-					digits(array.elementTypeCode());
-					digits(array.data().length);
+					number(array.elementTypeCode());
+					number(array.data().length);
 				}
 				default -> throw new IllegalStateException("kind " + made.kind());
 			}
@@ -1292,7 +1474,7 @@ public final class StartupImage {
 				}
 				case INSTANCE -> {
 					LispInstance instance = (LispInstance) made.object();
-					digits(instance.cellCount());
+					number(instance.cellCount());
 					for (int i = 0; i < instance.cellCount(); i++) {
 						LispVal slot = instance.slot(i);
 						value(slot == null ? LispNil.INSTANCE : slot);
@@ -1301,7 +1483,7 @@ public final class StartupImage {
 				case PACKED -> {
 					LispIntVector vector = (LispIntVector) made.object();
 					for (int i = 0; i < vector.length(); i++) {
-						digits(vector.elementAt(i));
+						number(vector.elementAt(i));
 					}
 				}
 				case DOUBLES -> {
@@ -1314,21 +1496,35 @@ public final class StartupImage {
 			}
 		}
 
-		private void appendString(String content) {
-			this.strings.append(content);
-			this.stringPoints += content.codePointCount(0, content.length());
-		}
-
+		/** The number %startup-new makes an instance of a tag by. */
 		private int layoutMaker(String tag) {
 			Integer known = this.layoutMakers.get(tag);
 			if (known != null) {
 				return known;
 			}
-			int maker = this.makers.size();
-			this.makers.add(list(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE,
-					list(new LispSymbol(LispNames.OBJ_NEW), quoted(new LispSymbol(tag)))));
+			int maker = this.layoutTags.size();
+			this.layoutTags.add(tag);
 			this.layoutMakers.put(tag, maker);
 			return maker;
+		}
+
+		/**
+		 * {@code (defun %startup-new (k) ...)}: a new instance of the K-th tag, by halves
+		 * of the numbers, as {@code %obj-new} names its tag where it is compiled.
+		 */
+		private LispVal instanceMaker() {
+			LispSymbol k = new LispSymbol(RONTOLISP + "%STARTUP-K");
+			return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(RONTOLISP + "%STARTUP-NEW"), list(k),
+					this.layoutTags.isEmpty() ? LispNil.INSTANCE : instanceMaker(k, 0, this.layoutTags.size()));
+		}
+
+		private LispVal instanceMaker(LispSymbol k, int from, int to) {
+			if (to - from == 1) {
+				return list(new LispSymbol(LispNames.OBJ_NEW), quoted(new LispSymbol(this.layoutTags.get(from))));
+			}
+			int middle = (from + to) >>> 1;
+			return list(new LispSymbol(LispNames.IF), list(new LispSymbol("<"), k, new LispInteger(middle)),
+					instanceMaker(k, from, middle), instanceMaker(k, middle, to));
 		}
 
 		private void value(LispVal value) {
@@ -1346,11 +1542,15 @@ public final class StartupImage {
 						return;
 					}
 					if (isObject(value)) {
-						Integer at = this.index.get(value);
+						Integer at = this.index.get(this.aliases.getOrDefault(value, value));
 						if (at == null) {
 							throw new IllegalStateException("an object not reached: " + value.print());
 						}
-						tagged(TAG_OBJECT, at);
+						// From the object named before: an object's parts mostly follow
+						// it.
+						long delta = at - this.lastObject;
+						this.lastObject = at;
+						tagged(TAG_OBJECT, delta >= 0 ? 2 * delta : -2 * delta - 1);
 						return;
 					}
 					tagged(TAG_ATOM, atom(value));
@@ -1377,27 +1577,42 @@ public final class StartupImage {
 			return at;
 		}
 
-		private void tagged(int tag, long n) {
-			digits(n * 4 + tag);
+		/** A closure's maker, by how far it is from the one named before (zigzag). */
+		private void maker(int maker) {
+			long delta = maker - this.lastMaker;
+			this.lastMaker = maker;
+			number(delta >= 0 ? 2 * delta : -2 * delta - 1);
 		}
 
-		private void digits(long n) {
+		private void tagged(int tag, long n) {
+			number(n * 4 + tag);
+		}
+
+		/**
+		 * A number as seven bits a byte, the low ones first, a byte of 128 or more
+		 * followed by another.
+		 */
+		private void number(long n) {
 			if (n < 0) {
 				throw new IllegalStateException("a negative count " + n);
 			}
 			long rest = n;
-			while (rest >= 32) {
-				this.text.append((char) (DIGIT_BASE + 32 + (rest & 31)));
-				rest >>>= 5;
+			while (rest >= 128) {
+				this.bytes.write((int) (128 + (rest & 127)));
+				rest >>>= 7;
 			}
-			this.text.append((char) (DIGIT_BASE + rest));
+			this.bytes.write((int) rest);
 		}
 
 		// --- the program
 		// ----------------------------------------------------------------
 
-		private LispVal globalsSet(List<LispSymbol> objectGlobals) {
-			LispSymbol vals = new LispSymbol(RONTOLISP + "%STARTUP-VALUES");
+		/**
+		 * The decoder's call, which makes the heap from the bytes, the atoms, the
+		 * literals and the makers; one assignment of each global the heap's value of,
+		 * each a top-level form of its own; the decoder's end.
+		 */
+		private List<LispVal> globalsSet(List<LispSymbol> objectGlobals) {
 			List<LispVal> chunks = new ArrayList<>();
 			chunks.add(new LispSymbol(LispNames.VECTOR));
 			for (int start = 0; start < this.makers.size(); start += MAKER_CHUNK) {
@@ -1406,19 +1621,21 @@ public final class StartupImage {
 				chunk.addAll(this.makers.subList(start, Math.min(this.makers.size(), start + MAKER_CHUNK)));
 				chunks.add(toList(chunk));
 			}
+			List<LispVal> literalVector = new ArrayList<>();
+			literalVector.add(new LispSymbol(LispNames.VECTOR));
+			literalVector.addAll(this.literals);
 			LispArray atomVector = new LispArray(new int[] { this.atoms.size() }, this.atoms.toArray(LispVal[]::new));
-			LispVal decode = list(new LispSymbol(RONTOLISP + "%STARTUP-IMAGE"),
-					LispString.literal(this.text.toString()), quoted(atomVector), toList(chunks),
-					LispString.literal(this.strings.toString()), new LispInteger(this.objects.size()),
-					new LispInteger(objectGlobals.size()));
-			List<LispVal> body = new ArrayList<>();
-			body.add(new LispSymbol(LispNames.LET));
-			body.add(list(list(vals, decode)));
-			for (int i = 0; i < objectGlobals.size(); i++) {
-				body.add(list(new LispSymbol(LispNames.SETQ), objectGlobals.get(i),
-						list(new LispSymbol("SVREF"), vals, new LispInteger(i))));
+			List<LispVal> forms = new ArrayList<>();
+			// The bytes are a bare literal, made where the call is and dropped after it.
+			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-IMAGE"),
+					LispIntVector.wrapOctets(this.bytes.toByteArray()), quoted(atomVector), toList(literalVector),
+					toList(chunks), new LispInteger(this.objects.size())));
+			for (LispSymbol global : objectGlobals) {
+				forms.add(list(new LispSymbol(LispNames.SETQ), global,
+						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
 			}
-			return toList(body);
+			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-END")));
+			return forms;
 		}
 
 		private LispVal replaced(LispVal form) {

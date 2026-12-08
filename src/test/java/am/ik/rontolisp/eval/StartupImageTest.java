@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispIntVector;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLambda;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
@@ -146,12 +147,26 @@ class StartupImageTest {
 	}
 
 	@Test
-	void aStartUpReadingTheClockRunsWhereTheModuleStarts(@TempDir Path dir) throws Exception {
-		CompileFrontendAccess.Program program = closedReactor(dir, "Clock", HEAP.replace("class Heap", "class Clock")
-			.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) System.currentTimeMillis();"));
-		StartupImage.Outcome outcome = StartupImage.apply(program.forms(), program.features());
-		assertThat(outcome.declined()).contains(LispNames.UNIX_NANO_TIME);
-		assertThat(outcome.program()).isSameAs(program.forms());
+	void aStartUpReadsTheClockOfTheBuildAndOneDrawingEntropyRunsWhereTheModuleStarts(@TempDir Path dir)
+			throws Exception {
+		long before = System.currentTimeMillis() / 1000;
+		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock",
+				HEAP.replace("class Heap", "class Clock")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"identity = (int) (System.currentTimeMillis() / 1000);"));
+		StartupImage.Outcome outcome = StartupImage.apply(clock.forms(), clock.features());
+		long after = System.currentTimeMillis() / 1000;
+		assertThat(outcome.declined()).isNull();
+		StartupImage.Run made = new StartupImage.Run(clock.features());
+		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
+		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				seconds -> assertThat(seconds.value()).isBetween(before, after));
+		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
+				HEAP.replace("class Heap", "class Entropy")
+					.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) (Math.random() * 8);"));
+		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features());
+		assertThat(declined.declined()).contains(LispNames.RANDOM);
+		assertThat(declined.program()).isSameAs(entropy.forms());
 	}
 
 	private static CompileFrontendAccess.Program closedReactor(Path dir, String name, String source) throws Exception {
