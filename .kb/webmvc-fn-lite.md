@@ -169,6 +169,8 @@ implementor reads it, `URI.toASCIIString`.
   5,664,407 / 1,595,682 -> 5,664,817 / 1,595,673 (code +411 B, data the same). A handler
   of the program that hands work to a pool (`sendAsync(..).join()`, `supplyAsync(..).join()`,
   `newSingleThreadExecutor().submit(..).get()`) answers as at size, where it answered 500.
+  Deployed (`wrangler deploy` 5,537.79 KiB / gzip 1,574.39 KiB): the corpus's two answers; a
+  request that makes the instance 129-252 ms CPU (eight), a later one 1-12 ms.
 - **The start-up run where the program is compiled** ([startup-image.md](startup-image.md)):
   built, off by default -- the module is +333 KB and making the heap slower than `main`
   (instantiation 124-126 -> 225-240 ms); it is what folding the frozen heap's reads needs.
