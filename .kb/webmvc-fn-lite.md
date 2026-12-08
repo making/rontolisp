@@ -153,6 +153,14 @@ implementor reads it, `URI.toASCIIString`.
   1,595,690; the lite hello world's 557,823 / 180,946, so 10.2x. Deployed: `wrangler deploy`
   5,537.40 KiB / gzip 1,574.42 KiB; the corpus's two answers; a request that makes the
   instance 221-386 ms CPU (one of seven 527), a later one 2-3 ms.
+- **No pre-grown heap at closed** (2026-12-08, [wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md),
+  "A --no-wasi module at closed has none"): the Worker module 5,664,416 / 1,595,690 ->
+  5,664,407 / 1,595,682; under node 24 the first request of an instance 331-384 -> 265-307 ms
+  wall (five runs each, in turn). Where an instance's first request goes, under node (a V8
+  profile at 100 us, the module before): instantiation 110 ms -- the 64 MiB array 51, `main`
+  52 (`RouterFunctions.<clinit>` 24, Commons Logging's discovery in it 14,
+  `StaticWebApplicationContext.new()` 13), the eager initializations 8, the top-level forms
+  4 -- then `DispatcherServlet`'s initialization 62 and the request 22.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads

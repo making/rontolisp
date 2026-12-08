@@ -426,7 +426,11 @@ it ran a task for waits below it.
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
 `closed` emits what `size` does; so it does for a program that starts no thread and
-serves nothing, and on the JVM and `--no-gc`.
+serves nothing, and on the JVM and `--no-gc`. One thing differs on a `--no-wasi` core
+module: at `closed` it does not allocate the array that grows the engine's heap when the
+instance starts. wasmtime's collector wants that room; a JavaScript engine, which runs such
+a module, only pays for zeroing it (`hello-mvcfn`'s Worker under node 24: its first request
+in 270-318 ms, 335-383 with the array).
 
 ### Uncaught Condition Locations (`--report-locations`)
 

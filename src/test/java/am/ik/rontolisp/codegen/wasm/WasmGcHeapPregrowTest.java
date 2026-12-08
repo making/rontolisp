@@ -106,12 +106,17 @@ class WasmGcHeapPregrowTest {
 	}
 
 	/**
-	 * The export a Proxy-Wasm host recognizes the ABI by leaves the pre-grow out at every
-	 * size, with or without WASI, and another export name does not
-	 * (.kb/wasm-gc-heap-pregrow.md, "Why a Proxy-Wasm filter has none").
+	 * A module whose hosts do not run that collector pre-grows nothing: the export a
+	 * Proxy-Wasm host recognizes the ABI by leaves the pre-grow out at every size, with
+	 * or without WASI, and another export name does not (.kb/wasm-gc-heap-pregrow.md,
+	 * "Why a Proxy-Wasm filter has none"); a {@code --no-wasi} core module at
+	 * {@code --optimize=closed}, which a JavaScript engine runs, leaves it out too, while
+	 * a Preview 1 module and a {@code --no-wasi} component at that level keep it ("A
+	 * --no-wasi module at closed"). The closed modules are shaken, so the size and the
+	 * opcode stand for the prologue there, without the type index.
 	 */
 	@Test
-	void aProxyWasmModulePregrowsNothing() {
+	void aModuleWhoseHostsRunNoSuchCollectorPregrowsNothing() {
 		String source = """
 				(defun version () nil)
 				(rontolisp:wasm-export 'version :as "%s")
@@ -123,6 +128,26 @@ class WasmGcHeapPregrowTest {
 					pregrowAllocation()))
 				.as("a Proxy-Wasm module (noWasi=%s) must not allocate the pre-grow array", noWasi)
 				.isFalse();
+		}
+		ByteArrayOutputStream sized = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(sized);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(WasmLispCompiler.GC_HEAP_PREGROW_BYTES);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DEFAULT);
+		byte[] prologue = sized.toByteArray();
+		List<LispVal> program = LispReader.readAllFromString("(print 1)");
+		for (boolean noWasi : new boolean[] { false, true }) {
+			for (boolean component : new boolean[] { false, true }) {
+				byte[] module = WasmLispCompiler.builder()
+					.noWasi(noWasi)
+					.component(component)
+					.optimize(OptimizeLevel.CLOSED)
+					.build()
+					.compile(program);
+				assertThat(containsSubsequence(module, prologue))
+					.as("noWasi=%s component=%s at closed", noWasi, component)
+					.isEqualTo(!noWasi || component);
+			}
 		}
 	}
 

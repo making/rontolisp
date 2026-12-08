@@ -1,7 +1,8 @@
 # `_start` pre-grows the engine's GC heap with one dropped allocation
 
 **Invariant**: the first thing the emitted `_start` body does (Preview 1 and the
-component core; NOT `--no-gc`, NOT a Proxy-Wasm module, see the last section) is allocate
+component core; NOT `--no-gc`, NOT a Proxy-Wasm module, NOT a `--no-wasi` core module at
+`--optimize=closed`, see the last two sections) is allocate
 and immediately drop a `TYPE_STR_BYTES` byte array. Size follows the program (`WasmLispCompiler.gcHeapPregrowBytes`):
 `GC_HEAP_PREGROW_CODE_FACTOR` (16) x emitted user-function bytes, clamped between
 `GC_HEAP_PREGROW_BYTES` (16 MiB floor) and `GC_HEAP_PREGROW_MAX_BYTES` (64 MiB) and then
@@ -200,3 +201,13 @@ sluice (`sluice-client`, Endive): at the default `max-memory` the three `sdk-exa
 were refused at the client's start with `the plugin would hold 134479912 bytes, past its limit
 of 16777216`; without the array the client starts and each one answers. Its
 `ProxyWasmFilterTest` stays green on a `lisp_plugin` rebuilt this way.
+
+## A `--no-wasi` module at closed has none
+A `--no-wasi` core module at `--optimize=closed` allocates nothing here: its hosts are
+JavaScript engines (a Worker, node), whose collector the array does not serve, and zeroing
+it is the instance's start-up. Other levels keep it, so their outputs are unchanged; a
+`--no-wasi` component keeps it (its hosts are wasmtime's). Measured 2026-12-08, node 24,
+`hello-mvcfn-spring`'s Worker module with the 64 MiB array cut out of the WAT (the same bytes
+otherwise), four runs each: the instantiation 177-214 -> 128-137 ms wall, the first request
+(instantiation, servlet init, the answer) 335-383 -> 270-318 ms; later requests 1-4 ms either
+way. A V8 profile puts the array at 514 of `_initialize`'s 1,179 samples.

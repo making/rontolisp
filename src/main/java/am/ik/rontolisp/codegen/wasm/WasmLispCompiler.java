@@ -6104,8 +6104,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// headroom instead. A SERVE component pays this per INSTANCE, not per process
 		// (the host retires an instance every N requests), so it pre-grows a smaller
 		// heap. A Proxy-Wasm filter pre-grows nothing: its hosts do not run that
-		// collector, and the array costs them memory. See .kb/wasm-gc-heap-pregrow.md.
-		if (exportDecls.stream().noneMatch(WasmExportCompiler::isProxyWasmAbiVersion)) {
+		// collector, and the array costs them memory. Nor does a --no-wasi core module
+		// at --optimize=closed: its hosts are JavaScript engines, where zeroing the
+		// array is the instance's start-up cost and buys nothing. See
+		// .kb/wasm-gc-heap-pregrow.md.
+		if (exportDecls.stream().noneMatch(WasmExportCompiler::isProxyWasmAbiVersion)
+				&& !(this.noWasi && !this.component && this.optimize.assumesOneThread())) {
 			startWriter.write(Instruction.I32_CONST);
 			startWriter.writeSignedLeb128(gcHeapPregrowBytes(userFunctionBodies));
 			startWriter.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DEFAULT);
