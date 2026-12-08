@@ -210,8 +210,20 @@ implementor reads it, `URI.toASCIIString`.
   against a 300 s cap a process; the examples job (240 s a process, two at a time): the jvm
   leg 173 s x 1.4 = 242 s. On this host (64 cores) both programs' legs, apart and at once:
   some 2.5 min a program.
-- **Left**: the resumable functions of a program whose threads must interleave, on a JS
-  host (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
+- **What the resumable lowering costs here, and what closed refuses** (2026-12-08, against
+  the closed module's 5,578,581 / 1,580,483, code 3,414,054 B): at `size` 10,901,300 /
+  2,602,229 (code 8,674,950, the resume bodies 5,980,328 of it in 6,160, 69%; 8,743 of
+  23,188 functions and lambdas resumable), at the default level 12,785,003 / 3,007,931
+  (resume bodies 6,988,893). A route answering `ServerResponse.async(CompletableFuture
+  .supplyAsync(..))` (the servlet `asyncSupported()`) answers at `size` (10,946,211 /
+  2,612,683) and is refused at closed (5,605,304 / 1,587,074): servlet-httpserver's
+  `Timeouts.run()` waits in `Condition.await()` for a signal only the request's thread,
+  below it, gives. With the deadlines on a `ScheduledThreadPoolExecutor` (a probe, not kept)
+  it answers at closed (5,626,026 / 1,593,347) and the plain hello costs +41,243 B (gzip
+  +10,276): `.todo/o10-servlet-httpserver-async-deadlines-under-closed.md`. Threads on the
+  host's own stacks (JSPI) would give closed's size to what closed refuses; no example is
+  that ([java-frontend.md](java-frontend.md), "A thread suspended and resumed: the two
+  leads measured").
 
 ## What it is
 

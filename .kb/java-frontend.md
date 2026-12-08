@@ -8231,6 +8231,18 @@ component threads' one, on each wasmtime the project moves to.
   anyway; aarch64 unmeasured. Re-measure the flag's default alone: then a component's thread
   can be a host thread, its scheduler a switch, and no function of a component is lowered
   twice.
+- **A JS host's own stacks (JSPI): weighed and not made** (2026-12-08,
+  `.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`). A thread a stack of its own
+  lowers nothing twice, so its module is closed's ("One thread" below) plus the per-thread
+  state saved at every park. Closed takes every Java Worker example but `hello-jdbc`
+  (`--host-sockets`: resume bodies 34,054 of 631,146 B), so JSPI shrinks only what closed
+  refuses. Raw B at `size` against closed: java-spec's `Turns` 294,191 / 192,527,
+  `Handing` 536,963 / 342,688, `Sharing` 580,687 / 463,613, `Waits` 166,721 / 142,677,
+  `Timed` 242,878 / 216,415 (`--no-wasi --host-timer` against `--no-wasi`); the served
+  `server` 638,871 / 598,760 and `servlet` 899,037 / 824,748 (`--host-timer` against none);
+  a Spring program 10.9 / 5.6 MB. A request waiting for another is no Worker's pattern (a
+  request reaches any isolate). Its other gain is no size: overlapping calls, where the
+  glue's queue holds every request behind one's fetch.
 - **Resumable bodies: how much of a program would be lowered twice**, counting the functions
   that can reach a point where a thread is suspended (`--dump-ir`, five programs). A monitor's
   entry has to count: a thread suspended in `wait` still holds every OTHER monitor it entered.
@@ -8663,9 +8675,11 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   counts down after a sleep); a pool thread whose `run()` is not the worker's (a factory
   wrapping the runnable, a subclass overriding `run()`); a `Cleaner`'s thread made by a
   factory (a loop of 60 s waits); servlet-httpserver's `Timeouts` thread (a library of the
-  program; async servlets only). The eight standalone programs: `Monitors`, `Dies`,
-  `MainDies` print a JDK's; `Turns`, `Waits` stop where they did; `Handing` 16 -> 88 of 147
-  lines, `Sharing` 12 -> 155 of 158, `Timed` 1 -> 37 of 47. On a reactor, where no time
+  program; async servlets only: Spring's `ServerResponse.async` on a Worker, measured in
+  [webmvc-fn-lite.md](webmvc-fn-lite.md), "Spring Framework itself, compiled"). The eight
+  standalone programs: `Monitors`, `Dies`, `MainDies` print a JDK's; `Turns`, `Waits` stop
+  where they did; `Handing` 16 -> 88 of 147 lines, `Sharing` 12 -> 155 of 158, `Timed` 1 ->
+  37 of 47. On a reactor, where no time
   passes within a call, a `Timetable` thread resting for a task's time is woken where a
   later request's thread would sleep or is stuck, once the time has passed: a JDK paused
   between the requests.
