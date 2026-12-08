@@ -714,8 +714,10 @@ JDK のクラスは、JDK 自身のものも含めてリソースを見つけま
 それ以外のキーは、`java.io.tmpdir` も含めて `null` です。`System.gc()` は何もしません。
 `System.getenv(name)` はホストの環境変数を返します。`.wasm` が読めるのは、ホストが渡した
 変数です（`wasmtime run --env NAME=value`）。`getenv()` はすべての変数で、一度だけ読みます。
-変更できない 1 つのマップで、JDK と同じく null とほかの型の名前を拒否します。クラスと例外の
-メッセージは独自です。
+変更できない 1 つのマップで、JDK と同じく null とほかの型の名前を拒否します。クラスは
+`Collections.unmodifiableMap` が返すものと同じで、JDK と同じく `java.util` のクラスですが、JDK の
+`java.util.Collections$UnmodifiableMap` ではなく `java.util.ImmutableCollections$MapN` です。
+例外のメッセージは独自です。
 
 **アサーションは有効になりません。** `assert` 文はコンパイル時に検査しますが、どちらの式も
 評価しません。`-ea` を付けずに起動した JDK と同じです。

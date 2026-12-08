@@ -1083,6 +1083,18 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   read `Properties` for every program naming `System` and reordered their classes (the shop
   example's bytes). It is added where `Properties` meets `System` (`JavaIntrinsics.named`,
   `meets`).
+- **Trap: Spring introspects an object of a class of the library's own where a JDK's is of a
+  `java.*` class** (2026-12-08): its annotation scan of a bean skips a class named `java.*`
+  (`AnnotationsScanner.hasPlainJavaAnnotationsOnly`) and asks any other's annotations,
+  which a program keeping none of its members refuses -- an INFO line a JDK's log has not.
+  `System.getenv()`'s map (the `systemEnvironment` bean) was `rontolisp.internal.Environment`;
+  it is `Collections.unmodifiableMap`'s view now, of `java.util` as a JDK's (java-spec
+  `a-deque-an-optional-the-utilities-and-the-older-classes`), its `containsValue` read through
+  as a JDK's (`ImmutableCollections.MapN`'s: the shiori's component +97 B, its libraries
+  asking a `Map.of` map). JDK 25 answers `java.util.Collections$UnmodifiableMap` for both
+  (`.todo/artefacts/o04-webmvc-fn-on-spring-framework/probes/getenv/`); that view as a class
+  of its own beside `ImmutableCollections.MapN` (measured, not kept) grew a program making
+  one: the lite hello-mvcfn's component +261 B, httpbin's +45.
 - **What is left of its size and start-up, each under 1 % of the module** (2026-12-03): the
   tables' arms of a body a class (`%class-constructor%placed%make`, `%class-annotation`,
   `%jdk-methods`: a `br_table` by the place, "The tables over the class objects are

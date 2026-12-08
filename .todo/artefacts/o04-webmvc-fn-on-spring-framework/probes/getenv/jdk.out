@@ -1,0 +1,19 @@
+getenv class: java.util.Collections$UnmodifiableMap
+same at each call: true
+unmodifiableMap class: java.util.Collections$UnmodifiableMap
+getenv superclass: java.lang.Object
+getenv interfaces: [interface java.util.Map, interface java.io.Serializable]
+getenv simple name: UnmodifiableMap
+getenv annotations: 0
+get(null): java.lang.NullPointerException
+get(1): java.lang.ClassCastException
+containsKey(null): java.lang.NullPointerException
+containsValue(1): java.lang.ClassCastException
+put: java.lang.UnsupportedOperationException
+remove absent: java.lang.UnsupportedOperationException
+clear: java.lang.UnsupportedOperationException
+setValue: java.lang.UnsupportedOperationException
+keySet.remove absent: java.lang.UnsupportedOperationException
+getOrDefault(null): java.lang.NullPointerException
+equals copy: true
+hashCode copy: false

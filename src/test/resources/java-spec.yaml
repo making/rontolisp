@@ -6949,7 +6949,7 @@ cases:
               none.ifPresentOrElse(v -> seen.append("never"), () -> seen.append("+none"));
               System.out.println(some + " " + none + " " + some.isPresent() + none.isPresent() + none.isEmpty() + " " + some.getAsLong() + " " + none.orElse(7) + " " + none.orElseGet(() -> 8L) + " " + some.orElseThrow() + " " + some.equals(OptionalLong.of(42)) + some.equals(none) + " " + some.hashCode() + none.hashCode() + " " + seen + " " + System.getenv("RONTOLISP_NO_SUCH_VARIABLE"));
               // and every variable: one map, which refuses a change, a null and a name of
-              // another type
+              // another type, of a class of java.util
               Map<String, String> environment = System.getenv();
               StringBuilder environ = new StringBuilder();
               for (Supplier<?> each : List.<Supplier<?>>of(() -> environment.put("K", "v"), () -> environment.remove("PATH"), () -> {
@@ -6963,7 +6963,7 @@ cases:
                       environ.append(ex.getClass().getSimpleName());
                   }
               }
-              System.out.println((environment == System.getenv()) + " " + environment.get("RONTOLISP_NO_SUCH_VARIABLE") + " " + environment.containsKey("RONTOLISP_NO_SUCH_VARIABLE") + " " + environment.getOrDefault("RONTOLISP_NO_SUCH_VARIABLE", "unset") + environ);
+              System.out.println((environment == System.getenv()) + " " + environment.get("RONTOLISP_NO_SUCH_VARIABLE") + " " + environment.containsKey("RONTOLISP_NO_SUCH_VARIABLE") + " " + environment.getOrDefault("RONTOLISP_NO_SUCH_VARIABLE", "unset") + environ + " " + environment.getClass().getPackageName());
               try {
                   none.getAsLong();
               } catch (NoSuchElementException ex) {
@@ -7258,7 +7258,7 @@ cases:
       true 1 /: UTF-8 null
       false falsefalsefalse null 7 8 null 30000 null true
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
-      true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException
+      true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException java.util
       java.util.NoSuchElementException: No value present
       false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, 
       {k=1} 1 0 [k][1][k=1] true 106 true true falsefalse 12false 2[x, x] -1

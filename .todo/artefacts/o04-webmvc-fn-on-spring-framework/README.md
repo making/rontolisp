@@ -19,3 +19,6 @@ what JDK 25.0.5.1 and Oracle GraalVM `native-image` 25.0.5.1 printed.
   doubled `/`, a last `/`) and which globs its build refuses; `run.sh` makes each case's
   files and metadata and builds it, `run.out` what each executable printed, with the JDK's
   lines for three of them.
+- `probes/getenv/`: what `System.getenv()`'s map answers (its class and
+  `Collections.unmodifiableMap`'s, the changes it refuses, a query of null and of another
+  type); `jdk.out` is `java EnvProbe.java` on JDK 25.0.5.1 in an empty environment.

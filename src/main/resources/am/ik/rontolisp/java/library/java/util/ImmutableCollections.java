@@ -381,6 +381,11 @@ final class ImmutableCollections {
             return held.containsKey(key);
         }
 
+        // a query reads through to the map held, which answers it as it does
+        public boolean containsValue(Object value) {
+            return held.containsValue(value);
+        }
+
         public V get(Object key) {
             return held.get(key);
         }

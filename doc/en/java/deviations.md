@@ -726,8 +726,10 @@ the encodings (`file.encoding`, `native.encoding`, `stdin.encoding`, `stdout.enc
 ([Files](#files)); any other key is `null`, `java.io.tmpdir` too. `System.gc()` does nothing.
 `System.getenv(name)` answers the host's variable -- a `.wasm` has those its host hands it
 (`wasmtime run --env NAME=value`). `getenv()` is every variable, read once: one map,
-unmodifiable, refusing a null and a name of another type as a JDK does; its class and the
-words of its exceptions are its own.
+unmodifiable, refusing a null and a name of another type as a JDK does. Its class is the one
+`Collections.unmodifiableMap` answers, of `java.util` as a JDK's, but
+`java.util.ImmutableCollections$MapN` where a JDK's is `java.util.Collections$UnmodifiableMap`;
+the words of its exceptions are its own.
 
 **Assertions are never enabled.** An `assert` statement is checked where the program is
 compiled and evaluates neither of its expressions, as under a JDK started without `-ea`.
