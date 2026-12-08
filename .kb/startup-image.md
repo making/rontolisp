@@ -150,13 +150,15 @@ unbound.** `-Drontolisp.startup-image.fold=false` turns it off;
   globals kept. The module 5,657,234 B (gzip -9 1,615,705): code 3,494,636 -> 3,367,675,
   data 2,076,591 -> 2,204,042 against the base module -- the fold's -127 KB of code is the
   image's 133,570 bytes of data again. First request 230-262 ms wall (base 250-306), process
-  CPU 711-782 ms (544-602). It reaches 94% of the functions: the flows through shared library
-  methods join every caller's values -- `ThreadPerTaskExecutor.execute`'s lambda captures
-  every `Runnable` any caller hands it, `ArrayList.remove`'s argument every object any list
-  removes, so `Runnable.run()%v` and `%equals` reach every implementation, and with them the
-  bean factory's creation paths, CGLIB, ASM and SpEL. Walking each function of at most 400
-  conses once per calling place and each closure once per maker: 826,009 walks in 118 s, no
-  better (18,620 reached); not kept.
+  CPU 711-782 ms (544-602). It reaches 94% of the functions; the chains traced to CGLIB, ASM
+  and SpEL pass through dispatchers whose receiver is many classes or anything
+  (`Runnable.run()%v` of what `ThreadPerTaskExecutor.execute`'s lambda captured, `%equals` of
+  what `ArrayList.remove` was handed) into the bean factory's creation paths. Not kept,
+  measured no better -- so those receivers are made inside the reached code itself: each
+  function of at most 400 conses walked once per calling place and each closure once per maker
+  (826,009 walks in 118 s, 18,620 reached); each method walked once per heap object it is
+  called on (18,788); the heap's closures not walked as called by anything (unsound, a
+  measurement: 18,541).
 - Where the first request's time goes without the image: instantiation 110 ms (`main` 52 --
   `RouterFunctions.<clinit>` 24, `StaticWebApplicationContext.new()` 13 --, the eager
   initializations 8, the top-level forms 4), `DispatcherServlet`'s initialization 62, the

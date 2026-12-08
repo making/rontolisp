@@ -34,12 +34,15 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    (`ThreadPerTaskExecutor.execute`'s lambda captures every `Runnable` handed to any executor,
    `ArrayList.remove`'s argument every object any list removes, so `Runnable.run()%v` and
    `%equals` reach every implementation, and with them CGLIB, ASM and SpEL;
-   `.kb/startup-image.md`, "Measured"). Measured not to help: walking each function of at most
-   400 conses once per calling place and each closure once per maker (18,620 reached, 118 s).
-   To try: methods walked once per frozen receiver object (the request path's receivers are
-   single heap objects: the servlet, its handler mappings and adapters), closures made by a
-   method walked so kept apart; values put in a container not escaping where the container is
-   followed. Bound: a perfect flow over the heap leaves 1.94 MB of code; the fold is at 3.37 MB.
+   `.kb/startup-image.md`, "Measured"). Measured not to help (2026-12-08, 18,788 reached
+   before): each function of at most 400 conses walked once per calling place and each closure
+   once per maker, 18,620 in 118 s; each method walked once per heap object it is called on and
+   its closures kept apart, 18,788 (unchanged); the heap's closures not walked as called by
+   anything (unsound, a measurement), 18,541. So the values that reach every implementation are
+   made inside the reached code itself: next, count the dispatches whose receiver is anything by
+   where that value came from (a built-in's answer, an element of a container made after the
+   start-up, a widened value) before choosing a refinement. Bound: a perfect flow over the heap
+   leaves 1.94 MB of code; the fold is at 3.37 MB.
 2. **The image's bytes** (133,570 for 18,218 objects; they compress less than the code they
    replace): a slot no kept code reads by name needs no value, and what only such slots hold no
    object -- sound only by the kept forms' names, as the globals are left out; the class objects'
