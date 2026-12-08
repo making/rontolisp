@@ -51,7 +51,9 @@ abstract class AbstractLispCompileMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.dynamic", defaultValue = "false")
 	private boolean dynamic;
 
-	/** {@code --optimize}: {@code default}, {@code size}, {@code closed} or {@code off}. */
+	/**
+	 * {@code --optimize}: {@code default}, {@code size}, {@code closed} or {@code off}.
+	 */
 	@Parameter(property = "rontolisp.optimize", defaultValue = "default")
 	private String optimize = "default";
 

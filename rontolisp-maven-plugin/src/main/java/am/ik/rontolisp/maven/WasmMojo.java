@@ -108,7 +108,9 @@ public class WasmMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.noWasi", defaultValue = "false")
 	private boolean noWasi;
 
-	/** {@code --optimize}: {@code default}, {@code size}, {@code closed} or {@code off}. */
+	/**
+	 * {@code --optimize}: {@code default}, {@code size}, {@code closed} or {@code off}.
+	 */
 	@Parameter(property = "rontolisp.optimize", defaultValue = "default")
 	private String optimize = "default";
 
