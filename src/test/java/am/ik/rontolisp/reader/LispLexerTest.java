@@ -3,6 +3,8 @@ package am.ik.rontolisp.reader;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,8 +59,9 @@ class LispLexerTest {
 				new Token.NumberToken(2), new Token.RightParen());
 		assertThat(new LispLexer("#c(1.5 -2)").tokenize()).containsExactly(new Token.SharpC(),
 				new Token.DoubleToken(1.5), new Token.NumberToken(-2), new Token.RightParen());
-		// #C not followed by '(' stays a symbol, like #S.
-		assertThat(new LispLexer("#CFOO").tokenize()).containsExactly(new Token.SymbolToken("#CFOO"));
+		// Whitespace may stand before the list (SBCL reads "#c (1 1)").
+		assertThat(new LispLexer("#c (1 2)").tokenize()).containsExactly(new Token.SharpC(), new Token.NumberToken(1),
+				new Token.NumberToken(2), new Token.RightParen());
 	}
 
 	@Test
@@ -218,13 +221,24 @@ class LispLexerTest {
 		assertThat(tokens.get(0)).isEqualTo(new Token.ArrayOpen(3));
 	}
 
-	@Test
-	void tokenizeSharpDigitsWithoutArrayOpenIsASymbol() {
-		// #2A not followed by '(' keeps the previous symbol tokenization.
-		assertThat(new LispLexer("#2A").tokenize()).containsExactly(new Token.SymbolToken("#2A"));
-		assertThat(new LispLexer("#2Ax").tokenize()).containsExactly(new Token.SymbolToken("#2AX"));
-		assertThat(new LispLexer("#2B(").tokenize()).containsExactly(new Token.SymbolToken("#2B"),
-				new Token.LeftParen());
+	@ParameterizedTest
+	@ValueSource(strings = { "#2Ax", "#2B(", "#CFOO", "#S (P)", "#!x", "# ", "#)", "#{", "#f", "a\bb", "\bb", "1\b",
+			"a\177b" })
+	void aSharpNoReadingClaimsAndAnInvalidConstituentAreReaderErrors(String text) {
+		// CLHS 2.4.8: an undefined sub-character (or a defined one not followed by what
+		// it reads) is no symbol; CLHS 2.1.4.2: Backspace and Rubout are invalid
+		// constituents.
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LispLexer(text).tokenize())
+			.isInstanceOfSatisfying(LispReadException.class, ex -> assertThat(ex.isEndOfFile()).as(text).isFalse());
+		assertThat(new LispLexer("#:a").tokenize()).containsExactly(new Token.SymbolToken("#:A"));
+		assertThat(new LispLexer("|a\bb|").tokenize()).containsExactly(new Token.SymbolToken("a\bb"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "#", "#12" })
+	void aSharpTheTextEndsInIsTheEndOfInput(String text) {
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LispLexer(text).tokenize())
+			.isInstanceOfSatisfying(LispReadException.class, ex -> assertThat(ex.isEndOfFile()).isTrue());
 	}
 
 }

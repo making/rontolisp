@@ -458,6 +458,9 @@ public final class LispLexer {
 				readFeatureConditional(tokens);
 				return;
 			}
+			if (c == '#' && this.pos + 1 >= this.input.length()) {
+				throw eof("Unexpected end of input after #");
+			}
 			int tokenStart = this.pos;
 			if (c == '(') {
 				add(tokens, new Token.LeftParen(), tokenStart);
@@ -554,29 +557,25 @@ public final class LispLexer {
 					&& this.input.charAt(this.pos + 2) == '(') {
 				// #S( opens a structure literal (e.g., #S(POINT :X 1 :Y 2)); the contents
 				// are read as data and folded into an instance once a registry is
-				// available. #S not followed by '(' falls through to symbol reading
-				// below,
-				// which is what it did before this branch existed.
+				// available. The list must follow the S at once (SBCL: "non-list
+				// following #S"); anything else is a reader-error below.
 				add(tokens, new Token.StructOpen(), tokenStart);
 				this.pos += 3;
 			}
-			else if (c == '#' && this.pos + 2 < this.input.length()
-					&& (this.input.charAt(this.pos + 1) == 'C' || this.input.charAt(this.pos + 1) == 'c')
-					&& this.input.charAt(this.pos + 2) == '(') {
+			else if (c == '#' && (this.input.charAt(this.pos + 1) == 'C' || this.input.charAt(this.pos + 1) == 'c')
+					&& afterWhitespace(this.pos + 2, '(') >= 0) {
 				// #C( opens a complex literal (e.g., #C(1 2)); the contents are two
-				// real numbers read as data and folded to the canonical value. #C
-				// not followed by '(' falls through to symbol reading below, like
-				// #S.
+				// real numbers read as data and folded to the canonical value. Whitespace
+				// may stand before the list, as before #P's string (CLHS 2.4.8.11 reads
+				// the object behind the C; measured against SBCL).
 				add(tokens, new Token.SharpC(), tokenStart);
-				this.pos += 3;
+				this.pos = afterWhitespace(this.pos + 2, '(') + 1;
 			}
-			else if (c == '#' && this.pos + 2 < this.input.length()
-					&& (this.input.charAt(this.pos + 1) == 'P' || this.input.charAt(this.pos + 1) == 'p')
-					&& this.input.charAt(this.pos + 2) == '"') {
+			else if (c == '#' && (this.input.charAt(this.pos + 1) == 'P' || this.input.charAt(this.pos + 1) == 'p')
+					&& afterWhitespace(this.pos + 2, '"') >= 0) {
 				// #P"foo/bar" is a pathname literal: the string that follows is the
 				// namestring and the reader builds the pathname VALUE (an instance over
-				// the fixed LispLayout.PATHNAME) from the pair. #P not followed by a
-				// string falls through to symbol reading.
+				// the fixed LispLayout.PATHNAME) from the pair.
 				add(tokens, new Token.PathnameOpen(), tokenStart);
 				this.pos += 2;
 			}
@@ -775,8 +774,11 @@ public final class LispLexer {
 							tokenStart);
 					this.pos = probe + 1;
 				}
+				else if (probe >= this.input.length()) {
+					throw eof("Unexpected end of input after " + this.input.substring(this.pos));
+				}
 				else {
-					add(tokens, readSymbol(), tokenStart);
+					throw invalidSharp(probe);
 				}
 			}
 			else if (c == '#' && this.pos + 1 < this.input.length() && isRadixMarker(this.input.charAt(this.pos + 1))) {
@@ -837,10 +839,33 @@ public final class LispLexer {
 				this.pos++;
 				add(tokens, readNumber("+"), tokenStart);
 			}
+			else if (c == '#' && this.input.charAt(this.pos + 1) != ':') {
+				throw invalidSharp(this.pos + 1);
+			}
 			else {
 				add(tokens, readSymbol(), tokenStart);
 			}
 		}
+	}
+
+	// A # whose sub-character (at `sub`, behind any decimal argument) the standard syntax
+	// defines no reading of here (CLHS 2.4.8: undefined, whitespace, ')', or a defined
+	// one
+	// not followed by what it reads): a reader-error, never the symbol the token spells.
+	// A failed #+/#- skips such a datum raw (skipDatum), so a guard still hides it.
+	private LispReadException invalidSharp(int sub) {
+		int code = this.input.codePointAt(sub);
+		String shown = Character.isWhitespace(code) ? "whitespace" : Character.toString(code);
+		return err("Invalid syntax after #: " + shown);
+	}
+
+	// The index of `wanted` at `from` or behind the whitespace there, else -1.
+	private int afterWhitespace(int from, char wanted) {
+		int at = from;
+		while (at < this.input.length() && Character.isWhitespace(this.input.charAt(at))) {
+			at++;
+		}
+		return at < this.input.length() && this.input.charAt(at) == wanted ? at : -1;
 	}
 
 	// The readtable's own syntax for the character at the scan, when it has one: true
@@ -1454,6 +1479,11 @@ public final class LispLexer {
 			if (!isSymbolChar(c)) {
 				break;
 			}
+			if (c == '\b' || c == 0x7f) {
+				// Backspace and Rubout have the invalid constituent trait (CLHS 2.1.4.2),
+				// whatever syntax type the readtable gives them.
+				throw err("Invalid constituent character in token: " + (c == '\b' ? "Backspace" : "Rubout"));
+			}
 			if (c == ':' && hashColonPrefix && sb.length() >= 2) {
 				unescapedColon = true;
 			}
@@ -1474,6 +1504,12 @@ public final class LispLexer {
 	// runs come straight from the raw input with no escape processing, so the whole
 	// token upcases like every other symbol.
 	private Token.SymbolToken numberFallbackSymbol(String raw) {
+		for (int i = 0; i < raw.length(); i++) {
+			if (raw.charAt(i) == '\b' || raw.charAt(i) == 0x7f) {
+				throw err(
+						"Invalid constituent character in token: " + (raw.charAt(i) == '\b' ? "Backspace" : "Rubout"));
+			}
+		}
 		if (this.syntax != null && this.syntax.caseMode() != ReadSyntax.Case.UPCASE) {
 			return new Token.SymbolToken(this.syntax.convertCase(raw, null));
 		}
@@ -2048,7 +2084,9 @@ public final class LispLexer {
 					this.pos = afterArg + 1;
 					return true;
 				}
-				if (sub == '=' || sub == '\'' || sub == '.') {
+				// #C and #P read the datum behind them, whitespace and all (SBCL: "#c (1
+				// 2)" stops at 8, and a failed guard skips "#c 5" whole).
+				if (sub == '=' || sub == '\'' || sub == '.' || sub == 'C' || sub == 'c' || sub == 'P' || sub == 'p') {
 					this.pos = afterArg + 1;
 					skipDatum();
 					return true;

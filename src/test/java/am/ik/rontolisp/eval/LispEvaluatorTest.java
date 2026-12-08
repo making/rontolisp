@@ -1140,16 +1140,16 @@ class LispEvaluatorTest {
 				  (list (eval (list 'let '((c '(7 8))) (read-from-string "`(a #?(b ,c) [,@c] ~c)")))
 				        (handler-case (read-from-string "#?,c") (reader-error () :outside))))
 				""").print()).isEqualTo("((A (:Q NIL (B (7 8))) (7 8) (7 8)) :OUTSIDE)");
-		// The standard readtable keeps reading #? as a symbol, and the case modes.
+		// The standard readtable refuses #? (CLHS 2.4.8), and the case modes.
 		assertThat(evalMulti(readtable + """
-				(list (read-from-string "#?foo")
+				(list (handler-case (read-from-string "#?foo") (reader-error () :undefined))
 				      (let ((*readtable* (copy-readtable nil)))
 				        (setf (readtable-case *readtable*) :invert)
 				        (list (read-from-string "foo") (read-from-string "FOO") (read-from-string "Foo")))
 				      (let ((*readtable* (copy-readtable nil)))
 				        (setf (readtable-case *readtable*) :preserve)
 				        (symbol-name (read-from-string "fooBar"))))
-				""").print()).isEqualTo("(#?FOO (FOO |foo| |Foo|) \"fooBar\")");
+				""").print()).isEqualTo("(:UNDEFINED (FOO |foo| |Foo|) \"fooBar\")");
 		// A read that is no string stream's call -- a file stream's, a function value's
 		// -- reads with the readtable too: the prelude's reader, which every run-time
 		// read outside a reader macro function of the source reader goes through.

@@ -44,18 +44,29 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   interpreter's run-time read take as a bare token of the whole name. Limit: `|a:b|::c` splits at its
   first colon, where SBCL looks for the package `a:b`. ci-spec
   `a-colon-inside-a-multiple-escape-is-a-constituent` (SBCL-checked).
-- Unclaimed tokens fall to the atom path like `readSymbol`: `#foo` -> `#FOO`, where CLHS 2.4.8
-  wants a `reader-error` for an undefined sub-character. **Signalling instead is not the cheap
-  change it looks** (measured 2026-12-04): every printer prints such a name bare
-  (`(prin1 (intern "#FOO"))` is `#FOO` on all four, `|#FOO|` on SBCL), so the readers cannot
-  refuse it before the four printers escape it, or `prin1`/`read` stops round-tripping. No
-  source depends on it: in the Quicklisp cache (279 systems) every such token is read under a
-  library's own readtable (cl-interpol's `#?`, series' `#Z`, cxml's `#/`), sits in another
-  implementation's file (`#_`, `#$`, `#"`) or is a script's `#!` line, and none in this
-  repository's Lisp. `#L` reads natively on the interpreter and as the symbol compiled
-  (`.todo/h77`). An unescaped token
-  `#:` + a name holding another colon is an error on all four (CLHS 2.4.8.5; JVM `_readAtom`, wasm
-  after `_rd_token`, unescaped tokens only).
+- **A `#` no dispatch claims is a `reader-error` on all four** (CLHS 2.4.8; `LispLexer.invalidSharp`,
+  JVM `_readHash`'s `invalid`, wasm `msgSharp`): an undefined sub-character, whitespace, `)`, `#S`
+  not followed at once by `(` (SBCL: "non-list following #S"), `#P` by a string, a digit run nothing
+  claims (`#10(a)`, the vector of a length, is refused). A `#` or `#<digits>` the text ends at is the
+  end of input. `#C` and `#P` read their object behind whitespace (SBCL: `"#c (1 2)"` stops at 8);
+  the raw skip takes it with them, so a failed guard skips `#c 5` whole. A failed `#+`/`#-` and
+  `*read-suppress*` skip raw, so `#+ccl (#_foo)` reads. The compiled readers refuse the
+  interpreter's native `#L` and `#N@`. The printers escape a name holding `#` anywhere (SBCL:
+  `|A#B|`), so `prin1`/`read` round-trip. No source depended on the symbol (Quicklisp cache, 279
+  systems, 2026-12-04): every such token is read under a library's own readtable (cl-interpol's
+  `#?`, series' `#Z`, cxml's `#/`), sits in another implementation's file (`#_`, `#$`, `#"`) or is a
+  script's `#!` line. ANSI `reader` (2026-12-08, with Backspace/Rubout below): interpreter 574 ->
+  581, JVM and wasm 504 -> 511; `syntax.sharp-left-paren.9` (`#10(a)`) and `syntax.sharp-p.5`
+  (`#P#.`) went from a misread to a refusal. ci-spec
+  `runtime-read-sharp-syntax-and-invalid-constituents` (SBCL-checked).
+- **Backspace and Rubout outside an escape are `reader-error`s** on all four (the invalid constituent
+  trait, CLHS 2.1.4.2, whatever syntax a readtable gives them): `LispLexer.readSymbol` /
+  `numberFallbackSymbol`, JVM `_readAtom`, wasm `_rd_token` stopping at them for `_read_expr` to
+  refuse, the prelude's `%rtr-token-text`. Wasm whitespace is 9..32 (`emitSkipWs`, `_rd_token`), so
+  0..7 are constituents as on the other three; the other wasm scans (`#\` names, radix digits, the
+  dot test) end a token at any byte <= 32.
+- An unescaped token `#:` + a name holding another colon is an error on all four (CLHS 2.4.8.5;
+  JVM `_readAtom`, wasm after `_rd_token`, unescaped tokens only).
 - **A `cl-user` name starting with `"` is framed** (`LispSymbol.clUserSpelling`, `CL-USER::"a`): a
   compiled symbol is a bare string told from a framed string by byte 0, so a bare `"a` WAS a string
   (`'|"|` and `(read-from-string "\\\"")` were strings on JVM and wasm, and the latter trapped under a

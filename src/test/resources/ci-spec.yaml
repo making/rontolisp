@@ -8401,14 +8401,29 @@ cases:
       #S(RDPT :X 1 :Y 2)
       6
       #S(RDCFG :RETRIES 3 :HOST "h" :TAG NONE)
-  - name: runtime-read-symbol-parity-and-comments
-    sbcl: 'deviation: #foo reads as the symbol #FOO (guides/read-load-limitations.md)'
+  - name: runtime-read-sharp-syntax-and-invalid-constituents
     source: |
-      (print (read-from-string "#foo"))
-      (print (read-from-string "#|note|# 7"))
+      (defstruct rd-sharp-pt)
+      (defun rs-try (s)
+        (handler-case (multiple-value-list (read-from-string s))
+          (reader-error () :reader-error)
+          (end-of-file () :eof)))
+      (print (mapcar #'rs-try (list "#foo" "#!x" "# " "#)" "#" "#12")))
+      (print (mapcar #'rs-try (list "#|note|# 7" "#c (1 2)" "#S (rd-sharp-pt)" "#+(or) #!x 8")))
+      (print (mapcar #'rs-try (list (format nil "a~Cb" (code-char 8)) (format nil "a~Cb" (code-char 127)))))
+      (print (let ((*read-suppress* t)) (read-from-string "#!x")))
+      (print (list #+ccl (#_foo #!x) #-(and) #c 5 9))
+      (print (list (intern "#FOO") (intern "A#B")
+                   (char (prin1-to-string (intern (format nil "A~CB" (code-char 127)))) 0)))
+      (print (eq (read-from-string (prin1-to-string (intern "#FOO"))) (intern "#FOO")))
     expected: |
-      #FOO
-      7
+      (:READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR :EOF :EOF)
+      ((7 10) (#C(1 2) 8) :READER-ERROR (8 12))
+      (:READER-ERROR :READER-ERROR)
+      NIL
+      (9)
+      (|#FOO| |A#B| #\|)
+      T
   - name: read-stream-datum-by-datum
     source: |
       (let ((s (make-string-input-stream "1 2 3")))

@@ -6,8 +6,8 @@ definition (`LispPreludeLibrary`, the `%rt-*` family). Source is read with one o
 backend: the interpreter's reader with the current `*readtable*`, the compile paths with the
 compile-time evaluator's (`ReadTimeImage`, below). A run-time read under one that is not plain
 is the prelude's readtable reader on all four ("The run-time reader"). Under a PLAIN one an
-undefined dispatch sub-character still reads as part of a symbol on all four instead of
-signalling (CLHS 2.4.8; `"#!x"` is the symbol `#!X`, `.todo/h77`).
+undefined dispatch sub-character, Backspace and Rubout are `reader-error`s on all four, as under
+any other ([read-load-streams.md](read-load-streams.md)).
 
 ## The value
 - Slot 0 `CASE` (`:upcase`/`:downcase`/`:preserve`/`:invert`), slot 1 `CHARS`: an eql table
@@ -81,10 +81,9 @@ honored or signalled, never misread.**
   recursive read; the walk enters each label's object once, `%rtr-entered`, since every circle
   passes through one -- no `eq` table, which opens the identity gate of the whole program,
   [hash-tables.md](hash-tables.md)). A whitespace character made a constituent is a `reader-error` (the invalid
-  trait, CLHS 2.1.4.2). Backspace and Rubout, which have the trait too, read as the plain
-  readers read them (constituents, `.todo/h77`): **a text the readtable changes nothing of
-  must read the same through this reader and through the plain one**, which is what lets the
-  interpreter take the second.
+  trait, CLHS 2.1.4.2), and so are Backspace and Rubout, as in the plain readers: **a text the
+  readtable changes nothing of must read the same through this reader and through the plain
+  one**, which is what lets the interpreter take the second.
 - **A token goes to the emitted reader as text** (`%rtr-token-text` -> `%rtr-standard-text`,
   `read-from-string` under a bound standard readtable): each character in the readtable's case,
   behind a backslash wherever the standard syntax would fold it or take it for anything but a
@@ -327,7 +326,8 @@ honored or signalled, never misread.**
 
 ## Tests
 ci-spec `runtime-reads-honor-the-current-readtable` (the run-time reader on all four,
-SBCL-checked); `LispPreludeLibraryTest#theReadtableReaderIsSplicedOnlyWhereAProgramCanChangeAReadtableAndRead`
+SBCL-checked); ci-spec `runtime-read-sharp-syntax-and-invalid-constituents` (the plain readers'
+refusals and the printers' escapes, SBCL-checked); `LispPreludeLibraryTest#theReadtableReaderIsSplicedOnlyWhereAProgramCanChangeAReadtableAndRead`
 (the gate); `Jvm/WasmLispCompilerTest#compileReadFromStringReaderErrors*` (the backquote refusal);
 ci-spec `readtable-objects-and-the-reader-macro-api` (the API, all four backends) and
 `source-reads-with-the-readtable-an-eval-when-installs` (source reading on all four: macro and

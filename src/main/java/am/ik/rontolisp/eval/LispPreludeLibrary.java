@@ -6502,11 +6502,8 @@ public final class LispPreludeLibrary {
 		// float with an exponent marker, or a rational of a read base past ten, which the
 		// standard reader itself names by what it makes of "10". KEYWORD homes a token of
 		// no package marker in the keyword package (a feature expression's). An unescaped
-		// whitespace character has the invalid constituent trait (CLHS 2.1.4.2): a
-		// reader-error. Backspace and Rubout, which have it too, read as the standard
-		// syntax
-		// reads them, so that a text the readtable changes nothing of reads the same
-		// here.
+		// whitespace character, Backspace or Rubout has the invalid constituent trait
+		// (CLHS 2.1.4.2): a reader-error, as in the plain readers.
 		SOURCES.put(LispNames.RTR_TOKEN_TEXT,
 				"""
 						(defvar %rtr-base nil)
@@ -6519,8 +6516,8 @@ public final class LispPreludeLibrary {
 						            ((char= %rr-i #\\:) (setq %rr-colon t))
 						            ((upper-case-p %rr-i) (setq %rr-upper t))
 						            ((lower-case-p %rr-i) (setq %rr-lower t))
-						            ((eq (%rtr-std-kind %rr-i) :whitespace)
-						             (error 'reader-error :format-control "a whitespace character is no constituent of a token"
+						            ((or (eq (%rtr-std-kind %rr-i) :whitespace) (= (char-code %rr-i) 8) (= (char-code %rr-i) 127))
+						             (error 'reader-error :format-control "an invalid constituent character in a token"
 						                    :stream %rr-s))
 						            (t nil)))
 						    (when (eq %rr-mode :invert)

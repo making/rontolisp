@@ -36,8 +36,22 @@ final class WasmStringRuntimeBuilder {
 	// re-read: ' ', '\t', '\n', '\r', '\f', '(', ')', '\'', '"', ';', ',', '`', '|',
 	// '\\',
 	// ':'.
+	// The bytes a bare symbol member may not hold (LispSymbol.isBareConstituent's
+	// mirror): those below 64 as one bit mask, the rest compared one by one.
 	private static final int[] SYM_ESC_FORBIDDEN = { 0x20, 0x09, 0x0A, 0x0D, 0x0C, 0x28, 0x29, 0x27, QUOTE, 0x3B, 0x2C,
-			0x60, PIPE, BACKSLASH, ':' };
+			':', '#', 0x08, 0x60, PIPE, BACKSLASH, 0x7F };
+
+	private static final long SYM_ESC_LOW_MASK = symEscLowMask();
+
+	private static long symEscLowMask() {
+		long mask = 0;
+		for (int b : SYM_ESC_FORBIDDEN) {
+			if (b < 64) {
+				mask |= 1L << b;
+			}
+		}
+		return mask;
+	}
 
 	// Fold modes for the shared code-point build core.
 	private static final int UPCASE = 1;
@@ -970,16 +984,30 @@ final class WasmStringRuntimeBuilder {
 		set(w, needsPipes);
 		w.write(Instruction.BR, 2);
 		w.write(Instruction.END);
+		// b < 64 & (mask >> b), then each forbidden byte from 64 up
+		get(w, b);
+		i32(w, 64);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.I64_CONST);
+		w.writeSignedLeb128(SYM_ESC_LOW_MASK);
+		get(w, b);
+		w.write(Instruction.I64_EXTEND_U_I32);
+		w.write(Instruction.I64_SHR_U);
+		w.write(Instruction.I32_WRAP_I64);
+		w.write(Instruction.I32_AND);
 		for (int forbidden : SYM_ESC_FORBIDDEN) {
-			get(w, b);
-			i32(w, forbidden);
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			i32(w, 1);
-			set(w, needsPipes);
-			w.write(Instruction.BR, 2);
-			w.write(Instruction.END);
+			if (forbidden >= 64) {
+				get(w, b);
+				i32(w, forbidden);
+				w.write(Instruction.I32_EQ);
+				w.write(Instruction.I32_OR);
+			}
 		}
+		w.write(Instruction.IF, 0x40);
+		i32(w, 1);
+		set(w, needsPipes);
+		w.write(Instruction.BR, 2);
+		w.write(Instruction.END);
 		// The member's shape (LispSymbol.readsAsNoSymbol's mirror).
 		get(w, b);
 		i32(w, 'A');

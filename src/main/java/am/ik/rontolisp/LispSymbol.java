@@ -373,10 +373,13 @@ public final class LispSymbol implements LispVal {
 	// characters (see needsEscape's Javadoc on the matching ASCII-only case scope),
 	// plus '|' and '\': reader-special even though isSymbolChar does not exclude them,
 	// since a literal occurrence would otherwise be read as escape syntax rather than
-	// as itself.
+	// as itself; Backspace and Rubout, which a bare token refuses (CLHS 2.1.4.2); and
+	// '#', which a token may hold but not begin with -- escaped wherever it stands, as
+	// SBCL does (|A#B|).
 	private static boolean isBareConstituent(char c) {
 		return c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '(' && c != ')' && c != '\''
-				&& c != '"' && c != ';' && c != ',' && c != '`' && c != '|' && c != '\\';
+				&& c != '"' && c != ';' && c != ',' && c != '`' && c != '|' && c != '\\' && c != '#' && c != '\b'
+				&& c != 0x7f;
 	}
 
 	/**

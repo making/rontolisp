@@ -1070,6 +1070,8 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label aend = a.newLabel();
 		MethodCode.Label notSingle = a.newLabel();
 		MethodCode.Label plain = a.newLabel();
+		MethodCode.Label constituent = a.newLabel();
+		MethodCode.Label invalidChar = a.newLabel();
 		MethodCode.Label bars = a.newLabel();
 		MethodCode.Label barEscape = a.newLabel();
 		MethodCode.Label eof = a.newLabel();
@@ -1107,7 +1109,7 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(notSingle);
 		a.iload(1);
 		a.loadConstant('|');
-		a.if_icmpne(plain);
+		a.if_icmpne(constituent);
 		a.iinc(2, 1);
 		a.labelBinding(bars);
 		pos(a);
@@ -1134,6 +1136,16 @@ final class JvmReadRuntimeBuilder {
 		advance(a);
 		a.labelBinding(plain);
 		a.goto_(aloop);
+		// Backspace and Rubout have the invalid constituent trait (CLHS 2.1.4.2)
+		a.labelBinding(constituent);
+		a.iload(1);
+		a.loadConstant('\b');
+		a.if_icmpeq(invalidChar);
+		a.iload(1);
+		a.loadConstant(0x7f);
+		a.if_icmpne(aloop);
+		a.labelBinding(invalidChar);
+		err(a, "Invalid constituent character in token");
 		a.labelBinding(eof);
 		markEof(a);
 		a.labelBinding(aend);
@@ -2480,11 +2492,13 @@ final class JvmReadRuntimeBuilder {
 	}
 
 	// _readHash: the '#' dispatcher, mirroring the frontend lexer's dispatch set. The
-	// cursor is still AT the '#'; any token no dispatch claims falls back to the atom
-	// path, so #foo / #:g / #16r1f read as the symbols the frontend reads them as.
+	// cursor is still AT the '#'; #:g goes on to the atom path, and any other token no
+	// dispatch claims is a reader-error (CLHS 2.4.8), as in the frontend.
 	private MethodCode buildReadHash() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label atom = a.newLabel();
+		MethodCode.Label invalid = a.newLabel();
+		MethodCode.Label hashEof = a.newLabel();
 		MethodCode.Label notFn = a.newLabel();
 		MethodCode.Label notChar = a.newLabel();
 		MethodCode.Label notVec = a.newLabel();
@@ -2519,8 +2533,8 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label radix2 = a.newLabel();
 		MethodCode.Label notDot = a.newLabel();
 		MethodCode.Label notFeature = a.newLabel();
-		// if pos+1 >= len -> atom ("#" at end of input reads as the symbol #)
-		branchIfPosPlusGeLen(a, 1, atom);
+		// "#" at the end of the text: the datum ran out
+		branchIfPosPlusGeLen(a, 1, hashEof);
 		// c2 = charAt(pos+1)
 		charAtPosPlus(a, 1);
 		a.istore(0);
@@ -2554,8 +2568,8 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readArrayN);
 		a.areturn();
 		a.labelBinding(notVec);
-		emitComplexArm(a, atom);
-		// "#S(" / "#s(" -> structure literal ("#S" without the paren is a symbol)
+		emitComplexArm(a);
+		// "#S(" / "#s(" -> structure literal, the list at once behind the S
 		a.iload(0);
 		a.loadConstant('S');
 		a.if_icmpeq(structOpen);
@@ -2563,18 +2577,16 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('s');
 		a.if_icmpne(notStructS);
 		a.labelBinding(structOpen);
-		branchIfPosPlusGeLen(a, 2, atom);
-		charAtPosPlus(a, 2);
-		a.loadConstant('(');
-		a.if_icmpne(atom);
 		advance(a);
 		advance(a);
+		emitRequireAtPos(a, '(', invalid);
 		advance(a);
 		a.invokestatic(this.readStruct);
 		a.areturn();
 		a.labelBinding(notStructS);
-		// "#P\"" / "#p\"" -> pathname literal ("#P" without a string is a symbol,
-		// like the frontend). The value is Object[]{PATHNAME layout, namestring};
+		// "#P\"" / "#p\"" -> pathname literal, whitespace allowed before the string
+		// and anything else refused, as in the frontend. The value is
+		// Object[]{PATHNAME layout, namestring};
 		// with the instance gate off no pathname value can exist, so the arm signals
 		// rather than answering a mistyped value.
 		a.iload(0);
@@ -2584,12 +2596,10 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('p');
 		a.if_icmpne(notPathnameP);
 		a.labelBinding(pathnameOpen);
-		branchIfPosPlusGeLen(a, 2, atom);
-		charAtPosPlus(a, 2);
-		a.loadConstant('"');
-		a.if_icmpne(atom);
 		advance(a);
 		advance(a);
+		emitSkipBlanks(a);
+		emitRequireAtPos(a, '"', invalid);
 		if (this.pathnameLayout != null) {
 			a.invokestatic(this.readStr);
 			a.astore(3);
@@ -2751,7 +2761,7 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(dend);
 		a.iload(1);
 		srcLen(a);
-		a.if_icmpge(atom);
+		a.if_icmpge(hashEof);
 		a.getstatic(this.readSrc);
 		a.iload(1);
 		a.invokevirtual(this.stringCharAt);
@@ -2789,7 +2799,7 @@ final class JvmReadRuntimeBuilder {
 		a.iadd();
 		a.invokevirtual(this.stringCharAt);
 		a.loadConstant('(');
-		a.if_icmpne(atom);
+		a.if_icmpne(invalid);
 		// pos = probe + 2 (past "A(")
 		a.iload(1);
 		a.loadConstant(2);
@@ -2851,7 +2861,7 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpeq(labelErr);
 		a.iload(0);
 		a.loadConstant('#');
-		a.if_icmpne(atom);
+		a.if_icmpne(invalid);
 		a.labelBinding(labelErr);
 		// recorded for the prelude scanner where the program has it, else refused
 		if (this.featureGuards) {
@@ -2938,21 +2948,59 @@ final class JvmReadRuntimeBuilder {
 		}
 		a.aconst_null();
 		a.areturn();
-		// fallthrough: the token reads as a symbol, like the frontend's readSymbol
+		// fallthrough: #: reads as an uninterned symbol, anything else is refused
 		a.labelBinding(atom);
+		charAtPosPlus(a, 1);
+		a.loadConstant(':');
+		a.if_icmpne(invalid);
 		a.invokestatic(this.readAtom);
 		a.areturn();
+		a.labelBinding(invalid);
+		err(a, "Invalid syntax after #");
+		a.aconst_null();
+		a.areturn();
+		a.labelBinding(hashEof);
+		advance(a);
+		markEof(a);
+		a.aconst_null();
+		a.areturn();
 		return a;
+	}
+
+	/** Advances the cursor past whitespace (no comment), as the frontend's #S/#P do. */
+	private void emitSkipBlanks(MethodCode a) {
+		MethodCode.Label loop = a.newLabel();
+		MethodCode.Label done = a.newLabel();
+		a.labelBinding(loop);
+		pos(a);
+		srcLen(a);
+		a.if_icmpge(done);
+		charAtPos(a);
+		a.invokestatic(this.isWhitespace);
+		a.ifeq(done);
+		advance(a);
+		a.goto_(loop);
+		a.labelBinding(done);
+	}
+
+	/** Branches to {@code otherwise} unless the cursor is at {@code expected}. */
+	private void emitRequireAtPos(MethodCode a, char expected, MethodCode.Label otherwise) {
+		pos(a);
+		srcLen(a);
+		a.if_icmpge(otherwise);
+		charAtPos(a);
+		a.loadConstant(expected);
+		a.if_icmpne(otherwise);
 	}
 
 	/**
 	 * "#C(" / "#c(": a complex over the list behind the C (CLHS 2.4.11) -- two reals,
 	 * canonicalized by {@code _ccomplex} as the frontend's {@code LispComplex.valueOf} --
 	 * where the program is complex-capable; elsewhere no complex can exist and the arm
-	 * signals. "#C" without the paren is a symbol, as in the frontend. Locals: c2 = 0,
-	 * the list and the real part = 3, its tail and the imaginary part = 4.
+	 * signals. Whatever follows the C is read as its list (CLHS 2.4.8.11). Locals: c2 =
+	 * 0, the list and the real part = 3, its tail and the imaginary part = 4.
 	 */
-	private void emitComplexArm(MethodCode a, MethodCode.Label atom) {
+	private void emitComplexArm(MethodCode a) {
 		MethodCode.Label open = a.newLabel();
 		MethodCode.Label notComplex = a.newLabel();
 		a.iload(0);
@@ -2962,10 +3010,6 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('c');
 		a.if_icmpne(notComplex);
 		a.labelBinding(open);
-		branchIfPosPlusGeLen(a, 2, atom);
-		charAtPosPlus(a, 2);
-		a.loadConstant('(');
-		a.if_icmpne(atom);
 		advance(a);
 		advance(a);
 		MethodRefEntry ccomplex = this.complex;

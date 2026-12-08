@@ -75,7 +75,8 @@ final class WasmReadRuntimeBuilder {
 			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
 			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
 			Msg msgDots, Msg msgComma, Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
-			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex) {
+			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp,
+			Msg msgInvalidChar) {
 	}
 
 	/**
@@ -242,7 +243,8 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
 				msg(st, "Package marker in uninterned symbol"), readBase, readHome, featureGuards, readEval,
 				complexReads,
-				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE));
+				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
+				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"));
 	}
 
 	private static Msg msg(WasmLispCompiler.StringTable st, String text) {
@@ -476,10 +478,13 @@ final class WasmReadRuntimeBuilder {
 		loadMem32(w, END_ADDR);
 		w.write(Instruction.I32_GE_S);
 		brIf(w, 1);
-		// if byte <= 32 (whitespace): advance, continue
+		// if 9 <= byte <= 32 (whitespace): advance, continue. Below Tab is no whitespace:
+		// Backspace is an invalid constituent the token path refuses.
 		curByte(w);
-		i32(w, 32);
-		w.write(Instruction.I32_LE_S);
+		i32(w, 9);
+		w.write(Instruction.I32_SUB);
+		i32(w, 23);
+		w.write(Instruction.I32_LE_U);
 		ifVoid(w);
 		advanceCursor(w);
 		br(w, 1); // continue loop
@@ -1072,15 +1077,19 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.RETURN);
 		end(w);
 
-		// '#' -> the frontend lexer's dispatch set. A token no dispatch claims falls
-		// through to the atom path below, so #foo / #:g / #16r1f read as the symbols the
-		// frontend reads them as.
+		// '#' -> the frontend lexer's dispatch set: #:g falls through to the atom path
+		// below, a '#' the text ends at is the end of input, anything else no dispatch
+		// claims is refused inside.
 		getLocal(w, BYTE);
 		i32(w, '#');
 		w.write(Instruction.I32_EQ);
-		cursorPlusLtEnd(w, 1);
-		w.write(Instruction.I32_AND);
 		ifVoid(w);
+		cursorPlusLtEnd(w, 1);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
+		advanceCursor(w);
+		emitEofReturn(w);
+		end(w);
 		emitHashDispatch(w, ctx, CAR, CDR, POS, ACC, C2);
 		end(w);
 
@@ -1114,6 +1123,22 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, START);
 		w.write(Instruction.I32_NE);
 		setLocal(w, ESCAPED);
+		// the scan stopped at Backspace or Rubout: an invalid constituent (CLHS 2.1.4.2)
+		cursorPlusLtEnd(w, 0);
+		ifVoid(w);
+		curByte(w);
+		setLocal(w, C2);
+		getLocal(w, C2);
+		i32(w, 8);
+		w.write(Instruction.I32_EQ);
+		getLocal(w, C2);
+		i32(w, 0x7F);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_OR);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgInvalidChar());
+		end(w);
+		end(w);
 		// len = cursor - start
 		loadMem32(w, CURSOR);
 		getLocal(w, START);
@@ -1685,8 +1710,8 @@ final class WasmReadRuntimeBuilder {
 	/**
 	 * Emits the '#' dispatcher inside {@code _read_expr} (the cursor is AT the '#',
 	 * {@code cursor+1 < end} already checked). Every recognized form consumes its prefix
-	 * and RETURNS; an unclaimed token falls out of the surrounding {@code if} to the atom
-	 * path, like the frontend's readSymbol fallthrough.
+	 * and RETURNS; {@code #:} falls out of the surrounding {@code if} to the atom path,
+	 * and any other sub-character is a reader-error, as in the frontend.
 	 */
 	private static void emitHashDispatch(WasmWriter w, ReadCtx ctx, int CAR, int CDR, int PROBE, int RANK, int C2) {
 		byteAtCursorPlus(w, 1);
@@ -1739,7 +1764,8 @@ final class WasmReadRuntimeBuilder {
 
 		emitComplexArm(w, ctx, CAR, CDR, C2);
 
-		// "#S(" / "#s(" -> structure literal ("#S" without the paren is a symbol)
+		// "#S(" / "#s(" -> structure literal, the list at once behind the S; anything
+		// else falls to the refusal below
 		getLocal(w, C2);
 		i32(w, 'S');
 		w.write(Instruction.I32_EQ);
@@ -1762,10 +1788,10 @@ final class WasmReadRuntimeBuilder {
 		end(w);
 		end(w);
 
-		// "#P\"" / "#p\"" -> pathname literal ("#P" without a string is a symbol,
-		// like the frontend): the string that follows is the namestring, and the
-		// value is an instance over the fixed PATHNAME layout. Cursor left AT the
-		// quote, so the recursive read takes the ordinary string path.
+		// "#P\"" / "#p\"" -> pathname literal, whitespace allowed before the string:
+		// the string that follows is the namestring, and the value is an instance over
+		// the fixed PATHNAME layout. Cursor left AT the quote, so the recursive read
+		// takes the ordinary string path.
 		getLocal(w, C2);
 		i32(w, 'P');
 		w.write(Instruction.I32_EQ);
@@ -1773,16 +1799,12 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 'p');
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
-		cursorPlusLtEnd(w, 2);
-		w.write(Instruction.I32_AND);
 		ifVoid(w);
-		byteAtCursorPlus(w, 2);
-		i32(w, '"');
-		w.write(Instruction.I32_EQ);
+		advanceCursor(w);
+		advanceCursor(w);
+		emitSkipBlanksTo(w, '"');
 		ifVoid(w);
 		if (ctx.pathnameLayoutAddr() >= 0) {
-			advanceCursor(w);
-			advanceCursor(w);
 			call(w, WasmLispCompiler.FUNC_READ_EXPR);
 			setLocal(w, CAR);
 			i32(w, ctx.pathnameLayoutAddr());
@@ -1799,6 +1821,7 @@ final class WasmReadRuntimeBuilder {
 			emitErr(w, ctx, ctx.msgPathname());
 		}
 		end(w);
+		emitErr(w, ctx, ctx.msgSharp());
 		end(w);
 
 		// "#*" -> bit vector (a general vector of 0/1, like the frontend); _rd_bits
@@ -1870,11 +1893,15 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
-		// probe at end -> symbol fallthrough
+		// probe at end -> the datum ran out
 		getLocal(w, PROBE);
 		loadMem32(w, END_ADDR);
-		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.I32_GE_S);
 		ifVoid(w);
+		storeMem32(w, CURSOR, () -> loadMem32(w, END_ADDR));
+		emitEofReturn(w);
+		end(w);
+		block(w);
 		getLocal(w, PROBE);
 		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		setLocal(w, C2);
@@ -2028,6 +2055,46 @@ final class WasmReadRuntimeBuilder {
 			emitErr(w, ctx, ctx.msgFeature());
 		}
 		end(w);
+
+		// "#:" goes on to the atom path; any other sub-character none of the arms above
+		// claimed (or a digit run nothing follows as it should) is refused (CLHS 2.4.8)
+		getLocal(w, C2);
+		i32(w, ':');
+		w.write(Instruction.I32_NE);
+		ifVoid(w);
+		emitErr(w, ctx, ctx.msgSharp());
+		end(w);
+	}
+
+	/**
+	 * Leaves {@code 1} when the cursor, moved past any whitespace (no comment), is at
+	 * {@code expected}, else {@code 0}.
+	 */
+	private static void emitSkipBlanksTo(WasmWriter w, char expected) {
+		block(w);
+		loop(w);
+		cursorPlusLtEnd(w, 0);
+		w.write(Instruction.I32_EQZ);
+		brIf(w, 1);
+		curByte(w);
+		i32(w, 9);
+		w.write(Instruction.I32_SUB);
+		i32(w, 23);
+		w.write(Instruction.I32_LE_U);
+		w.write(Instruction.I32_EQZ);
+		brIf(w, 1);
+		advanceCursor(w);
+		br(w, 0);
+		end(w);
+		end(w);
+		cursorPlusLtEnd(w, 0);
+		w.write(Instruction.IF, 0x7F);
+		curByte(w);
+		i32(w, expected);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.ELSE);
+		i32(w, 0);
+		end(w);
 	}
 
 	/**
@@ -2045,7 +2112,7 @@ final class WasmReadRuntimeBuilder {
 	/**
 	 * "#C(" / "#c(": a complex over the list behind the C (CLHS 2.4.11) -- two reals,
 	 * canonicalized by {@code _ccomplex} -- where the program is complex-capable;
-	 * elsewhere the arm signals. "#C" without the paren is a symbol, as in the frontend.
+	 * elsewhere the arm signals. Whatever follows the C is read as its list.
 	 */
 	private static void emitComplexArm(WasmWriter w, ReadCtx ctx, int CAR, int CDR, int C2) {
 		getLocal(w, C2);
@@ -2055,12 +2122,6 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 'c');
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_OR);
-		cursorPlusLtEnd(w, 2);
-		w.write(Instruction.I32_AND);
-		ifVoid(w);
-		byteAtCursorPlus(w, 2);
-		i32(w, '(');
-		w.write(Instruction.I32_EQ);
 		ifVoid(w);
 		advanceCursor(w);
 		advanceCursor(w);
@@ -2114,7 +2175,6 @@ final class WasmReadRuntimeBuilder {
 			end(w);
 			emitErr(w, ctx, ctx.msgComplex());
 		}
-		end(w);
 		end(w);
 	}
 
@@ -3879,17 +3939,23 @@ final class WasmReadRuntimeBuilder {
 		loadMem32(w, END_ADDR);
 		w.write(Instruction.I32_GE_S);
 		brIf(w, 1);
+		// whitespace is 9..32 (the skipper's); the bytes below are constituents but
+		// Backspace, which stops the scan like Rubout for _read_expr to refuse
 		curByte(w);
 		setLocal(w, BYTE);
 		getLocal(w, BYTE);
-		i32(w, 32);
-		w.write(Instruction.I32_LE_S);
+		i32(w, 9);
+		w.write(Instruction.I32_SUB);
+		i32(w, 23);
+		w.write(Instruction.I32_LE_U);
 		brIf(w, 1);
 		emitStopIf(w, BYTE, '(');
 		emitStopIf(w, BYTE, ')');
 		emitStopIf(w, BYTE, '\'');
 		emitStopIf(w, BYTE, '"');
 		emitStopIf(w, BYTE, ';');
+		emitStopIf(w, BYTE, (char) 0x08);
+		emitStopIf(w, BYTE, (char) 0x7F);
 		advanceCursor(w);
 		// \c: c as it is
 		getLocal(w, BYTE);

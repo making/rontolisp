@@ -49,9 +49,11 @@ class LispReaderTest {
 	}
 
 	@Test
-	void readPathnameDispatchNotFollowedByAStringStaysASymbol() {
-		// The pre-#P tokenization: only #P" is the dispatch.
-		assertThat(LispReader.readFromString("#PFOO")).isEqualTo(new LispSymbol("#PFOO"));
+	void readPathnameDispatchTakesTheStringBehindWhitespaceAndNothingElse() {
+		// SBCL reads "#P \"x\"" (ANSI syntax.sharp-p.3); #P before anything but a
+		// string is a reader-error, not a symbol.
+		assertThat(LispReader.readFromString("#P \"x\"").print()).isEqualTo("#P\"x\"");
+		assertThatThrownBy(() -> LispReader.readFromString("#PFOO")).isInstanceOf(LispReadException.class);
 	}
 
 	@Test

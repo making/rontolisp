@@ -2205,11 +2205,11 @@ final class JvmRuntimeBuilder {
 		a.labelBinding(notLower);
 		// Non-constituent characters (LispSymbol.isBareConstituent's mirror): ASCII
 		// whitespace, the reader's list/string/quote/comment/backquote/comma
-		// terminators, and '|' / '\' themselves (reader-special even though the
-		// lexer's own isSymbolChar does not exclude them).
+		// terminators, '|' / '\' themselves (reader-special even though the
+		// lexer's own isSymbolChar does not exclude them), '#', Backspace and Rubout.
 		// A colon in the member is a package marker to a bare re-read.
 		for (char forbidden : new char[] { ' ', '\t', '\n', '\r', '\f', '(', ')', '\'', '"', ';', ',', '`', '|', '\\',
-				':' }) {
+				':', '#', '\b', 0x7f }) {
 			a.iload(slotC);
 			a.loadConstant(forbidden);
 			a.if_icmpeq(doEscape);

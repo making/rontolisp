@@ -172,9 +172,15 @@ escapes. Abbreviation applies under BOTH
 - `%print-case-fold` converts only what stands ahead of the first `|`: the escaped member is never
   recased (`|Foo|` under `:downcase`, `pkg::|1E5|`). Until 2026-11-05 it folded the whole text.
 - Non-constituent set (space, tab, newline, CR, form feed, `(`, `)`, `'`, `"`, `;`, `,`, `` ` ``,
-  `|`, `\`) is enumerated identically in `LispSymbol.isBareConstituent`, `buildSymEscBody` and
-  `SYM_ESC_FORBIDDEN` — change one, change all three. The colon is in the two compiled lists and in
-  `LispSymbol.needsEscape` beside `isBareConstituent` (a constituent, but a package marker).
+  `|`, `\`, `#` anywhere as SBCL escapes it (`|A#B|`), Backspace, Rubout -- the last three what the
+  readers refuse bare, [read-load-streams.md](read-load-streams.md)) is enumerated identically in
+  `LispSymbol.isBareConstituent`, `buildSymEscBody` and `SYM_ESC_FORBIDDEN` — change one, change
+  all three. The colon is in the two compiled lists and in `LispSymbol.needsEscape` beside
+  `isBareConstituent` (a constituent, but a package marker). Wasm tests the bytes below 64 as one
+  `i64` mask (`SYM_ESC_LOW_MASK`) and the four above one by one: -154 B on every module printing a
+  symbol (2026-12-08: 922 of 1,386 ci-spec and size-report programs, the Spring Worker 5,578,620 ->
+  5,578,466 raw, 1,580,529 -> 1,580,460 gzip -9); a program that reads pays +58 to +157 B net for the
+  refusals.
 - **Trap:** `type-of`/`%symbol-home` read a `%class-`/`%struct-` tag off
   `(prin1-to-string designator)` by substring match; an unqualified tag round-trips as
   `"|%struct-PT|"` and breaks it. Fixed by prelude `%unescaped-symbol-text`
