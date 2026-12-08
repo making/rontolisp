@@ -2182,6 +2182,7 @@ programs:
   - name: async-handlers
     file: AsyncHandlers.java
     endless: true
+    hostTimer: true
     source: |
       import com.sun.net.httpserver.HttpServer;
       import java.io.OutputStream;
