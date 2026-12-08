@@ -48,13 +48,14 @@
 # `blobstore` marks a program keeping its files in wasi:blobstore@0.2.0-draft: its reactor
 # leg's host hands the glue a bucket shaped like R2 as the container `uploads`, under JSPI.
 # `hostTimer` marks a program whose threads wait for a time, or a request for another: its
-# reactor leg is compiled --host-timer, the waits in its host through JSPI (skipped where
-# node has none). `profiles` are profiles of an example's pom the program is also served
-# under, the same requests asked: `<name>-<profile>`, its libraries the pom's with the
-# profile on (the property of its id set, as `mvn -D<id>` sets it), each leg compiled by a
-# process of its own. Run only where -Drontolisp.fetch-spec.profiles names the profile:
-# `spring` compiles Spring Framework from its sources jars on each leg (.kb/webmvc-fn-lite.md,
-# "Spring Framework itself, compiled").
+# reactor leg is compiled --host-timer, the waits in its host through JSPI (skipped where node
+# has none). `fetches` marks a program whose handlers fetch: its reactor legs await the host's
+# fetch through JSPI (skipped where node has none). `profiles` are profiles of an example's
+# pom the program is also served under, the same requests asked: `<name>-<profile>`, its
+# libraries the pom's with the profile on (the property of its id set, as `mvn -D<id>` sets
+# it), each leg compiled by a process of its own. Run only where
+# -Drontolisp.fetch-spec.profiles names the profile: `spring` compiles Spring Framework from
+# its sources jars on each leg (.kb/webmvc-fn-lite.md, "Spring Framework itself, compiled").
 programs:
   - name: server
     file: Server.java
@@ -2189,7 +2190,7 @@ programs:
   - name: async-handlers
     file: AsyncHandlers.java
     endless: true
-    hostTimer: true
+    fetches: true
     source: |
       import com.sun.net.httpserver.HttpServer;
       import java.io.OutputStream;

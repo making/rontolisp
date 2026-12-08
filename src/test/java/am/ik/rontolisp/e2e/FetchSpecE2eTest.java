@@ -460,27 +460,29 @@ class FetchSpecE2eTest {
 	 * reactor leg is compiled with {@code --host-sockets}, the host's {@code connect} one
 	 * over {@code node:net}, under JSPI. {@code hostTimer} marks a program whose threads
 	 * wait for a time, or a request for another: its reactor leg is compiled
-	 * {@code --host-timer}, the waits its host's, under JSPI. {@code logDeviates} holds,
-	 * by leg, the log a leg prints instead; {@code reactorReports} the lines the reactor
-	 * leg's host has on its standard error, each a report of what ended an instance.
-	 * {@code profiles} are profiles of an example's pom the program is also served under,
-	 * where {@link #PROFILES} names them: the same requests, each a program of its own
-	 * ({@link #under}) whose libraries are the pom's with the profile on, compiled apart
-	 * from the test's JVM.
+	 * {@code --host-timer}, the waits its host's, under JSPI. {@code fetches} marks a
+	 * program whose handlers fetch: its reactor legs' glue awaits the host's fetch, under
+	 * JSPI. {@code logDeviates} holds, by leg, the log a leg prints instead;
+	 * {@code reactorReports} the lines the reactor leg's host has on its standard error,
+	 * each a report of what ended an instance. {@code profiles} are profiles of an
+	 * example's pom the program is also served under, where {@link #PROFILES} names them:
+	 * the same requests, each a program of its own ({@link #under}) whose libraries are
+	 * the pom's with the profile on, compiled apart from the test's JVM.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
 			@Nullable String listening, @Nullable List<String> unshown, @Nullable List<String> sourcePath,
 			@Nullable List<String> sourceDep, @Nullable Boolean compiled, @Nullable Map<String, String> skip,
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
-			@Nullable List<String> profiles, @Nullable String profile, List<Asked> requests) {
+			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
+			List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
 			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
-					null, profile, this.requests);
+					this.fetches, null, profile, this.requests);
 		}
 
 		String text() throws IOException {
@@ -1386,14 +1388,17 @@ class FetchSpecE2eTest {
 				throw new Skipped("no node on PATH");
 			}
 			// a store's answers are promises, which the module awaits through JSPI, and
-			// so are the host's timer and the requests a request waits for
+			// so are the host's timer, the requests a request waits for and its fetches
 			boolean keyvalue = Boolean.TRUE.equals(program.keyvalue());
 			boolean blobstore = Boolean.TRUE.equals(program.blobstore());
 			boolean timer = Boolean.TRUE.equals(program.hostTimer());
-			if ((keyvalue || blobstore || timer) && !REACTOR_JSPI) {
-				throw new Skipped("no JSPI in this node: " + (keyvalue ? "the store of wasi:keyvalue answers promises"
-						: blobstore ? "the buckets of wasi:blobstore answer promises"
-								: "the host's timer and the requests a request waits for suspend through it"));
+			boolean fetches = Boolean.TRUE.equals(program.fetches());
+			if ((keyvalue || blobstore || timer || fetches) && !REACTOR_JSPI) {
+				throw new Skipped(
+						"no JSPI in this node: " + (keyvalue ? "the store of wasi:keyvalue answers promises"
+								: blobstore ? "the buckets of wasi:blobstore answer promises" : timer
+										? "the host's timer and the requests a request waits for suspend through it"
+										: "the host's fetch is awaited suspended"));
 			}
 			// a socket's waits are promises too
 			boolean tcp = Boolean.TRUE.equals(program.tcp());

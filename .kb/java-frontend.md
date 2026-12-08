@@ -6678,8 +6678,9 @@ INSTANCE by a trap.**
   `sleep`), `HostGlueEmitterTest` (the two Workers' glue), `examples.yaml` (`wasm-reactor`
   legs). By hand under `wrangler dev`: `examples/cloudflare-workers/hello-servlet-one-source/`
   and `hello-mvcfn-one-source/`.
-- **Where node has no JSPI the leg of a `hostTimer` program is skipped** (`Server.java`, the
-  servlets), as a `keyvalue` one's: `--host-timer`'s waits suspend. Trap: `instantiate` wraps
+- **Where node has no JSPI the leg of a `hostTimer` or `fetches` program is skipped**
+  (`Server.java`, the servlets; `async-handlers`), as a `keyvalue` one's: `--host-timer`'s
+  waits suspend, and so does a fetch. `fetches` alone keeps the `closed` leg. Trap: `instantiate` wraps
   what `defaultHost()` marks `suspending` (`env.fetch`, `env.readResponseBody`) in
   `WebAssembly.Suspending` whether or not a call reaches it, and node 22.23.5 (V8 12.4, the
   `ubuntu-24.04-arm` runner) has none: a module importing them answers `500 internal error`
@@ -8699,8 +8700,7 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   (no async form; the variant's names), `FetchSpecE2eTest#javaHttpServer`'s `closed` leg
   (the reactor's flags plus the level; a request's `reactor` deviation and skip are the
   leg's too; `hostTimer`/`tcp` programs skipped; `async-handlers`: `sendAsync`,
-  `supplyAsync`, a pool of a request's own, one the requests share, `orTimeout` -- skipped
-  since its `hostTimer` mark, `.todo/o12-async-handlers-lost-its-closed-leg.md`),
+  `supplyAsync`, a pool of a request's own, one the requests share, `orTimeout`),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns`'s
   `WASM_CLOSED` leg and `JavaSpecE2eTest#standalone`'s `WASM_CLOSED` leg of the cases marked
   `closed` (`a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up`: a JDK's answers
