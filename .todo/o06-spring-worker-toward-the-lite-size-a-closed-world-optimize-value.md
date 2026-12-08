@@ -38,11 +38,14 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    before): each function of at most 400 conses walked once per calling place and each closure
    once per maker, 18,620 in 118 s; each method walked once per heap object it is called on and
    its closures kept apart, 18,788 (unchanged); the heap's closures not walked as called by
-   anything (unsound, a measurement), 18,541. So the values that reach every implementation are
-   made inside the reached code itself: next, count the dispatches whose receiver is anything by
-   where that value came from (a built-in's answer, an element of a container made after the
-   start-up, a widened value) before choosing a refinement. Bound: a perfect flow over the heap
-   leaves 1.94 MB of code; the fold is at 3.37 MB.
+   anything (unsound, a measurement), 18,541. Counted (a probe, not kept): 6,152 dispatch sites
+   see a receiver of anything, 4,075 of them a parameter's, and the fields read as anything
+   include every `logger` (`LogFactory.getLog`'s answer passes through `Hashtable` caches). The
+   instances made after the start-up share their slots by class, so a cache of the heap written
+   after the start-up (a new `HashMap.Node`) mixes every map's values into anything. Next: an
+   allocation qualified by the heap object whose method made it (one level of object
+   sensitivity), with methods walked once per heap receiver. Bound: a perfect flow over the
+   heap leaves 1.94 MB of code; the fold is at 3.37 MB.
 2. **The image's bytes** (133,570 for 18,218 objects; they compress less than the code they
    replace): a slot no kept code reads by name needs no value, and what only such slots hold no
    object -- sound only by the kept forms' names, as the globals are left out; the class objects'
