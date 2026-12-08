@@ -8630,10 +8630,12 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   counts down after a sleep); a pool thread whose `run()` is not the worker's (a factory
   wrapping the runnable, a subclass overriding `run()`); a `Cleaner`'s thread made by a
   factory (a loop of 60 s waits); servlet-httpserver's `Timeouts` thread (a library of the
-  program; async servlets only); a `Timetable` rest on a reactor runs its task at a later
-  request's wait once the time passed (a JDK paused between requests). The eight standalone
-  programs: `Monitors`, `Dies`, `MainDies` print a JDK's; `Turns`, `Waits` stop where they
-  did; `Handing` 16 -> 88 of 147 lines, `Sharing` 12 -> 155 of 158, `Timed` 1 -> 37 of 47.
+  program; async servlets only). The eight standalone programs: `Monitors`, `Dies`,
+  `MainDies` print a JDK's; `Turns`, `Waits` stop where they did; `Handing` 16 -> 88 of 147
+  lines, `Sharing` 12 -> 155 of 158, `Timed` 1 -> 37 of 47. On a reactor, where no time
+  passes within a call, a `Timetable` thread resting for a task's time is woken where a
+  later request's thread would sleep or is stuck, once the time has passed: a JDK paused
+  between the requests.
 - **Measured** (2026-12-07; raw / `gzip -9`): hello-mvcfn on Spring, Worker module
   13,645,166 / 2,887,118 -> 7,954,218 / 1,852,601; mvcfn on Spring 13,809,821 / 2,908,280
   -> 8,031,774 / 1,865,429, its 14 requests answered as at `size`; the first request of an
