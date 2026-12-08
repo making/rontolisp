@@ -34,11 +34,12 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    - make it cheap: the digits as a packed `(unsigned-byte 8)` literal (`char` of the text is
      6 ms, `subseq` and its string conversion 26), the makers and the assignments in pieces V8
      compiles one at a time, a string referenced once as its global's literal;
-   - decide time: `DispatcherServlet`'s initialization (`loadOnStartup(1)` in
-     `HelloMvcfn.java`, 62 ms of the first request) reads the clock, a barrier now. Answering
+   - time, decided 2026-12-08 by the user: the clock is no longer a barrier. The build answers
      `%nano-time`/`%unix-nano-time` from the build machine's epoch clock (the `--no-wasi` clock's
-     own unit) is consistent for later readings, but the instance's log then shows the build's
-     time: the user's decision (.kb/startup-image.md, "The run").
+     own unit). Later readings stay consistent with it; the instance's log shows the build's time
+     for what start-up logged. This moves `DispatcherServlet`'s initialization
+     (`loadOnStartup(1)` in `HelloMvcfn.java`, 62 ms of the first request) into the build.
+     Update .kb/startup-image.md, "The run", and the docs when the image is turned on.
 2. **What a funcall and a receiver may be**: a 0-CFA (a prototype, `.kb/webmvc-fn-lite.md`, "A
    whole-program 0-CFA, measured") reaches ASM, CGLIB and the zone tables whole; SpEL (138 KB)
    is undecided -- the prototype missed the request's path. Worth building as 1's seed (the
