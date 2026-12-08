@@ -258,6 +258,13 @@ final class WasmUncaughtLocations {
 		/** Set once the render has read the file table: nothing can join it after. */
 		private boolean sealed;
 
+		/**
+		 * The quoted file table every render reads, made by the first: one literal, so
+		 * one global and -- past 32 files -- one builder function, which an export
+		 * wrapper, compiled after the lambdas are numbered, could not declare.
+		 */
+		private @Nullable LispVal filesDatum;
+
 		private int payloadGlobal = -1;
 
 		private int fileGlobal = -1;
@@ -1471,7 +1478,11 @@ final class WasmUncaughtLocations {
 			ctx.locals.put(hopsVar, hopsSlot);
 		}
 		try {
-			LispVal files = quoted(module.files);
+			LispVal files = module.filesDatum;
+			if (files == null) {
+				files = quoted(module.files);
+				module.filesDatum = files;
+			}
 			// (if file (%warn " at FILE:LINE[ in NAME]"))
 			LispVal in = list(sym(LispNames.IF), sym(nameVar), concat(new LispString(" in "), sym(nameVar)),
 					new LispString(""));

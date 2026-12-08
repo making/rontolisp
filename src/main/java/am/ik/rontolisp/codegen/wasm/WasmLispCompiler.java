@@ -8047,6 +8047,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		int rtInternBase = Math.max(RT_INTERN_MIN_BASE, (stdinBufferEnd + 15) & ~15);
 		int heapBase = rtInternBase + rtInternRegionSize;
 
+		// Pass 2c numbered the lambdas, and every function past them: code compiled after
+		// it (an export wrapper's report) may call a lambda, never declare one.
+		if (lambdaDecls.size() != lambdaFunctionBodies.size()) {
+			throw new IllegalStateException("WASM backend: " + lambdaDecls.size() + " lambdas declared, "
+					+ lambdaFunctionBodies.size() + " compiled; the first one past them is "
+					+ lambdaDecls.get(lambdaFunctionBodies.size()).methodName());
+		}
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter mainWriter = new WasmWriter(out);
 		mainWriter //

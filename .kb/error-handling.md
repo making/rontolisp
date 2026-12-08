@@ -592,6 +592,14 @@ by `cli/WasmReportLocationsTest` (each case against the interpreter's own output
 - **Texts ride with their frame**: name and hop text are unspelled literals in the frame's own landing
   (`compileUnspelledLiteral`: a spelled one would arm the dispatch gate), so the shaker drops them with
   the frame. A name TABLE was rejected: names outlived shaken functions. Files are the one table.
+- **The file table is ONE literal per module** (`Module.filesDatum`), read by the start function's
+  render and every export wrapper's. **Trap**: the wrappers compile after Pass 2c has numbered the
+  lambdas and every function past them, and a literal of more than 32 conses (33+ files) is built by
+  a function of its own (`WasmQuoteCompiler.builderFunction`): a fresh copy per render declared one
+  there, so the function section outran the code section and the shaker crashed (Spring's
+  `hello-mvcfn-spring`, 2026-12-08). Code compiled after Pass 2c may call a lambda, never declare one
+  (`IllegalStateException` before the module is written). Pinned by `WasmReportLocationsTest`'s
+  `aReactorsExportReportsItsLinesAndWithNowhereToReportIsUnchanged` (32 loaded files).
 - **The line**: an i31 in an eqref local (mirrored by a resume's spill array), static tracking in
   `Frame.curLine`; starts NULL. Printed by `_uncaught_digits`, NOT `%princ-to-string`, which would pull
   the printer into a module that never prints.
@@ -610,10 +618,14 @@ by `cli/WasmReportLocationsTest` (each case against the interpreter's own output
 
 Cost: `--report-locations` grows an EH module by single-digit percent at `function`, about twice at
 `line` (zlib); toys pay a few dozen bytes per frame; outside EH mode, a few hundred bytes plus the
-throw path. Run time, `function` vs off (x86-64 Linux, bench-report programs): `fib` 1.28x on wasmtime
-49.0.0, 1.26x on 51.0.0, others 0.96-1.24x; V8 within noise. The cost is Cranelift's try_table around
-calls. **Re-evaluate if** wasmtime stops spilling across calls inside a try_table -- or if the option is
-meant to stay on in production, in which case the per-call catch is what to replace.
+throw path. Spring's `hello-mvcfn-spring` Worker (2026-12-08, `build.sh`'s flags): off
+5,664,818 B raw / 1,595,034 gzip -9; `function` 7,677,103 / 1,959,512 (+35.5% / +22.9%); `line`
+8,142,892 / 2,137,832 (+43.7% / +34.0%) -- a library-heavy program has a frame per located
+function, so the share is far above single digits. Run time, `function` vs off (x86-64 Linux,
+bench-report programs): `fib` 1.28x on wasmtime 49.0.0, 1.26x on 51.0.0, others 0.96-1.24x; V8
+within noise. The cost is Cranelift's try_table around calls. **Re-evaluate if** wasmtime stops
+spilling across calls inside a try_table -- or if the option is meant to stay on in production, in
+which case the per-call catch is what to replace.
 
 ## The cost of a non-local exit: V8 vs wasmtime
 Measured 2026-12-02, x86-64 Linux, wasmtime 51.0.0 vs Node 24.14 (V8, `node:wasi`), one

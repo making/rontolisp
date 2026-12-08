@@ -629,17 +629,38 @@ class WasmReportLocationsTest {
 	}
 
 	@Test
-	void outsideExceptionHandlingModeAReactorWithNowhereToReportIsUnchanged() throws Exception {
-		// --no-wasi: standard error is a discarding sink, so the report would print
-		// nowhere and the option turns nothing on.
-		Path program = write("reactor.lisp", """
+	@EnabledIf("am.ik.rontolisp.testsupport.HostWasmtime#isAvailable")
+	void aReactorsExportReportsItsLinesAndWithNowhereToReportIsUnchanged() throws Exception {
+		// Loading 32 files makes the file table a literal of more than 32 conses, built
+		// by a function of its own: the export wrapper, compiled after every lambda is
+		// numbered, must reuse the one the start function's report made.
+		StringBuilder source = new StringBuilder();
+		for (int i = 0; i < 32; i++) {
+			write("part" + i + ".lisp", "(defun part" + i + " (n) (* n " + i + "))\n");
+			source.append("(load \"part").append(i).append(".lisp\")\n");
+		}
+		Path program = write("reactor.lisp", source + """
 				(defun twice (n)
 				  (if (> n 100) (error "too big: ~a" n) (* 2 n)))
 				(rontolisp:wasm-export 'twice :params '(:int) :returns :int)
 				""");
+		// --no-wasi: standard error is a discarding sink, so the report would print
+		// nowhere and the option turns nothing on.
 		byte[] plain = Files.readAllBytes(compile(program, "plain.wasm", "--no-wasi"));
 		assertThat(Files.readAllBytes(compile(program, "located.wasm", "--no-wasi", "--report-locations=line")))
 			.isEqualTo(plain);
+		// With somewhere to report, the export reports where its condition happened.
+		compile(program, "host.wasm", "--no-wasi", "--host-output", "--report-locations=function");
+		Path wasm = compile(program, "out.wasm", "--report-locations=function");
+		Path err = this.tempDir.resolve("invoke.err");
+		Process process = new ProcessBuilder("wasmtime", "run", "--invoke", "twice", wasm.toString(), "200")
+			.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+			.redirectError(err.toFile())
+			.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
+			.start();
+		assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
+		assertThat(report(Files.readString(err))).containsExactly("Unhandled condition: too big: 200",
+				"  at " + program + ":33 in TWICE");
 	}
 
 	@Test
