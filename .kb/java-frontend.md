@@ -1774,10 +1774,17 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   WebMvc asks them of `FrameworkServlet$ContextRefreshListener` (an `ApplicationListener<E>`)
   and of its `ParameterizedTypeReference` tokens; refused before. A signature naming a
   class the subset lacks throws `NoClassDefFoundError` where asked (`describedAbsent`).
-  Cost: `examples/java/spring-di` +21,350 B (Preview 1, 4,685,502 -> 4,706,852), the arms
-  of its classes of a generic signature; a test for each class naming none +99 B. Every
-  other Java example byte-identical. Lever: the classes' lines in the JDK classes' text
-  (`jdkGenericLine`) instead of arms.
+  Arms of forms cost `examples/java/spring-di` +21,350 B when made (Preview 1, 4,685,502 ->
+  4,706,852); a test for each class naming none +99 B. **Where the program reads the JDK
+  classes' text, each such class is a line of it** (`ownGenericLine`, 2026-12-08): what the
+  arm answered, a variable of the class written `t` as a JDK class's; one naming a variable
+  of a method (around a local class) or of the class around an inner one keeps its arm, the
+  text writing neither. spring-di Preview 1 4,208,763 -> 4,195,077 B (`%class-generic%placed`
+  17,327 -> 2,693), the Spring WebMvc Worker 5,663,135 / gzip 1,595,669 -> 5,578,581 /
+  1,580,483 (the table 60,444 -> 8,151 B). A program reading no text keeps its arms,
+  byte-identical (the reader would cost it 6.5 KB). Pinned by java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (`geo.Sized`: a bound, a
+  variable in a nested argument, a type token).
 - **A record's components** (`%class-components`): a JDK's, a new `RecordComponent` each.
 - **Parameters** (`%class-parameters`): what javac with no `-parameters` keeps (a record's
   canonical constructor's names, the modifiers of what a compiler adds), read off its class

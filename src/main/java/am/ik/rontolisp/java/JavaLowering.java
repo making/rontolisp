@@ -13470,6 +13470,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
 		this.jdkGenericLines.clear();
+		List<GenericArm> answers = new ArrayList<>();
 		Set<JavaType> answered = new HashSet<>();
 		boolean more = true;
 		while (more) {
@@ -13497,26 +13498,205 @@ final class JavaLowering implements JavaEmitter.Context {
 				// a library's class no metadata names answers its own signature, not its
 				// members': what native-image answers with no metadata
 				LispVal answer;
+				boolean own = !members;
 				try {
 					answer = declaredGenerics(declaration, member, what, asking, generics, making, members);
 				}
 				catch (JavaClass.Absent ex) {
 					answer = describedAbsent(declaration,
 							declaration.declaration == null ? 0 : declaration.declaration.pos(), ex);
+					own = false;
 				}
-				LispVal test = call("eq", RECEIVER, object.getValue());
-				if (answer == NIL) {
-					none.add(test);
-				}
-				else {
-					arms.add(list(test, answer));
-				}
+				answers.add(new GenericArm(own && answer != NIL ? declaration : null,
+						call("eq", RECEIVER, object.getValue()), answer));
+			}
+		}
+		// where the program reads the JDK's text, a library's class answering its own
+		// signature is a line of it, not an arm
+		boolean text = !this.jdkGenericLines.isEmpty();
+		for (GenericArm arm : answers) {
+			JavaClass own = arm.own();
+			String line = (text && own != null) ? ownGenericLine(own, generics, making) : null;
+			if (line != null) {
+				this.jdkGenericLines.put(jdkPlace(raw(Objects.requireNonNull(own)), making), line);
+			}
+			else if (arm.answer() == NIL) {
+				none.add(arm.test());
+			}
+			else {
+				arms.add(list(arm.test(), arm.answer()));
 			}
 		}
 		groupedArms(arms, none, NIL);
 		arms.add(list(T, this.jdkGenericLines.isEmpty() ? library(TYPES, "unknown", List.of(RECEIVER, what))
 				: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES))));
 		return list(cl("defun"), CLASS_GENERIC, list(RECEIVER, member, what, asking), list(arms));
+	}
+
+	/**
+	 * What {@code %class-generic} answers of a class object, in the order the objects are
+	 * made ({@link #classGenericFunction}): the test, the answer, and the library's class
+	 * answering its own signature alone, or {@code null}.
+	 */
+	private record GenericArm(@Nullable JavaClass own, LispVal test, LispVal answer) {
+	}
+
+	/**
+	 * A library's class's line of the text of the JDK's generic signatures, what
+	 * {@link #declaredGenerics} answers of its own with no members -- its type
+	 * parameters, its superclass ({@code _} where it answers none) and its interfaces,
+	 * each as {@link #jdkGenericLine} writes a JDK class's --, or {@code null} where it
+	 * names a type variable the text does not write: one of a method (around a local
+	 * class) or of another class (around an inner one). An arm of forms answering the
+	 * same was 200 B of wasm a class in the Spring WebMvc Worker, the line some 30.
+	 */
+	private @Nullable String ownGenericLine(JavaClass declaration, Generics generics, Making making) {
+		IntPredicate asked = generics.ofClass();
+		JavaType superclass = null;
+		List<JavaType> interfaces = List.of();
+		if (asked.test(1) && !declaration.isInterface && declaration.superclass != null) {
+			ClassType above = declaration.supertype(declaration.superclass);
+			if (declaration.isEnum && above.arguments().isEmpty()
+					&& declaration.superclass.name.equals("java.lang.Enum")) {
+				// an enum extends Enum of itself
+				above = new ClassType(declaration.superclass, List.of(raw(declaration)));
+			}
+			if (generic(above)) {
+				superclass = above;
+			}
+		}
+		List<JavaType> implemented = new ArrayList<>();
+		for (JavaClass each : declaration.interfaces) {
+			implemented.add(declaration.supertype(each));
+		}
+		if (asked.test(2) && implemented.stream().anyMatch(JavaLowering::generic)) {
+			interfaces = implemented;
+		}
+		boolean variables = !declaration.typeParameters.isEmpty() && (asked.test(0) || asked.test(10));
+		List<JavaType> written = new ArrayList<>(interfaces);
+		if (superclass != null) {
+			written.add(superclass);
+		}
+		for (TypeParameter parameter : variables && asked.test(10) ? declaration.typeParameters
+				: List.<TypeParameter>of()) {
+			written.addAll(parameter.bounds);
+		}
+		if (!written.stream().allMatch(type -> ownWritable(type, declaration))) {
+			return null;
+		}
+		StringBuilder line = new StringBuilder();
+		if (variables) {
+			line.append('<');
+			for (TypeParameter parameter : declaration.typeParameters) {
+				line.append(parameter.name);
+				if (!asked.test(10)) {
+					line.append(":_");
+					continue;
+				}
+				for (JavaType bound : parameter.bounds.isEmpty() ? List.of(this.objectType) : parameter.bounds) {
+					line.append(':');
+					ownWritten(line, bound, declaration, making);
+				}
+			}
+			line.append('>');
+		}
+		if (superclass != null) {
+			ownWritten(line, superclass, declaration, making);
+		}
+		else {
+			line.append('_');
+		}
+		for (JavaType each : interfaces) {
+			ownWritten(line, each, declaration, making);
+		}
+		return line.toString();
+	}
+
+	/**
+	 * Whether a type a library's class's own signature names is one its line writes
+	 * ({@link #ownGenericLine}): every type variable in it the class's own, or of no
+	 * declaration.
+	 */
+	private static boolean ownWritable(JavaType type, JavaClass holder) {
+		return switch (type) {
+			case Variable variable -> variable.parameter().method == null
+					&& (variable.parameter().owner == null || variable.parameter().owner == holder);
+			case Wildcard wildcard -> (wildcard.upper() == null || ownWritable(wildcard.upper(), holder))
+					&& (wildcard.lower() == null || ownWritable(wildcard.lower(), holder));
+			case ClassType named -> named.arguments().stream().allMatch(argument -> ownWritable(argument, holder));
+			case ArrayType array -> ownWritable(array.element(), holder);
+			default -> true;
+		};
+	}
+
+	/**
+	 * A type of a library's class's own signature as its line writes it
+	 * ({@link #ownGenericLine}), what {@link #genericType} makes of it: as
+	 * {@link #jdkWritten} writes a type of a JDK class's signature, a type variable of
+	 * the class {@code t}, its place and its name.
+	 */
+	private void ownWritten(StringBuilder line, JavaType type, JavaClass holder, Making making) {
+		if (!generic(type)) {
+			line.append(jdkPlace(type, making)).append(';');
+			return;
+		}
+		switch (type) {
+			case ArrayType array -> {
+				line.append('[');
+				ownWritten(line, array.element(), holder, making);
+			}
+			case Wildcard wildcard -> {
+				if (wildcard.lower() != null) {
+					line.append('-');
+					ownWritten(line, Objects.requireNonNull(wildcard.lower()), holder, making);
+				}
+				else if (wildcard.upper() != null) {
+					line.append('+');
+					ownWritten(line, Objects.requireNonNull(wildcard.upper()), holder, making);
+				}
+				else {
+					line.append('*');
+				}
+			}
+			case Variable variable -> {
+				TypeParameter parameter = variable.parameter();
+				if (parameter.owner == null) {
+					line.append(jdkPlace(variable, making)).append(';');
+				}
+				else {
+					line.append('t')
+						.append(indexOf(holder.typeParameters, parameter))
+						.append(parameter.name)
+						.append(';');
+				}
+			}
+			default -> {
+				ClassType named = (ClassType) type;
+				JavaClass declaration = named.declaration();
+				List<JavaType> arguments = named.arguments();
+				int own = Math.min(declaration.typeParameters.size(), arguments.size());
+				line.append('L').append(jdkPlace(raw(declaration), making));
+				JavaClass outer = declaration.outer;
+				if (outer != null && !declaration.isLocal) {
+					line.append('.');
+					if (arguments.size() > own) {
+						ownWritten(line, new ClassType(outer, arguments.subList(own, arguments.size())), holder,
+								making);
+					}
+					else {
+						line.append(jdkPlace(raw(outer), making)).append(';');
+					}
+				}
+				if (own > 0) {
+					line.append('<');
+					for (JavaType argument : arguments.subList(0, own)) {
+						ownWritten(line, argument, holder, making);
+					}
+					line.append('>');
+				}
+				line.append(';');
+			}
+		}
 	}
 
 	/**
