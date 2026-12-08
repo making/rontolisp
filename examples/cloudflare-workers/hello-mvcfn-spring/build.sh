@@ -6,10 +6,11 @@
 # Logging, Micrometer's observation API), from the local Maven repository or Maven
 # Central.
 #
-# resources/: the reachability metadata naming what Spring finds by a name it computes
-#   where the program runs -- the classes DispatcherServlet.properties lists and Commons
-#   Logging's java.util.logging logger -- read where the program is compiled, as
-#   native-image reads it.
+# ../../java/hello-mvcfn/src/main/resources: the reachability metadata naming what Spring
+#   finds by a name it computes where the program runs -- the classes
+#   DispatcherServlet.properties lists, Commons Logging's java.util.logging logger and the
+#   two resources Spring reads -- read where the program is compiled, as native-image reads
+#   it; what `mvn -Pspring package` in that project compiles with too.
 # The flags are ../hello-mvcfn-one-source's (its build.sh says what each does), but
 # --optimize=closed for --optimize=size: the program runs on one thread, so no function is
 # compiled a second time to be suspended (a request's thread runs to its end on the
@@ -29,7 +30,7 @@ fi
 echo "compiling ../../java/hello-mvcfn/src/main/java/HelloMvcfn.java on spring-webmvc 7.1.0 -> src/worker.wasm + src/worker.js + src/index.js"
 mkdir -p "$here/src"
 java -jar "$jar" "$repo_root/examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java" \
-  --java-source-path "$here/resources:$repo_root/servlet-httpserver/src/main/java" \
+  --java-source-path "$repo_root/examples/java/hello-mvcfn/src/main/resources:$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   --java-source-dep org.springframework:spring-webmvc:7.1.0 \
   -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=closed --emit-worker-entry

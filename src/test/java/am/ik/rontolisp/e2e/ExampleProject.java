@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import am.ik.maven.Dependency;
 import am.ik.maven.MavenProject;
 import am.ik.maven.MavenResolutionException;
 import am.ik.maven.MavenResolver;
+import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
@@ -60,10 +62,24 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 	 * @return the project, or empty when the file is no Maven project's
 	 */
 	static Optional<ExampleProject> containing(Path file) {
+		return containing(file, null);
+	}
+
+	/**
+	 * The project a file of a {@code src/main/java} belongs to, its pom read with a
+	 * profile on.
+	 * @param file a source file
+	 * @param profile the id of a profile of the pom, which the pom activates by the
+	 * property of that name ({@code mvn -D<id>} as well as {@code -P<id>}); {@code null}
+	 * for none
+	 * @return the project, or empty when the file is no Maven project's
+	 */
+	static Optional<ExampleProject> containing(Path file, @Nullable String profile) {
 		for (Path dir = file.toAbsolutePath().getParent(); dir != null; dir = dir.getParent()) {
 			if (dir.endsWith(Path.of("src", "main", "java"))) {
 				Path project = dir.resolve("../../..").normalize();
-				return Files.isRegularFile(project.resolve("pom.xml")) ? Optional.of(read(project)) : Optional.empty();
+				return Files.isRegularFile(project.resolve("pom.xml")) ? Optional.of(read(project, profile))
+						: Optional.empty();
 			}
 		}
 		return Optional.empty();
@@ -75,6 +91,10 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 	 * @return the project
 	 */
 	static ExampleProject read(Path directory) {
+		return read(directory, null);
+	}
+
+	private static ExampleProject read(Path directory, @Nullable String profile) {
 		Path project = directory.toAbsolutePath();
 		MavenResolver maven = ExamplesE2eTest.mavenResolver();
 		List<Path> sourcePath = new ArrayList<>(existing(project.resolve("src/main/resources")));
@@ -82,7 +102,7 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 		List<String> provided = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		Deque<List<Dependency>> pending = new ArrayDeque<>();
-		pending.add(model(maven, project).dependencies());
+		pending.add(model(maven, project, profile).dependencies());
 		boolean direct = true;
 		while (!pending.isEmpty()) {
 			for (Dependency dependency : pending.removeFirst()) {
@@ -105,7 +125,7 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 					}
 					sourcePath.add(module.resolve("src/main/java"));
 					sourcePath.addAll(existing(module.resolve("src/main/resources")));
-					MavenProject model = model(maven, module);
+					MavenProject model = model(maven, module, null);
 					pending.add(model.dependencies());
 					provided.addAll(provided(model));
 				}
@@ -132,8 +152,8 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 			return List.of();
 		}
 		Path module = directory.resolve("../../..").normalize();
-		return Files.isRegularFile(module.resolve("pom.xml")) ? provided(model(ExamplesE2eTest.mavenResolver(), module))
-				: List.of();
+		return Files.isRegularFile(module.resolve("pom.xml"))
+				? provided(model(ExamplesE2eTest.mavenResolver(), module, null)) : List.of();
 	}
 
 	private static List<String> provided(MavenProject module) {
@@ -165,9 +185,13 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 		return options;
 	}
 
-	private static MavenProject model(MavenResolver maven, Path directory) {
+	private static MavenProject model(MavenResolver maven, Path directory, @Nullable String profile) {
+		Map<String, String> properties = new HashMap<>(Map.of("project.basedir", directory.toString()));
+		if (profile != null) {
+			properties.put(profile, "true");
+		}
 		try {
-			return maven.project(directory.resolve("pom.xml"), Map.of("project.basedir", directory.toString()));
+			return maven.project(directory.resolve("pom.xml"), properties);
 		}
 		catch (MavenResolutionException ex) {
 			throw new IllegalStateException(directory + "/pom.xml cannot be read: " + ex.getMessage(), ex);

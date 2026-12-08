@@ -34,8 +34,10 @@ What a JDK answers on `mvn -Pspring exec:exec` in `java/hello-mvcfn`.
 `DispatcherServlet.properties` lists, and Commons Logging finds its
 `java.util.logging` logger by a name it holds. A compiled program finds a class by
 a name computed where it runs only where reachability metadata declares it, as
-`native-image` does: [`resources/META-INF/native-image/com.example/hello-mvcfn-spring/reachability-metadata.json`](resources/META-INF/native-image/com.example/hello-mvcfn-spring/reachability-metadata.json)
-names those twelve classes. Without it the servlet's initialization fails with
+`native-image` does: the project's own,
+[`../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json`](../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json)
+(what its `mvn -Pspring package` compiles with), names those twelve classes. Without it
+the servlet's initialization fails with
 `Could not find DispatcherServlet's default strategy class`. Spring reads
 `DispatcherServlet.properties` and `META-INF/spring.factories` by names it computes too;
 the metadata's `resources` section names them, so the module carries those two files and
@@ -44,17 +46,17 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 6 MB, 1.6 MB with `gzip -9` (`wrangler deploy`: 1,591 KiB gzip); the
+The module is some 5.6 MB, 1.6 MB with `gzip -9` (`wrangler deploy`: 1,559 KiB gzip); the
 lite Worker's module is 0.6 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 11.7 MB, 2.6 MB with
+time to be suspended and resumed. At `--optimize=size` the module is 10.9 MB, 2.6 MB with
 `gzip -9`, nearly half of its code that second form, which Spring's synchronized regions
 make of most of what the program reaches.
 
 The instance is made on a request: the first request of an isolate runs `main` and
-the servlet's initialization, 0.15-0.4 s of CPU time as the platform reports it
-(`wrangler tail`: 144-387 ms), every later one a few milliseconds.
+the servlet's initialization, 0.15-0.26 s of CPU time as the platform reports it
+(`wrangler tail`: 154-255 ms), every later one a few milliseconds.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

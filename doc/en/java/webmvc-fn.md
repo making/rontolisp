@@ -142,16 +142,18 @@ needs it: the classes `DispatcherServlet.properties` lists, which `DispatcherSer
 when the context holds no bean of their kinds, Commons Logging's `java.util.logging`
 logger, and the two resources Spring reads by computed names, `DispatcherServlet.properties`
 and `META-INF/spring.factories`, so the output carries those and not every file of the jars
-([Resources](index.md#resources)):
-[`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources).
-`examples/java/hello-mvcfn` and `examples/java/mvcfn` answer as a JDK does on it, on the
-interpreter, the JVM, a component and a Cloudflare Worker
+([Resources](index.md#resources)). `examples/java/hello-mvcfn` and `examples/java/mvcfn` keep
+it in their `src/main/resources`
+([`hello-mvcfn`'s](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/main/resources)):
+on `webmvc-fn-lite` none of the classes and resources it names is there, and nothing of it
+is used. `mvn -Pspring package` compiles either on `spring-webmvc`. Both answer as a JDK
+does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
-The price is size: the hello world's Worker module is some 6 MB, 1.6 MB with gzip, where
+The price is size: the hello world's Worker module is some 5.6 MB, 1.6 MB with gzip, where
 `webmvc-fn-lite`'s is 0.6 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
-`--optimize=size` it is 11.7 MB, 2.6 MB with gzip, nearly half of its code the second form
+`--optimize=size` it is 10.9 MB, 2.6 MB with gzip, nearly half of its code the second form
 of each function a thread can be suspended in, which Spring's synchronized regions make of
 most of what the program reaches; where no thread leaves a function in its middle, no
 function has one.

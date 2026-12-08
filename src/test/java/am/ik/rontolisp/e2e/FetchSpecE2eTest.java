@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
@@ -336,6 +337,18 @@ class FetchSpecE2eTest {
 	 */
 	private static final @Nullable String ONLY = System.getProperty("rontolisp.fetch-spec.only");
 
+	/**
+	 * The profiles of an example's pom a served program is also run under
+	 * ({@code -Drontolisp.fetch-spec.profiles=spring}, a comma between two), each
+	 * {@code profiles} of the corpus names: none by default, as each leg of one compiles
+	 * what the profile brings -- Spring Framework from its sources jars, minutes of CPU
+	 * and gigabytes a leg.
+	 */
+	private static final Set<String> PROFILES = Arrays
+		.stream(System.getProperty("rontolisp.fetch-spec.profiles", "").split(","))
+		.filter(profile -> !profile.isBlank())
+		.collect(java.util.stream.Collectors.toSet());
+
 	private static final String NOT_AVAILABLE = "--native is not available for ";
 
 	/** The octets {@code /octets} answers: not UTF-8, so nothing may decode them. */
@@ -450,13 +463,25 @@ class FetchSpecE2eTest {
 	 * {@code --host-timer}, the waits its host's, under JSPI. {@code logDeviates} holds,
 	 * by leg, the log a leg prints instead; {@code reactorReports} the lines the reactor
 	 * leg's host has on its standard error, each a report of what ended an instance.
+	 * {@code profiles} are profiles of an example's pom the program is also served under,
+	 * where {@link #PROFILES} names them: the same requests, each a program of its own
+	 * ({@link #under}) whose libraries are the pom's with the profile on, compiled apart
+	 * from the test's JVM.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
 			@Nullable String listening, @Nullable List<String> unshown, @Nullable List<String> sourcePath,
 			@Nullable List<String> sourceDep, @Nullable Boolean compiled, @Nullable Map<String, String> skip,
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
-			List<Asked> requests) {
+			@Nullable List<String> profiles, @Nullable String profile, List<Asked> requests) {
+
+		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
+		Served under(String profile) {
+			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
+					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
+					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
+					null, profile, this.requests);
+		}
 
 		String text() throws IOException {
 			return (this.example != null) ? Files.readString(Path.of("examples", this.example), StandardCharsets.UTF_8)
@@ -487,11 +512,12 @@ class FetchSpecE2eTest {
 			List<String> coordinates = new ArrayList<>();
 			List<String> provided = new ArrayList<>();
 			if (program.example() != null) {
-				ExampleProject.containing(Path.of("examples", program.example())).ifPresent(project -> {
-					sourcePath.addAll(project.sourcePath());
-					coordinates.addAll(project.coordinates());
-					provided.addAll(project.provided());
-				});
+				ExampleProject.containing(Path.of("examples", program.example()), program.profile())
+					.ifPresent(project -> {
+						sourcePath.addAll(project.sourcePath());
+						coordinates.addAll(project.coordinates());
+						provided.addAll(project.provided());
+					});
 			}
 			if (program.sourcePath() != null) {
 				for (String directory : program.sourcePath()) {
@@ -506,14 +532,31 @@ class FetchSpecE2eTest {
 			List<Path> jars = new ArrayList<>();
 			if (!coordinates.isEmpty() || !provided.isEmpty()) {
 				am.ik.maven.MavenResolver maven = ExamplesE2eTest.mavenResolver();
+				List<am.ik.maven.Dependency> dependencies = new ArrayList<>();
 				for (String coordinate : coordinates) {
-					am.ik.maven.Artifact artifact = am.ik.maven.Artifact.parse(coordinate);
+					dependencies.add(am.ik.maven.Dependency.of(am.ik.maven.Artifact.parse(coordinate)));
+				}
+				// the coordinates and what they depend on, as Maven makes a project's
+				// class
+				// path: each a jar of the JDK leg's, and its sources jar on the source
+				// path,
+				// as --java-source-dep puts it (one a coordinate names has to have one)
+				for (am.ik.maven.Artifact artifact : maven.resolve(dependencies, List.of()).runtimeClassPath()) {
 					jars.add(maven.artifact(artifact));
-					roots.add(
-							maven
-								.artifact(new am.ik.maven.Artifact(artifact.groupId(), artifact.artifactId(),
-										artifact.version(), "sources", "jar"))
-								.toString());
+					try {
+						roots.add(
+								maven
+									.artifact(new am.ik.maven.Artifact(artifact.groupId(), artifact.artifactId(),
+											artifact.version(), "sources", "jar"))
+									.toString());
+					}
+					catch (am.ik.maven.MavenResolutionException ex) {
+						if (dependencies.stream()
+							.anyMatch(named -> named.artifact().groupId().equals(artifact.groupId())
+									&& named.artifact().artifactId().equals(artifact.artifactId()))) {
+							throw ex;
+						}
+					}
 				}
 				for (String coordinate : provided) {
 					jars.add(maven.artifact(am.ik.maven.Artifact.parse(coordinate)));
@@ -1117,9 +1160,24 @@ class FetchSpecE2eTest {
 		}
 		legs.add(REACTOR);
 		legs.add(CLOSED);
-		List<DynamicNode> programs = new ArrayList<>();
+		List<Served> served = new ArrayList<>();
 		for (Served program : spec.programs()) {
+			served.add(program);
+			for (String profile : Objects.requireNonNullElse(program.profiles(), List.<String>of())) {
+				served.add(program.under(profile));
+			}
+		}
+		List<DynamicNode> programs = new ArrayList<>();
+		for (Served program : served) {
 			if (ONLY != null && !program.name().equals(ONLY)) {
+				continue;
+			}
+			if (program.profile() != null && !PROFILES.contains(program.profile())) {
+				programs.add(
+						dynamicContainer(program.name(),
+								Stream.of(dynamicTest("(skipped)", () -> abort(program.name()
+										+ " runs where -Drontolisp.fetch-spec.profiles names " + program.profile()
+										+ ": each leg compiles what the profile of its pom brings")))));
 				continue;
 			}
 			Libraries libraries;
@@ -1248,6 +1306,8 @@ class FetchSpecE2eTest {
 		boolean component = leg.equals(Leg.COMPONENT.key());
 		boolean reactor = reactorKind(leg);
 		boolean nativeLeg = leg.equals(Leg.NATIVE.key());
+		// what a profile brings is compiled by a JVM of its own, legs at once
+		boolean apart = program.profile() != null;
 		// every leg that binds a port tells the one it got
 		int reserved = 0;
 		Path source = dir.resolve(program.file());
@@ -1304,13 +1364,13 @@ class FetchSpecE2eTest {
 			command.add(source.toString());
 		}
 		else if (leg.equals(Leg.JVM.key())) {
-			compile(source, dir.resolve("Served.class"), with(options, "--class-name", "Served"));
+			compile(source, dir.resolve("Served.class"), apart, with(options, "--class-name", "Served"));
 			command = List.of(launcher, "-cp", dir.toString(), "Served");
 		}
 		else if (nativeLeg) {
 			Path executable = executableOf(dir, stem);
 			try {
-				compile(source, executable, with(options, "--native"));
+				compile(source, executable, apart, with(options, "--native"));
 			}
 			catch (UnsupportedOperationException ex) {
 				String message = String.valueOf(ex.getMessage());
@@ -1354,7 +1414,7 @@ class FetchSpecE2eTest {
 			if (leg.equals(CLOSED)) {
 				flags.add("--optimize=closed");
 			}
-			compile(source, dir.resolve("worker.wasm"), with(options, flags.toArray(String[]::new)));
+			compile(source, dir.resolve("worker.wasm"), apart, with(options, flags.toArray(String[]::new)));
 			Path host = dir.resolve("host.mjs");
 			Files.writeString(host, REACTOR_HOST, StandardCharsets.UTF_8);
 			command = List.of("node", am.ik.rontolisp.testsupport.HostBoundaryRuns.JSPI_FLAG, host.toString());
@@ -1365,7 +1425,7 @@ class FetchSpecE2eTest {
 						+ "sluice-wicket-runtime-wasi provides and wasmtime serve does not");
 			}
 			Path served = dir.resolve(stem + ".wasm");
-			compile(source, served, with(options, "--component"));
+			compile(source, served, apart, with(options, "--component"));
 			command = List.of(WICKET, "--listen", "127.0.0.1:0", "--keyvalue-file",
 					dir.resolve("keyvalue.db").toString(), "--wasm", "served.local=" + served + "?wasi=keyvalue");
 		}
@@ -1374,7 +1434,7 @@ class FetchSpecE2eTest {
 				throw new Skipped("no usable wasmtime on PATH");
 			}
 			Path served = dir.resolve(stem + ".wasm");
-			compile(source, served, with(options, "--component"));
+			compile(source, served, apart, with(options, "--component"));
 			command = new ArrayList<>(List.of("wasmtime", "serve", "--addr", "127.0.0.1:0"));
 			if (Boolean.TRUE.equals(program.tcp())) {
 				// what a served component's sockets need of their host
@@ -1761,15 +1821,23 @@ class FetchSpecE2eTest {
 	}
 
 	private static void compile(Path source, Path output, String... flags) throws Exception {
+		compile(source, output, false, flags);
+	}
+
+	// apart: by a process of its own where no binary is named, a JVM with its own heap
+	private static void compile(Path source, Path output, boolean apart, String... flags) throws Exception {
 		List<String> args = new ArrayList<>(List.of(source.toString(), "-o", output.toString()));
 		args.addAll(List.of(flags));
-		if (BINARY == null) {
+		if (BINARY == null && !apart) {
 			new RontoLispCli(new ByteArrayInputStream(new byte[0]),
 					new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8))
 				.run(args.toArray(String[]::new));
 			return;
 		}
-		args.addFirst(Path.of(BINARY).toAbsolutePath().toString());
+		args.addAll(0,
+				(BINARY != null) ? List.of(Path.of(BINARY).toAbsolutePath().toString())
+						: List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+								System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli"));
 		Path dir = Objects.requireNonNull(source.getParent());
 		Process process = new ProcessBuilder(args).directory(dir.toFile())
 			.redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))

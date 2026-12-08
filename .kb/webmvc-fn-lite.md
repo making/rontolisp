@@ -61,6 +61,11 @@ implementor reads it, `URI.toASCIIString`.
   (`DispatcherServlet.properties`, `META-INF/spring.factories`, what `native-image-agent`
   traced a JDK run reading) make the module carry those two files, not every file of the
   14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
+  **It is each example's `src/main/resources`** (2026-12-08): `mvn -Pspring package` (or
+  `-Dspring`, the profile's activation, which `ExampleProject` sets) compiles the component
+  on `spring-webmvc`; the Worker's `build.sh` reads hello-mvcfn's. On `webmvc-fn-lite` none
+  of the classes and resources it names exists: a lite compile is the same, but for one root
+  more in the resource table (+5 B) where a test's source path gains the directory.
 - **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
   --optimize=size`) 14,527,293 / 2,943,586 (`wrangler deploy`: 2,910.04 KiB gzip, within the
   Free plan's 3 MiB), its glue 11,090; 18,413,359 / 3,376,880 (3,351.51 KiB) before the
@@ -178,10 +183,35 @@ implementor reads it, `URI.toASCIIString`.
   node process 250-306 -> 230-262 ms wall, process CPU 544-602 -> 711-782 ms. Not deployed:
   larger in gzip. The lite Worker with `loadOnStartup(1)`: 557,823 -> 558,024 (180,919 ->
   180,995), the eager servlet's path.
-- **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
-  class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
-  bean, whose class is the library's own); the resumable functions of a program whose threads
-  must interleave, on a JS host (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
+- **The log is a JDK's** (2026-12-08): two INFO records (`Failed to introspect annotations
+  on class rontolisp.internal.Environment`) were Spring's scan of the `systemEnvironment` bean,
+  `System.getenv()`'s map, of a class of the library's own; it is of `java.util` now
+  ([java-frontend.md](java-frontend.md), "Spring Framework's spring-context", the trap of
+  Spring's annotation scan). The Worker module 5,664,818 / 1,595,034 -> 5,663,135 / 1,595,669.
+- **The library's classes' own generic signatures are lines of text** (2026-12-08,
+  [java-frontend.md](java-frontend.md), "Generic types, records and the annotations of
+  members"): 60,444 B of `%class-generic`'s arms -> 8,151; the Worker module 5,663,135 /
+  1,595,669 -> 5,578,581 / 1,580,483 (the metadata read from hello-mvcfn's
+  `src/main/resources`); at size 10,901,300 / 2,602,229. Deployed (`wrangler deploy`
+  5,453.58 KiB / gzip 1,558.64 KiB): the corpus's two answers; a request that makes the
+  instance 154-255 ms CPU (seven), a later one 2 ms.
+- **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
+  (the corpus's two programs under their pom's `spring` profile), run only where
+  `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.
+  Measured 2026-12-08 on 4 cores of this host (CI's runners have 4 vCPUs, 16 GB, macOS's 3
+  and 7 GB; their speed varies 1.4x): the exec jar (test-e2e's compiles, in its fork's 6 GB
+  heap) jvm 146 s / 2.64 GB RSS, component 124 / 2.76, reactor 126 / 2.60, closed 97 /
+  2.12, the interpreter listening after 44 s; the native binary (native-image-verify's and
+  the examples job's), one thread: jvm 173 s / 2.40 GB, component 139 / 1.35, reactor 143 /
+  1.30, closed 91 / 0.93, native 149 / 2.11, the interpreter 37 s. So test-e2e: five such
+  compiles at once in one fork's heap, or six JVMs beside two forks on 16 GB, or some 11
+  min a program one after another, the shard past test-rest's 39-49 min; native-image-verify:
+  six processes of 1-2.4 GB at once (7 GB on macOS), 695 s of one-thread compile a program
+  against a 300 s cap a process; the examples job (240 s a process, two at a time): the jvm
+  leg 173 s x 1.4 = 242 s. On this host (64 cores) both programs' legs, apart and at once:
+  some 2.5 min a program.
+- **Left**: the resumable functions of a program whose threads must interleave, on a JS
+  host (`.todo/o05-java-threads-on-a-js-hosts-own-stacks-jspi.md`).
 
 ## What it is
 

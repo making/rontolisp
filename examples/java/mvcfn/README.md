@@ -72,4 +72,9 @@ Under `wasmtime serve` the tasks last as long as the host keeps the instance
 The classes compile against Spring Framework too, unchanged: with `spring-webmvc` 7.1 in the place
 of the module's jar the answers are the same, request for request (measured with Spring
 Framework's `ServletContainerInitializer` kept from `servlet-httpserver`, which refuses an
-initializer that asks for classes; on embedded Tomcat only `main` differs).
+initializer that asks for classes; on embedded Tomcat only `main` differs). `-Pspring` (or
+`-Dspring`) makes that swap: `mvn -Pspring exec:exec` runs them on the JDK, and
+`mvn -Pspring package` compiles them with Spring Framework's sources to `target/mvcfn.wasm`,
+what Spring finds by a name it computes declared by the reachability metadata in
+[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/mvcfn/reachability-metadata.json)
+([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)).

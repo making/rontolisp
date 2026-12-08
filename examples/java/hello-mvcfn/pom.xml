@@ -117,16 +117,22 @@
 
 	<profiles>
 		<!--
-			`mvn -Pspring exec:exec`: the same source on Spring Framework's own jars. They
-			cannot be compiled to wasm, so the wasm goal is skipped.
+			`mvn -Pspring package` (or `-Dspring`): the same source on Spring Framework's own
+			spring-webmvc, compiled to wasm with it from its sources jars; the reachability
+			metadata in src/main/resources declares what Spring finds by a name it computes.
+			`mvn -Pspring exec:exec` runs it on the JDK.
 		-->
 		<profile>
 			<id>spring</id>
+			<activation>
+				<property>
+					<name>spring</name>
+				</property>
+			</activation>
 			<properties>
 				<webmvc.groupId>org.springframework</webmvc.groupId>
 				<webmvc.artifactId>spring-webmvc</webmvc.artifactId>
 				<webmvc.version>7.1.0</webmvc.version>
-				<rontolisp.skip>true</rontolisp.skip>
 			</properties>
 		</profile>
 	</profiles>

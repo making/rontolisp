@@ -464,6 +464,14 @@ dropped is the culprit.
 legs; `-Drontolisp.fetch-spec.only=<name>` runs one (`peers`: 12 s against the whole
 factory's minutes). No other factory of the class reads it.
 
+**A program's `profiles` run only where `-Drontolisp.fetch-spec.profiles` names them**
+(2026-12-08): `hello-mvcfn-spring` and `mvcfn-spring`, the two on Spring Framework, whose
+every leg compiles it from its sources jars in a JVM of its own (2-3 GB each, legs at once).
+Kept out of CI by its cost ([webmvc-fn-lite.md](webmvc-fn-lite.md), "Spring Framework
+itself, compiled"), so a full local run is where it runs: pass
+`-Drontolisp.fetch-spec.profiles=spring` to the periodic one, and after a change to what
+the Java front end makes of a library.
+
 A request that got no response says why in its failure: the client's exception
 (`ConnectException`, which a JDK's client gives no message: nothing took the connection where
 it was asked) and the last ten lines of the server's standard error.

@@ -147,14 +147,16 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 `DispatcherServlet` が作るもの）、Commons Logging の `java.util.logging` のロガー、そして Spring が
 計算した名前で読む 2 つのリソース `DispatcherServlet.properties` と `META-INF/spring.factories` です。
 出力に含めるのはこの 2 つで、jar のすべてのファイルではありません（[リソース](index.md#resources)）。
-[`examples/cloudflare-workers/hello-mvcfn-spring/resources/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring/resources)
-にあります。`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、この上でも JDK と同じ
-レスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
+`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、このメタデータをそれぞれの
+`src/main/resources` に置いています（[`hello-mvcfn` のもの](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/main/resources)）。
+`webmvc-fn-lite` の上では、メタデータが挙げるクラスとリソースはどれもないので、何も使われません。
+`mvn -Pspring package` は、どちらも `spring-webmvc` の上でコンパイルします。どちらも、
+この上でも JDK と同じレスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは約 6 MB、gzip で 1.6 MB です。
+代わりにサイズが大きくなります。hello world の Worker モジュールは約 5.6 MB、gzip で 1.6 MB です。
 `webmvc-fn-lite` では 0.6 MB です。このモジュールは
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
-`--optimize=size` では 11.7 MB、gzip で 2.6 MB になり、コードの半分近くが、スレッドが中断されうる
+`--optimize=size` では 10.9 MB、gzip で 2.6 MB になり、コードの半分近くが、スレッドが中断されうる
 関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半が
 そうなります。スレッドが関数の途中で切り替わらないなら、そうした形を持つ関数はありません。

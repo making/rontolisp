@@ -23,16 +23,19 @@ The same file, unchanged, is a Cloudflare Worker:
 ## On Spring Framework
 
 `webmvc-fn-lite` has the names and the signatures of the part of Spring MVC it covers, so the
-source is the same. It is not Spring Framework. `-Pspring` swaps the dependency for Spring
-Framework's own `spring-webmvc` (7.1.0) and skips the wasm goal: compiled with Spring, the
-program needs the reachability metadata
-[`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring) carries,
-which builds it as a Worker of some 18 MB
+source is the same. It is not Spring Framework. `-Pspring` (or `-Dspring`) swaps the dependency
+for Spring Framework's own `spring-webmvc` (7.1.0), which the wasm goal then compiles with the
+program from its sources jars. What Spring finds by a name it computes is declared by the
+reachability metadata in
+[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json),
+of which the lite build uses nothing: none of the classes and resources it names is there
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
+mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, some 13 MB
 mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK
 curl http://localhost:8080/
 ```
 
-`Hello World!` comes back from both.
+`Hello World!` comes back from both. The same metadata builds the Worker of
+[`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring).
