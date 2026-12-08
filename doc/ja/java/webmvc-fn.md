@@ -154,7 +154,7 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 
 代わりにサイズが大きくなります。hello world の Worker モジュールは約 6 MB、gzip で 1.6 MB です。
 `webmvc-fn-lite` では 0.6 MB です。このモジュールは
-[`--optimize=closed`](../compiling/wasm.md#assuming-one-thread---optimizeclosed) でコンパイルします。
+[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
 `--optimize=size` では 11.7 MB、gzip で 2.6 MB になり、コードの半分近くが、スレッドが中断されうる
 関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半が
-そうなります。スレッドが 1 本なら、そうした形を持つ関数はありません。
+そうなります。スレッドが関数の途中で切り替わらないなら、そうした形を持つ関数はありません。

@@ -140,7 +140,7 @@ public final class Timetable {
     }
 
     private Thread another() {
-        Thread thread = this.threads.make(() -> work());
+        Thread thread = rests() ? resting() : this.threads.make(() -> work());
         this.made.add(thread);
         this.line.add(thread);
         this.alive++;
@@ -337,5 +337,121 @@ public final class Timetable {
 
     public synchronized long completed() {
         return this.completed;
+    }
+
+    // One thread (--optimize=closed): a thread of the table rests where it would wait --
+    // for a task, or for the soonest one's time, which wakes it --, its body run again
+    // where it is woken (java.lang.Thread's rest). A thread whose run() is not its body
+    // waits as work() does.
+
+    /** Whether a thread of the table rests where it would wait: no thread leaves a function in its middle. */
+    private static native boolean rests();
+
+    /** Whether a thread's run() is its target's, so that the body running as it can rest. */
+    private static native boolean plain0(Thread thread, Runnable target);
+
+    /** The thread rests on the monitor, which it holds, until it is woken or its deadline comes. */
+    private static native void rest0(Object monitor, Thread thread, boolean timed, long deadline);
+
+    /** The thread runs again where it was woken. */
+    private static native void resumed0(Thread thread);
+
+    /** The body of a thread that can rest, and whether it does. */
+    private final class Resting implements Runnable {
+
+        private boolean resting;
+
+        public void run() {
+            workRested(this);
+        }
+    }
+
+    private Thread resting() {
+        return this.threads.make(new Resting());
+    }
+
+    /** work() of a thread that can rest: where it rests its body ends and the thread does not. */
+    private void workRested(Resting body) {
+        boolean thrown = true;
+        try {
+            Runnable task;
+            while ((task = nextRested(body)) != null) {
+                task.run();
+                synchronized (this) {
+                    this.busy--;
+                    this.completed++;
+                }
+            }
+            thrown = false;
+        }
+        finally {
+            if (!body.resting) {
+                boolean ended;
+                synchronized (this) {
+                    this.alive--;
+                    if (thrown) {
+                        this.busy--;
+                        this.dead = true;
+                        this.closed = true;
+                        this.entries.clear();
+                    }
+                    ended = ends();
+                    notifyAll();
+                }
+                if (ended) {
+                    end();
+                }
+            }
+        }
+    }
+
+    /**
+     * next() of a thread that can rest: null, its resting set, where it would wait; it
+     * stays in the line then.
+     */
+    private synchronized Runnable nextRested(Resting body) {
+        Thread current = Thread.currentThread();
+        if (body.resting) {
+            body.resting = false;
+            resumed0(current);
+        }
+        if (!this.line.contains(current)) {
+            this.line.add(current);
+        }
+        while (true) {
+            boolean timed = this.line.get(0) == current && !this.entries.isEmpty();
+            long pause = timed ? this.entries.get(0).time - System.nanoTime() : 0;
+            if (timed && pause <= 0) {
+                this.busy++;
+                leaveLine(current);
+                return this.entries.remove(0).task;
+            }
+            if (this.entries.isEmpty() && this.closed) {
+                leaveLine(current);
+                return null;
+            }
+            if (plain0(current, body)) {
+                body.resting = true;
+                rest0(this, current, timed, timed ? this.entries.get(0).time : 0L);
+                return null;
+            }
+            try {
+                if (timed) {
+                    wait((pause + 999999L) / 1000000L);
+                }
+                else {
+                    wait();
+                }
+            }
+            catch (InterruptedException e) {
+                // drop(true): the thread ends once it finds no task
+            }
+        }
+    }
+
+    /** A thread with a task, or none to wait for, leaves the line: the next first waits for the soonest. */
+    private void leaveLine(Thread current) {
+        this.line.remove(current);
+        notifyAll();
     }
 }

@@ -150,7 +150,8 @@ interpreter, the JVM, a component and a Cloudflare Worker
 
 The price is size: the hello world's Worker module is some 6 MB, 1.6 MB with gzip, where
 `webmvc-fn-lite`'s is 0.6 MB. It is compiled
-[`--optimize=closed`](../compiling/wasm.md#assuming-one-thread---optimizeclosed): at
+[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
 `--optimize=size` it is 11.7 MB, 2.6 MB with gzip, nearly half of its code the second form
 of each function a thread can be suspended in, which Spring's synchronized regions make of
-most of what the program reaches; on one thread no function has one.
+most of what the program reaches; where no thread leaves a function in its middle, no
+function has one.

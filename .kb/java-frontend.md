@@ -8567,13 +8567,15 @@ server's next request -- until the soonest time a thread waits for.**
 
 **Invariant: under `Features.ONE_THREAD` (`--optimize=closed` on a Preview 1 or `--no-wasi`
 wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant`, component or runner)
-nothing is lowered resumable (`JavaLowering.resumed` skips `JavaResumable` where
-`JavaBoundary.oneThread()`), and a thread the program starts runs to its end, as itself, on
-the stack of the thread running where that one waits, yields or ends -- the oldest started
-first. A thread that would wait for one below it, which cannot go on before it has ended,
-is refused by name; every execution that runs is one the language allows.** Other targets
-take `closed` as `size` (their hosts' events go among the threads). User doc: `doc/*/compiling/wasm.md`,
-"Assuming One Thread"; `doc/*/java/deviations.md`, "Threads".
+no thread leaves a function in its middle: nothing is lowered resumable
+(`JavaLowering.resumed` skips `JavaResumable` where `JavaBoundary.oneThread()`), and a thread
+the program starts runs to its end, as itself, on the stack of the thread running where that
+one waits, yields or ends -- the oldest started first. A library pool's thread with nothing
+to do rests instead of waiting (below). A thread that would wait for one below it, which
+cannot go on before it has ended, is refused by name; every execution that runs is one the
+language allows.** Other targets take `closed` as `size` (their hosts' events go among the
+threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Function";
+`doc/*/java/deviations.md`, "Threads".
 
 - **Why not refuse `Thread.start`** (the first plan): servlet-httpserver runs every request
   on `Executors.newVirtualThreadPerTaskExecutor()`, so every request of every servlet
@@ -8593,30 +8595,66 @@ take `closed` as `size` (their hosts' events go among the threads). User doc: `d
   `(ended . deadline)`. A wait with nothing left to run refuses (`%java-held-up`) where a
   wait below has ended or ends before its own deadline, else sleeps to its deadline, else
   is `%java-stuck`; a monitor another thread holds is `%java-unforeseen` (its holder is
-  below). Without the rule an idle pool worker slept out its 60 s keep-alive above the
-  thread waiting for its result, and a scheduled pool's worker the hour of a task `main` had
-  cancelled. On a reactor a sleep that no thread ends is the reactor's refusal anyway.
-- **What it costs a program** (java-spec's eight standalone thread programs on Preview 1,
-  2026-12-07): `threads-are-started-joined-and-hold-monitors` (an initializer joining a
-  thread included), `an-uncaught-exception-ends-its-thread-alone` and
-  `the-program-ends-when-its-threads-have` print what a JDK prints; the other five are
-  refused by name (threads handing work back and forth, pools waited on before shutdown,
-  `CompletableFuture`'s common pool). Pools: a pool shut down before its futures are waited
-  for runs its tasks. A loop only another thread ends that neither waits nor yields turns
-  for ever (no turns are counted).
-- **Not made**: the common pool's workers ending when idle under `closed` (keep-alive 0, a
-  legal configuration) would let `supplyAsync(..).join()` run; the library cannot see the
-  level without a native of its own.
+  below). On a reactor a sleep that no thread ends is the reactor's refusal anyway.
+- **A pool's thread with nothing to do rests**: a `ThreadPoolExecutor` worker (`next`) and
+  a `Timetable` thread (`nextRested`: scheduled pools, `Timer`, `CompletableFuture`'s
+  delayer) leave the stack where they would wait -- the body returns, `ended` and
+  `Thread.finish` skip it (`Thread.rests()`), `%java-live` keeps it -- and the carrier's
+  entry, kept in its `queued` slot at start, runs again where a notify of the monitor it
+  rests on (its ticket stays among the waiters, counted `in-wait` so the table keeps the
+  monitor), an interrupt or its deadline wakes it (`%java-thread-ready`'s one-thread arm);
+  where it runs again it ends the wait as `%java-monitor-wait` does (an untaken ticket
+  leaves, an interrupt is spent as the `InterruptedException`). The pool's state is kept:
+  a rested worker counts idle (`getActiveCount`, a `SynchronousQueue` hand-off), its
+  keep-alive goes on (`Rested.until`), `getState` is a wait's. A deadline is a keep-alive's
+  end or a task's time: `%java-rest-wake` wakes the rests whose time came and, where a
+  thread would sleep, be stuck (a keep-alive's end can end a `join` on the worker) or end
+  `main` (a thread that is no daemon), sleeps to the soonest first; at the end one with
+  none is `%java-stuck`, where a JDK waits for ever. A thread rests only where its `run()`
+  is the worker's (`Thread.plain`: the target, and `Thread`'s own class where a program
+  class overrides `run()`), else it waits as before. All of it behind folded questions
+  (`rests()`, `Thread.rests()`, `Thread.overridden()`): outputs without the level are
+  byte-identical, and a closed program reaching no pool gets only the scheduler's part
+  (`%java-resting` stays empty).
+- **Why rest, not end an idle worker** (the first direction; the JDK 25 Javadoc and the
+  artefacts' `IdleWorkers.java`, a JDK's answers): a core thread is never terminated for
+  want of tasks unless `allowCoreThreadTimeOut` (`ThreadPoolExecutor`), a fixed pool's
+  threads exist until shutdown and a single-thread executor's is replaced only after a
+  failure (`Executors`), a cached pool reuses a thread idle under 60 s; a JDK answers the
+  next task on the same thread with its `ThreadLocal`, `WAITING` / `TIMED_WAITING` while
+  idle, `getPoolSize` 1 -- all of which an ending worker changes. Only the common pool's
+  threads may be reclaimed when unused (`ForkJoinPool`). A rest keeps every one.
+- **What stays refused, enumerated** (2026-12-08): a program's own threads handing work to
+  one below (java-spec `Turns`, `Waits`, `Handing`'s latches and `StampedLock`, `Sharing`'s
+  `mapConcurrent` tasks waiting on latches, `Timed`'s timer task waiting on a latch `main`
+  counts down after a sleep); a pool thread whose `run()` is not the worker's (a factory
+  wrapping the runnable, a subclass overriding `run()`); a `Cleaner`'s thread made by a
+  factory (a loop of 60 s waits); servlet-httpserver's `Timeouts` thread (a library of the
+  program; async servlets only); a `Timetable` rest on a reactor runs its task at a later
+  request's wait once the time passed (a JDK paused between requests). The eight standalone
+  programs: `Monitors`, `Dies`, `MainDies` print a JDK's; `Turns`, `Waits` stop where they
+  did; `Handing` 16 -> 88 of 147 lines, `Sharing` 12 -> 155 of 158, `Timed` 1 -> 37 of 47.
 - **Measured** (2026-12-07; raw / `gzip -9`): hello-mvcfn on Spring, Worker module
   13,645,166 / 2,887,118 -> 7,954,218 / 1,852,601; mvcfn on Spring 13,809,821 / 2,908,280
   -> 8,031,774 / 1,865,429, its 14 requests answered as at `size`; the first request of an
   instance under node 24 504-516 -> 356-373 ms. Outputs without the level byte-identical.
+- **Measured** (2026-12-08, o07; `--optimize=closed`): every output without the level
+  byte-identical (40 modules and classes: java-spec's thread programs, the probes, the
+  examples' servers and Workers, off / default / size / component / reactor / class);
+  closed programs reaching no pool +126 to +448 B (the scheduler's rest parts), the Spring
+  Worker 5,664,407 / 1,595,682 -> 5,664,817 / 1,595,673; those reaching a pool +2.8 to
+  4.1 KB (the artefacts' `Pools.java` 219,349 -> 222,184, `Sharing` 415,885 -> 420,025).
+  Tried: the wake through a function value (`funcall` of a variable) cost the Spring Worker
+  +641 B; a rest building its own copy of the thread's body, +650 B a pool program.
 - **Pinned by** `OptimizeLevelTest`, `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes`
   (no async form; the variant's names), `FetchSpecE2eTest#javaHttpServer`'s `closed` leg
   (the reactor's flags plus the level; a request's `reactor` deviation and skip are the
-  leg's too; `hostTimer`/`tcp` programs skipped) and
+  leg's too; `hostTimer`/`tcp` programs skipped; `async-handlers`: `sendAsync`,
+  `supplyAsync`, a pool of a request's own, one the requests share, `orTimeout`),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns`'s
-  `WASM_CLOSED` leg.
+  `WASM_CLOSED` leg and `JavaSpecE2eTest#standalone`'s `WASM_CLOSED` leg of the cases marked
+  `closed` (`a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up`: a JDK's answers
+  above, the keep-alive ending in a sleep, a pool's thread that is no daemon at the end).
 
 ## The lowering table
 

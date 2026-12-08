@@ -2175,6 +2175,124 @@ programs:
           200
           content-type: text/plain;charset=ISO-8859-1
           Hello World!
+  # Work a handler hands to a pool and waits for: java.net.http's sendAsync, a task of the
+  # common pool, one of a pool of its own and one of a pool the requests share, whose
+  # worker idles between them -- on the closed leg it rests, and the next request finds the
+  # same thread --, and orTimeout, whose thread idles once the future is in time.
+  - name: async-handlers
+    file: AsyncHandlers.java
+    endless: true
+    source: |
+      import com.sun.net.httpserver.HttpServer;
+      import java.io.OutputStream;
+      import java.net.InetSocketAddress;
+      import java.net.URI;
+      import java.net.http.HttpClient;
+      import java.net.http.HttpRequest;
+      import java.net.http.HttpResponse;
+      import java.nio.charset.StandardCharsets;
+      import java.util.concurrent.Callable;
+      import java.util.concurrent.CompletableFuture;
+      import java.util.concurrent.ExecutorService;
+      import java.util.concurrent.Executors;
+      import java.util.concurrent.TimeUnit;
+
+      public class AsyncHandlers {
+
+          static final String ORIGIN = "@ORIGIN@";
+
+          static final HttpClient CLIENT = HttpClient.newHttpClient();
+
+          static final ExecutorService SHARED = Executors.newSingleThreadExecutor();
+
+          static final ThreadLocal<Integer> RUNS = ThreadLocal.withInitial(() -> 0);
+
+          static Thread first;
+
+          static HttpRequest hello() {
+              return HttpRequest.newBuilder(URI.create(ORIGIN + "/hello")).build();
+          }
+
+          static void route(HttpServer server, String path, Callable<String> answer) {
+              server.createContext(path, exchange -> {
+                  String text;
+                  try {
+                      text = answer.call();
+                  }
+                  catch (Exception e) {
+                      text = e.toString();
+                  }
+                  byte[] body = (text + "\n").getBytes(StandardCharsets.UTF_8);
+                  exchange.sendResponseHeaders(200, body.length);
+                  try (OutputStream out = exchange.getResponseBody()) {
+                      out.write(body);
+                  }
+              });
+          }
+
+          public static void main(String[] args) throws Exception {
+              HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", @PORT@), 0);
+              route(server, "/send", () -> CLIENT.send(hello(), HttpResponse.BodyHandlers.ofString()).body());
+              route(server, "/send-async", () -> CLIENT.sendAsync(hello(), HttpResponse.BodyHandlers.ofString())
+                  .thenApply(HttpResponse::body)
+                  .join());
+              route(server, "/supply-async", () -> CompletableFuture.supplyAsync(() -> "supplied").join());
+              route(server, "/a-pool-of-its-own",
+                      () -> Executors.newSingleThreadExecutor().submit(() -> "submitted").get());
+              route(server, "/a-shared-pool", () -> SHARED.submit(() -> {
+                  if (first == null) {
+                      first = Thread.currentThread();
+                  }
+                  RUNS.set(RUNS.get() + 1);
+                  return "the same thread: " + (Thread.currentThread() == first) + ", its runs: " + RUNS.get();
+              }).get());
+              route(server, "/in-time",
+                      () -> CompletableFuture.supplyAsync(() -> "in time").orTimeout(1, TimeUnit.MINUTES).join());
+              server.start();
+              System.out.println("listening " + server.getAddress().getPort());
+          }
+      }
+    requests:
+      - name: send
+        request: GET /send
+        expected: |
+          200
+          hello-from-fetch
+      - name: send-async
+        request: GET /send-async
+        expected: |
+          200
+          hello-from-fetch
+      - name: supply-async
+        request: GET /supply-async
+        expected: |
+          200
+          supplied
+      - name: a-pool-of-its-own
+        request: GET /a-pool-of-its-own
+        expected: |
+          200
+          submitted
+      - name: a-shared-pool
+        request: GET /a-shared-pool
+        expected: |
+          200
+          the same thread: true, its runs: 1
+      - name: in-time
+        request: GET /in-time
+        expected: |
+          200
+          in time
+      - name: a-shared-pool-again
+        request: GET /a-shared-pool
+        expected: |
+          200
+          the same thread: true, its runs: 2
+      - name: supply-async-again
+        request: GET /supply-async
+        expected: |
+          200
+          supplied
   - name: keyvalue-sessions
     file: KeyValueSessions.java
     endless: true

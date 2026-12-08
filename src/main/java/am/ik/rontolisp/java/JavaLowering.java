@@ -5527,6 +5527,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean oneThread() {
+		return this.classes.wit.boundary.oneThread();
+	}
+
+	@Override
 	public boolean foreignTemporals() {
 		if (this.classes.session) {
 			// a later buffer may declare one

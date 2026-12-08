@@ -3979,11 +3979,12 @@ Caused by: " (%substring line 27 (length line)))
 #+(and rontolisp-wasm (not rontolisp-one-thread))
 (defun rontolisp::%java-thread-yield () nil)
 
-;; --optimize=closed: the program runs on one thread. A thread it starts runs, to its
-;; end, on the stack of the thread running when that one waits, yields or ends -- the
-;; one started first first --, so no function is lowered twice. A thread that would
-;; wait for one below it, which cannot go on before it has ended, ends the program by
-;; name (.kb/java-frontend.md, "One thread").
+;; --optimize=closed: no thread leaves a function in its middle. A thread the program
+;; starts runs, to its end, on the stack of the thread running when that one waits,
+;; yields or ends -- the one started first first --, so no function is lowered twice; a
+;; pool's thread with nothing to do rests off the stack (below). A thread that would wait
+;; for one below it, which cannot go on before it has ended, ends the program by name
+;; (.kb/java-frontend.md, "One thread").
 
 ;; The threads started and not run yet, (carrier daemon . body), the oldest first.
 #+rontolisp-one-thread (defvar rontolisp::%java-started nil)
@@ -3991,6 +3992,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; The waits below the thread running, the innermost first: (ended . deadline), ENDED
 ;; a function answering whether the wait has ended, DEADLINE nil for none.
 #+rontolisp-one-thread (defvar rontolisp::%java-waits nil)
+
+;; The carriers of the threads resting (rontolisp::%java-thread-rest, below): never
+;; any in a program none of whose threads can rest, which then has none of their wake.
+#+rontolisp-one-thread (defvar rontolisp::%java-resting nil)
 
 #+rontolisp-one-thread
 (defun rontolisp::%java-stuck ()
@@ -4007,11 +4012,15 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp::%java-refused
    "a thread met a monitor or a class another thread holds, which cannot go on before this one has ended: --optimize=closed runs a started thread to its end where another waits, so the experimental Java subset ends the program here"))
 
+;; The carrier keeps its entry in QUEUED, which one thread uses for nothing else: a
+;; thread that rests runs it again where it is woken.
 #+rontolisp-one-thread
 (defun rontolisp::%java-thread-start (carrier daemon body)
   (if (not daemon) (setq rontolisp::%java-live (+ rontolisp::%java-live 1)))
-  (setq rontolisp::%java-started
-   (append rontolisp::%java-started (list (cons carrier (cons daemon body)))))
+  (let ((entry (cons carrier (cons daemon body))))
+    (setf (rontolisp::%java-carrier-queued carrier) entry)
+    (setq rontolisp::%java-started
+          (append rontolisp::%java-started (list entry))))
   nil)
 
 ;; The thread started longest ago runs to its end, as itself, above a wait ENDED says
@@ -4060,6 +4069,9 @@ Caused by: " (%substring line 27 (length line)))
         (setq waiting nil))
        ((rontolisp::%java-thread-run-above ended deadline) nil)
        ((rontolisp::%java-below-ended deadline) (rontolisp::%java-held-up))
+       ;; a thread resting whose time comes first goes on first
+       ((and rontolisp::%java-resting (rontolisp::%java-rest-wake deadline))
+        nil)
        (deadline
         (rontolisp::%java-sleep-until deadline)
         (setq waiting nil))
@@ -4074,17 +4086,112 @@ Caused by: " (%substring line 27 (length line)))
   nil)
 
 ;; The end of main: the threads started run until those that are no daemons have
-;; ended; then a server started serves, or, where a host calls the program for each
-;; request, the start ends here.
+;; ended -- one resting goes on at its time, and one resting with none is stuck --;
+;; then a server started serves, or, where a host calls the program for each request,
+;; the start ends here.
 #+rontolisp-one-thread
 (defun rontolisp::%java-thread-finish ()
   (while (and (> rontolisp::%java-live 0)
-              (rontolisp::%java-thread-run-above
-               (function rontolisp::%java-ended) nil)))
+              (or (rontolisp::%java-thread-run-above
+                   (function rontolisp::%java-ended) nil)
+                  (and (not rontolisp::%java-serving) rontolisp::%java-resting
+                       (rontolisp::%java-rest-wake :end)))))
   (if rontolisp::%java-serving (funcall rontolisp::%java-serving nil)))
 
 ;; A wait that never ends by itself: the end of main waits for its threads.
 #+rontolisp-one-thread (defun rontolisp::%java-ended () nil)
+
+;; A thread that rests: a pool's worker, or a timetable's thread, that would wait leaves
+;; the stack instead, so that the thread below it, which could go on, does. Its body ends
+;; and the thread does not; the body runs again from its start, as the same thread, where
+;; it is woken -- by a notify of the monitor it rests on, an interrupt or its deadline --
+;; and takes its wait up (Thread.rest; the pool's next, the timetable's nextRested). Its
+;; record is its carrier's turn, which one thread uses for nothing else: #(monitor ticket
+;; deadline woken), the ticket among the monitor's waiters as a wait's, the deadline nil
+;; for none -- a keep-alive's end, a task's time --, woken once its entry (the carrier's
+;; queued) is among the threads started.
+
+;; The running thread rests on OBJECT's monitor, which it holds.
+#+rontolisp-one-thread
+(defun rontolisp::%java-thread-rest (object deadline)
+  (let* ((carrier (rontolisp::%java-self))
+         (monitor (rontolisp::%java-monitor-owned object carrier))
+         (ticket (cons carrier nil)))
+    (setf (rontolisp::%java-monitor-waiters monitor)
+          (append (rontolisp::%java-monitor-waiters monitor) (list ticket)))
+    (rontolisp::%java-monitor-in-wait-by monitor 1)
+    (setf (rontolisp::%java-carrier-turn carrier)
+          (vector monitor ticket deadline nil))
+    (setq rontolisp::%java-resting (cons carrier rontolisp::%java-resting))
+    ;; the end of the body counts as the thread's, which lives on
+    (if (not (car (cdr (rontolisp::%java-carrier-queued carrier))))
+        (setq rontolisp::%java-live (+ rontolisp::%java-live 1)))
+    nil))
+
+;; Whether the running thread rests: its body ends, the thread does not.
+#+rontolisp-one-thread
+(defun rontolisp::%java-thread-resting ()
+  (if (rontolisp::%java-carrier-turn (rontolisp::%java-self)) t nil))
+
+;; A thread resting is woken, once: its entry runs among the threads started.
+#+rontolisp-one-thread
+(defun rontolisp::%java-thread-ready (carrier)
+  (let ((record (rontolisp::%java-carrier-turn carrier)))
+    (if (and record (not (aref record 3)))
+        (progn
+          (%aset record 3 t)
+          (setq rontolisp::%java-started
+                (append rontolisp::%java-started
+                        (list (rontolisp::%java-carrier-queued carrier))))))))
+
+;; The running thread runs again where it was woken: as a wait ends, the ticket nothing
+;; took leaves the monitor's waiters and an interrupt is spent, as the wait's
+;; InterruptedException would spend it.
+#+rontolisp-one-thread
+(defun rontolisp::%java-thread-resumed ()
+  (let* ((carrier (rontolisp::%java-self))
+         (record (rontolisp::%java-carrier-turn carrier)))
+    (if record
+        (let ((monitor (aref record 0)) (ticket (aref record 1)))
+          (setf (rontolisp::%java-carrier-turn carrier) nil)
+          (setq rontolisp::%java-resting
+                (remove carrier rontolisp::%java-resting))
+          (rontolisp::%java-monitor-in-wait-by monitor -1)
+          (if (null (cdr ticket))
+              (progn
+                (setf (rontolisp::%java-monitor-waiters monitor)
+                 (remove ticket (rontolisp::%java-monitor-waiters monitor)))
+                (rontolisp::%java-thread-interrupted carrier t)))))
+    nil))
+
+;; Where a thread would sleep to DEADLINE -- nil where it has none and would be stuck,
+;; :end at the end of main --: t once the threads resting whose deadline has passed are
+;; woken, or the time has passed to the soonest deadline that comes first -- at the end,
+;; of a thread that is no daemon, where one resting with none is stuck. Nil where
+;; neither.
+#+rontolisp-one-thread
+(defun rontolisp::%java-rest-wake (deadline)
+  (let ((soonest nil) (now (%nano-time)) (resting rontolisp::%java-resting))
+    (while resting
+      (let* ((carrier (car resting))
+             (record (rontolisp::%java-carrier-turn carrier))
+             (time (aref record 2))
+             (daemon (car (cdr (rontolisp::%java-carrier-queued carrier)))))
+        (if (and time (not (aref record 3)))
+            (if (<= time now)
+                (rontolisp::%java-thread-ready carrier)
+                (if (and (or (null soonest) (< time soonest))
+                         (cond ((eq deadline :end) (not daemon))
+                               ((null deadline) t)
+                               (t (< time deadline))))
+                    (setq soonest time)))))
+      (setq resting (cdr resting)))
+    (cond (rontolisp::%java-started t)
+          (soonest
+           (rontolisp::%java-sleep-until soonest)
+           t)
+          ((eq deadline :end) (rontolisp::%java-stuck))
+          (t nil))))
 
 ;; A program that starts threads. A thread is a body the lowering made resumable; one
 ;; that cannot go on awaits a future of its own (its carrier's turn) and the scheduler --
@@ -4147,7 +4254,7 @@ Caused by: " (%substring line 27 (length line)))
     turn))
 
 ;; A thread that awaits its turn joins the line of the threads that can go on.
-#+rontolisp-wasm
+#+(and rontolisp-wasm (not rontolisp-one-thread))
 (defun rontolisp::%java-thread-ready (carrier)
   (if (and (rontolisp::%java-carrier-turn carrier)
            (not (rontolisp::%java-carrier-queued carrier)))

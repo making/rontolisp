@@ -163,6 +163,12 @@ implementor reads it, `URI.toASCIIString`.
   4 -- then `DispatcherServlet`'s initialization 62 and the request 22. Deployed
   (`wrangler deploy` 5,537.39 KiB / gzip 1,574.41 KiB): the corpus's two answers; a request that
   makes the instance 144-387 ms CPU (nine), a later one 1-11 ms.
+- **A pool's idle thread rests at closed** (2026-12-08, [java-frontend.md](java-frontend.md),
+  "One thread"): the Worker reaches no pool, and pays for the scheduler's part alone -- the
+  entry a carrier keeps, the wake of a rest where a thread would sleep and at the end --:
+  5,664,407 / 1,595,682 -> 5,664,817 / 1,595,673 (code +411 B, data the same). A handler
+  of the program that hands work to a pool (`sendAsync(..).join()`, `supplyAsync(..).join()`,
+  `newSingleThreadExecutor().submit(..).get()`) answers as at size, where it answered 500.
 - **The start-up run where the program is compiled** ([startup-image.md](startup-image.md)):
   built, off by default -- the module is +333 KB and making the heap slower than `main`
   (instantiation 124-126 -> 225-240 ms); it is what folding the frozen heap's reads needs.

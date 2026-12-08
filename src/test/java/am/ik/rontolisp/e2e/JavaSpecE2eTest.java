@@ -146,6 +146,9 @@ class JavaSpecE2eTest {
 	 * @param wasi what the lines of {@code stdout} that begin with each label and a colon
 	 * print after it on the two WASI legs, where a WASI host cannot answer as a JDK does
 	 * ({@code doc/en/java/deviations.md}), or {@code null}
+	 * @param closed whether it also runs compiled {@code --optimize=closed}
+	 * ({@code WASM_CLOSED}), where a thread started runs to its end where another waits,
+	 * or {@code null}: a program of threads that run so
 	 */
 	record Standalone(String name, String file, String source, String stdout, @Nullable String error,
 			@Nullable String stderr, @Nullable String at, @Nullable Map<String, String> files, @Nullable String stdin,
@@ -153,7 +156,7 @@ class JavaSpecE2eTest {
 			@Nullable Boolean directory, @Nullable Map<String, String> modes, @Nullable Map<String, String> links,
 			@Nullable List<String> tests, @Nullable Integer status, @Nullable List<String> arguments,
 			@Nullable List<String> dependencies, @Nullable String hostLog, @Nullable Map<String, Boolean> exists,
-			@Nullable Map<String, String> wasi) {
+			@Nullable Map<String, String> wasi, @Nullable Boolean closed) {
 
 		/**
 		 * What the case prints on a leg: {@code stdout}, each line {@code wasi} labels
@@ -571,8 +574,36 @@ class JavaSpecE2eTest {
 			if (s.hostLog() != null) {
 				legs.add(dynamicTest(s.name() + " WASM_COMPONENT_WASI_LOGGING", () -> hostLogged(s)));
 			}
+			if (Boolean.TRUE.equals(s.closed())) {
+				legs.add(dynamicTest(s.name() + " WASM_CLOSED", () -> closed(s)));
+			}
 		}
 		return legs.stream();
+	}
+
+	/** A case compiled {@code --optimize=closed} and run: what the other legs print. */
+	private static void closed(Standalone s) throws Exception {
+		if (!HostWasmtime.isAvailable()) {
+			abort("no usable wasmtime on PATH");
+		}
+		String leg = "WASM_CLOSED";
+		Path file = s.write(s.stem() + "-" + leg);
+		Path module = workDir.resolve(s.stem() + ".closed.wasm");
+		ByteArrayOutputStream warned = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
+			Files.write(module,
+					CliStack.call("java-spec-closed",
+							() -> new am.ik.rontolisp.cli.WasmSourceCompiler()
+								.optimize(am.ik.rontolisp.compiler.OptimizeLevel.CLOSED)
+								.compile(s.source(), file.toString())
+								.module()));
+		}
+		Path dir = s.runsIn(file);
+		ProcessBuilder run = new ProcessBuilder(s.wasmtime(module, dir));
+		if (dir != null) {
+			run.directory(dir.toFile());
+		}
+		assertEnded(s, leg, ended(run.start(), s.stdin()), withoutRoot(warned, s.stem() + "-" + leg));
 	}
 
 	/**

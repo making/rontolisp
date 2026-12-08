@@ -200,7 +200,8 @@ emissions; a program with none of these shapes compiles to the same class at bot
 levels, and the same program's JVM bytecode is about a third the size of
 its WASM to begin with. So one build script can pass `--optimize=size` for every
 target. `--optimize=closed` compiles the class `--optimize=size` does: what it assumes of
-the program, one thread, changes only a [`.wasm`](wasm.md#assuming-one-thread---optimizeclosed).
+the program, that no thread leaves a function in its middle for another, changes only a
+[`.wasm`](wasm.md#no-thread-switch-inside-a-function---optimizeclosed).
 
 `--optimize=off` exists for two jobs, and neither of them is making a program
 work: comparing an artifact against one built before a compiler change, and

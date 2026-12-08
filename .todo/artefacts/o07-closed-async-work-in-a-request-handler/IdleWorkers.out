@@ -1,0 +1,10 @@
+pool-1-thread-1 true WAITING
+the same thread true, its mark single
+interrupted while idle: the same thread true, its mark single false
+true TERMINATED
+1 0 1 WAITING
+true 0
+TIMED_WAITING the same thread true, its mark cached
+0 false TERMINATED the same thread false, its mark null
+the common pool's: true
+main ends with 1 false

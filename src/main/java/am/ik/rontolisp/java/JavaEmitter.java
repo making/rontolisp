@@ -236,6 +236,13 @@ interface JavaEmitter {
 		boolean hostLogs();
 
 		/**
+		 * Whether the target runs the program on one thread
+		 * ({@link JavaBoundary#oneThread}), where a pool's idle worker rests instead of
+		 * waiting.
+		 */
+		boolean oneThread();
+
+		/**
 		 * Whether the program reads the static field whose initializer is being lowered.
 		 */
 		boolean wantedField();

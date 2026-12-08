@@ -1,0 +1,15 @@
+single idle: pool-1-thread-1 alive=true state=WAITING
+single again: same=true name=pool-1-thread-1 local=single's
+single ended: true alive=false state=TERMINATED
+fixed idle: pool-2-thread-1 pool=1 active=0 largest=1 completed=1 state=WAITING
+fixed second: pool-2-thread-2 pool=2 largest=2
+fixed third: name=pool-2-thread-1 local=fixed's
+fixed ended: true pool=0 false false
+cached idle: pool-3-thread-1 pool=1 state=TIMED_WAITING
+cached again: same=true name=pool-3-thread-1 local=cached's
+cached ended: true
+brief after its keep-alive: pool=0 alive=false state=TERMINATED
+brief again: same=false name=pool-4-thread-2 local=null
+core timed out: pool=0 alive=false
+core again: same=false name=pool-5-thread-2 local=null
+common: daemon=true same=true

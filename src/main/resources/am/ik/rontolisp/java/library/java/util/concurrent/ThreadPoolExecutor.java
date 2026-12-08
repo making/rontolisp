@@ -211,7 +211,7 @@ public class ThreadPoolExecutor implements ExecutorService {
     protected void terminated() {
     }
 
-    private static final class Worker implements Runnable {
+    private static class Worker implements Runnable {
 
         private final ThreadPoolExecutor pool;
 
@@ -254,6 +254,39 @@ public class ThreadPoolExecutor implements ExecutorService {
             }
         }
     }
+
+    /**
+     * A worker where the program runs on one thread (rests()): where it would wait for a
+     * task it rests on the pool's monitor -- its thread's body ends, the thread does not
+     * --, and where a notify, an interrupt or the end of its keep-alive wakes it, the body
+     * runs again and next() takes the wait up where it left it. A thread whose run() is
+     * not the worker's waits.
+     */
+    private static final class Rested extends Worker {
+
+        /** Whether the worker rests, and the end of its keep-alive where that is timed. */
+        private boolean atRest;
+
+        private boolean timed;
+
+        private long until;
+
+        Rested(ThreadPoolExecutor pool, Runnable first) {
+            super(pool, first);
+        }
+    }
+
+    /** Whether a worker rests where it would wait: no thread leaves a function in its middle. */
+    private static native boolean rests();
+
+    /** Whether a thread's run() is its target's, so that the worker running as it can rest. */
+    private static native boolean plain0(Thread thread, Runnable target);
+
+    /** The thread rests on the monitor, which it holds, until it is woken. */
+    private static native void rest0(Object monitor, Thread thread, boolean timed, long deadline);
+
+    /** The thread runs again where it was woken. */
+    private static native void resumed0(Thread thread);
 
     public void execute(Runnable command) {
         if (command == null) {
@@ -300,7 +333,7 @@ public class ThreadPoolExecutor implements ExecutorService {
 
     /** A new worker whose first task is the one given, or with none yet: its thread, to start. */
     private Thread hire(Runnable command, int made) {
-        Worker worker = new Worker(this, command);
+        Worker worker = rests() ? new Rested(this, command) : new Worker(this, command);
         worker.thread = this.factory.newThread(worker);
         this.workers.add(worker);
         this.largest = Math.max(this.largest, made + 1);
@@ -342,6 +375,18 @@ public class ThreadPoolExecutor implements ExecutorService {
     private synchronized Runnable next(Worker worker) {
         long deadline = 0L;
         boolean timed = false;
+        if (rests()) {
+            // one thread: back from a rest, the worker takes its wait up, its keep-alive
+            // going on from where it was
+            Rested rested = (Rested) worker;
+            if (rested.atRest) {
+                rested.atRest = false;
+                this.idle--;
+                timed = rested.timed;
+                deadline = rested.until;
+                resumed0(worker.thread);
+            }
+        }
         while (true) {
             Runnable task = waiting();
             if (task != null) {
@@ -359,6 +404,19 @@ public class ThreadPoolExecutor implements ExecutorService {
                 deadline = System.nanoTime() + this.keepAlive;
             }
             timed = ending;
+            if (rests()) {
+                // one thread: where its thread's run() is its own the worker rests instead,
+                // unless its time is up
+                if (plain0(worker.thread, worker) && !(timed && deadline - System.nanoTime() <= 0)) {
+                    Rested rested = (Rested) worker;
+                    rested.atRest = true;
+                    rested.timed = timed;
+                    rested.until = deadline;
+                    this.idle++;
+                    rest0(this, worker.thread, timed, deadline);
+                    return null;
+                }
+            }
             this.idle++;
             try {
                 if (!ending) {
@@ -388,6 +446,12 @@ public class ThreadPoolExecutor implements ExecutorService {
      * name: started with the next task when one waits, else kept for the task to come.
      */
     private void ended(Worker worker, boolean thrown) {
+        if (rests()) {
+            // one thread: a worker that rests has not ended
+            if (((Rested) worker).atRest) {
+                return;
+            }
+        }
         Thread started = null;
         synchronized (this) {
             // one that found no task has left already
@@ -397,7 +461,7 @@ public class ThreadPoolExecutor implements ExecutorService {
                 this.completed++;
             }
             if (thrown && !(this.shutdown && queued() == 0)) {
-                Worker next = new Worker(this, waiting());
+                Worker next = rests() ? new Rested(this, waiting()) : new Worker(this, waiting());
                 next.thread = this.factory.newThread(next);
                 if (next.first == null) {
                     this.resting.add(next);

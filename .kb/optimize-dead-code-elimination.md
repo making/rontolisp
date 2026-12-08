@@ -13,10 +13,10 @@ On by default in the CLI (`--optimize[=LEVEL]`). `WasmLispCompiler` / `JvmLispCo
 | `--optimize=closed` — `CLOSED` | yes | yes | yes |
 
 `CLOSED` pays with what the program may do: a program its assumption does not hold for is
-refused by name where it runs. The one assumption so far is one thread
-([java-frontend.md](java-frontend.md), "One thread": the `rontolisp-one-thread` feature,
--41.7% on the Spring Worker); outside a Java program that starts threads or serves on a
-Preview 1 or `--no-wasi` module its output is `SIZE`'s.
+refused by name where it runs. The one assumption so far is that no thread leaves a
+function in its middle ([java-frontend.md](java-frontend.md), "One thread": the
+`rontolisp-one-thread` feature, -41.7% on the Spring Worker); outside a Java program that
+starts threads or serves on a Preview 1 or `--no-wasi` module its output is `SIZE`'s.
 
 - **Invariant: the level-less compiler constructors are `DEFAULT`, not `NONE`** -- the browser
   playground (`RontoPlayground.compileJvm`/`compileWasm`) calls exactly those and has no flags.

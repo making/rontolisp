@@ -260,6 +260,12 @@ public class Thread implements Runnable {
 
     /** A thread's end: the threads waiting in join() for it go on. */
     private static void finish(Thread thread) {
+        if (rests()) {
+            // a thread that rests has not ended: its body runs again where it is woken
+            if (resting0()) {
+                return;
+            }
+        }
         synchronized (thread) {
             thread.alive = false;
             thread.notifyAll();
@@ -511,6 +517,54 @@ public class Thread implements Runnable {
     private static native int wait0(Object object, long millis);
 
     private static native boolean notify0(Object object, boolean all);
+
+    // One thread (--optimize=closed): a started thread runs to its end where the running
+    // one waits, so a pool's thread waiting for its next task would hold up the thread
+    // below it. It rests instead: its body ends, the thread does not, and the body runs
+    // again from its start, as the same thread, where a notify, an interrupt or its
+    // deadline wakes it (the run time's "threads", .kb/java-frontend.md, "One thread").
+    // The pools ask for it through natives of their own.
+
+    /**
+     * Whether the thread may rest: whether a thread's run() is its target's -- nothing of
+     * the program's runs between the thread's start and the worker.
+     */
+    private static boolean plain(Thread thread, Runnable target) {
+        if (overridden()) {
+            if (thread.getClass() != Thread.class) {
+                return false;
+            }
+        }
+        return thread.target == target;
+    }
+
+    /** Whether a class of the program overrides run(): answered where it is lowered. */
+    private static native boolean overridden();
+
+    /**
+     * The thread rests on a monitor it holds, its state a wait's until it is woken; with
+     * timed, until the deadline at most, as System.nanoTime() counts.
+     */
+    private static void rest(Object monitor, Thread thread, boolean timed, long deadline) {
+        thread.parked = timed ? 2 : 1;
+        rest0(monitor, timed, deadline);
+    }
+
+    /** The thread runs again where it was woken: the rest's ticket and interrupt are spent. */
+    private static void resumed(Thread thread) {
+        thread.parked = 0;
+        resumed0();
+    }
+
+    /** Whether a thread of the program may rest: answered where it is lowered. */
+    private static native boolean rests();
+
+    private static native void rest0(Object monitor, boolean timed, long deadline);
+
+    private static native void resumed0();
+
+    /** Whether the running thread rests: its body ends, it does not. */
+    private static native boolean resting0();
 
     public interface Builder {
 

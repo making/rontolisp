@@ -561,6 +561,31 @@ final class JavaIntrinsics {
 	 */
 	private static final String TO_HOST = "java.util.logging.LogManager.toHost()";
 
+	private static final String POOL = "java.util.concurrent.ThreadPoolExecutor";
+
+	private static final String TIMETABLE = "rontolisp.internal.Timetable";
+
+	/**
+	 * Whether a pool's worker, or a timetable's thread, rests where it would wait for
+	 * work: no thread leaves a function in its middle ({@code --optimize=closed}).
+	 */
+	private static final List<String> RESTS = List.of(POOL + ".rests()", TIMETABLE + ".rests()");
+
+	/** What a thread rests through, which the question below watches. */
+	private static final String REST = THREAD + ".rest";
+
+	/**
+	 * Whether a thread may rest, so that its end asks whether it did: one reaching a
+	 * rest.
+	 */
+	private static final String THREAD_RESTS = THREAD + ".rests()";
+
+	/**
+	 * Whether a class of the program overrides a thread's run(), so that a thread that
+	 * would rest is asked whether it is of its own class.
+	 */
+	private static final String RUN_OVERRIDDEN = THREAD + ".overridden()";
+
 	private static final String ZONE_WANTED = ZONE_ID + ".wanted()";
 
 	private static final String LOCALE_WANTED = "java.util.Locale.wanted()";
@@ -690,7 +715,7 @@ final class JavaIntrinsics {
 	 */
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
-				|| member.equals(ANNOTATIONS_LISTED);
+				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST);
 	}
 
 	/**
@@ -732,6 +757,15 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(MILLIS)) {
 			return lowering.formatsMillis();
+		}
+		if (RESTS.contains(member)) {
+			return lowering.oneThread();
+		}
+		if (member.equals(THREAD_RESTS)) {
+			return lowering.oneThread() && lowering.reaches(REST);
+		}
+		if (member.equals(RUN_OVERRIDDEN)) {
+			return lowering.declaresBelow(THREAD, Set.of("run"));
 		}
 		return switch (member) {
 			case REGIONAL, STEP_REGIONAL, UTIL_REGIONAL -> lowering.holdsRegions();
@@ -2828,12 +2862,29 @@ final class JavaIntrinsics {
 			return JavaForms.let(started, call.argument(0),
 					List.of(runtimeCall("thread-start", call.argument(1), call.argument(2), body)));
 		});
+		// one thread (--optimize=closed): a pool's worker rests where it would wait for a
+		// task, its body run again where it is woken (.kb/java-frontend.md, "One thread")
+		natives.put(thread + "rest0(Object,boolean,long)", (lowering, call) -> runtimeCall("thread-rest",
+				call.argument(0), call("if", call.argument(1), call.argument(2), JavaForms.NIL)));
+		natives.put(thread + "resumed0()", runtime("thread-resumed"));
+		natives.put(thread + "resting0()", runtime("thread-resting"));
+		for (String resting : List.of(POOL, TIMETABLE)) {
+			natives.put(resting + ".plain0(Thread,Runnable)", library(THREAD, "plain"));
+			natives.put(resting + ".rest0(Object,Thread,boolean,long)", library(THREAD, "rest"));
+			natives.put(resting + ".resumed0(Thread)", library(THREAD, "resumed"));
+		}
+		for (String question : RESTS) {
+			natives.put(question, (lowering, call) -> lowering.oneThread() ? JavaForms.T : JavaForms.NIL);
+		}
+		natives.put(THREAD_RESTS,
+				(lowering, call) -> lowering.oneThread() && lowering.reaches(REST) ? JavaForms.T : JavaForms.NIL);
+		natives.put(RUN_OVERRIDDEN,
+				(lowering, call) -> lowering.declaresBelow(THREAD, Set.of("run")) ? JavaForms.T : JavaForms.NIL);
 		// afterExecute is handed what a pool's task threw: the catch of every exception
 		// around a task is made only in a program one of whose classes declares a hook
-		String pool = "java.util.concurrent.ThreadPoolExecutor";
-		natives.put(pool + ".hooks()",
-				(lowering, call) -> lowering.declaresBelow(pool, Set.of("beforeExecute", "afterExecute"))
-						? lowering.library(pool, "hooked", List.of()) : JavaForms.NIL);
+		natives.put(POOL + ".hooks()",
+				(lowering, call) -> lowering.declaresBelow(POOL, Set.of("beforeExecute", "afterExecute"))
+						? lowering.library(POOL, "hooked", List.of()) : JavaForms.NIL);
 		// the field updaters: a field is the name the lowering gave it where newUpdater
 		// was called, and the program's three functions choose the field by it
 		for (String updater : FIELD_UPDATERS) {

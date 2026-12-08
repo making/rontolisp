@@ -1,0 +1,2 @@
+awaitTermination: false
+not run: java.util.concurrent.TimeoutException

@@ -884,19 +884,24 @@ thread a turn. Four kinds of program show it.
 - A Java file with no `main` that a Common Lisp program loads is refused when it starts a
   thread or a server.
 
-**Under `--optimize=closed` a `.wasm` has one thread.** A thread the program starts runs,
-to its end, where the thread running waits -- in `join`, `wait`, `sleep`, a lock, `yield`
--- or ends, the one started first first; a request of a `--no-wasi` module runs on the
-host's call with the threads it starts until its response has ended
-([Assuming One Thread](../compiling/wasm.md#assuming-one-thread---optimizeclosed)). Every
-such execution is one the language allows. A thread that would wait for one below it,
-which cannot go on before it has ended, ends the program with a message on standard error
-and the status 1, where a JDK goes on: two threads handing work back and forth, a pool's
-worker waiting for its next task while the thread it ran a task for could go on. A pool
-shut down before its futures are waited for runs its tasks; one whose future is waited for
-first ends the program, as do the `...Async` methods of a `CompletableFuture` given no
-executor, whose pool is never shut down. A loop that only another thread ends, and that
-neither waits nor yields, never ends.
+**Under `--optimize=closed` no thread leaves a function in its middle.** A thread the
+program starts runs, to its end, where the thread running waits -- in `join`, `wait`,
+`sleep`, a lock, `yield` -- or ends, the one started first first; a request of a
+`--no-wasi` module runs on the host's call with the threads it starts until its response
+has ended
+([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
+Every such execution is one the language allows. A pool's thread with nothing to do -- a
+worker with no task, a scheduled pool's or a `Timer`'s thread with nothing due -- is not
+left waiting there: it stays the same thread, its locals and state kept, and goes on where
+a task, a shutdown, an interrupt or its time wakes it, so a pool runs as a JDK's does, the
+one `CompletableFuture`'s `...Async` methods and `HttpClient.sendAsync` run on included. A
+thread that would wait for one below it, which cannot go on before it has ended, ends the
+program with a message on standard error and the status 1, where a JDK goes on: two
+threads handing work back and forth, a task waiting for what the thread that handed it
+over does next. At the end of `main` a pool's thread that is no daemon keeps the program
+until its keep-alive time is up; one with none, of a pool never shut down, ends it so,
+where a JDK waits for ever. A loop that only another thread ends, and that neither waits
+nor yields, never ends.
 
 **In a browser a program that starts threads runs as a `.wasm`.** **Run** on these pages
 and the playground run a program on the interpreter, which in a browser has one stack and
