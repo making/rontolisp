@@ -8675,9 +8675,9 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   `mapConcurrent` tasks waiting on latches, `Timed`'s timer task waiting on a latch `main`
   counts down after a sleep); a pool thread whose `run()` is not the worker's (a factory
   wrapping the runnable, a subclass overriding `run()`); a `Cleaner`'s thread made by a
-  factory (a loop of 60 s waits); servlet-httpserver's `Timeouts` thread (a library of the
-  program; async servlets only: Spring's `ServerResponse.async` on a Worker, measured in
-  [webmvc-fn-lite.md](webmvc-fn-lite.md), "Spring Framework itself, compiled"). The eight
+  factory (a loop of 60 s waits). servlet-httpserver's `Timeouts` thread was one (an untimed
+  wait with no deadline left); it now ends there ([servlet-httpserver.md](servlet-httpserver.md),
+  "No thread a request in hand"). The eight
   standalone programs: `Monitors`, `Dies`, `MainDies` print a JDK's; `Turns`, `Waits` stop
   where they did; `Handing` 16 -> 88 of 147 lines, `Sharing` 12 -> 155 of 158, `Timed` 1 ->
   37 of 47. On a reactor, where no time

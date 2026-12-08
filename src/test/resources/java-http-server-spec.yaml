@@ -2323,8 +2323,10 @@ programs:
       import java.util.LinkedHashSet;
       import java.util.List;
       import java.util.Map;
+      import java.util.concurrent.CompletableFuture;
 
       import am.ik.servlet.httpserver.ServletHttpServer;
+      import jakarta.servlet.AsyncContext;
       import jakarta.servlet.http.HttpServlet;
       import jakarta.servlet.http.HttpServletRequest;
       import jakarta.servlet.http.HttpServletResponse;
@@ -2389,6 +2391,21 @@ programs:
                       }
                       out.println("n " + session.getAttribute("n"));
                   }
+                  else if (asked.equals("/later")) {
+                      // counted by a task of the asynchronous context, kept once it completes
+                      AsyncContext async = request.startAsync();
+                      async.start(() -> {
+                          Integer n = (Integer) session.getAttribute("n");
+                          session.setAttribute("n", n + 1);
+                          out.println("n " + session.getAttribute("n") + " later");
+                          async.complete();
+                      });
+                  }
+                  else if (asked.equals("/dispatched")) {
+                      // counted where a task of the common pool dispatches the request
+                      AsyncContext async = request.startAsync();
+                      CompletableFuture.runAsync(() -> async.dispatch("/session/count"));
+                  }
               }
 
           }
@@ -2396,7 +2413,7 @@ programs:
           public static void main(String[] args) throws Exception {
               ServletHttpServer server = ServletHttpServer.builder()
                   .address(new InetSocketAddress("127.0.0.1", @PORT@))
-                  .servlet("session", new Session(), servlet -> servlet.urlPatterns("/session/*"))
+                  .servlet("session", new Session(), servlet -> servlet.urlPatterns("/session/*").asyncSupported())
                   .start();
               System.out.println("listening " + server.port());
           }
@@ -2441,6 +2458,16 @@ programs:
           200
           the session attribute n is a java.lang.Object, which a session in a key-value store cannot hold: it holds a String, a Boolean, a Character, a Byte, a Short, an Integer, a Long, a Float, a Double, a byte[], and a List, a Set or a Map of them
           n 2
+      - name: a-task-of-the-asynchronous-context-counts
+        request: GET /session/later
+        expected: |
+          200
+          n 3 later
+      - name: and-a-dispatch-from-a-pool-finds-the-count-kept
+        request: GET /session/dispatched
+        expected: |
+          200
+          n 4 new false
       - name: an-invalidated-session-is-gone
         request: GET /session/invalidate
         expected: |

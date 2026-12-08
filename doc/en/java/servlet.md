@@ -275,9 +275,8 @@ calls a `ReadListener` and a `WriteListener`.
   target of rontolisp. What the container owes the request then -- the dispatch, the
   listeners, the answer to a timeout or an error, the end of the response -- runs on a
   thread of the executor when it is asked for: by `complete()`, by `dispatch(..)`, by the
-  timeout, which one thread of the server waits for (made by the first request that has
-  one). An error another thread reports, and the server's stop, run where they are
-  reported.
+  timeout, which one thread of the server waits for while a request has one. An error
+  another thread reports, and the server's stop, run where they are reported.
 - **A response that fails once committed after the dispatch returned ends as it is.** The
   container cuts such a response only while the thread the server called the handler on is
   there: `com.sun.net.httpserver` has no other way to cut an exchange.
@@ -287,6 +286,12 @@ calls a `ReadListener` and a `WriteListener`.
 - **Under `wasmtime serve`** another request can complete a waiting request's
   `AsyncContext` only when the host hands both to one instance, whose memory holds it.
   Requests that come at once may go to several instances (as with [sessions](#sessions)).
+- **In a `--no-wasi` module** (a Cloudflare Worker) a request is answered within its host's
+  call, the threads it starts included: one completed by a task, by a pool's thread
+  (`CompletableFuture`'s `...Async` methods, Spring's `ServerResponse.async`) or by a
+  dispatch is answered at every level, `--optimize=closed` too; one that waits for another
+  request or for its timeout ends the instance unless the build says `--host-timer`
+  ([The HTTP server](deviations.md#the-http-server)).
 
 ## Multipart bodies
 

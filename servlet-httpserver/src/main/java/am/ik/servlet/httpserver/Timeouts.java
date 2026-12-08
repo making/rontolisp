@@ -13,20 +13,27 @@ import org.jspecify.annotations.Nullable;
  * timeout of {@code AsyncContext}). The cycles are a heap ordered by their deadlines,
  * each knowing its place, so arming and disarming one is a matter of its path in the
  * heap; a cycle whose deadline came is told ({@link Async#timeUp}), which hands its
- * timeout to a thread of the executor. The thread is made by the first deadline and ends
- * with the server.
+ * timeout to a thread of the executor. The thread is made by a deadline armed while there
+ * is none and ends once none is left, so it never waits with no deadline: where threads
+ * take turns on one stack, such a wait could be ended only by the thread it runs above.
  */
 final class Timeouts implements Runnable {
 
 	private final ReentrantLock lock = new ReentrantLock();
 
-	/** Signalled when the soonest deadline changed, or the server stopped. */
+	/**
+	 * Signalled when the soonest deadline changed, or none is left, or the server
+	 * stopped.
+	 */
 	private final Condition changed = this.lock.newCondition();
 
 	private @Nullable Async[] heap = new Async[16];
 
 	private int size;
 
+	/**
+	 * Whether the thread runs: from a deadline armed while there was none to the last.
+	 */
 	private boolean started;
 
 	private boolean stopped;
@@ -98,21 +105,17 @@ final class Timeouts implements Runnable {
 			Async due = null;
 			this.lock.lock();
 			try {
-				if (this.stopped) {
+				if (this.stopped || this.size == 0) {
+					this.started = false;
 					return;
 				}
-				if (this.size == 0) {
-					this.changed.await();
+				long left = cycle(0).armed - System.nanoTime();
+				if (left <= 0) {
+					due = cycle(0);
+					remove(0);
 				}
 				else {
-					long left = cycle(0).armed - System.nanoTime();
-					if (left <= 0) {
-						due = cycle(0);
-						remove(0);
-					}
-					else {
-						this.changed.awaitNanos(left);
-					}
+					this.changed.awaitNanos(left);
 				}
 			}
 			catch (InterruptedException ex) {

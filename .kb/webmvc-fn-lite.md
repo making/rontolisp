@@ -225,11 +225,9 @@ implementor reads it, `URI.toASCIIString`.
   23,188 functions and lambdas resumable), at the default level 12,785,003 / 3,007,931
   (resume bodies 6,988,893). A route answering `ServerResponse.async(CompletableFuture
   .supplyAsync(..))` (the servlet `asyncSupported()`) answers at `size` (10,946,211 /
-  2,612,683) and is refused at closed (5,605,304 / 1,587,074): servlet-httpserver's
-  `Timeouts.run()` waits in `Condition.await()` for a signal only the request's thread,
-  below it, gives. With the deadlines on a `ScheduledThreadPoolExecutor` (a probe, not kept)
-  it answers at closed (5,626,026 / 1,593,347) and the plain hello costs +41,243 B (gzip
-  +10,276): `.todo/o10-servlet-httpserver-async-deadlines-under-closed.md`. Threads on the
+  2,612,683) and at closed (5,605,335 / 1,587,112, 2026-12-09): servlet-httpserver's
+  deadline thread ends once no deadline is left instead of waiting
+  ([servlet-httpserver.md](servlet-httpserver.md), "No thread a request in hand"). Threads on the
   host's own stacks (JSPI) would give closed's size to what closed refuses; no example is
   that ([java-frontend.md](java-frontend.md), "A thread suspended and resumed: the two
   leads measured").

@@ -565,7 +565,8 @@ before; read-listener events with and without a declared length; `onWritePossibl
   stop), and `FetchSpecE2eTest#javaHttpServer`'s `servlet` program on the JDK and the four
   legs (`/app/later/*`: a `start` task, an `ASYNC` dispatch through a filter, a request
   completed by another (`meanwhile`), a timeout listener, an error, a read listener echoing a
-  body).
+  body); on the closed leg `keyvalue-sessions`' `/session/later` (a `start` task) and
+  `/session/dispatched` (a dispatch from the common pool), the session kept once complete.
 - **A program that never calls `startAsync` pays nothing for the course**: no `Async` is made,
   so none of its methods is lowered. Trap: a registry of in-hand requests calling
   `List.remove(Object)` from code every request reaches brought every collection's `remove`
@@ -594,9 +595,22 @@ then closes it; an answer after the stop is `IOException: stream is closed`.
   (`Async.takeOver`, then `begin`); `complete()`, a dispatch, a listener set from another
   thread and the timeout hand `Async.steps` to the executor (`kick`); a reported error and the
   stop run where reported (`runHere`). Deadlines are one heap a context (`Timeouts`, O(log n)
-  arm and release) with one daemon thread waiting for the soonest, made by the first deadline
-  and stopped with the server; releasing the soonest wakes it, so under a component no host
-  timer stays armed for a request that ended.
+  arm and release) with one daemon thread waiting for the soonest; releasing the soonest
+  wakes it, so under a component no host timer stays armed for a request that ended.
+- **The deadline thread lives only while a deadline is armed** (made by an arm into an empty
+  heap, ended when the heap empties or the server stops): it never waits with no deadline.
+  Under `--optimize=closed` it runs where the request's call waits, and an untimed wait there
+  could be ended only by that thread, below it: refused (`.kb/java-frontend.md`, "One
+  thread"). Measured 2026-12-09 (Spring hello-mvcfn Worker, `build.sh`, raw / gzip -9):
+  plain hello 5,578,545 / 1,580,530 -> 5,578,620 / 1,580,529; with a `ServerResponse.async`
+  route 5,605,296 / 1,587,066, `/async` 500 -> 5,605,335 / 1,587,112, 200 (node 24). Only
+  programs reaching `startAsync` change (Spring's, the corpus's `servlet` and
+  `keyvalue-sessions`): at `size` and the default level they shrink (-204 to -650 B); every
+  other servlet example byte-identical at the three levels. Rejected: the deadlines
+  on a `ScheduledThreadPoolExecutor` (its rested thread; plain hello +41,243 / +10,276, the
+  `Timetable` a `Timer` brings too); the thread `Thread.ofVirtual()` (+803 raw). Cost on a
+  JDK: a platform thread started a span of armed deadlines, 185-242 us start+join on this
+  host (JDK 25.0.5, 64 cores).
 - **A response failing once committed after the handler returned ends as it is**
   (`WebContext.close`, `handler` false): `com.sun.net.httpserver` cuts an exchange only for a
   handler that throws. The cut stays where the handler's thread is there.
