@@ -14,9 +14,11 @@
 #   needs no WASI imports at all. It becomes a reactor: `_initialize` instead
 #   of `_start`. System.getenv("PORT") answers null here, and the port the
 #   program names is the one nobody binds.
-# --optimize=size: a Worker bundle has a size limit; the tree-shaker keeps what
-#   the program reaches of the libraries, and the =size level declines the two
-#   speed-over-size wasm-GC emissions.
+# --optimize=closed: a Worker bundle has a size limit; the tree-shaker keeps what
+#   the program reaches of the libraries, and the =size level, which =closed
+#   includes, declines the two speed-over-size wasm-GC emissions.
+#   The program starts no thread and a request's thread runs to its end on the host's
+#   call, so no function is compiled a second time to be suspended.
 # --host-output: what the program prints is the Worker's log -- standard
 #   output to console.log, standard error to console.error, written by the glue
 #   below -- so the report of what ended an instance (an exception main left
@@ -49,7 +51,7 @@ echo "compiling ../../java/hello-mvcfn/src/main/java/HelloMvcfn.java -> src/work
 java -jar "$jar" "$repo_root/examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java" \
   --java-source-path "$repo_root/servlet-httpserver/src/main/java:$repo_root/webmvc-fn-lite/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
-  -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=size --emit-worker-entry
+  -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=closed --emit-worker-entry
 
 ls -l "$here/src/worker.wasm" "$here/src/worker.js" "$here/src/index.js"
 echo "done. Run it with:  npx wrangler dev"

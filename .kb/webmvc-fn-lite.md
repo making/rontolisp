@@ -102,6 +102,15 @@ implementor reads it, `URI.toASCIIString`.
   globals 144,550), mvcfn's 13,809,821 / 2,908,280 -> 8,031,774 / 1,865,429; the first
   request of an instance under node 24 504-516 -> 356-373 ms. A request's virtual thread
   (servlet-httpserver's executor) runs to its end on the host's call.
+- **The other Java Workers at `closed`** (2026-12-09; none starts a thread; raw / gzip -9,
+  `size` -> `closed`; `worker.js` byte-identical; the same requests answer the same under
+  node 24 through `worker()` with KV and R2 stand-ins): `hello-mvcfn-one-source` 558,024 /
+  181,011 -> 549,139 / 177,830, `hello-servlet-one-source` 452,259 / 151,270 -> 441,664 /
+  147,221, `hello-session-one-source` 527,177 / 173,665 -> 518,642 / 170,484,
+  `uploads-one-source` 708,123 / 229,280 -> 685,871 / 222,854, `hello-config` 343,566 /
+  116,551 -> 339,513 / 114,968, `hello-blobstore` 355,203 / 120,556 -> 350,894 / 119,013,
+  `hello-java` 3,047 / 1,709 -> 3,038 / 1,701. `hello-jdbc` is `--host-sockets`, where
+  `closed` is `size`: it stays.
 - **What runs, measured** (2026-12-08, the closed module, a store at each function's entry,
   node 24): code 5,675,773 B in 23,004 functions. `_initialize` and the first request (which
   initializes `DispatcherServlet`) run 4,931 functions, 1,589,966 B; the later requests (`/`,

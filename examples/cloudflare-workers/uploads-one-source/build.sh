@@ -17,7 +17,9 @@
 # --host-boundary=streaming: an upload is any file, so the bodies leave the JSON
 #   envelope, which carries text, and cross as octets.
 # --host-output: what the program prints is the Worker's log.
-# --optimize=size: a Worker bundle has a size limit.
+# --optimize=closed: a Worker bundle has a size limit. The program starts no thread and a
+#   request's thread runs to its end on the host's call, so no function is compiled a
+#   second time to be suspended.
 # --emit-worker-entry: src/worker.js, the glue (CHECKED IN and pinned by
 #   HostGlueEmitterTest, so regenerate it here rather than editing it), and
 #   src/index.js beside it, written once and yours to edit.
@@ -48,7 +50,7 @@ echo "compiling ../../java/uploads/src/main/java/uploads/Uploads.java -> src/wor
 java -jar "$jar" "$repo_root/examples/java/uploads/src/main/java/uploads/Uploads.java" \
   --java-source-path "$sources" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
-  -o "$here/src/worker.wasm" --no-wasi --host-boundary=streaming --host-output --optimize=size --emit-worker-entry
+  -o "$here/src/worker.wasm" --no-wasi --host-boundary=streaming --host-output --optimize=closed --emit-worker-entry
 
 ls -l "$here/src/worker.wasm" "$here/src/worker.js" "$here/src/index.js"
 echo "done. Run it with:  npx wrangler dev"
