@@ -171,9 +171,13 @@ implementor reads it, `URI.toASCIIString`.
   `newSingleThreadExecutor().submit(..).get()`) answers as at size, where it answered 500.
   Deployed (`wrangler deploy` 5,537.79 KiB / gzip 1,574.39 KiB): the corpus's two answers; a
   request that makes the instance 129-252 ms CPU (eight), a later one 1-12 ms.
-- **The start-up run where the program is compiled** ([startup-image.md](startup-image.md)):
-  built, off by default -- the module is +333 KB and making the heap slower than `main`
-  (instantiation 124-126 -> 225-240 ms); it is what folding the frozen heap's reads needs.
+- **The start-up run where the program is compiled and its fold** ([startup-image.md](startup-image.md)):
+  built, off by default. With `DispatcherServlet` initialized at the build (the example's
+  `loadOnStartup(1)`, 2026-12-08) and the fold: the module 5,664,817 / 1,595,673 ->
+  5,657,234 / 1,615,705 (code -127 KB, the image's data +127 KB); the first request of a fresh
+  node process 250-306 -> 230-262 ms wall, process CPU 544-602 -> 711-782 ms. Not deployed:
+  larger in gzip. The lite Worker with `loadOnStartup(1)`: 557,823 -> 558,024 (180,919 ->
+  180,995), the eager servlet's path.
 - **Left**: the log has two lines a JDK's has not (`Failed to introspect annotations on
   class rontolisp.internal.Environment`: Spring's annotation scan of the `systemEnvironment`
   bean, whose class is the library's own); the resumable functions of a program whose threads
