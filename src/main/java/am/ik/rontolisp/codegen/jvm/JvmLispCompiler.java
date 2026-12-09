@@ -34,6 +34,7 @@ import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
@@ -1555,6 +1556,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
+		// What a computed open option can be, beyond the six-leaf dispatch: decided on
+		// the program as written, before any open is lowered.
+		final OpenAdmission openAdmission = OpenAdmission.of(program);
 		// Cut a function an earlier attempt measured over HotSpot's HugeMethodLimit
 		// into pieces small enough to be JIT-compiled: an oversized evaluated
 		// sub-form becomes a local function, which is what reaches the shape the
@@ -2406,6 +2410,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
+		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		List<LispVal> wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks
 			.process(ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(generated,
 					name -> anyWrapperReached || designated.contains(name)), closRegistry));
@@ -3428,6 +3433,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.hasLandingPad(hasLandingPad)
 			.usesSynonymStreams(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM))
 			.usesStreamValues(usesStreamValues)
+			.openAdmission(openAdmission)
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
 			.mayUseAsyncValues(usesAsyncRuntime)
@@ -4843,7 +4849,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The BIDIRECTIONAL stream arm of _open, and with it the travelling
 		// RontoIoFileStream class file, ride the surface fact that the program can ask
 		// for one: every other artifact stays exactly one class file.
-		this.needsIoStreamRuntime = LispMacroExpander.opensBidirectionally(program);
+		this.needsIoStreamRuntime = openAdmission.bidirectional();
 		this.needsStringInputRuntime = fileMeta.stringInputs();
 		List<JvmIoRuntimeBuilder.IoMethod> ioMethods = JvmIoRuntimeBuilder
 			.create(cp, thisClass, objectClass, stringClass, longClass, longValueOf, longValue, stringLengthForIo,
@@ -9590,6 +9596,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean usesStreamValues = false;
 
 		/**
+		 * The computed open option values the program can pass
+		 * ({@link OpenAdmission#of}).
+		 */
+		OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
+
+		/**
 		 * True when an async runtime value -- a stream or a stream-read token, both
 		 * {@code Object[3]} headed by an interned marker -- can exist in this class.
 		 * Gates the async-value exclusion in the cons-shaped predicates, so a program
@@ -10055,6 +10067,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.usesSynonymStreams = builder.usesSynonymStreams;
 			this.asksStreamDirection = builder.asksStreamDirection;
 			this.usesStreamValues = builder.usesStreamValues;
+			this.openAdmission = builder.openAdmission;
 			this.mayUseAsyncValues = builder.mayUseAsyncValues;
 			this.className = builder.className;
 			this.userDefunNames = builder.userDefunNames;
@@ -10656,6 +10669,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private boolean usesStreamValues = false;
 
+			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
+
 			private boolean mayUseAsyncValues = false;
 
 			private String className = "";
@@ -11236,6 +11251,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder usesStreamValues(boolean usesStreamValues) {
 				this.usesStreamValues = usesStreamValues;
+				return this;
+			}
+
+			Builder openAdmission(OpenAdmission openAdmission) {
+				this.openAdmission = openAdmission;
 				return this;
 			}
 

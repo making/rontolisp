@@ -2132,6 +2132,106 @@ public final class LispPreludeLibrary {
 				                       :format-control "Sequence bounds out of range.")
 				                nil)))))
 				""");
+		// A COMPUTED element type's registry write: the octet stream an open dispatch
+		// opened takes the entry %open-element-entry classified (a stream value or the
+		// raw
+		// handle, as %file-stream-entry reads either).
+		SOURCES.put(LispNames.FILE_STREAM_RETYPE_INTERNAL, """
+				(defvar %file-stream-types (make-hash-table :test 'equal))
+				(defun %file-stream-retype (%fsrt-s %fsrt-e)
+				  (if %fsrt-s (setf (gethash (%stream-target %fsrt-s) %file-stream-types) %fsrt-e) nil)
+				  %fsrt-s)
+				""");
+		// The run-time twin of macro/StreamElementType.of over IntegerTypeRange.covering:
+		// :character, a registry entry (octets signed spec), or nil for a type no stream
+		// carries. An interval is (lo . hi), nil unbounded on that side; :bad is a
+		// malformed specifier. The interpreter's open classifies with the Java rule, so
+		// the two read one table (.kb/read-load-streams.md, "Element types wider and
+		// narrower than one octet").
+		SOURCES.put(LispNames.INTEGER_TYPE_RANGE_INTERNAL,
+				"""
+						(defun %integer-type-range (%itr-s %itr-or)
+						  (if (symbolp %itr-s)
+						      (cond ((eq %itr-s 'bit) (cons 0 1))
+						            ((eq %itr-s 'fixnum) (cons (- (ash 1 62)) (- (ash 1 62) 1)))
+						            ((eq %itr-s 'unsigned-byte) (cons 0 nil))
+						            ((or (eq %itr-s 'signed-byte) (eq %itr-s 'integer)) (cons nil nil))
+						            (t nil))
+						      (if (and (consp %itr-s) (symbolp (car %itr-s)) (listp (cdr %itr-s)))
+						          (let ((%itr-h (car %itr-s))
+						                (%itr-a (cdr %itr-s))
+						                (%itr-r nil))
+						            (cond ((and %itr-or (eq %itr-h 'or))
+						                   (setq %itr-r (cons 1 0))
+						                   (dolist (%itr-b %itr-a %itr-r)
+						                     (let ((%itr-x (%integer-type-range %itr-b t)))
+						                       (if (null %itr-x)
+						                           (return nil)
+						                           (if (and (car %itr-x) (cdr %itr-x) (> (car %itr-x) (cdr %itr-x)))
+						                               nil
+						                               (if (and (car %itr-r) (cdr %itr-r) (> (car %itr-r) (cdr %itr-r)))
+						                                   (setq %itr-r %itr-x)
+						                                   (setq %itr-r
+						                                         (cons (if (and (car %itr-r) (car %itr-x)) (min (car %itr-r) (car %itr-x)) nil)
+						                                               (if (and (cdr %itr-r) (cdr %itr-x)) (max (cdr %itr-r) (cdr %itr-x)) nil)))))))))
+						                  ((eq %itr-h 'and)
+						                   (dolist (%itr-b %itr-a %itr-r)
+						                     (let ((%itr-x (%integer-type-range %itr-b nil)))
+						                       (if (null %itr-x)
+						                           (return nil)
+						                           (setq %itr-r
+						                                 (if (null %itr-r)
+						                                     %itr-x
+						                                     (cons (if (null (car %itr-r)) (car %itr-x)
+						                                               (if (null (car %itr-x)) (car %itr-r) (max (car %itr-r) (car %itr-x))))
+						                                           (if (null (cdr %itr-r)) (cdr %itr-x)
+						                                               (if (null (cdr %itr-x)) (cdr %itr-r) (min (cdr %itr-r) (cdr %itr-x)))))))))))
+						                  ((or (eq %itr-h 'unsigned-byte) (eq %itr-h 'signed-byte))
+						                   (if (or (null %itr-a) (and (eq (car %itr-a) '*) (null (cdr %itr-a))))
+						                       (%integer-type-range %itr-h nil)
+						                       (let ((%itr-n (car %itr-a)))
+						                         (if (and (integerp %itr-n) (null (cdr %itr-a)) (> %itr-n 0) (< %itr-n 2147483648))
+						                             (if (eq %itr-h 'unsigned-byte)
+						                                 (cons 0 (- (ash 1 %itr-n) 1))
+						                                 (cons (- (ash 1 (- %itr-n 1))) (- (ash 1 (- %itr-n 1)) 1)))
+						                             nil))))
+						                  ((eq %itr-h 'mod)
+						                   (if (and (integerp (car %itr-a)) (null (cdr %itr-a)) (> (car %itr-a) 0))
+						                       (cons 0 (- (car %itr-a) 1))
+						                       nil))
+						                  ((eq %itr-h 'integer)
+						                   (let ((%itr-lo (if %itr-a (%integer-type-bound (car %itr-a) 1) nil))
+						                         (%itr-hi (if (cdr %itr-a) (%integer-type-bound (car (cdr %itr-a)) -1) nil)))
+						                     (if (or (cdr (cdr %itr-a)) (eq %itr-lo :bad) (eq %itr-hi :bad))
+						                         nil
+						                         (cons %itr-lo %itr-hi))))
+						                  (t nil)))
+						          nil)))
+						(defun %integer-type-bound (%itb-v %itb-step)
+						  (cond ((eq %itb-v '*) nil)
+						        ((integerp %itb-v) %itb-v)
+						        ((and (consp %itb-v) (integerp (car %itb-v)) (null (cdr %itb-v))) (+ (car %itb-v) %itb-step))
+						        (t :bad)))
+						""");
+		SOURCES.put(LispNames.OPEN_ELEMENT_ENTRY_INTERNAL,
+				"""
+						(defun %open-element-entry (%oee-s)
+						  (cond ((or (eq %oee-s 'character) (eq %oee-s 'base-char) (eq %oee-s :default)) :character)
+						        ((or (eq %oee-s 'unsigned-byte) (equal %oee-s '(unsigned-byte)) (equal %oee-s '(unsigned-byte *)))
+						         (list 1 nil '(unsigned-byte 8)))
+						        ((or (eq %oee-s 'signed-byte) (equal %oee-s '(signed-byte)) (equal %oee-s '(signed-byte *)))
+						         (list 1 t '(signed-byte 8)))
+						        (t (let ((%oee-r (%integer-type-range %oee-s t)))
+						             (if (and %oee-r (car %oee-r) (cdr %oee-r) (<= (car %oee-r) (cdr %oee-r)))
+						                 (let* ((%oee-signed (< (car %oee-r) 0))
+						                        (%oee-bits (if %oee-signed
+						                                       (+ (max (integer-length (car %oee-r)) (integer-length (cdr %oee-r))) 1)
+						                                       (max 1 (integer-length (cdr %oee-r)))))
+						                        (%oee-n (cond ((<= %oee-bits 8) 1) ((<= %oee-bits 16) 2) ((<= %oee-bits 32) 4)
+						                                      ((<= %oee-bits 64) 8) (t (ash (+ %oee-bits 7) -3)))))
+						                   (list %oee-n %oee-signed (list (if %oee-signed 'signed-byte 'unsigned-byte) (* 8 %oee-n))))
+						                 nil)))))
+						""");
 		SOURCES.put(LispNames.FILE_STREAM_ELEMENT_TYPE_INTERNAL, """
 				(defun %file-stream-element-type (%fset-s)
 				  (let ((%fset-e (%file-stream-entry %fset-s)))
@@ -7414,16 +7514,23 @@ public final class LispPreludeLibrary {
 		// lowerings), long after this pass. The wide half keys on a literal wide
 		// element type being opened at all; the registry also serves a program that
 		// asks stream-element-type and can open a file.
+		// A COMPUTED element type takes the same helpers through the run-time classifier
+		// where it can be wide (opensComputedWideStream).
+		if (LispNames.OPEN_ELEMENT_ENTRY_INTERNAL.equals(entry)
+				|| LispNames.FILE_STREAM_RETYPE_INTERNAL.equals(entry)) {
+			return spelled.opensComputedWideStream();
+		}
 		if (LispNames.WIDE_READ_BYTE_INTERNAL.equals(entry) || LispNames.WIDE_WRITE_BYTE_INTERNAL.equals(entry)
 				|| LispNames.WIDE_ELEMENTS_INTERNAL.equals(entry)
 				|| LispNames.WIDE_POSITION_OCTETS_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.opensWideElementStream(program);
+			return am.ik.rontolisp.macro.LispMacroExpander.opensWideElementStream(program)
+					|| spelled.opensComputedWideStream();
 		}
 		if (LispNames.FILE_STREAM_REGISTER_INTERNAL.equals(entry)
 				|| LispNames.FILE_STREAM_ELEMENT_TYPE_INTERNAL.equals(entry)
 				|| LispNames.FILE_STREAM_FORGET_INTERNAL.equals(entry)) {
 			return am.ik.rontolisp.macro.LispMacroExpander.opensWideElementStream(program)
-					|| (spelled.spells(LispNames.STREAM_ELEMENT_TYPE)
+					|| spelled.opensComputedWideStream() || (spelled.spells(LispNames.STREAM_ELEMENT_TYPE)
 							&& (spelled.spells(LispNames.OPEN) || spelled.spells(LispNames.WITH_OPEN_FILE)));
 		}
 		// %character-stream-p: called from the read-sequence / write-sequence expansions
@@ -7758,6 +7865,8 @@ public final class LispPreludeLibrary {
 
 		private java.util.@Nullable Set<String> names;
 
+		private @Nullable Boolean computedWideStream;
+
 		Spellings(List<LispVal> program, boolean canonical) {
 			this.program = program;
 			this.canonical = canonical;
@@ -7778,6 +7887,20 @@ public final class LispPreludeLibrary {
 				this.names = spelled;
 			}
 			return spelled.contains(this.canonical ? name : member(name));
+		}
+
+		/**
+		 * {@code LispMacroExpander.opensComputedWideElementStream}, walked once: only a
+		 * program naming {@code open} or {@code with-open-file} can.
+		 */
+		boolean opensComputedWideStream() {
+			Boolean answer = this.computedWideStream;
+			if (answer == null) {
+				answer = (spells(LispNames.OPEN) || spells(LispNames.WITH_OPEN_FILE))
+						&& am.ik.rontolisp.macro.LispMacroExpander.opensComputedWideElementStream(this.program);
+				this.computedWideStream = answer;
+			}
+			return answer;
 		}
 
 		/** Whether the program names any of the names. */

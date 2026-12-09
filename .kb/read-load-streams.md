@@ -505,11 +505,37 @@ mode — the dispatch IS the mechanism.
 
 - **A spec whose values are all literal never enters it** (`hasRuntimeOpenOption`)
   (`JvmLispCompilerTest#aLiteralWithOpenFileSpecCompilesToTheSameBytesAsBefore`).
-- **The accepted value SET is the literal path's minus the bidirectional modes and every integer
-  type but the octet; only the time of the refusal moves.** A COMPUTED wide element type ("Element
-  types wider and narrower than one octet") or `:io` / `:overwrite` ("`:direction :io` and
-  `:if-exists :overwrite`") is refused at call time, by a measured trade; the interpreter's own `open`
-  cannot tell computed from literal and takes every value.
+- **The accepted value SET is what the program can hold (`macro/OpenAdmission`); only the time
+  of the refusal moves.** Six leaves admit `:input`/`:output` and the octet. A computed `:io` /
+  `:overwrite` / `:probe` is admitted where the program spells the keyword anywhere (data
+  included) AND has a computed open site (a computed `:direction`/`:if-exists` value or key, or
+  `'open`/`#'open`; `:io`/`:overwrite` also on a literal bidirectional open): up to 14 leaves plus
+  the probe shape behind `(if (eq d :probe) ...)`. A computed wide integer type is admitted where
+  the prelude spliced `%open-element-entry` (`opensComputedWideElementStream`: a wide integer type
+  held as a value -- quoted, or built by `(list 'unsigned-byte n)`, which a backquote reads as --
+  in the top-level form (PROGN-flattened) of a computed element-type site, or in the arguments of
+  a call to a `defun` holding one): the binary arm opens octets and `%file-stream-retype`s the
+  stream to the classified entry. A value made only at run time (`intern`, `read`) is refused at
+  call time. **Trap**: a program-wide "site and value anywhere" gate fired
+  on 13 example programs (uiop's computed `with-open-file` beside alexandria `deftype`s, ironclad
+  `(list 'unsigned-byte n)`, `'fixnum` in a `declaim`), +2..10 KB each; measured 2026-12-09.
+- **The four names (`%open-element-entry`, `%file-stream-retype`, `%integer-type-range`/`-bound`)
+  are `ImplementationNames`, not `CL_INTERNALS`**: every cl internal is a name in `cl`'s symbol
+  table, which a program that links the table pays for unused (`httpbin-clos` wasm +76 B for the
+  four, 2026-12-09). The emitted calls resolve in a program package and through a user macro on
+  all four backends (probed).
+- **The interpreter's `with-open-file` hands any non-folded option list to its own `open`**
+  (`OpenAdmission.NATIVE`), which takes every value; its messages are `open`'s. `open` refuses an
+  `:if-exists` (output) / `:if-does-not-exist` value outside its table whether or not the file's
+  existence consults it, as the compiled open does
+  (`LispEvaluatorTest#withOpenFileUnsupportedOptionThrows`).
+- **Measured 2026-12-09** (ANSI `ca06bd9`, `streams`): JVM and wasm 690 -> 709 passing, the
+  interpreter 705 -> 709 (`file-position.7`/`.8`, `open.65`, `make-two-way-stream.13` through
+  its `with-open-file`); `files` unchanged. The 261 example, size-report and bench programs:
+  .class and .wasm byte-identical (427 of 427 built). A program that uses the admission pays
+  (2026-12-09, wasm raw / gzip -9): computed `:io` + `:overwrite` +866 / +269 B (18.8 KB
+  program); a computed wide type +12.6 / +3.9 KB (37.3 KB program), of which the classifier is
+  ~8.6 / 3.2 KB and `%integer-type-range` alone ~4.7 / 1.9 KB.
 - **A computed option KEY** (CLHS opens with `(open filespec . options)`; ANSI `with-open-file.6`,
   `.8`) builds the plist at run time, path first, then keys and values left to right
   (`lowerComputedOpenKeys`), and reads it with the `#'open` wrapper's `getf` options
@@ -787,10 +813,10 @@ because close forgets the entry.
   literal wide `:element-type`); the registry also on "names `stream-element-type` AND `open` /
   `with-open-file`" (so an octet stream answers `(unsigned-byte 8)`). A wide leaf compiled without the
   registry signals at call time (`wideElementTypeUnavailableStub`) rather than open octets.
-- **Literal-only on the compile paths, by the `:io` trade.** A computed wide type would put every uiop
-  wrapper and `#'open` behind the helpers plus a runtime `StreamElementType.of`: a large fixed size step
-  for four ANSI tests (`FILE-POSITION.7` `.8`, `OPEN.65`, `MAKE-TWO-WAY-STREAM.13`) and no corpus
-  caller. **Trigger**: a real caller that computes a wide `:element-type`.
+- **A computed wide type is classified at run time by `%open-element-entry`**, the prelude twin of
+  `StreamElementType.of` over `IntegerTypeRange.covering` (`%integer-type-range`); keep the two in
+  step. Gated per "Computed open options", so every uiop wrapper and `#'open` stay off the helpers
+  unless the program holds a wide type as a value.
 - **An octet spelling emits exactly `'(unsigned-byte 8)`** (`elementTypeLiteral`)
   (`JvmLispCompilerTest#theOctetElementTypeSpellingsCompileToTheSameBytesAsUnsignedByte8`).
 - ANSI `STREAM-ELEMENT-TYPE.2-.4` rely on the integer-interval `subtypep` rule in
@@ -1016,12 +1042,9 @@ direction predicates `t`; `write-sequence "wxyz"` over `abcdefghij` under `:over
   reads too), where CL's `:append` sends every write to the end; the WASM backends append for real.
   No test writes after seeking an appending `:io` stream.
 
-**Gate, and the measured trade that made computed values literal-only.** The JVM arm, the travelling
-class and the WASM `_open` body key on `LispMacroExpander.opensBidirectionally` (a LITERAL `:io` /
-`:overwrite`). A COMPUTED one grows the dispatch from six literal leaves to fourteen and puts the class
-in every uiop file wrapper; nothing observed passes one computed, so it is refused at call time.
-**Trigger**: a real caller that computes `:io` / `:overwrite` -- widen the two `unlessValueIn` sets and
-the gate together.
+**Gate.** The JVM arm, the travelling class and the WASM `_open` body key on
+`OpenAdmission.bidirectional` ("Computed open options"): a literal bidirectional open, or the
+keyword spelled beside a computed open site.
 
 Pinned by `LispEvaluatorTest#openDirectionIoReadsBackWhatItJustWroteThroughOneCursor` /
 `#openDirectionIoTruncatesByDefaultAndCarriesTheByteHalf`,

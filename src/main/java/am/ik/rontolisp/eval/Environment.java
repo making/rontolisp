@@ -7224,6 +7224,15 @@ public final class Environment implements Scope {
 						&& LispNames.IO_KEYWORD.equals(dirSym.name());
 				boolean outputDirection = ioDirection
 						|| (direction instanceof LispSymbol dirSym && LispNames.OUTPUT_KEYWORD.equals(dirSym.name()));
+				// A value outside a table signals whether or not the file's existence
+				// consults it, as the compiled open does.
+				if (outputDirection && ifExists != null && !OPEN_IF_EXISTS_VALUES.contains(ifExists)) {
+					throw new LispEvalException(LispNames.OPEN + ": :IF-EXISTS supports only the native default value");
+				}
+				if (ifDoesNotExist != null && !OPEN_IF_DOES_NOT_EXIST_VALUES.contains(ifDoesNotExist)) {
+					throw new LispEvalException(
+							LispNames.OPEN + ": :IF-DOES-NOT-EXIST supports only the native default value");
+				}
 				if (!outputDirection) {
 					// CL reads :if-exists only on an output open.
 					ifExists = null;
@@ -11650,6 +11659,12 @@ public final class Environment implements Scope {
 		}
 		return value.bitLength() < 64 ? new LispInteger(value.longValue()) : new LispBigInteger(value);
 	}
+
+	private static final java.util.Set<String> OPEN_IF_EXISTS_VALUES = java.util.Set.of(":ERROR", "NIL", ":SUPERSEDE",
+			":NEW-VERSION", ":RENAME", ":RENAME-AND-DELETE", ":APPEND", ":OVERWRITE");
+
+	private static final java.util.Set<String> OPEN_IF_DOES_NOT_EXIST_VALUES = java.util.Set.of("NIL", ":ERROR",
+			":CREATE");
 
 	/**
 	 * The name of an evaluated {@code :if-exists} / {@code :if-does-not-exist} value:

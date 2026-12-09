@@ -21,6 +21,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.OpenAdmission;
 
 /**
  * The compile-path half of "a user definition of a BUILT-IN name" (the interpreter half
@@ -201,6 +202,9 @@ public final class ShadowedBuiltins {
 			plainDispatchers.put(name, LispMacroExpander.generateDispatcher(name, closRegistry));
 		}
 		boolean closeShadowed = shadowed.containsKey(LispNames.CLOSE);
+		// The pre-expanded with-open-file admits what the backend's own expansion would:
+		// the expansion spells its leaves, so the backend's gate still sees them.
+		OpenAdmission openAdmission = closeShadowed ? OpenAdmission.of(program) : OpenAdmission.LITERAL_ONLY;
 		List<LispVal> out = new ArrayList<>(program.size() + shadowed.size());
 		for (LispVal form : program) {
 			String replaced = null;
@@ -215,7 +219,8 @@ public final class ShadowedBuiltins {
 				out.add(LispMacroExpander.shadowedBuiltinDispatcher(replaced, closRegistry));
 			}
 			else {
-				out.add(rewrite(form, withoutLoweredBuiltin(form, callHeads, builtinAliases), closeShadowed));
+				out.add(rewrite(form, withoutLoweredBuiltin(form, callHeads, builtinAliases), closeShadowed,
+						openAdmission));
 			}
 		}
 		return out;
@@ -484,11 +489,12 @@ public final class ShadowedBuiltins {
 	 * @return the rewritten form, or {@code form} itself when nothing matched
 	 */
 	public static LispVal renameCallSites(LispVal form, Map<String, String> dispatchers) {
-		return CallSiteWalk.walk(form, new CallSiteRenamer(dispatchers, false, false));
+		return CallSiteWalk.walk(form, new CallSiteRenamer(dispatchers, false, OpenAdmission.LITERAL_ONLY, false));
 	}
 
-	private static LispVal rewrite(LispVal form, Map<String, String> shadowed, boolean closeShadowed) {
-		return CallSiteWalk.walk(form, new CallSiteRenamer(shadowed, closeShadowed, true));
+	private static LispVal rewrite(LispVal form, Map<String, String> shadowed, boolean closeShadowed,
+			OpenAdmission openAdmission) {
+		return CallSiteWalk.walk(form, new CallSiteRenamer(shadowed, closeShadowed, openAdmission, true));
 	}
 
 	/**
@@ -499,7 +505,7 @@ public final class ShadowedBuiltins {
 	 * table, which holds the built-in's wrapper. The interpreter's reads the binding,
 	 * which already is the dispatcher.
 	 */
-	private record CallSiteRenamer(Map<String, String> shadowed, boolean closeShadowed,
+	private record CallSiteRenamer(Map<String, String> shadowed, boolean closeShadowed, OpenAdmission openAdmission,
 			boolean literalDefinitions) implements CallSiteWalk.Rewriter {
 
 		@Override
@@ -532,7 +538,8 @@ public final class ShadowedBuiltins {
 				// semantics) so that close routes through the dispatcher exactly like
 				// the interpreter's global-binding lookup does.
 				LispVal expanded = switch (opName) {
-					case LispNames.WITH_OPEN_FILE -> LispMacroExpander.expandWithOpenFile(cons);
+					case LispNames.WITH_OPEN_FILE ->
+						LispMacroExpander.expandWithOpenFile(cons, true, this.openAdmission);
 					case LispNames.WITH_OPEN_STREAM -> LispMacroExpander.expandWithOpenStream(cons, true);
 					case LispNames.WITH_OUTPUT_TO_STRING -> LispMacroExpander.expandWithOutputToString(cons, true);
 					case LispNames.WITH_INPUT_FROM_STRING -> LispMacroExpander.expandWithInputFromString(cons, true);

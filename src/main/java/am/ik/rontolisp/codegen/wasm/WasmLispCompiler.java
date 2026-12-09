@@ -30,6 +30,7 @@ import am.ik.rontolisp.LispHashTable;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispArray;
@@ -4187,6 +4188,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
+		// What a computed open option can be, beyond the six-leaf dispatch: decided on
+		// the program as written, before any open is lowered.
+		final OpenAdmission openAdmission = OpenAdmission.of(program);
 		// Cut a defun an earlier attempt measured over FUNCTION_BODY_LIMIT_BYTES into
 		// pieces, exactly where the JVM backend cuts one over HotSpot's limit: before
 		// the lowering below, which turns a go/return-from LEAVING an outlined form into
@@ -4341,7 +4345,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The BIDIRECTIONAL open (:direction :io) and its :if-exists :overwrite sibling
 		// need path_open to ask for BOTH rights and to skip O_TRUNC, which is a different
 		// _open body -- gated on the surface fact so every other module keeps its bytes.
-		boolean usesBidirectionalOpen = !this.noWasi && LispMacroExpander.opensBidirectionally(program);
+		boolean usesBidirectionalOpen = !this.noWasi && openAdmission.bidirectional();
 		// Whether anything the module emits can reach the WASI environ_get / args_get
 		// calls, and with them the env/argv scratch block. _getenv is emitted
 		// unconditionally but is only CALLED for %host-getenv, and only off
@@ -4973,6 +4977,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
+		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		List<LispVal> wrappers = ConcatenateForms.wrappersReadingAliases(BuiltinFunctionWrappers.withKeywordTailChecks(
 				generated, name -> anyWrapperReached || designatedNames.contains(name)), closRegistry);
 		if (checksArguments) {
@@ -5873,6 +5878,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesEqualpHashTables(this.usesEqualpHashTables)
 			.usesIdentityHashTables(this.usesIdentityHashTables)
 			.usesStreamValues(usesStreamValues)
+			.openAdmission(openAdmission)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
 			.layoutFormat(this.layoutFormat)
@@ -14081,6 +14087,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean usesStreamValues = false;
 
 		/**
+		 * The computed open option values the program can pass
+		 * ({@link OpenAdmission#of}).
+		 */
+		OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
+
+		/**
 		 * The UPGRADED element types this program's {@code make-array} calls can leave on
 		 * a general array, as a bit mask over {@code ArrayElementTypes} codes
 		 * ({@link LispMacroExpander#makeArrayElementTypeCodes}); 0 when none does.
@@ -14893,6 +14905,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesEqualpHashTables = builder.usesEqualpHashTables;
 			this.usesIdentityHashTables = builder.usesIdentityHashTables;
 			this.usesStreamValues = builder.usesStreamValues;
+			this.openAdmission = builder.openAdmission;
 			this.typedArrayCodes = builder.typedArrayCodes;
 			this.usesSeqString = builder.usesSeqString;
 			this.mutableStringProducers = builder.mutableStringProducers;
@@ -15098,6 +15111,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean usesStreamValues = false;
 
+			private OpenAdmission openAdmission = OpenAdmission.LITERAL_ONLY;
+
 			private int typedArrayCodes = 0;
 
 			private boolean usesSeqString = false;
@@ -15299,6 +15314,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesEqualpHashTables = proto.usesEqualpHashTables;
 				this.usesIdentityHashTables = proto.usesIdentityHashTables;
 				this.usesStreamValues = proto.usesStreamValues;
+				this.openAdmission = proto.openAdmission;
 				this.typedArrayCodes = proto.typedArrayCodes;
 				this.usesSeqString = proto.usesSeqString;
 				this.mutableStringProducers = proto.mutableStringProducers;
@@ -15616,6 +15632,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder usesStreamValues(boolean usesStreamValues) {
 				this.usesStreamValues = usesStreamValues;
+				return this;
+			}
+
+			Builder openAdmission(OpenAdmission openAdmission) {
+				this.openAdmission = openAdmission;
 				return this;
 			}
 

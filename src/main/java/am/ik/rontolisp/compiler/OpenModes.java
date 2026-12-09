@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.macro.StreamElementType;
 import org.jspecify.annotations.Nullable;
 
@@ -111,14 +112,15 @@ public final class OpenModes {
 	 * {@link #staticMode} pick the mode at compile time exactly as before, and the
 	 * emitted code is unchanged.
 	 * @param cons the open form as written
+	 * @param admission the computed option values the program can pass
 	 * @return the lowered expression, or null when the form folds statically
 	 */
-	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons) {
+	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons, OpenAdmission admission) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() >= 3 && (LispMacroExpander.hasComputedOpenOptionKey(parts.subList(2, parts.size()))
 				|| isKeywordForm(parts) && LispMacroExpander.hasUnknownOpenOptionKey(parts.subList(2, parts.size())))) {
-			return LispMacroExpander.lowerComputedOpenKeys(LispNames.OPEN, parts.get(1),
-					parts.subList(2, parts.size()));
+			return LispMacroExpander.lowerComputedOpenKeys(LispNames.OPEN, parts.get(1), parts.subList(2, parts.size()),
+					admission);
 		}
 		if (!isKeywordForm(parts)) {
 			return null;
@@ -127,7 +129,7 @@ public final class OpenModes {
 		if (!LispMacroExpander.hasRuntimeOpenOption(options) && !LispMacroExpander.needsOpenExistenceGuard(options)) {
 			return null;
 		}
-		return LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, parts.get(1), options);
+		return LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, parts.get(1), options, admission);
 	}
 
 	/**

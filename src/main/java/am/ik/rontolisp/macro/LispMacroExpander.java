@@ -36,6 +36,7 @@ import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -11031,11 +11032,15 @@ public final class LispMacroExpander {
 	 *   (let ((s (open "f.txt" :output)))
 	 *     (unwind-protect (progn body...) (close s)))
 	 * </pre>
+	 *
+	 * <p>
+	 * A computed option is handed to the interpreter's {@code open} as written
+	 * ({@link OpenAdmission#NATIVE}): it takes every value.
 	 * @param cons the with-open-file expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandWithOpenFile(LispCons cons) {
-		return expandWithOpenFile(cons, true);
+		return expandWithOpenFile(cons, true, OpenAdmission.NATIVE);
 	}
 
 	/**
@@ -11054,9 +11059,10 @@ public final class LispMacroExpander {
 	 * </pre>
 	 * @param cons the with-open-file expression
 	 * @param unwindProtect whether the expansion may use {@code unwind-protect}
+	 * @param admission the computed option values the program can pass
 	 * @return the expanded expression
 	 */
-	public static LispVal expandWithOpenFile(LispCons cons, boolean unwindProtect) {
+	public static LispVal expandWithOpenFile(LispCons cons, boolean unwindProtect, OpenAdmission admission) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec)) {
 			throw new IllegalArgumentException(
@@ -11070,10 +11076,21 @@ public final class LispMacroExpander {
 		LispVal var = specParts.get(0);
 		LispVal filename = specParts.get(1);
 		List<LispVal> options = specParts.subList(2, specParts.size());
+		if (admission.nativeOpen() && (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)
+				|| hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options))) {
+			// The interpreter's open reads every option itself (CLHS: with-open-file
+			// opens with (open filespec . options)); only the folded literal shape below
+			// stays a leaf.
+			List<LispVal> openParts = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.OPEN), filename));
+			openParts.addAll(options);
+			return buildWithOpenFileFrom(var, listToCons(openParts), parts.subList(2, parts.size()), unwindProtect,
+					true);
+		}
 		if (hasComputedOpenOptionKey(options) || hasUnknownOpenOptionKey(options)) {
 			// CLHS with-open-file opens with (open filespec . options): a KEY is an
 			// argument form too.
-			return buildWithOpenFileFrom(var, lowerComputedOpenKeys(LispNames.WITH_OPEN_FILE, filename, options),
+			return buildWithOpenFileFrom(var,
+					lowerComputedOpenKeys(LispNames.WITH_OPEN_FILE, filename, options, admission),
 					parts.subList(2, parts.size()), unwindProtect, true);
 		}
 		if (hasRuntimeOpenOption(options) || needsOpenExistenceGuard(options)) {
@@ -11085,7 +11102,8 @@ public final class LispMacroExpander {
 			// guard an :if-exists / :if-does-not-exist the mode cannot express asks for.
 			// A spec whose values are all literal and whose options the mode DOES express
 			// keeps the fold below, byte for byte.
-			return buildWithOpenFileFrom(var, lowerRuntimeOpenOptions(LispNames.WITH_OPEN_FILE, filename, options),
+			return buildWithOpenFileFrom(var,
+					lowerRuntimeOpenOptions(LispNames.WITH_OPEN_FILE, filename, options, admission),
 					parts.subList(2, parts.size()), unwindProtect, true);
 		}
 		String direction = LispNames.INPUT_KEYWORD;
@@ -11287,27 +11305,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether an {@code open} / {@code with-open-file} option value is a LITERAL the
-	 * expansion folds, rather than an expression only the run time can answer. An
-	 * {@code :element-type} is literal when it is a {@code (quote ...)} form, every other
-	 * option when it is a keyword; a variable, a call and an unquoted list
-	 * ({@code (list 'unsigned-byte 8)}) are computed.
-	 * @param option the option keyword name
-	 * @param value the option value form as written
-	 * @return true when the value is known at expansion time
-	 */
-	public static boolean isLiteralOpenOptionValue(String option, LispVal value) {
-		if (LispNames.ELEMENT_TYPE_KEYWORD.equals(option)) {
-			return (value instanceof LispCons cons && cons.car() instanceof LispSymbol quote
-					&& LispNames.QUOTE.equals(quote.name())) || (value instanceof LispSymbol sym && sym.isKeyword());
-		}
-		// A literal nil is a real :if-exists / :if-does-not-exist value ("answer nil
-		// instead of opening"), so it folds like a keyword rather than counting as a
-		// computed expression.
-		return value instanceof LispNil || (value instanceof LispSymbol sym && sym.name().startsWith(":"));
-	}
-
-	/**
 	 * Whether a flat {@code :option value} list carries any value the expansion cannot
 	 * fold. A list that carries none keeps the literal lowering -- and therefore the
 	 * byte-identical output every existing program and size-report number was measured
@@ -11322,9 +11319,10 @@ public final class LispMacroExpander {
 	 * rejects nil like any other unsupported value. The {@code #'open} wrapper and a
 	 * {@code with-open-file} whose option keys are computed both open through it.
 	 * @param plist the variable the option plist is bound to
+	 * @param admission the computed option values the program can pass
 	 * @return the flat option list
 	 */
-	public static List<LispVal> openPlistOptions(LispSymbol plist) {
+	public static List<LispVal> openPlistOptions(LispSymbol plist, OpenAdmission admission) {
 		return List.of(new LispSymbol(LispNames.DIRECTION_KEYWORD),
 				openGetf(plist, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD)),
 				new LispSymbol(LispNames.ELEMENT_TYPE_KEYWORD),
@@ -11335,21 +11333,35 @@ public final class LispMacroExpander {
 				// CL's default depends on the DIRECTION and :if-exists: an output open
 				// creates the file unless it appends or overwrites, an input open
 				// signals.
-				openGetf(plist, ":IF-DOES-NOT-EXIST",
-						listToCons(List.of(new LispSymbol(LispNames.IF),
-								listToCons(List.of(new LispSymbol(LispNames.AND),
-										listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
-												openGetf(plist, LispNames.DIRECTION_KEYWORD,
-														new LispSymbol(LispNames.INPUT_KEYWORD)),
-												new LispSymbol(LispNames.OUTPUT_KEYWORD))),
-										listToCons(List.of(new LispSymbol(LispNames.NOT),
-												listToCons(List.of(new LispSymbol(LispNames.MEMBER),
-														openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
-														listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-																listToCons(List.of(new LispSymbol(":APPEND"),
-																		new LispSymbol(":OVERWRITE"))))))))))),
-								new LispSymbol(":CREATE"), new LispSymbol(":ERROR")))),
+				openGetf(plist, ":IF-DOES-NOT-EXIST", openPlistMissingDefault(plist, admission)),
 				new LispSymbol(":EXTERNAL-FORMAT"), openGetf(plist, ":EXTERNAL-FORMAT", new LispSymbol(":UTF-8")));
+	}
+
+	/**
+	 * CL's {@code :if-does-not-exist} default over an option plist: {@code :create} for
+	 * an output (or admitted {@code :io}) open that neither appends nor overwrites,
+	 * {@code nil} for an admitted {@code :probe}, {@code :error} otherwise.
+	 */
+	private static LispVal openPlistMissingDefault(LispSymbol plist, OpenAdmission admission) {
+		LispVal direction = openGetf(plist, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD));
+		LispVal creates = admission.bidirectional()
+				? callOf(LispNames.MEMBER, direction,
+						quoteOf(listToCons(List.of(new LispSymbol(LispNames.OUTPUT_KEYWORD),
+								new LispSymbol(LispNames.IO_KEYWORD)))))
+				: listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL), direction,
+						new LispSymbol(LispNames.OUTPUT_KEYWORD)));
+		LispVal byDirection = listToCons(List.of(new LispSymbol(LispNames.IF), listToCons(List.of(
+				new LispSymbol(LispNames.AND), creates,
+				listToCons(List.of(new LispSymbol(LispNames.NOT), listToCons(List.of(new LispSymbol(LispNames.MEMBER),
+						openGetf(plist, ":IF-EXISTS", new LispSymbol(":SUPERSEDE")),
+						listToCons(List.of(new LispSymbol(LispNames.QUOTE),
+								listToCons(List.of(new LispSymbol(":APPEND"), new LispSymbol(":OVERWRITE"))))))))))),
+				new LispSymbol(":CREATE"), new LispSymbol(":ERROR")));
+		if (!admission.probe()) {
+			return byDirection;
+		}
+		return makeIf(eqKeyword(openGetf(plist, LispNames.DIRECTION_KEYWORD, new LispSymbol(LispNames.INPUT_KEYWORD)),
+				LispNames.PROBE_KEYWORD), LispNil.INSTANCE, byDirection);
 	}
 
 	/**
@@ -11360,9 +11372,11 @@ public final class LispMacroExpander {
 	 * @param operator the surface operator, for the error messages
 	 * @param pathExpr the file-name expression
 	 * @param optionPairs the flat option list as written
+	 * @param admission the computed option values the program can pass
 	 * @return the lowered expression
 	 */
-	public static LispVal lowerComputedOpenKeys(String operator, LispVal pathExpr, List<LispVal> optionPairs) {
+	public static LispVal lowerComputedOpenKeys(String operator, LispVal pathExpr, List<LispVal> optionPairs,
+			OpenAdmission admission) {
 		List<LispVal> plist = new ArrayList<>();
 		plist.add(new LispSymbol(LispNames.LIST));
 		plist.addAll(optionPairs);
@@ -11371,7 +11385,8 @@ public final class LispMacroExpander {
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
 				listToCons(
 						List.of(listToCons(List.of(path, pathExpr)), listToCons(List.of(plistVar, listToCons(plist))))),
-				checkOpenPlistKeys(plistVar, lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar)))));
+				checkOpenPlistKeys(plistVar,
+						lowerRuntimeOpenOptions(operator, path, openPlistOptions(plistVar, admission), admission))));
 	}
 
 	/**
@@ -11456,7 +11471,7 @@ public final class LispMacroExpander {
 	public static boolean hasRuntimeOpenOption(List<LispVal> optionPairs) {
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
 			if (optionPairs.get(i) instanceof LispSymbol key && key.name().startsWith(":")
-					&& !isLiteralOpenOptionValue(key.name(), optionPairs.get(i + 1))) {
+					&& !OpenAdmission.isLiteralOpenOptionValue(key.name(), optionPairs.get(i + 1))) {
 				return true;
 			}
 		}
@@ -11524,71 +11539,7 @@ public final class LispMacroExpander {
 		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
 			if (optionPairs.get(i) instanceof LispSymbol key
 					&& (IF_EXISTS_KEYWORD.equals(key.name()) || IF_DOES_NOT_EXIST_KEYWORD.equals(key.name()))
-					&& !isLiteralOpenOptionValue(key.name(), optionPairs.get(i + 1))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Whether the program can open a BIDIRECTIONAL (or {@code :overwrite}) file stream --
-	 * the gate the JVM backend's {@code _open} arm and the travelling
-	 * {@code RontoIoFileStream} class hang off, and the WASM backends' {@code path_open}
-	 * rights. True exactly for a LITERAL {@code :direction :io} / {@code :if-exists
-	 * :overwrite}: a computed value never selects either (the dispatch refuses both at
-	 * call time), so {@code #'open} and uiop's option-passing wrappers stay out.
-	 * @param program the top-level forms, BEFORE expansion
-	 * @return whether an {@code :io} / {@code :overwrite} open can happen
-	 */
-	public static boolean opensBidirectionally(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (opensBidirectionally(form)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean opensBidirectionally(LispVal form) {
-		if (!(form instanceof LispCons cons)) {
-			return false;
-		}
-		List<LispVal> parts = cons.toList();
-		if (!parts.isEmpty() && parts.get(0) instanceof LispSymbol op) {
-			String member = unqualifiedClMember(op.name());
-			if (LispNames.OPEN.equals(member) && parts.size() > 2
-					&& opensBidirectionallyByOptions(parts.subList(2, parts.size()))) {
-				return true;
-			}
-			if (LispNames.WITH_OPEN_FILE.equals(member) && parts.size() > 1 && parts.get(1) instanceof LispCons spec) {
-				List<LispVal> specParts = spec.toList();
-				if (specParts.size() > 2 && opensBidirectionallyByOptions(specParts.subList(2, specParts.size()))) {
-					return true;
-				}
-			}
-		}
-		for (LispVal part : parts) {
-			if (opensBidirectionally(part)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean opensBidirectionallyByOptions(List<LispVal> optionPairs) {
-		for (int i = 0; i + 1 < optionPairs.size(); i += 2) {
-			if (!(optionPairs.get(i) instanceof LispSymbol key)) {
-				continue;
-			}
-			boolean directional = LispNames.DIRECTION_KEYWORD.equals(key.name())
-					|| IF_EXISTS_KEYWORD.equals(key.name());
-			if (!directional) {
-				continue;
-			}
-			LispVal value = optionPairs.get(i + 1);
-			if (value instanceof LispSymbol sym
-					&& (LispNames.IO_KEYWORD.equals(sym.name()) || LispNames.OVERWRITE_KEYWORD.equals(sym.name()))) {
+					&& !OpenAdmission.isLiteralOpenOptionValue(key.name(), optionPairs.get(i + 1))) {
 				return true;
 			}
 		}
@@ -11628,15 +11579,19 @@ public final class LispMacroExpander {
 	 * {@code unsigned-byte} / {@code (unsigned-byte *)} included, the one byte width
 	 * rontolisp has), {@code :if-exists} {@code :supersede} or {@code :append},
 	 * {@code :if-does-not-exist} {@code :create}/{@code :error}, {@code :external-format}
-	 * {@code :utf-8}/{@code :default}. Anything else signals a plain error naming the
+	 * {@code :utf-8}/{@code :default}, plus what {@code admission} adds: {@code :io} and
+	 * {@code :overwrite}, {@code :probe}. Anything else signals a plain error naming the
 	 * value -- the same refusal the literal path makes, at the only time a computed value
 	 * can be seen.
 	 * @param operator the surface operator, for the error messages
 	 * @param pathExpr the file-name expression
 	 * @param optionPairs the flat option list as written
+	 * @param admission the computed option values the program can pass beyond the six
+	 * leaves
 	 * @return the lowered expression
 	 */
-	public static LispVal lowerRuntimeOpenOptions(String operator, LispVal pathExpr, List<LispVal> optionPairs) {
+	public static LispVal lowerRuntimeOpenOptions(String operator, LispVal pathExpr, List<LispVal> optionPairs,
+			OpenAdmission admission) {
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(new LispSymbol(OPEN_PATH_VAR), pathExpr)));
 		List<LispVal> checks = new java.util.ArrayList<>();
@@ -11648,7 +11603,10 @@ public final class LispMacroExpander {
 		OpenModeTest append = OpenModeTest.of(false);
 		OpenModeTest overwrite = OpenModeTest.of(false);
 		OpenModeTest io = OpenModeTest.of(false);
-		boolean probe = false;
+		OpenModeTest probe = OpenModeTest.of(false);
+		// The classified entry of an admitted computed wide element type: the binary
+		// leaves' octet stream is retyped to it.
+		LispSymbol retypedEntry = null;
 		// The two arms of the existence guard: what to do when the file is already
 		// there, and what to do when it is not. Null means "not written": the direction
 		// decides the default once the whole option list has been read.
@@ -11660,7 +11618,7 @@ public final class LispMacroExpander {
 				throw new UnsupportedOperationException(operator + " expects :option value pairs");
 			}
 			LispVal value = optionPairs.get(i + 1);
-			boolean literal = isLiteralOpenOptionValue(key.name(), value);
+			boolean literal = OpenAdmission.isLiteralOpenOptionValue(key.name(), value);
 			// The temporary is named up front and BOUND only for a computed value, so
 			// a literal option costs no binding.
 			LispSymbol var = new LispSymbol(OPEN_OPTION_VAR_PREFIX + temps);
@@ -11673,7 +11631,7 @@ public final class LispMacroExpander {
 					if (literal) {
 						String name = ((LispSymbol) value).name();
 						if (LispNames.PROBE_KEYWORD.equals(name)) {
-							probe = true;
+							probe = OpenModeTest.of(true);
 						}
 						else if (!LispNames.INPUT_KEYWORD.equals(name) && !LispNames.OUTPUT_KEYWORD.equals(name)
 								&& !LispNames.IO_KEYWORD.equals(name)) {
@@ -11685,21 +11643,45 @@ public final class LispMacroExpander {
 						// takes the output half of every decision below -- the
 						// :if-exists table, the :if-does-not-exist default, the mode's
 						// OUTPUT_BIT.
-						output = OpenModeTest.of(!LispNames.INPUT_KEYWORD.equals(name) && !probe);
+						output = OpenModeTest.of(!LispNames.INPUT_KEYWORD.equals(name) && !probe.constant());
 					}
-					else {
+					else if (!admission.bidirectional() && !admission.probe()) {
 						// A COMPUTED direction admits only the two the literal-free
-						// dispatch has leaves for. :probe is a whole different shape (a
-						// closed stream); :io is LITERAL-only by a measured trade
-						// (.kb/read-load-streams.md, "`:direction :io` and `:if-exists
-						// :overwrite`"): admitting it here grows the dispatch from six
-						// leaves to fourteen and drags the travelling stream class into
-						// every program that passes its options down (uiop's file
-						// wrappers, #'open).
+						// dispatch has leaves for, unless the program spells :io or
+						// :probe (OpenAdmission): admitting :io grows the dispatch from
+						// six leaves to fourteen and drags the travelling stream class
+						// in, :probe adds its closed-stream shape
+						// (.kb/read-load-streams.md, "Computed open options").
 						checks.add(unlessValueIn(var, operator + " :direction supports only :input and :output, got ~s",
 								List.of(eqKeyword(var, LispNames.INPUT_KEYWORD),
 										eqKeyword(var, LispNames.OUTPUT_KEYWORD))));
 						output = OpenModeTest.of(eqKeyword(var, LispNames.OUTPUT_KEYWORD));
+					}
+					else {
+						List<LispVal> accepted = new java.util.ArrayList<>(List
+							.of(eqKeyword(var, LispNames.INPUT_KEYWORD), eqKeyword(var, LispNames.OUTPUT_KEYWORD)));
+						if (admission.bidirectional()) {
+							accepted.add(eqKeyword(var, LispNames.IO_KEYWORD));
+						}
+						if (admission.probe()) {
+							accepted.add(eqKeyword(var, LispNames.PROBE_KEYWORD));
+							probe = OpenModeTest.of(eqKeyword(var, LispNames.PROBE_KEYWORD));
+						}
+						checks.add(unlessValueIn(var,
+								operator + " :direction supports only :input, :output"
+										+ (admission.bidirectional() ? ", :io" : "")
+										+ (admission.probe() ? " and :probe" : "") + ", got ~s",
+								accepted));
+						if (admission.bidirectional()) {
+							// An :io stream takes the output half of every decision, as
+							// the literal one does.
+							io = OpenModeTest.of(eqKeyword(var, LispNames.IO_KEYWORD));
+							output = OpenModeTest.of(listToCons(List.of(new LispSymbol(LispNames.OR),
+									eqKeyword(var, LispNames.OUTPUT_KEYWORD), eqKeyword(var, LispNames.IO_KEYWORD))));
+						}
+						else {
+							output = OpenModeTest.of(eqKeyword(var, LispNames.OUTPUT_KEYWORD));
+						}
 					}
 				}
 				case LispNames.ELEMENT_TYPE_KEYWORD -> {
@@ -11712,6 +11694,19 @@ public final class LispMacroExpander {
 						if (!literalType.isCharacter()) {
 							binaryType = literalType;
 						}
+					}
+					else if (admission.wide()) {
+						// Any integer width (OpenAdmission.wide): the run-time
+						// classification picks the registry entry the octet stream takes,
+						// and refuses what the interpreter's open refuses.
+						LispSymbol entry = new LispSymbol(OPEN_ELEMENT_ENTRY_VAR);
+						bindings.add(listToCons(List.of(entry, callOf(LispNames.OPEN_ELEMENT_ENTRY_INTERNAL, var))));
+						checks.add(listToCons(List.of(new LispSymbol(LispNames.UNLESS), entry,
+								listToCons(List.of(new LispSymbol(LispNames.ERROR), new LispString(operator
+										+ " :element-type supports character and bounded integer types, got ~s"),
+										var)))));
+						binary = OpenModeTest.of(callOf(LispNames.CONSP, entry));
+						retypedEntry = entry;
 					}
 					else {
 						LispVal binaryTest = binaryElementTypeTest(var);
@@ -11742,11 +11737,16 @@ public final class LispMacroExpander {
 						}
 					}
 					else {
-						checks.add(unlessValueIn(var, operator
-								+ " :if-exists supports only :supersede, :new-version, :rename, :rename-and-delete, :append, :error and nil, got ~s",
-								List.of(runtimeIfExistsAccepted(var))));
-						// :overwrite stays LITERAL-only, for the reason a computed :io
-						// does (above).
+						// :overwrite is admitted where the program spells it, for the
+						// reason a computed :io is (above).
+						checks.add(unlessValueIn(var,
+								operator + " :if-exists supports only :supersede, :new-version, "
+										+ ":rename, :rename-and-delete, :append, "
+										+ (admission.bidirectional() ? ":overwrite, " : "") + ":error and nil, got ~s",
+								List.of(runtimeIfExistsAccepted(var, admission.bidirectional()))));
+						if (admission.bidirectional()) {
+							overwrite = OpenModeTest.of(eqKeyword(var, LispNames.OVERWRITE_KEYWORD));
+						}
 						append = OpenModeTest.of(eqKeyword(var, LispNames.APPEND_KEYWORD));
 						existsAction = makeIf(eqKeyword(var, ":ERROR"), new LispSymbol(OPEN_ACT_ERROR_EXISTS),
 								makeIf(var, new LispSymbol(OPEN_ACT_OPEN), LispNil.INSTANCE));
@@ -11790,6 +11790,35 @@ public final class LispMacroExpander {
 				default -> throw new UnsupportedOperationException(operator + ": unsupported option " + key.name());
 			}
 		}
+		LispVal guarded;
+		if (probe.isConstant()) {
+			guarded = guardedOpenLeg(probe.constant(), binary, binaryType, retypedEntry, output, io, append, overwrite,
+					existsAction, missingAction);
+		}
+		else {
+			// An admitted computed :probe: the probe leg and the others are two guards
+			// over the same bound values, picked by the direction.
+			guarded = makeIf(probe.test(),
+					guardedOpenLeg(true, binary, binaryType, retypedEntry, output, io, append, overwrite, existsAction,
+							missingAction),
+					guardedOpenLeg(false, binary, binaryType, retypedEntry, output, io, append, overwrite, existsAction,
+							missingAction));
+		}
+		List<LispVal> letParts = new java.util.ArrayList<>();
+		letParts.add(new LispSymbol(LispNames.LET_STAR));
+		letParts.add(listToCons(bindings));
+		letParts.addAll(checks);
+		letParts.add(guarded);
+		return listToCons(letParts);
+	}
+
+	/**
+	 * One direction leg of {@link #lowerRuntimeOpenOptions}: the existence guard around
+	 * the probe shape or the dispatch onto the literal leaves.
+	 */
+	private static LispVal guardedOpenLeg(boolean probe, OpenModeTest binary, StreamElementType binaryType,
+			@Nullable LispSymbol retypedEntry, OpenModeTest output, OpenModeTest io, OpenModeTest append,
+			OpenModeTest overwrite, @Nullable LispVal existsAction, @Nullable LispVal missingAction) {
 		// CL consults :if-exists only for an output direction -- an input (or probe)
 		// open leaves it entirely unread, whatever it says.
 		boolean neverOutput = probe || (output.isConstant() && !output.constant());
@@ -11814,15 +11843,12 @@ public final class LispMacroExpander {
 			missingAction = resolveMissingErrorArm(missingAction, output);
 		}
 		LispVal base = probe ? probeStreamShape()
-				: dispatchOpenOnElementType(binary, binaryType, output, io, append, overwrite);
-		LispVal guarded = guardOpenOnExistence(base, existsAction, missingAction, probe, output);
-		List<LispVal> letParts = new java.util.ArrayList<>();
-		letParts.add(new LispSymbol(LispNames.LET_STAR));
-		letParts.add(listToCons(bindings));
-		letParts.addAll(checks);
-		letParts.add(guarded);
-		return listToCons(letParts);
+				: dispatchOpenOnElementType(binary, binaryType, retypedEntry, output, io, append, overwrite);
+		return guardOpenOnExistence(base, existsAction, missingAction, probe, output);
 	}
+
+	/** The temporary a computed wide element type's classified entry is bound to. */
+	private static final String OPEN_ELEMENT_ENTRY_VAR = "__open_et";
 
 	/** The action keyword meaning "run the open" in the existence guard. */
 	private static final String OPEN_ACT_OPEN = ":OPEN";
@@ -12021,11 +12047,16 @@ public final class LispMacroExpander {
 	}
 
 	/** The accepted-value test for a COMPUTED {@code :if-exists}. */
-	private static LispVal runtimeIfExistsAccepted(LispVal var) {
-		return listToCons(List.of(new LispSymbol(LispNames.OR),
-				listToCons(List.of(new LispSymbol(LispNames.NULL), var)), eqKeyword(var, ":SUPERSEDE"),
-				eqKeyword(var, ":NEW-VERSION"), eqKeyword(var, ":RENAME"), eqKeyword(var, ":RENAME-AND-DELETE"),
-				eqKeyword(var, LispNames.APPEND_KEYWORD), eqKeyword(var, ":ERROR")));
+	private static LispVal runtimeIfExistsAccepted(LispVal var, boolean overwrite) {
+		List<LispVal> tests = new java.util.ArrayList<>(
+				List.of(new LispSymbol(LispNames.OR), listToCons(List.of(new LispSymbol(LispNames.NULL), var)),
+						eqKeyword(var, ":SUPERSEDE"), eqKeyword(var, ":NEW-VERSION"), eqKeyword(var, ":RENAME"),
+						eqKeyword(var, ":RENAME-AND-DELETE"), eqKeyword(var, LispNames.APPEND_KEYWORD)));
+		if (overwrite) {
+			tests.add(eqKeyword(var, LispNames.OVERWRITE_KEYWORD));
+		}
+		tests.add(eqKeyword(var, ":ERROR"));
+		return listToCons(tests);
 	}
 
 	/** The {@code :if-exists} option keyword. */
@@ -12051,12 +12082,17 @@ public final class LispMacroExpander {
 	}
 
 	private static LispVal dispatchOpenOnElementType(OpenModeTest binary, StreamElementType binaryType,
-			OpenModeTest output, OpenModeTest io, OpenModeTest append, OpenModeTest overwrite) {
+			@Nullable LispSymbol retypedEntry, OpenModeTest output, OpenModeTest io, OpenModeTest append,
+			OpenModeTest overwrite) {
 		if (binary.isConstant()) {
 			return dispatchOpenOnDirection(binary.constant() ? binaryType : StreamElementType.CHARACTER, output, io,
 					append, overwrite);
 		}
-		return makeIf(binary.test(), dispatchOpenOnDirection(binaryType, output, io, append, overwrite),
+		LispVal octets = dispatchOpenOnDirection(binaryType, output, io, append, overwrite);
+		if (retypedEntry != null) {
+			octets = callOf(LispNames.FILE_STREAM_RETYPE_INTERNAL, octets, retypedEntry);
+		}
+		return makeIf(binary.test(), octets,
 				dispatchOpenOnDirection(StreamElementType.CHARACTER, output, io, append, overwrite));
 	}
 
@@ -13972,6 +14008,167 @@ public final class LispMacroExpander {
 	private static boolean wideLiteral(LispVal value) {
 		StreamElementType type = literalElementType(value);
 		return type != null && type.isWide();
+	}
+
+	/**
+	 * Whether a COMPUTED {@code :element-type} can be wide: a wide integer type held as a
+	 * value -- quoted ({@code '(signed-byte 16)}, {@code 'fixnum}) or built
+	 * ({@code (list 'unsigned-byte n)}, which a backquote reads as) -- in a top-level
+	 * form that opens with a computed element type (an {@code open} /
+	 * {@code with-open-file} whose value or key is computed, or {@code open} as a
+	 * function designator), or in the arguments of a call to a function such a
+	 * {@code defun} defines. The value is looked for only that close to the open: a
+	 * library's own types (an alexandria {@code deftype}, an ironclad array type) sit
+	 * beside a uiop wrapper's computed open in nearly every large program, and admitting
+	 * them there grew 13 example programs by 2-10 KB with nothing to open. The gate of
+	 * the run-time classifier ({@code %open-element-entry}) and of the registry and wide
+	 * helpers it needs; a program it says no about keeps the octet-only dispatch and its
+	 * bytes.
+	 * @param program the top-level forms
+	 * @return whether a computed element type can open a wide stream
+	 */
+	public static boolean opensComputedWideElementStream(List<LispVal> program) {
+		List<LispVal> units = new ArrayList<>();
+		topLevelUnits(program, units);
+		Set<String> openers = new HashSet<>();
+		for (LispVal unit : units) {
+			boolean[] found = new boolean[2];
+			scanComputedWide(unit, false, found);
+			if (found[0] && found[1]) {
+				return true;
+			}
+			if (found[0] && unit instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.DEFUN.equals(unqualifiedClMember(head.name())) && cons.cdr() instanceof LispCons named
+					&& named.car() instanceof LispSymbol name) {
+				openers.add(name.name());
+			}
+		}
+		if (openers.isEmpty()) {
+			return false;
+		}
+		for (LispVal unit : units) {
+			if (passesWideTypeTo(unit, openers)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void topLevelUnits(List<LispVal> forms, List<LispVal> units) {
+		for (LispVal form : forms) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.PROGN.equals(head.name()) && cons.isProperList()) {
+				List<LispVal> body = cons.toList();
+				topLevelUnits(body.subList(1, body.size()), units);
+			}
+			else {
+				units.add(form);
+			}
+		}
+	}
+
+	// A call (opener ...) / (funcall #'opener ...) / (apply 'opener ...) one of whose
+	// arguments holds a wide type.
+	private static boolean passesWideTypeTo(LispVal form, Set<String> openers) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.get(0) instanceof LispSymbol op) {
+			if (LispNames.isQuote(op.name())) {
+				return false;
+			}
+			int args = openers.contains(op.name()) ? 1 : -1;
+			String member = unqualifiedClMember(op.name());
+			if ((LispNames.FUNCALL.equals(member) || LispNames.APPLY.equals(member)) && parts.size() > 1
+					&& parts.get(1) instanceof LispCons designator && designator.isProperList()
+					&& designator.toList().size() == 2 && designator.car() instanceof LispSymbol quote
+					&& (LispNames.isQuote(quote.name()) || LispNames.FUNCTION.equals(quote.name()))
+					&& designator.toList().get(1) instanceof LispSymbol named && openers.contains(named.name())) {
+				args = 2;
+			}
+			if (args > 0) {
+				boolean[] found = new boolean[2];
+				for (LispVal arg : parts.subList(args, parts.size())) {
+					scanComputedWide(arg, false, found);
+				}
+				if (found[1]) {
+					return true;
+				}
+			}
+		}
+		for (LispVal part : parts) {
+			if (passesWideTypeTo(part, openers)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The heads a run-time built integer type starts with. */
+	private static final java.util.Set<String> INTEGER_TYPE_HEADS = java.util.Set.of(LispNames.UNSIGNED_BYTE,
+			"SIGNED-BYTE", "INTEGER", "MOD");
+
+	// found[0]: an open with a computed element type; found[1]: a wide type as a value.
+	private static void scanComputedWide(LispVal form, boolean quoted, boolean[] found) {
+		if (quoted) {
+			StreamElementType type = (form instanceof LispSymbol || form instanceof LispCons)
+					? StreamElementType.of(form) : null;
+			if (type != null && type.isWide()) {
+				found[1] = true;
+			}
+		}
+		if (form instanceof LispSymbol sym && quoted && LispNames.OPEN.equals(unqualifiedClMember(sym.name()))) {
+			found[0] = true;
+		}
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
+			return;
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.get(0) instanceof LispSymbol op) {
+			String member = unqualifiedClMember(op.name());
+			if (!quoted && (LispNames.isQuote(op.name()) || LispNames.FUNCTION.equals(member))) {
+				if (parts.size() == 2) {
+					scanComputedWide(parts.get(1), true, found);
+				}
+				return;
+			}
+			// An open form in data counts too: eval hands it to #'open.
+			List<LispVal> options = null;
+			if (LispNames.OPEN.equals(member) && parts.size() > 2
+					&& !(parts.get(2) instanceof LispSymbol dir && compiler_directionToken(dir.name()))) {
+				options = parts.subList(2, parts.size());
+			}
+			else if (LispNames.WITH_OPEN_FILE.equals(member) && parts.size() > 1
+					&& parts.get(1) instanceof LispCons spec && spec.isProperList() && spec.toList().size() > 2) {
+				options = spec.toList().subList(2, spec.toList().size());
+			}
+			if (options != null) {
+				if (hasComputedOpenOptionKey(options)) {
+					found[0] = true;
+				}
+				for (int i = 0; i + 1 < options.size(); i += 2) {
+					if (options.get(i) instanceof LispSymbol key && LispNames.ELEMENT_TYPE_KEYWORD.equals(key.name())
+							&& !OpenAdmission.isLiteralOpenOptionValue(key.name(), options.get(i + 1))) {
+						found[0] = true;
+					}
+				}
+			}
+			// (list 'unsigned-byte n): a type built at run time spells no width.
+			if (!quoted
+					&& (LispNames.LIST.equals(member) || LispNames.LIST_STAR.equals(member)
+							|| LispNames.CONS.equals(member))
+					&& parts.size() > 1 && parts.get(1) instanceof LispCons arg && arg.car() instanceof LispSymbol quote
+					&& LispNames.isQuote(quote.name()) && arg.cdr() instanceof LispCons quotedArg
+					&& quotedArg.car() instanceof LispSymbol head
+					&& unqualifiedClMember(head.name()) instanceof String headName
+					&& INTEGER_TYPE_HEADS.contains(headName)) {
+				found[1] = true;
+			}
+		}
+		for (LispVal part : parts) {
+			scanComputedWide(part, quoted, found);
+		}
 	}
 
 	/**

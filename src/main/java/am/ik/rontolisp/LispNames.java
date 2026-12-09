@@ -7613,6 +7613,26 @@ public final class LispNames {
 	public static final String FILE_STREAM_ENTRY_INTERNAL = "%FILE-STREAM-ENTRY";
 
 	/**
+	 * The registry write of a COMPUTED element type: the octet stream an open dispatch
+	 * opened takes the entry {@link #OPEN_ELEMENT_ENTRY_INTERNAL} classified. A prelude
+	 * defun.
+	 */
+	public static final String FILE_STREAM_RETYPE_INTERNAL = "%FILE-STREAM-RETYPE";
+
+	/**
+	 * The run-time classification of a computed {@code :element-type}:
+	 * {@code :character}, a registry entry {@code (octets signed spec)}, or nil for a
+	 * type no stream carries ({@code macro.StreamElementType}'s rule). A prelude defun.
+	 */
+	public static final String OPEN_ELEMENT_ENTRY_INTERNAL = "%OPEN-ELEMENT-ENTRY";
+
+	/** The integer interval {@link #OPEN_ELEMENT_ENTRY_INTERNAL} classifies by. */
+	public static final String INTEGER_TYPE_RANGE_INTERNAL = "%INTEGER-TYPE-RANGE";
+
+	/** An {@code (integer lo hi)} bound {@link #INTEGER_TYPE_RANGE_INTERNAL} reads. */
+	public static final String INTEGER_TYPE_BOUND_INTERNAL = "%INTEGER-TYPE-BOUND";
+
+	/**
 	 * Whether a stream value is a CHARACTER stream (a string stream): the question
 	 * {@code read-sequence} / {@code write-sequence} ask when the buffer is not a string
 	 * ({@code LispMacroExpander.expandReadSequence}). A prelude defun.

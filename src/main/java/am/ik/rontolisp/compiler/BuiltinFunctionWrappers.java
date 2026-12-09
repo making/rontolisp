@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.OpenAdmission;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -3029,11 +3030,27 @@ public final class BuiltinFunctionWrappers {
 	 * {@code unsigned-byte} element type and the refusal of an option value the native
 	 * behavior does not implement, none of which its own two-way dispatch had.
 	 */
-	private static WrapperDef openWrapper() {
+	private static WrapperDef openWrapper(OpenAdmission admission) {
 		LispSymbol plist = new LispSymbol("o");
-		LispVal body = LispMacroExpander.checkOpenPlistKeys(plist, LispMacroExpander
-			.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"), LispMacroExpander.openPlistOptions(plist)));
+		LispVal body = LispMacroExpander.checkOpenPlistKeys(plist, LispMacroExpander.lowerRuntimeOpenOptions(
+				LispNames.OPEN, new LispSymbol("p"), LispMacroExpander.openPlistOptions(plist, admission), admission));
 		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, "o"), List.of(body));
+	}
+
+	/**
+	 * The wrappers with {@code open}'s admitting the computed values the program can pass
+	 * ({@link OpenAdmission#of}); the generated list carries the six-leaf one.
+	 * @param wrappers the wrapper forms
+	 * @param admission what the program's computed options can be
+	 * @return the same forms, {@code open}'s replaced unless the admission adds nothing
+	 */
+	public static List<LispVal> withOpenAdmission(List<LispVal> wrappers, OpenAdmission admission) {
+		if (admission.equals(OpenAdmission.LITERAL_ONLY)) {
+			return wrappers;
+		}
+		LispVal canonical = openWrapper(OpenAdmission.LITERAL_ONLY).toSetqLambda();
+		LispVal admitting = openWrapper(admission).toSetqLambda();
+		return wrappers.stream().map(wrapper -> canonical.equals(wrapper) ? admitting : wrapper).toList();
 	}
 
 	// (getf o :option <default>)
@@ -3126,7 +3143,7 @@ public final class BuiltinFunctionWrappers {
 			seqFloatVectorWrapper(),
 			// #'open (reference-gated): dispatches an option plist onto the four literal
 			// direction/element-type shapes the compiled open needs.
-			openWrapper(),
+			openWrapper(OpenAdmission.LITERAL_ONLY),
 			// #'find-symbol (reference-gated): dispatches on argument count onto the
 			// two call-position lowerings; the computed name lowers to intern, so the
 			// documented unknown-name-yields-a-symbol deviation applies to the wrapper

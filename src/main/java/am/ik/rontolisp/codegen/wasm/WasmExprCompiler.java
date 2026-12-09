@@ -1588,7 +1588,7 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(recording, ctx);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
 				if (lowered != null) {
 					WasmExprCompiler.compileExpr(lowered, ctx);
 					break;
@@ -1848,7 +1848,7 @@ final class WasmExprCompiler {
 			case LispNames.WITH_OPEN_STREAM ->
 				compileExpansion(LispMacroExpander.expandWithOpenStream(cons, ctx.ehMode), ctx, tail);
 			case LispNames.WITH_OPEN_FILE ->
-				compileExpansion(LispMacroExpander.expandWithOpenFile(cons, ctx.ehMode), ctx, tail);
+				compileExpansion(LispMacroExpander.expandWithOpenFile(cons, ctx.ehMode, ctx.openAdmission), ctx, tail);
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;

@@ -14857,6 +14857,22 @@ cases:
           (print (list moved at)))
         (close s))
       (print (open "ioboth.txt" :direction :io :if-exists nil))
+      ;; A COMPUTED :io / :overwrite / :probe opens where the program spells the
+      ;; keyword: through a function passing it down, #'open and eval.
+      (defun io-open (p &rest options) (apply #'open p options))
+      (defun io-wof (p d ie)
+        (with-open-file (s p :direction d :if-exists ie)
+          (write-string "Q" s) (file-position s :start) (read-line s nil)))
+      (print (io-wof "ioboth.txt" :io :overwrite))
+      (let ((s (io-open "ioboth.txt" :direction :output :if-exists :overwrite)))
+        (write-string "R" s)
+        (close s))
+      (print (with-open-file (in "ioboth.txt") (read-line in)))
+      (print (handler-case (eval '(open "ioboth-gone.txt" :direction :io :if-exists :overwrite))
+               (file-error () :file-error)))
+      (let ((s (io-open "ioboth.txt" :direction :probe)))
+        (print (list (and s t) (open-stream-p s))))
+      (print (io-open "ioboth-gone.txt" :direction :probe))
     expected: |
       4
       "wxyzefghij"
@@ -14865,6 +14881,11 @@ cases:
       (65 66 2)
       "Zbc"
       (T 3)
+      NIL
+      "Qbc"
+      "Rbc"
+      :FILE-ERROR
+      (T NIL)
       NIL
 
   - name: stream-operators-clear-input-and-friends
@@ -22857,6 +22878,18 @@ cases:
       (print (with-open-file (s "wbin.bin" :direction :io :element-type '(signed-byte 16) :if-exists :overwrite)
                (list (read-byte s) (progn (write-byte -2 s) (file-position s)) (file-position s 1) (read-byte s))))
       (print (with-open-file (s "wbin.bin") (stream-element-type s)))
+      ;; A COMPUTED integer element type is classified when the open runs, so a
+      ;; width built at run time (a backquote) opens the stream it names.
+      (defun wbin-rt (et vals)
+        (with-open-file (o "wbin.bin" :direction :output :element-type et :if-exists :supersede)
+          (dolist (v vals) (write-byte v o)))
+        (with-open-file (i "wbin.bin" :element-type et)
+          (list (stream-element-type i) (file-length i) (wbin-drain i))))
+      (let ((w 9)) (print (list (wbin-rt `(unsigned-byte ,w) '(1 300)) (wbin-octets))))
+      (print (wbin-rt (list 'signed-byte 3) '(-4 3)))
+      (print (let ((s (apply #'open "wbin.bin" (list :element-type '(or (integer -5 5) bit)))))
+               (prog1 (list (stream-element-type s) (read-byte s)) (close s))))
+      (print (handler-case (wbin-rt 'single-float nil) (error () :refused)))
     expected: |
       (((UNSIGNED-BYTE 8) 3 (0 1 1)) (0 1 1))
       (((UNSIGNED-BYTE 16) 2 (1 258)) (1 0 2 1))
@@ -22868,6 +22901,10 @@ cases:
       (3 1 65535)
       (1 2 T -2)
       CHARACTER
+      (((UNSIGNED-BYTE 16) 2 (1 300)) (1 0 44 1))
+      ((SIGNED-BYTE 8) 2 (-4 3))
+      ((SIGNED-BYTE 8) -4)
+      :REFUSED
 
   - name: read-sequence-into-a-character-buffer
     source: |

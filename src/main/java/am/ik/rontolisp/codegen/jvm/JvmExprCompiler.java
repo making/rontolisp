@@ -1302,7 +1302,7 @@ final class JvmExprCompiler {
 					JvmExprCompiler.compileExpr(recording, ctx, className);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
 				if (lowered != null) {
 					JvmExprCompiler.compileExpr(lowered, ctx, className);
 					break;
@@ -1518,8 +1518,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDocumentation(cons), ctx, className);
 			case LispNames.WITH_OPEN_STREAM ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithOpenStream(cons, true), ctx, className);
-			case LispNames.WITH_OPEN_FILE ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithOpenFile(cons), ctx, className);
+			case LispNames.WITH_OPEN_FILE -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandWithOpenFile(cons, true, ctx.openAdmission), ctx, className);
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;

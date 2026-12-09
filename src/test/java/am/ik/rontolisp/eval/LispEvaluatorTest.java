@@ -11742,6 +11742,15 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(with-open-file (s \"" + file + "\" :direction :output :if-exists :bogus) s)"))
 			.isInstanceOf(LispEvalException.class)
 			.hasMessageContaining(":IF-EXISTS supports only the native default value");
+		// open itself refuses the value whether or not the disposition is consulted, as
+		// the compiled open does: a missing file, an existing one.
+		assertThatThrownBy(() -> eval("(open \"" + file + "\" :direction :output :if-exists :bogus)"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining(":IF-EXISTS supports only the native default value");
+		eval("(close (open \"" + file + "\" :direction :output))");
+		assertThatThrownBy(() -> eval("(open \"" + file + "\" :direction :output :if-does-not-exist :bogus)"))
+			.isInstanceOf(LispEvalException.class)
+			.hasMessageContaining(":IF-DOES-NOT-EXIST supports only the native default value");
 	}
 
 	@Test
@@ -12387,18 +12396,18 @@ class LispEvaluatorTest {
 	@Test
 	void withOpenFileComputedOptionValueOutsideTheSupportedSetSignals(@TempDir Path tempDir) {
 		String file = tempDir.resolve("bad.dat").toString().replace("\\", "\\\\");
-		// The accepted value set is the literal path's, refused at the only time a
-		// computed value can be seen: call time.
+		// A computed value is open's to judge, refused at the only time it can be seen:
+		// call time.
 		assertThatThrownBy(() -> evalMulti("""
 				(defun rd (path et) (with-open-file (s path :element-type et) (read-line s)))
 				(rd "%s" 'bogus)
 				""".formatted(file))).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining(":element-type supports only");
+			.hasMessageContaining(":element-type supports character and bounded integer types");
 		assertThatThrownBy(() -> evalMulti("""
 				(defun rd (path ef) (with-open-file (s path :external-format ef) (read-line s)))
 				(rd "%s" :latin-1)
 				""".formatted(file))).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining(":external-format supports only");
+			.hasMessageContaining(":EXTERNAL-FORMAT supports only");
 	}
 
 	@Test
