@@ -769,12 +769,10 @@ final class WasmInstanceCompiler {
 		// _str_build (NOT _str_fresh): the tag text was interned by
 		// WasmInstanceLayouts, so the symbol's id is the interned offset and two reads
 		// of the same tag stay eq, exactly like a quoted symbol literal.
-		getLocal(ctx, objSlot);
-		pushLayoutAddress(ctx);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_TAG_OFF);
-		getLocal(ctx, objSlot);
-		pushLayoutAddress(ctx);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_TAG_LEN);
+		pushLayout(ctx, objSlot);
+		WasmInstanceLayouts.tagOffset(ctx.writer);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.tagLength(ctx.writer);
 		WasmEmitHelper.emitStrBuildCall(ctx.writer);
 		ctx.writer.write(Instruction.ELSE);
 		refNull(ctx);
@@ -807,9 +805,8 @@ final class WasmInstanceCompiler {
 		setLocal(ctx, listSlot);
 		// The cursor starts at the LAYOUT's slot count, not at array.len: a
 		// change-class-reserved slots array is longer than the layout describes.
-		getLocal(ctx, objSlot);
-		pushLayoutAddress(ctx);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_SLOT_COUNT);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.slotCount(ctx.writer);
 		i32Const(ctx, 1);
 		ctx.writer.write(Instruction.I32_SUB);
 		refI31(ctx);
@@ -866,11 +863,13 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		ctx.writer.writeHeapType(ctx.instanceTypeIndex);
 		ctx.writer.write(Instruction.IF, 0x40);
-		pushLayoutWord(ctx, objSlot, WasmInstanceLayouts.OFF_KIND);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.kind(ctx.writer);
 		i32Const(ctx, WasmInstanceLayouts.KIND_CLASS);
 		ctx.writer.write(Instruction.I32_LE_U);
 		ctx.writer.write(Instruction.IF, 0x40);
-		pushLayoutWord(ctx, objSlot, WasmInstanceLayouts.OFF_SLOT_COUNT);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.slotCount(ctx.writer);
 		i32Const(ctx, 1);
 		ctx.writer.write(Instruction.I32_SUB);
 		refI31(ctx);
@@ -881,8 +880,13 @@ final class WasmInstanceCompiler {
 		i32Const(ctx, 0);
 		ctx.writer.write(Instruction.I32_LT_S);
 		ctx.writer.write(Instruction.BR_IF, 1);
-		emitFramedString(ctx, () -> pushSlotEntryWord(ctx, objSlot, idxSlot, 0),
-				() -> pushSlotEntryWord(ctx, objSlot, idxSlot, 4));
+		emitFramedString(ctx, () -> {
+			pushSlotEntry(ctx, objSlot, idxSlot);
+			ctx.layoutFormat.slotNameOffset(ctx.writer);
+		}, () -> {
+			pushSlotEntry(ctx, objSlot, idxSlot);
+			ctx.layoutFormat.slotNameLength(ctx.writer);
+		});
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		setLocal(ctx, listSlot);
@@ -894,13 +898,19 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.BR, 0);
 		ctx.writer.write(Instruction.END); // end loop
 		ctx.writer.write(Instruction.END); // end block
-		emitFramedString(ctx, () -> pushLayoutWord(ctx, objSlot, WasmInstanceLayouts.OFF_NAME_OFF),
-				() -> pushLayoutWord(ctx, objSlot, WasmInstanceLayouts.OFF_NAME_LEN));
+		emitFramedString(ctx, () -> {
+			pushLayout(ctx, objSlot);
+			ctx.layoutFormat.nameOffset(ctx.writer);
+		}, () -> {
+			pushLayout(ctx, objSlot);
+			ctx.layoutFormat.nameLength(ctx.writer);
+		});
 		getLocal(ctx, listSlot);
 		WasmEmitHelper.emitNewCons(ctx);
 		setLocal(ctx, listSlot);
 		// (class-p . list)
-		pushLayoutWord(ctx, objSlot, WasmInstanceLayouts.OFF_KIND);
+		pushLayout(ctx, objSlot);
+		ctx.layoutFormat.kind(ctx.writer);
 		ctx.writer.write(Instruction.IF);
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		WasmEmitHelper.emitTrue(ctx);
@@ -915,22 +925,17 @@ final class WasmInstanceCompiler {
 		getLocal(ctx, listSlot);
 	}
 
-	// Pushes one word of the instance's layout record.
-	private static void pushLayoutWord(WasmLispCompiler.Ctx ctx, int objSlot, int offset) {
+	// Pushes the address of the layout record of the instance in objSlot.
+	private static void pushLayout(WasmLispCompiler.Ctx ctx, int objSlot) {
 		getLocal(ctx, objSlot);
 		pushLayoutAddress(ctx);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, offset);
 	}
 
-	// Pushes one word of the slot-name entry the i31-boxed cursor selects.
-	private static void pushSlotEntryWord(WasmLispCompiler.Ctx ctx, int objSlot, int idxSlot, int offset) {
-		getLocal(ctx, objSlot);
-		pushLayoutAddress(ctx);
+	// Pushes the address of the slot-name entry the i31-boxed cursor selects.
+	private static void pushSlotEntry(WasmLispCompiler.Ctx ctx, int objSlot, int idxSlot) {
+		pushLayout(ctx, objSlot);
 		getIndex(ctx, idxSlot);
-		i32Const(ctx, WasmInstanceLayouts.SLOT_ENTRY_BYTES);
-		ctx.writer.write(Instruction.I32_MUL);
-		ctx.writer.write(Instruction.I32_ADD);
-		ctx.writer.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_SLOTS + offset);
+		ctx.layoutFormat.slotEntry(ctx.writer);
 	}
 
 	/**

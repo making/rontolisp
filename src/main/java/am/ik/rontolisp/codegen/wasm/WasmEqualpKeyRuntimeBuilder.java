@@ -71,12 +71,13 @@ final class WasmEqualpKeyRuntimeBuilder {
 	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index, or -1 when the program
 	 * builds no instance (and no instance arm is emitted)
 	 * @param keyedLayout the address-keyed layouts, whose instances are their own key
+	 * @param layoutFormat the shape of the module's layout records
 	 * @param markerGlobalIndex the {@code (mut (ref null eq))} global holding the head of
 	 * an instance's fold, present exactly when {@code instanceTypeIndex} is
 	 * @return the function body
 	 */
 	static byte[] build(int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, boolean identityHash,
-			int instanceTypeIndex, int[] keyedLayout, int markerGlobalIndex) {
+			int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat, int markerGlobalIndex) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -191,10 +192,10 @@ final class WasmEqualpKeyRuntimeBuilder {
 			refTest(w, instanceTypeIndex);
 			w.write(Instruction.IF);
 			w.writeRefType(true, Type.EQ.code());
-			WasmRuntimeBuilder.emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout);
+			WasmRuntimeBuilder.emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout, layoutFormat);
 			w.write(Instruction.IF);
 			w.writeRefType(true, Type.EQ.code());
-			emitInstanceFold(w, instanceTypeIndex, markerGlobalIndex, identityHash);
+			emitInstanceFold(w, instanceTypeIndex, layoutFormat, markerGlobalIndex, identityHash);
 			w.write(Instruction.ELSE);
 			getLocal(w, 0);
 			w.write(Instruction.END); // end identity-kind if
@@ -221,8 +222,8 @@ final class WasmEqualpKeyRuntimeBuilder {
 	// is one cell made on first use and kept in its global (equal to nothing but
 	// itself), the tag is the layout record's address as an i31, and the slots fold
 	// from the last one back, into local 4 with local 3 counting down.
-	private static void emitInstanceFold(WasmWriter w, int instanceTypeIndex, int markerGlobalIndex,
-			boolean identityHash) {
+	private static void emitInstanceFold(WasmWriter w, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
+			int markerGlobalIndex, boolean identityHash) {
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(markerGlobalIndex);
 		w.write(Instruction.REF_IS_NULL);
@@ -240,7 +241,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ.code());
 		setLocal(w, 4);
-		WasmRuntimeBuilder.pushLayoutSlotCount(w, 0, instanceTypeIndex);
+		WasmRuntimeBuilder.pushLayoutSlotCount(w, 0, instanceTypeIndex, layoutFormat);
 		setLocal(w, 3);
 		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);

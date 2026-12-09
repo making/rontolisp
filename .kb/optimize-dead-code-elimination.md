@@ -209,10 +209,10 @@ segment as one active segment per surviving run, **each at the address it alread
   into its caller and leave the claim naming a function the shake kills. Pins:
   `anIntegerLiteralEqualToARuntimeTableAddressDoesNotKeepTheTable`,
   `WasmTreeShakerTest.aReaderDecidedRangeIgnoresAnUnrelatedConstantEqualToItsBase`.
-- **The runtime intern table**: each candidate's `(offset, length)` row in `buildInternBlob` is a
-  droppable range OF ITS OWN, probed on the STRING's interval (the five-argument
-  `DroppableDataRange`; its only reader must tolerate cut bytes reading as zeros). `_intern` skips a
-  row whose offset word is 0 (else a zero-length probe matches the first hole -- `'||` is a live
+- **The runtime intern table**: each candidate's row in `buildInternBlob` (a pair, or a packed word
+  or two: `internRowStarts`) is a droppable range OF ITS OWN, probed on the STRING's interval (the
+  five-argument `DroppableDataRange`; its only reader must tolerate cut bytes reading as zeros).
+  `_intern` skips a row whose first word is 0 (else a zero-length probe matches the first hole -- `'||` is a live
   zero-length entry); a candidate first interned AFTER the snapshot has no row, which is why `T` is
   interned before it.
 - **`_fun_name` is the inverse shape**: a name's bytes are decided by the table's reader, but a

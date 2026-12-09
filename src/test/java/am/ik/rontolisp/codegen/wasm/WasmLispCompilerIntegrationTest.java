@@ -844,6 +844,32 @@ class WasmLispCompilerIntegrationTest {
 		return reactorComponentInvoke(lispCode, optimize, invocation, true);
 	}
 
+	// The program as a --component --no-wasi reactor, whose data no pack squeezes
+	// (WasmDataPack), so its layout records and intern rows take their packed shapes: the
+	// top level prints into a string stream that an export hands back, read out of
+	// wasmtime's WAVE spelling.
+	private static String compileAndRunPackedReactor(String lispCode) throws Exception {
+		String wave = reactorComponentInvoke("(setq *standard-output* (make-string-output-stream))\n" + lispCode
+				+ "\n(defun printed () (get-output-stream-string *standard-output*))"
+				+ "\n(rontolisp:wasm-export 'printed :returns :string)", OptimizeLevel.DEFAULT, "printed()")
+			.getStdout()
+			.trim();
+		StringBuilder text = new StringBuilder();
+		for (int i = 1; i < wave.length() - 1; i++) {
+			char c = wave.charAt(i);
+			if (c == '\\') {
+				c = switch (wave.charAt(++i)) {
+					case 'n' -> '\n';
+					case 't' -> '\t';
+					case 'r' -> '\r';
+					default -> wave.charAt(i);
+				};
+			}
+			text.append(c);
+		}
+		return text.toString().trim();
+	}
+
 	// The same over either reactor: the --no-wasi one, or the one that keeps its WASI
 	// imports (wit-export :reactor t), whose first export call runs the top level.
 	private static ExecResult reactorComponentInvoke(String lispCode, OptimizeLevel optimize, String invocation,
@@ -18703,15 +18729,20 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileReadFromStringStructLiterals() throws Exception {
-		assertThat(compileAndRun("""
+		// The symbol of 300 bytes is a long row of a packed intern table: its length
+		// follows in a word of its own.
+		String program = """
 				(defstruct rdpt x y)
 				(print (read-from-string (prin1-to-string (make-rdpt :x 1 :y 2))))
 				(print (rdpt-y (read-from-string "#S(RDPT :X 5 :Y 6)")))
 				(print (read-from-string "#S(RDPT :X 5)"))
 				(defstruct rdcfg (retries 3) (host "h") (tag 'none))
 				(print (read-from-string "#S(RDCFG)"))
-				"""))
-			.isEqualTo("#S(RDPT :X 1 :Y 2)\n6\n#S(RDPT :X 5 :Y NIL)\n#S(RDCFG :RETRIES 3 :HOST \"h\" :TAG NONE)");
+				(print (eq (read-from-string "%1$s") '%1$s))
+				""".formatted("Q".repeat(300));
+		String printed = "#S(RDPT :X 1 :Y 2)\n6\n#S(RDPT :X 5 :Y NIL)\n#S(RDCFG :RETRIES 3 :HOST \"h\" :TAG NONE)\nT";
+		assertThat(compileAndRun(program)).isEqualTo(printed);
+		assertThat(compileAndRunPackedReactor(program)).isEqualTo(printed);
 	}
 
 	@Test
@@ -21179,18 +21210,21 @@ class WasmLispCompilerIntegrationTest {
 				             (equal (make-point :x 1 :y 2) (list 1 2))
 				             (equal (make-point :x 1 :y 2) 5)))
 				""")).isEqualTo("((1 \"hi\") NIL NIL NIL)\n(NIL NIL NIL NIL)");
-		assertThat(compileAndRun("""
+		String frames = """
 				(defstruct point x y)
 				(defstruct empty)
 				(defclass box () ((w :initarg :w)))
 				(print (list (%obj-print-frame (make-point)) (%obj-print-frame (make-empty))
 				             (%obj-print-frame (make-instance 'box)) (%obj-print-frame '(1 2)) (%obj-print-frame 5)))
-				""")).isEqualTo("((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)");
+				""";
+		String printed = "((NIL \"POINT\" \"X\" \"Y\") (NIL \"EMPTY\") (T \"BOX\" \"W\") NIL NIL)";
+		assertThat(compileAndRun(frames)).isEqualTo(printed);
+		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
 	}
 
 	@Test
 	void compileAndRunInstancePrintsInStructAndAngleSyntax() throws Exception {
-		assertThat(compileAndRun("""
+		String program = """
 				(defstruct point x y)
 				(defstruct empty)
 				(defclass pt () ((a :initarg :a) (b :initarg :b)))
@@ -21203,14 +21237,21 @@ class WasmLispCompilerIntegrationTest {
 				(print (list 1 p 2))
 				(print (%obj-new '|%class-PT| 5 nil))
 				(print (%obj-new '|%class-BARE|))
-				""")).isEqualTo("""
+				""";
+		String printed = """
 				#S(POINT :X "str" :Y NIL)
 				#S(POINT :X str :Y NIL)
 				#S(POINT :X #S(POINT :X "str" :Y NIL) :Y 3)
 				#S(EMPTY)
 				(1 #S(POINT :X "str" :Y NIL) 2)
 				#<PT :A 5 :B NIL>
-				#<BARE>""");
+				#<BARE>""";
+		assertThat(compileAndRun(program)).isEqualTo(printed);
+		// Packed records, and the wide ones a packable module keeps when a text does not
+		// fit a byte (a slot name of 256).
+		assertThat(compileAndRunPackedReactor(program)).isEqualTo(printed);
+		assertThat(compileAndRunPackedReactor("(defstruct wide " + "s".repeat(256) + ")\n(make-wide)\n" + program))
+			.isEqualTo(printed);
 	}
 
 	// A #S(...) source literal is folded into an instance before compilation: the same

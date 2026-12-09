@@ -968,8 +968,8 @@ class WasmExportCompilerTest {
 			.as("the guarded reset body is emitted")
 			.isNotNegative();
 		byte[] guardStore = hexBytes("41AC01"); // i32.const 172 (RT_INTERN_HEAP_ADDR)
-		assertThat(indexOf(WasmReadRuntimeBuilder.buildInternBody(0, 0, true), guardStore)).isNotNegative();
-		assertThat(indexOf(WasmReadRuntimeBuilder.buildInternBody(0, 0, false), guardStore)).isNegative();
+		assertThat(indexOf(WasmReadRuntimeBuilder.buildInternBody(0, 0, -1, true), guardStore)).isNotNegative();
+		assertThat(indexOf(WasmReadRuntimeBuilder.buildInternBody(0, 0, -1, false), guardStore)).isNegative();
 	}
 
 	private static byte[] hexBytes(String hex) {

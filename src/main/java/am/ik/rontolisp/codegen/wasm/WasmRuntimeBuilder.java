@@ -168,14 +168,15 @@ final class WasmRuntimeBuilder {
 	 * compares its first slot only (see {@link #buildEqlTailBody}).
 	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index, or -1
 	 * @param keyedLayout the address-keyed layout records, possibly none
+	 * @param layoutFormat the shape of the module's layout records
 	 * @param charvecPossible whether a character vector can reach it
 	 * @param bitVectors whether a bit vector can exist, in which case two bit vectors
 	 * compare their active elements with {@code eql} (CLHS 5.3) where every other pair of
 	 * cells compares by identity
 	 * @return the function body
 	 */
-	static byte[] buildEqualBody(int instanceTypeIndex, int[] keyedLayout, boolean charvecPossible,
-			boolean bitVectors) {
+	static byte[] buildEqualBody(int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat,
+			boolean charvecPossible, boolean bitVectors) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -238,7 +239,7 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.END); // end car-equal if
 		w.write(Instruction.ELSE);
 
-		emitInstanceEqual(w, instanceTypeIndex, keyedLayout);
+		emitInstanceEqual(w, instanceTypeIndex, keyedLayout, layoutFormat);
 
 		if (bitVectors) {
 			emitBitVectorEqual(w);
@@ -729,7 +730,8 @@ final class WasmRuntimeBuilder {
 	 * ({@code LispEquality.equalByIdentity}). The caller closes the {@code if} after the
 	 * remaining eql arms, so this leaves the ELSE open.
 	 */
-	private static void emitInstanceEqual(WasmWriter w, int instanceTypeIndex, int[] keyedLayout) {
+	private static void emitInstanceEqual(WasmWriter w, int instanceTypeIndex, int[] keyedLayout,
+			WasmInstanceLayouts.Format layoutFormat) {
 		if (instanceTypeIndex < 0) {
 			return;
 		}
@@ -747,7 +749,7 @@ final class WasmRuntimeBuilder {
 		w.write(Type.I32);
 		// A structure or CLOS instance (not of the address-keyed layout, whose first slot
 		// is its identity) answers 0 here: ref.eq already failed.
-		emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout);
+		emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout, layoutFormat);
 		w.write(Instruction.IF);
 		w.write(Type.I32);
 		w.write(Instruction.I32_CONST);
@@ -757,7 +759,7 @@ final class WasmRuntimeBuilder {
 		w.writeSignedLeb128(0);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(2); // i = 0
-		pushLayoutSlotCount(w, 0, instanceTypeIndex);
+		pushLayoutSlotCount(w, 0, instanceTypeIndex, layoutFormat);
 		emitKeyedSlotCount(w, 0, instanceTypeIndex, keyedLayout);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(3); // n = slot count (1 for the address-keyed layout)
@@ -807,9 +809,10 @@ final class WasmRuntimeBuilder {
 	 * ({@link WasmInstanceLayouts#KIND_STRUCT}, {@link WasmInstanceLayouts#KIND_CLASS}),
 	 * and it is not of the address-keyed layout, whose first slot is its identity.
 	 */
-	static void emitComparesByIdentity(WasmWriter w, int local, int instanceTypeIndex, int[] keyedLayout) {
+	static void emitComparesByIdentity(WasmWriter w, int local, int instanceTypeIndex, int[] keyedLayout,
+			WasmInstanceLayouts.Format layoutFormat) {
 		instanceField(w, local, instanceTypeIndex, 0);
-		w.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_KIND);
+		layoutFormat.kind(w);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmInstanceLayouts.KIND_PATHNAME);
 		w.write(Instruction.I32_LT_U);
@@ -870,9 +873,10 @@ final class WasmRuntimeBuilder {
 	 * (change-class room, a Gray input stream's parked {@code unread-char}) are no part
 	 * of the value {@code _equal} compares and {@code _hash} folds.
 	 */
-	static void pushLayoutSlotCount(WasmWriter w, int local, int instanceTypeIndex) {
+	static void pushLayoutSlotCount(WasmWriter w, int local, int instanceTypeIndex,
+			WasmInstanceLayouts.Format layoutFormat) {
 		instanceField(w, local, instanceTypeIndex, 0);
-		w.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_SLOT_COUNT);
+		layoutFormat.slotCount(w);
 	}
 
 	/** Pushes the slot array of the instance in {@code local}, cast to $buckets. */
@@ -946,8 +950,9 @@ final class WasmRuntimeBuilder {
 	 * active elements, as {@link #buildEqualBody _equal} compares them
 	 * @return the function body
 	 */
-	static byte[] buildHashBody(int instanceTypeIndex, int[] keyedLayout, int depthGlobalIndex, int gasGlobalIndex,
-			boolean charvecPossible, boolean identityHash, boolean stringKeyFirst, boolean bitVectors) {
+	static byte[] buildHashBody(int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat,
+			int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, boolean identityHash,
+			boolean stringKeyFirst, boolean bitVectors) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -1189,7 +1194,7 @@ final class WasmRuntimeBuilder {
 			refTest(w, 0, instanceTypeIndex);
 			w.write(Instruction.IF);
 			w.write(Type.I32);
-			emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout);
+			emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout, layoutFormat);
 			w.write(Instruction.IF);
 			w.write(Type.I32);
 			if (identityHash) {
@@ -1208,7 +1213,7 @@ final class WasmRuntimeBuilder {
 			w.writeSignedLeb128(0);
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(3); // idx = 0
-			pushLayoutSlotCount(w, 0, instanceTypeIndex);
+			pushLayoutSlotCount(w, 0, instanceTypeIndex, layoutFormat);
 			emitKeyedSlotCount(w, 0, instanceTypeIndex, keyedLayout);
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(4); // end = slot count (1 for the address-keyed layout)
@@ -1843,8 +1848,8 @@ final class WasmRuntimeBuilder {
 	 * @param cntSlot an i32 local holding the slot count
 	 */
 	private static void emitPrintInstance(WasmWriter w, WasmLispCompiler.StringTable st, int elementFunc,
-			int instanceTypeIndex, int renderPathGlobalIndex, int renderDepthGlobalIndex, int addrSlot, int idxSlot,
-			int cntSlot) {
+			int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, int renderPathGlobalIndex,
+			int renderDepthGlobalIndex, int addrSlot, int idxSlot, int cntSlot) {
 		if (instanceTypeIndex < 0) {
 			return;
 		}
@@ -1873,7 +1878,7 @@ final class WasmRuntimeBuilder {
 		// kind == PATHNAME: #P + the escaped namestring under prin1, the bare
 		// namestring under princ (CLHS 22.1.3.11) -- slot 0 through the element
 		// renderer, no slot-name loop.
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_KIND);
+		emitLayoutKind(w, addrSlot, layoutFormat);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmInstanceLayouts.KIND_PATHNAME);
 		w.write(Instruction.I32_EQ);
@@ -1904,14 +1909,16 @@ final class WasmRuntimeBuilder {
 		// (.kb/emitted-output-determinism.md); same text as the async #<STREAM> tag and
 		// the other two backends. Before the cycle guard, which its slot-free rendering
 		// cannot need.
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_KIND);
+		emitLayoutKind(w, addrSlot, layoutFormat);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmInstanceLayouts.KIND_OPAQUE);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
 		emitWriteString(w, openClass);
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_OFF);
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_LEN);
+		getLocal(w, addrSlot);
+		layoutFormat.nameOffset(w);
+		getLocal(w, addrSlot);
+		layoutFormat.nameLength(w);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
 		emitWriteString(w, closeClass);
@@ -1920,7 +1927,7 @@ final class WasmRuntimeBuilder {
 		// The cycle guard (see the method comment).
 		emitRenderGuardEnter(w, depthMarker, renderPathGlobalIndex, renderDepthGlobalIndex, idxSlot);
 		// kind == CLASS ? "#<" : "#S("
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_KIND);
+		emitLayoutKind(w, addrSlot, layoutFormat);
 		w.write(Instruction.IF, 0x40);
 		emitWriteString(w, openClass);
 		w.write(Instruction.ELSE);
@@ -1929,7 +1936,8 @@ final class WasmRuntimeBuilder {
 		// the printed type name, a symbol: princ writes its name alone (CLHS 22.1.3.3.1),
 		// what follows the last colon
 		if (!escape) {
-			emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_LEN);
+			getLocal(w, addrSlot);
+			layoutFormat.nameLength(w);
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(idxSlot);
 			w.write(Instruction.BLOCK, 0x40);
@@ -1939,7 +1947,8 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.I32_EQZ);
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(1);
-			emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_OFF);
+			getLocal(w, addrSlot);
+			layoutFormat.nameOffset(w);
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(idxSlot);
 			w.write(Instruction.I32_ADD);
@@ -1970,17 +1979,20 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(idxSlot);
 		}
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_OFF);
+		getLocal(w, addrSlot);
+		layoutFormat.nameOffset(w);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(idxSlot);
 		w.write(Instruction.I32_ADD);
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_NAME_LEN);
+		getLocal(w, addrSlot);
+		layoutFormat.nameLength(w);
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(idxSlot);
 		w.write(Instruction.I32_SUB);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_SLOT_COUNT);
+		getLocal(w, addrSlot);
+		layoutFormat.slotCount(w);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(cntSlot);
 		w.write(Instruction.I32_CONST);
@@ -1997,11 +2009,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.BR_IF);
 		w.writeUnsignedLeb128(1);
 		emitWriteString(w, keySep);
-		// the slot name: addr + OFF_SLOTS + idx * SLOT_ENTRY_BYTES
-		emitSlotEntryAddress(w, addrSlot, idxSlot);
-		w.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_SLOTS);
-		emitSlotEntryAddress(w, addrSlot, idxSlot);
-		w.write(Instruction.I32_LOAD, 0x02, WasmInstanceLayouts.OFF_SLOTS + 4);
+		// the slot name, out of the record's entry for slot idx
+		emitSlotEntryAddress(w, addrSlot, idxSlot, layoutFormat);
+		layoutFormat.slotNameOffset(w);
+		emitSlotEntryAddress(w, addrSlot, idxSlot, layoutFormat);
+		layoutFormat.slotNameLength(w);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
 		emitWriteString(w, st.space);
@@ -2032,7 +2044,7 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		emitLoadLayoutWord(w, addrSlot, WasmInstanceLayouts.OFF_KIND);
+		emitLayoutKind(w, addrSlot, layoutFormat);
 		w.write(Instruction.IF, 0x40);
 		emitWriteString(w, closeClass);
 		w.write(Instruction.ELSE);
@@ -2357,23 +2369,18 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 	}
 
-	// Pushes the i32 word at addrSlot + offset out of a layout record.
-	private static void emitLoadLayoutWord(WasmWriter w, int addrSlot, int offset) {
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(addrSlot);
-		w.write(Instruction.I32_LOAD, 0x02, offset);
+	// Pushes the kind of the layout record whose address is in addrSlot.
+	private static void emitLayoutKind(WasmWriter w, int addrSlot, WasmInstanceLayouts.Format layoutFormat) {
+		getLocal(w, addrSlot);
+		layoutFormat.kind(w);
 	}
 
-	// Pushes addrSlot + idxSlot * SLOT_ENTRY_BYTES: the base of one slot-name entry.
-	private static void emitSlotEntryAddress(WasmWriter w, int addrSlot, int idxSlot) {
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(addrSlot);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(idxSlot);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(WasmInstanceLayouts.SLOT_ENTRY_BYTES);
-		w.write(Instruction.I32_MUL);
-		w.write(Instruction.I32_ADD);
+	// Pushes the address of the entry of slot idxSlot of the record in addrSlot.
+	private static void emitSlotEntryAddress(WasmWriter w, int addrSlot, int idxSlot,
+			WasmInstanceLayouts.Format layoutFormat) {
+		getLocal(w, addrSlot);
+		getLocal(w, idxSlot);
+		layoutFormat.slotEntry(w);
 	}
 
 	// (offset, length) -> _write_str: writes an interned string to the current sink.
@@ -6320,8 +6327,8 @@ final class WasmRuntimeBuilder {
 	 * cons struct (list).
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
-			int p1StreamTypeIndex, int instanceTypeIndex, int renderPathGlobalIndex, int renderDepthGlobalIndex,
-			boolean charvecPossible, boolean identityHash) {
+			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6532,8 +6539,8 @@ final class WasmRuntimeBuilder {
 		emitPrintStream(w, st, p1StreamTypeIndex);
 
 		// Check array (TYPE_CELL box with a TYPE_HASH_BUCKETS dims array as header car).
-		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINT_VAL, instanceTypeIndex, renderPathGlobalIndex,
-				renderDepthGlobalIndex, 5, 6, 7);
+		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINT_VAL, instanceTypeIndex, layoutFormat,
+				renderPathGlobalIndex, renderDepthGlobalIndex, 5, 6, 7);
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINT_VAL, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, simd,
 				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
 
@@ -6552,8 +6559,9 @@ final class WasmRuntimeBuilder {
 	 * strings and uses FUNC_PRINC_VAL for recursive cons printing.
 	 */
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
-			int p1StreamTypeIndex, int instanceTypeIndex, int renderPathGlobalIndex, int renderDepthGlobalIndex,
-			boolean charvecPossible, boolean identityHash, boolean markerColonNames) {
+			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
+			boolean markerColonNames) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -6882,8 +6890,8 @@ final class WasmRuntimeBuilder {
 		emitPrintStream(w, st, p1StreamTypeIndex);
 
 		// Check array (TYPE_CELL box with a TYPE_HASH_BUCKETS dims array as header car).
-		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINC_VAL, instanceTypeIndex, renderPathGlobalIndex,
-				renderDepthGlobalIndex, 6, 7, 8);
+		emitPrintInstance(w, st, WasmLispCompiler.FUNC_PRINC_VAL, instanceTypeIndex, layoutFormat,
+				renderPathGlobalIndex, renderDepthGlobalIndex, 6, 7, 8);
 		emitPrintArray(w, st, WasmLispCompiler.FUNC_PRINC_VAL, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, simd,
 				renderPathGlobalIndex, renderDepthGlobalIndex, identityHash);
 

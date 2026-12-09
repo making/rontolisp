@@ -96,7 +96,7 @@ knows nothing about `ClosRegistry`, so reading is split in two:
   hash table keys instances the same way on every backend (`.kb/hash-tables.md`).
 - `equal` on two STRUCTURE or CLOS instances (a condition included) is IDENTITY on all four backends,
   CL's rule (`LispEquality.equalByIdentity`; the JVM `_equal` reads the layout's kind letter, wasm the
-  record's `OFF_KIND`); a pathname and an opaque built-in (a stream, a readtable, a random state) stay
+  record's kind); a pathname and an opaque built-in (a stream, a readtable, a random state) stay
   structural, same layout and every slot recursively `equal`. An `equal` table places such an instance
   by its identity, so a key whose slots change after it is stored keeps its bucket, and an `equalp` table
   by its fold ([hash-tables.md](hash-tables.md)). Structural from the tagged-list days until
@@ -142,8 +142,19 @@ with `setf`/`incf`/`push` without their own case.
 - **WASM-GC**: `TYPE_INSTANCE` = `struct {mut i32 layoutAddr, mut (ref null $buckets) slots}` (the
   slots field of the slots array's own type since 2026-11-16, `.kb/defstruct.md`) in its own rec
   group, appended after the fixed types, the `--simd` block and the async block so no existing type
-  or `FUNC_*` index moves. Layout records live in a linear-memory blob (`WasmInstanceLayouts`), the
-  print name interned as a VIEW into the tag's bytes (`StringTable.addTailOf`, ~600 B on a library
+  or `FUNC_*` index moves. Layout records live in linear memory (`WasmInstanceLayouts`), one shape a
+  module (`Format`), each field one load: WIDE (`i32` words, 24 B + 8 a slot) where `WasmDataPack`
+  packs the data; PACKED (u8 kind, name and tag lengths, slot count; u32 tag and name offsets; a slot
+  word `len | off << 8`: 12 B + 4 a slot) where the data stays as written (`--no-wasi`, a served
+  component) and every text is under 256 B and every slot name below 2^24 (`fitsPacked`, bounded
+  before interning). The packed records are one block RESERVED AHEAD of the texts they cite
+  (`StringTable.reserveBlob`/`patch`). Measured 2026-12-09: packed records grew a Preview 1 program
+  (LZ4 had the zeros: +269 B data); gathered AFTER their texts the Spring Worker's code grew 5.3 KB
+  (the condition records' `%obj-new` constants passed 8 KB, a third LEB byte); ahead, -59.8 KB data
+  and -1.1 KB code. Alone they grew small Workers' gzip (hello-config +566 B): a wide record repeated
+  the wide intern rows of its texts byte for byte, a match deflate took, so the intern rows pack in
+  the same word where the records do ([symbol-runtime-api.md](symbol-runtime-api.md)). The
+  print name is interned as a VIEW into the tag's bytes (`StringTable.addTailOf`, ~600 B on a library
   with two dozen types) -- declined when the container is already a tree-shake candidate, since a cut
   `DroppableDataRange` must own its bytes (`LispLayout.printNameOfTag`). Do NOT "simplify" the struct
   to three fields: `{i32, i32, eqref}` with an immutable tail canonicalizes equal to `TYPE_VBLOCK`
@@ -152,7 +163,7 @@ with `setf`/`incf`/`push` without their own case.
 
 **A cell past the declared slots is storage, not value**: `%obj-slots`, the printers, `_equal` and
 the `equal` hash all stop at the LAYOUT's slot count (JVM: `String[]` length - 3; WASM: the record's
-`OFF_SLOT_COUNT`; interpreter: `slotCount()`), never at the storage length -- the reserved cells
+slot count; interpreter: `slotCount()`), never at the storage length -- the reserved cells
 (change-class room, the synonym-stream reader, the stream and Gray-input pushback, a funcallable
 instance's function at `LispLayout.FUNCALLABLE_CELL`, `.kb/clos.md`) hold machinery.
 

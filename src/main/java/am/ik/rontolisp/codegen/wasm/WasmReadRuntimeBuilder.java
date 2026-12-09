@@ -63,20 +63,20 @@ final class WasmReadRuntimeBuilder {
 	 * offsets, the error mode (EH mode throws a catchable {@code $lisp-cond} with a
 	 * static message; otherwise every reader error is an {@code unreachable} trap, the
 	 * runtime-helper convention), the {@code --simd} packed-array layout switch, the
-	 * instance type (or -1 when instances cannot exist), whether the objects it builds
-	 * carry the identity-hash slot, and the baked blobs: the character-name table and the
-	 * {@code #S} struct directory.
+	 * instance type (or -1 when instances cannot exist) and the shape of its layout
+	 * records, whether the objects it builds carry the identity-hash slot, and the baked
+	 * blobs: the character-name table and the {@code #S} struct directory.
 	 */
 	record ReadCtx(int nilOffset, int emptyNameOffset, int quoteOffset, int functionOffset, boolean ehMode,
-			boolean simd, int instanceTypeIndex, boolean identityHash, int structDirBase, int structDirCount,
-			int charNamesBase, int charNamesCount, int aokBase, int pathnameLayoutAddr, Msg msgEndOfFile,
-			Msg msgUnmatchedClose, Msg msgNothingBeforeDot, Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix,
-			Msg msgRank, Msg msgRagged, Msg msgNested, Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature,
-			Msg msgLabels, Msg msgStructType, Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty,
-			Msg msgStructOdd, Msg msgStructNoSlot, Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits,
-			Msg msgDots, Msg msgComma, Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome,
-			boolean featureGuards, boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp,
-			Msg msgInvalidChar) {
+			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, boolean identityHash,
+			int structDirBase, int structDirCount, int charNamesBase, int charNamesCount, int aokBase,
+			int pathnameLayoutAddr, Msg msgEndOfFile, Msg msgUnmatchedClose, Msg msgNothingBeforeDot,
+			Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix, Msg msgRank, Msg msgRagged, Msg msgNested,
+			Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature, Msg msgLabels, Msg msgStructType,
+			Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty, Msg msgStructOdd, Msg msgStructNoSlot,
+			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
+			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, boolean featureGuards,
+			boolean readEval, boolean complexReads, Msg msgComplex, Msg msgSharp, Msg msgInvalidChar) {
 	}
 
 	/**
@@ -114,6 +114,7 @@ final class WasmReadRuntimeBuilder {
 	 * @param instanceTypeIndex {@code TYPE_INSTANCE}'s index, or -1 when instances off
 	 * @param registry the layout registry (for the {@code #S} directory)
 	 * @param layoutAddresses baked layout record addresses by tag
+	 * @param layoutFormat the shape of those records
 	 * @param readHome the module function index of {@code %read-home}, which a symbol
 	 * token asks where the program can read under a package other than the pristine
 	 * {@code cl-user} ({@code LispMacroExpander.injectReadHome}), or -1
@@ -128,8 +129,8 @@ final class WasmReadRuntimeBuilder {
 	 */
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
-			ClosRegistry registry, Map<String, Integer> layoutAddresses, ReadBaseVar readBase, int readHome,
-			boolean featureGuards, boolean readEval, boolean complexReads) {
+			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
+			ReadBaseVar readBase, int readHome, boolean featureGuards, boolean readEval, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -221,7 +222,7 @@ final class WasmReadRuntimeBuilder {
 		// (exact bytes: symbols arrive upcased through _rd_token).
 		int aokBase = st.addString("ALLOW-OTHER-KEYS").offset();
 		return new ReadCtx(nilOffset, emptyNameOffset, quoteOffset, functionOffset, ehMode, simd, instanceTypeIndex,
-				identityHash, structDirBase, structDirCount, charNamesBase, CHAR_NAMES.length, aokBase,
+				layoutFormat, identityHash, structDirBase, structDirCount, charNamesBase, CHAR_NAMES.length, aokBase,
 				instanceTypeIndex >= 0 && pathnameAddr != null ? pathnameAddr : -1,
 				msg(st, ClosRegistry.END_OF_FILE_MESSAGE), msg(st, ReadFailure.UNMATCHED_CLOSE_MESSAGE),
 				msg(st, ReadFailure.NOTHING_BEFORE_DOT_MESSAGE), msg(st, ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE),
@@ -632,6 +633,12 @@ final class WasmReadRuntimeBuilder {
 	 */
 	private static final int INTERN_TABLE_MIN_SLOTS = 512;
 
+	/**
+	 * The length a packed compile-time intern row writes for a string of this many bytes
+	 * or more, whose length then follows in a word of its own.
+	 */
+	static final int INTERN_LONG_ROW = 255;
+
 	/** FNV-1a 32-bit offset basis and prime. */
 	private static final int FNV_BASIS = 0x811c9dc5;
 
@@ -669,18 +676,24 @@ final class WasmReadRuntimeBuilder {
 	 * heap resets read.
 	 * @param internBase the compile-time intern table's base address
 	 * @param internCount the compile-time intern table's entry count
+	 * @param packedWords the compile-time table's size in words when its rows are packed
+	 * ({@code WasmLispCompiler.buildInternBlob}) -- what the first call counts down, a
+	 * cut long row leaving two zero words -- or -1 when they are {@code (offset, length)}
+	 * pairs like the slots
 	 * @param recordHighWater when true, also record the pool's new top in
 	 * {@code RT_INTERN_HEAP_ADDR}, which is what {@code __ronto_alloc_reset} refuses to
 	 * pop below. Only the host-arena modules need it, so every other module's body stays
 	 * byte-identical.
 	 */
-	static byte[] buildInternBody(int internBase, int internCount, boolean recordHighWater) {
+	static byte[] buildInternBody(int internBase, int internCount, int packedWords, boolean recordHighWater) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
+		// P: 1 while the first call reads the packed compile-time rows
 		final int OFF = 0, LEN = 1, H = 2, T = 3, MASK = 4, SLOT = 5, EOFF = 6, ELEN = 7, K = 8, POOL = 9, SRC = 10,
-				N = 11;
+				N = 11, P = 12;
+		boolean packed = packedWords >= 0;
 		w.write(1);
-		w.write(10);
+		w.write(packed ? 11 : 10);
 		w.write(Type.I32);
 		int initialMask = internTableSlots(internCount) - 1;
 		loop(w); // retry: the first call fills the table, then looks the token up
@@ -699,8 +712,12 @@ final class WasmReadRuntimeBuilder {
 		setLocal(w, MASK);
 		i32(w, internBase);
 		setLocal(w, SRC);
-		i32(w, internCount);
+		i32(w, packed ? packedWords : internCount);
 		setLocal(w, N);
+		if (packed) {
+			i32(w, 1);
+			setLocal(w, P);
+		}
 		w.write(Instruction.ELSE);
 		// MASK = max(initial, 0xFFFFFFFF >>> clz((count - 1 + rows) * 2)): the least
 		// power of two above twice the rows, minus one
@@ -897,9 +914,43 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(EOFF);
 		ifVoid(w);
+		if (packed) {
+			// a packed row: the word length | offset << 8, a long row's length in the
+			// word after it
+			getLocal(w, P);
+			ifVoid(w);
+			getLocal(w, EOFF);
+			i32(w, INTERN_LONG_ROW);
+			w.write(Instruction.I32_AND);
+			setLocal(w, ELEN);
+			getLocal(w, EOFF);
+			i32(w, 8);
+			w.write(Instruction.I32_SHR_U);
+			setLocal(w, EOFF);
+			getLocal(w, ELEN);
+			i32(w, INTERN_LONG_ROW);
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			getLocal(w, SRC);
+			w.write(Instruction.I32_LOAD, 0x02, 0x04);
+			setLocal(w, ELEN);
+			getLocal(w, SRC);
+			i32(w, 4);
+			w.write(Instruction.I32_ADD);
+			setLocal(w, SRC);
+			getLocal(w, N);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+			setLocal(w, N);
+			end(w);
+			w.write(Instruction.ELSE);
+		}
 		getLocal(w, SRC);
 		w.write(Instruction.I32_LOAD, 0x02, 0x04);
 		setLocal(w, ELEN);
+		if (packed) {
+			end(w);
+		}
 		emitInternHash(w, EOFF, ELEN, K, H);
 		block(w);
 		loop(w);
@@ -922,8 +973,15 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, ELEN);
 		w.write(Instruction.I32_STORE, 0x02, 0x04);
 		end(w); // if a row
+		// SRC += 8, or 4 past a packed row
 		getLocal(w, SRC);
 		i32(w, 8);
+		if (packed) {
+			getLocal(w, P);
+			i32(w, 2);
+			w.write(Instruction.I32_SHL);
+			w.write(Instruction.I32_SUB);
+		}
 		w.write(Instruction.I32_ADD);
 		setLocal(w, SRC);
 		getLocal(w, N);
@@ -933,6 +991,11 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // insert loop
 		end(w); // insert block
+		if (packed) {
+			// a grow in this call rehashes slots, never packed rows
+			i32(w, 0);
+			setLocal(w, P);
+		}
 		// a miss answers its pooled copy; the first call looks the token up
 		getLocal(w, POOL);
 		ifVoid(w);
@@ -5912,9 +5975,7 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_ADD);
 		setLocal(w, INITS);
 		getLocal(w, LAYADDR);
-		i32(w, WasmInstanceLayouts.OFF_SLOT_COUNT);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		ctx.layoutFormat().slotCount(w);
 		setLocal(w, SLOTC);
 		emitNull(w);
 		getLocal(w, SLOTC);
@@ -6141,24 +6202,18 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, SLOTC);
 		w.write(Instruction.I32_GE_S);
 		brIf(w, 1);
-		// entry = LAYADDR + OFF_SLOTS + K*8
+		// the entry of slot K of the record at LAYADDR
 		getLocal(w, LAYADDR);
-		i32(w, WasmInstanceLayouts.OFF_SLOTS);
-		w.write(Instruction.I32_ADD);
 		getLocal(w, K);
-		i32(w, 8);
-		w.write(Instruction.I32_MUL);
-		w.write(Instruction.I32_ADD);
+		ctx.layoutFormat().slotEntry(w);
 		setLocal(w, SAVC); // SAVC doubles as the slot-entry scratch before any save
 		getLocal(w, SAVC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		ctx.layoutFormat().slotNameLength(w);
 		getLocal(w, TMPI);
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
 		getLocal(w, SAVC);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		ctx.layoutFormat().slotNameOffset(w);
 		getLocal(w, SBASE);
 		getLocal(w, TMPI);
 		call(w, WasmLispCompiler.FUNC_RD_MEMEQ);

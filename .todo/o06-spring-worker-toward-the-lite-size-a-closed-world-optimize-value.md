@@ -3,7 +3,7 @@
 Difficulty: High
 
 Goal: `examples/cloudflare-workers/hello-mvcfn-spring` (Spring Framework's own spring-webmvc
-7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 548,662 B).
+7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 531,980 B).
 The answers stay those of a JDK (the served corpus's requests); a program an assumption does
 not hold for is refused at compile time or fails by name at run time, never answers
 differently.
@@ -12,7 +12,8 @@ Measured 2026-12-09: the Worker module (`--optimize=closed`) 5,578,466 B / gzip 
 (code 3,440,499 in 21,656 functions, data 2,044,384 in 1,995 segments), 10.2x the lite one's
 (548,985 / 177,806); 5,414,547 / 1,556,128 with the class objects' tests read off the table
 (3 below, done), 5,319,809 / 1,534,754 with their names one text and 5,281,561 / 1,532,801
-with the constructor lines short (4 below), 9.6x the lite one's (548,662 / 177,696). Done:
+with the constructor lines short and 5,143,782 / 1,512,477 with the layout records and the
+intern rows packed (4 below), 9.7x the lite one's (531,980 / 175,318; it shrank too). Done:
 one thread, the envelope's head, the ladders' ids and the spread dispatcher
 (`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a
 closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that
@@ -64,20 +65,18 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    class as a value": the object of a class whose instances are structures alone holds none
    where the table of the classes by tag is made); the tests left are the interfaces' of
    lambdas, arrays and intrinsic classes.
-4. **The data**, 1.93 MB in 2,005 segments (2026-12-09): done, `.kb/java-frontend.md`: the class
+4. **The data**, 1.80 MB in 2,037 segments (2026-12-09): done, `.kb/java-frontend.md`: the class
    objects' names one text ("A class as a value", -94,738 / -21,374), the constructor lines'
-   package and top-level class short ("The constructors are texts too", -38,248 / -1,953).
-   Measured, left -- each a raw lever of 1% or less, and a text written shorter that gzip had
-   already shortened grows the gzip (the rejected table of words, same file):
-   - The layout records (`WasmInstanceLayouts`; readers in `WasmInstanceCompiler`,
-     `WasmRuntimeBuilder`, `WasmReadRuntimeBuilder`; every wasm program): 2,270 records,
-     119,600 B of i32 words (24 a record, 8 a slot), 8,140 slots naming 2,158 distinct names
-     (27,884 characters: the interning shares 59 KB; exceptions' six slots 188 times). The
-     words dropped are 39,546 B of gzip -9. Every offset 24 bits and its length 8 (a record
-     12 B and 4 a slot): -60 KB raw, but limits (data under 16 MB, a name under 256 B) the
-     JVM backend has not; lengths and counts of 16 bits (the JVM's own limits) and a slot's
-     length apart: -32 KB; a slot a 16-bit index into a table of the distinct names: -48 KB,
-     at most 65,536 names a module.
+   package and top-level class short ("The constructors are texts too", -38,248 / -1,953);
+   `.kb/instance-syntax.md` and `.kb/symbol-runtime-api.md`: the layout records and the intern
+   rows packed where the data is not (-137,779 / -20,324: records -59.8 KB, rows -73 KB, code
+   -1.1 KB). Measured, left -- each a raw lever of 1% or less, and a text written shorter that
+   gzip had already shortened grows the gzip (the rejected table of words, same file):
+   - The intern rows themselves (`buildInternBlob`): 18,425 live rows, one for every string
+     the module interned, because the Worker interns at run time (`usesIntern`); a symbol's
+     row is all `_intern` needs, so the rows of texts no symbol is named by (literals, the
+     placed tables' lines) could go -- at most the table's 74 KB -- if the compiler could tell
+     the two apart (a text and a symbol of one spelling share one entry).
    - The literals (`WasmLiteralTable`): 10,869 globals, all `(mut eqref)`, read at 29,961
      places, 7,450 read once; a global and its start-up store are some 10 B a literal. Those
      read once as elements of one `$buckets` array: a read 7-9 B for 3, the store 2 B for 5,

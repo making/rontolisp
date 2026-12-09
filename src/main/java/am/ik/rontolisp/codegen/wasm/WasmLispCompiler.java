@@ -984,6 +984,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 */
 	private int[] addressKeyedLayout = new int[0];
 
+	/**
+	 * The shape of the module's layout records, which every reader of one emits: set once
+	 * the layouts are baked, before any body is built.
+	 */
+	private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
+
 	// Whether a mutable character vector can exist at run time (Ctx.charvecPossible).
 	// A per-compile fact rather than an option, set once the injected runtime defuns
 	// are known, and read both by the expression compiler (through Ctx) and by the
@@ -5544,8 +5550,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// which are consumed by runtime helper bodies built after their append -- these
 		// addresses must exist before any body is compiled. (Like them, the append must
 		// also land before the data segment is snapshotted.)
-		Map<String, Integer> layoutAddresses = this.usesInstances
-				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags) : Map.of();
+		WasmInstanceLayouts.Baked baked = this.usesInstances
+				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags, !packsData())
+				: WasmInstanceLayouts.Baked.NONE;
+		Map<String, Integer> layoutAddresses = baked.addresses();
+		this.layoutFormat = baked.format();
 		this.addressKeyedLayout = java.util.stream.Stream.of(LispNames.OBJC_POINTER_TYPE)
 			.map(name -> layoutAddresses.get(LispLayout.STRUCT_TAG_PREFIX + name))
 			.filter(java.util.Objects::nonNull)
@@ -5866,6 +5875,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.usesStreamValues(usesStreamValues)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
+			.layoutFormat(this.layoutFormat)
 			.asyncFuncBase(this.asyncMode ? asyncFuncBase() : -1)
 			.asyncDefunNames(Set.copyOf(asyncDefunNames))
 			.p1Futures(p1Futures)
@@ -7440,8 +7450,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] writeStrBody = WasmRuntimeBuilder.buildWriteStrBody();
 		byte[] printValBody = WasmRuntimeBuilder.buildPrintValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
-				this.usesInstances ? instanceTypeBase() : -1, renderPathGlobalIndex, renderDepthGlobalIndex,
-				this.charvecPossible, this.usesIdentityHashTables);
+				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
+				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
 		// kernels) recorded, closed over the callees. A trig function without the
@@ -7474,8 +7484,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] readLineBody = WasmRuntimeBuilder.buildReadLineBody(stringTable, this.usesReadLinePairs);
 		byte[] princValBody = WasmRuntimeBuilder.buildPrincValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
-				this.usesInstances ? instanceTypeBase() : -1, renderPathGlobalIndex, renderDepthGlobalIndex,
-				this.charvecPossible, this.usesIdentityHashTables, MarkerColonNames.mayHold(program));
+				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
+				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables,
+				MarkerColonNames.mayHold(program));
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to (funcId, arity). Because the string table
@@ -7836,6 +7847,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// is cut with its bytes -- what lets an interning program offer per-entry
 		// droppable ranges at all (see the stringRanges computation below).
 		final List<StringTable.StringEntry> internRows;
+		// Where each row starts in the intern blob, and where the last one ends.
+		final int[] internRowStarts;
 		final int internBase;
 		// NIL's offset in the runtime intern table (-1 without one): _intern_sym maps a
 		// runtime spelling NIL to the null ref by it.
@@ -7874,23 +7887,30 @@ public final class WasmLispCompiler implements LispCompiler {
 			internEntries.sort(java.util.Comparator.comparingInt(StringTable.StringEntry::offset));
 			internRows = internEntries;
 			int internCount = internRows.size();
+			// Packed rows where the data stays as it is written, as the layout records
+			// are (WasmInstanceLayouts): a record's slot word then repeats its slot
+			// name's row byte for byte, as the wide pair repeated the wide row -- a
+			// match deflate encodes.
+			boolean packedRows = packsRows(internRows);
+			internRowStarts = internRowStarts(internRows, packedRows);
+			byte[] internBlob = buildInternBlob(internRows, packedRows);
 			if (usesIntern) {
-				internBase = stringTable.appendBlob(buildInternBlob(internRows));
+				internBase = stringTable.appendBlob(internBlob);
 			}
 			else {
 				// _intern is the one reader, and _sym_name its one caller: a site the
 				// shaker drops (a library body nothing reaches) takes the table with it.
-				internBase = stringTable.readBlob(stringTable.appendReaderOwnedBlob(buildInternBlob(internRows)),
-						FUNC_INTERN);
+				internBase = stringTable.readBlob(stringTable.appendReaderOwnedBlob(internBlob), FUNC_INTERN);
 			}
-			internBody = WasmReadRuntimeBuilder.buildInternBody(internBase, internCount, hostArena);
+			internBody = WasmReadRuntimeBuilder.buildInternBody(internBase, internCount,
+					packedRows ? internBlob.length / 4 : -1, hostArena);
 			rtInternRegionSize = Math.max(RT_INTERN_REGION_SIZE,
 					WasmReadRuntimeBuilder.internTableSlots(internCount) * 8);
 			if (usesRead) {
 				WasmReadRuntimeBuilder.ReadCtx readCtx = WasmReadRuntimeBuilder.buildReadCtx(stringTable, nilOffset,
 						internEmptyNameOffset, quoteOffset, functionOffset, ehMode, this.simd,
 						this.usesInstances ? instanceTypeBase() : -1, this.usesIdentityHashTables, closRegistry,
-						layoutAddresses,
+						layoutAddresses, this.layoutFormat,
 						new WasmReadRuntimeBuilder.ReadBaseVar(globalIndices.getOrDefault(LispNames.READ_BASE_VAR, -1),
 								reentrantTaskGlobalIndex >= 0 && dynSlots.containsKey(LispNames.READ_BASE_VAR)
 										? reentrantTaskGlobalIndex : -1,
@@ -7946,6 +7966,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		else {
 			internRows = List.of();
+			internRowStarts = new int[] { 0 };
 			internBase = -1;
 			internBody = WasmReadRuntimeBuilder.buildInternStub();
 			readExprBody = WasmReadRuntimeBuilder.buildReadExprStub();
@@ -10099,7 +10120,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(WasmIoRuntimeBuilder.buildWriteLineBody(stringTable, this.charvecPossible,
 							lineStartTable >= 0))
 					.addFunction(WasmRuntimeBuilder.buildEqualBody(this.usesInstances ? instanceTypeBase() : -1,
-							this.addressKeyedLayout, this.charvecPossible, this.bitVectorsPossible))
+							this.addressKeyedLayout, this.layoutFormat, this.charvecPossible, this.bitVectorsPossible))
 					.addFunction(
 							WasmGetenvRuntimeBuilder.build(scratchBase, usesHostEnviron, this.usesIdentityHashTables));
 				// Dispatch function bodies
@@ -10110,8 +10131,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmPlistRuntimeBuilder.buildPlistGet());
 				// Hash-table runtime helper bodies (FUNC_HASH, FUNC_HT_ENTRIES)
 				code.addFunction(WasmRuntimeBuilder.buildHashBody(this.usesInstances ? instanceTypeBase() : -1,
-						this.addressKeyedLayout, hashDepthGlobalIndex, hashGasGlobalIndex, this.charvecPossible,
-						this.usesIdentityHashTables, !this.optimize.prefersSizeOverSpeed(), this.bitVectorsPossible));
+						this.addressKeyedLayout, this.layoutFormat, hashDepthGlobalIndex, hashGasGlobalIndex,
+						this.charvecPossible, this.usesIdentityHashTables, !this.optimize.prefersSizeOverSpeed(),
+						this.bitVectorsPossible));
 				code.addFunction(WasmHashTableRuntimeBuilder
 					.buildEntries(this.usesEqualpHashTables || this.usesIdentityHashTables));
 				// Modulo / remainder runtime helper bodies (FUNC_RAT_REM, FUNC_RAT_MOD)
@@ -10307,7 +10329,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						: WasmEqualpKeyRuntimeBuilder.build(equalpDepthGlobalIndex, equalpGasGlobalIndex,
 								this.charvecPossible, this.usesIdentityHashTables,
 								equalpMarkerGlobalIndex >= 0 ? instanceTypeBase() : -1, this.addressKeyedLayout,
-								equalpMarkerGlobalIndex));
+								this.layoutFormat, equalpMarkerGlobalIndex));
 				// file-length body (FUNC_FILE_LENGTH), over the fd_filestat_get import.
 				code.addFunction(WasmIoRuntimeBuilder.buildFileLengthBody());
 				// file-position bodies (FUNC_FILE_POSITION / FUNC_FILE_POSITION_SET):
@@ -10800,7 +10822,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		int stringDataSegIndex = upperFoldSegIndex - 1;
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges = stringData.length == 0 ? List.of()
 				: new ArrayList<>(stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase, internRows,
-						funNameBase, hostImports.size()));
+						internRowStarts, funNameBase, hostImports.size()));
 		// A registry row nothing can hit goes, its padding with the first (_lookup reads
 		// the hole as a name no symbol has).
 		for (int row : deadRegistryRows) {
@@ -12621,20 +12643,54 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Builds the compile-time intern table: one {@code (offset i32, length i32)} pair per
-	 * interned string. The runtime {@code _intern} hashes it on its first call to map a
-	 * freshly-parsed symbol's bytes to the canonical string-table offset that the eval
-	 * runtime compares against.
+	 * Whether the compile-time intern table's rows are packed: where the module's data
+	 * stays as it is written, as the layout records are, and every string lies below
+	 * 2^24.
+	 */
+	private boolean packsRows(List<StringTable.StringEntry> rows) {
+		return !packsData() && rows.stream().allMatch(e -> e.offset() < 1 << 24);
+	}
+
+	/**
+	 * Builds the compile-time intern table: one row per interned string, which the
+	 * runtime {@code _intern} hashes on its first call to map a freshly-parsed symbol's
+	 * bytes to the canonical string-table offset that the eval runtime compares against.
+	 * A wide row is an {@code (offset i32, length i32)} pair; a packed row the word
+	 * {@code length | offset << 8}, a length of 255 or more written as 255 and followed
+	 * by a word of its own.
 	 * @param entries the interned string entries
+	 * @param packed whether the rows are packed
 	 * @return the little-endian blob
 	 */
-	private static byte[] buildInternBlob(java.util.Collection<StringTable.StringEntry> entries) {
+	private static byte[] buildInternBlob(List<StringTable.StringEntry> entries, boolean packed) {
 		ByteArrayOutputStream blob = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		for (StringTable.StringEntry e : entries) {
-			writeLittleEndian32(blob, e.offset());
-			writeLittleEndian32(blob, e.length());
+			if (!packed) {
+				writeLittleEndian32(blob, e.offset());
+				writeLittleEndian32(blob, e.length());
+			}
+			else if (e.length() < WasmReadRuntimeBuilder.INTERN_LONG_ROW) {
+				writeLittleEndian32(blob, e.length() | e.offset() << 8);
+			}
+			else {
+				writeLittleEndian32(blob, WasmReadRuntimeBuilder.INTERN_LONG_ROW | e.offset() << 8);
+				writeLittleEndian32(blob, e.length());
+			}
 		}
 		return blob.toByteArray();
+	}
+
+	/**
+	 * Where each row of {@link #buildInternBlob} starts, relative to the blob, and, last,
+	 * where the blob ends.
+	 */
+	private static int[] internRowStarts(List<StringTable.StringEntry> entries, boolean packed) {
+		int[] starts = new int[entries.size() + 1];
+		for (int i = 0; i < entries.size(); i++) {
+			starts[i + 1] = starts[i]
+					+ (!packed ? 8 : entries.get(i).length() < WasmReadRuntimeBuilder.INTERN_LONG_ROW ? 4 : 8);
+		}
+		return starts;
 	}
 
 	private static void writeLittleEndian32(ByteArrayOutputStream target, int value) {
@@ -14533,6 +14589,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<String, Integer> layoutAddresses = Map.of();
 
 		/**
+		 * The shape of {@link #layoutAddresses}' records ({@code WasmInstanceLayouts}).
+		 */
+		WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
+
+		/**
 		 * The async runtime block's base function index ({@code _future_new}), or -1
 		 * outside asyncMode.
 		 */
@@ -14893,6 +14954,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.p1StreamFuncBase = builder.p1StreamFuncBase;
 			this.instanceTypeIndex = builder.instanceTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
+			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
 			this.asyncDefunNames = builder.asyncDefunNames;
 			this.p1Futures = builder.p1Futures;
@@ -15158,6 +15220,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private Map<String, Integer> layoutAddresses = Map.of();
 
+			private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
+
 			private int asyncFuncBase = -1;
 
 			private Set<String> asyncDefunNames = Set.of();
@@ -15296,6 +15360,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.p1StreamFuncBase = proto.p1StreamFuncBase;
 				this.instanceTypeIndex = proto.instanceTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
+				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
 				this.asyncDefunNames = proto.asyncDefunNames;
 				this.p1Futures = proto.p1Futures;
@@ -15841,6 +15906,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder layoutAddresses(Map<String, Integer> layoutAddresses) {
 				this.layoutAddresses = layoutAddresses;
+				return this;
+			}
+
+			Builder layoutFormat(WasmInstanceLayouts.Format layoutFormat) {
+				this.layoutFormat = layoutFormat;
 				return this;
 			}
 
@@ -16409,6 +16479,12 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		private final ByteArrayOutputStream data = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 
+		/** The absolute address of the table's first byte. */
+		private final int base;
+
+		/** The bytes {@link #patch} writes over reserved blobs, by absolute address. */
+		private final Map<Integer, byte[]> patches = new LinkedHashMap<>();
+
 		private final Map<String, StringEntry> cache = new HashMap<>();
 
 		/** The offset of a string this table holds, -1 for one it does not. */
@@ -16579,6 +16655,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		final StringEntry charRubout;
 
 		StringTable(int baseOffset, boolean equalpTables, boolean identityTables) {
+			this.base = baseOffset;
 			this.nextOffset = baseOffset;
 			// The printer prologue. Every entry below is read by a RUNTIME body -- the
 			// generic printer arms (_print_val / _princ_val), the float printer, the
@@ -16674,7 +16751,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * hands the shaker byte ranges to CUT, and a cut range has to own its bytes
 		 * outright. So the reuse is declined when the container is already a candidate,
 		 * and the tail joins its container in never being one -- which costs nothing
-		 * here, since a layout record cites both offsets from data the shaker cannot see
+		 * here, since a layout record cites the tag from data the shaker cannot see
 		 * through anyway.
 		 * @param whole the containing string, interned by this call when it is not
 		 * already
@@ -16763,6 +16840,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @param internBase the runtime intern table's absolute base address, or -1 when
 		 * the program does not intern
 		 * @param internRows the intern table's rows in blob order (empty when absent)
+		 * @param internRowStarts where each row starts in the intern blob, and where the
+		 * last one ends
 		 * @param funNameBase the funcId -> name blob's absolute base address, or -1 when
 		 * the program has no nameable function value -- each name the blob alone reads
 		 * invisibly ({@link #addFunName}) is offered as a range decided by THE BLOB'S
@@ -16775,7 +16854,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * shaker orders cuts itself; this order is fixed so the module is deterministic)
 		 */
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> shakeableRanges(int segmentIndex, int dataBase,
-				int internBase, List<StringEntry> internRows, int funNameBase, int importShift) {
+				int internBase, List<StringEntry> internRows, int[] internRowStarts, int funNameBase, int importShift) {
 			List<StringEntry> entries = new ArrayList<>(this.shakeable.size());
 			for (String s : this.shakeable) {
 				entries.add(this.cache.get(s));
@@ -16792,9 +16871,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				ranges.add(new am.ik.wasm.WasmTreeShaker.DroppableDataRange(segmentIndex, start, end));
 				Integer row = internBase >= 0 ? rowIndexByOffset.get(e.offset()) : null;
 				if (row != null) {
-					int rowStart = internBase - dataBase + row * 8;
-					ranges.add(new am.ik.wasm.WasmTreeShaker.DroppableDataRange(segmentIndex, rowStart, rowStart + 8,
-							start, end));
+					int rowStart = internBase - dataBase + internRowStarts[row];
+					ranges.add(new am.ik.wasm.WasmTreeShaker.DroppableDataRange(segmentIndex, rowStart,
+							internBase - dataBase + internRowStarts[row + 1], start, end));
 				}
 			}
 			for (ShakeableBlob blob : this.shakeableBlobs) {
@@ -16927,8 +17006,40 @@ public final class WasmLispCompiler implements LispCompiler {
 			return base;
 		}
 
+		/**
+		 * The absolute address the next appended byte takes.
+		 * @return that address
+		 */
+		int nextOffset() {
+			return this.nextOffset;
+		}
+
+		/**
+		 * {@link #appendBlob} of zeros whose bytes are written later by {@link #patch}:
+		 * for a blob whose address must be known before the offsets it holds are.
+		 * @param length the blob's byte count
+		 * @return the absolute offset where the blob was placed
+		 */
+		int reserveBlob(int length) {
+			return appendBlob(new byte[length]);
+		}
+
+		/**
+		 * Writes bytes into a blob {@link #reserveBlob} placed.
+		 * @param offset the absolute address of the first byte
+		 * @param bytes the bytes
+		 */
+		void patch(int offset, byte[] bytes) {
+			this.patches.put(offset, bytes);
+		}
+
 		byte[] toByteArray() {
-			return this.data.toByteArray();
+			byte[] out = this.data.toByteArray();
+			for (Map.Entry<Integer, byte[]> patch : this.patches.entrySet()) {
+				byte[] bytes = patch.getValue();
+				System.arraycopy(bytes, 0, out, patch.getKey() - this.base, bytes.length);
+			}
+			return out;
 		}
 
 		/**
