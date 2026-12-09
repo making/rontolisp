@@ -47,7 +47,8 @@ class CtxBuilderSeedTest {
 					List.of(), List.of(), new LinkedHashMap<>(), new LinkedHashMap<>()),
 			ClosRegistry.class, ClosRegistry::new, am.ik.rontolisp.macro.BakedSymbolAccess.class,
 			() -> am.ik.rontolisp.macro.BakedSymbolAccess.of(new am.ik.rontolisp.PackageResolver()),
-			WasmComplexBlock.class,
+			am.ik.rontolisp.macro.OpenAdmission.class,
+			() -> new am.ik.rontolisp.macro.OpenAdmission(true, false, true, false), WasmComplexBlock.class,
 			() -> new WasmComplexBlock(0,
 					(stream, uses) -> WasmLispCompiler.Ctx.builder()
 						.writer(new WasmWriter(stream))
