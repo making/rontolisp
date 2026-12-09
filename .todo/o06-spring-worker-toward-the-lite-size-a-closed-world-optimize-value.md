@@ -17,7 +17,7 @@ intern rows packed (4 below), 9.7x the lite one's (531,980 / 175,318; it shrank 
 one thread, the envelope's head, the ladders' ids and the spread dispatcher
 (`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a
 closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that
-makes the instance 121-247 ms CPU (nine), a later one 1-10 ms.
+makes the instance 118-247 ms CPU (eleven), a later one 1-10 ms.
 
 **The start-up image and its fold are built and off** (`.kb/startup-image.md`,
 `-Drontolisp.startup-image=true`). The image is bytes and the program's literals (the start-up's

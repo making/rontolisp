@@ -219,6 +219,12 @@ implementor reads it, `URI.toASCIIString`.
   5,319,809 / 1,534,754 -> 5,281,561 / 1,532,801 (9.6x the lite hello world's 548,662).
   Deployed (`wrangler deploy` 5,163.52 KiB / gzip 1,513.40 KiB): the corpus's two answers; a
   request that makes the instance 121-247 ms CPU (nine), a later one 1-10 ms.
+- **The layout records and the intern rows packed** (2026-12-09,
+  [instance-syntax.md](instance-syntax.md), [symbol-runtime-api.md](symbol-runtime-api.md)): the
+  Worker module 5,281,561 / 1,532,801 -> 5,143,782 / 1,512,477 (9.7x the lite hello world's
+  531,980, which shrank too); at size 10,467,578 / 2,537,921. Deployed (`wrangler deploy`
+  5,028.97 KiB / gzip 1,494.07 KiB): the corpus's two answers; a request that makes the
+  instance 118-247 ms CPU (eleven), a later one 1-10 ms.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.
