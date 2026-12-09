@@ -21143,11 +21143,17 @@ class WasmLispCompilerIntegrationTest {
 						(p (list (ie t nil) (ie t 1) (ie nil 1) (ie nil nil)))
 						(defun wl (l) (let ((n 0)) (while (not (null l)) (setq n (+ n 1)) (setq l (cdr l))) n))
 						(p (list (wl '(1 2 3)) (wl nil)))
+						(defun ov (x) (list (or x 7)))
+						(p (list (ov nil) (ov 1) (multiple-value-list (or (values nil 9) (values 3 4))) (multiple-value-list (or (values 1 9) 3))))
+						(defun rontolisp::%java-npe () (error "npe"))
+						(defun dn (x) (list (or x (rontolisp::%java-npe))))
+						(p (list (dn 1) (handler-case (dn nil) (error (e) (princ-to-string e)))))
 						"""))
 			.isEqualTo("(T 1 2 NIL NIL 3)\n(NIL 1 2 NIL 1)\n(NIL T 2 2 5 B)\n(:A :OTHER :ATOM :ATOM)\n"
 					+ "((NIL T T NIL NIL) (NIL NIL T NIL T) (T T NIL T NIL))\n(3 1 0)\n(:STOPPED :END :END)\n"
 					+ "(:NIL :EARLY)\n(:AB :AB :OTHER)\n(1 1 2 3)\n(:LT :NOT :NOT :NOT)\n(1 4 5 NIL)\n(4 3 T)\n"
-					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)\n(:B :A :A :B :A)\n(:T :F :T :F)\n(3 0)");
+					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)\n(:B :A :A :B :A)\n(:T :F :T :F)\n(3 0)\n"
+					+ "((7) (1) (3 4) (1))\n((1) \"npe\")");
 	}
 
 	@Test

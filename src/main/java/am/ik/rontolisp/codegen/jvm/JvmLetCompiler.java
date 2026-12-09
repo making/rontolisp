@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.lang.classfile.constantpool.FieldRefEntry;
 
+import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -45,6 +46,83 @@ import org.jspecify.annotations.Nullable;
 final class JvmLetCompiler {
 
 	private JvmLetCompiler() {
+	}
+
+	/**
+	 * Compiles a two-operand {@code or}'s expansion, {@code (let ((v x)) (if v v y))}
+	 * with {@code y} not naming {@code v} and {@code v} lexical, as {@code x; dup;
+	 * ifnonnull E; pop; y; E:} -- the value tested is the value answered, so no local
+	 * holds it, and the one stack-map frame is the join's. Not on the exit chain, where
+	 * {@code y} is a tail ({@link JvmSelfTailCall}, {@link JvmTailBounce}) and each arm
+	 * returns where it ends. Where {@code y} is a call of the Java subset's null failure,
+	 * {@code x} goes to the class's shared helper doing the same over its parameter: one
+	 * call a dereference.
+	 * @return whether the form had the shape and was compiled
+	 */
+	static boolean compileOrShape(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> parts = cons.toList();
+		if (JvmReturnCompiler.onExitChain(cons, ctx) || parts.size() != 3
+				|| !(parts.get(1) instanceof LispCons bindings) || bindings.cdr() != LispNil.INSTANCE
+				|| !(bindings.car() instanceof LispCons binding) || !(parts.get(2) instanceof LispCons ifForm)) {
+			return false;
+		}
+		List<LispVal> bound = binding.toList();
+		List<LispVal> test = ifForm.toList();
+		if (bound.size() != 2 || !(bound.get(0) instanceof LispSymbol var) || ctx.specialVars.contains(var.name())
+				|| test.size() != 4 || !(test.get(0) instanceof LispSymbol head) || !LispNames.IF.equals(head.name())
+				|| !(test.get(1) instanceof LispSymbol tested) || !(test.get(2) instanceof LispSymbol answered)
+				|| !tested.name().equals(var.name()) || !answered.name().equals(var.name())
+				|| mentions(test.get(3), var.name())) {
+			return false;
+		}
+		LispVal fallback = test.get(3);
+		JvmExprCompiler.compileExpr(bound.get(1), ctx, className);
+		String helper = nullFailureHelper(fallback, ctx);
+		if (helper != null) {
+			JvmEmitHelper.emitSharedCall(ctx, className, helper, 1, h -> {
+				h.body.aload(0);
+				emitOrFallback(fallback, h, className);
+			});
+			return true;
+		}
+		emitOrFallback(fallback, ctx, className);
+		return true;
+	}
+
+	// Over the first operand's value on the stack: it, or the fallback's when null.
+	private static void emitOrFallback(LispVal fallback, JvmLispCompiler.Ctx ctx, String className) {
+		MethodCode.Label done = ctx.body.newLabel();
+		ctx.body.dup().ifnonnull(done);
+		ctx.body.pop();
+		JvmExprCompiler.compileExpr(fallback, ctx, className);
+		ctx.body.labelBinding(done);
+	}
+
+	// The shared helper's name for a call of the Java subset's null failures (java.lisp),
+	// or null: a call of no argument of one of them, defined by the program.
+	private static @Nullable String nullFailureHelper(LispVal fallback, JvmLispCompiler.Ctx ctx) {
+		if (!(fallback instanceof LispCons call) || call.cdr() != LispNil.INSTANCE
+				|| !(call.car() instanceof LispSymbol name) || !ctx.functions.containsKey(name.name())) {
+			return null;
+		}
+		return switch (name.name()) {
+			case "RONTOLISP::%JAVA-NPE" -> "_orNpe";
+			case "RONTOLISP::%JAVA-NULL-UNBOX" -> "_orNullUnbox";
+			default -> null;
+		};
+	}
+
+	private static boolean mentions(LispVal form, String name) {
+		if (form instanceof LispSymbol symbol) {
+			return symbol.name().equals(name);
+		}
+		while (form instanceof LispCons cons) {
+			if (mentions(cons.car(), name)) {
+				return true;
+			}
+			form = cons.cdr();
+		}
+		return form instanceof LispSymbol symbol && symbol.name().equals(name);
 	}
 
 	static void compile(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {

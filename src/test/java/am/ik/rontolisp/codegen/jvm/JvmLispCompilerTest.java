@@ -14880,10 +14880,28 @@ class JvmLispCompilerTest {
 				(p (list (ie t nil) (ie t 1) (ie nil 1) (ie nil nil)))
 				(defun wl (l) (let ((n 0)) (while (not (null l)) (setq n (+ n 1)) (setq l (cdr l))) n))
 				(p (list (wl '(1 2 3)) (wl nil)))
+				(defun ov (x) (list (or x 7)))
+				(p (list (ov nil) (ov 1) (multiple-value-list (or (values nil 9) (values 3 4))) (multiple-value-list (or (values 1 9) 3))))
+				(defun rontolisp::%java-npe () (error "npe"))
+				(defun dn (x) (list (or x (rontolisp::%java-npe))))
+				(p (list (dn 1) (handler-case (dn nil) (error (e) (princ-to-string e)))))
 				""";
 		byte[] classBytes = new JvmLispCompiler("Test")
 			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program)));
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
+			// A value's or tests its first operand where it stands, a dup, not a local;
+			// the Java subset's null failure is the class's shared helper.
+			if (method.methodName().equalsString("OV")) {
+				assertThat(method.code().orElseThrow().elementStream())
+					.anyMatch(e -> e instanceof java.lang.classfile.instruction.BranchInstruction branch
+							&& branch.opcode() == java.lang.classfile.Opcode.IFNONNULL);
+			}
+			if (method.methodName().equalsString("DN")) {
+				assertThat(method.code().orElseThrow().elementStream())
+					.noneMatch(e -> e instanceof java.lang.classfile.instruction.BranchInstruction)
+					.anyMatch(e -> e instanceof java.lang.classfile.instruction.InvokeInstruction call
+							&& call.name().equalsString("_orNpe"));
+			}
 			if (List.of("NN", "IE", "WL").contains(method.methodName().stringValue())) {
 				assertThat(method.code().orElseThrow().elementStream()).as(method.methodName().stringValue())
 					.noneMatch(
@@ -14897,7 +14915,8 @@ class JvmLispCompilerTest {
 			.isEqualTo("(T 1 2 NIL NIL 3)\n(NIL 1 2 NIL 1)\n(NIL T 2 2 5 B)\n(:A :OTHER :ATOM :ATOM)\n"
 					+ "((NIL T T NIL NIL) (NIL NIL T NIL T) (T T NIL T NIL))\n(3 1 0)\n(:STOPPED :END :END)\n"
 					+ "(:NIL :EARLY)\n(:AB :AB :OTHER)\n(1 1 2 3)\n(:LT :NOT :NOT :NOT)\n(1 4 5 NIL)\n(4 3 T)\n"
-					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)\n(:B :A :A :B :A)\n(:T :F :T :F)\n(3 0)");
+					+ "(2 1 0)\n(T T T T T 1 1 1)\n(:HI :NO :ONETWO :ONETWO :NO)\n(:B :A :A :B :A)\n(:T :F :T :F)\n(3 0)\n"
+					+ "((7) (1) (3 4) (1))\n((1) \"npe\")");
 	}
 
 	@Test
@@ -15221,8 +15240,9 @@ class JvmLispCompilerTest {
 	void compileAndRunDefstructAccessorsSignalATypeErrorOnANonInstance() throws Exception {
 		// A non-instance fails the instance guard -- a cons is an Object[] too, and
 		// the accessor read (and the setf wrote) one of its fields -- and signals the
-		// accessor's type-error, not a ClassCastException.
-		assertThat(compileAndRun("""
+		// accessor's type-error, not a ClassCastException. The guard is a call of the
+		// class's shared _isInst: a method calling it tests no instance's header inline.
+		String program = """
 				(defstruct point x y)
 				(defvar *v* nil)
 				(defun te (thunk)
@@ -15236,7 +15256,20 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (incf (point-x "s")))))
 				(print (te (lambda () (copy-point nil))))
 				(let ((p (make-point :x 1))) (setf (point-y p) 2) (incf (point-x p)) (print (list p (copy-point p))))
-				""")).isEqualTo("""
+				""";
+		byte[] classBytes = new JvmLispCompiler("Test")
+			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(program)));
+		assertThat(java.lang.classfile.ClassFile.of().parse(classBytes).methods())
+			.filteredOn(method -> method.code()
+				.orElseThrow()
+				.elementStream()
+				.anyMatch(e -> e instanceof java.lang.classfile.instruction.InvokeInstruction call
+						&& call.name().equalsString("_isInst")))
+			.isNotEmpty()
+			.allSatisfy(method -> assertThat(method.code().orElseThrow().elementStream())
+				.noneMatch(e -> e instanceof java.lang.classfile.instruction.TypeCheckInstruction check
+						&& check.type().asInternalName().equals("[Ljava/lang/String;")));
+		assertThat(compileAndRun(program)).isEqualTo("""
 				(42 T "POINT-X: The value 42 is not of type POINT")
 				((1 . 2) T "POINT-Y: The value (1 . 2) is not of type POINT")
 				((1 . 2) T "(SETF POINT-Y): The value (1 . 2) is not of type POINT")

@@ -197,6 +197,9 @@ Class verification follows the instructions verified more than the stack-map fra
 | a test compiled as a branch | 173,970 | 3,883,730 | 1,970,856 | 140-143 | 0.642-0.679 |
 | + the depth helper, setq for effect | 169,293 | 3,766,825 | 1,887,982 | 130-133 | 0.633-0.652 |
 | + a goto to a return ([stack-map-frames.md](stack-map-frames.md)) | 153,483 | 3,721,051 | 1,886,790 | 127-134 | 0.652 |
+| 2026-12-09, load 3-6: before | 123,488 | 2,908,147 | 1,475,207 | 114-118 | 0.601-0.617 |
+| + the instance guard a call | 123,478 | 2,745,010 | 1,394,410 | 108-111 | 0.601-0.609 |
+| + a value's `or` by a `dup`, the null failure a call | 95,271 | 2,585,726 | 1,324,099 | 96-98 | 0.584-0.599 |
 
 - **A test compiled as a branch** (`JvmIfCompiler.branchUnless`, `if` and `while`): a `null`/`not`
   flips the branch, an `and`/`or`/`if` branches on its operands' tests, so no t/nil is pushed to
@@ -211,10 +214,29 @@ Class verification follows the instructions verified more than the stack-map fra
   plain global's and the multiple-value channel's store take the value with no `dup`/`pop`
   (21,537 `(setq %mv-spill nil)` clears and 9,300 others). A dynamically bindable special, a
   boxed or captured variable and an eval-mirrored global keep their emission and pop.
-- **What is left by instruction count**: a structure slot read's instance check inline
-  (`instanceof Object[]`, length, `instanceof String[]` of slot 0, the failure call) at 11,342
-  sites, some 25 instructions each; a closure's environment array (8,501 `Integer.valueOf` of a
-  function id); 25,023 `Long.valueOf`.
+- **The instance guard a call** (`JvmObjCompiler.emitChecked`): a checked slot read's or
+  store's guard calls the class's `_isInst`, which answers its operand or null (5 bytes where
+  the guard inline was some 25 bytes and 15 instructions; 6,722 sites). `%obj-is` keeps it
+  inline: it reads the header the guard loads.
+- **A value's two-operand `or`** (`JvmLetCompiler.compileOrShape`): its expansion
+  `(let ((v x)) (if v v y))`, `y` not naming `v`, is `x; dup; ifnonnull E; pop; y; E:` -- no
+  local, one frame where there were two. On the exit chain the `let` keeps its emission (`y` a tail, each arm
+  returns). Where `y` is `(rontolisp::%java-npe)` or `%java-null-unbox` (a Java dereference,
+  12,991 + 375 sites) it is a call of the class's `_orNpe` / `_orNullUnbox`: no frame.
+  The dup alone: frames -15,436, instructions -31K, verification -5 ms; with the calls -28K
+  frames, -70K instructions, -11 ms. The interpreter's extra call costs nothing measurable.
+- **Where the gap to a JDK is** (2026-12-09, median of 25 in turn): the jar 0.60-0.62 s,
+  javac's classes of the same program with Spring's jars 0.54-0.56 s; verification off
+  (`-XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote`) the jar 0.478 s, the JDK
+  0.511 s: the whole gap is verification. C1 alone (`-XX:TieredStopAtLevel=1`) the jar 0.536 s
+  and the JDK 0.450 s, C2 for Graal (`-XX:-UseJVMCICompiler`) the jar 0.578 s: the top tier's
+  own start-up, not the program's code. The jar's class files (12.8 MB): Utf8 56 % (member
+  names 1.65 MB defined and 2.25 MB referenced, String constants 2.65 MB), code 23 %, frames
+  10 %.
+- **What is left by instruction count** (2026-12-09): a two-string `%string-concat`, each
+  operand's quotes cut inline (`_strv`, `length`, `substring`, `concat`: 3,434 sites, some 12
+  instructions); a `let` chain's store and reload of one value (`astore; aload; astore; aload`,
+  6,592); a two-cell `Object[]` filled inline (4,587); 25,373 `Long.valueOf`; 7,190 `_strv`.
 
 ## Emission on `java.lang.classfile`
 Every class is WRITTEN by the API ("How a class is written" above), and no method body exists as

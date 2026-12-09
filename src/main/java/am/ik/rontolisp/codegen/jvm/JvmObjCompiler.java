@@ -238,13 +238,25 @@ final class JvmObjCompiler {
 
 	/**
 	 * Emits {@code access} when the value in {@code objSlot} passes the instance guard,
-	 * else {@code failure}; either arm leaves one value.
+	 * else {@code failure}; either arm leaves one value. The guard is a call of the
+	 * class's shared {@code _isInst}, which answers its operand when it is an instance
+	 * and null when not: five bytes a site where the guard inline is some 25 bytes and
+	 * fifteen instructions, which every loaded class's verification walks.
 	 */
 	private static void emitChecked(JvmLispCompiler.Ctx ctx, String className, int objSlot, LispVal failure,
 			Runnable access) {
-		int hdrSlot = ctx.allocTemp();
 		MethodCode.Label toFailure = ctx.body.newLabel();
-		emitInstanceGuard(ctx, objSlot, hdrSlot, toFailure);
+		ctx.body.aload(objSlot);
+		JvmEmitHelper.emitSharedCall(ctx, className, "_isInst", 1, helper -> {
+			MethodCode.Label notInstance = helper.body.newLabel();
+			MethodCode.Label done = helper.body.newLabel();
+			emitInstanceGuard(helper, 0, helper.allocTemp(), notInstance);
+			helper.body.aload(0).goto_(done);
+			helper.body.labelBinding(notInstance);
+			helper.body.aconst_null();
+			helper.body.labelBinding(done);
+		});
+		ctx.body.ifnull(toFailure);
 		access.run();
 		MethodCode.Label gotoEndPos = ctx.body.newLabel();
 		ctx.body.goto_(gotoEndPos);

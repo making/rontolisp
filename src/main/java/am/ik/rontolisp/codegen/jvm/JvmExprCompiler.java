@@ -1842,7 +1842,11 @@ final class JvmExprCompiler {
 						? text.literal() : ((LispSymbol) ((LispCons) cons.cdr()).car()).name(), ctx);
 			case LispNames.IF -> JvmIfCompiler.compile(cons, ctx, className);
 			case LispNames.WHILE -> JvmWhileCompiler.compile(cons, ctx, className);
-			case LispNames.LET -> JvmLetCompiler.compile(cons, ctx, className, tail);
+			case LispNames.LET -> {
+				if (!JvmLetCompiler.compileOrShape(cons, ctx, className)) {
+					JvmLetCompiler.compile(cons, ctx, className, tail);
+				}
+			}
 			case LispNames.PROGV ->
 				// The symbols are runtime-computed, but the candidate SPECIALS are
 				// static: lower to a loop dispatching each name over that set, with
