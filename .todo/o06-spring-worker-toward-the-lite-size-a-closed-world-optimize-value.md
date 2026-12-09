@@ -3,7 +3,7 @@
 Difficulty: High
 
 Goal: `examples/cloudflare-workers/hello-mvcfn-spring` (Spring Framework's own spring-webmvc
-7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 557,823 B).
+7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 548,662 B).
 The answers stay those of a JDK (the served corpus's requests); a program an assumption does
 not hold for is refused at compile time or fails by name at run time, never answers
 differently.
@@ -16,8 +16,7 @@ with the constructor lines short (4 below), 9.6x the lite one's (548,662 / 177,6
 one thread, the envelope's head, the ladders' ids and the spread dispatcher
 (`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a
 closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that
-makes the instance
-128-238 ms CPU (eleven), a later one 1-6 ms.
+makes the instance 121-247 ms CPU (nine), a later one 1-10 ms.
 
 **The start-up image and its fold are built and off** (`.kb/startup-image.md`,
 `-Drontolisp.startup-image=true`). The image is bytes and the program's literals (the start-up's
@@ -32,7 +31,7 @@ first request 230-262 ms wall (250-306), process CPU 711-782 ms (544-602, V8's b
 threads). Not smaller in gzip: not on by default. The analysis reaches 18,788 of 20,040 functions
 in 37 s. Measured 2026-12-09 with 3 and 4's names: 5,568,846 / 1,605,968 against 5,319,809 /
 1,534,754 without (+249,037 / +71,214; code -86,359, data +343,604): the image freezes what
-start-up made of the texts -- the class objects' names vector is 2,593 literals again (147 KB)
+start-up made of the texts -- 2,237 of the class objects' names are literals again (127,514 B)
 -- so the levers on the class objects made where first asked for shrank the module without
 the image only.
 
@@ -59,8 +58,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    replace): a slot no kept code reads by name needs no value, and what only such slots hold no
    object -- sound only by the kept forms' names, as the globals are left out; the class objects'
    instance tests (2,815 closures of the heap, a lambda each) are 3 below. A value start-up makes
-   of a text alone (the class objects' names vector, 2,593 strings: 147 KB as literals) is
-   smaller made again from the text where the module starts.
+   of a text alone (the class objects' names vector: 2,237 literals, 127 KB) is smaller made
+   again from the text where the module starts.
 3. **The class objects' instance tests as data**: done 2026-12-09 (`.kb/java-frontend.md`, "A
    class as a value": the object of a class whose instances are structures alone holds none
    where the table of the classes by tag is made); the tests left are the interfaces' of
@@ -74,20 +73,22 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `WasmRuntimeBuilder`, `WasmReadRuntimeBuilder`; every wasm program): 2,270 records,
      119,600 B of i32 words (24 a record, 8 a slot), 8,140 slots naming 2,158 distinct names
      (27,884 characters: the interning shares 59 KB; exceptions' six slots 188 times). The
-     words dropped are 39,546 B of gzip -9. A slot an offset of 24 bits and a length of 8 and
-     a header of 16 B: -60 KB raw, but limits (data under 16 MB, a name under 256 B) the JVM
-     backend has not; lengths and counts of 16 bits (the JVM's own limits) and a slot's length
-     apart: -34 KB; a slot a 16-bit index into a table of the distinct names: -48 KB, at most
-     65,536 names a module.
-   - The literals (`WasmLiteralTable`): 10,869 globals read at 29,961 places, 7,450 read once;
-     a global and its start-up store are some 10 B a literal (108 KB). Those read once as
-     elements of one array made by a loop: some -41 KB.
+     words dropped are 39,546 B of gzip -9. Every offset 24 bits and its length 8 (a record
+     12 B and 4 a slot): -60 KB raw, but limits (data under 16 MB, a name under 256 B) the
+     JVM backend has not; lengths and counts of 16 bits (the JVM's own limits) and a slot's
+     length apart: -32 KB; a slot a 16-bit index into a table of the distinct names: -48 KB,
+     at most 65,536 names a module.
+   - The literals (`WasmLiteralTable`): 10,869 globals, all `(mut eqref)`, read at 29,961
+     places, 7,450 read once; a global and its start-up store are some 10 B a literal. Those
+     read once as elements of one `$buckets` array: a read 7-9 B for 3, the store 2 B for 5,
+     the global gone -- some -22 KB.
    - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is):
      `%declared-methods%placed` 246 KB of method names (1,503 distinct lines of 2,922; sharing
      equal lines saves 15 KB, less its 8.8 KB of offsets), `%class-members%placed` 153 KB (348
      lines, near all distinct; its numbers decimal), `%array-of%placed` 40 KB. The zones
-     (~127 KB: `ZoneNames`, `ZoneChanges`, reached through `Date.toString()` among every
-     `toString()`), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
+     (~127 KB: `ZoneNames`, `ZoneChanges`, reached as every step of a formatter is, through
+     `Step.print%v` and `Step.parse%v`), MIME types (27 KB) and Unicode tables (~50 KB)
+     follow 1.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`. The common pool's idle workers and
    `...Async` under one thread are `.todo/o07-closed-async-work-in-a-request-handler.md`'s.

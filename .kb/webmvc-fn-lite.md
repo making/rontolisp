@@ -214,6 +214,11 @@ implementor reads it, `URI.toASCIIString`.
   first request in node the same (median of six, in turn). Deployed (`wrangler deploy`
   5,200.87 KiB / gzip 1,515.00 KiB): the corpus's two answers; a request that makes the
   instance 128-238 ms CPU (eleven), a later one 1-6 ms.
+- **A constructor line's own package and top-level class short** (2026-12-09,
+  [java-frontend.md](java-frontend.md), "The constructors are texts too"): the Worker module
+  5,319,809 / 1,534,754 -> 5,281,561 / 1,532,801 (9.6x the lite hello world's 548,662).
+  Deployed (`wrangler deploy` 5,163.52 KiB / gzip 1,513.40 KiB): the corpus's two answers; a
+  request that makes the instance 121-247 ms CPU (nine), a later one 1-10 ms.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.
