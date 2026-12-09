@@ -5,20 +5,25 @@ Difficulty: Medium
 `examples/java/spring-di`'s JVM jar starts in about 0.59-0.60 s, javac's classes of the same
 program 0.54-0.56 s (2026-12-09, 64 cores, load 4-5). Without verification the jar is the
 sooner (0.478 against 0.511 s): the gap is class verification, which follows the instructions
-verified (1,324,094) and the frames (95,269). Made, measured and left: the table and bullets
-of `.kb/jvm-method-size-limits.md`, "The start-up's idioms". What is left, each lever a
-percent or two:
+verified (1,324,099) and the frames (95,271). Made, measured and left: the table and bullets
+of `.kb/jvm-method-size-limits.md`, "The start-up's idioms". What verification weighs is
+branches, frames and type checks: 15,436 frames fewer took 5 ms, 44,624 straight-line
+instructions fewer nothing (the two-string `%string-concat` call, not made). So the
+instruction levers left are under the noise, by that measure (2026-12-09):
 
-- **A two-string `%string-concat`** (3,434 sites, some 12 instructions inline each): the
-  quote cuts and the concatenation a shared call over the two normalized operands.
+- **A predicate answering an int in a test**: 2,148 sites make a t/nil and test it at once
+  (`_equal` 1,082, an `iand` 844), 2 frames and 4 instructions each: some 4,300 frames, about
+  1.5 ms by the rate above.
 - **A `let` chain's store and reload of one value** (`astore; aload; astore; aload`, 6,592
-  sites): a single-use local sunk where it is stored.
-- **A two-cell `Object[]` filled inline** (4,587 sites): a shared constructor call.
-- **A predicate answering an int in a test** (`equal`, character compares): take the int to
-  the branch.
-- **The walk in classes of code**, **`%java-string-hash`**, **`LogFactory.getLog`**,
-  **25,373 `Long.valueOf`**: as `.kb/jvm-method-size-limits.md` and
-  `.kb/characters-code-points.md` describe; none measured again.
+  sites) and **a two-cell `Object[]` filled inline** (4,587): straight-line, as the concat.
+
+What may still pay:
+
+- **The walk in classes of code**: `ConstantPool::resolve_string_constants_impl` 58 of 1,678
+  ptrace samples of the program's thread (3.5 %, three runs, 2026-12-09).
+- **`%java-string-hash`**, **`LogFactory.getLog`**, **25,373 `Long.valueOf`**: as
+  `.kb/jvm-method-size-limits.md` and `.kb/characters-code-points.md` describe; not measured
+  since 2026-12-05.
 
 Measure in turn with the build before each change, the JVM jar at least 25 runs, the load
 recorded; verification by HotSpot's counter. The probes: the runs in turn (`inturn.py`), a

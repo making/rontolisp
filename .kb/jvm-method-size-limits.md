@@ -230,12 +230,17 @@ Class verification follows the instructions verified more than the stack-map fra
   (`-XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote`) the jar 0.478 s, the JDK
   0.511 s: the whole gap is verification. C1 alone (`-XX:TieredStopAtLevel=1`) the jar 0.536 s
   and the JDK 0.450 s, C2 for Graal (`-XX:-UseJVMCICompiler`) the jar 0.578 s: the top tier's
-  own start-up, not the program's code. The jar's class files (12.8 MB): Utf8 56 % (member
+  own start-up, not the program's code. The program thread's ptrace samples (1,678, three
+runs): `resolve_from_cache` (linking, the verifier) 29 %, `defineClass1` 16 %, inflating 8 %,
+tier-3 counter overflows 6 % (the string walk 3.5 %), Java code 28 %. The jar's class files (12.8 MB): Utf8 56 % (member
   names 1.65 MB defined and 2.25 MB referenced, String constants 2.65 MB), code 23 %, frames
   10 %.
-- **What is left by instruction count** (2026-12-09): a two-string `%string-concat`, each
-  operand's quotes cut inline (`_strv`, `length`, `substring`, `concat`: 3,434 sites, some 12
-  instructions); a `let` chain's store and reload of one value (`astore; aload; astore; aload`,
+- **A two-string `%string-concat` a call, not made** (2026-12-09): the quote cuts and the
+  concatenation in a shared `_strCat` over the operands normalized and the first cast where
+  they run (4 instructions a site where they were 17; 3,434 sites): instructions -44,624,
+  code -79 KB, the jar -5 KB; verification 98.0 -> 99.5 ms, the start-up +8 / -9 ms in two
+  sets of 40. Instructions with no branch, no frame and no type to check weigh too little.
+- **What is left by instruction count** (2026-12-09): a `let` chain's store and reload of one value (`astore; aload; astore; aload`,
   6,592); a two-cell `Object[]` filled inline (4,587); 25,373 `Long.valueOf`; 7,190 `_strv`.
 
 ## Emission on `java.lang.classfile`
