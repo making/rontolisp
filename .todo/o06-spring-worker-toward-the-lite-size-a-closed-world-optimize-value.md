@@ -72,11 +72,14 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    rows packed where the data is not (-137,779 / -20,324: records -59.8 KB, rows -73 KB, code
    -1.1 KB). Measured, left -- each a raw lever of 1% or less, and a text written shorter that
    gzip had already shortened grows the gzip (the rejected table of words, same file):
-   - The intern rows themselves (`buildInternBlob`): 18,425 live rows, one for every string
-     the module interned, because the Worker interns at run time (`usesIntern`); a symbol's
-     row is all `_intern` needs, so the rows of texts no symbol is named by (literals, the
-     placed tables' lines) could go -- at most the table's 74 KB -- if the compiler could tell
-     the two apart (a text and a symbol of one spelling share one entry).
+   - The intern rows themselves (`buildInternBlob`): 18,425 rows (74 KB packed), one for every
+     string the module holds, because the Worker interns at run time (`usesIntern`): 11,418
+     of them framed string values (a leading `"`), 346 upper-case names, the rest Java names
+     and printer texts. `read` and `intern` look a token up by its own spelling, a computed
+     `symbol-name` by its framed one (`framedEntries`, all a module without `intern` keeps), so
+     where the module interns and computes no `symbol-name` the framed rows (45.7 KB) look
+     droppable -- unless a symbol's name begins with a double quote (one entry serves both
+     spellings). Unverified: read `_intern`'s callers first.
    - The literals (`WasmLiteralTable`): 10,869 globals, all `(mut eqref)`, read at 29,961
      places, 7,450 read once; a global and its start-up store are some 10 B a literal. Those
      read once as elements of one `$buckets` array: a read 7-9 B for 3, the store 2 B for 5,
