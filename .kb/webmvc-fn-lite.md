@@ -204,6 +204,11 @@ implementor reads it, `URI.toASCIIString`.
   `src/main/resources`); at size 10,901,300 / 2,602,229. Deployed (`wrangler deploy`
   5,453.58 KiB / gzip 1,558.64 KiB): the corpus's two answers; a request that makes the
   instance 154-255 ms CPU (seven), a later one 2 ms.
+- **A class object whose instances are structures alone holds no test** (2026-12-09,
+  [java-frontend.md](java-frontend.md), "A class as a value"): the Worker module 5,578,466 /
+  1,580,460 -> 5,414,547 / 1,556,128 (functions 21,656 -> 19,134). Deployed (`wrangler deploy`
+  5,293.39 KiB / gzip 1,536.19 KiB): the corpus's two answers; a request that makes the
+  instance 119-289 ms CPU (twelve), a later one 1-9 ms.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.

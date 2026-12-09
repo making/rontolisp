@@ -2713,8 +2713,9 @@ final class JavaIntrinsics {
 		natives.put(disk + "workingDirectory()", runtime("file-working-directory"));
 		natives.put(disk + "real(String)", runtime("file-real"));
 		// what a class object holds of its class: the lowering's functions
-		natives.put("java.lang.Class.test0(Object,Object)", (lowering, call) -> call("if",
-				lowering.madeCall(call("funcall", call.argument(0), call.argument(1))), JavaForms.T, JavaForms.NIL));
+		natives.put("java.lang.Class.test0(Object,Object,Class)",
+				(lowering, call) -> lowering.classReflection(call, 51));
+		natives.put("java.lang.Class.structureClass0(Object)", (lowering, call) -> lowering.classReflection(call, 52));
 		natives.put("java.lang.Class.constants0(Object)",
 				(lowering, call) -> lowering.madeCall(call("funcall", call.argument(0))));
 		natives.put("java.lang.Class.methods0(Class)",

@@ -7408,6 +7408,21 @@ object.**
   -9,788 B, the component -9,788, the JVM's classes -50,422 (jar -10,721), `--native`
   -41,032; the start-ups the same; every other Java example byte-identical. Pinned by
   `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (`Main.C0`'s).
+- **A class object whose instances are structures alone holds no test** (2026-12-09,
+  `JavaClasses.testsByClass`, `structuresOnly`; `Class.test0`, `structureUnder`): where that
+  table is made and the program reaches `isInstance` or `cast` and `isAssignableFrom` or
+  `getInterfaces` (the objects list their interfaces), the object of a class, or of an
+  interface no lambda, array or value of an intrinsic class is an instance of, holds NIL;
+  `isInstance` and `cast` find the class of the value's structure in the table (none for any
+  other value) and ask `isAssignableFrom`. A test was a lambda each, some 80 B of wasm (its
+  body, its arms of the dispatch, the closure). Measured (raw / gzip -9, B): the Spring Worker
+  5,578,466 / 1,580,460 -> 5,414,547 / 1,556,128 (functions 21,656 -> 19,134), its first
+  request in a fresh node 270-303 -> 260-293 ms wall, 570-624 -> 512-577 ms CPU;
+  `examples/java/spring-di` Preview 1 4,194,923 -> 4,067,292, component 4,201,720 ->
+  4,073,864, jar 3,177,953 -> 3,083,570; the shiori 2,426,687 -> 2,359,839 (jar 1,568,064 ->
+  1,500,949); the other Java examples and Workers byte-identical. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` and java-spec
+  `a-class-is-a-value`, which takes this path on the four backends.
 - **The methods a class declares, by name** (`HttpServlet.doOptions` asks every servlet's:
   `.kb/servlet-httpserver.md`): the source's in its order, then the implicit ones of
   JLS 8.9.3 and 8.10.3; `""` for an array or a primitive type (a JDK's answer); refused for an

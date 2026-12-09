@@ -3955,6 +3955,37 @@ final class JavaLowering implements JavaEmitter.Context {
 		return list(cl("defun"), JavaNames.interfaceTest(declaration), list(RECEIVER), list(tests));
 	}
 
+	/**
+	 * Whether the instances of a type are structures alone, of the classes under it: a
+	 * class's, or an interface's no lambda, array or value of an intrinsic class is one
+	 * of ({@link #interfaceTest}'s other arms). Its class object's test of an instance is
+	 * then read off the classes above the value's ({@link JavaClasses#testsByClass}).
+	 */
+	private boolean structuresOnly(ClassType type) {
+		JavaClass declaration = type.declaration();
+		if (declaration.absent != null || this.classes.isStandIn(declaration) || declaration.intrinsic) {
+			return false;
+		}
+		if (!declaration.isInterface) {
+			return true;
+		}
+		if (holdsArrays(declaration)) {
+			return false;
+		}
+		for (JavaClass target : this.classes.lambdaTargets) {
+			if (target.isSubclassOf(declaration)) {
+				return false;
+			}
+		}
+		for (JavaClass candidate : this.classes.all()) {
+			if (!candidate.isInterface && candidate.intrinsic && candidate.held
+					&& JavaIntrinsics.predicate(candidate) != null && candidate.isSubclassOf(declaration)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** Makes the lambdas of some interfaces structures: the program is lowered again. */
 	private void tag(List<JavaClass> targets) {
 		if (this.classes.taggedLambdas.addAll(targets)) {
@@ -11344,6 +11375,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
 			forms.addAll(classOfFunction(of, deepestFirst));
 		}
+		// a class object's test of an instance read off the classes above the value's,
+		// where they list their interfaces and the table finds a structure's class: the
+		// natives of the tests are lowered again
+		boolean byClass = this.session == null && this.taggedClasses != null
+				&& (reached.contains("isInstance") || reached.contains("cast"))
+				&& (reached.contains("isAssignableFrom") || reached.contains("getInterfaces"));
+		if (byClass != this.classes.testsByClass) {
+			this.classes.testsByClass = byClass;
+			this.classes.changed();
+		}
 		if (this.classes.arrayClassValues) {
 			forms.add(arrayClassFunction());
 		}
@@ -13193,6 +13234,19 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 50:
 				asks("enclosing0");
 				return list(CLASS_ENCLOSING, call.argument(0));
+			case 51: {
+				// a class object's test of an instance: its function, else (testsByClass)
+				// the classes above the class of the value's structure
+				if (!this.classes.testsByClass) {
+					return call("if", madeCall(call("funcall", call.argument(0), call.argument(1))), T, NIL);
+				}
+				LispSymbol test = temporary();
+				return JavaForms.let(test, call.argument(0),
+						List.of(call("if", test, call("if", madeCall(call("funcall", test, call.argument(1))), T, NIL),
+								library(CLASS, "structureUnder", List.of(call.argument(2), call.argument(1))))));
+			}
+			case 52:
+				return runtimeCall("class-of-tag", list(cl("%obj-tag"), call.argument(0)), CLASSES_BY_TAG);
 			case 3:
 				break;
 			default:
@@ -17777,7 +17831,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal test = NIL;
-		if (reached.contains("isInstance") || reached.contains("cast")) {
+		if ((reached.contains("isInstance") || reached.contains("cast"))
+				&& !(this.classes.testsByClass && type instanceof ClassType named && structuresOnly(named))) {
 			// a primitive type and a class holding no value have no instance
 			boolean held = type instanceof ArrayType
 					|| type instanceof ClassType named && (!named.declaration().intrinsic

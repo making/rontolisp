@@ -480,6 +480,15 @@ final class JavaClasses {
 	boolean arrayTypesMade;
 
 	/**
+	 * Whether a class object whose instances are structures alone has no test of an
+	 * instance of its own ({@code Class.isInstance} and {@code cast} read the value's
+	 * class off its structure's tag and walk the classes above it): where the program
+	 * reaches one of the two, the table of the classes by tag is made and the class
+	 * objects list their interfaces ({@code isAssignableFrom}, {@code getInterfaces}).
+	 */
+	boolean testsByClass;
+
+	/**
 	 * Whether the program reaches {@code Class.getEnumConstants()}: what holds an enum's
 	 * class object then initializes the enum as a call of its {@code values()} does. Set
 	 * too by a set or a map of enum constants made over an enum no call names.

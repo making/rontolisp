@@ -94,7 +94,9 @@ class JavaLoweringTest {
 		// interface many implement are each one search over their structures
 		// (%obj-which). On a target of one stack each class object is made where it is
 		// first asked for, of a record of a text and its name, by its place: no variable
-		// holds one, and an object's tag finds the place
+		// holds one, and an object's tag finds the place. A class object whose instances
+		// are structures alone holds no test of an instance: isInstance reads the value's
+		// class off the table and walks the classes above it
 		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C")
@@ -113,7 +115,8 @@ class JavaLoweringTest {
 				+ " + all[3].getDeclaredConstructor().newInstance().getClass()"
 				+ " + java.lang.reflect.Array.newInstance(all[2], 1).getClass().getName() + (made instanceof I)"
 				+ " + ((C0) made).getClass() + ((I) made).getClass() + all[5].getAnnotations().length"
-				+ " + Integer.class.getAnnotations().length); }");
+				+ " + Integer.class.getAnnotations().length + all[6].isInstance(made) + I.class.isInstance(made)"
+				+ " + I.class.isAssignableFrom(all[2])); }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
 			.anyMatch(
@@ -145,7 +148,7 @@ class JavaLoweringTest {
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| |%kind|)))")
 					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
-					&& form.contains("\"Main$C0\" \"C0\" \"Main.C0\" 512 "))
+					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
 					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
 			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
@@ -175,15 +178,20 @@ class JavaLoweringTest {
 		assertThat(asked)
 			.noneMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") || form.startsWith("(DEFVAR |Main.C0%class| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
-					+ "(VECTOR (|%class-object| 2) (|%class-object| 3) "))
+					+ "(VECTOR (|%class-object| 7) (|%class-object| 8) "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
 					+ "(|Class.made(int,Class[],String,String[][],Object[][],Object[])| |%p| |%class-objects| \""))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
-			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"java.lang.Integer\" \"Main$C0\" \"Main$C1\" "))
+			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"java.lang.Integer\" \"java.lang.Comparable\" "
+					+ "\"java.lang.Number\" \"java.io.Serializable\" \"java.lang.Object\" \"Main$I\" \"Main$C0\" "))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%class-object-of| "
 					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)))")
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-PLACES-BY-TAG \"")
-					&& form.endsWith("\" #'|%class-object-name| NIL))"));
+					&& form.endsWith("\" #'|%class-object-name| NIL))"))
+			.noneMatch(form -> form.contains("(LAMBDA (|%o|) (|Main.C0?| |%o|))")
+					|| form.contains("(LAMBDA (|%o|) (|Main.I%is| |%o|))"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Class.isInstance(Object)| (|this| |value|) ")
+					&& form.contains("(|Class.structureUnder(Class,Object)| |this| |value|)"));
 	}
 
 	@Test

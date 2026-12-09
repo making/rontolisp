@@ -8,8 +8,10 @@ The answers stay those of a JDK (the served corpus's requests); a program an ass
 not hold for is refused at compile time or fails by name at run time, never answers
 differently.
 
-Measured 2026-12-08: the Worker module (`--optimize=closed`) 5,664,817 B / gzip -9 1,595,673,
-10.2x the lite one's. Done: one thread, the envelope's head, the ladders' ids and the spread
+Measured 2026-12-09: the Worker module (`--optimize=closed`) 5,578,466 B / gzip -9 1,580,460
+(code 3,440,499 in 21,656 functions, data 2,044,384 in 1,995 segments), 10.2x the lite one's
+(548,985 / 177,806); 5,414,547 / 1,556,128 with the class objects' tests read off the table
+(3 below, done). Done: one thread, the envelope's head, the ladders' ids and the spread
 dispatcher (`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap
 on a closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`), deployed: a request that makes
 the instance 144-387 ms CPU (nine), a later one 1-11 ms.
@@ -50,9 +52,10 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    replace): a slot no kept code reads by name needs no value, and what only such slots hold no
    object -- sound only by the kept forms' names, as the globals are left out; the class objects'
    instance tests (2,815 closures of the heap, a lambda each) are 3 below.
-3. **The class objects' instance tests as data**: a lambda each (2,798; their bodies 44 KB and
-   `_dispatch_1`'s pages some 55 KB) -- a test of the class's tags read as data would leave no
-   lambda, in every Java program, with or without the image.
+3. **The class objects' instance tests as data**: done 2026-12-09 (`.kb/java-frontend.md`, "A
+   class as a value": the object of a class whose instances are structures alone holds none
+   where the table of the classes by tag is made); the tests left are the interfaces' of
+   lambdas, arrays and intrinsic classes.
 4. **The data**, 2.06 MB in 2,735 segments: the reflection tables' texts ~615 KB, reached as
    `getDeclaredMethods` is; the class objects' names (2,923 literals, 154 KB of text, one text
    by place with a package index each, some -75 KB). The zones (~127 KB), MIME types (27 KB) and

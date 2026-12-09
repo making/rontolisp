@@ -51,7 +51,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     private final Class<?> component;
 
-    // the function of one value answering whether it is an instance
+    // the function of one value answering whether it is an instance, or null (test0)
     private final Object test;
 
     // the function of no value answering an enum's constants, or null
@@ -244,12 +244,12 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     public boolean isInstance(Object value) {
-        return test0(test, value);
+        return test0(test, value, this);
     }
 
     @SuppressWarnings("unchecked")
     public T cast(Object value) {
-        if (value != null && !test0(test, value)) {
+        if (value != null && !test0(test, value, this)) {
             throw new ClassCastException("Cannot cast " + value.getClass().getName() + " to " + name);
         }
         return (T) value;
@@ -954,7 +954,19 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return ((kind & 1) != 0 ? "interface " : (kind & 4) != 0 ? "" : "class ") + name;
     }
 
-    private static native boolean test0(Object test, Object value);
+    // whether VALUE is an instance of TYPE by its function TEST; where the lowering leaves
+    // a class object whose instances are structures alone none (TEST null), whether the
+    // class of VALUE's structure is TYPE or under it
+    private static native boolean test0(Object test, Object value, Class<?> type);
+
+    private static boolean structureUnder(Class<?> type, Object value) {
+        Class<?> of = structureClass0(value);
+        return of != null && type.isAssignableFrom(of);
+    }
+
+    // the class object of the class of a structure, found by its tag; null for any other
+    // value
+    private static native Class<?> structureClass0(Object value);
 
     private static native Object[] constants0(Object constants);
 
