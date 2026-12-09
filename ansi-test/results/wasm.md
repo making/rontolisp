@@ -4,41 +4,41 @@ Each chapter compiled as one program (`-o chapter.wasm`) and run under `wasmtime
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,153 / 21,920 tests pass (87.4%)** -- 1,256 fail, 1,464 signal an error, 27 were refused by the compiler, 20 ended the run.
+**19,256 / 21,920 tests pass (87.8%)** -- 1,250 fail, 1,370 signal an error, 24 were refused by the compiler, 20 ended the run.
 
-0 top-level forms could not be read, 240 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 214 could not be compiled or ended the run, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
 A further 0 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
 | chapter | tests | pass | fail | error | refused | ended the run | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| arrays | 1,356 | 1,334 | 2 | 20 | 0 | 0 | 98.4% | 8 |
-| characters | 259 | 233 | 4 | 22 | 0 | 0 | 90.0% | 8 |
-| conditions | 673 | 606 | 26 | 39 | 2 | 0 | 90.0% | 8 |
-| cons | 1,882 | 1,794 | 41 | 47 | 0 | 0 | 95.3% | 8 |
-| data-and-control-flow | 1,428 | 1,307 | 42 | 77 | 2 | 0 | 91.5% | 8 |
-| environment | 210 | 108 | 14 | 85 | 3 | 0 | 51.4% | 8 |
-| eval-and-compile | 318 | 241 | 19 | 55 | 3 | 0 | 75.8% | 8 |
-| files | 87 | 37 | 10 | 40 | 0 | 0 | 42.5% | 8 |
-| hash-tables | 157 | 145 | 6 | 6 | 0 | 0 | 92.4% | 10 |
-| iteration | 843 | 768 | 41 | 20 | 14 | 0 | 91.1% | 8 |
-| misc | 740 | 728 | 6 | 6 | 0 | 0 | 98.4% | 8 |
-| numbers | 1,444 | 1,256 | 104 | 84 | 0 | 0 | 87.0% | 11 |
-| objects | 862 | 568 | 90 | 201 | 3 | 0 | 65.9% | 38 |
-| packages | 499 | 443 | 36 | 20 | 0 | 0 | 88.8% | 9 |
-| pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 8 |
-| printer | 2,438 | 1,933 | 337 | 162 | 0 | 6 | 79.3% | 11 |
-| rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 8 |
-| reader | 670 | 504 | 126 | 40 | 0 | 0 | 75.2% | 9 |
-| sequences | 3,287 | 3,187 | 38 | 61 | 0 | 1 | 97.0% | 8 |
-| streams | 801 | 690 | 39 | 71 | 0 | 1 | 86.1% | 8 |
-| strings | 509 | 457 | 48 | 4 | 0 | 0 | 89.8% | 9 |
-| structures | 1,394 | 1,138 | 55 | 201 | 0 | 0 | 81.6% | 9 |
-| symbols | 1,145 | 1,098 | 24 | 22 | 0 | 1 | 95.9% | 8 |
-| system-construction | 77 | 29 | 2 | 39 | 0 | 7 | 37.7% | 8 |
-| types-and-classes | 626 | 409 | 119 | 98 | 0 | 0 | 65.3% | 9 |
+| arrays | 1,356 | 1,334 | 2 | 20 | 0 | 0 | 98.4% | 7 |
+| characters | 259 | 233 | 4 | 22 | 0 | 0 | 90.0% | 7 |
+| conditions | 673 | 607 | 25 | 39 | 2 | 0 | 90.2% | 7 |
+| cons | 1,882 | 1,794 | 41 | 47 | 0 | 0 | 95.3% | 7 |
+| data-and-control-flow | 1,428 | 1,307 | 42 | 77 | 2 | 0 | 91.5% | 7 |
+| environment | 210 | 108 | 14 | 85 | 3 | 0 | 51.4% | 7 |
+| eval-and-compile | 318 | 242 | 19 | 55 | 2 | 0 | 76.1% | 7 |
+| files | 87 | 37 | 10 | 40 | 0 | 0 | 42.5% | 7 |
+| hash-tables | 157 | 145 | 6 | 6 | 0 | 0 | 92.4% | 9 |
+| iteration | 843 | 768 | 41 | 20 | 14 | 0 | 91.1% | 7 |
+| misc | 740 | 728 | 6 | 6 | 0 | 0 | 98.4% | 7 |
+| numbers | 1,444 | 1,256 | 104 | 84 | 0 | 0 | 87.0% | 10 |
+| objects | 862 | 575 | 90 | 196 | 1 | 0 | 66.7% | 37 |
+| packages | 499 | 443 | 36 | 20 | 0 | 0 | 88.8% | 8 |
+| pathnames | 215 | 140 | 27 | 44 | 0 | 4 | 65.1% | 7 |
+| printer | 2,438 | 1,932 | 338 | 162 | 0 | 6 | 79.2% | 10 |
+| rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 7 |
+| reader | 670 | 511 | 118 | 41 | 0 | 0 | 76.3% | 8 |
+| sequences | 3,287 | 3,187 | 38 | 61 | 0 | 1 | 97.0% | 7 |
+| streams | 801 | 709 | 39 | 52 | 0 | 1 | 88.5% | 7 |
+| strings | 509 | 457 | 48 | 4 | 0 | 0 | 89.8% | 8 |
+| structures | 1,394 | 1,138 | 55 | 201 | 0 | 0 | 81.6% | 8 |
+| symbols | 1,145 | 1,101 | 21 | 22 | 0 | 1 | 96.2% | 7 |
+| system-construction | 77 | 29 | 2 | 39 | 0 | 7 | 37.7% | 7 |
+| types-and-classes | 626 | 475 | 124 | 27 | 0 | 0 | 75.9% | 7 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,920** | **19,153** | **1,256** | **1,464** | **27** | **20** | **87.4%** | **243** |
+| **total** | **21,920** | **19,256** | **1,250** | **1,370** | **24** | **20** | **87.8%** | **217** |
 
 ## Gap against the interpreter
 
@@ -46,12 +46,11 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 
 | chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |
 |---|---:|---:|---:|---:|---:|
-| reader | 574 | 504 | 70 | 85.7% | 75.2% |
-| objects | 610 | 568 | 42 | 72.1% | 65.9% |
+| reader | 574 | 511 | 63 | 85.7% | 76.3% |
+| objects | 610 | 575 | 35 | 72.1% | 66.7% |
 | environment | 142 | 108 | 34 | 67.6% | 51.4% |
-| eval-and-compile | 259 | 241 | 18 | 84.6% | 75.8% |
-| streams | 703 | 690 | 13 | 87.8% | 86.1% |
-| data-and-control-flow | 1,316 | 1,307 | 9 | 92.2% | 91.5% |
+| data-and-control-flow | 1,328 | 1,307 | 21 | 93.0% | 91.5% |
+| eval-and-compile | 262 | 242 | 20 | 85.6% | 76.1% |
 | iteration | 777 | 768 | 9 | 92.2% | 91.1% |
 | misc | 734 | 728 | 6 | 99.2% | 98.4% |
 | pathnames | 144 | 140 | 4 | 67.0% | 65.1% |
@@ -59,19 +58,20 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | structures | 1,140 | 1,138 | 2 | 81.8% | 81.6% |
 | system-construction | 31 | 29 | 2 | 40.3% | 37.7% |
 | packages | 444 | 443 | 1 | 88.8% | 88.8% |
-| strings | 458 | 457 | 1 | 90.0% | 89.8% |
-| symbols | 1,099 | 1,098 | 1 | 96.0% | 95.9% |
 | characters | 233 | 233 | 0 | 90.0% | 90.0% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | hash-tables | 145 | 145 | 0 | 92.4% | 92.4% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | sequences | 3,187 | 3,187 | 0 | 97.0% | 97.0% |
+| strings | 457 | 457 | 0 | 89.8% | 89.8% |
 | arrays | 1,333 | 1,334 | -1 | 98.3% | 98.4% |
-| types-and-classes | 406 | 409 | -3 | 64.9% | 65.3% |
-| conditions | 602 | 606 | -4 | 89.5% | 90.0% |
-| printer | 1,912 | 1,933 | -21 | 78.4% | 79.3% |
+| symbols | 1,099 | 1,101 | -2 | 96.0% | 96.2% |
+| conditions | 603 | 607 | -4 | 89.6% | 90.2% |
+| streams | 705 | 709 | -4 | 88.0% | 88.5% |
+| printer | 1,927 | 1,932 | -5 | 79.1% | 79.2% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| **total** | **19,312** | **19,153** | **159** | **88.2%** | **87.4%** |
+| types-and-classes | 405 | 475 | -70 | 64.8% | 75.9% |
+| **total** | **19,343** | **19,256** | **87** | **88.4%** | **87.8%** |
 
 ## Most frequent failure reasons
 
@@ -81,9 +81,8 @@ One row per test.
 |---:|---|
 | 277 | `The variable *MINI-UNIVERSE* is unbound` |
 | 212 | `The variable *UNIVERSE* is unbound` |
-| 71 | `The function CLASS-PRECEDENCE-LIST-FOO is undefined` |
 | 51 | `The function DEFGENERIC is undefined` |
-| 21 | `The assertion (X V 'X) failed.` |
+| 28 | `Invalid # syntax` |
 | 21 | `The function WITH-CONDITION-RESTARTS is undefined` |
 | 21 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
 | 19 | `Tail is X, length should be 1` |
@@ -92,7 +91,6 @@ One row per test.
 | 15 | `The function DEFCLASS is undefined` |
 | 14 | `The function DISASSEMBLE is undefined` |
 | 14 | `X: no package named X` |
-| 14 | `X: there is no class named X` |
 | 13 | `No applicable method: X on X` |
 | 13 | `The function DEFTYPE is undefined` |
 | 13 | `ended the run: wasm trap: cast failure` |
@@ -107,18 +105,20 @@ One row per test.
 | 11 | `make-sequence: unsupported result type #X :X X :X X :X X :X X :X X` |
 | 10 | `X: no clause matches 1` |
 | 9 | `The function FILE-AUTHOR is undefined` |
+| 9 | `X: there is no class named X` |
 | 8 | `<: The value X is not of type X` |
 | 8 | `Can't get random element of type X` |
 | 8 | `The function DEFSTRUCT is undefined` |
 | 8 | `The function MAKE-STRUCT-TEST-31 is undefined` |
 | 8 | `The function MAKE-STRUCT-TEST-66 is undefined` |
 | 8 | `X: The value #<function X is not of type X` |
-| 8 | `end of file` |
 | 8 | `format: not enough arguments for directive ~v` |
 | 7 | `The function CL-TEST::SBT-09-A is undefined` |
 | 7 | `The function MAKE-SBT-16 is undefined` |
 | 7 | `X: The value #<lambda> is not of type X` |
 | 7 | `X: unknown class X` |
+| 7 | `end of file` |
+| 6 | `Function expects at least 3 arguments, got 1` |
 
 ## Top-level forms lost
 
@@ -129,7 +129,6 @@ One row per top-level form of a chapter's own files; a lost form costs every tes
 | 50 | `The variable *METHODS* is unbound` |
 | 50 | `refused: X cannot redefine the standard operator X` |
 | 27 | `The variable *UNIVERSE* is unbound` |
-| 26 | `refused: X: unknown specializer X (a class must be defined by defclass before the method)` |
 | 25 | `The variable *CLASSES* is unbound` |
 | 25 | `Unhandled condition: There is no method on #<function X with qualifiers X and specializers (#X :X X :X X :X X ` |
 | 12 | `refused: X :method-combination supports the X short forms only (progn/and/orXlist/nconc/append/max/min), got X` |
