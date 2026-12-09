@@ -79,28 +79,23 @@ class JavaLoweringTest {
 		// holds the object's place among those the tables test above its eight bits: a
 		// literal integer, not a class object, each arm compares. A table answering a
 		// literal of each is a text read where the program runs, a line a place:
-		// getDeclaredConstructor's constructors, getDeclaredMethods' names, and
-		// Array.newInstance's names of an array of each class, the object's own names
-		// read off it and its supertypes' arrays by their places. A table testing many
-		// kinds for a few bodies -- the classes of no annotation -- reads each place's
-		// arm
-		// off a text, and a class of the JDK's annotations are a line of numbers.
-		// getClass()
-		// read as an Object, or as a class of more than one class under it, finds the
-		// class
-		// object by the tag of the object's structure. A class
-		// and the classes under it are structures one after another, and a test of a
-		// class with classes under it, a dispatch over many classes and a test of an
-		// interface many implement are each one search over their structures
-		// (%obj-which). On a target of one stack each class object is made where it is
-		// first asked for, of a record of a text and its name (as many names as these are
-		// one text: the packages, then each name's package number and rest), by its
-		// place:
-		// no variable holds one, and an object's tag finds the place. A class object
-		// whose
-		// instances are structures alone holds no test of an instance: isInstance reads
-		// the
-		// value's class off the table and walks the classes above it
+		// getDeclaredConstructor's constructors (a nested class's top-level class the
+		// length of its name's head), getDeclaredMethods' names, and Array.newInstance's
+		// names of an array of each class, the object's own names read off it and its
+		// supertypes' arrays by their places. A table testing many kinds for a few
+		// bodies -- the classes of no annotation -- reads each place's arm off a text,
+		// and a class of the JDK's annotations are a line of numbers. getClass() read as
+		// an Object, or as a class of more than one class under it, finds the class
+		// object by the tag of the object's structure. A class and the classes under it
+		// are structures one after another, and a test of a class with classes under it,
+		// a dispatch over many classes and a test of an interface many implement are
+		// each one search over their structures (%obj-which). On a target of one stack
+		// each class object is made where it is first asked for, of a record of a text
+		// and its name (as many names as these are one text: the packages, then each
+		// name's package number and rest), by its place: no variable holds one, and an
+		// object's tag finds the place. A class object whose instances are structures
+		// alone holds no test of an instance: isInstance reads the value's class off the
+		// table and walks the classes above it
 		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C")
@@ -150,7 +145,7 @@ class JavaLoweringTest {
 						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| |%kind|)))")
-					&& !form.contains("(EQL |%kind| "))
+					&& form.contains("0|||40|||4") && !form.contains("|Main") && !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
 					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "

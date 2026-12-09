@@ -1600,7 +1600,9 @@ Nobody read GraalVM's or OpenJDK's sources
   `%jdk-methods` (`Constructor.makes0`, the use's number). `%class-constructor`'s arms
   answering a constructor taking nothing are lines `[-]flags|index|package|top-level`
   (`constructorLines`, `Constructor.lined`: the fields after the flags left out where they
-  are 0, the package of the class's name and that name; '-' no maker), the instance an arm
+  are 0, the package of the class's name and that name; '-' no maker; the package `~` where
+  it is the class's own and the top-level class the length of the head of the class's name
+  it is, where shorter -- no name begins with a digit), the instance an arm
   of `%class-constructor%placed%make` by the kind, where `(lambda () (X.new))` was a case
   of the arity-0 dispatch (some 36 B an arm, now some 23). Measured on spring-di (180 and
   554 arms): `%class-members` 47,440 -> 14,245 B of wasm, `%class-constructor` 33,051 ->
@@ -1611,6 +1613,13 @@ Nobody read GraalVM's or OpenJDK's sources
   its reflection cases with `TEXT_TABLE` 1 pass on the four backends. What a
   `%class-constructor%placed%make` arm costs is its test (14 B); a `br_table` by the place
   is `.todo/n53`'s lever.
+  The short package and top-level (2026-12-09): a nested class wrote its package twice;
+  the Spring Worker 5,319,809 / 1,534,754 -> 5,281,561 / 1,532,801 (the text 46,350 ->
+  some 8,000 characters), `examples/java/spring-di` Preview 1 -1,080 / -1,025, its jar -769;
+  every other Java example and Worker byte-identical. Checked by hand against a JDK on the
+  four backends: 70 private and 70 package-private nested classes made by
+  `getDeclaredConstructor().newInstance()` from their nest and from another top-level class
+  of the package.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or

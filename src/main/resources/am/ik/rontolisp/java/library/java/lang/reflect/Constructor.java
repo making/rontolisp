@@ -85,7 +85,9 @@ public final class Constructor<T> extends Executable {
     // the constructor of no parameter a class object answers, of its line of the
     // lowering's text: "flags|index|package|top-level", the fields after the flags left
     // out where they are 0, the package of the class's name and that name, a '-' first
-    // where it makes no instance (no maker)
+    // where it makes no instance (no maker); the package "~" where it is the class's own,
+    // the top-level class, where it begins with a digit (no name does), the length of the
+    // head of the class's name it is
     static <T> Constructor<T> lined(Class<T> declaring, String line, Object maker) {
         String name = declaring.getName();
         int dot = name.lastIndexOf('.');
@@ -102,9 +104,14 @@ public final class Constructor<T> extends Executable {
             if (next >= 0) {
                 bar = next;
                 next = line.indexOf('|', bar + 1);
-                packageName = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+                written = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+                if (!written.equals("~")) {
+                    packageName = written;
+                }
                 if (next >= 0) {
-                    topLevel = line.substring(next + 1);
+                    written = line.substring(next + 1);
+                    char first = written.isEmpty() ? '.' : written.charAt(0);
+                    topLevel = first >= '0' && first <= '9' ? name.substring(0, Integer.parseInt(written)) : written;
                 }
             }
         }

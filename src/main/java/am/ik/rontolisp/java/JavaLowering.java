@@ -12092,7 +12092,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * making an instance a case of a dispatch) is the line
 	 * {@code flags|index|package|top-level} ({@code Constructor.lined}), the fields after
 	 * the flags left out where they are 0, the package of the class's name and that name,
-	 * a '-' first where no instance is made; the instance an arm of
+	 * a '-' first where no instance is made: the package '~' where it is the class's own,
+	 * the top-level class the length of the head of the class's name it is, where either
+	 * is shorter (a nested class wrote its package twice); the instance an arm of
 	 * {@code NAME%placed%make} by the kind. The other arms are
 	 * {@code NAME%placed%rest}'s. {@code null} where the table is not of that form or of
 	 * few such arms.
@@ -12139,10 +12141,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				line.append('|').append(index.value() == 0 ? "" : String.valueOf(index.value()));
 			}
 			if (packages) {
-				line.append('|').append(packageName.value());
+				line.append('|')
+					.append(packageName.value().equals(packaged) && !packaged.isEmpty() ? "~" : packageName.value());
 			}
 			if (top) {
-				line.append('|').append(topLevel.value());
+				String head = String.valueOf(topLevel.value().length());
+				line.append('|')
+					.append(name.value().startsWith(topLevel.value()) && head.length() < topLevel.value().length()
+							? head : topLevel.value());
 			}
 			lines.put(Objects.requireNonNull(texts.places.get(variable)), line.toString());
 			if (making) {

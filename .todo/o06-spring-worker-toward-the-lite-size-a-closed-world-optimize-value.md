@@ -11,10 +11,12 @@ differently.
 Measured 2026-12-09: the Worker module (`--optimize=closed`) 5,578,466 B / gzip -9 1,580,460
 (code 3,440,499 in 21,656 functions, data 2,044,384 in 1,995 segments), 10.2x the lite one's
 (548,985 / 177,806); 5,414,547 / 1,556,128 with the class objects' tests read off the table
-(3 below, done), 5,319,809 / 1,534,754 with their names one text (4 below). Done: one thread,
-the envelope's head, the ladders' ids and the spread dispatcher (`.kb/webmvc-fn-lite.md`,
-`.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a closed `--no-wasi` module
-(`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that makes the instance
+(3 below, done), 5,319,809 / 1,534,754 with their names one text and 5,281,561 / 1,532,801
+with the constructor lines short (4 below), 9.6x the lite one's (548,662 / 177,696). Done:
+one thread, the envelope's head, the ladders' ids and the spread dispatcher
+(`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a
+closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that
+makes the instance
 128-238 ms CPU (eleven), a later one 1-6 ms.
 
 **The start-up image and its fold are built and off** (`.kb/startup-image.md`,
@@ -29,8 +31,10 @@ against 5,664,817 / 1,595,673 without the image -- code -127 KB, the image's dat
 first request 230-262 ms wall (250-306), process CPU 711-782 ms (544-602, V8's background
 threads). Not smaller in gzip: not on by default. The analysis reaches 18,788 of 20,040 functions
 in 37 s. Measured 2026-12-09 with 3 and 4's names: 5,568,846 / 1,605,968 against 5,319,809 /
-1,534,754 without (+249,037 / +71,214): the levers on the class objects made where first asked
-for shrank the module without the image only.
+1,534,754 without (+249,037 / +71,214; code -86,359, data +343,604): the image freezes what
+start-up made of the texts -- the class objects' names vector is 2,593 literals again (147 KB)
+-- so the levers on the class objects made where first asked for shrank the module without
+the image only.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -54,24 +58,36 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
 2. **The image's bytes** (133,570 for 18,218 objects; they compress less than the code they
    replace): a slot no kept code reads by name needs no value, and what only such slots hold no
    object -- sound only by the kept forms' names, as the globals are left out; the class objects'
-   instance tests (2,815 closures of the heap, a lambda each) are 3 below.
+   instance tests (2,815 closures of the heap, a lambda each) are 3 below. A value start-up makes
+   of a text alone (the class objects' names vector, 2,593 strings: 147 KB as literals) is
+   smaller made again from the text where the module starts.
 3. **The class objects' instance tests as data**: done 2026-12-09 (`.kb/java-frontend.md`, "A
    class as a value": the object of a class whose instances are structures alone holds none
    where the table of the classes by tag is made); the tests left are the interfaces' of
    lambdas, arrays and intrinsic classes.
-4. **The data**, 2.04 MB in 1,995 segments (2026-12-09): the class objects' names are one text
-   (done, `.kb/java-frontend.md`, "A class as a value": -94,738 / -21,374). Left: the layout
-   records of the 2,270 structures and classes, 119,600 B of i32 words (24 a record, 8 a slot
-   for 8,140 slots: an offset and a length each) and 146,152 B of tag texts -- the words alone
-   are 39,546 B of the module's gzip -9 (dropped, measured), a narrower record (a 3-byte offset,
-   lengths and counts in one or two bytes, the print name the tag's tail) some -70 KB raw;
-   `WasmInstanceLayouts` and its readers in `WasmInstanceCompiler`, `WasmRuntimeBuilder`,
-   `WasmReadRuntimeBuilder`, every wasm program. The reflection tables' texts (~610 KB,
-   reached as `getDeclaredMethods` is): `%declared-methods%placed` 246 KB of method names
-   (1,503 distinct lines of 2,922; sharing equal lines saves 15 KB), `%class-members%placed`
-   153 KB (348 lines, near all distinct), `%class-constructor%placed` 55 KB (sharing equal
-   lines -21 KB); a table of the names they repeat is the larger lever. The zones (~127 KB),
-   MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
+4. **The data**, 1.93 MB in 2,005 segments (2026-12-09): done, `.kb/java-frontend.md`: the class
+   objects' names one text ("A class as a value", -94,738 / -21,374), the constructor lines'
+   package and top-level class short ("The constructors are texts too", -38,248 / -1,953).
+   Measured, left -- each a raw lever of 1% or less, and a text written shorter that gzip had
+   already shortened grows the gzip (the rejected table of words, same file):
+   - The layout records (`WasmInstanceLayouts`; readers in `WasmInstanceCompiler`,
+     `WasmRuntimeBuilder`, `WasmReadRuntimeBuilder`; every wasm program): 2,270 records,
+     119,600 B of i32 words (24 a record, 8 a slot), 8,140 slots naming 2,158 distinct names
+     (27,884 characters: the interning shares 59 KB; exceptions' six slots 188 times). The
+     words dropped are 39,546 B of gzip -9. A slot an offset of 24 bits and a length of 8 and
+     a header of 16 B: -60 KB raw, but limits (data under 16 MB, a name under 256 B) the JVM
+     backend has not; lengths and counts of 16 bits (the JVM's own limits) and a slot's length
+     apart: -34 KB; a slot a 16-bit index into a table of the distinct names: -48 KB, at most
+     65,536 names a module.
+   - The literals (`WasmLiteralTable`): 10,869 globals read at 29,961 places, 7,450 read once;
+     a global and its start-up store are some 10 B a literal (108 KB). Those read once as
+     elements of one array made by a loop: some -41 KB.
+   - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is):
+     `%declared-methods%placed` 246 KB of method names (1,503 distinct lines of 2,922; sharing
+     equal lines saves 15 KB, less its 8.8 KB of offsets), `%class-members%placed` 153 KB (348
+     lines, near all distinct; its numbers decimal), `%array-of%placed` 40 KB. The zones
+     (~127 KB: `ZoneNames`, `ZoneChanges`, reached through `Date.toString()` among every
+     `toString()`), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`. The common pool's idle workers and
    `...Async` under one thread are `.todo/o07-closed-async-work-in-a-request-handler.md`'s.
