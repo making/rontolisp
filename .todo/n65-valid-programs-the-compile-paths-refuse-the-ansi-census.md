@@ -16,30 +16,31 @@ a computed `with-open-file`/`open` option key, a `:no-error` lambda list, `setf`
 `char`/`schar` whose string is no variable, a `defsetf`/`define-setf-expander` closing over a
 `let`, a `macrolet` of `nil`/`t`.
 
-## Left (measured 2026-12-06, suite `ca06bd9`, every chapter; less the rows closed 2026-12-07)
+## Left (measured 2026-12-09, suite `ca06bd9`, every chapter, before and after on one base)
 
-Refused tests 2026-12-06: wasm 35, JVM 34. 2026-12-07, chapters `streams`, `conditions`,
-`strings`, `data-and-control-flow` measured before and after as a diff of passing names: wasm
-3,052 -> 3,059, JVM 3,057 -> 3,064 (+7 each, none fewer); refused 11 / 10 -> 4 / 4 (the 039 and
-031 rows). The interpreter 3,079 -> 3,094 (+15, none fewer: a free special declaration no longer
-reaches a lambda's `&optional`/`&aux` init forms). What is left, every chapter, is the 27 of the table on each backend.
+Closed 2026-12-09: `find-class` of `logical-pathname`/`restart`/`structure-class` and the
+`random-state`/`logical-pathname`/`restart` specializers (`.kb/clos.md`; they also lost
+`class-precedence-list-foo`, behind 66 of the 71 `*-CPL` tests on every backend, the interpreter
+included), a local macro's function quoted into code (`macro-function.7`,
+`.kb/defmacro-backquote.md`). Passing names, interpreter 19,349 -> 19,425, wasm 19,160 ->
+19,235, JVM 19,173 -> 19,250 (+78 each, none fewer but the random-input `print.backquote.random.*`
+/ `format.e.26`); refused tests 27 -> 24 on both, lost forms 96 -> 71 on both.
+
+What is left on each backend, 24 refused tests:
 
 | shape | tests |
 |---|---:|
 | `loop` `being`/`across` destructuring and hash clauses | 14, `.todo/029` |
 | `(trace (setf f))` read as a one-argument `setf`; `trace` exists on no backend | 3, `.todo/042` |
-| `with-simple-restart` / `restart-case` clause shapes; `&whole` | 2 + 2, `.todo/039`, `.todo/031` |
-| a macro-time evaluation reads a global the program sets at run time (`*UNIVERSE*`: unbound on the interpreter too, no gap in passes) | 2 |
-| `find-class 'logical-pathname`: rontolisp has no logical-pathname type (`.kb/pathnames.md`), so a class without one would answer `typep` wrong | 2 |
-| `macro-function.7`: a `macrolet` expander quoted into code (`Cannot quote: #<function>`); a local macro closes over no binding (CLHS macrolet), so its source could be emitted as a lambda | 1 |
+| `with-simple-restart` / `restart-case` clause shapes; `&whole` (`destructuring-bind.20`, `macrolet.36`) | 2 + 2, `.todo/039`, `.todo/031` |
+| a macro-time evaluation reads `*UNIVERSE*`, which the program sets at run time (`macroexpand.3`, `macroexpand-1.3`; unbound on the interpreter too, no gap in passes) | 2 |
 | a generic redefined with another number of required parameters (`defgeneric.fun.31`): a compiled generic has one dispatcher, one lambda list | 1 |
 
-Lost forms beyond the eight every chapter loses on all backends, the interpreter included (the
-aux `handler-case`/`handler-bind` redefinitions, the `random-state` specializer): a class or a
-structure below the top level whose initform reads a variable around it (5 `objects` forms, 1
-`structures`), the long-form method combinations (`.kb/clos.md` residuals), a `(:metaclass
-'standard-class)` SBCL refuses too.
+Lost forms beyond the 48 every chapter loses on all backends, the interpreter included (the aux
+`handler-case`/`handler-bind` redefinitions): a class or a structure below the top level whose
+initform reads a variable around it (5 `objects` forms, 1 `structures`), the long-form method
+combinations (`.kb/clos.md` residuals), a `(:metaclass 'standard-class)` SBCL refuses too.
 
-Rank by tests. The rows this item still owns are 2 + 2 + 1 + 1 tests and each needs a design of
-its own (a logical-pathname type, a macro function emitted as code, a generic whose lambda list
-changes at run time); `*UNIVERSE*` is no gap. Re-measure every chapter before taking one.
+The one row this item still owns is `defgeneric.fun.31` (1 test; a design of its own: register
+the redefinition under another internal name and switch the binding when the second
+`defgeneric` runs). `*UNIVERSE*` is no gap. Re-measure every chapter before taking it.

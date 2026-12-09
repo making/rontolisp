@@ -82,10 +82,9 @@ may then fail.
   `SLOT-VALUE is a macro or special operator` is the model working.
 - `compile-file`/`compile-file-pathname` (30): "no file compiler -- a program
   is compiled whole".
-- `class-precedence-list-foo` (70): an aux form the suite builds with `#.`
-  read-eval, not an operator. (`set-up-packages` was listed here too and was
-  wrong about WHY: it is a plain defun whose body holds `defpackage` forms, and
-  `.todo/904` made those evaluate.)
+- (`class-precedence-list-foo` was listed here as read-eval and was wrong: one
+  unknown specializer lost the whole `defgeneric`. Closed 2026-12-09,
+  `.kb/clos.md`; `set-up-packages` was wrong the same way, `.todo/904`.)
 - The driver skipping `(in-package ...)` costs one test now (`ansi-test/README.md`,
   "`in-package`"); the `packages` rate is a capability measurement.
 
@@ -107,7 +106,7 @@ wasm took 30 minutes, the JVM 25, beside a full test run on the same 64 cores) a
 | 3 | the compiled run-time reader (`*read-suppress*` alone 155), plus 84 / 80 tests lost with their forms | 338 | 339 | `.todo/n63`; 2026-12-03 the `reader` chapter went wasm 218 -> 433, JVM 217 -> 432 passing (gap 129 / 130, 80 of them cause 4's) |
 | 4 | a top-level `loop` that `eval`s a built `deftest` (a user macro at run time): `cons` 132, `arrays` 66 | 198 | 198 | closed 2026-12-06 (`.kb/eval-runtime.md`, "A macro of the program"): JVM `cons` 1,626 -> 1,794 and `arrays` 1,265 -> 1,332 passing (counts, against the checked-in `results/jvm.md`, same suite revision; the gap to the interpreter is 1 and -34); wasm not re-measured |
 | 5 | packages made below the top level or at run time (`set-up-packages` alone 53) | 145 | 145 | closed 2026-12-03 (`.kb/packages.md`, "Run-time packages on the compile paths"): `packages` 298 -> 429 / 499 on both; the 14 left are `.todo/n66`'s packages row and 3 of `.todo/n65`'s closures |
-| 6 | refusals of valid programs and compiler crashes (194 / 195 refused tests, 74 lost forms; the `(defparameter x (defmethod ...))` crash costs 118 bisecting compiles of `objects`) | ~55 | ~57 | `.todo/n65`; its compiler crashes closed 2026-12-03, the free-variable refusal and the nested `defmacro` 2026-12-04 (`environment` + `eval-and-compile` refused 38 -> 6 on both); 2026-12-06 every chapter, refused 77 / 76 -> 35 / 34, passing names wasm 18,831 -> 18,874 (+43, none fewer), JVM 18,846 -> 18,887 (+42, one `print.backquote.random` swing); 2026-12-07 `streams`, `conditions`, `strings`, `data-and-control-flow` +7 passing names on both, none fewer |
+| 6 | refusals of valid programs and compiler crashes (194 / 195 refused tests, 74 lost forms; the `(defparameter x (defmethod ...))` crash costs 118 bisecting compiles of `objects`) | ~55 | ~57 | `.todo/n65`; its compiler crashes closed 2026-12-03, the free-variable refusal and the nested `defmacro` 2026-12-04 (`environment` + `eval-and-compile` refused 38 -> 6 on both); 2026-12-06 every chapter, refused 77 / 76 -> 35 / 34, passing names wasm 18,831 -> 18,874 (+43, none fewer), JVM 18,846 -> 18,887 (+42, one `print.backquote.random` swing); 2026-12-07 `streams`, `conditions`, `strings`, `data-and-control-flow` +7 passing names on both, none fewer; 2026-12-09 every chapter, refused 27 -> 24 on both, +78 passing names on each backend and the interpreter (66 `*-CPL`), none fewer but random-input tests |
 | 7 | the residue: evaluation order, `formatter` through `_eval`, `open` element types, a valid program that ends a wasm run, ... | ~140 | ~125 | `.todo/n66` |
 | 8 | an erroneous program that traps on wasm instead of signalling | 12 | 1 | `.todo/n40` |
 
