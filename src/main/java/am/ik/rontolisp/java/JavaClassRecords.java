@@ -14,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 
 import static am.ik.rontolisp.java.JavaForms.NIL;
 import static am.ik.rontolisp.java.JavaForms.cl;
-import static am.ik.rontolisp.java.JavaForms.string;
 
 /**
  * The records {@code Class.made} makes the class objects of a program making many from,
@@ -25,12 +24,12 @@ import static am.ik.rontolisp.java.JavaForms.string;
 final class JavaClassRecords {
 
 	/**
-	 * What the objects are made of: the records' text, the names and the tests of an
-	 * instance by slices of {@code slice} places from place 0 (whose element is none),
-	 * none of the tests where no object has one, and the constants of each enum that has
-	 * them in the order of the places.
+	 * What the objects are made of: the records' text, the names by places from 1, the
+	 * tests of an instance by slices of {@code slice} places from place 0 (whose element
+	 * is none), none of the tests where no object has one, and the constants of each enum
+	 * that has them in the order of the places.
 	 */
-	record Made(String text, List<List<LispVal>> names, List<List<LispVal>> tests, List<LispVal> constants) {
+	record Made(String text, List<String> names, List<List<LispVal>> tests, List<LispVal> constants) {
 	}
 
 	private JavaClassRecords() {
@@ -81,7 +80,7 @@ final class JavaClassRecords {
 			tested |= !creation.get(8).equals(NIL);
 		}
 		List<String> records = new ArrayList<>();
-		List<List<LispVal>> names = new ArrayList<>();
+		List<String> names = new ArrayList<>();
 		List<List<LispVal>> tests = new ArrayList<>();
 		List<LispVal> constants = new ArrayList<>();
 		// an array's simple name is its component's and "[]", which may come after it
@@ -91,11 +90,9 @@ final class JavaClassRecords {
 		}
 		for (int place = 0; place <= count; place++) {
 			if (place % slice == 0) {
-				names.add(new ArrayList<>());
 				tests.add(new ArrayList<>());
 			}
 			if (place == 0) {
-				names.get(0).add(NIL);
 				tests.get(0).add(NIL);
 				continue;
 			}
@@ -159,7 +156,7 @@ final class JavaClassRecords {
 			StringBuilder headed = new StringBuilder();
 			digits(headed, head, 3);
 			records.add(headed.append(record).toString());
-			names.get(names.size() - 1).add(string(name));
+			names.add(name);
 			tests.get(tests.size() - 1).add(creation.get(8));
 		}
 		List<Integer> ends = new ArrayList<>();
@@ -179,6 +176,42 @@ final class JavaClassRecords {
 			digits(text, each, offsets);
 		}
 		return new Made(text.append(joined).toString(), names, tested ? tests : List.of(), constants);
+	}
+
+	/**
+	 * The binary names of the objects by their places from 1, as one text
+	 * ({@code %java-class-names} makes the vector of them where the program starts): the
+	 * count of digits a package's number is written with, from {@code 0}, and the count
+	 * of the packages; the packages, each with its dot; the number of each name's package
+	 * from 1 (0 for none: an array's, a primitive type's); then each name's rest after
+	 * its package. A space before each package, the numbers and each rest; every number
+	 * in digits of a base of 64 from {@code 0}. A literal a name was some 10 B of wasm
+	 * besides its text, and the names of a package repeat it; the pieces between the
+	 * spaces are one split of the text.
+	 */
+	static String namesText(List<String> names) {
+		Map<String, Integer> packages = new java.util.LinkedHashMap<>();
+		for (String name : names) {
+			int dot = name.lastIndexOf('.');
+			if (dot > 0 && name.charAt(0) != '[') {
+				packages.putIfAbsent(name.substring(0, dot + 1), packages.size() + 1);
+			}
+		}
+		int width = width(packages.size());
+		StringBuilder text = new StringBuilder().append((char) ('0' + width));
+		digits(text, packages.size(), width);
+		for (String each : packages.keySet()) {
+			text.append(' ').append(each);
+		}
+		text.append(' ');
+		StringBuilder rests = new StringBuilder();
+		for (String name : names) {
+			int dot = name.lastIndexOf('.');
+			Integer number = dot > 0 && name.charAt(0) != '[' ? packages.get(name.substring(0, dot + 1)) : null;
+			digits(text, number == null ? 0 : number, width);
+			rests.append(' ').append(number == null ? name : name.substring(dot + 1));
+		}
+		return text.append(rests).toString();
 	}
 
 	/**

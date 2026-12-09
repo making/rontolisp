@@ -93,10 +93,14 @@ class JavaLoweringTest {
 		// class with classes under it, a dispatch over many classes and a test of an
 		// interface many implement are each one search over their structures
 		// (%obj-which). On a target of one stack each class object is made where it is
-		// first asked for, of a record of a text and its name, by its place: no variable
-		// holds one, and an object's tag finds the place. A class object whose instances
-		// are structures alone holds no test of an instance: isInstance reads the value's
-		// class off the table and walks the classes above it
+		// first asked for, of a record of a text and its name (as many names as these are
+		// one text: the packages, then each name's package number and rest), by its
+		// place:
+		// no variable holds one, and an object's tag finds the place. A class object
+		// whose
+		// instances are structures alone holds no test of an instance: isInstance reads
+		// the
+		// value's class off the table and walks the classes above it
 		StringBuilder source = new StringBuilder("interface I {}\n");
 		for (int i = 0; i < 600; i++) {
 			source.append("static class C")
@@ -180,10 +184,11 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
 					+ "(VECTOR (|%class-object| 7) (|%class-object| 8) "))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
-					+ "(|Class.made(int,Class[],String,String[][],Object[][],Object[])| |%p| |%class-objects| \""))
+					+ "(|Class.made(int,Class[],String,String[],Object[][],Object[])| |%p| |%class-objects| \""))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
-			.anyMatch(form -> form.startsWith("(LET ((|%s| (VECTOR NIL \"java.lang.Integer\" \"java.lang.Comparable\" "
-					+ "\"java.lang.Number\" \"java.io.Serializable\" \"java.lang.Object\" \"Main$I\" \"Main$C0\" "))
+			.anyMatch(form -> form.startsWith("(SETQ |%class-names| (RONTOLISP::%JAVA-CLASS-NAMES \"1")
+					&& form.contains(" java.lang. java.io. ") && form.contains(" 11121000")
+					&& form.contains(" Integer Comparable Number Serializable Object Main$I Main$C0 Main$C1 "))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%class-object-of| "
 					+ "(RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)))")
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-PLACES-BY-TAG \"")

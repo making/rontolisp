@@ -514,6 +514,60 @@ Caused by: " (%substring line 27 (length line)))
       (setq renamed (cdr (cdr renamed))))
     table))
 
+;; The number of WIDTH digits of a base of 64 from #\0 at AT of TEXT.
+(defun rontolisp::%java-text-digits (text at width)
+  (declare (type (signed-byte 32) at width))
+  (let ((value 0) (stop (+ at width)))
+    (declare (type (signed-byte 32) value stop))
+    (while (< at stop)
+      (setq value (+ (* value 64) (- (char-code (char text at)) 48)))
+      (setq at (+ at 1)))
+    value))
+
+;; The binary names of a program's class objects by their places, from 1, of TEXT
+;; (JavaClassRecords.namesText): the count of digits a package's number is written with
+;; and the count of the packages; the packages, each with its dot; the number of each
+;; name's package, from 1 (0 for none); then each name's rest after its package. A space
+;; before each package, the numbers and each rest; every number in digits of a base of
+;; 64 from #\0. A new vector, NIL at place 0.
+(defun rontolisp::%java-class-names (text)
+  (let* ((pieces
+          (or (%string-split text " " -1) (rontolisp::%java-spaced text)))
+         (head (aref pieces 0))
+         (width (- (char-code (char head 0)) 48))
+         (count (rontolisp::%java-text-digits head 1 width))
+         (numbers (aref pieces (+ count 1)))
+         (places (- (length pieces) count 2))
+         (names (make-array (+ places 1) :initial-element nil))
+         (place 1))
+    (declare (type (signed-byte 32) width count places place))
+    (while (<= place places)
+      (let ((number
+             (rontolisp::%java-text-digits numbers (* (- place 1) width) width))
+            (rest (aref pieces (+ count 1 place))))
+        (declare (type (signed-byte 32) number))
+        (setf (svref names place)
+         (if (= number 0) rest (%string-concat (aref pieces number) rest))))
+      (setq place (+ place 1)))
+    names))
+
+;; The pieces of TEXT between its spaces, in a vector: what %string-split answers where
+;; the backend has no split of its own.
+(defun rontolisp::%java-spaced (text)
+  (let ((pieces (make-array 16 :adjustable t :fill-pointer 0))
+        (at 0)
+        (i 0)
+        (n (length text)))
+    (declare (type (signed-byte 32) at i n))
+    (while (< i n)
+      (if (= (char-code (char text i)) 32)
+          (progn
+            (vector-push-extend (subseq text at i) pieces)
+            (setq at (+ i 1))))
+      (setq i (+ i 1)))
+    (vector-push-extend (subseq text at n) pieces)
+    pieces))
+
 ;; The class object of an object whose structure's tag is TAG among TABLE's; NIL for no
 ;; tag, or one of no class there.
 (defun rontolisp::%java-class-of-tag (tag table)

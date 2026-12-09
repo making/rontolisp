@@ -11708,13 +11708,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * The class objects of a program making {@link #OBJECTS_LAZY} or more on a target of
 	 * one stack, each made where the program first asks for it
 	 * ({@code (%class-object place)}, {@code Class.made}) of its record (some 10 B of
-	 * {@link JavaClassRecords}' text), its name and its test of an instance, the elements
-	 * of vectors of their own: each was a form making it before the program ran (some 80
-	 * B of wasm, its simple and canonical names literals of their own). The variables go:
-	 * the program reads the places ({@link #objectsAsked}). The objects the texts of the
-	 * JDK's members name are made where the first is read ({@link #JDK_TYPES}). A JVM
-	 * runs a record's reading interpreted where the program starts, some 15 us an object
-	 * against the form's 0.3, so its objects are the forms'.
+	 * {@link JavaClassRecords}' text), its name (an element of a vector made where the
+	 * program starts, of one text where they are many) and its test of an instance (an
+	 * element of a vector of slices): each was a form making it before the program ran
+	 * (some 80 B of wasm, its simple and canonical names literals of their own). The
+	 * variables go: the program reads the places ({@link #objectsAsked}). The objects the
+	 * texts of the JDK's members name are made where the first is read
+	 * ({@link #JDK_TYPES}). A JVM runs a record's reading interpreted where the program
+	 * starts, some 15 us an object against the form's 0.3, so its objects are the forms'.
 	 */
 	private void lazyObjects(List<LispVal> forms, List<LispVal> inits, Texts texts) {
 		Map<String, Long> places = texts.places;
@@ -11744,10 +11745,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> made = new ArrayList<>();
 		made.add(call("setq", CLASS_OBJECTS,
 				call("make-array", integer(places.size() + 1), new LispSymbol(":INITIAL-ELEMENT"), NIL)));
-		made.add(call("setq", CLASS_NAMES, call("make-array", integer(records.names().size()))));
-		for (int slice = 0; slice < records.names().size(); slice++) {
-			made.add(sliceSet(CLASS_NAMES, slice, records.names().get(slice)));
+		LispVal names;
+		if (records.names().size() >= NAMES_TEXT) {
+			names = runtimeCall("class-names", string(JavaClassRecords.namesText(records.names())));
 		}
+		else {
+			List<LispVal> literals = new ArrayList<>(List.of(NIL));
+			records.names().forEach(name -> literals.add(string(name)));
+			names = form(cl("vector"), literals);
+		}
+		made.add(call("setq", CLASS_NAMES, names));
 		LispVal tests = NIL;
 		if (!records.tests().isEmpty()) {
 			tests = CLASS_TESTS;
@@ -11771,8 +11778,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		forms.add(list(cl("defun"), CLASS_OBJECT, list(PLACE),
 				call("or", call("svref", CLASS_OBJECTS, PLACE), library(CLASS, "made",
 						List.of(PLACE, CLASS_OBJECTS, string(records.text()), CLASS_NAMES, tests, constants)))));
-		forms.add(list(cl("defun"), CLASS_OBJECT_NAME, list(PLACE), call("svref",
-				call("svref", CLASS_NAMES, call("ash", PLACE, integer(-8))), call("logand", PLACE, integer(255)))));
+		forms.add(list(cl("defun"), CLASS_OBJECT_NAME, list(PLACE), call("svref", CLASS_NAMES, PLACE)));
 		if (named != null) {
 			// made where a text of the JDK's members is first read, of a text of their
 			// places
@@ -11804,11 +11810,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The places a slice of the class objects' names and tests holds, where they are made
-	 * where first asked for: {@code Class.made} reads a place's at
+	 * The places a slice of the class objects' tests holds, where they are made where
+	 * first asked for: {@code Class.made} reads a place's at
 	 * {@code [place >> 8][place & 255]}.
 	 */
 	private static final int OBJECTS_SLICE = 256;
+
+	/**
+	 * The fewest names of the class objects made where first asked for that are one text
+	 * ({@link JavaClassRecords#namesText}): below, its reader's code costs more than a
+	 * literal each (mustache's 222 names +1.5 KB of wasm, mvcfn's 190 +2.2 KB; the
+	 * shiori's 907 -6.8 KB).
+	 */
+	private static final int NAMES_TEXT = 512;
 
 	/**
 	 * Whether a read of {@link #JDK_TYPES} is a call making them ({@link #lazyObjects}).

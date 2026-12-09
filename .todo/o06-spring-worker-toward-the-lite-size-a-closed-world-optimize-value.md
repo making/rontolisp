@@ -11,10 +11,11 @@ differently.
 Measured 2026-12-09: the Worker module (`--optimize=closed`) 5,578,466 B / gzip -9 1,580,460
 (code 3,440,499 in 21,656 functions, data 2,044,384 in 1,995 segments), 10.2x the lite one's
 (548,985 / 177,806); 5,414,547 / 1,556,128 with the class objects' tests read off the table
-(3 below, done). Done: one thread, the envelope's head, the ladders' ids and the spread
-dispatcher (`.kb/webmvc-fn-lite.md`, `.kb/optimize-dead-code-elimination.md`); no pre-grown heap
-on a closed `--no-wasi` module (`.kb/wasm-gc-heap-pregrow.md`), deployed: a request that makes
-the instance 144-387 ms CPU (nine), a later one 1-11 ms.
+(3 below, done), 5,319,809 / 1,534,754 with their names one text (4 below). Done: one thread,
+the envelope's head, the ladders' ids and the spread dispatcher (`.kb/webmvc-fn-lite.md`,
+`.kb/optimize-dead-code-elimination.md`); no pre-grown heap on a closed `--no-wasi` module
+(`.kb/wasm-gc-heap-pregrow.md`). Deployed 2026-12-09: a request that makes the instance
+128-238 ms CPU (eleven), a later one 1-6 ms.
 
 **The start-up image and its fold are built and off** (`.kb/startup-image.md`,
 `-Drontolisp.startup-image=true`). The image is bytes and the program's literals (the start-up's
@@ -27,7 +28,9 @@ a global no kept code reads. Measured 2026-12-08: the module 5,657,234 B / gzip 
 against 5,664,817 / 1,595,673 without the image -- code -127 KB, the image's data +127 KB; the
 first request 230-262 ms wall (250-306), process CPU 711-782 ms (544-602, V8's background
 threads). Not smaller in gzip: not on by default. The analysis reaches 18,788 of 20,040 functions
-in 37 s.
+in 37 s. Measured 2026-12-09 with 3 and 4's names: 5,568,846 / 1,605,968 against 5,319,809 /
+1,534,754 without (+249,037 / +71,214): the levers on the class objects made where first asked
+for shrank the module without the image only.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -56,10 +59,19 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    class as a value": the object of a class whose instances are structures alone holds none
    where the table of the classes by tag is made); the tests left are the interfaces' of
    lambdas, arrays and intrinsic classes.
-4. **The data**, 2.06 MB in 2,735 segments: the reflection tables' texts ~615 KB, reached as
-   `getDeclaredMethods` is; the class objects' names (2,923 literals, 154 KB of text, one text
-   by place with a package index each, some -75 KB). The zones (~127 KB), MIME types (27 KB) and
-   Unicode tables (~50 KB) follow 1.
+4. **The data**, 2.04 MB in 1,995 segments (2026-12-09): the class objects' names are one text
+   (done, `.kb/java-frontend.md`, "A class as a value": -94,738 / -21,374). Left: the layout
+   records of the 2,270 structures and classes, 119,600 B of i32 words (24 a record, 8 a slot
+   for 8,140 slots: an offset and a length each) and 146,152 B of tag texts -- the words alone
+   are 39,546 B of the module's gzip -9 (dropped, measured), a narrower record (a 3-byte offset,
+   lengths and counts in one or two bytes, the print name the tag's tail) some -70 KB raw;
+   `WasmInstanceLayouts` and its readers in `WasmInstanceCompiler`, `WasmRuntimeBuilder`,
+   `WasmReadRuntimeBuilder`, every wasm program. The reflection tables' texts (~610 KB,
+   reached as `getDeclaredMethods` is): `%declared-methods%placed` 246 KB of method names
+   (1,503 distinct lines of 2,922; sharing equal lines saves 15 KB), `%class-members%placed`
+   153 KB (348 lines, near all distinct), `%class-constructor%placed` 55 KB (sharing equal
+   lines -21 KB); a table of the names they repeat is the larger lever. The zones (~127 KB),
+   MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`. The common pool's idle workers and
    `...Async` under one thread are `.todo/o07-closed-async-work-in-a-request-handler.md`'s.

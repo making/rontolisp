@@ -74,8 +74,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // where the program first asks for it (the lowering's %class-object) into MADE, the
     // objects by their places from 1, with the objects it names: once, and with no lock, for
     // nothing making one waits, so no other thread runs meanwhile. RECORDS holds a record a
-    // place (JavaClassRecords); NAMES and TESTS each object's name and test of an instance at
-    // [place >> 8][place & 255] (TESTS null: none has one), CONSTANTS the constants of each
+    // place (JavaClassRecords); NAMES each object's name at its place, TESTS its test of an
+    // instance at [place >> 8][place & 255] (null: none has one), CONSTANTS the constants of each
     // enum that has them. The records begin with the count of digits of a place and of an
     // offset, from '0', '1' where each object lists its interfaces, and the place of the
     // class most are under; then where each place's record ends among the records, then the
@@ -89,7 +89,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // constants, and what is written of the names: the simple name, a space, the canonical
     // name. An object's kind is the head's with its place above the eight bits, which the
     // lowering's tables over the objects compare.
-    static Class<?> made(int place, Class<?>[] made, String records, String[][] names, Object[][] tests,
+    static Class<?> made(int place, Class<?>[] made, String records, String[] names, Object[][] tests,
             Object[] constants) {
         Class<?> known = made[place];
         if (known != null) {
@@ -123,7 +123,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
             component = made(number(records, at, width), made, records, names, tests, constants);
             at += width;
         }
-        String name = names[place >> 8][place & 255];
+        String name = names[place];
         int rule = head >> 11 & 3;
         String simple = null;
         if (rule == 0) {

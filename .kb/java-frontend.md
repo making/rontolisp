@@ -7347,8 +7347,9 @@ object.**
   forms making each object (some 80 B of wasm, a global, the simple and canonical names
   literals of their own) are a record a place of one text (some 10 B: a head of three
   base-64 digits, the places named, a simple name of the name's last characters or the
-  component's and "[]", a canonical name of a member class's rule), the names and the
-  tests of an instance vectors by slices of 256, read by `(%class-object place)`, which
+  component's and "[]", a canonical name of a member class's rule), the names a vector
+  (made of one text where they are many, below), the tests of an instance vectors by slices
+  of 256, read by `(%class-object place)`, which
   every read of an object's variable becomes (`objectsAsked`); `(eq x X%class)` is
   `(%class-is x place)`, which makes none (`%class-annotation%placed` -15.8 KB of wasm for
   its 300 comparisons). With no lock: nothing making one waits, so no other body runs
@@ -7376,6 +7377,24 @@ object.**
   `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (the lowering
   for one stack); java-spec's corpus and standalone cases pass on both wasm legs with
   `OBJECTS_LAZY` 1, every program of a class object made so.
+- **The names of 512 or more such objects are one text** (2026-12-09,
+  `JavaClassRecords.namesText`, `%java-class-names`; `NAMES_TEXT`): the packages once, each
+  with its dot; a block of each name's package number; each name's rest; pieces between
+  spaces, which one `%string-split` cuts where the program starts (`%java-spaced` where the
+  backend has none: the interpreter's start-up image) into the vector of names. A literal
+  each was some 10 B of wasm beside its quoted text. Below 512 they are one vector of
+  literals: the reader's code (some 5 KB with the split's) cost mustache's 222 names +1.5 KB,
+  mvcfn's 190 +2.2 KB. Rejected, measured in node (median of six, in turn): the rest after
+  its count of characters (no search) +3.8 KB of gzip on the Worker; a loop of `char` over
+  the text, the first request +40 ms of CPU on one thread and +130 ms with V8's own threads;
+  the split leaves both as they were. Measured (raw / gzip -9, B): the Spring Worker
+  5,414,547 / 1,556,128 -> 5,319,809 / 1,534,754; `examples/java/spring-di` Preview 1
+  4,067,292 / 1,437,595 -> 4,046,355 / 1,424,907, component 4,073,864 -> 4,052,536; the
+  shiori 2,359,839 / 766,412 -> 2,352,999 / 760,710 (component -17,337); mustache -643,
+  mvcfn -674, hello-mvcfn -323 (one vector for the slices); every other Java example and
+  Worker, and every JVM leg, byte-identical. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (670 names)
+  and java-spec's corpus, whose wasm legs read the text.
 - **`getClass()`** (`classOfFunction`) of a `StringBuffer` is the `StringBuilder`'s (its
   representation); `getName()` of a lambda's is a run-time error (a lambda is a function, which
   names no class).
