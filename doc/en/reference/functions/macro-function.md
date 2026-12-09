@@ -4,7 +4,7 @@
 
 The macro expander of `symbol`, or `nil` when the name is a function, one of the 25 [special operators](special-operator-p.md), or unknown. It answers non-nil for a user macro defined with [`defmacro`](../special-forms/defmacro.md), for every built-in macro, and for the Common Lisp macros rontolisp implements as special forms of its own (`defun`, `handler-case`, `dolist`, ...) -- together, every name a caller may not `apply`. A Common Lisp FUNCTION rontolisp happens to expand inline (`typep`, `format`, `error`, `make-instance`, ...) answers `nil`, as does `declare`.
 
-The `environment` argument is accepted and ignored for the lookup: `macrolet` bodies are expanded away before any body runs, so the global answer is the only one there is.
+The `environment` argument is accepted and ignored for the lookup: `macrolet` bodies are expanded away before any body runs, so at run time the global answer is the only one there is. While a `macrolet` body is being expanded, a macro there sees its local macros: `(macro-function 'm env)` answers the expander of a local `m`. Quoted into the expansion, that expander is a function on every backend, called with a form and an environment; a compiled program builds it from the local macro's definition, which refers to no binding around it (CLHS `macrolet`).
 
 ```lisp
 (defmacro greet (x) `(list :hello ,x))

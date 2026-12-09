@@ -1469,16 +1469,27 @@ public final class ClosRegistry {
 	 * {@code keyword} (`.kb/symbol-runtime-api.md`), and the class is standard all the
 	 * same, so a method on it has a specializer the generic-function protocol can make
 	 * ({@code compute-applicable-methods} over fset's {@code compare}).
+	 *
+	 * <p>
+	 * The last three are standard classes no value here is a direct instance of:
+	 * {@code logical-pathname} (a logical pathname is the flat pathname,
+	 * {@code .kb/pathnames.md}), {@code restart} (a restart is a record list, whose class
+	 * is {@code cons}) and {@code structure-class} (a structure's class is a
+	 * {@code standard-class}). ANSI's class lists name them, and {@code find-class} of a
+	 * standard class name answers a class.
 	 */
 	public static final List<String> FIND_CLASS_ONLY_CLASS_NAMES = List.of("STANDARD-OBJECT", "SEQUENCE", "LIST",
-			"NUMBER", "REAL", "RATIONAL", "STRUCTURE-OBJECT", "PACKAGE");
+			"NUMBER", "REAL", "RATIONAL", "STRUCTURE-OBJECT", "PACKAGE", "LOGICAL-PATHNAME", "RESTART",
+			"STRUCTURE-CLASS");
 
 	/**
-	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} that are no built-in classes: the roots of
-	 * the instances, whose metaobjects are {@link #STANDARD_CLASS_NAME} instances as a
-	 * class's and a structure's are.
+	 * The {@link #FIND_CLASS_ONLY_CLASS_NAMES} whose metaobjects are
+	 * {@link #STANDARD_CLASS_NAME} instances: the roots of the instances, as a class's
+	 * and a structure's are, and {@code structure-class}, a metaclass (SBCL 2.2.9's
+	 * {@code (class-of (find-class 'structure-class))} is {@code standard-class}).
 	 */
-	public static final List<String> STANDARD_METACLASS_ROOT_NAMES = List.of(STANDARD_OBJECT_NAME, "STRUCTURE-OBJECT");
+	public static final List<String> STANDARD_METACLASS_ROOT_NAMES = List.of(STANDARD_OBJECT_NAME, "STRUCTURE-OBJECT",
+			"STRUCTURE-CLASS");
 
 	/**
 	 * The fixed layouts whose instances are values of a built-in class rather than of a

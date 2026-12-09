@@ -12,7 +12,7 @@
 ; => "APP:SRC;FOO.LISP"
 ```
 
-返り値は名前文字列を持つ通常のパス名の値で、論理パス名という別の型はありません。
+返り値は名前文字列を持つ通常のパス名の値です。型とクラスの `logical-pathname` はありますが、属する値はありません。
 物理パス名への変換は [`translate-logical-pathname`](translate-logical-pathname.md) が
 行います。
 

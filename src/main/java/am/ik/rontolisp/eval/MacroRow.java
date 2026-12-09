@@ -19,13 +19,16 @@ import am.ik.rontolisp.LispVal;
  * the arguments, and the body runs in a block named for the macro. A leading
  * documentation string and declarations are dropped: a declaration would name a variable
  * the {@code let} binds, and a type or an ignore of a macro parameter changes nothing a
- * row answers.
+ * row answers. The same shape is a {@code macrolet} definition's function quoted into
+ * code ({@link #function}).
  */
 final class MacroRow {
 
 	private static final String ARGUMENTS = "%EVAL-USER-ARGS";
 
 	private static final String ENVIRONMENT = "%EVAL-USER-ENV";
+
+	private static final String FORM = "%EVAL-USER-FORM";
 
 	private MacroRow() {
 	}
@@ -39,8 +42,36 @@ final class MacroRow {
 	 */
 	static LispVal definition(LispCons definition, String name, String rowName) {
 		LispVal rest = ((LispCons) definition.cdr()).cdr();
-		LispVal lambdaList = ((LispCons) rest).car();
-		List<LispVal> body = list(((LispCons) rest).cdr());
+		LispVal expander = expander(((LispCons) rest).car(), list(((LispCons) rest).cdr()), name,
+				list(new LispSymbol(LispNames.CONS), quote(new LispSymbol(name)), argumentsSymbol()), argumentsSymbol(),
+				LispNil.INSTANCE);
+		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(rowName),
+				list(argumentsSymbol(), new LispSymbol(ENVIRONMENT)), expander);
+	}
+
+	/**
+	 * A local macro's function as code: {@code (function (lambda (form env) ...))}, the
+	 * two-argument function CLHS 3.1.2.1.2.2 calls with the whole form and an
+	 * environment. A {@code macrolet} definition may reference no binding around it (CLHS
+	 * macrolet), so its expander is a lambda of its own source.
+	 * @param lambdaList the macro lambda list
+	 * @param body the body forms
+	 * @param name the macro's name
+	 * @return the {@code function} form
+	 */
+	static LispVal function(LispVal lambdaList, List<LispVal> body, String name) {
+		LispSymbol form = new LispSymbol(FORM);
+		LispVal expander = expander(lambdaList, body, name, form, list(new LispSymbol(LispNames.CDR), form),
+				new LispSymbol(ENVIRONMENT));
+		return list(new LispSymbol(LispNames.FUNCTION),
+				list(new LispSymbol(LispNames.LAMBDA), list(form, new LispSymbol(ENVIRONMENT)), expander));
+	}
+
+	// The body over the macro's parameters: &whole bound to whole, &environment to
+	// environment, the rest destructuring arguments, inside the block named for the
+	// macro.
+	private static LispVal expander(LispVal lambdaList, List<LispVal> body, String name, LispVal whole,
+			LispVal arguments, LispVal environment) {
 		int first = 0;
 		if (body.size() > 1 && body.get(0) instanceof LispString) {
 			first = 1;
@@ -58,16 +89,16 @@ final class MacroRow {
 		List<LispVal> bindings = new ArrayList<>();
 		List<LispVal> parameters = new ArrayList<>();
 		LispVal cursor = lambdaList;
-		if (cursor instanceof LispCons cons && cons.car() instanceof LispSymbol whole
-				&& LispNames.LAMBDA_WHOLE.equals(whole.name()) && cons.cdr() instanceof LispCons named) {
-			bindings.add(list(named.car(), list(new LispSymbol(LispNames.CONS), quote(macro), argumentsSymbol())));
+		if (cursor instanceof LispCons cons && cons.car() instanceof LispSymbol marker
+				&& LispNames.LAMBDA_WHOLE.equals(marker.name()) && cons.cdr() instanceof LispCons named) {
+			bindings.add(list(named.car(), whole));
 			cursor = named.cdr();
 		}
 		LispVal tail = LispNil.INSTANCE;
 		while (cursor instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol marker && LispNames.LAMBDA_ENVIRONMENT.equals(marker.name())
 					&& cons.cdr() instanceof LispCons named) {
-				bindings.add(list(named.car(), LispNil.INSTANCE));
+				bindings.add(list(named.car(), environment));
 				cursor = named.cdr();
 				continue;
 			}
@@ -78,14 +109,13 @@ final class MacroRow {
 			tail = cursor;
 		}
 		bind.add(improper(parameters, tail));
-		bind.add(argumentsSymbol());
+		bind.add(arguments);
 		bind.add(list(block));
 		LispVal expander = list(bind);
 		if (!bindings.isEmpty()) {
 			expander = list(new LispSymbol(LispNames.LET), list(bindings), expander);
 		}
-		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(rowName),
-				list(argumentsSymbol(), new LispSymbol(ENVIRONMENT)), expander);
+		return expander;
 	}
 
 	private static LispSymbol argumentsSymbol() {

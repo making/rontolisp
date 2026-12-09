@@ -16219,6 +16219,20 @@ cases:
                    (handler-case (error 'storage-condition) (serious-condition () :serious))
                    (typep (make-condition 'storage-condition) 'error)))
       (print (typecase (code-char 955) (extended-char :extended) (logical-pathname :logical) (t :other)))
+      ;; Every standard class name is a class and a specializer, those no value here is a
+      ;; direct instance of too; a restart is one by type.
+      (defgeneric ci-stn-kind (x))
+      (defmethod ci-stn-kind ((x random-state)) :random-state)
+      (defmethod ci-stn-kind ((x logical-pathname)) :logical)
+      (defmethod ci-stn-kind ((x restart)) :restart)
+      (defmethod ci-stn-kind ((x t)) :other)
+      (print (list (mapcar #'class-name (mapcar #'find-class '(logical-pathname restart structure-class)))
+                   (class-name (class-of (find-class 'structure-class)))
+                   (ci-stn-kind (make-random-state)) (ci-stn-kind #p"/x") (ci-stn-kind (list 1))
+                   (restart-case (let ((r (find-restart 'ci-stn-r))) (list (typep r 'restart) (ci-stn-kind r)))
+                     (ci-stn-r () nil))))
+      (print (mapcar (lambda (n) (multiple-value-list (subtypep n (find-class n))))
+                     '(logical-pathname restart structure-class)))
     expected: |
       (T NIL NIL (T NIL T NIL NIL))
       (NIL T T (T NIL NIL T))
@@ -16234,6 +16248,8 @@ cases:
       (T T NIL T T "a 1")
       (:ARITHMETIC :ARITHMETIC :ARITHMETIC :ARITHMETIC :SERIOUS NIL)
       :OTHER
+      ((LOGICAL-PATHNAME RESTART STRUCTURE-CLASS) STANDARD-CLASS :RANDOM-STATE :OTHER :OTHER (T :RESTART))
+      ((T T) (T T) (T T))
   # Every float is one binary64, and single-float names the floats a binary32 holds: a
   # subset, so subtypep answers T one way only, a type dispatch sends 0.1 to its double
   # arm (cl-conspack and cl-postgres wrote it as a float32), a single-float method is the
@@ -16513,6 +16529,12 @@ cases:
       ;; So do local macros; a case clause stays a clause.
       (print (macrolet ((nil () ''a) (t (x) `(list ,x 'b)))
                (list (nil) (t 1) (case 2 (1 :one) (t :other)))))
+      ;; A local macro's function quoted into code is that function: it takes a form and an
+      ;; environment (ANSI macro-function.7).
+      (print (let ((fn (macrolet ((ci-lm (&whole w a &optional (b 2)) `(list :m ,(length w) ,a ,b)))
+                         (macrolet ((ci-q (&environment env) (list 'quote (macro-function 'ci-lm env))))
+                           (ci-q)))))
+               (list (functionp fn) (funcall fn '(ci-lm 1) nil) (funcall fn '(ci-lm 1 3) nil))))
     expected: |
       (1 4 9)
       42
@@ -16550,6 +16572,7 @@ cases:
       (A B B 2 3)
       (11 11)
       (A (1 B) :OTHER)
+      (T (LIST :M 2 1 2) (LIST :M 3 1 3))
   - name: macrolet-compiler-macro-restart-case
     sbcl: 'implementation-dependent: whether a compiler macro is applied (CLHS 3.2.2.1.3)'
     source: |

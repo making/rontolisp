@@ -707,7 +707,9 @@ lowering.
 - **Clause bodies are compiled INLINE in the dispatch, never wrapped in a lambda** -- postmodern's
   `transaction.lisp` `(go start)` must stay a plain goto/br.
 - A restart record is `(%restart name invoker report interactive test)`; the invoker is called with ONE
-  fixed-arity `funcall` -- `apply` would drag the WASM eval runtime into every restart program.
+  fixed-arity `funcall` -- `apply` would drag the WASM eval runtime into every restart program. A
+  literal `(typep x 'restart)` and a `restart` specializer test that head (`makeTypeTest`);
+  `class-of`/`type-of` still answer `cons`, a computed `restart` type spec nil.
 - **`%run-handlers` walks the clusters and, per CLHS, rebinds the global to the REMAINING clusters
   while a cluster runs**; a handler that returns declines.
 - **The signal hook** (`signalHook`): `(%run-handlers <instance>)` BEFORE the terminal, so handlers run

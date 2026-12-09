@@ -31033,7 +31033,8 @@ public final class LispMacroExpander {
 				|| switch (plainName) {
 					case "BOOLEAN", "BIT", "UNSIGNED-BYTE", "SIGNED-BYTE", "VECTOR", "SIMPLE-VECTOR", "BIT-VECTOR",
 							"SIMPLE-BIT-VECTOR", "ARRAY", "SIMPLE-ARRAY", "SEQUENCE", "STANDARD-OBJECT",
-							"STRUCTURE-OBJECT", "PATHNAME", "PACKAGE", "STRUCTURE-CLASS", "READTABLE" ->
+							"STRUCTURE-OBJECT", "PATHNAME", "PACKAGE", "STRUCTURE-CLASS", "READTABLE", "RANDOM-STATE",
+							"LOGICAL-PATHNAME", "RESTART" ->
 						true;
 					default -> false;
 				};
@@ -33605,7 +33606,7 @@ public final class LispMacroExpander {
 			// the dispatcher slots above were filled by index). Emitted before the
 			// instance/condition re-answers below so the %obj-new inside the
 			// materializer is in their view.
-			out.addAll(findClassRuntimeDefuns(findClassDefun, findClassOverrides));
+			out.addAll(findClassRuntimeDefuns(findClassDefun, findClassOverrides, quotedSymbolNames(out)));
 			out.addAll(0, classMetaTableForms(closRegistry));
 			if (findClassOverrides) {
 				// A pending class starts out forgotten: (spelling) is (spelling . nil).
@@ -33772,13 +33773,15 @@ public final class LispMacroExpander {
 			boolean intervals = mentionsIntegerIntervalType(program);
 			// Probed before the forms below join `out`, like the typep probe.
 			List<String> streamNames = runtimeStreamTypeNames(spelledSymbolNames(out));
+			java.util.Set<String> quoted = quotedSymbolNames(out);
+			List<String> quotedOnlyNames = FIND_CLASS_QUOTED_ONLY_NAMES.stream().filter(quoted::contains).toList();
 			out.add(runtimeSubtypepDefun(closRegistry, intervals));
 			if (intervals) {
 				out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER));
 			}
 			out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER));
 			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
-			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames));
+			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
 		}
 		if (runtimeSubtypepValid) {
 			// Position-independent like the dispatch they call.
@@ -44445,6 +44448,11 @@ public final class LispMacroExpander {
 				// No such value: a logical pathname is the flat pathname
 				// (.kb/pathnames.md) and base-char is every character.
 				return LispNil.INSTANCE;
+			case "RESTART":
+				// A restart is its record, (%restart name invoker report interactive
+				// test) (.kb/error-handling.md, "Phase 4 -- handler-bind").
+				return listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.CONSP, value), callOf(
+						LispNames.EQ_GENERAL, callOf(LispNames.CAR, value), quoteOf(LispNames.RESTART_RECORD_TAG))));
 			case "SYNONYM-STREAM":
 				// The one stream kind that is a VALUE rather than an opaque handle
 				// (LispLayout.SYNONYM_STREAM), so the type has an exact test on every
@@ -54321,6 +54329,29 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Every symbol name inside the forms' quoted data ({@code (quote datum)}).
+	 * @param forms the forms to walk
+	 * @return every symbol name a quoted datum holds
+	 */
+	private static java.util.Set<String> quotedSymbolNames(List<LispVal> forms) {
+		java.util.Set<String> names = new java.util.HashSet<>();
+		java.util.ArrayDeque<LispVal> pending = new java.util.ArrayDeque<>(forms);
+		while (!pending.isEmpty()) {
+			if (pending.pop() instanceof LispCons cons) {
+				if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())
+						&& cons.cdr() instanceof LispCons datum) {
+					names.addAll(spelledSymbolNames(List.of(datum.car())));
+				}
+				else {
+					pending.push(cons.car());
+					pending.push(cons.cdr());
+				}
+			}
+		}
+		return names;
+	}
+
+	/**
 	 * Every symbol name the forms SPELL, anywhere -- operator position, argument, or
 	 * inside quoted data.
 	 * @param forms the forms to walk
@@ -56119,9 +56150,12 @@ public final class LispMacroExpander {
 	 * are position-independent plain defuns; the size is constant -- the per-class data
 	 * lives in the table.
 	 * @param publicFindClass whether to emit the public {@code find-class} defun
+	 * @param overrides whether the program writes {@code (setf find-class)}
+	 * @param quoted {@link #quotedSymbolNames} of the program
 	 */
-	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, boolean overrides) {
-		List<LispVal> defuns = new java.util.ArrayList<>(findClassRuntimeDefuns(publicFindClass && !overrides));
+	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, boolean overrides,
+			java.util.Set<String> quoted) {
+		List<LispVal> defuns = new java.util.ArrayList<>(findClassRuntimeDefuns(publicFindClass && !overrides, quoted));
 		if (overrides) {
 			// The run-time (setf find-class): an alist the public find-class reads
 			// first; class-of and every internal resolution keep %find-class. The
@@ -56283,7 +56317,16 @@ public final class LispMacroExpander {
 			        (%find-class name errorp))))
 			""";
 
-	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass) {
+	/**
+	 * The {@link ClosRegistry#FIND_CLASS_ONLY_CLASS_NAMES} no value is a direct instance
+	 * of: the run-time {@code find-class} answers one only for a program that quotes the
+	 * name ({@link #quotedSymbolNames}), so another program's table keeps its bytes -- a
+	 * variable named {@code restart} is no class name asked for.
+	 */
+	private static final List<String> FIND_CLASS_QUOTED_ONLY_NAMES = List.of("LOGICAL-PATHNAME", "RESTART",
+			"STRUCTURE-CLASS");
+
+	private static List<LispVal> findClassRuntimeDefuns(boolean publicFindClass, java.util.Set<String> quoted) {
 		LispSymbol sym = new LispSymbol("%fc_sym");
 		LispSymbol errorp = new LispSymbol("%fc_errorp");
 		LispSymbol env = new LispSymbol("%fc_env");
@@ -56312,7 +56355,11 @@ public final class LispMacroExpander {
 		List<LispVal> standardRootSyms = new java.util.ArrayList<>();
 		for (String name : ClosRegistry.FIND_CLASS_ONLY_CLASS_NAMES) {
 			// find-class-resolvable only (standard-object): a slot-less metaobject
-			// through the same memo; class-of never answers these.
+			// through the same memo; class-of never answers these. A class no value is
+			// a direct instance of is a name only a program quoting it can ask for.
+			if (FIND_CLASS_QUOTED_ONLY_NAMES.contains(name) && !quoted.contains(name)) {
+				continue;
+			}
 			(ClosRegistry.STANDARD_METACLASS_ROOT_NAMES.contains(name) ? standardRootSyms : builtinSyms)
 				.add(new LispSymbol(name));
 		}
@@ -57480,10 +57527,12 @@ public final class LispMacroExpander {
 	 * {@link #chunkedTableForms}.
 	 * @param closRegistry the complete registry
 	 * @param streamNames the {@link #runtimeStreamTypeNames} of the program
+	 * @param quotedOnlyNames the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} the program quotes
 	 * @return the table forms
 	 */
-	private static List<LispVal> subtypepAncestorTableForms(ClosRegistry closRegistry, List<String> streamNames) {
-		List<String> universe = subtypepUniverse(closRegistry, streamNames);
+	private static List<LispVal> subtypepAncestorTableForms(ClosRegistry closRegistry, List<String> streamNames,
+			List<String> quotedOnlyNames) {
+		List<String> universe = subtypepUniverse(closRegistry, streamNames, quotedOnlyNames);
 		List<SubtypepName> names = new java.util.ArrayList<>(universe.size());
 		for (String name : universe) {
 			names.add(new SubtypepName(new LispSymbol(name), closRegistry));
@@ -57558,9 +57607,13 @@ public final class LispMacroExpander {
 	 * The runtime-subtypep type universe; see {@link #expandRuntimeSubtypep}.
 	 * @param closRegistry the complete registry
 	 * @param streamNames the stream subtype names to include
+	 * @param quotedOnlyNames the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} to include: a
+	 * class the program can ask {@code find-class} for is a type a runtime
+	 * {@code subtypep} meets, the metaobject standing for its name
 	 * @return the names
 	 */
-	private static List<String> subtypepUniverse(ClosRegistry closRegistry, List<String> streamNames) {
+	private static List<String> subtypepUniverse(ClosRegistry closRegistry, List<String> streamNames,
+			List<String> quotedOnlyNames) {
 		java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
 		for (java.util.Map.Entry<String, List<String>> entry : SUBTYPEP_PARENTS.entrySet()) {
 			// A stream subtype edge joins only where the program can meet the name, so
@@ -57627,6 +57680,7 @@ public final class LispMacroExpander {
 		for (String deftype : closRegistry.deftypeNames()) {
 			addDesignatorSpellings(names, deftype);
 		}
+		names.addAll(quotedOnlyNames);
 		return List.copyOf(names);
 	}
 

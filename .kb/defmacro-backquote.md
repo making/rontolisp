@@ -148,6 +148,13 @@ places stay ordinary).
   (nil, or the symbol macros in scope, `.kb/symbol-macrolet.md`). `macro-function` answers that object
   (`eq`, as SBCL). A non-function value or non-symbol name is a `type-error` (SBCL 2.2.9), a `cl`
   name is refused like `defmacro`'s.
+- **A local macro's function quoted into code** (`(list 'quote (macro-function '%m env))`, ANSI
+  `macro-function.7`): the compile walk replaces the quoted object by `MacroRow.function`, a
+  `(function (lambda (form env) ...))` of the `macrolet` definition (CLHS: it may refer to no
+  binding around it), expanded where the quote stands, inside the same `macrolet`s.
+  `LispEvaluator.pushLocalMacro` keeps each bound definition's source, `macro-function` records the
+  code of each function it answers for one, and `UserMacroExpander.expandUserMacro` looks only once
+  one was answered, so other programs keep their bytes. ci-spec `flet-and-labels-local-functions`.
 - Compile path: `UserMacroExpander.stripDefmacroDefinitions` replays it into the macro-time
   evaluator and DROPS it, like a `defmacro`: bare, a member of a `progn`/`eval-when` (a macro
   built it: log4cl's `forward-macro`, lparallel's `alias-macro`), or the body of a top-level

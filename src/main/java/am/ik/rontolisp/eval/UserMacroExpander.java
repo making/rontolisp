@@ -1140,9 +1140,45 @@ public final class UserMacroExpander {
 		form = constantHeadedMacroCall(form, macroEval);
 		while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 				&& isMacroInWalk(sym.name(), macroEval)) {
-			form = foldNativeExpansion(SourceProvenance.inherit(cons, macroEval.expandUserMacro(cons)));
+			form = foldNativeExpansion(SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval)));
 		}
 		return form;
+	}
+
+	// A user macro call's expansion, where a local macro's function quoted into it (ANSI
+	// macro-function.7's (list 'quote (macro-function '%m env))) is the code that makes
+	// it: a compiled program cannot quote a function.
+	private static LispVal expandUserMacro(LispCons call, LispEvaluator macroEval) {
+		LispVal expansion = macroEval.expandUserMacro(call);
+		return macroEval.answeredLocalMacroFunctions() ? withMacroFunctionCode(expansion, macroEval) : expansion;
+	}
+
+	private static LispVal withMacroFunctionCode(LispVal form, LispEvaluator macroEval) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
+			LispVal code = cons.cdr() instanceof LispCons datum && datum.cdr() instanceof LispNil
+					? macroEval.macroFunctionCode(datum.car()) : null;
+			return code != null ? code : form;
+		}
+		List<LispVal> elements = new ArrayList<>();
+		boolean changed = false;
+		LispVal cursor = form;
+		while (cursor instanceof LispCons cell) {
+			LispVal element = withMacroFunctionCode(cell.car(), macroEval);
+			changed |= element != cell.car();
+			elements.add(element);
+			cursor = cell.cdr();
+		}
+		if (!changed) {
+			return form;
+		}
+		LispVal out = cursor;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			out = new LispCons(elements.get(i), out);
+		}
+		return SourceProvenance.inherit(cons, out);
 	}
 
 	// Where the members of a top-level form headed by this operator start, or -1 for an
@@ -2848,7 +2884,7 @@ public final class UserMacroExpander {
 			// The expansion stands where the call stood: it keeps the call's position
 			// (.kb/source-positions.md, "Phase 2"), so code a macro built still reports
 			// the line of the call that built it.
-			form = SourceProvenance.inherit(cons, macroEval.expandUserMacro(cons));
+			form = SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval));
 		}
 		// What a walker emitted for a natively-run CL macro (macroexpand-1's answer)
 		// becomes the native form again before any pass looks for the native head.
@@ -2866,7 +2902,7 @@ public final class UserMacroExpander {
 				form = SourceProvenance.inherit(call, expansion);
 				while (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
 						&& isMacroInWalk(sym.name(), macroEval)) {
-					form = SourceProvenance.inherit(cons, macroEval.expandUserMacro(cons));
+					form = SourceProvenance.inherit(cons, expandUserMacro(cons, macroEval));
 				}
 			}
 		}

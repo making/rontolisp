@@ -4,7 +4,7 @@
 
 `symbol` のマクロ展開器を返します。名前が関数、25 個の[特殊オペレータ](special-operator-p.md)のいずれか、または未知の場合は `nil` です。[`defmacro`](../special-forms/defmacro.md) で定義したユーザマクロ、すべての組み込みマクロ、そして rontolisp が独自に特殊形式として実装している Common Lisp のマクロ(`defun`、`handler-case`、`dolist` など)に対して非 nil を返します — 合わせて「`apply` してはいけない名前」のすべてです。rontolisp がインライン展開しているだけの Common Lisp の**関数**(`typep`、`format`、`error`、`make-instance` など)と `declare` には `nil` を返します。
 
-`environment` 引数は受け取りますが、名前の検索では無視します。`macrolet` の本体は実行前に展開され尽くすため、参照できるのはグローバルな答えだけです。
+`environment` 引数は受け取りますが、名前の検索では無視します。`macrolet` の本体は実行前に展開され尽くすため、実行時に参照できるのはグローバルな答えだけです。`macrolet` の本体を展開している間は、そこにあるマクロからローカルマクロが見えます。`(macro-function 'm env)` はローカルな `m` の展開器を返します。その展開器を展開結果にクォートすると、どのバックエンドでもフォームと環境を引数に取る関数になります。コンパイルされたプログラムは、周囲の束縛を参照しないローカルマクロの定義 (CLHS `macrolet`) からその関数を作ります。
 
 ```lisp
 (defmacro greet (x) `(list :hello ,x))

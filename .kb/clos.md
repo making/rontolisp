@@ -721,6 +721,20 @@ four backends, `eq` to each other.
   `%class-designator` answers `T`, `class-of` `vector` at rank 1 and `array` otherwise. Two emission
   sites, one dispatch: `LispMacroExpander.expandClassOf` and the interpreter's `classOfTypeName`.
   `type-of` is NOT this dispatch (still answers `(simple-vector 3)`).
+- **`logical-pathname`, `restart`, `structure-class` are find-class-only classes no value is a direct
+  instance of** (a logical pathname is the flat pathname, a restart a `(%restart ...)` record whose
+  class is `cons` but whose `typep` is `restart`, a structure's class a `standard-class`;
+  `structure-class` is a `standard-class` metaobject, as SBCL's). Each is a specializer, as are
+  `random-state` and `readtable` (`isSupportedTypeSpecializer`). Why: ANSI's class lists name them,
+  and one unknown name lost a whole form -- `class-precedence-list-foo` (a `defgeneric` with a
+  `:method` per CL class: 71 `*-CPL` tests of `types-and-classes`, 66 passing since, interpreter
+  included), `find-class.9`/`.10`, the aux `is-similar*` `random-state` method every chapter lost.
+  On the compile paths the run-time `find-class` table and the run-time `subtypep` universe list
+  the three only where the program QUOTES the name (`FIND_CLASS_QUOTED_ONLY_NAMES`): spelled was
+  too wide (postmodern's variable `restart` grew its module 18 bytes), and a class `find-class`
+  answers that the universe lacks made `(subtypep 'restart (find-class 'restart))` NIL T
+  (`all-classes-are-type-equivalent-to-their-names`). ci-spec
+  `standard-type-names-answer-literal-and-computed`.
 - **The lattice is NOT copied into the metaobjects.** A built-in class metaobject has no slots and
   no superclasses; as a type specifier it means its NAME's set, so `typep`/`subtypep` hold the
   lattice once. Filling `direct-superclasses` would be a second copy that can drift, nest every

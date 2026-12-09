@@ -13,8 +13,8 @@ included, is predefined.
 ; => "APP:SRC;FOO.LISP"
 ```
 
-The answer is an ordinary pathname value carrying the namestring: there is no
-separate logical-pathname type.
+The answer is an ordinary pathname value carrying the namestring: the type and class
+`logical-pathname` exist, but no value belongs to them.
 [`translate-logical-pathname`](translate-logical-pathname.md) maps it to the
 physical pathname.
 

@@ -413,6 +413,21 @@ public final class LispEvaluator {
 	private final java.util.Map<String, UserMacro> userMacros = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
+	 * The lambda list and body of each {@code macrolet} definition bound now
+	 * ({@link #pushLocalMacro}), {@code (lambda-list . body)}: what its function is as
+	 * code.
+	 */
+	private final java.util.Map<UserMacro, LispCons> localMacroSources = java.util.Collections
+		.synchronizedMap(new java.util.IdentityHashMap<>());
+
+	/**
+	 * Each local macro's function {@code macro-function} answered, with the code that
+	 * makes it ({@link #macroFunctionCode}).
+	 */
+	private final java.util.Map<LispVal, LispVal> macroFunctionCodes = java.util.Collections
+		.synchronizedMap(new java.util.IdentityHashMap<>());
+
+	/**
 	 * What a {@code defun}, {@code defmacro} or {@code defgeneric} wrote down, keyed by
 	 * the name it defined: the lambda list as written (a {@link LispLambda} keeps only
 	 * its desugared shape), the documentation string and the file and line a
@@ -2350,7 +2365,7 @@ public final class LispEvaluator {
 			if (macro != null && macro.expander() != null) {
 				return macro.expander();
 			}
-			return new LispFunction(LispNames.MACRO_FUNCTION + " " + name, callArgs -> {
+			LispFunction function = new LispFunction(LispNames.MACRO_FUNCTION + " " + name, callArgs -> {
 				// CLHS 3.2.1: a macro function takes EXACTLY two arguments (the form and
 				// the environment) -- not "1 or 2" like macro-function itself, which
 				// merely accepts an optional environment for the LOOKUP. SBCL 2.2.9
@@ -2367,6 +2382,11 @@ public final class LispEvaluator {
 						? inSymbolMacroEnvironment(callArgs.get(1), () -> expandMacroCall(name, macro, call, null))
 						: macroexpand1(form, callArgs.get(1));
 			});
+			LispCons source = macro == null ? null : this.localMacroSources.get(macro);
+			if (source != null) {
+				this.macroFunctionCodes.put(function, MacroRow.function(source.car(), asJavaList(source.cdr()), name));
+			}
+			return function;
 		}));
 		// compiler-macro-function: macro-function's twin over the define-compiler-macro
 		// table -- the expander (funcall f form env), or nil when the name has none; the
@@ -15643,9 +15663,32 @@ public final class LispEvaluator {
 	 */
 	public @Nullable Object pushLocalMacro(LispSymbol name, LispVal paramForm, List<LispVal> body) {
 		UserMacro previous = this.userMacros.get(name.name());
-		this.userMacros.put(name.name(), makeUserMacro(LispNames.MACROLET, name, paramForm, body, this.globalEnv));
+		UserMacro macro = makeUserMacro(LispNames.MACROLET, name, paramForm, body, this.globalEnv);
+		this.userMacros.put(name.name(), macro);
+		this.localMacroSources.put(macro, new LispCons(paramForm, consList(body)));
 		bumpCallSiteEpoch();
 		return previous;
+	}
+
+	/**
+	 * The code of a local macro's function, for a compile path that finds the function
+	 * quoted into code ({@code (list 'quote (macro-function 'm env))}, ANSI
+	 * {@code macro-function.7}): {@code (function (lambda (form env) ...))}.
+	 * @param value a quoted datum
+	 * @return the code, or null when the datum is no function {@code macro-function}
+	 * answered for a local macro
+	 */
+	@Nullable LispVal macroFunctionCode(LispVal value) {
+		return this.macroFunctionCodes.get(value);
+	}
+
+	/**
+	 * Whether {@link #macroFunctionCode} can answer anything: no expansion needs a look
+	 * before {@code macro-function} answered for a local macro.
+	 * @return whether it can
+	 */
+	boolean answeredLocalMacroFunctions() {
+		return !this.macroFunctionCodes.isEmpty();
 	}
 
 	/**
@@ -15672,6 +15715,10 @@ public final class LispEvaluator {
 	 * @param previous the token returned by {@link #pushLocalMacro}
 	 */
 	public void popLocalMacro(String name, @Nullable Object previous) {
+		UserMacro bound = this.userMacros.get(name);
+		if (bound != null) {
+			this.localMacroSources.remove(bound);
+		}
 		if (previous instanceof UserMacro macro) {
 			this.userMacros.put(name, macro);
 		}
