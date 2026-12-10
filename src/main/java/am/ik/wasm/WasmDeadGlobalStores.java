@@ -35,8 +35,10 @@ import am.ik.wasm.WasmSections.Section;
  * one instruction that reads nothing a store changes pushed it, else it becomes a
  * {@code drop}; a local whose every restore went loses its saves too. Branches name
  * labels, so deleting instructions moves no branch; a local nothing touches any more
- * keeps its declaration, which {@link WasmLocalSink} drops. A module holding a body
- * outside {@link WasmCodeModel}'s subset is left as it is.
+ * keeps its declaration, which {@link WasmLocalSink} drops. A body neither an export nor
+ * the start function reaches through calls never runs: it reads nothing, and is left as
+ * it is for the shake to drop. A module holding a reached body outside
+ * {@link WasmCodeModel}'s subset is left as it is.
  */
 public final class WasmDeadGlobalStores {
 
@@ -134,8 +136,14 @@ public final class WasmDeadGlobalStores {
 		}
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		int total = importedFuncs + entries.size();
+		// A body no entry reaches never runs: it reads nothing, and stays as it is.
+		boolean[] reachable = WasmTreeShaker.reachableBodies(sections, entries);
 		Fn[] fns = new Fn[entries.size()];
 		for (int d = 0; d < entries.size(); d++) {
+			if (!reachable[d]) {
+				fns[d] = new Fn(List.of(), global, importedFuncs);
+				continue;
+			}
 			List<Instr> code;
 			try {
 				code = WasmCodeModel.decodeStructure(entries.get(d)).code();

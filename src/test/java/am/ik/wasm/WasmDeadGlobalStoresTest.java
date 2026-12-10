@@ -210,6 +210,13 @@ class WasmDeadGlobalStoresTest {
 		});
 		byte[] left = module(List.of(leaving), 0);
 		assertThat(WasmDeadGlobalStores.drop(left, 0)).isEqualTo(left);
+		// A function no entry reaches reads nothing, and is left as it is: the shake
+		// drops it. One reading what the producer left kept the producer's store.
+		byte[] unreached = module(List.of(body(0, w -> op(w, Instruction.CALL, 1)), producer, reading), 0);
+		byte[] unread = WasmDeadGlobalStores.drop(unreached, 0);
+		validate(unread);
+		assertThat(code(unread, 1)).containsExactly("0b");
+		assertThat(code(unread, 2)).isEqualTo(code(unreached, 2));
 	}
 
 }

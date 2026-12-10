@@ -241,6 +241,15 @@ built-ins (a Java program: `java.lisp`'s `integer-decode-float` consumers), all 
   before them, 35,924 of 35,926 after).
 - Not reached: a value held in a heap frame across a suspension (`struct.set` of the channel,
   6,219 of the Spring Worker's 6,665 reads) is a read; the JVM keeps its clears.
+- **A body no entry reaches reads nothing** (`WasmTreeShaker.reachableBodies`; 2026-12-10): the
+  pass runs in front of the shake, and an `async-defun`'s wrapper reads the channel behind its
+  body, which it calls through the funcall dispatcher. One such wrapper the shake was about to
+  drop made the channel live after every function the dispatcher calls: in the rest-controller
+  Worker 9,674 of 36,124 functions (6 without `java.lisp`'s two unreached wrappers), 5,904
+  clears and 169 saves kept. Raw / gzip -9: that Worker 4,372,632 / 1,396,198 -> 4,340,522 /
+  1,388,452 (no clear left), its `WebMvcApplication` 5,153,501 / 1,626,428 -> 5,117,530 /
+  1,619,121, hello-mvcfn-spring's 4,237,674 / 1,363,728 -> 4,206,998 / 1,354,464, the lite one
+  474,158 / 163,221 -> 466,916 / 161,246; spring-di, whose wrappers run, the same bytes.
 
 Measured 2026-12-07 (raw / gzip -9): spring-di Preview 1 4,615,432 -> 4,472,403 (1,578,292 ->
 1,553,093), `--optimize=size` 3,400,217 -> 3,306,984 (1,265,646 -> 1,243,804), the component
