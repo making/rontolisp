@@ -2832,6 +2832,15 @@ final class JavaIntrinsics {
 		// the names of a class's instance fields alone, which no member table makes
 		natives.put("rontolisp.internal.Introspected.fieldNames0(Class)",
 				(lowering, call) -> lowering.classReflection(call, 47));
+		// the proxy class of a list of interfaces, whether a class is one and a proxy's
+		// handler: what the lowering knows of the proxy classes it wrote, nothing in a
+		// program that has none; and whether an interface is sealed, which a list refused
+		// by name is refused for first
+		natives.put("java.lang.reflect.Proxy.proxy0(Class[],java.lang.reflect.InvocationHandler,int)",
+				(lowering, call) -> lowering.classReflection(call, 53));
+		natives.put("java.lang.reflect.Proxy.proxied0(Class)", (lowering, call) -> lowering.classReflection(call, 54));
+		natives.put("java.lang.reflect.Proxy.sealed0(Class)", (lowering, call) -> lowering.classReflection(call, 55));
+		natives.put("java.lang.reflect.Proxy.handler0(Object)", (lowering, call) -> lowering.classReflection(call, 56));
 		arrays(natives);
 		nativesB(natives);
 		nativesC(natives);

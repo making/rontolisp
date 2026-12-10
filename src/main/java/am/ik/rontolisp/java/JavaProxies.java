@@ -1,0 +1,566 @@
+package am.ik.rontolisp.java;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+
+import am.ik.rontolisp.java.JavaType.ArrayType;
+import am.ik.rontolisp.java.JavaType.ClassType;
+import am.ik.rontolisp.java.JavaType.Primitive;
+import am.ik.rontolisp.java.JavaType.TypeParameter;
+import am.ik.rontolisp.reader.LispReadException;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The proxy classes of a program ({@code java.lang.reflect.Proxy}): one a list of
+ * interfaces, written as Java source where the program is compiled, declared like a file
+ * of a library and lowered as far as the program reaches it. A proxy class is under
+ * {@code Proxy} and implements the list in its order; each method it has -- one a
+ * signature the interfaces and those above them declare, static and private ones left out
+ * -- hands its call to the handler with the {@code Method} of the foremost interface's
+ * method of the signature, which the class finds once, and answers the handler's answer
+ * cast to what the method returns. {@code hashCode}, {@code equals} and {@code toString}
+ * are {@code Proxy}'s, the library's, one for every proxy class. What the API
+ * specification says of a proxy class and JDK 25's answers to probes decide each of these
+ * ({@code .kb/java-frontend.md}, "Proxies").
+ */
+final class JavaProxies {
+
+	/**
+	 * What a list of interfaces has: its proxy class, or the words a JDK refuses the list
+	 * with.
+	 *
+	 * @param declaration the class
+	 * @param refused the message of the {@code IllegalArgumentException}
+	 */
+	record Made(@Nullable JavaClass declaration, @Nullable String refused) {
+	}
+
+	/**
+	 * A method of a proxy class.
+	 */
+	private static final class Handed {
+
+		/** The method whose {@code Method} the handler is handed. */
+		final JavaClass.Method first;
+
+		/** The types reflection finds it by in its class. */
+		final List<JavaType> found;
+
+		/**
+		 * What it takes, erased, as the listed interface it is reached through has it.
+		 */
+		final List<JavaType> parameters;
+
+		/** What each method of the signature returns, erased. */
+		final List<JavaType> returns = new ArrayList<>();
+
+		/** What each method of the signature throws, erased. */
+		final List<List<JavaType>> thrown = new ArrayList<>();
+
+		Handed(JavaClass.Method first, List<JavaType> found, List<JavaType> parameters) {
+			this.first = first;
+			this.found = found;
+			this.parameters = parameters;
+		}
+
+	}
+
+	/** The package of a proxy class whose interfaces are all public, as a JDK's. */
+	private static final String PACKAGE = "jdk.proxy1";
+
+	private static final String PROXY = "java.lang.reflect.Proxy";
+
+	private static final String METHOD = "java.lang.reflect.Method";
+
+	private static final Set<String> OF_OBJECT = Set.of("hashCode()", "equals(java.lang.Object)", "toString()");
+
+	private final JavaClasses classes;
+
+	/** What each list asked for so far has; none where no class can be written for it. */
+	private final Map<List<JavaClass>, Optional<Made>> made = new HashMap<>();
+
+	/** The proxy classes written. */
+	private final Set<JavaClass> written = new HashSet<>();
+
+	/** The files of the proxy classes written. */
+	private final Set<String> files = new HashSet<>();
+
+	/**
+	 * The lists a call of {@code newProxyInstance} writes as class literals, which need
+	 * no metadata, as GraalVM's native image knows the proxy class of such a call.
+	 */
+	final Set<List<JavaClass>> literal = new LinkedHashSet<>();
+
+	/**
+	 * The classes declaring the methods the proxy classes hand their handlers: each
+	 * answers its members, one of reflection's own too.
+	 */
+	final Set<JavaClass> declaring = new HashSet<>();
+
+	JavaProxies(JavaClasses classes) {
+		this.classes = classes;
+	}
+
+	/** Whether the program has a proxy class. */
+	boolean any() {
+		return !this.written.isEmpty();
+	}
+
+	/** Whether a class is a proxy class. */
+	boolean isProxy(JavaClass declaration) {
+		return this.written.contains(declaration);
+	}
+
+	/**
+	 * Whether a file is a proxy class's, whose text names any class whatever its access.
+	 */
+	boolean wrote(@Nullable String file) {
+		return file != null && this.files.contains(file);
+	}
+
+	/**
+	 * The proxy class of a list of interfaces, written the first time it is asked for, or
+	 * what a JDK refuses the list with; {@code null} for a list no class can be written
+	 * for: one naming a class nobody has, or a local interface, which no source names.
+	 */
+	@Nullable Made of(List<JavaClass> interfaces, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		Optional<Made> known = this.made.get(interfaces);
+		if (known == null) {
+			known = Optional.ofNullable(write(List.copyOf(interfaces), types, reflected));
+			this.made.put(List.copyOf(interfaces), known);
+		}
+		return known.orElse(null);
+	}
+
+	private @Nullable Made write(List<JavaClass> interfaces, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		// what a JDK refuses of each interface, in the list's order
+		for (int index = 0; index < interfaces.size(); index++) {
+			JavaClass each = interfaces.get(index);
+			if (each.absent != null || !nameable(each)) {
+				return null;
+			}
+			if (!each.isInterface) {
+				return new Made(null, each.binaryName + " is not an interface");
+			}
+			if (each.isSealed) {
+				return new Made(null, each.binaryName + " is a sealed interface");
+			}
+			if (interfaces.indexOf(each) < index) {
+				return new Made(null, "repeated interface: " + each.binaryName);
+			}
+		}
+		// the class is in the package of an interface that is not public, and is not
+		// public then
+		JavaClass hidden = null;
+		for (JavaClass each : interfaces) {
+			if (isPublic(each)) {
+				continue;
+			}
+			if (hidden != null && !Objects.equals(this.classes.packageOf(hidden), this.classes.packageOf(each))) {
+				return new Made(null, "cannot have non-public interfaces in different packages");
+			}
+			hidden = each;
+		}
+		Map<String, Handed> methods = new LinkedHashMap<>();
+		Set<JavaClass> seen = new HashSet<>();
+		try {
+			for (JavaClass each : interfaces) {
+				collect(each, each, seen, methods, types, reflected);
+			}
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			return null;
+		}
+		Map<Handed, JavaType> returned = new HashMap<>();
+		for (Map.Entry<String, Handed> method : methods.entrySet()) {
+			Handed handed = method.getValue();
+			List<JavaType> all = new ArrayList<>(handed.parameters);
+			all.addAll(handed.found);
+			all.addAll(handed.returns);
+			handed.thrown.forEach(all::addAll);
+			if (!all.stream().allMatch(JavaProxies::nameable)) {
+				return null;
+			}
+			Object fits = returned(handed.returns, types);
+			if (fits instanceof String others) {
+				return new Made(null,
+						"methods with same signature " + method.getKey() + " but incompatible return types: " + others);
+			}
+			returned.put(handed, (JavaType) fits);
+		}
+		String packageName = hidden == null ? PACKAGE : this.classes.packageOf(hidden);
+		String simple = "$Proxy" + this.files.size();
+		String name = packageName == null ? simple : packageName + "." + simple;
+		String text = text(packageName, simple, hidden == null, interfaces, methods, returned, types);
+		this.files.add(name.replace('.', '/') + ".java");
+		try {
+			this.classes.declareGenerated(name, simple, text);
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			return null;
+		}
+		JavaClass declaration = this.classes.qualified(name);
+		if (declaration == null) {
+			return null;
+		}
+		this.written.add(declaration);
+		for (Handed handed : methods.values()) {
+			this.declaring.add(handed.first.owner);
+		}
+		this.classes.changed();
+		return new Made(declaration, null);
+	}
+
+	/**
+	 * Adds the methods a proxy class has of an interface and of those above it, the
+	 * interface's own first, then each interface it extends in turn: the first met of a
+	 * signature is the one whose {@code Method} the handler is handed, as a JDK picks it
+	 * (measured). A signature is the name and what the method takes as the listed
+	 * interface has it, erased: what a class implementing the interface would declare.
+	 * @param reflected the types reflection finds a method by in its class
+	 * ({@code getDeclaredMethod}), or {@code null}: a method the library's interface has
+	 * and a JDK's does not is no method of the proxy class
+	 */
+	private void collect(JavaClass listed, JavaClass type, Set<JavaClass> seen, Map<String, Handed> into,
+			JavaTypes types, Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		if (!seen.add(type.present())) {
+			return;
+		}
+		ClassType view = types.asSuper(listed.self(), type);
+		Map<TypeParameter, JavaType> bindings = view == null ? Map.of() : types.bindings(view);
+		for (JavaClass.Method method : type.methods) {
+			if (method.isStatic || method.isPrivate || method.isConstructor()) {
+				continue;
+			}
+			List<JavaType> found = reflected.apply(method);
+			if (found == null) {
+				continue;
+			}
+			List<JavaType> parameters = new ArrayList<>();
+			StringBuilder signature = new StringBuilder(method.name).append('(');
+			for (JavaType parameter : method.parameters.subList(method.hidden, method.parameters.size())) {
+				JavaType erased = types.erased(JavaTypes.substitute(parameter, bindings));
+				signature.append(parameters.isEmpty() ? "" : ",").append(typeName(erased));
+				parameters.add(erased);
+			}
+			String key = signature.append(')').toString();
+			if (OF_OBJECT.contains(key)) {
+				// Object's, whatever interface declares it again
+				continue;
+			}
+			Handed handed = into.computeIfAbsent(key, signed -> new Handed(method, found, List.copyOf(parameters)));
+			handed.returns.add(types.erased(JavaTypes.substitute(method.returnType, bindings)));
+			List<JavaType> thrown = new ArrayList<>();
+			for (JavaType each : method.thrown) {
+				thrown.add(types.erased(JavaTypes.substitute(each, bindings)));
+			}
+			for (String each : method.raises) {
+				thrown.add(new ClassType(this.classes.library(each), List.of()));
+			}
+			handed.thrown.add(thrown);
+		}
+		for (JavaClass above : type.interfaces) {
+			collect(listed, above, seen, into, types, reflected);
+		}
+	}
+
+	/**
+	 * What a method of a signature returns: the one type each method's is or is above;
+	 * or, where there is none, what a JDK's refusal names (measured): the first primitive
+	 * type or {@code void} "and others", else the classes none of which is above another.
+	 */
+	private static Object returned(List<JavaType> returns, JavaTypes types) {
+		Set<JavaType> distinct = new LinkedHashSet<>(returns);
+		if (distinct.size() == 1) {
+			return returns.get(0);
+		}
+		for (JavaType each : returns) {
+			if (each instanceof Primitive) {
+				return each + " and others";
+			}
+		}
+		List<JavaType> least = new ArrayList<>();
+		for (JavaType each : distinct) {
+			if (distinct.stream().noneMatch(other -> !other.equals(each) && types.isSubtype(other, each))) {
+				least.add(each);
+			}
+		}
+		if (least.size() == 1) {
+			return least.get(0);
+		}
+		List<String> texts = new ArrayList<>();
+		for (JavaType each : least) {
+			texts.add((each instanceof ClassType named && named.declaration().isInterface ? "interface " : "class ")
+					+ className(each));
+		}
+		return texts.toString();
+	}
+
+	/**
+	 * The checked exceptions a method of a signature lets through: those every method of
+	 * the signature declares, or declares a class above, none under another.
+	 */
+	private static List<JavaType> passed(List<List<JavaType>> thrown, JavaTypes types) {
+		List<JavaType> passed = new ArrayList<>();
+		for (List<JavaType> clause : thrown) {
+			for (JavaType each : clause) {
+				if (JavaTypes.isChecked(each) && !passed.contains(each) && thrown.stream()
+					.allMatch(other -> other.stream().anyMatch(above -> types.isSubtype(each, above)))) {
+					passed.add(each);
+				}
+			}
+		}
+		return topmost(passed, types);
+	}
+
+	/** The types none of which is under another of them, each once. */
+	private static List<JavaType> topmost(List<JavaType> all, JavaTypes types) {
+		List<JavaType> kept = new ArrayList<>();
+		for (JavaType each : all) {
+			if (!kept.contains(each)
+					&& all.stream().noneMatch(other -> !other.equals(each) && types.isSubtype(each, other))) {
+				kept.add(each);
+			}
+		}
+		return kept;
+	}
+
+	private String text(@Nullable String packageName, String simple, boolean isPublic, List<JavaClass> interfaces,
+			Map<String, Handed> methods, Map<Handed, JavaType> returned, JavaTypes types) {
+		// a class of no package is named from another one by an import alone
+		Set<String> unpackaged = new LinkedHashSet<>();
+		StringBuilder found = new StringBuilder();
+		StringBuilder members = new StringBuilder();
+		JavaClass object = this.classes.library("java.lang.Object");
+		int index = 0;
+		ClassType runtime = new ClassType(this.classes.library("java.lang.RuntimeException"), List.of());
+		ClassType error = new ClassType(this.classes.library("java.lang.Error"), List.of());
+		for (Handed handed : methods.values()) {
+			JavaClass.Method first = handed.first;
+			lookup(found, first.owner, first.name, handed.found, unpackaged);
+			JavaType returns = Objects.requireNonNull(returned.get(handed));
+			List<JavaType> passed = passed(handed.thrown, types);
+			members.append("    public final ")
+				.append(name(returns, unpackaged))
+				.append(' ')
+				.append(first.name)
+				.append('(');
+			StringBuilder given = new StringBuilder();
+			for (int i = 0; i < handed.parameters.size(); i++) {
+				JavaType parameter = handed.parameters.get(i);
+				boolean rest = first.varargs && i == handed.parameters.size() - 1 && parameter instanceof ArrayType;
+				members.append(i == 0 ? "" : ", ")
+					.append(rest ? name(((ArrayType) parameter).element(), unpackaged) + "..."
+							: name(parameter, unpackaged))
+					.append(" p")
+					.append(i);
+				given.append(i == 0 ? "p" : ", p").append(i);
+			}
+			members.append(')');
+			for (int i = 0; i < passed.size(); i++) {
+				members.append(i == 0 ? " throws " : ", ").append(name(passed.get(i), unpackaged));
+			}
+			String arguments = handed.parameters.isEmpty() ? "null" : "new java.lang.Object[] { " + given + " }";
+			String call = "(this, $M[" + index++ + "], " + arguments + ")";
+			String answer = returns == Primitive.VOID ? ""
+					: "return " + (returns.equals(new ClassType(object, List.of())) ? "" : "("
+							+ (returns instanceof Primitive primitive ? boxed(primitive) : name(returns, unpackaged))
+							+ ") ");
+			members.append(" {\n");
+			if (passed.isEmpty()) {
+				members.append("        ").append(answer).append(PROXY).append(".handed").append(call).append(";\n");
+			}
+			else {
+				// what is unchecked or let through as it is, any other wrapped
+				List<JavaType> through = new ArrayList<>(List.of(runtime, error));
+				through.addAll(passed);
+				through = topmost(through, types);
+				boolean all = through.stream()
+					.anyMatch(each -> each instanceof ClassType named
+							&& named.declaration().name.equals("java.lang.Throwable"));
+				if (all) {
+					members.append("        ")
+						.append(answer)
+						.append(PROXY)
+						.append(".passed")
+						.append(call)
+						.append(";\n");
+				}
+				else {
+					members.append("        try {\n            ")
+						.append(answer)
+						.append(PROXY)
+						.append(".passed")
+						.append(call)
+						.append(";\n        }\n        catch (");
+					for (int i = 0; i < through.size(); i++) {
+						members.append(i == 0 ? "" : " | ").append(name(through.get(i), unpackaged));
+					}
+					members.append(" thrown) {\n            throw thrown;\n        }\n")
+						.append("        catch (java.lang.Throwable thrown) {\n")
+						.append("            throw new java.lang.reflect.UndeclaredThrowableException(thrown);\n")
+						.append("        }\n");
+				}
+			}
+			members.append("    }\n");
+		}
+		StringBuilder text = new StringBuilder();
+		if (packageName != null) {
+			text.append("package ").append(packageName).append(";\n");
+		}
+		StringBuilder implemented = new StringBuilder();
+		for (JavaClass each : interfaces) {
+			implemented.append(implemented.isEmpty() ? " implements " : ", ")
+				.append(name(new ClassType(each, List.of()), unpackaged));
+		}
+		if (packageName != null) {
+			for (String each : unpackaged) {
+				text.append("import ").append(each).append(";\n");
+			}
+		}
+		text.append(isPublic ? "public " : "")
+			.append("final class ")
+			.append(simple)
+			.append(" extends ")
+			.append(PROXY)
+			.append(implemented)
+			.append(" {\n");
+		if (!found.isEmpty()) {
+			text.append("    private static final ")
+				.append(METHOD)
+				.append("[] $M = $methods();\n    private static ")
+				.append(METHOD)
+				.append("[] $methods() {\n        try {\n            return new ")
+				.append(METHOD)
+				.append("[] {\n")
+				.append(found)
+				.append("\n            };\n        }\n        catch (java.lang.NoSuchMethodException missing) {\n")
+				.append("            throw new java.lang.IllegalStateException(missing);\n        }\n    }\n");
+		}
+		return text.append("    public ")
+			.append(simple)
+			.append("(java.lang.reflect.InvocationHandler h) {\n        super(h, true);\n    }\n")
+			.append(members)
+			.append("}\n")
+			.toString();
+	}
+
+	/**
+	 * The lookup of a method by constants, which keeps the method in the program as a
+	 * lookup the program writes does.
+	 */
+	private static void lookup(StringBuilder found, JavaClass owner, String method, List<JavaType> parameters,
+			Set<String> unpackaged) {
+		found.append(found.isEmpty() ? "                " : ",\n                ")
+			.append(name(new ClassType(owner, List.of()), unpackaged))
+			.append(".class.getDeclaredMethod(\"")
+			.append(method)
+			.append('"');
+		for (JavaType parameter : parameters) {
+			found.append(", ").append(name(parameter, unpackaged)).append(".class");
+		}
+		found.append(')');
+	}
+
+	private static String boxed(Primitive primitive) {
+		return switch (primitive) {
+			case BOOLEAN -> "java.lang.Boolean";
+			case BYTE -> "java.lang.Byte";
+			case SHORT -> "java.lang.Short";
+			case CHAR -> "java.lang.Character";
+			case INT -> "java.lang.Integer";
+			case LONG -> "java.lang.Long";
+			case FLOAT -> "java.lang.Float";
+			case DOUBLE -> "java.lang.Double";
+			case VOID -> "java.lang.Void";
+		};
+	}
+
+	/** Whether an interface is public: a member of an interface is. */
+	private static boolean isPublic(JavaClass declaration) {
+		return declaration.declaration == null || declaration.declaration.modifiers().contains("public")
+				|| (declaration.outer != null && declaration.outer.isInterface);
+	}
+
+	/** Whether Java source can name a type: a local class's has no name. */
+	private static boolean nameable(JavaType type) {
+		return switch (type) {
+			case ArrayType array -> nameable(array.element());
+			case ClassType named -> nameable(named.declaration());
+			default -> true;
+		};
+	}
+
+	private static boolean nameable(JavaClass declaration) {
+		for (JavaClass around = declaration; around != null; around = around.outer) {
+			if (around.isLocal || around.absent != null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * An erased type as Java source names it from any file, the top-level classes of no
+	 * package it names noted.
+	 */
+	private static String name(JavaType type, Set<String> unpackaged) {
+		return switch (type) {
+			case ArrayType array -> name(array.element(), unpackaged) + "[]";
+			case ClassType named -> {
+				String name = named.declaration().name;
+				JavaClass top = named.declaration().topLevel();
+				if (!top.intrinsic && top.name.indexOf('.') < 0) {
+					unpackaged.add(top.name);
+				}
+				yield name;
+			}
+			default -> type.toString();
+		};
+	}
+
+	/** An erased type as {@code Class.getTypeName()} answers it. */
+	private static String typeName(JavaType type) {
+		return switch (type) {
+			case ArrayType array -> typeName(array.element()) + "[]";
+			case ClassType named -> named.declaration().binaryName;
+			default -> type.toString();
+		};
+	}
+
+	/** An erased reference type as {@code Class.getName()} answers it. */
+	private static String className(JavaType type) {
+		if (!(type instanceof ArrayType)) {
+			return typeName(type);
+		}
+		StringBuilder name = new StringBuilder();
+		JavaType element = type;
+		while (element instanceof ArrayType array) {
+			name.append('[');
+			element = array.element();
+		}
+		return name.append(switch (element) {
+			case Primitive.BOOLEAN -> "Z";
+			case Primitive.BYTE -> "B";
+			case Primitive.CHAR -> "C";
+			case Primitive.SHORT -> "S";
+			case Primitive.INT -> "I";
+			case Primitive.LONG -> "J";
+			case Primitive.FLOAT -> "F";
+			case Primitive.DOUBLE -> "D";
+			default -> "L" + typeName(element) + ";";
+		}).toString();
+	}
+
+}

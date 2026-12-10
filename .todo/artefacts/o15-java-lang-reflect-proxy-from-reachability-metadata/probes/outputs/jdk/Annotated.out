@@ -1,0 +1,26 @@
+  asked Mapping.value String true
+  asked Mapping.paths String[] true
+  asked Mapping.order int true
+  asked Mapping.type Class true
+interface Annotated$Mapping written [a, b] 0 class java.lang.Object
+  asked Mapping.type Class true
+  asked Mapping.value String true
+  asked Mapping.order int true
+  asked Mapping.paths String[] true
+true true @Mapping{value=written, paths=[Ljava.lang.String;@479cbee5, order=0, type=class java.lang.Object} true true false true true
+  asked Mapping.value String true
+value written written true
+  asked Mapping.paths String[] true
+paths [a, b] [a, b] true
+  asked Mapping.order int true
+order 0 0 false
+  asked Mapping.type Class true
+type class java.lang.Object class java.lang.Object true
+interface Annotated$Mapping
+interface java.util.Map [class java.lang.String, java.util.List<java.lang.Integer>] null java.util.Map<java.lang.String, java.util.List<java.lang.Integer>> java.util.Map<java.lang.String, java.util.List<java.lang.Integer>> true true true true true false
+[ParameterizedType.getRawType, ParameterizedType.getActualTypeArguments, ParameterizedType.getOwnerType, Type.getTypeName, Object.toString, Object.equals, ParameterizedType.getOwnerType, ParameterizedType.getRawType, ParameterizedType.getActualTypeArguments, Object.hashCode, Provided.provider]
+interface java.util.Map interface java.util.Map$Entry java.util.Map$Entry<java.lang.String, T>
+java.util.List<? extends java.lang.Number> java.util.List<? extends java.lang.Number>[] java.util.List<? extends java.lang.Number>[]
+[class java.lang.Number] [] ? extends java.lang.Number
+T [java.lang.Comparable<T>] class Annotated$Holder T [] null false 25
+[ParameterizedType.getOwnerType, ParameterizedType.getRawType, Type.getTypeName, GenericArrayType.getGenericComponentType, Type.getTypeName, Object.toString, GenericArrayType.getGenericComponentType, WildcardType.getUpperBounds, WildcardType.getLowerBounds, Type.getTypeName, TypeVariable.getName, TypeVariable.getBounds, TypeVariable.getGenericDeclaration, Type.getTypeName, AnnotatedElement.getAnnotations, AnnotatedElement.getAnnotation, AnnotatedElement.isAnnotationPresent, TypeVariable.getAnnotatedBounds]

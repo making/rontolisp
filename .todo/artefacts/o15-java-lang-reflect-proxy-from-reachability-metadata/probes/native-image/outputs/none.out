@@ -1,0 +1,15 @@
+constant: Object.toString true [interface Native$Nf] true java.lang.reflect.Proxy public final Nf.f
+constant in a variable: Object.toString true [interface Native$Nf, interface Native$Na] true java.lang.reflect.Proxy public final
+computed 01: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Na','Native$Nb']
+computed 10: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nb','Native$Na']
+computed 2: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nc']
+computed 3: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nd']
+computed 4: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Ne']
+computed 67: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['java.lang.Runnable','java.lang.Comparable']
+computed 76: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['java.lang.Comparable','java.lang.Runnable']
+computed 6: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['java.lang.Runnable']
+computed 0: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Na']
+opened
+computed 3: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nd']
+computed 6: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['java.lang.Runnable']
+computed 0: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Na']

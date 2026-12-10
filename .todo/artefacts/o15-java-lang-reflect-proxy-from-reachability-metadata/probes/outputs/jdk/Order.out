@@ -1,0 +1,27 @@
+C12 [A1.m:String, A1.m:String, A1.m:String]
+C21 [A2.m:String, A2.m:String, A2.m:String]
+Deep [A1.m:String, A1.m:String, A1.m:String]
+Shallow [B2.m:String, B2.m:String, B2.m:String]
+Q [Q.v:String, Q.v:String]
+P,Q [P.v:Object, Q.v:String]
+Q,P [Q.v:String, Q.v:String]
+Y [Y.d:String, Y.d:String]
+1 ClassCastException 1 ClassCastException 1 ClassCastException 
+[] ClassCastException  [CollM.c:Collection, ListM.c:List]
+[] ClassCastException  [CollM.c:Collection, ListM.c:List]
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: long and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: [class java.lang.String, class java.lang.Integer]
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: [class java.lang.Integer, class java.lang.String]
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: [class java.lang.String, class java.lang.Integer]
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: [class java.lang.String, class java.lang.Integer]
+accepted
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: void and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: void and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: void and others
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+accepted
+Generic [Generic.pick:Object, Generic.least:Comparable]
+ClassCastException

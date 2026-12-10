@@ -425,8 +425,9 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
 各ルートの `META-INF/native-image/` の下から深さを問わず読みます（慣例では
 `META-INF/native-image/<groupId>/<artifactId>/`）。ライブラリの jar や sources jar は自身の
 メタデータを含み、Maven プロジェクトではプログラムのメタデータを `src/main/resources` に置きます。
-`reachability-metadata.json` からは `reflection` セクションの項目と、`glob` を持つ `resources` の
-項目（[リソース](#resources)）を、旧形式の `reflect-config.json` からはその項目を読みます。ほかの
+`reachability-metadata.json` からは `reflection` セクションの項目（クラスの項目と、プロキシの
+インタフェースの並びの項目）と、`glob` を持つ `resources` の項目（[リソース](#resources)）を、
+旧形式の `reflect-config.json` と `proxy-config.json` からはその項目を読みます。ほかの
 セクションは読みません（バンドルとサービスは、メタデータの内容にかかわらずコンパイル時に見つけます）。
 
 ```json
@@ -471,13 +472,28 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
 - **項目が名指す JDK のメンバーは、プログラムに含まれます。** 定数でメンバーを名指す検索が含めるのと
   同じです。`{"type": "java.lang.String", "methods": [{"name": "isBlank", "parameterTypes": []}]}`
   があれば、テンプレートエンジンが `String` に対する `{{blank}}` を実行できます。
+- **項目が宣言するインタフェースの並びからは、プロキシを作れます。** 宣言は `reflection` の項目
+  `{"type": {"proxy": ["com.example.Greeter", "java.lang.Comparable"]}}` か、旧形式の
+  `proxy-config.json` にある条件のない並びです。その並びを同じ順で渡した
+  `Proxy.newProxyInstance` は、コンパイル時に生成されたクラスのインスタンスを返します。
+  インタフェースの各メソッドと `equals`、`hashCode`、`toString` の呼び出しは、その `Method` と
+  引数を渡したハンドラーの `invoke` の呼び出しになります。ハンドラーが投げた例外の扱いは JDK の
+  プロキシと同じです（メソッドが `throws` で宣言していないチェック例外は
+  `UndeclaredThrowableException` に包まれます）。呼び出しがクラスリテラルで書いた並び
+  （`new Class<?>[] { Greeter.class }`。呼び出しの引数でも、ローカル変数の初期値でも
+  かまいません）には項目が要りません。`native-image` も項目を求めない書き方です。それ以外の
+  並びを渡した呼び出しは、実行時に拒否されます（宣言すべき項目を示す
+  `UnsupportedOperationException`）。JDK はどの並びからもクラスを作り、`native-image` は
+  `MissingReflectionRegistrationError` で失敗します（[相違点](deviations.md#what-differs)）。
+  JDK 上の実行が作ったプロキシについて `native-image` のトレーシングエージェントが書き出す
+  項目は、この形式です。
 - **`typeReached` の条件は、プログラムがそのクラスに到達すると満たされます。** 到達するのは、
   プログラムのクラスすべてと、プログラムが static 初期化かインスタンスを必要とするライブラリや JDK の
   クラス、およびそれらの上位のクラスすべてです。条件のない項目は常に有効です。`native-image` は条件を実行時に
   確かめるのに対し、rontolisp はコンパイル時に確かめます。そのため、プログラムがどこかでそのクラスに
   到達するなら、項目は実行の最初から有効です。
-- 項目が名前を挙げるクラスに対してリフレクションを使わないプログラムは、メタデータの有無にかかわらず
-  同じバイト列にコンパイルされます。
+- 項目が名前を挙げるクラスに対してリフレクションを使わず、`Proxy.newProxyInstance` をどこからも
+  呼ばないプログラムは、メタデータの有無にかかわらず同じバイト列にコンパイルされます。
 
 `--java-metadata-repository` を指定すると、GraalVM の到達可能性メタデータの共有リポジトリ
 （`oracle/graalvm-reachability-metadata`）も、`--java-source-dep` が解決したライブラリについて

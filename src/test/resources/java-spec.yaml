@@ -28143,6 +28143,169 @@ standalone:
                       + " " + geo.Sized.SIZES.type());
           }
 
+          interface Counter {
+              int count(String text, int... more) throws IOException;
+
+              default String twice(String text) {
+                  return text + text;
+              }
+
+              static String fixed() {
+                  return "fixed";
+              }
+          }
+
+          interface Provided {
+              Object provider();
+          }
+
+          // a list of interfaces the program computes
+          static Class<?>[] listed(Class<?>... types) {
+              return Arrays.copyOf(types, types.length);
+          }
+
+          // what a proxy's calls reach its handler with and what the handler's answers and
+          // throws become: of a list written as constants, which needs no metadata; of lists
+          // the program computes, as reachability metadata declares them -- the tree's, the
+          // library's under a condition the program reaches --; of the JDK's interfaces; of an
+          // annotation interface, read as a framework reads one it synthesized; of a generic
+          // type's interface, standing for the type as a framework wraps one
+          static void proxies() throws Exception {
+              List<String> seen = new java.util.ArrayList<>();
+              List<java.lang.reflect.Method> handed = new java.util.ArrayList<>();
+              Object[] answer = new Object[1];
+              java.lang.reflect.InvocationHandler handler = (proxy, method, arguments) -> {
+                  boolean ofObject = method.getDeclaringClass() == Object.class;
+                  seen.add(method.getDeclaringClass().getSimpleName() + "." + method.getName()
+                          + (arguments == null ? "" : ofObject ? "/" + arguments.length : Arrays.deepToString(arguments)));
+                  handed.add(method);
+                  if (answer[0] instanceof Throwable thrown) {
+                      throw thrown;
+                  }
+                  return switch (method.getName()) {
+                      case "toString" -> "proxy!";
+                      case "hashCode" -> 7;
+                      case "equals" -> proxy == arguments[0];
+                      default -> answer[0];
+                  };
+              };
+              ClassLoader loader = Main.class.getClassLoader();
+              Greeter greeter = (Greeter) java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] { Greeter.class },
+                      handler);
+              answer[0] = "hi";
+              System.out.println(greeter.greet("you") + " " + greeter.greet("all") + " " + greeter + " " + greeter.hashCode()
+                      + " " + greeter.equals(greeter) + " " + greeter.equals("x") + " " + List.of(greeter).contains(greeter)
+                      + " " + seen + " " + (handed.get(0) == handed.get(1)) + " "
+                      + handed.get(0).equals(Greeter.class.getMethod("greet", String.class)) + " " + handed.get(2));
+              seen.clear();
+              Object both = java.lang.reflect.Proxy.newProxyInstance(loader, listed(Greeter.class, Counter.class), handler);
+              Counter counter = (Counter) both;
+              answer[0] = 3;
+              int counted = counter.count("a", 1, 2) + counter.count("b");
+              answer[0] = "twice?";
+              System.out.println(counted + " " + counter.twice("c") + " " + ((Greeter) both).greet("d") + " " + Counter.fixed()
+                      + " " + seen);
+              seen.clear();
+              // what the handler throws: unchecked or declared as it is, any other wrapped
+              for (Throwable thrown : new Throwable[] { new IllegalStateException("unchecked"),
+                      new java.io.FileNotFoundException("declared"), new Exception("undeclared"), new Error("error") }) {
+                  answer[0] = thrown;
+                  try {
+                      counter.count("x");
+                  }
+                  catch (Throwable caught) {
+                      System.out.print(caught.getClass().getName() + " " + (caught == thrown)
+                              + (caught instanceof java.lang.reflect.UndeclaredThrowableException wrapped
+                                      ? " " + (wrapped.getUndeclaredThrowable() == thrown) + " "
+                                              + (wrapped.getCause() == thrown) + " " + wrapped.getMessage()
+                                      : "")
+                              + " | ");
+                  }
+                  try {
+                      both.hashCode();
+                  }
+                  catch (Throwable caught) {
+                      System.out.print(caught.getClass().getSimpleName() + " | ");
+                  }
+              }
+              System.out.println();
+              // an answer that is no value of what the method returns
+              for (Object wrong : new Object[] { null, "text", 5L }) {
+                  answer[0] = wrong;
+                  try {
+                      System.out.print(counter.count("x") + " ");
+                  }
+                  catch (RuntimeException ex) {
+                      System.out.print(ex.getClass().getSimpleName() + " ");
+                  }
+              }
+              answer[0] = null;
+              System.out.println(counter.twice("x") + " " + ((Greeter) both).greet("x"));
+              Class<?> made = both.getClass();
+              System.out.println(java.lang.reflect.Proxy.isProxyClass(made) + " "
+                      + java.lang.reflect.Proxy.isProxyClass(Greeter.class) + " "
+                      + (java.lang.reflect.Proxy.getInvocationHandler(both) == handler) + " "
+                      + Arrays.toString(made.getInterfaces()) + " " + made.getSuperclass() + " "
+                      + java.lang.reflect.Modifier.toString(made.getModifiers()) + " "
+                      + made.getName().replaceAll("[0-9]+", "N") + " "
+                      + greeter.getClass().getName().replaceAll("[0-9]+", "N") + " "
+                      + java.lang.reflect.Modifier.toString(greeter.getClass().getModifiers()) + " "
+                      + (made == java.lang.reflect.Proxy.newProxyInstance(loader, listed(Greeter.class, Counter.class), handler)
+                          .getClass())
+                      + " " + (made == greeter.getClass()) + " " + (both instanceof java.lang.reflect.Proxy));
+              try {
+                  java.lang.reflect.Proxy.getInvocationHandler("text");
+              }
+              catch (IllegalArgumentException ex) {
+                  System.out.println(ex.getMessage());
+              }
+              seen.clear();
+              // the JDK's interfaces
+              Object jdk = java.lang.reflect.Proxy.newProxyInstance(loader, listed(Runnable.class, Comparable.class), handler);
+              answer[0] = 4;
+              ((Runnable) jdk).run();
+              @SuppressWarnings("unchecked")
+              Comparable<String> compared = (Comparable<String>) jdk;
+              // a lookup by constants reaches every body a call of the method can run
+              System.out.println(compared.compareTo("x") + " " + seen + " "
+                      + java.util.Collection.class.getMethod("isEmpty").invoke(seen));
+              // an annotation interface's proxy, read as a framework reads one it synthesized
+              Mark written = Found.class.getAnnotation(Mark.class);
+              java.lang.reflect.InvocationHandler synthesized = (proxy, method, arguments) -> switch (method.getName()) {
+                  case "annotationType" -> Mark.class;
+                  case "value" -> "synthesized";
+                  case "equals" -> arguments[0] == proxy;
+                  case "hashCode" -> 1;
+                  case "toString" -> "@Mark(synthesized)";
+                  default -> method.invoke(written, arguments);
+              };
+              geo.Gate.open();
+              Mark mark = (Mark) java.lang.reflect.Proxy.newProxyInstance(Mark.class.getClassLoader(), listed(Mark.class),
+                      synthesized);
+              java.util.TreeMap<String, Object> elements = new java.util.TreeMap<>();
+              for (java.lang.reflect.Method element : Mark.class.getDeclaredMethods()) {
+                  Object value = element.invoke(mark);
+                  elements.put(element.getName(), value instanceof Object[] array ? Arrays.toString(array)
+                          : value instanceof Mark.Param param ? param.key() : value);
+              }
+              System.out.println(mark.annotationType().getSimpleName() + " " + mark.value() + " " + mark.count() + " "
+                      + mark.level() + " " + mark.levels().length + " " + elements + " " + mark + " " + mark.equals(mark) + " "
+                      + mark.equals(written) + " " + (mark instanceof java.lang.annotation.Annotation) + " "
+                      + java.lang.reflect.Proxy.isProxyClass(mark.getClass()));
+              // a generic type's proxy, its handler asking the type by reflection
+              java.lang.reflect.Type real = geo.Sized.class.getGenericInterfaces()[0];
+              java.lang.reflect.InvocationHandler typed = (proxy, method, arguments) -> method.getName().equals("provider")
+                      ? "provider" : method.invoke(real, arguments);
+              Object wrapped = java.lang.reflect.Proxy.newProxyInstance(loader,
+                      listed(java.lang.reflect.ParameterizedType.class, Provided.class, java.io.Serializable.class), typed);
+              java.lang.reflect.ParameterizedType type = (java.lang.reflect.ParameterizedType) wrapped;
+              System.out.println(type.getRawType() + " " + Arrays.toString(type.getActualTypeArguments()) + " "
+                      + type.getOwnerType() + " " + type.getTypeName() + " " + wrapped + " " + wrapped.equals(real) + " "
+                      + real.equals(wrapped) + " " + (wrapped.hashCode() == real.hashCode()) + " "
+                      + (wrapped instanceof java.io.Serializable) + " " + (real instanceof java.io.Serializable) + " "
+                      + ((Provided) wrapped).provider());
+          }
+
           // a Control: the library's, one of the program's, and the order getBundle asks it
           // in; the bundles of a module
           static void controls() {
@@ -28238,6 +28401,7 @@ standalone:
               controls();
               annotations();
               reflection();
+              proxies();
               Class<?> service = Greeter.class;
               System.out.println(providers(Greeter.class) + " " + providers(Runnable.class) + " "
                       + ServiceLoader.load(service).findFirst().map(Object::getClass).map(Class::getName) + " "
@@ -28362,7 +28526,14 @@ standalone:
               "fields": [ { "name": "label" } ]
             },
             { "type": "java.util.LinkedList", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
-            { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] }
+            { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
+            { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
+            { "type": { "proxy": [ "java.lang.Runnable", "java.lang.Comparable" ] } },
+            {
+              "type": {
+                "proxy": [ "java.lang.reflect.ParameterizedType", "tables.Main$Provided", "java.io.Serializable" ]
+              }
+            }
           ]
         }
       META-INF/annotations/geo.Mark: |
@@ -28834,7 +29005,9 @@ standalone:
       META-INF/native-image/geo/geo/reachability-metadata.json: |
         {
           "reflection": [
-            { "condition": { "typeReached": "geo.Gate" }, "type": "geo.Gated", "allPublicMethods": true }
+            { "condition": { "typeReached": "geo.Gate" }, "type": "geo.Gated", "allPublicMethods": true },
+            { "condition": { "typeReached": "geo.Gate" }, "type": { "proxy": [ "geo.Mark" ] } },
+            { "condition": { "typeReached": "geo.Never" }, "type": { "proxy": [ "geo.Greeter", "java.lang.Runnable" ] } }
           ]
         }
       geo/Sized.java: |
@@ -28995,6 +29168,15 @@ standalone:
       legacy hello gated run Folded folded run 5
       [] true
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
+      hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
+      6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]
+      java.lang.IllegalStateException true | IllegalStateException | java.io.FileNotFoundException true | UndeclaredThrowableException | java.lang.reflect.UndeclaredThrowableException false true true null | UndeclaredThrowableException | java.lang.Error true | Error | 
+      NullPointerException ClassCastException ClassCastException null null
+      true false true [interface geo.Greeter, interface tables.Main$Counter] class java.lang.reflect.Proxy final tables.$ProxyN jdk.proxyN.$ProxyN public final true false true
+      not a proxy instance
+      4 [Runnable.run, Comparable.compareTo[x]] false
+      Mark synthesized 3 LOW 2 {big=1099511627776, count=3, letter=x, level=LOW, levels=[LOW, HIGH], names=[], on=false, param=none, params=[], ratio=0.5, type=class java.lang.Object, types=[], value=synthesized} @Mark(synthesized) true false true true
+      interface java.util.function.Supplier [java.util.List<T>] null java.util.function.Supplier<java.util.List<T>> java.util.function.Supplier<java.util.List<T>> true true true true false provider
       made Mine
       [geo.Hello] [] Optional[tables.Main$Mine] geo.Hello
       java.util.PropertyResourceBundle [en_GB] member file en_GB member x

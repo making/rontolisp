@@ -1,0 +1,30 @@
+true false false false false false
+true false false false false
+[interface Classes$Open] [interface Classes$Open, interface Classes$Wide] [interface Classes$Wide, interface Classes$Open] []
+class java.lang.reflect.Proxy public final final false false true true false false false false
+jdk.proxyN.$ProxyN $ProxyN true jdk.proxyN jdk.proxyN.$ProxyN jdk.proxyN.$ProxyN jdk.proxyN.$ProxyN class jdk.proxyN.$ProxyN
+true true true toString 1 true true false true true open
+java.lang.IllegalArgumentException: not a proxy instance | java.lang.NullPointerException | java.lang.NullPointerException | java.lang.IllegalArgumentException: not a proxy instance | true | java.lang.NullPointerException
+1 public jdk.proxyN.$ProxyN(java.lang.reflect.InvocationHandler) true open public final java.lang.String jdk.proxyN.$ProxyN.open() open open 4 5 14
+true
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.IllegalArgumentException: java.lang.String is not an interface
+java.lang.IllegalArgumentException: Classes is not an interface
+java.lang.IllegalArgumentException: int is not an interface
+java.lang.IllegalArgumentException: [LClasses$Open; is not an interface
+java.lang.IllegalArgumentException: repeated interface: Classes$Open
+java.lang.IllegalArgumentException: repeated interface: Classes$Open
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+accepted | accepted
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: void and others
+java.lang.IllegalArgumentException: Classes$Sealed is a sealed interface
+accepted
+accepted | accepted
+accepted
+java.lang.IllegalArgumentException: Classes$Open referenced from a method is not visible from class loader: null
+java.lang.IllegalArgumentException: Classes$Open referenced from a method is not visible from class loader: 'app' | java.lang.IllegalArgumentException: Classes$Open referenced from a method is not visible from class loader: 'platform'
+toString [interface java.lang.Runnable, interface java.lang.CharSequence] true true

@@ -421,10 +421,11 @@ file serves both compilers. They are read when the program is compiled, from
 `META-INF/native-image/` of the source tree and of each root of the source path, at any
 depth (`META-INF/native-image/<groupId>/<artifactId>/` by convention): a library's jar or
 sources jar brings its own, and a Maven project's `src/main/resources` holds the program's.
-Of each file `reachability-metadata.json`, its `reflection` entries and its `resources`
-entries giving a `glob` ([Resources](#resources)) are read, and of the older
-`reflect-config.json` its entries; the other sections are not (bundles and services are
-found when the program is compiled whatever the metadata says).
+Of each file `reachability-metadata.json`, its `reflection` entries -- of a class, or of a
+proxy's interfaces -- and its `resources` entries giving a `glob` ([Resources](#resources))
+are read, and of the older `reflect-config.json` and `proxy-config.json` their entries; the
+other sections are not (bundles and services are found when the program is compiled whatever
+the metadata says).
 
 ```json
 {
@@ -467,14 +468,28 @@ found when the program is compiled whatever the metadata says).
 - **A member of the JDK an entry names is in the program**, as a lookup naming it by
   constants puts it there: `{"type": "java.lang.String", "methods": [{"name": "isBlank",
   "parameterTypes": []}]}` lets a template engine's `{{blank}}` of a `String` run.
+- **A proxy is made of a list of interfaces an entry declares**:
+  `{"type": {"proxy": ["com.example.Greeter", "java.lang.Comparable"]}}` among the
+  `reflection` entries, or a list of the older `proxy-config.json` with no condition.
+  `Proxy.newProxyInstance` of those interfaces in that order answers an instance of a class
+  written when the program is compiled: each method of the interfaces, and `equals`,
+  `hashCode` and `toString`, is the handler's `invoke` with its `Method` and arguments, and
+  what the handler throws comes out as from a JDK's proxy (a checked exception no method
+  declares inside an `UndeclaredThrowableException`). A list the call writes as class
+  literals (`new Class<?>[] { Greeter.class }`, there or in a local variable) needs no
+  entry, as `native-image` needs none. Any other list is refused where the program asks for
+  it (`UnsupportedOperationException` naming the entry to declare), where a JDK makes a
+  class of any list and `native-image` fails with a `MissingReflectionRegistrationError`
+  ([Deviations](deviations.md#what-differs)). `native-image`'s tracing agent writes these
+  entries for the proxies a run on a JDK makes.
 - **A `typeReached` condition** counts where the program reaches its class: any class of
   the program, a class of a library or of the JDK whose static initialization or an
   instance of which the program needs, and every class above one of those. An entry with
   no condition always counts. Where `native-image` asks the condition when the program runs,
   this asks it when it is compiled: an entry counts from the start of a program that
   reaches its class anywhere.
-- A program that reflects over no class an entry names compiles to the same bytes with or
-  without metadata.
+- A program that reflects over no class an entry names and calls `Proxy.newProxyInstance`
+  nowhere compiles to the same bytes with or without metadata.
 
 `--java-metadata-repository` also reads the shared repository of GraalVM's reachability
 metadata (`oracle/graalvm-reachability-metadata`) for the libraries `--java-source-dep`

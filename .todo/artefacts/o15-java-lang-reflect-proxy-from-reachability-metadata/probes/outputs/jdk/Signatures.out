@@ -1,0 +1,20 @@
+java.lang.IllegalArgumentException: methods with same signature n() but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature n() but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature v(java.lang.String[]) but incompatible return types: int and others
+java.lang.IllegalArgumentException: Signatures$Shut is a sealed interface
+java.lang.IllegalArgumentException: Signatures$Shut is a sealed interface
+java.lang.IllegalArgumentException: java.lang.String is not an interface
+java.lang.IllegalArgumentException: repeated interface: Signatures$One
+java.lang.IllegalArgumentException: Signatures$Shut is a sealed interface
+java.lang.IllegalArgumentException: Signatures$Shut is a sealed interface
+java.lang.IllegalArgumentException: java.lang.String is not an interface
+java.lang.IllegalArgumentException: repeated interface: Signatures$One
+java.lang.IllegalArgumentException: java.lang.String is not an interface
+accepted
+java.lang.IllegalArgumentException: methods with same signature m(int,java.lang.String,long[],java.util.List,java.util.Map$Entry[]) but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature m(int,java.lang.String,long[],java.util.List,java.util.Map$Entry[]) but incompatible return types: int and others
+java.lang.IllegalArgumentException: methods with same signature r() but incompatible return types: [interface java.lang.Runnable, interface java.lang.Comparable]
+java.lang.IllegalArgumentException: methods with same signature r() but incompatible return types: [class [Ljava.lang.String;, class [Ljava.lang.Integer;]
+java.lang.IllegalArgumentException: methods with same signature r() but incompatible return types: [class [Ljava.lang.String;, class [I]
+accepted
+java.lang.IllegalArgumentException: methods with same signature r() but incompatible return types: [interface java.lang.Runnable, class [Ljava.lang.String;, class java.lang.Void]

@@ -1,0 +1,57 @@
+{
+  "reflection": [
+    {
+      "type": {
+        "proxy": [
+          "Packages$Mine"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "p.Shown$Hidden"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Packages$Mine",
+          "p.Shown$Hidden"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "p.Inside$Open"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "q.Other$Hidden",
+          "Packages$Mine"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "p.Shown$Hidden",
+          "q.Other$Hidden"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "p.Inside$Open",
+          "q.Other$Hidden"
+        ]
+      }
+    }
+  ]
+}

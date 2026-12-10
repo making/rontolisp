@@ -1,0 +1,18 @@
+A.m[]:String A.m[]:String
+B.m[]:String B.m[]:String
+A.fallback[]:String B.fallback[]:String
+A.m[]:String B.m[]:String A.only[]:String C.c[]:String
+D.m[]:String D.m[]:String A.m[]:String A.m[]:String D.m[]:String A.only[]:String
+Object.toString[]:String Texted.name[]:String
+java.lang.Object java.lang.Object
+Box.get[]:Object
+public abstract void Methods$Box.put(java.lang.Object)
+StringBox.get[]:String StringBox.get[]:String
+[public abstract void Methods$StringBox.put(java.lang.String), public default void Methods$StringBox.put(java.lang.Object)]
+StringBox.get[]:String StringBox.get[]:String StringBox.get[]:String
+StringBox.get[]:String Wide.get[]:Object Wide.get[]:Object
+true true true true public abstract java.lang.String Methods$A.m() | public java.lang.String java.lang.Object.toString()
+Hidden.open[]:String fixed
+Function.apply[class java.lang.Object]:Object
+[public default java.util.function.Function java.util.function.Function.andThen(java.util.function.Function)] ClassCastException
+[public abstract void java.lang.Runnable.run(), public abstract int java.lang.Comparable.compareTo(java.lang.Object)] ClassCastException

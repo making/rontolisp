@@ -1,0 +1,15 @@
+constant: Object.toString true [interface Native$Nf] true java.lang.reflect.Proxy public final Nf.f
+constant in a variable: Object.toString true [interface Native$Nf, interface Native$Na] true java.lang.reflect.Proxy public final
+computed 01: Object.toString true [interface Native$Na, interface Native$Nb] true java.lang.reflect.Proxy public final
+computed 10: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nb','Native$Na']
+computed 2: Object.toString true [interface Native$Nc] true java.lang.reflect.Proxy public final
+computed 3: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Nd']
+computed 4: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['Native$Ne']
+computed 67: Object.toString true [interface java.lang.Runnable, interface java.lang.Comparable] true java.lang.reflect.Proxy public final
+computed 76: org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively access the proxy class inheriting ['java.lang.Comparable','java.lang.Runnable']
+computed 6: Object.toString true [interface java.lang.Runnable] true java.lang.reflect.Proxy public final
+computed 0: Object.toString true [interface Native$Na] true java.lang.reflect.Proxy public final
+opened
+computed 3: Object.toString true [interface Native$Nd] true java.lang.reflect.Proxy public final
+computed 6: Object.toString true [interface java.lang.Runnable] true java.lang.reflect.Proxy public final
+computed 0: java.lang.IllegalArgumentException: Interface(s) not visible to the provided class loader: null

@@ -1,0 +1,528 @@
+{
+  "reflection": [
+    {
+      "type": {
+        "proxy": [
+          "Methods$A",
+          "Methods$B"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$B",
+          "Methods$A"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$C",
+          "Methods$B"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$B",
+          "Methods$C"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$C"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$D"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$A",
+          "Methods$D"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$D",
+          "Methods$A"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$Texted"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$Box"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$StringBox"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$StringBox",
+          "Methods$Wide"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$Wide",
+          "Methods$StringBox"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$A"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Methods$Hidden"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.util.function.Function"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.Runnable",
+          "java.lang.Comparable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$Open",
+          "ClassesSubset$Wide"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$Wide",
+          "ClassesSubset$Open"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$Closed",
+          "ClassesSubset$Open"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": []
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$IntM",
+          "ClassesSubset$StringM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$StringM",
+          "ClassesSubset$ObjectM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$ObjectM",
+          "ClassesSubset$StringM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$VoidM",
+          "ClassesSubset$ObjectM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "ClassesSubset$Only"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.Deprecated"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Annotated$Mapping"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.ParameterizedType",
+          "Annotated$Provided",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.GenericArrayType",
+          "Annotated$Provided",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.WildcardType",
+          "Annotated$Provided",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.TypeVariable",
+          "Annotated$Provided",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$C12"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$C21"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Deep"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Shallow"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Q"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$P",
+          "Order$Q"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Q",
+          "Order$P"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Y"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$CollM",
+          "Order$ListM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$ListM",
+          "Order$CollM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$IntM",
+          "Order$StringM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$StringM",
+          "Order$IntM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$IntM",
+          "Order$LongM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$LongM",
+          "Order$IntM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$StringM",
+          "Order$IntegerM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$IntegerM",
+          "Order$StringM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$StringM",
+          "Order$IntegerM",
+          "Order$ObjectM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$ObjectM",
+          "Order$StringM",
+          "Order$IntegerM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$ObjectM",
+          "Order$StringM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$VoidM",
+          "Order$ObjectM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$ObjectM",
+          "Order$VoidM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$VoidM",
+          "Order$IntM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$IntM",
+          "Order$IntegerM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$CollM",
+          "Order$ListM",
+          "Order$P",
+          "Order$Q"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Order$Generic"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$One",
+          "Signatures$Two"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$Two",
+          "Signatures$One"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$Varied",
+          "Signatures$Fixed"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$OneM",
+          "Signatures$TwoM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$TwoM",
+          "Signatures$OneM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$RunM",
+          "Signatures$ComparableM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$StringsM",
+          "Signatures$IntegersM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$StringsM",
+          "Signatures$IntsM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$StringsM",
+          "Signatures$ObjectsM"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "Signatures$RunM",
+          "Signatures$StringsM",
+          "Signatures$Voided"
+        ]
+      }
+    }
+  ]
+}

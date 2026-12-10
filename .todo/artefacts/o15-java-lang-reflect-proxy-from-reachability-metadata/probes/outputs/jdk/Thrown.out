@@ -1,0 +1,145 @@
+IllegalStateException
+  read: as thrown
+  plain: as thrown
+  both: as thrown
+  toString: as thrown
+  hashCode: as thrown
+  equals: as thrown
+StackOverflowError
+  read: as thrown
+  plain: as thrown
+  both: as thrown
+  toString: as thrown
+  hashCode: as thrown
+  equals: as thrown
+IOException
+  read: as thrown
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: as thrown
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+FileNotFoundException
+  read: as thrown
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: as thrown
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+EOFException
+  read: as thrown
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: as thrown
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+Exception
+  read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+TimeoutException
+  read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: as thrown
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+Throwable
+  read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+InterruptedException
+  read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+InvocationTargetException
+  read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  plain: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  toString: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  hashCode: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  equals: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+IllegalStateException
+  two read: as thrown
+  two read narrow: as thrown
+  two both: as thrown
+  two both narrow: as thrown
+  apart read: as thrown
+  apart read other: as thrown
+StackOverflowError
+  two read: as thrown
+  two read narrow: as thrown
+  two both: as thrown
+  two both narrow: as thrown
+  apart read: as thrown
+  apart read other: as thrown
+IOException
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+FileNotFoundException
+  two read: as thrown
+  two read narrow: as thrown
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+EOFException
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: as thrown
+  two both narrow: as thrown
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+Exception
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+TimeoutException
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+Throwable
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+InterruptedException
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+InvocationTargetException
+  two read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two read narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  two both narrow: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+  apart read other: undeclared true true null | java.lang.reflect.UndeclaredThrowableException
+null | java.lang.reflect.UndeclaredThrowableException | true true
+words | java.lang.reflect.UndeclaredThrowableException: words | true true
+null | java.lang.reflect.UndeclaredThrowableException | null null
+true class java.lang.RuntimeException
+java.lang.IllegalStateException: Can't overwrite cause with java.io.IOException: why

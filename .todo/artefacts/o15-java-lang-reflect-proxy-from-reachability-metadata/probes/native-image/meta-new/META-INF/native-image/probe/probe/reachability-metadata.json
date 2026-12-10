@@ -1,0 +1,10 @@
+{
+  "reflection": [
+    { "type": { "proxy": [ "Native$Na", "Native$Nb" ] } },
+    { "type": { "proxy": [ "Native$Nc" ] } },
+    { "type": { "proxy": [ "Native$Nd" ] }, "condition": { "typeReached": "Native$Gate" } },
+    { "type": { "proxy": [ "java.lang.Runnable", "java.lang.Comparable" ] } },
+    { "type": { "proxy": [ "java.lang.Runnable" ] } },
+    { "type": { "proxy": [ "Native$Na" ] } }
+  ]
+}

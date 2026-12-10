@@ -261,7 +261,7 @@ A probe (not kept): one `@RestController` (`@GetMapping` returning a `String`, `
 over a `StaticWebApplicationContext` holding the controller, a `RequestMappingHandlerMapping` and
 a `RequestMappingHandlerAdapter` given tiny-json's converter, on spring-webmvc 7.1.0 and
 servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
---optimize=closed`), 17 requests against a JDK 25's answers.
+--optimize=closed`), 15 requests against a JDK 25's answers.
 
 - **What stops it, in order** (the same on the interpreter, the JVM jar and the Worker module):
   1. `AbstractHandlerMethodMapping$EmptyHandler`'s, `RequestMappingInfoHandlerMapping`'s
@@ -270,12 +270,16 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      the annotation types or the controller is needed. Leaving the handler mapping to
      `DispatcherServlet.properties` needs `BeanNameUrlHandlerMapping`, `RequestMappingHandlerMapping`
      and `RouterFunctionMapping` declared too.
-  2. `Proxy.newProxyInstance`: Spring synthesizes every annotation with `@AliasFor` attributes
-     (`@RequestMapping` behind `@GetMapping`, `@PathVariable`, `@RequestParam`, `@ExceptionHandler`)
-     as a JDK proxy, and wraps a generic parameter or return type (`Map<String, Object>`,
-     `ResponseEntity<String>`) in a proxy of `ParameterizedType`, `SerializableTypeProxy` and
-     `Serializable` unless `NativeDetector.inNativeImage()`. `native-image-agent` on the JDK run
-     lists exactly those five proxies.
+  2. (fixed 2026-12-10 by five `proxy` entries: [java-frontend.md](java-frontend.md),
+     "Proxies") `Proxy.newProxyInstance`: Spring synthesizes every annotation with `@AliasFor`
+     attributes (`@RequestMapping` behind `@GetMapping`, `@PathVariable`, `@RequestParam`,
+     `@ExceptionHandler`) as a JDK proxy, and wraps a generic parameter or return type
+     (`Map<String, Object>`, `ResponseEntity<String>`) in a proxy of `ParameterizedType`,
+     `SerializableTypeProxy` and `Serializable` unless `NativeDetector.inNativeImage()`.
+     `native-image-agent` on the JDK run lists exactly those five proxies, in the form read.
+     Cost on the closed Worker (raw / gzip -9): no proxy entry 5,398,627 / 1,580,973 (it fails
+     where it starts); `RequestMapping`'s +20,842 / +7,223; the other three annotations'
+     +9,200 / +62; the type wrapper's +3,254 / +541.
   3. (fixed 2026-12-10) `Method.invoke` of an annotation element of a reference-array type
      answered an `Object[]`; it answers the declared class now (`.kb/java-frontend.md`,
      "Annotations read where the program runs").
@@ -294,29 +298,34 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      property editors (`java.beans`, `Currency`, `HexFormat`, `InputSource` are in the library:
      [java-frontend.md](java-frontend.md), "java.beans and what Spring's binding reaches");
      `/add?a=2&b=3` answers 200, `?a=x` 400 `For input string: "x"` as the JDK does.
-- **Past them** (2 and 3 stood in for by hand-written classes of the four annotations and a
-  copy of Spring's `invokeAnnotationMethod` retyping the array; the type wrapper skipped as on a
-  native image): every answer is the JDK's, on the interpreter, the JVM jar and the Worker module
-  under node 24, compiled with `--java-parameters`.
+- **Past them, the source a JDK runs, unchanged** (measured 2026-12-10: the three entries of
+  1 beside hello-mvcfn's twelve, the five proxy entries, `--java-parameters`; no class
+  standing in for anything; 15 requests): every answer is the JDK's byte for byte on the
+  interpreter and the JVM jar, and in status, content type and body on the Worker module
+  (node 24) and the component (`wasmtime serve`). What differs there is the transport's:
+  header names in lower case, the component's `transfer-encoding: chunked` for a
+  `Content-length`. The agent's file as written (87 reflection entries, 22 resources) answers
+  the same (interpreter, Worker).
 - **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
   configuration, `@Configuration(proxyBeanMethods = false)`, and the controller), with the
-  stand-ins of 2 and 3: past `java.beans`, stops at `requestMappingHandlerMapping`'s parameter
+  agent's file as written (174 reflection entries, the same five proxies; 87 without
+  `@EnableWebMvc`): stops at `requestMappingHandlerMapping`'s parameter
   `@Qualifier("mvcApiVersionStrategy") @Nullable ApiVersionStrategy`, whose bean is `null`:
   Spring injects it only where it sees the parameter `@Nullable` (JSpecify's type-use
-  annotation). Without the stand-ins every probe stops at 2. The JDK run reads 174 reflection entries'
-  worth (87 without it), `WebMvcConfigurationSupport.class` as a resource (the `@Bean` order,
-  falling back to reflection) and `META-INF/spring.components`. Component scanning reads class
-  files, which a compiled program has none of.
-- **Sizes** (raw / gzip -9; the same base): the Worker module 5,344,332 / 1,557,870 against
-  hello-mvcfn-spring's 5,143,785 / 1,512,472 (+200,547 / +45,398; within the Free plan's 3 MiB
-  gzip); without the stand-ins (initialization fails) 5,301,283 / 1,550,687. The JVM jar
-  4,992,073. The compile: the Worker 91 s / 3.0 GB RSS, the JVM jar 158 s / 4.3 GB (64 cores, two
-  at once).
-- **Start-up** (node 24, three runs in turn): the first request of an instance 318-327 ms against
-  hello-mvcfn-spring's 245-257; later requests 2-12 ms.
-- **The editors' cost** (with the stand-ins, raw / gzip -9): the Worker module 5,328,204 /
-  1,556,857 without `java.beans` -> 5,413,495 / 1,586,896 (+85,291 / +30,039); the first request
-  302-352 ms -> 308-354 ms (four runs each), no difference beyond the spread.
+  annotation). The JDK run also reads `WebMvcConfigurationSupport.class` as a resource (the
+  `@Bean` order, falling back to reflection) and `META-INF/spring.components`. Component
+  scanning reads class files, which a compiled program has none of.
+- **Sizes** (raw / gzip -9, 2026-12-10): the Worker module 5,431,923 / 1,588,799 against
+  hello-mvcfn-spring's 5,237,054 / 1,543,463 (+194,869 / +45,336; within the Free plan's 3 MiB
+  gzip), with the agent's file 5,419,297 / 1,587,927; the component 13,077,652 / 3,087,810;
+  the JVM jar 5,058,858. The compile: the Worker 95-110 s / 2.8-3.3 GB RSS, the component
+  145 s / 3.4 GB, the JVM jar 181 s / 4.7 GB (64 cores, three at once).
+- **Start-up** (node 24): the first request of an instance 303-311 ms against
+  hello-mvcfn-spring's 245-257; later requests 2-13 ms.
+- **The editors' cost** (measured with hand-written classes standing in for the proxies, raw
+  / gzip -9): the Worker module 5,328,204 / 1,556,857 without `java.beans` -> 5,413,495 /
+  1,586,896 (+85,291 / +30,039); the first request 302-352 ms -> 308-354 ms (four runs
+  each), no difference beyond the spread.
 
 ## What it is
 

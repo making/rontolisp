@@ -440,7 +440,21 @@ class JavaClassPathCliTest {
 		// root's own (META-INF/native-image), and with --java-metadata-repository the
 		// shared repository's for a library a coordinate resolved, but for its entries
 		// naming a class of the JDK; a member naming a class the subset lacks is the
-		// NoClassDefFoundError a JDK's reflection throws where its class path lacks one
+		// NoClassDefFoundError a JDK's reflection throws where its class path lacks one.
+		// A proxy of a list of interfaces the program computes is of a list the metadata
+		// declares -- the older proxy-config.json's too, but for its entry under a
+		// condition --, any other refused naming the entry to add
+		Files.writeString(root.resolve("local").resolve("Speaker.java"),
+				"package local; public interface Speaker { String speak(); }");
+		Files.writeString(
+				Files.createDirectories(root.resolve("META-INF/native-image/local/local")).resolve("proxy-config.json"),
+				"[ [ \"local.Speaker\" ] ]");
+		Files.writeString(
+				Files.createDirectories(root.resolve("META-INF/native-image/local/more")).resolve("proxy-config.json"),
+				"""
+						[ { "interfaces": [ "java.lang.Comparable", "local.Speaker" ] },
+						  { "condition": { "typeReachable": "local.Plugin" }, "interfaces": [ "java.lang.Runnable" ] } ]
+						""");
 		Files.writeString(root.resolve("local").resolve("Plugin.java"), """
 				package local;
 				public class Plugin {
@@ -483,6 +497,13 @@ class JavaClassPathCliTest {
 				        System.out.println(tried(() -> Class.forName(named("fixture.app.App")).getMethod(named("hello"))
 				            .invoke(null)));
 				        System.out.println(tried(() -> String.class.getMethod(named("isBlank")).invoke(" ")));
+				        java.lang.reflect.InvocationHandler handler = (proxy, method, arguments) -> method.getName();
+				        for (Class<?>[] list : new Class<?>[][] { { local.Speaker.class },
+				                { Comparable.class, local.Speaker.class }, { Runnable.class },
+				                { local.Speaker.class, Comparable.class } }) {
+				            System.out.println(tried(() -> ((local.Speaker) java.lang.reflect.Proxy
+				                .newProxyInstance(null, list, handler)).speak()));
+				        }
 				    }
 				}
 				""");
@@ -499,17 +520,24 @@ class JavaClassPathCliTest {
 				+ " where the program uses it only by reflection";
 		String lacked = "NoClassDefFoundError: the class java.text.SimpleDateFormat is not supported by the"
 				+ " experimental Java subset yet";
+		String undeclared = "UnsupportedOperationException: newProxyInstance of the interfaces [%1$s], which no"
+				+ " reachability metadata declares ({\"type\": {\"proxy\": [%1$s]}} in a reflection section), is not"
+				+ " supported by the experimental Java subset";
+		String[] proxies = { "speak", "speak", undeclared.formatted("\"java.lang.Runnable\""),
+				undeclared.formatted("\"local.Speaker\", \"java.lang.Comparable\"") };
 		ByteArrayOutputStream told = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.err(told)) {
 			assertThat(runCli(resolver, concat(new String[] { declared.toString() }, sourcePath)).lines())
-				.containsExactly("plugin greets", refused.formatted("local.Plugin.other()"), lacked,
-						"ClassNotFoundException: local.Words", "ClassNotFoundException: fixture.app.App",
-						refused.formatted("java.lang.String.isBlank()"));
+				.containsExactly(concat(new String[] { "plugin greets", refused.formatted("local.Plugin.other()"),
+						lacked, "ClassNotFoundException: local.Words", "ClassNotFoundException: fixture.app.App",
+						refused.formatted("java.lang.String.isBlank()") }, proxies));
 			assertThat(runCli(resolver,
 					concat(new String[] { declared.toString(), "--java-metadata-repository",
 							this.tempDir.resolve("metadata").toString() }, sourcePath))
-				.lines()).containsExactly("plugin greets", refused.formatted("local.Plugin.other()"), lacked,
-						"ClassNotFoundException: local.Words", "app", refused.formatted("java.lang.String.isBlank()"));
+				.lines())
+				.containsExactly(concat(new String[] { "plugin greets", refused.formatted("local.Plugin.other()"),
+						lacked, "ClassNotFoundException: local.Words", "app",
+						refused.formatted("java.lang.String.isBlank()") }, proxies));
 		}
 		assertThat(told.toString(StandardCharsets.UTF_8)).contains("local/Plugin.java:5:39: the class "
 				+ "java.text.SimpleDateFormat is not supported by the experimental Java subset yet; where it runs, "

@@ -1456,8 +1456,8 @@ Nobody read GraalVM's or OpenJDK's sources
 - **Read only where the program reaches a member of `Class` that reflects** (`REFLECTED`;
   `JavaReachabilityMetadata`), by a JSON reader of its own (RFC 8259; no JSON is a compile error at
   `file:line:column`); the `resources` entries where it computes a resource's name ("Resources").
-  Not read: proxies, lambdas, `unsafeAllocated`, `serializable`, JNI, `allRecordComponents`,
-  bundles.
+  Not read: lambdas, `unsafeAllocated`, `serializable`, JNI, `allRecordComponents`, bundles.
+  The `proxy` entries: "Proxies", below.
 - **`Class.forName`** of a name no entry declares is `ClassNotFoundException`, GraalVM's default
   answer, which a library probing for an optional class (SLF4J, Commons Logging) catches.
 - **A library's class an entry names** is described as k89 does a program's; `runs` decides what
@@ -1521,6 +1521,113 @@ Nobody read GraalVM's or OpenJDK's sources
   refused: `under ..`); record components ("Generic types, records and the annotations of
   members", below); a configuration file of another name a library's `native-image.properties`
   names (`-H:ReflectionConfigurationResources`).
+
+## Proxies (`java.lang.reflect.Proxy`)
+
+**Invariant: `Proxy.newProxyInstance` answers an instance of a class written where the program
+is compiled, one a list of interfaces -- a list the call writes as class literals, or one a
+`proxy` entry of the reachability metadata declares, in its order --, each method of which is
+the handler's `invoke(proxy, Method, args)`; any other list is refused by name where it runs
+(`UnsupportedOperationException` naming the entry to declare); a program reaching no
+`newProxyInstance` is byte-identical, and one reaching it with no list holds the refusal
+alone.** Written from the API specification of `Proxy`, `InvocationHandler` and
+`UndeclaredThrowableException`, GraalVM's Reachability Metadata page (the entry's form) and
+the answers of JDK 25.0.5.1 and Oracle GraalVM `native-image` 25.0.5.1 to probes
+(`.todo/artefacts/o15-java-lang-reflect-proxy-from-reachability-metadata`, whose `README.md`
+gives each behaviour's basis). User-facing: `doc/*/java/index.md`, "Reflection from
+reachability metadata"; `doc/*/java/deviations.md`, "A proxy class is written when the program
+is compiled".
+
+- **What `native-image` answers (measured 2026-12-10)**: a list written as class literals at
+  the call, or in the local variable handed to it, needs no entry; a computed list no entry
+  declares is `MissingReflectionRegistrationError: Cannot reflectively access the proxy class
+  inheriting [..]`, naming the entry; `[A, B]` declares no `[B, A]`; a `typeReached` entry
+  counts once its class is reached (here the compile's reach, `reachedTypes`);
+  `proxy-config.json` counts in both its forms (an array of lists, an array of
+  `{"interfaces": [..]}`), an entry of it under a `typeReachable` condition never (not read
+  here either). The tracing agent writes the new form.
+- **A proxy class is Java source** (`JavaProxies`, declared as a generated file of a library),
+  so every backend has it by the ordinary lowering and it costs what such a class costs. Its
+  `Method` objects are found once, by constant lookups (`getDeclaredMethod` on a class
+  literal), which keep the interfaces' methods as a program's lookup does. `equals`, `hashCode`
+  and `toString` are `Proxy`'s own, one for every proxy class (written in each class they
+  cost about 850 B a class).
+- **One method a signature** (the name and the erased parameters as the listed interface has
+  them), handing the `Method` of the foremost interface that has it -- an interface's own
+  methods before those of the interfaces it extends -- and returning the one return type under
+  all the others: the API specification's rule ("Methods Duplicated in Multiple Proxy
+  Interfaces"). JDK 25 differs where the methods of a signature return different types or a
+  bridge stands for one: a call through the wider interface returns the handler's wider
+  answer (here a `ClassCastException`) and may be handed another `Method` than the foremost
+  (`[P, Q]`: `Q.v` through `Q`; the bridge `put(Object)` through the generic interface).
+  Decided: the specification's rule, as a class written in Java has one method a signature.
+- **What a JDK refuses, in this order (measured)**: for each interface in the list's order
+  `<name> is not an interface`, `<name> is a sealed interface`, `repeated interface: <name>`;
+  then `cannot have non-public interfaces in different packages`; then `methods with same
+  signature <name>(<types>) but incompatible return types: <the first primitive type or void>
+  and others`, or the list of the types none of which is under another (`[class .., interface
+  ..]`). Which of several such signatures it names follows neither the declarations nor the
+  names (`Which`): here the first met. The loader is not asked here.
+- **Checked exceptions**: a method lets through what every method of its signature declares
+  (the specification's intersection), anything else checked inside an
+  `UndeclaredThrowableException`; `getInvocationHandler` of no proxy instance is
+  `IllegalArgumentException: not a proxy instance`.
+- **The name** is `jdk.proxy1.$Proxy<n>`, `public final`, or `$Proxy<n>` in the package of an
+  interface that is not public, `final`; a public interface nested in a class that is not
+  public counts as public (`Packages` probe). A proxy class's source so names types its
+  package cannot access: the access check is skipped for its file (`JavaProxies.wrote`).
+- **Traps**:
+  - A member the library's interface has and a JDK's lacks is no method of the proxy class,
+    and a `Method` of a JDK interface is found by the JDK table's types (`reflectedBy`):
+    reflection finds a JDK member by its row, and the library's method standing for it may
+    take other types.
+  - An interface of `java.lang.reflect` answers no reflection (`isReflection`); one a proxy
+    class hands the methods of does (`JavaProxies.declaring`, lifted in `jdkRow`), since a
+    handler calls them by reflection (Spring's type wrapper: `ParameterizedType`'s methods on
+    the wrapped type). Only then: a program with no such proxy is byte-identical.
+  - A reflective call of a JDK method answering a reference array records the array's class
+    (`jdkCall`, `widened`) for the classes of `declaring` alone: the proxy's method casts the
+    handler's answer (`(Type[]) ..getActualTypeArguments()`). For any other JDK method the
+    answer is still an `Object[]` (`.todo/o20`): recording it everywhere cost reflection
+    +71 B, logging +76, the shiori +3,118, spring-di +3,566, hello-mvcfn-spring's Worker
+    +3,974 (measured 2026-12-10).
+  - A lookup by constants reaches every body a call of the method can run (`literalMembers`
+    calls `target`): a handler invoking `Collection.isEmpty` on an `ArrayList` met no body
+    before.
+  - `proxy0`, `proxied0` and `handler0` fold to `NIL` in a program with no list or no proxy
+    class: one asking `isProxyClass` and `getInvocationHandler` alone grew 42 B.
+- **Decided: no proxy class of an annotation interface without an entry.** Spring synthesizes
+  an annotation with `@AliasFor` attributes as a proxy of its interface; `native-image` needs
+  the entry too (Spring's AOT or the tracing agent writes it). Measured 2026-12-10 on
+  spring-di (wasm, raw / gzip -9): the first proxy class of a program +30,793 / +10,343 (every
+  handler's `invoke` becomes reachable), each further annotation interface +1,075..+3,210 /
+  +163..+771; spring-di holds 26 Spring annotation interfaces as class objects, so a class each
+  would be about 55 KB beside the first's cost in a program that makes no proxy. On a
+  `@RestController` program's closed Worker ([webmvc-fn-lite.md](webmvc-fn-lite.md),
+  "Annotated controllers"): the first +20,842 / +7,223, three more annotation interfaces
+  +9,200 / +62 together.
+- **Spring's type wrapper** (`ParameterizedType`, `SerializableTypeWrapper$SerializableTypeProxy`,
+  `Serializable`) works by its entry: +31,454 / +10,934 on spring-di, a second list
+  (`TypeVariable`, ..) +9,000 / +2,691. `NativeDetector`'s property is not answered and the
+  type objects are not `Serializable`.
+- **What the classes cost a program that declares no list** (wasm, raw / gzip -9, 2026-12-10,
+  against the tree before): spring-di 4,175,422 / 1,472,687 -> 4,185,413 / 1,476,029
+  (+9,991 / +3,342: Spring's cglib `UndeclaredThrowableStrategy` and what it reaches compile now
+  that `UndeclaredThrowableException` is a class, and `newProxyInstance`'s refusal);
+  hello-mvcfn-spring's closed Worker 5,234,173 / 1,543,431 -> 5,237,054 / 1,543,463
+  (+2,881 / +32). Byte-identical: hello-java, the shop, both YAVI examples, mustache,
+  reflection, logging, the http server, httpbin, the guestbook, mvcfn, hello-servlet,
+  hello-mvcfn (component and Worker), jdbc, the shiori, `no-wasi/Calc`.
+- **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
+  (`proxies()`: a literal list, lists the tree's and the library's metadata declare -- one
+  under a condition reached --, an annotation interface's and the type wrapper's shapes, what
+  a handler's answers and throws become, on the JDK and four backends);
+  `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`proxy-config.json`
+  in both forms, a list no entry declares refused by name).
+- **Not here** (`.todo/o21`): a proxy class's own members by reflection (`getMethods`,
+  `getConstructor(InvocationHandler.class)`: refused as an undeclared library class's);
+  `Proxy.getProxyClass`, `InvocationHandler.invokeDefault`; a list holding a local interface;
+  a method for each return type of a signature.
 
 ## The tables over the class objects are segmented (2026-11-28)
 

@@ -19,7 +19,9 @@ import org.jspecify.annotations.Nullable;
  * root of the source path: {@code reachability-metadata.json}, whose {@code reflection}
  * entries name a class by {@code type} and whose {@code resources} entries match resource
  * paths by a {@code glob}, and the older {@code reflect-config.json}, an array of entries
- * naming a class by {@code name}. A program's bundles and services are found while it is
+ * naming a class by {@code name}; the lists of interfaces proxy classes implement, of a
+ * reflection entry whose {@code type} is a {@code proxy} and of the older
+ * {@code proxy-config.json}. A program's bundles and services are found while it is
  * compiled whatever the metadata says.
  */
 final class JavaReachabilityMetadata {
@@ -35,6 +37,12 @@ final class JavaReachabilityMetadata {
 
 	/** The file of the older format, an array of entries. */
 	static final String LEGACY_FILE = "reflect-config.json";
+
+	/**
+	 * The file of the older format of proxies: an array of lists of interfaces, or of
+	 * objects naming one ({@code interfaces}).
+	 */
+	static final String LEGACY_PROXY_FILE = "proxy-config.json";
 
 	/** Every method the class declares, whatever its access. */
 	static final int DECLARED_METHODS = 1;
@@ -167,8 +175,8 @@ final class JavaReachabilityMetadata {
 	 * @param path where the file is, for a refusal's position
 	 * @param text its text
 	 * @param legacy whether it is a {@code reflect-config.json}
-	 * @return the entries naming a class: of a proxy or a lambda, which the format
-	 * describes by an object, none
+	 * @return the entries naming a class: of a proxy ({@link #proxies}) or a lambda,
+	 * which the format describes by an object, none
 	 * @throws LispReadException where the file is no JSON or no metadata of its format
 	 */
 	static List<Entry> read(String path, String text, boolean legacy) {
@@ -196,7 +204,7 @@ final class JavaReachabilityMetadata {
 			}
 			Object type = entry.get(legacy ? "name" : "type");
 			if (!(type instanceof String named)) {
-				// a proxy or a lambda, which the subset has neither of
+				// a proxy, which proxies reads, or a lambda, which the subset has none of
 				continue;
 			}
 			String condition = null;
@@ -243,6 +251,81 @@ final class JavaReachabilityMetadata {
 			entries.add(new Entry(typeName(named), condition, flags, List.copyOf(methods), List.copyOf(fields)));
 		}
 		return entries;
+	}
+
+	/**
+	 * A proxy entry of the metadata: the interfaces a proxy class implements, in their
+	 * order.
+	 *
+	 * @param interfaces their binary names
+	 * @param condition the binary name of the class that has to be reached for the entry
+	 * to count, or {@code null} where it always counts
+	 */
+	record Proxied(List<String> interfaces, @Nullable String condition) {
+	}
+
+	/**
+	 * The proxy entries of a file: of a {@code reachability-metadata.json} the reflection
+	 * entries whose {@code type} is an object listing a {@code proxy}'s interfaces; of a
+	 * {@code proxy-config.json} each list, written as an array or as the
+	 * {@code interfaces} of an object -- one under a condition does not count there, as
+	 * native image 25.0.5.1 counts none (measured).
+	 * @param path where the file is, for a refusal's position
+	 * @param text its text
+	 * @param legacy whether it is a {@code proxy-config.json}
+	 * @throws LispReadException where the file is no JSON or no metadata of its format
+	 */
+	static List<Proxied> proxies(String path, String text, boolean legacy) {
+		Object document = new Json(path, text).document();
+		List<Proxied> proxies = new ArrayList<>();
+		Object entries;
+		if (legacy) {
+			entries = document;
+		}
+		else {
+			if (!(document instanceof Map<?, ?> sections)) {
+				throw malformed(path, text, "an object of sections");
+			}
+			entries = sections.get("reflection");
+			if (entries == null) {
+				return proxies;
+			}
+		}
+		if (!(entries instanceof List<?> list)) {
+			throw malformed(path, text, legacy ? "an array of lists of interfaces" : "an array of reflection entries");
+		}
+		for (Object each : list) {
+			Object listed = each;
+			String condition = null;
+			if (each instanceof Map<?, ?> entry) {
+				if (legacy) {
+					listed = entry.get("condition") == null ? entry.get("interfaces") : null;
+				}
+				else {
+					listed = entry.get("type") instanceof Map<?, ?> type ? type.get("proxy") : null;
+					if (entry.get("condition") instanceof Map<?, ?> written
+							&& written.get("typeReached") instanceof String name) {
+						condition = typeName(name);
+					}
+				}
+			}
+			else if (!legacy) {
+				throw malformed(path, text, "an object for each entry");
+			}
+			if (!(listed instanceof List<?> names)) {
+				continue;
+			}
+			List<String> interfaces = new ArrayList<>();
+			for (Object name : names) {
+				if (name instanceof String named) {
+					interfaces.add(typeName(named));
+				}
+			}
+			if (interfaces.size() == names.size()) {
+				proxies.add(new Proxied(List.copyOf(interfaces), condition));
+			}
+		}
+		return proxies;
 	}
 
 	/**

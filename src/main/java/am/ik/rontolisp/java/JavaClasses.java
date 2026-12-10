@@ -220,6 +220,9 @@ final class JavaClasses {
 	/** The exports of a program with no main compiled to a module with no WASI. */
 	final JavaReactorExports reactor = new JavaReactorExports();
 
+	/** The program's proxy classes ({@code java.lang.reflect.Proxy}). */
+	final JavaProxies proxies = new JavaProxies(this);
+
 	private final Map<String, JavaClass> lispNames = new HashMap<>();
 
 	private final Map<JavaClass, Unit> units = new IdentityHashMap<>();
@@ -1282,6 +1285,10 @@ final class JavaClasses {
 	 * another package, as a compiler does.
 	 */
 	void accessible(JavaClass type, Unit from, int pos) {
+		if (this.proxies.wrote(from.source().file())) {
+			// a proxy class names its interfaces' types as a JVM links them, by no access
+			return;
+		}
 		for (JavaClass around = type; around != null && !around.isLocal; around = around.outer) {
 			if (around.intrinsic || around.source == null || around.source.library()
 					|| java.util.Objects.equals(packageOf(around), from.packageName())) {
@@ -3819,7 +3826,8 @@ final class JavaClasses {
 			return known;
 		}
 		List<JavaReachabilityMetadata.Entry> entries = new ArrayList<>();
-		metadataPlaces((path, text, legacy, own) -> entries.addAll(JavaReachabilityMetadata.read(path, text, legacy)));
+		metadataPlaces(JavaReachabilityMetadata.LEGACY_FILE,
+				(path, text, legacy, own) -> entries.addAll(JavaReachabilityMetadata.read(path, text, legacy)));
 		if (this.files.ownAssertj()) {
 			for (String name : ASSERTJ_BY_NAME) {
 				entries.add(new JavaReachabilityMetadata.Entry(name, null,
@@ -3843,6 +3851,31 @@ final class JavaClasses {
 		}
 		this.metadata = List.copyOf(entries);
 		return this.metadata;
+	}
+
+	/**
+	 * The proxy entries of the reachability metadata, read the first time the program is
+	 * found to reach {@code Proxy.newProxyInstance}; {@code null} until then.
+	 */
+	private @Nullable List<JavaReachabilityMetadata.Proxied> metadataProxies;
+
+	/**
+	 * The proxy entries of the reachability metadata, read once: of the files
+	 * {@link #metadata} reads and of the older {@code proxy-config.json} beside them.
+	 */
+	List<JavaReachabilityMetadata.Proxied> metadataProxies() {
+		List<JavaReachabilityMetadata.Proxied> known = this.metadataProxies;
+		if (known != null) {
+			return known;
+		}
+		List<JavaReachabilityMetadata.Proxied> proxies = new ArrayList<>();
+		metadataPlaces(JavaReachabilityMetadata.LEGACY_PROXY_FILE,
+				(path, text, legacy, own) -> proxies.addAll(JavaReachabilityMetadata.proxies(path, text, legacy)));
+		for (JavaFiles.Source document : repositoryMetadata()) {
+			proxies.addAll(JavaReachabilityMetadata.proxies(document.path(), document.text(), false));
+		}
+		this.metadataProxies = List.copyOf(proxies);
+		return this.metadataProxies;
 	}
 
 	/**
@@ -3876,7 +3909,7 @@ final class JavaClasses {
 		 * Reads one file.
 		 * @param path where it is
 		 * @param text its text
-		 * @param legacy whether it is a {@code reflect-config.json}
+		 * @param legacy whether it is a file of the older format
 		 * @param own whether it is of the program's own places: the source tree, a
 		 * directory of the source path
 		 */
@@ -3887,8 +3920,10 @@ final class JavaClasses {
 	/**
 	 * Hands the metadata files of the source tree, then of each root of the source path,
 	 * to a reader.
+	 * @param legacyFile the name of the file of the older format read beside
+	 * {@code reachability-metadata.json}
 	 */
-	private void metadataPlaces(MetadataReader reader) {
+	private void metadataPlaces(String legacyFile, MetadataReader reader) {
 		String entry = this.entry;
 		metadataDocuments(
 				path -> entry == null ? this.files.treeListing(path) : this.files.findListing(entry, this.root + path),
@@ -3896,12 +3931,12 @@ final class JavaClasses {
 						: this.files.findResource(entry, this.root + path),
 				path -> java.util.Objects.requireNonNullElse(
 						entry == null ? this.files.treePath(path) : this.files.findPath(entry, this.root + path), path),
-				true, reader);
+				true, legacyFile, reader);
 		for (int i = 0; i < this.files.libraryRoots(); i++) {
 			int root = i;
 			metadataDocuments(path -> this.files.libraryListing(root, path),
 					path -> this.files.libraryResource(root, path), path -> this.files.libraryPath(root, path),
-					!this.files.libraryArchive(root), reader);
+					!this.files.libraryArchive(root), legacyFile, reader);
 		}
 	}
 
@@ -3910,7 +3945,7 @@ final class JavaClasses {
 	 * reader, in the order of their directories and names.
 	 */
 	private static void metadataDocuments(Function<String, @Nullable List<String>> listing,
-			Function<String, byte @Nullable []> reading, Function<String, String> named, boolean own,
+			Function<String, byte @Nullable []> reading, Function<String, String> named, boolean own, String legacyFile,
 			MetadataReader reader) {
 		Set<String> directories = new java.util.TreeSet<>();
 		directories(listing, JavaReachabilityMetadata.DIRECTORY, directories);
@@ -3918,7 +3953,7 @@ final class JavaClasses {
 			List<String> names = listing.apply(directory);
 			// in the order of their names, which a file system's listing need not keep
 			for (String name : new java.util.TreeSet<>(names == null ? List.<String>of() : names)) {
-				boolean legacy = name.equals(JavaReachabilityMetadata.LEGACY_FILE);
+				boolean legacy = name.equals(legacyFile);
 				if (!legacy && !name.equals(JavaReachabilityMetadata.FILE)) {
 					continue;
 				}
@@ -3955,7 +3990,7 @@ final class JavaClasses {
 		}
 		List<JavaReachabilityMetadata.Resource> resources = new ArrayList<>();
 		boolean[] declared = new boolean[1];
-		metadataPlaces((path, text, legacy, own) -> {
+		metadataPlaces(JavaReachabilityMetadata.LEGACY_FILE, (path, text, legacy, own) -> {
 			if (!legacy) {
 				List<JavaReachabilityMetadata.Resource> read = JavaReachabilityMetadata.resources(path, text);
 				declared[0] |= own && !read.isEmpty();

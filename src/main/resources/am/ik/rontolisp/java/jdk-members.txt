@@ -3902,6 +3902,10 @@ m 1025 getBounds [Ljava.lang.reflect.Type; - -
 m 1025 getGenericDeclaration java.lang.reflect.GenericDeclaration - -
 g ()TD;
 m 1025 getName java.lang.String - -
+C java.lang.reflect.UndeclaredThrowableException 1 java.base java.lang.RuntimeException -
+m 1 getUndeclaredThrowable java.lang.Throwable - -
+k 1 java.lang.Throwable -
+k 1 java.lang.Throwable,java.lang.String -
 C java.lang.reflect.WildcardType 1537 java.base - java.lang.reflect.Type
 m 1025 getLowerBounds [Ljava.lang.reflect.Type; - -
 m 1025 getUpperBounds [Ljava.lang.reflect.Type; - -

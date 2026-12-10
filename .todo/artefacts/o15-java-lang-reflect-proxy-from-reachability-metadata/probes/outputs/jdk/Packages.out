@@ -1,0 +1,7 @@
+jdk.proxyN.$ProxyN public final jdk.proxyN toString
+p.$ProxyN final p toString
+p.$ProxyN final p toString
+jdk.proxyN.$ProxyN public final jdk.proxyN toString
+q.$ProxyN final q toString
+java.lang.IllegalArgumentException: cannot have non-public interfaces in different packages
+q.$ProxyN final q toString

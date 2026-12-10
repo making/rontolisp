@@ -1,0 +1,25 @@
+true false false false false false
+true false false false false
+[interface ClassesSubset$Open] [interface ClassesSubset$Open, interface ClassesSubset$Wide] [interface ClassesSubset$Wide, interface ClassesSubset$Open] []
+class java.lang.reflect.Proxy public final final false true true
+jdk.proxyN.$ProxyN $ProxyN true jdk.proxyN jdk.proxyN.$ProxyN jdk.proxyN.$ProxyN jdk.proxyN.$ProxyN class jdk.proxyN.$ProxyN
+true true true toString 1 true true false true true open
+java.lang.IllegalArgumentException: not a proxy instance | java.lang.NullPointerException | java.lang.NullPointerException | java.lang.IllegalArgumentException: not a proxy instance | true | java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.IllegalArgumentException: java.lang.String is not an interface
+java.lang.IllegalArgumentException: ClassesSubset is not an interface
+java.lang.IllegalArgumentException: int is not an interface
+java.lang.IllegalArgumentException: [LClassesSubset$Open; is not an interface
+java.lang.IllegalArgumentException: repeated interface: ClassesSubset$Open
+java.lang.IllegalArgumentException: repeated interface: ClassesSubset$Open
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: int and others
+accepted | accepted
+java.lang.IllegalArgumentException: methods with same signature m() but incompatible return types: void and others
+java.lang.IllegalArgumentException: ClassesSubset$Sealed is a sealed interface
+accepted
+accepted
+toString [interface java.lang.Runnable, interface java.lang.CharSequence]

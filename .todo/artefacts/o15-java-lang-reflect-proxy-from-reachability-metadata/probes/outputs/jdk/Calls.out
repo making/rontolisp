@@ -1,0 +1,50 @@
+  true Calls$Greeter.greet Object[][String:you]
+hello you
+  true Calls$Greeter.count null
+42
+  true Calls$Greeter.reset null
+  true Calls$Greeter.twice Object[][String:a]
+null
+fixed
+  true java.lang.Object.toString null
+  true java.lang.Object.equals Object[][$Proxy0:a proxy]
+  true java.lang.Object.equals Object[][String:x]
+  true java.lang.Object.equals Object[][null]
+true false false
+  true java.lang.Object.hashCode null
+7
+  true java.lang.Object.toString null
+a proxy
+  true java.lang.Object.toString null
+a proxy
+  true java.lang.Object.hashCode null
+  true java.lang.Object.toString null
+  true java.lang.Object.equals Object[][$Proxy0:a proxy]
+7 true
+true false true false
+  true Calls$Taking.take Object[][Integer:1, Long:2, Character:c, Boolean:true, Double:1.5, String:s, int[][1, 2], null, Byte:3, Short:4, Float:2.5]
+true
+  true Calls$Taking.join Object[][String[][String:a, String:b]]
+a+b
+  true Calls$Taking.join Object[][String[][]]
+
+  true Calls$Taking.none null
+null
+  true Calls$Greeter.greet Object[][String:both]
+hello both true
+null -> i=NullPointerException l=NullPointerException d=NullPointerException z=NullPointerException c=NullPointerException b=NullPointerException s=NullPointerException f=NullPointerException text=null any=null chars=null nothing=ok ints=null boxed=null
+Integer:1 -> i=1 l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=Integer:1 chars=ClassCastException nothing=ok ints=ClassCastException boxed=1
+Long:2 -> i=ClassCastException l=2 d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=Long:2 chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Double:1.5 -> i=ClassCastException l=ClassCastException d=1.5 z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=Double:1.5 chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Boolean:true -> i=ClassCastException l=ClassCastException d=ClassCastException z=true c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=Boolean:true chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Character:x -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=x b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=Character:x chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Byte:1 -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=1 s=ClassCastException f=ClassCastException text=ClassCastException any=Byte:1 chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Short:2 -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=2 f=ClassCastException text=ClassCastException any=Short:2 chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+Float:2.5 -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=2.5 text=ClassCastException any=Float:2.5 chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+String:text -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=text any=String:text chars=text nothing=ok ints=ClassCastException boxed=ClassCastException
+StringBuilder:sb -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=StringBuilder:sb chars=sb nothing=ok ints=ClassCastException boxed=ClassCastException
+int[][1] -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=int[][1] chars=ClassCastException nothing=ok ints=int[][1] boxed=ClassCastException
+:an object -> i=ClassCastException l=ClassCastException d=ClassCastException z=ClassCastException c=ClassCastException b=ClassCastException s=ClassCastException f=ClassCastException text=ClassCastException any=:an object chars=ClassCastException nothing=ok ints=ClassCastException boxed=ClassCastException
+java.lang.NullPointerException
+java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')
+java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')

@@ -3,8 +3,7 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
-// What a proxy hands its calls to. The subset makes no proxy (Proxy is not here): a
-// class of a library implementing it compiles, and nothing calls it but its own code.
+// What a proxy hands its calls to (Proxy). invokeDefault is not here.
 public interface InvocationHandler {
 
     Object invoke(Object proxy, Method method, Object[] args) throws Throwable;

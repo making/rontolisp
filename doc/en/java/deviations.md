@@ -647,11 +647,36 @@ which is not the monitor of the class object held in a variable.
 **A class's member classes are listed with the last declared first**
 (`getDeclaredClasses`), as a JDK lists them for a class whose code names none of them; a
 JDK lists those its code names first, in the order its compiler met them. A class of the
-JDK lists none: asking is refused where the program runs. No class is a proxy's
-(`Proxy.isProxyClass` is `false`): the subset makes no proxy, and an annotation is an object
-of a class of its own, where a JDK's annotation is one of a proxy class.
+JDK lists none: asking is refused where the program runs.
 `ModuleFinder.ofSystem()` finds `java.base` alone, the module every class of the JDK is in
 here.
+
+**A proxy class is written when the program is compiled**, one for a list of interfaces: a
+list a `Proxy.newProxyInstance` call writes as class literals, or one reachability metadata
+declares ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)).
+Any other list is refused where the program runs (`UnsupportedOperationException` naming the
+entry to declare), after what a JDK refuses of a list: a class that is no interface, a
+sealed interface, an interface twice. A list holding a local interface is refused too. The
+loader is not asked, so no list is refused for an interface the loader does not see. A proxy
+class has one method for a signature, which hands the handler the `Method` of the foremost
+interface of the list that has the signature, as the API specification says, and returns the
+most specific of the return types declared for it. Where interfaces declare a signature with
+different return types (`Object v()` in `P`, `String v()` in a `Q` extending it), a call
+through the wider one returns a handler's answer of the wider type under a JDK and is a
+`ClassCastException` here, and of the list `P, Q` a JDK hands the handler `P.v` through `P`
+and `Q.v` through `Q`, where both are handed `P.v` here. Where an interface declares a
+method over a generic one's (`put(String)` over `put(T)`), a call through the generic
+interface hands the handler the compiler's bridge method under a JDK (`put(Object)`) and the
+method written here. Of several signatures no class can have (none of the return types
+declared for one is assignable to all the others), the refusal names the first met, where a
+JDK's choice follows no order the specification gives. A proxy class answers its name
+(`jdk.proxy1.$Proxy<n>`, or `$Proxy<n>` in the package of an interface that is not public;
+the number is the subset's own), its interfaces, its superclass and its modifiers, and of
+its own members no more than a library's class no entry declares. `Proxy.getProxyClass` and
+`InvocationHandler.invokeDefault` are not in the subset. An annotation the program reads is
+an object of a class of its own, where a JDK's is an instance of a proxy class:
+`Proxy.isProxyClass` of its class is `false` and `Proxy.getInvocationHandler` of it throws
+an `IllegalArgumentException`.
 
 **A method handle is a member the class objects answer, used as its type says.** A lookup
 (`MethodHandles.lookup()`, with the access of the class calling it, or `publicLookup()`) finds a

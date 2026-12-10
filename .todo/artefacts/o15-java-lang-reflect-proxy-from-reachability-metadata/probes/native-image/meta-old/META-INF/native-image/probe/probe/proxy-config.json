@@ -1,0 +1,6 @@
+[
+  { "interfaces": [ "Native$Na", "Native$Nb" ] },
+  { "interfaces": [ "Native$Nc" ] },
+  { "interfaces": [ "Native$Nd" ], "condition": { "typeReachable": "Native$Gate" } },
+  { "interfaces": [ "java.lang.Runnable", "java.lang.Comparable" ] }
+]
