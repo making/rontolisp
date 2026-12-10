@@ -15913,6 +15913,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> fieldArms = new ArrayList<>(List.of(cl("cond")));
 		this.jdkNamedLines.clear();
 		Set<JavaType> answered = new HashSet<>();
+		Set<JavaClass> answering = new HashSet<>();
 		boolean more = true;
 		while (more) {
 			more = false;
@@ -15930,11 +15931,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (!reflected(declaration)) {
 					JavaJdkMembers.Type row = this.named.contains(declaration) ? jdkRow(declaration) : null;
 					if (row != null) {
+						answering.add(declaration);
 						jdkNamedLines(named, row, methods, fields, asked, reached, made, inits, forms);
 					}
 					// any other class is the last arm's
 					continue;
 				}
+				answering.add(declaration);
 				if (methods) {
 					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
 					List<Method> listed = declaredMethodList(declaration);
@@ -15959,6 +15962,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
+		jdkNameLines(answering, methods, fields, reached, made, inits, forms);
 		// a class of the JDK by its line of the text, or one whose members are not kept;
 		// Class asks of no array type and no primitive type
 		boolean described = !this.jdkNamedLines.isEmpty();
@@ -16034,6 +16038,64 @@ final class JavaLowering implements JavaEmitter.Context {
 			line[1] = jdkHead(declaration, row) + jdkFields(declaration, row, reached, made, inits, forms);
 		}
 		this.jdkNamedLines.put(jdkPlace(type, reached, made, inits, forms), line);
+	}
+
+	/**
+	 * The lines of the classes of the JDK above a class answering a lookup by a name
+	 * alone, whose members are not described ({@code .kb/java-frontend.md}, "Reflection
+	 * over the JDK's classes"): {@code ?|}, then the names of its methods of no parameter
+	 * and of its fields, by which {@code getMethod} and {@code getField} walk past it --
+	 * {@code NoSuchMethodException} where none above declares the name, as a JDK answers
+	 * -- and are refused at a name it declares. A line makes no class object: a class
+	 * declaring nothing ({@code Serializable}) costs {@code ?|}.
+	 */
+	private void jdkNameLines(Set<JavaClass> answering, boolean methods, boolean fields, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		Set<JavaClass> above = new HashSet<>();
+		Deque<JavaClass> pending = new ArrayDeque<>(answering);
+		while (!pending.isEmpty()) {
+			JavaClass type = pending.pop();
+			List<JavaClass> supertypes = new ArrayList<>(type.interfaces);
+			if (type.superclass != null) {
+				supertypes.add(type.superclass);
+			}
+			if (type.intrinsicSuperclass != null) {
+				supertypes.add(type.intrinsicSuperclass);
+			}
+			for (JavaClass supertype : supertypes) {
+				if (above.add(supertype)) {
+					pending.add(supertype);
+				}
+			}
+		}
+		for (JavaType type : List.copyOf(made.keySet())) {
+			if (!(type instanceof ClassType named) || !above.contains(named.declaration())
+					|| answering.contains(named.declaration()) || reflected(named.declaration())) {
+				continue;
+			}
+			JavaJdkMembers.Type row = jdkRow(named.declaration());
+			if (row == null) {
+				continue;
+			}
+			String[] line = new String[2];
+			if (methods) {
+				Set<String> names = new LinkedHashSet<>();
+				for (JavaJdkMembers.Member member : row.methods) {
+					if (member.parameters().isEmpty()) {
+						names.add(member.name());
+					}
+				}
+				line[0] = "?|" + String.join(";", names);
+			}
+			if (fields) {
+				List<String> names = new ArrayList<>();
+				for (JavaJdkMembers.Member member : row.fields) {
+					names.add(member.name());
+				}
+				line[1] = "?|" + String.join(";", names);
+			}
+			this.jdkNamedLines.put(jdkPlace(type, reached, made, inits, forms), line);
+		}
 	}
 
 	/**

@@ -21371,6 +21371,11 @@ standalone:
               reflect("clone of a Classes", () -> clone.invoke(new Classes()));
               reflect("Throwable.getMessage", () -> Throwable.class.getMethod("getMessage").invoke(new Failure("boom")));
               reflect("Failure.code", () -> Failure.class.getMethod("code").invoke(new Failure("x")));
+              // a name alone walks the JDK's interfaces above, Serializable and Iterable, whose
+              // class objects the program asks nowhere else
+              reflect("Failure.nothing", () -> Failure.class.getMethod("nothing"));
+              reflect("Bag.nothing", () -> Bag.class.getMethod("nothing"));
+              reflect("Bag field nothing", () -> Bag.class.getField("nothing"));
               // a reference array a JDK's method answers is of its class
               reflect("String.split", () -> {
                   Object parts = String.class.getMethod("split", String.class).invoke("a,b", ",");
@@ -22497,6 +22502,9 @@ standalone:
       clone of a Classes: java.lang.reflect.InvocationTargetException caused by java.lang.CloneNotSupportedException: Classes, traced [java.lang.reflect.InvocationTargetException, Caused by: java.lang.CloneNotSupportedException: Classes]
       Throwable.getMessage: boom (String)
       Failure.code: 7 (Integer)
+      Failure.nothing: java.lang.NoSuchMethodException: Classes$Failure.nothing()
+      Bag.nothing: java.lang.NoSuchMethodException: Classes$Bag.nothing()
+      Bag field nothing: java.lang.NoSuchFieldException: nothing
       String.split: [Ljava.lang.String; 2 NEW State[] (String)
       [Z true true false 2 false; [S true true false 2 0; [J true true false 2 0; [D true true false 2 0.0; [Ljava.lang.String; true true true 2 null; [LClasses$Shape; true true true 2 null; [[I true true true 2 null; 
       true Ring[] [[0, 0, 0], [0, 0, 7]] [[I [Ljava.lang.String; true [C
@@ -28373,6 +28381,8 @@ standalone:
                               defaulted).getClass())
                       + " " + java.lang.reflect.Proxy.isProxyClass(thriceClass) + " "
                       + (java.lang.reflect.Proxy.getInvocationHandler(thrice) == defaulted));
+              // a name alone walks Proxy and its Serializable above the proxy class
+              System.out.println(tried(() -> thriceClass.getMethod("nothing")).replaceAll("[0-9]+", "N"));
               java.lang.reflect.Method twiceOfTwice = Twice.class.getMethod("twice", String.class);
               java.lang.reflect.Method sum = Thrice.class.getMethod("sum", int.class, long.class);
               Object again = java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] { Again.class }, defaulted);
@@ -29266,6 +29276,7 @@ standalone:
       Mark synthesized 3 LOW 2 {big=1099511627776, count=3, letter=x, level=LOW, levels=[LOW, HIGH], names=[], on=false, param=none, params=[], ratio=0.5, type=class java.lang.Object, types=[], value=synthesized} @Mark(synthesized) true false true true
       interface java.util.function.Supplier [java.util.List<T>] null java.util.function.Supplier<java.util.List<T>> java.util.function.Supplier<java.util.List<T>> true true true true false provider
       <a><a><a> <b><b> 3 public final java.lang.String tables.$ProxyN.twice(java.lang.String) public tables.$ProxyN(java.lang.reflect.InvocationHandler) [once, sum, thrice, twice] 1 true true true
+      NoSuchMethodException: tables.$ProxyN.nothing()
       again c | 99 | IllegalArgumentException: "public default java.lang.String tables.Main$Twice.twice(java.lang.String)" is overridden directly or indirectly by the proxy interfaces | IllegalArgumentException: "public default java.lang.String tables.Main$Twice.twice(java.lang.String)" is not a method declared in the proxy class | IllegalArgumentException: "public abstract java.lang.String tables.Main$Twice.once(java.lang.String)" is not a default method | IllegalArgumentException: 'proxy' is not a proxy instance | IllegalArgumentException: array is not of length 1 | IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.String | IllegalArgumentException: Cannot cast java.lang.Double to java.lang.Long
       <e>! <f?>
       made Mine

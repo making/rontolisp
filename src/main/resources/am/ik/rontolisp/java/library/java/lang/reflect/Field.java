@@ -62,7 +62,9 @@ public final class Field extends AccessibleObject implements Member {
     }
 
     // the field of a name a class of the JDK declares, from its line of the lowering's text
-    // of the fields (AccessibleObject.described); null where it declares none of the name
+    // of the fields (AccessibleObject.described); null where it declares none of the name.
+    // A line headed "?" names them alone: of a class whose members are not kept, refused
+    // at a name it declares
     static Field jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
@@ -71,6 +73,9 @@ public final class Field extends AccessibleObject implements Member {
         for (String entry : entries(line)) {
             String[] words = entry.split(" ");
             if (words[0].equals(name)) {
+                if (line.charAt(0) == '?') {
+                    return unknown(declaring, name);
+                }
                 return jdk(declaring, words, types, module(line), classFlags(line), test(line));
             }
         }

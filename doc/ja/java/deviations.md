@@ -592,10 +592,12 @@ private のメンバーとパッケージのメンバーは、どのプログラ
 到達可能性メタデータが宣言しないもの、JDK のパッケージにあるこのサブセット独自のクラス
 （`List.of(..)` が作るものなど）も同様で、問い合わせると実行時に拒否されます
 （`UnsupportedOperationException`）。プログラムが `getInterfaces` を通してだけ届くインターフェースも、
-プログラム自身がそのクラスオブジェクトを持たないので、名前による検索（`getDeclaredMethod(name)`、
+プログラム自身がそのクラスオブジェクトを持たないので、宣言している名前の検索（`getDeclaredMethod(name)`、
 `getDeclaredField(name)`）を同じく拒否します。そのため、値のクラスのインターフェースをたどる
 テンプレートエンジンは、そこにある default メソッドを見つけません（jmustache でリストの
-`{{stream}}`）。ライブラリのクラスの `getDeclaredMethods` はメソッドを名前で
+`{{stream}}`）。メソッドもフィールドも宣言していない名前は `NoSuchMethodException` か
+`NoSuchFieldException` になるので、`getMethod(name)` と `getField(name)` はそのインターフェースを
+通り過ぎます（`Serializable`）。ライブラリのクラスの `getDeclaredMethods` はメソッドを名前で
 返し、`getDeclaredConstructor()` は引数のないコンストラクタを返します。メタデータが宣言する
 ライブラリのクラスは、プログラムのクラスと同じようにメンバーを返し、メタデータが宣言するメンバーを
 実行します。それ以外のメンバーを使うと、`native-image` と同じく実行時に拒否されます

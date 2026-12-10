@@ -605,9 +605,11 @@ modifiers), where the program holds its class object -- a class literal, the cla
 `getInterfaces`). Its private and package members are not there, as no program may use them, and its
 members are listed in the order of their names. An interface the program reaches only through
 `getInterfaces` answers none of its members by a name (`getDeclaredMethod(name)`,
-`getDeclaredField(name)` are refused where the program runs, `UnsupportedOperationException`), as
-the program holds no class object of it itself: a template engine's walk over the interfaces of a
-value's class finds no default method there (jmustache's `{{stream}}` of a list). A class object the program holds only as the type
+`getDeclaredField(name)` of a name it declares are refused where the program runs,
+`UnsupportedOperationException`), as the program holds no class object of it itself: a template
+engine's walk over the interfaces of a value's class finds no default method there (jmustache's
+`{{stream}}` of a list). A name it declares no method or field of is `NoSuchMethodException` or
+`NoSuchFieldException`, so `getMethod(name)` and `getField(name)` walk past it (`Serializable`). A class object the program holds only as the type
 of a member reflection found answers no members, nor do `Class` and the classes of
 `java.lang.reflect`, nor a class of a library on the source path that no reachability metadata
 declares, nor a class of the subset's own under a JDK's package (a `List.of(..)`'s): asking is

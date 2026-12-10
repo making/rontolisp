@@ -1277,7 +1277,15 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   (measured, decided, m18): jmustache walks the interfaces of every value's class, and describing
   them -- their members' calls reach every implementation's body -- cost the shiori 77 KB, mustache
   2.5 KB; what is lost is a default method a template names on an interface (`{{stream}}`). The full
-  tables (`getMethods` ..) still answer `held`. A class object only a member's type gives answers names and kind, no
+  tables (`getMethods` ..) still answer `held`. **A JDK class above one answering by name, not
+  described itself, has a names-only line** (`jdkNameLines`, `?|` then its methods of no parameter
+  and its fields by name): a name it declares none of is `NoSuchMethodException` /
+  `NoSuchFieldException`, so `getMethod(name)` / `getField(name)` walk past `Serializable`,
+  `Iterable`, `Proxy` as a JDK does; a name it declares is still refused (an abstract class's
+  `getMethod("get")` under `Supplier`, a JDK answers `Supplier.get`). Cost (2026-12-10, wasm raw /
+  gzip -9): mustache +463 / +366, reflection +123 / +85, logging +99 / +100, spring-di +608 / +427,
+  the shiori +1,886 / +510, the rest-controller Worker +1,920 / +543, hello-mvcfn-spring's Worker
+  +1,896 / +566; the other Java examples byte-identical. A class object only a member's type gives answers names and kind, no
   members: else the classes its members name would answer theirs, through the whole JDK. Its
   class (a stand-in, `JavaClasses.isStandIn`) has no structure and no instance: `instanceTest`
   answers `NIL`, as for a class nobody has (else `isInstance` called an undefined predicate:
@@ -1371,7 +1379,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   package members (none usable: `setAccessible` of one is refused under a JDK) and its order of
   `getDeclaredMethods` (ours by name).
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
-  backends, a template engine's walk to `Enum.name`, the protected members of `AbstractList` and
+  backends, a template engine's walk to `Enum.name`, a name alone past `Serializable` and `Iterable`
+  (and past `Proxy` in `a-program-uses-a-library-read-as-source-from-its-source-path`), the protected members of `AbstractList` and
   `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
   cast and named); `JavaLoweringTest` (`L14`: a member called is in the
   class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`

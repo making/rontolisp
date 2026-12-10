@@ -107,7 +107,9 @@ public final class Method extends Executable {
 
     // the method of no parameter of a name a class of the JDK declares, from its line of the
     // lowering's text of the methods of none (AccessibleObject.described), an entry each:
-    // "name flags returned place [exceptions]"; null where it declares none of the name
+    // "name flags returned place [exceptions]"; null where it declares none of the name. A
+    // line headed "?" names them alone: of a class whose members are not kept, refused at
+    // a name it declares
     static Method jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
@@ -116,6 +118,9 @@ public final class Method extends Executable {
         for (String entry : entries(line)) {
             String[] words = entry.split(" ");
             if (words[0].equals(name)) {
+                if (line.charAt(0) == '?') {
+                    return unknown(declaring, name);
+                }
                 int index = Integer.parseInt(words[3]);
                 return found(declaring, name, index, type(types, words[2]), null, types(types, word(words, 4)),
                         flags(words[1], classFlags(line)), "", module(line), calls0(test(line), use(words[1])));
