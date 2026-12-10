@@ -1,7 +1,7 @@
 {
-  "generated": "2026-12-09",
+  "generated": "2026-12-10",
   "rontolisp": "0.1.0-SNAPSHOT",
-  "commit": "64d3b46",
+  "commit": "18efa33",
   "wasmtime": "wasmtime 51.0.0 (32656dc48 2026-11-20)",
   "artifacts": [
     {"family":"wasm","name":"hello_world_plain","flags":"--optimize=off","module":"core (command)","wasi":"Preview 1","bytes":291470},
@@ -41,8 +41,8 @@
     {"family":"workers","name":"httpbin-component (core module)","flags":"--component --no-wasi --optimize=size","bytes":206354,"gzip":72284},
     {"family":"workers","name":"java http server (no container)","flags":"--no-wasi --optimize=size","bytes":301851,"gzip":105333},
     {"family":"workers","name":"hello-servlet-one-source","flags":"--no-wasi --optimize=size","bytes":437771,"gzip":148832},
-    {"family":"workers","name":"hello-mvcfn-one-source","flags":"--no-wasi --optimize=size","bytes":539426,"gzip":178316},
-    {"family":"workers","name":"hello-session-one-source","flags":"--no-wasi --host-random --optimize=size","bytes":509451,"gzip":170825},
+    {"family":"workers","name":"hello-mvcfn-one-source","flags":"--no-wasi --optimize=size","bytes":539403,"gzip":178299},
+    {"family":"workers","name":"hello-session-one-source","flags":"--no-wasi --host-random --optimize=size","bytes":509431,"gzip":170808},
     {"family":"workers","name":"httpbin-component (jco glue, .js)","flags":"jco transpile","bytes":100441}
   ]
 }

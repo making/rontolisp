@@ -5,8 +5,8 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2026-12-09
-- rontolisp: 0.1.0-SNAPSHOT (`64d3b46`)
+- measured: 2026-12-10
+- rontolisp: 0.1.0-SNAPSHOT (`18efa33`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
@@ -30,8 +30,8 @@ How the report is built and run: [../README.md](../README.md).
 | httpbin-component (core module) | `--component --no-wasi --optimize=size` | 206,354 | 72,284 | 2.3% |
 | java http server (no container) | `--no-wasi --optimize=size` | 301,851 | 105,333 | 3.3% |
 | hello-servlet-one-source | `--no-wasi --optimize=size` | 437,771 | 148,832 | 4.7% |
-| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 539,426 | 178,316 | 5.7% |
-| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 509,451 | 170,825 | 5.4% |
+| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 539,403 | 178,299 | 5.7% |
+| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 509,431 | 170,808 | 5.4% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **100,441 B** of it.
