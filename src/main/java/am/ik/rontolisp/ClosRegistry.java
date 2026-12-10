@@ -3173,6 +3173,9 @@ public final class ClosRegistry {
 
 	private final Map<String, String> structAccessorOwners = new LinkedHashMap<>();
 
+	/** The accessors (normalized) of the structs that say {@code (:%unnamed-miss)}. */
+	private final Set<String> unnamedMissAccessors = new java.util.HashSet<>();
+
 	private final Map<String, Map<String, LispVal>> structSlotTypes = new LinkedHashMap<>();
 
 	/** Struct name to the base names of its {@code :read-only} slots. */
@@ -3566,10 +3569,34 @@ public final class ClosRegistry {
 	 * {@code setf} expansion names when the object is not an instance.
 	 * @param accessorName the generated accessor's name, as the expansion spells it
 	 * @param structName the struct name as spelled in the defstruct
+	 * @param unnamedMiss whether the struct's header says
+	 * {@link LispNames#DEFSTRUCT_UNNAMED_MISS}
 	 */
-	public void registerStructAccessor(String accessorName, String structName) {
+	public void registerStructAccessor(String accessorName, String structName, boolean unnamedMiss) {
 		this.structAccessorOwners.put(normalize(accessorName), structName);
+		if (unnamedMiss) {
+			this.unnamedMissAccessors.add(normalize(accessorName));
+		}
+		else {
+			this.unnamedMissAccessors.remove(normalize(accessorName));
+		}
 		placesMoved();
+	}
+
+	/**
+	 * Whether the failure of a {@code defstruct} slot accessor's place names nothing
+	 * ({@link LispNames#DEFSTRUCT_UNNAMED_MISS}). Spellings match as in
+	 * {@link #structOfAccessor}.
+	 * @param accessorName the accessor name as spelled at the call site
+	 * @return whether its struct's header says so
+	 */
+	public boolean missIsUnnamed(String accessorName) {
+		String name = normalize(accessorName);
+		if (this.structAccessorOwners.containsKey(name)) {
+			return this.unnamedMissAccessors.contains(name);
+		}
+		return PackageRegistry.splitQualified(accessorName) instanceof PackageRegistry.QualifiedName qn
+				&& this.unnamedMissAccessors.contains(qn.member());
 	}
 
 	/**

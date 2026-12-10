@@ -1392,9 +1392,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.addAll(tests);
 		}
 		for (JavaClass target : this.classes.taggedLambdas) {
-			forms.add(list(cl("defstruct"), list(lambdaStructure(target),
-					list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
-					list(new LispSymbol(":PREDICATE"), lambdaTest(target)), list(new LispSymbol(":COPIER"), NIL)),
+			forms.add(list(cl("defstruct"),
+					list(lambdaStructure(target),
+							list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
+							list(new LispSymbol(":PREDICATE"), lambdaTest(target)),
+							list(new LispSymbol(":COPIER"), NIL), UNNAMED_MISS),
 					LAMBDA_FUNCTION));
 		}
 		forms.addAll(made);
@@ -2104,6 +2106,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** What a structure's tag is its name behind. */
 	private static final String STRUCT_TAG = "%struct-";
 
+	/**
+	 * What a structure's header ends with: a field read or written through null is a
+	 * {@code NullPointerException} whatever the field (the table of {@code java.lisp}),
+	 * so the failure of an accessor names nothing, and the accessors of one slot index
+	 * are one body of a module that holds no field's name.
+	 */
+	private static final LispVal UNNAMED_MISS = list(new LispSymbol(":%UNNAMED-MISS"));
+
 	/** The tags of the structures of the classes, as a list. */
 	private static LispVal structureTags(List<JavaClass> classes) {
 		List<LispVal> tags = new ArrayList<>();
@@ -2128,6 +2138,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		header.add(list(new LispSymbol(":CONSTRUCTOR"), JavaNames.allocator(declaration), NIL));
 		header.add(list(new LispSymbol(":PREDICATE"), tested == null ? JavaNames.predicate(declaration) : NIL));
 		header.add(list(new LispSymbol(":COPIER"), NIL));
+		header.add(UNNAMED_MISS);
 		List<LispVal> structure = new ArrayList<>();
 		structure.add(cl("defstruct"));
 		structure.add(list(header));

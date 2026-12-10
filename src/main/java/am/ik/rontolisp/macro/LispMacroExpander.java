@@ -4912,7 +4912,8 @@ public final class LispMacroExpander {
 						}
 						// (setf (point-x p) val) -> (%obj-set p <index> val), checked
 						yield checkedStructWrite(placeParts.get(1), structSlot - 1, value, accessor,
-								closRegistry == null ? null : closRegistry.structOfAccessor(accessor));
+								closRegistry == null ? null : closRegistry.structOfAccessor(accessor),
+								closRegistry != null && closRegistry.missIsUnnamed(accessor));
 					}
 					if (LispNames.isCarCdrComposition(accessor)) {
 
@@ -21491,6 +21492,9 @@ public final class LispMacroExpander {
 		// (:%intern-package "PKG"): where the derived names are interned, when not in
 		// the struct name's own package (see LispNames.DEFSTRUCT_INTERN_PACKAGE).
 		String internPackage = null;
+		// (:%unnamed-miss): the accessors' failure names neither accessor nor struct
+		// (see LispNames.DEFSTRUCT_UNNAMED_MISS).
+		boolean unnamedMiss = false;
 		if (parts.get(1) instanceof LispSymbol plain) {
 			nameSym = plain;
 		}
@@ -21632,6 +21636,13 @@ public final class LispMacroExpander {
 									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
 						}
 						internPackage = pkg.value();
+					}
+					case LispNames.DEFSTRUCT_UNNAMED_MISS -> {
+						if (optParts.size() > 1) {
+							throw new UnsupportedOperationException(
+									LispNames.DEFSTRUCT + " option is not supported: " + option.print());
+						}
+						unnamedMiss = true;
 					}
 					default -> throw new UnsupportedOperationException(
 							LispNames.DEFSTRUCT + " option is not supported: " + option.print());
@@ -21925,12 +21936,12 @@ public final class LispMacroExpander {
 				// to
 				// the parent's copier keeps its type and slots (coalton's %copy-node).
 				LispVal copy = callOf(LispNames.COPY_STRUCTURE, obj);
-				forms
-					.add(listToCons(
-							List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(copierName), params,
-									checked ? makeIf(callOf(LispNames.OBJ_P, obj), copy,
-											structTypeError(obj, operatorName(copierName), structName, false))
-											: copy)));
+				forms.add(
+						listToCons(
+								List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(copierName), params,
+										checked ? makeIf(callOf(LispNames.OBJ_P, obj), copy,
+												structFailure(obj, copierName, structName, false, unnamedMiss))
+												: copy)));
 			}
 		}
 		// (defun <conc-name><slot> (__struct) (%obj-ref __struct <index>))
@@ -21964,13 +21975,13 @@ public final class LispMacroExpander {
 			}
 			else {
 				forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(accessor), params,
-						checked ? checkedStructRead(obj, i, accessor, structName) : objRef(obj, i))));
+						checked ? checkedStructRead(obj, i, accessor, structName, unnamedMiss) : objRef(obj, i))));
 				// A writable slot's (setf accessor) function is NOT generated here: the
 				// place is the inline store, and the function is emitted only for a
 				// program that takes it (referencedStructWriterDefuns).
 				structAccessors.put(accessor, readOnly ? READ_ONLY_SLOT_MARKER : i + 1);
 				if (closRegistry != null && checked) {
-					closRegistry.registerStructAccessor(accessor, structName);
+					closRegistry.registerStructAccessor(accessor, structName, unnamedMiss);
 				}
 				if (closRegistry != null && slotTypes.get(i) != null) {
 					closRegistry.registerStructSlotType(structName, slotBases.get(i), accessor, slotTypes.get(i));
@@ -22153,8 +22164,10 @@ public final class LispMacroExpander {
 		LispSymbol newVal = new LispSymbol(STRUCT_NEWVAL_VAR);
 		LispSymbol obj = new LispSymbol(STRUCT_VAR);
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(setfFunctionName(accessor)),
-				listToCons(List.<LispVal>of(newVal, obj)), checkedStructWrite(obj, slot - 1, newVal, accessor,
-						closRegistry == null ? null : closRegistry.structOfAccessor(accessor))));
+				listToCons(List.<LispVal>of(newVal, obj)),
+				checkedStructWrite(obj, slot - 1, newVal, accessor,
+						closRegistry == null ? null : closRegistry.structOfAccessor(accessor),
+						closRegistry != null && closRegistry.missIsUnnamed(accessor))));
 	}
 
 	/**
@@ -22596,7 +22609,8 @@ public final class LispMacroExpander {
 						concNameGiven = true;
 						concNameOverride = structConcName(optValue);
 					}
-					case ":PREDICATE", ":COPIER", ":PRINT-OBJECT", ":PRINT-FUNCTION", ":NAMED" -> {
+					case ":PREDICATE", ":COPIER", ":PRINT-OBJECT", ":PRINT-FUNCTION", ":NAMED",
+							LispNames.DEFSTRUCT_UNNAMED_MISS -> {
 						// Readers only: neither defines a slot writer (:named moves slots
 						// only
 						// beside :type, which is opaque on its own).
@@ -24462,9 +24476,10 @@ public final class LispMacroExpander {
 	 * not the struct's own tag set: a later {@code :include} child widens that set after
 	 * the accessor is generated, so an instance of another struct is not rejected.
 	 */
-	private static LispVal checkedStructRead(LispVal objVar, int index, String accessor, String structName) {
+	private static LispVal checkedStructRead(LispVal objVar, int index, String accessor, String structName,
+			boolean unnamedMiss) {
 		return listToCons(List.of(new LispSymbol(LispNames.OBJ_REF), objVar, new LispInteger(index),
-				structTypeError(objVar, operatorName(accessor), structName, false)));
+				structFailure(objVar, accessor, structName, false, unnamedMiss)));
 	}
 
 	/**
@@ -24478,7 +24493,7 @@ public final class LispMacroExpander {
 	 * registry) the store is the bare {@code %obj-set}.
 	 */
 	private static LispVal checkedStructWrite(LispVal obj, int index, LispVal value, String accessor,
-			@Nullable String structName) {
+			@Nullable String structName, boolean unnamedMiss) {
 		if (structName == null) {
 			return objSet(obj, index, value);
 		}
@@ -24486,8 +24501,20 @@ public final class LispMacroExpander {
 		LispVal target = bare ? obj : new LispSymbol(SETF_TARGET_VAR);
 		LispVal stored = bare ? value : new LispSymbol(SETF_VAR);
 		LispVal store = listToCons(List.of(new LispSymbol(LispNames.OBJ_SET), target, new LispInteger(index), stored,
-				structTypeError(target, operatorName(accessor), structName, true)));
+				structFailure(target, accessor, structName, true, unnamedMiss)));
 		return bare ? store : makeLet(SETF_TARGET_VAR, obj, makeLet(SETF_VAR, value, store));
+	}
+
+	/**
+	 * The failure form of a generated struct function over {@code objVar}:
+	 * {@link #structTypeError} naming the function and the struct, or, for a struct whose
+	 * header says {@link LispNames#DEFSTRUCT_UNNAMED_MISS}, {@code (%struct-miss obj)},
+	 * the same form in every accessor and place of the program.
+	 */
+	private static LispVal structFailure(LispVal objVar, String name, String structName, boolean store,
+			boolean unnamedMiss) {
+		return unnamedMiss ? callOf(LispNames.STRUCT_MISS_INTERNAL, objVar)
+				: structTypeError(objVar, operatorName(name), structName, store);
 	}
 
 	/**
@@ -24558,6 +24585,20 @@ public final class LispMacroExpander {
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.STRUCT_TYPE_ERROR_INTERNAL),
 				listToCons(List.of(datum, operator, type, store)), body));
+	}
+
+	/**
+	 * The failure arm of the accessors and places of a struct whose header says
+	 * {@link LispNames#DEFSTRUCT_UNNAMED_MISS}: {@code (defun %struct-miss (__datum)
+	 * (%struct-type-error __datum "slot" 'structure-object nil))}, the same
+	 * {@code type-error} read the same way ({@link #structTypeErrorDefun}) with one
+	 * operator and one type for all of them. Emitted and loaded as that defun is.
+	 * @return the {@code %struct-miss} defun
+	 */
+	public static LispVal structMissDefun() {
+		LispSymbol datum = new LispSymbol("__datum");
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.STRUCT_MISS_INTERNAL),
+				listToCons(List.<LispVal>of(datum)), structTypeError(datum, "slot", "STRUCTURE-OBJECT", false)));
 	}
 
 	/**
@@ -34054,6 +34095,9 @@ public final class LispMacroExpander {
 		// The (setf accessor) functions of the defstruct slots the program takes as
 		// functions, ahead of the scan below: each checks its object as the place does.
 		out.addAll(referencedStructWriterDefuns(out, structAccessors, closRegistry));
+		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_MISS_INTERNAL))) {
+			out.add(structMissDefun());
+		}
 		if (out.stream().anyMatch(f -> usesSymbol(f, LispNames.STRUCT_TYPE_ERROR_INTERNAL))) {
 			out.add(structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
 		}
@@ -51335,11 +51379,12 @@ public final class LispMacroExpander {
 
 	/**
 	 * Operators whose call publishes nothing when its arguments publish nothing: pure
-	 * primitives that call no user code, and {@code %struct-type-error}, the checked
-	 * read's failure operand, which never returns. A tail call of one over quiet
-	 * arguments is cleared BEFORE it runs (no temporary); anything else single-valued is
-	 * cleared after, through a temporary, because an argument -- or a callback a sequence
-	 * function or the printer runs -- may have published in between.
+	 * primitives that call no user code, and {@code %struct-type-error} and
+	 * {@code %struct-miss}, the checked read's failure operand, which never returns. A
+	 * tail call of one over quiet arguments is cleared BEFORE it runs (no temporary);
+	 * anything else single-valued is cleared after, through a temporary, because an
+	 * argument -- or a callback a sequence function or the printer runs -- may have
+	 * published in between.
 	 */
 	private static final Set<String> QUIET_OPERATORS = Set.of(LispNames.ADD, LispNames.SUB, LispNames.MUL,
 			LispNames.DIV, LispNames.LT, LispNames.GT, LispNames.LE, LispNames.GE, LispNames.EQ, LispNames.NE,
@@ -51354,7 +51399,7 @@ public final class LispMacroExpander {
 			LispNames.MAKE_ARRAY, LispNames.ABS, LispNames.MIN, LispNames.MAX, LispNames.LOGAND, LispNames.LOGIOR,
 			LispNames.LOGXOR, LispNames.ASH, LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ,
 			LispNames.OBJ_REF, LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P,
-			LispNames.STRUCT_TYPE_ERROR_INTERNAL);
+			LispNames.STRUCT_TYPE_ERROR_INTERNAL, LispNames.STRUCT_MISS_INTERNAL);
 
 	/** Whether evaluating the form cannot publish through the channel. */
 	private static boolean quiet(LispVal form) {

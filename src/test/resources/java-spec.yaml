@@ -20382,7 +20382,8 @@ standalone:
   # its name spells (stringUpcase is STRING-UPCASE): a char crosses as a character, a
   # boolean comes back T or NIL, a string the program's own. A failure of the host is one
   # exception whichever way the run time reads it: off the condition, as a catch does,
-  # and off the condition's report, as the line of what nothing caught does. A Lisp list,
+  # and off the condition's report, as the line of what nothing caught does; a field read
+  # of null is one, and of what is no object an error naming neither field nor class. A Lisp list,
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
@@ -20408,6 +20409,8 @@ standalone:
       (both (lambda () (at (vector 1 2) 3)))
       (both (lambda () (truncate (square 3) (at (vector 0) 0))))
       (both (lambda () (cell-value (at (vector nil) 0))))
+      (both (lambda () (|Point.x| (at (vector nil) 0))))
+      (both (lambda () (|Point.x| (at (vector 5) 0))))
       (format t "~a ~a ~a~%" (|Geometry.sum(Iterable)| (list 1 2 3))
               (|Geometry.sum(Iterable)| (vector 4 5)) (|Geometry.sum(Iterable)| nil))
       (let ((xs (list 1 2 3)))
@@ -20431,6 +20434,10 @@ standalone:
       Exception in thread "main" java.lang.ArithmeticException: / by zero
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
+      java.lang.NullPointerException
+      Exception in thread "main" java.lang.NullPointerException
+      java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
+      Exception in thread "main" java.lang.RuntimeException: slot: The value 5 is not of type STRUCTURE-OBJECT
       6 9 0
       T ("first" "zero" 2)
       java.lang.UnsupportedOperationException #("zero" 2)

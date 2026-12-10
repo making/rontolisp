@@ -115,7 +115,7 @@ class SourceLanguageTest {
 			.extracting(LispVal::print)
 			.containsExactly(
 					"(DEFSTRUCT (|Main| (:CONC-NAME |Main.|) (:CONSTRUCTOR |%make-Main| NIL) (:PREDICATE |Main?|)"
-							+ " (:COPIER NIL)))",
+							+ " (:COPIER NIL) (:%UNNAMED-MISS)))",
 					"(DEFUN |Main.main()| (|this|) (WRITE-LINE \"#.\"))", "(DEFUN |Main.new()| NIL (|%make-Main|))",
 					"(%REPORTING-UNCAUGHT #'RONTOLISP::%JAVA-UNCAUGHT-LINE (%HOST-EXIT 1) (|Main.main()| (|Main.new()|)))");
 		// At the prompt an open bracket, string or statement continues a buffer; a

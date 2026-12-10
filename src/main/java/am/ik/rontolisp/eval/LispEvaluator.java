@@ -18036,6 +18036,13 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			if (LispNames.STRUCT_MISS_INTERNAL.equals(name) && this.loadedPreludeNames.add(name)) {
+				eval(LispMacroExpander.structMissDefun(), this.globalEnv);
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The condition-report renderer is GENERATED like the slot helpers: a
 			// resolution
 			// that reaches it before any condition form ran loads the same defuns the

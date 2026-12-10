@@ -101,6 +101,16 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
   program lost the renderer, since the defun is injected after the routing answer. The operator travels as a string (a
   store builds `(SETF ...)` from the reader's), the type as `%unspelled-quote`. The owner a place
   needs is `ClosRegistry.structOfAccessor`, registered only by a checked expansion.
+- **`(:%unnamed-miss)`: a front end's struct names neither** (`LispNames.DEFSTRUCT_UNNAMED_MISS`,
+  2026-12-10; every structure of the Java front end says it): the failure of its accessors and
+  places is `(%struct-miss obj)`, one generated defun over `%struct-type-error` with the operator
+  `slot` and the type `structure-object` (`structMissDefun`; injected, loaded and quiet as that
+  one is), so the readers of one slot index are one body (`WasmBodyFolder`) and no accessor's
+  name or struct's symbol is data of the program. A place learns it from
+  `ClosRegistry.missIsUnnamed`. Not for a struct a CL program writes, whose report names the
+  accessor. Pins: java-spec `common-lisp-and-java-call-each-other`,
+  `JavaLoweringTest#theLoweringTable`. Numbers: [java-frontend.md](java-frontend.md), "A class is
+  a `defstruct`".
 - **Unchecked where nothing reads the report**: under `SignalMessages.LAZY` (wasm-GC outside EH
   mode) `expandTopLevelDefinitions` expands unchecked, so the module is byte-identical; a
   pruner-expanded library struct (`LibraryDefunPruner`, which cannot know the mode) keeps the

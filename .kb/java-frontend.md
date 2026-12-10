@@ -41,6 +41,21 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   is made. `extends` is `:include`; a field named as one above it is the slot `name%n`
   (`JavaClass.Field.slot`), the static type it is read through picking the accessor (`super.x` is
   `this` typed as the class above). A constructor doing nothing is never called.
+- **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
+  check their object"; 2026-12-10): a field read or written through null is the table's
+  `NullPointerException` whatever the field, so no accessor's failure names it or its class. What
+  is no object and not null (a value an unchecked cast let through, a Lisp caller's) is
+  `RuntimeException: slot: The value X is not of type STRUCTURE-OBJECT`. Measured
+  (`--optimize=closed`, raw / gzip -9): the rest-controller Worker 5,384,146 / 1,580,883 ->
+  4,870,494 / 1,451,827 (functions 20,214 -> 17,137, globals 14,781 -> 10,272, data 1,824,564 ->
+  1,537,650 B), its `WebMvcApplication` 6,375,603 / 1,837,417 -> 5,743,856 / 1,690,612,
+  hello-mvcfn-spring 5,201,103 / 1,538,607 -> 4,706,777 / 1,412,318, lite 531,955 / 175,271 ->
+  499,171 / 166,615, spring-di (default level) 4,170,427 / 1,470,936 -> 3,942,156 / 1,378,363.
+  The 31 Java examples at the default level: -877,929 B raw together, none larger with gzip;
+  `java/shop` (+10,227 raw, -1,857 gzip) and `wit/sockets/Echo.java` (+12,263, -616) are larger
+  raw because their data fell under `WasmDataPack.MIN_SAVING` and is no longer packed. The
+  Worker's first request under node 24 (seven fresh processes, medians, a loaded machine): 462 ->
+  448 ms wall, 1,106 -> 1,049 ms process CPU.
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
   so `T`, `NIL`, `LIST`, a class `A` never meet the pipeline's. A class's Lisp name is its
   qualified name, a `java.lang` class's its simple one; a program's class named as a `java.lang`
