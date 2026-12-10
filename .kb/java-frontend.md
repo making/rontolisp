@@ -1660,7 +1660,8 @@ is compiled".
 - **Cost** (wasm raw / gzip -9, 2026-12-10, against the tree before): hello-mvcfn-spring's
   closed Worker byte-identical; the `@RestController` probe's closed Worker (five proxy
   entries) 5,431,923 / 1,588,787 -> 5,431,935 / 1,588,817 (the handler's `null` check of the
-  proxy class's constructor); spring-di (Preview 1) 4,185,413 -> 4,185,326. Byte-identical:
+  proxy class's constructor), `examples/java/rest-controller`'s 5,416,526 / 1,585,767 ->
+  5,416,534 / 1,585,775; spring-di (Preview 1) 4,185,413 -> 4,185,326. Byte-identical:
   the other Java examples (`ExamplesE2eTest -Drontolisp.examples.only=java/`, every wasm leg).
 - **`InvocationHandler.invokeDefault`** calls the proxy class's `$defaulted`, written where its
   interfaces have default methods and reached only through `invokeDefault`: a constant lookup
