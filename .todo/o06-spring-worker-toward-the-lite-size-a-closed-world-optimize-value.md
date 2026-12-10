@@ -95,13 +95,7 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    (320 of 718 built-ins) grows by review, one built-in at a time.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`.
-6. **The compile's time since the size rule compiles both modules** (2026-12-11,
-   `.kb/startup-image.md`, "The image": the size rule): one more backend run, after the other
-   -- `rest-controller` 118 -> 156 s on a JVM and 175 s by the native binary;
-   `@EnableWebMvc`'s 189 s and 236 s, against the served corpus's 300 s a compile.
-   Unmeasured: whether two backend runs can share a process at once (what of
-   `WasmLispCompiler` is per thread or per process), and what of a run both programs share (the
-   definitions the fold left alone).
+6. **The compile's time since the size rule compiles both modules**: `.todo/o24-the-closed-compiles-time-since-the-size-rule.md`.
 
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. Outputs without the level
 change only where a lever is a pure size win; record each lever's bytes (raw and gzip -9, the
