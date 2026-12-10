@@ -287,7 +287,18 @@ jobs:
     # Linux architecture's output, under qemu user mode.
     - name: Install qemu
       if: runner.os == 'Linux'
-      run: sudo apt-get update && sudo apt-get install -y qemu-user
+      run: |
+        sudo apt-get update
+        # A runner image has shipped with no Ubuntu archive among its sources; add the
+        # release's own archive when the package cannot be found.
+        if ! apt-cache show qemu-user > /dev/null 2>&1; then
+          . /etc/os-release
+          if [ "$(uname -m)" = x86_64 ]; then uri=http://archive.ubuntu.com/ubuntu; else uri=http://ports.ubuntu.com/ubuntu-ports; fi
+          printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+            "$uri" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources
+          sudo apt-get update
+        fi
+        sudo apt-get install -y qemu-user
     # -Drontolisp.native.required=true: a binary without the host's pair (or, on
     # Linux, with a stub that links glibc dynamically) fails here instead of shipping
     # a --native that says "not available".
@@ -355,7 +366,18 @@ jobs:
     # other Linux architecture's output, under qemu user mode.
     - name: Install qemu
       if: runner.os == 'Linux'
-      run: sudo apt-get update && sudo apt-get install -y qemu-user
+      run: |
+        sudo apt-get update
+        # A runner image has shipped with no Ubuntu archive among its sources; add the
+        # release's own archive when the package cannot be found.
+        if ! apt-cache show qemu-user > /dev/null 2>&1; then
+          . /etc/os-release
+          if [ "$(uname -m)" = x86_64 ]; then uri=http://archive.ubuntu.com/ubuntu; else uri=http://ports.ubuntu.com/ubuntu-ports; fi
+          printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+            "$uri" "$VERSION_CODENAME" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources
+          sudo apt-get update
+        fi
+        sudo apt-get install -y qemu-user
     # The version every other job pins and the runner's crates are pinned to:
     # NativeOutputE2eTest diffs a --native output against `wasmtime run`, so a new
     # release must arrive by a commit that moves every pin, not by a re-run.

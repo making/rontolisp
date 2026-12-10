@@ -309,7 +309,9 @@ The flag takes an optional level. `--optimize` and `--optimize=default` are the
 same thing — everything above, and what an absent flag already selects — and the
 bare spelling keeps that meaning permanently; `--optimize=size` is that plus the
 trades in the next section; `--optimize=closed` is `size` plus what it assumes of the
-program ([No Thread Switch Inside a Function](#no-thread-switch-inside-a-function---optimizeclosed));
+program ([No Thread Switch Inside a Function](#no-thread-switch-inside-a-function---optimizeclosed))
+and what it runs of it where it compiles
+([The Start-Up Run Where the Program Is Compiled](#the-start-up-run-where-the-program-is-compiled---optimizeclosed));
 `--optimize=off` is none of it, and emits what a build before the flag was on by
 default emitted.
 
@@ -425,8 +427,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 11,722,093 B (gzip -9 2,642,943) | 6,046,096 B (1,609,291), **-48.4%** |
-| `mvcfn` | 11,872,048 B (2,666,015) | 6,109,080 B (1,626,993), **-48.5%** |
+| `hello-mvcfn` | 10,613,928 B (gzip -9 2,572,070) | 4,646,658 B (1,416,386), **-56.2%** |
+| `mvcfn` | 10,713,247 B (2,592,077) | 4,790,955 B (1,447,235), **-55.3%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -436,6 +438,42 @@ module: at `closed` it does not allocate the array that grows the engine's heap 
 instance starts. wasmtime's collector wants that room; a JavaScript engine, which runs such
 a module, only pays for zeroing it (`hello-mvcfn`'s Worker under node 24: its first request
 in 270-318 ms, 335-383 with the array).
+
+### The Start-Up Run Where the Program Is Compiled (`--optimize=closed`)
+
+At `closed` the compiler itself starts a Java program that starts threads or serves
+requests and is compiled to a `--no-wasi` core module: its static initializers and `main`
+run where the program is compiled, and the module begins from the objects they left -- a
+server's routes, a framework's context and its beans -- and writes what they wrote. What
+those objects decide for every run is compiled so: a branch no run takes and a method no
+run calls are not in the module. With the start-up left to the module, the two modules of
+the table are 5,176,351 B (gzip -9 1,528,973) and 5,228,020 B (1,543,982); `hello-mvcfn`'s
+Worker answers its first request under node 24 in 194-220 ms where that one takes 256-293,
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 461,400 B (155,353)
+against 514,880 B (169,970).
+
+The program sees one thing of it: **the clock its start-up reads is the compiling
+machine's**, at one reading. A time the start-up kept or logged is the compilation's, a
+time read after it, where the module runs, is later; and two compilations of such a
+program are not one module byte for byte.
+
+The start-up has there what a `--no-wasi` module has as it starts -- no environment
+variable, no argument -- and nothing else of a host. One that asks for more is left to the
+module, where it runs as at `size`: one that draws entropy (`Math.random()`, a
+`SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no seed: every instance
+would draw the same), reads a file, a socket or standard input, calls `System.exit` or a
+function of an imported WIT interface. So is one that has not ended within a minute, one
+that leaves an object a module cannot begin with (an open stream), and one whose module
+would be no smaller, compressed or not: a start-up that leaves many objects and decides
+little of the code after it. `rontolisp -Drontolisp.startup-image.debug=true ...` says on
+standard error which it was; `-Drontolisp.startup-image=false` leaves every start-up to its
+module.
+
+`-Drontolisp.startup-image=true` runs the start-up of that last kind where the program is
+compiled all the same, for the time of an instance's first request:
+[`rest-controller`](../java/spring-mvc.md)'s Worker under `@EnableWebMvc` is then
+6,171,423 B (gzip -9 1,873,042) against 6,349,122 B (1,829,037), and answers its first
+request under node 24 in 319-350 ms where it takes 633-686.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

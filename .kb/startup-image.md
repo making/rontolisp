@@ -1,177 +1,267 @@
-# A Java program's start-up run where it is compiled (`eval/StartupImage`, 2026-12-08)
+# A Java program's start-up run where it is compiled (`eval/StartupImage`, 2026-12-10)
 
-**Invariant: with `-Drontolisp.startup-image=true`, a lowered Java program compiled to a
-`--no-wasi` core module at `--optimize=closed` (`Features.ONE_THREAD`) has its top-level
-forms, static initialization and `main` run in the interpreter at the end of
-`CompileFrontend.expand` (after the pruner, before the exit splice), and the module starts
-from the heap they left: the definitions, every global the program defines set from
-`startup-image.lisp`'s decoder, what the start-up wrote written again in order. A start-up
-that reads its host, or leaves a value the image cannot make again, is not run there: the
-program compiles as it came (`StartupImage.Outcome.declined`, printed under
-`-Drontolisp.startup-image.debug=true`).** Off by default: on `hello-mvcfn-spring` the module
-is larger with the image ("Measured"). Its purpose is the next step, folding the reads of what
-the frozen heap holds and no later code writes
-(`.todo/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value.md`).
+**Invariant: a lowered Java program with a `%java-thread-main` entry, compiled to a `--no-wasi`
+core module at `--optimize=closed` (`Features.ONE_THREAD`), has its top-level forms, static
+initialization and `main` run in the interpreter at the end of `CompileFrontend.expand` (after the
+pruner, before the exit splice), and the module starts from the heap they left: the definitions,
+every global the program defines set from `startup-image.lisp`'s decoder, what the start-up wrote
+written again in order, and the code that runs after the start-up folded over that heap ("The
+fold"). A start-up that asks its host anything, leaves a value the image cannot make again, runs
+or folds past its budget, or gives a program no smaller is not run there: the program compiles as
+it came (`StartupImage.Outcome.declined`, printed under `-Drontolisp.startup-image.debug=true`).**
+`-Drontolisp.startup-image=false`, or `CompileFrontend.Options.startupImage(false)` (the tests'
+`CompileFrontendAccess.closedReactor`, which reads the forms the image is given), leaves every
+start-up to its module; `=true` runs it there whatever the module weighs for it ("The size
+guard"). User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the
+Program Is Compiled".
 
 ## The run
 
 - The interpreter evaluates the module's own forms (`evalTopLevel`, no `BuiltinMacroLowering`:
   it copies forms and the interpreter lowers built-ins itself), with the module's answers where
   the two differ: `mutex-acquire`/`mutex-release` are nothing (both wasm backends compile them
-  so; the interpreter's own refuse a release on another Java thread); `%host-getenv` and
-  `%host-environ` answer no environment (a `--no-wasi` module's `environ_sizes_get` stub
-  reports none). Output goes to two recorders (`Environment.recordProcessError` for handle 2).
-- **Barriers** (`StartupImage.Run`): `%local-time-offset`, `get-*-time`, entropy (`random`,
-  `make-random-state`), `sleep`, the working directory, input, files, `load`/`eval`/`compile`,
-  `make-thread`, `%host-exit`; an undefined function (a host import) ends the run too. A
-  barrier is an `Error` and a flag, so a program's `handler-case` cannot swallow it.
+  so; the interpreter's own refuse a release on another Java thread); `%host-getenv`,
+  `%host-environ` and `%host-argv` answer nothing (a `--no-wasi` module's `environ_sizes_get`
+  and `args_sizes_get` stubs report none). Output goes to two recorders
+  (`Environment.recordProcessError` for handle 2).
+- **The built-ins are an allowlist, fail-closed (`StartupBuiltins.SAME`)**: of the interpreter's
+  718 built-in functions the run may call 320 (and the `%CHECK-KEYWORDS-` checks); every other is
+  replaced before the run by one that ends it. A built-in is on the list when it reads its
+  arguments and the heap and nothing of its host (clock, entropy, file, socket, environment,
+  thread), answers on the interpreter what a `--no-wasi` module answers, and leaves only heap or
+  text on a standard stream. **A built-in added to the interpreter is barred from a start-up
+  until someone lists it** -- the safe default: a denylist had let a new host reader through
+  unseen. The run ends too at a function an import directive names (`Run.hosted`, the names
+  `ReadBeforeStore.hostFunctions` reads: `hello-config`'s `Config$Wit.get%raw`) and at an
+  undefined function. Ended, a run is a `Barrier` (an `Error`) and a sticky `Run.barrier`, so a
+  program's `handler-case` or `catch (Throwable)` cannot swallow it and go on to an image.
+- **`type-of` is not a start-up's to call**: its `%home-spelling` answers on the interpreter
+  another spelling than a module's (only `intern` of it is the same), and `%class-designator`
+  is the interpreter's own dispatch. The Java library reached it from `Object.toString()` of a
+  class with none (`%java-structure-name`), which ended the run of every start-up printing such
+  an object (`@EnableWebMvc`'s); the name is read off the instance's tag now (`%obj-tag`,
+  listed), on every backend (java-frontend.md, "The decisions").
+- **The names scan (`Run.foreign`)**: the interpreter evaluates some operators itself, calling
+  no built-in function (`java:new`/`call`/`static`/`field`, `with-arena`, ..:
+  `StartupBuiltins.NATIVE`), and has globals of its own a program may read without a call
+  (`*default-pathname-defaults*`, `*random-state*`, ..). A program naming one of the first, or a
+  global the interpreter bound before the run that is not in `StartupBuiltins.VARIABLES`, is
+  declined before it runs.
 - **The clock is the build machine's (decided by the user, 2026-12-08)**: `%nano-time` and
-  `%unix-nano-time` answer one reading of its epoch clock (milliseconds, as nanoseconds) for
-  the whole run -- the `--no-wasi` clock is the epoch nanoseconds its host set before the call,
-  for both, and does not move inside `_initialize` -- so a later reading where the module runs
-  is later, as on a JVM started at the build and suspended until the request. The instance
-  replays the build's time in what start-up logged. **Trap**: the image holds that time, so two
-  builds of one program are no longer one module.
-- **Entropy is a barrier for good**: every instance would draw one sequence.
+  `%unix-nano-time` answer one reading of its epoch clock for the whole run -- the `--no-wasi`
+  clock is the epoch nanoseconds its host set before the call and does not move inside
+  `_initialize` -- so a later reading where the module runs is later. **Trap**: the image holds
+  that time (the start-up's log lines), so two builds of one program are not one module.
+- **Entropy ends the run for good** (every instance would draw one sequence): `random`,
+  `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
+  too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
+  the lowered `|java.util.Random.<init>()|` once its `defun` is evaluated
+  (`StartupBuiltins.UNSEEDED`) -- `UUID.randomUUID()` draws from one. The exception is by the
+  receiver's class (`SEEDLESS`): the library's `SecureRandom` and its `Drbg` reach that
+  constructor through `super()`, keep nothing of the seed (`setSeed(long)` is nothing) and draw
+  every byte from `%random-byte`, so MAKING one at start-up is frozen and its draws in a handler
+  are the host's. A user subclass of `Random` is not excepted: it may keep the clock's seed.
+  Rejected: seeding `SecureRandom` with `super(0L)` -- it changed outputs that are not closed.
+- **Budgets are wall clock**: the run 60 s (`rontolisp.startup-image.run.budget-ms`), the fold
+  60 s (`.fold.budget-ms`); past either the program compiles as it came (an image without its
+  fold is the larger module). **Trap**: on a loaded machine a build may decline that a quiet one
+  does not (Spring's hello world: the run 3.6-4.9 s, the fold 13-21 s at load 20).
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
-  collector of any target clears one, a collector may keep what it could reclaim) and a
-  `ThreadLocal`'s values (kept by the `Thread` object, which is in the heap). A Lisp `eq` table
-  is made again by insertion, so its wasm `_ihash` slots are assigned anew; `maphash` walks
-  insertion order on all four backends.
-- The interpreter's own globals: one the run changed that the program does not define
-  declines, except one its lazily loaded library defined and left nil (`%pos-defaults`, the
-  printer's).
+  collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
+  again by insertion, so its wasm `_ihash` slots are assigned anew; `maphash` walks insertion
+  order on all four backends.
+- The interpreter's own globals: one the run changed that the program does not define declines,
+  except one its lazily loaded library defined and left nil (`%pos-defaults`, the printer's).
 
 ## The image
 
-- **The forms**: the definitions stay (`defun`, `async-defun`, `defstruct`, `defclass`, the
-  directives ..); the top-level forms the image stands for are left out, and only assignments
-  and lets over them may be such -- another kind before the entry, or one holding a definition,
-  declines. The forms after the entry must be definitions.
+- **The forms**: the definitions stay; the top-level forms the image stands for are left out,
+  and only assignments and lets over them may be such -- another kind before the entry, or one
+  holding a definition, declines. The forms after the entry must be definitions (the served
+  corpus's `async-handlers` declines on a `defvar` there).
 - **Program globals**: the names top-level `defvar`/`defparameter` forms define before the
-  entry. An immediate value (nil, t, an integer, a character, a double, a symbol) becomes the
-  definition's value, so the backends may fold it; an object is `(setq g (%startup-value))`, a
-  top-level form of its own (one function setting 2,995 globals through `svref` held 2,763
-  locals, and V8 took most of `_initialize`'s 88 ms compiling it).
-- **Encoding**: a bare `(unsigned-byte 8)` literal (made at the call, dropped after), numbers
-  seven bits a byte, low first; a value's two low bits say an object (by its distance from the
-  object named before, zigzag: an object's parts mostly follow it), an integer (zigzag), an atom
-  (a quoted vector: symbols, characters, doubles, bignums) or nil / t / a standard stream.
-  Objects in order: the literal strings, the strings made of them, kinds and sizes, closures
-  last each after those it captures, then contents, the hash tables' entries last (`equal` keys
-  complete first).
-- **Strings**: one the program's literal is (`LispString.sourceLiteral`, a symbol's name too)
-  is that literal, made at a top-level site (`_str_build`, its id the text's place, so `eq` to
-  every literal of the text, as in the module without the image; the interpreter compares two
-  literals by text). One the start-up made is a run-time string of a literal's text: a copy, or a
-  head and a literal tail joined (`%string-concat`; the head a literal, else one several strings
-  share: the class tags' `%struct-`), else a copy of a literal of its own. The image holds no
-  text of its own.
-- **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined string,
-  string with a fill pointer or adjustable (its content a literal), instance of a `defstruct`
-  (`%startup-new` makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves: a lambda
-  per tag cost `_dispatch_0` 10 KB), hash table, packed `(unsigned-byte 8/16/32)` vector,
-  double-float vector, bit / single / double vector, closure, named function. Declined:
-  displaced or multi-dimensional arrays, CLOS instances, streams but the three standard ones,
-  uninterned symbols, anything else.
+  entry. An immediate value becomes the definition's value, so the backends may fold it; an
+  object is `(setq g (%startup-value))`, a top-level form of its own (one function setting 2,995
+  globals held 2,763 locals, and V8 took most of `_initialize`'s 88 ms compiling it).
+- **Encoding**: a bare `(unsigned-byte 8)` literal, numbers seven bits a byte, low first; a
+  value's two low bits say an object (by its distance from the object named before, zigzag), an
+  integer (zigzag), an atom (a quoted vector: symbols, characters, doubles, bignums) or nil / t /
+  a standard stream. Objects in order: the literal strings, the strings a run made (each after
+  the strings it is made of), kinds and sizes, closures last each after those it captures, then
+  contents, the hash tables' entries last (`equal` keys complete first).
+- **Strings**: one the program's literal is (`LispString.sourceLiteral`, a symbol's name too) is
+  that literal (`eq` to every literal of the text, as in the module without the image). One the
+  start-up made is a run-time string, of kinds 11-13: a copy of the string of its text that
+  comes before it (`copy-seq`), two such strings joined (`%string-concat`), or characters of
+  **the one text the image holds of its own** (`subseq`; a literal, ASCII only -- a wasm string
+  of one byte a character is indexed without a walk; a text with another character is a literal
+  of its own). `cutStrings` picks, per text, the cut that leaves the most to strings the heap
+  holds anyway or to a head several texts begin with (`cutOf`: heads and tails up to 96
+  characters, a cut costing 6); the own text is the remaining parts, longest first, a part
+  another holds found by `indexOf`. **Why**: before, a text no literal spelt was a new literal,
+  and the class tags and names the start-up computes from one compact text
+  (`%java-classes-by-tag`'s `%struct-` keys, `%java-class-names`) were in the module again whole
+  -- 5,511 texts, 286,811 characters on Spring's hello world, which made `rest-controller` LARGER
+  with the image (+86 KB). Now 4 new texts, the own text 35,296 characters for 8,345 strings.
+  **Trap**: a joined string is immutable on wasm, a copy or a part a character vector; a Java
+  `char[]` is a packed vector, so the heap's strings are Java `String`s or the runtime's.
+- **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
+  string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
+  makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in
+  `%startup-new-<n>` leaves of 32 tags: a lambda per tag cost `_dispatch_0` 10 KB), hash table,
+  packed `(unsigned-byte 8/16/32)` vector, double-float vector, bit / single / double typed
+  vector (a Java `float[]` is `LispSingleFloatArray` here: Spring MVC's `rest-controller` holds
+  one), closure, named function. Declined: displaced or multi-dimensional arrays, CLOS
+  instances, streams but the three standard ones, uninterned symbols, anything else.
+- **A module holds the decoder of its own image**: every `case` of `startup-image.lisp` names
+  its numbers (no `otherwise`), `told` records the numbers an image holds, and the clauses of
+  the others are left out with what only they would have the module carry (an `equalp` table's
+  hashing, a float vector's printing).
 - **Closures**: a closure's lambda form is found through the interpreter's site of the form as
   it RESOLVED it (`evalTopLevel`'s consumer; `PackageResolver.resolve` copies), walked beside
   the program's form. A form a definition holds becomes `rontolisp::%startup-closure-N` of the
   variables it captures, called where the form was; one only the dropped top-level forms held
   moves into the makers. Declined: a captured variable assigned in its top-level form, an exit to
-  a block or tag outside the form (the iteration macros are a nil block), a call of a local
-  function outside it, two closures of one closed dropped form.
+  a block or tag outside the form, a call of a local function outside it, two closures of one
+  closed dropped form.
 - **Trap**: `LispHashTable`'s test codes are EQUAL 0, EQUALP 1, EQL 2, EQ 3 -- the decoder's are
   eq 0, eql 1, equal 2, equalp 3; read as the same, `%classes-by-tag` came back an `eq` table and
   every `getClass()` of a request refused.
+- **The size guard (`weight`)**: the image is declined when the rewritten forms weigh no less
+  than the program's: 10 a cons, 5 a character of each distinct text, 8 an octet (a module is
+  2.2-2.7 B a cons of its program; the Spring Workers fit 2.3). It catches a heap larger than
+  the code that made it (a table a loop fills), a program too small for the decoder (some
+  2 KB), and **a module smaller raw and larger compressed**: the octet's 1.6 of a character is
+  gzip's -- zlib -9 makes 0.49-0.51 of the image's bytes (order-0 entropy 5.9 bits) and 0.33-0.39
+  of a weight unit of the code the fold removes. Fitted on three Workers (weight / gzip -9):
+  the hello world -6.9% / -7.4%, `rest-controller` -0.29% / -0.6%, `@EnableWebMvc`'s +3.7% /
+  +2.4% (declined; at 1 an octet it weighed -0.8% and was taken). **Trap**: `rest-controller`
+  passes by 0.3%; a change of its reach may decline it. **Trap: the weight is not the module**
+  -- it does not see what the backend drops after the fold: `examples/java/mvcfn` on the lite
+  library (`--no-wasi --optimize=closed`) is declined by 0.19% of its weight (1,265,713 against
+  1,263,300) where its module would be 516,279 / 172,051 against 559,373 / 184,095.
+  `-Drontolisp.startup-image=true`, or `.fold=false`, keeps the image as asked for
+  (`apply(.., sized)`).
+- **An image that cannot be written is a decline, said aloud**: a `RuntimeException` or
+  `StackOverflowError` of the writer or the fold hands the program on as it came with a
+  `warning:` note (`CompileWarnings.note`), where it failed the compile. **Trap that found it**:
+  `Math.abs(Long.MIN_VALUE)` is negative -- the inline-integer test let the lowest long in
+  (`a negative count -3`, a field of `@EnableWebMvc`'s heap); it is an atom as every integer
+  past 2^40 is.
+
+## The first request
+
+V8 (node 24) compiles a wasm function again, optimized, on another thread once it has charged
+the function's size against a budget (`--wasm-tiering-budget`, 13,000,000) at each return and
+loop turn; a decoder that runs once pays for that with nothing to use it. As one loop over the
+objects with the image's bytes in a top-level chunk, the Spring Worker's first request was
+236-260 ms wall but 752-820 ms process CPU against 510-584 without the image (TurboFan 552 ms
+in 43 functions against 270 in 38: the chunk holding the image 291, `%startup-image` 100,
+`%startup-make` 49). So: the bytes and atoms are `%startup-data`'s, each pass over the objects
+a function of its own (`%startup-make-all`, `-fill-all`, `-fill-tables`), and the kinds a heap
+holds few of made apart (`%startup-make-rare`). TurboFan 142 ms after it. Measured 2026-12-10,
+five fresh node processes each, instantiation and `GET /`, wall / process CPU:
+`hello-mvcfn-spring` 194-220 / 391-445 against 256-293 / 513-555 without the image;
+`rest-controller` 262-282 / 607-649 against 346-389 / 904-1,006; the lite hello world 73-92 /
+101-123 against 83-100 / 138-157.
 
 ## The fold (`eval/StartupFold`)
 
-**Invariant: with the image, what the module runs after its start-up is analyzed over the
-frozen heap, and only three rewrites follow: an `if` arm no run takes becomes
-`(rontolisp::%startup-unreached)` -- an error by name, never another answer --, the rest of a
-body after a form that never returns becomes that trap too, and a function of the Java program
-no reached code calls is dropped where no kept form names it (`StartupImage.Image.fold`: a
+**Invariant: what the module runs after its start-up is analyzed over the frozen heap, and its
+mistakes cannot change an answer: an `if` arm no run takes becomes
+`(rontolisp::%startup-unreached)` -- an error by name --, so does the rest of a body after a form
+that never returns and the body of a function no run calls; a function of the Java program no
+reached code calls is dropped where no kept form names it (`StartupImage.Image.fold`: a
 syntactic fixpoint from every kept form, quoted data included, and the strings' texts where the
 program builds symbols); a global no kept form or kept closure names is left out of the image,
-unbound.** `-Drontolisp.startup-image.fold=false` turns it off;
-`-Drontolisp.startup-image.fold.trace=true` makes each trap an error naming the test it decided.
+unbound.** `-Drontolisp.startup-image.fold=false` turns it off, `.fold.trace=true` makes each
+trap an error naming the test it decided. Diagnostics: `.fold.stats=true` (what the walk did not
+model, the contexts), `.fold.reached=FILE` (each function, reached or not, and its first
+reacher; a closure and who entered it), `.fold.why=NAME;NAME` (a function's walks, their
+arguments and answers; names hold commas, so `;` parts them), `.fold.tops=N` (the first N places
+a value became anything).
 
-- **The model**: values are bounded sets of immediates, the heap's objects by identity,
-  instances made after the start-up by class, containers made after it by site, functions and
-  closures by code; past 24 objects a value is widened to their classes, past 96 elements to
-  anything. A slot of a heap object is what the start-up left there joined with what reached
-  code writes to it (per object, per class, per slot name for an unknown receiver); a type test
-  of a variable refines it in each arm; dispatchers (`...%v`, `%equals`, `%hash`, `%string`)
-  are evaluated where called; a call whose argument never has a value is none. Flow- and
-  context-insensitive otherwise, a worklist of what each function read; 60 s budget, past it
-  nothing is decided.
+- **The model** (the class's own documentation has the rules): the heap's objects by identity,
+  instances and containers made after the start-up by the place that makes them and the
+  receivers behind it, functions and closures by code, immediates; a slot, an element, a global
+  is what the start-up left joined with what reached code writes; a function is walked once per
+  value of its first argument (a method per receiver), up to `max(64, 65,536 / its size)`
+  contexts, then per class; a type test refines a variable in each arm; a Java exception is a
+  value until a clause takes it. The roots are the module's exports (`%reactor-dispatch`) --
+  not the heap's closures: one is walked when reached code calls it, all of them only where a
+  call of anything is found.
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
-  nil (`Consumer%lambda`'s function slot looked nil, the dispatch "never returned", and the
-  rest of a body became a trap); a `return-from` in a lambda exits the block of the code that
-  made it; a closure of the heap may be called through a path the walk loses (an element read
-  of anything): every one is walked as called with anything, and what a container holds
-  escapes.
+  nil; a `return-from` in a lambda exits the block of the code that made it.
+- **What bounds the reach is the model, not its limits (measured 2026-12-10, Spring's hello
+  world: 15,764 of 19,510 functions reached)**. Unchanged (15,762-15,764) with every limit
+  raised -- instances a value keeps 24 -> 96, elements 128 -> 100,000, contexts 64 -> 512 a
+  function and 600,000 -> 4,000,000 in all, the receivers naming an instance 2 -> 3, containers a
+  place 8 -> 32 -- at up to 10x the fold's time; and with `array-element-type`,
+  `%class-designator`, `%simple-array-p` (764 + 71 + 71 calls the walk does not model) taken as
+  readers. `HelloMvcfn.main()` is reached through `Method.invoke` of a method the walk cannot
+  name (the reflective members' closures); held unreached by hand it is 15,317 functions and
+  -65 KB, and with `createBean` held too 14,753: the reach is many chains, not one. The chain
+  that reaches bean creation from a request: `FrameworkServlet.processRequest` ->
+  `publishRequestHandledEvent` -> `multicastEvent` -> `getApplicationListeners` ->
+  `CachedListenerRetriever.getApplicationListeners()` -> `getBean(String, Class)` ->
+  `getSingleton` -> the `ObjectFactory` -> `createBean`; a run never takes it because
+  `applicationListenerBeans` is empty and nothing adds to it, and the walk answers `{nil, t}`
+  to `HashSet.isEmpty()` of every set, the heap's included (a count is a number; a write through
+  a receiver known by its class is a write to every instance of the class). What would cut it is
+  a fact of another kind: what a heap container holds exactly while no reached code writes THAT
+  container -- its count, a lookup by a known key.
+- `java.beans`, `CachedIntrospectionResults`, `PropertyEditorRegistrySupport`, the property
+  editors and `BeanWrapperImpl` (62 of 68, 16 of 16, 22 of 31, 115 of 123, 26 of 28 functions
+  reached) are bean creation's.
 
-## Measured (2026-12-08, `hello-mvcfn-spring`, node 24)
+## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
-- **The start-up's heap after `main`**: 13,721 objects reached from 2,995 program globals (3,033
-  closures, 2,923 of them the class objects' instance tests the top-level forms make), 2,068
-  hash entries; 7,300 strings, 4,489 of them program literals (280,379 characters), the rest the
-  class tags (`%classes-by-tag`, 1,959, 129,897 characters) and some 850 more. The run 2.9-3.5 s
-  in the interpreter; only `%host-getenv "PORT"` is read of the host.
-- **Answers**: the base module's to ten requests (`/`, a 404, `HEAD`, `POST`, `OPTIONS`, a query,
-  `//`), and its log but the timestamps.
-- **Size, the image of `main`**: the base module 5,664,817 B (gzip -9 1,595,673); the image as
-  digits and texts 5,997,764 (1,687,899: 162,218 digits, 426,099 characters of strings, the
-  assignments' 121 KB function); as bytes and literals 5,776,159 (1,637,033): 84,310 bytes for
-  14,135 objects -- instances' slots 25 KB, vectors' elements 19 KB, closures 9 KB, joined
-  strings 12 KB, hash entries 7 KB --, `%startup-new` 11 KB, the literals' sites and the
-  makers about what the dropped top-level forms were. `main`'s code is reached from the
-  requests anyway (the program compiled without its entry form is only -73 KB of code).
-- **With `DispatcherServlet`'s initialization** (`loadOnStartup(1)`, the example's since
-  2026-12-08): 18,570 objects, 135,647 bytes; the module 5,848,605 (gzip 1,659,943), +184 KB /
-  +64 KB over the base module, whose code it still holds.
-- **Time** (a fresh node process, instantiation and `GET /`, three runs each): the base module
-  269-305 ms wall, 542-562 ms process CPU; the image with the servlet initialized 240-251 ms
-  wall, 669-776 CPU (`--single-threaded` 285 ms / 492 CPU against 374 / 593: the extra CPU is
-  V8's background threads). Of its main thread: the decoder 35 ms (a value 1-2 generic calls a
-  byte at `closed`, which declines the unboxed locals), the request 63 ms (it compiles the request
-  path `main` compiled in the base module). The image as digits: instantiation 225-240 ms,
-  `subseq` of the strings' text 26 ms of the decoder's 47.
-- A small served program (the one "Pinned by" names: 196 objects, 167 globals) is smaller with
-  the image, 345,827 -> 337,342 B: its start-up's code (the server's set-up) is the start-up's
-  alone.
-- **The fold** (same day, the servlet initialized at the build): 119,406 walks, 37 s; 18,788 of
-  20,040 functions reached, 716 of 17,613 tests decided, 572 functions dropped, 1,727 of 2,995
-  globals kept. The module 5,657,234 B (gzip -9 1,615,705): code 3,494,636 -> 3,367,675,
-  data 2,076,591 -> 2,204,042 against the base module -- the fold's -127 KB of code is the
-  image's 133,570 bytes of data again. First request 230-262 ms wall (base 250-306), process
-  CPU 711-782 ms (544-602). It reaches 94% of the functions; the chains traced to CGLIB, ASM
-  and SpEL pass through dispatchers whose receiver is many classes or anything
-  (`Runnable.run()%v` of what `ThreadPerTaskExecutor.execute`'s lambda captured, `%equals` of
-  what `ArrayList.remove` was handed) into the bean factory's creation paths. Not kept,
-  measured no better -- so those receivers are made inside the reached code itself: each
-  function of at most 400 conses walked once per calling place and each closure once per maker
-  (826,009 walks in 118 s, 18,620 reached); each method walked once per heap object it is
-  called on (18,788); the heap's closures not walked as called by anything (unsound, a
-  measurement: 18,541).
-- Where the first request's time goes without the image: instantiation 110 ms (`main` 52 --
-  `RouterFunctions.<clinit>` 24, `StaticWebApplicationContext.new()` 13 --, the eager
-  initializations 8, the top-level forms 4), `DispatcherServlet`'s initialization 62, the
-  request 22 ([webmvc-fn-lite.md](webmvc-fn-lite.md)).
+| module (`--optimize=closed`) | start-up in the module | run where compiled |
+| --- | --- | --- |
+| `hello-mvcfn-spring` Worker | 5,176,407 / 1,528,961 | 4,646,706 / 1,416,445 (-10.2% / -7.4%) |
+| `rest-controller` Worker | 5,358,316 / 1,572,877 | 5,119,668 / 1,562,929 (-4.5% / -0.6%) |
+| `rest-controller` under `@EnableWebMvc` | 6,349,122 / 1,829,037 | declined; asked for: 6,171,423 / 1,873,042 (-2.8% / +2.4%) |
+| `hello-mvcfn-one-source` | 514,880 / 169,970 | 461,400 / 155,353 |
+| `hello-servlet-one-source` | 410,461 / 139,759 | 374,471 / 130,035 |
+| `hello-session-one-source` | 489,888 / 163,753 | 448,354 / 152,546 |
+| `uploads-one-source` | 646,815 / 214,077 | 573,522 / 192,568 |
+| `hello-blobstore` | 325,055 / 112,819 | 299,558 / 104,997 |
+
+- `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
+  731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
+  the first request of a fresh node process is 319-350 ms wall / 0.8-0.9 s process CPU against
+  633-686 ms / 2.1-2.2 s. A program of more beans leaves more objects and decides no more
+  code: what would take it is a smaller image (bytes by kind is the first measurement).
+
+- Spring's hello world: the run 3.6-4.9 s, the fold 13-21 s (329,144 walks of 140,710 contexts,
+  1,168 of 15,065 tests decided, 5,591 tails cut, 3,192 functions dropped, 1,679 of 3,013
+  globals kept); the image 164,487 bytes for 17,341 objects (383 closures, 1,046 literal
+  strings, 8,345 made ones). The compile 91 -> 113 s, RSS 3.0 -> 3.3 GB.
+- `rest-controller` reaches 18,390 of 20,486 functions: the annotated controller's request path
+  (`ServletInvocableHandlerMethod.invokeAndHandle`, `DispatcherServlet.render`) is 1,731
+  functions the hello world drops, so its gzip barely moves.
+- No output grows for the image (2026-12-10, before the tag's name): 14 programs of
+  `examples/java` at Preview 1, component and jar byte-identical, at closed 5 smaller (`shop`
+  176,908 -> 103,218: a `main` that only prints leaves its text) and 9 identical;
+  `size-report`'s 39 rows identical; the served corpus's inline programs smaller or identical.
+- Declined, and why: `hello-config` (reads a WIT config import as it starts), the served
+  corpus's `files` (an unseeded `Random`) and `async-handlers` (a `defvar` after the entry),
+  `shiori` (`%host-exit`); a program that starts no thread and serves nothing has no entry
+  form (`hello-java`, `spring-di`). `hello-jdbc`'s Worker is compiled at `size`.
 
 ## Pinned by
 
 `StartupImageTest`: the heap a start-up left made again from the image on the interpreter,
 global by global with one object for each (closures' code but the fold's traps), the writes in
-order, the globals no handler code reads left out; the flag the start-up set deciding the
-handler's test into a trap; a start-up reading the clock frozen with the build's time, one
-drawing entropy declined. The module's side was checked by hand (2026-12-08): a served program whose start-up
-leaves maps by string and by identity, closures over `main`'s locals and a static field's,
-arrays of every element type, a builder, an enum, a record and one string twice answered as a
-JDK does, twice in a row, under node; Spring's hello world as above. Turning the image on needs
-`FetchSpecE2eTest#javaHttpServer`'s `closed` leg to run with it.
+order, the globals no handler code reads left out, a text the start-up made held once, the
+decoder holding the kinds of this heap only; the flag the start-up set deciding the handler's
+test into a trap; the lowest long and the text of an object of a class with no `toString`
+among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
+one drawing entropy, one making an unseeded `Random`, one whose heap outweighs its code (taken
+when asked for whatever it weighs), one that does not end. `FetchSpecE2eTest#javaHttpServer`'s
+`closed` leg serves every program of the corpus from its image under node, and under
+`-Drontolisp.fetch-spec.profiles=spring` Spring's four (`hello-mvcfn-spring`, `mvcfn-spring`,
+`rest-controller`, and `rest-controller-webmvc`, whose start-up the guard leaves to the module).

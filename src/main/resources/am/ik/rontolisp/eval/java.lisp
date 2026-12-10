@@ -423,10 +423,12 @@ Caused by: " (%substring line 27 (length line)))
           (setf (gethash object rontolisp::%java-identities)
                 rontolisp::%java-identity-count)))))
 
-;; The name a structure of the program was declared with: the lowering escapes a name
-;; holding no lowercase letter behind "j%".
+;; The name a structure of the program was declared with, off the tag of its instance
+;; ("%struct-" before the name): the lowering escapes a name holding no lowercase letter
+;; behind "j%". No value of a Java program but an instance of one comes here.
 (defun rontolisp::%java-structure-name (object)
-  (let ((name (symbol-name (type-of object))))
+  (let* ((tag (symbol-name (%obj-tag object)))
+         (name (if (> (length tag) 8) (%substring tag 8 (length tag)) tag)))
     (if (and (> (length name) 2) (char= (char name 0) #\j)
              (char= (char name 1) #\%))
         (%substring name 2 (length name))

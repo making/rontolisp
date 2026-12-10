@@ -7,13 +7,27 @@
 ;;;; object, by how far its index is from the object named before (zigzag), 1 an integer
 ;;;; (zigzag), 2 the atom of that index, 3 nil, t or a standard stream. The objects begin
 ;;;; with LITERALS, the program's literal strings; the rest are made in their order --
-;;;; every one empty, the strings made of literals first, the closures last, from the
-;;;; makers given what they capture -- then filled in that order, the hash tables'
-;;;; entries last of all; the globals' values follow, one %startup-value each, and
-;;;; %startup-end lets the decoder's state go.
+;;;; every one empty, the strings a run made first, each of strings before it (a copy,
+;;;; two joined, characters of the one text the image holds of its own, which is a
+;;;; literal), the closures last, from the makers given what they capture -- then filled
+;;;; in that order, the hash tables' entries last of all; the globals' values follow, one
+;;;; %startup-value each, and %startup-end lets the decoder's state go.
 ;;;;
 ;;;; Spliced after the program's own macros were expanded: what it uses is core forms and
 ;;;; the built-in macros every backend lowers itself.
+;;;;
+;;;; The shape of the functions is for the engine that runs them once: V8 charges a
+;;;; function's size against a budget at each return and each turn of a loop, and past
+;;;; it compiles the function again, optimized, on another thread -- work no later call
+;;;; uses. So each pass over the objects is a function of its own, and the kinds a heap
+;;;; holds few of are made apart from the ones it is mostly made of
+;;;; (.kb/startup-image.md, "The first request").
+;;;;
+;;;; A module holds the decoder of its own image: of each CASE over KIND, TEST, WIDTH,
+;;;; ADJUSTABLE, FILLED or CODE, StartupImage leaves out the clauses of the numbers the
+;;;; image has none of, and with them what only they would have the module carry -- an
+;;;; equalp table's hashing, a float vector's printing. Every such clause names its
+;;;; numbers; none is an otherwise.
 
 (defvar rontolisp::%startup-bytes nil)
 
@@ -80,18 +94,16 @@
   (case code
     (8 (make-array n :element-type 'bit))
     (5 (make-array n :element-type 'single-float))
-    (t (make-array n :element-type 'double-float))))
+    (6 (make-array n :element-type 'double-float))))
 
-(defun rontolisp::%startup-make (kind makers)
+(defun rontolisp::%startup-make-rare (kind makers)
   (case kind
-    (0 (cons nil nil))
-    (1 (make-array (rontolisp::%startup-next) :initial-element nil))
-    (3 (rontolisp::%startup-new (rontolisp::%startup-next)))
-    (4 (case (rontolisp::%startup-next)
-         (0 (make-hash-table :test 'eq))
-         (1 (make-hash-table :test 'eql))
-         (2 (make-hash-table :test 'equal))
-         (t (make-hash-table :test 'equalp))))
+    (4 (let ((test (rontolisp::%startup-next)))
+         (case test
+           (0 (make-hash-table :test 'eq))
+           (1 (make-hash-table :test 'eql))
+           (2 (make-hash-table :test 'equal))
+           (3 (make-hash-table :test 'equalp)))))
     (5 (let ((maker (rontolisp::%startup-maker makers))
              (n (rontolisp::%startup-next)))
          (if (= n 0)
@@ -104,53 +116,86 @@
          (case width
            (0 (make-array n :element-type '(unsigned-byte 8)))
            (1 (make-array n :element-type '(unsigned-byte 16)))
-           (t (make-array n :element-type '(unsigned-byte 32))))))
-    (7
-     (let* ((size (rontolisp::%startup-next)) (fill (rontolisp::%startup-next)))
-       (if (= (rontolisp::%startup-next) 1)
-           (make-array size
-                       :initial-element nil
-                       :adjustable t
-                       :fill-pointer fill)
-           (make-array size :initial-element nil :fill-pointer fill))))
+           (2 (make-array n :element-type '(unsigned-byte 32))))))
+    (7 (let* ((size (rontolisp::%startup-next))
+              (fill (rontolisp::%startup-next))
+              (adjustable (rontolisp::%startup-next)))
+         (case adjustable
+           (1 (make-array size
+                          :initial-element nil
+                          :adjustable t
+                          :fill-pointer fill))
+           (0 (make-array size :initial-element nil :fill-pointer fill)))))
     (8 (let* ((size (rontolisp::%startup-next))
               (fill (rontolisp::%startup-next))
-              (adjustable (rontolisp::%startup-next))
+              (growable (rontolisp::%startup-next))
               (content (rontolisp::%startup-value))
+              (filled (if (= fill 0) 0 (+ growable 1)))
               (made
-               (cond ((= fill 0)
-                      (make-array size :element-type 'character :adjustable t))
-                     ((= adjustable 1)
-                      (make-array size
-                                  :element-type 'character
-                                  :adjustable t
-                                  :fill-pointer (- fill 1)))
-                     (t (make-array size
-                                    :element-type 'character
-                                    :fill-pointer (- fill 1))))))
+               (case filled
+                 (0 (make-array size :element-type 'character :adjustable t))
+                 (2 (make-array size
+                                :element-type 'character
+                                :adjustable t
+                                :fill-pointer (- fill 1)))
+                 (1 (make-array size
+                                :element-type 'character
+                                :fill-pointer (- fill 1))))))
          (dotimes (j size) (setf (aref made j) (char content j)))
          made))
     (9 (make-array (rontolisp::%startup-next) :element-type 'double-float))
     (10 (rontolisp::%startup-typed (rontolisp::%startup-next)
-                                   (rontolisp::%startup-next)))
+                                   (rontolisp::%startup-next)))))
+
+(defun rontolisp::%startup-make (kind makers)
+  (case kind
+    (0 (cons nil nil))
+    (1 (make-array (rontolisp::%startup-next) :initial-element nil))
+    (3 (rontolisp::%startup-new (rontolisp::%startup-next)))
     (11 (copy-seq (rontolisp::%startup-value)))
-    (t (let ((head (rontolisp::%startup-value)))
-         (%string-concat head (rontolisp::%startup-value))))))
+    (12 (let ((head (rontolisp::%startup-value)))
+          (%string-concat head (rontolisp::%startup-value))))
+    (13 (let* ((text (rontolisp::%startup-value))
+               (start (rontolisp::%startup-next)))
+          (subseq text start (+ start (rontolisp::%startup-next)))))
+    ((4 5 6 7 8 9 10) (rontolisp::%startup-make-rare kind makers))))
 
 (defun rontolisp::%startup-fill (kind object)
-  (cond ((= kind 0)
-         (rplaca object (rontolisp::%startup-value))
-         (rplacd object (rontolisp::%startup-value)))
-        ((= kind 3)
-         (dotimes (j (rontolisp::%startup-next))
-           (%obj-set object j (rontolisp::%startup-value))))
-        ((= kind 6)
-         (dotimes (j (length object))
-           (setf (aref object j) (rontolisp::%startup-next))))
-        ((or (= kind 1) (= kind 7) (= kind 9) (= kind 10))
-         (dotimes (j (array-total-size object))
-           (setf (aref object j) (rontolisp::%startup-value)))))
+  (case kind
+    (0
+     (rplaca object (rontolisp::%startup-value))
+     (rplacd object (rontolisp::%startup-value)))
+    (3 (dotimes (j (rontolisp::%startup-next))
+         (%obj-set object j (rontolisp::%startup-value))))
+    (1 (dotimes (j (length object))
+         (setf (svref object j) (rontolisp::%startup-value))))
+    (6 (dotimes (j (length object))
+         (setf (aref object j) (rontolisp::%startup-next))))
+    ((7 9 10)
+     (dotimes (j (array-total-size object))
+       (setf (aref object j) (rontolisp::%startup-value)))))
   nil)
+
+(defun rontolisp::%startup-make-all (objects kinds first count makers)
+  (dotimes (j (- count first))
+    (let ((kind (rontolisp::%startup-next)))
+      (setf (svref kinds (+ first j)) kind)
+      (setf (svref objects (+ first j))
+            (rontolisp::%startup-make kind makers)))))
+
+(defun rontolisp::%startup-fill-all (objects kinds first count)
+  (dotimes (j (- count first))
+    (rontolisp::%startup-fill (svref kinds (+ first j))
+                              (svref objects (+ first j)))))
+
+(defun rontolisp::%startup-fill-tables (objects kinds first count)
+  (dotimes (j (- count first))
+    (let ((kind (svref kinds (+ first j))))
+      (case kind
+        (4 (let ((table (svref objects (+ first j))))
+             (dotimes (k (rontolisp::%startup-next))
+               (let ((key (rontolisp::%startup-value)))
+                 (setf (gethash key table) (rontolisp::%startup-value))))))))))
 
 (defun rontolisp::%startup-image (bytes atoms literals makers count)
   (let ((objects (make-array count :initial-element nil))
@@ -163,20 +208,9 @@
     (setq rontolisp::%startup-objects objects)
     (setq rontolisp::%startup-atoms atoms)
     (dotimes (i first) (setf (svref objects i) (svref literals i)))
-    (dotimes (j (- count first))
-      (let ((kind (rontolisp::%startup-next)))
-        (setf (svref kinds (+ first j)) kind)
-        (setf (svref objects (+ first j))
-              (rontolisp::%startup-make kind makers))))
-    (dotimes (j (- count first))
-      (rontolisp::%startup-fill (svref kinds (+ first j))
-                                (svref objects (+ first j))))
-    (dotimes (j (- count first))
-      (when (= (svref kinds (+ first j)) 4)
-        (let ((table (svref objects (+ first j))))
-          (dotimes (k (rontolisp::%startup-next))
-            (let ((key (rontolisp::%startup-value)))
-              (setf (gethash key table) (rontolisp::%startup-value)))))))
+    (rontolisp::%startup-make-all objects kinds first count makers)
+    (rontolisp::%startup-fill-all objects kinds first count)
+    (rontolisp::%startup-fill-tables objects kinds first count)
     nil))
 
 (defun rontolisp::%startup-end ()

@@ -761,8 +761,10 @@ public final class ReadBeforeStore {
 	 * Adds the names an import directive binds to host functions: the
 	 * {@code (quote name)} of a {@code rontolisp:wasm-import}, every string of a
 	 * component import's member bindings.
+	 * @param form a top-level form
+	 * @param out the names, added to
 	 */
-	private static void hostFunctions(LispVal form, Set<String> out) {
+	public static void hostFunctions(LispVal form, Set<String> out) {
 		if (!isDirective(form) || !(form instanceof LispCons cons)) {
 			return;
 		}
