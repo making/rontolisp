@@ -460,6 +460,7 @@ $ mvn test
 | `systemPath` | | | `--system-path`: Lisp のテストのシステムを探す追加のディレクトリ |
 | `dists` | | | `--dist`: `ql:quickload` がダウンロードしてよい dist |
 | `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: Java のテストの AssertJ を、サブセットの一部ではなくプロジェクトの依存の sources jar から読む（[Java のプログラムをテストする](../java/testing.md)） |
+| `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/test/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効 |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 | `skipTests` | `skipTests` | `false` | surefire と同じくゴールを飛ばす |
 | `mavenTestSkip` | `maven.test.skip` | `false` | ゴールを飛ばす |
@@ -496,4 +497,5 @@ $ mvn test
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |
+| `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |

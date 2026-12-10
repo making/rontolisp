@@ -1,0 +1,8 @@
+thread [java.lang.String name true 0]
+list [int initialCapacity true 0]
+map [int initialCapacity true 0] [float loadFactor true 0]
+outerGiven [final Anon this$0 true 32784] [Anon x0 true 0] [int count true 0]
+anonInner [final Anon this$0 true 32784] [int count true 0]
+InLocal [final Anon$1LocalInner this$1 true 32784] [int k true 0]
+Fourth [final Anon$Inner$Third this$2 true 32784]
+Third [final Anon$Inner this$1 true 32784]

@@ -177,6 +177,13 @@ final class CliOptionTable {
 				RELEASE or version range (--java-dep, --java-source-dep and a
 				Clojure deps.edn) instead of keeping what the local repository
 				holds until its update policy (daily) asks"""),
+		flag("--java-parameters", List.of(JAVA), """
+				Keep each parameter's name as javac -parameters keeps it, for the
+				program's classes and its libraries' read as source:
+				Parameter.getName() answers the declared name and isNamePresent()
+				true, with the modifiers javac records (final, implicit,
+				synthetic). Without it a name is arg and its place, as javac
+				leaves a class file by default"""),
 		flag("--wasi-logging", List.of(JAVA, WASM, COMPONENT), """
 				With --component or --no-wasi: a Java program's log records
 				(java.util.logging, and SLF4J through it) go to the host's

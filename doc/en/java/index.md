@@ -494,6 +494,28 @@ finds its classes by the names a resource lists and calls them by reflection, an
 YAVI's `ViolationDetail` for its properties by name; it prints the same lines on the JDK,
 under `native-image` and on every backend.
 
+### Parameter names (`--java-parameters`)
+
+`--java-parameters` keeps each parameter's name as javac's `-parameters` keeps it, for the
+program's classes and for the members of a library's classes its reachability metadata
+declares: `Parameter.getName()` answers the declared name and `isNamePresent()` `true`, with
+the modifiers javac records -- `final`, and those of the parameters the compiler adds, named
+as javac names them (an inner class's `this$0`, an enum's `$enum$name` and `$enum$ordinal`,
+the `name` of an enum's `valueOf`, the `o` of a record's `equals`). An anonymous class's
+constructor takes the names of the one it hands its arguments to. A class of the JDK keeps
+none, as its class files have none. Without it a name is `arg` and its place, as javac
+leaves a class file by default.
+
+Spring Framework reads the name of a handler's parameter only so, `@PathVariable String
+name` included: a Spring application builds with `-parameters` (Spring Boot's parent POM
+sets it), and is compiled with `--java-parameters`. The Maven plugin passes it where the
+project's `maven-compiler-plugin` compiles with `-parameters`
+([Parameters](../compiling/maven-plugin.md#parameters)).
+
+```console
+$ rontolisp app/Main.java --java-parameters -o app.wasm
+```
+
 ## At the prompt
 
 `--source-language java` with no program, and the playground's Java pick, read a buffer at a

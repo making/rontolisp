@@ -1,0 +1,8 @@
+thread [java.lang.String arg0 false 0]
+list [int arg0 false 0]
+map [int arg0 false 0] [float arg1 false 0]
+outerGiven [final Anon arg0 false 32784] [Anon arg1 false 0] [int arg2 false 0]
+anonInner [final Anon arg0 false 32784] [int arg1 false 0]
+InLocal [final Anon$1LocalInner arg0 false 32784] [int arg1 false 0]
+Fourth [final Anon$Inner$Third arg0 false 32784]
+Third [final Anon$Inner arg0 false 32784]

@@ -637,6 +637,11 @@ public enum SourceLanguage {
 			}
 
 			@Override
+			public boolean parameterNames() {
+				return standards.javaParameters();
+			}
+
+			@Override
 			public @Nullable String treeTop(@Nullable String from, String root) {
 				String top = from == null ? sourceTree
 						: SourceLoader.resolve(SourceLoader.parentDir(from), root.isEmpty() ? "." : root);

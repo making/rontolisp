@@ -14934,28 +14934,35 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The function {@code Executable.parameters0} asks: what javac with no
-	 * {@code -parameters} keeps of a method's or a constructor's parameters, by the
-	 * declaration ({@link #classGenericFunction}), read off its class files -- of a
-	 * record's canonical constructor the names, its compact one's parameters implicit; of
-	 * an inner class's constructor the instance around it final and implicit; of an
-	 * enum's the name and the ordinal synthetic; of an enum's {@code valueOf} its
-	 * parameter implicit --: a new vector of a name ({@code NIL} where none is kept) and
-	 * the modifiers of each parameter, {@code NIL} where it keeps nothing.
+	 * The function {@code Executable.parameters0} asks: what javac keeps of a method's or
+	 * a constructor's parameters in its {@code MethodParameters} attribute (JVMS 4.7.24),
+	 * by the declaration ({@link #classGenericFunction}), read off its class files --
+	 * with no {@code -parameters}, of a record's canonical constructor the names, its
+	 * compact one's parameters implicit; of an inner class's constructor the instance
+	 * around it final and implicit; of an enum's the name and the ordinal synthetic; of
+	 * an enum's {@code valueOf} its parameter implicit; and where it keeps any, which of
+	 * the others are {@code final} --; under {@code --java-parameters}
+	 * ({@link JavaFiles#parameterNames}) every parameter's name and modifiers, as
+	 * {@code -parameters} keeps them, of a member reflection runs ({@link #runs}: of a
+	 * library's class one its metadata declares): a new vector of a name ({@code NIL}
+	 * where none is kept) and the modifiers of each parameter, {@code NIL} where it keeps
+	 * nothing.
 	 */
 	private LispVal classParametersFunction(Making making) {
+		boolean named = this.classes.parameterNames();
 		LispSymbol member = new LispSymbol("%m");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
-			if (!(object.getKey() instanceof ClassType named) || !reflected(named.declaration())) {
+			if (!(object.getKey() instanceof ClassType classType) || !reflected(classType.declaration())) {
 				continue;
 			}
-			JavaClass declaration = named.declaration();
+			JavaClass declaration = classType.declaration();
 			List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
 			if (!declaration.isInterface) {
 				List<Method> declared = constructors(declaration);
 				for (int index = 0; index < declared.size(); index++) {
-					LispVal kept = keptParameters(declaration, declared.get(index));
+					Method constructor = declared.get(index);
+					LispVal kept = keptParameters(declaration, constructor, named && runs(declaration, constructor));
 					if (kept != NIL) {
 						places.add(list(integer(-1 - index), kept));
 					}
@@ -14964,13 +14971,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Method> listed = declaredMethodList(declaration);
 			for (int index = 0; index < listed.size(); index++) {
 				Method method = listed.get(index);
-				if (method != null && declaration.isEnum && method.isStatic && method.name.equals("valueOf")
-						&& method.parameters.size() == 1
-						&& Objects.requireNonNull(declaration.declaration)
-							.methods()
-							.stream()
-							.noneMatch(written -> written == method.declaration)) {
-					places.add(list(integer(index), call("vector", NIL, integer(0x8000))));
+				LispVal kept = method == null ? NIL
+						: keptMethodParameters(declaration, method, named && runs(declaration, method));
+				if (kept != NIL) {
+					places.add(list(integer(index), kept));
 				}
 			}
 			if (places.size() > 2) {
@@ -14980,41 +14984,98 @@ final class JavaLowering implements JavaEmitter.Context {
 		return list(cl("defun"), CLASS_PARAMETERS, list(RECEIVER, member), list(arms));
 	}
 
+	/** {@code Parameter}'s bits: {@code final}, synthetic, implicit. */
+	private static final int PARAMETER_FINAL = 0x10;
+
+	private static final int PARAMETER_SYNTHETIC = 0x1000;
+
+	private static final int PARAMETER_MANDATED = 0x8000;
+
+	/**
+	 * What javac keeps of a method's parameters ({@link #classParametersFunction}), or
+	 * {@code NIL}: of an enum's {@code valueOf} its parameter implicit, named
+	 * {@code name}; under {@code -parameters} each name and whether it is {@code final},
+	 * a record's {@code equals} its parameter's as {@code o}.
+	 */
+	private LispVal keptMethodParameters(JavaClass declaration, Method method, boolean named) {
+		JavaSyntax.Method written = method.declaration;
+		// what the compiler declares is read at the class's own position
+		boolean implicit = written != null && declaration.declaration != null
+				&& written.pos() == declaration.declaration.pos();
+		if (implicit && declaration.isEnum && method.isStatic && method.name.equals("valueOf")
+				&& method.parameters.size() == 1) {
+			return call("vector", named ? string("name") : NIL, integer(PARAMETER_MANDATED));
+		}
+		if (!named || method.parameters.isEmpty()) {
+			return NIL;
+		}
+		List<LispVal> kept = new ArrayList<>(List.of(cl("vector")));
+		for (int index = 0; index < method.parameters.size(); index++) {
+			JavaSyntax.Parameter parameter = written == null || index >= written.parameters().size() ? null
+					: written.parameters().get(index);
+			// javac's name of the parameter of a record's equals, which it declares
+			kept.add(parameter == null ? NIL
+					: string(implicit && method.name.equals("equals") ? "o" : parameter.name()));
+			kept.add(integer(parameter != null && parameter.isFinal() ? PARAMETER_FINAL : 0));
+		}
+		return list(kept);
+	}
+
 	/**
 	 * What javac keeps of a constructor's parameters ({@link #classParametersFunction}),
-	 * or {@code NIL}.
+	 * or {@code NIL}: the instance around an inner class ({@code this$} and how deep the
+	 * class of that instance is declared), then the constructor's own
+	 * ({@link #keptOwnParameters}).
 	 */
-	private LispVal keptParameters(JavaClass declaration, Method constructor) {
+	private LispVal keptParameters(JavaClass declaration, Method constructor, boolean named) {
 		List<LispVal> kept = new ArrayList<>(List.of(cl("vector")));
 		JavaSyntax.Method written = constructor.declaration;
-		List<JavaType> declared = constructor.parameters.subList(constructor.hidden, constructor.parameters.size());
 		if (declaration.isRecord && written != null && canonical(declaration, constructor)) {
 			boolean compact = written.parameters() == Objects.requireNonNull(declaration.declaration).components()
 					&& written.pos() != declaration.declaration.pos();
 			for (JavaSyntax.Parameter parameter : written.parameters()) {
 				kept.add(string(parameter.name()));
-				kept.add(integer(compact ? 0x8000 : 0));
+				kept.add(integer(compact ? PARAMETER_MANDATED : parameter.isFinal() ? PARAMETER_FINAL : 0));
 			}
 			return list(kept);
 		}
+		boolean recorded = named;
 		if (declaration.hasOuterInstance()) {
-			kept.add(NIL);
-			kept.add(integer(0x8010));
-		}
-		else if (declaration.isEnum) {
-			for (int index = 0; index < 2; index++) {
-				kept.add(NIL);
-				kept.add(integer(0x1000));
+			int depth = 0;
+			for (JavaClass around = Objects
+				.requireNonNull(declaration.outer).outer; around != null; around = around.outer) {
+				depth++;
 			}
+			kept.add(named ? string("this$" + depth) : NIL);
+			kept.add(integer(PARAMETER_MANDATED | PARAMETER_FINAL));
+			recorded = true;
 		}
-		else {
-			return NIL;
+		recorded |= keptOwnParameters(constructor, named, kept);
+		return recorded ? list(kept) : NIL;
+	}
+
+	/**
+	 * Adds what javac keeps of a constructor's own parameters: an enum's name and ordinal
+	 * synthetic, then the declared ones, each {@code final} or not; an anonymous class's
+	 * are those of the constructor it hands them to, by their names there. Answers
+	 * whether javac keeps them with no {@code -parameters}: where it adds one.
+	 */
+	private boolean keptOwnParameters(Method constructor, boolean named, List<LispVal> kept) {
+		if (constructor.passesTo != null) {
+			return keptOwnParameters(constructor.passesTo, named, kept);
 		}
-		for (int index = 0; index < declared.size(); index++) {
-			kept.add(NIL);
-			kept.add(integer(0));
+		for (int index = 0; index < constructor.hidden; index++) {
+			kept.add(named ? string(index == 0 ? "$enum$name" : "$enum$ordinal") : NIL);
+			kept.add(integer(PARAMETER_SYNTHETIC));
 		}
-		return list(kept);
+		JavaSyntax.Method written = constructor.declaration;
+		for (int index = 0; index < constructor.parameters.size() - constructor.hidden; index++) {
+			JavaSyntax.Parameter parameter = written == null || index >= written.parameters().size() ? null
+					: written.parameters().get(index);
+			kept.add(named && parameter != null ? string(parameter.name()) : NIL);
+			kept.add(integer(parameter != null && parameter.isFinal() ? PARAMETER_FINAL : 0));
+		}
+		return constructor.hidden > 0;
 	}
 
 	/**
@@ -17661,7 +17722,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			test = instanceTest(value, this.objectType, raw(declaration), 0, "instanceof");
 		}
 		LispVal answer = method.returnType == Primitive.VOID ? call("progn", call, NIL)
-				: method.returnType instanceof Primitive ? box(new Typed(call, method.returnType)).form() : call;
+				: method.returnType instanceof Primitive ? box(new Typed(call, method.returnType)).form()
+						: widened(call, method.returnType, this.objectType);
 		return list(cl("lambda"), list(value, arguments), call("if", arguments, answer, test));
 	}
 
@@ -17704,7 +17766,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			write = isVolatile(field) ? ordered(set) : set;
 			test = instanceTest(value, this.objectType, raw(declaration), 0, "instanceof");
 		}
-		LispVal answer = field.type instanceof Primitive ? box(new Typed(read, field.type)).form() : read;
+		LispVal answer = field.type instanceof Primitive ? box(new Typed(read, field.type)).form()
+				: widened(read, field.type, this.objectType);
 		if (!writesFields()) {
 			return list(cl("lambda"), list(value, given), call("if", given, answer, test));
 		}

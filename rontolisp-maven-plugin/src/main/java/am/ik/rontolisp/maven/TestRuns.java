@@ -195,15 +195,20 @@ public final class TestRuns {
 	 * @param ownAssertj whether AssertJ is read from the source path as the project's own
 	 * ({@code --assertj-from-source-path}) rather than answered by the Java subset's part
 	 * of it
+	 * @param parameters whether the parameters keep their names
+	 * ({@code --java-parameters})
 	 * @return the failure, or {@code null} where every test passed
 	 * @throws IOException if a process cannot be started
 	 * @throws InterruptedException if interrupted while a process runs
 	 */
-	public @Nullable String java(List<Path> files, List<Path> sourcePath, Backend backend, boolean ownAssertj)
-			throws IOException, InterruptedException {
+	public @Nullable String java(List<Path> files, List<Path> sourcePath, Backend backend, boolean ownAssertj,
+			boolean parameters) throws IOException, InterruptedException {
 		List<String> command = new ArrayList<>(List.of("--java-source-path", joined(sourcePath)));
 		if (ownAssertj) {
 			command.add("--assertj-from-source-path");
+		}
+		if (parameters) {
+			command.add("--java-parameters");
 		}
 		for (Path file : files) {
 			command.add(file.toString());

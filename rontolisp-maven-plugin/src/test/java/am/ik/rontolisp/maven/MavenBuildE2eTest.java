@@ -200,7 +200,8 @@ class MavenBuildE2eTest {
 
 	/**
 	 * The {@code wasm} goal: {@code src/main/java} -- two packages, a record, a thread, a
-	 * record checked with YAVI, a filtered resource of {@code src/main/resources} --
+	 * record checked with YAVI, a filtered resource of {@code src/main/resources}, a
+	 * parameter's name javac keeps under the compiler plugin's {@code <parameters>} --
 	 * builds with javac as ever and, at {@code package}, to a Preview 1 module and a
 	 * component, each printing what {@code java} prints from javac's classes. YAVI is
 	 * read from the sources jar of the project's dependency. A changed resource rebuilds.
@@ -222,7 +223,8 @@ class MavenBuildE2eTest {
 				this.project.resolve("target/classes") + File.pathSeparator + jarOf(Validator.class), "app.Main"));
 		assertThat(expected).contains("total 1850")
 			.contains("shop v1.0.0")
-			.contains("The size of \"item\" must be less than or equal to 5. The given size is 9");
+			.contains("The size of \"item\" must be less than or equal to 5. The given size is 9")
+			.contains("parameter args");
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/javaapp-1.0.0.wasm"))).isEqualTo(expected);
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/javaapp-component.wasm"))).isEqualTo(expected);
 		assertThat(run(this.project, ready.maven("-o", "package"))).contains("target/javaapp-1.0.0.wasm is up to date")
@@ -260,7 +262,7 @@ class MavenBuildE2eTest {
 				import am.ik.yavi.builder.ValidatorBuilder;
 				import am.ik.yavi.core.Validator;
 				import app.model.Order;
-				import java.io.IOException;
+				import java.lang.reflect.Parameter;
 				import java.nio.charset.StandardCharsets;
 				import java.util.List;
 
@@ -269,7 +271,7 @@ class MavenBuildE2eTest {
 				        .constraint(Order::item, "item", c -> c.notBlank().lessThanOrEqual(5))
 				        .build();
 
-				    public static void main(String[] args) throws InterruptedException, IOException {
+				    public static void main(String[] args) throws Exception {
 				        System.out.print(new String(Main.class.getResourceAsStream("/app.properties").readAllBytes(),
 				            StandardCharsets.UTF_8));
 				        List<Order> orders = List.of(new Order("tea", 3, 250), new Order("cake", 2, 400),
@@ -287,6 +289,8 @@ class MavenBuildE2eTest {
 				        for (Order order : orders) {
 				            validator.validate(order).forEach(violation -> System.out.println(violation.message()));
 				        }
+				        Parameter first = Main.class.getMethod("main", String[].class).getParameters()[0];
+				        System.out.println("parameter " + first.getName());
 				    }
 				}
 				""");
@@ -360,6 +364,9 @@ class MavenBuildE2eTest {
 						        <groupId>org.apache.maven.plugins</groupId>
 						        <artifactId>maven-compiler-plugin</artifactId>
 						        <version>%s</version>
+						        <configuration>
+						          <parameters>true</parameters>
+						        </configuration>
 						      </plugin>
 						      <plugin>
 						        <groupId>am.ik.rontolisp</groupId>

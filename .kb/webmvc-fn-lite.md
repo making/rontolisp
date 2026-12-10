@@ -276,21 +276,28 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      `ResponseEntity<String>`) in a proxy of `ParameterizedType`, `SerializableTypeProxy` and
      `Serializable` unless `NativeDetector.inNativeImage()`. `native-image-agent` on the JDK run
      lists exactly those five proxies.
-  3. `Method.invoke` of an annotation element of a reference-array type (`RequestMethod[]`,
-     `String[]`, `Class[]`) answers an `Object[]`; the direct call answers the declared class
-     (all four backends). Spring refuses the attribute (`should be compatible with
-     RequestMethod[] but a java.lang.Object[] value was returned`).
-  4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
-     `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
-     switch for.
+  3. (fixed 2026-12-10) `Method.invoke` of an annotation element of a reference-array type
+     answered an `Object[]`; it answers the declared class now (`.kb/java-frontend.md`,
+     "Annotations read where the program runs").
+     Cost (measured 2026-12-10, before/after, raw / gzip -9): hello-mvcfn-spring closed Worker
+     5,143,782 / 1,512,490 -> 5,148,057 / 1,512,426 (+4,275 / -64); `spring-di` wasm
+     4,045,275 / 1,423,882 -> 4,048,943 / 1,424,607 (+3,668 / +725); JVM jars +1,055 and +734 B.
+     Cause: Spring asks array classes, so the record call (`array-widened`) is now emitted at
+     each reflective `invoke`/`get` of an array-typed member. Byte-identical: hello-mvcfn on
+     webmvc-fn-lite (wasm and jar), `examples/java/shop` (wasm and jar).
+  4. (fixed 2026-12-10 by `--java-parameters`, javac's `-parameters`: `.kb/java-frontend.md`,
+     "Parameters") A parameter named by its declaration (`@PathVariable String who`): Spring 7
+     asks `Parameter.getName()` and refuses without it. Under the switch `/hi/Lisp` answers
+     the JDK's on the interpreter, the JVM jar and the Worker module (node 24); the Worker
+     5,353,220 / 1,560,567 -> 5,354,784 / 1,560,314 B (raw / gzip -9).
   5. Resolved: `@RequestParam int` with no `ConversionService` converts through the default
      property editors (`java.beans`, `Currency`, `HexFormat`, `InputSource` are in the library:
      [java-frontend.md](java-frontend.md), "java.beans and what Spring's binding reaches");
      `/add?a=2&b=3` answers 200, `?a=x` 400 `For input string: "x"` as the JDK does.
 - **Past them** (2 and 3 stood in for by hand-written classes of the four annotations and a
   copy of Spring's `invokeAnnotationMethod` retyping the array; the type wrapper skipped as on a
-  native image): every answer but the two of 4 is the JDK's, on the interpreter, the JVM jar and
-  the Worker module under node 24.
+  native image): every answer is the JDK's, on the interpreter, the JVM jar and the Worker module
+  under node 24, compiled with `--java-parameters`.
 - **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
   configuration, `@Configuration(proxyBeanMethods = false)`, and the controller), with the
   stand-ins of 2 and 3: past `java.beans`, stops at `requestMappingHandlerMapping`'s parameter

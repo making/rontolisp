@@ -149,6 +149,9 @@ class JavaSpecE2eTest {
 	 * @param closed whether it also runs compiled {@code --optimize=closed}
 	 * ({@code WASM_CLOSED}), where a thread started runs to its end where another waits,
 	 * or {@code null}: a program of threads that run so
+	 * @param parameters whether it and its library are compiled keeping their parameters'
+	 * names, by {@code javac -parameters} on the JDK leg and under
+	 * {@code --java-parameters} on the others, or {@code null} for neither
 	 */
 	record Standalone(String name, String file, String source, String stdout, @Nullable String error,
 			@Nullable String stderr, @Nullable String at, @Nullable Map<String, String> files, @Nullable String stdin,
@@ -156,7 +159,7 @@ class JavaSpecE2eTest {
 			@Nullable Boolean directory, @Nullable Map<String, String> modes, @Nullable Map<String, String> links,
 			@Nullable List<String> tests, @Nullable Integer status, @Nullable List<String> arguments,
 			@Nullable List<String> dependencies, @Nullable String hostLog, @Nullable Map<String, Boolean> exists,
-			@Nullable Map<String, String> wasi, @Nullable Boolean closed) {
+			@Nullable Map<String, String> wasi, @Nullable Boolean closed, @Nullable Boolean parameters) {
 
 		/**
 		 * What the case prints on a leg: {@code stdout}, each line {@code wasi} labels
@@ -226,6 +229,9 @@ class JavaSpecE2eTest {
 			Files.createDirectories(classes);
 			String javac = Path.of(System.getProperty("java.home"), "bin", "javac").toString();
 			List<String> command = new ArrayList<>(List.of(javac, "-d", classes.toString()));
+			if (named()) {
+				command.add("-parameters");
+			}
 			if (this.provided != null) {
 				Path provided = workDir.resolve(leg + "-library").resolve("provided");
 				List<String> compile = new ArrayList<>(List.of(javac, "-d", provided.toString()));
@@ -273,9 +279,15 @@ class JavaSpecE2eTest {
 		}
 
 		SourceStandards standards(String leg) throws IOException {
-			SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(sourcePath(leg));
+			SourceStandards standards = SourceStandards.DEFAULT.withJavaSourcePath(sourcePath(leg))
+				.withJavaParameters(named());
 			return this.tests == null ? standards
 					: standards.withJavaTests(this.file, testFiles(leg)).withJavaOwnAssertj(ownAssertj());
+		}
+
+		/** Whether its parameters keep their names. */
+		boolean named() {
+			return Boolean.TRUE.equals(this.parameters);
 		}
 
 		/**
@@ -544,8 +556,9 @@ class JavaSpecE2eTest {
 					Path written = s.write(s.stem() + "-JDK");
 					String classPath = s.classPath(s.stem() + "-JDK");
 					assertEnded(s, "JDK",
-							s.tests() == null ? runOnJdk(s.file(), written, s.stdin(), classPath, s.args())
-									: runTestsOnJdk(s, written, classPath),
+							s.tests() != null ? runTestsOnJdk(s, written, classPath)
+									: s.named() ? runCompiledOnJdk(s, written, classPath)
+											: runOnJdk(s.file(), written, s.stdin(), classPath, s.args()),
 							null);
 				}));
 			}
@@ -595,6 +608,7 @@ class JavaSpecE2eTest {
 					CliStack.call("java-spec-closed",
 							() -> new am.ik.rontolisp.cli.WasmSourceCompiler()
 								.optimize(am.ik.rontolisp.compiler.OptimizeLevel.CLOSED)
+								.javaParameters(s.named())
 								.compile(s.source(), file.toString())
 								.module()));
 		}
@@ -1070,6 +1084,32 @@ class JavaSpecE2eTest {
 	}
 
 	/**
+	 * The oracle of a program compiled keeping its parameters' names, which the source
+	 * launcher cannot be told: its files compiled by {@code javac -parameters} and its
+	 * class run, the one its file's path names.
+	 * @param classes the classes and the jars of the libraries the program uses, or
+	 * {@code null}
+	 */
+	private static Ended runCompiledOnJdk(Standalone s, Path written, @Nullable String classes) throws Exception {
+		String javaHome = System.getProperty("java.home");
+		Path compiled = workDir.resolve(s.stem() + "-JDK-classes");
+		List<String> javacCommand = new ArrayList<>(List.of(Path.of(javaHome, "bin", "javac").toString(), "-proc:none",
+				"-parameters", "-d", compiled.toString(), written.toString()));
+		javacCommand.addAll(s.testFiles(s.stem() + "-JDK"));
+		if (classes != null) {
+			javacCommand.addAll(List.of("-cp", classes));
+		}
+		Ended javac = ended(new ProcessBuilder(javacCommand).start());
+		assertThat(javac.exit()).as("javac -parameters of '%s': %s", s.name(), javac.stderr()).isZero();
+		List<String> command = new ArrayList<>(
+				List.of(Path.of(javaHome, "bin", "java").toString(), "-Duser.language=en", "-Duser.country=US", "-cp",
+						compiled + (classes == null ? "" : java.io.File.pathSeparator + classes),
+						s.file().replaceFirst("\\.java$", "").replace('/', '.')));
+		command.addAll(s.args());
+		return ended(new ProcessBuilder(command).start(), s.stdin());
+	}
+
+	/**
 	 * The oracle of a run of tests: the file compiled by the JDK's compiler against JUnit
 	 * Jupiter and AssertJ themselves -- the ones this test runs on --, and its classes
 	 * run on the JUnit Platform by {@link JavaTestOracle}, which reports them in the
@@ -1265,7 +1305,8 @@ class JavaSpecE2eTest {
 			JvmSourceCompiler compiler = new JvmSourceCompiler(s.stem())
 				.baseDir(java.util.Objects.requireNonNull(file.getParent()).toString())
 				.javaSourcePath(s.sourcePath(s.stem() + "-JVM"))
-				.javaOwnAssertj(s.ownAssertj());
+				.javaOwnAssertj(s.ownAssertj())
+				.javaParameters(s.named());
 			compiled = (s.tests() == null ? compiler : compiler.javaTests(s.file(), s.testFiles(s.stem() + "-JVM")))
 				.compile(s.source(), file.toString());
 		}
