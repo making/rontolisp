@@ -97,6 +97,27 @@ public final class WasmSections {
 		return count;
 	}
 
+	/**
+	 * Counts the module's functions, the imported ones and the defined ones: the size of
+	 * its function index space.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @return the number of functions
+	 */
+	public static int functionCount(byte[] module) {
+		List<Section> sections = parseSections(module);
+		int count = 0;
+		@Nullable Section importSec = find(sections, SEC_IMPORT);
+		if (importSec != null) {
+			for (ImportEntry e : parseImports(importSec.payload())) {
+				if (e.kind == KIND_FUNC) {
+					count++;
+				}
+			}
+		}
+		@Nullable Section functionSec = find(sections, 3);
+		return functionSec == null ? count : count + readU(functionSec.payload(), new int[] { 0 });
+	}
+
 	// The name a custom section carries, or null when its payload is not even a valid
 	// name.
 	static @Nullable String customSectionName(byte[] payload) {

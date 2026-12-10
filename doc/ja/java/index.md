@@ -164,7 +164,7 @@ console.log(calc.greet("Java"));   // Hello, Java! (1)
 プリミティブ、`String`、`double[]` であれば、wasm-GC の有無を問わずどの WebAssembly エンジンでも
 動きます（[`--no-gc` のバックエンド](../guides/wasm-nogc.md)）。
 [`examples/cloudflare-workers/hello-java/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-java)
-の `Worker` は、`--no-wasi` で 3,956 バイト、`--no-gc` で 1,103 バイトです。
+の `Worker` は、`--no-wasi` で 2,849 バイト、`--no-gc` で 1,103 バイトです。
 
 ```console
 $ rontolisp Calc.java -o calc.wasm --no-gc

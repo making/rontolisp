@@ -372,29 +372,33 @@ the smaller code:
 the compiler measures each integer tree both ways and keeps it unboxed when that
 is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into
-the generic helpers otherwise. Nothing the program computes changes, nor
+the generic helpers otherwise. It also compiles a run of instructions that
+several functions repeat once, as a function each of its places calls: some 15
+to 30% of a large module. Nothing the program computes changes, nor
 the order its output and errors happen in — the fast paths only ever existed as
-alternatives to what stays — but the
-arithmetic now runs through the generic helpers and every `car`/`cdr` is a
-call, so the price is real, and how much you pay depends on how integer-heavy
-the program is (the shared reader alone costs 1-3% on a list-traversal loop):
+alternatives to what stays, and a shared run does what it did in its place — but the
+arithmetic now runs through the generic helpers, and every `car`/`cdr` and
+every shared run is a call, so the price is real, and how much you pay depends
+on what the program's hot loop is made of (the shared reader alone costs 1-3% on
+a list-traversal loop):
 
 | program | `--optimize=default` | `--optimize=size` | run time |
 | --- | --- | --- | --- |
-| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 2,078,195 B | 1,562,816 B (**-24.8%**) | 1.4 s -> 5.2 s (**3.8x**) |
-| a `vec:`-kernel neural-net training loop | 271,233 B | 214,169 B (-21.0%) | 1.07 s -> 1.26 s (+18%) |
-| a float MLP training loop (no `vec:`) | 159,747 B | 125,496 B (-21.4%) | 5.6 s -> 6.1 s (+9%) |
-| `cl-postgres` hello world (`--component`) | 8,024,998 B | 6,384,099 B (-20.4%) | — |
-| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 990,451 B | 815,414 B (-17.7%) | — |
+| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 1,424,443 B | 662,151 B (**-53.5%**) | 0.35 s -> 5.5 s (**15.5x**) |
+| a `vec:`-kernel neural-net training loop | 48,361 B | 23,818 B (-50.7%) | 0.62 s -> 0.82 s (+33%) |
+| a float MLP training loop (no `vec:`) | 33,044 B | 20,056 B (-39.3%) | 3.3 s -> 5.8 s (+78%) |
+| `cl-postgres` hello world (`--component`) | 3,131,718 B | 1,512,267 B (-51.7%) | — |
+| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 2,083,199 B | 1,376,180 B (-33.9%) | — |
 
-(wasmtime 47, best of three runs.) The size win barely varies; the run-time
-price does, because only integer arithmetic fuses — a float kernel pays it on
-its loop indices alone, while a crypto round pays it on everything.
+(wasmtime 51, best of five runs.) The run-time price follows what the hot loop
+is made of: a crypto round is integer arithmetic throughout and pays on every
+operation, while a float loop pays on its loop counters, its array accesses and
+the calls its shared runs became.
 
 So reach for it when the module has to travel — an edge deploy, a browser
 download, a registry with a size limit — unless the program's hot loop is
 integer arithmetic (hashing, crypto, bit twiddling), where the same win costs
-several times the run time.
+ten times the run time or more.
 
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
@@ -427,8 +431,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 9,710,039 B (gzip -9 2,366,348) | 3,874,039 B (1,272,330), **-60.1%** |
-| `mvcfn` | 9,800,487 B (2,387,527) | 3,937,182 B (1,291,867), **-59.8%** |
+| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,293,933 B (1,195,452), **-56.6%** |
+| `mvcfn` | 7,665,017 B (2,169,783) | 3,339,484 B (1,214,141), **-56.4%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -447,10 +451,10 @@ run where the program is compiled, and the module begins from the objects they l
 server's routes, a framework's context and its beans -- and writes what they wrote. What
 those objects decide for every run is compiled so: a branch no run takes and a method no
 run calls are not in the module. With the start-up left to the module, the two modules of
-the table are 4,183,392 B (gzip -9 1,347,523) and 4,223,932 B (1,360,000); `hello-mvcfn`'s
-Worker answers its first request under node 24 in 181-207 ms where that one takes 229-261,
-and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 419,178 B (145,911)
-against 450,394 B (155,610).
+the table are 3,536,316 B (gzip -9 1,264,368) and 3,571,152 B (1,274,561); `hello-mvcfn`'s
+Worker answers its first request under node 24 in 174-210 ms where that one takes 237-278,
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 336,138 B (135,248)
+against 358,934 B (143,990).
 
 The program sees one thing of it: **the clock its start-up reads is the compiling
 machine's**, at one reading. A time the start-up kept or logged is the compilation's, a
@@ -470,18 +474,18 @@ program both ways and keeps the smaller module: a start-up that leaves many obje
 decides little of the code after it is left to its module. The measure is the module as
 it is stored. Compressed, the objects take more than the code they stand for, and the
 module kept can be the larger one there:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 4,222,989 B (gzip -9 1,387,351)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,583,359 B (gzip -9 1,306,100)
 with its start-up run where it is compiled, and answers its first request under node 24 in
-243-282 ms, against 4,317,655 B (1,381,352) and 310-366 ms with it left to the module.
+241-287 ms, against 3,643,183 B (1,299,279) and 318-386 ms with it left to the module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
 start-up and the two modules' sizes, stored and deflated;
 `-Drontolisp.startup-image=false` leaves every start-up to its module.
 
 `-Drontolisp.startup-image=true` keeps the module of the start-up run here whatever its
 size, compiled once, for the time of an instance's first request: `rest-controller`'s
-Worker under `@EnableWebMvc` is then 5,111,010 B (gzip -9 1,677,952) against 5,092,001 B
-(1,610,035), and answers its first request under node 24 in 297-331 ms where it takes
-584-653.
+Worker under `@EnableWebMvc` is then 4,367,222 B (gzip -9 1,586,325) against 4,313,863 B
+(1,512,288), and answers its first request under node 24 in 298-336 ms where it takes
+605-681.
 
 ### Uncaught Condition Locations (`--report-locations`)
 
@@ -520,12 +524,12 @@ under `line` every form that starts a new line records it:
 
 | module (`--optimize=size`) | off | `function` | `line` |
 | --- | --- | --- | --- |
-| `zlib` (chipz gunzip) | 89,499 B | 94,685 B (+5.8%) | 100,626 B (+12.4%) |
-| 100 three-line functions | 14,092 B | 18,754 B (+33.1%) | 20,765 B (+47.4%) |
-| `hello_world`, no catching form | 480 B | 643 B | 654 B |
-| `(print (read))`, no catching form | 39,027 B | 42,300 B | 42,313 B |
+| `zlib` (chipz gunzip) | 82,883 B | 87,715 B (+5.8%) | 93,315 B (+12.6%) |
+| 100 three-line functions | 3,142 B | 8,525 B (+171%) | 9,019 B (+187%) |
+| `hello_world`, no catching form | 484 B | 574 B | 585 B |
+| `(print (read))`, no catching form | 70,639 B | 80,086 B | 80,099 B |
 
-That is about 45 bytes per function, and 6 to 7 more per line under `line`.
+That is about 55 bytes per function, and 2 to 3 more per line under `line`.
 Without a catching form the report itself comes on top: the text of every
 condition the program can signal, which is what grows the last row.
 Run time is unchanged on V8 (Node 24). On wasmtime 51 (x86-64) the catch costs a

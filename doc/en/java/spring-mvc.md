@@ -143,13 +143,13 @@ what those answer. The example's entries name them, conditioned on
 is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
 component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
-it answers as a JDK does. The Worker's module is some 4.2 MB, 1.4 MB with gzip
+it answers as a JDK does. The Worker's module is some 3.6 MB, 1.3 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
-WebMvc.fn's hello world on Spring Framework is 3.9 MB, 1.3 MB with gzip. Its `webmvc`
+WebMvc.fn's hello world on Spring Framework is 3.3 MB, 1.2 MB with gzip. Its `webmvc`
 profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
-controller under `@EnableWebMvc`: a Worker of some 5.1 MB, 1.6 MB with gzip, whose start-up
+controller under `@EnableWebMvc`: a Worker of some 4.3 MB, 1.5 MB with gzip, whose start-up
 -- the beans of Spring MVC's own configuration -- is left to the module, which would be no
-smaller for it. The first Worker's module is 0.1 MB smaller for its start-up run where the
+smaller for it. The first Worker's module is 0.06 MB smaller for its start-up run where the
 program is compiled, though no smaller compressed, and an instance's first request
 shorter; its `build.sh` asks for that outright (`-Drontolisp.startup-image=true`), which
 compiles the program once

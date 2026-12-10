@@ -59,8 +59,8 @@ runtime runs, so `--emit-js-glue` writes its glue. `--no-gc` compiles `Worker`
 too, to a module any engine runs; its host then writes and reads the strings
 itself, as `../hello`'s `src/index.js` does
 ([A reactor on `--no-gc`](../../../doc/en/java/index.md#a-reactor-on---no-gc)).
-Module sizes (2026-11-25): 3,956 B here and 1,103 B with `--no-gc`; `../hello`'s
-Lisp is 465 B with `--no-gc` and 2,609 B with `--no-wasi`.
+Module sizes (2026-12-11): 2,849 B here and 1,103 B with `--no-gc`; `../hello`'s
+Lisp is 465 B with `--no-gc` and 2,885 B with `--no-wasi`.
 
 ## Tests
 

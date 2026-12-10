@@ -144,7 +144,7 @@ invariants and test names is at its resting size.
 ## Compile path and optimization
 
 - [size-measurement.md](size-measurement.md) -- "smaller" is five different numbers: raw vs gzip when bytes are moved, a total vs a section, a residue vs what is left
-- [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md) -- the `--optimize` flag: levels (`closed`'s assumption), what the shaker drops, the duplicate-body fold, dispatch pruning, what a `funcall` brought into a small module
+- [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md) -- the `--optimize` flag: levels (`closed`'s assumption), what the shaker drops, the duplicate-body fold, the size level's repeated runs, dispatch pruning, what a `funcall` brought into a small module
 - [startup-image.md](startup-image.md) -- a Java program's start-up (top-level forms, static initialization, `main`) run in the interpreter where a closed `--no-wasi` module is compiled, the module starting from the heap it left and its later code folded over that heap (on; `-Drontolisp.startup-image=false`): the allowlist of built-ins a run may call (`StartupBuiltins`), the clock, entropy and the unseeded `Random`, the image's encoding, strings and decoder, closures' makers, the size guard, the first request under V8, what bounds the fold's reach, measured on the Spring and lite Workers
 - [pure-builtin-fold.md](pure-builtin-fold.md) -- compile-time fold of pure built-ins over literal arguments, and what is deliberately out
 - [toplevel-statement-values.md](toplevel-statement-values.md) -- a top-level form, or a non-final body form, is a statement; nothing may be emitted only to be dropped (docstrings, `declare`)

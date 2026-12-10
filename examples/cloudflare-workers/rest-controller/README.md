@@ -40,27 +40,27 @@ and the JDK proxies of the annotations Spring synthesizes and of a generic type 
 
 ## Size and start-up
 
-The module is some 4.2 MB, 1.4 MB with `gzip -9` (`wrangler deploy`: 1,373 KiB gzip),
-compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.9 MB, 1.3 MB): the controller's
+The module is some 3.6 MB, 1.3 MB with `gzip -9` (`wrangler deploy`: 1,294 KiB gzip),
+compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.3 MB, 1.2 MB): the controller's
 part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
-annotations' synthesis) is some 0.35 MB of it, 0.12 MB with gzip -- more than it adds where
-the start-up runs in the module (0.13 MB), since less of it is decided by what the start-up
-left. For the same reason the module is only 0.1 MB smaller than the one its start-up is
-left to (4.3 MB), and 6 KB larger compressed; `build.sh` starts the compiler with
+annotations' synthesis) is some 0.29 MB of it, 0.11 MB with gzip -- more than it adds where
+the start-up runs in the module (0.11 MB), since less of it is decided by what the start-up
+left. For the same reason the module is only 0.06 MB smaller than the one its start-up is
+left to (3.6 MB), and 7 KB larger compressed; `build.sh` starts the compiler with
 `-Drontolisp.startup-image=true`, which keeps the start-up run where the program is
 compiled whatever the two sizes come to, and compiles once
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-The instance is made on a request: under node its first request takes 0.27 s (0.32 s with
+The instance is made on a request: under node its first request takes 0.26 s (0.34 s with
 the start-up in the module), some 0.07 s more than `hello-mvcfn-spring`'s, every later one
 a few milliseconds. Deployed, its first request took 0.14-0.26 s of CPU time as the
 platform reports it (`wrangler tail`), where `hello-mvcfn-spring`'s, deployed the same way,
 took 0.10-0.25 s.
 
-Under `@EnableWebMvc` (`./build.sh WebMvcApplication`) the module is some 5.1 MB, 1.6 MB with
-`gzip -9`, and its start-up runs in the module, 0.62 s for the first request under node: run
+Under `@EnableWebMvc` (`./build.sh WebMvcApplication`) the module is some 4.3 MB, 1.5 MB with
+`gzip -9`, and its start-up runs in the module, 0.64 s for the first request under node: run
 where the program is compiled it would leave a module no smaller. A compiler started with
-`-Drontolisp.startup-image=true` runs it there all the same (5.1 MB, 1.7 MB with `gzip -9`;
-a first request of 0.30 s).
+`-Drontolisp.startup-image=true` runs it there all the same (4.4 MB, 1.6 MB with `gzip -9`;
+a first request of 0.32 s).
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

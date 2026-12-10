@@ -39,17 +39,18 @@ where it is not the smaller emission (`.kb/wasm-int-fusion.md`) and unboxed dual
 locals (`.kb/wasm-unboxed-locals.md`),
 both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller inline fast paths
 (vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, host string
-copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and three
+copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
-operator register's, a null test's and a trusted read's (below).
+operator register's, a null test's, a trusted read's and, last, any run of instructions (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical
 output (`NoGcWasmCompilerTest.theSizeLevelIsADocumentedNoOpOnThisBackend`), as does any program
 without those shapes (`JvmLispCompilerTest.theSizeLevelChangesNothingWithoutASpeedForSizeTrade`).
 
-The size win barely varies (-16% to -24%); the run-time price varies more than thirtyfold, because
-only INTEGER arithmetic fuses. **A fused site that is the smaller emission is no trade**: the size
+The size win is -34% to -54% (2026-12-11, `doc/en/compiling/wasm.md`'s table; -16% to -24%
+before the repeated runs); the run-time price varies more than thirtyfold, because only INTEGER
+arithmetic fuses. **A fused site that is the smaller emission is no trade**: the size
 level measures each site and keeps those fused (`.kb/wasm-int-fusion.md`, "The size level: the
 smaller emission of each site"); a Java `int` operation is one. `WasmLispCompilerTest`'s level
 program uses a shadowed accumulator, so its sites keep their fallbacks and decline.
@@ -641,6 +642,57 @@ Preview 1 4,706,858 -> 4,615,432 (1,582,254 -> 1,578,292), `--optimize=size` 3,4
 smaller raw, gzip up to +872 B on the small modules (zlib, httpbin) and down to -8 KB on the
 ningle Workers. Pins: `WasmIndexOrderTest`, `WasmTreeShakerCorpusTest` (never grows the module,
 validates and round-trips).
+
+### A run of instructions, once (`--optimize=size`)
+`am.ik.wasm.WasmOutliner.outline`, at the size level, the last step of `shakeCore` (behind
+`WasmIndexOrder`, which it runs again between its rounds, four at most): a run of instructions
+that stands in two or more places is one function those places call. Its parameters are the
+values it takes off the stack, then the locals it reads; it writes no local, leaves one value
+at most, branches to no label outside itself, holds no `try_table`, `return` or tail call; 8
+parameters and 48 instructions at most, 6 body bytes a place at least. A run is taken where its
+places pay for the calls, the body, a type and the indices (`Selection.saving`, by use tier as
+`WasmIndexOrder` gives them), the most saving first; a module with a table comes back as it is.
+
+- **The types are the validator's, not the pushed value's**: what a `br_if` leaves has its
+  label's types, what a cast branch leaves below its reference too. A parameter typed more
+  precisely is an invalid module (`aValueAConditionalBranchLeavesHasTheTypeItsLabelGivesIt`).
+- **No run calls a function of its own function's component** of the direct call graph
+  (strongly connected): a frame more a level cuts the deepest recursion -- eight virtual
+  methods calling round under wasmtime, 10,906 levels, were 5,452 with self-calls alone
+  refused. Every call the readers know names its callee; a host function calling back into
+  the module is not followed.
+- **Whole** (`WasmLispCompiler.keptWhole`): the kernel's functions, the ones a pass made, and a
+  start-up image's (`LispNames.STARTUP_IMAGE_PREFIX`, 125 functions, 24 KB in
+  rest-controller, 11.6 KB of the saving). Every instance runs the image's decoder before its
+  first request: outlined too, that request under node 24 was 4 to 12 ms over the baseline's
+  ~250 in each of four series; kept whole, -1 to +8.5 ms, the main thread's CPU -7 to +4 ms
+  and the process's -15 to -35 ms (medians of 25 to 60 fresh processes a series).
+- **The price is a call wherever a run stood** (a few ns in Liftoff): a warm request of
+  rest-controller 1.21-1.23 -> 1.42-1.44 ms (+17 %, +15 % after 4,000 requests); wasmtime 51
+  at size, best of five: ironclad-demo 5.22 -> 5.50 s, mlp 4.72 -> 5.83 s, nn-vec 0.68 ->
+  0.82 s. The made calls gather under the generic arithmetic: half of the first request's 2.9 M
+  are `%POSITION-RUNTIME`'s under `String.indexOf(char)`, a quarter of a warm request's 47 K
+  `%JAVA-STRING-HASH`'s. The pass itself takes 4 to 9 s on a 4 MB module.
+- **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
+  no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
+  (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round
+  made 575,110, the two together 497,787. The least body bytes a place: 4 saves 687,883 (decoder whole) for 4.65 M made calls
+  in the first request and 95 K a warm one, 6 saves 639,596 for 2.88 M and 47 K, 8 saves
+  565,147 for 2.05 M and 35 K. The window, the parameters, the rounds and the least saving of
+  a run move the result by under 300 B.
+
+Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
+1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
+1,899,964 B), under `@EnableWebMvc` 5,092,059 / 1,610,027 -> 4,313,863 / 1,512,288;
+hello-mvcfn-spring 3,874,027 / 1,272,421 -> 3,293,933 / 1,195,452; the lite one 419,178 /
+145,911 -> 336,138 / 135,248. spring-di `--optimize=size` 2,402,203 / 1,022,262 -> 1,921,658
+/ 956,231, its default module the same bytes. The 31 Java examples at size and at closed none
+larger raw (13,055,016 -> 10,384,700 B together at closed; gzip +17 B and +3 B on two
+modules of 14 KB and 3 KB), each byte for byte the same at the default level; size-report's 39 rows none larger raw (hello-clack
+1,785,044 -> 1,376,180, hello-ningle 4,271,080 -> 3,309,090); the ci-spec corpus at size
+11,407,080 -> 5,968,786 (2,822,546 -> 2,140,277), its output the same. Pins:
+`WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
+`WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
