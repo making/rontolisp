@@ -4,7 +4,7 @@ Each chapter compiled as one program (`-o chapter.jar`) and run with `java -jar 
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,272 / 21,921 tests pass (87.9%)** -- 1,242 fail, 1,383 signal an error, 24 were refused by the compiler, 0 ended the run.
+**19,270 / 21,921 tests pass (87.9%)** -- 1,244 fail, 1,382 signal an error, 24 were refused by the compiler, 1 ended the run.
 
 0 top-level forms could not be read, 214 could not be compiled or ended the run, 2 did not terminate; every test those forms would have defined is missing from the counts above.
 
@@ -27,7 +27,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 862 | 575 | 90 | 196 | 1 | 0 | 66.7% | 37 |
 | packages | 500 | 444 | 36 | 20 | 0 | 0 | 88.8% | 7 |
 | pathnames | 215 | 144 | 27 | 44 | 0 | 0 | 67.0% | 7 |
-| printer | 2,438 | 1,933 | 337 | 168 | 0 | 0 | 79.3% | 10 |
+| printer | 2,438 | 1,931 | 339 | 167 | 0 | 1 | 79.2% | 10 |
 | rctest | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 7 |
 | reader | 670 | 511 | 118 | 41 | 0 | 0 | 76.3% | 8 |
 | sequences | 3,287 | 3,187 | 38 | 62 | 0 | 0 | 97.0% | 7 |
@@ -38,7 +38,7 @@ A further 0 forms of the auxiliary files every chapter loads were lost; each cha
 | system-construction | 77 | 29 | 2 | 46 | 0 | 0 | 37.7% | 7 |
 | types-and-classes | 626 | 476 | 123 | 27 | 0 | 0 | 76.0% | 7 |
 | shared auxiliary files | | | | | | | | 0 |
-| **total** | **21,921** | **19,272** | **1,242** | **1,383** | **24** | **0** | **87.9%** | **216** |
+| **total** | **21,921** | **19,270** | **1,244** | **1,382** | **24** | **1** | **87.9%** | **216** |
 
 ## Gap against the interpreter
 
@@ -46,16 +46,17 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 
 | chapter | interpreter pass | jvm pass | gap | interpreter rate | jvm rate |
 |---|---:|---:|---:|---:|---:|
-| reader | 574 | 511 | 63 | 85.7% | 76.3% |
-| objects | 610 | 575 | 35 | 72.1% | 66.7% |
+| reader | 581 | 511 | 70 | 86.7% | 76.3% |
+| objects | 617 | 575 | 42 | 72.9% | 66.7% |
 | environment | 142 | 111 | 31 | 67.6% | 52.9% |
 | eval-and-compile | 262 | 243 | 19 | 85.6% | 76.4% |
 | data-and-control-flow | 1,328 | 1,312 | 16 | 93.0% | 91.9% |
 | iteration | 777 | 768 | 9 | 92.2% | 91.1% |
 | misc | 734 | 728 | 6 | 99.2% | 98.4% |
+| symbols | 1,102 | 1,098 | 4 | 96.2% | 95.9% |
 | structures | 1,140 | 1,138 | 2 | 81.8% | 81.6% |
 | system-construction | 31 | 29 | 2 | 40.3% | 37.7% |
-| symbols | 1,099 | 1,098 | 1 | 96.0% | 95.9% |
+| strings | 458 | 457 | 1 | 90.0% | 89.8% |
 | characters | 233 | 233 | 0 | 90.0% | 90.0% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | hash-tables | 145 | 145 | 0 | 92.4% | 92.4% |
@@ -64,14 +65,13 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | pathnames | 144 | 144 | 0 | 67.0% | 67.0% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | sequences | 3,187 | 3,187 | 0 | 97.0% | 97.0% |
-| strings | 457 | 457 | 0 | 89.8% | 89.8% |
+| streams | 709 | 709 | 0 | 88.5% | 88.5% |
 | arrays | 1,333 | 1,334 | -1 | 98.3% | 98.4% |
-| conditions | 603 | 607 | -4 | 89.6% | 90.2% |
-| streams | 705 | 709 | -4 | 88.0% | 88.5% |
-| printer | 1,927 | 1,933 | -6 | 79.1% | 79.3% |
+| conditions | 604 | 607 | -3 | 89.7% | 90.2% |
+| printer | 1,927 | 1,931 | -4 | 79.1% | 79.2% |
+| types-and-classes | 471 | 476 | -5 | 75.4% | 76.0% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| types-and-classes | 405 | 476 | -71 | 64.8% | 76.0% |
-| **total** | **19,343** | **19,272** | **71** | **88.4%** | **87.9%** |
+| **total** | **19,432** | **19,270** | **162** | **88.8%** | **87.9%** |
 
 ## Most frequent failure reasons
 
