@@ -2,17 +2,17 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,343 / 21,891 tests pass (88.4%)** -- 1,256 fail, 1,292 signal an error.
+**19,432 / 21,891 tests pass (88.8%)** -- 1,248 fail, 1,211 signal an error.
 
 0 top-level forms could not be read, 19 could not be evaluated, 4 did not terminate; every test those forms would have defined is missing from the counts above.
 
-A further 8 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
+A further 7 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
 | chapter | tests | pass | fail | error | pass rate | top-level forms lost |
 |---|---:|---:|---:|---:|---:|---:|
 | arrays | 1,356 | 1,333 | 3 | 20 | 98.3% | 0 |
 | characters | 259 | 233 | 4 | 22 | 90.0% | 0 |
-| conditions | 673 | 603 | 29 | 41 | 89.6% | 0 |
+| conditions | 673 | 604 | 28 | 41 | 89.7% | 0 |
 | cons | 1,882 | 1,767 | 66 | 49 | 93.9% | 0 |
 | data-and-control-flow | 1,428 | 1,328 | 38 | 62 | 93.0% | 0 |
 | environment | 210 | 142 | 11 | 57 | 67.6% | 0 |
@@ -22,21 +22,21 @@ A further 8 forms of the auxiliary files every chapter loads were lost; each cha
 | iteration | 843 | 777 | 44 | 22 | 92.2% | 0 |
 | misc | 740 | 734 | 6 | 0 | 99.2% | 0 |
 | numbers | 1,444 | 1,259 | 99 | 86 | 87.2% | 3 |
-| objects | 846 | 610 | 122 | 114 | 72.1% | 11 |
+| objects | 846 | 617 | 122 | 107 | 72.9% | 11 |
 | packages | 500 | 444 | 32 | 24 | 88.8% | 0 |
 | pathnames | 215 | 144 | 27 | 44 | 67.0% | 0 |
 | printer | 2,437 | 1,927 | 344 | 166 | 79.1% | 4 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 0 |
-| reader | 670 | 574 | 57 | 39 | 85.7% | 1 |
+| reader | 670 | 581 | 48 | 41 | 86.7% | 1 |
 | sequences | 3,287 | 3,187 | 36 | 64 | 97.0% | 0 |
-| streams | 801 | 705 | 41 | 55 | 88.0% | 0 |
-| strings | 509 | 457 | 47 | 5 | 89.8% | 1 |
+| streams | 801 | 709 | 41 | 51 | 88.5% | 0 |
+| strings | 509 | 458 | 47 | 4 | 90.0% | 1 |
 | structures | 1,394 | 1,140 | 57 | 197 | 81.8% | 0 |
-| symbols | 1,145 | 1,099 | 23 | 23 | 96.0% | 0 |
+| symbols | 1,145 | 1,102 | 20 | 23 | 96.2% | 0 |
 | system-construction | 77 | 31 | 0 | 46 | 40.3% | 0 |
-| types-and-classes | 625 | 405 | 132 | 88 | 64.8% | 1 |
-| shared auxiliary files | | | | | | 8 |
-| **total** | **21,891** | **19,343** | **1,256** | **1,292** | **88.4%** | **31** |
+| types-and-classes | 625 | 471 | 137 | 17 | 75.4% | 1 |
+| shared auxiliary files | | | | | | 7 |
+| **total** | **21,891** | **19,432** | **1,248** | **1,211** | **88.8%** | **30** |
 
 ## Most frequent failure reasons
 
@@ -46,20 +46,18 @@ One row per test.
 |---:|---|
 | 277 | `The variable *MINI-UNIVERSE* is unbound` |
 | 214 | `The variable *UNIVERSE* is unbound` |
-| 32 | `The function CLASS-PRECEDENCE-LIST-FOO is undefined` |
-| 21 | `No applicable method: X on X` |
-| 21 | `The assertion (X V 'X) failed.` |
 | 21 | `The function WITH-CONDITION-RESTARTS is undefined` |
+| 20 | `Invalid syntax after #: a` |
 | 20 | `compile-file is not supported (no file compiler: a program is compiled whole)` |
 | 19 | `Tail is X, length should be 1` |
 | 17 | `compile-file-pathname is not supported (no file compiler: nothing names its output)` |
 | 14 | `The function DISASSEMBLE is undefined` |
 | 14 | `The function UNTRACE is undefined` |
-| 13 | `X: there is no class named X` |
 | 12 | `Function expects 1 argument, got 3` |
 | 12 | `Tail is (X), length should be 0` |
 | 12 | `X: no package named X` |
 | 12 | `format: not enough arguments for directive ~a` |
+| 11 | `No applicable method: X on X` |
 | 11 | `X: unsupported option :X` |
 | 11 | `make-sequence: unsupported result type #X :X X :X X :X X :X X :X X` |
 | 10 | `X: no clause matches 1` |
@@ -77,13 +75,15 @@ One row per test.
 | 7 | `X: The value #<lambda> is not of type X` |
 | 7 | `end of file` |
 | 6 | `Function expects at least 3 arguments, got 1` |
+| 6 | `Invalid syntax after #: (` |
 | 6 | `The assertion (X S X) failed.` |
 | 6 | `There is no method on #<function X with qualifiers X and specializers (#X :X T :X X :X X :X X :X X).` |
 | 6 | `X: cannot open file file-length.txt` |
-| 5 | `The assertion (X V) failed.` |
+| 6 | `X: there is no class named X` |
 | 5 | `The function CL-TEST::SBT-14-A is undefined` |
 | 5 | `The function NEXT-METHOD-P is undefined` |
 | 5 | `The function REGRESSION-TEST::MY-AREF is undefined` |
+| 5 | `The function ROOM is undefined` |
 
 ## Top-level forms lost
 
@@ -107,7 +107,6 @@ Forms of the auxiliary files every chapter loads, counted once.
 | 2 | `LispEvalException: X cannot redefine the standard operator X` |
 | 2 | `The variable *METHODS* is unbound` |
 | 1 | `LispEvalException: There is no method on #<function X with qualifiers X and specializers (#X :X X :X X :X X :X` |
-| 1 | `LispEvalException: X: unknown specializer X (a class must be defined by defclass before the method)` |
 | 1 | `The variable *CLASSES* is unbound` |
 | 1 | `The variable *UNIVERSE* is unbound` |
 
