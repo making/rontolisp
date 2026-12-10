@@ -138,8 +138,11 @@ context.register(WebConfig.class, HelloController.class);
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 5.4 MB、gzip で 1.6 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 5.1 MB、gzip で 1.6 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 5.1 MB、gzip で 1.5 MB です。`webmvc` プロファイル
+Spring Framework の上の WebMvc.fn の hello world は 4.6 MB、gzip で 1.4 MB です。`webmvc` プロファイル
 （`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーを `@EnableWebMvc` の
-下で動かします。その Worker は約 6.4 MB、gzip で 1.8 MB です。
+下で動かします。その Worker は約 6.3 MB、gzip で 1.8 MB です。この Worker の起動処理（Spring MVC 自身の
+設定が作る Bean）は、モジュールに残されます。コンパイル時に実行しても、圧縮後のモジュールが小さく
+ならないためです
+（[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。

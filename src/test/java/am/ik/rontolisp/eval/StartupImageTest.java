@@ -18,10 +18,12 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 /**
  * A Java program's start-up run where it is compiled ({@link StartupImage},
@@ -32,12 +34,23 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class StartupImageTest {
 
+	// The directive a WIT import leaves at the top level: an interface of the module's
+	// host, whose function has no answer where the program is compiled.
+	private static final LispVal HOST_STORE = LispReader.readAllFromString("""
+			(rontolisp::%component-import "example:host/store@1.0.0"
+			  "package example:host@1.0.0; interface store { get: func(key: string) -> option<string>; }"
+			  ("get" "%HOST-STORE-GET"))
+			""").get(0);
+
 	// A served program whose start-up leaves something of every kind the image makes
 	// again -- a map of strings and one of objects by identity, closures capturing a
-	// main's
-	// locals and a static field's, arrays of each element type, a builder, an enum, a
-	// record, one string twice -- which its handler reads, and a flag the handler tests;
-	// it writes on both streams.
+	// main's locals and a static field's, arrays of each element type (the lowest long
+	// among them), a builder, an enum, a record, one string twice, the text of an object
+	// of a class with no toString -- which its handler reads, and a flag the handler
+	// tests; it writes on both streams. Of two gates the start-up left the handler passes
+	// the
+	// open one, and what it calls throws no exception of the class it catches. It holds
+	// an instance of each of more classes than one function making instances tells apart.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -65,6 +78,33 @@ class StartupImageTest {
 			    record Point(int x, int y) {
 			    }
 
+			    // kinds
+
+			    static final class Gate {
+
+			        final boolean open;
+
+			        Gate(boolean open) {
+			            this.open = open;
+			        }
+
+			        String pass() {
+			            if (open) {
+			                return "open";
+			            }
+			            return shut();
+			        }
+
+			        String shut() {
+			            return "shut";
+			        }
+
+			    }
+
+			    static final Gate OPEN = new Gate(true);
+
+			    static final Gate SHUT = new Gate(false);
+
 			    static final Map<String, Integer> COUNTS = new HashMap<>();
 
 			    static final Map<Object, String> BY_IDENTITY = new HashMap<>();
@@ -79,11 +119,13 @@ class StartupImageTest {
 
 			    static final int[] INTS = { 3, -1 };
 
-			    static final long[] LONGS = { 9_000_000_000L };
+			    static final long[] LONGS = { 9_000_000_000L, Long.MIN_VALUE };
 
 			    static final boolean[] FLAGS = { true, false };
 
 			    static final double[] DOUBLES = { 0.5, -0.0 };
+
+			    static final float[] FLOATS = { 1.5f, -0.0f };
 
 			    static final byte[] BYTES = { -128, 127 };
 
@@ -93,14 +135,32 @@ class StartupImageTest {
 
 			    static final String[] HOLDERS = { SHARED, SHARED };
 
+			    static final String[] NAMES = new String[3];
+
 			    static int identity;
 
 			    static boolean started;
+
+			    static String risky(int n) {
+			        if (n > 100) {
+			            throw new IllegalArgumentException("big");
+			        }
+			        return "ok";
+			    }
+
+			    static String rare() {
+			        return "rare";
+			    }
 
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
 			        }
+			        for (int i = 0; i < NAMES.length; i++) {
+			            NAMES[i] = "of.a.package.that.is.long.Name" + i;
+			        }
+			        BY_IDENTITY.put(NAMES[2] + "$Inner", "inner");
+			        BY_IDENTITY.put(SHUT.toString(), "named");
 			        BY_IDENTITY.put(KEYS[0], "first");
 			        BY_IDENTITY.put(KEYS[1], "second");
 			        String greeting = "hello";
@@ -115,10 +175,19 @@ class StartupImageTest {
 			            if (!started) {
 			                out.append("not yet started");
 			            }
+			            String risk;
+			            try {
+			                risk = risky(INTS[0]);
+			            }
+			            catch (IllegalStateException e) {
+			                risk = rare();
+			            }
+			            out.append(OPEN.pass()).append(risk);
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
-			                .append(DOUBLES[0]).append(BYTES[0]).append(CHARS[0]).append(HOLDERS[0] == HOLDERS[1])
-			                .append(identity);
+			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
+			                .append(HOLDERS[0] == HOLDERS[1]).append(NAMES[1])
+			                .append(identity).append(KINDS.length);
 			            byte[] body = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 			            exchange.sendResponseHeaders(200, body.length);
 			            exchange.getResponseBody().write(body);
@@ -130,16 +199,47 @@ class StartupImageTest {
 			    }
 
 			}
-			""";
+			""".replace("// kinds", kinds(40));
+
+	private static String kinds(int count) {
+		StringBuilder classes = new StringBuilder();
+		StringBuilder instances = new StringBuilder("static final Object[] KINDS = {");
+		for (int i = 0; i < count; i++) {
+			classes.append("record K").append(i).append("(int n) {\n}\n");
+			instances.append(i == 0 ? " " : ", ").append("new K").append(i).append('(').append(i).append(')');
+		}
+		return classes.append(instances).append(" };").toString();
+	}
 
 	@Test
 	void theHeapAStartUpLeftIsMadeAgainFromTheImage(@TempDir Path dir) throws Exception {
 		CompileFrontendAccess.Program program = closedReactor(dir, "Heap", HEAP);
-		StartupImage.Outcome outcome = StartupImage.apply(program.forms(), program.features());
+		// an interface of the host the start-up asks nothing of is imported as it was
+		List<LispVal> importing = new ArrayList<>(program.forms());
+		importing.add(0, HOST_STORE);
+		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features());
 		assertThat(outcome.declined()).isNull();
+		List<String> forms = outcome.program().stream().map(LispVal::print).toList();
+		assertThat(forms).contains(HOST_STORE.print());
 		// the flag the start-up set decides the handler's test: its other arm is a trap
-		assertThat(outcome.program().stream().map(LispVal::print).toList())
-			.anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"));
+		assertThat(forms).anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"));
+		// a method is walked for the object it is called on, an exception thrown is one
+		// of its class: what the shut gate and the clause no exception passes call is
+		// dropped
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"));
+		// a text the start-up made is in the image once: the strings beginning with it,
+		// and the one that is another and a tail, are made of it
+		assertThat(forms).filteredOn(form -> form.startsWith("(RONTOLISP::%STARTUP-IMAGE "))
+			.singleElement(STRING)
+			.containsOnlyOnce("of.a.package.that.is.long.Name");
+		// the decoder is the one of this heap: it makes the kinds the heap holds, no
+		// other
+		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-TYPED "))
+			.singleElement(STRING)
+			.contains("'BIT", "'SINGLE-FLOAT")
+			.doesNotContain("DOUBLE-FLOAT");
 		StartupImage.Run started = new StartupImage.Run(program.features());
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
@@ -172,7 +272,7 @@ class StartupImageTest {
 	}
 
 	@Test
-	void aStartUpReadsTheClockOfTheBuildAndOneDrawingEntropyRunsWhereTheModuleStarts(@TempDir Path dir)
+	void aStartUpReadsTheClockOfTheBuildAndOneReadingItsHostOrNotEndingRunsWhereTheModuleStarts(@TempDir Path dir)
 			throws Exception {
 		long before = System.currentTimeMillis() / 1000;
 		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock",
@@ -192,6 +292,46 @@ class StartupImageTest {
 		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features());
 		assertThat(declined.declined()).contains(LispNames.RANDOM);
 		assertThat(declined.program()).isSameAs(entropy.forms());
+		// so is one calling any built-in not known to answer where the program is
+		// compiled
+		// what the module answers: the host's entropy would be one draw for every
+		// instance
+		CompileFrontendAccess.Program secret = closedReactor(dir, "Secret",
+				HEAP.replace("class Heap", "class Secret")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"identity = new java.security.SecureRandom().nextInt();"));
+		assertThat(StartupImage.apply(secret.forms(), secret.features()).declined())
+			.contains(LispNames.RANDOM_BYTE_INTERNAL);
+		// and one making a Random of no seed, which only reads the clock: a random UUID's
+		CompileFrontendAccess.Program unseeded = closedReactor(dir, "Unseeded",
+				HEAP.replace("class Heap", "class Unseeded")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"identity = java.util.UUID.randomUUID().hashCode();"));
+		assertThat(StartupImage.apply(unseeded.forms(), unseeded.features()).declined())
+			.contains("a Random of no seed");
+		// an interface of the host the start-up asks is read too, the failure caught or
+		// not
+		List<LispVal> asking = new ArrayList<>(clock.forms());
+		asking.add(0, HOST_STORE);
+		asking.addAll(1, LispReader
+			.readAllFromString("(let ((port (handler-case (%host-store-get \"PORT\") (error () nil)))) port)"));
+		assertThat(StartupImage.apply(asking, clock.features()).declined()).contains("%HOST-STORE-GET");
+		// so does one whose heap is more of the module than the code that made it: a
+		// table a loop filled
+		CompileFrontendAccess.Program table = closedReactor(dir, "Table",
+				HEAP.replace("class Heap", "class Table")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"int[] filled = new int[60000]; for (int i = 0; i < filled.length; i++) { "
+									+ "filled[i] = i * 31 + 7; } KEYS[1] = filled;"));
+		assertThat(StartupImage.apply(table.forms(), table.features()).declined()).contains("no smaller");
+		// unless the start-up was asked to run there whatever the module weighs for it
+		assertThat(StartupImage.apply(table.forms(), table.features(), 60_000, false).declined()).isNull();
+		CompileFrontendAccess.Program endless = closedReactor(dir, "Endless",
+				HEAP.replace("class Heap", "class Endless")
+					.replace("identity = System.identityHashCode(KEYS[0]);", "while (identity == 0) { }"));
+		StartupImage.Outcome stopped = StartupImage.apply(endless.forms(), endless.features(), 300);
+		assertThat(stopped.declined()).contains("300 ms");
+		assertThat(stopped.program()).isSameAs(endless.forms());
 	}
 
 	private static CompileFrontendAccess.Program closedReactor(Path dir, String name, String source) throws Exception {
@@ -216,7 +356,7 @@ class StartupImageTest {
 	 */
 	private static boolean sameCode(LispVal was, LispVal is) {
 		if (is instanceof LispCons trap && trap.car() instanceof LispSymbol head
-				&& "RONTOLISP::%STARTUP-UNREACHED".equals(head.name()) && was instanceof LispCons) {
+				&& "RONTOLISP::%STARTUP-UNREACHED".equals(head.name())) {
 			return true;
 		}
 		if (was instanceof LispCons a && is instanceof LispCons b) {

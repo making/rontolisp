@@ -177,7 +177,8 @@ public final class CompileFrontendAccess {
 
 	/**
 	 * {@link #wasmReactorFile} at {@code --optimize=closed}: the program runs on one
-	 * thread, and the features say so.
+	 * thread, and the features say so. Its start-up is not run here: the forms are the
+	 * ones {@code StartupImage} is given.
 	 * @param source the program text
 	 * @param entryFile the path the text was read from
 	 * @return the expanded, spliced and pruned top-level forms, with their features
@@ -195,6 +196,7 @@ public final class CompileFrontendAccess {
 				.wasm(true)
 				.noWasi(true)
 				.oneThread(oneThread)
+				.startupImage(false)
 				.build())
 			.build());
 		return new Program(result.program(), result.features());

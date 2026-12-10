@@ -945,6 +945,14 @@ until its keep-alive time is up; one with none, of a pool never shut down, ends 
 where a JDK waits for ever. A loop that only another thread ends, and that neither waits
 nor yields, never ends.
 
+**Under `--optimize=closed` a `--no-wasi` module's start-up has run where the program was
+compiled.** Its static initializers and `main` ran there, and the module begins from the
+objects they left
+([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
+a time they read is the compilation's, where a JDK reads it as each process starts. A
+start-up that asks its host for anything else -- entropy, a file, a socket -- runs where
+the module starts, as under the other levels.
+
 **In a browser a program that starts threads runs as a `.wasm`.** **Run** on these pages
 and the playground run a program on the interpreter, which in a browser has one stack and
 cannot leave a thread waiting on it. A whole program that can start a thread is therefore

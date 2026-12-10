@@ -185,13 +185,15 @@ implementor reads it, `URI.toASCIIString`.
   `newSingleThreadExecutor().submit(..).get()`) answers as at size, where it answered 500.
   Deployed (`wrangler deploy` 5,537.79 KiB / gzip 1,574.39 KiB): the corpus's two answers; a
   request that makes the instance 129-252 ms CPU (eight), a later one 1-12 ms.
-- **The start-up run where the program is compiled and its fold** ([startup-image.md](startup-image.md)):
-  built, off by default. With `DispatcherServlet` initialized at the build (the example's
-  `loadOnStartup(1)`, 2026-12-08) and the fold: the module 5,664,817 / 1,595,673 ->
-  5,657,234 / 1,615,705 (code -127 KB, the image's data +127 KB); the first request of a fresh
-  node process 250-306 -> 230-262 ms wall, process CPU 544-602 -> 711-782 ms. Not deployed:
-  larger in gzip. The lite Worker with `loadOnStartup(1)`: 557,823 -> 558,024 (180,919 ->
-  180,995), the eager servlet's path.
+- **The start-up run where the program is compiled and its fold** ([startup-image.md](startup-image.md),
+  on at closed since 2026-12-10): `main` and `DispatcherServlet`'s initialization (the example's
+  `loadOnStartup(1)`) run at the build. The Worker module 5,201,139 / 1,538,599 ->
+  4,646,706 / 1,416,445 with the class name read off the tag (10.1x the lite hello world's
+  461,400, which shrank from 531,955); the first request of a fresh node process 256-293 ->
+  194-220 ms wall, process CPU 513-555 -> 391-445 ms. Deployed (`wrangler deploy`
+  4,543.50 KiB / gzip 1,398.31 KiB, the module 4,646,658 / 1,416,386): the corpus's two
+  answers; `wrangler tail`, 27 requests: a request that makes the instance 100-188 ms CPU
+  (twelve; ten of them 100-130), a later one 1-17 ms.
 - **The log is a JDK's** (2026-12-08): two INFO records (`Failed to introspect annotations
   on class rontolisp.internal.Environment`) were Spring's scan of the `systemEnvironment` bean,
   `System.getenv()`'s map, of a class of the library's own; it is of `java.util` now
@@ -337,7 +339,11 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     229 s / 2.2 GB for `Application`, 294 s / 2.6 GB for `WebMvcApplication` (2026-12-10). CI
     runs no `spring` profile.
   - **Sizes** (raw / gzip -9, closed Worker): 6,373,675 / 1,836,815 against `Application`'s
-    5,382,218 / 1,580,435 (+991,457 / +256,380); the component 15,272,575 / 3,550,721 against
+    5,382,218 / 1,580,435 (+991,457 / +256,380) with both start-ups in the module; since the
+    start-up runs where the program is compiled (startup-image.md, "Measured") 6,349,122 /
+    1,829,037 against 5,119,668 / 1,562,929 -- `WebMvcApplication`'s is left to the module,
+    which would be larger compressed (`-Drontolisp.startup-image=true`: 6,171,423 / 1,873,042,
+    the first request 319-350 ms for 633-686). The component 15,272,575 / 3,550,721 against
     13,042,065 / 3,079,936. Compile: the Worker 116 s / 3.7 GB RSS, the component 154 s /
     4.3 GB (four at once on a loaded host). First request of an instance under node 24, six
     runs: 628-798 ms against `Application`'s 322-372 ms; later requests 2-19 ms.
@@ -375,6 +381,10 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     body. `wrangler tail`, 35 requests: a request that makes the instance 170-718 ms CPU
     (twelve; eight of them 170-352), a later one 1-16 ms. The deployed hello-mvcfn-spring the
     same hour (as last deployed, not rebuilt), 20 requests: 134-305 ms (nine), later 1-6 ms.
+  - **With the start-up run where the program is compiled** (2026-12-10, startup-image.md):
+    5,384,186 / 1,580,908 -> 5,119,668 / 1,562,929; the first request of a fresh node process
+    262-282 ms wall / 607-649 ms process CPU against 346-389 / 904-1,006. Not redeployed: the
+    deployed Worker is the module above.
   - **Compile**: the closed Worker 132 s / 3.3 GB RSS (64 cores, beside another compile); a
     `--no-wasi --optimize` reactor on 4 cores (`taskset`) 141 s / 6.05 GB. **Not in
     `examples.yaml`**, as hello-mvcfn-spring is not: the examples job's 240 s a process, two at

@@ -40,12 +40,22 @@ and the JDK proxies of the annotations Spring synthesizes and of a generic type 
 
 ## Size and start-up
 
-The module is some 5.4 MB, 1.6 MB with `gzip -9`, compiled `--optimize=closed` as
-`hello-mvcfn-spring`'s (5.2 MB, 1.5 MB): the controller's part of Spring MVC (the handler
-mapping and adapter, the argument resolvers, the annotations' synthesis) is some 0.2 MB of
-it, 46 KB with gzip (`wrangler deploy`: 1,560 KiB gzip). The instance is made on a request:
-its first request takes 0.17-0.72 s of CPU time as the platform reports it (`wrangler tail`;
-`hello-mvcfn-spring`'s 0.13-0.31 s), every later one a few milliseconds.
+The module is some 5.1 MB, 1.6 MB with `gzip -9`, compiled `--optimize=closed` as
+`hello-mvcfn-spring`'s (4.6 MB, 1.4 MB): the controller's part of Spring MVC (the handler
+mapping and adapter, the argument resolvers, the annotations' synthesis) is some 0.5 MB of
+it, 0.15 MB with gzip -- more than it adds where the start-up runs in the module (0.2 MB),
+since less of it is decided by what the start-up left. The instance is made on a request:
+under node its first request takes some 0.07 s more than `hello-mvcfn-spring`'s, every later
+one a few milliseconds. Deployed with its start-up still in the module (5.4 MB;
+`wrangler deploy`: 1,560 KiB gzip), its first request took 0.17-0.72 s of CPU time as the
+platform reports it (`wrangler tail`), where `hello-mvcfn-spring`'s, deployed the same way,
+took 0.13-0.31 s.
+
+Under `@EnableWebMvc` (`./build.sh WebMvcApplication`) the module is some 6.3 MB, 1.8 MB with
+`gzip -9`, and its start-up runs in the module, 0.65 s for the first request under node: run
+where the program is compiled it would leave a module larger compressed. A compiler started
+with `-Drontolisp.startup-image=true` runs it there all the same (6.2 MB, 1.9 MB with
+`gzip -9`; a first request of 0.33 s).
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

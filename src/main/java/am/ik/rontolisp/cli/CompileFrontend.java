@@ -293,13 +293,17 @@ final class CompileFrontend {
 	 * @param pageHosted whether the module is run by the browser page that compiled it
 	 * (the playground's {@code BrowserModule}), which answers two kinds of the runner's
 	 * imports, a fetch's and the local time zone's, and no other
+	 * @param startupImage whether a Java program's start-up may run where the program is
+	 * compiled ({@link StartupImage}); a caller that wants the program as its start-up
+	 * finds it says no
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, SourceLoader loader) {
+			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, boolean startupImage,
+			SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -370,6 +374,8 @@ final class CompileFrontend {
 			private boolean pageHosted;
 
 			private boolean oneThread;
+
+			private boolean startupImage = true;
 
 			private @Nullable SourceLoader loader;
 
@@ -481,6 +487,18 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets whether a Java program's start-up may run where the program is
+			 * compiled ({@link StartupImage}: a {@code --no-wasi} module at
+			 * {@code --optimize=closed}).
+			 * @param startupImage whether it may; it may when never set
+			 * @return this builder
+			 */
+			Builder startupImage(boolean startupImage) {
+				this.startupImage = startupImage;
+				return this;
+			}
+
+			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
 			 * @return this builder
@@ -494,7 +512,7 @@ final class CompileFrontend {
 				return new Options(this.baseDir, this.wasm, this.servlet, this.dynamic, this.component, this.noWasi,
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
-						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread,
+						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.startupImage,
 						this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
@@ -1122,10 +1140,9 @@ final class CompileFrontend {
 		// starts from the heap it left (eval/StartupImage). AFTER the pruner, whose
 		// program is the one the module holds, and before the exit splice, so that a
 		// start-up ending the program stops the run instead of reaching exit.lisp's trap.
-		// Off unless -Drontolisp.startup-image=true: the image does not pay yet
-		// (.kb/startup-image.md, "Measured").
-		if (StartupImage.REQUESTED && noWasi && !component && features.contains(Features.ONE_THREAD)
-				&& JavaLibrary.runs(program)) {
+		// -Drontolisp.startup-image=false leaves it to the module (.kb/startup-image.md).
+		if (StartupImage.REQUESTED && options.startupImage() && noWasi && !component
+				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
 			program = StartupImage.apply(program, features).program();
 		}
 		// uiop:quit on the WASM backends is exit.lisp over wasi_snapshot_preview1's

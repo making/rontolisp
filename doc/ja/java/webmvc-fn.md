@@ -154,10 +154,10 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 この上でも JDK と同じレスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは約 5.1 MB、gzip で 1.5 MB です。
+代わりにサイズが大きくなります。hello world の Worker モジュールは約 4.6 MB、gzip で 1.4 MB です。
 `webmvc-fn-lite` では 0.5 MB です。このモジュールは
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
-`--optimize=size` では 10.5 MB、gzip で 2.5 MB になり、コードの半分近くが、スレッドが中断されうる
+`--optimize=size` では 10.6 MB、gzip で 2.6 MB になり、コードの半分近くが、スレッドが中断されうる
 関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半が
 そうなります。スレッドが関数の途中で切り替わらないなら、そうした形を持つ関数はありません。
 

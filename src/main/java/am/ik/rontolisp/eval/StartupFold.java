@@ -2,6 +2,7 @@ package am.ik.rontolisp.eval;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -35,182 +36,363 @@ import org.jspecify.annotations.Nullable;
  * What the code a closed module runs after its start-up can reach, given the heap the
  * start-up left ({@link StartupImage}, {@code .kb/startup-image.md}, "The fold"): from
  * the module's exports, every function a call, a funcall or an escape reaches, over
- * values that are the heap's own objects, the instances made after the start-up by their
- * class, the functions and closures by their code, immediates -- a field, an element, a
- * global holding what the start-up left there joined with what reached code writes. An
- * {@code if} whose test so decides has an arm no run takes.
+ * values that are the heap's own objects, the instances and containers made after the
+ * start-up by where they are made and by what made them, the functions and closures by
+ * their code, immediates -- a field, an element, a global holding what the start-up left
+ * there joined with what reached code writes. An {@code if} whose test so decides has an
+ * arm no run takes.
  *
  * <p>
- * The analysis is flow-insensitive and context-insensitive: a variable is every value
- * assigned to it, a function's parameter every argument, a field of an instance made
- * after the start-up every value written to that field of that class. A value of more
- * objects than it keeps is widened to their classes, then to anything; a type test of a
- * variable gives each arm what passes it or what does not. What it does not model -- a
- * built-in it does not know -- is handed anything and may call any function it is handed.
- * It runs on a resolved copy of the program, each {@code if} found again in the program
- * by the copy's shape.
+ * A function is walked once for each value its first argument may be -- a method for each
+ * receiver, so a field read is that object's and a dispatch one class's -- and a
+ * constructor once for each place that calls it; an instance made after the start-up is
+ * named by the place that makes it and the receivers behind it, to a bounded depth. A
+ * variable is every value assigned to it before the walk reads it, a loop walked until
+ * nothing it assigns changes. A test of a variable gives each arm what passes it or what
+ * does not; anything, where a test or a method's receiver says its class, is the
+ * instances of the classes the heap holds or reached code makes. A Java exception is a
+ * value of the walk that throws it, of every walk that calls that one, until a
+ * {@code handler-case} clause its class passes takes it. A value of more objects than it
+ * keeps is widened to their classes, then handed out. What the walk does not model -- a
+ * built-in it does not know -- is handed its arguments: a function among them is walked
+ * as called with what was handed out, a container holds it, and its answer is that too,
+ * data of any kind or something handed out before. Anything, apart from it, is what no
+ * rule of the walk says: a function called on it is every function. It runs on a resolved
+ * copy of the program, each {@code if} found again in the program by the copy's shape.
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
- * ({@code %startup-unreached}), and a function or a global is left out only where no kept
- * form names it.
+ * ({@code %startup-unreached}), and so does the body of a function it finds no run calls.
  */
 final class StartupFold {
 
 	private static final String STRUCT_PREFIX = "%struct-";
 
-	/** The objects a value keeps before it is widened to their classes. */
+	/** The instances a value keeps before those of one class are widened to it. */
 	private static final int OBJECTS = 24;
 
-	/** The elements a value keeps at all. */
-	private static final int ELEMENTS = 96;
+	/** The elements a value keeps at all, its integers and functions aside. */
+	private static final int ELEMENTS = 128;
+
+	/** The integers a value keeps before it is a number. */
+	private static final int INTEGERS = 1024;
+
+	/** The functions a value keeps before it is anything. */
+	private static final int FUNCTIONS = 1024;
+
+	/** The closures of one form, or the containers of one place, a value keeps apart. */
+	private static final int PER_SITE = 8;
+
+	/**
+	 * How many of the receivers behind the place that makes an instance name the
+	 * instance.
+	 */
+	private static final int DEPTH = 2;
+
+	/** The walks of one function kept apart, by what its first argument is. */
+	private static final int CONTEXTS = 64;
+
+	/** The walks kept apart in all. */
+	private static final int ALL_CONTEXTS = 600_000;
+
+	/** Prints what the analysis found hard, on standard error. */
+	private static final boolean STATS = Boolean.getBoolean("rontolisp.startup-image.fold.stats");
 
 	// --- values
 	// ----------------------------------------------------------------------------
 
-	/** An element of an abstract value. */
-	private sealed interface El permits Imm, Ref, New, AnyOf, Fn, Lam, Made, Other {
+	/** An element of an abstract value, one object for each: compared by identity. */
+	private abstract static class El {
+
+		/** Its place in the order they were made in, which a value keeps its own in. */
+		final int id;
+
+		@Nullable Value single;
+
+		El(int id) {
+			this.id = id;
+		}
+
+		@Override
+		public int hashCode() {
+			return this.id * 0x9E3779B9;
+		}
 
 	}
 
-	/** An immediate: nil, t, an integer, a character, a symbol -- by {@code eql}. */
-	private static final class Imm implements El {
+	/**
+	 * An immediate: nil, t, an integer, a character, a symbol -- by {@code eql} -- or the
+	 * name of a symbol, a string that is no other.
+	 */
+	private static final class Imm extends El {
 
 		final String key;
 
 		final LispVal value;
 
-		Imm(String key, LispVal value) {
+		Imm(int id, String key, LispVal value) {
+			super(id);
 			this.key = key;
 			this.value = value;
 		}
 
-		@Override
-		public boolean equals(@Nullable Object other) {
-			return other instanceof Imm imm && imm.key.equals(this.key);
+		boolean isInteger() {
+			return this.value instanceof LispInteger;
 		}
 
-		@Override
-		public int hashCode() {
-			return this.key.hashCode();
+		boolean isData() {
+			return this.value instanceof LispInteger || this.value instanceof LispChar
+					|| this.value instanceof LispString;
 		}
 
 	}
 
-	/** An object the start-up left: one of the heap, by identity. */
-	private static final class Ref implements El {
+	/**
+	 * An object the start-up left: one of the heap, by identity -- an instance of a
+	 * structure, a function, or a container the walk follows.
+	 */
+	private static final class Ref extends El {
 
 		final LispVal object;
 
-		Ref(LispVal object) {
+		/** The structure it is an instance of. */
+		final @Nullable Struct struct;
+
+		/** Its slots, as read or written after the start-up. */
+		Cell @Nullable [] cells;
+
+		/** What reached code puts in it, a container, wherever. */
+		@Nullable Cell written;
+
+		/** Whether it was handed to code the walk does not see. */
+		boolean escaped;
+
+		/** What reached code puts in it at an index nothing says. */
+		@Nullable Cell writtenAnywhere;
+
+		/** What reached code puts at each index it names. */
+		@Nullable HashMap<Long, Cell> writtenAt;
+
+		/** The keys reached code puts in it, a table. */
+		@Nullable Cell keys;
+
+		/** Everything the start-up left in it, a container. */
+		@Nullable Value frozen;
+
+		@Nullable HashMap<String, LispVal> entries;
+
+		Ref(int id, LispVal object, @Nullable Struct struct) {
+			super(id);
 			this.object = object;
+			this.struct = struct;
+		}
+
+		boolean isFunction() {
+			return this.object instanceof LispLambda || this.object instanceof LispFunction;
 		}
 
 	}
 
-	/** An instance of a structure made after the start-up. */
-	private record New(String struct) implements El {
+	/**
+	 * An instance of a structure made after the start-up: by the place that makes it and
+	 * the receivers behind that place.
+	 */
+	private static final class New extends El {
+
+		final Struct struct;
+
+		final LispCons site;
+
+		final Ctx ctx;
+
+		final Cell[] cells;
+
+		New(int id, Struct struct, LispCons site, Ctx ctx) {
+			super(id);
+			this.struct = struct;
+			this.site = site;
+			this.ctx = ctx;
+			this.cells = new Cell[struct.slots.length];
+		}
+
 	}
 
-	/** An instance of a structure, made by the start-up or after it. */
-	private record AnyOf(String struct) implements El {
+	/** An instance of exactly one structure, made by the start-up or after it. */
+	private static final class AnyOf extends El {
+
+		final Struct struct;
+
+		AnyOf(int id, Struct struct) {
+			super(id);
+			this.struct = struct;
+		}
+
 	}
 
 	/** A function named by a {@code defun}. */
-	private record Fn(String name) implements El {
+	private static final class Fn extends El {
+
+		final Defun defun;
+
+		Fn(int id, Defun defun) {
+			super(id);
+			this.defun = defun;
+		}
+
 	}
 
 	/** A closure a {@code lambda} form or a local function made after the start-up. */
-	private static final class Lam implements El {
+	private static final class Lam extends El {
 
-		final Closure closure;
+		final Item closure;
 
-		Lam(Closure closure) {
+		Lam(int id, Item closure) {
+			super(id);
 			this.closure = closure;
 		}
 
 	}
 
 	/**
-	 * A list, a vector or a table made after the start-up where its code is: what it
-	 * holds is what was put in one made there.
+	 * A list, a vector or a table made after the start-up: by the place that makes it and
+	 * the receivers behind that place. What it holds is what was put in one made there.
 	 */
-	private static final class Made implements El {
+	private static final class Made extends El {
 
 		final LispCons site;
 
-		Made(LispCons site) {
+		final Ctx ctx;
+
+		/** The kind of container the place makes: {@code CONS}, {@code VECTOR} ... */
+		final int kind;
+
+		/** What it holds: a list's items, a vector's elements, a table's values. */
+		/** Whether it was handed to code the walk does not see. */
+		boolean escaped;
+
+		final Cell held = new Cell();
+
+		/** A table's keys. */
+		final Cell keys = new Cell();
+
+		/** What follows a cons made here: another, the end of the list. */
+		final Cell tails = new Cell();
+
+		Made(int id, LispCons site, Ctx ctx, int kind) {
+			super(id);
 			this.site = site;
+			this.ctx = ctx;
+			this.kind = kind;
 		}
 
 	}
 
-	/**
-	 * Something not nil that is no instance of a structure, no function and no container
-	 * the walk follows: a string, a number, a stream; what it holds is anything.
-	 */
-	private enum Other implements El {
+	/** The condition a {@code handler-case} clause took. */
+	private static final class Caught extends El {
 
-		OTHER
+		/** The Java exceptions it may hold, or anything for any thrown anywhere. */
+		final Cell thrown = new Cell();
+
+		/** Whether it may be a condition that is no Java exception. */
+		boolean lisp;
+
+		Caught(int id) {
+			super(id);
+		}
 
 	}
 
-	private static final Imm NIL_EL = new Imm("nil", LispNil.INSTANCE);
+	/** One of the two elements that stand for many things. */
+	private static final class Sort extends El {
 
-	private static final Imm T_EL = new Imm("t", LispTrue.INSTANCE);
+		final String name;
 
-	/** A built-in's answer of t or nil. */
-	private static final Set<El> BOOLEAN = Set.of(NIL_EL, T_EL);
+		Sort(int id, String name) {
+			super(id);
+			this.name = name;
+		}
 
-	/** An abstract value: nothing, a set of elements, or anything. */
+	}
+
+	private static final int KIND_CONS = 0;
+
+	private static final int KIND_VECTOR = 1;
+
+	private static final int KIND_TABLE = 2;
+
+	private static final int KIND_SEQUENCE = 3;
+
+	/**
+	 * An abstract value: nothing, a set of elements in the order of their ids, or
+	 * anything.
+	 */
 	static final class Value {
 
-		static final Value BOTTOM = new Value(Set.of(), false);
+		private static final El[] NONE = new El[0];
 
-		static final Value TOP = new Value(Set.of(), true);
+		static final Value BOTTOM = new Value(NONE, false);
 
-		static final Value NIL = new Value(Set.of(NIL_EL), false);
+		static final Value TOP = new Value(NONE, true);
 
-		static final Value T = new Value(Set.of(T_EL), false);
+		/**
+		 * Anything but what the walk keeps to itself: data of any kind, or what was
+		 * handed to code the walk does not see -- a function it then walks as called with
+		 * anything, a container whose elements are handed out with it. A value joined
+		 * with it is handed out.
+		 */
+		static final Value ESCAPED = new Value(NONE, true);
 
-		static final Value OTHER = new Value(Set.of(Other.OTHER), false);
-
-		static final Value BOOL = new Value(BOOLEAN, false);
-
-		final Set<El> elements;
+		final El[] els;
 
 		final boolean top;
 
-		private Value(Set<El> elements, boolean top) {
-			this.elements = elements;
+		private Value(El[] els, boolean top) {
+			this.els = els;
 			this.top = top;
 		}
 
 		static Value of(El element) {
-			return new Value(Set.of(element), false);
+			Value single = element.single;
+			if (single == null) {
+				single = new Value(new El[] { element }, false);
+				element.single = single;
+			}
+			return single;
 		}
 
 		boolean isBottom() {
-			return !this.top && this.elements.isEmpty();
+			return !this.top && this.els.length == 0;
 		}
 
-		boolean isNil() {
-			return !this.top && this.elements.size() == 1 && this.elements.contains(NIL_EL);
-		}
-
-		boolean isNotNil() {
-			return !this.top && !this.elements.isEmpty() && !this.elements.contains(NIL_EL);
-		}
-
-		@Nullable LispVal constant() {
-			if (!this.top && this.elements.size() == 1 && this.elements.iterator().next() instanceof Imm imm) {
-				return imm.value;
+		boolean has(El element) {
+			if (this.top) {
+				return true;
 			}
-			return null;
+			El[] own = this.els;
+			int low = 0;
+			int high = own.length - 1;
+			while (low <= high) {
+				int middle = (low + high) >>> 1;
+				int id = own[middle].id;
+				if (id == element.id) {
+					return true;
+				}
+				if (id < element.id) {
+					low = middle + 1;
+				}
+				else {
+					high = middle - 1;
+				}
+			}
+			return false;
 		}
 
-		boolean differs(Value other) {
-			return this.top != other.top || !this.elements.equals(other.elements);
+		boolean same(Value other) {
+			return this == other || !this.top && !other.top && Arrays.equals(this.els, other.els);
+		}
+
+		@Nullable El only() {
+			return !this.top && this.els.length == 1 ? this.els[0] : null;
 		}
 
 	}
@@ -218,41 +400,249 @@ final class StartupFold {
 	// --- the work
 	// -------------------------------------------------------------------------
 
-	/** A unit of the walk, walked again when what it read changes. */
-	private static class Item {
+	/**
+	 * The walks that read something, walked again when it changes: in the order they
+	 * came.
+	 */
+	private static final class Readers {
 
-		final IdentityHashMap<Object, Binding[]> bindings = new IdentityHashMap<>();
+		Item[] items = new Item[2];
 
-		boolean queued;
+		int size;
 
-		final List<Binding> params = new ArrayList<>();
+		@Nullable HashSet<Item> seen;
 
-		Value result = Value.BOTTOM;
+		void add(Item item) {
+			if (this.seen != null) {
+				if (!this.seen.add(item)) {
+					return;
+				}
+			}
+			else {
+				for (int i = 0; i < this.size; i++) {
+					if (this.items[i] == item) {
+						return;
+					}
+				}
+				if (this.size == 16) {
+					this.seen = new HashSet<>(Arrays.asList(this.items).subList(0, this.size));
+					this.seen.add(item);
+				}
+			}
+			if (this.size == this.items.length) {
+				this.items = Arrays.copyOf(this.items, this.size * 2);
+			}
+			this.items[this.size++] = item;
+		}
 
-		final Set<Item> resultReaders = new HashSet<>();
+	}
 
-		/** Whether it may be called with anything, by anything. */
-		boolean escaped;
+	/** Something reached code reads and writes: every value written to it. */
+	private static final class Cell {
+
+		Value value = Value.BOTTOM;
+
+		@Nullable Readers readers;
+
+	}
+
+	/**
+	 * The receivers behind a place: the places that made them, innermost first, down to
+	 * an object of the heap or a class -- each compared by identity.
+	 */
+	private static final class Ctx {
+
+		static final Ctx EMPTY = new Ctx(new Object[0]);
+
+		final Object[] atoms;
+
+		private final int hash;
+
+		Ctx(Object[] atoms) {
+			this.atoms = atoms;
+			int h = atoms.length;
+			for (Object atom : atoms) {
+				h = h * 31 + System.identityHashCode(atom);
+			}
+			this.hash = h;
+		}
+
+		@Override
+		public boolean equals(@Nullable Object other) {
+			if (!(other instanceof Ctx ctx) || ctx.atoms.length != this.atoms.length) {
+				return false;
+			}
+			for (int i = 0; i < this.atoms.length; i++) {
+				if (ctx.atoms[i] != this.atoms[i]) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		@Override
+		public int hashCode() {
+			return this.hash;
+		}
+
+	}
+
+	private record NewKey(Ctx ctx, Struct struct) {
+	}
+
+	/** A structure the program defines, or one only the heap has an instance of. */
+	private static final class Struct {
+
+		final String name;
+
+		@Nullable Struct parent;
+
+		/** Itself and every structure that includes it. */
+		final List<Struct> family = new ArrayList<>();
+
+		/** The slots it declares itself, each with its default's form, in order. */
+		final LinkedHashMap<String, LispVal> ownSlots = new LinkedHashMap<>();
+
+		/** Every slot, its includes' first. */
+		String[] slots = new String[0];
+
+		final HashMap<String, Integer> slotIndex = new HashMap<>();
+
+		Value[] defaults = new Value[0];
+
+		/** The heap's instances of exactly it. */
+		final List<LispInstance> instances = new ArrayList<>();
+
+		/** Whether an instance of exactly it is made after the start-up. */
+		boolean fresh;
 
 		/**
-		 * Whether a call has reached it: it is walked again only when what it read
-		 * changes.
+		 * What is written to a slot of an instance of it the walk knows only the class
+		 * of.
 		 */
-		boolean entered;
+		Cell @Nullable [] byClass;
 
-		Binding param(int index) {
-			while (this.params.size() <= index) {
-				Binding b = new Binding();
-				b.owner = this;
-				this.params.add(b);
+		/** Everything a slot of any instance of exactly it may hold. */
+		Cell @Nullable [] all;
+
+		boolean @Nullable [] allLoaded;
+
+		/** What is written to a slot of anything through one of its accessors. */
+		@Nullable HashMap<String, Value> unknownWrites;
+
+		/** The instances of it and of what includes it that exist, by class. */
+		final Cell existing = new Cell();
+
+		/** The tag lists that name it. */
+		@Nullable List<Which> whiches;
+
+		/**
+		 * Whether an instance made after the start-up is known by its class alone: a Java
+		 * exception.
+		 */
+		boolean classed;
+
+		/** How many instances made after the start-up are kept apart. */
+		int made;
+
+		@Nullable AnyOf any;
+
+		Struct(String name) {
+			this.name = name;
+		}
+
+		boolean exists() {
+			return this.fresh || !this.instances.isEmpty();
+		}
+
+		boolean isA(Struct other) {
+			for (Struct at = this; at != null; at = at.parent) {
+				if (at == other) {
+					return true;
+				}
 			}
-			return this.params.get(index);
+			return false;
+		}
+
+	}
+
+	/** A slot's accessor: the slot it reads and the structure that declares it. */
+	private record Accessor(String slot, Struct struct) {
+	}
+
+	/** A lambda list: the required names, then what may follow them. */
+	private static final class Params {
+
+		final List<String> required = new ArrayList<>();
+
+		/** Each optional and keyword parameter, in order: its name and its default. */
+		final List<String> optional = new ArrayList<>();
+
+		final List<LispVal> optionalDefaults = new ArrayList<>();
+
+		final List<String> keys = new ArrayList<>();
+
+		final List<String> keywords = new ArrayList<>();
+
+		final List<LispVal> keyDefaults = new ArrayList<>();
+
+		@Nullable String rest;
+
+		/** The names bound to anything: {@code &aux}, supplied-p flags. */
+		final List<String> others = new ArrayList<>();
+
+		/** The parameters declared a number or a character, by name. */
+		final Set<String> data = new HashSet<>();
+
+		int count() {
+			return this.required.size() + this.optional.size() + this.keys.size();
+		}
+
+	}
+
+	/**
+	 * Code the walk enters: a function's, a closure's, a form's run whatever the heap
+	 * holds.
+	 */
+	private abstract static class Code {
+
+		final LispVal body;
+
+		final Params params;
+
+		@Nullable String blockName;
+
+		/** The walks of it, by what each is of. */
+		final HashMap<Object, Item> items = new HashMap<>();
+
+		/** The walk of it for what no other is of. */
+		@Nullable Item wild;
+
+		/**
+		 * The names the closures made in its body may read or write, or null for none.
+		 */
+		@Nullable Set<String> shared;
+
+		boolean sharedKnown;
+
+		/** Of those names, the ones a closure may assign. */
+		@Nullable Set<String> assigned;
+
+		/** How many walks of it are kept apart; 0 before it is asked. */
+		int cap;
+
+		/** Whether a walk of it decides nothing: every arm is taken. */
+		boolean opaque;
+
+		Code(Params params, LispVal body) {
+			this.params = params;
+			this.body = body;
 		}
 
 	}
 
 	/** A {@code defun}. */
-	private static final class Defun extends Item {
+	private static final class Defun extends Code {
 
 		final String name;
 
@@ -261,113 +651,250 @@ final class StartupFold {
 		/** Whether its body tests its one parameter's type and nothing else. */
 		boolean typeTest;
 
-		/**
-		 * Whether it is a dispatcher -- a method's by its receiver's class, or the
-		 * universal {@code %equals} and its kin -- with no loop and no assignment:
-		 * evaluated where it is called, over what it is called with.
-		 */
-		boolean dispatcher;
+		/** The tags of the instances that pass it, where its body is one test of them. */
+		@Nullable Set<String> passing;
 
-		Defun(String name, LispCons form) {
+		final HashMap<Struct, Boolean> passes = new HashMap<>();
+
+		/** The instances that exist and pass it, by class. */
+		@Nullable Cell existing;
+
+		/** The structure its first parameter, {@code this}, is an instance of. */
+		@Nullable Struct owner;
+
+		/** The structure it makes one instance of and answers: a constructor's. */
+		@Nullable Struct allocates;
+
+		@Nullable LispCons allocation;
+
+		boolean async;
+
+		boolean reached;
+
+		/** Whether its body is walked as called with anything, for what it calls. */
+		boolean touched;
+
+		/**
+		 * What passes it, a type test, that is no instance: 0 before it is asked, else 1
+		 * with 2 for a number or a string, 8 for nil; 4 for anything.
+		 */
+		int others;
+
+		@Nullable Fn fn;
+
+		/** Why it was first reached, for the statistics. */
+		@Nullable String reachedFrom;
+
+		Defun(String name, LispCons form, Params params, LispVal body) {
+			super(params, body);
 			this.name = name;
 			this.form = form;
+			this.blockName = name;
 		}
 
 	}
 
-	/**
-	 * A {@code lambda} form's or a local function's code: what its closures capture is a
-	 * binding of its own, every value its makers had there.
-	 */
-	private static final class Closure extends Item {
+	/** A {@code lambda} form's or a local function's code. */
+	private static final class Closure extends Code {
 
 		final LispCons form;
 
-		/** The lambda list and the body: (params . body). */
-		final LispCons lambda;
+		/** The variables its body takes from where it is made. */
+		final List<String> free;
 
-		final Map<String, Binding> captured = new HashMap<>();
+		/** The blocks outside it its body returns to. */
+		final Set<String> exits;
 
-		/** The bindings of the code that makes it, which its body's writes reach. */
-		final Map<String, List<Binding>> makers = new HashMap<>();
+		/** For the statistics: what first called it. */
+		@Nullable String enteredFrom;
 
-		/** The local functions its body may call. */
-		final Map<String, Closure> localFns = new HashMap<>();
-
-		@Nullable String blockName;
-
-		Closure(LispCons form, LispCons lambda) {
+		Closure(LispCons form, Params params, LispVal body, List<String> free, Set<String> exits) {
+			super(params, body);
 			this.form = form;
-			this.lambda = lambda;
+			this.free = free;
+			this.exits = exits;
 		}
 
 	}
 
 	/** A form run whatever the heap holds: a method, a slot's default. */
-	private static final class Root extends Item {
+	private static final class Root extends Code {
 
 		final LispVal form;
 
 		Root(LispVal form) {
+			super(new Params(), LispNil.INSTANCE);
 			this.form = form;
+			this.opaque = true;
 		}
 
 	}
 
-	/** A variable's every value. */
+	/** A walk of some code for one value of what tells its walks apart. */
+	private static final class Item {
+
+		final int id;
+
+		final Code code;
+
+		/**
+		 * What it is of: the first argument's element, the instance a constructor makes,
+		 * the walk or the heap's closure a closure is of; null for the rest.
+		 */
+		final @Nullable Object key;
+
+		/** The receivers behind what it makes. */
+		final Ctx ctx;
+
+		final Binding[] params;
+
+		Value result = Value.BOTTOM;
+
+		/** The Java exceptions it may end with. */
+		Value thrown = Value.BOTTOM;
+
+		final Readers readers = new Readers();
+
+		boolean queued;
+
+		/** Whether its walk is under way. */
+		boolean walking;
+
+		/** How deep in the calls it was first entered: the deeper are walked first. */
+		int level;
+
+		/** Whether it may be called with anything, by anything. */
+		boolean escaped;
+
+		boolean entered;
+
+		/** A closure's: what it captured, by name. */
+		@Nullable HashMap<String, Binding> captured;
+
+		/** A closure's: the local functions its body may call. */
+		@Nullable HashMap<String, Item> localFns;
+
+		/** What the closures it makes return to its blocks, by the block's name. */
+		@Nullable HashMap<String, Cell> returned;
+
+		/** A closure's: the blocks of its makers its code returns to, by name. */
+		@Nullable HashMap<String, List<Cell>> exits;
+
+		/** The variables its closures share with it, by the form that binds each. */
+		@Nullable IdentityHashMap<Object, Binding> shared;
+
+		@Nullable Lam lam;
+
+		/** The conditions its {@code handler-case} clauses take, by clause. */
+		@Nullable IdentityHashMap<LispCons, Caught> caught;
+
+		int walks;
+
+		Item(int id, Code code, @Nullable Object key, Ctx ctx) {
+			this.id = id;
+			this.code = code;
+			this.key = key;
+			this.ctx = ctx;
+			this.params = new Binding[code.params.count()];
+			for (int i = 0; i < this.params.length; i++) {
+				this.params[i] = new Binding();
+			}
+		}
+
+		@Override
+		public int hashCode() {
+			return this.id * 0x9E3779B9;
+		}
+
+	}
+
+	/** A variable's every value so far. */
 	private static final class Binding {
 
 		Value value = Value.BOTTOM;
 
-		/** The work walked again when it changes, else the one walking it. */
-		@Nullable Item owner;
+		/** When the walk made it: before a loop began, or within it. */
+		int made;
 
-		/** Whether it outlives one walk: a variable's, not a block's. */
-		boolean persistent;
+		/** The walks that read it, a variable a closure shares. */
+		@Nullable Readers readers;
 
 		/** The binding a refinement of it stands for, which its writes reach. */
 		@Nullable Binding base;
 
-		/** The closure whose captured variable it is, whose makers its writes reach. */
-		@Nullable Closure capturedBy;
+		/**
+		 * The bindings that hold what it holds: a closure's of every walk that makes it.
+		 */
+		@Nullable List<Binding> copies;
 
-		@Nullable String capturedName;
+		/** The bindings a write to it reaches: the variables a closure's copy is of. */
+		@Nullable List<Binding> backs;
+
+		/** The walk walked again when it changes: a closure's captured variable's. */
+		@Nullable Item owner;
+
+		/** A parameter's: whether a call may leave it out. */
+		boolean missing;
+
+		/** The type tests it failed while it was anything. */
+		@Nullable List<LispCons> failed;
+
+		Binding() {
+		}
+
+		Binding(Value value, int made) {
+			this.value = value;
+			this.made = made;
+		}
 
 	}
 
-	/** A lexical scope: variables, local functions, blocks. */
-	private record Scope(@Nullable Scope parent, Map<String, Binding> vars, Map<String, Closure> fns,
-			Map<String, Binding> blocks) {
+	/** A lexical scope: one variable, local function or block, and what is outside it. */
+	private static final class Scope {
 
-		Scope child() {
-			return new Scope(this, new HashMap<>(), new HashMap<>(), new HashMap<>());
+		static final int VAR = 0;
+
+		static final int FN = 1;
+
+		static final int BLOCK = 2;
+
+		final @Nullable Scope parent;
+
+		final int kind;
+
+		final String name;
+
+		final Object bound;
+
+		Scope(@Nullable Scope parent, int kind, String name, Object bound) {
+			this.parent = parent;
+			this.kind = kind;
+			this.name = name;
+			this.bound = bound;
 		}
 
-		@Nullable Binding var(String name) {
-			for (Scope s = this; s != null; s = s.parent) {
-				Binding b = s.vars.get(name);
-				if (b != null) {
-					return b;
+		static @Nullable Binding var(@Nullable Scope scope, String name) {
+			for (Scope s = scope; s != null; s = s.parent) {
+				if (s.kind == VAR && s.name.equals(name)) {
+					return (Binding) s.bound;
 				}
 			}
 			return null;
 		}
 
-		@Nullable Closure fn(String name) {
-			for (Scope s = this; s != null; s = s.parent) {
-				Closure f = s.fns.get(name);
-				if (f != null) {
-					return f;
+		static @Nullable Item fn(@Nullable Scope scope, String name) {
+			for (Scope s = scope; s != null; s = s.parent) {
+				if (s.kind == FN && s.name.equals(name)) {
+					return (Item) s.bound;
 				}
 			}
 			return null;
 		}
 
-		@Nullable Binding block(String name) {
-			for (Scope s = this; s != null; s = s.parent) {
-				Binding b = s.blocks.get(name);
-				if (b != null) {
-					return b;
+		static @Nullable Binding block(@Nullable Scope scope, String name) {
+			for (Scope s = scope; s != null; s = s.parent) {
+				if (s.kind == BLOCK && s.name.equals(name)) {
+					return (Binding) s.bound;
 				}
 			}
 			return null;
@@ -375,44 +902,86 @@ final class StartupFold {
 
 	}
 
-	/** Whether an {@code if} the walk meets may be decided. */
-	private static final class Walk {
+	/** A loop the walk is in: whether a variable older than it changed in its body. */
+	private static final class Loop {
 
-		int opaque;
+		final int began;
 
-		/** How deep in a dispatcher evaluated where it is called the walk is. */
-		int inline;
+		boolean changed;
+
+		/** How many times its body was walked. */
+		int rounds;
+
+		Loop(int began) {
+			this.began = began;
+		}
 
 	}
+
+	// --- the elements every analysis shares
+	// ----------------------------------------------
+
+	private static final Imm NIL_EL = new Imm(0, "nil", LispNil.INSTANCE);
+
+	private static final Imm T_EL = new Imm(1, "t", LispTrue.INSTANCE);
+
+	/**
+	 * Something not nil that holds no object of the program: a string, a number, a
+	 * character, a stream.
+	 */
+	private static final Sort OTHER_EL = new Sort(2, "other");
+
+	/** A function that is none of the program's: a built-in taken as a value. */
+	private static final Sort BUILTIN_EL = new Sort(3, "builtin");
+
+	private static final Value NIL = Value.of(NIL_EL);
+
+	private static final Value T = Value.of(T_EL);
+
+	private static final Value OTHER = Value.of(OTHER_EL);
+
+	private static final Value BOOL = new Value(new El[] { NIL_EL, T_EL }, false);
+
+	private static final Value OTHER_OR_NIL = new Value(new El[] { NIL_EL, OTHER_EL }, false);
+
+	private int nextId = 4;
+
+	private final HashMap<String, Imm> imms = new HashMap<>();
+
+	private final IdentityHashMap<LispVal, Ref> refs = new IdentityHashMap<>();
+
+	private final IdentityHashMap<LispCons, HashMap<NewKey, New>> news = new IdentityHashMap<>();
+
+	private final IdentityHashMap<LispCons, HashMap<Ctx, Made>> mades = new IdentityHashMap<>();
+
+	private final HashMap<Ctx, Ctx> ctxs = new HashMap<>();
 
 	// --- the program
 	// ---------------------------------------------------------------------
 
-	private final Map<String, Defun> defuns = new HashMap<>();
+	private final LinkedHashMap<String, Defun> defuns = new LinkedHashMap<>();
 
 	private final Set<String> globalNames = new HashSet<>();
 
-	private final Map<String, Value> globals = new HashMap<>();
+	private final HashMap<String, Cell> globals = new HashMap<>();
 
-	private final Map<String, String> includes = new HashMap<>();
+	private final LinkedHashMap<String, Struct> structs = new LinkedHashMap<>();
 
-	private final Map<String, String> predicates = new HashMap<>();
+	private final HashMap<String, String> includes = new HashMap<>();
 
-	private final Map<String, String> constructors = new HashMap<>();
+	private final HashMap<String, Struct> predicates = new HashMap<>();
 
-	/** The slot each accessor reads, by the accessor's name. */
-	private final Map<String, String> accessors = new HashMap<>();
+	private final HashMap<String, Struct> constructors = new HashMap<>();
 
-	/** The slots a structure declares itself, each with its default's form, in order. */
-	private final Map<String, LinkedHashMap<String, LispVal>> slotForms = new HashMap<>();
+	private final HashMap<String, Accessor> accessors = new HashMap<>();
+
+	/** The structure whose functions' names begin with a prefix: its accessors' own. */
+	private final HashMap<String, Struct> owners = new HashMap<>();
 
 	/**
 	 * The lambda list of a constructor taking its slots by position; none for keywords.
 	 */
-	private final Map<String, LispVal> positional = new HashMap<>();
-
-	/** Each structure and every one that includes it. */
-	private final Map<String, Set<String>> descendants = new HashMap<>();
+	private final HashMap<String, LispVal> positional = new HashMap<>();
 
 	private final List<String> exports = new ArrayList<>();
 
@@ -423,109 +992,63 @@ final class StartupFold {
 
 	private final IdentityHashMap<LispCons, LispCons> resolvedOf = new IdentityHashMap<>();
 
+	private final IdentityHashMap<LispCons, Closure> closures = new IdentityHashMap<>();
+
 	// --- the heap
 	// -------------------------------------------------------------------------
 
-	private final IdentityHashMap<LispVal, Ref> refs = new IdentityHashMap<>();
-
-	private final IdentityHashMap<Closure, Lam> lams = new IdentityHashMap<>();
-
-	private final IdentityHashMap<LispCons, Made> mades = new IdentityHashMap<>();
-
-	/** What the containers made at a site hold. */
-	private final IdentityHashMap<LispCons, Value> madeElements = new IdentityHashMap<>();
-
-	private final IdentityHashMap<LispCons, Closure> closures = new IdentityHashMap<>();
-
 	/** The heap's functions named by a {@code defun}. */
-	private final List<LispVal> heapFunctions = new ArrayList<>();
+	private final List<LispLambda> heapFunctions = new ArrayList<>();
 
-	/** The resolved lambda form of each closure of the heap. */
+	/** The heap's closures, in the heap's order, and the resolved lambda form of each. */
+	private final List<LispLambda> heapClosures = new ArrayList<>();
+
 	private final IdentityHashMap<LispLambda, LispCons> heapLambdas = new IdentityHashMap<>();
 
-	/** The heap's instances of each structure. */
-	private final Map<String, List<LispInstance>> instancesOf = new HashMap<>();
+	private final IdentityHashMap<LispLambda, Item> heapItems = new IdentityHashMap<>();
 
-	/** The structures instances of which are made after the start-up. */
-	private final Set<String> fresh = new HashSet<>();
+	/** The functions the heap's symbols name. */
+	private final LinkedHashSet<String> heapNames = new LinkedHashSet<>();
 
-	// --- the writes
-	// -----------------------------------------------------------------------
+	/** What reached code puts in a container the walk knows nothing of. */
+	private final Cell writtenSomewhere = new Cell();
 
-	/** A slot of one of the heap's instances, by the instance and the slot's name. */
-	private final IdentityHashMap<LispVal, Map<String, Value>> objectWrites = new IdentityHashMap<>();
+	/** Every Java exception reached code throws. */
+	private final Cell thrownAnywhere = new Cell();
 
-	/**
-	 * Every slot of the heap's instances of a structure written so, by class and slot.
-	 */
-	private final Map<String, Map<String, Value>> objectWritesOf = new HashMap<>();
-
-	/** A slot of the instances of a structure made after the start-up. */
-	private final Map<String, Map<String, Value>> freshWrites = new HashMap<>();
-
-	/** A slot of any instance of a structure, the heap's or one made after. */
-	private final Map<String, Map<String, Value>> classWrites = new HashMap<>();
-
-	/** A slot of any instance at all, by the slot's name. */
-	private final Map<String, Value> anyWrites = new HashMap<>();
-
-	private final IdentityHashMap<LispVal, Value> elementWrites = new IdentityHashMap<>();
-
-	private Value anyElementWrites = Value.BOTTOM;
-
-	private final Map<String, Value> classSlots = new HashMap<>();
-
-	private final Map<String, Value> allSlots = new HashMap<>();
-
-	private final IdentityHashMap<LispVal, Value> elementJoins = new IdentityHashMap<>();
+	/** What tells a thrown exception's text: the functions handed to the throw. */
+	private final Cell describers = new Cell();
 
 	// --- the walk
 	// -------------------------------------------------------------------------
 
-	private final ArrayDeque<Item> queue = new ArrayDeque<>();
+	private final java.util.PriorityQueue<Item> queue = new java.util.PriorityQueue<>(
+			(a, b) -> a.level != b.level ? b.level - a.level : a.id - b.id);
 
-	private Item current = new Item();
+	private Item current;
 
-	private boolean again;
+	/** The Java exceptions the walk has met and no clause took. */
+	private Value raised = Value.BOTTOM;
 
-	private final Map<String, Set<Item>> globalReaders = new HashMap<>();
+	/** How deep the walk is in forms it decides nothing in. */
+	private int opaque;
 
-	private final Map<String, Set<Item>> slotReaders = new HashMap<>();
+	/** The bindings the walk made so far. */
+	private int made;
 
-	private final Set<Item> elementReaders = new HashSet<>();
+	private ArrayList<Loop> loops = new ArrayList<>();
 
-	/**
-	 * The work that read what a container holds, by the container (an object or a site).
-	 */
-	private final IdentityHashMap<Object, Set<Item>> containerReaders = new IdentityHashMap<>();
-
-	private void readsContainer(Object container) {
-		this.containerReaders.computeIfAbsent(container, key -> new HashSet<>()).add(this.current);
-	}
-
-	private void changedContainer(Object container) {
-		for (Item reader : this.containerReaders.getOrDefault(container, Set.of())) {
-			enqueue(reader);
-		}
-	}
+	private int itemCount;
 
 	/** The cells of a body whose form a walk evaluated. */
 	private final Set<LispCons> walkedCells = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private final IdentityHashMap<LispCons, LispVal> tailCause = new IdentityHashMap<>();
 
-	IdentityHashMap<LispCons, LispVal> tailCauses() {
-		IdentityHashMap<LispCons, LispVal> out = new IdentityHashMap<>();
-		this.tailCause.forEach((tail, cause) -> {
-			LispCons source = this.sources.get(tail);
-			if (source != null) {
-				out.put(source, cause);
-			}
-		});
-		return out;
-	}
-
-	/** The rest of a body after a form a walk found never returns. */
+	/**
+	 * The rests of bodies a walk left out: after a form that never returns, of a clause
+	 * not taken.
+	 */
 	private final Set<LispCons> cutTails = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/** Of each {@code if} walked: 1 its consequent taken, 2 its alternative. */
@@ -546,6 +1069,36 @@ final class StartupFold {
 
 	private boolean readsUnknown;
 
+	private boolean slotsUnknown;
+
+	/**
+	 * Whether a call of anything was met: every function that is a value may be called.
+	 */
+	private boolean anythingCalled;
+
+	/** The synonym streams of the heap, and the readers of the ones made after it. */
+	private final List<LispInstance> heapSynonyms = new ArrayList<>();
+
+	private final Cell synonymReaders = new Cell();
+
+	private final List<String> anythingCalledWhere = new ArrayList<>();
+
+	private @Nullable String anythingCalledAt;
+
+	/** The functions a quoted symbol of reached code names. */
+	private final LinkedHashSet<String> quotedNames = new LinkedHashSet<>();
+
+	/** The closures made after the start-up, each walk's. */
+	private final List<Item> madeClosures = new ArrayList<>();
+
+	/** The functions reached code takes as values. */
+	private final LinkedHashSet<Defun> takenFunctions = new LinkedHashSet<>();
+
+	private final IdentityHashMap<LispVal, Boolean> scanned = new IdentityHashMap<>();
+
+	/** What the analysis could not follow, by what it was: for the statistics. */
+	private final HashMap<String, int[]> unknowns = new HashMap<>();
+
 	/**
 	 * @param program the program's top-level forms
 	 * @param frozen the value a global's definition (a form of the program) holds where
@@ -555,32 +1108,44 @@ final class StartupFold {
 	 */
 	StartupFold(List<LispVal> program, Function<LispCons, @Nullable LispVal> frozen, List<LispVal> heap,
 			Function<LispLambda, @Nullable LispCons> heapLambda) {
+		this.current = new Item(0, new Root(LispNil.INSTANCE), null, Ctx.EMPTY);
 		List<LispVal> resolved = new PackageResolver().resolveProgram(program);
 		for (int i = 0; i < program.size(); i++) {
 			correspond(program.get(i), resolved.get(i));
 		}
 		for (LispVal form : resolved) {
+			indexStructs(form);
+		}
+		linkStructs();
+		for (LispVal form : resolved) {
 			index(form);
 		}
-		for (Map.Entry<String, String> include : this.includes.entrySet()) {
-			for (String at = include.getKey(); at != null; at = this.includes.get(at)) {
-				this.descendants.computeIfAbsent(at, key -> new HashSet<>()).add(include.getKey());
-			}
-		}
 		for (LispVal object : heap) {
-			if (object instanceof LispInstance instance) {
-				this.instancesOf.computeIfAbsent(structureOf(instance.layout().tag()), key -> new ArrayList<>())
-					.add(instance);
+			if (object instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
+				structOf(instance).instances.add(instance);
+			}
+			else if (object instanceof LispInstance instance
+					&& am.ik.rontolisp.LispLayout.SYNONYM_STREAM_TAG.equals(instance.layout().tag())) {
+				this.heapSynonyms.add(instance);
 			}
 			else if (object instanceof LispLambda named && named.name() != null) {
 				this.heapFunctions.add(named);
 			}
-			else if (object instanceof LispLambda closure && closure.name() == null) {
+			else if (object instanceof LispLambda closure) {
 				LispCons form = heapLambda.apply(closure);
 				LispCons made = form == null ? null : this.resolvedOf.get(form);
 				if (made != null) {
 					this.heapLambdas.put(closure, made);
 				}
+				this.heapClosures.add(closure);
+			}
+			else if (object instanceof LispSymbol symbol && this.defuns.containsKey(symbol.name())) {
+				this.heapNames.add(symbol.name());
+			}
+		}
+		for (Struct struct : new ArrayList<>(this.structs.values())) {
+			if (!struct.instances.isEmpty()) {
+				exists(struct);
 			}
 		}
 		for (LispVal form : resolved) {
@@ -589,7 +1154,9 @@ final class StartupFold {
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
 				LispCons source = this.sources.get(cons);
 				LispVal value = source == null ? null : frozen.apply(source);
-				this.globals.put(name.name(), value == null ? Value.TOP : valueOf(value));
+				Cell cell = new Cell();
+				cell.value = value == null ? Value.TOP : valueOf(value);
+				this.globals.put(name.name(), cell);
 			}
 		}
 	}
@@ -610,26 +1177,61 @@ final class StartupFold {
 		}
 	}
 
-	private void index(LispVal form) {
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
+	private static @Nullable String head(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head ? head.name() : null;
+	}
+
+	private static boolean isSymbol(LispVal form) {
+		return form instanceof LispSymbol;
+	}
+
+	private void indexStructs(LispVal form) {
+		String op = head(form);
+		if (op == null) {
 			return;
 		}
-		String op = head.name();
+		LispCons cons = (LispCons) form;
+		if ("DEFSTRUCT".equals(op)) {
+			indexStruct(cons);
+		}
+		else if ("%STRUCT-DEFINITION".equals(op) && cons.cdr() instanceof LispCons defined
+				&& "DEFSTRUCT".equals(head(defined.car()))) {
+			// a structure whose functions the program already holds: its layout
+			indexStruct((LispCons) defined.car());
+		}
+		else if ("PROGN".equals(op)) {
+			for (LispVal item = cons.cdr(); item instanceof LispCons c; item = c.cdr()) {
+				indexStructs(c.car());
+			}
+		}
+	}
+
+	private void index(LispVal form) {
+		String op = head(form);
+		if (op == null) {
+			return;
+		}
+		LispCons cons = (LispCons) form;
 		switch (op) {
 			case "DEFUN", "RONTOLISP:ASYNC-DEFUN" -> {
-				if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-					this.defuns.putIfAbsent(name.name(), new Defun(name.name(), cons));
+				if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+						&& rest.cdr() instanceof LispCons list && !this.defuns.containsKey(name.name())) {
+					Defun defun = new Defun(name.name(), cons, params(list.car(), list.cdr()), list.cdr());
+					defun.async = !"DEFUN".equals(op);
+					this.defuns.put(name.name(), defun);
+					indexDefun(defun);
 				}
 			}
 			case "DEFVAR", "DEFPARAMETER", "DEFCONSTANT" -> {
 				if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
 					this.globalNames.add(name.name());
 					if ("DEFCONSTANT".equals(op) && rest.cdr() instanceof LispCons value) {
-						this.globals.put(name.name(), constantValue(value.car()));
+						Cell cell = new Cell();
+						cell.value = constantValue(value.car());
+						this.globals.put(name.name(), cell);
 					}
 				}
 			}
-			case "DEFSTRUCT" -> indexStruct(cons);
 			case "RONTOLISP:WASM-EXPORT" -> {
 				if (cons.cdr() instanceof LispCons rest && designator(rest.car()) instanceof String name) {
 					this.exports.add(name);
@@ -646,71 +1248,164 @@ final class StartupFold {
 		}
 	}
 
-	/**
-	 * After the structures are known: which functions only test their parameter's type.
-	 */
-	private void indexTypeTests() {
-		for (Defun defun : this.defuns.values()) {
-			defun.typeTest = isTypeTest(defun.form);
-			if (defun.typeTest) {
+	/** What a function is to the walk, by its name and its body's shape. */
+	private void indexDefun(Defun defun) {
+		defun.typeTest = isTypeTest(defun);
+		if (defun.typeTest) {
+			defun.opaque = true;
+			defun.passing = passingTags(defun);
+			return;
+		}
+		String name = defun.name;
+		int paren = name.indexOf('(');
+		int dot = paren < 0 ? -1 : name.lastIndexOf('.', paren);
+		if (dot > 0 && !defun.params.required.isEmpty() && "this".equals(defun.params.required.get(0))) {
+			defun.owner = this.owners.get(name.substring(0, dot + 1));
+		}
+		if (name.contains(".new(")) {
+			List<LispCons> makes = new ArrayList<>();
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(defun.body);
+			while (!work.isEmpty() && makes.size() < 2) {
+				if (work.pop() instanceof LispCons c) {
+					if (c.car() instanceof LispSymbol called && this.constructors.containsKey(called.name())) {
+						makes.add(c);
+					}
+					work.push(c.cdr());
+					work.push(c.car());
+				}
+			}
+			if (makes.size() == 1) {
+				defun.allocation = makes.get(0);
+				defun.allocates = this.constructors.get(((LispSymbol) makes.get(0).car()).name());
+			}
+		}
+	}
+
+	/** The lambda list of a function, and what its body declares of its parameters. */
+	private static Params params(LispVal list, LispVal body) {
+		Params params = new Params();
+		int mode = 0;
+		for (LispVal entry = list; entry instanceof LispCons c; entry = c.cdr()) {
+			LispVal spec = c.car();
+			if (spec instanceof LispSymbol symbol && symbol.name().startsWith("&")) {
+				mode = switch (symbol.name()) {
+					case "&OPTIONAL" -> 1;
+					case "&REST", "&BODY" -> 2;
+					case "&KEY" -> 3;
+					case "&AUX" -> 4;
+					default -> mode;
+				};
 				continue;
 			}
-			LispCons rest = (LispCons) defun.form.cdr();
-			defun.dispatcher = (defun.name.endsWith("%v") || UNIVERSAL.contains(defun.name))
-					&& straightLine(rest.cdr());
-		}
-	}
-
-	/** The universal dispatchers of a lowered Java program's objects. */
-	private static final Set<String> UNIVERSAL = Set.of("%equals", "%hash", "%string");
-
-	/**
-	 * Whether a body has no loop and no assignment: one walk sees each variable whole.
-	 */
-	private static boolean straightLine(LispVal form) {
-		ArrayDeque<LispVal> work = new ArrayDeque<>();
-		work.push(form);
-		while (!work.isEmpty()) {
-			if (work.pop() instanceof LispCons c) {
-				if (c.car() instanceof LispSymbol head && LOOPS.contains(head.name())) {
-					return false;
+			LispVal named = spec instanceof LispCons pair ? pair.car() : spec;
+			String keyword = null;
+			if (named instanceof LispCons keyed && keyed.car() instanceof LispSymbol k
+					&& keyed.cdr() instanceof LispCons var) {
+				keyword = k.name();
+				named = var.car();
+			}
+			if (!(named instanceof LispSymbol symbol)) {
+				continue;
+			}
+			LispVal initial = spec instanceof LispCons pair && pair.cdr() instanceof LispCons init ? init.car()
+					: LispNil.INSTANCE;
+			if (spec instanceof LispCons pair && pair.cdr() instanceof LispCons init
+					&& init.cdr() instanceof LispCons supplied && supplied.car() instanceof LispSymbol flag) {
+				params.others.add(flag.name());
+			}
+			switch (mode) {
+				case 0 -> params.required.add(symbol.name());
+				case 1 -> {
+					params.optional.add(symbol.name());
+					params.optionalDefaults.add(initial);
 				}
-				work.push(c.car());
-				work.push(c.cdr());
+				case 2 -> params.rest = symbol.name();
+				case 3 -> {
+					params.keys.add(symbol.name());
+					params.keywords.add(keyword != null ? keyword : ":" + bare(symbol.name()));
+					params.keyDefaults.add(initial);
+				}
+				default -> params.others.add(symbol.name());
 			}
 		}
-		return true;
+		declaredData(body, params.data);
+		return params;
 	}
 
-	private static final Set<String> LOOPS = Set.of("WHILE", "DO", "DO*", "DOLIST", "DOTIMES", "LOOP", "TAGBODY", "GO",
-			"SETQ", "PSETQ", "SETF", "FLET", "LABELS", "LAMBDA", "FUNCTION");
+	/**
+	 * The variables the declarations a body begins with say are numbers or characters.
+	 */
+	private static void declaredData(LispVal body, Set<String> data) {
+		for (LispVal form = body; form instanceof LispCons cons && isDeclare(cons.car()); form = cons.cdr()) {
+			for (LispVal spec = ((LispCons) cons.car()).cdr(); spec instanceof LispCons s; spec = s.cdr()) {
+				if (s.car() instanceof LispCons declaration && declaration.car() instanceof LispSymbol kind
+						&& "TYPE".equals(kind.name()) && declaration.cdr() instanceof LispCons type
+						&& isDataType(type.car())) {
+					for (LispVal var = type.cdr(); var instanceof LispCons v; var = v.cdr()) {
+						if (v.car() instanceof LispSymbol name) {
+							data.add(name.name());
+						}
+					}
+				}
+			}
+		}
+	}
 
-	private static Value constantValue(LispVal form) {
+	private static final Set<String> DATA_TYPES = Set.of("SIGNED-BYTE", "UNSIGNED-BYTE", "INTEGER", "FIXNUM",
+			"DOUBLE-FLOAT", "SINGLE-FLOAT", "CHARACTER", "MOD", "BIT", "FLOAT", "SIMPLE-STRING", "STRING");
+
+	/** Whether a type is one of numbers, characters or strings alone. */
+	private static boolean isDataType(LispVal type) {
+		if (type instanceof LispSymbol symbol) {
+			return DATA_TYPES.contains(symbol.name());
+		}
+		return type instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& DATA_TYPES.contains(head.name());
+	}
+
+	private Value constantValue(LispVal form) {
 		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q && "QUOTE".equals(q.name())
 				&& quoted.cdr() instanceof LispCons datum) {
 			return immediate(datum.car());
 		}
-		if (form instanceof LispSymbol symbol && !(form instanceof LispNil) && !(form instanceof LispTrue)
-				&& !symbol.name().startsWith(":")) {
+		if (form instanceof LispSymbol symbol && !symbol.name().startsWith(":")) {
+			return Value.TOP;
+		}
+		if (form instanceof LispCons) {
 			return Value.TOP;
 		}
 		return immediate(form);
 	}
 
-	private static Value immediate(LispVal form) {
+	private Value immediate(LispVal form) {
 		Imm imm = imm(form);
-		return imm != null ? Value.of(imm) : Value.OTHER;
+		return imm != null ? Value.of(imm) : OTHER;
 	}
 
-	private static @Nullable Imm imm(LispVal value) {
+	private @Nullable Imm imm(LispVal value) {
 		return switch (value) {
 			case LispNil nil -> NIL_EL;
 			case LispTrue t -> T_EL;
-			case LispInteger i -> new Imm("i" + i.value(), value);
-			case LispChar c -> new Imm("c" + c.codePoint(), value);
-			case LispSymbol s -> new Imm("s" + s.name(), value);
+			case LispInteger i -> imm("i" + i.value(), value);
+			case LispChar c -> imm("c" + c.codePoint(), value);
+			case LispSymbol s ->
+				"NIL".equals(s.name()) ? NIL_EL : "T".equals(s.name()) ? T_EL : imm("s" + s.name(), value);
 			default -> null;
 		};
+	}
+
+	private Imm imm(String key, LispVal value) {
+		Imm known = this.imms.get(key);
+		if (known == null) {
+			known = new Imm(this.nextId++, key, value);
+			this.imms.put(key, known);
+		}
+		return known;
+	}
+
+	private Value integer(long value) {
+		return Value.of(imm("i" + value, new LispInteger(value)));
 	}
 
 	private void indexStruct(LispCons cons) {
@@ -737,13 +1432,11 @@ final class StartupFold {
 							this.includes.put(name, parent.name());
 						}
 					}
-					case ":PREDICATE" ->
-						predicate = arg instanceof LispSymbol p && !(arg instanceof LispNil) ? p.name() : null;
-					case ":CONC-NAME" ->
-						conc = arg instanceof LispSymbol c && !(arg instanceof LispNil) ? c.name() : "";
+					case ":PREDICATE" -> predicate = arg instanceof LispSymbol p ? p.name() : null;
+					case ":CONC-NAME" -> conc = arg instanceof LispSymbol c ? c.name() : "";
 					case ":CONSTRUCTOR" -> {
 						defaultConstructor = false;
-						if (arg instanceof LispSymbol c && !(arg instanceof LispNil)) {
+						if (arg instanceof LispSymbol c) {
 							made.add(c.name());
 							if (opt.cdr() instanceof LispCons a && a.cdr() instanceof LispCons list) {
 								this.positional.put(c.name(), list.car());
@@ -763,33 +1456,122 @@ final class StartupFold {
 		else {
 			return;
 		}
+		Struct struct = this.structs.computeIfAbsent(name, Struct::new);
 		if (predicate != null) {
-			this.predicates.put(predicate, name);
+			this.predicates.put(predicate, struct);
 		}
 		if (defaultConstructor) {
 			made.add("MAKE-" + name);
 		}
 		for (String constructor : made) {
-			this.constructors.put(constructor, name);
+			this.constructors.put(constructor, struct);
+		}
+		if (!conc.isEmpty()) {
+			this.owners.putIfAbsent(conc, struct);
 		}
 		for (LispVal slot = rest.cdr(); slot instanceof LispCons c; slot = c.cdr()) {
 			LispVal spec = c.car();
-			LispSymbol slotName = spec instanceof LispSymbol s && !(spec instanceof LispNil) ? s
-					: spec instanceof LispCons sc && sc.car() instanceof LispSymbol s && !(sc.car() instanceof LispNil)
-							? s : null;
+			LispSymbol slotName = spec instanceof LispSymbol s ? s
+					: spec instanceof LispCons sc && sc.car() instanceof LispSymbol s ? s : null;
 			if (slotName == null) {
 				continue;
 			}
 			String bare = bare(slotName.name());
-			this.accessors.put(conc + bare, bare);
-			this.slotForms.computeIfAbsent(name, key -> new LinkedHashMap<>())
-				.put(bare,
-						spec instanceof LispCons sc && sc.cdr() instanceof LispCons def ? def.car() : LispNil.INSTANCE);
+			this.accessors.put(conc + bare, new Accessor(bare, struct));
+			struct.ownSlots.put(bare,
+					spec instanceof LispCons sc && sc.cdr() instanceof LispCons def ? def.car() : LispNil.INSTANCE);
 			// Slot defaults run where an instance is made, whatever made it.
 			if (spec instanceof LispCons sc && sc.cdr() instanceof LispCons def && def.car() instanceof LispCons) {
 				this.alwaysRun.add(new LispCons(def.car(), LispNil.INSTANCE));
 			}
 		}
+	}
+
+	/**
+	 * After every structure is known: what each includes, its slots and their defaults.
+	 */
+	private void linkStructs() {
+		for (Map.Entry<String, String> include : this.includes.entrySet()) {
+			Struct struct = this.structs.get(include.getKey());
+			Struct parent = this.structs.get(include.getValue());
+			if (struct != null && parent != null) {
+				struct.parent = parent;
+			}
+		}
+		Struct throwable = this.structs.get("java.lang.Throwable");
+		for (Struct struct : this.structs.values()) {
+			layOut(struct, null);
+			for (Struct at = struct; at != null; at = at.parent) {
+				at.family.add(struct);
+			}
+			struct.classed = throwable != null && struct.isA(throwable);
+		}
+	}
+
+	private void layOut(Struct struct, @Nullable List<String> layout) {
+		List<Struct> chain = new ArrayList<>();
+		for (Struct at = struct; at != null && !chain.contains(at); at = at.parent) {
+			chain.add(at);
+		}
+		LinkedHashMap<String, Value> slots = new LinkedHashMap<>();
+		for (int i = chain.size() - 1; i >= 0; i--) {
+			for (Map.Entry<String, LispVal> slot : chain.get(i).ownSlots.entrySet()) {
+				slots.put(slot.getKey(), slotDefault(slot.getValue()));
+			}
+		}
+		if (layout != null) {
+			// the heap's instances say where each slot is
+			LinkedHashMap<String, Value> ordered = new LinkedHashMap<>();
+			for (String slot : layout) {
+				ordered.put(slot, slots.getOrDefault(slot, Value.TOP));
+			}
+			slots = ordered;
+		}
+		struct.slots = slots.keySet().toArray(String[]::new);
+		struct.defaults = slots.values().toArray(Value[]::new);
+		struct.slotIndex.clear();
+		for (int i = 0; i < struct.slots.length; i++) {
+			struct.slotIndex.put(struct.slots[i], i);
+		}
+	}
+
+	/** A slot's default where an instance is made: its form's value, if a constant. */
+	private Value slotDefault(LispVal form) {
+		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q && "QUOTE".equals(q.name())
+				&& quoted.cdr() instanceof LispCons datum) {
+			return immediate(datum.car());
+		}
+		if (form instanceof LispCons) {
+			return Value.TOP;
+		}
+		if (form instanceof LispSymbol symbol && !symbol.name().startsWith(":") && !"NIL".equals(symbol.name())
+				&& !"T".equals(symbol.name())) {
+			return Value.TOP;
+		}
+		return immediate(form);
+	}
+
+	/**
+	 * The structure of one of the heap's instances: the program's, or one made of its
+	 * layout.
+	 */
+	private Struct structOf(LispInstance instance) {
+		String name = structureOf(instance.layout().tag());
+		Struct struct = this.structs.get(name);
+		if (struct == null) {
+			struct = this.structs.get(bare(name));
+		}
+		List<String> layout = instance.layout().slotNames();
+		if (struct == null) {
+			struct = new Struct(name);
+			struct.family.add(struct);
+			this.structs.put(name, struct);
+			layOut(struct, layout);
+		}
+		else if (struct.instances.isEmpty() && !layout.equals(Arrays.asList(struct.slots))) {
+			layOut(struct, layout);
+		}
+		return struct;
 	}
 
 	private static String bare(String name) {
@@ -801,14 +1583,12 @@ final class StartupFold {
 	 * Whether a function's body tests its one parameter's type and nothing else
 	 * ({@code C%is} and its kin): a call of it is decided element by element.
 	 */
-	private boolean isTypeTest(LispCons defun) {
-		if (!(defun.cdr() instanceof LispCons rest) || !(rest.cdr() instanceof LispCons list)
-				|| !(list.car() instanceof LispCons params) || !(params.car() instanceof LispSymbol param)
-				|| !(params.cdr() instanceof LispNil) || !(list.cdr() instanceof LispCons body)
-				|| !(body.cdr() instanceof LispNil)) {
+	private boolean isTypeTest(Defun defun) {
+		if (defun.params.count() != 1 || defun.params.required.size() != 1 || defun.params.rest != null
+				|| !(defun.body instanceof LispCons body) || !(body.cdr() instanceof LispNil)) {
 			return false;
 		}
-		return typeTestForm(body.car(), Set.of(param.name()), 0);
+		return typeTestForm(body.car(), Set.of(defun.params.required.get(0)), 0);
 	}
 
 	private boolean typeTestForm(LispVal form, Set<String> vars, int depth) {
@@ -850,174 +1630,638 @@ final class StartupFold {
 		};
 	}
 
-	/** The built-in tests of a type no structure's instance and no function passes. */
+	/**
+	 * The tags that pass a test whose body is
+	 * {@code (if (%obj-which o '(tag ..)) t nil)}, or null for another shape.
+	 */
+	private static @Nullable Set<String> passingTags(Defun defun) {
+		LispVal form = ((LispCons) defun.body).car();
+		if (!"IF".equals(head(form)) || !(((LispCons) form).cdr() instanceof LispCons test)
+				|| !"%OBJ-WHICH".equals(head(test.car())) || !(test.cdr() instanceof LispCons then)
+				|| !(then.car() instanceof LispTrue) || !(then.cdr() instanceof LispCons otherwise)
+				|| !(otherwise.car() instanceof LispNil) || !(otherwise.cdr() instanceof LispNil)) {
+			return null;
+		}
+		LispCons which = (LispCons) test.car();
+		if (!(which.cdr() instanceof LispCons object) || !(object.cdr() instanceof LispCons lists)
+				|| !(lists.cdr() instanceof LispNil) || !(lists.car() instanceof LispCons quoted)
+				|| !"QUOTE".equals(head(quoted)) || !(quoted.cdr() instanceof LispCons datum)) {
+			return null;
+		}
+		Set<String> tags = new HashSet<>();
+		for (LispVal tag = datum.car(); tag instanceof LispCons t; tag = t.cdr()) {
+			if (!(t.car() instanceof LispSymbol named)) {
+				return null;
+			}
+			tags.add(structureOf(named.name()));
+		}
+		return tags;
+	}
+
+	/** The built-in tests of a type no structure's instance passes. */
 	private static final Set<String> TYPE_PREDICATES = Set.of("SIMPLE-STRING-P", "STRINGP", "INTEGERP", "FLOATP",
 			"CHARACTERP", "NUMBERP", "SYMBOLP", "CONSP", "LISTP", "VECTORP", "ARRAYP", "SIMPLE-VECTOR-P", "KEYWORDP",
-			"HASH-TABLE-P", "RATIONALP", "REALP");
+			"HASH-TABLE-P", "RATIONALP", "REALP", "FUNCTIONP", "ATOM");
 
 	// --- values of the heap
 	// --------------------------------------------------------------
 
 	private Ref ref(LispVal object) {
-		return this.refs.computeIfAbsent(object, Ref::new);
+		Ref known = this.refs.get(object);
+		if (known == null) {
+			Struct struct = object instanceof LispInstance instance ? structOf(instance) : null;
+			known = new Ref(this.nextId++, object, struct);
+			this.refs.put(object, known);
+		}
+		return known;
 	}
 
+	/** What a value of the heap, or a constant of the code, is to the walk. */
 	private Value valueOf(LispVal value) {
 		Imm imm = imm(value);
-		return imm != null ? Value.of(imm) : Value.of(ref(value));
+		if (imm != null) {
+			return Value.of(imm);
+		}
+		switch (value) {
+			case LispInstance instance -> {
+				if (!instance.layout().tag().startsWith(STRUCT_PREFIX)) {
+					traceTop("an instance of the heap tagged " + instance.layout().tag());
+					return Value.TOP;
+				}
+				return Value.of(ref(value));
+			}
+			case LispCons cons -> {
+				return Value.of(ref(value));
+			}
+			case LispHashTable table -> {
+				return Value.of(ref(value));
+			}
+			case LispArray array -> {
+				if (array.elementTypeCode() != am.ik.rontolisp.ArrayElementTypes.T) {
+					return OTHER;
+				}
+				if (array.displacedTo() != null || array.dimensions().length != 1) {
+					traceTop("an array of the heap that is no simple vector");
+					return Value.TOP;
+				}
+				return Value.of(ref(value));
+			}
+			case LispLambda function -> {
+				if (function.name() == null) {
+					return Value.of(ref(value));
+				}
+				Defun defun = this.defuns.get(function.name());
+				return defun != null ? Value.of(fn(defun)) : Value.of(BUILTIN_EL);
+			}
+			case LispFunction function -> {
+				Defun defun = this.defuns.get(function.name());
+				return defun != null ? Value.of(fn(defun)) : Value.of(BUILTIN_EL);
+			}
+			case LispString string -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispBigInteger number -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispRatio number -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispDouble number -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispComplex number -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispFloatArray numbers -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispIntVector numbers -> {
+				return OTHER;
+			}
+			case am.ik.rontolisp.LispStream stream -> {
+				return OTHER;
+			}
+			default -> {
+				traceTop("a value of the heap: " + value.getClass().getSimpleName());
+				return Value.TOP;
+			}
+		}
+	}
+
+	private Fn fn(Defun defun) {
+		Fn fn = defun.fn;
+		if (fn == null) {
+			fn = new Fn(this.nextId++, defun);
+			defun.fn = fn;
+		}
+		return fn;
+	}
+
+	private AnyOf anyOf(Struct struct) {
+		AnyOf any = struct.any;
+		if (any == null) {
+			any = new AnyOf(this.nextId++, struct);
+			struct.any = any;
+		}
+		return any;
+	}
+
+	private Ctx ctx(Object[] atoms) {
+		if (atoms.length == 0) {
+			return Ctx.EMPTY;
+		}
+		Ctx made = new Ctx(atoms);
+		Ctx known = this.ctxs.putIfAbsent(made, made);
+		return known != null ? known : made;
+	}
+
+	/**
+	 * The receivers behind what a walk of this element makes: itself, then those behind
+	 * it.
+	 */
+	private Ctx ctxOf(El key) {
+		if (DEPTH == 0) {
+			return Ctx.EMPTY;
+		}
+		Object first;
+		Ctx behind = Ctx.EMPTY;
+		switch (key) {
+			case Ref ref -> first = ref.object;
+			case New made -> {
+				first = made.site;
+				behind = made.ctx;
+			}
+			case Made made -> {
+				first = made.site;
+				behind = made.ctx;
+			}
+			default -> first = key;
+		}
+		int kept = Math.min(behind.atoms.length, DEPTH - 1);
+		Object[] atoms = new Object[1 + kept];
+		atoms[0] = first;
+		System.arraycopy(behind.atoms, 0, atoms, 1, kept);
+		return ctx(atoms);
+	}
+
+	private New newAt(Struct struct, LispCons site, Ctx ctx) {
+		HashMap<NewKey, New> at = this.news.computeIfAbsent(site, key -> new HashMap<>());
+		NewKey key = new NewKey(ctx, struct);
+		New known = at.get(key);
+		if (known == null) {
+			known = new New(this.nextId++, struct, site, ctx);
+			at.put(key, known);
+			struct.made++;
+		}
+		return known;
+	}
+
+	private Made madeAt(LispCons site, Ctx ctx, int kind) {
+		HashMap<Ctx, Made> at = this.mades.computeIfAbsent(site, key -> new HashMap<>());
+		Made known = at.get(ctx);
+		if (known == null) {
+			known = new Made(this.nextId++, site, ctx, kind);
+			at.put(ctx, known);
+		}
+		return known;
+	}
+
+	private static boolean isNil(Value value) {
+		return !value.top && value.els.length == 1 && value.els[0] == NIL_EL;
+	}
+
+	private static boolean isNotNil(Value value) {
+		return !value.top && value.els.length > 0 && value.els[0] != NIL_EL;
+	}
+
+	private static boolean hasNil(Value value) {
+		return value.top || value.els.length > 0 && value.els[0] == NIL_EL;
+	}
+
+	/** A value but nil: what a test that passed leaves of it. */
+	private static Value notNil(Value value) {
+		if (value.top || value.els.length == 0 || value.els[0] != NIL_EL) {
+			return value;
+		}
+		return value.els.length == 1 ? Value.BOTTOM
+				: new Value(Arrays.copyOfRange(value.els, 1, value.els.length), false);
+	}
+
+	private static @Nullable LispVal constant(Value value) {
+		return !value.top && value.els.length == 1 && value.els[0] instanceof Imm imm ? imm.value : null;
 	}
 
 	private Value join(Value a, Value b) {
-		if (a.top || b.top) {
-			if (!a.top) {
-				escape(a);
-			}
-			if (!b.top) {
-				escape(b);
-			}
-			return Value.TOP;
-		}
-		if (a.elements.isEmpty()) {
-			return b;
-		}
-		if (b.elements.isEmpty() || a.elements.containsAll(b.elements)) {
+		if (a == b || !b.top && b.els.length == 0) {
 			return a;
 		}
-		if (b.elements.containsAll(a.elements)) {
+		if (!a.top && a.els.length == 0) {
 			return b;
 		}
-		Set<El> union = new LinkedHashSet<>(a.elements);
-		union.addAll(b.elements);
-		return widened(union);
-	}
-
-	/** A set of elements as a value: past the objects it keeps, their classes. */
-	private Value widened(Set<El> elements) {
-		int objects = 0;
-		for (El el : elements) {
-			if (el instanceof Ref || el instanceof New) {
-				objects++;
+		if (a.top || b.top) {
+			if (a == Value.TOP || b == Value.TOP) {
+				return Value.TOP;
+			}
+			// with what was handed out, a value is handed out
+			handOut(a.top ? b : a);
+			return Value.ESCAPED;
+		}
+		El[] x = a.els;
+		El[] y = b.els;
+		if (y.length == 1 && a.has(y[0])) {
+			return a;
+		}
+		El[] out = new El[x.length + y.length];
+		int i = 0;
+		int j = 0;
+		int n = 0;
+		while (i < x.length && j < y.length) {
+			int order = x[i].id - y[j].id;
+			if (order == 0) {
+				out[n++] = x[i];
+				i++;
+				j++;
+			}
+			else if (order < 0) {
+				out[n++] = x[i++];
+			}
+			else {
+				out[n++] = y[j++];
 			}
 		}
-		Set<El> kept = elements;
-		if (objects > OBJECTS) {
-			kept = new LinkedHashSet<>();
-			for (El el : elements) {
-				switch (el) {
-					case Ref ref when ref.object instanceof LispInstance instance ->
-						kept.add(new AnyOf(structureOf(instance.layout().tag())));
-					case Ref ref -> {
-						// what a widened function is called with is anything
-						escape(Value.of(ref));
-						kept.add(Other.OTHER);
-					}
-					case New made -> kept.add(new AnyOf(made.struct()));
-					default -> kept.add(el);
-				}
-			}
+		while (i < x.length) {
+			out[n++] = x[i++];
 		}
-		if (kept.size() > ELEMENTS) {
-			escape(new Value(kept, false));
-			return Value.TOP;
+		while (j < y.length) {
+			out[n++] = y[j++];
 		}
-		return new Value(Collections.unmodifiableSet(normalized(kept)), false);
+		if (n == x.length) {
+			return a;
+		}
+		if (n == y.length) {
+			return b;
+		}
+		return widened(n == out.length ? out : Arrays.copyOf(out, n));
 	}
 
 	/**
-	 * A set of elements with what another of them already stands for left out: an
-	 * instance of a class any of whose instances it holds, a container where it holds
-	 * something whose contents are anything. A join is then never smaller than what it
-	 * joined.
+	 * A set of elements as a value: with what another of them already stands for left
+	 * out, and past what it keeps, the instances of a class as the class, the closures of
+	 * a form and the containers of a place as one, the integers as a number -- then
+	 * anything.
 	 */
-	private static Set<El> normalized(Set<El> elements) {
-		Set<String> classes = new HashSet<>();
+	private Value widened(El[] els) {
+		int instances = 0;
+		int integers = 0;
+		int functions = 0;
+		int lams = 0;
+		int mades = 0;
+		int rest = 0;
+		boolean classes = false;
 		boolean other = false;
-		for (El el : elements) {
-			if (el instanceof AnyOf any) {
-				classes.add(any.struct());
-			}
-			other |= el instanceof Other;
-		}
-		if (classes.isEmpty() && !other) {
-			return elements;
-		}
-		Set<El> kept = new LinkedHashSet<>();
-		for (El el : elements) {
-			boolean subsumed = switch (el) {
-				case Ref ref when ref.object instanceof LispInstance instance ->
-					classes.contains(structureOf(instance.layout().tag()));
-				case Ref ref -> other && !(ref.object instanceof LispLambda) && !(ref.object instanceof LispFunction);
-				case New made -> classes.contains(made.struct());
-				case Made made -> other;
-				default -> false;
-			};
-			if (!subsumed) {
-				kept.add(el);
-			}
-		}
-		return kept;
-	}
-
-	/** Anything this value holds that is a function may be called with anything. */
-	private void escape(Value value) {
-		for (El el : value.elements) {
+		boolean data = false;
+		boolean wilds = false;
+		for (El el : els) {
 			switch (el) {
-				case Fn fn -> {
-					Defun defun = this.defuns.get(fn.name());
-					if (defun != null) {
-						reach(defun);
-						escapeItem(defun);
+				case Ref ref -> {
+					if (ref.struct != null) {
+						instances++;
+					}
+					else if (ref.isFunction()) {
+						functions++;
+					}
+					else {
+						rest++;
 					}
 				}
-				case Lam lam -> escapeItem(lam.closure);
-				case Ref ref when ref.object instanceof LispLambda made -> {
-					Item item = made.name() != null ? this.defuns.get(made.name()) : heapClosure(made);
-					if (item instanceof Defun defun) {
-						reach(defun);
+				case New made -> instances++;
+				case AnyOf any -> {
+					classes = true;
+					rest++;
+				}
+				case Imm imm -> {
+					if (imm.isInteger()) {
+						integers++;
 					}
-					if (item != null) {
-						escapeItem(item);
+					else if (imm.isData()) {
+						data = true;
 					}
+					else {
+						rest++;
+					}
+				}
+				case Lam lam -> {
+					functions++;
+					lams++;
+					wilds |= lam.closure.key == null;
+				}
+				case Fn fn -> functions++;
+				case Made made -> {
+					mades++;
+					rest++;
+					wilds |= made.ctx == Ctx.EMPTY;
 				}
 				default -> {
+					if (el == OTHER_EL) {
+						other = true;
+					}
+					else {
+						rest++;
+					}
 				}
+			}
+		}
+		if (!(classes && instances > 0) && !(other && (integers > 0 || data)) && instances <= OBJECTS
+				&& integers <= INTEGERS && lams <= PER_SITE && mades <= PER_SITE && functions <= FUNCTIONS
+				&& rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))) {
+			return new Value(els, false);
+		}
+		List<El> kept = new ArrayList<>(Arrays.asList(els));
+		if (lams > PER_SITE) {
+			HashMap<Code, Integer> counts = new HashMap<>();
+			for (El el : kept) {
+				if (el instanceof Lam lam) {
+					counts.merge(lam.closure.code, 1, Integer::sum);
+				}
+			}
+			kept.replaceAll(el -> el instanceof Lam lam && lam.closure.key != null
+					&& counts.getOrDefault(lam.closure.code, 0) > 1 ? lam(wild(lam.closure.code)) : el);
+		}
+		if (mades > PER_SITE) {
+			IdentityHashMap<LispCons, Integer> counts = new IdentityHashMap<>();
+			for (El el : kept) {
+				if (el instanceof Made made) {
+					counts.merge(made.site, 1, Integer::sum);
+				}
+			}
+			kept.replaceAll(
+					el -> el instanceof Made made && made.ctx != Ctx.EMPTY && counts.getOrDefault(made.site, 0) > 1
+							? madeAt(made.site, Ctx.EMPTY, made.kind) : el);
+		}
+		if (instances > OBJECTS) {
+			LinkedHashMap<Struct, Integer> counts = new LinkedHashMap<>();
+			for (El el : kept) {
+				Struct struct = classOf(el);
+				if (struct != null && !(el instanceof AnyOf)) {
+					counts.merge(struct, 1, Integer::sum);
+				}
+			}
+			List<Struct> order = new ArrayList<>(counts.keySet());
+			order.sort((p, q) -> {
+				int more = counts.getOrDefault(q, 0) - counts.getOrDefault(p, 0);
+				return more != 0 ? more : p.name.compareTo(q.name);
+			});
+			Set<Struct> collapsed = new HashSet<>();
+			int left = instances;
+			for (Struct struct : order) {
+				if (left <= OBJECTS) {
+					break;
+				}
+				collapsed.add(struct);
+				left -= counts.getOrDefault(struct, 0);
+			}
+			kept.replaceAll(el -> {
+				Struct struct = classOf(el);
+				return struct != null && !(el instanceof AnyOf) && collapsed.contains(struct) ? anyOf(struct) : el;
+			});
+		}
+		Set<Struct> whole = new HashSet<>();
+		// the closures of a form and the containers of a place known as one stand for
+		// each
+		IdentityHashMap<Object, Boolean> asOne = new IdentityHashMap<>();
+		for (El el : kept) {
+			if (el instanceof AnyOf any) {
+				whole.add(any.struct);
+			}
+			else if (el instanceof Made made && made.ctx == Ctx.EMPTY) {
+				asOne.put(made.site, Boolean.TRUE);
+			}
+			else if (el instanceof Lam lam && lam.closure.key == null) {
+				asOne.put(lam.closure.code, Boolean.TRUE);
+			}
+		}
+		boolean number = other || integers > INTEGERS;
+		List<El> out = new ArrayList<>(kept.size());
+		for (El el : kept) {
+			if (!(el instanceof AnyOf) && whole.contains(classOf(el))) {
+				continue;
+			}
+			if (el instanceof Made made && made.ctx != Ctx.EMPTY && asOne.containsKey(made.site)
+					|| el instanceof Lam lam && lam.closure.key != null && asOne.containsKey(lam.closure.code)) {
+				continue;
+			}
+			if (number && el instanceof Imm imm && imm.isData()) {
+				continue;
+			}
+			out.add(el);
+		}
+		if (number && !other) {
+			out.add(OTHER_EL);
+		}
+		out.sort((p, q) -> p.id - q.id);
+		int n = 0;
+		int counted = 0;
+		int called = 0;
+		El[] made = new El[out.size()];
+		for (El el : out) {
+			if (n > 0 && made[n - 1] == el) {
+				continue;
+			}
+			made[n++] = el;
+			if (el instanceof Fn || el instanceof Lam || el instanceof Ref ref && ref.isFunction()) {
+				called++;
+			}
+			else if (!(el instanceof Imm imm && imm.isData()) && !(el instanceof Ref ref && ref.struct != null)
+					&& !(el instanceof New)) {
+				counted++;
+			}
+		}
+		if (called > FUNCTIONS || counted > ELEMENTS + 1) {
+			// past what a value keeps, its elements are handed out
+			note("a value past what it keeps");
+			for (int i = 0; i < n; i++) {
+				handOut(made[i]);
+			}
+			return Value.ESCAPED;
+		}
+		return new Value(n == made.length ? made : Arrays.copyOf(made, n), false);
+	}
+
+	private static @Nullable Struct classOf(El el) {
+		return switch (el) {
+			case Ref ref -> ref.struct;
+			case New made -> made.struct;
+			case AnyOf any -> any.struct;
+			default -> null;
+		};
+	}
+
+	private void note(String what) {
+		if (STATS) {
+			this.unknowns.computeIfAbsent(what, key -> new int[1])[0]++;
+		}
+	}
+
+	// --- cells
+	// --------------------------------------------------------------------------
+
+	private Value read(Cell cell) {
+		Readers readers = cell.readers;
+		if (readers == null) {
+			readers = new Readers();
+			cell.readers = readers;
+		}
+		readers.add(this.current);
+		return cell.value;
+	}
+
+	private boolean write(Cell cell, Value value) {
+		Value joined = join(cell.value, value);
+		if (joined.same(cell.value)) {
+			return false;
+		}
+		if (joined == Value.TOP) {
+			traceTop("a cell");
+		}
+		cell.value = joined;
+		wake(cell.readers);
+		return true;
+	}
+
+	private static final int TOPS = Integer.getInteger("rontolisp.startup-image.fold.tops", 0);
+
+	private int topsTraced;
+
+	/**
+	 * Under {@code -Drontolisp.startup-image.fold.tops=N}, the first N places something
+	 * became anything.
+	 */
+	private void traceTop(String what) {
+		if (this.topsTraced < TOPS) {
+			String line = what + " in " + (this.current == null ? "the start" : this.current.code instanceof Defun defun
+					? defun.name
+					: this.current.code instanceof Root root ? "a root " + abbreviated(root.form) : "a closure");
+			if (this.topsSeen.add(line)) {
+				this.topsTraced++;
+				System.err.println("  anything: " + line + " for "
+						+ (this.current == null || this.current.key == null ? "any" : describe(this.current.key)));
 			}
 		}
 	}
 
+	private final Set<String> topsSeen = new HashSet<>();
+
+	private void wake(@Nullable Readers readers) {
+		if (readers != null) {
+			for (int i = 0; i < readers.size; i++) {
+				enqueue(readers.items[i]);
+			}
+		}
+	}
+
+	// --- the classes that exist
+	// ----------------------------------------------------------
+
+	/** The type tests asked which of the instances that exist pass them. */
+	private final List<Defun> askedTests = new ArrayList<>();
+
 	/**
-	 * The functions a quoted symbol of reached code names, which a call of anything may
-	 * call.
+	 * A structure has its first instance: every test it passes, every include of it, sees
+	 * one more class.
 	 */
-	private final Set<String> quotedNames = new HashSet<>();
-
-	private boolean anythingCalled;
-
-	private void callsAnything() {
-		if (this.anythingCalled) {
-			return;
+	private void exists(Struct struct) {
+		Value any = Value.of(anyOf(struct));
+		for (Struct at = struct; at != null; at = at.parent) {
+			write(at.existing, any);
+			if (at.unknownWrites != null) {
+				for (Map.Entry<String, Value> written : at.unknownWrites.entrySet()) {
+					Integer index = struct.slotIndex.get(written.getKey());
+					if (index != null) {
+						write(byClass(struct, index), written.getValue());
+						write(all(struct, index), written.getValue());
+					}
+				}
+			}
 		}
-		this.anythingCalled = true;
-		for (String name : this.quotedNames) {
-			escape(Value.of(new Fn(name)));
+		for (Defun test : this.askedTests) {
+			Cell existing = test.existing;
+			if (existing != null && !Boolean.FALSE.equals(passesTest(test, struct))) {
+				write(existing, any);
+			}
+		}
+		List<Which> whiches = struct.whiches;
+		if (whiches != null) {
+			for (int i = 0; i < whiches.size(); i++) {
+				Which which = whiches.get(i);
+				Integer at = which.index.get(struct);
+				if (at != null) {
+					write(which.existing, integer(at));
+				}
+				write(which.classes, any);
+			}
 		}
 	}
 
-	private void escapeItem(Item item) {
-		if (item.escaped) {
+	/** An instance of a structure is made after the start-up. */
+	private void fresh(Struct struct) {
+		if (struct.fresh) {
 			return;
 		}
-		item.escaped = true;
-		enqueue(item);
+		struct.fresh = true;
+		if (struct.instances.isEmpty()) {
+			exists(struct);
+		}
+		for (int i = 0; i < struct.slots.length; i++) {
+			write(all(struct, i), struct.defaults[i]);
+		}
 	}
 
-	private static @Nullable String classOf(El el) {
-		return switch (el) {
-			case Ref ref when ref.object instanceof LispInstance instance -> structureOf(instance.layout().tag());
-			case New made -> made.struct();
-			case AnyOf any -> any.struct();
-			default -> null;
-		};
+	/**
+	 * The instances that exist and pass a type test, each as its class; anything past
+	 * what a value keeps.
+	 */
+	private Value existing(Defun test) {
+		Cell cell = test.existing;
+		if (cell == null) {
+			cell = new Cell();
+			test.existing = cell;
+			this.askedTests.add(test);
+			for (Struct struct : this.structs.values()) {
+				if (struct.exists() && !Boolean.FALSE.equals(passesTest(test, struct))) {
+					cell.value = join(cell.value, Value.of(anyOf(struct)));
+				}
+			}
+		}
+		return read(cell);
+	}
+
+	private static Cell byClass(Struct struct, int index) {
+		Cell[] cells = struct.byClass;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			struct.byClass = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+		}
+		return cell;
+	}
+
+	private static Cell all(Struct struct, int index) {
+		Cell[] cells = struct.all;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			struct.all = cells;
+			struct.allLoaded = new boolean[struct.slots.length];
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+		}
+		return cell;
 	}
 
 	// --- the fixpoint
@@ -1025,53 +2269,150 @@ final class StartupFold {
 
 	/** Runs the analysis to its fixpoint. */
 	void run() {
-		indexTypeTests();
+		for (String name : INTRINSICS) {
+			Defun defun = this.defuns.get(name);
+			if (defun != null) {
+				defun.opaque = true;
+			}
+		}
 		for (String export : this.exports) {
 			Defun defun = this.defuns.get(export);
 			if (defun != null) {
-				reach(defun);
-				escapeItem(defun);
+				escapeDefun(defun);
 			}
 		}
 		for (LispVal form : this.alwaysRun) {
-			enqueue(new Root(form));
+			enqueue(newItem(new Root(form), null, Ctx.EMPTY));
 		}
-		// A closure of the heap may be called by anything that reaches it, through a path
-		// the walk keeps no track of: it is called with anything.
-		for (LispLambda closure : this.heapLambdas.keySet()) {
-			escape(Value.of(ref(closure)));
-		}
-		for (LispVal function : this.heapFunctions) {
-			escape(Value.of(ref(function)));
-		}
-		long deadline = System.nanoTime() + BUDGET_NANOS;
+		this.deadline = System.nanoTime() + BUDGET_NANOS;
 		while (!this.queue.isEmpty()) {
-			if (++this.walks % 1024 == 0 && System.nanoTime() > deadline) {
+			if (this.abandoned) {
 				// past its budget the analysis decides nothing: the program compiles as
 				// it is
-				this.abandoned = true;
 				this.queue.clear();
 				break;
 			}
 			Item item = this.queue.poll();
-			item.queued = false;
-			this.current = item;
-			this.again = false;
-			switch (item) {
-				case Defun defun -> walkDefun(defun, defun);
-				case Closure closure -> walkClosure(closure);
-				case Root root -> {
-					Walk walk = new Walk();
-					walk.opaque++;
-					walkAll(root.form, root(), walk);
-				}
-				default -> {
-				}
+			if (!item.queued) {
+				continue;
 			}
-			if (this.again) {
-				enqueue(item);
+			walk(item);
+		}
+		if (!this.abandoned) {
+			// a closure of the heap no walk called: its body is none a run reaches
+			for (LispLambda closure : this.heapClosures) {
+				LispCons form = this.heapLambdas.get(closure);
+				if (form != null && form.cdr() instanceof LispCons list) {
+					cut(list.cdr(), form);
+				}
 			}
 		}
+	}
+
+	/**
+	 * The functions the walk gives a meaning of its own, and walks as called by anything.
+	 */
+	private static final Set<String> INTRINSICS = Set.of("RONTOLISP::%JAVA-THROW", "RONTOLISP::%JAVA-THROWN",
+			"%STREAM-TARGET");
+
+	/**
+	 * The function that answers the stream a designator stands for. A synonym stream
+	 * holds a closure that reads the variable it names, which this calls; only
+	 * {@code (%obj-new '%SYNONYM-STREAM ..)} makes one, so the closures it may call are
+	 * the ones of the heap's synonym streams and of the program's such forms.
+	 */
+	private static final String STREAM_TARGET = "%STREAM-TARGET";
+
+	private Value streamTarget() {
+		for (LispInstance synonym : this.heapSynonyms) {
+			if (synonym.cellCount() > 1) {
+				funcall(valueOf(synonym.slot(1)), List.of(), false, null);
+			}
+		}
+		Value readers = read(this.synonymReaders);
+		if (!readers.isBottom()) {
+			funcall(readers, List.of(), false, null);
+		}
+		return Value.TOP;
+	}
+
+	private final List<Item> allItems = new ArrayList<>();
+
+	/** The Java exceptions a form run whatever the heap holds may end with. */
+	private final Cell ambient = new Cell();
+
+	private Item newItem(Code code, @Nullable Object key, Ctx ctx) {
+		this.itemCount++;
+		Item item = new Item(this.itemCount, code, key, ctx);
+		item.level = this.depth + 1;
+		this.allItems.add(item);
+		return item;
+	}
+
+	/** How many walks are under way, one inside another. */
+	private int depth;
+
+	private long deadline;
+
+	/** How deep one walk may start another; past it the other waits its turn. */
+	private static final int NEST = 200;
+
+	/**
+	 * A walk another needs the answer of, made at once where it can be: the one under way
+	 * goes on with what it found.
+	 */
+	private void walkNow(Item item) {
+		if (this.abandoned) {
+			return;
+		}
+		if (item.walking || this.depth >= NEST) {
+			enqueue(item);
+			return;
+		}
+		Item current = this.current;
+		Value raised = this.raised;
+		int made = this.made;
+		int opaque = this.opaque;
+		ArrayList<Loop> loops = this.loops;
+		this.loops = new ArrayList<>();
+		this.depth++;
+		walk(item);
+		this.depth--;
+		this.loops = loops;
+		this.opaque = opaque;
+		this.made = made;
+		this.raised = raised;
+		this.current = current;
+	}
+
+	/**
+	 * A function the walk gives a meaning of its own: its body walked for what it calls.
+	 */
+	private void touch(Defun defun) {
+		reach(defun);
+		if (!defun.touched) {
+			defun.touched = true;
+			Item item = wild(defun);
+			for (Binding param : item.params) {
+				param.value = Value.TOP;
+				param.missing = true;
+			}
+			item.entered = true;
+			enqueue(item);
+		}
+	}
+
+	private Item wild(Code code) {
+		Item wild = code.wild;
+		if (wild == null) {
+			wild = newItem(code, null, Ctx.EMPTY);
+			if (code instanceof Closure) {
+				wild.captured = new HashMap<>();
+				wild.localFns = new HashMap<>();
+			}
+			code.wild = wild;
+		}
+		return wild;
 	}
 
 	private void enqueue(Item item) {
@@ -1081,155 +2422,359 @@ final class StartupFold {
 		}
 	}
 
+	/** For the statistics: the function a {@code lambda} form is written in. */
+	private @Nullable IdentityHashMap<LispVal, String> lambdaHomes;
+
+	private String nameOf(Code code) {
+		if (code instanceof Defun defun) {
+			return defun.name;
+		}
+		if (!(code instanceof Closure closure)) {
+			return "a root";
+		}
+		IdentityHashMap<LispVal, String> homes = this.lambdaHomes;
+		if (homes == null) {
+			homes = new IdentityHashMap<>();
+			this.lambdaHomes = homes;
+			for (Defun defun : this.defuns.values()) {
+				ArrayDeque<LispVal> within = new ArrayDeque<>();
+				within.push(defun.body);
+				while (!within.isEmpty()) {
+					if (within.pop() instanceof LispCons c) {
+						homes.putIfAbsent(c, defun.name);
+						within.push(c.cdr());
+						within.push(c.car());
+					}
+				}
+			}
+		}
+		String home = homes.get(closure.form);
+		return "a closure of " + (home == null ? "the heap or a root" : home);
+	}
+
 	private void reach(Defun defun) {
-		if (this.reached.putIfAbsent(defun.name, defun) == null) {
-			enqueue(defun);
+		if (!defun.reached) {
+			defun.reached = true;
+			this.reached.put(defun.name, defun);
+			if (STATS) {
+				defun.reachedFrom = nameOf(this.current.code);
+			}
 		}
 	}
 
-	private Scope root() {
-		return new Scope(null, new HashMap<>(), new HashMap<>(), new HashMap<>());
-	}
-
-	private static Binding top() {
-		Binding b = new Binding();
-		b.value = Value.TOP;
-		return b;
-	}
-
-	private void walkDefun(Defun defun, Item item) {
-		LispCons rest = (LispCons) defun.form.cdr();
-		if (!(rest.cdr() instanceof LispCons lambdaList)) {
+	private void walk(Item item) {
+		this.current = item;
+		this.raised = Value.BOTTOM;
+		this.made = 0;
+		this.loops.clear();
+		this.opaque = item.code.opaque ? 1 : 0;
+		item.walks++;
+		item.queued = false;
+		item.walking = true;
+		if ((++this.walks & 255) == 0 && System.nanoTime() > this.deadline) {
+			this.abandoned = true;
+		}
+		Code code = item.code;
+		if (code instanceof Root root) {
+			walkAll(root.form, null);
+			write(this.ambient, thrownKept(this.raised));
+			item.walking = false;
 			return;
 		}
-		Scope scope = root();
-		bindLambdaList(lambdaList.car(), scope, item, new Walk());
-		Binding block = new Binding();
-		scope.blocks.put(defun.name, block);
-		Value result = body(lambdaList.cdr(), scope, new Walk());
-		answer(item, join(result, block.value));
-	}
-
-	/**
-	 * A dispatcher evaluated where it is called: its parameters what it is called with
-	 * here, its arms the ones this call's values take.
-	 */
-	private Value inline(Defun defun, List<Value> args, Walk walk) {
-		LispCons rest = (LispCons) defun.form.cdr();
-		if (!(rest.cdr() instanceof LispCons list)) {
-			return Value.TOP;
-		}
-		Scope scope = root();
-		boolean required = true;
-		int index = 0;
-		for (LispVal entry = list.car(); entry instanceof LispCons c; entry = c.cdr()) {
-			if (c.car() instanceof LispSymbol symbol && symbol.name().startsWith("&")) {
-				required = false;
-				continue;
+		Scope scope = null;
+		if (item.captured != null) {
+			for (Map.Entry<String, Binding> captured : item.captured.entrySet()) {
+				scope = new Scope(scope, Scope.VAR, captured.getKey(), captured.getValue());
 			}
-			LispSymbol named = c.car() instanceof LispSymbol symbol ? symbol
-					: c.car() instanceof LispCons spec && spec.car() instanceof LispSymbol symbol ? symbol : null;
-			if (named == null) {
-				continue;
+		}
+		if (item.localFns != null) {
+			for (Map.Entry<String, Item> local : item.localFns.entrySet()) {
+				scope = new Scope(scope, Scope.FN, local.getKey(), local.getValue());
 			}
-			Binding b = new Binding();
-			b.value = required && index < args.size() ? args.get(index) : Value.TOP;
-			index++;
-			scope.vars.put(named.name(), b);
 		}
-		for (int i = index; i < args.size(); i++) {
-			escape(args.get(i));
-		}
+		scope = bind(item, scope);
 		Binding block = new Binding();
-		scope.blocks.put(defun.name, block);
-		walk.inline++;
-		try {
-			return join(body(list.cdr(), scope, walk), block.value);
+		if (code.blockName != null) {
+			scope = new Scope(scope, Scope.BLOCK, code.blockName, block);
 		}
-		finally {
-			walk.inline--;
-		}
-	}
-
-	private void walkClosure(Closure closure) {
-		Scope scope = root();
-		scope.vars.putAll(closure.captured);
-		scope.fns.putAll(closure.localFns);
-		Scope inner = scope.child();
-		bindLambdaList(closure.lambda.car(), inner, closure, new Walk());
-		Binding block = new Binding();
-		if (closure.blockName != null) {
-			inner.blocks.put(closure.blockName, block);
-		}
-		Value result = body(closure.lambda.cdr(), inner, new Walk());
-		answer(closure, join(result, block.value));
-	}
-
-	private void answer(Item item, Value result) {
+		Value result = code instanceof Defun defun && STREAM_TARGET.equals(defun.name) ? streamTarget()
+				: join(body(code.body, scope), block.value);
+		Value thrown = thrownKept(join(item.thrown, this.raised));
 		Value joined = join(item.result, result);
-		if (joined.differs(item.result)) {
+		item.walking = false;
+		if (TOPS > 0 && joined == Value.TOP && item.result != Value.TOP) {
+			traceTop("the answer");
+		}
+		if (item.escaped) {
+			handOut(joined);
+		}
+		if (!joined.same(item.result) || !thrown.same(item.thrown)) {
 			item.result = joined;
-			for (Item reader : item.resultReaders) {
-				enqueue(reader);
+			item.thrown = thrown;
+			wake(item.readers);
+		}
+	}
+
+	/**
+	 * How many classes of exception a walk is known to end with; past it, any thrown
+	 * anywhere.
+	 */
+	private static final int THROWN = 4;
+
+	private static Value thrownKept(Value thrown) {
+		return thrown.top || thrown.els.length <= THROWN ? thrown : Value.TOP;
+	}
+
+	/** Something every walk may have read changed: each is walked again. */
+	private void everything() {
+		for (int i = 0; i < this.allItems.size(); i++) {
+			Item item = this.allItems.get(i);
+			if (item.entered) {
+				enqueue(item);
 			}
 		}
 	}
 
 	/**
-	 * Binds a lambda list: its required names to the item's parameters, the rest to
-	 * anything.
+	 * Binds a walk's parameters: each to what it was called with, one a call may leave
+	 * out to its default too, the rest to anything.
 	 */
-	private void bindLambdaList(LispVal list, Scope scope, Item item, Walk walk) {
-		boolean required = true;
+	private @Nullable Scope bind(Item item, @Nullable Scope scope) {
+		Code code = item.code;
+		Params params = code.params;
+		Set<String> shared = shared(code);
+		Scope inner = scope;
 		int index = 0;
-		for (LispVal entry = list; entry instanceof LispCons c; entry = c.cdr()) {
-			LispVal spec = c.car();
-			if (spec instanceof LispSymbol symbol && symbol.name().startsWith("&")) {
-				required = false;
-				continue;
-			}
-			String name;
-			if (spec instanceof LispSymbol symbol) {
-				name = symbol.name();
-			}
-			else if (spec instanceof LispCons pair && pair.car() instanceof LispSymbol symbol) {
-				name = symbol.name();
-				if (pair.cdr() instanceof LispCons def) {
-					escape(eval(def.car(), scope, walk));
+		for (String name : params.required) {
+			Value value = item.params[index].value;
+			if (index == 0 && value.top && code instanceof Defun defun && defun.owner != null) {
+				Value existing = read(defun.owner.existing);
+				if (!existing.top) {
+					value = join(existing, NIL);
 				}
 			}
-			else if (spec instanceof LispCons pair && pair.car() instanceof LispCons keyed
-					&& keyed.cdr() instanceof LispCons var && var.car() instanceof LispSymbol symbol) {
-				name = symbol.name();
-			}
-			else {
-				continue;
-			}
-			Binding binding;
-			if (required) {
-				binding = item.param(index++);
-				if (item.escaped) {
-					join(binding, Value.TOP);
-				}
-			}
-			else {
-				binding = top();
-			}
-			scope.vars.put(name, binding);
+			inner = bound(inner, name, value, params, shared, item);
+			index++;
 		}
+		for (int i = 0; i < params.optional.size(); i++, index++) {
+			Binding param = item.params[index];
+			Value value = param.value;
+			if (param.missing) {
+				value = join(value, eval(params.optionalDefaults.get(i), inner));
+			}
+			inner = bound(inner, params.optional.get(i), value, params, shared, item);
+		}
+		for (int i = 0; i < params.keys.size(); i++, index++) {
+			Binding param = item.params[index];
+			Value value = param.value;
+			if (param.missing) {
+				value = join(value, eval(params.keyDefaults.get(i), inner));
+			}
+			inner = bound(inner, params.keys.get(i), value, params, shared, item);
+		}
+		if (params.rest != null) {
+			inner = new Scope(inner, Scope.VAR, params.rest, new Binding(Value.TOP, 0));
+		}
+		for (String name : params.others) {
+			inner = new Scope(inner, Scope.VAR, name, new Binding(Value.TOP, 0));
+		}
+		return inner;
+	}
+
+	private Scope bound(@Nullable Scope scope, String name, Value value, Params params, @Nullable Set<String> shared,
+			Item item) {
+		Value held = value.top && params.data.contains(name) ? OTHER : value;
+		Binding binding;
+		if (shared != null && shared.contains(name)) {
+			binding = shared(item, name);
+			join(binding, held);
+		}
+		else {
+			binding = new Binding(held, 0);
+		}
+		return new Scope(scope, Scope.VAR, name, binding);
+	}
+
+	/**
+	 * The binding of a variable a walk's closures share with it, by the form that binds
+	 * it.
+	 */
+	private static Binding shared(Item item, Object site) {
+		IdentityHashMap<Object, Binding> all = item.shared;
+		if (all == null) {
+			all = new IdentityHashMap<>();
+			item.shared = all;
+		}
+		Binding binding = all.get(site);
+		if (binding == null) {
+			binding = new Binding();
+			binding.readers = new Readers();
+			all.put(site, binding);
+		}
+		return binding;
+	}
+
+	private static final Set<String> ASSIGNERS = Set.of("SETQ", "SETF", "PSETQ", "PSETF", "INCF", "DECF", "PUSH", "POP",
+			"PUSHNEW", "MULTIPLE-VALUE-SETQ");
+
+	/**
+	 * The names the closures made in some code's body may read or write: every symbol in
+	 * a {@code lambda} form or a local function there; and of those, the ones an
+	 * assignment there names.
+	 */
+	private static @Nullable Set<String> shared(Code code) {
+		if (code.sharedKnown) {
+			return code.shared;
+		}
+		code.sharedKnown = true;
+		Set<String> names = null;
+		Set<String> assigned = null;
+		ArrayDeque<LispVal> work = new ArrayDeque<>();
+		work.push(code.body);
+		while (!work.isEmpty()) {
+			if (!(work.pop() instanceof LispCons cons)) {
+				continue;
+			}
+			String op = head(cons);
+			LispVal inside = null;
+			if ("LAMBDA".equals(op)) {
+				inside = cons;
+			}
+			else if (("FLET".equals(op) || "LABELS".equals(op)) && cons.cdr() instanceof LispCons defs) {
+				inside = defs.car();
+				work.push(defs.cdr());
+			}
+			else if ("QUOTE".equals(op)) {
+				continue;
+			}
+			if (inside == null) {
+				work.push(cons.cdr());
+				work.push(cons.car());
+				continue;
+			}
+			if (names == null || assigned == null) {
+				names = new HashSet<>();
+				assigned = new HashSet<>();
+			}
+			ArrayDeque<LispVal> within = new ArrayDeque<>();
+			within.push(inside);
+			while (!within.isEmpty()) {
+				LispVal next = within.pop();
+				if (next instanceof LispSymbol symbol) {
+					names.add(symbol.name());
+				}
+				else if (next instanceof LispCons c) {
+					String assigner = head(c);
+					if (assigner != null && ASSIGNERS.contains(assigner)) {
+						for (LispVal item = c.cdr(); item instanceof LispCons each; item = each.cdr()) {
+							if (each.car() instanceof LispSymbol target) {
+								assigned.add(target.name());
+							}
+							else {
+								for (LispVal sub = each.car(); sub instanceof LispCons more; sub = more.cdr()) {
+									if (more.car() instanceof LispSymbol target) {
+										assigned.add(target.name());
+									}
+								}
+							}
+						}
+					}
+					within.push(c.cdr());
+					within.push(c.car());
+				}
+			}
+		}
+		code.shared = names;
+		code.assigned = assigned;
+		return names;
 	}
 
 	private void join(Binding binding, Value value) {
 		Value joined = join(binding.value, value);
-		if (joined.differs(binding.value)) {
-			binding.value = joined;
-			if (binding.owner != null) {
-				enqueue(binding.owner);
-			}
-			else if (binding.persistent) {
-				this.again = true;
+		if (joined.same(binding.value)) {
+			return;
+		}
+		for (int i = this.loops.size() - 1; i >= 0; i--) {
+			Loop loop = this.loops.get(i);
+			if (binding.made < loop.began) {
+				loop.changed = true;
+				if (loop.rounds >= ROUNDS && !joined.top) {
+					// a variable a loop's body keeps adding to: anything, at once
+					if (STATS && this.widenedLoops++ < 12) {
+						System.err
+							.println("  a loop past its rounds: " + describe(binding.value) + " -> " + describe(joined)
+									+ " in " + (this.current.code instanceof Defun defun ? defun.name : "a closure"));
+					}
+					note("a loop past its rounds");
+					// the integers a loop keeps making are a number; what else it keeps
+					// making, anything
+					joined = hasInteger(joined) ? join(joined, OTHER) : Value.TOP;
+				}
 			}
 		}
+		binding.value = joined;
+		wake(binding.readers);
+		if (binding.owner != null && binding.owner.entered) {
+			enqueue(binding.owner);
+		}
+		if (binding.copies != null) {
+			for (Binding copy : binding.copies) {
+				join(copy, joined);
+			}
+		}
+	}
+
+	private static boolean hasInteger(Value value) {
+		for (El el : value.els) {
+			if (el instanceof Imm imm && imm.isInteger()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * How many times a loop's body is walked before what it changes each time is
+	 * anything.
+	 */
+	private static final int ROUNDS = 12;
+
+	private int widenedLoops;
+
+	private void assignBinding(Binding local, Value value) {
+		join(local, value);
+		if (local.base != null) {
+			assignBinding(local.base, value);
+		}
+		if (local.backs != null) {
+			for (Binding back : local.backs) {
+				join(back, value);
+			}
+		}
+	}
+
+	private void assign(String name, Value value, @Nullable Scope scope) {
+		Binding local = Scope.var(scope, name);
+		if (local != null) {
+			assignBinding(local, value);
+			return;
+		}
+		writeGlobal(name, value);
+	}
+
+	private void writeGlobal(String name, Value value) {
+		Cell cell = this.globals.get(name);
+		if (cell == null) {
+			if (!this.globalNames.contains(name)) {
+				// a variable of the system's: read where the walk knows not
+				escape(value);
+				return;
+			}
+			cell = new Cell();
+			cell.value = Value.TOP;
+			this.globals.put(name, cell);
+		}
+		write(cell, value);
 	}
 
 	private void globalsAnyhow() {
@@ -1237,53 +2782,80 @@ final class StartupFold {
 			return;
 		}
 		this.globalsUnknown = true;
-		this.globals.values().forEach(this::escape);
-	}
-
-	private void write(String global, Value value) {
-		Value now = this.globals.getOrDefault(global, Value.BOTTOM);
-		Value joined = join(now, value);
-		if (joined.differs(now)) {
-			this.globals.put(global, joined);
-			for (Item reader : this.globalReaders.getOrDefault(global, Set.of())) {
-				enqueue(reader);
-			}
+		for (Cell cell : this.globals.values()) {
+			write(cell, Value.ESCAPED);
 		}
 	}
 
-	private final Map<String, Set<Item>> freshReaders = new HashMap<>();
-
-	private void made(String struct) {
-		if (this.fresh.add(struct)) {
-			for (Item reader : this.freshReaders.getOrDefault(struct, Set.of())) {
-				enqueue(reader);
+	private Value variable(String name, @Nullable Scope scope) {
+		Binding local = Scope.var(scope, name);
+		if (local != null) {
+			if (local.readers != null) {
+				local.readers.add(this.current);
 			}
+			return local.value;
 		}
+		if (name.startsWith(":")) {
+			return Value.of(imm("s" + name, new LispSymbol(name)));
+		}
+		if ("T".equals(name)) {
+			return T;
+		}
+		if ("NIL".equals(name)) {
+			return NIL;
+		}
+		Cell cell = this.globals.get(name);
+		// a variable the program does not define holds what was handed out
+		return cell != null ? read(cell) : this.globalNames.contains(name) ? Value.TOP : Value.ESCAPED;
+	}
+
+	private void raise(Value thrown) {
+		this.raised = join(this.raised, thrown);
 	}
 
 	// --- the evaluation
 	// ------------------------------------------------------------------
 
-	private Value body(LispVal forms, Scope scope, Walk walk) {
-		Value last = Value.NIL;
+	/** After a test one arm of which never returns: the scope the other arm leaves. */
+	private @Nullable Scope after;
+
+	private Value body(LispVal forms, @Nullable Scope scope) {
+		Value last = NIL;
+		Scope at = scope;
 		for (LispVal form = forms; form instanceof LispCons cons; form = cons.cdr()) {
+			this.walkedCells.add(cons);
 			if (isDeclare(cons.car())) {
 				continue;
 			}
-			if (walk.opaque == 0) {
-				this.walkedCells.add(cons);
-			}
-			last = eval(cons.car(), scope, walk);
-			if (last.isBottom() && walk.opaque == 0) {
+			this.after = null;
+			last = eval(cons.car(), at);
+			Scope next = this.after;
+			this.after = null;
+			if (last.isBottom() && this.opaque == 0) {
 				// a form that never returns: no run reaches what follows it
 				if (cons.cdr() instanceof LispCons tail) {
-					this.cutTails.add(tail);
-					this.tailCause.put(tail, cons.car());
+					cut(tail, cons.car());
 				}
 				return Value.BOTTOM;
 			}
+			if (next != null && isBranch(cons.car())) {
+				at = next;
+			}
 		}
 		return last;
+	}
+
+	private static boolean isBranch(LispVal form) {
+		String op = head(form);
+		return op != null && ("IF".equals(op) || "WHEN".equals(op) || "UNLESS".equals(op) || "OR".equals(op));
+	}
+
+	/** The rest of a body this walk leaves out: dead where no walk ever takes it. */
+	private void cut(LispVal tail, LispVal cause) {
+		if (this.opaque == 0 && tail instanceof LispCons cell) {
+			this.cutTails.add(cell);
+			this.tailCause.putIfAbsent(cell, cause);
+		}
 	}
 
 	private static boolean isDeclare(LispVal form) {
@@ -1291,97 +2863,56 @@ final class StartupFold {
 	}
 
 	/** Walks every subform as code, deciding nothing. */
-	private void walkAll(LispVal form, Scope scope, Walk walk) {
-		walk.opaque++;
+	private void walkAll(LispVal form, @Nullable Scope scope) {
+		this.opaque++;
 		try {
 			for (LispVal item = form; item instanceof LispCons cons; item = cons.cdr()) {
 				if (cons.car() instanceof LispCons) {
-					escape(eval(cons.car(), scope, walk));
+					escape(eval(cons.car(), scope));
 				}
 			}
 		}
 		finally {
-			walk.opaque--;
+			this.opaque--;
 		}
 	}
 
-	private Value variable(String name, Scope scope) {
-		Binding local = scope.var(name);
-		if (local != null) {
-			return local.value;
-		}
-		if (name.startsWith(":")) {
-			return Value.of(new Imm("s" + name, new LispSymbol(name)));
-		}
-		if (!this.globalNames.contains(name) || this.globalsUnknown) {
-			return Value.TOP;
-		}
-		this.globalReaders.computeIfAbsent(name, key -> new HashSet<>()).add(this.current);
-		Value global = this.globals.get(name);
-		return global != null ? global : Value.TOP;
-	}
-
-	private void assign(String name, Value value, Scope scope) {
-		Binding local = scope.var(name);
-		if (local == null) {
-			write(name, value);
-			return;
-		}
-		assignBinding(local, value);
-	}
-
-	private void assignBinding(Binding local, Value value) {
-		join(local, value);
-		if (local.base != null) {
-			assignBinding(local.base, value);
-		}
-		if (local.capturedBy != null && local.capturedName != null) {
-			for (Binding maker : local.capturedBy.makers.getOrDefault(local.capturedName, List.of())) {
-				join(maker, value);
-			}
-		}
-	}
-
-	Value eval(LispVal form, Scope scope, Walk walk) {
+	Value eval(LispVal form, @Nullable Scope scope) {
 		switch (form) {
 			case LispNil nil -> {
-				return Value.NIL;
+				return NIL;
 			}
 			case LispTrue t -> {
-				return Value.T;
+				return T;
 			}
 			case LispSymbol symbol -> {
 				return variable(symbol.name(), scope);
 			}
 			case LispCons cons -> {
-				return evalCons(cons, scope, walk);
+				return evalCons(cons, scope);
 			}
 			default -> {
-				Imm imm = imm(form);
-				return imm != null ? Value.of(imm) : Value.OTHER;
+				return immediate(form);
 			}
 		}
 	}
 
-	private Value evalCons(LispCons cons, Scope scope, Walk walk) {
+	private Value evalCons(LispCons cons, @Nullable Scope scope) {
 		if (!(cons.car() instanceof LispSymbol head)) {
-			if (cons.car() instanceof LispCons lambda) {
-				Value fn = eval(lambda, scope, walk);
-				return funcall(fn, values(cons.cdr(), scope, walk), false);
+			if (cons.car() instanceof LispCons lambda && "LAMBDA".equals(head(lambda))) {
+				Value fn = eval(lambda, scope);
+				List<Value> args = values(cons.cdr(), scope);
+				return blocked(args) ? Value.BOTTOM : funcall(fn, args, false, cons);
 			}
-			escapeAll(values(cons.cdr(), scope, walk));
+			// no form: a lambda list, a clause -- each part walked for the code in it
+			walkAll(cons, scope);
 			return Value.TOP;
 		}
 		String op = head.name();
 		LispVal rest = cons.cdr();
 		switch (op) {
 			case "QUOTE" -> {
-				if (rest instanceof LispCons datum && datum.car() instanceof LispSymbol named
-						&& this.defuns.containsKey(named.name()) && this.quotedNames.add(named.name())
-						&& this.anythingCalled) {
-					escape(Value.of(new Fn(named.name())));
-				}
-				return rest instanceof LispCons datum ? immediate(datum.car()) : Value.NIL;
+				return rest instanceof LispCons datum ? quoted(datum.car()) : NIL;
 			}
 			case "FUNCTION" -> {
 				return function(rest instanceof LispCons f ? f.car() : LispNil.INSTANCE, scope);
@@ -1390,27 +2921,30 @@ final class StartupFold {
 				return lambda(cons, cons, scope, null);
 			}
 			case "IF" -> {
-				return evalIf(cons, scope, walk);
+				return evalIf(cons, scope);
 			}
 			case "PROGN", "LOCALLY" -> {
-				return body(rest, scope, walk);
+				return body(rest, scope);
 			}
 			case "THE" -> {
-				return rest instanceof LispCons type && type.cdr() instanceof LispCons value
-						? eval(value.car(), scope, walk) : Value.TOP;
+				if (!(rest instanceof LispCons type) || !(type.cdr() instanceof LispCons value)) {
+					return Value.TOP;
+				}
+				Value v = eval(value.car(), scope);
+				return v.top && isDataType(type.car()) ? OTHER : v;
 			}
 			case "DECLARE" -> {
-				return Value.NIL;
+				return NIL;
 			}
 			case "LET", "LET*" -> {
-				return let(rest, "LET*".equals(op), scope, walk);
+				return let(rest, "LET*".equals(op), scope);
 			}
 			case "SETQ", "PSETQ" -> {
-				Value last = Value.NIL;
+				Value last = NIL;
 				for (LispVal pair = rest; pair instanceof LispCons var
 						&& var.cdr() instanceof LispCons value; pair = value.cdr()) {
-					last = eval(value.car(), scope, walk);
-					if (last.isBottom() && walk.opaque == 0) {
+					last = eval(value.car(), scope);
+					if (last.isBottom() && this.opaque == 0) {
 						return Value.BOTTOM;
 					}
 					if (var.car() instanceof LispSymbol name) {
@@ -1420,247 +2954,215 @@ final class StartupFold {
 				return last;
 			}
 			case "SETF" -> {
-				return setf(rest, scope, walk);
+				return setf(rest, scope);
 			}
 			case "FUNCALL", "APPLY", "MULTIPLE-VALUE-CALL" -> {
 				if (!(rest instanceof LispCons fn)) {
 					return Value.TOP;
 				}
-				Value set = setterCall(fn, scope, walk);
+				Value set = setterCall(fn, scope);
 				if (set != null) {
 					return set;
 				}
-				Value f = eval(fn.car(), scope, walk);
-				if (f.isBottom()) {
+				Value f = eval(fn.car(), scope);
+				if (f.isBottom() && this.opaque == 0) {
 					return Value.BOTTOM;
 				}
-				List<Value> args = values(fn.cdr(), scope, walk);
-				return blocked(args) ? Value.BOTTOM : funcall(f, args, !"FUNCALL".equals(op));
+				List<Value> args = values(fn.cdr(), scope);
+				return blocked(args) ? Value.BOTTOM : funcall(f, args, !"FUNCALL".equals(op), cons);
 			}
 			case "BLOCK" -> {
 				if (!(rest instanceof LispCons named) || !(named.car() instanceof LispSymbol name)) {
 					return Value.TOP;
 				}
-				Scope inner = scope.child();
 				Binding block = new Binding();
-				inner.blocks.put(name.name(), block);
-				return join(body(named.cdr(), inner, walk), block.value);
+				Value result = body(named.cdr(), new Scope(scope, Scope.BLOCK, name.name(), block));
+				return join(result, block.value);
 			}
 			case "%BLOCK" -> {
-				Scope inner = scope.child();
 				Binding block = new Binding();
-				inner.blocks.put("NIL", block);
-				return join(body(rest, inner, walk), block.value);
+				Value result = body(rest, new Scope(scope, Scope.BLOCK, "NIL", block));
+				return join(result, block.value);
 			}
-			case "RETURN-FROM" -> {
-				if (rest instanceof LispCons named && named.car() instanceof LispSymbol name) {
-					Value value = named.cdr() instanceof LispCons v ? eval(v.car(), scope, walk) : Value.NIL;
-					Binding block = scope.block(name.name());
-					if (block != null) {
-						join(block, value);
+			case "RETURN-FROM", "RETURN" -> {
+				String name = "NIL";
+				LispVal value = rest;
+				if ("RETURN-FROM".equals(op)) {
+					if (!(rest instanceof LispCons named) || !(named.car() instanceof LispSymbol to)) {
+						return Value.BOTTOM;
 					}
-					else {
-						escape(value);
-					}
+					name = to.name();
+					value = named.cdr();
 				}
-				return Value.BOTTOM;
-			}
-			case "RETURN" -> {
-				Value value = rest instanceof LispCons v ? eval(v.car(), scope, walk) : Value.NIL;
-				Binding block = scope.block("NIL");
+				Value v = value instanceof LispCons form ? eval(form.car(), scope) : NIL;
+				Binding block = Scope.block(scope, name);
 				if (block != null) {
-					join(block, value);
+					block.value = join(block.value, v);
 				}
-				else {
-					escape(value);
+				else if (this.current.exits != null) {
+					// a block of what made this closure
+					for (Cell cell : this.current.exits.getOrDefault(name, List.of())) {
+						write(cell, v);
+					}
 				}
 				return Value.BOTTOM;
 			}
 			case "WHILE" -> {
-				if (rest instanceof LispCons test) {
-					Value t = eval(test.car(), scope, walk);
-					if (!t.isNil()) {
-						body(test.cdr(), scope, walk);
-					}
-				}
-				return Value.NIL;
+				return evalWhile(rest, scope);
 			}
 			case "DO", "DO*" -> {
-				return evalDo(rest, scope, walk);
+				return evalDo(rest, scope);
 			}
 			case "AND" -> {
-				Value result = Value.BOTTOM;
-				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
-					Value v = eval(c.car(), scope, walk);
-					if (!(c.cdr() instanceof LispCons)) {
-						return join(result, v);
-					}
-					if (v.isBottom()) {
-						return result;
-					}
-					if (v.isNil()) {
-						return join(result, Value.NIL);
-					}
-					if (!v.isNotNil()) {
-						result = join(result, Value.NIL);
-					}
-				}
-				return result.isBottom() ? Value.T : result;
+				return evalAnd(rest, scope);
 			}
 			case "OR" -> {
-				Value result = Value.BOTTOM;
-				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
-					Value v = eval(c.car(), scope, walk);
-					if (!(c.cdr() instanceof LispCons)) {
-						return join(result, v);
-					}
-					if (v.isBottom()) {
-						return result;
-					}
-					if (v.isNotNil()) {
-						return join(result, v);
-					}
-					if (!v.isNil()) {
-						result = join(result, v);
-					}
-				}
-				return result.isBottom() ? Value.NIL : result;
+				return evalOr(rest, scope);
 			}
 			case "COND" -> {
-				Value result = Value.BOTTOM;
-				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
-					if (!(c.car() instanceof LispCons clause)) {
-						continue;
-					}
-					Value test = eval(clause.car(), scope, walk);
-					if (test.isNil()) {
-						continue;
-					}
-					Value v = clause.cdr() instanceof LispCons ? body(clause.cdr(), scope, walk) : test;
-					result = join(result, v);
-					if (test.isNotNil()) {
-						return result;
-					}
-				}
-				return join(result, Value.NIL);
+				return evalCond(rest, scope);
 			}
 			case "WHEN", "UNLESS" -> {
 				if (!(rest instanceof LispCons test)) {
-					return Value.NIL;
+					return NIL;
 				}
-				Value t = eval(test.car(), scope, walk);
-				boolean runs = "WHEN".equals(op) ? !t.isNil() : !t.isNotNil();
-				return runs ? join(body(test.cdr(), scope, walk), Value.NIL) : Value.NIL;
+				Value t = eval(test.car(), scope);
+				if (t.isBottom() && this.opaque == 0) {
+					return Value.BOTTOM;
+				}
+				boolean when = "WHEN".equals(op);
+				boolean runs = this.opaque > 0 || (when ? !isNil(t) : !isNotNil(t));
+				boolean skips = this.opaque > 0 || (when ? !isNotNil(t) : !isNil(t));
+				Value result = Value.BOTTOM;
+				Scope inner = null;
+				if (runs) {
+					inner = this.opaque > 0 ? scope : refineScope(test.car(), scope, when);
+					result = body(test.cdr(), inner);
+				}
+				else {
+					cut(test.cdr(), test.car());
+				}
+				this.after = null;
+				if (this.opaque == 0 && runs && result.isBottom() && skips) {
+					this.after = refineScope(test.car(), scope, !when);
+				}
+				else if (this.opaque == 0 && runs && !skips) {
+					this.after = inner;
+				}
+				return skips ? join(result, NIL) : result;
+			}
+			case "CASE", "ECASE" -> {
+				return evalCase(rest, "ECASE".equals(op), scope);
 			}
 			case "HANDLER-CASE" -> {
-				if (!(rest instanceof LispCons protectedForm)) {
-					return Value.TOP;
-				}
-				Value result = eval(protectedForm.car(), scope, walk);
-				for (LispVal item = protectedForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
-					if (c.car() instanceof LispCons clause && clause.cdr() instanceof LispCons vars) {
-						Scope inner = scope.child();
-						for (LispVal var = vars.car(); var instanceof LispCons v; var = v.cdr()) {
-							if (v.car() instanceof LispSymbol name) {
-								inner.vars.put(name.name(), top());
-							}
-						}
-						result = join(result, body(vars.cdr(), inner, walk));
-					}
-				}
-				return result;
+				return handlerCase(rest, scope);
 			}
-			case "UNWIND-PROTECT", "MULTIPLE-VALUE-PROG1", "PROG1" -> {
-				Value first = rest instanceof LispCons f ? eval(f.car(), scope, walk) : Value.NIL;
-				if (rest instanceof LispCons f) {
-					body(f.cdr(), scope, walk);
+			case "UNWIND-PROTECT" -> {
+				if (!(rest instanceof LispCons f)) {
+					return NIL;
 				}
-				return first;
+				Value first = eval(f.car(), scope);
+				Value cleanup = body(f.cdr(), scope);
+				return cleanup.isBottom() && this.opaque == 0 ? Value.BOTTOM : first;
+			}
+			case "MULTIPLE-VALUE-PROG1", "PROG1" -> {
+				if (!(rest instanceof LispCons f)) {
+					return NIL;
+				}
+				Value first = eval(f.car(), scope);
+				if (first.isBottom() && this.opaque == 0) {
+					cut(f.cdr(), f.car());
+					return Value.BOTTOM;
+				}
+				Value then = body(f.cdr(), scope);
+				return then.isBottom() && this.opaque == 0 ? Value.BOTTOM : first;
 			}
 			case "RONTOLISP:WITH-MUTEX" -> {
 				if (rest instanceof LispCons spec) {
 					for (LispVal m = spec.car(); m instanceof LispCons mc; m = mc.cdr()) {
-						eval(mc.car(), scope, walk);
+						eval(mc.car(), scope);
 					}
-					return body(spec.cdr(), scope, walk);
+					return body(spec.cdr(), scope);
 				}
 				return Value.TOP;
 			}
 			case "FLET", "LABELS" -> {
-				return flet(rest, "LABELS".equals(op), scope, walk);
+				return flet(rest, "LABELS".equals(op), scope);
 			}
 			case "MULTIPLE-VALUE-BIND", "DESTRUCTURING-BIND" -> {
 				if (!(rest instanceof LispCons vars) || !(vars.cdr() instanceof LispCons valueForm)) {
 					return Value.TOP;
 				}
-				escape(eval(valueForm.car(), scope, walk));
-				Scope inner = scope.child();
-				bindAnything(vars.car(), inner);
-				return body(valueForm.cdr(), inner, walk);
+				Value value = eval(valueForm.car(), scope);
+				if (value.isBottom() && this.opaque == 0) {
+					cut(valueForm.cdr(), valueForm.car());
+					return Value.BOTTOM;
+				}
+				Scope inner = bindAnything(vars.car(), scope);
+				return body(valueForm.cdr(), inner);
 			}
 			case "DOLIST", "DOTIMES" -> {
-				if (!(rest instanceof LispCons spec) || !(spec.car() instanceof LispCons var)) {
-					return Value.TOP;
-				}
-				Scope inner = scope.child();
-				if (var.cdr() instanceof LispCons over) {
-					escape(eval(over.car(), scope, walk));
-				}
-				if (var.car() instanceof LispSymbol name) {
-					inner.vars.put(name.name(), top());
-				}
-				Binding block = new Binding();
-				inner.blocks.put("NIL", block);
-				body(spec.cdr(), inner, walk);
-				if (var.cdr() instanceof LispCons over && over.cdr() instanceof LispCons result) {
-					return join(eval(result.car(), inner, walk), block.value);
-				}
-				return join(Value.NIL, block.value);
+				return evalDolist(rest, "DOLIST".equals(op), scope);
 			}
+			default -> {
+				return evalMoreCons(cons, op, rest, scope);
+			}
+		}
+	}
+
+	/** The rarer special forms of {@link #evalCons}, split off for the method's size. */
+	private Value evalMoreCons(LispCons cons, String op, LispVal rest, @Nullable Scope scope) {
+		switch (op) {
 			case "CATCH" -> {
 				if (rest instanceof LispCons tag) {
-					eval(tag.car(), scope, walk);
-					escape(body(tag.cdr(), scope, walk));
+					eval(tag.car(), scope);
+					body(tag.cdr(), scope);
 				}
 				return Value.TOP;
 			}
 			case "THROW" -> {
-				escapeAll(values(rest, scope, walk));
+				values(rest, scope);
 				return Value.BOTTOM;
 			}
 			case "TAGBODY" -> {
-				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
-					if (c.car() instanceof LispCons) {
-						eval(c.car(), scope, walk);
+				Loop loop = enterLoop();
+				do {
+					loop.changed = false;
+					loop.rounds++;
+					this.opaque++;
+					for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+						if (c.car() instanceof LispCons) {
+							eval(c.car(), scope);
+						}
 					}
+					this.opaque--;
 				}
-				return Value.NIL;
+				while (loop.changed);
+				exitLoop();
+				return NIL;
 			}
 			case "GO" -> {
 				return Value.BOTTOM;
 			}
 			case "VALUES" -> {
-				List<Value> all = values(rest, scope, walk);
-				for (int i = 1; i < all.size(); i++) {
-					escape(all.get(i));
-				}
-				return all.isEmpty() ? Value.NIL : all.get(0);
+				List<Value> all = values(rest, scope);
+				return blocked(all) ? Value.BOTTOM : all.isEmpty() ? NIL : all.get(0);
 			}
 			case "PROGV" -> {
 				globalsAnyhow();
-				walkAll(rest, scope, walk);
+				walkAll(rest, scope);
 				return Value.TOP;
 			}
 			case "SET" -> {
 				Value value = Value.TOP;
 				if (rest instanceof LispCons target && target.cdr() instanceof LispCons v) {
-					value = eval(v.car(), scope, walk);
+					value = eval(v.car(), scope);
 					String global = designator(target.car());
 					if (global != null) {
-						write(global, value);
+						writeGlobal(global, value);
 					}
 					else {
-						eval(target.car(), scope, walk);
+						eval(target.car(), scope);
 						globalsAnyhow();
 						escape(value);
 					}
@@ -1673,365 +3175,903 @@ final class StartupFold {
 					this.readsUnknown = true;
 					globalsAnyhow();
 				}
-				values(rest, scope, walk);
-				return global != null && "SYMBOL-VALUE".equals(op) ? variable(global, root()) : Value.TOP;
+				values(rest, scope);
+				return global != null && "SYMBOL-VALUE".equals(op) ? variable(global, null) : Value.TOP;
 			}
 			case "MACROLET", "SYMBOL-MACROLET", "EVAL-WHEN", "LOAD-TIME-VALUE" -> {
-				walkAll(rest, scope, walk);
+				walkAll(rest, scope);
 				return Value.TOP;
 			}
 			case "EQ", "EQL" -> {
-				return compare(rest, scope, walk);
+				return compare(rest, scope);
 			}
 			case "NULL", "NOT" -> {
-				Value v = rest instanceof LispCons a ? eval(a.car(), scope, walk) : Value.TOP;
-				return v.isNil() ? Value.T : v.isNotNil() ? Value.NIL : v.isBottom() ? Value.BOTTOM : Value.TOP;
+				Value v = rest instanceof LispCons a ? eval(a.car(), scope) : Value.TOP;
+				return isNil(v) ? T : isNotNil(v) ? NIL : v.isBottom() ? Value.BOTTOM : BOOL;
 			}
-			default -> {
-				return evalDataCons(cons, op, rest, scope, walk);
+			case "ERROR" -> {
+				return evalError(rest, scope);
 			}
-		}
-	}
-
-	/**
-	 * The data-structure, string and arithmetic operators of {@link #evalCons}, split off
-	 * to stay under HotSpot's 8,000-byte HugeMethodLimit.
-	 */
-	private Value evalDataCons(LispCons cons, String op, LispVal rest, Scope scope, Walk walk) {
-		switch (op) {
-			case "%OBJ-NEW" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				escapeAll(args);
-				String tag = rest instanceof LispCons t ? designator(t.car()) : null;
-				if (tag == null) {
+			case "TYPEP" -> {
+				return evalTypep(cons, scope);
+			}
+			case "PUSH" -> {
+				if (!(rest instanceof LispCons item) || !(item.cdr() instanceof LispCons place)) {
 					return Value.TOP;
 				}
-				String struct = structureOf(tag);
-				made(struct);
-				return Value.of(new New(struct));
-			}
-			case "%OBJ-IS" -> {
-				return typeTest(cons, scope, walk);
-			}
-			case "%OBJ-WHICH" -> {
-				return which(cons, scope, walk);
-			}
-			case "SLOT-VALUE" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
+				Value v = eval(item.car(), scope);
+				Value old = eval(place.car(), scope);
+				if ((v.isBottom() || old.isBottom()) && this.opaque == 0) {
 					return Value.BOTTOM;
 				}
-				LispVal named = args.size() == 2 ? args.get(1).constant() : null;
-				if (named instanceof LispSymbol slot && !(named instanceof LispNil)) {
-					return slot(args.get(0), bare(slot.name()));
-				}
-				slotsReadAnyhow();
-				return Value.TOP;
+				Value made = madeWith(cons, KIND_CONS, v, old);
+				store(place.car(), made, scope);
+				return made;
 			}
-			case "COPY-STRUCTURE" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
+			case "POP" -> {
+				if (!(rest instanceof LispCons place)) {
+					return Value.TOP;
+				}
+				Value old = eval(place.car(), scope);
+				store(place.car(), consPart(old, false), scope);
+				return consPart(old, true);
+			}
+			case "INCF", "DECF" -> {
+				if (!(rest instanceof LispCons place)) {
+					return Value.TOP;
+				}
+				Value old = eval(place.car(), scope);
+				List<Value> more = values(place.cdr(), scope);
+				if ((old.isBottom() || blocked(more)) && this.opaque == 0) {
 					return Value.BOTTOM;
 				}
-				return args.isEmpty() ? Value.TOP : copied(args.get(0));
+				store(place.car(), OTHER, scope);
+				return OTHER;
 			}
-			case "%OBJ-REF" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
+			case "WITH-OUTPUT-TO-STRING" -> {
+				if (!(rest instanceof LispCons spec)) {
+					return OTHER;
 				}
-				return args.size() < 2 ? Value.TOP : slotByIndex(args.get(0), args.get(1));
+				Scope inner = scope;
+				if (spec.car() instanceof LispCons var && var.car() instanceof LispSymbol name) {
+					inner = bindVar(scope, name.name(), OTHER, var);
+				}
+				Value result = body(spec.cdr(), inner);
+				return result.isBottom() && this.opaque == 0 ? Value.BOTTOM : OTHER;
 			}
-			case "%OBJ-SET" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
+			case "CHECK-TYPE" -> {
+				if (rest instanceof LispCons place) {
+					eval(place.car(), scope);
 				}
-				Value value = args.size() > 2 ? args.get(2) : Value.TOP;
-				if (args.size() > 1) {
-					writeSlotByIndex(args.get(0), args.get(1), value);
-				}
-				return value;
+				return NIL;
 			}
-			case "CAR", "CDR", "FIRST", "REST" -> {
-				Value object = rest instanceof LispCons o ? eval(o.car(), scope, walk) : Value.TOP;
-				return consPart(object, "CAR".equals(op) || "FIRST".equals(op));
-			}
-			case "AREF", "SVREF", "ROW-MAJOR-AREF", "ELT" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				return args.isEmpty() ? Value.TOP : element(args.get(0));
-			}
-			case "%ASET" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				Value value = args.isEmpty() ? Value.TOP : args.get(args.size() - 1);
-				if (!args.isEmpty()) {
-					writeElement(args.get(0), value);
-				}
-				return value;
-			}
-			case "GETHASH" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				return args.size() < 2 ? Value.TOP : join(element(args.get(1)), Value.NIL);
-			}
-			case "%PUTHASH" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if (args.size() == 3) {
-					writeElement(args.get(1), join(args.get(0), args.get(2)));
-				}
-				return args.size() == 3 ? args.get(2) : Value.TOP;
-			}
-			case "RPLACA", "RPLACD" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if (args.size() == 2) {
-					writeElement(args.get(0), args.get(1));
-				}
-				return args.isEmpty() ? Value.TOP : args.get(0);
-			}
-			case "VECTOR-PUSH", "VECTOR-PUSH-EXTEND" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if (args.size() >= 2) {
-					writeElement(args.get(1), args.get(0));
-				}
-				return Value.TOP;
-			}
-			case "FILL" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if (args.size() >= 2) {
-					writeElement(args.get(0), args.get(1));
-				}
-				return args.isEmpty() ? Value.TOP : args.get(0);
-			}
-			case "REPLACE" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if (args.size() >= 2) {
-					writeElement(args.get(0), element(args.get(1)));
-				}
-				return args.isEmpty() ? Value.TOP : args.get(0);
-			}
-			case "ADJUST-ARRAY" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				escapeAll(args);
-				if (!args.isEmpty()) {
-					writeElement(args.get(0), Value.TOP);
-				}
-				return Value.TOP;
-			}
-			case "CONS", "LIST", "LIST*", "VECTOR", "MAKE-ARRAY", "MAKE-HASH-TABLE", "MAKE-LIST" -> {
-				// a container: what it holds is what it is made with, and what is put in
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				if ("LIST".equals(op) && args.isEmpty()) {
-					return Value.NIL;
-				}
-				Value held = Value.BOTTOM;
-				for (Value arg : args) {
-					held = join(held, arg);
-				}
-				return made(cons, held);
-			}
-			case "COPY-SEQ", "SUBSEQ", "REVERSE", "COPY-LIST", "APPEND", "COERCE", "REMOVE", "REMOVE-IF",
-					"REMOVE-IF-NOT", "DELETE", "NREVERSE", "SORT", "STABLE-SORT", "BUTLAST", "LAST", "NTHCDR", "MEMBER",
-					"ASSOC" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				Value held = Value.BOTTOM;
-				for (Value arg : args) {
-					held = join(held, element(arg));
-					escape(arg);
-				}
-				return join(made(cons, held), Value.NIL);
-			}
-			case "MAKE-STRING", "CONCATENATE", "%STRING-CONCAT", "FORMAT", "PRINC-TO-STRING", "PRIN1-TO-STRING",
-					"WRITE-TO-STRING", "STRING", "STRING-UPCASE", "STRING-DOWNCASE", "%SUBSTRING", "%STRING",
-					"%DECIMAL-PIECE", "%NORMALIZE-STRING", "%STRING-UPCASE-PIECE", "%STRING-DOWNCASE-PIECE",
-					"%PRINC-PIECE", "%PRIN1-PIECE", "%PRINC-TO-STRING", "GET-OUTPUT-STREAM-STRING",
-					"%STRING-STREAM-CONTENTS", "SYMBOL-NAME", "%PRINT-IN-BASE" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				escapeAll(args);
-				return Value.OTHER;
-			}
-			case "=", "/=", "<", ">", "<=", ">=" -> {
-				return arithmeticTest(op, values(rest, scope, walk));
-			}
-			case "EQUAL", "EQUALP", "CHAR=", "CHAR/=", "STRING=", "STRING-EQUAL", "ENDP", "ZEROP", "PLUSP", "MINUSP",
-					"EVENP", "ODDP", "LOGBITP", "ARRAY-HAS-FILL-POINTER-P", "ADJUSTABLE-ARRAY-P", "CHAR<", "CHAR>",
-					"CHAR<=", "CHAR>=", "STRING<", "STRING>", "UPPER-CASE-P", "LOWER-CASE-P", "ALPHA-CHAR-P",
-					"DIGIT-CHAR-P", "ALPHANUMERICP", "%OBJ-P" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				escapeAll(args);
-				return "DIGIT-CHAR-P".equals(op) ? Value.TOP : Value.BOOL;
-			}
-			case "%MASK-SIGNED-FIELD", "LENGTH", "+", "-", "*", "/", "1+", "1-", "LOGAND", "LOGIOR", "LOGXOR", "LOGNOT",
-					"ASH", "TRUNCATE", "FLOOR", "CEILING", "ROUND", "REM", "MOD", "ABS", "MAX", "MIN", "EXPT",
-					"CHAR-CODE", "CODE-CHAR", "CHAR", "SCHAR", "%STRING-CODE", "INTEGER-LENGTH", "%SINGLE-FLOAT",
-					"FLOAT", "CHAR-UPCASE", "CHAR-DOWNCASE", "%NANO-TIME", "%UNIX-NANO-TIME", "SIGNUM", "LOGCOUNT",
-					"ARRAY-RANK", "ARRAY-TOTAL-SIZE", "FILL-POINTER", "HASH-TABLE-COUNT", "NUMERATOR", "DENOMINATOR",
-					"SXHASH", "PARSE-INTEGER", "INTEGER-DECODE-FLOAT", "SCALE-FLOAT", "SQRT", "EXP", "LOG", "SIN",
-					"COS", "ATAN", "%STRICT-MATH" -> {
-				List<Value> args = values(rest, scope, walk);
-				if (blocked(args)) {
-					return Value.BOTTOM;
-				}
-				escapeAll(args);
-				return Value.OTHER;
+			case "LOOP" -> {
+				return evalLoop(rest, scope);
 			}
 			default -> {
-				if (TYPE_PREDICATES.contains(op) || "FUNCTIONP".equals(op)) {
-					return typeTest(cons, scope, walk);
-				}
-				return call(cons, op, rest, scope, walk);
+				return evalDataCons(cons, op, rest, scope);
 			}
 		}
 	}
 
-	/**
-	 * A container made at a site, holding what it is made with joined with what is put
-	 * in.
-	 */
-	private Value made(LispCons site, Value held) {
-		escape(held);
-		Made made = this.mades.computeIfAbsent(site, Made::new);
-		Value now = this.madeElements.getOrDefault(site, Value.BOTTOM);
-		Value joined = join(now, held);
-		if (joined.differs(now)) {
-			this.madeElements.put(site, joined);
-			changedContainer(site);
-		}
-		return Value.of(made);
+	private Loop enterLoop() {
+		Loop loop = new Loop(this.made + 1);
+		this.loops.add(loop);
+		return loop;
 	}
 
-	/**
-	 * A comparison of numbers: decided where every pair of the integers each may be is.
-	 */
-	private Value arithmeticTest(String op, List<Value> args) {
-		escapeAll(args);
-		if (args.size() != 2 || args.get(0).top || args.get(1).top) {
-			return args.stream().anyMatch(Value::isBottom) ? Value.BOTTOM : Value.BOOL;
+	private void exitLoop() {
+		this.loops.remove(this.loops.size() - 1);
+	}
+
+	/** A variable bound where the walk is: one its closures share, or the walk's own. */
+	private Scope bindVar(@Nullable Scope scope, String name, Value value, Object site) {
+		Set<String> shared = shared(this.current.code);
+		Binding binding;
+		if (shared != null && shared.contains(name)) {
+			binding = shared(this.current, site);
+			join(binding, value);
 		}
-		if (args.get(0).isBottom() || args.get(1).isBottom()) {
-			return Value.BOTTOM;
+		else {
+			binding = new Binding(value, ++this.made);
 		}
-		boolean any = false;
-		boolean all = true;
-		for (El a : args.get(0).elements) {
-			for (El b : args.get(1).elements) {
-				if (!(a instanceof Imm x && x.value instanceof LispInteger i)
-						|| !(b instanceof Imm y && y.value instanceof LispInteger j)) {
-					return Value.BOOL;
-				}
-				boolean holds = switch (op) {
-					case "=" -> i.value() == j.value();
-					case "/=" -> i.value() != j.value();
-					case "<" -> i.value() < j.value();
-					case ">" -> i.value() > j.value();
-					case "<=" -> i.value() <= j.value();
-					default -> i.value() >= j.value();
-				};
-				any |= holds;
-				all &= holds;
+		return new Scope(scope, Scope.VAR, name, binding);
+	}
+
+	private Value evalWhile(LispVal rest, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons test)) {
+			return NIL;
+		}
+		Loop loop = enterLoop();
+		Value t;
+		boolean ran = false;
+		do {
+			loop.changed = false;
+			loop.rounds++;
+			t = eval(test.car(), scope);
+			if (t.isBottom() && this.opaque == 0) {
+				break;
+			}
+			if (!isNil(t) || this.opaque > 0) {
+				ran = true;
+				body(test.cdr(), this.opaque > 0 ? scope : refineScope(test.car(), scope, true));
 			}
 		}
-		return all ? Value.T : any ? Value.BOOL : Value.NIL;
+		while (loop.changed);
+		exitLoop();
+		if (!ran) {
+			cut(test.cdr(), test.car());
+		}
+		if (this.opaque > 0) {
+			return NIL;
+		}
+		// a test that never fails: the loop ends by a return, never by its test
+		return t.isBottom() || isNotNil(t) ? Value.BOTTOM : NIL;
 	}
 
-	/**
-	 * {@code (%obj-which object '(tag ..) '(tag ..) ..)}: the index of the first list
-	 * naming the object's tag, or nil.
-	 */
-	private Value which(LispCons form, Scope scope, Walk walk) {
-		List<Value> args = values(form.cdr(), scope, walk);
-		if (args.isEmpty() || args.get(0).isBottom()) {
+	private Value evalAnd(LispVal rest, @Nullable Scope scope) {
+		Value result = Value.BOTTOM;
+		Scope at = scope;
+		for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+			this.walkedCells.add(c);
+			Value v = eval(c.car(), at);
+			if (!(c.cdr() instanceof LispCons)) {
+				return join(result, v);
+			}
+			if (this.opaque == 0) {
+				if (v.isBottom()) {
+					cut(c.cdr(), c.car());
+					return result;
+				}
+				if (isNil(v)) {
+					cut(c.cdr(), c.car());
+					return join(result, NIL);
+				}
+				at = refineScope(c.car(), at, true);
+			}
+			if (!isNotNil(v)) {
+				result = join(result, NIL);
+			}
+		}
+		return result.isBottom() ? T : result;
+	}
+
+	private Value evalOr(LispVal rest, @Nullable Scope scope) {
+		Value result = Value.BOTTOM;
+		Scope at = scope;
+		LispVal first = rest instanceof LispCons f ? f.car() : null;
+		int count = 0;
+		for (LispVal item = rest; item instanceof LispCons c; item = c.cdr(), count++) {
+			this.walkedCells.add(c);
+			Value v = eval(c.car(), at);
+			if (!(c.cdr() instanceof LispCons)) {
+				this.after = null;
+				if (count == 1 && v.isBottom() && this.opaque == 0 && first != null) {
+					// (or x (fail)): what follows sees x not nil
+					this.after = refineScope(first, scope, true);
+				}
+				return join(result, v);
+			}
+			if (this.opaque == 0) {
+				if (v.isBottom()) {
+					cut(c.cdr(), c.car());
+					return result;
+				}
+				if (isNotNil(v)) {
+					cut(c.cdr(), c.car());
+					return join(result, v);
+				}
+				at = refineScope(c.car(), at, false);
+			}
+			result = join(result, notNil(v));
+		}
+		return result.isBottom() ? NIL : result;
+	}
+
+	private Value evalCond(LispVal rest, @Nullable Scope scope) {
+		Value result = Value.BOTTOM;
+		Scope at = scope;
+		boolean decided = false;
+		for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+			if (!(c.car() instanceof LispCons clause)) {
+				continue;
+			}
+			if (decided) {
+				cut(clause.cdr(), clause.car());
+				continue;
+			}
+			Value test = eval(clause.car(), at);
+			if (this.opaque == 0) {
+				if (test.isBottom()) {
+					decided = true;
+					cut(clause.cdr(), clause.car());
+					continue;
+				}
+				if (isNil(test)) {
+					cut(clause.cdr(), clause.car());
+					continue;
+				}
+			}
+			Scope inner = this.opaque > 0 ? at : refineScope(clause.car(), at, true);
+			Value v = clause.cdr() instanceof LispCons ? body(clause.cdr(), inner) : notNil(test);
+			result = join(result, v);
+			if (this.opaque == 0) {
+				if (isNotNil(test)) {
+					decided = true;
+					continue;
+				}
+				at = refineScope(clause.car(), at, false);
+			}
+		}
+		return decided && this.opaque == 0 ? result : join(result, NIL);
+	}
+
+	/** {@code (case key (keys form ..) ..)}: the clauses a key the value may be names. */
+	private Value evalCase(LispVal rest, boolean exhaustive, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons keyForm)) {
+			return NIL;
+		}
+		Value key = eval(keyForm.car(), scope);
+		if (key.isBottom() && this.opaque == 0) {
 			return Value.BOTTOM;
 		}
-		Value object = args.get(0);
-		if (object.top) {
-			return Value.TOP;
+		boolean known = !key.top && this.opaque == 0;
+		if (known) {
+			for (El el : key.els) {
+				known &= el instanceof Imm imm && !(imm.value instanceof LispString);
+			}
+		}
+		Set<El> left = new HashSet<>();
+		if (known) {
+			left.addAll(Arrays.asList(key.els));
 		}
 		Value result = Value.BOTTOM;
-		for (El el : object.elements) {
-			Integer index = whichIndex(form, el);
-			if (index == null) {
-				return Value.TOP;
+		for (LispVal item = keyForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
+			if (!(c.car() instanceof LispCons clause)) {
+				continue;
 			}
-			result = join(result, index < 0 ? Value.NIL : Value.of(new Imm("i" + index, new LispInteger(index))));
+			LispVal keys = clause.car();
+			boolean taken = !known;
+			if (known) {
+				if (keys instanceof LispTrue
+						|| keys instanceof LispSymbol s && ("T".equals(s.name()) || "OTHERWISE".equals(s.name()))) {
+					taken = !left.isEmpty();
+					left.clear();
+				}
+				else if (keys instanceof LispCons list) {
+					for (LispVal k = list; k instanceof LispCons kc; k = kc.cdr()) {
+						Imm imm = imm(kc.car());
+						taken |= imm != null && left.remove(imm);
+					}
+				}
+				else {
+					Imm imm = imm(keys);
+					taken = imm != null && left.remove(imm);
+				}
+			}
+			if (taken) {
+				result = join(result, body(clause.cdr(), scope));
+			}
+			else {
+				cut(clause.cdr(), keyForm.car());
+			}
+		}
+		return exhaustive || known && left.isEmpty() ? result : join(result, NIL);
+	}
+
+	private Value evalDolist(LispVal rest, boolean list, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons spec) || !(spec.car() instanceof LispCons var)) {
+			return Value.TOP;
+		}
+		Value over = var.cdr() instanceof LispCons o ? eval(o.car(), scope) : NIL;
+		if (over.isBottom() && this.opaque == 0) {
+			return Value.BOTTOM;
+		}
+		Binding block = new Binding();
+		Scope inner = new Scope(scope, Scope.BLOCK, "NIL", block);
+		Value each = list ? items(over) : OTHER;
+		if (var.car() instanceof LispSymbol name) {
+			inner = bindVar(inner, name.name(), each, var);
+		}
+		if (!each.isBottom() || this.opaque > 0) {
+			Loop loop = enterLoop();
+			do {
+				loop.changed = false;
+				loop.rounds++;
+				body(spec.cdr(), inner);
+			}
+			while (loop.changed);
+			exitLoop();
+		}
+		else {
+			cut(spec.cdr(), var);
+		}
+		Value result = NIL;
+		if (var.cdr() instanceof LispCons o && o.cdr() instanceof LispCons r) {
+			result = eval(r.car(), inner);
+		}
+		return join(result, block.value);
+	}
+
+	private Value evalDo(LispVal rest, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons specs) || !(specs.cdr() instanceof LispCons end)) {
+			return Value.TOP;
+		}
+		Binding block = new Binding();
+		Scope inner = new Scope(scope, Scope.BLOCK, "NIL", block);
+		List<LispCons> steps = new ArrayList<>();
+		for (LispVal spec = specs.car(); spec instanceof LispCons s; spec = s.cdr()) {
+			if (s.car() instanceof LispCons var && var.car() instanceof LispSymbol name) {
+				Value init = var.cdr() instanceof LispCons v ? eval(v.car(), scope) : NIL;
+				inner = bindVar(inner, name.name(), init, var);
+				steps.add(var);
+			}
+			else if (s.car() instanceof LispSymbol name) {
+				inner = bindVar(inner, name.name(), NIL, s);
+			}
+		}
+		Value result = NIL;
+		Loop loop = enterLoop();
+		do {
+			loop.changed = false;
+			loop.rounds++;
+			if (end.car() instanceof LispCons test) {
+				eval(test.car(), inner);
+				result = body(test.cdr(), inner);
+			}
+			this.opaque++;
+			body(end.cdr(), inner);
+			for (LispCons var : steps) {
+				if (var.cdr() instanceof LispCons v && v.cdr() instanceof LispCons step) {
+					assign(((LispSymbol) var.car()).name(), eval(step.car(), inner), inner);
+				}
+			}
+			this.opaque--;
+		}
+		while (loop.changed);
+		exitLoop();
+		return join(result, block.value);
+	}
+
+	/** {@code (loop ..)}: its variables anything, its forms walked deciding nothing. */
+	private Value evalLoop(LispVal rest, @Nullable Scope scope) {
+		Binding block = new Binding();
+		Scope inner = new Scope(scope, Scope.BLOCK, "NIL", block);
+		boolean simple = true;
+		for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+			simple &= c.car() instanceof LispCons;
+		}
+		if (simple) {
+			// forms alone: they run again and again, and the loop ends by a return
+			Loop loop = enterLoop();
+			do {
+				loop.changed = false;
+				loop.rounds++;
+			}
+			while (!body(rest, inner).isBottom() && loop.changed);
+			exitLoop();
+			return block.value;
+		}
+		boolean binds = false;
+		for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+			if (binds && !(c.car() instanceof LispNil)) {
+				inner = bindAnything(c.car(), inner);
+			}
+			binds = c.car() instanceof LispSymbol word && ("FOR".equals(word.name()) || "WITH".equals(word.name())
+					|| "AS".equals(word.name()) || "INTO".equals(word.name()) || "AND".equals(word.name()));
+		}
+		Loop loop = enterLoop();
+		this.opaque++;
+		do {
+			loop.changed = false;
+			loop.rounds++;
+			for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+				if (c.car() instanceof LispCons) {
+					escape(eval(c.car(), inner));
+				}
+			}
+		}
+		while (loop.changed);
+		this.opaque--;
+		exitLoop();
+		return Value.TOP;
+	}
+
+	/** Binds every name of a pattern to anything. */
+	private @Nullable Scope bindAnything(LispVal vars, @Nullable Scope scope) {
+		Scope inner = scope;
+		ArrayDeque<LispVal> work = new ArrayDeque<>();
+		work.push(vars);
+		while (!work.isEmpty()) {
+			LispVal next = work.pop();
+			if (next instanceof LispSymbol symbol && !symbol.name().startsWith("&")) {
+				inner = bindVar(inner, symbol.name(), Value.TOP, symbol);
+			}
+			else if (next instanceof LispCons c) {
+				work.push(c.cdr());
+				work.push(c.car());
+			}
+		}
+		return inner;
+	}
+
+	private Value let(LispVal rest, boolean sequential, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons bindingsForm)) {
+			return Value.TOP;
+		}
+		Scope inner = scope;
+		for (LispVal spec = bindingsForm.car(); spec instanceof LispCons s; spec = s.cdr()) {
+			String name;
+			Value value = NIL;
+			if (s.car() instanceof LispSymbol symbol) {
+				name = symbol.name();
+			}
+			else if (s.car() instanceof LispCons pair && pair.car() instanceof LispSymbol symbol) {
+				name = symbol.name();
+				if (pair.cdr() instanceof LispCons init) {
+					value = eval(init.car(), sequential ? inner : scope);
+					if (value.isBottom() && this.opaque == 0) {
+						cut(bindingsForm.cdr(), init.car());
+						return Value.BOTTOM;
+					}
+				}
+			}
+			else {
+				continue;
+			}
+			if (this.globalNames.contains(name) && Scope.var(scope, name) == null) {
+				// a dynamic binding: the global holds it while the body runs
+				writeGlobal(name, value);
+				continue;
+			}
+			inner = bindVar(inner, name, value, s);
+		}
+		return body(bindingsForm.cdr(), inner);
+	}
+
+	private Value flet(LispVal rest, boolean recursive, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons defs)) {
+			return Value.TOP;
+		}
+		Scope inner = scope;
+		List<LispCons> fns = new ArrayList<>();
+		List<Item> items = new ArrayList<>();
+		for (LispVal def = defs.car(); def instanceof LispCons d; def = d.cdr()) {
+			if (d.car() instanceof LispCons fn && fn.car() instanceof LispSymbol name
+					&& fn.cdr() instanceof LispCons lambda) {
+				Item item = closureItem(closure(fn, lambda, name.name()));
+				fns.add(fn);
+				items.add(item);
+				inner = new Scope(inner, Scope.FN, name.name(), item);
+			}
+		}
+		for (int i = 0; i < fns.size(); i++) {
+			// a local function captures what its scope holds, as a lambda does
+			Item item = items.get(i);
+			Closure code = (Closure) item.code;
+			cut(code.body, fns.get(i));
+			capture(item, code, recursive ? inner : scope);
+			Item wild = wild(code);
+			if (wild != item) {
+				capture(wild, code, recursive ? inner : scope);
+			}
+		}
+		return body(defs.cdr(), inner);
+	}
+
+	private Value evalIf(LispCons cons, @Nullable Scope scope) {
+		if (!(cons.cdr() instanceof LispCons test) || !(test.cdr() instanceof LispCons then)) {
+			values(cons.cdr(), scope);
+			return Value.TOP;
+		}
+		Value t = eval(test.car(), scope);
+		boolean both = this.opaque > 0;
+		if (t.isBottom() && !both) {
+			return Value.BOTTOM;
+		}
+		int[] taken = both ? null : this.arms.computeIfAbsent(cons, key -> new int[1]);
+		boolean thenRuns = both || !isNil(t);
+		boolean elseRuns = both || !isNotNil(t);
+		Value thenValue = Value.BOTTOM;
+		Value elseValue = Value.BOTTOM;
+		Scope thenScope = scope;
+		Scope elseScope = scope;
+		if (thenRuns) {
+			if (taken != null) {
+				thenScope = refineScope(test.car(), scope, true);
+				taken[0] |= 1;
+			}
+			thenValue = eval(then.car(), thenScope);
+		}
+		if (elseRuns) {
+			if (taken != null) {
+				elseScope = refineScope(test.car(), scope, false);
+				taken[0] |= 2;
+			}
+			elseValue = then.cdr() instanceof LispCons otherwise ? eval(otherwise.car(), elseScope) : NIL;
+		}
+		this.after = null;
+		if (!both) {
+			if (thenRuns && (!elseRuns || elseValue.isBottom()) && !thenValue.isBottom()) {
+				this.after = thenScope;
+			}
+			else if (elseRuns && (!thenRuns || thenValue.isBottom()) && !elseValue.isBottom()) {
+				this.after = elseScope;
+			}
+		}
+		return join(thenValue, elseValue);
+	}
+
+	// --- conditions
+	// ---------------------------------------------------------------------
+
+	/**
+	 * What a {@code handler-case} clause takes: the tests of a thrown Java exception that
+	 * pass it.
+	 */
+	private static final class Catch {
+
+		/** The type tests one of which the exception passes, or null where any may. */
+		@Nullable List<Defun> tests;
+
+		/** With the tests: the classes one of which the exception is an instance of. */
+		List<Struct> classes = List.of();
+
+		/** Whether it takes every Java exception. */
+		boolean all;
+
+		/** Whether it may take a condition that is no Java exception. */
+		boolean lisp;
+
+	}
+
+	private final IdentityHashMap<LispVal, Catch> catches = new IdentityHashMap<>();
+
+	private static final Set<String> EVERY_CONDITION = Set.of("ERROR", "CONDITION", "SERIOUS-CONDITION", "T");
+
+	private Catch catchOf(LispVal spec) {
+		Catch known = this.catches.get(spec);
+		if (known != null) {
+			return known;
+		}
+		Catch made = new Catch();
+		made.lisp = true;
+		if (spec instanceof LispTrue) {
+			made.all = true;
+		}
+		else if (spec instanceof LispSymbol symbol) {
+			made.all = EVERY_CONDITION.contains(symbol.name());
+			if ("RONTOLISP::%JAVA-THROWABLE".equals(symbol.name())) {
+				made.all = true;
+				made.lisp = false;
+			}
+			else if (!made.all) {
+				made.tests = List.of();
+			}
+		}
+		else if (spec instanceof LispCons satisfies && "SATISFIES".equals(head(satisfies))
+				&& satisfies.cdr() instanceof LispCons named && named.car() instanceof LispSymbol predicate) {
+			Defun defun = this.defuns.get(predicate.name());
+			if (defun != null) {
+				escapeDefun(defun);
+				parseCatch(defun, made);
+			}
+		}
+		this.catches.put(spec, made);
+		return made;
+	}
+
+	/**
+	 * The shape of a catch predicate: {@code (X? thrown)} or
+	 * {@code (let ((v thrown)) (or (X? v) ..))}, {@code thrown} being
+	 * {@code (%java-thrown c)} or {@code (or (%java-thrown c) (%lisp-error c))}.
+	 */
+	private void parseCatch(Defun defun, Catch made) {
+		if (defun.params.required.size() != 1 || !(defun.body instanceof LispCons body)
+				|| !(body.cdr() instanceof LispNil) || !(body.car() instanceof LispCons form)) {
+			return;
+		}
+		String condition = defun.params.required.get(0);
+		List<Defun> tests = new ArrayList<>();
+		List<Struct> classes = new ArrayList<>();
+		LispVal thrown;
+		if ("LET".equals(head(form)) && form.cdr() instanceof LispCons bindings
+				&& bindings.car() instanceof LispCons list && list.cdr() instanceof LispNil
+				&& list.car() instanceof LispCons pair && pair.car() instanceof LispSymbol var
+				&& pair.cdr() instanceof LispCons init && bindings.cdr() instanceof LispCons letBody
+				&& letBody.cdr() instanceof LispNil && "OR".equals(head(letBody.car()))) {
+			thrown = init.car();
+			for (LispVal test = ((LispCons) letBody.car()).cdr(); test instanceof LispCons t; test = t.cdr()) {
+				if (!(t.car() instanceof LispCons call) || !(call.cdr() instanceof LispCons arg)
+						|| !(arg.cdr() instanceof LispNil) || !(arg.car() instanceof LispSymbol subject)
+						|| !subject.name().equals(var.name()) || !typeTest(call.car(), tests, classes)) {
+					return;
+				}
+			}
+		}
+		else if (form.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
+				&& typeTest(form.car(), tests, classes)) {
+			thrown = arg.car();
+		}
+		else {
+			return;
+		}
+		boolean lisp;
+		if (isThrownOf(thrown, condition)) {
+			lisp = false;
+		}
+		else if ("OR".equals(head(thrown)) && ((LispCons) thrown).cdr() instanceof LispCons first
+				&& isThrownOf(first.car(), condition) && first.cdr() instanceof LispCons second
+				&& second.cdr() instanceof LispNil && "%lisp-error".equals(head(second.car()))) {
+			lisp = true;
+		}
+		else {
+			return;
+		}
+		made.tests = tests;
+		made.classes = classes;
+		made.lisp = lisp;
+	}
+
+	/**
+	 * Whether a name is a type test -- a function that is one, a structure's predicate
+	 * --, added to the tests or the classes.
+	 */
+	private boolean typeTest(LispVal name, List<Defun> tests, List<Struct> classes) {
+		if (!(name instanceof LispSymbol test)) {
+			return false;
+		}
+		Defun tested = this.defuns.get(test.name());
+		if (tested != null) {
+			if (tested.typeTest) {
+				tests.add(tested);
+			}
+			return tested.typeTest;
+		}
+		Struct predicate = this.predicates.get(test.name());
+		if (predicate != null) {
+			classes.add(predicate);
+		}
+		return predicate != null;
+	}
+
+	private static boolean isThrownOf(LispVal form, String condition) {
+		return "RONTOLISP::%JAVA-THROWN".equals(head(form)) && ((LispCons) form).cdr() instanceof LispCons arg
+				&& arg.cdr() instanceof LispNil && arg.car() instanceof LispSymbol subject
+				&& subject.name().equals(condition);
+	}
+
+	/** Whether a thrown exception passes a clause: true, false, or null for either. */
+	private @Nullable Boolean caughtBy(Catch clause, El thrown) {
+		if (clause.all) {
+			return Boolean.TRUE;
+		}
+		List<Defun> tests = clause.tests;
+		if (tests == null) {
+			return null;
+		}
+		for (Struct predicate : clause.classes) {
+			if (passesStruct(predicate, thrown)) {
+				return Boolean.TRUE;
+			}
+		}
+		boolean unknown = false;
+		for (Defun test : tests) {
+			Boolean passes = passesDefun(test, thrown);
+			if (Boolean.TRUE.equals(passes)) {
+				return Boolean.TRUE;
+			}
+			unknown |= passes == null;
+		}
+		return unknown ? null : Boolean.FALSE;
+	}
+
+	private Value handlerCase(LispVal rest, @Nullable Scope scope) {
+		if (!(rest instanceof LispCons protectedForm)) {
+			return Value.TOP;
+		}
+		Value outer = this.raised;
+		this.raised = Value.BOTTOM;
+		Value result = eval(protectedForm.car(), scope);
+		Value left = join(this.raised, read(this.ambient));
+		this.raised = outer;
+		for (LispVal item = protectedForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
+			if (!(c.car() instanceof LispCons clause) || !(clause.cdr() instanceof LispCons vars)) {
+				continue;
+			}
+			Catch kind = catchOf(clause.car());
+			Value passing = Value.BOTTOM;
+			if (left.top) {
+				passing = anywhere(kind);
+				if (kind.all) {
+					left = Value.BOTTOM;
+				}
+			}
+			else {
+				List<El> kept = new ArrayList<>();
+				for (El el : left.els) {
+					Boolean caught = caughtBy(kind, el);
+					if (!Boolean.FALSE.equals(caught)) {
+						passing = join(passing, Value.of(el));
+					}
+					if (!Boolean.TRUE.equals(caught)) {
+						kept.add(el);
+					}
+				}
+				if (kept.size() != left.els.length) {
+					left = kept.isEmpty() ? Value.BOTTOM : new Value(kept.toArray(El[]::new), false);
+				}
+			}
+			if (this.opaque == 0 && !kind.lisp && passing.isBottom()) {
+				// no exception the protected form throws passes this clause
+				cut(vars.cdr(), clause.car());
+				continue;
+			}
+			Caught caught = caught(clause);
+			caught.lisp |= kind.lisp;
+			write(caught.thrown, passing);
+			Scope inner = scope;
+			if (vars.car() instanceof LispCons v && v.car() instanceof LispSymbol name) {
+				inner = bindVar(scope, name.name(), Value.of(caught), v);
+			}
+			result = join(result, body(vars.cdr(), inner));
+		}
+		raise(left);
+		return result;
+	}
+
+	/** The exceptions thrown anywhere that pass a clause. */
+	private Value anywhere(Catch kind) {
+		Value everywhere = read(this.thrownAnywhere);
+		List<Defun> tests = kind.tests;
+		if (kind.all || tests == null) {
+			return everywhere;
+		}
+		Value passing = Value.BOTTOM;
+		if (!everywhere.top) {
+			for (El el : everywhere.els) {
+				if (!Boolean.FALSE.equals(caughtBy(kind, el))) {
+					passing = join(passing, Value.of(el));
+				}
+			}
+			return passing;
+		}
+		for (Defun test : tests) {
+			passing = join(passing, passingTop(test));
+		}
+		for (Struct predicate : kind.classes) {
+			passing = join(passing, read(predicate.existing));
+		}
+		return passing;
+	}
+
+	/** A thrown value as the classes it is of: an exception is known by its class. */
+	private Value classesOf(Value thrown) {
+		if (thrown.top) {
+			return anyThrown();
+		}
+		Value result = Value.BOTTOM;
+		for (El el : thrown.els) {
+			Struct struct = classOf(el);
+			result = join(result, struct == null ? anyThrown() : Value.of(anyOf(struct)));
 		}
 		return result;
 	}
 
 	/**
-	 * The index of the first tag list of a {@code %obj-which} naming an element's tag, -1
-	 * for none.
+	 * What is thrown where nothing says what: an instance of a class of exceptions that
+	 * has one.
 	 */
-	private @Nullable Integer whichIndex(LispCons form, El el) {
-		String struct = classOf(el);
-		if (struct == null) {
-			return el instanceof Ref ref && ref.object instanceof LispInstance ? null : -1;
+	private Value anyThrown() {
+		Struct throwable = this.structs.get("java.lang.Throwable");
+		return throwable == null ? Value.TOP : read(throwable.existing);
+	}
+
+	private Caught caught(LispCons clause) {
+		IdentityHashMap<LispCons, Caught> all = this.current.caught;
+		if (all == null) {
+			all = new IdentityHashMap<>();
+			this.current.caught = all;
 		}
-		int index = 0;
-		LispVal lists = form.cdr() instanceof LispCons a ? a.cdr() : LispNil.INSTANCE;
-		for (LispVal list = lists; list instanceof LispCons each; list = each.cdr(), index++) {
-			if (!(each.car() instanceof LispCons quoted) || !(quoted.car() instanceof LispSymbol q)
-					|| !"QUOTE".equals(q.name()) || !(quoted.cdr() instanceof LispCons datum)) {
-				return null;
+		Caught known = all.get(clause);
+		if (known == null) {
+			known = new Caught(this.nextId++);
+			all.put(clause, known);
+		}
+		return known;
+	}
+
+	/**
+	 * {@code (error datum ..)}: never returns; a Java exception where the datum is one.
+	 */
+	private Value evalError(LispVal rest, @Nullable Scope scope) {
+		List<Value> args = values(rest, scope);
+		if (blocked(args)) {
+			return Value.BOTTOM;
+		}
+		if (rest instanceof LispCons datum && "RONTOLISP::%JAVA-THROWABLE".equals(designator(datum.car()))) {
+			Value object = Value.TOP;
+			Value describe = Value.BOTTOM;
+			int at = 1;
+			for (LispVal key = datum.cdr(); key instanceof LispCons k && k.cdr() instanceof LispCons v
+					&& at + 1 < args.size(); key = v.cdr(), at += 2) {
+				if (k.car() instanceof LispSymbol named && ":OBJECT".equals(named.name())) {
+					object = args.get(at + 1);
+				}
+				else if (k.car() instanceof LispSymbol named && ":TO-STRING".equals(named.name())) {
+					describe = args.get(at + 1);
+				}
 			}
-			for (LispVal tag = datum.car(); tag instanceof LispCons t; tag = t.cdr()) {
-				if (t.car() instanceof LispSymbol named && structureOf(named.name()).equals(struct)) {
-					return index;
+			if (!(this.current.code instanceof Defun defun && INTRINSICS.contains(defun.name))
+					|| this.current.escaped) {
+				throwJava(object, describe);
+			}
+		}
+		else if (!args.isEmpty()) {
+			Value datum = args.get(0);
+			if (datum.top) {
+				raise(read(this.thrownAnywhere));
+			}
+			else {
+				for (El el : datum.els) {
+					if (el instanceof Caught caught) {
+						raise(read(caught.thrown));
+					}
 				}
 			}
 		}
-		return -1;
+		return Value.BOTTOM;
 	}
 
+	/** A Java exception thrown: the walk's, and its describer's call with it. */
+	private void throwJava(Value object, Value describe) {
+		Value thrown = classesOf(notNil(object));
+		raise(thrown);
+		write(this.thrownAnywhere, thrown);
+		write(this.describers, describe);
+		if (!describe.isBottom()) {
+			Value outer = this.raised;
+			funcall(describe, List.of(thrown), false, null);
+			this.raised = outer;
+		}
+	}
+
+	/** {@code (%java-thrown c)}: the Java exception a condition holds, or nil. */
+	private Value thrownOf(Value condition) {
+		if (condition.top) {
+			return join(read(this.thrownAnywhere), NIL);
+		}
+		Value result = Value.BOTTOM;
+		for (El el : condition.els) {
+			if (el instanceof Caught caught) {
+				result = join(result, read(caught.thrown));
+				if (caught.lisp) {
+					result = join(result, NIL);
+				}
+			}
+			else {
+				result = join(result, join(read(this.thrownAnywhere), NIL));
+			}
+		}
+		return result;
+	}
+
+	// --- data
+	// ---------------------------------------------------------------------------
+
 	/** The values of arguments, in order, up to one that never has a value. */
-	private List<Value> values(LispVal args, Scope scope, Walk walk) {
+	private List<Value> values(LispVal args, @Nullable Scope scope) {
 		List<Value> out = new ArrayList<>();
 		for (LispVal item = args; item instanceof LispCons c; item = c.cdr()) {
-			Value v = eval(c.car(), scope, walk);
-			out.add(v);
-			if (v.isBottom() && walk.opaque == 0) {
-				break;
+			Value v = eval(c.car(), scope);
+			if (v.isBottom()) {
+				if (this.opaque == 0) {
+					out.add(v);
+					break;
+				}
+				v = Value.TOP;
 			}
+			out.add(v);
 		}
 		return out;
 	}
@@ -2046,614 +4086,1567 @@ final class StartupFold {
 		return false;
 	}
 
-	private void escapeAll(List<Value> values) {
-		for (Value v : values) {
-			escape(v);
+	private Value quoted(LispVal datum) {
+		if (datum instanceof LispSymbol named) {
+			nameQuoted(named.name());
+			return immediate(datum);
+		}
+		if (datum instanceof LispCons || datum instanceof LispArray) {
+			if (this.scanned.put((LispVal) datum, Boolean.TRUE) == null) {
+				ArrayDeque<LispVal> work = new ArrayDeque<>();
+				work.push(datum);
+				while (!work.isEmpty()) {
+					LispVal next = work.pop();
+					if (next instanceof LispSymbol named) {
+						nameQuoted(named.name());
+					}
+					else if (next instanceof LispCons c) {
+						work.push(c.cdr());
+						work.push(c.car());
+					}
+					else if (next instanceof LispArray array) {
+						for (LispVal element : array.data()) {
+							if (element != null) {
+								work.push(element);
+							}
+						}
+					}
+				}
+			}
+		}
+		return valueOf(datum);
+	}
+
+	/** A quoted symbol that names a function: a call of anything may call it. */
+	private void nameQuoted(String name) {
+		Defun defun = this.defuns.get(name);
+		if (defun != null && this.quotedNames.add(name) && this.anythingCalled) {
+			escapeDefun(defun);
 		}
 	}
 
-	private Value compare(LispVal rest, Scope scope, Walk walk) {
-		if (!(rest instanceof LispCons a) || !(a.cdr() instanceof LispCons b)) {
-			values(rest, scope, walk);
-			return Value.TOP;
+	/**
+	 * The built-ins that answer a string, a number, a character, a stream: never nil,
+	 * never an object.
+	 */
+	private static final Set<String> DATA_RESULTS = Set.of("MAKE-STRING", "%STRING-CONCAT", "PRINC-TO-STRING",
+			"PRIN1-TO-STRING", "WRITE-TO-STRING", "STRING", "STRING-UPCASE", "STRING-DOWNCASE", "%SUBSTRING", "%STRING",
+			"%DECIMAL-PIECE", "%NORMALIZE-STRING", "%STRING-UPCASE-PIECE", "%STRING-DOWNCASE-PIECE", "%PRINC-PIECE",
+			"%PRIN1-PIECE", "%PRINC-TO-STRING", "%PRIN1-TO-STRING", "GET-OUTPUT-STREAM-STRING",
+			"%STRING-STREAM-CONTENTS", "%PRINT-IN-BASE", "%SYMBOL-NAME", "MAKE-STRING-OUTPUT-STREAM",
+			"MAKE-STRING-INPUT-STREAM", "STRING-TRIM", "STRING-LEFT-TRIM", "STRING-RIGHT-TRIM", "RONTOLISP:MAKE-MUTEX",
+			"%RANDOM-BYTE", "RANDOM", "GET-UNIVERSAL-TIME", "GET-INTERNAL-REAL-TIME", "LENGTH", "+", "-", "*", "/",
+			"1+", "1-", "TRUNCATE", "FLOOR", "CEILING", "ROUND", "REM", "MOD", "ABS", "MAX", "MIN", "EXPT", "CHAR-CODE",
+			"CODE-CHAR", "CHAR", "SCHAR", "%STRING-CODE", "INTEGER-LENGTH", "%SINGLE-FLOAT", "FLOAT", "CHAR-UPCASE",
+			"CHAR-DOWNCASE", "%NANO-TIME", "%UNIX-NANO-TIME", "SIGNUM", "LOGCOUNT", "ARRAY-RANK", "ARRAY-TOTAL-SIZE",
+			"FILL-POINTER", "HASH-TABLE-COUNT", "NUMERATOR", "DENOMINATOR", "SXHASH", "INTEGER-DECODE-FLOAT",
+			"SCALE-FLOAT", "SQRT", "EXP", "LOG", "SIN", "COS", "TAN", "ATAN", "ASIN", "ACOS", "%STRICT-MATH", "GCD",
+			"LCM", "ISQRT", "FFLOOR", "FCEILING", "FROUND", "FTRUNCATE", "DECODE-FLOAT", "FLOAT-DIGITS", "RATIONAL",
+			"RATIONALIZE", "DPB", "LDB", "LOGANDC1", "LOGANDC2", "LOGEQV");
+
+	/** The built-ins that answer t or nil. */
+	private static final Set<String> BOOLEAN_RESULTS = Set.of("EQUAL", "EQUALP", "CHAR=", "CHAR/=", "STRING=",
+			"STRING-EQUAL", "ENDP", "ZEROP", "PLUSP", "MINUSP", "EVENP", "ODDP", "LOGBITP", "ARRAY-HAS-FILL-POINTER-P",
+			"ADJUSTABLE-ARRAY-P", "CHAR<", "CHAR>", "CHAR<=", "CHAR>=", "UPPER-CASE-P", "LOWER-CASE-P", "ALPHA-CHAR-P",
+			"ALPHANUMERICP", "%OBJ-P", "CHAR-EQUAL", "%ARRAYP", "RONTOLISP:STREAMP", "RONTOLISP:FUTUREP", "BOTH-CASE-P",
+			"GRAPHIC-CHAR-P", "STREAMP", "SUBTYPEP", "LOGTEST", "CLOSE", "RONTOLISP:MUTEX-ACQUIRE",
+			"RONTOLISP:MUTEX-RELEASE", "REMHASH");
+
+	/** The built-ins that answer a string, a number, a character -- or nil. */
+	private static final Set<String> DATA_OR_NIL = Set.of("FORMAT", "%HOST-GETENV", "%HOST-GETCWD", "WRITE-STRING",
+			"WRITE-LINE", "WRITE-CHAR", "TERPRI", "FINISH-OUTPUT", "FORCE-OUTPUT", "%STRING-SEARCH", "SEARCH",
+			"ARRAY-DIMENSIONS", "ARRAY-DIMENSION", "CHAR-NAME", "NAME-CHAR", "SLEEP", "DIGIT-CHAR-P", "PARSE-INTEGER",
+			"POSITION", "POSITION-IF", "DIGIT-CHAR", "MISMATCH", "LIST-LENGTH", "STRING<", "STRING>", "STRING<=",
+			"STRING>=", "STRING/=", "UNREAD-CHAR");
+
+	/**
+	 * The data-structure, string and arithmetic operators of {@link #evalCons}, split off
+	 * to stay under HotSpot's 8,000-byte HugeMethodLimit.
+	 */
+	private Value evalDataCons(LispCons cons, String op, LispVal rest, @Nullable Scope scope) {
+		if (DATA_RESULTS.contains(op) || BOOLEAN_RESULTS.contains(op) || DATA_OR_NIL.contains(op)) {
+			List<Value> args = values(rest, scope);
+			if (blocked(args)) {
+				return Value.BOTTOM;
+			}
+			if (BOOLEAN_RESULTS.contains(op)) {
+				return BOOL;
+			}
+			if (DATA_OR_NIL.contains(op)) {
+				called(args);
+				return OTHER_OR_NIL;
+			}
+			return OTHER;
 		}
-		Value x = eval(a.car(), scope, walk);
-		Value y = eval(b.car(), scope, walk);
-		if (x.isBottom() || y.isBottom()) {
+		switch (op) {
+			case "%OBJ-IS" -> {
+				return typeTest(cons, scope);
+			}
+			case "%OBJ-WHICH" -> {
+				return which(cons, scope);
+			}
+			case "=", "/=", "<", ">", "<=", ">=" -> {
+				List<Value> args = values(rest, scope);
+				return blocked(args) ? Value.BOTTOM : arithmeticTest(op, args);
+			}
+			case "CAR", "CDR", "FIRST", "REST" -> {
+				Value object = rest instanceof LispCons o ? eval(o.car(), scope) : Value.TOP;
+				return consPart(object, "CAR".equals(op) || "FIRST".equals(op));
+			}
+			default -> {
+			}
+		}
+		if (TYPE_PREDICATES.contains(op)) {
+			return typeTest(cons, scope);
+		}
+		if (Scope.fn(scope, op) != null || this.defuns.containsKey(op) || this.accessors.containsKey(op)
+				|| this.predicates.containsKey(op) || this.constructors.containsKey(op)) {
+			return call(cons, op, rest, scope);
+		}
+		List<Value> args = values(rest, scope);
+		if (blocked(args)) {
 			return Value.BOTTOM;
 		}
-		LispVal cx = x.constant();
-		LispVal cy = y.constant();
-		if (cx != null && cy != null) {
-			return Objects.equals(imm(cx), imm(cy)) ? Value.T : Value.NIL;
+		return builtin(cons, op, args);
+	}
+
+	private static Value arg(List<Value> args, int index) {
+		return index < args.size() ? args.get(index) : Value.TOP;
+	}
+
+	/** A built-in called with its arguments' values. */
+	private Value builtin(LispCons site, String op, List<Value> args) {
+		switch (op) {
+			case "%OBJ-NEW" -> {
+				String tag = site.cdr() instanceof LispCons t ? designator(t.car()) : null;
+				Struct struct = tag == null ? null : this.structs.get(structureOf(tag));
+				if (struct == null) {
+					if (am.ik.rontolisp.LispLayout.SYNONYM_STREAM_TAG.equals(tag)) {
+						write(this.synonymReaders, arg(args, 2));
+					}
+					note("%obj-new of a tag no structure has");
+					return Value.TOP;
+				}
+				Value held = NIL;
+				for (int i = 1; i < args.size(); i++) {
+					held = join(held, args.get(i));
+				}
+				New made = newAt(struct, site, this.current.ctx);
+				fresh(struct);
+				for (int i = 0; i < struct.slots.length; i++) {
+					write(cell(made, i), held);
+					write(all(struct, i), held);
+				}
+				return Value.of(made);
+			}
+			case "%OBJ-TAG" -> {
+				return tagOf(arg(args, 0));
+			}
+			case "SYMBOL-NAME" -> {
+				Value symbol = arg(args, 0);
+				if (symbol.top) {
+					return OTHER;
+				}
+				Value result = Value.BOTTOM;
+				for (El el : symbol.els) {
+					result = join(result, el instanceof Imm imm && imm.value instanceof LispSymbol named
+							? Value.of(imm("n" + named.name(), new LispString(named.name()))) : OTHER);
+				}
+				return result;
+			}
+			case "SLOT-VALUE" -> {
+				LispVal named = args.size() == 2 ? constant(args.get(1)) : null;
+				if (named instanceof LispSymbol slot) {
+					return slotByName(args.get(0), bare(slot.name()));
+				}
+				note("a slot read by a computed name");
+				return Value.TOP;
+			}
+			case "COPY-STRUCTURE" -> {
+				return copied(arg(args, 0), site);
+			}
+			case "%OBJ-REF" -> {
+				return args.size() < 2 ? Value.TOP : slotByIndex(args.get(0), args.get(1));
+			}
+			case "%OBJ-SET" -> {
+				Value value = arg(args, 2);
+				if (args.size() > 1) {
+					writeSlotByIndex(args.get(0), args.get(1), value);
+				}
+				return value;
+			}
+			case "%OBJ-SLOTS" -> {
+				return listOf(site, everySlot(arg(args, 0)));
+			}
+			case "AREF", "SVREF", "ROW-MAJOR-AREF", "ELT" -> {
+				return element(arg(args, 0), args.size() == 2 ? args.get(1) : null);
+			}
+			case "NTH" -> {
+				return join(items(arg(args, 1)), NIL);
+			}
+			case "CADR", "SECOND", "THIRD", "FOURTH", "FIFTH", "SIXTH", "CADDR", "CAAR", "CDAR", "CADAR" -> {
+				return args.isEmpty() || args.get(0).top || hasRef(args.get(0)) ? Value.TOP
+						: join(items(args.get(0)), join(tails(args.get(0)), NIL));
+			}
+			case "CDDR", "LAST", "BUTLAST" -> {
+				return tails(arg(args, 0));
+			}
+			case "NTHCDR", "MEMBER" -> {
+				called(args);
+				return tails(arg(args, 1));
+			}
+			case "ASSOC", "FIND", "FIND-IF", "GETF" -> {
+				called(args);
+				Value from = "GETF".equals(op) ? arg(args, 0) : arg(args, 1);
+				Value found = join(items(from), NIL);
+				return "GETF".equals(op) && args.size() > 2 ? join(found, args.get(2)) : found;
+			}
+			case "%ASET" -> {
+				Value value = args.isEmpty() ? Value.TOP : args.get(args.size() - 1);
+				if (!args.isEmpty()) {
+					writeElement(args.get(0), args.size() == 3 ? args.get(1) : null, value);
+				}
+				return value;
+			}
+			case "GETHASH" -> {
+				Value found = args.size() < 2 ? Value.TOP : gethash(args.get(0), args.get(1));
+				return args.size() > 2 ? join(found, args.get(2)) : found;
+			}
+			case "%PUTHASH" -> {
+				if (args.size() == 3) {
+					puthash(args.get(0), args.get(1), args.get(2));
+				}
+				return arg(args, 2);
+			}
+			case "RPLACA", "RPLACD" -> {
+				if (args.size() == 2) {
+					writeCons(args.get(0), "RPLACA".equals(op), args.get(1));
+				}
+				return arg(args, 0);
+			}
+			case "VECTOR-PUSH", "VECTOR-PUSH-EXTEND" -> {
+				if (args.size() >= 2) {
+					writeElement(args.get(1), null, args.get(0));
+				}
+				return OTHER_OR_NIL;
+			}
+			case "FILL" -> {
+				if (args.size() >= 2) {
+					writeElement(args.get(0), null, args.get(1));
+				}
+				return arg(args, 0);
+			}
+			case "REPLACE" -> {
+				if (args.size() >= 2) {
+					writeElement(args.get(0), null, items(args.get(1)));
+				}
+				return arg(args, 0);
+			}
+			case "ADJUST-ARRAY" -> {
+				Value held = Value.BOTTOM;
+				for (int i = 2; i < args.size(); i++) {
+					held = join(held, args.get(i));
+				}
+				if (!args.isEmpty()) {
+					writeElement(args.get(0), null, held);
+				}
+				return arg(args, 0);
+			}
+			case "CONS" -> {
+				return madeWith(site, KIND_CONS, arg(args, 0), arg(args, 1));
+			}
+			case "LIST", "LIST*", "MAKE-LIST" -> {
+				if ("LIST".equals(op) && args.isEmpty()) {
+					return NIL;
+				}
+				Value held = Value.BOTTOM;
+				int cars = "LIST*".equals(op) ? args.size() - 1 : args.size();
+				for (int i = "MAKE-LIST".equals(op) ? 1 : 0; i < cars; i++) {
+					held = join(held, args.get(i));
+				}
+				Made made = madeAt(site, this.current.ctx, KIND_CONS);
+				hold(made, "MAKE-LIST".equals(op) ? join(held, NIL) : held);
+				tail(made, join(Value.of(made), "LIST*".equals(op) ? args.get(args.size() - 1) : NIL));
+				return "MAKE-LIST".equals(op) ? join(Value.of(made), NIL) : Value.of(made);
+			}
+			case "VECTOR" -> {
+				Value held = Value.BOTTOM;
+				for (Value arg : args) {
+					held = join(held, arg);
+				}
+				return madeWith(site, KIND_VECTOR, held, Value.BOTTOM);
+			}
+			case "MAKE-ARRAY" -> {
+				return makeArray(site, args);
+			}
+			case "MAKE-HASH-TABLE" -> {
+				called(args);
+				return madeWith(site, KIND_TABLE, Value.BOTTOM, Value.BOTTOM);
+			}
+			case "COPY-SEQ", "SUBSEQ", "REVERSE", "COPY-LIST", "APPEND", "COERCE", "REMOVE", "REMOVE-IF",
+					"REMOVE-IF-NOT", "DELETE", "DELETE-IF", "NREVERSE", "SORT", "STABLE-SORT", "CONCATENATE", "NCONC",
+					"SUBSTITUTE", "REMOVE-DUPLICATES", "DELETE-DUPLICATES", "COPY-TREE", "COPY-ALIST", "MAPCAR", "MAPC",
+					"MAPCAN", "MAP", "ADJOIN", "REVAPPEND", "NRECONC", "LDIFF", "UNION", "INTERSECTION",
+					"SET-DIFFERENCE", "MERGE" -> {
+				return sequence(site, op, args);
+			}
+			case "MAPHASH" -> {
+				if (args.size() == 2) {
+					funcall(args.get(0), List.of(keysOf(args.get(1)), items(args.get(1))), false, null);
+				}
+				return NIL;
+			}
+			case "%MASK-SIGNED-FIELD" -> {
+				return masked(arg(args, 0), arg(args, 1));
+			}
+			case "LOGAND", "LOGIOR", "LOGXOR", "ASH", "LOGNOT" -> {
+				return folded(op, args);
+			}
+			case "FUNCTIONP" -> {
+				return testValue(arg(args, 0), el -> builtinPasses("FUNCTIONP", el), null);
+			}
+			case "IDENTITY" -> {
+				return arg(args, 0);
+			}
+			case "RONTOLISP::%JAVA-THROWABLE-DESCRIBE" -> {
+				return read(this.describers);
+			}
+			case "RONTOLISP::%JAVA-THROWABLE-OBJECT" -> {
+				return notNil(thrownOf(arg(args, 0)));
+			}
+			default -> {
+				return unknown(op, args);
+			}
 		}
-		if (x.isNotNil() && y.isNil() || x.isNil() && y.isNotNil()) {
-			return Value.NIL;
+	}
+
+	/**
+	 * A built-in the walk knows nothing of: it may call a function it is handed, and
+	 * answer anything.
+	 */
+	private Value unknown(String op, List<Value> args) {
+		note("built-in " + op);
+		// what it is handed is handed out: a function it may call, a container it may
+		// read and write; and it answers nothing else the walk keeps to itself
+		for (Value arg : args) {
+			escape(arg);
 		}
-		// two of the heap's objects, each one
-		if (!x.top && !y.top && x.elements.size() == 1 && y.elements.size() == 1
-				&& x.elements.iterator().next() instanceof Ref rx && y.elements.iterator().next() instanceof Ref ry) {
-			return rx == ry ? Value.T : Value.NIL;
+		return Value.ESCAPED;
+	}
+
+	/** The functions among a built-in's arguments: it may call each with anything. */
+	private void called(List<Value> args) {
+		for (Value arg : args) {
+			if (!arg.top) {
+				for (El el : arg.els) {
+					if (isCallable(el)) {
+						escape(Value.of(el));
+					}
+				}
+			}
 		}
-		return Value.TOP;
+	}
+
+	/** Whether an element is a function of the program, or names one. */
+	private boolean isCallable(El el) {
+		return el instanceof Fn || el instanceof Lam || el instanceof Ref ref && ref.isFunction()
+				|| el instanceof Imm imm && imm.value instanceof LispSymbol named
+						&& this.defuns.containsKey(named.name());
+	}
+
+	private static boolean hasRef(Value value) {
+		for (El el : value.els) {
+			if (el instanceof Ref) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** {@code (%obj-tag object)}: the symbol naming an instance's structure, or nil. */
+	private Value tagOf(Value object) {
+		if (object.top) {
+			// a tag is a symbol or nil, whatever it is of: data
+			return Value.ESCAPED;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			if (struct != null) {
+				String tag = STRUCT_PREFIX + struct.name;
+				result = join(result, Value.of(imm("s" + tag, new LispSymbol(tag))));
+			}
+			else if (el instanceof Caught || el == OTHER_EL) {
+				return Value.ESCAPED;
+			}
+			else {
+				result = join(result, NIL);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * {@code (make-array n :initial-element x :initial-contents c ..)}: a vector holding
+	 * what it is made with.
+	 */
+	private Value makeArray(LispCons site, List<Value> args) {
+		Value held = Value.BOTTOM;
+		boolean data = false;
+		boolean initial = false;
+		LispVal form = site.cdr() instanceof LispCons dims ? dims.cdr() : LispNil.INSTANCE;
+		for (int i = 1; i + 1 < args.size() && form instanceof LispCons key
+				&& key.cdr() instanceof LispCons value; i += 2, form = value.cdr()) {
+			String keyword = key.car() instanceof LispSymbol named ? named.name() : "";
+			switch (keyword) {
+				case ":INITIAL-ELEMENT" -> {
+					held = join(held, args.get(i + 1));
+					initial = true;
+				}
+				case ":INITIAL-CONTENTS" -> {
+					held = join(held, items(args.get(i + 1)));
+					initial = true;
+				}
+				case ":ELEMENT-TYPE" -> {
+					LispVal type = designatorDatum(value.car());
+					data = type != null && !(type instanceof LispTrue)
+							&& !(type instanceof LispSymbol t && "T".equals(t.name()));
+				}
+				case ":ADJUSTABLE", ":FILL-POINTER" -> {
+				}
+				default -> held = join(held, args.get(i + 1));
+			}
+		}
+		if (data) {
+			return OTHER;
+		}
+		return madeWith(site, KIND_VECTOR, initial ? held : join(held, NIL), Value.BOTTOM);
+	}
+
+	private static @Nullable LispVal designatorDatum(LispVal form) {
+		return form instanceof LispCons c && "QUOTE".equals(head(c)) && c.cdr() instanceof LispCons d ? d.car() : null;
+	}
+
+	/**
+	 * A built-in that answers a sequence of what its arguments hold, calling the
+	 * functions among them.
+	 */
+	private Value sequence(LispCons site, String op, List<Value> args) {
+		Value held = Value.BOTTOM;
+		Value fn = Value.BOTTOM;
+		List<Value> each = new ArrayList<>();
+		boolean maps = op.startsWith("MAP") && !"MAP".equals(op);
+		for (int i = 0; i < args.size(); i++) {
+			Value arg = args.get(i);
+			if (i == 0 && maps) {
+				fn = arg;
+				continue;
+			}
+			if (i == 0 && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op)) && !arg.top
+					&& arg.els.length == 1 && arg.els[0] == OTHER_EL) {
+				return OTHER;
+			}
+			Value inside = items(arg);
+			each.add(inside);
+			held = join(held, inside);
+		}
+		if ("CONCATENATE".equals(op) && site.cdr() instanceof LispCons type
+				&& designatorDatum(type.car()) instanceof LispSymbol named && named.name().contains("STRING")) {
+			return OTHER;
+		}
+		if (maps) {
+			Value results = funcall(fn, each, false, null);
+			if ("MAPC".equals(op)) {
+				return arg(args, 1);
+			}
+			held = "MAPCAN".equals(op) ? items(results) : results;
+		}
+		else {
+			if ("MAP".equals(op) && args.size() > 1) {
+				held = funcall(args.get(1), each.subList(Math.min(2, each.size()), each.size()), false, null);
+			}
+			else if ("SORT".equals(op) || "STABLE-SORT".equals(op) || "MERGE".equals(op)) {
+				for (int i = 1; i < args.size(); i++) {
+					Value arg = args.get(i);
+					if (hasFunction(arg)) {
+						funcall(arg, List.of(held, held), false, null);
+					}
+				}
+			}
+			else {
+				called(args);
+			}
+		}
+		Made made = madeAt(site, this.current.ctx, KIND_SEQUENCE);
+		hold(made, held);
+		Value tail = join(Value.of(made), NIL);
+		if ("APPEND".equals(op) || "NCONC".equals(op) || "REVAPPEND".equals(op) || "NRECONC".equals(op)) {
+			tail = join(tail, args.isEmpty() ? NIL : args.get(args.size() - 1));
+		}
+		tail(made, tail);
+		Value result = join(Value.of(made), NIL);
+		if ("SORT".equals(op) || "STABLE-SORT".equals(op) || "NREVERSE".equals(op) || "DELETE".equals(op)
+				|| "DELETE-IF".equals(op) || "NCONC".equals(op) || "APPEND".equals(op) || "ADJOIN".equals(op)) {
+			// the sequence itself may be the answer
+			for (Value arg : args) {
+				if (!hasFunction(arg)) {
+					result = join(result, containersOf(arg));
+				}
+			}
+		}
+		return result;
+	}
+
+	private boolean hasFunction(Value value) {
+		if (value.top) {
+			return true;
+		}
+		for (El el : value.els) {
+			if (el == BUILTIN_EL || isCallable(el)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The containers among a value's elements. */
+	private Value containersOf(Value value) {
+		if (value.top) {
+			return Value.TOP;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : value.els) {
+			if (el instanceof Made || el instanceof Ref ref && ref.struct == null && !ref.isFunction()) {
+				result = join(result, Value.of(el));
+			}
+		}
+		return result;
+	}
+
+	/** {@code (%mask-signed-field n x)}: an integer that fits is itself. */
+	private Value masked(Value width, Value value) {
+		LispVal bits = constant(width);
+		if (value.top || !(bits instanceof LispInteger n) || n.value() < 1 || n.value() > 63) {
+			return OTHER;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : value.els) {
+			if (el instanceof Imm imm && imm.value instanceof LispInteger i) {
+				long shift = 64 - n.value();
+				result = join(result, integer((i.value() << shift) >> shift));
+			}
+			else {
+				return OTHER;
+			}
+		}
+		return result;
+	}
+
+	/** A bit operation over the integers its arguments may be, where they are few. */
+	private Value folded(String op, List<Value> args) {
+		int needed = "LOGNOT".equals(op) ? 1 : 2;
+		if (args.size() != needed) {
+			return OTHER;
+		}
+		long[][] ints = new long[needed][];
+		int product = 1;
+		for (int i = 0; i < needed; i++) {
+			Value arg = args.get(i);
+			if (arg.top || arg.els.length == 0 || arg.els.length > 16) {
+				return OTHER;
+			}
+			ints[i] = new long[arg.els.length];
+			for (int j = 0; j < arg.els.length; j++) {
+				if (!(arg.els[j] instanceof Imm imm) || !(imm.value instanceof LispInteger v)) {
+					return OTHER;
+				}
+				ints[i][j] = v.value();
+			}
+			product *= arg.els.length;
+		}
+		if (product > 64) {
+			return OTHER;
+		}
+		Value result = Value.BOTTOM;
+		for (long a : ints[0]) {
+			if (needed == 1) {
+				result = join(result, integer(~a));
+				continue;
+			}
+			for (long b : ints[1]) {
+				switch (op) {
+					case "LOGAND" -> result = join(result, integer(a & b));
+					case "LOGIOR" -> result = join(result, integer(a | b));
+					case "LOGXOR" -> result = join(result, integer(a ^ b));
+					default -> {
+						if (b > 40 || b < -63 || b > 0 && Long.numberOfLeadingZeros(Math.abs(a)) <= b + 1) {
+							return OTHER;
+						}
+						result = join(result, integer(b >= 0 ? a << b : a >> -b));
+					}
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * A comparison of numbers: decided where every pair of the integers each may be is.
+	 */
+	private Value arithmeticTest(String op, List<Value> args) {
+		if (args.size() != 2 || args.get(0).top || args.get(1).top) {
+			return BOOL;
+		}
+		boolean any = false;
+		boolean all = true;
+		for (El a : args.get(0).els) {
+			for (El b : args.get(1).els) {
+				if (!(a instanceof Imm x && x.value instanceof LispInteger i)
+						|| !(b instanceof Imm y && y.value instanceof LispInteger j)) {
+					return BOOL;
+				}
+				boolean holds = switch (op) {
+					case "=" -> i.value() == j.value();
+					case "/=" -> i.value() != j.value();
+					case "<" -> i.value() < j.value();
+					case ">" -> i.value() > j.value();
+					case "<=" -> i.value() <= j.value();
+					default -> i.value() >= j.value();
+				};
+				any |= holds;
+				all &= holds;
+			}
+		}
+		return all ? T : any ? BOOL : NIL;
+	}
+
+	/**
+	 * Whether an element is one thing: an immediate that is no string, an object of the
+	 * heap.
+	 */
+	private static boolean isOne(El el) {
+		return el instanceof Imm imm && !(imm.value instanceof LispString) || el instanceof Ref || el instanceof Fn;
+	}
+
+	/** Whether two elements may be the same thing. */
+	private static boolean mayBeSame(El a, El b) {
+		if (a == b) {
+			return true;
+		}
+		if (a instanceof Caught || b instanceof Caught) {
+			return a instanceof Caught && b instanceof Caught;
+		}
+		if (a == OTHER_EL || b == OTHER_EL) {
+			El other = a == OTHER_EL ? b : a;
+			return other instanceof Imm imm && imm.isData();
+		}
+		if (a instanceof Imm || b instanceof Imm) {
+			return false;
+		}
+		Struct sa = classOf(a);
+		Struct sb = classOf(b);
+		if (sa != null || sb != null) {
+			if (sa != sb) {
+				return false;
+			}
+			return !(a instanceof Ref && b instanceof Ref || a instanceof Ref && b instanceof New
+					|| a instanceof New && b instanceof Ref);
+		}
+		if (a instanceof Made x && b instanceof Made y) {
+			return x.site == y.site;
+		}
+		if (a instanceof Lam x && b instanceof Lam y) {
+			return x.closure.code == y.closure.code;
+		}
+		boolean fa = a instanceof Fn || a instanceof Lam || a == BUILTIN_EL || a instanceof Ref ra && ra.isFunction();
+		boolean fb = b instanceof Fn || b instanceof Lam || b == BUILTIN_EL || b instanceof Ref rb && rb.isFunction();
+		if (fa != fb) {
+			return false;
+		}
+		if (fa) {
+			// a function of the heap and one named are the same where the names are
+			return !(a instanceof Lam || b instanceof Lam) && !(a instanceof Fn && b instanceof Fn)
+					&& !(a instanceof Ref ra && b instanceof Ref rb && ra.object instanceof LispLambda la
+							&& rb.object instanceof LispLambda lb && la.name() == null && lb.name() == null);
+		}
+		return !(a instanceof Ref && b instanceof Ref || a instanceof Ref && b instanceof Made
+				|| a instanceof Made && b instanceof Ref);
+	}
+
+	private Value compare(LispVal rest, @Nullable Scope scope) {
+		List<Value> args = values(rest, scope);
+		if (blocked(args)) {
+			return Value.BOTTOM;
+		}
+		if (args.size() != 2 || args.get(0).top || args.get(1).top) {
+			return BOOL;
+		}
+		Value x = args.get(0);
+		Value y = args.get(1);
+		if (x.els.length == 1 && y.els.length == 1 && x.els[0] == y.els[0] && isOne(x.els[0])) {
+			return T;
+		}
+		for (El a : x.els) {
+			for (El b : y.els) {
+				if (mayBeSame(a, b)) {
+					return BOOL;
+				}
+			}
+		}
+		return NIL;
 	}
 
 	/** The name a function designator spells: {@code 'f} or {@code #'f}. */
 	private static @Nullable String designator(LispVal form) {
 		if (form instanceof LispCons c && c.car() instanceof LispSymbol head
 				&& ("QUOTE".equals(head.name()) || "FUNCTION".equals(head.name())) && c.cdr() instanceof LispCons d
-				&& d.car() instanceof LispSymbol named && !(d.car() instanceof LispNil)) {
+				&& d.car() instanceof LispSymbol named) {
 			return named.name();
 		}
 		return null;
 	}
 
-	private Value function(LispVal target, Scope scope) {
+	private Value evalTypep(LispCons cons, @Nullable Scope scope) {
+		List<Value> args = values(cons.cdr(), scope);
+		if (blocked(args)) {
+			return Value.BOTTOM;
+		}
+		LispVal type = args.size() == 2 ? constant(args.get(1)) : null;
+		Struct struct = type instanceof LispSymbol named ? this.structs.get(named.name()) : null;
+		if (struct != null) {
+			return testValue(args.get(0), el -> passesStruct(struct, el), () -> read(struct.existing));
+		}
+		return BOOL;
+	}
+
+	// --- functions
+	// ----------------------------------------------------------------------
+
+	private Value function(LispVal target, @Nullable Scope scope) {
 		if (target instanceof LispSymbol named) {
-			Closure local = scope.fn(named.name());
+			Item local = Scope.fn(scope, named.name());
 			if (local != null) {
 				return Value.of(lam(local));
 			}
-			if (this.defuns.containsKey(named.name())) {
-				return Value.of(new Fn(named.name()));
+			Defun defun = this.defuns.get(named.name());
+			if (defun != null) {
+				if (this.takenFunctions.add(defun) && this.anythingCalled) {
+					escapeDefun(defun);
+				}
+				return Value.of(fn(defun));
 			}
-			String struct = this.constructors.get(named.name());
+			Struct struct = this.constructors.get(named.name());
 			if (struct != null) {
 				// a constructor called where the walk keeps no track: its slots hold
 				// anything
-				made(struct);
-				for (String slot : allSlots(struct)) {
-					writeSlot(Value.of(new AnyOf(struct)), slot, Value.TOP);
+				fresh(struct);
+				for (int i = 0; i < struct.slots.length; i++) {
+					write(byClass(struct, i), Value.TOP);
+					write(all(struct, i), Value.TOP);
 				}
-				return Value.TOP;
 			}
 			// a built-in taken as a value: what calls it is anything
-			return Value.OTHER;
+			return Value.of(BUILTIN_EL);
 		}
-		if (target instanceof LispCons lambda && lambda.car() instanceof LispSymbol head
-				&& "LAMBDA".equals(head.name())) {
+		if (target instanceof LispCons lambda && "LAMBDA".equals(head(lambda))) {
 			return lambda(lambda, lambda, scope, null);
 		}
-		return Value.OTHER;
+		if (target instanceof LispCons setf && "SETF".equals(head(setf)) && setf.cdr() instanceof LispCons named
+				&& named.car() instanceof LispSymbol accessor) {
+			Accessor slot = this.accessors.get(accessor.name());
+			if (slot != null) {
+				writeSlot(Value.TOP, slot, Value.TOP);
+			}
+			else {
+				note("a setter taken as a value: " + accessor.name());
+			}
+		}
+		return Value.of(BUILTIN_EL);
 	}
 
-	private Lam lam(Closure closure) {
-		return this.lams.computeIfAbsent(closure, Lam::new);
+	private Lam lam(Item closure) {
+		Lam lam = closure.lam;
+		if (lam == null) {
+			lam = new Lam(this.nextId++, closure);
+			closure.lam = lam;
+			this.madeClosures.add(closure);
+			if (this.anythingCalled) {
+				escapeItem(closure);
+			}
+		}
+		return lam;
 	}
 
 	/**
 	 * A closure of a {@code lambda} form made where the walk is: its captured variables
 	 * take what the scope holds of them.
 	 */
-	private Value lambda(LispCons form, LispCons lambda, Scope scope, @Nullable String blockName) {
+	private Value lambda(LispCons form, LispCons lambda, @Nullable Scope scope, @Nullable String blockName) {
 		if (!(lambda.cdr() instanceof LispCons list)) {
-			return Value.OTHER;
+			return Value.of(BUILTIN_EL);
 		}
-		Closure closure = closure(form, list, blockName);
-		// A return out of its body to a block of the scope that makes it: that block may
-		// answer anything the closure's code does, which its own walk sees not.
-		for (String exit : exits(list.cdr())) {
-			Binding block = scope.block(exit);
+		Closure code = closure(form, list, blockName);
+		cut(code.body, form);
+		Item item = closureItem(code);
+		capture(item, code, scope);
+		Item wild = wild(code);
+		if (wild != item) {
+			capture(wild, code, scope);
+		}
+		// A return out of its body to a block of the scope that makes it: the block
+		// answers
+		// what the closure's walks return to it, which this walk reads.
+		for (String exit : code.exits) {
+			Binding block = Scope.block(scope, exit);
+			List<Cell> cells;
 			if (block != null) {
-				join(block, Value.TOP);
+				HashMap<String, Cell> returned = this.current.returned;
+				if (returned == null) {
+					returned = new HashMap<>();
+					this.current.returned = returned;
+				}
+				Cell cell = returned.computeIfAbsent(exit, key -> new Cell());
+				block.value = join(block.value, read(cell));
+				cells = List.of(cell);
+			}
+			else {
+				// a block of what made the closure the walk is in
+				cells = this.current.exits == null ? List.of() : this.current.exits.getOrDefault(exit, List.of());
+			}
+			for (Cell cell : cells) {
+				exitTo(item, exit, cell);
+				exitTo(wild, exit, cell);
 			}
 		}
-		for (Map.Entry<String, Binding> captured : closure.captured.entrySet()) {
-			Binding outer = scope.var(captured.getKey());
+		return Value.of(lam(item));
+	}
+
+	private static void exitTo(Item closure, String block, Cell cell) {
+		HashMap<String, List<Cell>> exits = closure.exits;
+		if (exits == null) {
+			exits = new HashMap<>();
+			closure.exits = exits;
+		}
+		List<Cell> cells = exits.computeIfAbsent(block, key -> new ArrayList<>());
+		if (!cells.contains(cell)) {
+			cells.add(cell);
+		}
+	}
+
+	/** The walk of a closure's code for the closures the current walk makes of it. */
+	private Item closureItem(Closure code) {
+		Item maker = this.current;
+		Item item = code.items.get(maker);
+		if (item == null) {
+			if (this.itemCount >= ALL_CONTEXTS || code.items.size() >= cap(code)) {
+				note("closures of one form past what is kept apart");
+				return wild(code);
+			}
+			item = newItem(code, maker, maker.ctx);
+			item.captured = new HashMap<>();
+			item.localFns = new HashMap<>();
+			code.items.put(maker, item);
+		}
+		return item;
+	}
+
+	private void capture(Item item, Closure code, @Nullable Scope scope) {
+		HashMap<String, Binding> captured = item.captured;
+		HashMap<String, Item> fns = item.localFns;
+		if (captured == null || fns == null) {
+			return;
+		}
+		boolean wild = item == code.wild;
+		for (String name : code.free) {
+			Binding outer = Scope.var(scope, name);
 			if (outer == null) {
 				continue;
 			}
-			join(captured.getValue(), outer.value);
-			List<Binding> makers = closure.makers.computeIfAbsent(captured.getKey(), key -> new ArrayList<>());
-			if (!makers.contains(outer)) {
-				makers.add(outer);
+			Binding cap = captured.get(name);
+			if (cap == null) {
+				cap = new Binding();
+				cap.owner = item;
+				captured.put(name, cap);
+			}
+			Binding root = outer;
+			while (root.base != null) {
+				root = root.base;
+			}
+			if (root.readers != null) {
+				// a variable the closures share: what one assigns the others see
+				List<Binding> copies = root.copies;
+				if (copies == null) {
+					copies = new ArrayList<>();
+					root.copies = copies;
+				}
+				if (!copies.contains(cap)) {
+					copies.add(cap);
+				}
+				List<Binding> backs = cap.backs;
+				if (backs == null) {
+					backs = new ArrayList<>();
+					cap.backs = backs;
+				}
+				if (!backs.contains(root)) {
+					backs.add(root);
+				}
+				root.readers.add(this.current);
+			}
+			join(cap, outer.value);
+		}
+		for (Scope s = scope; s != null; s = s.parent) {
+			if (s.kind == Scope.FN) {
+				Item local = (Item) s.bound;
+				fns.putIfAbsent(s.name, wild ? wild(local.code) : local);
 			}
 		}
-		for (Scope s = scope; s != null; s = s.parent()) {
-			for (Map.Entry<String, Closure> local : s.fns().entrySet()) {
-				closure.localFns.putIfAbsent(local.getKey(), local.getValue());
-			}
-		}
-		return Value.of(lam(closure));
 	}
 
 	/**
-	 * The blocks a body returns to by name ({@code nil} for {@code return}), quoted data
-	 * aside.
+	 * The blocks a body returns to by name ({@code nil} for {@code return}) and does not
+	 * itself establish, quoted data aside.
 	 */
 	private static Set<String> exits(LispVal body) {
 		Set<String> names = new HashSet<>();
-		ArrayDeque<LispVal> work = new ArrayDeque<>();
-		work.push(body);
-		while (!work.isEmpty()) {
-			if (!(work.pop() instanceof LispCons c)) {
-				continue;
-			}
-			if (c.car() instanceof LispSymbol head) {
-				switch (head.name()) {
-					case "QUOTE" -> {
-						continue;
+		exits(body, List.of(), names, 0);
+		return names;
+	}
+
+	private static final Set<String> NIL_BLOCKS = Set.of("%BLOCK", "DO", "DO*", "DOLIST", "DOTIMES", "LOOP", "PROG",
+			"PROG*");
+
+	private static void exits(LispVal form, List<String> within, Set<String> names, int depth) {
+		if (!(form instanceof LispCons c) || depth > 2000) {
+			return;
+		}
+		List<String> inner = within;
+		if (c.car() instanceof LispSymbol head) {
+			switch (head.name()) {
+				case "QUOTE" -> {
+					return;
+				}
+				case "RETURN-FROM" -> {
+					if (c.cdr() instanceof LispCons named && named.car() instanceof LispSymbol name
+							&& !within.contains(name.name())) {
+						names.add(name.name());
 					}
-					case "RETURN-FROM" -> {
-						if (c.cdr() instanceof LispCons named && named.car() instanceof LispSymbol name) {
-							names.add(name.name());
-						}
+				}
+				case "RETURN" -> {
+					if (!within.contains("NIL")) {
+						names.add("NIL");
 					}
-					case "RETURN" -> names.add("NIL");
-					default -> {
+				}
+				case "BLOCK" -> {
+					if (c.cdr() instanceof LispCons named && named.car() instanceof LispSymbol name) {
+						inner = new ArrayList<>(within);
+						inner.add(name.name());
+					}
+				}
+				default -> {
+					if (NIL_BLOCKS.contains(head.name())) {
+						inner = new ArrayList<>(within);
+						inner.add("NIL");
 					}
 				}
 			}
-			work.push(c.car());
-			work.push(c.cdr());
 		}
-		return names;
+		for (LispVal item = c; item instanceof LispCons each; item = each.cdr()) {
+			exits(each.car(), inner, names, depth + 1);
+		}
 	}
 
 	/** The code of a {@code lambda} form: one for every closure of it. */
 	private Closure closure(LispCons form, LispCons lambda, @Nullable String blockName) {
 		Closure closure = this.closures.get(form);
 		if (closure == null) {
-			closure = new Closure(form, lambda);
+			List<String> free = new ArrayList<>(
+					FreeVarAnalyzer.findFreeVars(List.of(new LispCons(new LispSymbol("LAMBDA"), lambda)), Set.of(),
+							this.defuns.keySet(), this.globalNames));
+			Collections.sort(free);
+			closure = new Closure(form, params(lambda.car(), lambda.cdr()), lambda.cdr(), free, exits(lambda.cdr()));
 			closure.blockName = blockName;
-			for (String free : FreeVarAnalyzer.findFreeVars(List.of(new LispCons(new LispSymbol("LAMBDA"), lambda)),
-					Set.of(), this.defuns.keySet(), this.globalNames)) {
-				Binding b = new Binding();
-				b.owner = closure;
-				b.capturedBy = closure;
-				b.capturedName = free;
-				closure.captured.put(free, b);
-			}
 			this.closures.put(form, closure);
 		}
 		return closure;
 	}
 
-	/** The code of a closure of the heap, what it captured joined in. */
-	private @Nullable Closure heapClosure(LispLambda made) {
+	/** The walk of a closure of the heap, what it captured as the start-up left it. */
+	private @Nullable Item heapItem(LispLambda made) {
+		Item known = this.heapItems.get(made);
+		if (known != null) {
+			return known;
+		}
 		LispCons form = this.heapLambdas.get(made);
 		if (form == null || !(form.cdr() instanceof LispCons list)) {
 			return null;
 		}
-		Closure closure = closure(form, list, null);
+		Closure code = closure(form, list, null);
+		Item item = newItem(code, made, ctx(new Object[] { made }));
+		item.captured = new HashMap<>();
+		item.localFns = new HashMap<>();
 		if (made.closure() instanceof Environment scope) {
-			for (Map.Entry<String, Binding> captured : closure.captured.entrySet()) {
-				LispVal value = scope.lookupOrNull(captured.getKey());
-				join(captured.getValue(), value != null && value != Environment.SPECIAL ? valueOf(value) : Value.TOP);
+			for (String name : code.free) {
+				LispVal value = scope.lookupOrNull(name);
+				if (value != null && value != Environment.SPECIAL) {
+					Binding cap = new Binding(valueOf(value), 0);
+					cap.owner = item;
+					item.captured.put(name, cap);
+				}
 			}
 		}
-		return closure;
+		this.heapItems.put(made, item);
+		return item;
 	}
 
+	// --- calls
+	// --------------------------------------------------------------------------
+
 	/** A call of a function value: of each function it may be. */
-	private Value funcall(Value fn, List<Value> args, boolean spread) {
+	private Value funcall(Value fn, List<Value> args, boolean spread, @Nullable LispCons site) {
+		if (fn == Value.ESCAPED) {
+			// a function handed out is walked as called with anything already
+			for (Value arg : args) {
+				handOut(arg);
+			}
+			raise(read(this.thrownAnywhere));
+			return Value.ESCAPED;
+		}
 		if (fn.top) {
-			escapeAll(args);
-			callsAnything();
+			callsAnything(site == null ? "a call of anything" : site.print());
+			raise(read(this.thrownAnywhere));
 			return Value.TOP;
 		}
 		Value result = Value.BOTTOM;
-		for (El el : fn.elements) {
+		for (El el : fn.els) {
 			switch (el) {
-				case Fn named -> {
-					Defun defun = this.defuns.get(named.name());
-					if (defun != null) {
-						result = join(result, enter(defun, args, spread));
-					}
-				}
-				case Lam lam -> result = join(result, enter(lam.closure, args, spread));
+				case Fn named ->
+					result = join(result, spread ? escaped(named.defun) : callDefun(named.defun, args, site));
+				case Lam lam -> result = join(result, spread ? escaped(lam.closure) : enter(lam.closure, args));
 				case Ref ref when ref.object instanceof LispLambda made -> {
-					Item item = made.name() != null ? this.defuns.get(made.name()) : heapClosure(made);
-					if (item != null) {
-						result = join(result, enter(item, args, spread));
+					Defun defun = made.name() != null ? this.defuns.get(made.name()) : null;
+					Item item = defun != null || made.name() != null ? null : heapItem(made);
+					if (defun != null) {
+						result = join(result, spread ? escaped(defun) : callDefun(defun, args, site));
+					}
+					else if (item != null) {
+						result = join(result, spread ? escaped(item) : enter(item, args));
 					}
 					else {
-						escapeAll(args);
+						note("a closure of the heap whose code is not the program's");
+						called(args);
 						result = Value.TOP;
 					}
 				}
-				case Ref ref when ref.object instanceof LispFunction -> {
-					escapeAll(args);
-					result = Value.TOP;
+				case Imm imm when imm.value instanceof LispSymbol named && this.defuns.get(named.name()) != null ->
+					result = join(result, spread ? escaped(this.defuns.get(named.name()))
+							: callDefun(this.defuns.get(named.name()), args, site));
+				case Imm imm -> {
+					if (imm.value instanceof LispSymbol named && !named.isKeyword()) {
+						result = join(result, unknown("of a symbol", args));
+					}
+					else if (imm != NIL_EL) {
+						// a keyword, a number, a character: calling it signals
+						note("a call of what is no function");
+					}
 				}
-				case Imm imm when imm.value instanceof LispSymbol named && !(imm.value instanceof LispNil)
-						&& this.defuns.get(named.name()) != null ->
-					result = join(result, enter(this.defuns.get(named.name()), args, spread));
-				case Other other -> {
-					escapeAll(args);
-					result = Value.TOP;
+				case Sort sort -> {
+					if (sort == BUILTIN_EL) {
+						for (Value arg : args) {
+							escape(arg);
+						}
+						result = Value.ESCAPED;
+					}
+					else {
+						note("a call of what is no function");
+					}
+				}
+				case Ref ref when ref.object instanceof LispFunction -> {
+					for (Value arg : args) {
+						escape(arg);
+					}
+					result = Value.ESCAPED;
 				}
 				default -> {
+					if (el instanceof Made || el instanceof New || el instanceof AnyOf || el instanceof Caught
+							|| el instanceof Ref ref && (ref.struct != null || ref.object instanceof LispArray
+									|| ref.object instanceof LispHashTable)) {
+						// a container, an instance of a structure, a condition: calling
+						// it signals
+						note("a call of what is no function");
+					}
+					else {
+						note("a call of an object");
+						called(args);
+						result = Value.TOP;
+					}
 				}
 			}
 		}
 		return result;
 	}
 
-	private Value enter(Item item, List<Value> args, boolean spread) {
-		if (item instanceof Defun defun) {
-			reach(defun);
+	private Value escaped(Defun defun) {
+		Item item = escapeDefun(defun);
+		item.readers.add(this.current);
+		raise(item.thrown);
+		return item.result;
+	}
+
+	private Value escaped(Item closure) {
+		escapeItem(closure);
+		closure.readers.add(this.current);
+		raise(closure.thrown);
+		return closure.result;
+	}
+
+	/**
+	 * A walk called with these arguments: what it answers so far, the caller told when
+	 * that changes.
+	 */
+	private Value enter(Item item, List<Value> args) {
+		if (STATS && item.code instanceof Closure entered && entered.enteredFrom == null) {
+			entered.enteredFrom = nameOf(this.current.code);
 		}
-		else if (!item.entered) {
-			item.entered = true;
-			enqueue(item);
-		}
-		if (spread) {
-			escapeItem(item);
-			escapeAll(args);
-		}
-		else {
-			for (int i = 0; i < args.size(); i++) {
-				join(item.param(i), args.get(i));
+		Params params = item.code.params;
+		boolean changed = false;
+		int positional = params.required.size() + params.optional.size();
+		for (int i = 0; i < positional; i++) {
+			Binding param = item.params[i];
+			if (i < args.size()) {
+				changed |= feed(item, i, args.get(i));
+			}
+			else if (i >= params.required.size() && !param.missing) {
+				param.missing = true;
+				changed = true;
 			}
 		}
-		item.resultReaders.add(this.current);
+		if (!params.keys.isEmpty()) {
+			boolean[] given = new boolean[params.keys.size()];
+			for (int i = positional; i + 1 < args.size(); i += 2) {
+				LispVal key = constant(args.get(i));
+				int at = key instanceof LispSymbol named ? params.keywords.indexOf(named.name()) : -1;
+				if (at >= 0) {
+					changed |= feed(item, positional + at, args.get(i + 1));
+					given[at] = true;
+				}
+				else if (!(key instanceof LispSymbol)) {
+					for (int k = 0; k < given.length; k++) {
+						changed |= feed(item.params[positional + k], args.get(i + 1));
+					}
+				}
+			}
+			for (int k = 0; k < given.length; k++) {
+				Binding param = item.params[positional + k];
+				if (!given[k] && !param.missing) {
+					param.missing = true;
+					changed = true;
+				}
+			}
+		}
+		if (!item.entered) {
+			item.entered = true;
+			walkNow(item);
+		}
+		else if (changed) {
+			walkNow(item);
+		}
+		item.readers.add(this.current);
+		raise(item.thrown);
 		return item.result;
+	}
+
+	private boolean feed(Binding param, Value value) {
+		Value joined = join(param.value, value);
+		if (joined.same(param.value)) {
+			return false;
+		}
+		param.value = joined;
+		return true;
+	}
+
+	private boolean feed(Item item, int index, Value value) {
+		boolean changed = feed(item.params[index], value);
+		if (changed && TOPS > 0 && item.params[index].value == Value.TOP) {
+			traceTop("parameter " + index + " of " + (item.code instanceof Defun defun ? defun.name : "a closure"));
+		}
+		return changed;
+	}
+
+	/** What may be the receiver of a method of a structure: its instances, and nil. */
+	private Value owned(Struct owner, Value receiver) {
+		if (receiver.top) {
+			Value existing = read(owner.existing);
+			return existing.top ? existing : join(existing, NIL);
+		}
+		boolean all = true;
+		for (El el : receiver.els) {
+			Struct struct = classOf(el);
+			all &= struct != null ? struct.isA(owner) : el == NIL_EL;
+		}
+		if (all) {
+			return receiver;
+		}
+		note("a receiver that is no instance of its method's class");
+		List<El> kept = new ArrayList<>();
+		for (El el : receiver.els) {
+			Struct struct = classOf(el);
+			if (struct != null ? struct.isA(owner) : el == NIL_EL) {
+				kept.add(el);
+			}
+		}
+		return kept.isEmpty() ? Value.BOTTOM : new Value(kept.toArray(El[]::new), false);
+	}
+
+	private static boolean keyable(El el) {
+		return switch (el) {
+			case Imm imm -> !(imm.value instanceof LispChar) && !(imm.value instanceof LispString);
+			case Sort sort -> false;
+			case Caught caught -> false;
+			default -> true;
+		};
+	}
+
+	/** How many walks of some code are kept apart: more of a small body's. */
+	private int cap(Code code) {
+		if (code.cap == 0) {
+			int size = 0;
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(code.body);
+			while (!work.isEmpty() && size < 4096) {
+				if (work.pop() instanceof LispCons c) {
+					size++;
+					work.push(c.cdr());
+					work.push(c.car());
+				}
+			}
+			code.cap = Math.max(CONTEXTS, BODY_BUDGET / Math.max(1, size));
+		}
+		return code.cap;
+	}
+
+	private static final int BODY_BUDGET = 65_536;
+
+	private Item itemFor(Code code, El key) {
+		if (!keyable(key)) {
+			return wild(code);
+		}
+		Item item = code.items.get(key);
+		if (item == null) {
+			if (this.itemCount >= ALL_CONTEXTS || code.items.size() >= cap(code)) {
+				Struct struct = key instanceof AnyOf ? null : classOf(key);
+				if (struct != null) {
+					// past what is kept apart, an instance is known by its class
+					note("walks of one function for a class");
+					return classItem(code, struct);
+				}
+				note("walks of one function past what is kept apart");
+				return wild(code);
+			}
+			item = newItem(code, key, ctxOf(key));
+			code.items.put(key, item);
+		}
+		return item;
+	}
+
+	/**
+	 * A function of the program called: once for each thing its first argument may be.
+	 */
+	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site) {
+		reach(defun);
+		if (defun.typeTest) {
+			return args.isEmpty() ? Value.TOP
+					: testValue(args.get(0), el -> passesDefun(defun, el), () -> passingTop(defun));
+		}
+		if (STREAM_TARGET.equals(defun.name)) {
+			return streamTarget();
+		}
+		if (INTRINSICS.contains(defun.name)) {
+			touch(defun);
+			if (defun.name.endsWith("THROWN")) {
+				return thrownOf(arg(args, 0));
+			}
+			throwJava(arg(args, 0), args.size() > 1 ? args.get(1) : Value.BOTTOM);
+			return Value.BOTTOM;
+		}
+		Struct allocates = defun.allocates;
+		if (allocates != null && site != null) {
+			if (allocates.classed || allocates.made >= NEWS) {
+				return enter(classItem(defun, allocates), args);
+			}
+			return enter(itemFor(defun, newAt(allocates, site, this.current.ctx)), args);
+		}
+		if (args.isEmpty() || defun.params.required.isEmpty()) {
+			return enter(wild(defun), args);
+		}
+		Value first = args.get(0);
+		if (defun.owner != null) {
+			first = owned(defun.owner, first);
+		}
+		if (first.top) {
+			return enter(wild(defun), args);
+		}
+		Value result = Value.BOTTOM;
+		List<Value> own = new ArrayList<>(args);
+		for (El el : first.els) {
+			Item item = itemFor(defun, el);
+			own.set(0, Value.of(item.key instanceof AnyOf known ? known : el));
+			result = join(result, enter(item, own));
+		}
+		return result;
+	}
+
+	/** How many instances of one class made after the start-up are kept apart. */
+	private static final int NEWS = 512;
+
+	/**
+	 * The walk of a function for any instance of a class: where its instances are not
+	 * kept apart.
+	 */
+	private Item classItem(Code code, Struct struct) {
+		AnyOf key = anyOf(struct);
+		Item item = code.items.get(key);
+		if (item == null) {
+			item = newItem(code, key, Ctx.EMPTY);
+			code.items.put(key, item);
+		}
+		return item;
 	}
 
 	/**
 	 * A call by name: a local function, a structure's function, the program's, a
 	 * built-in.
 	 */
-	private Value call(LispCons site, String name, LispVal args, Scope scope, Walk walk) {
-		Closure local = scope.fn(name);
+	private Value call(LispCons site, String name, LispVal args, @Nullable Scope scope) {
+		Item local = Scope.fn(scope, name);
 		if (local != null) {
-			List<Value> values = values(args, scope, walk);
-			return blocked(values) ? Value.BOTTOM : enter(local, values, false);
+			List<Value> values = values(args, scope);
+			return blocked(values) ? Value.BOTTOM : enter(local, values);
 		}
 		if (this.predicates.containsKey(name)) {
-			return typeTest(new LispCons(new LispSymbol(name), args), scope, walk);
+			return typeTest(site, scope);
 		}
-		String slot = this.accessors.get(name);
+		Accessor slot = this.accessors.get(name);
 		if (slot != null) {
-			List<Value> values = values(args, scope, walk);
+			List<Value> values = values(args, scope);
 			return blocked(values) ? Value.BOTTOM : values.isEmpty() ? Value.TOP : slot(values.get(0), slot);
 		}
 		Defun defun = this.defuns.get(name);
-		if (defun == null) {
-			List<Value> values = values(args, scope, walk);
-			if (blocked(values)) {
-				return Value.BOTTOM;
-			}
-			escapeAll(values);
-			String made = this.constructors.get(name);
-			if (made != null) {
-				return construct(name, made, values);
-			}
-			return Value.TOP;
-		}
-		if (defun.typeTest) {
+		if (defun != null && defun.typeTest) {
 			reach(defun);
-			return typeTest(new LispCons(new LispSymbol(name), args), scope, walk);
+			return typeTest(site, scope);
 		}
-		List<Value> values = values(args, scope, walk);
+		List<Value> values = values(args, scope);
 		if (blocked(values)) {
 			return Value.BOTTOM;
 		}
-		if (defun.dispatcher && walk.inline < 3) {
-			reach(defun);
-			return inline(defun, values, walk);
+		if (defun != null) {
+			return callDefun(defun, values, site);
 		}
-		return enter(defun, values, false);
+		Struct made = this.constructors.get(name);
+		return made != null ? construct(name, made, values, site) : unknown(name, values);
 	}
 
-	/** A copy of a structure: a new instance of its class holding what its slots hold. */
-	private Value copied(Value original) {
-		if (original.top) {
-			return Value.TOP;
+	// --- escapes
+	// ------------------------------------------------------------------------
+
+	/**
+	 * A value handed to code the walk does not see, which may call it where the walk is:
+	 * its functions are called with anything, what they throw is thrown here.
+	 */
+	private void escape(Value value) {
+		if (value.top) {
+			return;
 		}
-		Value result = Value.BOTTOM;
-		for (El el : original.elements) {
-			String struct = classOf(el);
-			if (struct == null) {
-				continue;
+		for (El el : value.els) {
+			Item item = handOut(el);
+			if (item != null) {
+				item.readers.add(this.current);
+				raise(item.thrown);
 			}
-			made(struct);
-			Value copy = Value.of(new New(struct));
-			Set<String> slots = el instanceof Ref ref && ref.object instanceof LispInstance instance
-					? new LinkedHashSet<>(instance.layout().slotNames()) : allSlots(struct);
-			for (String slot : slots) {
-				writeSlot(copy, slot, slot(Value.of(el), slot));
-			}
-			result = join(result, copy);
 		}
-		return result;
+	}
+
+	/** A value handed to code the walk does not see. */
+	private void handOut(Value value) {
+		if (value.top) {
+			return;
+		}
+		for (El el : value.els) {
+			handOut(el);
+		}
 	}
 
 	/**
-	 * A structure's constructor called: a new instance whose slots hold what the call
-	 * gives them -- by position or by keyword -- else their defaults.
+	 * An element handed to code the walk does not see: a function is walked as called
+	 * with anything, a container holds what was handed out from then on and what it held
+	 * is handed out with it. An instance stays the walk's: its slots are read by the
+	 * program's own code alone.
 	 */
-	private Value construct(String constructor, String struct, List<Value> args) {
-		made(struct);
-		Value object = Value.of(new New(struct));
-		LispVal list = this.positional.get(constructor);
-		Set<String> slots = allSlots(struct);
-		if (list != null) {
-			int index = 0;
-			boolean plain = true;
-			for (LispVal entry = list; entry instanceof LispCons c; entry = c.cdr()) {
-				if (!(c.car() instanceof LispSymbol param) || param.name().startsWith("&")) {
-					plain = false;
-					break;
-				}
-				if (index < args.size()) {
-					writeSlot(object, bare(param.name()), args.get(index));
-				}
-				index++;
+	private @Nullable Item handOut(El el) {
+		switch (el) {
+			case Fn fn -> {
+				return escapeDefun(fn.defun);
 			}
-			if (!plain) {
-				Value any = Value.BOTTOM;
-				for (Value arg : args) {
-					any = join(any, arg);
+			case Lam lam -> {
+				escapeItem(lam.closure);
+				return lam.closure;
+			}
+			case Ref ref when ref.object instanceof LispLambda made -> {
+				Defun defun = made.name() != null ? this.defuns.get(made.name()) : null;
+				if (defun != null) {
+					return escapeDefun(defun);
 				}
-				for (String slot : slots) {
-					writeSlot(object, slot, any);
+				Item item = made.name() == null ? heapItem(made) : null;
+				if (item != null) {
+					escapeItem(item);
+				}
+				return item;
+			}
+			case Imm imm when imm.value instanceof LispSymbol named && this.defuns.get(named.name()) != null -> {
+				return escapeDefun(this.defuns.get(named.name()));
+			}
+			case Made made -> {
+				if (!made.escaped) {
+					made.escaped = true;
+					hold(made, Value.ESCAPED);
+					tail(made, Value.ESCAPED);
+					key(made, Value.ESCAPED);
 				}
 			}
-		}
-		else {
-			for (int i = 0; i + 1 < args.size(); i += 2) {
-				LispVal key = args.get(i).constant();
-				if (key instanceof LispSymbol keyword && keyword.name().startsWith(":")) {
-					writeSlot(object, matchSlot(slots, keyword.name().substring(1)), args.get(i + 1));
+			case Ref ref when ref.object instanceof LispCons cons -> {
+				LispCons cell = cons;
+				for (Ref at = ref; !at.escaped;) {
+					at.escaped = true;
+					handOut(valueOf(cell.car()));
+					if (!(cell.cdr() instanceof LispCons next)) {
+						handOut(valueOf(cell.cdr()));
+						break;
+					}
+					cell = next;
+					at = ref(next);
 				}
-				else {
-					for (String slot : slots) {
-						writeSlot(object, slot, args.get(i + 1));
+			}
+			case Ref ref when ref.object instanceof LispArray || ref.object instanceof LispHashTable -> {
+				if (!ref.escaped) {
+					ref.escaped = true;
+					write(written(ref), Value.ESCAPED);
+					write(writtenAnywhere(ref), Value.ESCAPED);
+					write(keys(ref), Value.ESCAPED);
+					handOut(frozen(ref));
+					if (ref.object instanceof LispHashTable table) {
+						for (LispHashTable.Entry entry : table.entries()) {
+							handOut(valueOf(entry.key()));
+						}
 					}
 				}
 			}
-		}
-		return object;
-	}
-
-	private static String matchSlot(Set<String> slots, String keyword) {
-		for (String slot : slots) {
-			if (slot.equalsIgnoreCase(keyword)) {
-				return slot;
+			default -> {
 			}
-		}
-		return keyword;
-	}
-
-	/** Every slot of a structure, its includes' first. */
-	private Set<String> allSlots(String struct) {
-		List<String> chain = new ArrayList<>();
-		for (String at = struct; at != null && !chain.contains(at); at = this.includes.get(at)) {
-			chain.add(at);
-		}
-		Set<String> slots = new LinkedHashSet<>();
-		for (int i = chain.size() - 1; i >= 0; i--) {
-			slots.addAll(this.slotForms.getOrDefault(chain.get(i), new LinkedHashMap<>()).keySet());
-		}
-		return slots;
-	}
-
-	/**
-	 * A slot's default where an instance of a structure is made: its form's value, if a
-	 * constant.
-	 */
-	private Value slotDefault(String struct, String slot) {
-		for (String at = struct; at != null; at = this.includes.get(at)) {
-			LinkedHashMap<String, LispVal> forms = this.slotForms.get(at);
-			if (forms != null && forms.containsKey(slot)) {
-				LispVal form = forms.get(slot);
-				Imm imm = imm(form);
-				if (imm != null && !(form instanceof LispSymbol symbol && !symbol.name().startsWith(":")
-						&& !(form instanceof LispNil) && !(form instanceof LispTrue))) {
-					return Value.of(imm);
-				}
-				return form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-						&& "QUOTE".equals(q.name()) && quoted.cdr() instanceof LispCons datum ? immediate(datum.car())
-								: Value.TOP;
-			}
-		}
-		return Value.NIL;
-	}
-
-	// --- types
-	// --------------------------------------------------------------------------
-
-	/** The value of a test of a value's type, decided element by element. */
-	private Value typeTest(LispCons test, Scope scope, Walk walk) {
-		LispVal subject = test.cdr() instanceof LispCons a ? a.car() : LispNil.INSTANCE;
-		Value value = eval(subject, scope, walk);
-		if (test.cdr() instanceof LispCons a) {
-			for (LispVal more = a.cdr(); more instanceof LispCons r; more = r.cdr()) {
-				eval(r.car(), scope, walk);
-			}
-		}
-		if (value.isBottom()) {
-			return Value.BOTTOM;
-		}
-		if (value.top) {
-			return Value.TOP;
-		}
-		boolean any = false;
-		boolean all = true;
-		for (El el : value.elements) {
-			Boolean passes = passes(test, el);
-			if (passes == null) {
-				return Value.TOP;
-			}
-			any |= passes;
-			all &= passes;
-		}
-		return all ? Value.T : any ? Value.TOP : Value.NIL;
-	}
-
-	/** Whether an element passes a type test: true, false, or null for either. */
-	private @Nullable Boolean passes(LispCons test, El el) {
-		String op = ((LispSymbol) test.car()).name();
-		String struct = classOf(el);
-		if ("%OBJ-WHICH".equals(op)) {
-			Integer index = whichIndex(test, el);
-			return index == null ? null : index >= 0;
-		}
-		if ("%OBJ-IS".equals(op)) {
-			if (struct == null) {
-				return el instanceof Ref ref && ref.object instanceof LispInstance ? null : Boolean.FALSE;
-			}
-			LispVal tags = test.cdr() instanceof LispCons a ? a.cdr() : LispNil.INSTANCE;
-			for (LispVal tag = tags; tag instanceof LispCons t; tag = t.cdr()) {
-				if (!(t.car() instanceof LispCons quoted) || !(quoted.car() instanceof LispSymbol q)
-						|| !"QUOTE".equals(q.name()) || !(quoted.cdr() instanceof LispCons datum)
-						|| !(datum.car() instanceof LispSymbol named)) {
-					return null;
-				}
-				if (structureOf(named.name()).equals(struct)) {
-					return true;
-				}
-			}
-			return false;
-		}
-		String predicate = this.predicates.get(op);
-		if (predicate != null) {
-			if (struct == null) {
-				return Boolean.FALSE;
-			}
-			return struct.equals(predicate) || this.descendants.getOrDefault(predicate, Set.of()).contains(struct);
-		}
-		if ("FUNCTIONP".equals(op)) {
-			return el instanceof Fn || el instanceof Lam
-					|| el instanceof Ref ref && (ref.object instanceof LispLambda || ref.object instanceof LispFunction)
-							? Boolean.TRUE : struct != null || el instanceof Imm ? Boolean.FALSE : null;
-		}
-		if (TYPE_PREDICATES.contains(op)) {
-			if (struct != null || el instanceof Fn || el instanceof Lam) {
-				return Boolean.FALSE;
-			}
-			if (el instanceof Imm imm) {
-				return builtinTest(op, imm.value);
-			}
-			if (el instanceof Ref ref) {
-				return builtinTest(op, ref.object);
-			}
-			return null;
-		}
-		Defun defun = this.defuns.get(op);
-		if (defun != null && defun.typeTest) {
-			// its body, over this element alone
-			LispCons rest = (LispCons) defun.form.cdr();
-			LispCons list = (LispCons) rest.cdr();
-			String param = ((LispSymbol) ((LispCons) list.car()).car()).name();
-			Scope scope = root();
-			Binding b = new Binding();
-			b.value = Value.of(el);
-			scope.vars.put(param, b);
-			Walk walk = new Walk();
-			walk.opaque++;
-			Value v = body(list.cdr(), scope, walk);
-			return v.isNil() ? Boolean.FALSE : v.isNotNil() ? Boolean.TRUE : null;
 		}
 		return null;
 	}
 
-	/** A built-in type test of a known value: true, false, or null for not known here. */
-	private static @Nullable Boolean builtinTest(String op, LispVal value) {
-		return switch (op) {
-			case "INTEGERP", "RATIONALP" -> value instanceof LispInteger;
-			case "CHARACTERP" -> value instanceof LispChar;
-			case "SYMBOLP" -> value instanceof LispSymbol || value instanceof LispNil || value instanceof LispTrue;
-			case "KEYWORDP" -> value instanceof LispSymbol s && s.name().startsWith(":");
-			case "CONSP" -> value instanceof LispCons;
-			case "LISTP" -> value instanceof LispCons || value instanceof LispNil;
-			case "STRINGP" -> value instanceof LispString;
-			case "SIMPLE-STRING-P" ->
-				value instanceof LispString s && s.fillPointer() < 0 && !s.adjustable() && s.displacedTo() == null
-						? Boolean.TRUE : value instanceof LispString ? null : Boolean.FALSE;
-			case "HASH-TABLE-P" -> value instanceof LispHashTable;
-			default -> value instanceof LispInteger || value instanceof LispChar || value instanceof LispSymbol
-					|| value instanceof LispNil || value instanceof LispTrue ? numberTest(op, value) : null;
-		};
+	private Item escapeDefun(Defun defun) {
+		reach(defun);
+		Item item = wild(defun);
+		escapeItem(item);
+		return item;
 	}
 
-	private static @Nullable Boolean numberTest(String op, LispVal value) {
-		return switch (op) {
-			case "NUMBERP", "REALP" -> value instanceof LispInteger;
-			case "FLOATP" -> false;
-			case "VECTORP", "ARRAYP", "SIMPLE-VECTOR-P" -> false;
-			default -> null;
-		};
-	}
-
-	/** The elements of a value that pass a type test, or that do not. */
-	private Value refine(Value value, LispCons test, boolean passing) {
-		if (value.top) {
-			return value;
+	private void escapeItem(Item item) {
+		if (item.escaped) {
+			return;
 		}
-		Set<El> kept = new LinkedHashSet<>();
-		for (El el : value.elements) {
-			Boolean passes = passes(test, el);
-			if (passes == null || passes == passing) {
-				kept.add(el);
+		item.escaped = true;
+		for (Binding param : item.params) {
+			param.value = join(param.value, Value.ESCAPED);
+			param.missing = true;
+		}
+		item.entered = true;
+		handOut(item.result);
+		enqueue(item);
+	}
+
+	/**
+	 * A call of anything: every function that is a value somewhere may be the one called,
+	 * with anything.
+	 */
+	private void callsAnything(String where) {
+		String at = where + " in " + (this.current.code instanceof Defun defun ? defun.name : "a closure");
+		if (STATS && this.anythingCalledWhere.isEmpty()) {
+			StringBuilder first = new StringBuilder(at).append(" for ")
+				.append(this.current.key == null ? "any" : describe(this.current.key));
+			for (int i = 0; i < this.current.params.length; i++) {
+				first.append("; param ").append(i).append(" = ").append(describe(this.current.params[i].value));
+			}
+			at = first.toString();
+		}
+		if (this.anythingCalledWhere.size() < 40 && !this.anythingCalledWhere.contains(at)) {
+			this.anythingCalledWhere.add(at);
+		}
+		if (this.anythingCalled) {
+			return;
+		}
+		this.anythingCalled = true;
+		this.anythingCalledAt = where;
+		for (LispLambda function : this.heapFunctions) {
+			Defun defun = this.defuns.get(function.name());
+			if (defun != null) {
+				escapeDefun(defun);
 			}
 		}
-		return new Value(Collections.unmodifiableSet(kept), false);
-	}
-
-	private boolean isTypeTestCall(LispVal form) {
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)
-				|| !(cons.cdr() instanceof LispCons a) || !(a.car() instanceof LispSymbol)) {
-			return false;
-		}
-		String op = head.name();
-		if ("%OBJ-WHICH".equals(op) || "%OBJ-IS".equals(op)) {
-			return true;
-		}
-		if (this.predicates.containsKey(op) || TYPE_PREDICATES.contains(op) || "FUNCTIONP".equals(op)) {
-			return a.cdr() instanceof LispNil;
-		}
-		Defun defun = this.defuns.get(op);
-		return defun != null && defun.typeTest && a.cdr() instanceof LispNil;
-	}
-
-	// --- the heap's parts
-	// ------------------------------------------------------------------
-
-	private Value slot(Value object, String slot) {
-		if (object.isBottom()) {
-			return Value.BOTTOM;
-		}
-		this.slotReaders.computeIfAbsent(slot, key -> new HashSet<>()).add(this.current);
-		if (object.top) {
-			return slotOfAll(slot);
-		}
-		Value result = Value.BOTTOM;
-		for (El el : object.elements) {
-			switch (el) {
-				case Ref ref when ref.object instanceof LispInstance instance -> {
-					String struct = structureOf(instance.layout().tag());
-					result = join(result, frozenSlot(instance, slot));
-					Map<String, Value> own = this.objectWrites.get(instance);
-					result = join(result, written(own, slot));
-					result = join(result, written(this.classWrites.get(struct), slot));
-				}
-				case New made -> {
-					result = join(result, slotDefault(made.struct(), slot));
-					result = join(result, written(this.freshWrites.get(made.struct()), slot));
-					result = join(result, written(this.classWrites.get(made.struct()), slot));
-				}
-				case AnyOf any -> {
-					String struct = any.struct();
-					this.freshReaders.computeIfAbsent(struct, key -> new HashSet<>()).add(this.current);
-					result = join(result, frozenClassSlot(struct, slot));
-					result = join(result, written(this.objectWritesOf.get(struct), slot));
-					result = join(result, written(this.classWrites.get(struct), slot));
-					if (this.fresh.contains(struct)) {
-						result = join(result, slotDefault(struct, slot));
-						result = join(result, written(this.freshWrites.get(struct), slot));
-					}
-				}
-				default -> {
-				}
-			}
-			if (result.top) {
-				return result;
+		for (LispLambda closure : this.heapClosures) {
+			Item item = heapItem(closure);
+			if (item != null) {
+				escapeItem(item);
 			}
 		}
-		return join(result, this.anyWrites.getOrDefault(slot, Value.BOTTOM));
+		for (int i = 0; i < this.madeClosures.size(); i++) {
+			escapeItem(this.madeClosures.get(i));
+		}
+		for (Defun defun : new ArrayList<>(this.takenFunctions)) {
+			escapeDefun(defun);
+		}
+		for (String name : new ArrayList<>(this.quotedNames)) {
+			Defun quoted = this.defuns.get(name);
+			if (quoted != null) {
+				escapeDefun(quoted);
+			}
+		}
+		for (String name : this.heapNames) {
+			Defun held = this.defuns.get(name);
+			if (held != null) {
+				escapeDefun(held);
+			}
+		}
+	}
+
+	// --- structures
+	// ---------------------------------------------------------------------
+
+	private Cell cell(Ref ref, int index) {
+		Struct struct = Objects.requireNonNull(ref.struct);
+		Cell[] cells = ref.cells;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			ref.cells = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cell.value = frozenSlot((LispInstance) ref.object, struct.slots[index]);
+			cells[index] = cell;
+		}
+		return cell;
+	}
+
+	private static Cell cell(New made, int index) {
+		Cell cell = made.cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			made.cells[index] = cell;
+		}
+		return cell;
 	}
 
 	private Value frozenSlot(LispInstance instance, String slot) {
@@ -2665,104 +5658,140 @@ final class StartupFold {
 		return valueOf(held == null ? LispNil.INSTANCE : held);
 	}
 
-	private Value frozenClassSlot(String struct, String slot) {
-		String key = struct + "\u0000" + slot;
-		Value known = this.classSlots.get(key);
-		if (known == null) {
-			known = Value.BOTTOM;
-			for (LispInstance instance : this.instancesOf.getOrDefault(struct, List.of())) {
-				known = join(known, frozenSlot(instance, slot));
-			}
-			this.classSlots.put(key, known);
-		}
-		return known;
-	}
-
-	private static Value written(@Nullable Map<String, Value> writes, String slot) {
-		return writes == null ? Value.BOTTOM : writes.getOrDefault(slot, Value.BOTTOM);
-	}
-
-	/** A slot of anything: of every instance that has one by that name. */
-	private Value slotOfAll(String slot) {
-		Value known = this.allSlots.get(slot);
-		if (known == null) {
-			known = Value.NIL;
-			for (String struct : this.instancesOf.keySet()) {
-				known = join(known, frozenClassSlot(struct, slot));
-			}
-			this.allSlots.put(slot, known);
-		}
-		Value result = known;
-		for (Map<String, Value> writes : this.objectWritesOf.values()) {
-			result = join(result, written(writes, slot));
-		}
-		for (Map<String, Value> writes : this.freshWrites.values()) {
-			result = join(result, written(writes, slot));
-		}
-		for (Map<String, Value> writes : this.classWrites.values()) {
-			result = join(result, written(writes, slot));
-		}
-		return join(result, this.anyWrites.getOrDefault(slot, Value.BOTTOM));
-	}
-
-	private void writeSlot(Value object, String slot, Value value) {
-		boolean changed = false;
-		if (object.top) {
-			changed |= put(this.anyWrites, slot, value);
-		}
-		else {
-			for (El el : object.elements) {
-				switch (el) {
-					case Ref ref when ref.object instanceof LispInstance instance -> {
-						changed |= put(this.objectWrites.computeIfAbsent(instance, key -> new HashMap<>()), slot,
-								value);
-						put(this.objectWritesOf.computeIfAbsent(structureOf(instance.layout().tag()),
-								key -> new HashMap<>()), slot, value);
-					}
-					case New made ->
-						changed |= put(this.freshWrites.computeIfAbsent(made.struct(), key -> new HashMap<>()), slot,
-								value);
-					case AnyOf any ->
-						changed |= put(this.classWrites.computeIfAbsent(any.struct(), key -> new HashMap<>()), slot,
-								value);
-					default -> {
-					}
+	/** Everything a slot of any instance of exactly a structure may hold. */
+	private Value readAll(Struct struct, int index) {
+		Cell cell = all(struct, index);
+		boolean[] loaded = Objects.requireNonNull(struct.allLoaded);
+		if (!loaded[index]) {
+			loaded[index] = true;
+			Value frozen = Value.BOTTOM;
+			for (LispInstance instance : struct.instances) {
+				frozen = join(frozen, frozenSlot(instance, struct.slots[index]));
+				if (frozen.top) {
+					break;
 				}
 			}
+			cell.value = join(cell.value, frozen);
 		}
-		if (changed) {
-			for (Item reader : this.slotReaders.getOrDefault(slot, Set.of())) {
-				enqueue(reader);
+		return read(cell);
+	}
+
+	/** What is written to a slot no name says, of anything: any slot may hold it. */
+	private final Cell anySlot = new Cell();
+
+	private Value slot(Value object, Accessor accessor) {
+		if (object.isBottom()) {
+			return Value.BOTTOM;
+		}
+		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		if (object.top) {
+			Struct declared = accessor.struct;
+			read(declared.existing);
+			for (Struct struct : declared.family) {
+				Integer index = struct.exists() ? struct.slotIndex.get(accessor.slot) : null;
+				if (index != null) {
+					result = join(result, readAll(struct, index));
+				}
+			}
+			return result;
+		}
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			Integer index = struct == null ? null : struct.slotIndex.get(accessor.slot);
+			if (struct == null || index == null) {
+				continue;
+			}
+			result = join(result, slotOf(el, struct, index));
+		}
+		return result;
+	}
+
+	private Value slotOf(El el, Struct struct, int index) {
+		return switch (el) {
+			case Ref ref -> join(read(cell(ref, index)), read(byClass(struct, index)));
+			case New made -> join(read(cell(made, index)), read(byClass(struct, index)));
+			default -> readAll(struct, index);
+		};
+	}
+
+	private void writeSlot(Value object, Accessor accessor, Value value) {
+		if (object.isBottom() || value.isBottom()) {
+			return;
+		}
+		if (object.top) {
+			Struct declared = accessor.struct;
+			HashMap<String, Value> unknown = declared.unknownWrites;
+			if (unknown == null) {
+				unknown = new HashMap<>();
+				declared.unknownWrites = unknown;
+			}
+			unknown.put(accessor.slot, join(unknown.getOrDefault(accessor.slot, Value.BOTTOM), value));
+			if (TOPS > 0) {
+				traceTop("slot " + declared.name + "." + accessor.slot + " of anything written"
+						+ (value == Value.TOP ? " with anything" : ""));
+			}
+			for (Struct struct : declared.family) {
+				Integer index = struct.exists() ? struct.slotIndex.get(accessor.slot) : null;
+				if (index != null) {
+					write(byClass(struct, index), value);
+					write(all(struct, index), value);
+				}
+			}
+			return;
+		}
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			Integer index = struct == null ? null : struct.slotIndex.get(accessor.slot);
+			if (struct != null && index != null) {
+				writeSlotOf(el, struct, index, value);
 			}
 		}
 	}
 
-	private boolean put(Map<String, Value> writes, String slot, Value value) {
-		if (this.slotsReadUnknown) {
-			escape(value);
+	private void writeSlotOf(El el, Struct struct, int index, Value value) {
+		if (TOPS > 0 && value == Value.TOP) {
+			traceTop("slot " + struct.name + "." + struct.slots[index] + " written");
 		}
-		Value now = writes.getOrDefault(slot, Value.BOTTOM);
-		Value joined = join(now, value);
-		if (joined.differs(now)) {
-			writes.put(slot, joined);
-			return true;
+		switch (el) {
+			case Ref ref -> write(cell(ref, index), value);
+			case New made -> write(cell(made, index), value);
+			default -> write(byClass(struct, index), value);
 		}
-		return false;
+		write(all(struct, index), value);
+	}
+
+	private Value slotByName(Value object, String slot) {
+		if (object.top) {
+			note("a slot of anything read by name");
+			return Value.TOP;
+		}
+		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			Integer index = struct == null ? null : struct.slotIndex.get(slot);
+			if (struct != null && index != null) {
+				result = join(result, slotOf(el, struct, index));
+			}
+			else if (el != NIL_EL) {
+				return Value.TOP;
+			}
+		}
+		return result;
 	}
 
 	private Value slotByIndex(Value object, Value index) {
-		LispVal at = index.constant();
+		LispVal at = constant(index);
 		if (object.top || !(at instanceof LispInteger i)) {
-			slotsReadAnyhow();
+			note("a slot read by a computed place");
 			return Value.TOP;
 		}
-		Value result = Value.BOTTOM;
-		for (El el : object.elements) {
-			if (el instanceof Ref ref && ref.object instanceof LispInstance instance && i.value() >= 0
-					&& i.value() < instance.layout().slotNames().size()) {
-				result = join(result, slot(Value.of(ref), instance.layout().slotNames().get((int) i.value())));
+		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			if (struct != null && i.value() >= 0 && i.value() < struct.slots.length) {
+				result = join(result, slotOf(el, struct, (int) i.value()));
 			}
-			else {
+			else if (el != NIL_EL) {
 				return Value.TOP;
 			}
 		}
@@ -2770,21 +5799,27 @@ final class StartupFold {
 	}
 
 	private void writeSlotByIndex(Value object, Value index, Value value) {
-		LispVal at = index.constant();
+		LispVal at = constant(index);
 		if (at instanceof LispInteger i && i.value() < 0) {
 			// a cell past the slots (a stream's pushback): no accessor reads it
-			escape(value);
 			return;
 		}
-		if (!object.top && at instanceof LispInteger i) {
+		if (!object.top) {
 			boolean known = true;
-			for (El el : object.elements) {
-				if (el instanceof Ref ref && ref.object instanceof LispInstance instance && i.value() >= 0
-						&& i.value() < instance.layout().slotNames().size()) {
-					writeSlot(Value.of(ref), instance.layout().slotNames().get((int) i.value()), value);
+			for (El el : object.els) {
+				Struct struct = classOf(el);
+				if (struct == null) {
+					known &= el == NIL_EL || el == OTHER_EL;
+				}
+				else if (at instanceof LispInteger i) {
+					if (i.value() < struct.slots.length) {
+						writeSlotOf(el, struct, (int) i.value(), value);
+					}
 				}
 				else {
-					known = false;
+					for (int s = 0; s < struct.slots.length; s++) {
+						writeSlotOf(el, struct, s, value);
+					}
 				}
 			}
 			if (known) {
@@ -2792,113 +5827,221 @@ final class StartupFold {
 			}
 		}
 		// a slot no name says, of anything: every slot read anywhere
-		for (String slot : new ArrayList<>(this.slotReaders.keySet())) {
-			writeSlot(Value.TOP, slot, value);
+		note("a slot written by a computed place");
+		if (!this.slotsUnknown) {
+			this.slotsUnknown = true;
+			everything();
 		}
-		this.slotsUnknown = true;
-		escape(value);
+		write(this.anySlot, value);
 	}
 
-	/** Whether a slot may be written by a place no name says. */
-	private boolean slotsUnknown;
+	/** Everything the slots of a value's instances hold. */
+	private Value everySlot(Value object) {
+		if (object.top) {
+			return Value.TOP;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			for (int i = 0; struct != null && i < struct.slots.length; i++) {
+				result = join(result, slotOf(el, struct, i));
+			}
+		}
+		return result;
+	}
+
+	/** A copy of a structure: a new instance of its class holding what its slots hold. */
+	private Value copied(Value original, LispCons site) {
+		if (original.top) {
+			note("a copy of anything");
+			return Value.TOP;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : original.els) {
+			Struct struct = classOf(el);
+			if (struct == null) {
+				continue;
+			}
+			New made = newAt(struct, site, this.current.ctx);
+			fresh(struct);
+			for (int i = 0; i < struct.slots.length; i++) {
+				Value held = slotOf(el, struct, i);
+				write(cell(made, i), held);
+				write(all(struct, i), held);
+			}
+			result = join(result, Value.of(made));
+		}
+		return result;
+	}
 
 	/**
-	 * Whether a slot may be read by a place no name says: every value written escapes.
+	 * A structure's constructor called: a new instance whose slots hold what the call
+	 * gives them -- by position or by keyword -- else their defaults.
 	 */
-	private boolean slotsReadUnknown;
-
-	private void slotsReadAnyhow() {
-		if (this.slotsReadUnknown) {
-			return;
+	private Value construct(String constructor, Struct struct, List<Value> args, LispCons site) {
+		boolean own = this.current.code instanceof Defun defun && defun.allocation == site;
+		El made;
+		if (own && this.current.key instanceof New mine && mine.struct == struct) {
+			made = mine;
 		}
-		this.slotsReadUnknown = true;
-		for (Map<String, Value> writes : this.objectWrites.values()) {
-			writes.values().forEach(this::escape);
+		else if (struct.classed || own && this.current.key instanceof AnyOf any && any.struct == struct
+				|| struct.made >= NEWS) {
+			made = anyOf(struct);
 		}
-		for (Map<String, Map<String, Value>> byClass : List.of(this.freshWrites, this.classWrites,
-				this.objectWritesOf)) {
-			for (Map<String, Value> writes : byClass.values()) {
-				writes.values().forEach(this::escape);
+		else {
+			made = newAt(struct, site, this.current.ctx);
+		}
+		fresh(struct);
+		Value[] given = new Value[struct.slots.length];
+		LispVal list = this.positional.get(constructor);
+		if (list != null) {
+			int index = 0;
+			boolean plain = true;
+			for (LispVal entry = list; entry instanceof LispCons c; entry = c.cdr()) {
+				if (!(c.car() instanceof LispSymbol param) || param.name().startsWith("&")) {
+					plain = false;
+					break;
+				}
+				Integer at = struct.slotIndex.get(bare(param.name()));
+				if (index < args.size() && at != null) {
+					given[at] = args.get(index);
+				}
+				index++;
 			}
-		}
-		this.anyWrites.values().forEach(this::escape);
-	}
-
-	/** What an element of an array, a list, a table of the heap may be. */
-	private Value element(Value container) {
-		if (container.isBottom()) {
-			return Value.BOTTOM;
-		}
-		this.elementReaders.add(this.current);
-		if (container.top) {
-			return Value.TOP;
-		}
-		Value result = Value.BOTTOM;
-		for (El el : container.elements) {
-			if (el instanceof Made made) {
-				readsContainer(made.site);
-				result = join(result, join(this.madeElements.getOrDefault(made.site, Value.BOTTOM), Value.NIL));
-			}
-			else if (el instanceof Ref ref && !(ref.object instanceof LispInstance)) {
-				readsContainer(ref.object);
-				result = join(result, frozenElements(ref.object));
-				Value written = this.elementWrites.get(ref.object);
-				if (written != null) {
-					result = join(result, written);
+			if (!plain) {
+				Value any = Value.BOTTOM;
+				for (Value arg : args) {
+					any = join(any, arg);
+				}
+				for (int i = 0; i < given.length; i++) {
+					given[i] = join(struct.defaults[i], any);
 				}
 			}
-			else if (el instanceof Imm imm && imm.value instanceof LispNil) {
-				result = join(result, Value.NIL);
-			}
-			else {
-				return Value.TOP;
-			}
-			if (result.top) {
-				return result;
-			}
 		}
-		return join(result, this.anyElementWrites);
-	}
-
-	private Value consPart(Value container, boolean car) {
-		if (container.isBottom()) {
-			return Value.BOTTOM;
-		}
-		this.elementReaders.add(this.current);
-		if (container.top) {
-			return Value.TOP;
-		}
-		Value result = Value.BOTTOM;
-		for (El el : container.elements) {
-			if (el instanceof Made made) {
-				readsContainer(made.site);
-				result = join(result, join(this.madeElements.getOrDefault(made.site, Value.BOTTOM), Value.NIL));
-			}
-			else if (el instanceof Ref ref && ref.object instanceof LispCons cons) {
-				readsContainer(cons);
-				result = join(result, valueOf(car ? cons.car() : cons.cdr()));
-				Value written = this.elementWrites.get(cons);
-				if (written != null) {
-					result = join(result, written);
+		else {
+			for (int i = 0; i + 1 < args.size(); i += 2) {
+				LispVal key = constant(args.get(i));
+				int at = -1;
+				if (key instanceof LispSymbol keyword && keyword.name().startsWith(":")) {
+					String name = keyword.name().substring(1);
+					Integer exact = struct.slotIndex.get(name);
+					at = exact != null ? exact : -1;
+					for (int s = 0; at < 0 && s < struct.slots.length; s++) {
+						if (struct.slots[s].equalsIgnoreCase(name)) {
+							at = s;
+						}
+					}
+				}
+				if (at >= 0) {
+					given[at] = given[at] == null ? args.get(i + 1) : join(given[at], args.get(i + 1));
+				}
+				else {
+					for (int s = 0; s < given.length; s++) {
+						given[s] = join(given[s] == null ? struct.defaults[s] : given[s], args.get(i + 1));
+					}
 				}
 			}
-			else if (el instanceof Imm imm && imm.value instanceof LispNil) {
-				result = join(result, Value.NIL);
-			}
-			else {
-				return Value.TOP;
-			}
 		}
-		return join(result, this.anyElementWrites);
+		for (int i = 0; i < given.length; i++) {
+			Value held = given[i] != null ? given[i] : struct.defaults[i];
+			write(made instanceof New one ? cell(one, i) : byClass(struct, i), held);
+			write(all(struct, i), held);
+		}
+		return Value.of(made);
 	}
 
-	private Value frozenElements(LispVal object) {
-		Value known = this.elementJoins.get(object);
+	// --- containers
+	// ---------------------------------------------------------------------
+
+	/** What reached code puts in a cons of the heap, whichever. */
+	private final Cell consWritten = new Cell();
+
+	private void hold(Made made, Value value) {
+		write(made.held, value);
+		if (made.ctx != Ctx.EMPTY) {
+			write(madeAt(made.site, Ctx.EMPTY, made.kind).held, value);
+		}
+	}
+
+	private void tail(Made made, Value value) {
+		write(made.tails, value);
+		if (made.ctx != Ctx.EMPTY) {
+			Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
+			write(wild.tails, value);
+			write(wild.tails, Value.of(wild));
+		}
+	}
+
+	private void key(Made made, Value value) {
+		write(made.keys, value);
+		if (made.ctx != Ctx.EMPTY) {
+			write(madeAt(made.site, Ctx.EMPTY, made.kind).keys, value);
+		}
+	}
+
+	/** A container made where the walk is, holding what it is made with. */
+	private Value madeWith(LispCons site, int kind, Value held, Value tails) {
+		Made made = madeAt(site, this.current.ctx, kind);
+		hold(made, held);
+		tail(made, tails);
+		return Value.of(made);
+	}
+
+	/** A list made where the walk is, of these. */
+	private Value listOf(LispCons site, Value held) {
+		Made made = madeAt(site, this.current.ctx, KIND_CONS);
+		hold(made, held);
+		tail(made, join(Value.of(made), NIL));
+		return Value.of(made);
+	}
+
+	private Cell written(Ref ref) {
+		Cell cell = ref.written;
+		if (cell == null) {
+			cell = new Cell();
+			ref.written = cell;
+		}
+		return cell;
+	}
+
+	private Cell writtenAnywhere(Ref ref) {
+		Cell cell = ref.writtenAnywhere;
+		if (cell == null) {
+			cell = new Cell();
+			ref.writtenAnywhere = cell;
+		}
+		return cell;
+	}
+
+	private Cell writtenAt(Ref ref, long index) {
+		HashMap<Long, Cell> at = ref.writtenAt;
+		if (at == null) {
+			at = new HashMap<>();
+			ref.writtenAt = at;
+		}
+		return at.computeIfAbsent(index, key -> new Cell());
+	}
+
+	private Cell keys(Ref ref) {
+		Cell cell = ref.keys;
+		if (cell == null) {
+			cell = new Cell();
+			ref.keys = cell;
+		}
+		return cell;
+	}
+
+	/**
+	 * Everything the start-up left in a container of the heap: a table's values, a list's
+	 * items.
+	 */
+	private Value frozen(Ref ref) {
+		Value known = ref.frozen;
 		if (known != null) {
 			return known;
 		}
 		known = Value.BOTTOM;
-		switch (object) {
+		switch (ref.object) {
 			case LispArray array -> {
 				for (LispVal element : array.data()) {
 					known = join(known, valueOf(element == null ? LispNil.INSTANCE : element));
@@ -2906,299 +6049,1082 @@ final class StartupFold {
 			}
 			case LispHashTable table -> {
 				for (LispHashTable.Entry entry : table.entries()) {
-					known = join(known, valueOf(entry.key()));
 					known = join(known, valueOf(entry.value()));
 				}
 			}
-			case LispCons cons -> known = join(valueOf(cons.car()), valueOf(cons.cdr()));
+			case LispCons cons -> {
+				int count = 0;
+				LispVal at = cons;
+				for (; at instanceof LispCons c && count < 100_000; at = c.cdr(), count++) {
+					known = join(known, valueOf(c.car()));
+				}
+				if (at instanceof LispCons) {
+					known = Value.TOP;
+				}
+			}
 			default -> known = Value.TOP;
 		}
-		this.elementJoins.put(object, known);
+		ref.frozen = known;
 		return known;
 	}
 
-	private void writeElement(Value container, Value value) {
-		// what a container holds may be read where the walk knows not which container
-		escape(value);
-		boolean changed = false;
-		if (container.top) {
-			Value joined = join(this.anyElementWrites, value);
-			changed = joined.differs(this.anyElementWrites);
-			this.anyElementWrites = joined;
-			escape(value);
-		}
-		else {
-			for (El el : container.elements) {
-				if (el instanceof Made made) {
-					made(made.site, value);
-				}
-				else if (el instanceof Ref ref && !(ref.object instanceof LispInstance)) {
-					Value now = this.elementWrites.getOrDefault(ref.object, Value.BOTTOM);
-					Value joined = join(now, value);
-					if (joined.differs(now)) {
-						this.elementWrites.put(ref.object, joined);
-						changedContainer(ref.object);
-					}
-				}
-				else {
-					// into what the walk does not follow: a call of what it held is of
-					// anything
-					escape(value);
-				}
-			}
-		}
-		if (changed) {
-			this.elementReaders.forEach(this::enqueue);
-		}
-	}
-
-	// --- forms
-	// ----------------------------------------------------------------------------
-
-	/** {@code (funcall #'(setf accessor) value object)}: a slot written. */
-	private @Nullable Value setterCall(LispCons fn, Scope scope, Walk walk) {
-		if (!(fn.car() instanceof LispCons function) || !(function.car() instanceof LispSymbol f)
-				|| !"FUNCTION".equals(f.name()) || !(function.cdr() instanceof LispCons named)
-				|| !(named.car() instanceof LispCons setf) || !(setf.car() instanceof LispSymbol s)
-				|| !"SETF".equals(s.name()) || !(setf.cdr() instanceof LispCons accessor)
-				|| !(accessor.car() instanceof LispSymbol name)) {
-			return null;
-		}
-		List<Value> args = values(fn.cdr(), scope, walk);
-		Value value = args.isEmpty() ? Value.TOP : args.get(0);
-		String slot = this.accessors.get(name.name());
-		if (slot != null && args.size() == 2) {
-			writeSlot(args.get(1), slot, value);
-			return value;
-		}
-		if (args.size() >= 2) {
-			writeElement(args.get(1), value);
-		}
-		escapeAll(args);
-		return value;
-	}
-
-	private Value setf(LispVal rest, Scope scope, Walk walk) {
-		Value last = Value.NIL;
-		for (LispVal pair = rest; pair instanceof LispCons place
-				&& place.cdr() instanceof LispCons value; pair = value.cdr()) {
-			last = eval(value.car(), scope, walk);
-			if (place.car() instanceof LispSymbol name) {
-				assign(name.name(), last, scope);
-			}
-			else if (place.car() instanceof LispCons accessor && accessor.car() instanceof LispSymbol head) {
-				List<Value> args = values(accessor.cdr(), scope, walk);
-				String op = head.name();
-				String slot = this.accessors.get(op);
-				if (slot != null && args.size() == 1) {
-					writeSlot(args.get(0), slot, last);
-				}
-				else if ("SYMBOL-VALUE".equals(op)) {
-					String global = accessor.cdr() instanceof LispCons a ? designator(a.car()) : null;
-					if (global != null) {
-						write(global, last);
-					}
-					else {
-						globalsAnyhow();
-						escape(last);
-					}
-				}
-				else if ("%OBJ-REF".equals(op) && args.size() == 2) {
-					writeSlotByIndex(args.get(0), args.get(1), last);
-				}
-				else if ("SLOT-VALUE".equals(op) && args.size() == 2) {
-					LispVal named = args.get(1).constant();
-					if (named instanceof LispSymbol slotName && !(named instanceof LispNil)) {
-						writeSlot(args.get(0), bare(slotName.name()), last);
-					}
-					else {
-						writeSlotByIndex(args.get(0), Value.TOP, last);
-					}
-				}
-				else if (!args.isEmpty()) {
-					// (setf (aref a i) v), (setf (gethash k h) v), (setf (car c) v) ..
-					writeElement("GETHASH".equals(op) && args.size() >= 2 ? args.get(1) : args.get(0), last);
-					escapeAll(args);
-				}
-				else {
-					escape(last);
-				}
-			}
-		}
-		return last;
-	}
-
-	private Value evalIf(LispCons cons, Scope scope, Walk walk) {
-		if (!(cons.cdr() instanceof LispCons test) || !(test.cdr() instanceof LispCons then)) {
-			values(cons.cdr(), scope, walk);
-			return Value.TOP;
-		}
-		Value t = eval(test.car(), scope, walk);
-		if (t.isBottom()) {
+	/** What an element of a vector, a sequence may be. */
+	private Value element(Value container, @Nullable Value index) {
+		if (container.isBottom()) {
 			return Value.BOTTOM;
 		}
-		int[] taken = walk.opaque > 0 ? null : this.arms.computeIfAbsent(cons, key -> new int[1]);
-		// a type test of a variable: each arm sees what passes it, or what does not
-		Scope thenScope = scope;
-		Scope elseScope = scope;
-		if (isTypeTestCall(test.car()) && test.car() instanceof LispCons call && call.cdr() instanceof LispCons a
-				&& a.car() instanceof LispSymbol var) {
-			Binding bound = scope.var(var.name());
-			if (bound != null && !bound.value.top) {
-				thenScope = refined(scope, var.name(), bound, refine(bound.value, call, true));
-				elseScope = refined(scope, var.name(), bound, refine(bound.value, call, false));
-			}
+		if (container.top) {
+			// an element of anything is anything; of what was handed out, handed out too
+			return container;
 		}
-		Value result = Value.BOTTOM;
-		if (!t.isNil() || walk.opaque > 0) {
-			if (taken != null) {
-				taken[0] |= 1;
+		Value result = read(this.writtenSomewhere);
+		LispVal at = index == null ? null : constant(index);
+		for (El el : container.els) {
+			switch (el) {
+				case Made made -> result = join(result, read(made.held));
+				case Ref ref when ref.object instanceof LispArray array -> {
+					if (at instanceof LispInteger i && i.value() >= 0 && i.value() < array.data().length) {
+						LispVal held = array.data()[(int) i.value()];
+						result = join(result, valueOf(held == null ? LispNil.INSTANCE : held));
+						result = join(result, read(writtenAt(ref, i.value())));
+						result = join(result, read(writtenAnywhere(ref)));
+					}
+					else {
+						result = join(result, join(frozen(ref), read(written(ref))));
+					}
+				}
+				case Ref ref when ref.object instanceof LispCons -> {
+					result = join(result, join(frozen(ref), read(this.consWritten)));
+					if (ref.escaped) {
+						result = join(result, Value.ESCAPED);
+					}
+				}
+				case Ref ref when ref.object instanceof LispHashTable ->
+					result = join(result, join(frozen(ref), read(written(ref))));
+				case Imm imm -> {
+				}
+				case Sort sort -> {
+					if (sort == OTHER_EL) {
+						result = join(result, OTHER);
+					}
+				}
+				default -> {
+					// no container: reading an element of it answers nothing
+				}
 			}
-			result = join(result, eval(then.car(), thenScope, walk));
-		}
-		if (!t.isNotNil() || walk.opaque > 0) {
-			if (taken != null) {
-				taken[0] |= 2;
+			if (result.top) {
+				return result;
 			}
-			result = join(result,
-					then.cdr() instanceof LispCons otherwise ? eval(otherwise.car(), elseScope, walk) : Value.NIL);
 		}
 		return result;
 	}
 
-	private Scope refined(Scope scope, String name, Binding bound, Value value) {
-		Scope inner = scope.child();
-		Binding b = new Binding();
-		b.value = value;
-		b.base = bound;
-		inner.vars.put(name, b);
-		return inner;
+	/** Every item of a list, every element of a sequence, every value of a table. */
+	private Value items(Value container) {
+		return element(container, null);
 	}
 
-	private Value let(LispVal rest, boolean sequential, Scope scope, Walk walk) {
-		if (!(rest instanceof LispCons bindingsForm)) {
-			return Value.TOP;
+	private Value keysOf(Value table) {
+		if (table.top) {
+			return table;
 		}
-		Scope inner = scope.child();
-		List<LispVal> specs = bindingsForm.car() instanceof LispCons list ? list.toList() : List.of();
-		Binding[] made;
-		if (walk.inline > 0) {
-			// a dispatcher's straight line: its variables are this call's
-			made = new Binding[specs.size()];
-			for (int i = 0; i < made.length; i++) {
-				made[i] = new Binding();
+		Value result = Value.BOTTOM;
+		for (El el : table.els) {
+			if (el instanceof Made made) {
+				result = join(result, read(made.keys));
 			}
-		}
-		else {
-			made = this.current.bindings.computeIfAbsent(bindingsForm, key -> {
-				Binding[] fresh = new Binding[specs.size()];
-				for (int i = 0; i < fresh.length; i++) {
-					fresh[i] = new Binding();
-					fresh[i].persistent = true;
+			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
+				for (LispHashTable.Entry entry : frozen.entries()) {
+					result = join(result, valueOf(entry.key()));
 				}
-				return fresh;
-			});
-		}
-		for (int i = 0; i < specs.size() && i < made.length; i++) {
-			LispVal spec = specs.get(i);
-			String name;
-			Value value = Value.NIL;
-			if (spec instanceof LispSymbol symbol) {
-				name = symbol.name();
+				result = join(result, read(keys(ref)));
 			}
-			else if (spec instanceof LispCons pair && pair.car() instanceof LispSymbol symbol) {
-				name = symbol.name();
-				if (pair.cdr() instanceof LispCons init) {
-					value = eval(init.car(), sequential ? inner : scope, walk);
-					if (value.isBottom() && walk.opaque == 0) {
-						return Value.BOTTOM;
+			else if (el == OTHER_EL) {
+				// a table that holds no object of the program: its keys are data
+				return Value.ESCAPED;
+			}
+		}
+		return result;
+	}
+
+	private void writeElement(Value container, @Nullable Value index, Value value) {
+		if (container.isBottom() || value.isBottom()) {
+			return;
+		}
+		if (container == Value.ESCAPED) {
+			handOut(value);
+			return;
+		}
+		if (container.top) {
+			note("an element of anything written");
+			write(this.writtenSomewhere, value);
+			return;
+		}
+		LispVal at = index == null ? null : constant(index);
+		for (El el : container.els) {
+			switch (el) {
+				case Made made -> hold(made, value);
+				case Ref ref when ref.object instanceof LispArray -> {
+					if (at instanceof LispInteger i) {
+						write(writtenAt(ref, i.value()), value);
+					}
+					else {
+						write(writtenAnywhere(ref), value);
+					}
+					write(written(ref), value);
+				}
+				case Ref ref when ref.object instanceof LispCons -> write(this.consWritten, value);
+				case Ref ref when ref.object instanceof LispHashTable -> write(written(ref), value);
+				case Imm imm -> {
+				}
+				case Sort sort -> {
+				}
+				default -> {
+					note("an element written of what is no container");
+					write(this.writtenSomewhere, value);
+				}
+			}
+		}
+	}
+
+	private Value consPart(Value container, boolean car) {
+		if (container.isBottom()) {
+			return Value.BOTTOM;
+		}
+		if (container.top) {
+			return container;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : container.els) {
+			switch (el) {
+				case Made made -> result = join(result, read(car ? made.held : made.tails));
+				case Ref ref when ref.object instanceof LispCons cons -> {
+					result = join(result, join(valueOf(car ? cons.car() : cons.cdr()), read(this.consWritten)));
+					if (ref.escaped) {
+						result = join(result, Value.ESCAPED);
+					}
+				}
+				case Imm imm -> {
+					if (imm == NIL_EL) {
+						result = join(result, NIL);
+					}
+				}
+				case Sort sort -> {
+					if (sort == OTHER_EL) {
+						result = join(result, OTHER_OR_NIL);
+					}
+				}
+				default -> {
+					// a function, an instance: CAR and CDR signal, nothing is answered
+					note("a part of what is no cons");
+				}
+			}
+		}
+		return result;
+	}
+
+	/** The rests of a list: the list itself, what follows each of its conses, nil. */
+	private Value tails(Value list) {
+		if (list.top) {
+			return list;
+		}
+		Value result = NIL;
+		for (El el : list.els) {
+			if (el instanceof Made made) {
+				result = join(result, join(Value.of(made), read(made.tails)));
+			}
+			else if (el == OTHER_EL) {
+				result = join(result, OTHER);
+			}
+			else if (el instanceof Ref ref && ref.object instanceof LispCons) {
+				return Value.TOP;
+			}
+		}
+		return result;
+	}
+
+	private void writeCons(Value container, boolean car, Value value) {
+		if (container == Value.ESCAPED) {
+			handOut(value);
+			return;
+		}
+		if (container.top) {
+			note("a part of anything written");
+			write(this.writtenSomewhere, value);
+			return;
+		}
+		for (El el : container.els) {
+			if (el instanceof Made made) {
+				if (car) {
+					hold(made, value);
+				}
+				else {
+					tail(made, value);
+				}
+			}
+			else if (el instanceof Ref ref && ref.object instanceof LispCons) {
+				write(this.consWritten, value);
+			}
+			else if (!(el instanceof Imm) && !(el instanceof Sort)) {
+				write(this.writtenSomewhere, value);
+			}
+		}
+	}
+
+	/** The start-up's entries of a table, by the key an immediate spells. */
+	private @Nullable HashMap<String, LispVal> entries(Ref ref, LispHashTable table) {
+		HashMap<String, LispVal> known = ref.entries;
+		if (known == null) {
+			known = new HashMap<>();
+			boolean byText = table.testCode() == LispHashTable.TEST_EQUAL;
+			for (LispHashTable.Entry entry : table.entries()) {
+				String key = switch (entry.key()) {
+					case LispInteger i -> "i" + i.value();
+					case LispChar c -> "c" + c.codePoint();
+					case LispSymbol s -> "s" + s.name();
+					case LispString s -> byText ? "n" + s.value() : null;
+					default -> null;
+				};
+				if (key == null || table.testCode() == LispHashTable.TEST_EQUALP) {
+					known.put("", LispNil.INSTANCE);
+				}
+				else {
+					known.put(key, entry.value());
+				}
+			}
+			ref.entries = known;
+		}
+		return known.containsKey("") ? null : known;
+	}
+
+	private Value gethash(Value key, Value table) {
+		if (table.isBottom() || key.isBottom()) {
+			return Value.BOTTOM;
+		}
+		if (table.top) {
+			return table;
+		}
+		Value result = join(read(this.writtenSomewhere), NIL);
+		for (El el : table.els) {
+			if (el instanceof Made made) {
+				result = join(result, read(made.held));
+			}
+			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
+				Value written = read(written(ref));
+				HashMap<String, LispVal> entries = written.isBottom() && !key.top ? entries(ref, frozen) : null;
+				boolean exact = entries != null;
+				for (int i = 0; exact && i < key.els.length; i++) {
+					exact = key.els[i] instanceof Imm;
+				}
+				if (entries != null && exact) {
+					for (El k : key.els) {
+						LispVal held = entries.get(((Imm) k).key);
+						if (held != null) {
+							result = join(result, valueOf(held));
+						}
+					}
+				}
+				else {
+					result = join(result, join(frozen(ref), written));
+				}
+			}
+			else if (el != NIL_EL) {
+				return Value.TOP;
+			}
+		}
+		return result;
+	}
+
+	private void puthash(Value key, Value table, Value value) {
+		if (table == Value.ESCAPED) {
+			handOut(value);
+			handOut(key);
+			return;
+		}
+		if (table.top) {
+			note("an entry of anything written");
+			write(this.writtenSomewhere, value);
+			return;
+		}
+		for (El el : table.els) {
+			if (el instanceof Made made) {
+				hold(made, value);
+				key(made, key);
+			}
+			else if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
+				write(written(ref), value);
+				write(keys(ref), key);
+			}
+			else if (el != NIL_EL) {
+				write(this.writtenSomewhere, value);
+			}
+		}
+	}
+
+	// --- places
+	// -------------------------------------------------------------------------
+
+	/** {@code (funcall #'(setf accessor) value object)}: a slot written. */
+	private @Nullable Value setterCall(LispCons fn, @Nullable Scope scope) {
+		if (!(fn.car() instanceof LispCons function) || !"FUNCTION".equals(head(function))
+				|| !(function.cdr() instanceof LispCons named) || !(named.car() instanceof LispCons setf)
+				|| !"SETF".equals(head(setf)) || !(setf.cdr() instanceof LispCons accessor)
+				|| !(accessor.car() instanceof LispSymbol name)) {
+			return null;
+		}
+		List<Value> args = values(fn.cdr(), scope);
+		if (blocked(args)) {
+			return Value.BOTTOM;
+		}
+		Value value = args.isEmpty() ? Value.TOP : args.get(0);
+		Accessor slot = this.accessors.get(name.name());
+		if (slot != null && args.size() == 2) {
+			writeSlot(args.get(1), slot, value);
+			return value;
+		}
+		note("a setter called: " + name.name());
+		if (args.size() >= 2) {
+			writeElement(args.get(1), null, value);
+		}
+		return value;
+	}
+
+	private Value setf(LispVal rest, @Nullable Scope scope) {
+		Value last = NIL;
+		for (LispVal pair = rest; pair instanceof LispCons place
+				&& place.cdr() instanceof LispCons value; pair = value.cdr()) {
+			last = eval(value.car(), scope);
+			if (last.isBottom() && this.opaque == 0) {
+				return Value.BOTTOM;
+			}
+			store(place.car(), last, scope);
+		}
+		return last;
+	}
+
+	/** A value put in a place: a variable, a slot, an element. */
+	private void store(LispVal place, Value value, @Nullable Scope scope) {
+		if (place instanceof LispSymbol name) {
+			assign(name.name(), value, scope);
+			return;
+		}
+		if (!(place instanceof LispCons accessor) || !(accessor.car() instanceof LispSymbol head)) {
+			return;
+		}
+		String op = head.name();
+		if ("THE".equals(op) && accessor.cdr() instanceof LispCons type && type.cdr() instanceof LispCons inner) {
+			store(inner.car(), value, scope);
+			return;
+		}
+		List<Value> args = values(accessor.cdr(), scope);
+		if (blocked(args)) {
+			return;
+		}
+		Accessor slot = this.accessors.get(op);
+		if (slot != null && args.size() == 1) {
+			writeSlot(args.get(0), slot, value);
+			return;
+		}
+		switch (op) {
+			case "SYMBOL-VALUE" -> {
+				String global = accessor.cdr() instanceof LispCons a ? designator(a.car()) : null;
+				if (global != null) {
+					writeGlobal(global, value);
+				}
+				else {
+					globalsAnyhow();
+					escape(value);
+				}
+			}
+			case "%OBJ-REF" -> {
+				if (args.size() == 2) {
+					writeSlotByIndex(args.get(0), args.get(1), value);
+				}
+			}
+			case "SLOT-VALUE" -> {
+				LispVal named = args.size() == 2 ? constant(args.get(1)) : null;
+				if (named instanceof LispSymbol slotName && !args.get(0).top) {
+					String bare = bare(slotName.name());
+					for (El el : args.get(0).els) {
+						Struct struct = classOf(el);
+						Integer index = struct == null ? null : struct.slotIndex.get(bare);
+						if (struct != null && index != null) {
+							writeSlotOf(el, struct, index, value);
+						}
+					}
+				}
+				else if (!args.isEmpty()) {
+					writeSlotByIndex(args.get(0), Value.TOP, value);
+				}
+			}
+			case "AREF", "SVREF", "ROW-MAJOR-AREF", "ELT" -> {
+				if (!args.isEmpty()) {
+					writeElement(args.get(0), args.size() == 2 ? args.get(1) : null, value);
+				}
+			}
+			case "NTH" -> {
+				if (args.size() == 2) {
+					writeCons(args.get(1), true, value);
+				}
+			}
+			case "GETHASH" -> {
+				if (args.size() >= 2) {
+					puthash(args.get(0), args.get(1), value);
+				}
+			}
+			case "CAR", "FIRST", "CADR", "SECOND", "THIRD", "CADDR" -> {
+				if (!args.isEmpty()) {
+					writeCons("CAR".equals(op) || "FIRST".equals(op) ? args.get(0) : tails(args.get(0)), true, value);
+				}
+			}
+			case "CDR", "REST", "CDDR" -> {
+				if (!args.isEmpty()) {
+					writeCons("CDDR".equals(op) ? tails(args.get(0)) : args.get(0), false, value);
+				}
+			}
+			case "CHAR", "SCHAR", "FILL-POINTER", "SBIT", "BIT" -> {
+			}
+			case "GETF" -> {
+				if (accessor.cdr() instanceof LispCons list) {
+					Value held = join(arg(args, 1), value);
+					store(list.car(), join(arg(args, 0), listOf(accessor, held)), scope);
+				}
+			}
+			default -> {
+				// a place the walk knows nothing of: what it holds is read where the walk
+				// keeps no track
+				note("a place written: " + op);
+				escape(value);
+				for (Value arg : args) {
+					if (!arg.top) {
+						for (El el : arg.els) {
+							Struct struct = classOf(el);
+							if (struct != null) {
+								writeSlotByIndex(Value.of(el), Value.TOP, value);
+							}
+							else if (el instanceof Made || el instanceof Ref) {
+								writeElement(Value.of(el), null, value);
+							}
+						}
+					}
+					else {
+						write(this.writtenSomewhere, value);
 					}
 				}
 			}
-			else {
+		}
+	}
+
+	// --- types
+	// --------------------------------------------------------------------------
+
+	/**
+	 * The tag lists of a {@code %obj-which} or the tags of a {@code %obj-is}, by
+	 * structure.
+	 */
+	private static final class Which {
+
+		final HashMap<Struct, Integer> index = new HashMap<>();
+
+		/** The indices of the lists that name a structure with an instance. */
+		final Cell existing = new Cell();
+
+		/** The structures named that have an instance, each as its class. */
+		final Cell classes = new Cell();
+
+		/** Whether an operand is no quoted tag or list of tags: nothing is decided. */
+		boolean unknown;
+
+		/**
+		 * Whether a tag is no structure's: an object of the run-time's own may have it.
+		 */
+		boolean foreign;
+
+	}
+
+	private final IdentityHashMap<LispCons, Which> whiches = new IdentityHashMap<>();
+
+	private Which whichOf(LispCons form) {
+		Which known = this.whiches.get(form);
+		if (known != null) {
+			return known;
+		}
+		Which made = new Which();
+		int index = 0;
+		LispVal lists = form.cdr() instanceof LispCons a ? a.cdr() : LispNil.INSTANCE;
+		boolean single = "%OBJ-IS".equals(head(form));
+		for (LispVal list = lists; list instanceof LispCons each; list = each.cdr(), index++) {
+			LispVal datum = designatorDatum(each.car());
+			if (datum == null) {
+				made.unknown = true;
 				continue;
 			}
-			if (this.globalNames.contains(name) && scope.var(name) == null) {
-				// a dynamic binding: the global holds it while the body runs
-				write(name, value);
-			}
-			join(made[i], value);
-			inner.vars.put(name, made[i]);
-		}
-		return body(bindingsForm.cdr(), inner, walk);
-	}
-
-	private Value flet(LispVal rest, boolean recursive, Scope scope, Walk walk) {
-		if (!(rest instanceof LispCons defs)) {
-			return Value.TOP;
-		}
-		Scope inner = scope.child();
-		List<LispCons> fns = new ArrayList<>();
-		for (LispVal def = defs.car(); def instanceof LispCons d; def = d.cdr()) {
-			if (d.car() instanceof LispCons fn && fn.car() instanceof LispSymbol name
-					&& fn.cdr() instanceof LispCons lambda) {
-				fns.add(fn);
-				inner.fns.put(name.name(), closure(fn, lambda, name.name()));
-			}
-		}
-		for (LispCons fn : fns) {
-			// a local function captures what its scope holds, as a lambda does
-			lambda(fn, new LispCons(new LispSymbol("LAMBDA"), fn.cdr()), recursive ? inner : scope,
-					((LispSymbol) fn.car()).name());
-		}
-		return body(defs.cdr(), inner, walk);
-	}
-
-	private void bindAnything(LispVal vars, Scope scope) {
-		ArrayDeque<LispVal> work = new ArrayDeque<>();
-		work.push(vars);
-		while (!work.isEmpty()) {
-			LispVal next = work.pop();
-			if (next instanceof LispSymbol symbol && !(next instanceof LispNil) && !symbol.name().startsWith("&")) {
-				scope.vars.put(symbol.name(), top());
-			}
-			else if (next instanceof LispCons c) {
-				work.push(c.car());
-				work.push(c.cdr());
-			}
-		}
-	}
-
-	private Value evalDo(LispVal rest, Scope scope, Walk walk) {
-		if (!(rest instanceof LispCons specs) || !(specs.cdr() instanceof LispCons end)) {
-			return Value.TOP;
-		}
-		Scope inner = scope.child();
-		List<LispCons> steps = new ArrayList<>();
-		Binding[] made = this.current.bindings.computeIfAbsent(specs, key -> new Binding[64]);
-		int i = 0;
-		for (LispVal spec = specs.car(); spec instanceof LispCons s; spec = s.cdr()) {
-			if (s.car() instanceof LispCons var && var.car() instanceof LispSymbol name && i < made.length) {
-				if (made[i] == null) {
-					made[i] = new Binding();
-					made[i].persistent = true;
+			LispVal tags = datum instanceof LispSymbol ? new LispCons(datum, LispNil.INSTANCE) : datum;
+			for (LispVal tag = tags; tag instanceof LispCons t; tag = t.cdr()) {
+				Struct struct = t.car() instanceof LispSymbol named ? this.structs.get(structureOf(named.name()))
+						: null;
+				if (struct == null) {
+					made.foreign = true;
+					continue;
 				}
-				Value init = var.cdr() instanceof LispCons v ? eval(v.car(), scope, walk) : Value.NIL;
-				join(made[i], init);
-				inner.vars.put(name.name(), made[i]);
-				steps.add(var);
-				i++;
+				if (made.index.containsKey(struct)) {
+					continue;
+				}
+				int at = single ? 0 : index;
+				made.index.put(struct, at);
+				List<Which> all = struct.whiches;
+				if (all == null) {
+					all = new ArrayList<>();
+					struct.whiches = all;
+				}
+				all.add(made);
+				if (struct.exists()) {
+					made.existing.value = join(made.existing.value, integer(at));
+					made.classes.value = join(made.classes.value, Value.of(anyOf(struct)));
+				}
 			}
 		}
-		Binding block = new Binding();
-		inner.blocks.put("NIL", block);
-		for (LispCons var : steps) {
-			if (var.cdr() instanceof LispCons v && v.cdr() instanceof LispCons step) {
-				assign(((LispSymbol) var.car()).name(), eval(step.car(), inner, walk), inner);
+		this.whiches.put(form, made);
+		return made;
+	}
+
+	/**
+	 * {@code (%obj-which object '(tag ..) '(tag ..) ..)}: the index of the first list
+	 * naming the object's tag, or nil.
+	 */
+	private Value which(LispCons form, @Nullable Scope scope) {
+		List<Value> args = values(form.cdr(), scope);
+		if (blocked(args) || args.isEmpty()) {
+			return Value.BOTTOM;
+		}
+		Which which = whichOf(form);
+		Value object = args.get(0);
+		if (which.unknown) {
+			return Value.TOP;
+		}
+		if (object.top) {
+			return which.foreign ? OTHER_OR_NIL : join(read(which.existing), NIL);
+		}
+		Value result = Value.BOTTOM;
+		for (El el : object.els) {
+			Struct struct = classOf(el);
+			Integer index = struct == null ? null : which.index.get(struct);
+			result = join(result, index != null ? integer(index)
+					: which.foreign && (el == OTHER_EL || el instanceof Caught) ? OTHER_OR_NIL : NIL);
+		}
+		return result;
+	}
+
+	private static final Made CONS_PROBE = new Made(-1, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE), Ctx.EMPTY,
+			KIND_CONS);
+
+	private static final Made VECTOR_PROBE = new Made(-2, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE), Ctx.EMPTY,
+			KIND_VECTOR);
+
+	private static final Made TABLE_PROBE = new Made(-3, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE), Ctx.EMPTY,
+			KIND_TABLE);
+
+	/** The value of a test of a value's type, decided element by element. */
+	private Value typeTest(LispCons test, @Nullable Scope scope) {
+		List<Value> args = values(test.cdr(), scope);
+		if (blocked(args)) {
+			return Value.BOTTOM;
+		}
+		if (args.isEmpty()) {
+			return BOOL;
+		}
+		Value value = args.get(0);
+		if (value.top) {
+			return passingTop(test).isBottom() ? NIL : BOOL;
+		}
+		return testValue(value, el -> passes(test, el), null);
+	}
+
+	private Value testValue(Value value, Function<El, @Nullable Boolean> test,
+			java.util.function.@Nullable Supplier<Value> passingTop) {
+		if (value.isBottom()) {
+			return Value.BOTTOM;
+		}
+		if (value.top) {
+			return passingTop != null && passingTop.get().isBottom() ? NIL : BOOL;
+		}
+		boolean any = false;
+		boolean all = true;
+		for (El el : value.els) {
+			Boolean passes = test.apply(el);
+			if (passes == null) {
+				any = true;
+				all = false;
+			}
+			else {
+				any |= passes;
+				all &= passes;
 			}
 		}
-		Value result = Value.NIL;
-		if (end.car() instanceof LispCons test) {
-			eval(test.car(), inner, walk);
-			result = body(test.cdr(), inner, walk);
+		return all ? T : any ? BOOL : NIL;
+	}
+
+	/** Whether an element passes a type test: true, false, or null for either. */
+	private @Nullable Boolean passes(LispCons test, El el) {
+		String op = ((LispSymbol) test.car()).name();
+		if ("%OBJ-WHICH".equals(op) || "%OBJ-IS".equals(op)) {
+			Which which = whichOf(test);
+			if (which.unknown) {
+				return null;
+			}
+			Struct struct = classOf(el);
+			if (struct == null && which.foreign && (el == OTHER_EL || el instanceof Caught)) {
+				return null;
+			}
+			return struct != null && which.index.containsKey(struct);
 		}
-		body(end.cdr(), inner, walk);
-		return join(result, block.value);
+		Struct predicate = this.predicates.get(op);
+		if (predicate != null) {
+			return passesStruct(predicate, el);
+		}
+		if (TYPE_PREDICATES.contains(op)) {
+			return builtinPasses(op, el);
+		}
+		Defun defun = this.defuns.get(op);
+		return defun != null && defun.typeTest ? passesDefun(defun, el) : null;
+	}
+
+	private static Boolean passesStruct(Struct predicate, El el) {
+		Struct struct = classOf(el);
+		return struct != null && struct.isA(predicate);
+	}
+
+	private @Nullable Boolean passesDefun(Defun test, El el) {
+		Struct struct = classOf(el);
+		if (struct == null) {
+			return decide(((LispCons) test.body).car(), Map.of(test.params.required.get(0), el), 0);
+		}
+		return passesTest(test, struct);
+	}
+
+	/** Whether the instances of exactly a structure pass a type test. */
+	private @Nullable Boolean passesTest(Defun test, Struct struct) {
+		if (test.passes.containsKey(struct)) {
+			return test.passes.get(struct);
+		}
+		Set<String> passing = test.passing;
+		Boolean passes = passing != null ? (Boolean) passing.contains(struct.name)
+				: decide(((LispCons) test.body).car(), Map.of(test.params.required.get(0), anyOf(struct)), 0);
+		test.passes.put(struct, passes);
+		return passes;
+	}
+
+	/**
+	 * A type test's body over one element: true, false, or null for either. A variable is
+	 * the element, or what an inner test of it answered.
+	 */
+	private @Nullable Boolean decide(LispVal form, Map<String, Object> vars, int depth) {
+		if (depth > 64) {
+			return null;
+		}
+		if (form instanceof LispNil) {
+			return Boolean.FALSE;
+		}
+		if (form instanceof LispTrue) {
+			return Boolean.TRUE;
+		}
+		if (form instanceof LispSymbol symbol) {
+			Object bound = vars.get(symbol.name());
+			return bound instanceof El el ? (Boolean) (el != NIL_EL) : bound instanceof Boolean known ? known : null;
+		}
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
+			return null;
+		}
+		List<LispVal> args = cons.cdr() instanceof LispCons a ? a.toList() : List.of();
+		String op = head.name();
+		switch (op) {
+			case "IF" -> {
+				if (args.size() < 2) {
+					return null;
+				}
+				Boolean test = decide(args.get(0), vars, depth + 1);
+				Boolean then = Boolean.FALSE.equals(test) ? null : decide(args.get(1), vars, depth + 1);
+				Boolean otherwise = Boolean.TRUE.equals(test) ? null
+						: args.size() > 2 ? decide(args.get(2), vars, depth + 1) : Boolean.FALSE;
+				if (test != null) {
+					return test ? then : otherwise;
+				}
+				return then != null && then.equals(otherwise) ? then : null;
+			}
+			case "OR", "AND" -> {
+				boolean or = "OR".equals(op);
+				boolean unknown = false;
+				for (LispVal arg : args) {
+					Boolean each = decide(arg, vars, depth + 1);
+					if (each == null) {
+						unknown = true;
+					}
+					else if (each == or) {
+						return or;
+					}
+				}
+				return unknown ? null : (Boolean) !or;
+			}
+			case "NOT", "NULL" -> {
+				Boolean each = args.size() == 1 ? decide(args.get(0), vars, depth + 1) : null;
+				return each == null ? null : (Boolean) !each;
+			}
+			case "LET" -> {
+				if (args.size() != 2 || !(args.get(0) instanceof LispCons bindings)) {
+					return null;
+				}
+				Map<String, Object> inner = new HashMap<>(vars);
+				for (LispVal b : bindings.toList()) {
+					if (!(b instanceof LispCons pair) || !(pair.car() instanceof LispSymbol v)
+							|| !(pair.cdr() instanceof LispCons init)) {
+						return null;
+					}
+					if (init.car() instanceof LispSymbol alias && vars.get(alias.name()) instanceof El el) {
+						inner.put(v.name(), el);
+					}
+					else {
+						Boolean known = decide(init.car(), vars, depth + 1);
+						if (known == null) {
+							inner.remove(v.name());
+						}
+						else {
+							inner.put(v.name(), known);
+						}
+					}
+				}
+				return decide(args.get(1), inner, depth + 1);
+			}
+			default -> {
+				if (args.isEmpty() || !(args.get(0) instanceof LispSymbol subject)
+						|| !(vars.get(subject.name()) instanceof El el)) {
+					return null;
+				}
+				return passes(cons, el);
+			}
+		}
+	}
+
+	/** A built-in type test of an element: true, false, or null for either. */
+	private static @Nullable Boolean builtinPasses(String op, El el) {
+		boolean atom = "ATOM".equals(op);
+		return switch (el) {
+			case Imm imm -> builtinTest(op, imm.value);
+			case Ref ref -> ref.struct != null ? (Boolean) atom
+					: ref.isFunction() ? (Boolean) (atom || "FUNCTIONP".equals(op)) : builtinTest(op, ref.object);
+			case New made -> atom;
+			case AnyOf any -> atom;
+			case Fn fn -> atom || "FUNCTIONP".equals(op);
+			case Lam lam -> atom || "FUNCTIONP".equals(op);
+			case Caught caught -> atom;
+			case Made made -> switch (made.kind) {
+				case KIND_CONS -> "CONSP".equals(op) || "LISTP".equals(op);
+				case KIND_VECTOR -> "SIMPLE-VECTOR-P".equals(op) ? null
+						: (Boolean) (atom || "VECTORP".equals(op) || "ARRAYP".equals(op));
+				case KIND_TABLE -> atom || "HASH-TABLE-P".equals(op);
+				default -> switch (op) {
+					case "CONSP", "LISTP", "VECTORP", "ARRAYP", "SIMPLE-VECTOR-P", "ATOM" -> null;
+					default -> Boolean.FALSE;
+				};
+			};
+			case Sort sort -> {
+				if (sort == BUILTIN_EL) {
+					yield atom || "FUNCTIONP".equals(op);
+				}
+				yield switch (op) {
+					case "SYMBOLP", "KEYWORDP", "HASH-TABLE-P", "FUNCTIONP" -> Boolean.FALSE;
+					default -> null;
+				};
+			}
+			default -> null;
+		};
+	}
+
+	/** A built-in type test of a known value: true, false, or null for not known here. */
+	private static @Nullable Boolean builtinTest(String op, LispVal value) {
+		return switch (op) {
+			case "INTEGERP", "RATIONALP", "NUMBERP", "REALP" -> value instanceof LispInteger;
+			case "FLOATP" -> false;
+			case "CHARACTERP" -> value instanceof LispChar;
+			case "SYMBOLP" -> value instanceof LispSymbol || value instanceof LispNil || value instanceof LispTrue;
+			case "KEYWORDP" -> value instanceof LispSymbol s && s.name().startsWith(":");
+			case "CONSP" -> value instanceof LispCons;
+			case "LISTP" -> value instanceof LispCons || value instanceof LispNil;
+			case "ATOM" -> !(value instanceof LispCons);
+			case "STRINGP" -> value instanceof LispString;
+			case "SIMPLE-STRING-P" -> value instanceof LispString ? null : Boolean.FALSE;
+			case "HASH-TABLE-P" -> value instanceof LispHashTable;
+			case "VECTORP", "ARRAYP" -> value instanceof LispString || value instanceof LispArray;
+			case "SIMPLE-VECTOR-P" -> value instanceof LispArray ? null : Boolean.FALSE;
+			case "FUNCTIONP" -> value instanceof LispLambda || value instanceof LispFunction;
+			default -> null;
+		};
+	}
+
+	/** The built-in tests only a number, a character or a string passes. */
+	private static final Set<String> DATA_PREDICATES = Set.of("SIMPLE-STRING-P", "STRINGP", "INTEGERP", "FLOATP",
+			"CHARACTERP", "NUMBERP", "RATIONALP", "REALP");
+
+	/**
+	 * What anything is where it passes a type test: the instances that exist and pass, a
+	 * number or a string, or anything.
+	 */
+	private Value passingTop(LispCons test) {
+		String op = ((LispSymbol) test.car()).name();
+		if ("%OBJ-WHICH".equals(op) || "%OBJ-IS".equals(op)) {
+			Which which = whichOf(test);
+			return which.unknown || which.foreign ? Value.TOP : read(which.classes);
+		}
+		Struct predicate = this.predicates.get(op);
+		if (predicate != null) {
+			return read(predicate.existing);
+		}
+		if (TYPE_PREDICATES.contains(op)) {
+			return DATA_PREDICATES.contains(op) ? OTHER : Value.TOP;
+		}
+		Defun defun = this.defuns.get(op);
+		return defun != null && defun.typeTest ? passingTop(defun) : Value.TOP;
+	}
+
+	private Value passingTop(Defun test) {
+		if (test.others == 0) {
+			LispVal body = ((LispCons) test.body).car();
+			String param = test.params.required.get(0);
+			int others = 1;
+			for (El probe : new El[] { T_EL, BUILTIN_EL, CONS_PROBE, VECTOR_PROBE, TABLE_PROBE }) {
+				if (!Boolean.FALSE.equals(decide(body, Map.of(param, probe), 0))) {
+					others = 4;
+				}
+			}
+			if (others != 4) {
+				if (!Boolean.FALSE.equals(decide(body, Map.of(param, OTHER_EL), 0))) {
+					others |= 2;
+				}
+				if (!Boolean.FALSE.equals(decide(body, Map.of(param, NIL_EL), 0))) {
+					others |= 8;
+				}
+			}
+			test.others = others;
+		}
+		if (test.others == 4) {
+			return Value.TOP;
+		}
+		Value result = existing(test);
+		if ((test.others & 2) != 0) {
+			result = join(result, OTHER);
+		}
+		if ((test.others & 8) != 0) {
+			result = join(result, NIL);
+		}
+		return result;
+	}
+
+	/** The elements of a value that pass a type test, or that do not. */
+	private Value refine(Value value, LispCons test, boolean passing) {
+		if (value.top) {
+			if (!passing) {
+				return value;
+			}
+			// what passes of what was handed out was handed out
+			Value narrowed = passingTop(test);
+			return narrowed == Value.TOP ? value : narrowed;
+		}
+		int kept = 0;
+		El[] out = null;
+		for (int i = 0; i < value.els.length; i++) {
+			El el = value.els[i];
+			Boolean passes = passes(test, el);
+			if (passes == null || passes == passing) {
+				if (out != null) {
+					out[kept] = el;
+				}
+				kept++;
+			}
+			else if (out == null) {
+				out = new El[value.els.length];
+				System.arraycopy(value.els, 0, out, 0, i);
+			}
+		}
+		if (out == null) {
+			return value;
+		}
+		return kept == 0 ? Value.BOTTOM : new Value(Arrays.copyOf(out, kept), false);
+	}
+
+	private boolean isTypeTestCall(LispCons cons) {
+		if (!(cons.car() instanceof LispSymbol head) || !(cons.cdr() instanceof LispCons a)
+				|| !(a.car() instanceof LispSymbol)) {
+			return false;
+		}
+		String op = head.name();
+		if ("%OBJ-WHICH".equals(op) || "%OBJ-IS".equals(op)) {
+			return true;
+		}
+		if (!(a.cdr() instanceof LispNil)) {
+			return false;
+		}
+		if (this.predicates.containsKey(op) || TYPE_PREDICATES.contains(op)) {
+			return true;
+		}
+		Defun defun = this.defuns.get(op);
+		return defun != null && defun.typeTest;
+	}
+
+	// --- what a test tells
+	// --------------------------------------------------------------
+
+	private static final int NOT_NIL = 0;
+
+	private static final int IS_NIL = 1;
+
+	private static final int PASSES = 2;
+
+	private static final int FAILS = 3;
+
+	private static final int SAME = 4;
+
+	private static final int NOT_SAME = 5;
+
+	/**
+	 * The scope of an arm: each variable a test tells of holds what passes it, or what
+	 * does not.
+	 */
+	private @Nullable Scope refineScope(LispVal test, @Nullable Scope scope, boolean passing) {
+		if (test instanceof LispSymbol symbol) {
+			return refineVar(scope, symbol.name(), passing ? NOT_NIL : IS_NIL, null, null);
+		}
+		if (!(test instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
+			return scope;
+		}
+		LispVal rest = cons.cdr();
+		switch (head.name()) {
+			case "NULL", "NOT" -> {
+				return rest instanceof LispCons a && a.cdr() instanceof LispNil ? refineScope(a.car(), scope, !passing)
+						: scope;
+			}
+			case "AND", "OR" -> {
+				boolean each = "AND".equals(head.name()) == passing;
+				if (!each && !(rest instanceof LispCons one && one.cdr() instanceof LispNil)) {
+					return scope;
+				}
+				Scope at = scope;
+				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
+					at = refineScope(c.car(), at, passing);
+				}
+				return at;
+			}
+			case "THE" -> {
+				return rest instanceof LispCons type && type.cdr() instanceof LispCons value
+						? refineScope(value.car(), scope, passing) : scope;
+			}
+			case "EQ", "EQL" -> {
+				if (!(rest instanceof LispCons a) || !(a.cdr() instanceof LispCons b)
+						|| !(b.cdr() instanceof LispNil)) {
+					return scope;
+				}
+				El right = constantOf(b.car());
+				if (a.car() instanceof LispSymbol var && right != null && constantOf(var) == null) {
+					return refineVar(scope, var.name(), passing ? SAME : NOT_SAME, null, right);
+				}
+				El left = constantOf(a.car());
+				if (b.car() instanceof LispSymbol var && left != null && constantOf(var) == null) {
+					return refineVar(scope, var.name(), passing ? SAME : NOT_SAME, null, left);
+				}
+				return scope;
+			}
+			default -> {
+				if (isTypeTestCall(cons)) {
+					String var = ((LispSymbol) ((LispCons) rest).car()).name();
+					return refineVar(scope, var, passing ? PASSES : FAILS, cons, null);
+				}
+				return scope;
+			}
+		}
+	}
+
+	/**
+	 * The immediate a constant form spells: a quoted symbol, a number, a character, a
+	 * keyword.
+	 */
+	private @Nullable El constantOf(LispVal form) {
+		if (form instanceof LispNil || form instanceof LispTrue || form instanceof LispInteger
+				|| form instanceof LispChar) {
+			return imm(form);
+		}
+		if (form instanceof LispSymbol symbol) {
+			return symbol.name().startsWith(":") || "T".equals(symbol.name()) || "NIL".equals(symbol.name()) ? imm(form)
+					: null;
+		}
+		LispVal datum = designatorDatum(form);
+		return datum == null || datum instanceof LispString ? null : imm(datum);
+	}
+
+	private @Nullable Scope refineVar(@Nullable Scope scope, String name, int how, @Nullable LispCons test,
+			@Nullable El constant) {
+		Binding bound = Scope.var(scope, name);
+		if (bound == null) {
+			return scope;
+		}
+		Binding root = bound;
+		while (root.base != null) {
+			root = root.base;
+		}
+		if (root.readers != null) {
+			// a variable the walk's closures share: one of them may assign it meanwhile
+			Set<String> assigned = this.current.code.assigned;
+			if (assigned != null && assigned.contains(name)) {
+				return scope;
+			}
+			root.readers.add(this.current);
+		}
+		Value value = bound.value;
+		Value refined = value;
+		List<LispCons> failed = bound.failed;
+		switch (how) {
+			case NOT_NIL -> refined = notNil(value);
+			case IS_NIL -> {
+				refined = hasNil(value) ? NIL : Value.BOTTOM;
+				failed = null;
+			}
+			case PASSES -> {
+				refined = refine(value, Objects.requireNonNull(test), true);
+				if (value.top && !refined.top && failed != null) {
+					for (LispCons before : failed) {
+						refined = refine(refined, before, false);
+					}
+				}
+				if (!refined.top) {
+					failed = null;
+				}
+			}
+			case FAILS -> {
+				if (value.top) {
+					failed = failed == null ? new ArrayList<>() : new ArrayList<>(failed);
+					failed.add(Objects.requireNonNull(test));
+				}
+				else {
+					refined = refine(value, Objects.requireNonNull(test), false);
+				}
+			}
+			case SAME -> {
+				El same = Objects.requireNonNull(constant);
+				refined = value.top || value.has(same) || same instanceof Imm imm && imm.isData() && value.has(OTHER_EL)
+						? Value.of(same) : Value.BOTTOM;
+			}
+			default -> {
+				if (!value.top && constant != null && value.has(constant)) {
+					List<El> kept = new ArrayList<>(Arrays.asList(value.els));
+					kept.remove(constant);
+					refined = kept.isEmpty() ? Value.BOTTOM : new Value(kept.toArray(El[]::new), false);
+				}
+			}
+		}
+		if (refined == value && failed == bound.failed) {
+			return scope;
+		}
+		Binding made = new Binding(refined, ++this.made);
+		made.base = bound;
+		made.failed = failed;
+		return new Scope(scope, Scope.VAR, name, made);
 	}
 
 	// --- the answers
@@ -3228,7 +7154,8 @@ final class StartupFold {
 
 	/**
 	 * The rests of bodies no run reaches, by the program's cell: what follows a form that
-	 * never returns, in every walk that met it.
+	 * never returns, the body of a clause never taken, of a closure never called -- in
+	 * every walk that met it.
 	 */
 	Set<LispCons> deadTails() {
 		Set<LispCons> dead = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -3244,6 +7171,23 @@ final class StartupFold {
 			}
 		}
 		return dead;
+	}
+
+	/** Of each rest of a body no run reaches: the form before it, which never returns. */
+	IdentityHashMap<LispCons, LispVal> tailCauses() {
+		IdentityHashMap<LispCons, LispVal> causes = new IdentityHashMap<>();
+		for (Map.Entry<LispCons, LispVal> entry : this.tailCause.entrySet()) {
+			LispCons source = this.sources.get(entry.getKey());
+			if (source != null) {
+				causes.put(source, entry.getValue());
+			}
+		}
+		return causes;
+	}
+
+	/** Whether the analysis ran past its budget, and so decided nothing. */
+	boolean abandoned() {
+		return this.abandoned;
 	}
 
 	/** The names of the functions some reached code calls: every one, where abandoned. */
@@ -3276,12 +7220,168 @@ final class StartupFold {
 				folded++;
 			}
 		}
-		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks, " + this.reached.size()
-				+ " of " + this.defuns.size() + " functions reached, " + folded + " of " + this.arms.size()
-				+ " tests decided, " + this.fresh.size() + " structures made after the start-up"
+		int made = 0;
+		for (Struct struct : this.structs.values()) {
+			if (struct.fresh) {
+				made++;
+			}
+		}
+		int tails = 0;
+		for (LispCons tail : this.cutTails) {
+			if (!this.walkedCells.contains(tail)) {
+				tails++;
+			}
+		}
+		if (STATS) {
+			statistics();
+		}
+		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks of " + this.itemCount
+				+ " contexts, " + this.reached.size() + " of " + this.defuns.size() + " functions reached, " + folded
+				+ " of " + this.arms.size() + " tests decided, " + tails + " tails cut, " + made
+				+ " structures made after the start-up" + (this.anythingCalled ? ", a call of anything" : "")
 				+ (this.globalsUnknown ? ", globals written by computed names" : "")
 				+ (this.readsUnknown ? ", globals read by computed names" : "")
 				+ (this.slotsUnknown ? ", slots written by computed places" : "");
+	}
+
+	/** What the analysis found hard, on standard error. */
+	private void statistics() {
+		StringBuilder out = new StringBuilder("startup-fold:");
+		for (String at : this.anythingCalledWhere) {
+			out.append("\n  a call of anything: ").append(at.length() > 300 ? at.substring(at.length() - 300) : at);
+		}
+		List<Map.Entry<String, int[]>> notes = new ArrayList<>(this.unknowns.entrySet());
+		notes.sort((a, b) -> b.getValue()[0] != a.getValue()[0] ? b.getValue()[0] - a.getValue()[0]
+				: a.getKey().compareTo(b.getKey()));
+		for (Map.Entry<String, int[]> note : notes) {
+			out.append("\n  ").append(note.getValue()[0]).append(' ').append(note.getKey());
+		}
+		List<Code> codes = new ArrayList<>(this.defuns.values());
+		codes.addAll(this.closures.values());
+		codes.removeIf(code -> code.items.size() < 2);
+		codes.sort((a, b) -> b.items.size() - a.items.size());
+		out.append("\n  the most contexts:");
+		for (int i = 0; i < Math.min(40, codes.size()); i++) {
+			Code code = codes.get(i);
+			long walked = 0;
+			for (Item item : code.items.values()) {
+				walked += item.walks;
+			}
+			out.append("\n    ")
+				.append(code.items.size())
+				.append(' ')
+				.append(walked)
+				.append(' ')
+				.append(code instanceof Defun defun ? defun.name : "a closure");
+		}
+		List<Item> busiest = new ArrayList<>(this.allItems);
+		busiest.sort((a, b) -> b.walks != a.walks ? b.walks - a.walks : a.id - b.id);
+		out.append("\n  the most walks:");
+		for (int i = 0; i < Math.min(30, busiest.size()); i++) {
+			Item item = busiest.get(i);
+			out.append("\n    ")
+				.append(item.walks)
+				.append(' ')
+				.append(item.code instanceof Defun defun ? defun.name
+						: item.code instanceof Root root ? "a root " + abbreviated(root.form) : "a closure")
+				.append(" for ")
+				.append(item.key == null ? "any" : describe(item.key));
+		}
+		String why = System.getProperty("rontolisp.startup-image.fold.why");
+		if (why != null) {
+			for (String name : why.split(";")) {
+				Defun defun = this.defuns.get(name);
+				if (defun == null) {
+					out.append("\n  no function ").append(name);
+					continue;
+				}
+				out.append("\n  ")
+					.append(name)
+					.append(defun.reached ? " reached" : " not reached")
+					.append(defun.typeTest ? ", a type test" : "")
+					.append(defun.opaque ? ", opaque" : "")
+					.append(defun.owner != null ? ", of " + defun.owner.name : "")
+					.append(defun.allocates != null ? ", makes " + defun.allocates.name : "");
+				List<Item> items = new ArrayList<>(defun.items.values());
+				if (defun.wild != null) {
+					items.add(0, defun.wild);
+				}
+				for (Item item : items) {
+					out.append("\n    ")
+						.append(item.key == null ? "wild" : describe(item.key))
+						.append(": walks ")
+						.append(item.walks)
+						.append(item.entered ? "" : ", not entered")
+						.append(item.escaped ? ", escaped" : "");
+					for (int i = 0; i < item.params.length; i++) {
+						out.append("\n      param ")
+							.append(i)
+							.append(" = ")
+							.append(describe(item.params[i].value))
+							.append(item.params[i].missing ? " (may be missing)" : "");
+					}
+					out.append("\n      result = ").append(describe(item.result));
+					out.append("\n      thrown = ").append(describe(item.thrown));
+				}
+			}
+		}
+		String dump = System.getProperty("rontolisp.startup-image.fold.reached");
+		if (dump != null) {
+			try {
+				List<String> lines = new ArrayList<>();
+				for (Defun defun : this.defuns.values()) {
+					long walked = defun.wild == null ? 0 : defun.wild.walks;
+					for (Item item : defun.items.values()) {
+						walked += item.walks;
+					}
+					lines.add((defun.reached ? "R " : "- ") + defun.items.size() + " " + walked + " " + defun.name
+							+ (defun.reachedFrom == null ? "" : "\t<- " + defun.reachedFrom));
+				}
+				for (Closure closure : this.closures.values()) {
+					if (closure.enteredFrom != null) {
+						lines.add("C " + nameOf(closure) + "\t<- " + closure.enteredFrom + "\t"
+								+ abbreviated(closure.form));
+					}
+				}
+				java.nio.file.Files.write(java.nio.file.Path.of(dump), lines);
+			}
+			catch (java.io.IOException ex) {
+				out.append("\n  ").append(ex);
+			}
+		}
+		System.err.println(out);
+	}
+
+	private static String abbreviated(LispVal form) {
+		String text = form.print();
+		return text.length() > 120 ? text.substring(0, 120) : text;
+	}
+
+	private String describe(Value value) {
+		if (value.top) {
+			return value == Value.ESCAPED ? "handed out" : "anything";
+		}
+		StringBuilder out = new StringBuilder("{");
+		for (int i = 0; i < value.els.length && i < 12; i++) {
+			out.append(i == 0 ? "" : ", ").append(describe(value.els[i]));
+		}
+		return out.append(value.els.length > 12 ? ", .. " + value.els.length + "}" : "}").toString();
+	}
+
+	private String describe(Object element) {
+		return switch (element) {
+			case Imm imm -> imm.key;
+			case Ref ref -> ref.struct != null ? "heap " + ref.struct.name + "#" + ref.id
+					: ref.object.getClass().getSimpleName() + "#" + ref.id;
+			case New made -> "new " + made.struct.name + "#" + made.id;
+			case AnyOf any -> "any " + any.struct.name;
+			case Fn fn -> "#'" + fn.defun.name;
+			case Lam lam -> "lambda#" + lam.id;
+			case Made made -> "made" + made.kind + "#" + made.id;
+			case Caught caught -> "caught#" + caught.id;
+			case Sort sort -> sort.name;
+			default -> String.valueOf(element);
+		};
 	}
 
 	static String structureOf(String tag) {

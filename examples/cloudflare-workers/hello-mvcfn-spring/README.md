@@ -46,17 +46,22 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 5.1 MB, 1.5 MB with `gzip -9` (`wrangler deploy`: 1,494 KiB gzip); the
+The module is some 4.6 MB, 1.4 MB with `gzip -9` (`wrangler deploy`: 1,398 KiB gzip); the
 lite Worker's module is 0.5 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 10.5 MB, 2.5 MB with
+time to be suspended and resumed. At `--optimize=size` the module is 10.6 MB, 2.6 MB with
 `gzip -9`, nearly half of its code that second form, which Spring's synchronized regions
 make of most of what the program reaches.
 
-The instance is made on a request: the first request of an isolate runs `main` and
-the servlet's initialization, 0.12-0.25 s of CPU time as the platform reports it
-(`wrangler tail`: 118-247 ms), every later one a few milliseconds.
+At `closed` the compiler also runs `main` and the servlet's initialization itself, and the
+module begins from the objects they left
+([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
+what only they ran, and what they decided for good, is not in it (0.5 MB), and the time in
+the two log lines of the start-up is the compilation's. The instance is made on a request:
+the first request of an isolate makes those objects again and answers, 0.10-0.19 s of CPU
+time as the platform reports it (`wrangler tail`: 100-188 ms), every later one a few
+milliseconds.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

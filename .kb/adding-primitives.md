@@ -40,6 +40,10 @@ fail silently at the call site.
    the standard package; see the category's `index_page` in `_catalog.yaml`).
 8. If its trailing arguments are a BODY, an `am.ik.rontolisp.format.IndentRules` entry --
    without one `rontolisp format` lays the body out as a function call (`.kb/formatter.md`).
+9. A built-in the Java library's lowering calls: `StartupBuiltins.SAME`, only when it reads its
+   arguments and the heap and nothing of its host and answers on the interpreter what a
+   `--no-wasi` module answers. Left out, a start-up that calls it is run by its module, not
+   where it is compiled (`.kb/startup-image.md`, "The run") -- larger, never wrong.
 
 ## Adding a Scheme builtin
 
