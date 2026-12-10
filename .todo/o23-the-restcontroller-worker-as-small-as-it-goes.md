@@ -43,34 +43,48 @@ Worker, spring-di, the other Java examples, `size-report`'s rows, the ci-spec co
 larger, the answers the same on the four backends), pushed when it is tested, its bytes
 recorded in `.kb`:
 
-1. Count the code again behind the repeated runs
-   (`-Drontolisp.wasm.debug-func-sizes`; the numbers below are 2026-12-10's, before them):
-   which of the patterns and functions named here still stand.
+1. The code behind the repeated runs, counted 2026-12-11 on `Application` with its image
+   (`-Drontolisp.wasm.debug-func-sizes`; 1,879,809 B of bodies): Spring 739,275 B in 8,231
+   functions (`asm` 93,487, `expression.spel` 77,223, `web.servlet` 75,943, `beans.factory`
+   64,144, `util` 61,956, `beans` 33,963, `core.annotation` 32,254, `cglib.core` 24,444),
+   `java.*` 363,744 (`java.util` 123,385, `java.time.format` 34,605, `java.text` 29,142), the
+   tables over the class objects 269,634, the functions the passes made 97,087 (2,070, the
+   runs among them), the Lisp runtime 88,920, the dispatchers 54,003, the kernel 50,820. The
+   numbers of items 3 and 5 are 2026-12-10's, before the runs: count each again first.
 2. What a run cannot be yet, each by its bytes against the calls a request makes (2.9 M in
-   the first request, 47 K in a warm one): two functions the same but for a constant or a
-   callee (the constant a parameter: an annotation's `equals` / `hashCode` / `toString` once
-   for every annotation class would be this, `Annotation.annotationType()%v` alone was
-   10,468 B), a run that writes a local, a run with two results, a run of 5 body bytes.
+   the first request, 47 K in a warm one):
+   - two functions the same but for a constant, the constant a parameter: 264 groups of
+     3,143 functions, 72,032 B, some 34 KB less with each member left a call of the one
+     body and more where the call sites take the constant (estimated 2026-12-11 over the
+     module's text; 42 KB counting a global's read as a constant). The largest: the tests
+     for one class (936 functions of 25 B, `an instance whose class id is K`) and for a
+     range of classes (240 of 43 B). A callee cannot be a parameter (no `call_ref`): with
+     callees the groups are 632, 194,717 B. An annotation's `equals` / `hashCode` /
+     `toString` once for every annotation class would be this, if they differ so
+     (`Annotation.annotationType()%v` alone is 8,926 B);
+   - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
+     1.0 M calls more in the first request).
 3. A cast the type fold decided keeps its blocks and its miss (2,736 sites of some 9 B).
-4. The annotated controller's own: the proxies, `java.beans` and what of
-   `RequestMappingHandlerAdapter`'s resolvers and handlers no request can reach. With both
-   start-ups in the module `Application` is 106,867 / 34,911 over hello-mvcfn-spring.
+4. The annotated controller's own: the proxies and what of
+   `RequestMappingHandlerAdapter`'s resolvers and handlers no request can reach (`java.beans`
+   is 3,547 B now). With both start-ups in the module `Application` is 106,867 / 34,911 over
+   hello-mvcfn-spring, with both images 289,426 / 110,648.
 5. Instruction patterns counted on `Application`'s module of 2026-12-10: a fixnum constant
    boxed for a call (`local.get; i32.const; ref.i31; call`, 12,984 sites) or for `ref.eq`
    (7,347: a chain of them over one value is a `br_table`), `local.get A` behind the value a
    `local.set B` takes (some 27 KB), an `unreachable` behind a tail call's `end` (5,937).
 6. The largest of what the function sizes name outside Spring, and whether a request of
-   this program reaches it: `java.time.format` 47,707 B with `java.text.DecimalFormat`
-   23,600, `java.time.zone` 14,093 and `java.time.temporal` 11,782; the regex engine 69,692;
-   `ObjectUtils.arrayEquals` 11,857.
+   this program reaches it (2026-12-11): `java.time` 69,165 B in 640 functions
+   (`java.time.format` 34,605), `java.text.DecimalFormat` 19,748, the regex engine 39,682,
+   `Annotation.annotationType()%v` 8,926.
 7. Measure again and go on with what is largest.
 
-`.todo/o06`'s, reported and not made here: Spring's `asm` 140,296 B (429 functions),
-`expression` 122,340 (656) and `cglib` 48,893 (428) still reached; the tables over the class
-objects (`%class-members%placed%rest` 41,743 B, `%jdk-methods` 65,140 in nine functions,
-`%equals` 21,264, `%hash` 20,951, `%string` 26,633, `%initialization` 18,324); the global
-stores of a table's initialization (`call; global.set` runs, 8,272 pairs); the data, 45% of
-the module; and the start-up image's decoder, whose arithmetic is the generic helpers'
+`.todo/o06`'s, reported and not made here (2026-12-11): Spring's `asm` 100,834 B (508
+functions), `expression` 81,880 (647) and `cglib` 38,561 (444) still reached; the tables over
+the class objects (`%class-members%placed%rest` 34,196 B, `%jdk-methods` 53,258 in nine
+functions, `%string` 23,388, `%equals` 18,418, `%hash` 17,997); the global stores of a
+table's initialization (`call; global.set` runs, 8,272 pairs on 2026-12-10); the data, 45%
+of the module; and the start-up image's decoder, whose arithmetic is the generic helpers'
 (some 600 K additions through `FUNC_RAT_ADD` in an instance's first request: typed, it
 would be faster and could be outlined as any function is, 11.6 KB).
 
