@@ -4690,6 +4690,43 @@ final class JavaClasses {
 		return name;
 	}
 
+	/**
+	 * The class of every annotation of a type written with no element -- a marker, or one
+	 * whose elements are all its defaults --, declared when first asked for in the type's
+	 * package: such annotations are equal whatever declares them, so one class serves
+	 * them all, where each written elsewise is a class of its own. Written beside the
+	 * type, as its defaults are ({@link #annotationDefaults}). A JDK's are of one proxy
+	 * class too.
+	 * @return its qualified name
+	 */
+	private String annotationPlain(JavaClass type, boolean full) {
+		Map<JavaClass, String> classes = full ? this.fullPlainClasses : this.plainClasses;
+		String known = classes.get(type);
+		if (known != null) {
+			return known;
+		}
+		Unit unit = unit(type);
+		String simple = generatedName(type, full && this.plainClasses.containsKey(type) ? "$PlainInFull" : "$Plain");
+		String name = unit.packageName() == null ? simple : unit.packageName() + "." + simple;
+		classes.put(type, name);
+		List<JavaAnnotations.Element> elements = new ArrayList<>();
+		List<String> defaulted = new ArrayList<>();
+		for (JavaClass.Method element : elements(type)) {
+			defaulted.add(element.name);
+			elements.add(new JavaAnnotations.Element(JavaAnnotations.typeText(element.returnType), element.name,
+					annotationDefaults(type, full) + "." + element.name + "()", element.returnType));
+		}
+		String implementation = JavaAnnotations.implementation(simple, type.name, elements,
+				JavaAnnotations.textOrder(defaulted, List.of()), full);
+		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(type)) + "public final"
+				+ implementation.substring(implementation.indexOf(" class ")));
+		return name;
+	}
+
+	private final Map<JavaClass, String> plainClasses = new IdentityHashMap<>();
+
+	private final Map<JavaClass, String> fullPlainClasses = new IdentityHashMap<>();
+
 	/** Whether an element of an annotation type declares a default. */
 	boolean hasElementDefault(JavaClass type, JavaClass.Method element) {
 		return element.declaration != null
@@ -4735,6 +4772,11 @@ final class JavaClasses {
 	 */
 	String annotationValue(JavaSyntax.Annotation written, JavaClass type, Unit unit, StringBuilder members,
 			boolean full) {
+		if (written.pos() >= 0 && written.pairs().isEmpty() && !type.intrinsic && type.source != null
+				&& !type.source.library()
+				&& elements(type).stream().allMatch(element -> hasElementDefault(type, element))) {
+			return "new " + annotationPlain(type, full) + "()";
+		}
 		List<JavaAnnotations.Element> elements = new ArrayList<>();
 		List<String> defaulted = new ArrayList<>();
 		for (JavaClass.Method element : elements(type)) {

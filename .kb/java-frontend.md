@@ -2160,6 +2160,16 @@ and the annotations of members" above.
   constructor of 1,935 B of wasm, every default computed for every annotation; the guestbook's
   holders: 1.3 KB). **Each call answers a new object and each element a new array**, as a JDK
   clones (a JDK answers one object for an empty array, which the corpus does not ask).
+- **An annotation written with no element is of one class of its type** (`annotationPlain`,
+  `<Type>$Plain` beside `$Defaults`; not a library annotation type of the front end's own):
+  such annotations are equal wherever written, and Spring 7 writes JSpecify's `@Nullable` on
+  nearly every member. No field and no constructor, unlike the rejected design above.
+  Measured 2026-12-10 (raw / gzip -9): hello-mvcfn-spring's Worker 5,320,800 / 1,561,461 ->
+  5,204,381 / 1,540,225, rest-controller's 5,509,430 / 1,605,957 -> 5,391,508 / 1,583,720,
+  spring-di 4,186,899 / 1,476,350 -> 4,175,679 / 1,471,668; the guestbook (Preview 1) +8 B
+  (gzip -18: the one `@WebListener`'s class, named longer), uploads' component -4; shop, both
+  YAVI examples, mustache, reflection, logging, hello-java, httpbin, mvcfn, hello-servlet,
+  hello-session, hello-mvcfn (lite), jdbc and the shiori byte-identical.
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
   a widening** (`invoker`, `reader`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
