@@ -1285,9 +1285,9 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `NoSuchFieldException`, so `getMethod(name)` / `getField(name)` walk past `Serializable`,
   `Iterable`, `Proxy` as a JDK does; a name it declares is still refused (an abstract class's
   `getMethod("get")` under `Supplier`, a JDK answers `Supplier.get`). Cost (2026-12-10, wasm raw /
-  gzip -9): mustache +463 / +366, reflection +123 / +85, logging +99 / +100, spring-di +608 / +427,
-  the shiori +1,886 / +510, the rest-controller Worker +1,920 / +543, hello-mvcfn-spring's Worker
-  +1,896 / +566; the other Java examples byte-identical. A class object only a member's type gives answers names and kind, no
+  gzip -9): mustache +463 / +366, reflection +123 / +85, logging +99 / +100, spring-di +604 / +397,
+  the shiori +1,886 / +510, the rest-controller Worker +1,920 / +451, hello-mvcfn-spring's Worker
+  +1,896 / +580; the other Java examples byte-identical. A class object only a member's type gives answers names and kind, no
   members: else the classes its members name would answer theirs, through the whole JDK. Its
   class (a stand-in, `JavaClasses.isStandIn`) has no structure and no instance: `instanceTest`
   answers `NIL`, as for a class nobody has (else `isInstance` called an undefined predicate:
