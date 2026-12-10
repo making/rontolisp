@@ -704,6 +704,13 @@ final class JavaResumable {
 	 */
 	private final Set<Node> unawaited = Collections.newSetFromMap(new IdentityHashMap<>());
 
+	/**
+	 * The resumable dispatchers that do not answer an arm's own value (one of their arms
+	 * is no call in their tail): every call of one awaits it, whatever its receiver may
+	 * be.
+	 */
+	private final Set<Node> awaitedWhole = Collections.newSetFromMap(new IdentityHashMap<>());
+
 	/** The calls awaited. */
 	private final Set<LispVal> suspensions = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -1161,21 +1168,32 @@ final class JavaResumable {
 			}
 		}
 		while (this.changed);
-		this.marking = true;
-		for (Node node : this.nodes) {
-			walk(node);
-		}
-		for (Node node : this.nodes) {
-			node.forwards = node.resumable() && forwards(node);
-		}
-		for (Node dispatcher : this.unawaited) {
-			if (!dispatcher.forwards) {
-				// what a receiver may be left no arm that suspends: the call reads the
-				// value
-				// of the arm, which a dispatcher that awaits would not answer
-				throw new IllegalStateException(
-						"a dispatcher that awaits, called where nothing awaits: " + dispatcher.name);
+		while (true) {
+			this.marking = true;
+			for (Node node : this.nodes) {
+				walk(node);
 			}
+			for (Node node : this.nodes) {
+				node.forwards = node.resumable() && forwards(node);
+			}
+			// what a receiver may be left no arm that suspends: the call reads the value
+			// of the arm, which a dispatcher that awaits answers only where it forwards;
+			// where it does not, the call awaits the dispatcher, and so may its callers
+			List<Node> whole = this.unawaited.stream().filter(dispatcher -> !dispatcher.forwards).toList();
+			if (whole.isEmpty()) {
+				break;
+			}
+			this.awaitedWhole.addAll(whole);
+			this.unawaited.clear();
+			this.marking = false;
+			do {
+				this.changed = false;
+				this.suspensionWalks++;
+				for (Node node : this.nodes) {
+					walk(node);
+				}
+			}
+			while (this.changed);
 		}
 		if (top.resumable()) {
 			throw this.refused.apply("a thread waiting where no method of the program runs");
@@ -1960,7 +1978,7 @@ final class JavaResumable {
 	private void dispatched(LispVal call, Node callee, List<LispVal> operands) {
 		Node arms = callee.arms;
 		Flow receiver = arms == null || operands.isEmpty() ? Flow.ANY : flowOf(operands.get(0));
-		if (arms == null || receiver.any) {
+		if (arms == null || receiver.any || this.awaitedWhole.contains(callee)) {
 			calls(call, callee, operands, !this.facts.dispatchers.contains(callee.name));
 			return;
 		}

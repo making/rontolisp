@@ -1808,9 +1808,9 @@ class JavaLoweringTest {
 		// that never waits calls nothing that can -- and the analysis follows a
 		// function value to the lambdas handed to the parameter it is: over the
 		// corpus's thread programs no region is held and no entry may block, but for
-		// the one program that sleeps holding a monitor (twice: a thread it starts, and
-		// the thread watching another become BLOCKED), and less than a quarter of a
-		// program's functions are resumable.
+		// the one program that sleeps holding a monitor (three times: a thread it starts,
+		// the thread watching another become BLOCKED, and a thread holding a
+		// StringBuffer), and less than a quarter of a program's functions are resumable.
 		Map<String, Object> spec;
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/java-spec.yaml")) {
 			spec = new tools.jackson.dataformat.yaml.YAMLMapper().readValue(am.ik.rontolisp.testsupport.YamlResources
@@ -1847,8 +1847,9 @@ class JavaLoweringTest {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
-					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)");
-				assertThat(census.blocking()).as(name).isEqualTo(8);
+					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
+							"a lambda: calls Thread.sleep(long)");
+				assertThat(census.blocking()).as(name).isEqualTo(11);
 				// the lock a thread sleeps holding: its lock() and the one waiting for it
 				assertThat(census.locksHeld()).as(name).containsExactly("a lambda: calls Thread.sleep(long)");
 				assertThat(census.locksBlocking()).as(name).isEqualTo(2);

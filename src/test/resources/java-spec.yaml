@@ -23511,6 +23511,7 @@ standalone:
   # target has one stack each is a body suspended and resumed (JavaResumable). A buffer
   # of two, two threads taking turns, loops another thread ends by an interrupt, a
   # volatile flag and an atomic, a monitor held across a sleep whose entry waits, a
+  # call that waits for a method's dispatch some of whose classes wait, a
   # catch and a finally that wait -- an exception, a return, a break and a continue
   # passing one --, a pool closed by try-with-resources, a pool's thread keeping its
   # ThreadLocal while it waits for a task, invokeAny answering the task that ends in
@@ -23708,6 +23709,57 @@ standalone:
               holder.join();
           }
 
+          static final class Slow implements Comparable<Slow> {
+              public int compareTo(Slow other) {
+                  try {
+                      Thread.sleep(1);
+                  }
+                  catch (InterruptedException e) {
+                      throw new IllegalStateException(e);
+                  }
+                  return 0;
+              }
+          }
+
+          static final class Fast implements Comparable<Fast> {
+              final int n;
+
+              Fast(int n) {
+                  this.n = n;
+              }
+
+              public int compareTo(Fast other) {
+                  return Integer.compare(this.n, other.n);
+              }
+          }
+
+          @SuppressWarnings("unchecked")
+          static <V extends Comparable<V>> int compared(Object a, Object b) {
+              return ((V) a).compareTo((V) b);
+          }
+
+          // a call of a method on what may be only a class whose member does not wait,
+          // where another's waits and a StringBuffer's enters a monitor a sleeping thread
+          // may hold
+          static void dispatched() throws InterruptedException {
+              StringBuffer text = new StringBuffer("held");
+              Thread holder = new Thread(() -> {
+                  synchronized (text) {
+                      try {
+                          Thread.sleep(1);
+                      }
+                      catch (InterruptedException e) {
+                          return;
+                      }
+                  }
+              });
+              holder.start();
+              holder.join();
+              Comparable<Slow> slow = new Slow();
+              System.out.println("compared " + slow.compareTo(new Slow()) + " "
+                      + new StringBuffer("a").compareTo(new StringBuffer("b")) + " " + compared(new Fast(1), new Fast(2)));
+          }
+
           // a lock held across a sleep: the thread taking it waits for the one holding it;
           // one no thread holds across a wait is taken at once
           static void gated() throws InterruptedException {
@@ -23891,6 +23943,7 @@ standalone:
               turns();
               stops();
               held();
+              dispatched();
               gated();
               cleanups();
               pools();
@@ -23924,6 +23977,7 @@ standalone:
       entered after the sleep 2
       blocked 2
       entered 3 TERMINATED
+      compared 0 -1 -1
       taken at once true true
       taken after the sleep 5
       finally 0

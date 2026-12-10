@@ -8763,6 +8763,15 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   per what its receiver may be.
 - **Flows first, then suspensions**: in one fixed point an arm read while a receiver was still
   nothing (so every arm) stayed read -- the shiori 213 resumable against 168.
+- **A call reading only arms that do not suspend reads the dispatcher's value only where the
+  dispatcher forwards** (each arm a call in its tail). One that does not -- an arm inlined
+  with a monitor a suspended thread may hold, as `StringBuffer`'s members are once a region
+  whose lock may be a `StringBuffer` is held across a suspension -- is awaited by every call
+  (`awaitedWhole`), and the suspension fixed point runs again. Spring's `@EnableWebMvc`
+  reached it (`VersionRequestCondition.compareVersions` on `Comparable.compareTo`; the
+  compile refused with `a dispatcher that awaits, called where nothing awaits`). A program
+  that compiled before is byte-identical (the 17 Java examples, 2026-12-10). Pinned by
+  java-spec `threads-wait-for-one-another-again-and-again` (`compared`).
 - **The analysis runs once**, on the pass whose classes settled (`JavaLowering.resumed`): after
   every pass it cost the shiori's compile some 18 s, once 2.4 s.
 
