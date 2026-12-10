@@ -48,23 +48,67 @@ final class WasmInstanceCompiler {
 			throw new UnsupportedOperationException(LispNames.OBJ_NEW + ": unknown instance type " + tag);
 		}
 		int address = layoutAddress(ctx, tag);
-		int slotCount = layout.capacity();
-		// slots = array.new $buckets (ref.null eq) capacity -- every element nil, so
-		// missing trailing values need no store. capacity, not slotCount, for the stores
-		// too: a class a change-class can widen reserves the target's slot count up front
-		// (so the ONE allocation shape serves both layouts), and a type keeping machinery
-		// beside its declared slots (LispLayout.SYNONYM_STREAM's reader closure) is
-		// handed
-		// that cell as an ordinary trailing argument.
-		refNull(ctx);
-		i32Const(ctx, layout.capacity());
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		// capacity, not the declared slot count: a class a change-class can widen
+		// reserves the target's slot count up front (so the ONE allocation shape serves
+		// both layouts), and a type keeping machinery beside its declared slots
+		// (LispLayout.SYNONYM_STREAM's reader closure) is handed that cell as an
+		// ordinary trailing argument.
+		int capacity = layout.capacity();
+		int given = Math.min(args.size() - 2, capacity);
+		int held = 0;
+		for (int i = 0; i < given; i++) {
+			if (!(args.get(i + 2) instanceof LispNil)) {
+				held++;
+			}
+		}
+		// The slots, whichever is fewer bytes. Every element on the stack for
+		// array.new_fixed, nil where none is given: 4 bytes and 2 a nil. Or an array of
+		// nils, 7 bytes, and where a value is not the literal nil the array's local, 7
+		// bytes with the cast that reads it back as an array, and 10 bytes a store.
+		// array.new_fixed is capped at 10000 operands.
+		boolean fixed = capacity <= 10000 && (held == 0 ? capacity <= 1 : 2 * capacity < 10 + 12 * held);
+		if (fixed || held == 0) {
+			// The array is on the stack as its own type: no cast ahead of the struct.
+			i32Const(ctx, address);
+			if (!fixed) {
+				emitNilSlots(ctx, capacity);
+			}
+			for (int i = 2; i < args.size(); i++) {
+				// A surplus argument is still evaluated, left to right, then dropped --
+				// the interpreter evaluates every argument before taking the slots.
+				boolean surplus = i - 2 >= capacity;
+				if (fixed || surplus) {
+					WasmExprCompiler.compileExpr(args.get(i), ctx);
+					if (surplus) {
+						ctx.writer.write(Instruction.DROP);
+					}
+				}
+			}
+			if (fixed) {
+				for (int i = given; i < capacity; i++) {
+					refNull(ctx);
+				}
+				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_FIXED);
+				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+				ctx.writer.writeUnsignedLeb128(capacity);
+			}
+			if (ctx.usesIdentityHashTables) {
+				i32Const(ctx, 0);
+			}
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+			ctx.writer.writeUnsignedLeb128(ctx.instanceTypeIndex);
+			return;
+		}
+		emitNilSlots(ctx, capacity);
 		int slotsSlot = ctx.allocTemp();
 		setLocal(ctx, slotsSlot);
 		for (int i = 2; i < args.size(); i++) {
 			int index = i - 2;
-			if (index < slotCount) {
+			if (index >= capacity) {
+				WasmExprCompiler.compileExpr(args.get(i), ctx);
+				ctx.writer.write(Instruction.DROP);
+			}
+			else if (!(args.get(i) instanceof LispNil)) {
 				getLocal(ctx, slotsSlot);
 				castBuckets(ctx);
 				i32Const(ctx, index);
@@ -72,16 +116,18 @@ final class WasmInstanceCompiler {
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 			}
-			else {
-				// A surplus argument is still evaluated, left to right, then dropped --
-				// the interpreter evaluates every argument before taking slotCount.
-				WasmExprCompiler.compileExpr(args.get(i), ctx);
-				ctx.writer.write(Instruction.DROP);
-			}
 		}
 		i32Const(ctx, address);
 		getLocal(ctx, slotsSlot);
 		WasmEmitHelper.emitNewInstance(ctx);
+	}
+
+	// array.new $buckets (ref.null eq) capacity: every element nil.
+	private static void emitNilSlots(WasmLispCompiler.Ctx ctx, int capacity) {
+		refNull(ctx);
+		i32Const(ctx, capacity);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 	}
 
 	/**

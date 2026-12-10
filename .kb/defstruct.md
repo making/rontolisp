@@ -315,6 +315,21 @@ case from the name, for lowercase-authored internal sources; none remained (ever
 lowerings that build a `defstruct` give explicit names), so nothing has to tell them from an escaped name.
 Pinned by ci-spec `defstruct-derived-names-intern-in-the-current-package`.
 
+## An instance's construction (wasm-GC, 2026-12-10)
+- **`%obj-new`'s slots are whichever is fewer bytes** (`WasmInstanceCompiler.compileNew`, every
+  level): every element on the stack for `array.new_fixed`, nil where none is given (4 B and 2 a
+  nil), when `2 * capacity < 10 + 12 * held` -- `held` the values that are not the literal nil --,
+  else an `array.new` of nils and a store for each held value alone (no local where there is
+  none). The array reaches the struct as its own type: no cast. Every given value, nil too, was a
+  12 B store through a local and a cast. A structure of eight slots given one value: 123 -> 35 B
+  a site.
+- Measured (raw / gzip -9): the rest-controller Worker (`--optimize=closed`) 4,870,494 /
+  1,451,827 -> 4,746,827 / 1,439,168, `array.new_fixed` 32.5 KB / 4.7 KB of it and the literal
+  nils not stored the rest; spring-di (Preview 1, default level) 3,942,156 / 1,378,363 ->
+  3,853,993 / 1,369,603.
+- Pin: `WasmLispCompilerTest#anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes` (the bytes a
+  site adds).
+
 ## Gaps
 No `structurep` (not standard CL). Compiled runtime `eval` cannot define structs or setf
 accessor places (`doc/en/guides/eval-limitations.md`).

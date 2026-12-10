@@ -1852,21 +1852,38 @@ class WasmLispCompilerTest {
 			.compile(LispReader.readAllFromString(source.toString()));
 	}
 
+	@Test
+	void anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes() {
+		// A byte budget again. An instance's slots are one array.new_fixed, or an array
+		// of nils and a store for each value that is not the literal nil, whichever is
+		// fewer bytes (.kb/defstruct.md): measured 35 for a structure of eight slots
+		// given one value, 123 when every slot was stored through the array's local.
+		String structure = "(defstruct pt a b c d e f g h)\n(defvar *p* (make-pt))\n(print (ignore-errors (car 1)))\n";
+		assertThat(marginalBytesPerSite(structure, "(print (%obj-new '|%struct-PT| i nil nil nil nil nil nil nil))",
+				OptimizeLevel.DEFAULT))
+			.isLessThan(60);
+	}
+
 	// The bytes one more occurrence of `site` adds to a module that already has four of
 	// them, so the shared runtime each of them calls is paid for in both measurements.
 	private static int marginalBytesPerSite(String site) {
-		return compileWithSites(site, 5).length - compileWithSites(site, 4).length;
+		return marginalBytesPerSite(
+				"(defvar *v* (make-array 8 :initial-element 0))\n" + "(defvar *w* (make-array 8 :initial-element 0))\n",
+				site, OptimizeLevel.DEFAULT);
 	}
 
-	private static byte[] compileWithSites(String site, int count) {
-		StringBuilder source = new StringBuilder("(defvar *v* (make-array 8 :initial-element 0))\n"
-				+ "(defvar *w* (make-array 8 :initial-element 0))\n(defun f (i)");
+	private static int marginalBytesPerSite(String prelude, String site, OptimizeLevel level) {
+		return compileWithSites(prelude, site, 5, level).length - compileWithSites(prelude, site, 4, level).length;
+	}
+
+	private static byte[] compileWithSites(String prelude, String site, int count, OptimizeLevel level) {
+		StringBuilder source = new StringBuilder(prelude).append("(defun f (i)");
 		for (int k = 0; k < count; k++) {
 			source.append(' ').append(site);
 		}
 		source.append(")\n(print (f 1))");
 		return WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.DEFAULT)
+			.optimize(level)
 			.build()
 			.compile(LispReader.readAllFromString(source.toString()));
 	}
