@@ -909,7 +909,7 @@ class JavaLoweringTest {
 						"L14.java"))
 			.anyMatch(form -> form.contains("(SETQ |java.time.format.DateTimeFormatter.ISO_LOCAL_DATE| "
 					+ "(|java.time.format.DateTimeFormatterBuilder.formatter("))
-			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.DateTimeFormatter.<clinit>| ")
+			.anyMatch(form -> form.startsWith("(DEFUN |java.time.format.DateTimeFormatter.<clinit>")
 					&& form.contains("(SETQ |java.time.format.DateTimeFormatter.ISO_INSTANT| NIL)"))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.time.LocalDate.from(")
 					&& form.contains("TemporalQueries.localDate()"));
@@ -2357,6 +2357,62 @@ class JavaLoweringTest {
 						+ "|%c| (LET ((|%o| (RONTOLISP::%JAVA-THROWN |%c|))) (IF |%o| (|Throwable.trace(Throwable)| |%o|) "
 						+ "|%text|)))))",
 				"(%REPORTING-UNCAUGHT #'|%uncaught| (%HOST-EXIT 1) (|T2.main()|))");
+		// Where a program holds the run time's errors -- one that starts a thread does --
+		// and four classes or more have an initialization something else than its end
+		// can end, the steps are one function of the program: a class hands it its part
+		// -- its state read and set, its initializers run, a lambda, which has no name
+		// to keep -- and its name. Fewer classes, and the shorter steps of a program
+		// that holds no such error, keep them: the function and the parts would be the
+		// more bytes.
+		java.util.function.IntFunction<String> late = count -> String.join("", java.util.stream.IntStream
+			.rangeClosed(1, count)
+			.mapToObj(
+					"class L%d { static int made; static { if (made > 0) throw new IllegalStateException(); } }\n"::formatted)
+			.toList());
+		String started = """
+				class T4 {
+				    public static void main(String[] args) throws InterruptedException {
+				        Thread worker = new Thread(() -> { });
+				        worker.start();
+				        worker.join();
+				        System.out.println(L1.made);
+				    }
+				}
+				""";
+		assertThat(lower(late.apply(4) + started, "T4.java")).contains(
+				"(DEFUN |L1.<clinit>%run| NIL (IF (> (THE (SIGNED-BYTE 32) |L1.made|) 0) (RONTOLISP::%JAVA-THROW "
+						+ "(|IllegalStateException.new()|) #'|Throwable.toString()|)))",
+				"(DEFUN |L1.<clinit>| NIL (IF (EQ |L1.<clinit>%done| :ENDED) NIL (|%class-initialization| (LAMBDA "
+						+ "(|%t11| |%t12|) (IF |%t11| (IF |%t12| (SETQ |L1.<clinit>%done| |%t12|) |L1.<clinit>%done|) "
+						+ "(|L1.<clinit>%run|))) \"L1\")))",
+				"(DEFUN |%class-initialization| (|%t19| |%t20|) (LET ((|%t22| (RONTOLISP::%JAVA-SELF))) (IF (EQ "
+						+ "(FUNCALL |%t19| T NIL) |%t22|) NIL (PROGN (RONTOLISP::%JAVA-INIT-ENTER) (WHILE "
+						+ "(RONTOLISP::%JAVA-INIT-BUSY (FUNCALL |%t19| T NIL))) (IF (FUNCALL |%t19| T NIL) (PROGN "
+						+ "(RONTOLISP::%JAVA-INIT-LEAVE NIL) (IF (STRINGP (FUNCALL |%t19| T NIL)) "
+						+ "(RONTOLISP::%JAVA-UNUSABLE |%t20| (FUNCALL |%t19| T NIL)) NIL)) (LET ((|%t23| NIL)) "
+						+ "(FUNCALL |%t19| T |%t22|) (RONTOLISP::%JAVA-INIT-LEAVE NIL) (UNWIND-PROTECT (HANDLER-CASE "
+						+ "(FUNCALL |%t19| NIL NIL) (ERROR (|%t21|) (LET ((|%t25| (RONTOLISP::%JAVA-THROWN "
+						+ "|%t21|))) (IF |%t25| (PROGN (SETQ |%t23| (|ExceptionInInitializerError.record(Throwable,"
+						+ "String)| |%t25| (|Thread.currentName()|))) (RONTOLISP::%JAVA-THROW "
+						+ "(|ExceptionInInitializerError.of(Throwable)| |%t25|) #'|Throwable.toString()|)) (LET "
+						+ "((|%t24| (RONTOLISP::%JAVA-THROWN-TEXT |%t21|))) (SETQ |%t23| "
+						+ "(RONTOLISP::%JAVA-INIT-RECORD |%t24| (|Thread.currentName()|))) "
+						+ "(RONTOLISP::%JAVA-INIT-RAISE |%t24|)))))) (PROGN (RONTOLISP::%JAVA-INIT-ENTER) (FUNCALL "
+						+ "|%t19| T (IF |%t23| |%t23| :ENDED)) (RONTOLISP::%JAVA-INIT-LEAVE T)))))))))");
+		Predicate<String> steps = form -> form.contains("|%class-initialization|");
+		assertThat(lower(late.apply(3) + started, "T4.java")).noneMatch(steps);
+		assertThat(lower(
+				late.apply(4) + "class T4 { public static void main(String[] args) { System.out.println(L1.made); } }",
+				"T4.java"))
+			.noneMatch(steps);
+		// under threads suspended and resumed the steps stay in each class's function:
+		// which initialization suspends is read from it
+		assertThat(Java.read(late.apply(4) + started, "T4.java", JavaFiles.NONE, null, true)
+			.stream()
+			.map(LispVal::print)
+			.toList()).noneMatch(steps)
+			.anyMatch(form -> form.startsWith("(DEFUN |L1.<clinit>| NIL (IF (EQ |L1.<clinit>%done| :ENDED) NIL (LET ((")
+					&& form.contains("(WHILE (RONTOLISP::%JAVA-INIT-BUSY |L1.<clinit>%done|))"));
 	}
 
 	@Test

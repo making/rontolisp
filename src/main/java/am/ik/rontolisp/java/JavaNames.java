@@ -107,6 +107,14 @@ final class JavaNames {
 		return symbol(declaration.lispName() + ".<clinit>");
 	}
 
+	/**
+	 * The function running a class's static initializers, its superclass's initialization
+	 * first, where the steps around them are the program's one function.
+	 */
+	static LispSymbol initializers(JavaClass declaration) {
+		return symbol(declaration.lispName() + ".<clinit>%run");
+	}
+
 	/** The variable telling that a class's static initialization has started. */
 	static LispSymbol initialized(JavaClass declaration) {
 		return symbol(declaration.lispName() + ".<clinit>%done");

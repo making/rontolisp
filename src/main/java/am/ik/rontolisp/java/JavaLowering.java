@@ -1413,9 +1413,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * lowered again, and the analysis is as long as a pass's lowering.
 	 */
 	private List<LispVal> resumed(List<LispVal> forms) {
-		if (!this.suspended || !scheduled() || this.classes.wit.boundary.oneThread()) {
-			// on one thread a thread started runs to its end where the thread running
-			// waits: nothing is suspended (.kb/java-frontend.md, "One thread")
+		if (!resumes()) {
 			return segmented(forms);
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());
@@ -1429,6 +1427,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		return JavaResumable.rewrite(segmented(jdkSuspending(forms)), this.resumable,
 				what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
+	}
+
+	/**
+	 * Whether the program's forms are rewritten for threads suspended and resumed
+	 * ({@link #resumed}). On one thread a thread started runs to its end where the thread
+	 * running waits: nothing is suspended (.kb/java-frontend.md, "One thread").
+	 */
+	private boolean resumes() {
+		return this.suspended && scheduled() && !this.classes.wit.boundary.oneThread();
 	}
 
 	/**
@@ -21450,7 +21457,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// elsewhere it passes as itself, and where the program reports what nothing
 		// caught, an initialization it ends marks it for the report
 		boolean marks = !wraps && this.reportsUncaught;
-		boolean anyFailing = false;
+		List<Lazy> lazies = new ArrayList<>();
 		for (JavaClass declaration : this.staticInits.keySet()) {
 			if (!this.order.isLazy(declaration)) {
 				continue;
@@ -21466,9 +21473,61 @@ final class JavaLowering implements JavaEmitter.Context {
 				body.add(above);
 			}
 			body.addAll(Objects.requireNonNull(this.staticInits.get(declaration)));
-			anyFailing |= !body.stream().allMatch(JavaLowering::endsNormally);
-			this.functions.add(list(cl("defun"), JavaNames.initializer(declaration), NIL,
-					lazyInitialization(declaration, done, body, failing.contains(declaration), threads, wraps, marks)));
+			lazies.add(new Lazy(declaration, done, body, body.stream().allMatch(JavaLowering::endsNormally)));
+		}
+		long ending = lazies.stream().filter(lazy -> !lazy.normal()).count();
+		boolean anyFailing = ending > 0;
+		// the steps of an initialization are one function of the program, which a class
+		// hands its own part, where they are the long ones and enough classes need them.
+		// They stay in each class's function where the forms are rewritten for threads
+		// suspended and resumed, which reads them there, and where the forms are not the
+		// whole program: a buffer or a loaded file would define the function again, for
+		// its own classes
+		boolean shared = wraps && ending >= SHARED_INITIALIZATIONS && this.session == null && !this.loaded
+				&& !resumes();
+		boolean anyThrowing = false;
+		for (Lazy lazy : lazies) {
+			JavaClass declaration = lazy.declaration();
+			LispSymbol done = lazy.done();
+			List<LispVal> body = lazy.body();
+			LispSymbol initializer = JavaNames.initializer(declaration);
+			if (lazy.normal()) {
+				// nothing ends it but its end: the class keeps no state but its own, and
+				// a program nothing else of which can fail carries no report of an error
+				this.functions
+					.add(list(cl("defun"), initializer, NIL, threads ? normalThreadedInitialization(done, body)
+							: call("if", done, NIL, progn(prepend(call("setq", done, T), body)))));
+				continue;
+			}
+			LispVal ended = call("eq", done, threads ? ENDED : T);
+			LispVal name = string(declaration.binaryName);
+			if (!shared) {
+				this.functions.add(list(cl("defun"), initializer, NIL,
+						call("if", ended, NIL,
+								lazyInitialization(
+										new Initialized(done, state -> call("setq", done, state), body, name),
+										failing.contains(declaration), threads, wraps, marks))));
+				continue;
+			}
+			anyThrowing |= failing.contains(declaration);
+			// the initializers stay a function of their own, cut as any is where a
+			// method holds no more; the part is a lambda, which has no name to keep
+			LispSymbol initializers = JavaNames.initializers(declaration);
+			LispSymbol asked = temporary();
+			LispSymbol state = temporary();
+			this.functions.add(list(cl("defun"), initializers, NIL, progn(body)));
+			LispVal part = list(cl("lambda"), list(asked, state),
+					call("if", asked, call("if", state, call("setq", done, state), done), list(initializers)));
+			this.functions.add(list(cl("defun"), initializer, NIL,
+					call("if", ended, NIL, list(CLASS_INITIALIZATION, part, name))));
+		}
+		if (shared) {
+			LispSymbol part = temporary();
+			LispSymbol name = temporary();
+			LispVal initialized = lazyInitialization(new Initialized(call("funcall", part, T, NIL),
+					state -> call("funcall", part, T, state), List.of(call("funcall", part, NIL, NIL)), name),
+					anyThrowing, threads, wraps, marks);
+			this.functions.add(list(cl("defun"), CLASS_INITIALIZATION, list(part, name), initialized));
 		}
 		if (this.order.failing(anyFailing)) {
 			// a catch clause above what such an initialization raises makes it
@@ -21538,44 +21597,76 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The function initializing a lazy class as the language does (JLS 12.4.2): once, its
-	 * superclass first, a recursive request of the thread initializing it answered at
-	 * once. An initialization that ends with an exception ends as the language ends it:
-	 * one that is no {@code Error} is the cause of an
-	 * {@code ExceptionInInitializerError}, and the class keeps what a JDK says of it in
-	 * place of its state, so every later use throws its {@code NoClassDefFoundError} --
-	 * the run time's text ({@code %java-unusable}), an object only where a {@code catch}
-	 * makes one. A thrown object is wrapped as an object
-	 * ({@code ExceptionInInitializerError.of}); an error of the run time as the run
-	 * time's text ({@code %java-init-raise}), and only where the program holds such
+	 * The function the steps of a static initialization are, where they are one function
+	 * of the program: of a class's part ({@link Initialized}) and its name.
+	 */
+	private static final LispSymbol CLASS_INITIALIZATION = new LispSymbol("%class-initialization");
+
+	/** The state of a class a program with threads has initialized. */
+	private static final LispSymbol ENDED = new LispSymbol(":ENDED");
+
+	/**
+	 * The fewest classes whose initialization something else than its end can end for
+	 * which the steps are one function of the program, in a program that holds the run
+	 * time's errors. A class then keeps a test, a lambda and a function of its
+	 * initializers in place of the steps, and the function is the steps once over the
+	 * calls of a part: fewer classes, or the shorter steps of a program that holds no
+	 * such error, are fewer bytes in each class's function (.kb/java-frontend.md, "A
+	 * static initialization that throws", measured there over one to eight classes).
+	 */
+	private static final int SHARED_INITIALIZATIONS = 4;
+
+	/**
+	 * A class initialized at its first use: its state's variable, its initializers after
+	 * its superclass's initialization, and whether nothing but their end can end them.
+	 */
+	private record Lazy(JavaClass declaration, LispSymbol done, List<LispVal> body, boolean normal) {
+	}
+
+	/**
+	 * What the steps of a static initialization read of one class: its state, the form
+	 * setting it, the class's initializers after its superclass's, and its name. The
+	 * class's own variable and forms, or the calls of the part a class hands the
+	 * program's one function: {@code (part t nil)} its state, {@code (part t state)} the
+	 * state set -- no state is {@code nil} --, {@code (part nil nil)} its initializers.
+	 */
+	private record Initialized(LispVal state, Function<LispVal, LispVal> set, List<LispVal> body, LispVal name) {
+	}
+
+	/**
+	 * What initializes a lazy class not yet initialized as the language does (JLS
+	 * 12.4.2): once, its superclass first, a recursive request of the thread initializing
+	 * it answered at once -- where the program has no threads by the test in front of
+	 * this, which the class's function makes. An initialization that ends with an
+	 * exception ends as the language ends it: one that is no {@code Error} is the cause
+	 * of an {@code ExceptionInInitializerError}, and the class keeps what a JDK says of
+	 * it in place of its state, so every later use throws its
+	 * {@code NoClassDefFoundError} -- the run time's text ({@code %java-unusable}), an
+	 * object only where a {@code catch} makes one. A thrown object is wrapped as an
+	 * object ({@code ExceptionInInitializerError.of}); an error of the run time as the
+	 * run time's text ({@code %java-init-raise}), and only where the program holds such
 	 * errors anyway ({@code wraps}): a clause holding it elsewhere would make every
 	 * signal site of the program build a condition. There it passes as it came, and the
 	 * class keeps no text. The state is {@code nil}, {@code t} -- in a program that
 	 * starts threads the carrier of the thread initializing the class, then
 	 * {@code :ended} -- the text kept, or {@code :failed}. An initialization nothing but
-	 * its end can end ({@link #endsNormally}) has only the states of one that ended.
-	 * @param body the initialization, its superclass's first
+	 * its end can end ({@link #endsNormally}) has only the states of one that ended, and
+	 * is not made here.
+	 * @param of the class, or the part of any class
 	 * @param failing whether it can end with a thrown object
 	 * @param threads whether the program has threads, which always {@code wraps}
 	 * @param marks whether an error of the run time that passes out of it as itself is
 	 * marked for the report of what nothing caught ({@code %java-init-ended}), which then
 	 * names the {@code ExceptionInInitializerError} a JDK's names
 	 */
-	private LispVal lazyInitialization(JavaClass declaration, LispSymbol done, List<LispVal> body, boolean failing,
-			boolean threads, boolean wraps, boolean marks) {
-		if (body.stream().allMatch(JavaLowering::endsNormally)) {
-			// nothing ends it but its end: the class keeps no state but its own, and a
-			// program nothing else of which can fail carries no report of an error
-			return threads ? normalThreadedInitialization(done, body)
-					: call("if", done, NIL, progn(prepend(call("setq", done, T), body)));
-		}
+	private LispVal lazyInitialization(Initialized of, boolean failing, boolean threads, boolean wraps, boolean marks) {
 		LispSymbol condition = temporary();
-		LispVal unusable = runtimeCall("unusable", string(declaration.binaryName), done);
+		LispVal unusable = runtimeCall("unusable", of.name(), of.state());
 		if (!threads) {
 			LispVal run;
 			if (wraps) {
-				run = progn(List.of(call("setq", done, T), list(cl("handler-case"), progn(body),
-						initializationClause(condition, done, failing, true, false, string("main")))));
+				run = progn(List.of(of.set().apply(T), list(cl("handler-case"), progn(of.body()),
+						initializationClause(condition, of.set(), failing, true, false, string("main")))));
 			}
 			else {
 				// whatever ends the initialization leaves the class unusable: the
@@ -21584,41 +21675,39 @@ final class JavaLowering implements JavaEmitter.Context {
 				// the end is marked for the report, the clause takes the mark back: what
 				// goes on is the object it wraps
 				LispSymbol ended = temporary();
-				List<LispVal> completed = new ArrayList<>(body);
+				List<LispVal> completed = new ArrayList<>(of.body());
 				completed.add(call("setq", ended, T));
-				LispVal unusableState = call("setq", done, FAILED);
+				LispVal unusableState = of.set().apply(FAILED);
 				LispVal marked = list(cl("unwind-protect"), progn(completed), call("if", ended, NIL,
 						marks ? progn(List.of(unusableState, call("setq", INIT_ENDED, T))) : unusableState));
 				run = JavaForms.let(ended, NIL,
-						List.of(call("setq", done, T),
+						List.of(of.set().apply(T),
 								failing ? list(cl("handler-case"), marked,
-										initializationClause(condition, done, true, false, marks, string("main")))
+										initializationClause(condition, of.set(), true, false, marks, string("main")))
 										: marked));
 			}
-			return call("if", call("eq", done, T), NIL, call("if", done, unusable, run));
+			return call("if", of.state(), unusable, run);
 		}
 		// one thread initializes a class and every other asking for that class waits
 		// until it has: the class's state is written under a lock no initializer runs
-		// under, and the text the class keeps waits in a variable until it is. The first
-		// test is of an initialization that ended, the second of the thread initializing
-		// the class asking for it again
-		LispVal ended = new LispSymbol(":ENDED");
+		// under, and the text the class keeps waits in a variable until it is. The test
+		// in front of this is of an initialization that ended, the first here of the
+		// thread initializing the class asking for it again
 		LispSymbol self = temporary();
 		LispSymbol failed = temporary();
-		LispVal clause = initializationClause(condition, failed, failing, true, false,
+		LispVal clause = initializationClause(condition, text -> call("setq", failed, text), failing, true, false,
 				library(THREAD, "currentName", List.of()));
-		LispVal end = progn(List.of(runtimeCall("init-enter"), call("setq", done, call("if", failed, failed, ended)),
+		LispVal end = progn(List.of(runtimeCall("init-enter"), of.set().apply(call("if", failed, failed, ENDED)),
 				runtimeCall("init-leave", T)));
-		LispVal claim = JavaForms.let(failed, NIL, List.of(call("setq", done, self), runtimeCall("init-leave", NIL),
-				list(cl("unwind-protect"), list(cl("handler-case"), progn(body), clause), end)));
+		LispVal claim = JavaForms.let(failed, NIL, List.of(of.set().apply(self), runtimeCall("init-leave", NIL),
+				list(cl("unwind-protect"), list(cl("handler-case"), progn(of.body()), clause), end)));
 		LispVal waited = progn(
-				List.of(runtimeCall("init-leave", NIL), call("if", call("stringp", done), unusable, NIL)));
-		return call("if", call("eq", done, ended), NIL,
-				JavaForms.let(self, runtimeCall("self"),
-						List.of(call("if", call("eq", done, self), NIL,
-								progn(List.of(runtimeCall("init-enter"),
-										form(cl("while"), List.of(runtimeCall("init-busy", done))),
-										call("if", done, waited, claim)))))));
+				List.of(runtimeCall("init-leave", NIL), call("if", call("stringp", of.state()), unusable, NIL)));
+		return JavaForms.let(self, runtimeCall("self"),
+				List.of(call("if", call("eq", of.state(), self), NIL,
+						progn(List.of(runtimeCall("init-enter"),
+								form(cl("while"), List.of(runtimeCall("init-busy", of.state()))),
+								call("if", of.state(), waited, claim))))));
 	}
 
 	/**
@@ -21627,13 +21716,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * has.
 	 */
 	private LispVal normalThreadedInitialization(LispSymbol done, List<LispVal> body) {
-		LispVal ended = new LispSymbol(":ENDED");
 		LispSymbol self = temporary();
 		LispVal end = progn(
-				List.of(runtimeCall("init-enter"), call("setq", done, ended), runtimeCall("init-leave", T)));
+				List.of(runtimeCall("init-enter"), call("setq", done, ENDED), runtimeCall("init-leave", T)));
 		LispVal claim = progn(List.of(call("setq", done, self), runtimeCall("init-leave", NIL),
 				list(cl("unwind-protect"), progn(body), end)));
-		return call("if", call("eq", done, ended), NIL,
+		return call("if", call("eq", done, ENDED), NIL,
 				JavaForms.let(self, runtimeCall("self"),
 						List.of(call("if", call("eq", done, self), NIL,
 								progn(List.of(runtimeCall("init-enter"),
@@ -21679,15 +21767,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol INIT_ENDED = JavaForms.runtime("init-ended");
 
 	/**
-	 * The {@code handler-case} clause ending a static initialization that threw: it
-	 * writes the text the class keeps to {@code kept} and throws what the initialization
-	 * ends with. It takes a thrown object where the initialization can throw one, and
-	 * where {@code wraps} every error, an error of the run time made the run time's text.
-	 * Where the end of the initialization is {@code marks}ed, a thrown object's clause
-	 * takes the mark back.
+	 * The {@code handler-case} clause ending a static initialization that threw: it keeps
+	 * the text the class keeps by {@code keep} and throws what the initialization ends
+	 * with. It takes a thrown object where the initialization can throw one, and where
+	 * {@code wraps} every error, an error of the run time made the run time's text. Where
+	 * the end of the initialization is {@code marks}ed, a thrown object's clause takes
+	 * the mark back.
 	 */
-	private LispVal initializationClause(LispSymbol condition, LispSymbol kept, boolean failing, boolean wraps,
-			boolean marks, LispVal thread) {
+	private LispVal initializationClause(LispSymbol condition, Function<LispVal, LispVal> keep, boolean failing,
+			boolean wraps, boolean marks, LispVal thread) {
 		int known = this.classes.reached.size();
 		LispVal raised = null;
 		if (wraps) {
@@ -21696,8 +21784,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol text = temporary();
 			LispVal read = runtimeCall(this.generated.contains(LISP_ERROR) ? "exception-text" : "thrown-text",
 					condition);
-			raised = JavaForms.let(text, read, List.of(call("setq", kept, runtimeCall("init-record", text, thread)),
-					runtimeCall("init-raise", text)));
+			raised = JavaForms.let(text, read,
+					List.of(keep.apply(runtimeCall("init-record", text, thread)), runtimeCall("init-raise", text)));
 		}
 		LispVal wrapped = null;
 		if (failing) {
@@ -21708,7 +21796,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				// what goes on is the object the clause wraps, no error of the run time
 				thrownForms.add(call("setq", INIT_ENDED, NIL));
 			}
-			thrownForms.add(call("setq", kept, record));
+			thrownForms.add(keep.apply(record));
 			thrownForms.add(raise(library(INITIALIZER_ERROR, "of", List.of(thrown))));
 			wrapped = JavaForms.let(thrown, runtimeCall("thrown", condition),
 					raised == null ? thrownForms : List.of(call("if", thrown, progn(thrownForms), raised)));

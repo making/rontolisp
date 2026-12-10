@@ -8069,6 +8069,40 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     text (`deviations.md`). The lead's other clearing point, a catch clause's entry, is
     needed by nothing: what a catch takes in such a program is an object, and only a
     `finally` or the clause replaces the error first.
+  - **The steps are one function of the program where they are the long ones and four classes
+    or more need them** (2026-12-10; `wraps`, `SHARED_INITIALIZATIONS`): a lazy class keeps the
+    test of its state and `(%class-initialization <part> "C")`, the part a lambda of the
+    class's state read (`(part t nil)`), set (`(part t state)`; no state is nil) and its
+    initializers run (`(part nil nil)`, the defun `|C.<clinit>%run|`, cut as any defun where a
+    JVM method holds no more). A lambda, not a named function's value: 198 names were 13.7 KB
+    of the Worker's data. `lazyInitialization` writes the steps once over that part
+    (`Initialized`), the clause for a thrown object among them when one such class can throw.
+    **They stay in each class's function** in a program that holds no error of the run time
+    (the short steps), with fewer than four such classes, where the forms are rewritten for
+    threads suspended and resumed (`resumes()`: `JavaResumable` reads which initialization
+    suspends from its `<clinit>`), in a session's buffer and in a loaded file, which would
+    define the function again for their own classes. What sharing adds to a module of n such
+    classes, B of wasm (default level; the threads' rows `--no-wasi --optimize=closed`, where
+    one thread runs them):
+
+    | steps | n = 1 | 2 | 3 | 4 | 5 | 6 | 8 |
+    |---|---|---|---|---|---|---|---|
+    | no error held, nothing thrown | +193 | +117 | +44 | -29 | -105 | -200 | -337 |
+    | no error held, an object thrown | +470 | +284 | +107 | -68 | -239 | -395 | -747 |
+    | errors held, nothing thrown | +411 | +174 | -54 | -285 | -513 | -735 | -1,175 |
+    | errors held, an object thrown | +455 | +167 | -117 | -420 | -687 | -971 | -1,689 |
+    | threads, nothing thrown | +508 | -21 | -519 | -997 | -1,516 | -2,038 | -3,082 |
+    | threads, an object thrown | +535 | -43 | -615 | -1,186 | -1,752 | -2,328 | -3,449 |
+
+    No error held, one class throwing among eight: +146 (the clause is in the one function
+    for all), which is why those steps are not shared; errors held, one among four: -277.
+    Raw / gzip -9: the rest-controller Worker 4,531,418 / 1,404,712 -> 4,372,632 / 1,396,198
+    (198 classes of 950-1,100 B each, 26 layout tests of `error` in every one);
+    hello-mvcfn-spring's 4,387,626 / 1,370,177 -> 4,237,674 / 1,363,728; spring-di (default
+    level) 3,853,993 / 1,369,603 -> 3,817,405 / 1,367,249; of the 31 Java examples five are
+    smaller and 26 the same bytes. Pin:
+    `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the shape, the four
+    classes, the short steps, the resumed threads).
   - **An initialization only its end can end** (constants set, literal text written,
     `JavaLowering.endsNormally`) keeps the two-state test: a class lazy only because it prints
     is unchanged, and a program nothing else of which can fail carries no report (2,730 B,
