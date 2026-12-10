@@ -21371,6 +21371,13 @@ standalone:
               reflect("clone of a Classes", () -> clone.invoke(new Classes()));
               reflect("Throwable.getMessage", () -> Throwable.class.getMethod("getMessage").invoke(new Failure("boom")));
               reflect("Failure.code", () -> Failure.class.getMethod("code").invoke(new Failure("x")));
+              // a reference array a JDK's method answers is of its class
+              reflect("String.split", () -> {
+                  Object parts = String.class.getMethod("split", String.class).invoke("a,b", ",");
+                  Object states = Thread.State.class.getMethod("values").invoke(null);
+                  return parts.getClass().getName() + " " + ((String[]) parts).length + " "
+                          + ((Thread.State[]) states)[0] + " " + states.getClass().getSimpleName();
+              });
           }
 
           // arrays made of a class object and used as objects
@@ -22490,6 +22497,7 @@ standalone:
       clone of a Classes: java.lang.reflect.InvocationTargetException caused by java.lang.CloneNotSupportedException: Classes, traced [java.lang.reflect.InvocationTargetException, Caused by: java.lang.CloneNotSupportedException: Classes]
       Throwable.getMessage: boom (String)
       Failure.code: 7 (Integer)
+      String.split: [Ljava.lang.String; 2 NEW State[] (String)
       [Z true true false 2 false; [S true true false 2 0; [J true true false 2 0; [D true true false 2 0.0; [Ljava.lang.String; true true true 2 null; [LClasses$Shape; true true true 2 null; [[I true true true 2 null; 
       true Ring[] [[0, 0, 0], [0, 0, 7]] [[I [Ljava.lang.String; true [C
       Character 99.0 99
