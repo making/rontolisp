@@ -260,8 +260,14 @@ final class JavaReachabilityMetadata {
 	 * @param interfaces their binary names
 	 * @param condition the binary name of the class that has to be reached for the entry
 	 * to count, or {@code null} where it always counts
+	 * @param members whether it declares members of the proxy class
 	 */
-	record Proxied(List<String> interfaces, @Nullable String condition) {
+	record Proxied(List<String> interfaces, @Nullable String condition, boolean members) {
+
+		Proxied(List<String> interfaces, @Nullable String condition) {
+			this(interfaces, condition, false);
+		}
+
 	}
 
 	/**
@@ -321,8 +327,12 @@ final class JavaReachabilityMetadata {
 					interfaces.add(typeName(named));
 				}
 			}
+			// an entry of the newer form declaring members of the proxy class, as of any
+			// class's: the proxy class answers its members by reflection
+			boolean members = !legacy && each instanceof Map<?, ?> entry
+					&& entry.keySet().stream().anyMatch(key -> !"type".equals(key) && !"condition".equals(key));
 			if (interfaces.size() == names.size()) {
-				proxies.add(new Proxied(List.copyOf(interfaces), condition));
+				proxies.add(new Proxied(List.copyOf(interfaces), condition, members));
 			}
 		}
 		return proxies;

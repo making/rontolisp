@@ -1,0 +1,29 @@
+i Boolean -> IllegalArgumentException: Cannot cast java.lang.Boolean to java.lang.Integer
+i Character -> int 120
+i Byte -> int 1
+i Float -> IllegalArgumentException: Cannot cast java.lang.Float to java.lang.Integer
+z Integer -> IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.Boolean
+z String -> IllegalArgumentException: class java.lang.String cannot be cast to class java.lang.Number (..)
+z Boolean -> boolean true
+c Integer -> IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.Character
+c Byte -> IllegalArgumentException: Cannot cast java.lang.Byte to java.lang.Character
+c Character -> char q
+j Character -> long 97
+j String -> IllegalArgumentException: class java.lang.String cannot be cast to class java.lang.Number (..)
+j Integer -> long 3
+j Double -> IllegalArgumentException: Cannot cast java.lang.Double to java.lang.Long
+d Integer -> double 1.0
+d Long -> double 1.0
+d Float -> double 1.5
+d Character -> double 97.0
+f Long -> float 2.0
+f Double -> IllegalArgumentException: Cannot cast java.lang.Double to java.lang.Float
+b Integer -> IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.Byte
+b Short -> IllegalArgumentException: Cannot cast java.lang.Short to java.lang.Byte
+b Byte -> byte 7
+bl Integer -> IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.Long
+bl null -> Long null
+n Integer -> Number 4
+n String -> IllegalArgumentException: Cannot cast java.lang.String to java.lang.Number
+os String[] -> Object[] 1
+os int[] -> IllegalArgumentException: Cannot cast [I to [Ljava.lang.Object;

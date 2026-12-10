@@ -3,8 +3,14 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
-// What a proxy hands its calls to (Proxy). invokeDefault is not here.
+// What a proxy hands its calls to (Proxy).
 public interface InvocationHandler {
 
     Object invoke(Object proxy, Method method, Object[] args) throws Throwable;
+
+    // the default method run on the proxy, as its class calling it through the interface
+    // would; what it throws as it is (Proxy.invokedDefault)
+    static Object invokeDefault(Object proxy, Method method, Object... args) throws Throwable {
+        return Proxy.invokedDefault(proxy, method, args);
+    }
 }

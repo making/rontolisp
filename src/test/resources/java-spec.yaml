@@ -28159,6 +28159,43 @@ standalone:
               Object provider();
           }
 
+          interface Twice {
+              String once(String text);
+
+              default String twice(String text) {
+                  return once(text) + once(text);
+              }
+          }
+
+          interface Thrice extends Twice {
+              default String thrice(String text) {
+                  return twice(text) + once(text);
+              }
+
+              default long sum(int a, long b) {
+                  return a + b;
+              }
+          }
+
+          interface Again extends Twice {
+              default String twice(String text) {
+                  return "again " + text;
+              }
+          }
+
+          interface Attempt {
+              Object call() throws Throwable;
+          }
+
+          static String tried(Attempt call) {
+              try {
+                  return String.valueOf(call.call());
+              }
+              catch (Throwable ex) {
+                  return ex.getClass().getSimpleName() + ": " + ex.getMessage();
+              }
+          }
+
           // a list of interfaces the program computes
           static Class<?>[] listed(Class<?>... types) {
               return Arrays.copyOf(types, types.length);
@@ -28304,6 +28341,49 @@ standalone:
                       + real.equals(wrapped) + " " + (wrapped.hashCode() == real.hashCode()) + " "
                       + (wrapped instanceof java.io.Serializable) + " " + (real instanceof java.io.Serializable) + " "
                       + ((Provided) wrapped).provider());
+              // a proxy class's members by reflection, the class getProxyClass answers, and
+              // default methods a handler runs on the proxy -- of the program's interfaces and
+              // of the JDK's --, with what running one refuses
+              java.lang.reflect.InvocationHandler defaulted = (proxy, method, arguments) -> method.isDefault()
+                      ? java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, arguments)
+                      : "<" + arguments[0] + ">";
+              @SuppressWarnings("deprecation")
+              Class<?> thriceClass = java.lang.reflect.Proxy.getProxyClass(loader, Thrice.class);
+              java.lang.reflect.Constructor<?> constructor = thriceClass.getConstructor(java.lang.reflect.InvocationHandler.class);
+              Thrice thrice = (Thrice) constructor.newInstance(defaulted);
+              java.lang.reflect.Method twice = thriceClass.getMethod("twice", String.class);
+              java.util.TreeSet<String> own = new java.util.TreeSet<>();
+              for (java.lang.reflect.Method each : thriceClass.getMethods()) {
+                  if (each.getDeclaringClass() == thriceClass && !List.of("equals", "hashCode", "toString").contains(each.getName())) {
+                      own.add(each.getName());
+                  }
+              }
+              System.out.println(thrice.thrice("a") + " " + twice.invoke(thrice, "b") + " " + thrice.sum(1, 2) + " "
+                      + twice.toString().replaceAll("[0-9]+", "N") + " " + constructor.toString().replaceAll("[0-9]+", "N")
+                      + " " + own + " " + thriceClass.getConstructors().length + " "
+                      + (thriceClass == java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] { Thrice.class },
+                              defaulted).getClass())
+                      + " " + java.lang.reflect.Proxy.isProxyClass(thriceClass) + " "
+                      + (java.lang.reflect.Proxy.getInvocationHandler(thrice) == defaulted));
+              java.lang.reflect.Method twiceOfTwice = Twice.class.getMethod("twice", String.class);
+              java.lang.reflect.Method sum = Thrice.class.getMethod("sum", int.class, long.class);
+              Object again = java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] { Again.class }, defaulted);
+              System.out.println(((Twice) again).twice("c") + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(thrice, sum, 'a', 2)) + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(again, twiceOfTwice, "d")) + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(greeter, twiceOfTwice, "d")) + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(thrice,
+                              Twice.class.getMethod("once", String.class), "d"))
+                      + " | " + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault("text", twiceOfTwice, "d"))
+                      + " | " + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(thrice, twiceOfTwice)) + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(thrice, twiceOfTwice, 5)) + " | "
+                      + tried(() -> java.lang.reflect.InvocationHandler.invokeDefault(thrice, sum, 1, 2.0)));
+              @SuppressWarnings("unchecked")
+              java.util.function.Function<String, String> function = (java.util.function.Function<String, String>)
+                      java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] { java.util.function.Function.class },
+                              defaulted);
+              System.out.println(function.andThen(text -> text + "!").apply("e") + " "
+                      + function.compose((String text) -> text + "?").apply("f"));
           }
 
           // a Control: the library's, one of the program's, and the order getBundle asks it
@@ -29177,6 +29257,9 @@ standalone:
       4 [Runnable.run, Comparable.compareTo[x]] false
       Mark synthesized 3 LOW 2 {big=1099511627776, count=3, letter=x, level=LOW, levels=[LOW, HIGH], names=[], on=false, param=none, params=[], ratio=0.5, type=class java.lang.Object, types=[], value=synthesized} @Mark(synthesized) true false true true
       interface java.util.function.Supplier [java.util.List<T>] null java.util.function.Supplier<java.util.List<T>> java.util.function.Supplier<java.util.List<T>> true true true true false provider
+      <a><a><a> <b><b> 3 public final java.lang.String tables.$ProxyN.twice(java.lang.String) public tables.$ProxyN(java.lang.reflect.InvocationHandler) [once, sum, thrice, twice] 1 true true true
+      again c | 99 | IllegalArgumentException: "public default java.lang.String tables.Main$Twice.twice(java.lang.String)" is overridden directly or indirectly by the proxy interfaces | IllegalArgumentException: "public default java.lang.String tables.Main$Twice.twice(java.lang.String)" is not a method declared in the proxy class | IllegalArgumentException: "public abstract java.lang.String tables.Main$Twice.once(java.lang.String)" is not a default method | IllegalArgumentException: 'proxy' is not a proxy instance | IllegalArgumentException: array is not of length 1 | IllegalArgumentException: Cannot cast java.lang.Integer to java.lang.String | IllegalArgumentException: Cannot cast java.lang.Double to java.lang.Long
+      <e>! <f?>
       made Mine
       [geo.Hello] [] Optional[tables.Main$Mine] geo.Hello
       java.util.PropertyResourceBundle [en_GB] member file en_GB member x

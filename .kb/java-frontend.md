@@ -1621,13 +1621,62 @@ is compiled".
 - **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`proxies()`: a literal list, lists the tree's and the library's metadata declare -- one
   under a condition reached --, an annotation interface's and the type wrapper's shapes, what
-  a handler's answers and throws become, on the JDK and four backends);
-  `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`proxy-config.json`
-  in both forms, a list no entry declares refused by name).
-- **Not here** (`.todo/o21`): a proxy class's own members by reflection (`getMethods`,
-  `getConstructor(InvocationHandler.class)`: refused as an undeclared library class's);
-  `Proxy.getProxyClass`, `InvocationHandler.invokeDefault`; a list holding a local interface;
-  a method for each return type of a signature.
+  a handler's answers and throws become, `getProxyClass` and the members it opens,
+  `invokeDefault` of the program's and the JDK's interfaces and its refusals, on the JDK and
+  four backends); `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath`
+  (`proxy-config.json` in both forms, a list no entry declares refused by name, members an
+  entry declares, a local interface's list refused).
+- **A proxy class's own members by reflection: where the metadata entry of its list declares
+  members, or the program reaches `Proxy.getProxyClass`** (`JavaProxies.membered`); then the
+  constructor taking the handler and the public methods answer as a JDK's, and `Proxy`'s row
+  is read for `getMethods()` (the class above). Otherwise refused as a library class no entry
+  declares. Measured 2026-12-10: `native-image` with no entry answers the constructor alone
+  (`getMethods()` `Object`'s six, `getMethod("open")` `NoSuchMethodException`); an entry's
+  `allPublicMethods` (or `methods`) makes it answer them. Answering every proxy class cost the
+  `@RestController` probe's closed Worker (five proxy entries) +14,013 / +3,667 (raw / gzip
+  -9): Spring reflects over every class object it holds. Deviations kept: `equals`,
+  `hashCode`, `toString` list as `Object`'s (a JDK's proxy class declares them; written in
+  each class they cost about 850 B a class), and `getDeclaredFields`/`getDeclaredMethods`
+  hold the class's private helpers (`$M`, `$methods`, `$defaulted`) where a JDK's holds
+  its own.
+- **`Proxy.getProxyClass`**: `proxy0` given no handler answers the class object, an arm's
+  `if` written only where the program reaches `getProxyClass`; its arguments written as class
+  literals are a literal list (`literalProxyClass`). Rejected: an instance made with a
+  handler class of the library's and dropped -- the class cost spring-di +201 B though never
+  made (it reflects over every class). `newProxyInstance`'s refusal stays written in line,
+  `getProxyClass` has its own: sharing one cost the Spring Worker +40 / +59.
+- **Cost** (wasm raw / gzip -9, 2026-12-10, against the tree before): hello-mvcfn-spring's
+  closed Worker byte-identical; the `@RestController` probe's closed Worker (five proxy
+  entries) 5,431,923 / 1,588,787 -> 5,431,935 / 1,588,817 (the handler's `null` check of the
+  proxy class's constructor); spring-di (Preview 1) 4,185,413 -> 4,185,326. Byte-identical:
+  the other Java examples (`ExamplesE2eTest -Drontolisp.examples.only=java/`, every wasm leg).
+- **`InvocationHandler.invokeDefault`** calls the proxy class's `$defaulted`, written where its
+  interfaces have default methods and reached only through `invokeDefault`: a constant lookup
+  of each default method, compared with `equals`, then `I.super.m(..)` through the first
+  listed interface that does not override it (`JavaProxies.defaults`). Of `[P, Q]` where `Q`
+  overrides `P.m`, `P.m` runs through `P` (measured; `P.super.m()` is JLS 15.12.3's error
+  there, which the generated file is not checked for). Refusals in a JDK's order and words
+  (measured, `Own`, `Defaults`, `Converts` probes): `NullPointerException` (proxy or method
+  `null`), `'proxy' is not a proxy instance`, `"<method>" is not a default method`,
+  `"<method>" is not a method declared in the proxy class`, `"<method>" is overridden
+  directly or indirectly by the proxy interfaces`, `array is not of length <n>`, then each
+  argument: a box widened to a primitive parameter, else `Cannot cast <box> to <box>`, a
+  value that is no box `class <name> cannot be cast to class java.lang.Number` (a JDK adds
+  the modules), `null` for a primitive an `IllegalArgumentException` with no message (a
+  JDK's carries the helpful `NullPointerException` text unless
+  `-XX:-ShowCodeDetailsInExceptionMessages`). `native-image` needs an entry naming a JDK
+  internal method of the proxy class for it; here it needs none.
+- **A list holding a local interface** is refused as such (`a proxy class of the interfaces
+  [..], one of them local, ..`): no source names a local class.
+- **Decided, not changed** (measured 2026-12-10): one method a signature (the
+  specification's rule, above); of several conflicting signatures the first met is named
+  (a JDK's choice follows neither declarations nor names); the loader is not asked (a JDK
+  refuses an interface the loader given does not see -- a program that runs on a JDK gives
+  one that does).
+- **Not here**: `getMethod(name)` with no types naming no method, on a class whose interfaces
+  include a JDK class the program does not hold (`Serializable` above `Proxy`), is refused
+  where a JDK answers `NoSuchMethodException` -- a program's class implementing
+  `Serializable` alike (`.todo/o22`).
 
 ## The tables over the class objects are segmented (2026-11-28)
 
