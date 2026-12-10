@@ -1343,8 +1343,11 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   the shiori +3,118 / +484, spring-di +3,497 / +912, hello-mvcfn-spring's Worker +3,899 /
   +900, logging +68 / +20, reflection +63 / +28; the other Java examples byte-identical. A
   record is data plus an arm of `%array-class` and the array type's class object, which
-  `getClass()` of the answer needs; no form moves that data out. Rejected: the records of
-  one superclass ending in one shared list (below).
+  `getClass()` of the answer needs, and each enum's is its own. Not made: one record where
+  `Method.invoke` returns, from the method's return type -- the `Method` holds that class
+  object only where the program asks return types, and the record's data is the same.
+  Rejected (measured): the records of one superclass ending in one shared list ("The class
+  of an array").
 - **Also**: a program class's `getMethods` gathers a JDK class above it as the table lists it, the
   library's own method standing for it (`jdkStandIn`), so a generic interface's method the program
   implements hides it; a reflective `Object.clone()` refuses a class not `Cloneable`.
@@ -7513,7 +7516,9 @@ that can ask it; the store into an array is not checked.**
 - **A record is one object a content** (`arrayRecordsMade`, `arrayLevelsMade`): every quote of
   it is one constant ([quoted-data.md](quoted-data.md)), where each `widened` built its own
   list. Measured 2026-12-10 (wasm raw / gzip -9): spring-di -10,461 / -3,479 (477 quotes of 68
-  records), hello-mvcfn-spring's Worker -9,289 / -2,559, the shiori -116 / -87, the guestbook
+  records), hello-mvcfn-spring's Worker -9,289 / -2,559, the rest-controller Worker with the
+  JDK methods' records ("Reflection over the JDK's classes") 5,426,037 / 1,589,090 ->
+  5,416,526 / 1,585,787, the shiori -116 / -87, the guestbook
   -102 / -120, reflection -66 / -66, YAVI's member -62 / -70, booking -58 / -80, logging -42 /
   -41, mvcfn and mustache -31, hello-mvcfn -23, plain -16, jdbc -6; programs with no record
   byte-identical. **Rejected (measured the same day): records of one superclass ending in one
