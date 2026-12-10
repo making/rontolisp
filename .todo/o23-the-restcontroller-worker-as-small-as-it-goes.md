@@ -62,10 +62,10 @@ recorded in `.kb`:
      callees the groups are 632, 194,717 B. An annotation's `equals` / `hashCode` /
      `toString` once for every annotation class would be this, if they differ so
      (`Annotation.annotationType()%v` alone is 8,926 B). Runs inside functions the same but
-     for a constant are not estimated and are likely the larger part (`local.get; i32.const
-     K; ref.i31; call` stood at 12,984 sites on 2026-12-10): `WasmOutliner` groups places by
-     their exact bytes, so the grouping, the saving of a place (its constants' bytes more)
-     and the choice between a group with a parameter and its exact subgroups are the work;
+     for a constant add little to that: over the module's text (windows of 16 instructions
+     at most, stack validity not checked) the constants as parameters are 26 KB over exact
+     runs on the module of 2026-12-10 and 42 KB on today's, the functions above among them.
+     Some 1% of the module either way: after items 4 and 6;
    - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
      1.0 M calls more in the first request).
 3. A cast the type fold decided keeps its blocks and its miss (2,736 sites of some 9 B).
