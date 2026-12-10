@@ -7,54 +7,66 @@ Goal: `examples/cloudflare-workers/rest-controller` (`--no-wasi --host-output
 `gzip -9` recorded beside it and not what pays. The source stays the one a JDK runs and the
 15 answers stay the JDK's (`FetchSpecE2eTest#javaHttpServer`, `-Drontolisp.fetch-spec.profiles=spring`).
 
-Measured 2026-12-10 on `3aa6ba4cf` (raw / gzip -9, B):
+Measured 2026-12-10 (raw / gzip -9, B), the tree before the five levers below against the
+tree with them:
 
-| module | bytes | code (functions) | data | globals |
-|---|---|---|---|---|
-| rest-controller `Application` | 5,384,146 / 1,580,883 | 3,464,711 (20,214) | 1,824,564 | 73,919 |
-| rest-controller `WebMvcApplication` | 6,375,603 / 1,837,417 | 4,088,873 (23,665) | 2,174,361 | 87,965 |
-| hello-mvcfn-spring | 5,201,103 / 1,538,607 | 3,317,182 (19,428) | 1,790,936 | 72,819 |
-| hello-mvcfn-one-source (lite) | 531,955 / 175,271 | 412,523 (2,090) | 109,469 | 7,249 |
-| spring-di (Preview 1, default level) | 4,170,427 / 1,470,936 | | | |
+| module | before | now |
+|---|---|---|
+| rest-controller `Application`, as the compiler decides | 5,119,628 / 1,562,926 | 4,317,655 / 1,381,352 |
+| rest-controller `Application`, as `build.sh` compiles it | | 4,222,989 / 1,387,351 |
+| rest-controller `WebMvcApplication` | 6,349,086 / 1,829,046 | 5,092,001 / 1,610,035 |
+| hello-mvcfn-spring | 4,646,666 / 1,416,391 | 3,874,039 / 1,272,330 |
+| hello-mvcfn-one-source (lite) | 461,400 / 155,353 | 419,178 / 145,911 |
+| spring-di (Preview 1, default level) | 4,123,154 / 1,444,858 | 3,772,307 / 1,342,163 |
 
-- **Against hello-mvcfn-spring: +183,043 / +42,276** (code +147,529, data +33,628). By
-  function name (`-Drontolisp.wasm.debug-func-sizes`): only here 148,702 B -- Spring MVC's
-  `web.servlet.mvc` 43,833 (308 functions), `web.bind.annotation` 10,667, the annotation
-  instances of `HelloController`'s members 14,183 (64 functions: an `equals` of 933 B and a
-  `hashCode` of 577 B each use), `SynthesizedMergedAnnotationInvocationHandler` 9,259,
-  `CorsConfiguration` 6,525, `web.servlet.handler` 6,131, `ReentrantReadWriteLock` 5,229,
-  tiny-json some 10,000, the five proxy classes some 1,500 each --, the tables over the
-  class objects +34,552, WebMvc.fn's own -36,710.
-- **hello-mvcfn-spring against the lite one: 9.8x**, which is `.todo/o06`'s (the start-up
-  image and its fold, the reflection tables' texts, the intern rows, the literals).
-- **What every Java program on a large library pays, measured on `Application`'s module**
-  (none of it in `.todo/o06`'s list):
-  1. A structure accessor's failure names itself: 3,446 accessor names as strings in the
-     data (some 67 B each with their global and row) and 1,092 type symbols, read only by a
-     report no Java program shows (a `null` receiver is the `NullPointerException`, whatever
-     the name). The 2,964 reader functions (some 45 B) differ by those names alone: one
-     failure for all of them and the identical-body fold leaves one a slot index.
-  2. A field store through anything but `this` is written in line, 1,909 sites of some 47 B.
-  3. A lazy class's static initialization writes JLS 12.4.2's whole procedure in line:
-     198 `<clinit>` of 980 B or more around a body of a few bytes (194 KB).
-  4. `%obj-new` stores `nil` into an array it made of `nil`: 5,419 stores of 11 B.
-  5. Every `throw` builds `#'Throwable.toString` in line: 2,413 sites of 21 B.
-  6. A cast the type fold decided keeps its blocks and its miss: 2,736 sites of some 9 B.
-  7. The multiple-value channel: 6,022 stores for 186 reads.
+`Application` as the compiler decides: code 2,713,570 B in 16,590 functions, data
+1,535,573 B, globals 51,184 B. Deployed 2026-12-10 (`wrangler deploy` 4,129.76 KiB / gzip
+1,373.36 KiB): the 15 answers the JDK's, a request that makes the instance 142-255 ms CPU.
+
+Done, each with its numbers in `.kb`: a Java structure's accessors name nothing where they
+fail, an instance's slots made in the fewer bytes, a place's store and a constant's read one
+function each at the size levels (`.kb/defstruct.md`, `.kb/quoted-data.md`), the static
+initialization's steps once a program (`.kb/java-frontend.md`), the multiple-value channel's
+stores with the unreached bodies left out (`.kb/multiple-values.md`: the Worker keeps no
+clear). No program is larger for them (`.kb/defstruct.md`, "An instance's construction and
+stores").
+
+**The start-up image's guard now declines `Application`** (`.kb/startup-image.md`, "The
+image": the size guard): its forms weigh 18,982,700 as they came and 19,027,773 from the heap (+0.24%; it
+passed by 0.29% before), since the levers shrank code the fold would have removed. Asked for
+(`-Drontolisp.startup-image=true`, which the Worker's `build.sh` passes) the module is
+94,666 B smaller and 5,999 B larger compressed, and an instance's first request under node
+24 takes 243-282 ms for 310-366. The guard weighs as gzip does and is `.todo/o06`'s: whether
+it should weigh raw bytes, which is what this item counts, is to be decided there.
 
 Plan, in order; each lever measured (rest-controller both mains, hello-mvcfn-spring, the lite
-Worker, spring-di, the other Java examples: none larger, the answers the same on the four
-backends), pushed when it is tested, its bytes recorded in `.kb`:
+Worker, spring-di, the other Java examples, `size-report`'s rows, the ci-spec corpus: none
+larger, the answers the same on the four backends), pushed when it is tested, its bytes
+recorded in `.kb`:
 
-1. The accessors' failure (1 above), then the stores (2).
-2. `%obj-new`'s `nil` stores (4) and the fold's leftovers (6).
-3. The static initialization as one function of the library and a body a class (3).
-4. The `throw` sites (5).
-5. The channel's stores at `closed` (7): which reads keep them.
-6. The annotated controller's own: an annotation's `equals` / `hashCode` / `toString` once
-   for every annotation class, the proxies, `java.beans` (+85 KB measured) and what of
-   `RequestMappingHandlerAdapter`'s resolvers and handlers no request can reach.
-7. Measure again and go on with what is largest.
+1. A cast the type fold decided keeps its blocks and its miss (2,736 sites of some 9 B before
+   the levers; count again).
+2. The annotated controller's own: an annotation's `equals` / `hashCode` / `toString` once
+   for every annotation class (`Annotation.annotationType()%v` alone is 10,468 B), the
+   proxies, `java.beans` and what of `RequestMappingHandlerAdapter`'s resolvers and handlers
+   no request can reach. With both start-ups in the module `Application` is 134,263 /
+   33,829 over hello-mvcfn-spring.
+3. Instruction patterns counted on `Application`'s module of 2026-12-10: a fixnum constant
+   boxed for a call (`local.get; i32.const; ref.i31; call`, 12,984 sites) or for `ref.eq`
+   (7,347: a chain of them over one value is a `br_table`), `local.get A` behind the value a
+   `local.set B` takes (some 27 KB), an `unreachable` behind a tail call's `end` (5,937).
+4. The largest of what the function sizes name outside Spring
+   (`-Drontolisp.wasm.debug-func-sizes`), and whether a request of this program reaches it:
+   `java.time.format` 47,707 B with `java.text.DecimalFormat` 23,600, `java.time.zone` 14,093
+   and `java.time.temporal` 11,782; the regex engine 69,692; `ObjectUtils.arrayEquals` 11,857.
+5. Measure again and go on with what is largest.
+
+`.todo/o06`'s, reported and not made here: Spring's `asm` 140,296 B (429 functions),
+`expression` 122,340 (656) and `cglib` 48,893 (428) still reached; the tables over the class
+objects (`%class-members%placed%rest` 41,743 B, `%jdk-methods` 65,140 in nine functions,
+`%equals` 21,264, `%hash` 20,951, `%string` 26,633, `%initialization` 18,324); the global
+stores of a table's initialization (`call; global.set` runs, 8,272 pairs); the data, 36% of
+the module.
 
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. `eval/StartupFold`, the
 reflection tables' texts, the intern rows and the literals are `.todo/o06`'s: a lever found

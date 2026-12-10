@@ -194,6 +194,14 @@ implementor reads it, `URI.toASCIIString`.
   4,543.50 KiB / gzip 1,398.31 KiB, the module 4,646,658 / 1,416,386): the corpus's two
   answers; `wrangler tail`, 27 requests: a request that makes the instance 100-188 ms CPU
   (twelve; ten of them 100-130), a later one 1-17 ms.
+- **Every Java program's accessors, stores, static initializations and channel stores smaller**
+  (2026-12-10; [defstruct.md](defstruct.md), "An instance's construction and stores"): the
+  Worker module 4,646,666 / 1,416,391 -> 3,874,039 / 1,272,330, 9.2x the lite hello world's
+  419,178 / 145,911 (which was 461,400 / 155,353); at size 10,613,928 / 2,572,070 ->
+  9,710,039 / 2,366,348. The first request of a fresh node process 193-214 -> 181-207 ms
+  wall, process CPU 450-478 -> 415-461 ms (nine each, in turn). Deployed (`wrangler deploy` 3,788.99 KiB / gzip
+  1,255.21 KiB): the corpus's answer; `wrangler tail`, 64 requests: a request that makes the
+  instance 96-245 ms CPU (twelve; six of them 96-122), a later one 1-8 ms.
 - **The log is a JDK's** (2026-12-08): two INFO records (`Failed to introspect annotations
   on class rontolisp.internal.Environment`) were Spring's scan of the `systemEnvironment` bean,
   `System.getenv()`'s map, of a class of the library's own; it is of `java.util` now
@@ -385,6 +393,18 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     5,384,186 / 1,580,908 -> 5,119,668 / 1,562,929; the first request of a fresh node process
     262-282 ms wall / 607-649 ms process CPU against 346-389 / 904-1,006. Not redeployed: the
     deployed Worker is the module above.
+  - **With every Java program's accessors, stores, static initializations and channel stores
+    smaller** (2026-12-10; defstruct.md, "An instance's construction and stores"):
+    5,119,628 / 1,562,926 -> 4,317,655 / 1,381,352 as the compiler decides -- the guard now
+    leaves the start-up to the module (startup-image.md, "The image": the size guard), the
+    first request of a fresh node process
+    255-299 -> 310-366 ms wall -- and 4,222,989 / 1,387,351 with the image asked for, which the
+    Worker's `build.sh` does (243-282 ms; process CPU 686-747 ms against 682-757 before).
+    `WebMvcApplication` 6,349,086 / 1,829,046 -> 5,092,001 / 1,610,035 (584-653 ms).
+    **Deployed** with the image (`wrangler deploy` 4,129.76 KiB / gzip 1,373.36 KiB): the 15
+    requests answer the JDK's status, content type and body; `wrangler tail`, 64 requests: a
+    request that makes the instance 142-255 ms CPU (eleven; nine of them 142-190), a later one
+    1-24 ms.
   - **Compile**: the closed Worker 132 s / 3.3 GB RSS (64 cores, beside another compile); a
     `--no-wasi --optimize` reactor on 4 cores (`taskset`) 141 s / 6.05 GB. **Not in
     `examples.yaml`**, as hello-mvcfn-spring is not: the examples job's 240 s a process, two at

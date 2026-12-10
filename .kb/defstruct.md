@@ -341,6 +341,17 @@ Pinned by ci-spec `defstruct-derived-names-intern-in-the-current-package`.
 - Pins: `WasmLispCompilerTest#anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes` (the bytes a
   site adds), `WasmLispCompilerIntegrationTest#ehAStructAccessorOnANonInstanceSignalsATypeError`
   (the place's report at every level).
+- **No program larger for the five levers of 2026-12-10 together** (these two, the unnamed failure of a
+  Java structure's accessors above, [quoted-data.md](quoted-data.md)'s reader,
+  [java-frontend.md](java-frontend.md)'s static initialization,
+  [multiple-values.md](multiple-values.md)'s unreached bodies; raw / gzip -9 against the tree
+  before them): the 31 Java examples at their manifest's level -1,276,871 / -339,436 (three the
+  same bytes: `no-wasi/Calc.java`, rust-calls-java's `Counter.java`, the hello-java Worker),
+  `size-report`'s 40 rows -454,382 / -104,755 (the Common Lisp Workers 15-41 KB each: their
+  instances and stores), the ci-spec corpus 13,542,511 / 3,348,188 -> 13,332,536 / 3,285,537
+  and at size 11,549,354 / 2,862,496 -> 11,407,071 / 2,822,738, its output the same;
+  spring-di's JVM classes 12,405,443 -> 11,392,130 B (15 -> 11 class files). The Spring
+  Workers: [webmvc-fn-lite.md](webmvc-fn-lite.md), [startup-image.md](startup-image.md).
 
 ## Gaps
 No `structurep` (not standard CL). Compiled runtime `eval` cannot define structs or setf

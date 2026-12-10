@@ -427,8 +427,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 10,613,928 B (gzip -9 2,572,070) | 4,646,658 B (1,416,386), **-56.2%** |
-| `mvcfn` | 10,713,247 B (2,592,077) | 4,790,955 B (1,447,235), **-55.3%** |
+| `hello-mvcfn` | 9,710,039 B (gzip -9 2,366,348) | 3,874,039 B (1,272,330), **-60.1%** |
+| `mvcfn` | 9,800,487 B (2,387,527) | 3,937,182 B (1,291,867), **-59.8%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -447,10 +447,10 @@ run where the program is compiled, and the module begins from the objects they l
 server's routes, a framework's context and its beans -- and writes what they wrote. What
 those objects decide for every run is compiled so: a branch no run takes and a method no
 run calls are not in the module. With the start-up left to the module, the two modules of
-the table are 5,176,351 B (gzip -9 1,528,973) and 5,228,020 B (1,543,982); `hello-mvcfn`'s
-Worker answers its first request under node 24 in 194-220 ms where that one takes 256-293,
-and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 461,400 B (155,353)
-against 514,880 B (169,970).
+the table are 4,183,392 B (gzip -9 1,347,523) and 4,223,932 B (1,360,000); `hello-mvcfn`'s
+Worker answers its first request under node 24 in 181-207 ms where that one takes 229-261,
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 419,178 B (145,911)
+against 450,394 B (155,610).
 
 The program sees one thing of it: **the clock its start-up reads is the compiling
 machine's**, at one reading. A time the start-up kept or logged is the compilation's, a
@@ -471,9 +471,10 @@ module.
 
 `-Drontolisp.startup-image=true` runs the start-up of that last kind where the program is
 compiled all the same, for the time of an instance's first request:
-[`rest-controller`](../java/spring-mvc.md)'s Worker under `@EnableWebMvc` is then
-6,171,423 B (gzip -9 1,873,042) against 6,349,122 B (1,829,037), and answers its first
-request under node 24 in 319-350 ms where it takes 633-686.
+[`rest-controller`](../java/spring-mvc.md)'s Worker is then 4,222,989 B (gzip -9 1,387,351)
+against 4,317,655 B (1,381,352), and answers its first request under node 24 in 243-282 ms
+where it takes 310-366; under `@EnableWebMvc` it is 5,111,010 B (1,677,952) against
+5,092,001 B (1,610,035), and answers in 297-331 ms where it takes 584-653.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

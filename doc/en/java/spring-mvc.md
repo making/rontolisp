@@ -143,11 +143,14 @@ what those answer. The example's entries name them, conditioned on
 is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
 component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
-it answers as a JDK does. The Worker's module is some 5.1 MB, 1.6 MB with gzip
+it answers as a JDK does. The Worker's module is some 4.2 MB, 1.4 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
-WebMvc.fn's hello world on Spring Framework is 4.6 MB, 1.4 MB with gzip. Its `webmvc`
+WebMvc.fn's hello world on Spring Framework is 3.9 MB, 1.3 MB with gzip. Its `webmvc`
 profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
-controller under `@EnableWebMvc`: a Worker of some 6.3 MB, 1.8 MB with gzip, whose start-up
+controller under `@EnableWebMvc`: a Worker of some 5.1 MB, 1.6 MB with gzip, whose start-up
 -- the beans of Spring MVC's own configuration -- is left to the module, which would be no
-smaller compressed for it
+smaller for it. The first Worker's module would be no smaller compressed either, and its
+`build.sh` asks for the start-up run where the program is compiled all the same
+(`-Drontolisp.startup-image=true`): the module is 0.1 MB smaller for it, and an instance's
+first request shorter
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).

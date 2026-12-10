@@ -137,7 +137,13 @@ Program Is Compiled".
   of a weight unit of the code the fold removes. Fitted on three Workers (weight / gzip -9):
   the hello world -6.9% / -7.4%, `rest-controller` -0.29% / -0.6%, `@EnableWebMvc`'s +3.7% /
   +2.4% (declined; at 1 an octet it weighed -0.8% and was taken). **Trap**: `rest-controller`
-  passes by 0.3%; a change of its reach may decline it. **Trap: the weight is not the module**
+  passed by 0.3%, and is declined by 0.24% (18,982,700 as it came, 19,027,773 from the heap)
+  since its accessors, stores and static initializations were made smaller (2026-12-10,
+  `defstruct.md`, "An instance's construction and stores"; `java-frontend.md`, "Exceptions",
+  the steps as one function): what shrinks the code the fold would have removed moves the guard, an octet
+  of the image weighing what it did. Asked for, its module is 4,222,989 / 1,387,351 against
+  4,317,655 / 1,381,352 (-2.2% / +0.43%; the first request under node 24 243-282 ms against
+  310-366), which is what its Worker's `build.sh` does. **Trap: the weight is not the module**
   -- it does not see what the backend drops after the fold: `examples/java/mvcfn` on the lite
   library (`--no-wasi --optimize=closed`) is declined by 0.19% of its weight (1,265,713 against
   1,263,300) where its module would be 516,279 / 172,051 against 559,373 / 184,095.
@@ -230,6 +236,15 @@ a value became anything).
 | `uploads-one-source` | 646,815 / 214,077 | 573,522 / 192,568 |
 | `hello-blobstore` | 325,055 / 112,819 | 299,558 / 104,997 |
 
+Since every Java program's accessors, stores, static initializations and channel stores were
+made smaller (measured again 2026-12-10; left to the module -> run where compiled):
+`hello-mvcfn-spring` 4,183,392 / 1,347,523 -> 3,874,039 / 1,272,330
+(-7.4% / -5.6%; first request under node 24 229-261 -> 181-207 ms), `mvcfn` on Spring
+4,223,932 / 1,360,000 -> 3,937,182 / 1,291,867, `hello-mvcfn-one-source` 450,394 / 155,610 ->
+419,178 / 145,911, `uploads-one-source` 503,373 / 176,417 with its image; `rest-controller`
+declined (above), and under `@EnableWebMvc` declined, 5,092,001 / 1,610,035 where asked for
+it is 5,111,010 / 1,677,952 (larger raw too; first request 297-331 ms for 584-653).
+
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
   the first request of a fresh node process is 319-350 ms wall / 0.8-0.9 s process CPU against
@@ -264,4 +279,5 @@ one drawing entropy, one making an unseeded `Random`, one whose heap outweighs i
 when asked for whatever it weighs), one that does not end. `FetchSpecE2eTest#javaHttpServer`'s
 `closed` leg serves every program of the corpus from its image under node, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's four (`hello-mvcfn-spring`, `mvcfn-spring`,
-`rest-controller`, and `rest-controller-webmvc`, whose start-up the guard leaves to the module).
+and `rest-controller` and `rest-controller-webmvc`, whose start-up the guard leaves to the
+module: no test serves `rest-controller` from the image its Worker's `build.sh` asks for).

@@ -15,9 +15,13 @@
 # The other flags are ../hello-mvcfn-spring's (its build.sh says what each does): one
 # thread (--optimize=closed), the log the Worker's (--host-output), the glue and the entry
 # written beside the module (--emit-worker-entry).
+# -Drontolisp.startup-image=true: the start-up runs where the program is compiled though
+#   the module it leaves, 0.1 MB smaller, is some 6 KB larger compressed, for which the
+#   compiler would leave it to the module; an instance's first request is the shorter.
 #
 # ./build.sh WebMvcApplication compiles the same controller under @EnableWebMvc's
-# configuration instead (the project's `webmvc` profile).
+# configuration instead (the project's `webmvc` profile), its start-up where the compiler
+# decides: run where the program is compiled it leaves no smaller a module.
 set -euo pipefail
 
 main="${1:-Application}"
@@ -33,9 +37,14 @@ if [[ ! -f "$jar" ]]; then
   exit 1
 fi
 
+compiler=()
+if [[ "$main" == Application ]]; then
+  compiler=(-Drontolisp.startup-image=true)
+fi
+
 echo "compiling ../../java/rest-controller's $main on spring-webmvc 7.1.0 -> src/worker.wasm + src/worker.js + src/index.js"
 mkdir -p "$here/src"
-java -jar "$jar" "$project/src/main/java/com/example/$main.java" \
+java ${compiler[@]+"${compiler[@]}"} -jar "$jar" "$project/src/main/java/com/example/$main.java" \
   --java-source-path "$project/src/main/resources:$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   --java-source-dep org.springframework:spring-webmvc:7.1.0 \
