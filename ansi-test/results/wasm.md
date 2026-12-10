@@ -46,8 +46,8 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 
 | chapter | interpreter pass | wasm pass | gap | interpreter rate | wasm rate |
 |---|---:|---:|---:|---:|---:|
-| reader | 574 | 511 | 63 | 85.7% | 76.3% |
-| objects | 610 | 575 | 35 | 72.1% | 66.7% |
+| reader | 581 | 511 | 70 | 86.7% | 76.3% |
+| objects | 617 | 575 | 42 | 72.9% | 66.7% |
 | environment | 142 | 108 | 34 | 67.6% | 51.4% |
 | data-and-control-flow | 1,328 | 1,307 | 21 | 93.0% | 91.5% |
 | eval-and-compile | 262 | 242 | 20 | 85.6% | 76.1% |
@@ -58,20 +58,20 @@ Passing tests the interpreter has and this backend does not, per chapter, agains
 | structures | 1,140 | 1,138 | 2 | 81.8% | 81.6% |
 | system-construction | 31 | 29 | 2 | 40.3% | 37.7% |
 | packages | 444 | 443 | 1 | 88.8% | 88.8% |
+| strings | 458 | 457 | 1 | 90.0% | 89.8% |
+| symbols | 1,102 | 1,101 | 1 | 96.2% | 96.2% |
 | characters | 233 | 233 | 0 | 90.0% | 90.0% |
 | files | 37 | 37 | 0 | 42.5% | 42.5% |
 | hash-tables | 145 | 145 | 0 | 92.4% | 92.4% |
 | rctest | 0 | 0 | 0 | 0.0% | 0.0% |
 | sequences | 3,187 | 3,187 | 0 | 97.0% | 97.0% |
-| strings | 457 | 457 | 0 | 89.8% | 89.8% |
+| streams | 709 | 709 | 0 | 88.5% | 88.5% |
 | arrays | 1,333 | 1,334 | -1 | 98.3% | 98.4% |
-| symbols | 1,099 | 1,101 | -2 | 96.0% | 96.2% |
-| conditions | 603 | 607 | -4 | 89.6% | 90.2% |
-| streams | 705 | 709 | -4 | 88.0% | 88.5% |
+| conditions | 604 | 607 | -3 | 89.7% | 90.2% |
+| types-and-classes | 471 | 475 | -4 | 75.4% | 75.9% |
 | printer | 1,927 | 1,932 | -5 | 79.1% | 79.2% |
 | cons | 1,767 | 1,794 | -27 | 93.9% | 95.3% |
-| types-and-classes | 405 | 475 | -70 | 64.8% | 75.9% |
-| **total** | **19,343** | **19,256** | **87** | **88.4%** | **87.8%** |
+| **total** | **19,432** | **19,256** | **176** | **88.8%** | **87.8%** |
 
 ## Most frequent failure reasons
 
