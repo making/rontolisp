@@ -332,7 +332,10 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     `NON_NULL`; Spring compares only with `NULLABLE`.
   - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`mains` of
     `rest-controller`, `profile: spring`): 91 tests (15 requests x six legs, native skipped
-    without a binary) in 221 s.
+    without a binary) in 221 s. Under `-Drontolisp.binary` the native leg answers too, and
+    the JVM leg's compile by the binary times out (the harness's 300 s): alone, two at once,
+    229 s / 2.2 GB for `Application`, 294 s / 2.6 GB for `WebMvcApplication` (2026-12-10). CI
+    runs no `spring` profile.
   - **Sizes** (raw / gzip -9, closed Worker): 6,373,675 / 1,836,815 against `Application`'s
     5,382,218 / 1,580,435 (+991,457 / +256,380); the component 15,272,575 / 3,550,721 against
     13,042,065 / 3,079,936. Compile: the Worker 116 s / 3.7 GB RSS, the component 154 s /
