@@ -6491,13 +6491,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What the run time keeps of the class of an array of a type ({@link #arrayClass}).
 	 */
 	private LispVal arrayRecord(ArrayType array) {
-		List<LispVal> names = new ArrayList<>();
-		names.add(string(simpleArrayName(array)));
-		for (String name : arraySupertypes(array)) {
-			names.add(string(name));
-		}
-		return list(names);
+		List<String> names = new ArrayList<>();
+		names.add(simpleArrayName(array));
+		names.addAll(arraySupertypes(array));
+		return this.arrayRecordsMade.computeIfAbsent(names, (made) -> {
+			List<LispVal> strings = new ArrayList<>();
+			for (String name : made) {
+				strings.add(string(name));
+			}
+			return list(strings);
+		});
 	}
+
+	/**
+	 * The records of the classes of arrays made, by their names, and the lists of them a
+	 * conversion records: one object each, so the quotes of one are one constant where
+	 * each was a list built of its own.
+	 */
+	private final Map<List<String>, LispVal> arrayRecordsMade = new HashMap<>();
+
+	private final Map<List<LispVal>, LispVal> arrayLevelsMade = new HashMap<>();
 
 	/**
 	 * Whether every array of a type is of that type: one of a primitive type, or of such
@@ -6533,7 +6546,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& isUntold(type); level = this.types.erased(type.element())) {
 			levels.add(arrayClass(type));
 		}
-		return runtimeCall("array-widened", form, quote(list(levels)));
+		return runtimeCall("array-widened", form,
+				quote(this.arrayLevelsMade.computeIfAbsent(levels, (made) -> list(made))));
 	}
 
 	/**
@@ -17297,8 +17311,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * A call of the library's implementation of a method of a class of the JDK, as
 	 * {@link #invoker} makes one of the program's: each argument as the JDK's parameter
 	 * takes it (a bridge's cast to the parameter of the method it stands for), the answer
-	 * boxed; a reference array a method of a proxied interface answers has its class
-	 * recorded ({@link #widened}).
+	 * boxed; a reference array it answers has its class recorded ({@link #widened}), as
+	 * {@code Method.invoke} answers it as an {@code Object}.
 	 */
 	private LispVal jdkCall(JavaClass declaration, JavaJdkMembers.Member member, Method implementation,
 			LispSymbol value, LispSymbol arguments) {
@@ -17337,10 +17351,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (returned instanceof Primitive primitive) {
 			return box(new Typed(answer, primitive)).form();
 		}
-		// a proxy's method casts what its handler answers to what the interface's method
-		// returns, and a handler answers what this call does
-		return this.classes.proxies.declaring.contains(declaration) ? widened(answer, returned, this.objectType)
-				: answer;
+		return widened(answer, returned, this.objectType);
 	}
 
 	/**

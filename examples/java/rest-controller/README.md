@@ -1,0 +1,58 @@
+# Annotated controllers on Spring Framework: `rest-controller/`
+
+A controller of Spring MVC's annotations,
+[`HelloController`](src/main/java/com/example/HelloController.java), behind a
+`DispatcherServlet` that [`Application`](src/main/java/com/example/Application.java) starts on
+[`servlet-httpserver`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver),
+over Spring Framework's own `spring-webmvc` 7.1.0, compiled with the program from its sources
+jars. No Spring Boot and no `@EnableWebMvc`: the context holds the controller, a
+`RequestMappingHandlerMapping` and a `RequestMappingHandlerAdapter` given the converters.
+
+| Request | Answer |
+| --- | --- |
+| `GET /` | `Hello World!` |
+| `GET /hello/Spring` | `Hello, Spring!`; `?greeting=Hi` for `Hi, Spring!` |
+| `GET /add?a=2&b=3` | `5`; `b` is 1 when absent, no `a` is a 400, `a=x` the exception handler's 400 |
+| `GET /fail` | the exception handler's 400 |
+| `POST /echo` | a JSON object as tiny-json's `JsonObject`, answered inside another |
+| `POST /kind` | any JSON value as a `JsonNode`, and its kind |
+| `POST /map` | a JSON object as a `Map<String, Object>`, answered with the class of each member |
+
+A body of another type than `application/json` is a 415, a path no method maps a 404. The
+JSON is [tiny-json](https://github.com/making/tiny-json)'s, read and written by the example's
+[`TinyJsonHttpMessageConverter`](src/main/java/com/example/TinyJsonHttpMessageConverter.java):
+tiny-json's values, and a `Map` or a `List` of plain values, its numbers as Jackson binds them
+to an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). No class of the application is
+bound by reflection.
+
+The parameters are named by their declarations (`@PathVariable String name`): the pom compiles
+with javac's `-parameters` (`maven.compiler.parameters`), and the plugin with
+`--java-parameters`. What Spring finds by a name it computes where the program runs is
+declared by the reachability metadata in
+[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json):
+`hello-mvcfn`'s classes and resources, three handlers of Spring's handler mapping, and the JDK
+proxies of the annotations Spring synthesizes and of a generic type it wraps
+([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)).
+
+It is a Maven project ([`examples/java/`](../README.md)) and listens on the port of the `PORT`
+environment variable, 8080 without one:
+
+```bash
+cd examples/java/rest-controller
+mvn package               # target/rest-controller.wasm, a component
+mvn exec:exec             # JDK
+wasmtime serve --addr 127.0.0.1:8080 target/rest-controller.wasm
+```
+
+```bash
+curl http://localhost:8080/hello/Spring
+curl -H 'Content-Type: application/json' -d '{"x": 1, "y": [2.5]}' http://localhost:8080/map
+```
+
+```
+Hello, Spring!
+{"received":{"x":1,"y":[2.5]},"types":{"x":"Integer","y":"ArrayList"}}
+```
+
+[`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) compiles it
+as a Cloudflare Worker.

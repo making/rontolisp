@@ -1334,6 +1334,20 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   brought the printer of numbers in a base, 10 KB); `trySetAccessible()` answers `false`.
   **Differs**: a protected static member's `setAccessible` is allowed whoever asks (a JDK checks
   the caller; the library's `setAccessible` is not told it).
+- **A reference array a JDK method answers by reflection is of its class** (`jdkCall`,
+  `widened`, in a program that asks an array's class: "The class of an array"):
+  `(String[]) split.invoke("a,b", ",")` as on a JDK. Each arm answering one records it
+  (`(%java-array-widened (call) 'record)`); nearly all are the `values()` of the JDK's enums a
+  lookup by name holds (the shiori 22 arms, spring-di 33). Measured 2026-12-10 (wasm raw /
+  gzip -9, against the same tree without the records, the records already one constant each):
+  the shiori +3,118 / +484, spring-di +3,497 / +912, hello-mvcfn-spring's Worker +3,899 /
+  +900, logging +68 / +20, reflection +63 / +28; the other Java examples byte-identical. A
+  record is data plus an arm of `%array-class` and the array type's class object, which
+  `getClass()` of the answer needs, and each enum's is its own. Not made: one record where
+  `Method.invoke` returns, from the method's return type -- the `Method` holds that class
+  object only where the program asks return types, and the record's data is the same.
+  Rejected (measured): the records of one superclass ending in one shared list ("The class
+  of an array").
 - **Also**: a program class's `getMethods` gathers a JDK class above it as the table lists it, the
   library's own method standing for it (`jdkStandIn`), so a generic interface's method the program
   implements hides it; a reflective `Object.clone()` refuses a class not `Cloneable`.
@@ -1358,7 +1372,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `getDeclaredMethods` (ours by name).
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, the protected members of `AbstractList` and
-  `Object.clone` from under and outside); `JavaLoweringTest` (`L14`: a member called is in the
+  `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
+  cast and named); `JavaLoweringTest` (`L14`: a member called is in the
   class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`
   answer none); `JavaJdkMembersTest` (the table and the algorithms against the JDK).
 
@@ -1585,12 +1600,9 @@ is compiled".
     class hands the methods of does (`JavaProxies.declaring`, lifted in `jdkRow`), since a
     handler calls them by reflection (Spring's type wrapper: `ParameterizedType`'s methods on
     the wrapped type). Only then: a program with no such proxy is byte-identical.
-  - A reflective call of a JDK method answering a reference array records the array's class
-    (`jdkCall`, `widened`) for the classes of `declaring` alone: the proxy's method casts the
-    handler's answer (`(Type[]) ..getActualTypeArguments()`). For any other JDK method the
-    answer is still an `Object[]` (`.todo/o20`): recording it everywhere cost reflection
-    +71 B, logging +76, the shiori +3,118, spring-di +3,566, hello-mvcfn-spring's Worker
-    +3,974 (measured 2026-12-10).
+  - The proxy's method casts the handler's answer (`(Type[]) ..getActualTypeArguments()`):
+    it works because a reflective call of a JDK method records the class of a reference array
+    it answers ("Reflection over the JDK's classes").
   - A lookup by constants reaches every body a call of the method can run (`literalMembers`
     calls `target`): a handler invoking `Collection.isEmpty` on an `ArrayList` met no body
     before.
@@ -2193,7 +2205,7 @@ and the annotations of members" above.
   holders: 1.3 KB). **Each call answers a new object and each element a new array**, as a JDK
   clones (a JDK answers one object for an empty array, which the corpus does not ask).
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
-  a widening** (`invoker`, `reader`: `widened`): unrecorded, its class was `Object[]` and Spring's
+  a widening** (`invoker`, `reader`, a JDK method's `jdkCall`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
   `a-class-is-a-value` case of `java-spec.yaml` (JDK + four backends); a program asking no array
   class records nothing, so its output is unchanged.
@@ -7550,6 +7562,19 @@ that can ask it; the store into an array is not checked.**
   for the program's life (no backend has a weak table, wasm-GC no weak reference). A header slot
   of a displaced view 8x / 2.6x slower; one in the backends' own array header
   (`.kb/array-literals.md`) is the alternative left, unmeasured.
+- **A record is one object a content** (`arrayRecordsMade`, `arrayLevelsMade`): every quote of
+  it is one constant ([quoted-data.md](quoted-data.md)), where each `widened` built its own
+  list. Measured 2026-12-10 (wasm raw / gzip -9): spring-di -10,461 / -3,479 (477 quotes of 68
+  records), hello-mvcfn-spring's Worker -9,289 / -2,559, the rest-controller Worker with the
+  JDK methods' records ("Reflection over the JDK's classes") 5,426,037 / 1,589,090 ->
+  5,416,526 / 1,585,787, the shiori -116 / -87, the guestbook
+  -102 / -120, reflection -66 / -66, YAVI's member -62 / -70, booking -58 / -80, logging -42 /
+  -41, mvcfn and mustache -31, hello-mvcfn -23, plain -16, jdbc -6; programs with no record
+  byte-identical. **Rejected (measured the same day): records of one superclass ending in one
+  shared list** (`[LE;`, its interfaces, then the superclass's record): a node two literals
+  reach becomes a unit read through an array ([quoted-data.md](quoted-data.md), "A node two
+  literals reach"), which cost more than the conses it saved -- spring-di +1,501 / +256, the
+  shiori +361 / +584, the smaller programs +120..+335.
 - **A cast is no inference context** (JLS 15.16): `(String[]) Arrays.copyOf(objects, n)` infers
   `T` from the arguments alone (`needsTarget`).
 

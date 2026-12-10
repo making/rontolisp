@@ -160,3 +160,6 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 `--optimize=size` では 10.5 MB、gzip で 2.5 MB になり、コードの半分近くが、スレッドが中断されうる
 関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半が
 そうなります。スレッドが関数の途中で切り替わらないなら、そうした形を持つ関数はありません。
+
+Spring MVC のアノテーションのコントローラー（`@RestController`）を Spring Framework の上で動かす方法は
+[Spring のアノテーションのコントローラー](spring-mvc.md)にあります。
