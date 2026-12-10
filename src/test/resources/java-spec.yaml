@@ -7239,10 +7239,10 @@ cases:
                       + " " + currencies.size() + " " + currencies.stream().map(Currency::getCurrencyCode).collect(Collectors.joining()).hashCode() + " " + currencies.stream().mapToInt(Currency::getNumericCode).sum()
                       + " " + currencies.stream().mapToInt(Currency::getDefaultFractionDigits).sum() + " " + (currencies.get(0) == Currency.getInstance(currencies.get(0).getCurrencyCode())));
               StringBuilder codes = new StringBuilder();
-              for (String code : new String[] { "JPY", "BHD", "CLF", "XAU", "ADP", "ZWG", "usd", "UsD", "U1D", "USd", "ABC", "US", "USDD", "" }) {
+              for (String currencyCode : new String[] { "JPY", "BHD", "CLF", "XAU", "ADP", "ZWG", "usd", "UsD", "U1D", "USd", "ABC", "US", "USDD", "" }) {
                   try {
-                      Currency c = Currency.getInstance(code);
-                      codes.append(c).append(' ').append(c.getNumericCodeAsString()).append(' ').append(c.getDefaultFractionDigits());
+                      Currency currency = Currency.getInstance(currencyCode);
+                      codes.append(currency).append(' ').append(currency.getNumericCodeAsString()).append(' ').append(currency.getDefaultFractionDigits());
                   } catch (IllegalArgumentException ex) {
                       codes.append(ex.getMessage());
                   }
@@ -7251,13 +7251,13 @@ cases:
               System.out.println(codes);
               // a HexFormat's text both ways, and its refusals; an InputSource's emptiness
               java.util.HexFormat hex = java.util.HexFormat.ofDelimiter(":").withPrefix("[").withSuffix("]").withUpperCase();
-              byte[] octets = { 0, 15, 16, (byte) 127, (byte) 128, (byte) 255 };
-              StringBuilder hexes = new StringBuilder(hex + " " + hex.hashCode() + " " + hex.equals(java.util.HexFormat.of()) + " " + hex.formatHex(octets) + " " + java.util.HexFormat.of().formatHex(octets, 1, 4)
+              byte[] hexOctets = { 0, 15, 16, (byte) 127, (byte) 128, (byte) 255 };
+              StringBuilder hexes = new StringBuilder(hex + " " + hex.hashCode() + " " + hex.equals(java.util.HexFormat.of()) + " " + hex.formatHex(hexOctets) + " " + java.util.HexFormat.of().formatHex(hexOctets, 1, 4)
                       + " " + Arrays.toString(hex.parseHex("[0a]:[FF]")) + " " + Arrays.toString(java.util.HexFormat.of().parseHex("x0a0b", 1, 5)) + " " + java.util.HexFormat.of().toHexDigits(-4L) + " " + java.util.HexFormat.of().toHexDigits(255L, 4)
                       + " " + java.util.HexFormat.of().toHexDigits('A') + " " + java.util.HexFormat.fromHexDigits("u0041", 1, 5) + " " + java.util.HexFormat.fromHexDigitsToLong("ffffffffffffffff") + " " + java.util.HexFormat.isHexDigit('G'));
-              for (String text : new String[] { "[0a]:[0b]:", "[0a];[0b]", "(0a]", "[0g]", "0a0" }) {
+              for (String hexText : new String[] { "[0a]:[0b]:", "[0a];[0b]", "(0a]", "[0g]", "0a0" }) {
                   try {
-                      hexes.append(" ").append(Arrays.toString((text.startsWith("0") ? java.util.HexFormat.of() : hex).parseHex(text)));
+                      hexes.append(" ").append(Arrays.toString((hexText.startsWith("0") ? java.util.HexFormat.of() : hex).parseHex(hexText)));
                   } catch (IllegalArgumentException ex) {
                       hexes.append("; ").append(ex.getClass().getSimpleName()).append(": ").append(ex.getMessage());
                   }
