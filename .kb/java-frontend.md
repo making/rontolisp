@@ -38,7 +38,13 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **A class is a `defstruct` named by its BINARY name** (`Outer$Inner`; `JavaNames.structure`),
   the one class name the run time reads (`Object.toString()`); cost: the made `java.lang` classes'
   longer names (109,069 -> 109,253 B of wasm for a counter under four threads), nothing where none
-  is made. `extends` is `:include`; a field named as one above it is the slot `name%n`
+  is made. **It is read off the instance's tag** (`%java-structure-name`: `%obj-tag`, the text
+  past `%struct-`), never through `type-of`, which brought `intern`, the class designator's
+  dispatch and the array types' arms into every module printing an object: 10-47 KB of wasm and
+  5-24 KB of a jar for each of the 12 such programs of `examples/java` (2026-12-10; `shop` at
+  Preview 1 +4.9 KB raw, -3.6 KB gzip: its data fell under `WasmDataPack.MIN_SAVING`). Pinned by
+  java-spec `a-nested-class-is-static-or-holds-the-instance-around-it`. `extends` is
+  `:include`; a field named as one above it is the slot `name%n`
   (`JavaClass.Field.slot`), the static type it is read through picking the accessor (`super.x` is
   `this` typed as the class above). A constructor doing nothing is never called.
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
