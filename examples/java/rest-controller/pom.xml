@@ -131,4 +131,24 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!--
+			`mvn -Pwebmvc package` (or `-Dwebmvc`), `mvn -Pwebmvc exec:exec`: the same
+			controller under @EnableWebMvc's configuration, WebMvcApplication; the entries of the
+			reachability metadata it needs count where AnnotationConfigWebApplicationContext
+			is reached.
+		-->
+		<profile>
+			<id>webmvc</id>
+			<activation>
+				<property>
+					<name>webmvc</name>
+				</property>
+			</activation>
+			<properties>
+				<rontolisp.mainClass>com.example.WebMvcApplication</rontolisp.mainClass>
+			</properties>
+		</profile>
+	</profiles>
 </project>

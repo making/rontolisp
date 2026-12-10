@@ -12,6 +12,9 @@ jar and those of what it depends on are compiled with the program by rontolisp's
 npx wrangler dev    # http://localhost:8787
 ```
 
+`./build.sh WebMvcApplication` compiles the same controller under `@EnableWebMvc`'s
+configuration instead, which answers the same.
+
 ```console
 $ curl -i http://localhost:8787/hello/Spring
 HTTP/1.1 200 OK

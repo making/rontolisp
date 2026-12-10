@@ -54,5 +54,12 @@ Hello, Spring!
 {"received":{"x":1,"y":[2.5]},"types":{"x":"Integer","y":"ArrayList"}}
 ```
 
+[`WebMvcApplication`](src/main/java/com/example/WebMvcApplication.java) serves the same
+controller under `@EnableWebMvc`: an `AnnotationConfigWebApplicationContext` given
+[`WebConfig`](src/main/java/com/example/WebConfig.java), whose `WebMvcConfigurer` adds the
+converter, and the controller. `mvn -Pwebmvc package` and `mvn -Pwebmvc exec:exec` take it as
+the main class; the metadata's entries conditioned on `AnnotationConfigWebApplicationContext`
+are what it needs beside.
+
 [`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) compiles it
 as a Cloudflare Worker.

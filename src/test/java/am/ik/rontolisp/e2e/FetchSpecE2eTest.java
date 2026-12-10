@@ -470,7 +470,8 @@ class FetchSpecE2eTest {
 	 * the same requests, each a program of its own ({@link #under}) whose libraries are
 	 * the pom's with the profile on, compiled apart from the test's JVM; {@code profile}
 	 * is the one such a program is under, or one a program of the corpus is served under
-	 * alone.
+	 * alone. {@code mains} are the other main classes of an example's source tree served
+	 * with the same requests, by the suffix of each one's program ({@link #main}).
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -478,14 +479,27 @@ class FetchSpecE2eTest {
 			@Nullable List<String> sourceDep, @Nullable Boolean compiled, @Nullable Map<String, String> skip,
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
 			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
-			List<Asked> requests) {
+			@Nullable Map<String, String> mains, List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
 			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
-					this.fetches, null, profile, this.requests);
+					this.fetches, null, profile, null, this.requests);
+		}
+
+		/**
+		 * Another main class of the example's source tree, its file as {@code file} names
+		 * one: {@code <name>-<suffix>}.
+		 */
+		Served main(String suffix, String main) {
+			String example = Objects.requireNonNull(this.example);
+			return new Served(this.name + "-" + suffix, main, null,
+					example.substring(0, example.length() - this.file.length()) + main, this.log, this.logDeviates,
+					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
+					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
+					this.profiles, this.profile, null, this.requests);
 		}
 
 		String text() throws IOException {
@@ -1173,10 +1187,15 @@ class FetchSpecE2eTest {
 		legs.add(REACTOR);
 		legs.add(CLOSED);
 		List<Served> served = new ArrayList<>();
-		for (Served program : spec.programs()) {
-			served.add(program);
-			for (String profile : Objects.requireNonNullElse(program.profiles(), List.<String>of())) {
-				served.add(program.under(profile));
+		for (Served corpus : spec.programs()) {
+			List<Served> mains = new ArrayList<>(List.of(corpus));
+			Objects.requireNonNullElse(corpus.mains(), Map.<String, String>of())
+				.forEach((suffix, main) -> mains.add(corpus.main(suffix, main)));
+			for (Served program : mains) {
+				served.add(program);
+				for (String profile : Objects.requireNonNullElse(program.profiles(), List.<String>of())) {
+					served.add(program.under(profile));
+				}
 			}
 		}
 		List<DynamicNode> programs = new ArrayList<>();

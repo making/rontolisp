@@ -95,6 +95,48 @@ A body is read and written by the converters the adapter is given. The example's
 an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). It claims no other class, so no class
 of the program is bound by reflection.
 
+## Under `@EnableWebMvc`
+
+The configuration most Spring MVC applications without Spring Boot write serves too: an
+annotation-config context given an `@EnableWebMvc` configuration and the controller by their
+classes. Spring MVC's own configuration makes the handler mapping, the adapter and the other
+strategies, and a `WebMvcConfigurer` customizes them.
+
+```console
+@Configuration(proxyBeanMethods = false)
+@EnableWebMvc
+public class WebConfig implements WebMvcConfigurer {
+
+    @Override
+    public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
+        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
+    }
+}
+```
+
+```console
+AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
+context.register(WebConfig.class, HelloController.class);
+// the DispatcherServlet and the server as above
+```
+
+Not covered:
+
+- **Component scanning** (`@ComponentScan`, `scan(..)`): it reads the class files of a
+  package, and a compiled program has none. Register each class.
+- **A proxied `@Configuration`**: Spring makes a subclass of a configuration with `@Bean`
+  methods by CGLIB, which defines a class where the program runs; it fails with Spring's own
+  message (`Could not enhance configuration class`). Write `proxyBeanMethods = false`, and
+  pass a bean another `@Bean` method needs as its parameter.
+
+Reachability metadata declares, beside the above, what Spring's configuration creates by
+reflection: the processors the context registers by name (`ConfigurationClassPostProcessor`,
+`AutowiredAnnotationBeanPostProcessor`, `EventListenerMethodProcessor`,
+`DefaultEventListenerFactory`), the constructor of `DelegatingWebMvcConfiguration` and its
+`setConfigurers`, the `@Bean` methods of `WebMvcConfigurationSupport`, and the classes of
+what those answer. The example's entries name them, conditioned on
+`AnnotationConfigWebApplicationContext`.
+
 ## The example
 
 [`examples/java/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)
@@ -103,6 +145,6 @@ component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
 it answers as a JDK does. The Worker's module is some 5.4 MB, 1.6 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
-WebMvc.fn's hello world on Spring Framework is 5.1 MB, 1.5 MB with gzip.
-
-`@EnableWebMvc` and `@Configuration` classes are not covered yet.
+WebMvc.fn's hello world on Spring Framework is 5.1 MB, 1.5 MB with gzip. Its `webmvc`
+profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
+controller under `@EnableWebMvc`: a Worker of some 6.4 MB, 1.8 MB with gzip.

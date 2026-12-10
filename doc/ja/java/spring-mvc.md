@@ -92,6 +92,46 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 （`Integer`、`Long`、`BigInteger`、`Double`）になります。ほかのクラスは引き受けないので、
 プログラムのクラスがリフレクションで束縛されることはありません。
 
+## `@EnableWebMvc` の下で
+
+Spring Boot を使わない Spring MVC のアプリケーションの多くが書く構成でも動きます。アノテーションで
+構成するコンテキストに、`@EnableWebMvc` の構成クラスとコントローラーをクラスで渡します。ハンドラーマッピング、
+アダプターなどの戦略は Spring MVC 自身の構成が作り、`WebMvcConfigurer` がそれをカスタマイズします。
+
+```console
+@Configuration(proxyBeanMethods = false)
+@EnableWebMvc
+public class WebConfig implements WebMvcConfigurer {
+
+    @Override
+    public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
+        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
+    }
+}
+```
+
+```console
+AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
+context.register(WebConfig.class, HelloController.class);
+// the DispatcherServlet and the server as above
+```
+
+次のものは扱いません。
+
+- **コンポーネントスキャン**（`@ComponentScan`、`scan(..)`）。パッケージのクラスファイルを読みますが、
+  コンパイルしたプログラムにはクラスファイルがありません。クラスをひとつずつ登録してください。
+- **プロキシされる `@Configuration`**。Spring は `@Bean` メソッドを持つ構成クラスのサブクラスを CGLIB で
+  作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ
+  （`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書き、
+  別の `@Bean` メソッドが必要とする bean はパラメーターで受け取ってください。
+
+到達可能性メタデータには、上で挙げたものに加えて、Spring の構成がリフレクションで作るものを宣言します。
+コンテキストが名前で登録するプロセッサー（`ConfigurationClassPostProcessor`、
+`AutowiredAnnotationBeanPostProcessor`、`EventListenerMethodProcessor`、`DefaultEventListenerFactory`）、
+`DelegatingWebMvcConfiguration` のコンストラクタと `setConfigurers`、`WebMvcConfigurationSupport` の
+`@Bean` メソッド、それらが返すもののクラスです。例の項目はこれらを、`AnnotationConfigWebApplicationContext`
+を条件にして挙げています。
+
 ## 例
 
 [`examples/java/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)
@@ -100,6 +140,6 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
 のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 5.4 MB、gzip で 1.6 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 5.1 MB、gzip で 1.5 MB です。
-
-`@EnableWebMvc` と `@Configuration` のクラスは、まだ扱っていません。
+Spring Framework の上の WebMvc.fn の hello world は 5.1 MB、gzip で 1.5 MB です。`webmvc` プロファイル
+（`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーを `@EnableWebMvc` の
+下で動かします。その Worker は約 6.4 MB、gzip で 1.8 MB です。

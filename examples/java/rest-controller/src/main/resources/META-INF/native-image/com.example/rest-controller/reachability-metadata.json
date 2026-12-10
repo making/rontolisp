@@ -32,6 +32,132 @@
           "java.io.Serializable"
         ]
       }
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.beans.factory.annotation.AutowiredAnnotationBeanPostProcessor",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.context.annotation.ConfigurationClassPostProcessor",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.context.event.DefaultEventListenerFactory",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.context.event.EventListenerMethodProcessor",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] },
+        { "name": "setConfigurers", "parameterTypes": [ "java.util.List" ] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport",
+      "methods": [
+        { "name": "beanNameHandlerMapping", "parameterTypes": [ "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.resource.ResourceUrlProvider" ] },
+        { "name": "defaultServletHandlerMapping", "parameterTypes": [] },
+        { "name": "flashMapManager", "parameterTypes": [] },
+        { "name": "handlerExceptionResolver", "parameterTypes": [ "org.springframework.web.accept.ContentNegotiationManager" ] },
+        { "name": "handlerFunctionAdapter", "parameterTypes": [] },
+        { "name": "httpRequestHandlerAdapter", "parameterTypes": [] },
+        { "name": "localeResolver", "parameterTypes": [] },
+        { "name": "mvcApiVersionStrategy", "parameterTypes": [] },
+        { "name": "mvcContentNegotiationManager", "parameterTypes": [] },
+        { "name": "mvcConversionService", "parameterTypes": [] },
+        { "name": "mvcPathMatcher", "parameterTypes": [] },
+        { "name": "mvcPatternParser", "parameterTypes": [] },
+        { "name": "mvcResourceUrlProvider", "parameterTypes": [] },
+        { "name": "mvcUriComponentsContributor", "parameterTypes": [ "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter" ] },
+        { "name": "mvcUrlPathHelper", "parameterTypes": [] },
+        { "name": "mvcValidator", "parameterTypes": [] },
+        { "name": "mvcViewResolver", "parameterTypes": [ "org.springframework.web.accept.ContentNegotiationManager" ] },
+        { "name": "requestMappingHandlerAdapter", "parameterTypes": [ "org.springframework.web.accept.ContentNegotiationManager", "org.springframework.format.support.FormattingConversionService", "org.springframework.validation.Validator" ] },
+        { "name": "requestMappingHandlerMapping", "parameterTypes": [ "org.springframework.web.accept.ContentNegotiationManager", "org.springframework.web.accept.ApiVersionStrategy", "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.resource.ResourceUrlProvider" ] },
+        { "name": "resourceHandlerMapping", "parameterTypes": [ "org.springframework.web.accept.ContentNegotiationManager", "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.resource.ResourceUrlProvider" ] },
+        { "name": "routerFunctionMapping", "parameterTypes": [ "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.resource.ResourceUrlProvider", "org.springframework.web.accept.ApiVersionStrategy" ] },
+        { "name": "simpleControllerHandlerAdapter", "parameterTypes": [] },
+        { "name": "viewControllerHandlerMapping", "parameterTypes": [ "org.springframework.format.support.FormattingConversionService", "org.springframework.web.servlet.resource.ResourceUrlProvider" ] },
+        { "name": "viewNameTranslator", "parameterTypes": [] }
+      ]
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.beans.factory.support.NullBean"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.format.support.DefaultFormattingConversionService"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.util.AntPathMatcher"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.accept.ContentNegotiationManager"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.method.support.CompositeUriComponentsContributor"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport$NoOpValidator"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurer"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.function.support.RouterFunctionMapping"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.handler.BeanNameUrlHandlerMapping"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.handler.HandlerExceptionResolverComposite"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.resource.ResourceUrlProvider"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.servlet.view.ViewResolverComposite"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.util.UrlPathHelper"
+    },
+    {
+      "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
+      "type": "org.springframework.web.util.pattern.PathPatternParser"
     }
   ],
   "resources": [

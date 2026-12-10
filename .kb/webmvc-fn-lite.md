@@ -307,14 +307,37 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   `Content-length`. The agent's file as written (87 reflection entries, 22 resources) answers
   the same (interpreter, Worker).
 - **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
-  configuration, `@Configuration(proxyBeanMethods = false)`, and the controller), with the
+  configuration, `@Configuration(proxyBeanMethods = false)`, and the controller): with the
   agent's file as written (174 reflection entries, the same five proxies; 87 without
-  `@EnableWebMvc`): stops at `requestMappingHandlerMapping`'s parameter
-  `@Qualifier("mvcApiVersionStrategy") @Nullable ApiVersionStrategy`, whose bean is `null`:
-  Spring injects it only where it sees the parameter `@Nullable` (JSpecify's type-use
-  annotation). The JDK run also reads `WebMvcConfigurationSupport.class` as a resource (the
-  `@Bean` order, falling back to reflection) and `META-INF/spring.components`. Component
-  scanning reads class files, which a compiled program has none of.
+  `@EnableWebMvc`) it stopped at `requestMappingHandlerMapping`'s parameter
+  `@Qualifier("mvcApiVersionStrategy") @Nullable ApiVersionStrategy` (fixed: JSpecify's
+  type-use `@Nullable` read, java-frontend.md "Annotations read where the program runs"),
+  then at `getMethods()` of `FormatterRegistry` and `getMethod("close")` of
+  `ResourceUrlProvider` (fixed: java-frontend.md "Reflection from reachability metadata"),
+  then on the component and reactor legs at the resumable analysis (fixed: java-frontend.md
+  "What a receiver may be"). The JDK run also reads `WebMvcConfigurationSupport.class` as a
+  resource (the `@Bean` order, falling back to reflection) and `META-INF/spring.components`.
+  - **Its metadata, by leaving each entry out** (2026-12-10): 21 entries beside the 20 of
+    `Application`, each conditioned on `AnnotationConfigWebApplicationContext`: the
+    constructors of the four processors the context registers by name, `DelegatingWebMvcConfiguration`'s
+    constructor and `setConfigurers`, the 24 `@Bean` methods of `WebMvcConfigurationSupport`,
+    and 15 classes Spring asks for by name alone. `Application`'s Worker is byte-identical
+    with them (the source path aside).
+  - **What stays outside**: component scanning (class files); a proxied `@Configuration` with
+    a `@Bean` method -- CGLIB, `Class.getProtectionDomain()` refused, Spring's `Could not
+    enhance configuration class` where a JDK answers `WebConfig$$SpringCGLIB$$0` (a full
+    configuration without `@Bean` methods is not enhanced, on both). Differs from the JDK
+    without effect: a package-level `@NullMarked` of a library root's `package-info` is not
+    read, so `Nullness.forMethodParameter` answers `UNSPECIFIED` where a JDK answers
+    `NON_NULL`; Spring compares only with `NULLABLE`.
+  - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`mains` of
+    `rest-controller`, `profile: spring`): 91 tests (15 requests x six legs, native skipped
+    without a binary) in 221 s.
+  - **Sizes** (raw / gzip -9, closed Worker): 6,373,675 / 1,836,815 against `Application`'s
+    5,382,218 / 1,580,435 (+991,457 / +256,380); the component 15,272,575 / 3,550,721 against
+    13,042,065 / 3,079,936. Compile: the Worker 116 s / 3.7 GB RSS, the component 154 s /
+    4.3 GB (four at once on a loaded host). First request of an instance under node 24, six
+    runs: 628-798 ms against `Application`'s 322-372 ms; later requests 2-19 ms.
 - **Sizes** (raw / gzip -9, 2026-12-10): the Worker module 5,431,923 / 1,588,799 against
   hello-mvcfn-spring's 5,237,054 / 1,543,463 (+194,869 / +45,336; within the Free plan's 3 MiB
   gzip), with the agent's file 5,419,297 / 1,587,927; the component 13,077,652 / 3,087,810;

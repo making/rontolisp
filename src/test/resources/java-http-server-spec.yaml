@@ -54,7 +54,9 @@
 # pom the program is also served under, the same requests asked: `<name>-<profile>`, its
 # libraries the pom's with the profile on (the property of its id set, as `mvn -D<id>` sets
 # it), each leg compiled by a process of its own; `profile` is one a program is served under
-# alone, under its own name. Run only where -Drontolisp.fetch-spec.profiles names the profile:
+# alone, under its own name; `mains` are the other main classes of an example's source tree
+# served with the same requests, by the suffix of each one's program (`<name>-<suffix>`). Run
+# only where -Drontolisp.fetch-spec.profiles names the profile:
 # `spring` compiles Spring Framework from its sources jars on each leg (.kb/webmvc-fn-lite.md,
 # "Spring Framework itself, compiled"). An example whose pom compiles with -parameters
 # (maven.compiler.parameters) keeps the parameters' names on every leg: --java-parameters,
@@ -2187,11 +2189,14 @@ programs:
           content-type: text/plain;charset=ISO-8859-1
           Hello World!
   # Spring MVC's annotated controllers on Spring Framework alone (its pom has no lite
-  # profile): served only under `spring`, its pom's parameters kept (-parameters).
+  # profile): served only under `spring`, its pom's parameters kept (-parameters); and the
+  # same controller under @EnableWebMvc's configuration (rest-controller-webmvc).
   - name: rest-controller
     file: com/example/Application.java
     example: java/rest-controller/src/main/java/com/example/Application.java
     profile: spring
+    mains:
+      webmvc: com/example/WebMvcApplication.java
     endless: true
     listening: "^Listening on http://localhost:(\\d+)/$"
     requests:

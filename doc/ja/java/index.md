@@ -464,6 +464,8 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   かかわらず実行します。定数でメンバーを名指す検索（`Plugin.class.getMethod("greet")`）は、その
   メンバーを宣言します。`native-image` がこうした検索を畳み込むのと同じです。どの項目も宣言しない
   ライブラリのクラスは、これまでどおりメンバーを返しません（[相違点](deviations.md#what-differs)）。
+  ただし、宣言されたクラスの上にあるクラスのメンバーは、宣言されたクラスを通して（`getMethods()`）
+  JDK と同じように一覧にし、検索できます。実行は宣言されていないメンバーと同じ扱いです。
   プログラムのクラスには項目が要りません。すべてのメンバーを返し、すべてを実行します。プログラムが
   保持するライブラリのアノテーションインタフェースにも項目は要りません。その要素、要素の既定値
   （`getDefaultValue`）を返し、要素の呼び出しを実行します。`native-image` も、どの項目も名前を
