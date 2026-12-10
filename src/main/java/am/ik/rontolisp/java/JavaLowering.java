@@ -17635,7 +17635,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			test = instanceTest(value, this.objectType, raw(declaration), 0, "instanceof");
 		}
 		LispVal answer = method.returnType == Primitive.VOID ? call("progn", call, NIL)
-				: method.returnType instanceof Primitive ? box(new Typed(call, method.returnType)).form() : call;
+				: method.returnType instanceof Primitive ? box(new Typed(call, method.returnType)).form()
+						: widened(call, method.returnType, this.objectType);
 		return list(cl("lambda"), list(value, arguments), call("if", arguments, answer, test));
 	}
 
@@ -17678,7 +17679,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			write = isVolatile(field) ? ordered(set) : set;
 			test = instanceTest(value, this.objectType, raw(declaration), 0, "instanceof");
 		}
-		LispVal answer = field.type instanceof Primitive ? box(new Typed(read, field.type)).form() : read;
+		LispVal answer = field.type instanceof Primitive ? box(new Typed(read, field.type)).form()
+				: widened(read, field.type, this.objectType);
 		if (!writesFields()) {
 			return list(cl("lambda"), list(value, given), call("if", given, answer, test));
 		}

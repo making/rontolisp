@@ -2023,6 +2023,11 @@ and the annotations of members" above.
   constructor of 1,935 B of wasm, every default computed for every annotation; the guestbook's
   holders: 1.3 KB). **Each call answers a new object and each element a new array**, as a JDK
   clones (a JDK answers one object for an empty array, which the corpus does not ask).
+- **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
+  a widening** (`invoker`, `reader`: `widened`): unrecorded, its class was `Object[]` and Spring's
+  attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
+  `a-class-is-a-value` case of `java-spec.yaml` (JDK + four backends); a program asking no array
+  class records nothing, so its output is unchanged.
 - **A class by a computed name: the classes an index lists** (`%class-named`; else
   `ClassNotFoundException`, but see "Reflection from reachability metadata"): a compiled program
   has no class file to look in, so it finds by name what it was told to look for -- the index

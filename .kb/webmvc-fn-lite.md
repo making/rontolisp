@@ -276,10 +276,9 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      `ResponseEntity<String>`) in a proxy of `ParameterizedType`, `SerializableTypeProxy` and
      `Serializable` unless `NativeDetector.inNativeImage()`. `native-image-agent` on the JDK run
      lists exactly those five proxies.
-  3. `Method.invoke` of an annotation element of a reference-array type (`RequestMethod[]`,
-     `String[]`, `Class[]`) answers an `Object[]`; the direct call answers the declared class
-     (all four backends). Spring refuses the attribute (`should be compatible with
-     RequestMethod[] but a java.lang.Object[] value was returned`).
+  3. (fixed 2026-12-10) `Method.invoke` of an annotation element of a reference-array type
+     answered an `Object[]`; it answers the declared class now (`.kb/java-frontend.md`,
+     "Annotations read where the program runs").
   4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
      `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
      switch for.

@@ -20954,6 +20954,24 @@ standalone:
               String text() default "a\"b\\c\n\t\u00e9\u0001'";
           }
 
+          // an element answered by Method.invoke is an array of its declared class
+          @Retention(RetentionPolicy.RUNTIME)
+          @interface Route {
+              Tone[] tones();
+
+              String[] paths();
+
+              Class<?>[] types();
+
+              int[] nums();
+
+              Tone one();
+          }
+
+          @Route(tones = { Tone.LOW, Tone.HIGH }, paths = "/a", types = String.class, nums = 7, one = Tone.LOW)
+          static class Routed {
+          }
+
           @Retention(RetentionPolicy.RUNTIME)
           @interface Odd {
               double nan() default Double.NaN;
@@ -21163,6 +21181,13 @@ standalone:
                       + " " + base.hashCode() + " " + ((127 * "value".hashCode()) ^ "base".hashCode()) + " " + base.equals(Below.class.getDeclaredField("field").getAnnotation(Label.class))
                       + " " + base.equals(Annotated.class.getAnnotation(Label.class)) + " " + base.equals("base") + " " + spec.annotationType().getSimpleName()
                       + " " + spec.name() + " " + Arrays.toString(spec.names()) + " " + Below.class.getAnnotation(Odd.class).hashCode());
+              Route route = Routed.class.getAnnotation(Route.class);
+              for (String element : List.of("tones", "paths", "types", "nums", "one")) {
+                  Method read = Route.class.getDeclaredMethod(element);
+                  Object value = read.invoke(route);
+                  System.out.println(element + " " + value.getClass().getName() + " " + read.getReturnType().isInstance(value));
+              }
+              System.out.println(route.tones().getClass().getName() + " " + (route.tones() != route.tones()));
               Field field = Below.class.getDeclaredField("field");
               System.out.println(Arrays.toString(field.getAnnotations()) + " " + field.getAnnotation(Label.class) + " "
                       + field.isAnnotationPresent(Deprecated.class) + " " + field.getDeclaredAnnotation(Deprecated.class).since().isEmpty());
@@ -21801,6 +21826,12 @@ standalone:
       Under [@Classes.Roles({@Classes.Role("x"), @Classes.Role("y")})] / [] / [] [] [] / null @Classes.Roles({@Classes.Role("x"), @Classes.Role("y")})
       Spot [] / [] / [] [] [] / null null
       true true 1337074142 1337074142 false true false Spec sub [p, q] 2032954826
+      tones [LClasses$Tone; true
+      paths [Ljava.lang.String; true
+      types [Ljava.lang.Class; true
+      nums [I true
+      one Classes$Tone true
+      [LClasses$Tone; true
       [@Classes.Label("field"), @java.lang.Deprecated(forRemoval=false, since="")] @Classes.Label("field") true true
       [@Classes.Roles({@Classes.Role("m"), @Classes.Role("n")})] [@Classes.Role("m"), @Classes.Role("n")] [[@Classes.Label("p0")], [], [@Classes.Kept("kept"), @Classes.Label("p2")]]
         int arg0 false 0 int [@Classes.Label("p0")] method
