@@ -326,6 +326,34 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   / gzip -9): the Worker module 5,328,204 / 1,556,857 without `java.beans` -> 5,413,495 /
   1,586,896 (+85,291 / +30,039); the first request 302-352 ms -> 308-354 ms (four runs
   each), no difference beyond the spread.
+- **The example: `examples/java/rest-controller`** (2026-12-10; Worker
+  `examples/cloudflare-workers/rest-controller`, doc `doc/*/java/spring-mvc.md`): the probe's
+  bootstrap and metadata (hello-mvcfn's 12 + the three handlers + the five proxies), no
+  `ConversionService`, names by `-parameters` alone. A Spring-only pom (no lite profile).
+  Answers, 15 requests: the interpreter byte for byte the JDK's; the closed Worker module under
+  node 24 and `wrangler dev`, status, content type and body.
+  - **The `Map` bridge is the example's converter, not tiny-json's**: tiny-json reads a number
+    losing no digit (`BigDecimal` for a fraction), the `Map` wants Jackson's untyped binding
+    (`Integer`, `Long`, `BigInteger`, `Double`); the `Double` is parsed from `JsonNode.toString()`
+    (the canonical text), so that path calls no `java.math`. **What `java.math` costs here:
+    nothing** -- Spring already reaches it. Closed Worker, raw / gzip -9: Jackson's numbers
+    5,426,037 / 1,589,082; `node.value()` (`BigDecimal` fractions) 5,425,125 / 1,588,752; no
+    `BigInteger` branch 5,425,826 / 1,588,840. Trap: `-0.0` binds as `0.0` (the canonical text
+    drops the sign of a zero; Jackson keeps it), on a JDK too.
+  - **Sizes** (same tree): the Worker module 5,426,037 / 1,589,082 against hello-mvcfn-spring's
+    5,237,054 / 1,543,453 (+188,983 / +45,629). The first request of an instance under node 24,
+    six runs in turn on a loaded host: 412-502 ms against 354-463; later requests 2-25 ms.
+    Deployed CPU (`wrangler tail`): not measured, no deploy permitted yet.
+  - **Compile**: the closed Worker 132 s / 3.3 GB RSS (64 cores, beside another compile); a
+    `--no-wasi --optimize` reactor on 4 cores (`taskset`) 141 s / 6.05 GB. **Not in
+    `examples.yaml`**, as hello-mvcfn-spring is not: the examples job's 240 s a process, two at
+    a time on 16 GB, runners up to 1.4x slower.
+  - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `rest-controller`, `profile: spring` (one
+    program served under the profile alone): 91 tests (15 requests x six legs, native skipped
+    without a binary) in 198 s, every leg at once on 64 cores. The pom's
+    `maven.compiler.parameters` (`ExampleProject.parameters`) gives every leg
+    `--java-parameters` and the JDK leg javac's `-parameters`, compiling the program's files:
+    the source launcher keeps no names (`getName()` is `arg0`).
 
 ## What it is
 

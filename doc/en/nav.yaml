@@ -363,6 +363,8 @@ sections:
         title: A Servlet application
       - file: java/webmvc-fn.md
         title: A WebMvc.fn application
+      - file: java/spring-mvc.md
+        title: Annotated controllers on Spring Framework
       - file: java/jdbc.md
         title: A JDBC program on PostgreSQL
       - file: java/wit.md

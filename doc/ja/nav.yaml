@@ -363,6 +363,8 @@ sections:
         title: Servlet アプリケーション
       - file: java/webmvc-fn.md
         title: WebMvc.fn アプリケーション
+      - file: java/spring-mvc.md
+        title: Spring のアノテーションのコントローラー
       - file: java/jdbc.md
         title: PostgreSQL に JDBC でつなぐ
       - file: java/wit.md
