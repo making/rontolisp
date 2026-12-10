@@ -53,9 +53,12 @@
 # fetch through JSPI (skipped where node has none). `profiles` are profiles of an example's
 # pom the program is also served under, the same requests asked: `<name>-<profile>`, its
 # libraries the pom's with the profile on (the property of its id set, as `mvn -D<id>` sets
-# it), each leg compiled by a process of its own. Run only where
-# -Drontolisp.fetch-spec.profiles names the profile: `spring` compiles Spring Framework from
-# its sources jars on each leg (.kb/webmvc-fn-lite.md, "Spring Framework itself, compiled").
+# it), each leg compiled by a process of its own; `profile` is one a program is served under
+# alone, under its own name. Run only where -Drontolisp.fetch-spec.profiles names the profile:
+# `spring` compiles Spring Framework from its sources jars on each leg (.kb/webmvc-fn-lite.md,
+# "Spring Framework itself, compiled"). An example whose pom compiles with -parameters
+# (maven.compiler.parameters) keeps the parameters' names on every leg: --java-parameters,
+# and javac's -parameters on the JDK leg, which compiles it.
 programs:
   - name: server
     file: Server.java
@@ -2183,6 +2186,110 @@ programs:
           200
           content-type: text/plain;charset=ISO-8859-1
           Hello World!
+  # Spring MVC's annotated controllers on Spring Framework alone (its pom has no lite
+  # profile): served only under `spring`, its pom's parameters kept (-parameters).
+  - name: rest-controller
+    file: com/example/Application.java
+    example: java/rest-controller/src/main/java/com/example/Application.java
+    profile: spring
+    endless: true
+    listening: "^Listening on http://localhost:(\\d+)/$"
+    requests:
+      - name: a-string
+        request: GET /
+        show: [content-type]
+        expected: |
+          200
+          content-type: text/plain;charset=ISO-8859-1
+          Hello World!
+      - name: a-path-variable-and-a-parameter-s-default
+        request: GET /hello/Spring
+        expected: |
+          200
+          Hello, Spring!
+      - name: a-parameter
+        request: GET /hello/Spring?greeting=Hi
+        expected: |
+          200
+          Hi, Spring!
+      - name: two-ints
+        request: GET /add?a=2&b=3
+        expected: |
+          200
+          5
+      - name: an-int-s-default
+        request: GET /add?a=2
+        expected: |
+          200
+          3
+      - name: a-required-parameter-absent
+        request: GET /add
+        expected: |
+          400
+          <!doctype html><html><head><title>400 Bad Request</title></head><body><h1>400 Bad Request</h1><p>Required parameter 'a' is not present.</p></body></html>
+      - name: a-conversion-that-fails-is-the-exception-handler-s
+        request: GET /add?a=x
+        show: [content-type]
+        expected: |
+          400
+          content-type: text/plain;charset=ISO-8859-1
+          error: For input string: "x"
+      - name: an-exception-is-the-exception-handler-s
+        request: GET /fail
+        expected: |
+          400
+          error: bad input
+      - name: no-handler
+        request: GET /nope
+        expected: |
+          404
+          <!doctype html><html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>No endpoint GET /nope.</p></body></html>
+      - name: a-json-object-both-ways
+        request: POST /echo
+        headers: {Content-Type: application/json}
+        body: '{"x":1,"y":"z","a":[true,null,2.5]}'
+        show: [content-type]
+        expected: |
+          200
+          content-type: application/json
+          {"received":{"x":1,"y":"z","a":[true,null,2.5]}}
+      - name: a-json-node
+        request: POST /kind
+        headers: {Content-Type: application/json}
+        body: '[1]'
+        expected: |
+          200
+          {"kind":"array"}
+      - name: a-map-of-plain-values-both-ways
+        request: POST /map
+        headers: {Content-Type: application/json}
+        body: '{"i":1,"l":12345678901,"b":123456789012345678901234567890,"d":2.5,"e":1E3,"s":"\u00e9","t":true,"n":null,"a":[1,0.1],"o":{"k":"v"}}'
+        expected: |
+          200
+          {"received":{"i":1,"l":12345678901,"b":123456789012345678901234567890,"d":2.5,"e":1000.0,"s":"é","t":true,"n":null,"a":[1,0.1],"o":{"k":"v"}},"types":{"i":"Integer","l":"Long","b":"BigInteger","d":"Double","e":"Double","s":"String","t":"Boolean","n":null,"a":"ArrayList","o":"LinkedHashMap"}}
+      - name: json-of-another-kind-is-a-400
+        request: POST /map
+        headers: {Content-Type: application/json}
+        body: '[1]'
+        expected: |
+          400
+          <!doctype html><html><head><title>400 Bad Request</title></head><body><h1>400 Bad Request</h1></body></html>
+      - name: a-body-that-is-no-json-is-a-400
+        request: POST /echo
+        headers: {Content-Type: application/json}
+        body: '{"x":'
+        expected: |
+          400
+          <!doctype html><html><head><title>400 Bad Request</title></head><body><h1>400 Bad Request</h1></body></html>
+      - name: a-body-of-another-type-is-a-415
+        request: POST /echo
+        headers: {Content-Type: text/plain}
+        body: x
+        show: [accept]
+        expected: |
+          415
+          accept: application/json
+          <!doctype html><html><head><title>415 Unsupported Media Type</title></head><body><h1>415 Unsupported Media Type</h1><p>Content-Type 'text/plain' is not supported.</p></body></html>
   # Work a handler hands to a pool and waits for: java.net.http's sendAsync, a task of the
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the

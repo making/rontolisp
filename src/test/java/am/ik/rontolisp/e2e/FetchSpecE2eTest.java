@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
@@ -467,7 +468,9 @@ class FetchSpecE2eTest {
 	 * each a report of what ended an instance. {@code profiles} are profiles of an
 	 * example's pom the program is also served under, where {@link #PROFILES} names them:
 	 * the same requests, each a program of its own ({@link #under}) whose libraries are
-	 * the pom's with the profile on, compiled apart from the test's JVM.
+	 * the pom's with the profile on, compiled apart from the test's JVM; {@code profile}
+	 * is the one such a program is under, or one a program of the corpus is served under
+	 * alone.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -505,22 +508,25 @@ class FetchSpecE2eTest {
 	 * project has its pom's ({@link ExampleProject}) ahead of those the entry declares.
 	 * What a module of the source path compiles against and does not bring (its
 	 * {@code provided} dependencies) is a jar of the JDK leg alone, whose javac compiles
-	 * the module's sources.
+	 * the module's sources. {@code parameters}: the pom compiles with javac's
+	 * {@code -parameters}, so every leg keeps the parameters' names
+	 * ({@code --java-parameters}, javac's on the JDK leg's).
 	 */
-	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath) {
+	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath, boolean parameters) {
 
 		static Libraries of(Served program) throws am.ik.maven.MavenResolutionException {
 			List<Path> sourcePath = new ArrayList<>();
 			List<String> coordinates = new ArrayList<>();
 			List<String> provided = new ArrayList<>();
-			if (program.example() != null) {
-				ExampleProject.containing(Path.of("examples", program.example()), program.profile())
-					.ifPresent(project -> {
-						sourcePath.addAll(project.sourcePath());
-						coordinates.addAll(project.coordinates());
-						provided.addAll(project.provided());
-					});
-			}
+			Optional<ExampleProject> project = (program.example() != null)
+					? ExampleProject.containing(Path.of("examples", program.example()), program.profile())
+					: Optional.empty();
+			project.ifPresent(pom -> {
+				sourcePath.addAll(pom.sourcePath());
+				coordinates.addAll(pom.coordinates());
+				provided.addAll(pom.provided());
+			});
+			boolean parameters = project.map(ExampleProject::parameters).orElse(false);
 			if (program.sourcePath() != null) {
 				for (String directory : program.sourcePath()) {
 					sourcePath.add(Path.of(directory).toAbsolutePath());
@@ -564,10 +570,14 @@ class FetchSpecE2eTest {
 					jars.add(maven.artifact(am.ik.maven.Artifact.parse(coordinate)));
 				}
 			}
-			return new Libraries(
-					roots.isEmpty() ? List.of()
-							: List.of("--java-source-path", String.join(java.io.File.pathSeparator, roots)),
-					jars, sourcePath);
+			List<String> options = new ArrayList<>();
+			if (!roots.isEmpty()) {
+				options.addAll(List.of("--java-source-path", String.join(java.io.File.pathSeparator, roots)));
+			}
+			if (parameters) {
+				options.add("--java-parameters");
+			}
+			return new Libraries(List.copyOf(options), jars, sourcePath, parameters);
 		}
 
 		/**
@@ -1339,14 +1349,23 @@ class FetchSpecE2eTest {
 		if (leg.equals(JDK)) {
 			command.add(launcher);
 			String classPath = libraries.classPath(dir);
-			if (Boolean.TRUE.equals(program.compiled())) {
+			// the source launcher compiles with no -parameters
+			if (Boolean.TRUE.equals(program.compiled()) || libraries.parameters()) {
 				Path classes = Files.createDirectories(dir.resolve("classes"));
 				List<String> javac = new ArrayList<>(List
 					.of(Path.of(System.getProperty("java.home"), "bin", "javac").toString(), "-d", classes.toString()));
 				if (classPath != null) {
 					javac.addAll(List.of("-cp", classPath));
 				}
-				javac.add(source.toString());
+				if (libraries.parameters()) {
+					javac.add("-parameters");
+				}
+				// the program's files: the source and an example's others beside it
+				try (Stream<Path> files = Files.list(source.getParent())) {
+					files.filter(file -> file.toString().endsWith(".java"))
+						.sorted()
+						.forEach(file -> javac.add(file.toString()));
+				}
 				exec(dir, javac);
 				command.addAll(
 						List.of("-cp", classes + ((classPath != null) ? java.io.File.pathSeparator + classPath : ""),

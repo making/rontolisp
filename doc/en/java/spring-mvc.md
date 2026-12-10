@@ -1,0 +1,108 @@
+# Annotated controllers on Spring Framework
+
+A controller of Spring MVC's annotations -- `@RestController`, `@GetMapping`,
+`@PathVariable`, `@RequestParam`, `@RequestBody`, `@ExceptionHandler` -- serves on every
+target of the [subset](index.md) over Spring Framework's own `spring-webmvc` 7.1.0, compiled
+with the program from its sources jars as far as the program reaches them
+([On Spring Framework itself](webmvc-fn.md#on-spring-framework-itself)). The source is the
+one a JDK runs, unchanged, and it answers as a JDK does.
+
+```console
+@RestController
+public class HelloController {
+
+    @GetMapping("/hello/{name}")
+    public String greet(@PathVariable String name, @RequestParam(defaultValue = "Hello") String greeting) {
+        return greeting + ", " + name + "!";
+    }
+
+    @PostMapping("/map")
+    public Map<String, Object> map(@RequestBody Map<String, Object> body) {
+        return Map.of("keys", body.size());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> onIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body("error: " + ex.getMessage());
+    }
+
+}
+```
+
+## The bootstrap
+
+No Spring Boot and no `@EnableWebMvc`: a `DispatcherServlet` over a context holding the
+controller, the handler mapping that finds its `@RequestMapping` methods and the handler
+adapter that calls them, given the converters of the bodies. The strategies the context has
+none of are `DispatcherServlet`'s defaults.
+
+```console
+StaticWebApplicationContext context = new StaticWebApplicationContext();
+context.registerBean("helloController", HelloController.class, HelloController::new);
+context.registerBean(DispatcherServlet.HANDLER_MAPPING_BEAN_NAME, HandlerMapping.class,
+        RequestMappingHandlerMapping::new);
+context.registerBean("requestMappingHandlerAdapter", HandlerAdapter.class, () -> {
+    RequestMappingHandlerAdapter adapter = new RequestMappingHandlerAdapter();
+    adapter.setMessageConverters(List.of(new StringHttpMessageConverter(),
+            new ByteArrayHttpMessageConverter(), new TinyJsonHttpMessageConverter()));
+    return adapter;
+});
+ServletHttpServer.builder()
+    .port(8080)
+    .servlet("dispatcherServlet", new DispatcherServlet(context),
+            servlet -> servlet.urlPatterns("/").loadOnStartup(1))
+    .start();
+```
+
+Each bean is registered by the program: there is no component scanning, which reads the
+class files of a package, and a compiled program has none.
+
+## What to declare
+
+- **Parameter names.** Spring reads the name of a parameter whose annotation names none
+  (`@PathVariable String name`) from the class, where javac keeps it only with `-parameters`:
+  compile with [`--java-parameters`](index.md#parameter-names---java-parameters). Or name it
+  in the annotation (`@PathVariable("name")`).
+- **Reachability metadata** ([Reflection from reachability
+  metadata](index.md#reflection-from-reachability-metadata)), beside what
+  [WebMvc.fn on Spring Framework](webmvc-fn.md#on-spring-framework-itself) declares:
+  - three classes whose `handle` method Spring's handler mapping finds by name:
+    `org.springframework.web.servlet.handler.AbstractHandlerMethodMapping$EmptyHandler`,
+    `org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping$HttpOptionsHandler`
+    and `$HttpHeadQueryHandler`;
+  - a `proxy` of each annotation with `@AliasFor` attributes the controller uses, which
+    Spring synthesizes as a JDK proxy: `RequestMapping` (behind `@GetMapping` and the
+    like), `PathVariable`, `RequestParam`, `ExceptionHandler`;
+  - the `proxy` of `java.lang.reflect.ParameterizedType`,
+    `org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy` and
+    `java.io.Serializable`, of which Spring wraps a generic parameter or return type
+    (`Map<String, Object>`, `ResponseEntity<String>`).
+
+  `native-image`'s tracing agent lists the proxies of a run on a JDK.
+  [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
+  keeps the metadata in its `src/main/resources`.
+
+A parameter of a simple type (`@RequestParam int a`) is converted by Spring's default
+property editors, `java.beans` ([The JDK classes](classes.md)). A value that is no `int`
+fails there with a `NumberFormatException`, which the controller's `@ExceptionHandler` of
+`IllegalArgumentException` answers, as on a JDK.
+
+## JSON
+
+A body is read and written by the converters the adapter is given. The example's is
+[tiny-json](https://github.com/making/tiny-json)'s: its `JsonObject`, `JsonArray` and
+`JsonNode`, and a `Map` or a `List` of plain values, whose numbers are what Jackson binds to
+an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). It claims no other class, so no class
+of the program is bound by reflection.
+
+## The example
+
+[`examples/java/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)
+is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
+component under `wasmtime serve` and a Cloudflare Worker
+([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
+it answers as a JDK does. The Worker's module is some 5.4 MB, 1.6 MB with gzip
+([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
+WebMvc.fn's hello world on Spring Framework is 5.1 MB, 1.5 MB with gzip.
+
+`@EnableWebMvc` and `@Configuration` classes are not covered yet.

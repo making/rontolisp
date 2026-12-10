@@ -157,3 +157,6 @@ The price is size: the hello world's Worker module is some 5.1 MB, 1.5 MB with g
 of each function a thread can be suspended in, which Spring's synchronized regions make of
 most of what the program reaches; where no thread leaves a function in its middle, no
 function has one.
+
+Controllers of Spring MVC's annotations (`@RestController`) on Spring Framework are
+[Annotated controllers on Spring Framework](spring-mvc.md).

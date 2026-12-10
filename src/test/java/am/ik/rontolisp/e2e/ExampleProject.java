@@ -49,8 +49,12 @@ import org.w3c.dom.Node;
  * @param coordinates the other libraries, {@code groupId:artifactId:version}
  * @param provided what the modules' sources compile against beside those, for a JDK leg's
  * javac
+ * @param parameters whether the pom's {@code maven.compiler.parameters} property is
+ * {@code true}: javac's {@code -parameters}, which the plugin passes on as
+ * {@code --java-parameters}
  */
-record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordinates, List<String> provided) {
+record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordinates, List<String> provided,
+		boolean parameters) {
 
 	private static final Path ROOT = Path.of("").toAbsolutePath();
 
@@ -136,7 +140,8 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 			direct = false;
 		}
 		return new ExampleProject(project.resolve("src/main/java"), sourcePath, List.copyOf(coordinates),
-				List.copyOf(provided));
+				List.copyOf(provided),
+				property(project.resolve("pom.xml"), "maven.compiler.parameters").equals("true"));
 	}
 
 	/**
@@ -168,8 +173,9 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 	}
 
 	/**
-	 * The command line's options: {@code --java-source-path} and a
-	 * {@code --java-source-dep} a coordinate.
+	 * The command line's options: {@code --java-source-path}, a {@code --java-source-dep}
+	 * a coordinate, and {@code --java-parameters} where the pom compiles with
+	 * {@code -parameters}.
 	 * @return the options
 	 */
 	List<String> options() {
@@ -181,6 +187,9 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 		for (String coordinate : this.coordinates) {
 			options.add("--java-source-dep");
 			options.add(coordinate);
+		}
+		if (this.parameters) {
+			options.add("--java-parameters");
 		}
 		return options;
 	}
@@ -206,6 +215,25 @@ record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordina
 				.parse(pom.toFile())
 				.getDocumentElement();
 			return child(project, "groupId") + ":" + child(project, "artifactId") + ":" + child(project, "version");
+		}
+		catch (Exception ex) {
+			throw new IllegalStateException(pom + " cannot be read: " + ex.getMessage(), ex);
+		}
+	}
+
+	// A property the pom's own properties set, or "".
+	private static String property(Path pom, String name) {
+		try {
+			Element project = DocumentBuilderFactory.newInstance()
+				.newDocumentBuilder()
+				.parse(pom.toFile())
+				.getDocumentElement();
+			for (Node node = project.getFirstChild(); node != null; node = node.getNextSibling()) {
+				if (node instanceof Element element && element.getTagName().equals("properties")) {
+					return child(element, name);
+				}
+			}
+			return "";
 		}
 		catch (Exception ex) {
 			throw new IllegalStateException(pom + " cannot be read: " + ex.getMessage(), ex);
