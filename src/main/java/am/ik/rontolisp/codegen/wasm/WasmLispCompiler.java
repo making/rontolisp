@@ -13274,6 +13274,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		private final java.util.IdentityHashMap<Object, Integer> builders = new java.util.IdentityHashMap<>();
 
+		// What the function reading a constant's global is keyed by among the builders
+		// (WasmQuoteCompiler.emitSlot): the constant itself keys its build.
+		private final java.util.IdentityHashMap<LispVal, Object> readerKeys = new java.util.IdentityHashMap<>();
+
 		QuoteGlobals(int base) {
 			this.base = base;
 		}
@@ -13295,6 +13299,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		void builder(Object key, int funcIndex) {
 			this.builders.put(key, funcIndex);
+		}
+
+		/**
+		 * The key of the function that reads a constant's global.
+		 * @param constant what the global is keyed by
+		 * @return an object of the constant's own, the same at every site
+		 */
+		Object readerKey(LispVal constant) {
+			return this.readerKeys.computeIfAbsent(constant, key -> new Object());
 		}
 
 		/**

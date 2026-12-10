@@ -29,6 +29,15 @@ CONSTANT.
   appended AFTER every fixed-index global, filled lazily. The allocator is
   shared into `WasmAsyncEmit`'s fresh contexts so async resume bodies reach the one
   table.
+- **At the size levels a wasm site calls the constant's one reader** (2026-12-10,
+  `WasmQuoteCompiler.emitSlot`): the read, the build and store while the global is null, the
+  read again are a function per constant (`builderFunction` under `QuoteGlobals.readerKey`),
+  which the single-call-site move puts back where one site names the constant. `#'f`'s box is
+  such a constant: the function a Java `throw` hands the run time was 23 B at each of the
+  rest-controller Worker's 2,404 throws, a list of six symbols 66 B at 291 sites. That Worker
+  4,607,352 / 1,410,761 -> 4,531,418 / 1,404,712 (raw / gzip -9); `(funcall g #'car)` 30 -> 15 B
+  a site. Not inside a build, not at the speed levels (a frame on the read). Pin:
+  `WasmLispCompilerTest#anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes`.
 - **Trap: the JVM build must stay lazy at the site, not a `<clinit>` initializer.**
   The writer shakes on every build; with the injected wrapper defuns' package-registry
   constants pinned by `<clinit>` the class balloons. Do not

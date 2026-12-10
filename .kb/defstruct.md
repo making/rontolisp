@@ -315,7 +315,7 @@ case from the name, for lowercase-authored internal sources; none remained (ever
 lowerings that build a `defstruct` give explicit names), so nothing has to tell them from an escaped name.
 Pinned by ci-spec `defstruct-derived-names-intern-in-the-current-package`.
 
-## An instance's construction (wasm-GC, 2026-12-10)
+## An instance's construction and stores (wasm-GC, 2026-12-10)
 - **`%obj-new`'s slots are whichever is fewer bytes** (`WasmInstanceCompiler.compileNew`, every
   level): every element on the stack for `array.new_fixed`, nil where none is given (4 B and 2 a
   nil), when `2 * capacity < 10 + 12 * held` -- `held` the values that are not the literal nil --,
@@ -327,8 +327,20 @@ Pinned by ci-spec `defstruct-derived-names-intern-in-the-current-package`.
   1,451,827 -> 4,746,827 / 1,439,168, `array.new_fixed` 32.5 KB / 4.7 KB of it and the literal
   nils not stored the rest; spring-di (Preview 1, default level) 3,942,156 / 1,378,363 ->
   3,853,993 / 1,369,603.
-- Pin: `WasmLispCompilerTest#anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes` (the bytes a
-  site adds).
+- **At the size levels a place's checked store is a call** (`compileSharedSet`): of the module's
+  one function `(object, value) -> value` per slot index and failure form
+  (`WasmQuoteCompiler.sharedFunction`; `WasmUnusedParams` takes its environment), 53 -> 15 B a
+  site. Only for the two generated failures (`%struct-type-error`, `%struct-miss`) over an
+  object that is a variable and constants, and a value that is an atom, as `checkedStructWrite`
+  binds them: a value that runs code could set the variable the failure reads, another head
+  could be a form of the site's own scope. Not at the speed levels: a frame on every store. The
+  rest-controller Worker 4,671,052 / 1,431,293 -> 4,531,418 / 1,404,712 (5,110 sites, 63
+  functions); its first request no slower (node 24, median of 11, wall clock / the main thread's
+  CPU: 387 / 405 ms -> 357 / 371 with the construction and the constants' reader of
+  [quoted-data.md](quoted-data.md)).
+- Pins: `WasmLispCompilerTest#anInstanceSiteDoesNotCarryWhatEveryOneOfItsKindDoes` (the bytes a
+  site adds), `WasmLispCompilerIntegrationTest#ehAStructAccessorOnANonInstanceSignalsATypeError`
+  (the place's report at every level).
 
 ## Gaps
 No `structurep` (not standard CL). Compiled runtime `eval` cannot define structs or setf

@@ -9,7 +9,9 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
@@ -237,6 +239,80 @@ final class WasmInstanceCompiler {
 		});
 	}
 
+	/** What the failure form of a shared store reads its object by. */
+	private static final LispSymbol SHARED_OBJECT = new LispSymbol("%shared-object");
+
+	/**
+	 * At the size levels, a {@code defstruct} place's checked store -- its failure the
+	 * generated {@code %struct-type-error} or {@code %struct-miss} of the object's
+	 * variable and constants -- as a call of the module's one function for the slot and
+	 * that failure ({@code WasmQuoteCompiler.sharedFunction}):
+	 * {@code (object, value) -> value}, the store or the failure inside it. Only for a
+	 * value that is an atom, as a place's is: one that runs code could set the variable
+	 * the failure form reads. A frame more on the store, so the size levels' alone.
+	 * @return whether the store was compiled
+	 */
+	private static boolean compileSharedSet(List<LispVal> args, LispVal failure, WasmLispCompiler.Ctx ctx) {
+		if (!ctx.optimize.prefersSizeOverSpeed() || !(args.get(1) instanceof LispSymbol object)
+				|| !(args.get(2) instanceof LispInteger) || args.get(3) instanceof LispCons) {
+			return false;
+		}
+		LispVal shared = overSharedObject(failure, object);
+		if (shared == null) {
+			return false;
+		}
+		int index = literalIndex(args.get(2), LispNames.OBJ_SET);
+		String key = (LispNames.OBJ_SET + " " + index + " " + shared.print()).intern();
+		int function = WasmQuoteCompiler.sharedFunction(key, ctx, 2, body -> {
+			body.locals.put(SHARED_OBJECT.name(), 1);
+			getLocal(body, 1);
+			emitChecked(body, shared, () -> {
+				pushCellIndex(body, index);
+				getLocal(body, 2);
+				body.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
+				body.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+				getLocal(body, 2);
+			});
+		});
+		refNull(ctx);
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		WasmExprCompiler.compileExpr(args.get(3), ctx);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(function);
+		return true;
+	}
+
+	// The failure form with SHARED_OBJECT where it reads the object's variable, or null
+	// when it is no call of the two generated failures (any other head may be a special
+	// form, a macro or a function of the site's own scope) or reads anything else that
+	// is no constant.
+	private static @Nullable LispVal overSharedObject(LispVal failure, LispSymbol object) {
+		if (!(failure instanceof LispCons call) || !call.isProperList() || !(call.car() instanceof LispSymbol head)
+				|| !(LispNames.STRUCT_TYPE_ERROR_INTERNAL.equals(head.name())
+						|| LispNames.STRUCT_MISS_INTERNAL.equals(head.name()))) {
+			return null;
+		}
+		List<LispVal> parts = call.toList();
+		LispVal shared = LispNil.INSTANCE;
+		for (int i = parts.size() - 1; i > 0; i--) {
+			LispVal operand = parts.get(i);
+			if (operand instanceof LispSymbol symbol && !symbol.isKeyword()) {
+				if (!symbol.name().equals(object.name())) {
+					return null;
+				}
+				operand = SHARED_OBJECT;
+			}
+			else if (!(operand instanceof LispNil || operand instanceof LispTrue || operand instanceof LispString
+					|| operand instanceof LispInteger || operand instanceof LispSymbol
+					|| operand instanceof LispCons quoted && quoted.car() instanceof LispSymbol quote
+							&& LispNames.isQuote(quote.name()))) {
+				return null;
+			}
+			shared = new LispCons(operand, shared);
+		}
+		return new LispCons(parts.get(0), shared);
+	}
+
 	/**
 	 * Over the slots array on the stack, pushes the i32 index of slot {@code k}:
 	 * {@code k} itself, or, for a negative {@code k}, counted back from the array's end
@@ -401,6 +477,9 @@ final class WasmInstanceCompiler {
 		}
 		requireGate(ctx, LispNames.OBJ_SET);
 		LispVal failure = checkedFailure(args, 4, ctx);
+		if (failure != null && compileSharedSet(args, failure, ctx)) {
+			return;
+		}
 		// The object is evaluated before the index and the value, as in the interpreter.
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int objSlot = ctx.allocTemp();

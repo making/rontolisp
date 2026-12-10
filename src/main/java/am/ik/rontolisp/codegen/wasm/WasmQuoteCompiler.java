@@ -41,7 +41,7 @@ final class WasmQuoteCompiler {
 		// constructor (.kb/array-literals.md), which is what PureBuiltinFolder's
 		// packed-table fold rests on.
 		if (isSharedAggregate(quoted)) {
-			emitSharedConstant(quoted, ctx, () -> compileDatum(quoted, ctx));
+			emitSharedConstant(quoted, ctx, c -> compileDatum(quoted, c));
 			return;
 		}
 		compileQuotedVal(quoted, ctx);
@@ -59,7 +59,7 @@ final class WasmQuoteCompiler {
 			compileLiteralArray(array, ctx);
 		}
 		else {
-			emitSharedConstant(datum, ctx, () -> compileDatum(datum, ctx));
+			emitSharedConstant(datum, ctx, c -> compileDatum(datum, c));
 		}
 	}
 
@@ -100,7 +100,7 @@ final class WasmQuoteCompiler {
 			emitNamedNodes(unit, b);
 			getLocal(b, b.quotedNames);
 		});
-		emitSlot(unit.named().getFirst(), ctx, () -> callBuilder(builder, ctx));
+		emitSlot(unit.named().getFirst(), ctx, c -> callBuilder(builder, c));
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		i32Const(ctx, unit.nameOf(node));
@@ -320,7 +320,8 @@ final class WasmQuoteCompiler {
 	 * @param ctx the compilation context
 	 * @param build emits the construction, leaving exactly one value on the stack
 	 */
-	private static void emitSharedConstant(LispVal datum, WasmLispCompiler.Ctx ctx, Runnable build) {
+	private static void emitSharedConstant(LispVal datum, WasmLispCompiler.Ctx ctx,
+			java.util.function.Consumer<WasmLispCompiler.Ctx> build) {
 		QuotedGraph unit = ctx.quoteGlobals.unitOf(datum);
 		if (unit != null) {
 			emitUnitRead(datum, unit, ctx);
@@ -330,7 +331,7 @@ final class WasmQuoteCompiler {
 			// A large build is a function of its own the site calls: a form holding
 			// many literals (coalton's environment updates, one let) is their sum.
 			int builder = builderFunction(datum, ctx, 0, b -> compileDatum(datum, b));
-			emitSlot(datum, ctx, () -> callBuilder(builder, ctx));
+			emitSlot(datum, ctx, c -> callBuilder(builder, c));
 			return;
 		}
 		emitSlot(datum, ctx, build);
@@ -389,18 +390,55 @@ final class WasmQuoteCompiler {
 		return false;
 	}
 
-	private static void emitSlot(LispVal key, WasmLispCompiler.Ctx ctx, Runnable build) {
+	/**
+	 * Pushes the constant a global holds once its first site built it: the read, the
+	 * build and the store where the global is still null, the read again. At the size
+	 * levels a site outside a build calls the constant's one function doing so
+	 * ({@link #builderFunction}, which the single-call-site move puts back where one site
+	 * alone names the constant): a function named by many sites -- the one a Java
+	 * {@code throw} hands the run time -- was that code at each. A frame more on the
+	 * read, so the size levels' alone.
+	 */
+	private static void emitSlot(LispVal key, WasmLispCompiler.Ctx ctx,
+			java.util.function.Consumer<WasmLispCompiler.Ctx> build) {
+		if (ctx.optimize.prefersSizeOverSpeed() && ctx.quotedGraph == null) {
+			callBuilder(builderFunction(ctx.quoteGlobals.readerKey(key), ctx, 0,
+					reader -> emitSlotHere(key, reader, build)), ctx);
+			return;
+		}
+		emitSlotHere(key, ctx, build);
+	}
+
+	private static void emitSlotHere(LispVal key, WasmLispCompiler.Ctx ctx,
+			java.util.function.Consumer<WasmLispCompiler.Ctx> build) {
 		int global = ctx.quoteGlobals.indexFor(key);
 		ctx.writer.write(Instruction.GET_GLOBAL);
 		ctx.writer.writeUnsignedLeb128(global);
 		ctx.writer.write(Instruction.REF_IS_NULL);
 		ctx.writer.write(Instruction.IF, 0x40);
-		build.run();
+		build.accept(ctx);
 		ctx.writer.write(Instruction.SET_GLOBAL);
 		ctx.writer.writeUnsignedLeb128(global);
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.GET_GLOBAL);
 		ctx.writer.writeUnsignedLeb128(global);
+	}
+
+	/**
+	 * The index of the module's one function for {@code key}, an interned string or an
+	 * object of its own, over the null environment and {@code params} values in the
+	 * locals from 1: its body written by {@code emit}, which leaves its one value, the
+	 * first time the key asks. A site pushes a null environment, then the values, and
+	 * calls it.
+	 * @param key what the function is, by identity
+	 * @param ctx the compilation context of the asking site, outside a quoted build
+	 * @param params how many values it takes
+	 * @param emit writes the body into the context it is given
+	 * @return the function's index
+	 */
+	static int sharedFunction(Object key, WasmLispCompiler.Ctx ctx, int params,
+			java.util.function.Consumer<WasmLispCompiler.Ctx> emit) {
+		return builderFunction(key, ctx, params, emit);
 	}
 
 	/**
@@ -425,12 +463,12 @@ final class WasmQuoteCompiler {
 			ctx.writer.writeUnsignedLeb128(ctx.symfuncrefFuncIndex);
 			return;
 		}
-		emitSharedConstant(ctx.quoteGlobals.funcBoxTokenFor(funcId), ctx, () -> {
-			ctx.writer.write(Instruction.I32_CONST);
-			ctx.writer.writeSignedLeb128(funcId);
-			ctx.writer.write(Instruction.REF_NULL);
-			ctx.writer.writeHeapType(Type.EQ.code());
-			WasmEmitHelper.emitNewClosure(ctx);
+		emitSharedConstant(ctx.quoteGlobals.funcBoxTokenFor(funcId), ctx, c -> {
+			c.writer.write(Instruction.I32_CONST);
+			c.writer.writeSignedLeb128(funcId);
+			c.writer.write(Instruction.REF_NULL);
+			c.writer.writeHeapType(Type.EQ.code());
+			WasmEmitHelper.emitNewClosure(c);
 		});
 	}
 
@@ -1054,7 +1092,7 @@ final class WasmQuoteCompiler {
 	 * @param ctx the compilation context
 	 */
 	static void compileLiteralInstance(am.ik.rontolisp.LispInstance inst, WasmLispCompiler.Ctx ctx) {
-		emitSharedConstant(inst, ctx, () -> compileDatum(inst, ctx));
+		emitSharedConstant(inst, ctx, c -> compileDatum(inst, c));
 	}
 
 	// Builds a TYPE_INSTANCE over the layout the value already carries: the slots array

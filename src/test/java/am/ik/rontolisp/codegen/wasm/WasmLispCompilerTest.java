@@ -1862,6 +1862,11 @@ class WasmLispCompilerTest {
 		assertThat(marginalBytesPerSite(structure, "(print (%obj-new '|%struct-PT| i nil nil nil nil nil nil nil))",
 				OptimizeLevel.DEFAULT))
 			.isLessThan(60);
+		// At the size levels a place's checked store is a call of the one function its
+		// slot and failure have, and a function named is a call of the one function
+		// reading its box: measured 15 and 15, against 53 and 30 with both at the site.
+		assertThat(marginalBytesPerSite(structure, "(print (setf (pt-a *p*) i))", OptimizeLevel.SIZE)).isLessThan(30);
+		assertThat(marginalBytesPerSite(structure, "(print (funcall i #'car))", OptimizeLevel.SIZE)).isLessThan(22);
 	}
 
 	// The bytes one more occurrence of `site` adds to a module that already has four of
