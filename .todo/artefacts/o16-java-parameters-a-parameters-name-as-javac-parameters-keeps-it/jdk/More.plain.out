@@ -1,0 +1,26 @@
+LocalInInstance [final More arg0 false 32784] [int arg1 false 0]
+LocalCapturing [final More arg0 false 32784] [int arg1 false 0] [final java.lang.String arg2 false 4112]
+anon [final More arg0 false 32784] [final java.lang.String arg1 false 16] [int... arg2 false 0]
+anonFinal [final More arg0 false 32784] [final java.lang.String arg1 false 4112]
+anonInner [final More arg0 false 32784]
+visitor [final More arg0 false 32784]
+visitor.visit [java.lang.String arg0 false 0]
+Base2 [java.lang.String arg0 false 0] [int... arg1 false 0]
+Base0
+Deeper [final More$Inner arg0 false 32784] [long arg1 false 0]
+InnerDefault [final More arg0 false 32784]
+StaticDefault
+More
+Op3 [ java.lang.String arg0 false 4096] [ int arg1 false 4096] [final int arg2 false 16]
+Op2 [ java.lang.String arg0 false 4096] [ int arg1 false 4096]
+Op.PLUS [ java.lang.String arg0 false 4096] [ int arg1 false 4096]
+Op.MINUS [ java.lang.String arg0 false 4096] [ int arg1 false 4096] [final int arg2 false 16]
+Op.PLUS.apply [int arg0 false 0]
+Boxed [ T value true 32768] [ java.util.List<T> rest true 32768]
+Boxed.equals [java.lang.Object arg0 false 0]
+Tagged [final java.lang.String tag true 16]
+Tagged.equals [java.lang.Object arg0 false 0]
+sync [java.lang.Object arg0 false 0] [java.lang.String arg1 false 0]
+Op.valueOf [ java.lang.String arg0 false 32768]
+Visitor.visit [java.lang.String arg0 false 0]
+4

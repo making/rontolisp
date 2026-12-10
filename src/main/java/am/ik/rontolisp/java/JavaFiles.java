@@ -279,6 +279,17 @@ public interface JavaFiles {
 	}
 
 	/**
+	 * Whether the program's classes, and its libraries' read as source, keep their
+	 * parameters' names as javac's {@code -parameters} keeps them
+	 * ({@code --java-parameters}): {@code Parameter.getName()} then answers the declared
+	 * name, else {@code arg} and its place.
+	 * @return {@code true} where the host was told so
+	 */
+	default boolean parameterNames() {
+		return false;
+	}
+
+	/**
 	 * A path made absolute, so that the directories above a file can be compared with its
 	 * package; a host with no working directory keeps the spelling.
 	 * @param path a path

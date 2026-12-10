@@ -452,6 +452,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `systemPath` | | | `--system-path`: more directories a Lisp test's systems are found in |
 | `dists` | | | `--dist`: the dists `ql:quickload` may download from |
 | `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency instead of the subset's part of it ([Testing a Java program](../java/testing.md)) |
+| `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/test/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>` |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 | `skipTests` | `skipTests` | `false` | Skips the goal, as it skips surefire |
 | `mavenTestSkip` | `maven.test.skip` | `false` | Skips the goal |
@@ -488,4 +489,5 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `warningsAsErrors` | `rontolisp.warningsAsErrors` | `false` | [`--warnings-as-errors`](warnings.md) |
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): the shared repository of GraalVM reachability metadata, read for the dependencies -- a version of `org.graalvm.buildtools:graalvm-reachability-metadata`, resolved from the project's repositories, or a directory or zip of it |
+| `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |

@@ -3789,6 +3789,14 @@ final class JavaClasses {
 	 */
 	final Set<JavaClass> findable = new java.util.LinkedHashSet<>();
 
+	/**
+	 * Whether the program's classes and its libraries' keep their parameters' names, as
+	 * javac's {@code -parameters} keeps them ({@link JavaFiles#parameterNames}).
+	 */
+	boolean parameterNames() {
+		return this.files.parameterNames();
+	}
+
 	// ---- reachability metadata (.kb/java-frontend.md, "Reflection from reachability
 	// metadata")
 

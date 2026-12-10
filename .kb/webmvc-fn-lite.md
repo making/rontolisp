@@ -285,9 +285,11 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      Cause: Spring asks array classes, so the record call (`array-widened`) is now emitted at
      each reflective `invoke`/`get` of an array-typed member. Byte-identical: hello-mvcfn on
      webmvc-fn-lite (wasm and jar), `examples/java/shop` (wasm and jar).
-  4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
-     `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
-     switch for.
+  4. (fixed 2026-12-10 by `--java-parameters`, javac's `-parameters`: `.kb/java-frontend.md`,
+     "Parameters") A parameter named by its declaration (`@PathVariable String who`): Spring 7
+     asks `Parameter.getName()` and refuses without it. Under the switch `/hi/Lisp` answers
+     the JDK's on the interpreter, the JVM jar and the Worker module (node 24); the Worker
+     5,353,220 / 1,560,567 -> 5,354,784 / 1,560,314 B (raw / gzip -9).
   5. `@RequestParam int` with no `ConversionService` converts through the default property
      editors, whose creation names `java.beans.PropertyEditorSupport` (`CharsetEditor`): absent.
      With `DefaultConversionService` given (`ConfigurableWebBindingInitializer`), its
@@ -295,9 +297,9 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      (`?a=x`) falls back to the editors all the same.
 - **Past them** (2 and 3 stood in for by hand-written classes of the four annotations and a
   copy of Spring's `invokeAnnotationMethod` retyping the array; the type wrapper skipped as on a
-  native image; Currency's two converters left out): every answer but the two of 4 and the one
-  of 5's fallback is the JDK's, on the interpreter, the JVM jar and the Worker module under node
-  24.
+  native image; Currency's two converters left out): every answer but the one of 5's fallback
+  is the JDK's, on the interpreter, the JVM jar and the Worker module under node 24, compiled
+  with `--java-parameters`.
 - **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
   configuration, `@Configuration(proxyBeanMethods = false)`, and the controller): stops at
   `java.beans.PropertyDescriptor` (`CachedIntrospectionResults`, for the `@Autowired`

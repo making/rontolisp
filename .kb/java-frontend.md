@@ -1796,9 +1796,24 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   variable in a nested argument, a type token).
 - **A record's components** (`%class-components`): a JDK's, a new `RecordComponent` each.
 - **Parameters** (`%class-parameters`): what javac with no `-parameters` keeps (a record's
-  canonical constructor's names, the modifiers of what a compiler adds), read off its class
-  files through a JDK's reflection; one a compiler adds has its erased type for
-  `getParameterizedType()`, as a signature leaves it out.
+  canonical constructor's names, the modifiers of what a compiler adds, and where it records
+  those, which of the others are `final`), read off its class files through a JDK's
+  reflection; one a compiler adds has its erased type for `getParameterizedType()`, as a
+  signature leaves it out. **`--java-parameters`** (`JavaFiles.parameterNames`,
+  `SourceStandards.javaParameters`) is javac's `-parameters`: every member's names and
+  `final`, the added ones named as javac names them (`this$` and the depth of the class of
+  the instance around, `$enum$name`/`$enum$ordinal`, `valueOf`'s `name`, a record's declared
+  `equals`' `o`, an anonymous class's by its `passesTo`), for a program class and for what a
+  library class's metadata declares (`runs`). Cost on the `@RestController` probe's Worker
+  (2026-12-10, raw / gzip -9): 5,353,220 / 1,560,567 -> 5,354,784 / 1,560,314; naming every
+  member the metadata's classes list was 5,360,187 / 1,561,768. Evidence:
+  `.todo/artefacts/o16-java-parameters-a-parameters-name-as-javac-parameters-keeps-it/`.
+  The Maven plugin passes it where `maven-compiler-plugin` compiles with `-parameters`
+  (`JavacParameters`). Off, byte-identical (shop, reflection, spring-di, the
+  hello-mvcfn-spring Worker, 2026-12-10). Pins: java-spec
+  `a-program-compiled-keeping-its-parameters-names` (standalone `parameters: true`: the JDK
+  leg runs `javac -parameters`; the source launcher takes no javac option),
+  `a-class-is-a-value` (`final` beside the instance around).
 - **Annotations of members and the rest** (`%class-annotations`): of a type of runtime retention
   whose `@Target` names that kind of declaration or that has none (`JavaClasses.appliesTo`;
   JSpecify's `TYPE_USE` `@Nullable` on a method is a type's, not the method's), a record
@@ -1840,8 +1855,8 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
   the test's part (`Part.java`) 1,250,126.
 - **Not here**: a type variable of the method around a local class (its declaration `null`);
   identity -- a JDK answers one annotation object and one type variable each time, this a new
-  one; the members of `Class` and `java.lang.reflect`'s by reflection; names under
-  `-parameters`. Annotated types and a type variable's annotations: next section.
+  one; the members of `Class` and `java.lang.reflect`'s by reflection. Annotated types and a
+  type variable's annotations: next section.
 - Pins: java-spec `a-class-is-a-value` (`generics()`, `annotated()`: each kind of type, element
   and declaration), `a-program-of-several-files-finds-its-classes-by-package` (a
   `package-info.java`); `JavaJdkMembersTest` (the table).

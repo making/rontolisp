@@ -540,7 +540,10 @@ classes, a new one each lookup. `getRecordComponents()` answers a record's compo
 their types, signatures, accessors and annotations. A parameter (`getParameters()`) has the
 name javac keeps without `-parameters` -- a record's canonical constructor's, else `arg` and
 its place -- and the modifiers javac records of an inner class's instance around it, of an
-enum's name and ordinal and of the parameter of an enum's `valueOf`.
+enum's name and ordinal and of the parameter of an enum's `valueOf`, and, where javac records
+those, whether each other one is `final`; under `--java-parameters`, the name and modifiers
+javac's `-parameters` keeps ([Parameter names](index.md#parameter-names---java-parameters)),
+of a library's class for the members its metadata declares alone.
 
 **A type annotation is read as a JDK reads it.** `getAnnotatedType`,
 `getAnnotatedReturnType`, `getAnnotatedParameterTypes`, `getAnnotatedExceptionTypes`,

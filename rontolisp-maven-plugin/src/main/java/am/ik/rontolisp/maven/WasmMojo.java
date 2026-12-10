@@ -201,6 +201,16 @@ public class WasmMojo extends AbstractMojo {
 	private boolean warningsAsErrors;
 
 	/**
+	 * {@code --java-parameters}: the program's parameters keep their names, as javac's
+	 * {@code -parameters} keeps them. Unset, what the project's
+	 * {@code maven-compiler-plugin} compiles {@code src/main/java} with: on where its
+	 * {@code <parameters>} is {@code true} or {@code -parameters} is among its
+	 * {@code <compilerArgs>}, as Spring Boot's parent POM sets.
+	 */
+	@Parameter(property = "rontolisp.javaParameters")
+	private @Nullable Boolean javaParameters;
+
+	/**
 	 * {@code --java-source-path}: directories and sources jars the program's libraries
 	 * are read from, searched before the dependencies' sources jars.
 	 */
@@ -372,10 +382,17 @@ public class WasmMojo extends AbstractMojo {
 			.notices(getLog()::info)
 			.dynamic(this.dynamic)
 			.noPrune(this.noPrune)
-			.warningsAsErrors(this.warningsAsErrors);
+			.warningsAsErrors(this.warningsAsErrors)
+			.javaParameters(javaParameters());
 		if (this.nativeExecutable) {
 			compiler.nativeExecutable(this.nativeTarget, this.nativeCpu);
 		}
+	}
+
+	/** {@link #javaParameters}, or what the compiler plugin says. */
+	private boolean javaParameters() {
+		return this.javaParameters != null ? this.javaParameters
+				: JavacParameters.of(required(this.project, "project"), "default-compile");
 	}
 
 	/**
@@ -392,7 +409,7 @@ public class WasmMojo extends AbstractMojo {
 				"emitWit=" + this.emitWit, "emitJsGlue=" + this.emitJsGlue, "emitWorkerEntry=" + this.emitWorkerEntry,
 				"native=" + this.nativeExecutable, "nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu,
 				"dynamic=" + this.dynamic, "noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
-				"metadataRepository=" + this.metadataRepository));
+				"metadataRepository=" + this.metadataRepository, "javaParameters=" + javaParameters()));
 	}
 
 	private static <T> T required(@Nullable T value, String name) {

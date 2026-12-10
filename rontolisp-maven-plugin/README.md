@@ -195,6 +195,7 @@ The documentation lists every parameter.
 | `native`, `nativeTarget`, `nativeCpu` | `false`, the host's, `baseline` | A native executable |
 | `optimize` | `default` | `default`, `size` or `off` |
 | `javaSourcePath` | | Directories and sources jars read before the dependencies' sources jars |
+| `javaParameters` | what `maven-compiler-plugin` compiles with | `--java-parameters`: parameters keep their names, on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>` (Spring Boot's parent POM); the `test` goal's too |
 
 `wasm` and the Java `test` read a library from its sources jar, fetched for each
 dependency javac compiles against.

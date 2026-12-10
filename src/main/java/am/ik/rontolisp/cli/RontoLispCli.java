@@ -270,11 +270,13 @@ public final class RontoLispCli {
 		// --java-source-path / --java-source-dep: the libraries a program of the Java
 		// subset uses, read as source and lowered with it on every backend. Every Java
 		// file of the program reads them, so they travel with the standards, as the
-		// shared repository of reachability metadata does (--java-metadata-repository).
+		// shared repository of reachability metadata does (--java-metadata-repository),
+		// and so does whether their parameters keep their names (--java-parameters).
 		JavaSourcePath.Libraries libraries = JavaSourcePath.of(options, javaResolution.repositories(),
 				this.javaDependencyResolver, System.err);
 		standards = standards.withJavaSourcePath(libraries.roots())
-			.withJavaMetadataRepository(libraries.metadataRepository(), libraries.coordinates());
+			.withJavaMetadataRepository(libraries.metadataRepository(), libraries.coordinates())
+			.withJavaParameters(options.contains("--java-parameters"));
 
 		// What compiles an image the program dumps (uiop:dump-image, asdf:make of a
 		// program-op system), installed on every evaluator this run creates: the run's

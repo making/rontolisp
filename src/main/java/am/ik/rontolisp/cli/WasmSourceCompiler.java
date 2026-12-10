@@ -94,6 +94,8 @@ public final class WasmSourceCompiler {
 
 	private List<String> javaSourcePath = List.of();
 
+	private boolean javaParameters;
+
 	private @Nullable String javaMetadataRepository;
 
 	private List<String> javaDependencies = List.of();
@@ -353,6 +355,16 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * @param parameters whether a Java program's classes, and its libraries' read as
+	 * source, keep their parameters' names as javac's {@code -parameters} keeps them
+	 * ({@code --java-parameters})
+	 */
+	public WasmSourceCompiler javaParameters(boolean parameters) {
+		this.javaParameters = parameters;
+		return this;
+	}
+
+	/**
 	 * @param warningsAsErrors {@code --warnings-as-errors}: a compile that warns about
 	 * the program's own source fails with a {@link WarningsAsErrorsException}
 	 */
@@ -389,7 +401,8 @@ public final class WasmSourceCompiler {
 							.entryFile(entryFile)
 							.sourceLanguage(this.sourceLanguage)
 							.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
-								.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies))
+								.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies)
+								.withJavaParameters(this.javaParameters))
 							.systemPath(this.systemPath)
 							.dists(dists)
 							.declaredFeatures(this.features)

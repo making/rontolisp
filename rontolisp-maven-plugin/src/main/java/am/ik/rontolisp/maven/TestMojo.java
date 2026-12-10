@@ -114,6 +114,14 @@ public class TestMojo extends AbstractMojo {
 	@Parameter(property = "rontolisp.assertjFromSourcePath", defaultValue = "false")
 	private boolean assertjFromSourcePath;
 
+	/**
+	 * {@code --java-parameters}: the Java tests' parameters, and those of the code under
+	 * test, keep their names, as javac's {@code -parameters} keeps them. Unset, what the
+	 * project's {@code maven-compiler-plugin} compiles {@code src/test/java} with.
+	 */
+	@Parameter(property = "rontolisp.javaParameters")
+	private @Nullable Boolean javaParameters;
+
 	/** {@code --system-path}: further directories a Lisp test's systems are found in. */
 	@Parameter
 	private List<String> systemPath = new ArrayList<>();
@@ -198,7 +206,9 @@ public class TestMojo extends AbstractMojo {
 			getLog()
 				.info("rontolisp test on " + backend + ": " + files.size() + " file" + (files.size() == 1 ? "" : "s")
 						+ " of " + required(this.project, "project").getBasedir().toPath().relativize(tree));
-			String failure = runs.java(files, sourcePath, backend, this.assertjFromSourcePath);
+			String failure = runs.java(files, sourcePath, backend, this.assertjFromSourcePath,
+					this.javaParameters != null ? this.javaParameters
+							: JavacParameters.of(required(this.project, "project"), "default-testCompile"));
 			if (failure != null) {
 				failures.add(failure);
 			}

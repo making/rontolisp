@@ -271,11 +271,22 @@ public final class JvmSourceCompiler {
 		return this;
 	}
 
+	/**
+	 * @param parameters whether a Java program's classes, and its libraries' read as
+	 * source, keep their parameters' names as javac's {@code -parameters} keeps them
+	 * ({@code --java-parameters})
+	 */
+	public JvmSourceCompiler javaParameters(boolean parameters) {
+		this.standards = this.standards.withJavaParameters(parameters);
+		return this;
+	}
+
 	/** Standards parsed again, with what the Java settings said before. */
 	private SourceStandards kept(SourceStandards parsed) {
 		SourceStandards kept = parsed.withJavaSourcePath(this.standards.javaSourcePath())
 			.withJavaMetadataRepository(this.standards.javaMetadataRepository(), this.standards.javaDependencies())
-			.withJavaOwnAssertj(this.standards.javaOwnAssertj());
+			.withJavaOwnAssertj(this.standards.javaOwnAssertj())
+			.withJavaParameters(this.standards.javaParameters());
 		String tests = this.standards.javaTests();
 		return tests == null ? kept : kept.withJavaTests(tests, this.standards.javaTestFiles());
 	}

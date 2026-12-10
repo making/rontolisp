@@ -21058,7 +21058,7 @@ standalone:
           }
 
           class Inner {
-              Inner(@Label("ip") int a) {
+              Inner(@Label("ip") final int a) {
               }
           }
 
@@ -21840,7 +21840,7 @@ standalone:
       Classes$Below() [] []
       Classes$Below(int) [@Classes.Label("constructor")] [[@Classes.Label("cp")]] [int arg0 0 false false false]
       Classes$Held(Classes,java.lang.Object,java.util.List) [] [[], [], []] [final Classes arg0 32784 true false false] [V arg1 0 false false false] [java.util.List<V> arg2 0 false false false]
-      Classes$Inner(Classes,int) [] [[], [@Classes.Label("ip")]] [final Classes arg0 32784 true false false] [int arg1 0 false false false]
+      Classes$Inner(Classes,int) [] [[], [@Classes.Label("ip")]] [final Classes arg0 32784 true false false] [final int arg1 16 false false false]
       Classes$Spot(int,int) [] [[@Classes.Label("x")], []] [ int x 32768 true false true] [ int y 32768 true false true]
       private Classes$Flag(java.lang.String,int) [] [[], []] [ java.lang.String arg0 4096 false true false] [ int arg1 4096 false true false]
       valueOf [ java.lang.String arg0] 32768 true [@Classes.Label("on")] []
@@ -41806,6 +41806,171 @@ standalone:
       Results:
 
       Tests run: 16, Failures: 14, Errors: 0, Skipped: 0
+  # Compiled keeping the parameters' names (javac -parameters, --java-parameters): every
+  # method's and constructor's of the program and of a library read as source -- final
+  # ones marked, those the compiler adds named as javac names them (an inner class's
+  # this$ and its depth, an enum's $enum$name and $enum$ordinal, valueOf's name, a
+  # record's equals' o), an anonymous class's by the constructor it hands them to -- and
+  # none of the JDK's.
+  - name: a-program-compiled-keeping-its-parameters-names
+    file: Named.java
+    parameters: true
+    library:
+      lib/Greeter.java: |
+        package lib;
+
+        public class Greeter {
+
+            public Greeter(String greeting) {
+            }
+
+            public String greet(final String who, int times) {
+                return who;
+            }
+        }
+      META-INF/native-image/lib/lib/reachability-metadata.json: |
+        { "reflection": [ { "type": "lib.Greeter", "allDeclaredConstructors": true, "allDeclaredMethods": true } ] }
+    source: |
+      import java.lang.reflect.Constructor;
+      import java.lang.reflect.Executable;
+      import java.lang.reflect.Parameter;
+      import java.util.ArrayList;
+      import java.util.List;
+      import lib.Greeter;
+
+      public class Named {
+
+          interface Shape {
+              int area(int width, final int height);
+          }
+
+          static class Base {
+              Base(final String label, int count) {
+              }
+          }
+
+          class Inner {
+              Inner(String label, final int count) {
+              }
+
+              class Deeper {
+                  Deeper(long size) {
+                  }
+              }
+          }
+
+          class Plain {
+          }
+
+          record Point(int x, int y) {
+          }
+
+          record Range(int low, int high) {
+              Range {
+              }
+          }
+
+          record Tagged(String tag) {
+              Tagged(final String tag) {
+                  this.tag = tag;
+              }
+
+              Tagged(String first, String second) {
+                  this(first + second);
+              }
+          }
+
+          enum Size {
+              SMALL("s"), LARGE("l") {
+                  public String toString() {
+                      return "large";
+                  }
+              };
+
+              Size(final String code) {
+              }
+          }
+
+          static <T> T pick(List<? extends T> items, final T fallback, int... rest) {
+              return fallback;
+          }
+
+          static String described(Executable executable) {
+              StringBuilder written = new StringBuilder();
+              for (Parameter parameter : executable.getParameters()) {
+                  written.append(" [").append(parameter).append(' ').append(parameter.isNamePresent()).append(' ')
+                      .append(parameter.getModifiers()).append(' ').append(parameter.isImplicit()).append(' ')
+                      .append(parameter.isSynthetic()).append(']');
+              }
+              return written.toString();
+          }
+
+          static void constructors(String label, Class<?> type) {
+              List<String> lines = new ArrayList<>();
+              for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+                  lines.add(label + described(constructor));
+              }
+              lines.sort(null);
+              lines.forEach(System.out::println);
+          }
+
+          void local() {
+              class Counted {
+                  Counted(int start) {
+                  }
+              }
+              constructors("Counted", Counted.class);
+          }
+
+          public static void main(String[] args) throws Exception {
+              Shape shape = (width, height) -> width * height;
+              System.out.println("area " + shape.area(2, 3) + described(Shape.class.getMethod("area", int.class, int.class)));
+              System.out.println("pick" + described(Named.class.getDeclaredMethod("pick", List.class, Object.class, int[].class)));
+              System.out.println("main" + described(Named.class.getMethod("main", String[].class)));
+              constructors("Base", Base.class);
+              constructors("Inner", Inner.class);
+              constructors("Deeper", Inner.Deeper.class);
+              constructors("Plain", Plain.class);
+              constructors("Point", Point.class);
+              System.out.println("Point.equals" + described(Point.class.getMethod("equals", Object.class)));
+              constructors("Range", Range.class);
+              constructors("Tagged", Tagged.class);
+              constructors("Size", Size.class);
+              constructors("Size.LARGE", Size.LARGE.getClass());
+              System.out.println("Size.valueOf" + described(Size.class.getMethod("valueOf", String.class)));
+              Base anonymous = new Base("x", 1) {
+              };
+              constructors("anonymous", anonymous.getClass());
+              new Named().local();
+              constructors("Greeter", Greeter.class);
+              System.out.println("Greeter.greet" + described(Greeter.class.getMethod("greet", String.class, int.class)));
+              Parameter who = Greeter.class.getMethod("greet", String.class, int.class).getParameters()[0];
+              System.out.println(who.getName() + " " + who.getDeclaringExecutable().getName() + " " + who.getType().getSimpleName());
+              System.out.println("String.indexOf" + described(String.class.getMethod("indexOf", String.class)));
+          }
+      }
+    stdout: |
+      area 6 [int width true 0 false false] [final int height true 16 false false]
+      pick [java.util.List<? extends T> items true 0 false false] [final T fallback true 16 false false] [int... rest true 0 false false]
+      main [java.lang.String[] args true 0 false false]
+      Base [final java.lang.String label true 16 false false] [int count true 0 false false]
+      Inner [final Named this$0 true 32784 true false] [java.lang.String label true 0 false false] [final int count true 16 false false]
+      Deeper [final Named$Inner this$1 true 32784 true false] [long size true 0 false false]
+      Plain [final Named this$0 true 32784 true false]
+      Point [int x true 0 false false] [int y true 0 false false]
+      Point.equals [java.lang.Object o true 0 false false]
+      Range [ int low true 32768 true false] [ int high true 32768 true false]
+      Tagged [final java.lang.String tag true 16 false false]
+      Tagged [java.lang.String first true 0 false false] [java.lang.String second true 0 false false]
+      Size [ java.lang.String $enum$name true 4096 false true] [ int $enum$ordinal true 4096 false true] [final java.lang.String code true 16 false false]
+      Size.LARGE [ java.lang.String $enum$name true 4096 false true] [ int $enum$ordinal true 4096 false true] [final java.lang.String code true 16 false false]
+      Size.valueOf [ java.lang.String name true 32768 true false]
+      anonymous [final java.lang.String label true 16 false false] [int count true 0 false false]
+      Counted [final Named this$0 true 32784 true false] [int start true 0 false false]
+      Greeter [java.lang.String greeting true 0 false false]
+      Greeter.greet [final java.lang.String who true 16 false false] [int times true 0 false false]
+      who greet String
+      String.indexOf [java.lang.String arg0 false 0 false false]
 refused:
   scaffold: |
     class Refused {

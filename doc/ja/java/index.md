@@ -496,6 +496,28 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 --java-metadat
 は、リソースが挙げる名前でクラスを探してリフレクションで呼び出し、YAVI の `ViolationDetail` の
 プロパティを名前で取得します。JDK、`native-image`、すべてのバックエンドで同じ行を出力します。
 
+### パラメータの名前（`--java-parameters`）
+
+`--java-parameters` を指定すると、javac の `-parameters` と同じく、各パラメータの名前を残します。
+対象はプログラムのクラスと、ライブラリのクラスのうち到達可能性メタデータが宣言するメンバーです。
+`Parameter.getName()` は宣言した名前を、`isNamePresent()` は `true` を返し、修飾子は javac が
+記録するものになります。`final` と、コンパイラが加えるパラメータの修飾子です。コンパイラが加える
+パラメータには javac と同じ名前が付きます（内部クラスの `this$0`、enum の `$enum$name` と
+`$enum$ordinal`、enum の `valueOf` の `name`、record の `equals` の `o`）。匿名クラスの
+コンストラクタは、引数を渡す先のコンストラクタのパラメータ名を使います。JDK のクラスはクラス
+ファイルに名前を持たないので、名前を残しません。指定しないときの名前は、javac の既定の
+クラスファイルと同じく `arg` と位置です。
+
+Spring Framework はハンドラのパラメータ名をこの方法でしか読みません（`@PathVariable String
+name` も同じです）。Spring のアプリケーションは `-parameters` でビルドするので（Spring Boot の
+親 POM が指定します）、`--java-parameters` でコンパイルします。Maven プラグインは、プロジェクトの
+`maven-compiler-plugin` が `-parameters` でコンパイルする場合にこれを渡します
+（[パラメータ](../compiling/maven-plugin.md#parameters)）。
+
+```console
+$ rontolisp app/Main.java --java-parameters -o app.wasm
+```
+
 ## プロンプトで
 
 プログラムを与えずに `--source-language java` を指定したときと、プレイグラウンドで Java を

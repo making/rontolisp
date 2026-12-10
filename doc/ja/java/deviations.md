@@ -525,7 +525,10 @@ JDK 25 と同じアノテーションを持ちます（`Runnable` の `@Function
 アクセサー、アノテーションとともに返します。引数（`getParameters()`）の名前は、`-parameters` を
 付けない javac が残すとおりです。レコードの正規コンストラクタでは書かれた名前、それ以外は `arg`
 と位置です。修飾子も javac が記録するとおりで、内部クラスの外側のインスタンス、列挙型の名前と
-序数、列挙型の `valueOf` の引数に付きます。
+序数、列挙型の `valueOf` の引数に付き、javac がこれらを記録するときは、ほかの引数が `final` か
+どうかも付きます。`--java-parameters` を指定すると、javac の `-parameters` が残す名前と修飾子に
+なります（[パラメータの名前](index.md#parameter-names---java-parameters)）。ライブラリのクラス
+では、メタデータが宣言するメンバーに限ります。
 
 **型アノテーションは JDK と同じように読みます。** `getAnnotatedType`、`getAnnotatedReturnType`、
 `getAnnotatedParameterTypes`、`getAnnotatedExceptionTypes`、`getAnnotatedReceiverType`、
