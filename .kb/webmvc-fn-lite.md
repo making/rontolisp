@@ -369,7 +369,12 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   - **Sizes** (same tree): the Worker module 5,426,037 / 1,589,082 against hello-mvcfn-spring's
     5,237,054 / 1,543,453 (+188,983 / +45,629). The first request of an instance under node 24,
     six runs in turn on a loaded host: 412-502 ms against 354-463; later requests 2-25 ms.
-    Deployed CPU (`wrangler tail`): not measured, no deploy permitted yet.
+  - **Deployed** (2026-12-10, rebuilt on a later tree: the module 5,384,138 / 1,580,886, under node
+    24 the first request 350 ms): `wrangler deploy` 5,263.69 KiB / gzip 1,560.29 KiB
+    (`rontolisp-rest-controller`); the 15 requests answer the JDK's status, content type and
+    body. `wrangler tail`, 35 requests: a request that makes the instance 170-718 ms CPU
+    (twelve; eight of them 170-352), a later one 1-16 ms. The deployed hello-mvcfn-spring the
+    same hour (as last deployed, not rebuilt), 20 requests: 134-305 ms (nine), later 1-6 ms.
   - **Compile**: the closed Worker 132 s / 3.3 GB RSS (64 cores, beside another compile); a
     `--no-wasi --optimize` reactor on 4 cores (`taskset`) 141 s / 6.05 GB. **Not in
     `examples.yaml`**, as hello-mvcfn-spring is not: the examples job's 240 s a process, two at

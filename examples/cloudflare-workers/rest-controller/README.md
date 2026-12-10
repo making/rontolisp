@@ -43,8 +43,9 @@ and the JDK proxies of the annotations Spring synthesizes and of a generic type 
 The module is some 5.4 MB, 1.6 MB with `gzip -9`, compiled `--optimize=closed` as
 `hello-mvcfn-spring`'s (5.2 MB, 1.5 MB): the controller's part of Spring MVC (the handler
 mapping and adapter, the argument resolvers, the annotations' synthesis) is some 0.2 MB of
-it, 46 KB with gzip. The instance is made on a request: under node its first request takes
-some 0.1 s more than `hello-mvcfn-spring`'s, every later one a few milliseconds.
+it, 46 KB with gzip (`wrangler deploy`: 1,560 KiB gzip). The instance is made on a request:
+its first request takes 0.17-0.72 s of CPU time as the platform reports it (`wrangler tail`;
+`hello-mvcfn-spring`'s 0.13-0.31 s), every later one a few milliseconds.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and
