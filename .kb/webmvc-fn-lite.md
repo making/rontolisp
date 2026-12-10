@@ -279,6 +279,12 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   3. (fixed 2026-12-10) `Method.invoke` of an annotation element of a reference-array type
      answered an `Object[]`; it answers the declared class now (`.kb/java-frontend.md`,
      "Annotations read where the program runs").
+     Cost (measured 2026-12-10, before/after, raw / gzip -9): hello-mvcfn-spring closed Worker
+     5,143,782 / 1,512,490 -> 5,148,057 / 1,512,426 (+4,275 / -64); `spring-di` wasm
+     4,045,275 / 1,423,882 -> 4,048,943 / 1,424,607 (+3,668 / +725); JVM jars +1,055 and +734 B.
+     Cause: Spring asks array classes, so the record call (`array-widened`) is now emitted at
+     each reflective `invoke`/`get` of an array-typed member. Byte-identical: hello-mvcfn on
+     webmvc-fn-lite (wasm and jar), `examples/java/shop` (wasm and jar).
   4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
      `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
      switch for.
