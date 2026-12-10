@@ -6499,13 +6499,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What the run time keeps of the class of an array of a type ({@link #arrayClass}).
 	 */
 	private LispVal arrayRecord(ArrayType array) {
-		List<LispVal> names = new ArrayList<>();
-		names.add(string(simpleArrayName(array)));
-		for (String name : arraySupertypes(array)) {
-			names.add(string(name));
-		}
-		return list(names);
+		List<String> names = new ArrayList<>();
+		names.add(simpleArrayName(array));
+		names.addAll(arraySupertypes(array));
+		return this.arrayRecordsMade.computeIfAbsent(names, (made) -> {
+			List<LispVal> strings = new ArrayList<>();
+			for (String name : made) {
+				strings.add(string(name));
+			}
+			return list(strings);
+		});
 	}
+
+	/**
+	 * The records of the classes of arrays made, by their names, and the lists of them a
+	 * conversion records: one object each, so the quotes of one are one constant where
+	 * each was a list built of its own.
+	 */
+	private final Map<List<String>, LispVal> arrayRecordsMade = new HashMap<>();
+
+	private final Map<List<LispVal>, LispVal> arrayLevelsMade = new HashMap<>();
 
 	/**
 	 * Whether every array of a type is of that type: one of a primitive type, or of such
@@ -6541,7 +6554,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& isUntold(type); level = this.types.erased(type.element())) {
 			levels.add(arrayClass(type));
 		}
-		return runtimeCall("array-widened", form, quote(list(levels)));
+		return runtimeCall("array-widened", form,
+				quote(this.arrayLevelsMade.computeIfAbsent(levels, (made) -> list(made))));
 	}
 
 	/**
@@ -11122,6 +11136,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The list of interfaces a call of {@code Proxy.getProxyClass} writes as class
+	 * literals: its arguments after the loader, or the one array its single one is.
+	 */
+	private void literalProxyClass(List<Expression> arguments) {
+		if (arguments.size() == 1 && !(arguments.get(0) instanceof JavaSyntax.ClassLiteral)) {
+			literalProxy(arguments.get(0));
+		}
+		else {
+			literalList(arguments);
+		}
+	}
+
+	/**
 	 * The list of interfaces a call of {@code Proxy.newProxyInstance} writes as class
 	 * literals -- an array made where it is given, or the one a local variable is
 	 * initialized with --, which the program then has a proxy class of with no metadata,
@@ -11138,9 +11165,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Expression> elements = written instanceof JavaSyntax.NewArray made && made.initializer() != null
 				? made.initializer().elements()
 				: written instanceof JavaSyntax.ArrayInitializer initializer ? initializer.elements() : null;
-		if (elements == null) {
-			return;
+		if (elements != null) {
+			literalList(elements);
 		}
+	}
+
+	/** A list of interfaces written as class literals, or none where one is not. */
+	private void literalList(List<Expression> elements) {
 		List<JavaClass> list = new ArrayList<>();
 		for (Expression element : elements) {
 			if (!(element instanceof JavaSyntax.ClassLiteral literal) || literal.type().dimensions() != 0) {
@@ -11466,7 +11497,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Asked asked = asked();
 		boolean constructors = reached.contains("getDeclaredConstructor") || reached.contains("getConstructor")
 				|| reached.contains("newInstance");
-		List<List<String>> proxied = reached.contains("proxy0") ? proxied() : List.of();
+		List<List<String>> proxied = reached.contains("proxy0") ? proxied(false) : List.of();
+		Set<List<String>> membered = reached.contains("proxy0") ? Set.copyOf(proxied(true)) : Set.of();
 		// the functions over the class objects, made again where making one made another
 		// class object: each answers every object
 		List<LispVal> generated;
@@ -11520,7 +11552,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				generated.add(classVariableAnnotationsFunction(making));
 			}
 			if (reached.contains("proxy0")) {
-				generated.add(classProxyFunction(proxied, making));
+				generated.add(classProxyFunction(proxied, membered, making));
 			}
 			if (reached.contains("proxied0")) {
 				generated.add(classProxiedFunction(making));
@@ -14916,12 +14948,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The lists of interfaces the reachability metadata declares a proxy class of, by
 	 * binary names: the entries whose condition names a class the program reaches, or
-	 * none ({@link #reachedTypes}).
+	 * none ({@link #reachedTypes}); or those of them declaring members.
 	 */
-	private List<List<String>> proxied() {
+	private List<List<String>> proxied(boolean members) {
 		List<List<String>> lists = new ArrayList<>();
 		Set<String> types = null;
 		for (JavaReachabilityMetadata.Proxied entry : this.classes.metadataProxies()) {
+			if (members && !entry.members()) {
+				continue;
+			}
 			if (entry.condition() != null) {
 				types = types != null ? types : reachedTypes();
 				if (!types.contains(entry.condition())) {
@@ -14942,9 +14977,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link #proxied}) -- whose every interface has a class object, an instance of the
 	 * list's proxy class ({@link JavaProxies}), written here the first time, or what a
 	 * JDK refuses the list with; {@code NIL} for any other list. A list one of whose
-	 * interfaces has no class object is one no array the program makes holds.
+	 * interfaces has no class object is one no array the program makes holds. A class
+	 * answers its members where an entry declaring its list declares members, or the
+	 * program asks {@code Proxy.getProxyClass} ({@link JavaProxies#membered}).
 	 */
-	private LispVal classProxyFunction(List<List<String>> proxied, Making making) {
+	private LispVal classProxyFunction(List<List<String>> proxied, Set<List<String>> membered, Making making) {
 		LispSymbol handler = new LispSymbol("%h");
 		LispSymbol count = new LispSymbol("%n");
 		Map<String, JavaClass> named = new HashMap<>();
@@ -14980,16 +15017,29 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (made == null) {
 				continue;
 			}
-			if (made.refused() != null) {
-				String refusal = "java.lang.IllegalArgumentException";
-				arms.add(list(list(test),
-						raise(form(creator(refusal), creatorArguments(refusal, string(made.refused()))))));
+			if (made.refused() != null || made.unsupported() != null) {
+				String refusal = made.refused() != null ? "java.lang.IllegalArgumentException"
+						: "java.lang.UnsupportedOperationException";
+				String words = Objects.requireNonNull(made.refused() != null ? made.refused() : made.unsupported());
+				arms.add(list(list(test), raise(form(creator(refusal), creatorArguments(refusal, string(words))))));
 				continue;
 			}
-			Method constructor = constructors(Objects.requireNonNull(made.declaration())).get(0);
+			JavaClass declaration = Objects.requireNonNull(made.declaration());
+			List<String> names = new ArrayList<>();
+			for (JavaClass each : list) {
+				names.add(each.binaryName);
+			}
+			if ((reachedMember(PROXY, "getProxyClass") || membered.contains(names))
+					&& this.classes.proxies.membered.add(declaration)) {
+				this.classes.changed();
+			}
+			Method constructor = constructors(declaration).get(0);
 			reach(constructor);
 			makes(constructor.owner);
-			arms.add(list(list(test), form(JavaNames.creator(constructor), List.of(handler))));
+			LispVal instance = form(JavaNames.creator(constructor), List.of(handler));
+			// getProxyClass asks with no handler for the class
+			arms.add(list(list(test), reachedMember(PROXY, "getProxyClass")
+					? call("if", handler, instance, classObject(raw(declaration), making)) : instance));
 		}
 		arms.add(list(T, NIL));
 		return list(cl("defun"), CLASS_PROXY, list(RECEIVER, handler, count), list(arms));
@@ -16744,7 +16794,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private JavaJdkMembers.@Nullable Type jdkRow(JavaClass declaration) {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
-				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration))) {
+				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
+						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty()))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -16832,7 +16883,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * subset's machinery, and their types the annotations and the generic types it lacks
 	 * ({@code .kb/java-frontend.md}, "Reflection over the JDK's classes"). An interface
 	 * of them a proxy class hands its handler the methods of answers them
-	 * ({@link JavaProxies#declaring}): a handler calls them by reflection.
+	 * ({@link JavaProxies#declaring}): a handler calls them by reflection. So does
+	 * {@code Proxy} in a program with a proxy class answering its members, the class
+	 * above it, whose {@code getMethods()} lists {@code Proxy}'s.
 	 */
 	private static boolean isReflection(JavaClass declaration) {
 		return declaration.name.equals(CLASS) || declaration.name.startsWith("java.lang.reflect.");
@@ -17307,8 +17360,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * A call of the library's implementation of a method of a class of the JDK, as
 	 * {@link #invoker} makes one of the program's: each argument as the JDK's parameter
 	 * takes it (a bridge's cast to the parameter of the method it stands for), the answer
-	 * boxed; a reference array a method of a proxied interface answers has its class
-	 * recorded ({@link #widened}).
+	 * boxed; a reference array it answers has its class recorded ({@link #widened}), as
+	 * {@code Method.invoke} answers it as an {@code Object}.
 	 */
 	private LispVal jdkCall(JavaClass declaration, JavaJdkMembers.Member member, Method implementation,
 			LispSymbol value, LispSymbol arguments) {
@@ -17347,10 +17400,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (returned instanceof Primitive primitive) {
 			return box(new Typed(answer, primitive)).form();
 		}
-		// a proxy's method casts what its handler answers to what the interface's method
-		// returns, and a handler answers what this call does
-		return this.classes.proxies.declaring.contains(declaration) ? widened(answer, returned, this.objectType)
-				: answer;
+		return widened(answer, returned, this.objectType);
 	}
 
 	/**
@@ -17789,13 +17839,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Whether the members of a class are found by a name: it is a class of the program,
-	 * or one of a library the program uses that reachability metadata declares (or a
-	 * lookup by constants names), whose members reflection answers as the program's and
-	 * runs where the metadata declares them ({@link #runs}).
+	 * Whether the members of a class are found by a name: it is a class of the program, a
+	 * proxy class answering its members ({@link JavaProxies#membered}), or one of a
+	 * library the program uses that reachability metadata declares (or a lookup by
+	 * constants names), whose members reflection answers as the program's and runs where
+	 * the metadata declares them ({@link #runs}).
 	 */
 	private boolean reflected(JavaClass declaration) {
-		return programClass(declaration) || declaredLibraryClass(declaration) != null;
+		return programClass(declaration) || this.classes.proxies.membered.contains(declaration)
+				|| declaredLibraryClass(declaration) != null;
 	}
 
 	/**
@@ -18611,6 +18663,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (method.isStatic && method.name.equals("newProxyInstance") && method.owner.name.equals(PROXY)) {
 			literalProxy(call.arguments().get(1));
+		}
+		if (method.isStatic && method.name.equals("getProxyClass") && method.owner.name.equals(PROXY)) {
+			literalProxyClass(call.arguments().subList(1, call.arguments().size()));
 		}
 		enumUniverse(method, resolved.returnType());
 		int caret = callCaret(pos, call.name());

@@ -1,0 +1,4 @@
+{ "reflection": [
+  { "type": { "proxy": [ "Members$Open" ] }, "allPublicMethods": true, "allPublicConstructors": true },
+  { "type": { "proxy": [ "Members$Closed" ] } }
+] }

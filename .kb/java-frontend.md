@@ -1336,6 +1336,20 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   brought the printer of numbers in a base, 10 KB); `trySetAccessible()` answers `false`.
   **Differs**: a protected static member's `setAccessible` is allowed whoever asks (a JDK checks
   the caller; the library's `setAccessible` is not told it).
+- **A reference array a JDK method answers by reflection is of its class** (`jdkCall`,
+  `widened`, in a program that asks an array's class: "The class of an array"):
+  `(String[]) split.invoke("a,b", ",")` as on a JDK. Each arm answering one records it
+  (`(%java-array-widened (call) 'record)`); nearly all are the `values()` of the JDK's enums a
+  lookup by name holds (the shiori 22 arms, spring-di 33). Measured 2026-12-10 (wasm raw /
+  gzip -9, against the same tree without the records, the records already one constant each):
+  the shiori +3,118 / +484, spring-di +3,497 / +912, hello-mvcfn-spring's Worker +3,899 /
+  +900, logging +68 / +20, reflection +63 / +28; the other Java examples byte-identical. A
+  record is data plus an arm of `%array-class` and the array type's class object, which
+  `getClass()` of the answer needs, and each enum's is its own. Not made: one record where
+  `Method.invoke` returns, from the method's return type -- the `Method` holds that class
+  object only where the program asks return types, and the record's data is the same.
+  Rejected (measured): the records of one superclass ending in one shared list ("The class
+  of an array").
 - **Also**: a program class's `getMethods` gathers a JDK class above it as the table lists it, the
   library's own method standing for it (`jdkStandIn`), so a generic interface's method the program
   implements hides it; a reflective `Object.clone()` refuses a class not `Cloneable`.
@@ -1360,7 +1374,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `getDeclaredMethods` (ours by name).
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, the protected members of `AbstractList` and
-  `Object.clone` from under and outside); `JavaLoweringTest` (`L14`: a member called is in the
+  `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
+  cast and named); `JavaLoweringTest` (`L14`: a member called is in the
   class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`
   answer none); `JavaJdkMembersTest` (the table and the algorithms against the JDK).
 
@@ -1602,12 +1617,9 @@ is compiled".
     class hands the methods of does (`JavaProxies.declaring`, lifted in `jdkRow`), since a
     handler calls them by reflection (Spring's type wrapper: `ParameterizedType`'s methods on
     the wrapped type). Only then: a program with no such proxy is byte-identical.
-  - A reflective call of a JDK method answering a reference array records the array's class
-    (`jdkCall`, `widened`) for the classes of `declaring` alone: the proxy's method casts the
-    handler's answer (`(Type[]) ..getActualTypeArguments()`). For any other JDK method the
-    answer is still an `Object[]` (`.todo/o20`): recording it everywhere cost reflection
-    +71 B, logging +76, the shiori +3,118, spring-di +3,566, hello-mvcfn-spring's Worker
-    +3,974 (measured 2026-12-10).
+  - The proxy's method casts the handler's answer (`(Type[]) ..getActualTypeArguments()`):
+    it works because a reflective call of a JDK method records the class of a reference array
+    it answers ("Reflection over the JDK's classes").
   - A lookup by constants reaches every body a call of the method can run (`literalMembers`
     calls `target`): a handler invoking `Collection.isEmpty` on an `ArrayList` met no body
     before.
@@ -1638,13 +1650,63 @@ is compiled".
 - **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`proxies()`: a literal list, lists the tree's and the library's metadata declare -- one
   under a condition reached --, an annotation interface's and the type wrapper's shapes, what
-  a handler's answers and throws become, on the JDK and four backends);
-  `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`proxy-config.json`
-  in both forms, a list no entry declares refused by name).
-- **Not here** (`.todo/o21`): a proxy class's own members by reflection (`getMethods`,
-  `getConstructor(InvocationHandler.class)`: refused as an undeclared library class's);
-  `Proxy.getProxyClass`, `InvocationHandler.invokeDefault`; a list holding a local interface;
-  a method for each return type of a signature.
+  a handler's answers and throws become, `getProxyClass` and the members it opens,
+  `invokeDefault` of the program's and the JDK's interfaces and its refusals, on the JDK and
+  four backends); `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath`
+  (`proxy-config.json` in both forms, a list no entry declares refused by name, members an
+  entry declares, a local interface's list refused).
+- **A proxy class's own members by reflection: where the metadata entry of its list declares
+  members, or the program reaches `Proxy.getProxyClass`** (`JavaProxies.membered`); then the
+  constructor taking the handler and the public methods answer as a JDK's, and `Proxy`'s row
+  is read for `getMethods()` (the class above). Otherwise refused as a library class no entry
+  declares. Measured 2026-12-10: `native-image` with no entry answers the constructor alone
+  (`getMethods()` `Object`'s six, `getMethod("open")` `NoSuchMethodException`); an entry's
+  `allPublicMethods` (or `methods`) makes it answer them. Answering every proxy class cost the
+  `@RestController` probe's closed Worker (five proxy entries) +14,013 / +3,667 (raw / gzip
+  -9): Spring reflects over every class object it holds. Deviations kept: `equals`,
+  `hashCode`, `toString` list as `Object`'s (a JDK's proxy class declares them; written in
+  each class they cost about 850 B a class), and `getDeclaredFields`/`getDeclaredMethods`
+  hold the class's private helpers (`$M`, `$methods`, `$defaulted`) where a JDK's holds
+  its own.
+- **`Proxy.getProxyClass`**: `proxy0` given no handler answers the class object, an arm's
+  `if` written only where the program reaches `getProxyClass`; its arguments written as class
+  literals are a literal list (`literalProxyClass`). Rejected: an instance made with a
+  handler class of the library's and dropped -- the class cost spring-di +201 B though never
+  made (it reflects over every class). `newProxyInstance`'s refusal stays written in line,
+  `getProxyClass` has its own: sharing one cost the Spring Worker +40 / +59.
+- **Cost** (wasm raw / gzip -9, 2026-12-10, against the tree before): hello-mvcfn-spring's
+  closed Worker byte-identical; the `@RestController` probe's closed Worker (five proxy
+  entries) 5,431,923 / 1,588,787 -> 5,431,935 / 1,588,817 (the handler's `null` check of the
+  proxy class's constructor), `examples/java/rest-controller`'s 5,416,526 / 1,585,767 ->
+  5,416,534 / 1,585,775; spring-di (Preview 1) 4,185,413 -> 4,185,326. Byte-identical:
+  the other Java examples (`ExamplesE2eTest -Drontolisp.examples.only=java/`, every wasm leg).
+- **`InvocationHandler.invokeDefault`** calls the proxy class's `$defaulted`, written where its
+  interfaces have default methods and reached only through `invokeDefault`: a constant lookup
+  of each default method, compared with `equals`, then `I.super.m(..)` through the first
+  listed interface that does not override it (`JavaProxies.defaults`). Of `[P, Q]` where `Q`
+  overrides `P.m`, `P.m` runs through `P` (measured; `P.super.m()` is JLS 15.12.3's error
+  there, which the generated file is not checked for). Refusals in a JDK's order and words
+  (measured, `Own`, `Defaults`, `Converts` probes): `NullPointerException` (proxy or method
+  `null`), `'proxy' is not a proxy instance`, `"<method>" is not a default method`,
+  `"<method>" is not a method declared in the proxy class`, `"<method>" is overridden
+  directly or indirectly by the proxy interfaces`, `array is not of length <n>`, then each
+  argument: a box widened to a primitive parameter, else `Cannot cast <box> to <box>`, a
+  value that is no box `class <name> cannot be cast to class java.lang.Number` (a JDK adds
+  the modules), `null` for a primitive an `IllegalArgumentException` with no message (a
+  JDK's carries the helpful `NullPointerException` text unless
+  `-XX:-ShowCodeDetailsInExceptionMessages`). `native-image` needs an entry naming a JDK
+  internal method of the proxy class for it; here it needs none.
+- **A list holding a local interface** is refused as such (`a proxy class of the interfaces
+  [..], one of them local, ..`): no source names a local class.
+- **Decided, not changed** (measured 2026-12-10): one method a signature (the
+  specification's rule, above); of several conflicting signatures the first met is named
+  (a JDK's choice follows neither declarations nor names); the loader is not asked (a JDK
+  refuses an interface the loader given does not see -- a program that runs on a JDK gives
+  one that does).
+- **Not here**: `getMethod(name)` with no types naming no method, on a class whose interfaces
+  include a JDK class the program does not hold (`Serializable` above `Proxy`), is refused
+  where a JDK answers `NoSuchMethodException` -- a program's class implementing
+  `Serializable` alike (`.todo/o22`).
 
 ## The tables over the class objects are segmented (2026-11-28)
 
@@ -2171,7 +2233,7 @@ and the annotations of members" above.
   YAVI examples, mustache, reflection, logging, hello-java, httpbin, mvcfn, hello-servlet,
   hello-session, hello-mvcfn (lite), jdbc and the shiori byte-identical.
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
-  a widening** (`invoker`, `reader`: `widened`): unrecorded, its class was `Object[]` and Spring's
+  a widening** (`invoker`, `reader`, a JDK method's `jdkCall`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
   `a-class-is-a-value` case of `java-spec.yaml` (JDK + four backends); a program asking no array
   class records nothing, so its output is unchanged.
@@ -7535,6 +7597,19 @@ that can ask it; the store into an array is not checked.**
   for the program's life (no backend has a weak table, wasm-GC no weak reference). A header slot
   of a displaced view 8x / 2.6x slower; one in the backends' own array header
   (`.kb/array-literals.md`) is the alternative left, unmeasured.
+- **A record is one object a content** (`arrayRecordsMade`, `arrayLevelsMade`): every quote of
+  it is one constant ([quoted-data.md](quoted-data.md)), where each `widened` built its own
+  list. Measured 2026-12-10 (wasm raw / gzip -9): spring-di -10,461 / -3,479 (477 quotes of 68
+  records), hello-mvcfn-spring's Worker -9,289 / -2,559, the rest-controller Worker with the
+  JDK methods' records ("Reflection over the JDK's classes") 5,426,037 / 1,589,090 ->
+  5,416,526 / 1,585,787, the shiori -116 / -87, the guestbook
+  -102 / -120, reflection -66 / -66, YAVI's member -62 / -70, booking -58 / -80, logging -42 /
+  -41, mvcfn and mustache -31, hello-mvcfn -23, plain -16, jdbc -6; programs with no record
+  byte-identical. **Rejected (measured the same day): records of one superclass ending in one
+  shared list** (`[LE;`, its interfaces, then the superclass's record): a node two literals
+  reach becomes a unit read through an array ([quoted-data.md](quoted-data.md), "A node two
+  literals reach"), which cost more than the conses it saved -- spring-di +1,501 / +256, the
+  shiori +361 / +584, the smaller programs +120..+335.
 - **A cast is no inference context** (JLS 15.16): `(String[]) Arrays.copyOf(objects, n)` infers
   `T` from the arguments alone (`needsTarget`).
 

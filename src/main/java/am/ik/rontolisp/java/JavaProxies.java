@@ -28,20 +28,44 @@ import org.jspecify.annotations.Nullable;
  * -- hands its call to the handler with the {@code Method} of the foremost interface's
  * method of the signature, which the class finds once, and answers the handler's answer
  * cast to what the method returns. {@code hashCode}, {@code equals} and {@code toString}
- * are {@code Proxy}'s, the library's, one for every proxy class. What the API
- * specification says of a proxy class and JDK 25's answers to probes decide each of these
- * ({@code .kb/java-frontend.md}, "Proxies").
+ * are {@code Proxy}'s, the library's, one for every proxy class. A default method of the
+ * interfaces is run by {@code InvocationHandler.invokeDefault} through the class's
+ * {@code $defaulted}, which calls it as the class can ({@code I.super.m(..)}). What the
+ * API specification says of a proxy class and JDK 25's answers to probes decide each of
+ * these ({@code .kb/java-frontend.md}, "Proxies").
  */
 final class JavaProxies {
 
 	/**
-	 * What a list of interfaces has: its proxy class, or the words a JDK refuses the list
-	 * with.
+	 * What a list of interfaces has: its proxy class, the words a JDK refuses the list
+	 * with, or those the subset refuses it with.
 	 *
 	 * @param declaration the class
 	 * @param refused the message of the {@code IllegalArgumentException}
+	 * @param unsupported the message of the {@code UnsupportedOperationException}
 	 */
-	record Made(@Nullable JavaClass declaration, @Nullable String refused) {
+	record Made(@Nullable JavaClass declaration, @Nullable String refused, @Nullable String unsupported) {
+
+		Made(@Nullable JavaClass declaration, @Nullable String refused) {
+			this(declaration, refused, null);
+		}
+
+	}
+
+	/**
+	 * A default method of the interfaces of a proxy class, which
+	 * {@code InvocationHandler.invokeDefault} runs on a proxy.
+	 *
+	 * @param method the method
+	 * @param found the types reflection finds it by in its interface
+	 * @param through the listed interface the class calls it through
+	 * ({@code through.super.m(..)}), or {@code null} where every listed interface that
+	 * has it overrides it
+	 * @param parameters what it takes, erased, as {@code through} has it
+	 * @param returns what it returns, erased, as {@code through} has it
+	 */
+	private record Defaulted(JavaClass.Method method, List<JavaType> found, @Nullable JavaClass through,
+			List<JavaType> parameters, JavaType returns) {
 	}
 
 	/**
@@ -106,6 +130,17 @@ final class JavaProxies {
 	 */
 	final Set<JavaClass> declaring = new HashSet<>();
 
+	/**
+	 * The proxy classes that answer their members by reflection: those of a list whose
+	 * metadata entry declares members, and every one where the program asks
+	 * {@code Proxy.getProxyClass}, whose class is made an instance of by its constructor.
+	 * Any other answers its own members as a library's class no entry declares:
+	 * describing them costs each program reflecting over the classes it holds, as a
+	 * framework does (measured), and {@code native-image} answers none but the
+	 * constructor either.
+	 */
+	final Set<JavaClass> membered = new HashSet<>();
+
 	JavaProxies(JavaClasses classes) {
 		this.classes = classes;
 	}
@@ -128,9 +163,10 @@ final class JavaProxies {
 	}
 
 	/**
-	 * The proxy class of a list of interfaces, written the first time it is asked for, or
-	 * what a JDK refuses the list with; {@code null} for a list no class can be written
-	 * for: one naming a class nobody has, or a local interface, which no source names.
+	 * The proxy class of a list of interfaces, written the first time it is asked for,
+	 * what a JDK refuses the list with, or the refusal of a list holding a local
+	 * interface, which no source names; {@code null} for a list no class can be written
+	 * for otherwise: one naming a class nobody has.
 	 */
 	@Nullable Made of(List<JavaClass> interfaces, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
@@ -147,8 +183,12 @@ final class JavaProxies {
 		// what a JDK refuses of each interface, in the list's order
 		for (int index = 0; index < interfaces.size(); index++) {
 			JavaClass each = interfaces.get(index);
-			if (each.absent != null || !nameable(each)) {
+			if (each.absent != null) {
 				return null;
+			}
+			if (!nameable(each)) {
+				return new Made(null, null, "a proxy class of the interfaces " + binaryNames(interfaces)
+						+ ", one of them local, is not supported by the experimental Java subset yet");
 			}
 			if (!each.isInterface) {
 				return new Made(null, each.binaryName + " is not an interface");
@@ -174,13 +214,23 @@ final class JavaProxies {
 		}
 		Map<String, Handed> methods = new LinkedHashMap<>();
 		Set<JavaClass> seen = new HashSet<>();
+		List<Defaulted> defaults;
 		try {
 			for (JavaClass each : interfaces) {
 				collect(each, each, seen, methods, types, reflected);
 			}
+			defaults = defaults(interfaces, types, reflected);
 		}
 		catch (LispReadException | JavaClass.Absent ex) {
 			return null;
+		}
+		for (Defaulted each : defaults) {
+			List<JavaType> all = new ArrayList<>(each.parameters());
+			all.addAll(each.found());
+			all.add(each.returns());
+			if (!all.stream().allMatch(JavaProxies::nameable)) {
+				return null;
+			}
 		}
 		Map<Handed, JavaType> returned = new HashMap<>();
 		for (Map.Entry<String, Handed> method : methods.entrySet()) {
@@ -202,7 +252,7 @@ final class JavaProxies {
 		String packageName = hidden == null ? PACKAGE : this.classes.packageOf(hidden);
 		String simple = "$Proxy" + this.files.size();
 		String name = packageName == null ? simple : packageName + "." + simple;
-		String text = text(packageName, simple, hidden == null, interfaces, methods, returned, types);
+		String text = text(packageName, simple, hidden == null, interfaces, methods, returned, defaults, types);
 		this.files.add(name.replace('.', '/') + ".java");
 		try {
 			this.classes.declareGenerated(name, simple, text);
@@ -248,13 +298,7 @@ final class JavaProxies {
 				continue;
 			}
 			List<JavaType> parameters = new ArrayList<>();
-			StringBuilder signature = new StringBuilder(method.name).append('(');
-			for (JavaType parameter : method.parameters.subList(method.hidden, method.parameters.size())) {
-				JavaType erased = types.erased(JavaTypes.substitute(parameter, bindings));
-				signature.append(parameters.isEmpty() ? "" : ",").append(typeName(erased));
-				parameters.add(erased);
-			}
-			String key = signature.append(')').toString();
+			String key = key(method, bindings, types, parameters);
 			if (OF_OBJECT.contains(key)) {
 				// Object's, whatever interface declares it again
 				continue;
@@ -273,6 +317,106 @@ final class JavaProxies {
 		for (JavaClass above : type.interfaces) {
 			collect(listed, above, seen, into, types, reflected);
 		}
+	}
+
+	/**
+	 * The default methods of the interfaces of a list and of those above them, each once,
+	 * in the order met: each through the first listed interface that has it and does not
+	 * override it -- an interface overrides it where it or one between it and the
+	 * method's declares the signature --, as a JDK runs one (measured: of {@code [P, Q]},
+	 * {@code Q} overriding {@code P}'s, {@code P}'s runs; of {@code [Q]} it is refused).
+	 * @param reflected the types reflection finds a method by in its class, or
+	 * {@code null}: one the library's interface has and a JDK's does not is left out
+	 */
+	private List<Defaulted> defaults(List<JavaClass> interfaces, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		Map<JavaClass.Method, Defaulted> found = new LinkedHashMap<>();
+		for (JavaClass listed : interfaces) {
+			List<JavaClass> above = new ArrayList<>();
+			closure(listed, above);
+			// the signatures each declares, as the listed interface has them
+			Map<JavaClass, Set<String>> declared = new HashMap<>();
+			for (JavaClass type : above) {
+				Set<String> keys = new HashSet<>();
+				Map<TypeParameter, JavaType> bindings = bindings(listed, type, types);
+				for (JavaClass.Method method : type.methods) {
+					if (!method.isStatic && !method.isPrivate && !method.isConstructor()) {
+						keys.add(key(method, bindings, types, null));
+					}
+				}
+				declared.put(type, keys);
+			}
+			for (JavaClass type : above) {
+				Map<TypeParameter, JavaType> bindings = bindings(listed, type, types);
+				for (JavaClass.Method method : type.methods) {
+					if (method.isStatic || method.isPrivate || method.isAbstract || method.isConstructor()
+							|| method.declaration == null) {
+						continue;
+					}
+					Defaulted known = found.get(method);
+					if (known != null && known.through() != null) {
+						continue;
+					}
+					List<JavaType> lookup = reflected.apply(method);
+					if (lookup == null) {
+						continue;
+					}
+					List<JavaType> parameters = new ArrayList<>();
+					String key = key(method, bindings, types, parameters);
+					boolean overridden = above.stream()
+						.anyMatch(other -> other != type && types.asSuper(other.self(), type) != null
+								&& declared.getOrDefault(other, Set.of()).contains(key));
+					found.put(method, new Defaulted(method, lookup, overridden ? null : listed, List.copyOf(parameters),
+							types.erased(JavaTypes.substitute(method.returnType, bindings))));
+				}
+			}
+		}
+		return List.copyOf(found.values());
+	}
+
+	/** An interface and those above it, each once, the interface first. */
+	private static void closure(JavaClass type, List<JavaClass> into) {
+		if (into.contains(type.present())) {
+			return;
+		}
+		into.add(type);
+		for (JavaClass above : type.interfaces) {
+			closure(above, into);
+		}
+	}
+
+	/** The bindings of the type parameters of an interface above a listed one. */
+	private static Map<TypeParameter, JavaType> bindings(JavaClass listed, JavaClass type, JavaTypes types) {
+		ClassType view = types.asSuper(listed.self(), type);
+		return view == null ? Map.of() : types.bindings(view);
+	}
+
+	/**
+	 * A method's signature, its name and what it takes erased under some bindings;
+	 * {@code into}, if any, gets the erased types.
+	 */
+	private static String key(JavaClass.Method method, Map<TypeParameter, JavaType> bindings, JavaTypes types,
+			@Nullable List<JavaType> into) {
+		StringBuilder signature = new StringBuilder(method.name).append('(');
+		boolean first = true;
+		for (JavaType parameter : method.parameters.subList(method.hidden, method.parameters.size())) {
+			JavaType erased = types.erased(JavaTypes.substitute(parameter, bindings));
+			signature.append(first ? "" : ",").append(typeName(erased));
+			first = false;
+			if (into != null) {
+				into.add(erased);
+			}
+		}
+		return signature.append(')').toString();
+	}
+
+	/** The binary names of a list of classes, as a refusal names them. */
+	private static String binaryNames(List<JavaClass> interfaces) {
+		StringBuilder names = new StringBuilder("[");
+		for (JavaClass each : interfaces) {
+			names.append(names.length() == 1 ? "\"" : ", \"").append(each.binaryName).append('"');
+		}
+		return names.append(']').toString();
 	}
 
 	/**
@@ -337,7 +481,7 @@ final class JavaProxies {
 	}
 
 	private String text(@Nullable String packageName, String simple, boolean isPublic, List<JavaClass> interfaces,
-			Map<String, Handed> methods, Map<Handed, JavaType> returned, JavaTypes types) {
+			Map<String, Handed> methods, Map<Handed, JavaType> returned, List<Defaulted> defaults, JavaTypes types) {
 		// a class of no package is named from another one by an import alone
 		Set<String> unpackaged = new LinkedHashSet<>();
 		StringBuilder found = new StringBuilder();
@@ -452,8 +596,64 @@ final class JavaProxies {
 			.append(simple)
 			.append("(java.lang.reflect.InvocationHandler h) {\n        super(h, true);\n    }\n")
 			.append(members)
+			.append(defaulted(defaults, unpackaged))
 			.append("}\n")
 			.toString();
+	}
+
+	/**
+	 * The method {@code InvocationHandler.invokeDefault} runs a default method of the
+	 * class's interfaces by, none where they have none: the method found by constants as
+	 * the handler is handed it, then called through the listed interface with the
+	 * arguments as its parameters take them, or refused where the interfaces override it.
+	 * The program has it only where it reaches {@code invokeDefault}.
+	 */
+	private static String defaulted(List<Defaulted> defaults, Set<String> unpackaged) {
+		if (defaults.isEmpty()) {
+			return "";
+		}
+		StringBuilder text = new StringBuilder("    protected java.lang.Object $defaulted(").append(METHOD)
+			.append(" m, java.lang.Object[] a) throws java.lang.Throwable {\n");
+		StringBuilder overridden = new StringBuilder();
+		for (Defaulted each : defaults) {
+			StringBuilder found = new StringBuilder();
+			lookup(found, each.method().owner, each.method().name, each.found(), unpackaged);
+			if (each.through() == null) {
+				overridden.append(overridden.isEmpty() ? "" : " || ")
+					.append("m.equals(")
+					.append(found.toString().strip())
+					.append(')');
+				continue;
+			}
+			text.append("        if (m.equals(").append(found.toString().strip()).append(")) {\n");
+			StringBuilder given = new StringBuilder();
+			for (int i = 0; i < each.parameters().size(); i++) {
+				JavaType parameter = each.parameters().get(i);
+				given.append(i == 0 ? "" : ", ")
+					.append('(')
+					.append(parameter instanceof Primitive primitive ? boxed(primitive) : name(parameter, unpackaged))
+					.append(") t[")
+					.append(i)
+					.append(']');
+			}
+			if (!each.parameters().isEmpty()) {
+				text.append("            java.lang.Object[] t = $taken(m, a);\n");
+			}
+			else {
+				text.append("            $taken(m, a);\n");
+			}
+			String call = name(new ClassType(Objects.requireNonNull(each.through()), List.of()), unpackaged) + ".super."
+					+ each.method().name + "(" + given + ")";
+			text.append(each.returns() == Primitive.VOID ? "            " + call + ";\n            return null;\n"
+					: "            return " + call + ";\n")
+				.append("        }\n");
+		}
+		if (!overridden.isEmpty()) {
+			text.append("        if (")
+				.append(overridden)
+				.append(") {\n            throw $overridden(m);\n        }\n");
+		}
+		return text.append("        return super.$defaulted(m, a);\n    }\n").toString();
 	}
 
 	/**

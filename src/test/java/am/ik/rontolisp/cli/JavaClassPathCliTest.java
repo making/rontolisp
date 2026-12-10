@@ -443,7 +443,9 @@ class JavaClassPathCliTest {
 		// NoClassDefFoundError a JDK's reflection throws where its class path lacks one.
 		// A proxy of a list of interfaces the program computes is of a list the metadata
 		// declares -- the older proxy-config.json's too, but for its entry under a
-		// condition --, any other refused naming the entry to add
+		// condition --, any other refused naming the entry to add; the members of a proxy
+		// class an entry declares members of answer by reflection; a list holding a local
+		// interface, which no source names, is refused as such
 		Files.writeString(root.resolve("local").resolve("Speaker.java"),
 				"package local; public interface Speaker { String speak(); }");
 		Files.writeString(
@@ -466,7 +468,8 @@ class JavaClassPathCliTest {
 		Files.writeString(Files.createDirectories(root.resolve("META-INF/native-image/local/local"))
 			.resolve("reachability-metadata.json"), """
 					{ "reflection": [ { "type": "local.Plugin",
-					  "methods": [ { "name": "greet", "parameterTypes": [] } ] } ] }
+					  "methods": [ { "name": "greet", "parameterTypes": [] } ] },
+					  { "type": { "proxy": [ "local.Speaker" ] }, "allPublicMethods": true } ] }
 					""");
 		Path declared = program("Declared.java", """
 				public class Declared {
@@ -504,6 +507,14 @@ class JavaClassPathCliTest {
 				            System.out.println(tried(() -> ((local.Speaker) java.lang.reflect.Proxy
 				                .newProxyInstance(null, list, handler)).speak()));
 				        }
+				        Object speaker = java.lang.reflect.Proxy.newProxyInstance(null,
+				            new Class<?>[] { local.Speaker.class }, handler);
+				        System.out.println(tried(() -> speaker.getClass().getMethod(named("speak")).invoke(speaker)));
+				        interface Shout {
+				            String speak();
+				        }
+				        System.out.println(tried(() -> ((Shout) java.lang.reflect.Proxy
+				            .newProxyInstance(null, new Class<?>[] { Shout.class }, handler)).speak()));
 				    }
 				}
 				""");
@@ -524,7 +535,9 @@ class JavaClassPathCliTest {
 				+ " reachability metadata declares ({\"type\": {\"proxy\": [%1$s]}} in a reflection section), is not"
 				+ " supported by the experimental Java subset";
 		String[] proxies = { "speak", "speak", undeclared.formatted("\"java.lang.Runnable\""),
-				undeclared.formatted("\"local.Speaker\", \"java.lang.Comparable\"") };
+				undeclared.formatted("\"local.Speaker\", \"java.lang.Comparable\""), "speak",
+				"UnsupportedOperationException: a proxy class of the interfaces [\"Declared$1Shout\"], one of them local,"
+						+ " is not supported by the experimental Java subset yet" };
 		ByteArrayOutputStream told = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.err(told)) {
 			assertThat(runCli(resolver, concat(new String[] { declared.toString() }, sourcePath)).lines())

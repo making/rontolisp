@@ -486,7 +486,9 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   `UnsupportedOperationException`）。JDK はどの並びからもクラスを作り、`native-image` は
   `MissingReflectionRegistrationError` で失敗します（[相違点](deviations.md#what-differs)）。
   JDK 上の実行が作ったプロキシについて `native-image` のトレーシングエージェントが書き出す
-  項目は、この形式です。
+  項目は、この形式です。`Proxy.getProxyClass` も同じ並びを受け付けます。メンバーも宣言する項目
+  （`"allPublicMethods": true`）があれば、リフレクションはプロキシクラスのコンストラクターと
+  メソッドを返します。
 - **`typeReached` の条件は、プログラムがそのクラスに到達すると満たされます。** 到達するのは、
   プログラムのクラスすべてと、プログラムが static 初期化かインスタンスを必要とするライブラリや JDK の
   クラス、およびそれらの上位のクラスすべてです。条件のない項目は常に有効です。`native-image` は条件を実行時に

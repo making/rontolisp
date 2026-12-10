@@ -656,7 +656,8 @@ list a `Proxy.newProxyInstance` call writes as class literals, or one reachabili
 declares ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)).
 Any other list is refused where the program runs (`UnsupportedOperationException` naming the
 entry to declare), after what a JDK refuses of a list: a class that is no interface, a
-sealed interface, an interface twice. A list holding a local interface is refused too. The
+sealed interface, an interface twice. A list holding a local interface is refused too
+(`UnsupportedOperationException`): no source can name the interface. The
 loader is not asked, so no list is refused for an interface the loader does not see. A proxy
 class has one method for a signature, which hands the handler the `Method` of the foremost
 interface of the list that has the signature, as the API specification says, and returns the
@@ -671,9 +672,18 @@ method written here. Of several signatures no class can have (none of the return
 declared for one is assignable to all the others), the refusal names the first met, where a
 JDK's choice follows no order the specification gives. A proxy class answers its name
 (`jdk.proxy1.$Proxy<n>`, or `$Proxy<n>` in the package of an interface that is not public;
-the number is the subset's own), its interfaces, its superclass and its modifiers, and of
-its own members no more than a library's class no entry declares. `Proxy.getProxyClass` and
-`InvocationHandler.invokeDefault` are not in the subset. An annotation the program reads is
+the number is the subset's own), its interfaces, its superclass and its modifiers. Its own
+members (the constructor taking the handler, the methods) are answered by reflection where the
+entry declaring its list declares members (`"allPublicMethods": true`, as `native-image` asks)
+or the program calls `Proxy.getProxyClass`, and are otherwise refused as those of a library's
+class no entry declares; `native-image` answers the constructor alone there. Where they are
+answered, `equals`, `hashCode` and `toString` are listed as `Object`'s, where a JDK's proxy
+class declares them, and the private members a proxy class declares are not a JDK's.
+`Proxy.getProxyClass` answers the class `newProxyInstance` makes of the list, of the same
+lists and with the same refusals. `InvocationHandler.invokeDefault` runs a default method of
+the interfaces on the proxy and refuses what a JDK refuses, in its words, but for the modules
+a JDK names after a class that is no box given for a primitive parameter, and the message of
+a `null` given for one (none here). An annotation the program reads is
 an object of a class of its own, where a JDK's is an instance of a proxy class:
 `Proxy.isProxyClass` of its class is `false` and `Proxy.getInvocationHandler` of it throws
 an `IllegalArgumentException`.

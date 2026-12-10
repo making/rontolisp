@@ -481,7 +481,9 @@ the metadata says).
   it (`UnsupportedOperationException` naming the entry to declare), where a JDK makes a
   class of any list and `native-image` fails with a `MissingReflectionRegistrationError`
   ([Deviations](deviations.md#what-differs)). `native-image`'s tracing agent writes these
-  entries for the proxies a run on a JDK makes.
+  entries for the proxies a run on a JDK makes. `Proxy.getProxyClass` takes the same lists.
+  An entry that also declares members (`"allPublicMethods": true`) lets reflection answer the
+  proxy class's constructor and methods.
 - **A `typeReached` condition** counts where the program reaches its class: any class of
   the program, a class of a library or of the JDK whose static initialization or an
   instance of which the program needs, and every class above one of those. An entry with
