@@ -132,7 +132,8 @@ class JavaJdkMembersTest {
 		}
 		for (Path file : files) {
 			String relative = root.relativize(file).toString().replace(java.io.File.separatorChar, '/');
-			if (!relative.startsWith("java/") && !relative.startsWith("javax/") && !relative.startsWith("com/sun/")) {
+			if (!relative.startsWith("java/") && !relative.startsWith("javax/") && !relative.startsWith("com/sun/")
+					&& !relative.startsWith("org/xml/sax/")) {
 				continue;
 			}
 			Class<?> type;

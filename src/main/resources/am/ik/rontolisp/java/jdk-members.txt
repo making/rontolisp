@@ -155,6 +155,192 @@ m 9 values [Lcom.sun.net.httpserver.SimpleFileServer$OutputLevel; - -
 f 16409 INFO com.sun.net.httpserver.SimpleFileServer$OutputLevel
 f 16409 NONE com.sun.net.httpserver.SimpleFileServer$OutputLevel
 f 16409 VERBOSE com.sun.net.httpserver.SimpleFileServer$OutputLevel
+C java.beans.BeanDescriptor 1 java.desktop java.beans.FeatureDescriptor -
+m 1 getBeanClass java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 1 getCustomizerClass java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+k 1 java.lang.Class -
+g (Ljava/lang/Class<*>;)V
+k 1 java.lang.Class,java.lang.Class -
+g (Ljava/lang/Class<*>;Ljava/lang/Class<*>;)V
+C java.beans.BeanInfo 1537 java.desktop - -
+m 1025 getAdditionalBeanInfo [Ljava.beans.BeanInfo; - -
+m 1025 getBeanDescriptor java.beans.BeanDescriptor - -
+m 1025 getDefaultEventIndex int - -
+m 1025 getDefaultPropertyIndex int - -
+m 1025 getEventSetDescriptors [Ljava.beans.EventSetDescriptor; - -
+m 1025 getIcon java.awt.Image int -
+m 1025 getMethodDescriptors [Ljava.beans.MethodDescriptor; - -
+m 1025 getPropertyDescriptors [Ljava.beans.PropertyDescriptor; - -
+f 25 ICON_COLOR_16x16 int
+f 25 ICON_COLOR_32x32 int
+f 25 ICON_MONO_16x16 int
+f 25 ICON_MONO_32x32 int
+C java.beans.ConstructorProperties 9729 java.desktop - java.lang.annotation.Annotation
+A @java.lang.annotation.Documented()
+A @java.lang.annotation.Target({CONSTRUCTOR})
+A @java.lang.annotation.Retention(RUNTIME)
+m 1025 value [Ljava.lang.String; - -
+C java.beans.EventSetDescriptor 1 java.desktop java.beans.FeatureDescriptor -
+m 33 getAddListenerMethod java.lang.reflect.Method - -
+m 33 getGetListenerMethod java.lang.reflect.Method - -
+m 33 getListenerMethodDescriptors [Ljava.beans.MethodDescriptor; - -
+m 33 getListenerMethods [Ljava.lang.reflect.Method; - -
+m 1 getListenerType java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 33 getRemoveListenerMethod java.lang.reflect.Method - -
+m 1 isInDefaultEventSet boolean - -
+m 1 isUnicast boolean - -
+m 1 setInDefaultEventSet void boolean -
+m 1 setUnicast void boolean -
+k 1 java.lang.Class,java.lang.String,java.lang.Class,[Ljava.lang.String;,java.lang.String,java.lang.String java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;Ljava/lang/String;Ljava/lang/Class<*>;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.Class,java.lang.String,java.lang.Class,[Ljava.lang.String;,java.lang.String,java.lang.String,java.lang.String java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;Ljava/lang/String;Ljava/lang/Class<*>;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.Class,java.lang.String,java.lang.Class,java.lang.String java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;Ljava/lang/String;Ljava/lang/Class<*>;Ljava/lang/String;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.Class,[Ljava.beans.MethodDescriptor;,java.lang.reflect.Method,java.lang.reflect.Method java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;[Ljava/beans/MethodDescriptor;Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.Class,[Ljava.lang.reflect.Method;,java.lang.reflect.Method,java.lang.reflect.Method java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;[Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.Class,[Ljava.lang.reflect.Method;,java.lang.reflect.Method,java.lang.reflect.Method,java.lang.reflect.Method java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;[Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;Ljava/lang/reflect/Method;)V^Ljava/beans/IntrospectionException;
+C java.beans.FeatureDescriptor 1 java.desktop java.lang.Object -
+m 1 attributeNames java.util.Enumeration - -
+g ()Ljava/util/Enumeration<Ljava/lang/String;>;
+m 1 getDisplayName java.lang.String - -
+m 1 getName java.lang.String - -
+m 1 getShortDescription java.lang.String - -
+m 1 getValue java.lang.Object java.lang.String -
+m 1 isExpert boolean - -
+m 1 isHidden boolean - -
+m 1 isPreferred boolean - -
+m 1 setDisplayName void java.lang.String -
+m 1 setExpert void boolean -
+m 1 setHidden void boolean -
+m 1 setName void java.lang.String -
+m 1 setPreferred void boolean -
+m 1 setShortDescription void java.lang.String -
+m 1 setValue void java.lang.String,java.lang.Object -
+m 1 toString java.lang.String - -
+k 1 - -
+C java.beans.IndexedPropertyDescriptor 1 java.desktop java.beans.PropertyDescriptor -
+m 1 equals boolean java.lang.Object -
+m 33 getIndexedPropertyType java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 33 getIndexedReadMethod java.lang.reflect.Method - -
+m 33 getIndexedWriteMethod java.lang.reflect.Method - -
+m 1 hashCode int - -
+m 33 setIndexedReadMethod void java.lang.reflect.Method java.beans.IntrospectionException
+m 33 setIndexedWriteMethod void java.lang.reflect.Method java.beans.IntrospectionException
+k 1 java.lang.String,java.lang.Class java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.Class,java.lang.String,java.lang.String,java.lang.String,java.lang.String java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.reflect.Method,java.lang.reflect.Method,java.lang.reflect.Method,java.lang.reflect.Method java.beans.IntrospectionException
+C java.beans.IntrospectionException 1 java.desktop java.lang.Exception -
+k 1 java.lang.String -
+C java.beans.Introspector 1 java.desktop java.lang.Object -
+m 9 decapitalize java.lang.String java.lang.String -
+m 9 flushCaches void - -
+m 9 flushFromCaches void java.lang.Class -
+g (Ljava/lang/Class<*>;)V
+m 9 getBeanInfo java.beans.BeanInfo java.lang.Class java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;)Ljava/beans/BeanInfo;^Ljava/beans/IntrospectionException;
+m 9 getBeanInfo java.beans.BeanInfo java.lang.Class,int java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;I)Ljava/beans/BeanInfo;^Ljava/beans/IntrospectionException;
+m 9 getBeanInfo java.beans.BeanInfo java.lang.Class,java.lang.Class java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;Ljava/lang/Class<*>;)Ljava/beans/BeanInfo;^Ljava/beans/IntrospectionException;
+m 9 getBeanInfo java.beans.BeanInfo java.lang.Class,java.lang.Class,int java.beans.IntrospectionException
+g (Ljava/lang/Class<*>;Ljava/lang/Class<*>;I)Ljava/beans/BeanInfo;^Ljava/beans/IntrospectionException;
+m 9 getBeanInfoSearchPath [Ljava.lang.String; - -
+m 9 setBeanInfoSearchPath void [Ljava.lang.String; -
+f 25 IGNORE_ALL_BEANINFO int
+f 25 IGNORE_IMMEDIATE_BEANINFO int
+f 25 USE_ALL_BEANINFO int
+C java.beans.MethodDescriptor 1 java.desktop java.beans.FeatureDescriptor -
+m 33 getMethod java.lang.reflect.Method - -
+m 1 getParameterDescriptors [Ljava.beans.ParameterDescriptor; - -
+k 1 java.lang.reflect.Method -
+k 1 java.lang.reflect.Method,[Ljava.beans.ParameterDescriptor; -
+C java.beans.ParameterDescriptor 1 java.desktop java.beans.FeatureDescriptor -
+k 1 - -
+C java.beans.PropertyChangeEvent 1 java.desktop java.util.EventObject -
+m 1 getNewValue java.lang.Object - -
+m 1 getOldValue java.lang.Object - -
+m 1 getPropagationId java.lang.Object - -
+m 1 getPropertyName java.lang.String - -
+m 1 setPropagationId void java.lang.Object -
+m 1 toString java.lang.String - -
+k 1 java.lang.Object,java.lang.String,java.lang.Object,java.lang.Object -
+C java.beans.PropertyChangeListener 1537 java.desktop - java.util.EventListener
+m 1025 propertyChange void java.beans.PropertyChangeEvent -
+C java.beans.PropertyDescriptor 1 java.desktop java.beans.FeatureDescriptor -
+m 1 createPropertyEditor java.beans.PropertyEditor java.lang.Object -
+m 1 equals boolean java.lang.Object -
+m 1 getPropertyEditorClass java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 33 getPropertyType java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 33 getReadMethod java.lang.reflect.Method - -
+m 33 getWriteMethod java.lang.reflect.Method - -
+m 1 hashCode int - -
+m 1 isBound boolean - -
+m 1 isConstrained boolean - -
+m 1 setBound void boolean -
+m 1 setConstrained void boolean -
+m 1 setPropertyEditorClass void java.lang.Class -
+g (Ljava/lang/Class<*>;)V
+m 33 setReadMethod void java.lang.reflect.Method java.beans.IntrospectionException
+m 33 setWriteMethod void java.lang.reflect.Method java.beans.IntrospectionException
+k 1 java.lang.String,java.lang.Class java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.Class,java.lang.String,java.lang.String java.beans.IntrospectionException
+g (Ljava/lang/String;Ljava/lang/Class<*>;Ljava/lang/String;Ljava/lang/String;)V^Ljava/beans/IntrospectionException;
+k 1 java.lang.String,java.lang.reflect.Method,java.lang.reflect.Method java.beans.IntrospectionException
+C java.beans.PropertyEditor 1537 java.desktop - -
+m 1025 addPropertyChangeListener void java.beans.PropertyChangeListener -
+m 1025 getAsText java.lang.String - -
+m 1025 getCustomEditor java.awt.Component - -
+m 1025 getJavaInitializationString java.lang.String - -
+m 1025 getTags [Ljava.lang.String; - -
+m 1025 getValue java.lang.Object - -
+m 1025 isPaintable boolean - -
+m 1025 paintValue void java.awt.Graphics,java.awt.Rectangle -
+m 1025 removePropertyChangeListener void java.beans.PropertyChangeListener -
+m 1025 setAsText void java.lang.String java.lang.IllegalArgumentException
+m 1025 setValue void java.lang.Object -
+m 1025 supportsCustomEditor boolean - -
+C java.beans.PropertyEditorSupport 1 java.desktop java.lang.Object java.beans.PropertyEditor
+m 33 addPropertyChangeListener void java.beans.PropertyChangeListener -
+m 1 firePropertyChange void - -
+m 1 getAsText java.lang.String - -
+m 1 getCustomEditor java.awt.Component - -
+m 1 getJavaInitializationString java.lang.String - -
+m 1 getSource java.lang.Object - -
+m 1 getTags [Ljava.lang.String; - -
+m 1 getValue java.lang.Object - -
+m 1 isPaintable boolean - -
+m 1 paintValue void java.awt.Graphics,java.awt.Rectangle -
+m 33 removePropertyChangeListener void java.beans.PropertyChangeListener -
+m 1 setAsText void java.lang.String java.lang.IllegalArgumentException
+m 1 setSource void java.lang.Object -
+m 1 setValue void java.lang.Object -
+m 1 supportsCustomEditor boolean - -
+k 1 - -
+k 1 java.lang.Object -
+C java.beans.SimpleBeanInfo 1 java.desktop java.lang.Object java.beans.BeanInfo
+m 1 getAdditionalBeanInfo [Ljava.beans.BeanInfo; - -
+m 1 getBeanDescriptor java.beans.BeanDescriptor - -
+m 1 getDefaultEventIndex int - -
+m 1 getDefaultPropertyIndex int - -
+m 1 getEventSetDescriptors [Ljava.beans.EventSetDescriptor; - -
+m 1 getIcon java.awt.Image int -
+m 1 getMethodDescriptors [Ljava.beans.MethodDescriptor; - -
+m 1 getPropertyDescriptors [Ljava.beans.PropertyDescriptor; - -
+m 1 loadImage java.awt.Image java.lang.String -
+k 1 - -
 C java.io.BufferedInputStream 1 java.base java.io.FilterInputStream -
 m 33 available int - java.io.IOException
 m 1 close void - java.io.IOException
@@ -5712,6 +5898,16 @@ G <T:Ljava/lang/Object;>-
 A @java.lang.FunctionalInterface()
 m 1025 run java.lang.Object - java.lang.Exception
 g ()TT;^Ljava/lang/Exception;
+C java.security.ProtectionDomain 1 java.base java.lang.Object -
+m 17 getClassLoader java.lang.ClassLoader - -
+m 17 getCodeSource java.security.CodeSource - -
+m 17 getPermissions java.security.PermissionCollection - -
+m 17 getPrincipals [Ljava.security.Principal; - -
+m 1 implies boolean java.security.Permission -
+m 17 staticPermissionsOnly boolean - -
+m 1 toString java.lang.String - -
+k 1 java.security.CodeSource,java.security.PermissionCollection -
+k 1 java.security.CodeSource,java.security.PermissionCollection,java.lang.ClassLoader,[Ljava.security.Principal; -
 C java.security.Provider 1025 java.base java.util.Properties -
 m 33 clear void - -
 m 33 compute java.lang.Object java.lang.Object,java.util.function.BiFunction -
@@ -10090,6 +10286,22 @@ k 1 - -
 k 1 java.lang.String -
 k 1 java.lang.String,java.lang.Throwable -
 k 1 java.lang.Throwable -
+C java.util.Currency 17 java.base java.lang.Object java.io.Serializable
+m 9 availableCurrencies java.util.stream.Stream - -
+g ()Ljava/util/stream/Stream<Ljava/util/Currency;>;
+m 9 getAvailableCurrencies java.util.Set - -
+g ()Ljava/util/Set<Ljava/util/Currency;>;
+m 1 getCurrencyCode java.lang.String - -
+m 1 getDefaultFractionDigits int - -
+m 1 getDisplayName java.lang.String - -
+m 1 getDisplayName java.lang.String java.util.Locale -
+m 9 getInstance java.util.Currency java.lang.String -
+m 9 getInstance java.util.Currency java.util.Locale -
+m 1 getNumericCode int - -
+m 1 getNumericCodeAsString java.lang.String - -
+m 1 getSymbol java.lang.String - -
+m 1 getSymbol java.lang.String java.util.Locale -
+m 1 toString java.lang.String - -
 C java.util.Date 1 java.base java.lang.Object java.io.Serializable,java.lang.Cloneable,java.lang.Comparable
 G Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Cloneable;Ljava/lang/Comparable<Ljava/util/Date;>;
 m 9 UTC long int,int,int,int,int,int -
@@ -10519,6 +10731,46 @@ k 1 int -
 k 1 int,float -
 k 1 java.util.Map -
 g (Ljava/util/Map<+TK;+TV;>;)V
+C java.util.HexFormat 17 java.base java.lang.Object -
+m 1 delimiter java.lang.String - -
+m 1 equals boolean java.lang.Object -
+m 1 formatHex java.lang.String [B -
+m 1 formatHex java.lang.String [B,int,int -
+m 1 formatHex java.lang.Appendable java.lang.Appendable,[B -
+g <A:Ljava/lang/Appendable;>(TA;[B)TA;
+m 1 formatHex java.lang.Appendable java.lang.Appendable,[B,int,int -
+g <A:Ljava/lang/Appendable;>(TA;[BII)TA;
+m 9 fromHexDigit int int -
+m 9 fromHexDigits int java.lang.CharSequence -
+m 9 fromHexDigits int java.lang.CharSequence,int,int -
+m 9 fromHexDigitsToLong long java.lang.CharSequence -
+m 9 fromHexDigitsToLong long java.lang.CharSequence,int,int -
+m 1 hashCode int - -
+m 9 isHexDigit boolean int -
+m 1 isUpperCase boolean - -
+m 9 of java.util.HexFormat - -
+m 9 ofDelimiter java.util.HexFormat java.lang.String -
+m 1 parseHex [B [C,int,int -
+m 1 parseHex [B java.lang.CharSequence -
+m 1 parseHex [B java.lang.CharSequence,int,int -
+m 1 prefix java.lang.String - -
+m 1 suffix java.lang.String - -
+m 1 toHexDigits java.lang.String byte -
+m 1 toHexDigits java.lang.String char -
+m 1 toHexDigits java.lang.String int -
+m 1 toHexDigits java.lang.Appendable java.lang.Appendable,byte -
+g <A:Ljava/lang/Appendable;>(TA;B)TA;
+m 1 toHexDigits java.lang.String long -
+m 1 toHexDigits java.lang.String long,int -
+m 1 toHexDigits java.lang.String short -
+m 1 toHighHexDigit char int -
+m 1 toLowHexDigit char int -
+m 1 toString java.lang.String - -
+m 1 withDelimiter java.util.HexFormat java.lang.String -
+m 1 withLowerCase java.util.HexFormat - -
+m 1 withPrefix java.util.HexFormat java.lang.String -
+m 1 withSuffix java.util.HexFormat java.lang.String -
+m 1 withUpperCase java.util.HexFormat - -
 C java.util.IdentityHashMap 1 java.base java.util.AbstractMap java.util.Map,java.io.Serializable,java.lang.Cloneable
 G <K:Ljava/lang/Object;V:Ljava/lang/Object;>Ljava/util/AbstractMap<TK;TV;>;Ljava/util/Map<TK;TV;>;Ljava/io/Serializable;Ljava/lang/Cloneable;
 m 1 clear void - -
@@ -12067,6 +12319,9 @@ m 1 cancel boolean - -
 m 1025 run void - -
 m 1 scheduledExecutionTime long - -
 k 4 - -
+C java.util.TooManyListenersException 1 java.base java.lang.Exception -
+k 1 - -
+k 1 java.lang.String -
 C java.util.TreeMap 1 java.base java.util.AbstractMap java.util.NavigableMap,java.lang.Cloneable,java.io.Serializable
 G <K:Ljava/lang/Object;V:Ljava/lang/Object;>Ljava/util/AbstractMap<TK;TV;>;Ljava/util/NavigableMap<TK;TV;>;Ljava/lang/Cloneable;Ljava/io/Serializable;
 m 1 ceilingEntry java.util.Map$Entry java.lang.Object -
@@ -16364,6 +16619,26 @@ C javax.xml.transform.Source 1537 java.xml - -
 m 1025 getSystemId java.lang.String - -
 m 1 isEmpty boolean - -
 m 1025 setSystemId void java.lang.String -
+C org.xml.sax.InputSource 1 java.xml java.lang.Object -
+m 1 getByteStream java.io.InputStream - -
+m 1 getCharacterStream java.io.Reader - -
+m 1 getEncoding java.lang.String - -
+m 1 getPublicId java.lang.String - -
+m 1 getSystemId java.lang.String - -
+m 1 isEmpty boolean - -
+m 1 setByteStream void java.io.InputStream -
+m 1 setCharacterStream void java.io.Reader -
+m 1 setEncoding void java.lang.String -
+m 1 setPublicId void java.lang.String -
+m 1 setSystemId void java.lang.String -
+k 1 - -
+k 1 java.io.InputStream -
+k 1 java.io.Reader -
+k 1 java.lang.String -
+N java.awt.Component 1025 java.desktop
+N java.awt.Graphics 1025 java.desktop
+N java.awt.Image 1025 java.desktop
+N java.awt.Rectangle 1 java.desktop
 N java.io.Console 1 java.base
 N java.io.FileDescriptor 17 java.base
 N java.io.InvalidObjectException 1 java.base
@@ -16421,11 +16696,10 @@ N java.nio.file.attribute.UserPrincipalLookupService 1025 java.base
 N java.nio.file.spi.FileSystemProvider 1025 java.base
 N java.security.AccessControlContext 17 java.base
 N java.security.AccessControlException 1 java.base
-N java.security.ProtectionDomain 1 java.base
+N java.security.CodeSource 1 java.base
 N java.security.SecureRandomSpi 1025 java.base
 N java.text.AttributedCharacterIterator 1537 java.base
 N java.text.NumberFormat$Style 16409 java.base
-N java.util.Currency 17 java.base
 N java.util.Locale$FilteringMode 16409 java.base
 N java.util.Locale$IsoCountryCode 17417 java.base
 N java.util.Locale$LanguageRange 25 java.base

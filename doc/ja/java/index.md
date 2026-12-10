@@ -278,7 +278,7 @@ JVM も、コードが参照する先とのリンクを、そのコードを初�
 クラスの無名クラスの生成、そのようなクラスの配列の生成も、同じ扱いです。
 
 ```
-warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.Currency is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
+warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRandom is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 

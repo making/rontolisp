@@ -283,20 +283,20 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
      `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
      switch for.
-  5. `@RequestParam int` with no `ConversionService` converts through the default property
-     editors, whose creation names `java.beans.PropertyEditorSupport` (`CharsetEditor`): absent.
-     With `DefaultConversionService` given (`ConfigurableWebBindingInitializer`), its
-     registration needs `java.util.Currency`'s class (absent), and a conversion that fails
-     (`?a=x`) falls back to the editors all the same.
+  5. Resolved: `@RequestParam int` with no `ConversionService` converts through the default
+     property editors (`java.beans`, `Currency`, `HexFormat`, `InputSource` are in the library:
+     [java-frontend.md](java-frontend.md), "java.beans and what Spring's binding reaches");
+     `/add?a=2&b=3` answers 200, `?a=x` 400 `For input string: "x"` as the JDK does.
 - **Past them** (2 and 3 stood in for by hand-written classes of the four annotations and a
   copy of Spring's `invokeAnnotationMethod` retyping the array; the type wrapper skipped as on a
-  native image; Currency's two converters left out): every answer but the two of 4 and the one
-  of 5's fallback is the JDK's, on the interpreter, the JVM jar and the Worker module under node
-  24.
+  native image): every answer but the two of 4 is the JDK's, on the interpreter, the JVM jar and
+  the Worker module under node 24.
 - **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
-  configuration, `@Configuration(proxyBeanMethods = false)`, and the controller): stops at
-  `java.beans.PropertyDescriptor` (`CachedIntrospectionResults`, for the `@Autowired`
-  `setConfigurers` of `DelegatingWebMvcConfiguration`). The JDK run reads 174 reflection entries'
+  configuration, `@Configuration(proxyBeanMethods = false)`, and the controller), with the
+  stand-ins of 2 and 3: past `java.beans`, stops at `requestMappingHandlerMapping`'s parameter
+  `@Qualifier("mvcApiVersionStrategy") @Nullable ApiVersionStrategy`, whose bean is `null`:
+  Spring injects it only where it sees the parameter `@Nullable` (JSpecify's type-use
+  annotation). Without the stand-ins every probe stops at 2. The JDK run reads 174 reflection entries'
   worth (87 without it), `WebMvcConfigurationSupport.class` as a resource (the `@Bean` order,
   falling back to reflection) and `META-INF/spring.components`. Component scanning reads class
   files, which a compiled program has none of.
@@ -307,6 +307,9 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   at once).
 - **Start-up** (node 24, three runs in turn): the first request of an instance 318-327 ms against
   hello-mvcfn-spring's 245-257; later requests 2-12 ms.
+- **The editors' cost** (with the stand-ins, raw / gzip -9): the Worker module 5,328,204 /
+  1,556,857 without `java.beans` -> 5,413,495 / 1,586,896 (+85,291 / +30,039); the first request
+  302-352 ms -> 308-354 ms (four runs each), no difference beyond the spread.
 
 ## What it is
 

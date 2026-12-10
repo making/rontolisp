@@ -368,7 +368,7 @@ was; a JDK's keeps a mix of the two.
 `1e23` is `100,000,000,000,000,000,000,000`, a JDK's `99,999,999,999,999,990,000,000`.
 
 **A `DecimalFormat` reads leniently only.** `setStrict(true)` is kept, and a `parse` of a
-strict format is refused by name. `getCurrency`, `setCurrency`, `java.util.Currency`,
+strict format is refused by name. `getCurrency`, `setCurrency`,
 `NumberFormat.getCompactNumberInstance` and `formatToCharacterIterator` are not there.
 `DecimalFormatSymbols.setInternationalCurrencySymbol` of a code of three capital letters
 other than `USD`, `GBP`, `CAD` and `XXX` is refused by name, where a JDK sets the
@@ -1418,6 +1418,27 @@ message parameter with a format type is formatted by `MessageFormat`: `{0,number
 ([Logging](logging.md#commons-logging)): without it, and without SLF4J beside it,
 `LogFactory.getLog` throws `LogConfigurationException: No suitable Log implementation`,
 where a JDK finds the class on its class path.
+
+## JavaBeans
+
+**No introspection or AWT.** `Introspector` has `decapitalize` and the cache flushes alone;
+`getBeanInfo` and the search path of `BeanInfo` classes are not there, nor `PropertyEditorManager`
+or `Beans`. A `PropertyDescriptor` is made of a bean class and its method names or of the
+methods, as Spring's binding makes one. The members that take or answer AWT's classes are not
+there: `PropertyEditor.paintValue` and `getCustomEditor`, `BeanInfo.getIcon`,
+`SimpleBeanInfo.loadImage`. `EventSetDescriptor` is made of the methods or their descriptors
+only, not by the names it would look the methods up by.
+
+**An `IndexedPropertyDescriptor` asks its own getters in another order.** Where a class of the
+program overrides `getIndexedReadMethod` and the other getters, the descriptor calls them as
+its checks need, which is not the order nor the count of calls a JDK makes; what it answers is
+the same.
+
+## Currencies
+
+**A `Currency` has no locale.** `getInstance(Locale)`, `getSymbol`, `getDisplayName` and
+`availableCurrencies` are not there. A code is refused with a JDK's words, counted in UTF-16
+units: a code holding a character beyond the BMP has a length other than a JDK's.
 
 ## What is refused
 

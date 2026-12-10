@@ -9522,6 +9522,16 @@ final class JavaLowering implements JavaEmitter.Context {
 						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
 						null);
 			}
+			if ((in.intrinsic || isLibrary(in)) && ofArity > 0
+					&& jdkOverloads(in, name, count, isConstructor) > candidates.stream()
+						.filter(candidate -> candidate.owner == in && candidate.parameters.size() == count)
+						.count()) {
+				// an overload the JDK's class declares beside those the library has:
+				// Currency.getInstance(Locale) beside getInstance(String)
+				throw JavaClasses.missing(this.unit.source(), pos,
+						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
+						null);
+			}
 			JavaJdkMembers.Type above = ofArity == 0 && !isConstructor ? jdkDeclaring(in, name, count) : null;
 			if (above != null) {
 				// a method a JDK class above it declares, which the library lacks
@@ -16463,6 +16473,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			walk.addAll(type.interfaces);
 		}
 		return null;
+	}
+
+	/**
+	 * How many methods of a name, or constructors, taking a count of arguments a JDK's
+	 * class declares by the JDK's members ({@link JavaJdkMembers}), bridges left out:
+	 * none for a class the table does not list.
+	 */
+	private static long jdkOverloads(JavaClass in, String name, int count, boolean constructor) {
+		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(in.binaryName);
+		if (row == null || !row.listed) {
+			return 0;
+		}
+		return (constructor ? row.constructors : row.methods).stream()
+			.filter(member -> (constructor || member.name().equals(name)) && member.parameters().size() == count
+					&& (member.modifiers() & (JavaJdkMembers.BRIDGE | JavaJdkMembers.SYNTHETIC)) == 0)
+			.count();
 	}
 
 	private static JavaJdkMembers.@Nullable Type jdkDeclaring(JavaJdkMembers.@Nullable Type row, String name, int count,

@@ -2372,7 +2372,8 @@ class JavaLoweringTest {
 						"1:64: TimeZone.getAvailableIDs()" },
 				{ "void main() { Object b = java.util.prefs.Preferences.userRoot(); }",
 						"1:42: the class java.util.prefs.Preferences" },
-				{ "void main() { Object o = java.util.Currency.CANADA; }", "1:36: the class java.util.Currency" },
+				{ "void main() { Object o = java.util.SplittableRandom.CANADA; }",
+						"1:36: the class java.util.SplittableRandom" },
 				{ "void main() { Process p = null; }", "1:15: the class java.lang.Process" },
 				{ "void main() { var r = new java.util.Random(1); r.nextExponential(); }",
 						"1:50: Random.nextExponential()" },
@@ -2613,16 +2614,16 @@ class JavaLoweringTest {
 		// classes nobody has.
 		Map<String, String> library = Map.of("lib/Lists.java", """
 				package lib;
-				import java.util.Currency;
+				import java.util.SplittableRandom;
 				import org.marks.Checked;
 				public class Lists {
 				    @Checked public static int twice(int x) { return 2 * x; }
 				    public static int unused(int x) { return Hidden.three() * x; }
-				    public static Currency today() {
-				        return Currency.getInstance("JPY");
+				    public static SplittableRandom today() {
+				        return new SplittableRandom();
 				    }
-				    public static Currency none() { return null; }
-				    public static String describe(Currency money, Clocked clocked) { return "a day"; }
+				    public static SplittableRandom none() { return null; }
+				    public static String describe(SplittableRandom money, Clocked clocked) { return "a day"; }
 				    public static int deep() { return today() == null ? 0 : 1; }
 				}
 				""", "lib/Extra.java", """
@@ -2672,8 +2673,9 @@ class JavaLoweringTest {
 						            Object empty = java.nio.charset.StandardCharsets.UTF_32;
 						            java.util.concurrent.Flow.Publisher<Object> none = s -> { };
 						            Object adapter = new java.awt.event.MouseAdapter() { };
+						            Object money = java.util.Currency.getInstance(java.util.Locale.JAPAN);
 						            Object points = new java.awt.Point[0];
-						            return "" + linked + empty + none + adapter + points;
+						            return "" + linked + empty + none + adapter + points + money;
 						        }
 						        return "kinds";
 						    }
@@ -2738,12 +2740,13 @@ class JavaLoweringTest {
 				.toList()
 				.toString()));
 		assertThat(today).isEqualTo("(DEFUN |lib.Lists.today()| NIL (RONTOLISP::%JAVA-THROW"
-				+ " (|NoClassDefFoundError.new(String)| \"the class java.util.Currency is not supported by the"
+				+ " (|NoClassDefFoundError.new(String)| \"the class java.util.SplittableRandom is not supported by the"
 				+ " experimental Java subset yet\") #'|Throwable.toString()|))");
-		assertThat(warned).containsExactly("warning: lib.jar!/lib/Lists.java:8:16: the class java.util.Currency is"
-				+ " not supported by the experimental Java subset yet; where it runs, it throws"
-				+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
-				+ " lib.Lists.deep()\n");
+		assertThat(warned)
+			.containsExactly("warning: lib.jar!/lib/Lists.java:8:16: the class java.util.SplittableRandom is"
+					+ " not supported by the experimental Java subset yet; where it runs, it throws"
+					+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
+					+ " lib.Lists.deep()\n");
 		// a class a JVM refuses to link is taken out where it is first linked: a call of
 		// it, the program's own too, throws where it runs, and says where its code loads
 		// the class nobody has
@@ -2769,9 +2772,12 @@ class JavaLoweringTest {
 				+ through
 				+ "warning: lib.jar!/lib/Kinds.java:8:30: the class java.awt.event.MouseAdapter is not supported by the"
 				+ " experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
-				+ "warning: lib.jar!/lib/Kinds.java:9:13: the class java.awt.Point is not supported by the experimental"
+				// an overload of a JDK's the library lacks beside one it has
+				+ "warning: lib.jar!/lib/Kinds.java:9:47: Currency.getInstance(Locale) is not supported by the"
+				+ " experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError" + through
+				+ "warning: lib.jar!/lib/Kinds.java:10:13: the class java.awt.Point is not supported by the experimental"
 				+ " Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
-				+ "warning: lib.jar!/lib/Kinds.java:15:52: ClassLoader.resolveClass(Class<String>) is not supported by"
+				+ "warning: lib.jar!/lib/Kinds.java:16:52: ClassLoader.resolveClass(Class<String>) is not supported by"
 				+ " the experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError"
 				+ "\n  reached through lib.Kinds.Loader.linked(Class)" + through);
 		String[][] errors = {
@@ -2780,8 +2786,8 @@ class JavaLoweringTest {
 				// question of the whole program asks of again
 				{ "Object o = \"x\"; IO.println(lib.Walk.run(o) + (o instanceof Runnable));", null },
 				// what a class nobody has is made of is refused where the program asks
-				{ "IO.println(lib.Lists.none().getSymbol());",
-						"app/Main.java:2:37: the class java.util.Currency is not supported by the experimental"
+				{ "IO.println(lib.Lists.none().nextInt());",
+						"app/Main.java:2:37: the class java.util.SplittableRandom is not supported by the experimental"
 								+ " Java subset yet" },
 				// a class under one nobody has is one nobody has
 				{ "new lib.Clocked();",

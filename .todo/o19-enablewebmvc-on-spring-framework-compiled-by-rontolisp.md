@@ -28,10 +28,17 @@ for o14/o15, stops in the context's refresh: `CachedIntrospectionResults` ->
 `java.util.Currency`'s class, absent (`NoClassDefFoundError`); `DefaultFormattingConversionService`
 registers more (JSR-354 when present, the `java.time` and number formatters).
 
-1. After o17: run the probe again, record what stops it next; for each missing JDK class or
-   member a java-spec case against JDK 25, then the member (`java.util.Currency` with the ISO
-   4217 data a JDK answers for `getInstance(String)`, as far as the conversion service reaches
-   it).
+Measured again 2026-12-10 after o17 (`java.beans`, `Currency` by code, `HexFormat`,
+`InputSource`, `ProtectionDomain` as a type, and a JDK overload the library lacks made a
+warning instead of a type error): the interpreter with the stand-ins gets past the
+introspection and stops at `requestMappingHandlerMapping`'s parameter
+`@Qualifier("mvcApiVersionStrategy") @Nullable ApiVersionStrategy`, whose bean is `null`:
+Spring injects it only where it sees the parameter `@Nullable` (JSpecify's type-use
+annotation, read through the parameter's annotated type or its annotations).
+
+1. Make Spring see that `@Nullable` as a JDK does (a java-spec case first), run the probe again,
+   record what stops it next; for each missing JDK class or member a java-spec case against
+   JDK 25, then the member (`Currency`'s locale members if the formatters reach them).
 2. The smallest metadata that works (the agent's 174 entries trimmed by measurement, as o18's
    were: no annotation type needed an entry there), kept in the example.
 3. A second program of o18's example (or a profile of it) with this bootstrap; the served

@@ -218,7 +218,7 @@ the program's own files refused where written.** Asked for YAVI
 - **A class nobody has is a name until reached** (`JavaClass.absent`): a class a dependency's
   DECLARATION names that is missing, lacking from the subset or refused in its own file is a
   `JavaClass` holding the refusal, outside the table, standing in member types where identity is
-  enough (a method taking a `java.util.Currency` stays an overload); asking what it is made of
+  enough (a method taking a `java.util.SplittableRandom` stays an overload); asking what it is made of
   throws `JavaClass.Absent`, the refusal at the asking expression, and a class whose supertype is
   absent is withdrawn (javac's `class file for X not found`), and so is a class read under
   it meanwhile (its file read while the withdrawn one's members were: a JVM loads no class
@@ -867,11 +867,10 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 - **What a JDK names in a declaration and the subset lacks withdraws classes on the path**:
   `SerializableTypeWrapper`'s nested `InvocationHandler` withdrew its file and the classes
   read meanwhile (`PathMatchingResourcePatternResolver`, `AutowireUtils`): `InvocationHandler`
-  is a library interface now. `java.beans` stays absent: `ResourceEditor` and the other
-  editors are withdrawn (`PropertyEditorSupport`), `GenericTypeAwarePropertyDescriptor` too;
-  Spring 7.1 registers its resource editors lazily, so none runs on this path, and a JDK
-  loads `PropertyDescriptor`, `BeanInfo`, `PropertyEditor` only to verify.
-- **Warnings**: 101 printed and 217 more, none of which runs: `java.beans`, Kotlin, Reactor,
+  is a library interface now. With `java.beans` in the library (below, "java.beans and what
+  Spring's binding reaches") the editors and `GenericTypeAwarePropertyDescriptor` are lowered;
+  none runs on this path.
+- **Warnings**: 101 printed and 90 more (308 in all without `java.beans`), none of which runs: Kotlin, Reactor,
   Mutiny, RxJava, CRaC, CGLIB's class definition (`Lookup.defineClass`,
   `ClassLoader.defineClass`), `Proxy.newProxyInstance`.
 - **Sizes and times** (2026-12-03, 64 cores, exec jar): the command line writes Preview 1
@@ -1107,8 +1106,7 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Wasm's own run is 23 ms of the 0.23 s (guest profile, 100 us: UTF-8 character indexing
   `FUNC_STR_BUILD` 16 %, `FUNC_STR_CHAR_BYTE_OFFSET` 14, `FUNC_STR_CHAR_COUNT` 13); without
   wasmtime's cache the start-up is Cranelift's, its largest functions first.
-- **Left**: what CGLIB would need (`proxyBeanMethods = true`), `java.beans` introspection
-  (`BeanWrapperImpl`'s property access: a bean with property values), XML configuration.
+- **Left**: what CGLIB would need (`proxyBeanMethods = true`), XML configuration.
 
 ## A census of a library (2026-11-22, l01)
 
@@ -4700,7 +4698,7 @@ prose.
   the English ones have the same symbols and patterns but the currency pattern (the root's
   `¤` and a no-break space) and the currency, the region's: US `$` or `US$`, GB `£`, CA `$` or
   `CA$`, none `¤` `XXX` (`Regions.java`); any other region's currency is refused where it is
-  asked for. `java.util.Currency` is not there (`getCurrency`). The symbols' hash code is our
+  asked for. `getCurrency` is not there (a `Currency` has no locale). The symbols' hash code is our
   own: a JDK's follows its `Currency`'s identity and changes from run to run (`Hashes.java`).
   `NumberFormat.hashCode` is `37 * maxInt + 3` (the maximum capped at 309 in a
   `DecimalFormat`), `DecimalFormat`'s 37 times that plus the positive prefix's,
@@ -4733,12 +4731,52 @@ prose.
   ran against them in seconds; the four backends were checked after.
 - Not there (the item's rest, `.todo/k87`): `DateFormat`, `SimpleDateFormat`,
   `DateFormatSymbols` and MessageFormat's date and time types, `MessageFormat.parse`,
-  `CompactNumberFormat`, `Currency`, strict reading, `BreakIterator`, `Collator`, the character
+  `CompactNumberFormat`, strict reading, `BreakIterator`, `Collator`, the character
   iterators, `AttributedString`, `formatToCharacterIterator`.
 - Pins: java-spec `standalone:` `numbers-are-written-read-and-chosen-by-the-formats-of-java-text`;
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the three
   questions); `RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot` (a date
   type refused by name).
+
+## java.beans and what Spring's binding reaches
+
+- **Written from the Javadoc and probes of JDK 25** (the probes' answers are the java-spec
+  expectations): `PropertyEditor`, `PropertyEditorSupport`, `PropertyChangeListener`/`Event`,
+  `FeatureDescriptor`, `ParameterDescriptor`, `BeanDescriptor`, `MethodDescriptor`,
+  `EventSetDescriptor`, `PropertyDescriptor`, `IndexedPropertyDescriptor`, `BeanInfo`,
+  `SimpleBeanInfo`, `IntrospectionException`, `Introspector` (no `getBeanInfo`),
+  `ConstructorProperties`; beside them `java.util.Currency`, `HexFormat`,
+  `TooManyListenersException`, `org.xml.sax.InputSource` and `java.security.ProtectionDomain`
+  (the type alone), which Spring's default editors and property filter name.
+- **Spring 7.1 needs no `Introspector.getBeanInfo`**: `SimpleBeanInfoFactory` /
+  `PropertyDescriptorUtils` make the descriptors. What it relies on: `PropertyDescriptor(String,
+  Method, Method)` calls the overridable `setReadMethod`/`setWriteMethod`
+  (`BasicPropertyDescriptor`), `GenericTypeAwarePropertyDescriptor` calls `super(name, null,
+  null)`.
+- **Probed traps**: the names constructor resolves its methods lazily through
+  `getReadMethod()`/`getWriteMethod()` (a subclass's overrides are what it asks);
+  `getPropertyType` computes from the getters when nothing set it; `equals` ignores the name;
+  the indexed methods constructor calls no overridable `setIndexed*`. `PropertyEditorSupport`
+  fires on every `setValue`, one event shared by the listeners, of a snapshot of them.
+  `FeatureDescriptor.toString`'s values are a `Hashtable`'s order.
+- **A JDK overload the library lacks beside one it has is the same refusal as a missing method**
+  (`JavaLowering.jdkOverloads`, by the members table's count of that name and arity, bridges
+  left out): in a dependency a warning and `NoSuchMethodError` where it runs, not a type error
+  (`Jsr354NumberFormatAnnotationFormatterFactory`'s `Currency.getInstance(Locale)` stopped
+  `@EnableWebMvc` at compile time once `Currency` existed).
+- **Known differences from a JDK**: an NPE's message (none), identity hash codes, the order of
+  an `IndexedPropertyDescriptor`'s calls of its own overridden getters, a `Currency` code or a
+  name holding a character beyond the BMP (UTF-16 units counted).
+- **Cost** (the same base; raw / gzip -9): spring-di 4,045,275 / 1,423,882 -> 4,170,789 /
+  1,470,868; hello-mvcfn-spring's Worker 5,143,782 / 1,512,477 -> 5,229,864 / 1,542,183. Of
+  spring-di's +108,095 code bytes: Spring's property access now lowered 44.7 K, its default
+  editors 16.6 K, `java.text` reached by `CustomNumberEditor` 11.6 K, `java.beans` 11.1 K,
+  `java.time` 5.2 K, `java.util` (HexFormat 2.9 K, Currency 1.1 K) 5.0 K. Output unchanged. The
+  Java examples not on Spring are byte-identical but shiori (-20: a reflected JDK member's
+  `Currency` is the class now, not an absent one's stand-in).
+- Pins: java-spec `an-editor-of-the-program-s-own-extends-property-editor-support`,
+  `a-property-descriptor-finds-a-bean-s-accessors-by-reflection`, and Currency, HexFormat and
+  InputSource in `a-deque-an-optional-the-utilities-and-the-older-classes`.
 
 ## java.time (2026-11-20, k35)
 
@@ -4792,7 +4830,7 @@ lines), which the four backends print, all of it.
   `convertNumber` lowered as written) prints a JDK's 77 lines on the four backends.
 - `Duration.dividedBy` is `.todo/k95`'s.
 - Pins: java-spec `dates-times-and-instants-are-read-from-their-texts-and-computed-with`; a
-  class the subset lacks (`java.util.Currency`, `java.util.Observer`) in
+  class the subset lacks (`java.util.SplittableRandom`, `java.util.Observer`) in
   `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` and the library
   of `a-program-uses-a-library-read-as-source-from-its-source-path`.
 
@@ -8875,7 +8913,8 @@ initialization is not wrapped ("Exceptions").
   `Hooked`, `Utf16`, a class object, the stream classes, the fetch form's timeouts);
   `#aProgramOfSeveralFilesIsReadFromItsSourceTree` (an in-memory `JavaFiles`);
   `#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` (a reached body's refusal with its
-  `reached through` lines, a class nobody has: `java.util.Currency`; the access, annotations);
+  `reached through` lines, a class nobody has: `java.util.SplittableRandom`; an overload a JDK
+  has beside the library's, `Currency.getInstance(Locale)`; the access, annotations);
   `#anErrorTheLoweringDependsOnIsReportedAtItsPosition` (an array cast no value passes, which
   flow error first, the columns);
   `#aConstructTheSubsetDoesNotHaveIsRefusedByNameAtItsPosition` (`Class.getInterfaces()`);

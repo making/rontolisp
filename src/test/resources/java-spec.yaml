@@ -20,6 +20,22 @@
 # the statements of main. The JDK leg checks the error and its line, the front end leg
 # that it refuses at the same line with a message starting the same.
 imports: |
+  import java.beans.BeanDescriptor;
+  import java.beans.BeanInfo;
+  import java.beans.ConstructorProperties;
+  import java.beans.EventSetDescriptor;
+  import java.beans.FeatureDescriptor;
+  import java.beans.IndexedPropertyDescriptor;
+  import java.beans.IntrospectionException;
+  import java.beans.Introspector;
+  import java.beans.MethodDescriptor;
+  import java.beans.ParameterDescriptor;
+  import java.beans.PropertyChangeEvent;
+  import java.beans.PropertyChangeListener;
+  import java.beans.PropertyDescriptor;
+  import java.beans.PropertyEditor;
+  import java.beans.PropertyEditorSupport;
+  import java.beans.SimpleBeanInfo;
   import java.io.*;
   import java.lang.ref.Cleaner;
   import java.lang.ref.PhantomReference;
@@ -93,6 +109,7 @@ imports: |
   import java.util.Collections;
   import java.util.Comparator;
   import java.util.ConcurrentModificationException;
+  import java.util.Currency;
   import java.util.Deque;
   import java.util.DoubleSummaryStatistics;
   import java.util.EnumMap;
@@ -7214,6 +7231,48 @@ cases:
               map.load(new StringReader("b=2\na=1\nc=3"));
               Map<Object, Object> hash = new HashMap<>(map);
               System.out.println(map + " " + map.equals(hash) + " " + hash.equals(map) + " " + map.setProperty("a", "one") + " " + map.remove("b") + " " + map.putIfAbsent("c", "x") + " " + map.getOrDefault("z", "zz") + " " + map.merge("c", "5", (x, y) -> x + "+" + y) + " " + Collections.list(map.keys()) + " " + Collections.list(map.elements()) + " " + map.values() + " " + map.entrySet() + " " + map.contains("one") + " " + map.containsValue("3+5"));
+              // the currencies of ISO 4217 a JDK has, one instance a code, and its refusals
+              Currency usd = Currency.getInstance("USD");
+              List<Currency> currencies = new ArrayList<>(Currency.getAvailableCurrencies());
+              currencies.sort(Comparator.comparing(Currency::getCurrencyCode));
+              System.out.println(usd + " " + usd.getCurrencyCode() + " " + usd.getNumericCode() + " " + usd.getNumericCodeAsString() + " " + usd.getDefaultFractionDigits() + " " + (usd == Currency.getInstance("USD"))
+                      + " " + currencies.size() + " " + currencies.stream().map(Currency::getCurrencyCode).collect(Collectors.joining()).hashCode() + " " + currencies.stream().mapToInt(Currency::getNumericCode).sum()
+                      + " " + currencies.stream().mapToInt(Currency::getDefaultFractionDigits).sum() + " " + (currencies.get(0) == Currency.getInstance(currencies.get(0).getCurrencyCode())));
+              StringBuilder codes = new StringBuilder();
+              for (String code : new String[] { "JPY", "BHD", "CLF", "XAU", "ADP", "ZWG", "usd", "UsD", "U1D", "USd", "ABC", "US", "USDD", "" }) {
+                  try {
+                      Currency c = Currency.getInstance(code);
+                      codes.append(c).append(' ').append(c.getNumericCodeAsString()).append(' ').append(c.getDefaultFractionDigits());
+                  } catch (IllegalArgumentException ex) {
+                      codes.append(ex.getMessage());
+                  }
+                  codes.append("; ");
+              }
+              System.out.println(codes);
+              // a HexFormat's text both ways, and its refusals; an InputSource's emptiness
+              java.util.HexFormat hex = java.util.HexFormat.ofDelimiter(":").withPrefix("[").withSuffix("]").withUpperCase();
+              byte[] octets = { 0, 15, 16, (byte) 127, (byte) 128, (byte) 255 };
+              StringBuilder hexes = new StringBuilder(hex + " " + hex.hashCode() + " " + hex.equals(java.util.HexFormat.of()) + " " + hex.formatHex(octets) + " " + java.util.HexFormat.of().formatHex(octets, 1, 4)
+                      + " " + Arrays.toString(hex.parseHex("[0a]:[FF]")) + " " + Arrays.toString(java.util.HexFormat.of().parseHex("x0a0b", 1, 5)) + " " + java.util.HexFormat.of().toHexDigits(-4L) + " " + java.util.HexFormat.of().toHexDigits(255L, 4)
+                      + " " + java.util.HexFormat.of().toHexDigits('A') + " " + java.util.HexFormat.fromHexDigits("u0041", 1, 5) + " " + java.util.HexFormat.fromHexDigitsToLong("ffffffffffffffff") + " " + java.util.HexFormat.isHexDigit('G'));
+              for (String text : new String[] { "[0a]:[0b]:", "[0a];[0b]", "(0a]", "[0g]", "0a0" }) {
+                  try {
+                      hexes.append(" ").append(Arrays.toString((text.startsWith("0") ? java.util.HexFormat.of() : hex).parseHex(text)));
+                  } catch (IllegalArgumentException ex) {
+                      hexes.append("; ").append(ex.getClass().getSimpleName()).append(": ").append(ex.getMessage());
+                  }
+              }
+              try {
+                  java.util.HexFormat.fromHexDigits("123456789");
+              } catch (IllegalArgumentException ex) {
+                  hexes.append("; ").append(ex.getMessage());
+              }
+              System.out.println(hexes);
+              org.xml.sax.InputSource unread = new org.xml.sax.InputSource(new StringReader(""));
+              org.xml.sax.InputSource named = new org.xml.sax.InputSource("file:/x");
+              named.setEncoding("UTF-8");
+              System.out.println(new org.xml.sax.InputSource().isEmpty() + " " + unread.isEmpty() + " " + new org.xml.sax.InputSource(new StringReader("x")).isEmpty() + " " + new org.xml.sax.InputSource(new ByteArrayInputStream(new byte[0])).isEmpty()
+                      + " " + named.isEmpty() + " " + named.getSystemId() + " " + named.getEncoding() + " " + named.getPublicId() + " " + (unread.getCharacterStream() != null) + " " + java.security.ProtectionDomain.class.isAssignableFrom(Object.class));
           }
       }
     expected: |
@@ -7310,6 +7369,10 @@ cases:
       -- listing properties -- / Aa=deep Aa / BB=def BB / x9=xv3 / d56=dv8 / d77=dv11 / d14=dv2 / d35=dv5 / k11=v11 / k10=v10 / d0=dv0 / k13=v13 / k12=v12 / long=0123456789012345678901234567890123456789 / k14=v14 / d7=dv1 / x12=xv4 / x15=xv5 / x18=xv6 / d63=dv9 / d21=dv3 / d42=dv6 / k0=v0 / k1=v1 / k2=v2 / d49=dv7 / k3=v3 / k4=v4 / k5=v5 / d28=dv4 / k6=v6 / k7=v7 / k8=v8 / k9=v9 / longer=0123456789012345678901234567890123456... / x21=xv7 / x0=xv0 / x3=xv1 / x24=xv8 / d70=dv10 / x6=xv2 / 404
       v3 dv1 xv2 null fallback null false 17 dv1 24 2 ClassCastException, ClassCastException, UnsupportedOperationException, NullPointerException, IllegalArgumentException, NullPointerException reader parameter is null, NullPointerException inStream parameter is null, 
       {a=1, b=2, c=3} true true 1 2 3 zz 3+5 [a, c] [one, 3+5] [one, 3+5] [a=one, c=3+5] true true
+      USD USD 840 840 2 true 233 -810756252 133959 370 true
+      JPY 392 0; BHD 048 3; CLF 990 4; XAU 959 -1; ADP 020 0; ZWG 924 2; The country code: "us" is not a valid ISO 3166 code; The country code: "Us" is not a valid ISO 3166 code; The country code: "U1" is not a valid ISO 3166 code; The input currency code: "USd" is not a valid ISO 4217 code; The input currency code: "ABC" is not a valid ISO 4217 code; The input currency code: "US" must have a length of 3 characters; The input currency code: "USDD" must have a length of 3 characters; The input currency code: "" must have a length of 3 characters; 
+      uppercase: true, delimiter: ":", prefix: "[", suffix: "]" 2742964 false [00]:[0F]:[10]:[7F]:[80]:[FF] 0f107f [10, -1] [10, 11] fffffffffffffffc 00ff 0041 65 -1 false ; IllegalArgumentException: extra or missing delimiters or values consisting of prefix, two hexadecimal digits, and suffix ; IllegalArgumentException: found: "];[", expected: "]:[", index: 3 ch: 59 ; IllegalArgumentException: found: "(", expected: "[", index: 0 ch: 40 ; NumberFormatException: not a hexadecimal digit: "g" = 103 ; IllegalArgumentException: string length not even: 3; string length greater than 8: 9
+      true true false true false file:/x UTF-8 null true false
   # A Scanner cuts its tokens where Character.isWhitespace is -- no pattern unless the
   # program names one -- and reads a number by the grammar of its documentation: any
   # decimal digit is a digit of every radix to the grammar, so a digit past the radix is
@@ -16738,6 +16801,699 @@ cases:
       [k5, k2, k4, k1, k3, k0] k3 k0 k4 k1 k5 k2 [3, 0, 4, 1, 5, 2] k3=3
       [g13, g11, g9, g7, g5, g3, g1, g0, g2, g4, g6, g8, g10, g12] [g13, g11, g9, g7, g5, g3, g1, g12, g10, g8, g6, g4, g2, g0]
       IllegalArgumentException Illegal Initial Capacity: -1 IllegalArgumentException Illegal Load factor: 0.0 IllegalArgumentException Negative number of mappings: -1
+  # java.beans' editors and events as a JDK 25 answers: an editor tells each listener there was
+  # when a change began, one event for all, a listener added twice twice; setAsText takes a
+  # text where the value is one.
+  - name: an-editor-of-the-program-s-own-extends-property-editor-support
+    main: JavaBeansEditorCase
+    source: |
+      class JavaBeansEditorCase {
+          static class Upper extends PropertyEditorSupport {
+              @Override
+              public void setAsText(String text) {
+                  setValue(text.toUpperCase());
+              }
+          }
+
+          static class Bracketed extends PropertyEditorSupport {
+              @Override
+              public void setValue(Object value) {
+                  super.setValue("[" + value + "]");
+              }
+          }
+
+          static class Event extends PropertyChangeEvent {
+              Event() {
+                  super("s", "p", 1, 2);
+              }
+          }
+
+          static void attempt(String label, Runnable action) {
+              try {
+                  action.run();
+                  System.out.println(label + ": ok");
+              }
+              catch (RuntimeException e) {
+                  System.out.println(label + ": " + e.getClass().getName() + (e instanceof NullPointerException ? "" : ": " + e.getMessage()));
+              }
+          }
+
+          public static void main(String[] args) {
+              PropertyEditorSupport e = new PropertyEditorSupport();
+              System.out.println((e.getSource() == e) + " " + e.getValue() + " " + e.getAsText() + " " + e.isPaintable() + " " + e.getJavaInitializationString() + " " + e.getTags() + " " + e.supportsCustomEditor());
+              e.setValue("a");
+              System.out.println(e.getAsText() + " " + e.getJavaInitializationString());
+              e.setAsText("b");
+              System.out.println(e.getValue());
+              e.setValue(5);
+              System.out.println(e.getAsText());
+              attempt("text of an Integer", () -> e.setAsText("6"));
+              e.setValue(null);
+              attempt("text of null", () -> e.setAsText("7"));
+              e.setValue(new Object() {
+                  @Override
+                  public String toString() {
+                      return null;
+                  }
+              });
+              System.out.println(e.getAsText());
+              List<String> log = new ArrayList<>();
+              PropertyChangeListener l1 = ev -> log.add("l1 " + (ev.getSource() == e) + " " + ev.getPropertyName() + " " + ev.getOldValue() + " " + ev.getNewValue() + " " + ev.getPropagationId());
+              PropertyChangeListener l2 = ev -> log.add("l2");
+              e.addPropertyChangeListener(l1);
+              e.addPropertyChangeListener(l1);
+              e.addPropertyChangeListener(l2);
+              e.setValue("c");
+              e.setValue("c");
+              System.out.println(log);
+              log.clear();
+              e.removePropertyChangeListener(l1);
+              e.setValue("d");
+              System.out.println(log);
+              log.clear();
+              e.removePropertyChangeListener(l2);
+              e.removePropertyChangeListener(l2);
+              e.removePropertyChangeListener(l1);
+              e.setValue("e");
+              System.out.println(log);
+              attempt("a null listener added", () -> e.addPropertyChangeListener(null));
+              attempt("told", () -> e.firePropertyChange());
+              attempt("a null listener removed", () -> e.removePropertyChangeListener(null));
+              attempt("told", () -> e.firePropertyChange());
+              List<Object> seen = new ArrayList<>();
+              PropertyEditorSupport two = new PropertyEditorSupport();
+              two.addPropertyChangeListener(seen::add);
+              two.addPropertyChangeListener(seen::add);
+              two.setValue(1);
+              System.out.println("one event " + (seen.get(0) == seen.get(1)));
+              PropertyEditorSupport other = new PropertyEditorSupport("source");
+              other.addPropertyChangeListener(ev -> System.out.println("event " + ev));
+              other.setValue("x");
+              other.setSource("other");
+              other.firePropertyChange();
+              System.out.println(other.getSource());
+              other.setSource(null);
+              attempt("told of a null source", () -> other.firePropertyChange());
+              PropertyEditorSupport silent = new PropertyEditorSupport();
+              silent.setSource(null);
+              attempt("no listener of a null source", () -> silent.setValue(1));
+              attempt("made of null", () -> new PropertyEditorSupport(null));
+              PropertyEditorSupport changing = new PropertyEditorSupport();
+              PropertyChangeListener[] self = new PropertyChangeListener[1];
+              self[0] = ev -> {
+                  log.add("self");
+                  changing.removePropertyChangeListener(self[0]);
+                  changing.addPropertyChangeListener(x -> log.add("late"));
+              };
+              log.clear();
+              changing.addPropertyChangeListener(self[0]);
+              changing.addPropertyChangeListener(ev -> log.add("next"));
+              changing.setValue(1);
+              log.add("|");
+              changing.setValue(2);
+              System.out.println(log);
+              PropertyEditor upper = new Upper();
+              upper.setAsText("abc");
+              System.out.println(upper.getValue() + " " + upper.getAsText());
+              Bracketed bracketed = new Bracketed();
+              System.out.println(bracketed.getValue());
+              bracketed.setValue("x");
+              bracketed.setAsText("y");
+              System.out.println(bracketed.getValue());
+              PropertyChangeEvent ev = new PropertyChangeEvent("s", "p", 1, 2);
+              System.out.println(ev);
+              ev.setPropagationId("id");
+              System.out.println(ev + " " + ev.getPropagationId());
+              System.out.println(new PropertyChangeEvent("s", null, null, null));
+              System.out.println(new Event().toString().replace("JavaBeansEditorCase", "Case"));
+              attempt("an event of a null source", () -> new PropertyChangeEvent(null, "p", 1, 2));
+              System.out.println(ev instanceof java.util.EventObject);
+          }
+      }
+    expected: |
+      true null null false ??? null false
+      a ???
+      b
+      5
+      text of an Integer: java.lang.IllegalArgumentException: 6
+      text of null: java.lang.IllegalArgumentException: 7
+      null
+      [l1 true null null null null, l1 true null null null null, l2, l1 true null null null null, l1 true null null null null, l2]
+      [l1 true null null null null, l2]
+      []
+      a null listener added: ok
+      told: java.lang.NullPointerException
+      a null listener removed: ok
+      told: ok
+      one event true
+      event java.beans.PropertyChangeEvent[propertyName=null; oldValue=null; newValue=null; propagationId=null; source=source]
+      event java.beans.PropertyChangeEvent[propertyName=null; oldValue=null; newValue=null; propagationId=null; source=other]
+      other
+      told of a null source: java.lang.IllegalArgumentException: null source
+      no listener of a null source: ok
+      made of null: java.lang.NullPointerException
+      [self, next, |, next, late]
+      ABC ABC
+      null
+      [y]
+      java.beans.PropertyChangeEvent[propertyName=p; oldValue=1; newValue=2; propagationId=null; source=s]
+      java.beans.PropertyChangeEvent[propertyName=p; oldValue=1; newValue=2; propagationId=id; source=s] id
+      java.beans.PropertyChangeEvent[propertyName=null; oldValue=null; newValue=null; propagationId=null; source=s]
+      Case$Event[propertyName=p; oldValue=1; newValue=2; propagationId=null; source=s]
+      an event of a null source: java.lang.IllegalArgumentException: null source
+      true
+  # java.beans' descriptors as a JDK 25 answers: the constructors of names look the accessors up
+  # through getReadMethod and getWriteMethod, the one of methods calls the setters a subclass
+  # may override (a framework's descriptor keeps its methods itself), the type is the wider of
+  # the two, toString writes what is set.
+  - name: a-property-descriptor-finds-a-bean-s-accessors-by-reflection
+    main: JavaBeansDescriptorCase
+    source: |
+      class JavaBeansDescriptorCase {
+          public static class Bean {
+              public String getFoo() { return null; }
+              public void setFoo(String foo) { }
+              public boolean isBar() { return false; }
+              public void setBar(boolean bar) { }
+              public int getBaz() { return 1; }
+              public void setQux(Object qux) { }
+              public int isZed() { return 0; }
+              public void setZed(int zed) { }
+              String getHid() { return null; }
+              public static String getStat() { return null; }
+              public static void setStat(String stat) { }
+              public void voidy() { }
+              public void addPropertyChangeListener(PropertyChangeListener listener) { }
+          }
+
+          public static class Plain {
+              public CharSequence getCs() { return null; }
+              public void setCs(String cs) { }
+              public String getSt() { return null; }
+              public void setSt(CharSequence st) { }
+              public String getV() { return null; }
+              public void setV(Object v) { }
+              public int getN() { return 0; }
+              public void setN(Integer n) { }
+          }
+
+          public static class Arr {
+              public String[] getS() { return null; }
+              public void setS(String[] s) { }
+              public String getS(int i) { return null; }
+              public void setS(int i, String v) { }
+              public String getS(String key) { return null; }
+              public String getM() { return null; }
+              public String getM(int i) { return null; }
+              public CharSequence getC(int i) { return null; }
+              public void setC(int i, String v) { }
+              public int getN(int i) { return 0; }
+              public void setN(int i, Integer v) { }
+              public void setW(int i, int j, int k) { }
+          }
+
+          public static class Editor extends PropertyEditorSupport {
+              public Editor(Object source) {
+                  super(source);
+                  System.out.println("Editor(Object) of " + source);
+              }
+
+              public Editor() {
+                  System.out.println("Editor()");
+              }
+          }
+
+          public static class NoArgEditor extends PropertyEditorSupport {
+          }
+
+          public static class HiddenEditor extends PropertyEditorSupport {
+              private HiddenEditor() {
+              }
+          }
+
+          public static class FailingEditor extends PropertyEditorSupport {
+              public FailingEditor() {
+                  throw new IllegalStateException("no");
+              }
+          }
+
+          // a descriptor keeping its methods itself, as a framework's does: the constructor calls
+          // the setters before this class's fields are initialized
+          static class Kept extends PropertyDescriptor {
+              private java.lang.reflect.Method read;
+
+              private java.lang.reflect.Method write;
+
+              private final List<String> calls = new ArrayList<>();
+
+              Kept(String name, java.lang.reflect.Method read, java.lang.reflect.Method write) throws IntrospectionException {
+                  super(name, read, write);
+              }
+
+              @Override
+              public void setReadMethod(java.lang.reflect.Method read) {
+                  this.read = read;
+              }
+
+              @Override
+              public java.lang.reflect.Method getReadMethod() {
+                  return read;
+              }
+
+              @Override
+              public void setWriteMethod(java.lang.reflect.Method write) {
+                  this.write = write;
+              }
+
+              @Override
+              public java.lang.reflect.Method getWriteMethod() {
+                  return write;
+              }
+          }
+
+          static class Spy extends PropertyDescriptor {
+              static List<String> calls = new ArrayList<>();
+
+              Spy(String name, Class<?> type, String read, String write) throws IntrospectionException {
+                  super(name, type, read, write);
+              }
+
+              Spy(String name, java.lang.reflect.Method read, java.lang.reflect.Method write) throws IntrospectionException {
+                  super(name, read, write);
+              }
+
+              static String name(java.lang.reflect.Method m) {
+                  return m == null ? "null" : m.getName();
+              }
+
+              @Override
+              public void setReadMethod(java.lang.reflect.Method m) throws IntrospectionException {
+                  calls.add("setReadMethod " + name(m));
+                  super.setReadMethod(m);
+              }
+
+              @Override
+              public void setWriteMethod(java.lang.reflect.Method m) throws IntrospectionException {
+                  calls.add("setWriteMethod " + name(m));
+                  super.setWriteMethod(m);
+              }
+
+              @Override
+              public java.lang.reflect.Method getReadMethod() {
+                  calls.add("getReadMethod");
+                  return super.getReadMethod();
+              }
+
+              @Override
+              public java.lang.reflect.Method getWriteMethod() {
+                  calls.add("getWriteMethod");
+                  return super.getWriteMethod();
+              }
+
+              @Override
+              public void setName(String name) {
+                  calls.add("setName " + name);
+                  super.setName(name);
+              }
+
+              @Override
+              public String getName() {
+                  calls.add("getName");
+                  return super.getName();
+              }
+          }
+
+          static class Made {
+              @ConstructorProperties({ "a", "b" })
+              Made(int a, int b) {
+              }
+          }
+
+          interface Action {
+              void run() throws Exception;
+          }
+
+          static void attempt(String label, Action action) {
+              try {
+                  action.run();
+                  System.out.println(label + ": ok");
+              }
+              catch (Exception e) {
+                  System.out.println(label + ": " + e.getClass().getName() + (e instanceof NullPointerException ? "" : ": " + e.getMessage()));
+              }
+          }
+
+          static void spied(String label, Action action) {
+              Spy.calls.clear();
+              attempt(label, action);
+              System.out.println("  " + Spy.calls);
+          }
+
+          static String shown(Object o) {
+              return String.valueOf(o).replace("JavaBeansDescriptorCase$", "");
+          }
+
+          public static void main(String[] args) {
+              try {
+                  run();
+              }
+              catch (Exception e) {
+                  throw new RuntimeException(e);
+              }
+          }
+
+          static void run() throws Exception {
+              FeatureDescriptor fd = new FeatureDescriptor();
+              System.out.println(fd.getName() + " " + fd.getDisplayName() + " " + fd.getShortDescription() + " " + fd.isExpert() + fd.isHidden() + fd.isPreferred() + " " + fd.attributeNames().hasMoreElements() + " " + fd);
+              fd.setShortDescription("s");
+              System.out.println(fd + " " + fd.getDisplayName() + " " + fd.getShortDescription());
+              fd.setName("n");
+              System.out.println(fd + " " + fd.getDisplayName() + " " + fd.getShortDescription());
+              fd.setDisplayName("n");
+              fd.setExpert(true);
+              fd.setHidden(true);
+              fd.setPreferred(true);
+              System.out.println(fd);
+              for (String k : new String[] { "k", "j", "a", "b", "c", "zz", "key", "k10", "k2", "transient", "enumerationValues", "a" }) {
+                  fd.setValue(k, k.length());
+              }
+              System.out.println(Collections.list(fd.attributeNames()) + " " + fd.getValue("key") + " " + fd.getValue("none"));
+              System.out.println(fd);
+              attempt("a null value", () -> fd.setValue("k", null));
+              attempt("a null name", () -> fd.setValue(null, 1));
+              attempt("a null name asked", () -> fd.getValue(null));
+              fd.setName(null);
+              fd.setDisplayName(null);
+              fd.setShortDescription(null);
+              System.out.println(fd.getName() + " " + fd.getDisplayName() + " " + fd.getShortDescription());
+
+              PropertyDescriptor foo = new PropertyDescriptor("foo", Bean.class);
+              System.out.println(foo.getName() + " " + foo.getDisplayName() + " " + foo.getShortDescription() + " " + foo.getPropertyType() + " " + foo.getReadMethod().getName() + " " + foo.getWriteMethod().getName() + " " + foo.isBound() + " " + foo.isConstrained() + " " + foo.getPropertyEditorClass());
+              System.out.println(shown(foo));
+              System.out.println(shown(new PropertyDescriptor("bar", Bean.class)));
+              System.out.println(shown(new PropertyDescriptor("zed", Bean.class)));
+              System.out.println(shown(new PropertyDescriptor("stat", Bean.class)));
+              System.out.println(shown(new PropertyDescriptor("Foo", Bean.class)));
+              for (String name : new String[] { "baz", "qux", "none", "hid", "", null }) {
+                  attempt("of " + name, () -> new PropertyDescriptor(name, Bean.class));
+              }
+              attempt("of no class", () -> new PropertyDescriptor("foo", (Class<?>) null));
+              attempt("of neither", () -> new PropertyDescriptor(null, (Class<?>) null));
+              attempt("read only", () -> System.out.println(shown(new PropertyDescriptor("baz", Bean.class, "getBaz", null))));
+              attempt("write only", () -> System.out.println(shown(new PropertyDescriptor("qux", Bean.class, null, "setQux"))));
+              attempt("a read name not found", () -> System.out.println(shown(new PropertyDescriptor("foo", Bean.class, "getNope", "setFoo"))));
+              attempt("a read name of the wrong count", () -> System.out.println(shown(new PropertyDescriptor("foo", Bean.class, "setFoo", null))));
+              attempt("a write name not found", () -> new PropertyDescriptor("foo", Bean.class, "getFoo", "setNope"));
+              attempt("a hidden read name", () -> new PropertyDescriptor("hid", Bean.class, "getHid", null));
+              attempt("no names", () -> System.out.println(shown(new PropertyDescriptor("foo", Bean.class, null, null))));
+              attempt("a write of another type", () -> new PropertyDescriptor("v", Plain.class, "getV", "setV"));
+              java.lang.reflect.Method getFoo = Bean.class.getMethod("getFoo"), setFoo = Bean.class.getMethod("setFoo", String.class);
+              PropertyDescriptor methods = new PropertyDescriptor("foo", getFoo, setFoo);
+              System.out.println(shown(methods) + " " + methods.equals(foo) + " " + (methods.getReadMethod() == getFoo));
+              methods.setBound(true);
+              System.out.println(methods.equals(foo) + " " + foo.equals(methods));
+              PropertyDescriptor named = new PropertyDescriptor("other", getFoo, setFoo);
+              named.setBound(true);
+              named.setDisplayName("D");
+              named.setValue("k", "v");
+              System.out.println(named.equals(foo) + " " + foo.equals("foo") + " " + foo.equals(null));
+              named.setConstrained(true);
+              named.setPropertyEditorClass(Editor.class);
+              named.setShortDescription("short");
+              System.out.println(named.equals(foo) + " " + shown(named));
+              System.out.println(shown(new PropertyDescriptor("foo", null, null)));
+              for (String[] pair : new String[][] { { "getCs", "setCs" }, { "getSt", "setSt" }, { "getV", "setV" }, { "getN", "setN" } }) {
+                  java.lang.reflect.Method read = Plain.class.getMethod(pair[0]);
+                  java.lang.reflect.Method write = Arrays.stream(Plain.class.getMethods()).filter(m -> m.getName().equals(pair[1])).findFirst().get();
+                  attempt(pair[0] + "/" + pair[1], () -> System.out.println(new PropertyDescriptor("p", read, write).getPropertyType()));
+                  attempt(pair[1] + " then " + pair[0], () -> {
+                      PropertyDescriptor d = new PropertyDescriptor("p", null, write);
+                      d.setReadMethod(read);
+                      System.out.println(d.getPropertyType());
+                  });
+              }
+              attempt("a read of an argument", () -> new PropertyDescriptor("foo", setFoo, null));
+              attempt("a write of none", () -> new PropertyDescriptor("foo", null, getFoo));
+              attempt("a void read", () -> new PropertyDescriptor("foo", Bean.class.getMethod("voidy"), null));
+              attempt("unnamed", () -> new PropertyDescriptor("", getFoo, setFoo));
+              attempt("set apart", () -> {
+                  PropertyDescriptor d = new PropertyDescriptor("foo", getFoo, setFoo);
+                  d.setReadMethod(null);
+                  System.out.println(d.getPropertyType() + " " + d.getReadMethod());
+                  d.setWriteMethod(null);
+                  System.out.println(d.getPropertyType());
+                  d.setReadMethod(Bean.class.getMethod("getBaz"));
+                  d.setWriteMethod(setFoo);
+              });
+              PropertyDescriptor edited = new PropertyDescriptor("foo", getFoo, setFoo);
+              System.out.println(edited.createPropertyEditor("bean"));
+              edited.setPropertyEditorClass(Editor.class);
+              PropertyEditor editor = edited.createPropertyEditor("bean");
+              System.out.println(shown(editor.getClass()) + " " + ((PropertyEditorSupport) editor).getSource());
+              System.out.println(shown(edited.createPropertyEditor(null).getClass()));
+              edited.setPropertyEditorClass(NoArgEditor.class);
+              System.out.println(shown(edited.createPropertyEditor("bean").getClass()));
+              for (Class<?> type : new Class<?>[] { HiddenEditor.class, FailingEditor.class, String.class }) {
+                  edited.setPropertyEditorClass(type);
+                  System.out.println(shown(type) + " " + edited.createPropertyEditor("bean") + " " + shown(edited.getPropertyEditorClass()));
+              }
+
+              Kept kept = new Kept("foo", getFoo, setFoo);
+              System.out.println(kept.getReadMethod().getName() + " " + kept.getWriteMethod().getName() + " " + kept.getPropertyType() + " " + kept.calls + " " + shown(kept));
+              spied("of names", () -> new Spy("foo", Bean.class, "isFoo", "setFoo"));
+              spied("of a read name", () -> new Spy("foo", Bean.class, "getFoo", null));
+              spied("of a write name", () -> new Spy("foo", Bean.class, null, "setFoo"));
+              spied("of no names", () -> new Spy("foo", Bean.class, null, null));
+              spied("of methods", () -> new Spy("foo", getFoo, setFoo));
+              spied("of no name", () -> new Spy(null, getFoo, setFoo));
+              spied("of a mismatch", () -> new Spy("foo", Bean.class.getMethod("isZed"), setFoo));
+              Spy spy = new Spy("foo", getFoo, setFoo);
+              spied("compared", () -> System.out.println(spy.equals(new PropertyDescriptor("foo", getFoo, setFoo))));
+
+              IndexedPropertyDescriptor indexed = new IndexedPropertyDescriptor("s", Arr.class);
+              System.out.println(indexed.getPropertyType() + " " + indexed.getIndexedPropertyType() + " " + indexed.getReadMethod().getName() + " " + indexed.getIndexedReadMethod() + " " + indexed.getIndexedWriteMethod().getName());
+              System.out.println(shown(indexed));
+              IndexedPropertyDescriptor again = new IndexedPropertyDescriptor("s", Arr.class);
+              PropertyDescriptor plain = new PropertyDescriptor("s", Arr.class.getMethod("getS"), Arr.class.getMethod("setS", String[].class));
+              System.out.println(indexed.equals(again) + " " + (indexed.hashCode() == again.hashCode()) + " " + plain.equals(indexed) + " " + indexed.equals(plain));
+              IndexedPropertyDescriptor lazy = new IndexedPropertyDescriptor("s", Arr.class, null, null, "getS", null);
+              System.out.println(shown(lazy));
+              System.out.println(lazy.getIndexedPropertyType() + " " + shown(lazy));
+              System.out.println(shown(new IndexedPropertyDescriptor("s", Arr.class, null, null, "getNope", "setS")));
+              System.out.println(shown(new IndexedPropertyDescriptor("s", Arr.class, null, null, null, "setS")));
+              System.out.println(shown(new IndexedPropertyDescriptor("s", Arr.class, "getS", null, "getS", null)));
+              System.out.println(shown(new IndexedPropertyDescriptor("s", null, null, null, null)));
+              System.out.println(shown(new IndexedPropertyDescriptor("s", null, null, null, Arr.class.getMethod("setS", int.class, String.class))));
+              attempt("indexed of a plain property", () -> new IndexedPropertyDescriptor("foo", Bean.class));
+              attempt("indexed of a mix", () -> new IndexedPropertyDescriptor("m", Arr.class, "getM", null, "getM", null));
+              attempt("indexed of an indexed write not found", () -> new IndexedPropertyDescriptor("c", Arr.class, null, null, "getC", "setC"));
+              attempt("indexed of no class", () -> new IndexedPropertyDescriptor("s", (Class<?>) null));
+              attempt("indexed of a String index", () -> new IndexedPropertyDescriptor("s", null, null, Arr.class.getMethod("getS", String.class), null));
+              attempt("indexed of a read of none", () -> new IndexedPropertyDescriptor("s", null, null, Arr.class.getMethod("getS"), null));
+              attempt("indexed of a write of three", () -> new IndexedPropertyDescriptor("w", null, null, null, Arr.class.getMethod("setW", int.class, int.class, int.class)));
+              attempt("indexed of a write of a String index", () -> new IndexedPropertyDescriptor("s", null, null, null, Arr.class.getMethod("setS", String[].class)));
+              attempt("indexed of a void read", () -> new IndexedPropertyDescriptor("w", null, null, Bean.class.getMethod("setZed", int.class), null));
+              attempt("indexed of wider writes", () -> System.out.println(new IndexedPropertyDescriptor("c", null, null, Arr.class.getMethod("getC", int.class), Arr.class.getMethod("setC", int.class, String.class)).getIndexedPropertyType()));
+              attempt("indexed of a box", () -> new IndexedPropertyDescriptor("n", null, null, Arr.class.getMethod("getN", int.class), Arr.class.getMethod("setN", int.class, Integer.class)));
+              attempt("indexed of a plain read", () -> new IndexedPropertyDescriptor("m", Arr.class.getMethod("getM"), null, null, null));
+              attempt("indexed set apart", () -> {
+                  IndexedPropertyDescriptor d = new IndexedPropertyDescriptor("s", null, null, Arr.class.getMethod("getS", int.class), null);
+                  d.setReadMethod(Bean.class.getMethod("getBaz"));
+                  System.out.println(shown(d));
+                  d.setIndexedReadMethod(null);
+              });
+
+              BeanDescriptor bd = new BeanDescriptor(Bean.class);
+              System.out.println(shown(bd.getName()) + " " + shown(bd.getDisplayName()) + " " + shown(bd.getBeanClass()) + " " + bd.getCustomizerClass() + " " + shown(bd));
+              System.out.println(shown(new BeanDescriptor(JavaBeansDescriptorCase.class, Bean.class)));
+              System.out.println(new BeanDescriptor(String.class).getName() + " " + new BeanDescriptor(int[].class).getName() + " " + new BeanDescriptor(Map.Entry.class).getName());
+              attempt("a bean of no class", () -> new BeanDescriptor(null));
+              BeanInfo info = new SimpleBeanInfo();
+              System.out.println(info.getBeanDescriptor() + " " + info.getPropertyDescriptors() + " " + info.getDefaultPropertyIndex() + " " + info.getEventSetDescriptors() + " " + info.getDefaultEventIndex() + " " + info.getMethodDescriptors() + " " + info.getAdditionalBeanInfo());
+              System.out.println(BeanInfo.ICON_COLOR_16x16 + " " + BeanInfo.ICON_COLOR_32x32 + " " + BeanInfo.ICON_MONO_16x16 + " " + BeanInfo.ICON_MONO_32x32);
+              BeanInfo own = new SimpleBeanInfo() {
+                  @Override
+                  public PropertyDescriptor[] getPropertyDescriptors() {
+                      return new PropertyDescriptor[] { foo };
+                  }
+              };
+              System.out.println(own.getPropertyDescriptors()[0].getName());
+
+              MethodDescriptor md = new MethodDescriptor(getFoo);
+              System.out.println(md.getName() + " " + md.getMethod().getName() + " " + md.getParameterDescriptors() + " " + shown(md));
+              ParameterDescriptor pd = new ParameterDescriptor();
+              ParameterDescriptor[] pds = { pd, new ParameterDescriptor() };
+              MethodDescriptor md2 = new MethodDescriptor(setFoo, pds);
+              pd.setName("foo");
+              System.out.println((md2.getParameterDescriptors() == pds) + " " + (md2.getParameterDescriptors()[0] == pd) + " " + shown(md2));
+              System.out.println(shown(new MethodDescriptor(getFoo, new ParameterDescriptor[0])));
+              attempt("a method of none", () -> new MethodDescriptor(null));
+
+              java.lang.reflect.Method a = PropertyChangeListener.class.getMethod("propertyChange", java.beans.PropertyChangeEvent.class);
+              java.lang.reflect.Method add = Bean.class.getMethod("addPropertyChangeListener", PropertyChangeListener.class);
+              EventSetDescriptor esd = new EventSetDescriptor("change", PropertyChangeListener.class, new java.lang.reflect.Method[] { a }, add, null);
+              System.out.println(esd.getName() + " " + esd.getDisplayName() + " " + esd.getListenerType().getSimpleName() + " " + esd.getListenerMethods().length + " " + esd.getListenerMethodDescriptors()[0].getName() + " " + esd.getAddListenerMethod().getName() + " " + esd.getRemoveListenerMethod() + " " + esd.getGetListenerMethod() + " " + esd.isUnicast() + " " + esd.isInDefaultEventSet());
+              System.out.println(shown(esd));
+              System.out.println((esd.getListenerMethods() == esd.getListenerMethods()) + " " + (esd.getListenerMethodDescriptors() == esd.getListenerMethodDescriptors()) + " " + (esd.getListenerMethodDescriptors()[0] == esd.getListenerMethodDescriptors()[0]));
+              esd.setUnicast(true);
+              System.out.println(shown(esd));
+              esd.setInDefaultEventSet(false);
+              esd.setDisplayName("D");
+              System.out.println(shown(esd));
+              System.out.println(shown(new EventSetDescriptor("change", PropertyChangeListener.class, new MethodDescriptor[] { md }, null, add)));
+              EventSetDescriptor none = new EventSetDescriptor(null, null, (java.lang.reflect.Method[]) null, null, null, add);
+              System.out.println(shown(none) + " " + none.getListenerMethods() + " " + none.getListenerMethodDescriptors());
+
+              for (String s : new String[] { "FooBah", "X", "URL", "uRL", "Url", "", "a", "AB", "aB", "Ab", "_x", "ÉA", "Éa" }) {
+                  System.out.print(Introspector.decapitalize(s) + " ");
+              }
+              System.out.println(Introspector.decapitalize(null));
+              System.out.println(Introspector.USE_ALL_BEANINFO + " " + Introspector.IGNORE_IMMEDIATE_BEANINFO + " " + Introspector.IGNORE_ALL_BEANINFO);
+              Introspector.flushCaches();
+              Introspector.flushFromCaches(Bean.class);
+              attempt("flushed of no class", () -> Introspector.flushFromCaches(null));
+              IntrospectionException ie = new IntrospectionException("m");
+              System.out.println(ie + " " + ie.getCause());
+              System.out.println(Arrays.toString(Made.class.getDeclaredConstructors()[0].getAnnotation(ConstructorProperties.class).value()));
+          }
+      }
+    expected: |
+      null null null falsefalsefalse false java.beans.FeatureDescriptor[name=null]
+      java.beans.FeatureDescriptor[name=null; shortDescription=s] null s
+      java.beans.FeatureDescriptor[name=n; shortDescription=s] n s
+      java.beans.FeatureDescriptor[name=n; displayName=n; shortDescription=s; preferred; hidden; expert]
+      [k10, enumerationValues, zz, transient, k, j, k2, c, b, a, key] 3 null
+      java.beans.FeatureDescriptor[name=n; displayName=n; shortDescription=s; preferred; hidden; expert; values={k10=3; enumerationValues=17; zz=2; transient=9; k=1; j=1; k2=2; c=1; b=1; a=1; key=3}]
+      a null value: java.lang.NullPointerException
+      a null name: java.lang.NullPointerException
+      a null name asked: java.lang.NullPointerException
+      null null null
+      foo foo foo class java.lang.String getFoo setFoo true false null
+      java.beans.PropertyDescriptor[name=foo; bound; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo(); writeMethod=public void Bean.setFoo(java.lang.String)]
+      java.beans.PropertyDescriptor[name=bar; bound; propertyType=boolean; readMethod=public boolean Bean.isBar(); writeMethod=public void Bean.setBar(boolean)]
+      java.beans.PropertyDescriptor[name=zed; bound; propertyType=int; readMethod=public int Bean.isZed(); writeMethod=public void Bean.setZed(int)]
+      java.beans.PropertyDescriptor[name=stat; bound; propertyType=class java.lang.String; readMethod=public static java.lang.String Bean.getStat(); writeMethod=public static void Bean.setStat(java.lang.String)]
+      java.beans.PropertyDescriptor[name=Foo; bound; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo(); writeMethod=public void Bean.setFoo(java.lang.String)]
+      of baz: java.beans.IntrospectionException: Method not found: setBaz
+      of qux: java.beans.IntrospectionException: Method not found: isQux
+      of none: java.beans.IntrospectionException: Method not found: isNone
+      of hid: java.beans.IntrospectionException: Method not found: isHid
+      of : java.beans.IntrospectionException: bad property name
+      of null: java.beans.IntrospectionException: bad property name
+      of no class: java.beans.IntrospectionException: Target Bean class is null
+      of neither: java.beans.IntrospectionException: Target Bean class is null
+      java.beans.PropertyDescriptor[name=baz; bound; propertyType=int; readMethod=public int Bean.getBaz()]
+      read only: ok
+      java.beans.PropertyDescriptor[name=qux; bound; propertyType=class java.lang.Object; writeMethod=public void Bean.setQux(java.lang.Object)]
+      write only: ok
+      java.beans.PropertyDescriptor[name=foo; bound; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo(); writeMethod=public void Bean.setFoo(java.lang.String)]
+      a read name not found: ok
+      java.beans.PropertyDescriptor[name=foo; bound; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo()]
+      a read name of the wrong count: ok
+      a write name not found: java.beans.IntrospectionException: Method not found: setNope
+      a hidden read name: java.beans.IntrospectionException: Method not found: getHid
+      java.beans.PropertyDescriptor[name=foo; bound]
+      no names: ok
+      a write of another type: java.beans.IntrospectionException: Method not found: setV
+      java.beans.PropertyDescriptor[name=foo; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo(); writeMethod=public void Bean.setFoo(java.lang.String)] false true
+      true true
+      true false false
+      false java.beans.PropertyDescriptor[name=other; displayName=D; shortDescription=short; values={k=v}; bound; constrained; propertyEditorClass=class Editor; propertyType=class java.lang.String; readMethod=public java.lang.String Bean.getFoo(); writeMethod=public void Bean.setFoo(java.lang.String)]
+      java.beans.PropertyDescriptor[name=foo]
+      getCs/setCs: java.beans.IntrospectionException: type mismatch between read and write methods
+      setCs then getCs: java.beans.IntrospectionException: type mismatch between read and write methods
+      interface java.lang.CharSequence
+      getSt/setSt: ok
+      interface java.lang.CharSequence
+      setSt then getSt: ok
+      class java.lang.Object
+      getV/setV: ok
+      class java.lang.Object
+      setV then getV: ok
+      getN/setN: java.beans.IntrospectionException: type mismatch between read and write methods
+      setN then getN: java.beans.IntrospectionException: type mismatch between read and write methods
+      a read of an argument: java.beans.IntrospectionException: bad read method arg count: public void JavaBeansDescriptorCase$Bean.setFoo(java.lang.String)
+      a write of none: java.beans.IntrospectionException: bad write method arg count: public java.lang.String JavaBeansDescriptorCase$Bean.getFoo()
+      a void read: java.beans.IntrospectionException: read method voidy returns void
+      unnamed: java.beans.IntrospectionException: bad property name
+      class java.lang.String null
+      null
+      set apart: java.beans.IntrospectionException: type mismatch between read and write methods
+      null
+      Editor(Object) of bean
+      class Editor bean
+      Editor()
+      class Editor
+      class NoArgEditor
+      class HiddenEditor null class HiddenEditor
+      class FailingEditor null class FailingEditor
+      class java.lang.String null class java.lang.String
+      getFoo setFoo class java.lang.String [] Kept[name=foo; propertyType=class java.lang.String]
+      of names: ok
+        [setName foo, getReadMethod, getName, setReadMethod getFoo, getWriteMethod, setWriteMethod setFoo, getReadMethod]
+      of a read name: ok
+        [setName foo, getReadMethod, getName, setReadMethod getFoo]
+      of a write name: ok
+        [setName foo, getWriteMethod, getReadMethod, setWriteMethod setFoo, getReadMethod]
+      of no names: ok
+        [setName foo]
+      of methods: ok
+        [setName foo, setReadMethod getFoo, setWriteMethod setFoo, getReadMethod]
+      of no name: java.beans.IntrospectionException: bad property name
+        []
+      of a mismatch: java.beans.IntrospectionException: type mismatch between read and write methods
+        [setName foo, setReadMethod isZed, setWriteMethod setFoo, getReadMethod]
+      true
+      compared: ok
+        [getReadMethod, getWriteMethod]
+      class [Ljava.lang.String; class java.lang.String getS public java.lang.String JavaBeansDescriptorCase$Arr.getS(int) setS
+      java.beans.IndexedPropertyDescriptor[name=s; propertyType=class [Ljava.lang.String;; readMethod=public java.lang.String[] Arr.getS(); writeMethod=public void Arr.setS(java.lang.String[]); indexedPropertyType=class java.lang.String; indexedReadMethod=public java.lang.String Arr.getS(int); indexedWriteMethod=public void Arr.setS(int,java.lang.String)]
+      true true true false
+      java.beans.IndexedPropertyDescriptor[name=s; indexedReadMethod=public java.lang.String Arr.getS(int)]
+      class java.lang.String java.beans.IndexedPropertyDescriptor[name=s; indexedPropertyType=class java.lang.String; indexedReadMethod=public java.lang.String Arr.getS(int)]
+      java.beans.IndexedPropertyDescriptor[name=s; indexedPropertyType=class java.lang.String; indexedReadMethod=public java.lang.String Arr.getS(int); indexedWriteMethod=public void Arr.setS(int,java.lang.String)]
+      java.beans.IndexedPropertyDescriptor[name=s; indexedWriteMethod=public void Arr.setS(int,java.lang.String)]
+      java.beans.IndexedPropertyDescriptor[name=s; propertyType=class [Ljava.lang.String;; readMethod=public java.lang.String[] Arr.getS(); indexedReadMethod=public java.lang.String Arr.getS(int)]
+      java.beans.IndexedPropertyDescriptor[name=s]
+      java.beans.IndexedPropertyDescriptor[name=s; indexedPropertyType=class java.lang.String; indexedWriteMethod=public void Arr.setS(int,java.lang.String)]
+      indexed of a plain property: java.beans.IntrospectionException: Method not found: getFoo
+      indexed of a mix: java.beans.IntrospectionException: type mismatch between indexed and non-indexed methods: m
+      indexed of an indexed write not found: java.beans.IntrospectionException: Method not found: setC
+      indexed of no class: java.beans.IntrospectionException: Target Bean class is null
+      indexed of a String index: java.beans.IntrospectionException: non int index to indexed read method
+      indexed of a read of none: java.beans.IntrospectionException: bad indexed read method arg count
+      indexed of a write of three: java.beans.IntrospectionException: bad indexed write method arg count
+      indexed of a write of a String index: java.beans.IntrospectionException: bad indexed write method arg count
+      indexed of a void read: java.beans.IntrospectionException: indexed read method returns void
+      interface java.lang.CharSequence
+      indexed of wider writes: ok
+      indexed of a box: java.beans.IntrospectionException: type mismatch between indexed read and indexed write methods: n
+      indexed of a plain read: java.beans.IntrospectionException: type mismatch between indexed and non-indexed methods: m
+      java.beans.IndexedPropertyDescriptor[name=s; propertyType=int; readMethod=public int Bean.getBaz(); indexedPropertyType=class java.lang.String; indexedReadMethod=public java.lang.String Arr.getS(int)]
+      indexed set apart: java.beans.IntrospectionException: type mismatch between indexed and non-indexed methods: s
+      Bean Bean class Bean null java.beans.BeanDescriptor[name=Bean; beanClass=class Bean]
+      java.beans.BeanDescriptor[name=JavaBeansDescriptorCase; beanClass=class JavaBeansDescriptorCase; customizerClass=class Bean]
+      String [I Map$Entry
+      a bean of no class: java.lang.NullPointerException
+      null null -1 null -1 null null
+      1 2 3 4
+      foo
+      getFoo getFoo null java.beans.MethodDescriptor[name=getFoo; method=public java.lang.String Bean.getFoo()]
+      false true java.beans.MethodDescriptor[name=setFoo; method=public void Bean.setFoo(java.lang.String); parameterDescriptors={java.beans.ParameterDescriptor[name=foo], java.beans.ParameterDescriptor[name=null]}]
+      java.beans.MethodDescriptor[name=getFoo; method=public java.lang.String Bean.getFoo(); parameterDescriptors}]
+      a method of none: java.lang.NullPointerException
+      change change PropertyChangeListener 1 propertyChange addPropertyChangeListener null null false true
+      java.beans.EventSetDescriptor[name=change; inDefaultEventSet; listenerType=interface java.beans.PropertyChangeListener; addListenerMethod=public void Bean.addPropertyChangeListener(java.beans.PropertyChangeListener)]
+      true false true
+      java.beans.EventSetDescriptor[name=change; unicast; inDefaultEventSet; listenerType=interface java.beans.PropertyChangeListener; addListenerMethod=public void Bean.addPropertyChangeListener(java.beans.PropertyChangeListener)]
+      java.beans.EventSetDescriptor[name=change; displayName=D; unicast; listenerType=interface java.beans.PropertyChangeListener; addListenerMethod=public void Bean.addPropertyChangeListener(java.beans.PropertyChangeListener)]
+      java.beans.EventSetDescriptor[name=change; inDefaultEventSet; listenerType=interface java.beans.PropertyChangeListener; removeListenerMethod=public void Bean.addPropertyChangeListener(java.beans.PropertyChangeListener)]
+      java.beans.EventSetDescriptor[name=null; inDefaultEventSet; getListenerMethod=public void Bean.addPropertyChangeListener(java.beans.PropertyChangeListener)] null null
+      fooBah x URL uRL url  a AB aB ab _x ÉA éa null
+      1 2 3
+      flushed of no class: java.lang.NullPointerException
+      java.beans.IntrospectionException: m null
+      [a, b]
 standalone:
   # What a compiler warns of as unchecked is printed on standard error before the
   # program runs, as a JDK prints it, by the interpreter and by a compile; a declaration
@@ -26856,7 +27612,7 @@ standalone:
   # annotation of a type its sources jar does not hold (it was compiled against a jar
   # that is not there) too; a sealed interface whose permitted classes stand in other
   # files; an overload picked by what an exact method reference returns, beside one
-  # naming a class the subset lacks (java.util.Currency), which is passed by; a
+  # naming a class the subset lacks (java.util.SplittableRandom), which is passed by; a
   # wildcard's capture keeping the bound of its parameter. The exception the library
   # throws is located in the jar. The resources: the program's loader finds one in the
   # program's source tree by the name as written (no '..' resolved), then in the jar; the
@@ -27896,7 +28652,7 @@ standalone:
         package geo;
 
         import java.util.ArrayList;
-        import java.util.Currency;
+        import java.util.SplittableRandom;
         import java.util.List;
         import java.util.function.Function;
 
@@ -27910,7 +28666,7 @@ standalone:
             public interface ToNumber<T> extends Function<T, Integer> {
             }
 
-            public interface ToMoney<T> extends Function<T, Currency> {
+            public interface ToMoney<T> extends Function<T, SplittableRandom> {
             }
 
             private final List<String> names = new ArrayList<>();
@@ -27934,7 +28690,7 @@ standalone:
             // names a class the program's world may lack: it is there to be passed by
             public Table<T> column(String name, ToMoney<T> money) {
                 this.names.add(name);
-                this.columns.add(value -> money.apply(value).getSymbol());
+                this.columns.add(value -> money.apply(value).toString());
                 return this;
             }
 
@@ -27953,14 +28709,14 @@ standalone:
                 return Cells.joined(cells);
             }
 
-            public static String describe(Currency money) {
+            public static String describe(SplittableRandom money) {
                 return joined(money == null ? "no money" : "money");
             }
 
             // an annotation of a variable arity parameter's array type; and an
             // assertion, which a library's compiler typed: what it names is not reached
             static String joined(String @Label ... cells) {
-                assert cells.length > 1 : Currency.getInstance("XXX").getSymbol();
+                assert cells.length > 1 : new SplittableRandom().toString();
                 return String.join(" | ", cells);
             }
 

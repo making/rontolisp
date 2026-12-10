@@ -359,8 +359,7 @@ JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()
 
 **`DecimalFormat` は寛容な読み取りだけを持ちます。** `setStrict(true)` は設定として残り、
 厳密な書式の `parse` は名前を示して拒否します。`getCurrency`、`setCurrency`、
-`java.util.Currency`、`NumberFormat.getCompactNumberInstance`、`formatToCharacterIterator` は
-ありません。`DecimalFormatSymbols.setInternationalCurrencySymbol` に `USD`、`GBP`、`CAD`、
+`NumberFormat.getCompactNumberInstance`、`formatToCharacterIterator` はありません。`DecimalFormatSymbols.setInternationalCurrencySymbol` に `USD`、`GBP`、`CAD`、
 `XXX` 以外の大文字 3 文字のコードを渡すと名前を示して拒否します。JDK はそのコードの通貨を
 設定します。`getAvailableLocales` はライブラリが書く 5 つのロケールを返します。
 `DecimalFormatSymbols.hashCode` は rontolisp 独自の値です。JDK の値は記号が持つ `Currency`
@@ -1437,6 +1436,26 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 場合だけです**（[ログ](logging.md#commons-logging)）。宣言がなく、SLF4J もなければ、
 `LogFactory.getLog` は `LogConfigurationException: No suitable Log implementation` を
 投げます。JDK はこのクラスをクラスパスから見つけます。
+
+## JavaBeans
+
+**イントロスペクションと AWT はありません。** `Introspector` にあるのは `decapitalize` と
+キャッシュの破棄だけです。`getBeanInfo`、`BeanInfo` クラスの検索パス、`PropertyEditorManager`、
+`Beans` はありません。`PropertyDescriptor` は、Spring のバインディングと同じく、Bean のクラスと
+メソッド名、またはメソッドから作ります。AWT のクラスを受け取る・返すメンバー
+（`PropertyEditor.paintValue` と `getCustomEditor`、`BeanInfo.getIcon`、`SimpleBeanInfo.loadImage`）
+はありません。`EventSetDescriptor` はメソッドかその記述子から作るものだけで、名前からメソッドを
+探して作るものはありません。
+
+**`IndexedPropertyDescriptor` が自分の getter を呼ぶ順序は JDK と異なります。** プログラムの
+クラスが `getIndexedReadMethod` などの getter をオーバーライドしていると、記述子は検査に必要な
+ときにそれを呼びます。呼ぶ順序と回数は JDK と異なりますが、返す結果は同じです。
+
+## 通貨
+
+**`Currency` はロケールを持ちません。** `getInstance(Locale)`、`getSymbol`、`getDisplayName`、
+`availableCurrencies` はありません。コードの拒否のメッセージは JDK と同じですが、長さは UTF-16
+の単位で数えます。BMP の外の文字を含むコードの長さは JDK と異なります。
 
 ## 拒否される構文
 

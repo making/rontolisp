@@ -271,7 +271,7 @@ a JDK class above the library's class declares, making a lambda for an interface
 anonymous class of a class the subset lacks, or an array of such a class:
 
 ```
-warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.Currency is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
+warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRandom is not supported by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 
