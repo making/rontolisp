@@ -21611,8 +21611,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * time's errors. A class then keeps a test, a lambda and a function of its
 	 * initializers in place of the steps, and the function is the steps once over the
 	 * calls of a part: fewer classes, or the shorter steps of a program that holds no
-	 * such error, are fewer bytes in each class's function (.kb/java-frontend.md, "A
-	 * static initialization that throws", measured there over one to eight classes).
+	 * such error, are fewer bytes in each class's function (.kb/java-frontend.md,
+	 * "Exceptions": a static initialization that throws, measured there over one to eight
+	 * classes).
 	 */
 	private static final int SHARED_INITIALIZATIONS = 4;
 
