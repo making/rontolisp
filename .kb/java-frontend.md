@@ -1276,7 +1276,9 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   program reaches only through `getInterfaces()` is refused** as a class whose members are not kept
   (measured, decided, m18): jmustache walks the interfaces of every value's class, and describing
   them -- their members' calls reach every implementation's body -- cost the shiori 77 KB, mustache
-  2.5 KB; what is lost is a default method a template names on an interface (`{{stream}}`). The full
+  2.5 KB; what is lost is a default method a template names on an interface (`{{stream}}`).
+  Except one above a library's class reachability metadata declares ("Reflection from
+  reachability metadata"). The full
   tables (`getMethods` ..) still answer `held`. **A JDK class above one answering by name, not
   described itself, has a names-only line** (`jdkNameLines`, `?|` then its methods of no parameter
   and its fields by name): a name it declares none of is `NoSuchMethodException` /
@@ -1540,9 +1542,24 @@ Nobody read GraalVM's or OpenJDK's sources
   not, metadata that is no JSON refused at its position); `examples.yaml`'s
   `java/reflection/src/main/java/com/example/reflection/Reflection.java`, which `native-image`
   builds from the same metadata (`mvn -Pgraalvm package`), printing the JDK's lines there too.
-- **Not here**: `Class.forName` of an array type (`[Ljava.lang.String;`); a class above a declared
-  library class is not declared by it (`getMethods()` under a library's class no entry names is
-  refused: `under ..`); record components ("Generic types, records and the annotations of
+- **The classes and interfaces of a library above a declared one are declared too**
+  (`declare`, no member running past the constructor of no parameter), and the JDK's interfaces
+  above them answer a lookup by a name (`held`, the exception to m18's rule below): Spring asks
+  `getMethods()` of `FormatterRegistry` (above it `ConverterRegistry`, which no entry of the
+  agent's names) and `getMethod("close")` of `ResourceUrlProvider` (above it
+  `ApplicationListener`, then `java.util.EventListener`). The JDK's answer: `native-image`
+  25.0.5.1 (probes of 2026-12-10, not kept) answers a declared class's
+  `getMethods()` whole, but of a class above it only the members its image keeps (a public
+  inherited method, a default one; not an abstract, protected or private one), and of a JDK
+  interface above none. Cost (raw / gzip -9, before the one class of a marker annotation of
+  "Annotations read where the program runs"): hello-mvcfn-spring's Worker 5,238,807 /
+  1,544,260 -> 5,320,800 / 1,561,461 (the members of `UrlBasedViewResolver`,
+  `WebContentGenerator` .. above `DispatcherServlet`'s default strategies, most of it the
+  classes of their JSpecify `@Nullable`s); rest-controller's alike.
+- **Not here**: `Class.forName` of an array type (`[Ljava.lang.String;`); a library's class
+  above a class of the program is not declared by it (`getMethods()` of `WebMvcConfigurer` an
+  `@EnableWebMvc` configuration implements needs its entry, which the agent writes); record
+  components ("Generic types, records and the annotations of
   members", below); a configuration file of another name a library's `native-image.properties`
   names (`-H:ReflectionConfigurationResources`).
 
@@ -2214,6 +2231,16 @@ and the annotations of members" above.
   constructor of 1,935 B of wasm, every default computed for every annotation; the guestbook's
   holders: 1.3 KB). **Each call answers a new object and each element a new array**, as a JDK
   clones (a JDK answers one object for an empty array, which the corpus does not ask).
+- **An annotation written with no element is of one class of its type** (`annotationPlain`,
+  `<Type>$Plain` beside `$Defaults`; not a library annotation type of the front end's own):
+  such annotations are equal wherever written, and Spring 7 writes JSpecify's `@Nullable` on
+  nearly every member. No field and no constructor, unlike the rejected design above.
+  Measured 2026-12-10 (raw / gzip -9): hello-mvcfn-spring's Worker 5,320,800 / 1,561,461 ->
+  5,204,381 / 1,540,225, rest-controller's 5,509,430 / 1,605,957 -> 5,391,508 / 1,583,720,
+  spring-di 4,186,899 / 1,476,350 -> 4,175,679 / 1,471,668; the guestbook (Preview 1) +8 B
+  (gzip -18: the one `@WebListener`'s class, named longer), uploads' component -4; shop, both
+  YAVI examples, mustache, reflection, logging, hello-java, httpbin, mvcfn, hello-servlet,
+  hello-session, hello-mvcfn (lite), jdbc and the shiori byte-identical.
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
   a widening** (`invoker`, `reader`, a JDK method's `jdkCall`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
@@ -2235,9 +2262,16 @@ and the annotations of members" above.
 - **Three questions a library asks are answered while the program is compiled**
   (`JavaLowering.answered`, in a `partial` source only: a program's own file keeps its flow
   analysis), so what the answer does not take is not lowered: `System.getProperty` of a key no
-  target has `== null`; `isAnnotationPresent(T.class)` where no class carries `T`; a
-  `ClassLoader`'s `getResource` / `getResourceAsStream` of a constant name no place holds
-  `== null`. An `else if` is asked link by link, else a class made only under an answered one is
+  target has `== null`; `isAnnotationPresent(T.class)` of a variable of type `Class` where no
+  class carries `T`, of any other variable (a member, a parameter, an annotated type, a
+  package) where no file of a class the program has writes an annotation named as `T`'s
+  simple name; a `ClassLoader`'s `getResource` / `getResourceAsStream` of a constant name no
+  place holds `== null`. **Trap (2026-12-10)**: the second was once asked of a class's
+  annotations alone, so Spring's `Nullness` asking a parameter's annotated type for JSpecify's
+  `TYPE_USE` `@Nullable` was answered `false`, and `@EnableWebMvc`'s `@Qualifier(..) @Nullable
+  ApiVersionStrategy` parameter injected as required (no bean). Cost of the wider census (raw /
+  gzip -9): hello-mvcfn-spring's Worker 5,237,054 / 1,543,453 -> 5,238,807 / 1,544,260,
+  rest-controller's 5,426,037 / 1,589,082 -> 5,427,587 / 1,588,811, spring-di +90 / +45. An `else if` is asked link by link, else a class made only under an answered one is
   lowered. Measured: 53 KB off the guestbook's component (a library's `java.class.path` scan),
   54 KB off a one-servlet hello world (the two registration kinds it has no class of); the third
   keeps `servlet-httpserver`'s default servlet out of a program with no `META-INF/resources`

@@ -28143,6 +28143,10 @@ standalone:
                       + plugin.getDeclaredConstructor().newInstance() + " " + members + " "
                       + java.lang.reflect.Modifier.toString(plugin.getModifiers()) + " "
                       + plugin.getDeclaredConstructors().length);
+              // an annotation of a use of a type no class carries, which the library asks; a
+              // method of an interface above, which no entry names
+              System.out.println(geo.Marked.maybe(plugin.getMethod(named("greet"), String.class).getParameters()[0]
+                      .getAnnotatedType()) + " " + plugin.getMethod(named("labelled")));
               geo.Gate.open();
               System.out.println(Class.forName(named("geo.Legacy")).getMethod(named("hello")).invoke(null) + " "
                       + Class.forName(named("geo.Gated"), true, Main.class.getClassLoader()).getMethod(named("run"))
@@ -28752,6 +28756,13 @@ standalone:
                 return path + " " + type.isAnnotationPresent(Mark.class);
             }
 
+            public static String maybe(java.lang.reflect.AnnotatedType type) {
+                if (type.isAnnotationPresent(Maybe.class)) {
+                    return "maybe";
+                }
+                return "sure";
+            }
+
         }
       geo/Lone.java: |
         package geo;
@@ -28761,6 +28772,18 @@ standalone:
 
         @Retention(RetentionPolicy.RUNTIME)
         public @interface Lone {
+        }
+      geo/Maybe.java: |
+        package geo;
+
+        import java.lang.annotation.ElementType;
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+        import java.lang.annotation.Target;
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Target(ElementType.TYPE_USE)
+        public @interface Maybe {
         }
       geo/Closed.java: |
         package geo;
@@ -29027,7 +29050,7 @@ standalone:
       geo/Plugin.java: |
         package geo;
 
-        public class Plugin {
+        public class Plugin implements Labelled {
 
             public String label = "plugin";
 
@@ -29040,7 +29063,7 @@ standalone:
                 this.label = label;
             }
 
-            public String greet(String name) {
+            public String greet(@Maybe String name) {
                 return label + " greets " + name;
             }
 
@@ -29050,6 +29073,15 @@ standalone:
 
             public String toString() {
                 return "Plugin " + label;
+            }
+        }
+      geo/Labelled.java: |
+        package geo;
+
+        public interface Labelled {
+
+            default String labelled() {
+                return "labelled";
             }
         }
       geo/Legacy.java: |
@@ -29263,6 +29295,7 @@ standalone:
       wrong number of arguments: 0 expected: 1
       object of type java.lang.String is not an instance of tables.Main$Below
       geo.Plugin mine greets you mine Plugin plugin [count, greet1, label, secret0, toString0] public 2
+      maybe public default java.lang.String geo.Labelled.labelled()
       legacy hello gated run Folded folded run 5
       [] true
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>

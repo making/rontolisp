@@ -5954,8 +5954,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& present.target() instanceof Name held && variable(held.identifier(), 0, true) != null
 				&& this.unit.source().partial()) {
 			// whether a class object carries an annotation no class of the program
-			// carries: what a library does with one is not lowered. A class that does is
-			// found later at most, and the program is lowered again then
+			// carries, or anything else one written nowhere (a member, a parameter, a use
+			// of a type): what a library does with one is not lowered. A class that does
+			// is found later at most, and the program is lowered again then
 			JavaType named;
 			try {
 				named = literalType(literal);
@@ -5963,8 +5964,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			catch (LispReadException | JavaClass.Absent ex) {
 				return null;
 			}
-			return named instanceof ClassType type && type.declaration().isAnnotation
-					&& !this.classes.carried(type.declaration()) ? Boolean.FALSE : null;
+			if (!(named instanceof ClassType type) || !type.declaration().isAnnotation) {
+				return null;
+			}
+			Named receiver = variable(held.identifier(), 0, true);
+			JavaType asked = receiver instanceof LocalRef local ? local.local().type()
+					: receiver instanceof FieldRef field ? field.field().type : null;
+			boolean classObject = asked instanceof ClassType holder && holder.declaration().name.equals(CLASS);
+			return (classObject ? this.classes.carried(type.declaration()) : this.classes.written(type.declaration()))
+					? null : Boolean.FALSE;
 		}
 		if (!(condition instanceof Call call) || !call.arguments().isEmpty() || !this.unit.source().library()) {
 			return null;
@@ -12850,6 +12858,29 @@ final class JavaLowering implements JavaEmitter.Context {
 						key -> new JavaReachabilityMetadata.Declared()).flags |= JavaReachabilityMetadata.DECLARED_METHODS;
 			}
 		}
+		// the classes and interfaces of a library above one declared answer their members
+		// too, none of which runs past the constructor of no parameter, as a JDK's do:
+		// getMethods() of the class lists theirs (native-image 25.0.5.1 answers those its
+		// image keeps, measured)
+		Deque<JavaClass> above = new ArrayDeque<>();
+		for (JavaClass type : List.copyOf(this.classes.all())) {
+			if (declared.containsKey(type.binaryName) && dependencyClass(type)) {
+				above.add(type);
+			}
+		}
+		while (!above.isEmpty()) {
+			JavaClass type = above.pop();
+			List<JavaClass> supers = new ArrayList<>(type.interfaces);
+			if (type.superclass != null) {
+				supers.add(type.superclass);
+			}
+			for (JavaClass up : supers) {
+				if (dependencyClass(up) && !declared.containsKey(up.binaryName)) {
+					declared.put(up.binaryName, new JavaReachabilityMetadata.Declared());
+					above.add(up);
+				}
+			}
+		}
 		if (!declared.equals(this.classes.declared)) {
 			// what answers and runs by reflection is lowered again
 			this.classes.declared = Map.copyOf(declared);
@@ -16961,6 +16992,24 @@ final class JavaLowering implements JavaEmitter.Context {
 				pending.addAll(type.interfaces);
 			}
 		}
+		if (walked && !around) {
+			// the interfaces above a library's class reachability metadata declares, and
+			// above them, answer a lookup by a name as a JDK's do: a library walks them
+			// (native-image 25.0.5.1 answers a JDK's interface there none, measured)
+			Set<JavaClass> walkedUp = new HashSet<>();
+			for (JavaClass type : List.copyOf(seen)) {
+				if (declaredLibraryClass(type) != null) {
+					pending.addAll(type.interfaces);
+				}
+			}
+			while (!pending.isEmpty()) {
+				JavaClass type = pending.pop();
+				if (walkedUp.add(type)) {
+					seen.add(type);
+					pending.addAll(type.interfaces);
+				}
+			}
+		}
 		return seen;
 	}
 
@@ -17873,6 +17922,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			return null;
 		}
 		return this.classes.declared.get(declaration.binaryName);
+	}
+
+	/** Whether a class is one of a library the program uses that it could read. */
+	private static boolean dependencyClass(JavaClass declaration) {
+		return !declaration.intrinsic && declaration.declaration != null && declaration.source != null
+				&& declaration.source.dependency() && declaration.absent == null;
 	}
 
 	/**
