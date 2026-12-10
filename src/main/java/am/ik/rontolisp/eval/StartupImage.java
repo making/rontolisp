@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispArray;
@@ -75,10 +76,15 @@ import org.jspecify.annotations.Nullable;
  * a string the start-up made is a copy of the string of its text, two strings joined or
  * characters of the one text the image holds of its own, and an instance is made by the
  * tag {@code %startup-new} names it by. Each global the program defines is set from it. A
- * program that would be no smaller so is handed on as it came. A closure is made by its
- * own {@code lambda} form given what it captured: a form the start-up's top-level forms
- * held moves into the maker, one a definition holds becomes a function both the
- * definition and the maker call.
+ * closure is made by its own {@code lambda} form given what it captured: a form the
+ * start-up's top-level forms held moves into the maker, one a definition holds becomes a
+ * function both the definition and the maker call.
+ *
+ * <p>
+ * Whether the module is the smaller for it is not answered here: the heap is bytes of the
+ * module too, and what the backend makes of either program is the backend's to say. The
+ * compiler compiles both and keeps the smaller module ({@link #SIZED},
+ * {@code cli/WasmSourceCompiler}).
  */
 public final class StartupImage {
 
@@ -89,18 +95,19 @@ public final class StartupImage {
 	public static final boolean REQUESTED = !"false".equals(System.getProperty("rontolisp.startup-image"));
 
 	/**
-	 * Whether the start-up was asked to run here whatever the module weighs for it
-	 * ({@code -Drontolisp.startup-image=true}): for the time of an instance's first
-	 * request.
-	 */
-	private static final boolean ASKED = "true".equals(System.getProperty("rontolisp.startup-image"));
-
-	/**
 	 * Whether the image folds what its heap decides
 	 * ({@code -Drontolisp.startup-image.fold}, on with the image): an arm no run takes, a
 	 * function no kept code names, a global no kept code reads ({@link StartupFold}).
 	 */
 	private static final boolean FOLD = !"false".equals(System.getProperty("rontolisp.startup-image.fold"));
+
+	/**
+	 * Whether a start-up run here is kept only where its module is the smaller one: it
+	 * is, unless the start-up was asked to run here whatever its module's size
+	 * ({@code -Drontolisp.startup-image=true}: for the time of an instance's first
+	 * request) or the image was asked for as it is, without its fold.
+	 */
+	public static final boolean SIZED = FOLD && !"true".equals(System.getProperty("rontolisp.startup-image"));
 
 	/** Makes each trap of the fold an error naming what the fold decided there. */
 	private static final boolean TRACE = Boolean.getBoolean("rontolisp.startup-image.fold.trace");
@@ -162,18 +169,6 @@ public final class StartupImage {
 
 	/** What two parts cost a computed string over one, in characters. */
 	private static final int CUT_COST = 6;
-
-	/**
-	 * What a cons of a program, a character of its texts and an octet of its byte vectors
-	 * weigh against one another in the compressed module: a module's code is 2.2 to 2.7
-	 * bytes for each cons of its program, and a compressor makes less of the image's
-	 * octets than of code (measured, {@code .kb/startup-image.md}).
-	 */
-	private static final int CONS_WEIGHT = 10;
-
-	private static final int CHARACTER_WEIGHT = 5;
-
-	private static final int OCTET_WEIGHT = 8;
 
 	// A value's two low bits (startup-image.lisp, %startup-value).
 	private static final int TAG_OBJECT = 0;
@@ -246,28 +241,33 @@ public final class StartupImage {
 		return apply(program, features, RUN_BUDGET_MILLIS);
 	}
 
-	static Outcome apply(List<LispVal> program, Features features, long budgetMillis) {
-		// The fold off is the image asked for as it is, too.
-		return apply(program, features, budgetMillis, FOLD && !ASKED);
-	}
-
 	/**
 	 * Runs a program's start-up within a budget.
 	 * @param program the program
 	 * @param features the target's reader features
 	 * @param budgetMillis how long the run may take
-	 * @param sized whether a program that would be no smaller is handed on as it came
 	 * @return the outcome
 	 */
-	static Outcome apply(List<LispVal> program, Features features, long budgetMillis, boolean sized) {
-		Outcome outcome = attempt(program, features, budgetMillis, sized);
-		if (DEBUG && outcome.declined() != null) {
-			System.err.println("startup-image: declined: " + outcome.declined());
+	static Outcome apply(List<LispVal> program, Features features, long budgetMillis) {
+		Outcome outcome = attempt(program, features, budgetMillis);
+		if (outcome.declined() != null) {
+			said(() -> "declined: " + outcome.declined());
 		}
 		return outcome;
 	}
 
-	private static Outcome attempt(List<LispVal> program, Features features, long budgetMillis, boolean sized) {
+	/**
+	 * Says a line of what came of a start-up on standard error, under
+	 * {@code -Drontolisp.startup-image.debug=true}.
+	 * @param line makes the line, where it is said
+	 */
+	public static void said(Supplier<String> line) {
+		if (DEBUG) {
+			System.err.println("startup-image: " + line.get());
+		}
+	}
+
+	private static Outcome attempt(List<LispVal> program, Features features, long budgetMillis) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -308,18 +308,7 @@ public final class StartupImage {
 		try {
 			Image image = new Image(run, program, entry);
 			List<LispVal> rewritten = image.rewrite();
-			long weighed = weight(rewritten);
-			long plain = weight(program);
-			if (DEBUG) {
-				System.err.println("startup-image: the start-up ran " + ran + " ms; " + image.summary()
-						+ "; the forms weigh " + weighed + ", " + plain + " as they came");
-			}
-			// The heap is bytes of the module too: a table a loop fills, a buffer, the
-			// objects of a start-up that decides little of the code after it.
-			if (sized && weighed >= plain) {
-				return new Outcome(program, "the program starting from the heap its start-up left would be no "
-						+ "smaller: its forms weigh " + weighed + ", " + plain + " as they came");
-			}
+			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
 			return new Outcome(rewritten, null);
 		}
 		catch (Declined declined) {
@@ -331,46 +320,6 @@ public final class StartupImage {
 			CompileWarnings.note("warning: " + reason + ": the start-up runs where the module starts");
 			return new Outcome(program, reason);
 		}
-	}
-
-	/**
-	 * What a program's forms weigh, as the compressed module compiled of them does: its
-	 * conses, the characters of each text its strings spell, the octets of its byte
-	 * vectors.
-	 */
-	private static long weight(List<LispVal> forms) {
-		long conses = 0;
-		long characters = 0;
-		long octets = 0;
-		Set<String> texts = new HashSet<>();
-		ArrayDeque<LispVal> work = new ArrayDeque<>();
-		for (LispVal form : forms) {
-			work.push(form);
-			while (!work.isEmpty()) {
-				LispVal next = work.pop();
-				while (next instanceof LispCons cons) {
-					conses++;
-					work.push(cons.car());
-					next = cons.cdr();
-				}
-				if (next instanceof LispString string) {
-					if (texts.add(string.value())) {
-						characters += string.value().length();
-					}
-				}
-				else if (next instanceof LispIntVector vector) {
-					octets += vector.length();
-				}
-				else if (next instanceof LispArray array) {
-					for (LispVal element : array.data()) {
-						if (element != null) {
-							work.push(element);
-						}
-					}
-				}
-			}
-		}
-		return CONS_WEIGHT * conses + CHARACTER_WEIGHT * characters + OCTET_WEIGHT * octets;
 	}
 
 	// --- the forms ---------------------------------------------------------------------

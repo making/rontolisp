@@ -105,13 +105,16 @@ final class CompileFrontend {
 	 * @param lowered whether the program is, or holds, a lowered language's, written for
 	 * Common Lisp rather than for the scalar backend's dialect, which compiles it exact
 	 * ({@code NoGcWasmCompiler.Builder#exact}); asked of a {@code --no-gc} compile alone
+	 * @param startupLeft where {@code program} begins from the heap its start-up left
+	 * ({@link StartupImage}) and only the smaller module of the two is wanted, the same
+	 * program with its start-up left to the module; {@code null} everywhere else
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-			@Nullable String runTimeImage, boolean lowered) {
+			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft) {
 
 		Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
-				boolean lowered) {
-			this(program, serve, witWorld, reactor, features, null, lowered);
+				boolean lowered, @Nullable List<LispVal> startupLeft) {
+			this(program, serve, witWorld, reactor, features, null, lowered, startupLeft);
 		}
 
 		/**
@@ -120,8 +123,8 @@ final class CompileFrontend {
 		 * @return the result
 		 */
 		Result lowersAtRunTime(String image) {
-			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image,
-					this.lowered);
+			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
+					this.startupLeft);
 		}
 
 		/**
@@ -130,7 +133,7 @@ final class CompileFrontend {
 		 */
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
-					true);
+					true, this.startupLeft);
 		}
 
 	}
@@ -1141,9 +1144,17 @@ final class CompileFrontend {
 		// program is the one the module holds, and before the exit splice, so that a
 		// start-up ending the program stops the run instead of reaching exit.lisp's trap.
 		// -Drontolisp.startup-image=false leaves it to the module (.kb/startup-image.md).
+		// The heap is bytes of the module too, so the program as it came goes on beside
+		// the one its start-up ran for: the backend keeps the smaller module of the two
+		// (WasmSourceCompiler.compileProgram).
+		List<LispVal> startupLeft = null;
 		if (StartupImage.REQUESTED && options.startupImage() && noWasi && !component
 				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
-			program = StartupImage.apply(program, features).program();
+			StartupImage.Outcome outcome = StartupImage.apply(program, features);
+			if (outcome.declined() == null && StartupImage.SIZED) {
+				startupLeft = program;
+			}
+			program = outcome.program();
 		}
 		// uiop:quit on the WASM backends is exit.lisp over wasi_snapshot_preview1's
 		// proc_exit (Preview 1) / wit-imported wasi:cli/exit@0.3.0 (--component, an
@@ -1153,15 +1164,21 @@ final class CompileFrontend {
 		// never calls -- java.lisp's System.exit and thread ends, named under every Java
 		// program -- imports nothing, and a reactor is refused only a quit it reaches.
 		program = ExitLibrary.process(program, spliceBackend, features);
+		if (startupLeft != null) {
+			startupLeft = ExitLibrary.process(startupLeft, spliceBackend, features);
+		}
 		// --host-timer: the host's waits, imported where what is left waits -- a sleep, a
 		// Java server's request idling -- after the pruner, as the exit is: java.lisp
 		// names the idle in every Java program, and a program of no server reaches none.
 		if (features.contains(Features.HOST_TIMER)) {
 			program = HostTimerLibrary.process(program);
+			if (startupLeft != null) {
+				startupLeft = HostTimerLibrary.process(startupLeft);
+			}
 		}
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
-		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program));
+		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft);
 	}
 
 	// The backend a rontolisp:wit-export world is checked against: only the WASM backends

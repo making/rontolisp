@@ -149,8 +149,8 @@ WebMvc.fn's hello world on Spring Framework is 3.9 MB, 1.3 MB with gzip. Its `we
 profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
 controller under `@EnableWebMvc`: a Worker of some 5.1 MB, 1.6 MB with gzip, whose start-up
 -- the beans of Spring MVC's own configuration -- is left to the module, which would be no
-smaller for it. The first Worker's module would be no smaller compressed either, and its
-`build.sh` asks for the start-up run where the program is compiled all the same
-(`-Drontolisp.startup-image=true`): the module is 0.1 MB smaller for it, and an instance's
-first request shorter
+smaller for it. The first Worker's module is 0.1 MB smaller for its start-up run where the
+program is compiled, though no smaller compressed, and an instance's first request
+shorter; its `build.sh` asks for that outright (`-Drontolisp.startup-image=true`), which
+compiles the program once
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).

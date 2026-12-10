@@ -32,12 +32,18 @@ shaped for V8's tier-up, and the strings a start-up computes made of one text of
 name `Object.toString()` prints is read off the instance's tag and no longer through `type-of`
 (10-47 KB of wasm a Java program; 23 KB / 6 KB gzip of this Worker).
 
+**Since the `rest-controller` size work's five levers** (2026-12-10, `.kb/defstruct.md`): the
+Worker module 3,874,106 / 1,272,388, 9.2x the lite one's (419,178 / 145,911).
+
 **`@EnableWebMvc`'s Worker is where the image stops paying** (`rest-controller`'s
 `WebMvcApplication`, 2026-12-10): 6,349,122 / 1,829,037 with its start-up in the module, 6,171,423
 / 1,873,042 run where compiled (-2.8% raw, +2.4% gzip: 345,280 bytes of image for 34,534 objects,
-22,595 of 25,002 functions still reached) -- and its first request 319-350 ms for 633-686. The
-size guard weighs as gzip does and declines it; `-Drontolisp.startup-image=true` takes it. A
-program of more beans is this one, not the hello world: 1 and 2 below are what the goal needs.
+22,595 of 25,002 functions still reached) -- and its first request 319-350 ms for 633-686; with
+the code smaller since, 5,092,059 against 5,110,988 run where compiled, larger raw too. The
+compiler compiles such a program both ways and keeps the smaller module as it is stored
+(2026-12-11, `.kb/startup-image.md`, "The image": why stored and not compressed), here the one
+with its start-up; `-Drontolisp.startup-image=true` takes the other. A program of more beans is
+this one, not the hello world: 1 and 2 below are what the goal needs.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -59,6 +65,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      of a member found by a known name are that lookup (they reach `main` and every placed
      constructor today).
    - Bound, from 2026-12-08: a perfect flow over the heap left 1.94 MB of code of 3.37 MB.
+   - Reported by the `rest-controller` size work (2026-12-10, not measured here): Spring's asm
+     140 KB, expression 122 KB and cglib 49 KB are still reached.
 2. **The image's bytes** (164,487 for 17,341 objects on hello, 199,486 on `rest-controller`,
    whose gzip is only -0.6%, 345,280 on `@EnableWebMvc`'s, whose gzip grows: zlib -9 makes half
    of them, a third of the code they replace): first measure the bytes by kind of object. A
@@ -78,13 +86,22 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is):
      `%declared-methods%placed` 246 KB, `%class-members%placed` 153 KB, `%array-of%placed`
      40 KB; the zones (~127 KB), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
+   - The class objects' tables, reported by the `rest-controller` size work (2026-12-10, not
+     measured here): `%class-members%placed%rest` 42 KB, `%jdk-methods` 65 KB, `%equals` and
+     `%hash` 21 KB each; the data is 36% of the Worker.
 4. **Start-ups left to the module that need not be** (`.kb/startup-image.md`, "Measured"): one
    reading a WIT config import (`hello-config`), a `defvar` after the entry (`async-handlers`),
    an unseeded `Random` nothing draws from before the first request (`files`). The allowlist
-   (320 of 718 built-ins) grows by review, one built-in at a time. `rest-controller` passes the
-   size guard by 0.3% of its weight: watch it.
+   (320 of 718 built-ins) grows by review, one built-in at a time.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`.
+6. **The compile's time since the size rule compiles both modules** (2026-12-11,
+   `.kb/startup-image.md`, "The image": the size rule): one more backend run, after the other
+   -- `rest-controller` 118 -> 156 s on a JVM and 175 s by the native binary;
+   `@EnableWebMvc`'s 189 s and 236 s, against the served corpus's 300 s a compile.
+   Unmeasured: whether two backend runs can share a process at once (what of
+   `WasmLispCompiler` is per thread or per process), and what of a run both programs share (the
+   definitions the fold left alone).
 
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. Outputs without the level
 change only where a lever is a pure size win; record each lever's bytes (raw and gzip -9, the

@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.JavaClassLookup;
+import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SourceStandards;
@@ -185,6 +186,34 @@ public final class CompileFrontendAccess {
 	 */
 	public static Program closedReactorFile(String source, String entryFile) {
 		return reactorFile(source, entryFile, true);
+	}
+
+	/**
+	 * The {@code --no-wasi} module of a program at {@code --optimize=closed} with its
+	 * start-up left to the module, whatever the module of its start-up run where the
+	 * program is compiled would be: what {@code WasmSourceCompiler#compile} measures that
+	 * one against.
+	 * @param source the program text
+	 * @param entryFile the path the text was read from
+	 * @return the module
+	 */
+	public static byte[] closedModuleWithItsStartUp(String source, String entryFile) {
+		return new WasmSourceCompiler().noWasi(true)
+			.optimize(OptimizeLevel.CLOSED)
+			.startupImage(false)
+			.compile(source, entryFile)
+			.module();
+	}
+
+	/**
+	 * Whether, of the two modules {@code WasmSourceCompiler#compile} makes of a program
+	 * whose start-up ran where it is compiled, it keeps that start-up's.
+	 * @param started the module of the start-up run where the program is compiled
+	 * @param left the module the start-up is left to
+	 * @return whether the first is kept
+	 */
+	public static boolean keepsTheStartUpRunHere(byte[] started, byte[] left) {
+		return WasmSourceCompiler.keepsStarted(started, left);
 	}
 
 	private static Program reactorFile(String source, String entryFile, boolean oneThread) {

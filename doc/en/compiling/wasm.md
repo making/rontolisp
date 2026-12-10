@@ -462,19 +462,26 @@ variable, no argument -- and nothing else of a host. One that asks for more is l
 module, where it runs as at `size`: one that draws entropy (`Math.random()`, a
 `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no seed: every instance
 would draw the same), reads a file, a socket or standard input, calls `System.exit` or a
-function of an imported WIT interface. So is one that has not ended within a minute, one
-that leaves an object a module cannot begin with (an open stream), and one whose module
-would be no smaller, compressed or not: a start-up that leaves many objects and decides
-little of the code after it. `rontolisp -Drontolisp.startup-image.debug=true ...` says on
-standard error which it was; `-Drontolisp.startup-image=false` leaves every start-up to its
-module.
+function of an imported WIT interface. So is one that has not ended within a minute, and
+one that leaves an object a module cannot begin with (an open stream).
 
-`-Drontolisp.startup-image=true` runs the start-up of that last kind where the program is
-compiled all the same, for the time of an instance's first request:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is then 4,222,989 B (gzip -9 1,387,351)
-against 4,317,655 B (1,381,352), and answers its first request under node 24 in 243-282 ms
-where it takes 310-366; under `@EnableWebMvc` it is 5,111,010 B (1,677,952) against
-5,092,001 B (1,610,035), and answers in 297-331 ms where it takes 584-653.
+The objects a start-up left are bytes of the module too, so the compiler compiles such a
+program both ways and keeps the smaller module: a start-up that leaves many objects and
+decides little of the code after it is left to its module. The measure is the module as
+it is stored. Compressed, the objects take more than the code they stand for, and the
+module kept can be the larger one there:
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 4,222,989 B (gzip -9 1,387,351)
+with its start-up run where it is compiled, and answers its first request under node 24 in
+243-282 ms, against 4,317,655 B (1,381,352) and 310-366 ms with it left to the module.
+`rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
+start-up and the two modules' sizes, stored and deflated;
+`-Drontolisp.startup-image=false` leaves every start-up to its module.
+
+`-Drontolisp.startup-image=true` keeps the module of the start-up run here whatever its
+size, compiled once, for the time of an instance's first request: `rest-controller`'s
+Worker under `@EnableWebMvc` is then 5,111,010 B (gzip -9 1,677,952) against 5,092,001 B
+(1,610,035), and answers its first request under node 24 in 297-331 ms where it takes
+584-653.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

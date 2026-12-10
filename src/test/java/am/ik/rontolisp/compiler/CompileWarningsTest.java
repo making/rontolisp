@@ -117,6 +117,26 @@ class CompileWarningsTest {
 		CompileWarnings.flushAttempt();
 		assertThat(CompileWarnings.counted()).isEqualTo(1);
 		assertThat(printed().lines().toList()).containsExactly("prog.lisp:1:1: warning: the function F is undefined");
+
+		// Of two whole compiles of which one ships, each flushed attempt is held: only
+		// the one released prints and counts.
+		CompileWarnings.Held thrownAway = CompileWarnings.hold();
+		try (thrownAway) {
+			CompileWarnings.startAttempt();
+			CompileWarnings.warn(call, "the function G is undefined");
+			CompileWarnings.flushAttempt();
+		}
+		CompileWarnings.Held shipped = CompileWarnings.hold();
+		try (shipped) {
+			CompileWarnings.startAttempt();
+			CompileWarnings.warn(call, "the function H is undefined");
+			CompileWarnings.flushAttempt();
+		}
+		assertThat(CompileWarnings.counted()).as("nothing counts while held").isEqualTo(1);
+		shipped.release();
+		assertThat(CompileWarnings.counted()).isEqualTo(2);
+		assertThat(printed().lines().toList()).containsExactly("prog.lisp:1:1: warning: the function F is undefined",
+				"prog.lisp:1:1: warning: the function H is undefined");
 	}
 
 	@Test

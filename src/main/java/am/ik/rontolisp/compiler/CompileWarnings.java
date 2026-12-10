@@ -73,6 +73,35 @@ public final class CompileWarnings {
 	/** The runs of one compile on this thread ({@link #reruns}), or {@code null}. */
 	private static final ThreadLocal<@Nullable Reruns> RERUNS = new ThreadLocal<>();
 
+	/** What this thread's compiles would print, held ({@link #hold}), or {@code null}. */
+	private static final ThreadLocal<@Nullable Held> HELD = new ThreadLocal<>();
+
+	/**
+	 * The lines of a compile whose output may yet be thrown away whole: a caller that
+	 * compiles one program two ways and ships one module ({@code cli/WasmSourceCompiler},
+	 * a start-up run where the program is compiled or left to its module) holds each
+	 * compile's lines and releases those of the one it ships.
+	 */
+	public static final class Held implements AutoCloseable {
+
+		private final Map<String, Boolean> lines = new LinkedHashMap<>();
+
+		private Held() {
+		}
+
+		/** Ends the holding; what was held stays, for {@link #release()}. */
+		@Override
+		public void close() {
+			HELD.remove();
+		}
+
+		/** Prints and counts what was held, as where it was held. */
+		public void release() {
+			this.lines.forEach(CompileWarnings::print);
+		}
+
+	}
+
 	/**
 	 * The runs of one compile a caller runs again with less of the program
 	 * ({@code eval/CompiledAheadForms}): a line an earlier run printed is not printed, or
@@ -226,6 +255,11 @@ public final class CompileWarnings {
 	}
 
 	private static void print(String line, boolean counts) {
+		Held held = HELD.get();
+		if (held != null) {
+			held.lines.merge(line, counts, Boolean::logicalOr);
+			return;
+		}
 		Reruns reruns = RERUNS.get();
 		if (reruns != null && !reruns.printed.add(line) && reruns.again) {
 			return;
@@ -235,6 +269,18 @@ public final class CompileWarnings {
 		if (counts && counter != null) {
 			counter.count++;
 		}
+	}
+
+	/**
+	 * Starts holding what this thread's compiles print and count, until
+	 * {@link Held#close}: nothing reaches the output but what {@link Held#release} lets
+	 * out. Not reentrant.
+	 * @return what is held
+	 */
+	public static Held hold() {
+		Held held = new Held();
+		HELD.set(held);
+		return held;
 	}
 
 	/**

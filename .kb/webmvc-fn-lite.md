@@ -395,11 +395,12 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     deployed Worker is the module above.
   - **With every Java program's accessors, stores, static initializations and channel stores
     smaller** (2026-12-10; defstruct.md, "An instance's construction and stores"):
-    5,119,628 / 1,562,926 -> 4,317,655 / 1,381,352 as the compiler decides -- the guard now
-    leaves the start-up to the module (startup-image.md, "The image": the size guard), the
-    first request of a fresh node process
+    5,119,628 / 1,562,926 -> 4,317,655 / 1,381,352 with the start-up left to the module, as
+    the weight of the forms then decided, the first request of a fresh node process
     255-299 -> 310-366 ms wall -- and 4,222,989 / 1,387,351 with the image asked for, which the
     Worker's `build.sh` does (243-282 ms; process CPU 686-747 ms against 682-757 before).
+    Since 2026-12-11 the compiler keeps that module unasked, the smaller stored
+    (startup-image.md, "The image": the size rule).
     `WebMvcApplication` 6,349,086 / 1,829,046 -> 5,092,001 / 1,610,035 (584-653 ms).
     **Deployed** with the image (`wrangler deploy` 4,129.76 KiB / gzip 1,373.36 KiB): the 15
     requests answer the JDK's status, content type and body; `wrangler tail`, 64 requests: a

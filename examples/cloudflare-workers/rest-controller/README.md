@@ -45,10 +45,10 @@ compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.9 MB, 1.3 MB): the con
 part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
 annotations' synthesis) is some 0.35 MB of it, 0.12 MB with gzip -- more than it adds where
 the start-up runs in the module (0.13 MB), since less of it is decided by what the start-up
-left. For the same reason the compiler would leave this start-up to the module, whose
-4.3 MB are 6 KB fewer than this one's compressed; `build.sh` starts it with
-`-Drontolisp.startup-image=true`, which runs the start-up where the program is compiled all
-the same
+left. For the same reason the module is only 0.1 MB smaller than the one its start-up is
+left to (4.3 MB), and 6 KB larger compressed; `build.sh` starts the compiler with
+`-Drontolisp.startup-image=true`, which keeps the start-up run where the program is
+compiled whatever the two sizes come to, and compiles once
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
 The instance is made on a request: under node its first request takes 0.27 s (0.32 s with
 the start-up in the module), some 0.07 s more than `hello-mvcfn-spring`'s, every later one

@@ -6,14 +6,14 @@ initialization and `main` run in the interpreter at the end of `CompileFrontend.
 pruner, before the exit splice), and the module starts from the heap they left: the definitions,
 every global the program defines set from `startup-image.lisp`'s decoder, what the start-up wrote
 written again in order, and the code that runs after the start-up folded over that heap ("The
-fold"). A start-up that asks its host anything, leaves a value the image cannot make again, runs
-or folds past its budget, or gives a program no smaller is not run there: the program compiles as
-it came (`StartupImage.Outcome.declined`, printed under `-Drontolisp.startup-image.debug=true`).**
+fold"). A start-up that asks its host anything, leaves a value the image cannot make again, or
+runs or folds past its budget is not run there: the program compiles as it came
+(`StartupImage.Outcome.declined`, printed under `-Drontolisp.startup-image.debug=true`). One that
+ran is kept only where its module is the smaller one ("The image": the size rule).**
 `-Drontolisp.startup-image=false`, or `CompileFrontend.Options.startupImage(false)` (the tests'
-`CompileFrontendAccess.closedReactor`, which reads the forms the image is given), leaves every
-start-up to its module; `=true` runs it there whatever the module weighs for it ("The size
-guard"). User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the
-Program Is Compiled".
+`CompileFrontendAccess.closedReactorFile`, which reads the forms the image is given), leaves
+every start-up to its module; `=true` keeps the one run there whatever its module's size.
+User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is Compiled".
 
 ## The run
 
@@ -128,27 +128,49 @@ Program Is Compiled".
 - **Trap**: `LispHashTable`'s test codes are EQUAL 0, EQUALP 1, EQL 2, EQ 3 -- the decoder's are
   eq 0, eql 1, equal 2, equalp 3; read as the same, `%classes-by-tag` came back an `eq` table and
   every `getClass()` of a request refused.
-- **The size guard (`weight`)**: the image is declined when the rewritten forms weigh no less
-  than the program's: 10 a cons, 5 a character of each distinct text, 8 an octet (a module is
-  2.2-2.7 B a cons of its program; the Spring Workers fit 2.3). It catches a heap larger than
-  the code that made it (a table a loop fills), a program too small for the decoder (some
-  2 KB), and **a module smaller raw and larger compressed**: the octet's 1.6 of a character is
-  gzip's -- zlib -9 makes 0.49-0.51 of the image's bytes (order-0 entropy 5.9 bits) and 0.33-0.39
-  of a weight unit of the code the fold removes. Fitted on three Workers (weight / gzip -9):
-  the hello world -6.9% / -7.4%, `rest-controller` -0.29% / -0.6%, `@EnableWebMvc`'s +3.7% /
-  +2.4% (declined; at 1 an octet it weighed -0.8% and was taken). **Trap**: `rest-controller`
-  passed by 0.3%, and is declined by 0.24% (18,982,700 as it came, 19,027,773 from the heap)
-  since its accessors, stores and static initializations were made smaller (2026-12-10,
-  `defstruct.md`, "An instance's construction and stores"; `java-frontend.md`, "Exceptions",
-  the steps as one function): what shrinks the code the fold would have removed moves the guard, an octet
-  of the image weighing what it did. Asked for, its module is 4,222,989 / 1,387,351 against
-  4,317,655 / 1,381,352 (-2.2% / +0.43%; the first request under node 24 243-282 ms against
-  310-366), which is what its Worker's `build.sh` does. **Trap: the weight is not the module**
-  -- it does not see what the backend drops after the fold: `examples/java/mvcfn` on the lite
-  library (`--no-wasi --optimize=closed`) is declined by 0.19% of its weight (1,265,713 against
-  1,263,300) where its module would be 516,279 / 172,051 against 559,373 / 184,095.
-  `-Drontolisp.startup-image=true`, or `.fold=false`, keeps the image as asked for
-  (`apply(.., sized)`).
+- **The size rule: of the two modules, the smaller as it is stored (`WasmSourceCompiler.smaller`,
+  2026-12-11)**: the heap is bytes of the module too, so where a start-up ran the front end
+  hands on both programs (`CompileFrontend.Result.startupLeft`: the program as it came, through
+  the same exit splice) and the backend compiles both; the module of the start-up run here is
+  kept where it is the smaller **stored** (`keepsStarted`), the other everywhere else, each
+  with its own warnings (`CompileWarnings.hold`). It leaves to the module a heap larger than the
+  code that made it (a table a loop fills), a program too small for the decoder, and
+  `@EnableWebMvc`'s start-up (5,110,988 run here against 5,092,059).
+  `-Drontolisp.startup-image=true`, or `.fold=false`, keeps the module of the start-up run here
+  and compiles once (`StartupImage.SIZED`); `.debug=true` prints both sizes and each deflated
+  (`Deflater` level 9, within 0.5% of `gzip -9` on these modules).
+  - **Why stored, and not compressed or both** (decided 2026-12-11): the size asked for is the
+    module's raw bytes, gzip recorded beside it, and the smaller stored is the one rule that
+    never leaves a program a larger module than another rule would. The two measures disagree
+    where an image is nearly the code it replaces -- zlib -9 makes 0.49-0.51 of an image's bytes
+    (order-0 entropy 5.9 bits) and a third of code: `rest-controller` is 4,222,981 / 1,387,351
+    run here against 4,317,647 / 1,381,343 (-2.2% raw, +0.43% gzip), kept; under "smaller in
+    both" it was left and its Worker's `build.sh` asked for it by hand. Bound: an image just
+    under the code it replaces costs up to 0.17 of that code compressed (`@EnableWebMvc`'s on
+    2026-12-10, before the code shrank: -2.8% raw, +2.4% gzip). For a module at its host's
+    compressed limit: `=false`.
+  - **The first request is not weighed**: the compiler has no measure of it where it compiles,
+    and no measurement gives bytes for milliseconds. On the three Spring Workers the image
+    shortened it by a fifth to a half whatever the sizes said (`rest-controller` 243-282 ms
+    for 310-366; `@EnableWebMvc`'s 297-331 for 584-653 at +0.4% raw), so the smaller stored
+    has also been the sooner to answer; where it is not the smaller, asking for it is `=true`.
+  - **Why not a weight of the forms** (the rule until then: 10 a cons, 5 a character, 8 an
+    octet, fitted on the three Spring Workers): it does not see what the backend drops after
+    the fold. `examples/java/mvcfn` on the lite library was declined by 0.19% of its weight
+    where its module is 463,776 / 160,088 against 484,349 / 167,908, and `rest-controller`
+    passed by 0.29%, then was declined by 0.24% (18,982,700 as it came, 19,027,773 from the
+    heap) once its accessors, stores and static initializations were made smaller
+    (`defstruct.md`, "An instance's construction and stores"; `java-frontend.md`, "Exceptions",
+    the steps as one function): what shrinks the code the fold would have removed moved the
+    answer.
+  - Cost: one more backend run where a start-up ran, after the other. `rest-controller` 118 ->
+    156 s on a JVM (3.6 GB), `@EnableWebMvc`'s 189 s; by the native binary (four compiles at
+    once) Spring's hello world 145 s (0.96 GB), `rest-controller` 175 s and `@EnableWebMvc`'s
+    236 s -- **against the served corpus's 300 s a compile**: its closed leg is the one to
+    time out first on a loaded machine. **Trap**: a backend diagnostic that prints as it
+    compiles (`-Drontolisp.wasm.debug-func-sizes`) prints for both modules, the one left first;
+    pass `-Drontolisp.startup-image=true` or `=false` for one. `--dump-ir` prints the program
+    of the start-up run here, whichever module is kept.
 - **An image that cannot be written is a decline, said aloud**: a `RuntimeException` or
   `StackOverflowError` of the writer or the fold hands the program on as it came with a
   `warning:` note (`CompileWarnings.note`), where it failed the compile. **Trap that found it**:
@@ -229,7 +251,7 @@ a value became anything).
 | --- | --- | --- |
 | `hello-mvcfn-spring` Worker | 5,176,407 / 1,528,961 | 4,646,706 / 1,416,445 (-10.2% / -7.4%) |
 | `rest-controller` Worker | 5,358,316 / 1,572,877 | 5,119,668 / 1,562,929 (-4.5% / -0.6%) |
-| `rest-controller` under `@EnableWebMvc` | 6,349,122 / 1,829,037 | declined; asked for: 6,171,423 / 1,873,042 (-2.8% / +2.4%) |
+| `rest-controller` under `@EnableWebMvc` | 6,349,122 / 1,829,037 | left to the module; asked for: 6,171,423 / 1,873,042 (-2.8% / +2.4%) |
 | `hello-mvcfn-one-source` | 514,880 / 169,970 | 461,400 / 155,353 |
 | `hello-servlet-one-source` | 410,461 / 139,759 | 374,471 / 130,035 |
 | `hello-session-one-source` | 489,888 / 163,753 | 448,354 / 152,546 |
@@ -242,8 +264,9 @@ made smaller (measured again 2026-12-10; left to the module -> run where compile
 (-7.4% / -5.6%; first request under node 24 229-261 -> 181-207 ms), `mvcfn` on Spring
 4,223,932 / 1,360,000 -> 3,937,182 / 1,291,867, `hello-mvcfn-one-source` 450,394 / 155,610 ->
 419,178 / 145,911, `uploads-one-source` 503,373 / 176,417 with its image; `rest-controller`
-declined (above), and under `@EnableWebMvc` declined, 5,092,001 / 1,610,035 where asked for
-it is 5,111,010 / 1,677,952 (larger raw too; first request 297-331 ms for 584-653).
+4,317,655 / 1,381,352 -> 4,222,989 / 1,387,351 (kept since 2026-12-11, "The image": the size
+rule), and under `@EnableWebMvc` left to the module, 5,092,001 / 1,610,035 where asked for it
+is 5,111,010 / 1,677,952 (larger raw too; first request 297-331 ms for 584-653).
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
@@ -262,6 +285,12 @@ it is 5,111,010 / 1,677,952 (larger raw too; first request 297-331 ms for 584-65
   `examples/java` at Preview 1, component and jar byte-identical, at closed 5 smaller (`shop`
   176,908 -> 103,218: a `main` that only prints leaves its text) and 9 identical;
   `size-report`'s 39 rows identical; the served corpus's inline programs smaller or identical.
+  With the size rule (2026-12-11, against the weight on the same tree): `examples/java/mvcfn` at
+  closed 484,349 / 167,908 -> 463,776 / 160,088 and `rest-controller` compiled unasked
+  4,317,647 / 1,381,343 -> 4,222,981 / 1,387,351, the one output larger compressed; the other
+  55 outputs of the 14 examples, `size-report`'s rows and the ten Workers the same bytes (the
+  two Spring ones but the build's time). Every program kept is smaller deflated too but that
+  one.
 - Declined, and why: `hello-config` (reads a WIT config import as it starts), the served
   corpus's `files` (an unseeded `Random`) and `async-handlers` (a `defvar` after the entry),
   `shiori` (`%host-exit`); a program that starts no thread and serves nothing has no entry
@@ -275,9 +304,10 @@ order, the globals no handler code reads left out, a text the start-up made held
 decoder holding the kinds of this heap only; the flag the start-up set deciding the handler's
 test into a trap; the lowest long and the text of an object of a class with no `toString`
 among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
-one drawing entropy, one making an unseeded `Random`, one whose heap outweighs its code (taken
-when asked for whatever it weighs), one that does not end. `FetchSpecE2eTest#javaHttpServer`'s
+one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
+program whose heap outweighs its code byte for byte the one of its start-up left, the first
+program's smaller than that, and the smaller stored kept whatever it deflates to.
+`FetchSpecE2eTest#javaHttpServer`'s
 `closed` leg serves every program of the corpus from its image under node, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's four (`hello-mvcfn-spring`, `mvcfn-spring`,
-and `rest-controller` and `rest-controller-webmvc`, whose start-up the guard leaves to the
-module: no test serves `rest-controller` from the image its Worker's `build.sh` asks for).
+`rest-controller`, and `rest-controller-webmvc`, whose start-up is left to the module).

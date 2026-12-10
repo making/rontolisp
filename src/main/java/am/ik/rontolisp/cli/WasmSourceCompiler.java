@@ -9,10 +9,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.zip.Deflater;
 
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.wasm.NoGcWasmCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
@@ -22,6 +26,7 @@ import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SocketsLibrary;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceStandards;
+import am.ik.rontolisp.eval.StartupImage;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -101,6 +106,8 @@ public final class WasmSourceCompiler {
 	private List<String> javaDependencies = List.of();
 
 	private boolean warningsAsErrors;
+
+	private boolean startupImage = true;
 
 	/**
 	 * @param dynamic {@code --dynamic}: late binding, no static resolution
@@ -374,6 +381,16 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * @param startupImage whether a Java program's start-up may run where the program is
+	 * compiled ({@code CompileFrontend.Options#startupImage}): the tests' way to the
+	 * module of a start-up left to it, which is what a module is measured against
+	 */
+	WasmSourceCompiler startupImage(boolean startupImage) {
+		this.startupImage = startupImage;
+		return this;
+	}
+
+	/**
 	 * Compiles a source text: the front end, then the backend the flags choose.
 	 * <p>
 	 * A failure carries the front end's {@code file:line:column:} prefix, as the command
@@ -442,7 +459,8 @@ public final class WasmSourceCompiler {
 			// Apple-silicon one the rlobjc imports, so only that target accepts an
 			// objc: program (.kb/objc.md, "--native").
 			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
-			.oneThread(this.optimize.assumesOneThread());
+			.oneThread(this.optimize.assumesOneThread())
+			.startupImage(this.startupImage);
 	}
 
 	/**
@@ -701,7 +719,7 @@ public final class WasmSourceCompiler {
 		// runtimeFeatures: the compiled program's *features* starts out holding exactly
 		// what the front end READ it with, so a run-time (member :F *features*) and the
 		// #+F beside it cannot disagree.
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
+		Supplier<WasmLispCompiler> backend = () -> WasmLispCompiler.builder()
 			.dynamic(this.dynamic)
 			.component(this.component)
 			.noWasi(this.noWasi)
@@ -718,13 +736,102 @@ public final class WasmSourceCompiler {
 			.reportLocations(this.reportLocations)
 			.runtimeFeatures(frontend.features().names())
 			.build();
-		byte[] bytes = compiler.compile(frontend.program());
+		List<LispVal> startupLeft = frontend.startupLeft();
+		Compiled compiled = (startupLeft != null) ? smaller(backend, frontend.program(), startupLeft)
+				: Compiled.of(backend.get(), frontend.program());
+		WasmLispCompiler compiler = compiled.compiler();
 		// The glue names the module by the file it is written to, which only the write
 		// knows.
-		return new Result(bytes, this.nativeTarget,
+		return new Result(compiled.bytes(), this.nativeTarget,
 				this.emitWit ? Objects.requireNonNull(compiler.componentWit()) : null,
 				this.emitJsGlue || this.emitWorkerEntry ? compiler::hostGlueJs : null,
 				this.emitWorkerEntry ? compiler::workerEntryJs : null, this.notices);
+	}
+
+	/** A module and the compiler that made it, which knows its glue. */
+	private record Compiled(WasmLispCompiler compiler, byte[] bytes) {
+
+		static Compiled of(WasmLispCompiler compiler, List<LispVal> program) {
+			return new Compiled(compiler, compiler.compile(program));
+		}
+
+	}
+
+	/**
+	 * The module of a program whose start-up ran where it is compiled
+	 * ({@link StartupImage}), or the module of the same program with its start-up left to
+	 * it: the one {@link #keepsStarted} says. The heap a start-up left is bytes of the
+	 * module too, and what a backend makes of either program only the backend says, so
+	 * both are compiled; the warnings are those of the module kept.
+	 * @param backend makes a compiler for these flags
+	 * @param started the program beginning from the heap its start-up left
+	 * @param left the program with its start-up left to the module
+	 * @return the module kept
+	 */
+	private static Compiled smaller(Supplier<WasmLispCompiler> backend, List<LispVal> started, List<LispVal> left) {
+		// The program as it came first: a compile it fails is the program's own failure.
+		CompileWarnings.Held leftLines = CompileWarnings.hold();
+		Compiled leftModule;
+		try (leftLines) {
+			leftModule = Compiled.of(backend.get(), left);
+		}
+		catch (RuntimeException | Error ex) {
+			leftLines.release();
+			throw ex;
+		}
+		CompileWarnings.Held startedLines = CompileWarnings.hold();
+		Compiled startedModule;
+		try (startedLines) {
+			startedModule = Compiled.of(backend.get(), started);
+		}
+		catch (RuntimeException | StackOverflowError ex) {
+			// A defect of the image's own, and said so: the module is the program's as it
+			// came.
+			leftLines.release();
+			CompileWarnings.note("warning: the program starting from the heap its start-up left could not be"
+					+ " compiled (" + ex + "): the start-up runs where the module starts");
+			return leftModule;
+		}
+		boolean keep = keepsStarted(startedModule.bytes(), leftModule.bytes());
+		StartupImage.said(() -> "the module is " + startedModule.bytes().length + " B ("
+				+ deflated(startedModule.bytes()) + " deflated) with the start-up run here, "
+				+ leftModule.bytes().length + " (" + deflated(leftModule.bytes()) + ") with it left to the module: "
+				+ (keep ? "run here" : "left to the module"));
+		(keep ? startedLines : leftLines).release();
+		return keep ? startedModule : leftModule;
+	}
+
+	/**
+	 * Whether, of the module of a start-up run where the program is compiled and the
+	 * module of the start-up left to it, the first is the one kept: where it is the
+	 * smaller as it is stored, which is the measure a module's size is asked in. What
+	 * either is compressed does not decide: the two disagree where a heap is nearly the
+	 * code it stands for, and the smaller stored is then also the one whose instance
+	 * answers its first request sooner ({@code .kb/startup-image.md}, "The image").
+	 * @param started the module of the start-up run where the program is compiled
+	 * @param left the module the start-up is left to
+	 * @return whether the first is kept
+	 */
+	static boolean keepsStarted(byte[] started, byte[] left) {
+		return started.length < left.length;
+	}
+
+	/** How many bytes a module is deflated at the highest level: said, not weighed. */
+	private static long deflated(byte[] bytes) {
+		Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+		try {
+			deflater.setInput(bytes);
+			deflater.finish();
+			byte[] sink = new byte[1 << 16];
+			long size = 0;
+			while (!deflater.finished()) {
+				size += deflater.deflate(sink);
+			}
+			return size;
+		}
+		finally {
+			deflater.end();
+		}
 	}
 
 	/**

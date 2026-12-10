@@ -18,6 +18,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.WasmSourceCompiler;
+import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -316,16 +318,29 @@ class StartupImageTest {
 		asking.addAll(1, LispReader
 			.readAllFromString("(let ((port (handler-case (%host-store-get \"PORT\") (error () nil)))) port)"));
 		assertThat(StartupImage.apply(asking, clock.features()).declined()).contains("%HOST-STORE-GET");
-		// so does one whose heap is more of the module than the code that made it: a
-		// table a loop filled
-		CompileFrontendAccess.Program table = closedReactor(dir, "Table",
-				HEAP.replace("class Heap", "class Table")
-					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"int[] filled = new int[60000]; for (int i = 0; i < filled.length; i++) { "
-									+ "filled[i] = i * 31 + 7; } KEYS[1] = filled;"));
-		assertThat(StartupImage.apply(table.forms(), table.features()).declined()).contains("no smaller");
-		// unless the start-up was asked to run there whatever the module weighs for it
-		assertThat(StartupImage.apply(table.forms(), table.features(), 60_000, false).declined()).isNull();
+		// one whose heap is more of the module than the code that made it, a table a loop
+		// filled, runs here as any other, and the compiler keeps the module it is left
+		// to, the smaller one; the first program's is the one of its start-up run here
+		String filled = HEAP.replace("class Heap", "class Table")
+			.replace("identity = System.identityHashCode(KEYS[0]);",
+					"int[] filled = new int[60000]; for (int i = 0; i < filled.length; i++) { "
+							+ "filled[i] = i * 31 + 7; } KEYS[1] = filled;");
+		CompileFrontendAccess.Program table = closedReactor(dir, "Table", filled);
+		assertThat(StartupImage.apply(table.forms(), table.features()).declined()).isNull();
+		WasmSourceCompiler closed = new WasmSourceCompiler().noWasi(true).optimize(OptimizeLevel.CLOSED);
+		String tableFile = dir.resolve("Table.java").toString();
+		assertThat(closed.compile(filled, tableFile).module())
+			.isEqualTo(CompileFrontendAccess.closedModuleWithItsStartUp(filled, tableFile));
+		String clockFile = dir.resolve("Clock.java").toString();
+		String clockSource = Files.readString(Path.of(clockFile));
+		assertThat(closed.compile(clockSource, clockFile).module().length)
+			.isLessThan(CompileFrontendAccess.closedModuleWithItsStartUp(clockSource, clockFile).length);
+		// the measure is the module as it is stored: the smaller one so is kept, deflate
+		// it to more or not, and of two the same size the one its start-up is left to
+		byte[] dense = new byte[900];
+		new java.util.Random(7).nextBytes(dense);
+		assertThat(CompileFrontendAccess.keepsTheStartUpRunHere(dense, new byte[1000])).isTrue();
+		assertThat(CompileFrontendAccess.keepsTheStartUpRunHere(new byte[1000], new byte[1000])).isFalse();
 		CompileFrontendAccess.Program endless = closedReactor(dir, "Endless",
 				HEAP.replace("class Heap", "class Endless")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "while (identity == 0) { }"));

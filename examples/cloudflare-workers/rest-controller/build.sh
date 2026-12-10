@@ -15,9 +15,10 @@
 # The other flags are ../hello-mvcfn-spring's (its build.sh says what each does): one
 # thread (--optimize=closed), the log the Worker's (--host-output), the glue and the entry
 # written beside the module (--emit-worker-entry).
-# -Drontolisp.startup-image=true: the start-up runs where the program is compiled though
-#   the module it leaves, 0.1 MB smaller, is some 6 KB larger compressed, for which the
-#   compiler would leave it to the module; an instance's first request is the shorter.
+# -Drontolisp.startup-image=true: the start-up runs where the program is compiled whatever
+#   the module it leaves (0.1 MB smaller, some 6 KB larger compressed: the one the compiler
+#   keeps of the two it compiles without the flag), for an instance's first request, the
+#   shorter; and the program is compiled once.
 #
 # ./build.sh WebMvcApplication compiles the same controller under @EnableWebMvc's
 # configuration instead (the project's `webmvc` profile), its start-up where the compiler
