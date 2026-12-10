@@ -253,6 +253,61 @@ implementor reads it, `URI.toASCIIString`.
   that ([java-frontend.md](java-frontend.md), "A thread suspended and resumed: the two
   leads measured").
 
+## Annotated controllers (`@RestController`) on Spring Framework, measured (2026-12-10)
+
+A probe (not kept): one `@RestController` (`@GetMapping` returning a `String`, `@PathVariable`,
+`@RequestParam int` with a default, `@RequestBody`/a JSON answer as tiny-json's `JsonObject`,
+`JsonNode` and a `Map<String, Object>`, an `@ExceptionHandler` answering `ResponseEntity<String>`)
+over a `StaticWebApplicationContext` holding the controller, a `RequestMappingHandlerMapping` and
+a `RequestMappingHandlerAdapter` given tiny-json's converter, on spring-webmvc 7.1.0 and
+servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
+--optimize=closed`), 17 requests against a JDK 25's answers.
+
+- **What stops it, in order** (the same on the interpreter, the JVM jar and the Worker module):
+  1. `AbstractHandlerMethodMapping$EmptyHandler`'s, `RequestMappingInfoHandlerMapping`'s
+     `HttpOptionsHandler`'s and `HttpHeadQueryHandler`'s `getDeclaredMethod("handle")` (their
+     static initializers): three `reflection` entries beside hello-mvcfn's twelve. No entry for
+     the annotation types or the controller is needed. Leaving the handler mapping to
+     `DispatcherServlet.properties` needs `BeanNameUrlHandlerMapping`, `RequestMappingHandlerMapping`
+     and `RouterFunctionMapping` declared too.
+  2. `Proxy.newProxyInstance`: Spring synthesizes every annotation with `@AliasFor` attributes
+     (`@RequestMapping` behind `@GetMapping`, `@PathVariable`, `@RequestParam`, `@ExceptionHandler`)
+     as a JDK proxy, and wraps a generic parameter or return type (`Map<String, Object>`,
+     `ResponseEntity<String>`) in a proxy of `ParameterizedType`, `SerializableTypeProxy` and
+     `Serializable` unless `NativeDetector.inNativeImage()`. `native-image-agent` on the JDK run
+     lists exactly those five proxies.
+  3. `Method.invoke` of an annotation element of a reference-array type (`RequestMethod[]`,
+     `String[]`, `Class[]`) answers an `Object[]`; the direct call answers the declared class
+     (all four backends). Spring refuses the attribute (`should be compatible with
+     RequestMethod[] but a java.lang.Object[] value was returned`).
+  4. A parameter named by its declaration (`@PathVariable String who`): Spring 7 asks
+     `Parameter.getName()` and refuses without javac's `-parameters`, which the subset has no
+     switch for.
+  5. `@RequestParam int` with no `ConversionService` converts through the default property
+     editors, whose creation names `java.beans.PropertyEditorSupport` (`CharsetEditor`): absent.
+     With `DefaultConversionService` given (`ConfigurableWebBindingInitializer`), its
+     registration needs `java.util.Currency`'s class (absent), and a conversion that fails
+     (`?a=x`) falls back to the editors all the same.
+- **Past them** (2 and 3 stood in for by hand-written classes of the four annotations and a
+  copy of Spring's `invokeAnnotationMethod` retyping the array; the type wrapper skipped as on a
+  native image; Currency's two converters left out): every answer but the two of 4 and the one
+  of 5's fallback is the JDK's, on the interpreter, the JVM jar and the Worker module under node
+  24.
+- **`@EnableWebMvc`** over an `AnnotationConfigWebApplicationContext` (`register` of the
+  configuration, `@Configuration(proxyBeanMethods = false)`, and the controller): stops at
+  `java.beans.PropertyDescriptor` (`CachedIntrospectionResults`, for the `@Autowired`
+  `setConfigurers` of `DelegatingWebMvcConfiguration`). The JDK run reads 174 reflection entries'
+  worth (87 without it), `WebMvcConfigurationSupport.class` as a resource (the `@Bean` order,
+  falling back to reflection) and `META-INF/spring.components`. Component scanning reads class
+  files, which a compiled program has none of.
+- **Sizes** (raw / gzip -9; the same base): the Worker module 5,344,332 / 1,557,870 against
+  hello-mvcfn-spring's 5,143,785 / 1,512,472 (+200,547 / +45,398; within the Free plan's 3 MiB
+  gzip); without the stand-ins (initialization fails) 5,301,283 / 1,550,687. The JVM jar
+  4,992,073. The compile: the Worker 91 s / 3.0 GB RSS, the JVM jar 158 s / 4.3 GB (64 cores, two
+  at once).
+- **Start-up** (node 24, three runs in turn): the first request of an instance 318-327 ms against
+  hello-mvcfn-spring's 245-257; later requests 2-12 ms.
+
 ## What it is
 
 The surface is the module's `README.md`. Behind it:
