@@ -12,7 +12,10 @@ the same bytes (the rule's answer does not move).
 Measured 2026-12-11: one more backend run where a start-up ran, after the other --
 `rest-controller` 118 -> 156 s on a JVM (3.6 GB) and 175 s by the native binary;
 `@EnableWebMvc`'s 189 s and 236 s. On a loaded host the `spring` profile's closed leg of
-`FetchSpecE2eTest#javaHttpServer` is the first to time out.
+`FetchSpecE2eTest#javaHttpServer` is the first to time out. Each backend run at the size
+levels has had one pass more since (`am.ik.wasm.WasmOutliner`, 4 to 9 s on these modules:
+`.kb/optimize-dead-code-elimination.md`, "A run of instructions, once"): take the baseline
+again.
 
 Candidates, chosen by measurement (before/after, JVM and binary, RSS too, into
 `.kb/startup-image.md`):
