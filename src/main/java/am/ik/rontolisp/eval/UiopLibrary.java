@@ -305,12 +305,30 @@ public final class UiopLibrary {
 	 * @return the program with the referenced uiop definitions spliced in
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features features) {
-		Map<String, List<LispVal>> definitions = tables(features).definitions();
 		List<LispVal> resolved;
 		try {
 			resolved = new PackageResolver().resolveProgram(program);
 		}
 		catch (LispPackageException ex) {
+			resolved = null;
+		}
+		return process(program, features, resolved);
+	}
+
+	/**
+	 * {@link #process(List, Features)} of a program resolved already: the prelude's pass,
+	 * which resolves the program itself, hands it the resolution, and keeps it where
+	 * nothing is spliced.
+	 * @param program the top-level forms
+	 * @param features the target backend's feature set
+	 * @param resolved {@code new PackageResolver().resolveProgram(program)}, or
+	 * {@code null} where that throws
+	 * @return the program with the referenced uiop definitions spliced in: the same list
+	 * where none is
+	 */
+	static List<LispVal> process(List<LispVal> program, Features features, @Nullable List<LispVal> resolved) {
+		Map<String, List<LispVal>> definitions = tables(features).definitions();
+		if (resolved == null) {
 			// Not this pass's error to report -- the backends run the identical
 			// resolution first thing. Without canonical spellings a uiop reference
 			// cannot be recognised at all, so select nothing.

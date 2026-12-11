@@ -7104,6 +7104,16 @@ public final class LispPreludeLibrary {
 		return process(program, Features.INTERPRETER);
 	}
 
+	/** A program's forms resolved, or {@code null} where the program does not resolve. */
+	private static @Nullable List<LispVal> resolution(List<LispVal> program) {
+		try {
+			return new PackageResolver().resolveProgram(program);
+		}
+		catch (LispPackageException ex) {
+			return null;
+		}
+	}
+
 	/**
 	 * {@link #process(List)} for a target backend: the feature set is handed to the uiop
 	 * splice this pass drives, whose {@code uiop:featurep} answers against the
@@ -7118,17 +7128,17 @@ public final class LispPreludeLibrary {
 		// calls namestring / pathname / directory here, and %temp-file-name below calls
 		// uiop back -- so they are ONE pass with a fixed order, and every pipeline that
 		// splices the prelude needs both. Splicing uiop first is what lets the selection
-		// below see the prelude names its bodies reach.
-		program = UiopLibrary.process(program, features);
-		List<LispVal> resolved;
-		boolean canonical;
-		try {
-			resolved = new PackageResolver().resolveProgram(program);
-			canonical = true;
+		// below see the prelude names its bodies reach. The program's resolution is the
+		// uiop pass's too, and this pass's where that splices nothing.
+		List<LispVal> resolved = resolution(program);
+		List<LispVal> spliced = UiopLibrary.process(program, features, resolved);
+		if (spliced != program) {
+			program = spliced;
+			resolved = resolution(program);
 		}
-		catch (LispPackageException ex) {
+		boolean canonical = resolved != null;
+		if (resolved == null) {
 			resolved = program;
-			canonical = false;
 		}
 		// A prelude definition may itself call another one (string< and its nine
 		// siblings all go through %string-compare), so the selection runs to a fixpoint:
