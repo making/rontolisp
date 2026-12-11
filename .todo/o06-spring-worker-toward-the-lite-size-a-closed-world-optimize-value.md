@@ -45,26 +45,47 @@ compiler compiles such a program both ways and keeps the smaller module as it is
 with its start-up; `-Drontolisp.startup-image=true` takes the other. A program of more beans is
 this one, not the hello world: 1 and 2 below are what the goal needs.
 
+**Measured again 2026-12-11** (raw / gzip -9): `hello-mvcfn-spring` 3,267,789 / 1,185,459, 9.9x
+the lite one's (328,751 / 132,240); `rest-controller` 3,563,902 / 1,299,411, under
+`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,313,693 /
+1,200,773; `spring-di` at `size` 1,921,658 / 956,231. The last lever: a value handed out is one
+of the instances handed out (`.kb/startup-image.md`, "The fold": -26 KB, -19 KB, -7 KB).
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
-1. **The fold's reach**: 15,764 of 19,510 functions (hello), 18,390 of 20,486
-   (`rest-controller`). **Not a matter of its limits** (measured 2026-12-10, `.kb/startup-image.md`,
-   "The fold": every bound raised, up to 10x the time, 15,762-15,764), and not of one chain
-   (`main` held unreached by hand 15,317, `createBean` too 14,753). The walk loses what a run
-   keeps apart: a write through a receiver known only by its class is a write to every instance
-   of the class, so `HashMap.count` of every map is a number and `isEmpty()` of a heap set no
-   code adds to answers both (`applicationListenerBeans`, the test before `getBean` on the
-   request path: `publishRequestHandledEvent` -> ... -> `createBean`); with every bound raised
-   the walk still notes 766 thousand walks past what is kept apart. Next, each measured before
-   it is kept:
-   - Find which rule still joins with the bounds raised (`.fold.why` on `HashSet.isEmpty()` and
-     `HashMap.put(Object,Object)`: which walk writes `count` by class), and whether heap
-     receivers can be kept as sets of the heap's own objects, never a class.
-   - A heap container no reached code writes holds exactly what the start-up left: its count, a
-     lookup by a known key, its elements in order. `Method.invoke` and `Constructor.newInstance`
-     of a member found by a known name are that lookup (they reach `main` and every placed
-     constructor today).
-   - Bound, from 2026-12-08: a perfect flow over the heap left 1.94 MB of code of 3.37 MB.
+1. **The fold's reach**: 15,535 of 19,694 functions (hello), 18,317 of 20,683
+   (`rest-controller`), 22,496 of 25,248 (`@EnableWebMvc`). **The bound is known** (2026-12-11,
+   `.kb/startup-image.md`, "The fold"): 31 functions no run of the served requests enters, held
+   unreached by hand, leave 7,003 reached and a module of 2,241,856 / 800,361 (-32%) once the
+   767 functions between are traps; what ten requests enter is 1,563,134 / 553,512. It is all
+   or nothing: six of the 31 reach 13,400-13,600 functions each alone. Not a matter of the
+   limits (2026-12-10), of instances obtained, of per-object slots, of `array-element-type`
+   (2026-12-11, each measured: no gain). What is left is of three kinds, to take together and
+   measure with the 31 held but one:
+   - **Reflection on a class the walk cannot name.** Behind `AttributeMethods.canLoad`,
+     `MergedAnnotationFinder.process` and `initLookupPath` is `getDeclaredMethods()` or
+     `getMethod(..)` of any class, then `Method.invoke` of any method -- `main`'s among them --
+     and behind `Constructor.newInstance` the two tables (`%class-constructor%placed%make`,
+     `%jdk-methods`). First: text constants in the walk (a literal, a heap string no code
+     writes), so `loadClass("com.ibm.ws.webcontainer.WebContainer")` -- a name no class of the
+     program has -- throws and `%class-named`, `%class-members%placed` and the constructor
+     tables are walked for the classes named. Then `Class`, `Method` and `Constructor` values
+     kept apart past 24 of a class (a set of the heap's own objects, never the class).
+   - **A path a run skips for a reason the walk does not hold**: a cache hit
+     (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
+     request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
+     `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`. These stay reached; what
+     is behind them must be bounded by the first kind (`usesPathPatterns()` decided from the
+     mappings' `patternParser`, the attribute methods of the annotation types the heap holds).
+   - **The body of an unreached function kept code still names** is kept whole with all it
+     names (`StartupImage.Image.fold`): 97 functions, 16 KB today, but with the 31 held 4,629
+     functions dropped against 10,984. A trap for the body where the program builds no symbol
+     from a text; measure where it does (the Spring Workers call `intern`).
+   - The alternative, a decision for the user and not a measurement: reflection after the
+     start-up closed over what the start-up asked (a member no start-up looked up fails by
+     name, as a native image's unregistered one). It breaks a program that reflects on a new
+     class in a request; Spring does (`@ExceptionHandler` and `@ResponseStatus` lookups, a
+     handler method's parameter annotations on its first call).
    - Reported by the `rest-controller` size work (2026-12-10, not measured here): Spring's asm
      140 KB, expression 122 KB and cglib 49 KB are still reached.
 2. **The image's bytes** (164,487 for 17,341 objects on hello, 199,486 on `rest-controller`,

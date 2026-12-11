@@ -244,6 +244,21 @@ a value became anything).
   value until a clause takes it. The roots are the module's exports (`%reactor-dispatch`) --
   not the heap's closures: one is walked when reached code calls it, all of them only where a
   call of anything is found.
+- **A value handed out is, of the instances, one handed out** (2026-12-11): the instance held in
+  a container handed out, given to a built-in the walk knows nothing of, joined past what a
+  value keeps is marked, and "handed out" never stands for an instance the walk kept to itself.
+  A receiver handed out is walked for the classes with a marked instance, a slot read through it
+  is what theirs hold, a write through it is a write to them -- not to every instance of the
+  class (before: every existing class, every instance). Rules it rests on, each a trap:
+  - No read ends early on a value handed out (`readAll`, `element`): what it would still have
+    joined must be marked. The hello world answered 500 in `SeparatorPathElement.matches` when
+    `List.get` answered "handed out" over elements never marked.
+  - Every write of one instance's own slot goes through `writeOwn` (a constructor's, `%obj-new`'s
+    and a copy's included): what the marked instances hold is kept beside their own cells.
+  - A join that lists classes hands nothing out, and a list past what a value keeps is no value:
+    who asked keeps the receiver it asked of.
+  - A class of exceptions is handed out whole when it comes to exist: a caught exception is any
+    instance of its class.
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
@@ -269,6 +284,34 @@ a value became anything).
 - `java.beans`, `CachedIntrospectionResults`, `PropertyEditorRegistrySupport`, the property
   editors and `BeanWrapperImpl` (62 of 68, 16 of 16, 22 of 31, 115 of 123, 26 of 28 functions
   reached) are bean creation's.
+- **Measured 2026-12-11** (the hello world, 19,694 functions, 15,850 reached before). Every
+  unknown receiver is a value handed out, none is "anything" (327,711 calls at 3,745 pairs of
+  callee and caller). With the handed-out instances marked: 15,535 reached, 5,963 tails cut for
+  5,616, 3,598 functions dropped for 3,287, 331 thousand walks for 345 thousand, and the
+  listener chain above is cut (the heap's `applicationListenerBeans` reads empty: the
+  `List.addAll%v` of a handed-out receiver in `MultiValueMapAdapter.addAll` wrote every
+  `LinkedHashSet` through `AbstractCollection.addAll`). No gain, each alone: a class existing
+  only once a walk obtains an instance of it (15,839); a heap object, or a new instance, never
+  reading what is written by its class -- unsound, an upper bound: the same functions reached;
+  each instance handed out where a value holds more than 24 of a class, in place of the class
+  (the fold past its budget); `array-element-type` a reader (again).
+- **The bound, and why the reach stays** (2026-12-11): 31 functions a run of the served requests
+  never enters, held unreached by hand, leave 7,003 reached; with the 767 functions between
+  them and the rest trapped too the module is 2,241,856 / 800,361 (-32%), and the functions ten
+  requests enter are 1,563,134 / 553,512. Six of the 31 reach 13,400-13,600 each alone:
+  `AttributeMethods.canLoad` (a miss of `AnnotationsScanner`'s cache),
+  `AbstractHandlerMapping.initLookupPath` (the test before it reads a request attribute set
+  earlier in the same request), `MergedAnnotationFinder.process`,
+  `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`, and the two tables behind
+  `Constructor.newInstance` (`%class-constructor%placed%make`, `%jdk-methods`). No fact about
+  the heap decides them -- a run skips each for a reason the walk does not hold (a cache hit, a
+  value set before) -- and behind each is reflection on a class the walk cannot name:
+  `getDeclaredMethods()` of any annotation type, `loadClass` of WebSphere's class then
+  `getMethod(..).invoke`; `Method.invoke` of any method is `main`'s. What would hold them:
+  a class name that is a constant (a `loadClass` of a name no class has throws), `Class` and
+  `Method` values kept apart past 24 of a class, and the body of an unreached function kept
+  code still names a trap (97 functions, 16 KB today; with the 31 held it is 4,629 functions
+  dropped against 10,984).
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
@@ -300,6 +343,14 @@ once": the image's functions keep their bodies there): `hello-mvcfn-spring` 3,53
 `uploads-one-source` 438,134 -> 399,862 / 163,232; `rest-controller` 3,643,183 / 1,299,279 ->
 3,583,359 / 1,306,099 (318-386 -> 241-287 ms), under `@EnableWebMvc` 4,313,863 / 1,512,288
 left, 4,367,222 / 1,586,325 where asked for (605-681 -> 298-336 ms).
+
+With a value handed out an instance handed out (2026-12-11, "The fold"): `hello-mvcfn-spring`
+3,293,933 / 1,195,451 -> 3,267,789 / 1,185,459 (first request 203-210 -> 181-186 ms), `mvcfn`
+3,339,484 / 1,214,141 -> 3,313,693 / 1,200,773, `hello-mvcfn-one-source` 336,138 / 135,248 ->
+328,751 / 132,240 (1,080 -> 991 of 1,608 functions reached), `rest-controller` 3,583,360 /
+1,306,101 -> 3,563,902 / 1,299,411 (239-271 -> 227-238 ms), under `@EnableWebMvc` the same
+bytes, left (asked for 4,367,223 -> 4,345,298). The walks 345 -> 331, 421 -> 423 and 762 -> 576
+thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once).
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
@@ -335,7 +386,8 @@ left, 4,367,222 / 1,586,325 where asked for (605-681 -> 298-336 ms).
 global by global with one object for each (closures' code but the fold's traps), the writes in
 order, the globals no handler code reads left out, a text the start-up made held once, the
 decoder holding the kinds of this heap only; the flag the start-up set deciding the handler's
-test into a trap; the lowest long and the text of an object of a class with no `toString`
+test into a trap; what a method called on an object read back from an array's copy calls kept,
+what the same method of an instance the program kept to itself calls dropped; the lowest long and the text of an object of a class with no `toString`
 among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first

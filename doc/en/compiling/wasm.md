@@ -431,8 +431,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,293,933 B (1,195,452), **-56.6%** |
-| `mvcfn` | 7,665,017 B (2,169,783) | 3,339,484 B (1,214,141), **-56.4%** |
+| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,267,789 B (1,185,459), **-56.9%** |
+| `mvcfn` | 7,665,017 B (2,169,783) | 3,313,693 B (1,200,773), **-56.8%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -453,7 +453,7 @@ those objects decide for every run is compiled so: a branch no run takes and a m
 run calls are not in the module. With the start-up left to the module, the two modules of
 the table are 3,536,316 B (gzip -9 1,264,368) and 3,571,152 B (1,274,561); `hello-mvcfn`'s
 Worker answers its first request under node 24 in 174-210 ms where that one takes 237-278,
-and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 336,138 B (135,248)
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 328,751 B (132,240)
 against 358,934 B (143,990).
 
 The program sees one thing of it: **the clock its start-up reads is the compiling
@@ -475,7 +475,7 @@ of two --, and keeps the smaller module: a start-up that leaves many objects and
 little of the code after it is left to its module. The measure is the module as
 it is stored. Compressed, the objects take more than the code they stand for, and the
 module kept can be the larger one there:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,583,359 B (gzip -9 1,306,100)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,563,902 B (gzip -9 1,299,411)
 with its start-up run where it is compiled, and answers its first request under node 24 in
 241-287 ms, against 3,643,183 B (1,299,279) and 318-386 ms with it left to the module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a

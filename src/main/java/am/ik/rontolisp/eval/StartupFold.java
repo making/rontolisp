@@ -167,6 +167,9 @@ final class StartupFold {
 		/** Whether it was handed to code the walk does not see. */
 		boolean escaped;
 
+		/** Whether it, an instance, was handed out: a value handed out may be it. */
+		boolean handed;
+
 		/** What reached code puts in it at an index nothing says. */
 		@Nullable Cell writtenAnywhere;
 
@@ -207,6 +210,9 @@ final class StartupFold {
 
 		final Cell[] cells;
 
+		/** Whether it was handed out: a value handed out may be it. */
+		boolean handed;
+
 		New(int id, Struct struct, LispCons site, Ctx ctx) {
 			super(id);
 			this.struct = struct;
@@ -217,14 +223,21 @@ final class StartupFold {
 
 	}
 
-	/** An instance of exactly one structure, made by the start-up or after it. */
+	/**
+	 * An instance of exactly one structure, made by the start-up or after it: any of
+	 * them, or any of those handed out.
+	 */
 	private static final class AnyOf extends El {
 
 		final Struct struct;
 
-		AnyOf(int id, Struct struct) {
+		/** Whether it stands for the instances handed out alone. */
+		final boolean handed;
+
+		AnyOf(int id, Struct struct, boolean handed) {
 			super(id);
 			this.struct = struct;
+			this.handed = handed;
 		}
 
 	}
@@ -337,8 +350,9 @@ final class StartupFold {
 		/**
 		 * Anything but what the walk keeps to itself: data of any kind, or what was
 		 * handed to code the walk does not see -- a function it then walks as called with
-		 * anything, a container whose elements are handed out with it. A value joined
-		 * with it is handed out.
+		 * anything, a container whose elements are handed out with it, an instance marked
+		 * as handed out. A value joined with it is handed out: no read may end early on
+		 * it and leave what it would have joined unmarked.
 		 */
 		static final Value ESCAPED = new Value(NONE, true);
 
@@ -533,6 +547,40 @@ final class StartupFold {
 		/** The instances of it and of what includes it that exist, by class. */
 		final Cell existing = new Cell();
 
+		/** Those of them handed out, by class: what a value handed out may be. */
+		final Cell handing = new Cell();
+
+		/** The instances of exactly it handed out, each known apart. */
+		final List<El> handedList = new ArrayList<>();
+
+		/**
+		 * Whether every instance of exactly it was handed out: one known by its class
+		 * was.
+		 */
+		boolean allHanded;
+
+		/** Read by who read a slot of those handed out, written when all of them are. */
+		final Cell wholeHanded = new Cell();
+
+		/**
+		 * What is written to a slot through a value handed out, for those handed out
+		 * later.
+		 */
+		Cell @Nullable [] handedWrites;
+
+		/** Everything a slot of an instance handed out holds for itself. */
+		Cell @Nullable [] handedAll;
+
+		/** What is written through a value handed out to a slot it declares, by name. */
+		@Nullable HashMap<String, Value> unknownHandedWrites;
+
+		/** The element for any instance of exactly it that was handed out. */
+		@Nullable AnyOf anyHanded;
+
+		boolean anyHandedOut() {
+			return this.allHanded || !this.handedList.isEmpty();
+		}
+
 		/** The tag lists that name it. */
 		@Nullable List<Which> whiches;
 
@@ -658,6 +706,9 @@ final class StartupFold {
 
 		/** The instances that exist and pass it, by class. */
 		@Nullable Cell existing;
+
+		/** Of them, the classes with an instance handed out, where it is a type test. */
+		@Nullable Cell handing;
 
 		/** The structure its first parameter, {@code this}, is an instance of. */
 		@Nullable Struct owner;
@@ -1760,8 +1811,18 @@ final class StartupFold {
 	private AnyOf anyOf(Struct struct) {
 		AnyOf any = struct.any;
 		if (any == null) {
-			any = new AnyOf(this.nextId++, struct);
+			any = new AnyOf(this.nextId++, struct, false);
 			struct.any = any;
+		}
+		return any;
+	}
+
+	/** Any instance of exactly a structure that was handed out. */
+	private AnyOf handedOf(Struct struct) {
+		AnyOf any = struct.anyHanded;
+		if (any == null) {
+			any = new AnyOf(this.nextId++, struct, true);
+			struct.anyHanded = any;
 		}
 		return any;
 	}
@@ -1921,6 +1982,7 @@ final class StartupFold {
 		boolean other = false;
 		boolean data = false;
 		boolean wilds = false;
+		boolean handeds = false;
 		for (El el : els) {
 			switch (el) {
 				case Ref ref -> {
@@ -1936,7 +1998,12 @@ final class StartupFold {
 				}
 				case New made -> instances++;
 				case AnyOf any -> {
-					classes = true;
+					if (any.handed) {
+						handeds = true;
+					}
+					else {
+						classes = true;
+					}
 					rest++;
 				}
 				case Imm imm -> {
@@ -1971,7 +2038,7 @@ final class StartupFold {
 				}
 			}
 		}
-		if (!(classes && instances > 0) && !(other && (integers > 0 || data)) && instances <= OBJECTS
+		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
 				&& integers <= INTEGERS && lams <= PER_SITE && mades <= PER_SITE && functions <= FUNCTIONS
 				&& rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))) {
 			return new Value(els, false);
@@ -2030,7 +2097,7 @@ final class StartupFold {
 		// each
 		IdentityHashMap<Object, Boolean> asOne = new IdentityHashMap<>();
 		for (El el : kept) {
-			if (el instanceof AnyOf any) {
+			if (el instanceof AnyOf any && !any.handed) {
 				whole.add(any.struct);
 			}
 			else if (el instanceof Made made && made.ctx == Ctx.EMPTY) {
@@ -2043,7 +2110,7 @@ final class StartupFold {
 		boolean number = other || integers > INTEGERS;
 		List<El> out = new ArrayList<>(kept.size());
 		for (El el : kept) {
-			if (!(el instanceof AnyOf) && whole.contains(classOf(el))) {
+			if (!(el instanceof AnyOf any && !any.handed) && whole.contains(classOf(el))) {
 				continue;
 			}
 			if (el instanceof Made made && made.ctx != Ctx.EMPTY && asOne.containsKey(made.site)
@@ -2075,6 +2142,11 @@ final class StartupFold {
 					&& !(el instanceof New)) {
 				counted++;
 			}
+		}
+		if (this.listing > 0 && (called > FUNCTIONS || counted > ELEMENTS + 1)) {
+			// a list of classes past what a value keeps: who reads it keeps what it asked
+			// of
+			return Value.ESCAPED;
 		}
 		if (called > FUNCTIONS || counted > ELEMENTS + 1) {
 			// past what a value keeps, its elements are handed out
@@ -2170,17 +2242,220 @@ final class StartupFold {
 	 * one more class.
 	 */
 	private void exists(Struct struct) {
+		this.listing++;
+		try {
+			existsListed(struct);
+		}
+		finally {
+			this.listing--;
+		}
+		if (struct.classed) {
+			// an exception is known by its class, wherever it is thrown to
+			handOutClass(struct);
+		}
+	}
+
+	/**
+	 * While above zero, a value is joined to list classes: nothing is handed out by it,
+	 * and a list past what a value keeps says nothing to who reads it.
+	 */
+	private int listing;
+
+	/** The type tests asked which of the instances handed out pass them. */
+	private final List<Defun> askedHandedTests = new ArrayList<>();
+
+	private static Cell handedWrites(Struct struct, int index) {
+		Cell[] cells = struct.handedWrites;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			struct.handedWrites = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+		}
+		return cell;
+	}
+
+	private static Cell handedAll(Struct struct, int index) {
+		Cell[] cells = struct.handedAll;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			struct.handedAll = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+		}
+		return cell;
+	}
+
+	/**
+	 * An instance is handed to code the walk does not see: from then on a value handed
+	 * out may be it. What was written through such a value is in its slots too, and what
+	 * its slots hold is what a slot of a value handed out may hold.
+	 */
+	private void handOutInstance(El el, Struct struct) {
+		if (this.listing > 0) {
+			return;
+		}
+		if (el instanceof Ref ref) {
+			if (ref.handed) {
+				return;
+			}
+			ref.handed = true;
+		}
+		else if (el instanceof New made) {
+			if (made.handed) {
+				return;
+			}
+			made.handed = true;
+		}
+		struct.handedList.add(el);
+		if (struct.allHanded) {
+			return;
+		}
+		for (int i = 0; i < struct.slots.length; i++) {
+			Cell own = el instanceof Ref ref ? cell(ref, i) : cell((New) el, i);
+			Cell written = struct.handedWrites == null ? null : struct.handedWrites[i];
+			if (written != null && !written.value.isBottom()) {
+				write(own, written.value);
+			}
+			write(handedAll(struct, i), own.value);
+		}
+		if (struct.handedList.size() == 1) {
+			handing(struct, Value.of(handedOf(struct)));
+		}
+	}
+
+	/**
+	 * An instance known by its class alone is handed out: every instance of the class is.
+	 */
+	private void handOutClass(Struct struct) {
+		if (this.listing > 0 || struct.allHanded) {
+			return;
+		}
+		struct.allHanded = true;
+		if (struct.handedWrites != null) {
+			for (int i = 0; i < struct.slots.length; i++) {
+				Cell written = struct.handedWrites[i];
+				if (written != null && !written.value.isBottom()) {
+					write(byClass(struct, i), written.value);
+					write(all(struct, i), written.value);
+				}
+			}
+		}
+		write(struct.wholeHanded, T);
+		handing(struct, Value.of(anyOf(struct)));
+	}
+
+	/**
+	 * A structure has an instance handed out: every test it passes sees one more class.
+	 */
+	private void handing(Struct struct, Value any) {
+		this.listing++;
+		try {
+			for (Struct at = struct; at != null; at = at.parent) {
+				if (!write(at.handing, any)) {
+					wake(at.handing.readers);
+				}
+			}
+			for (Defun test : this.askedHandedTests) {
+				Cell handing = test.handing;
+				if (handing != null && !Boolean.FALSE.equals(passesTest(test, struct))) {
+					write(handing, any);
+				}
+			}
+			List<Which> whiches = struct.whiches;
+			if (whiches != null) {
+				for (int i = 0; i < whiches.size(); i++) {
+					Which which = whiches.get(i);
+					Integer at = which.index.get(struct);
+					if (at != null) {
+						write(which.handedExisting, integer(at));
+					}
+					write(which.handedClasses, any);
+				}
+			}
+		}
+		finally {
+			this.listing--;
+		}
+		for (Struct at = struct; at != null; at = at.parent) {
+			if (at.unknownHandedWrites != null) {
+				for (Map.Entry<String, Value> written : new ArrayList<>(at.unknownHandedWrites.entrySet())) {
+					Integer index = struct.slotIndex.get(written.getKey());
+					if (index != null) {
+						writeHanded(struct, index, written.getValue());
+					}
+				}
+			}
+		}
+	}
+
+	/** A write to a slot through a receiver handed out: to each instance handed out. */
+	private void writeHanded(Struct struct, int index, Value value) {
+		write(all(struct, index), value);
+		if (struct.allHanded) {
+			write(byClass(struct, index), value);
+			return;
+		}
+		write(handedWrites(struct, index), value);
+		write(handedAll(struct, index), value);
+		for (int k = 0; k < struct.handedList.size(); k++) {
+			El el = struct.handedList.get(k);
+			write(el instanceof Ref ref ? cell(ref, index) : cell((New) el, index), value);
+		}
+	}
+
+	/** What a slot of an instance handed out may hold. */
+	private Value readHanded(Struct struct, int index) {
+		read(struct.wholeHanded);
+		if (struct.allHanded) {
+			return readAll(struct, index);
+		}
+		return join(read(handedAll(struct, index)), read(byClass(struct, index)));
+	}
+
+	/** The instances handed out that pass a type test, each as its class. */
+	private Value handing(Defun test) {
+		Cell cell = test.handing;
+		if (cell == null) {
+			cell = new Cell();
+			test.handing = cell;
+			this.askedHandedTests.add(test);
+			this.listing++;
+			try {
+				for (Struct struct : this.structs.values()) {
+					if (struct.anyHandedOut() && !Boolean.FALSE.equals(passesTest(test, struct))) {
+						cell.value = join(cell.value, Value.of(struct.allHanded ? anyOf(struct) : handedOf(struct)));
+					}
+				}
+			}
+			finally {
+				this.listing--;
+			}
+		}
+		return read(cell);
+	}
+
+	private void existsListed(Struct struct) {
 		Value any = Value.of(anyOf(struct));
 		for (Struct at = struct; at != null; at = at.parent) {
 			write(at.existing, any);
 			if (at.unknownWrites != null) {
-				for (Map.Entry<String, Value> written : at.unknownWrites.entrySet()) {
+				int held = this.listing;
+				this.listing = 0;
+				for (Map.Entry<String, Value> written : new ArrayList<>(at.unknownWrites.entrySet())) {
 					Integer index = struct.slotIndex.get(written.getKey());
 					if (index != null) {
 						write(byClass(struct, index), written.getValue());
 						write(all(struct, index), written.getValue());
 					}
 				}
+				this.listing = held;
 			}
 		}
 		for (Defun test : this.askedTests) {
@@ -2226,10 +2501,16 @@ final class StartupFold {
 			cell = new Cell();
 			test.existing = cell;
 			this.askedTests.add(test);
-			for (Struct struct : this.structs.values()) {
-				if (struct.exists() && !Boolean.FALSE.equals(passesTest(test, struct))) {
-					cell.value = join(cell.value, Value.of(anyOf(struct)));
+			this.listing++;
+			try {
+				for (Struct struct : this.structs.values()) {
+					if (struct.exists() && !Boolean.FALSE.equals(passesTest(test, struct))) {
+						cell.value = join(cell.value, Value.of(anyOf(struct)));
+					}
 				}
+			}
+			finally {
+				this.listing--;
 			}
 		}
 		return read(cell);
@@ -2548,9 +2829,10 @@ final class StartupFold {
 		for (String name : params.required) {
 			Value value = item.params[index].value;
 			if (index == 0 && value.top && code instanceof Defun defun && defun.owner != null) {
-				Value existing = read(defun.owner.existing);
-				if (!existing.top) {
-					value = join(existing, NIL);
+				Value existing = read(value == Value.ESCAPED ? defun.owner.handing : defun.owner.existing);
+				Value classes = existing.top ? existing : listed(existing, NIL);
+				if (!classes.top) {
+					value = classes;
 				}
 			}
 			inner = bound(inner, name, value, params, shared, item);
@@ -3937,7 +4219,7 @@ final class StartupFold {
 			return passing;
 		}
 		for (Defun test : tests) {
-			passing = join(passing, passingTop(test));
+			passing = join(passing, passingTop(test, false));
 		}
 		for (Struct predicate : kind.classes) {
 			passing = join(passing, read(predicate.existing));
@@ -4234,7 +4516,7 @@ final class StartupFold {
 				New made = newAt(struct, site, this.current.ctx);
 				fresh(struct);
 				for (int i = 0; i < struct.slots.length; i++) {
-					write(cell(made, i), held);
+					writeOwn(cell(made, i), made.handed, struct, i, held);
 					write(all(struct, i), held);
 				}
 				return Value.of(made);
@@ -4814,7 +5096,8 @@ final class StartupFold {
 		LispVal type = args.size() == 2 ? constant(args.get(1)) : null;
 		Struct struct = type instanceof LispSymbol named ? this.structs.get(named.name()) : null;
 		if (struct != null) {
-			return testValue(args.get(0), el -> passesStruct(struct, el), () -> read(struct.existing));
+			return testValue(args.get(0), el -> passesStruct(struct, el),
+					() -> read(args.get(0) == Value.ESCAPED ? struct.handing : struct.existing));
 		}
 		return BOOL;
 	}
@@ -5275,8 +5558,9 @@ final class StartupFold {
 	/** What may be the receiver of a method of a structure: its instances, and nil. */
 	private Value owned(Struct owner, Value receiver) {
 		if (receiver.top) {
-			Value existing = read(owner.existing);
-			return existing.top ? existing : join(existing, NIL);
+			Value existing = read(receiver == Value.ESCAPED ? owner.handing : owner.existing);
+			Value classes = existing.top ? existing : listed(existing, NIL);
+			return classes.top ? receiver : classes;
 		}
 		boolean all = true;
 		for (El el : receiver.els) {
@@ -5295,6 +5579,17 @@ final class StartupFold {
 			}
 		}
 		return kept.isEmpty() ? Value.BOTTOM : new Value(kept.toArray(El[]::new), false);
+	}
+
+	/** A join that lists classes: it hands nothing out. */
+	private Value listed(Value a, Value b) {
+		this.listing++;
+		try {
+			return join(a, b);
+		}
+		finally {
+			this.listing--;
+		}
 	}
 
 	private static boolean keyable(El el) {
@@ -5354,8 +5649,8 @@ final class StartupFold {
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site) {
 		reach(defun);
 		if (defun.typeTest) {
-			return args.isEmpty() ? Value.TOP
-					: testValue(args.get(0), el -> passesDefun(defun, el), () -> passingTop(defun));
+			return args.isEmpty() ? Value.TOP : testValue(args.get(0), el -> passesDefun(defun, el),
+					() -> passingTop(defun, args.get(0) == Value.ESCAPED));
 		}
 		if (STREAM_TARGET.equals(defun.name)) {
 			return streamTarget();
@@ -5479,8 +5774,9 @@ final class StartupFold {
 	/**
 	 * An element handed to code the walk does not see: a function is walked as called
 	 * with anything, a container holds what was handed out from then on and what it held
-	 * is handed out with it. An instance stays the walk's: its slots are read by the
-	 * program's own code alone.
+	 * is handed out with it. An instance is marked: a value handed out is one of the
+	 * instances so marked, never one the walk kept to itself. Its slots stay the walk's,
+	 * read by the program's own code alone.
 	 */
 	private @Nullable Item handOut(El el) {
 		switch (el) {
@@ -5504,6 +5800,13 @@ final class StartupFold {
 			}
 			case Imm imm when imm.value instanceof LispSymbol named && this.defuns.get(named.name()) != null -> {
 				return escapeDefun(this.defuns.get(named.name()));
+			}
+			case Ref ref when ref.struct != null -> handOutInstance(ref, ref.struct);
+			case New made -> handOutInstance(made, made.struct);
+			case AnyOf any -> {
+				if (!any.handed) {
+					handOutClass(any.struct);
+				}
 			}
 			case Made made -> {
 				if (!made.escaped) {
@@ -5667,7 +5970,7 @@ final class StartupFold {
 			Value frozen = Value.BOTTOM;
 			for (LispInstance instance : struct.instances) {
 				frozen = join(frozen, frozenSlot(instance, struct.slots[index]));
-				if (frozen.top) {
+				if (frozen == Value.TOP) {
 					break;
 				}
 			}
@@ -5684,6 +5987,17 @@ final class StartupFold {
 			return Value.BOTTOM;
 		}
 		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		if (object == Value.ESCAPED) {
+			Struct declared = accessor.struct;
+			read(declared.handing);
+			for (Struct struct : declared.family) {
+				Integer index = struct.anyHandedOut() ? struct.slotIndex.get(accessor.slot) : null;
+				if (index != null) {
+					result = join(result, readHanded(struct, index));
+				}
+			}
+			return result;
+		}
 		if (object.top) {
 			Struct declared = accessor.struct;
 			read(declared.existing);
@@ -5710,12 +6024,29 @@ final class StartupFold {
 		return switch (el) {
 			case Ref ref -> join(read(cell(ref, index)), read(byClass(struct, index)));
 			case New made -> join(read(cell(made, index)), read(byClass(struct, index)));
+			case AnyOf any when any.handed -> readHanded(struct, index);
 			default -> readAll(struct, index);
 		};
 	}
 
 	private void writeSlot(Value object, Accessor accessor, Value value) {
 		if (object.isBottom() || value.isBottom()) {
+			return;
+		}
+		if (object == Value.ESCAPED) {
+			Struct declared = accessor.struct;
+			HashMap<String, Value> unknown = declared.unknownHandedWrites;
+			if (unknown == null) {
+				unknown = new HashMap<>();
+				declared.unknownHandedWrites = unknown;
+			}
+			unknown.put(accessor.slot, join(unknown.getOrDefault(accessor.slot, Value.BOTTOM), value));
+			for (Struct struct : declared.family) {
+				Integer index = struct.anyHandedOut() ? struct.slotIndex.get(accessor.slot) : null;
+				if (index != null) {
+					writeHanded(struct, index, value);
+				}
+			}
 			return;
 		}
 		if (object.top) {
@@ -5753,11 +6084,23 @@ final class StartupFold {
 			traceTop("slot " + struct.name + "." + struct.slots[index] + " written");
 		}
 		switch (el) {
-			case Ref ref -> write(cell(ref, index), value);
-			case New made -> write(cell(made, index), value);
+			case Ref ref -> writeOwn(cell(ref, index), ref.handed, struct, index, value);
+			case New made -> writeOwn(cell(made, index), made.handed, struct, index, value);
+			case AnyOf any when any.handed -> writeHanded(struct, index, value);
 			default -> write(byClass(struct, index), value);
 		}
 		write(all(struct, index), value);
+	}
+
+	/**
+	 * A write to the slot of one instance: its own, and what an instance handed out holds
+	 * if it is one.
+	 */
+	private void writeOwn(Cell own, boolean handed, Struct struct, int index, Value value) {
+		write(own, value);
+		if (handed && !struct.allHanded) {
+			write(handedAll(struct, index), value);
+		}
 	}
 
 	private Value slotByName(Value object, String slot) {
@@ -5866,7 +6209,7 @@ final class StartupFold {
 			fresh(struct);
 			for (int i = 0; i < struct.slots.length; i++) {
 				Value held = slotOf(el, struct, i);
-				write(cell(made, i), held);
+				writeOwn(cell(made, i), made.handed, struct, i, held);
 				write(all(struct, i), held);
 			}
 			result = join(result, Value.of(made));
@@ -5944,7 +6287,12 @@ final class StartupFold {
 		}
 		for (int i = 0; i < given.length; i++) {
 			Value held = given[i] != null ? given[i] : struct.defaults[i];
-			write(made instanceof New one ? cell(one, i) : byClass(struct, i), held);
+			if (made instanceof New one) {
+				writeOwn(cell(one, i), one.handed, struct, i, held);
+			}
+			else {
+				write(byClass(struct, i), held);
+			}
 			write(all(struct, i), held);
 		}
 		return Value.of(made);
@@ -6112,7 +6460,7 @@ final class StartupFold {
 					// no container: reading an element of it answers nothing
 				}
 			}
-			if (result.top) {
+			if (result == Value.TOP) {
 				return result;
 			}
 		}
@@ -6532,6 +6880,12 @@ final class StartupFold {
 		/** The structures named that have an instance, each as its class. */
 		final Cell classes = new Cell();
 
+		/** The indices of the structures named that have an instance handed out. */
+		final Cell handedExisting = new Cell();
+
+		/** Those structures, each as its class. */
+		final Cell handedClasses = new Cell();
+
 		/** Whether an operand is no quoted tag or list of tags: nothing is decided. */
 		boolean unknown;
 
@@ -6579,8 +6933,17 @@ final class StartupFold {
 				}
 				all.add(made);
 				if (struct.exists()) {
+					this.listing++;
 					made.existing.value = join(made.existing.value, integer(at));
 					made.classes.value = join(made.classes.value, Value.of(anyOf(struct)));
+					this.listing--;
+				}
+				if (struct.anyHandedOut()) {
+					this.listing++;
+					made.handedExisting.value = join(made.handedExisting.value, integer(at));
+					made.handedClasses.value = join(made.handedClasses.value,
+							Value.of(struct.allHanded ? anyOf(struct) : handedOf(struct)));
+					this.listing--;
 				}
 			}
 		}
@@ -6603,7 +6966,8 @@ final class StartupFold {
 			return Value.TOP;
 		}
 		if (object.top) {
-			return which.foreign ? OTHER_OR_NIL : join(read(which.existing), NIL);
+			return which.foreign ? OTHER_OR_NIL
+					: join(read(object == Value.ESCAPED ? which.handedExisting : which.existing), NIL);
 		}
 		Value result = Value.BOTTOM;
 		for (El el : object.els) {
@@ -6635,7 +6999,7 @@ final class StartupFold {
 		}
 		Value value = args.get(0);
 		if (value.top) {
-			return passingTop(test).isBottom() ? NIL : BOOL;
+			return passingTop(test, value == Value.ESCAPED).isBottom() ? NIL : BOOL;
 		}
 		return testValue(value, el -> passes(test, el), null);
 	}
@@ -6868,24 +7232,24 @@ final class StartupFold {
 	 * What anything is where it passes a type test: the instances that exist and pass, a
 	 * number or a string, or anything.
 	 */
-	private Value passingTop(LispCons test) {
+	private Value passingTop(LispCons test, boolean handed) {
 		String op = ((LispSymbol) test.car()).name();
 		if ("%OBJ-WHICH".equals(op) || "%OBJ-IS".equals(op)) {
 			Which which = whichOf(test);
-			return which.unknown || which.foreign ? Value.TOP : read(which.classes);
+			return which.unknown || which.foreign ? Value.TOP : read(handed ? which.handedClasses : which.classes);
 		}
 		Struct predicate = this.predicates.get(op);
 		if (predicate != null) {
-			return read(predicate.existing);
+			return read(handed ? predicate.handing : predicate.existing);
 		}
 		if (TYPE_PREDICATES.contains(op)) {
 			return DATA_PREDICATES.contains(op) ? OTHER : Value.TOP;
 		}
 		Defun defun = this.defuns.get(op);
-		return defun != null && defun.typeTest ? passingTop(defun) : Value.TOP;
+		return defun != null && defun.typeTest ? passingTop(defun, handed) : Value.TOP;
 	}
 
-	private Value passingTop(Defun test) {
+	private Value passingTop(Defun test, boolean handed) {
 		if (test.others == 0) {
 			LispVal body = ((LispCons) test.body).car();
 			String param = test.params.required.get(0);
@@ -6908,12 +7272,12 @@ final class StartupFold {
 		if (test.others == 4) {
 			return Value.TOP;
 		}
-		Value result = existing(test);
+		Value result = handed ? handing(test) : existing(test);
 		if ((test.others & 2) != 0) {
-			result = join(result, OTHER);
+			result = listed(result, OTHER);
 		}
 		if ((test.others & 8) != 0) {
-			result = join(result, NIL);
+			result = listed(result, NIL);
 		}
 		return result;
 	}
@@ -6925,8 +7289,8 @@ final class StartupFold {
 				return value;
 			}
 			// what passes of what was handed out was handed out
-			Value narrowed = passingTop(test);
-			return narrowed == Value.TOP ? value : narrowed;
+			Value narrowed = passingTop(test, value == Value.ESCAPED);
+			return narrowed.top ? value : narrowed;
 		}
 		int kept = 0;
 		El[] out = null;
@@ -7374,7 +7738,7 @@ final class StartupFold {
 			case Ref ref -> ref.struct != null ? "heap " + ref.struct.name + "#" + ref.id
 					: ref.object.getClass().getSimpleName() + "#" + ref.id;
 			case New made -> "new " + made.struct.name + "#" + made.id;
-			case AnyOf any -> "any " + any.struct.name;
+			case AnyOf any -> (any.handed ? "handed " : "any ") + any.struct.name;
 			case Fn fn -> "#'" + fn.defun.name;
 			case Lam lam -> "lambda#" + lam.id;
 			case Made made -> "made" + made.kind + "#" + made.id;

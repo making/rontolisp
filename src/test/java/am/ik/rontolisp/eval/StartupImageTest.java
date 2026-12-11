@@ -107,6 +107,32 @@ class StartupImageTest {
 
 			    static final Gate SHUT = new Gate(false);
 
+			    interface Mark {
+
+			        String name();
+
+			    }
+
+			    static final class Lent implements Mark {
+
+			        public String name() {
+			            return "lent";
+			        }
+
+			    }
+
+			    static final class Held implements Mark {
+
+			        public String name() {
+			            return held();
+			        }
+
+			    }
+
+			    static final Object[] LENT = { new Lent() };
+
+			    static final Mark HELD = new Held();
+
 			    static final Map<String, Integer> COUNTS = new HashMap<>();
 
 			    static final Map<Object, String> BY_IDENTITY = new HashMap<>();
@@ -154,6 +180,10 @@ class StartupImageTest {
 			        return "rare";
 			    }
 
+			    static String held() {
+			        return "held";
+			    }
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -185,6 +215,8 @@ class StartupImageTest {
 			                risk = rare();
 			            }
 			            out.append(OPEN.pass()).append(risk);
+			            Object[] copy = LENT.clone();
+			            out.append(((Mark) copy[0]).name());
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
@@ -226,11 +258,14 @@ class StartupImageTest {
 		// the flag the start-up set decides the handler's test: its other arm is a trap
 		assertThat(forms).anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"));
 		// a method is walked for the object it is called on, an exception thrown is one
-		// of its class: what the shut gate and the clause no exception passes call is
-		// dropped
+		// of its class, an object read back from a copy of an array is one the array was
+		// handed out with: what the shut gate, the clause no exception passes and the
+		// mark the program kept to itself call is dropped
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
-			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"));
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it
 		assertThat(forms).filteredOn(form -> form.startsWith("(RONTOLISP::%STARTUP-IMAGE "))
