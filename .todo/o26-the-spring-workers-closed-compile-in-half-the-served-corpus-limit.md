@@ -7,9 +7,10 @@ Goal: `examples/cloudflare-workers/rest-controller`'s `Application` and `WebMvcA
 compile to spare for a loaded host, on a JVM and by the native binary. The modules the same
 bytes.
 
-Left: `@EnableWebMvc` by the binary. Measured 2026-12-11 (`.kb/startup-image.md`, "The
-image", Cost; 64 cores, five compiles at once, load 9-14): `rest-controller` 119 s on a JVM
-and 122 s by the binary, `@EnableWebMvc` 145 s and 170 s. The binary's compile now has a
+Left: `@EnableWebMvc` by the binary, and on a JVM at a higher load. Measured 2026-12-11
+(`.kb/startup-image.md`, "The image", Cost; 64 cores, five compiles at once, load 9-14):
+`rest-controller` 119 s on a JVM and 122 s by the binary, `@EnableWebMvc` 145 s and 170 s;
+`@EnableWebMvc` two at once at load 15-21, 155 s and 171 s. The binary's compile now has a
 1 GiB heap floor (`cli/CompileHeap`; 217 s without), and its collector is still ~20 s of it
 (12 whole-heap collections at the floor; 2 GiB gained 1 s).
 
