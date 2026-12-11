@@ -356,6 +356,15 @@ a value became anything).
   `Method` values kept apart past 24 of a class, and the body of an unreached function kept
   code still names a trap (97 functions, 16 KB today; with the 31 held it is 4,629 functions
   dropped against 10,984).
+- **With the constructor table alone opened** (the other 30 held, 2026-12-11): 14,214
+  reached. `%class-constructor` is walked for 30 class objects: 27 the heap's, each with its
+  `kind`, and three that walk every arm of `%class-constructor%placed%make` -- `any
+  java.lang.Class` and two made after the start-up, whose `kind` is no number the walk holds.
+  `Class.made` answers `handed out`, and it writes `%class-objects` at a place it computes
+  (a supertype's), so `%class-object` answers `handed out` for a literal place too. A static
+  function is walked once for each element of its first parameter, a number included
+  (`%class-object` 833 times); a text is no element, so
+  `Class.forName(String,boolean,ClassLoader)` is walked for `handed out`.
 - **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
   3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
   Whatever is reached, the texts of the tables over the class objects stay whole

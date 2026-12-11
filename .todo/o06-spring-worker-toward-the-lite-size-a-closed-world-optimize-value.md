@@ -76,13 +76,20 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      such callees are to be walked apart for a constant text. A class object the start-up
      did not make is made by one site for every place (`%class-object`: `Class.made` of the
      place's line), its `kind` a number the walk does not hold, so each table is walked for
-     any place; 460 places of the 2,817 are literals in the kept forms. Then `Class`,
-     `Method` and `Constructor` values kept apart past 24 of a class (a set of the heap's
-     own objects, never the class). With the 31 held 2,624 instances are still handed out,
-     492 of them `Class` objects (`.kb/startup-image.md`, "What is handed out"): 2,097 as a
-     known value joined into a place already handed out -- a parameter, a cell --, which a
-     value that is "handed out, or one of these" would keep the walk's (the walk tests a
-     top value some 80 times).
+     any place; 460 places of the 2,817 are literals in the kept forms. With the
+     constructor table alone opened it is walked for 30 class objects, 27 the heap's with
+     their `kind`; the three others -- any `Class`, two made after the start-up -- walk
+     every constructor (`.kb/startup-image.md`, "The fold"). So, to measure first: every
+     class object made where the start-up ends (the heap holds all 2,817, `Class.made` is
+     unreached; its cost is the image's bytes), and a value of class objects never widened
+     to the class. Then `Method` and `Constructor` values kept apart past 24 of a class (a
+     set of the heap's own objects, never the class). With the 31 held 2,624 instances are
+     still handed out, 492 of them `Class` objects (`.kb/startup-image.md`, "What is handed
+     out"): 2,097 as a known value joined into a place already handed out -- a parameter, a
+     cell --, which a value that is "handed out, or one of these" would keep the walk's (the
+     walk tests a top value some 80 times). `BeanUtils.instantiateClass(Class)` is walked
+     for a class handed out: without that value the class objects handed out are every
+     constructor again.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
      request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
