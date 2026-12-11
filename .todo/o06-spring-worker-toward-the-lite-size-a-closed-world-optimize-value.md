@@ -95,7 +95,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    (320 of 718 built-ins) grows by review, one built-in at a time.
 5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
    `--component`, `--native` take `closed` as `size`.
-6. **The compile's time since the size rule compiles both modules**: `.todo/o24-the-closed-compiles-time-since-the-size-rule.md`.
+6. **The Spring Workers' closed compile in half the served corpus's limit**:
+   `.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`.
 
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. Outputs without the level
 change only where a lever is a pure size win; record each lever's bytes (raw and gzip -9, the
