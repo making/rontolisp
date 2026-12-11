@@ -108,12 +108,19 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      reads `symbol-name` of a tag).
    - The literals (`WasmLiteralTable`): 10,869 `(mut eqref)` globals, 7,450 read once; those as
      elements of one `$buckets` array, some -22 KB.
-   - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is; 2026-12-11:
-     the data is 1,545,762 B of the hello world's 3,267,789, and 652,302 of it are 15 such
-     texts -- fewer rows is the lever, a shorter spelling was rejected for its gzip,
-     `.kb/java-frontend.md`):
-     `%declared-methods%placed` 246 KB, `%class-members%placed` 153 KB, `%array-of%placed`
-     40 KB; the zones (~127 KB), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
+   - **The data does not follow the reach** (2026-12-11, `.kb/startup-image.md`, "The fold"):
+     1,545,762 B of the hello world's 3,267,789 today, 1,339,480 of the bound's 2,241,856
+     (60%), 1,120,564 of the 1,563,134 ten requests enter (72%). What stays whatever is
+     reached: the texts of the tables over the class objects (`%declared-methods%placed`
+     242,868 B, zlib 58,928; `%class-members%placed` 157,251, zlib 44,318; `%array-of%placed`
+     38,807; `%class-object` 29,169; `%class-constructor%placed` 15,503) and all 2,154 layout
+     records with their texts, 220,925 B (records 59,448, tags 132,917, slot names 28,560).
+     A row or a record goes only where the walk says which class objects reach a table and
+     which classes are made after the start-up: with 1, not after it (today the kept forms
+     make 1,681 of the 2,103 Java structures; the other 422 records are some 37 KB). A
+     shorter spelling was rejected for its gzip (`.kb/java-frontend.md`). The zones
+     (`ZoneNames`, `ZoneChanges`: 127 KB), `%unorm-mappings` (21 KB) and the MIME types
+     follow 1 too: a zone or a form asked by a constant name.
    - The class objects' tables, reported by the `rest-controller` size work (2026-12-10, not
      measured here): `%class-members%placed%rest` 42 KB, `%jdk-methods` 65 KB, `%equals` and
      `%hash` 21 KB each; the data is 36% of the Worker.

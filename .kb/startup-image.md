@@ -356,6 +356,16 @@ a value became anything).
   `Method` values kept apart past 24 of a class, and the body of an unreached function kept
   code still names a trap (97 functions, 16 KB today; with the 31 held it is 4,629 functions
   dropped against 10,984).
+- **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
+  3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
+  Whatever is reached, the texts of the tables over the class objects stay whole
+  (`%declared-methods%placed` 242,868 B, `%class-members%placed` 157,251, `%array-of%placed`
+  38,807, `%class-object` 29,169, `%class-constructor%placed` 15,503), and so do all 2,154
+  layout records with their texts, 220,925 B (records 59,448, tags 132,917, slot names
+  28,560): a row or a record goes only where the walk says which class objects reach a table
+  and which classes are made after the start-up. Today the kept forms make 1,681 of the 2,103
+  Java structures (1,669 by a constructor call, 451 in the image), so the records of the
+  other 422 are some 37 KB.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
