@@ -69,12 +69,20 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `%jdk-methods`). First: text constants in the walk (a literal, a heap string no code
      writes), so `loadClass("com.ibm.ws.webcontainer.WebContainer")` -- a name no class of the
      program has -- throws and `%class-named`, `%class-members%placed` and the constructor
-     tables are walked for the classes named. Then `Class`, `Method` and `Constructor` values
-     kept apart past 24 of a class (a set of the heap's own objects, never the class). With
-     the 31 held 2,624 instances are still handed out, 492 of them `Class` objects
-     (`.kb/startup-image.md`, "What is handed out"): 2,097 as a known value joined into a
-     place already handed out -- a parameter, a cell --, which a value that is "handed out,
-     or one of these" would keep the walk's (the walk tests a top value some 80 times).
+     tables are walked for the classes named. Read off the kept forms (2026-12-11):
+     `%class-named` has 16 arms in the hello world, each `equal` of the name and a literal,
+     and a caller's literal reaches it through `ClassLoader.loadClass(String)` and
+     `Class.forName(String,boolean,ClassLoader)`, where the walk joins every caller's name --
+     such callees are to be walked apart for a constant text. A class object the start-up
+     did not make is made by one site for every place (`%class-object`: `Class.made` of the
+     place's line), its `kind` a number the walk does not hold, so each table is walked for
+     any place; 460 places of the 2,817 are literals in the kept forms. Then `Class`,
+     `Method` and `Constructor` values kept apart past 24 of a class (a set of the heap's
+     own objects, never the class). With the 31 held 2,624 instances are still handed out,
+     492 of them `Class` objects (`.kb/startup-image.md`, "What is handed out"): 2,097 as a
+     known value joined into a place already handed out -- a parameter, a cell --, which a
+     value that is "handed out, or one of these" would keep the walk's (the walk tests a
+     top value some 80 times).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
      request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
