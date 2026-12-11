@@ -95,3 +95,11 @@ the other's before comparing. Done that way on 2026-09-24 for the WASM compile-C
 (`.kb/wasm-ref-type-fold.md`, `.kb/optimize-dead-code-elimination.md`): the corpus at every level
 and WASI mode, plus the ~3,000 programs `WasmLispCompilerIntegrationTest` compiles, byte-identical
 at every commit.
+
+**Through the e2e suites** (a `-Drontolisp.binary` driver keeping each build's outputs):
+`FetchSpecE2eTest` writes each program into a temp dir with its origin's and its peers' ports,
+picked per run, so both builds compile in one run from that one source (the second beside the
+first, `-o` a file of the same name in a side directory: a wasm module does not hold the
+directory); `ExamplesE2eTest` compiles from the worktree, so both runs from one worktree. A
+shell driver `exec`s the compiler where it keeps no output: the suite destroys the driver, and
+an interpreter leg's server, its child, runs on.

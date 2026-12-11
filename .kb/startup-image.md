@@ -164,14 +164,19 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     the steps as one function): what shrinks the code the fold would have removed moved the
     answer.
   - Cost: the two compiles run at once (`ForkedCompile`: the program as it came on a thread
-    of its own, of the compile's `--stack`), so a start-up's compile takes one backend run's
-    time and the memory of two. Measured 2026-12-11 (64 cores, load 6-20), one after the
-    other -> at once: `rest-controller` 148-156 -> 121 s on a JVM (RSS 3.5 -> 4.9 GB), by the
-    native binary 167 -> 137 s (0.96 -> 1.28 GB); `@EnableWebMvc`'s 189-193 -> 152 s (3.9 ->
-    5.0 GB), by the binary 213 s (1.44 GB) -- against the served corpus's 300 s a compile. On
-    a JVM a compile is the Java front end 40-45 s, expansion and the pruner 10-17, the
-    start-up run 4-7, the fold 19-36, then the two backend runs (33-41 s each).
-    **The binary's compile is its serial collector's for a quarter to a third**
+    of its own, of the compile's `--stack`), so a start-up's compile takes about one backend
+    run's time and the memory of two. Measured 2026-12-11 (64 cores, load 5-11; a jar's and a
+    binary's of each, four compiles at once), one after the other -> at once:
+    `rest-controller` 150 -> 122 s on a JVM (RSS 3.4 -> 4.9 GB), by the native binary 177 ->
+    164 s (1.1 -> 1.4 GB); `@EnableWebMvc`'s 196 -> 160 s (4.2 -> 4.7 GB), by the binary
+    248 -> 205 s (1.3 -> 1.75 GB) -- against the served corpus's 300 s a compile. CI's
+    examples job (two compiles at a time on 16 GB) compiles no program closed. On a JVM a
+    compile is the Java front end 40-45 s, expansion and the pruner 10-17, the start-up run
+    4-7, the fold 19-36, then the two backend runs (33-41 s each, and the outliner's 4-9:
+    [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A run of
+    instructions, once").
+    **The binary's compile is its serial collector's for a quarter to a third**, and the two
+    threads share it: at once gains the binary 7-17% where it gains a JVM 18-19%
     (`-XX:+PrintGCSummary`, `@EnableWebMvc`: 1,044 young and 45 full collections, 69 of
     212 s; the main thread allocates 42 GB on `rest-controller`, a young collection every
     ~45 MB): `-Xms2g` makes it 39 and 9, 16 s, the compile 162 s at 3.3 GB; `-Xms4g` 15 and 8
@@ -185,10 +190,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     (`LispMacroExpander.forkNameCounters`: a fork numbers on from the forking thread's count,
     so neither module's names depend on how the threads interleave). A static a backend
     writes as it compiles is per thread (`WitExportDirective`'s world read) or written once
-    (fdlibm's locals, numbered when parsed). **Trap**: a backend diagnostic that prints as it
-    compiles (`-Drontolisp.wasm.debug-func-sizes`) prints both modules' lines interleaved;
-    pass `-Drontolisp.startup-image=true` or `=false` for one. `--dump-ir` prints the program
-    of the start-up run here, whichever module is kept.
+    (fdlibm's locals, numbered when parsed). So the module kept is the one its compile alone
+    gives: `rest-controller`'s is `-Drontolisp.startup-image=true`'s but for the build's
+    clock. **Trap**: a backend diagnostic that prints as it compiles
+    (`-Drontolisp.wasm.debug-func-sizes`) prints both modules' lines interleaved; pass
+    `-Drontolisp.startup-image=true` or `=false` for one. `--dump-ir` prints the program of
+    the start-up run here, whichever module is kept.
 - **An image that cannot be written is a decline, said aloud**: a `RuntimeException` or
   `StackOverflowError` of the writer or the fold hands the program on as it came with a
   `warning:` note (`CompileWarnings.note`), where it failed the compile. **Trap that found it**:
