@@ -324,6 +324,51 @@ public final class CompileWarnings {
 	}
 
 	/**
+	 * This thread's count for a compile another thread runs beside this one's: a warning
+	 * there is judged by the same test of what a dependency's file is ({@link Fork#run}),
+	 * and what that thread {@link #hold holds} is printed and counted where it is
+	 * released.
+	 * @return the fork; one of nothing when this thread is not counting
+	 */
+	public static Fork fork() {
+		Counter counter = COUNTER.get();
+		return new Fork((counter == null) ? null : counter.dependency);
+	}
+
+	/**
+	 * A thread's count forked for a compile on another thread ({@link #fork}).
+	 */
+	public static final class Fork {
+
+		private final @Nullable Predicate<String> dependency;
+
+		private Fork(@Nullable Predicate<String> dependency) {
+			this.dependency = dependency;
+		}
+
+		/**
+		 * Runs work on the current thread judging its warnings as the forking thread
+		 * does.
+		 * @param <T> what the work produces
+		 * @param work the work
+		 * @return what it produced
+		 */
+		public <T extends @Nullable Object> T run(java.util.function.Supplier<T> work) {
+			if (this.dependency == null) {
+				return work.get();
+			}
+			COUNTER.set(new Counter(this.dependency));
+			try {
+				return work.get();
+			}
+			finally {
+				COUNTER.remove();
+			}
+		}
+
+	}
+
+	/**
 	 * Starts buffering the warnings of one compile attempt on this thread, discarding
 	 * anything a previous attempt left. Every path out of the attempt must reach
 	 * {@link #flushAttempt()} or {@link #discardAttempt()}; a buffer left open would

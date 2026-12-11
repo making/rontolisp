@@ -1279,7 +1279,8 @@ public final class RontoLispCli {
 			.emitJsGlue(jsGlue)
 			.emitWorkerEntry(workerEntry)
 			.nativeTarget(nativeTarget)
-			.noPrune(noPrune);
+			.noPrune(noPrune)
+			.stackBytes(this.stackBytes);
 		if (nativeTarget != null) {
 			refuseNativeOutputName(outputFile);
 		}

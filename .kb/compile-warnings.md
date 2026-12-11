@@ -24,6 +24,11 @@ none). User doc: `doc/*/compiling/warnings.md`. Pinned by `CompileWarningsTest`,
   `flushAttempt` (and the unbuffered print) increments the count, `discardAttempt` drops both.
   A backend re-running a compile (JVM gates/outlining, wasm-GC outlining) therefore never counts
   a warning twice or counts one the shipped output does not have.
+- **Two compiles of one program, one shipped** (a start-up's, `.kb/startup-image.md`, "The
+  image"): each `hold`s, the one shipped is released. The second runs on a thread of its own
+  (`cli/ForkedCompile`): its lines are judged there by the forking thread's dependency test
+  (`CompileWarnings.fork`) and positions (`SourceProvenance.fork`), and printed and counted
+  where released.
 - **Counting is always on inside `CompileDiagnostics.recording(dists, ...)`** (CLI and
   `JvmSourceCompiler`); only `CompileDiagnostics.failOnWarnings(flag)` -- after the backend,
   before any write -- depends on the option. It throws `cli/WarningsAsErrorsException`, which

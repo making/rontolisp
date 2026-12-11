@@ -163,12 +163,30 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     (`defstruct.md`, "An instance's construction and stores"; `java-frontend.md`, "Exceptions",
     the steps as one function): what shrinks the code the fold would have removed moved the
     answer.
-  - Cost: one more backend run where a start-up ran, after the other. `rest-controller` 118 ->
-    156 s on a JVM (3.6 GB), `@EnableWebMvc`'s 189 s; by the native binary (four compiles at
-    once) Spring's hello world 145 s (0.96 GB), `rest-controller` 175 s and `@EnableWebMvc`'s
-    236 s -- **against the served corpus's 300 s a compile**: its closed leg is the one to
-    time out first on a loaded machine. **Trap**: a backend diagnostic that prints as it
-    compiles (`-Drontolisp.wasm.debug-func-sizes`) prints for both modules, the one left first;
+  - Cost: the two compiles run at once (`ForkedCompile`: the program as it came on a thread
+    of its own, of the compile's `--stack`), so a start-up's compile takes one backend run's
+    time and the memory of two. Measured 2026-12-11 (64 cores, load 6-20), one after the
+    other -> at once: `rest-controller` 148-156 -> 121 s on a JVM (RSS 3.5 -> 4.9 GB), by the
+    native binary 167 -> 137 s (0.96 -> 1.28 GB); `@EnableWebMvc`'s 189-193 -> 152 s (3.9 ->
+    5.0 GB), by the binary 213 s (1.44 GB) -- against the served corpus's 300 s a compile. On
+    a JVM a compile is the Java front end 40-45 s, expansion and the pruner 10-17, the
+    start-up run 4-7, the fold 19-36, then the two backend runs (33-41 s each).
+    **The binary's compile is its serial collector's for a quarter to a third**
+    (`-XX:+PrintGCSummary`, `@EnableWebMvc`: 1,044 young and 45 full collections, 69 of
+    212 s; the main thread allocates 42 GB on `rest-controller`, a young collection every
+    ~45 MB): `-Xms2g` makes it 39 and 9, 16 s, the compile 162 s at 3.3 GB; `-Xms4g` 15 and 8
+    at 5.7 GB; `-Xmn1g` leaves `rest-controller`'s at 599 and 32, 38 s. Its fold, 56 s there
+    against 36 on a JVM, passes the 60 s budget at load 18-20 (259 s: the program as it
+    came, compiled once after a minute of fold thrown away).
+    **Trap**: what the compile path keeps per thread is lost on the second thread unless it
+    is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
+    placed for the compile boundary by `adoptFailure`), the test of which warnings count
+    (`CompileWarnings.fork`), the expander's name counters
+    (`LispMacroExpander.forkNameCounters`: a fork numbers on from the forking thread's count,
+    so neither module's names depend on how the threads interleave). A static a backend
+    writes as it compiles is per thread (`WitExportDirective`'s world read) or written once
+    (fdlibm's locals, numbered when parsed). **Trap**: a backend diagnostic that prints as it
+    compiles (`-Drontolisp.wasm.debug-func-sizes`) prints both modules' lines interleaved;
     pass `-Drontolisp.startup-image=true` or `=false` for one. `--dump-ir` prints the program
     of the start-up run here, whichever module is kept.
 - **An image that cannot be written is a decline, said aloud**: a `RuntimeException` or
@@ -307,6 +325,10 @@ among what the heap holds; a start-up reading the clock frozen with the build's 
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first
 program's smaller than that, and the smaller stored kept whatever it deflates to.
+What the second thread's compile is given: `CompileWarningsTest` (its warnings held there,
+placed and counted where released), `SourceProvenanceTest#theInnermostFrameToNoteALocationWins`
+(a rewrite's position its own, a failure placed where adopted),
+`LispMacroExpanderTest#fletDropsAnUnreferencedLocal` (its names those of the forking thread).
 `FetchSpecE2eTest#javaHttpServer`'s
 `closed` leg serves every program of the corpus from its image under node, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's four (`hello-mvcfn-spring`, `mvcfn-spring`,

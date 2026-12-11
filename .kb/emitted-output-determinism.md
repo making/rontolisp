@@ -67,6 +67,9 @@ Parameters that genuinely carry emission order are all typed `SequencedSet`:
 - Generated temp names (`__mv<N>`, `__db<N>`, `__flet<N>`, `gensym`) may legitimately renumber
   when macro-time evaluation changes (`.kb/flet-labels.md`, `.kb/gensym-macroexpand.md`), and
   across two DIFFERENT compilers; renumbering across two runs of the SAME compiler is this bug.
+  Two compiles at once (`cli/ForkedCompile`) keep it: the second thread's counters are its own,
+  continued from the forking thread's (`macro/NameCounter`), so no name depends on how the
+  threads interleave.
 - Sibling invariant: what the emitted program PRINTS must not vary either. The way to break it is
   to let a host `toString` reach a printer (the default ends in an identity hash) — the JVM
   backend did that for a hash table and still does for the mutex handle, hence

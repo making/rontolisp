@@ -109,6 +109,8 @@ public final class WasmSourceCompiler {
 
 	private boolean startupImage = true;
 
+	private long stackBytes = SizedThread.WORKER_STACK_BYTES;
+
 	/**
 	 * @param dynamic {@code --dynamic}: late binding, no static resolution
 	 */
@@ -391,6 +393,16 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * @param stackBytes the stack a compile runs on, {@link #compile}'s and that of a
+	 * program's second compile on a thread of its own (the {@code --stack} the command
+	 * line's thread has)
+	 */
+	WasmSourceCompiler stackBytes(long stackBytes) {
+		this.stackBytes = stackBytes;
+		return this;
+	}
+
+	/**
 	 * Compiles a source text: the front end, then the backend the flags choose.
 	 * <p>
 	 * A failure carries the front end's {@code file:line:column:} prefix, as the command
@@ -406,7 +418,7 @@ public final class WasmSourceCompiler {
 		if (this.nativeTarget != null) {
 			NativeToolchain.load().check(this.nativeTarget);
 		}
-		return SizedThread.call("rontolisp-compile", SizedThread.WORKER_STACK_BYTES, () -> {
+		return SizedThread.call("rontolisp-compile", this.stackBytes, () -> {
 			DistClient dists = DistClient.createDefault(this.dists);
 			return CompileDiagnostics.recording(dists, () -> {
 				try (JavaClassPath classPath = JavaClassPath.of(List.of())) {
@@ -762,34 +774,40 @@ public final class WasmSourceCompiler {
 	 * ({@link StartupImage}), or the module of the same program with its start-up left to
 	 * it: the one {@link #keepsStarted} says. The heap a start-up left is bytes of the
 	 * module too, and what a backend makes of either program only the backend says, so
-	 * both are compiled; the warnings are those of the module kept.
+	 * both are compiled -- at once, the program as it came on a thread of its own
+	 * ({@link ForkedCompile}); the warnings are those of the module kept.
 	 * @param backend makes a compiler for these flags
 	 * @param started the program beginning from the heap its start-up left
 	 * @param left the program with its start-up left to the module
 	 * @return the module kept
 	 */
-	private static Compiled smaller(Supplier<WasmLispCompiler> backend, List<LispVal> started, List<LispVal> left) {
+	private Compiled smaller(Supplier<WasmLispCompiler> backend, List<LispVal> started, List<LispVal> left) {
+		ForkedCompile<Attempt> leftRun = ForkedCompile.start("rontolisp-compile-as-it-came", this.stackBytes,
+				() -> Attempt.of(backend, left));
+		Attempt startedRun = Attempt.of(backend, started);
+		Attempt leftDone = leftRun.join();
 		// The program as it came first: a compile it fails is the program's own failure.
-		CompileWarnings.Held leftLines = CompileWarnings.hold();
-		Compiled leftModule;
-		try (leftLines) {
-			leftModule = Compiled.of(backend.get(), left);
+		Compiled leftModule = leftDone.module();
+		if (leftModule == null) {
+			Throwable failure = Objects.requireNonNull(leftDone.thrown());
+			leftDone.lines().release();
+			if (failure instanceof RuntimeException runtime) {
+				leftRun.adoptFailure(runtime);
+				throw runtime;
+			}
+			throw (Error) failure;
 		}
-		catch (RuntimeException | Error ex) {
-			leftLines.release();
-			throw ex;
-		}
-		CompileWarnings.Held startedLines = CompileWarnings.hold();
-		Compiled startedModule;
-		try (startedLines) {
-			startedModule = Compiled.of(backend.get(), started);
-		}
-		catch (RuntimeException | StackOverflowError ex) {
+		Compiled startedModule = startedRun.module();
+		if (startedModule == null) {
+			Throwable failure = Objects.requireNonNull(startedRun.thrown());
+			if (!(failure instanceof RuntimeException || failure instanceof StackOverflowError)) {
+				throw (Error) failure;
+			}
 			// A defect of the image's own, and said so: the module is the program's as it
 			// came.
-			leftLines.release();
+			leftDone.lines().release();
 			CompileWarnings.note("warning: the program starting from the heap its start-up left could not be"
-					+ " compiled (" + ex + "): the start-up runs where the module starts");
+					+ " compiled (" + failure + "): the start-up runs where the module starts");
 			return leftModule;
 		}
 		boolean keep = keepsStarted(startedModule.bytes(), leftModule.bytes());
@@ -797,8 +815,26 @@ public final class WasmSourceCompiler {
 				+ deflated(startedModule.bytes()) + " deflated) with the start-up run here, "
 				+ leftModule.bytes().length + " (" + deflated(leftModule.bytes()) + ") with it left to the module: "
 				+ (keep ? "run here" : "left to the module"));
-		(keep ? startedLines : leftLines).release();
+		(keep ? startedRun : leftDone).lines().release();
 		return keep ? startedModule : leftModule;
+	}
+
+	/**
+	 * A compile of one of the two programs: its module or what it threw, and its
+	 * warnings, held.
+	 */
+	private record Attempt(@Nullable Compiled module, @Nullable Throwable thrown, CompileWarnings.Held lines) {
+
+		static Attempt of(Supplier<WasmLispCompiler> backend, List<LispVal> program) {
+			CompileWarnings.Held lines = CompileWarnings.hold();
+			try (lines) {
+				return new Attempt(Compiled.of(backend.get(), program), null, lines);
+			}
+			catch (RuntimeException | Error ex) {
+				return new Attempt(null, ex, lines);
+			}
+		}
+
 	}
 
 	/**

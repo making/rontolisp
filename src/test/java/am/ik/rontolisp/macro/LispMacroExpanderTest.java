@@ -351,10 +351,19 @@ class LispMacroExpanderTest {
 	}
 
 	@Test
-	void fletDropsAnUnreferencedLocal() {
+	void fletDropsAnUnreferencedLocal() throws InterruptedException {
 		LispCons form = (LispCons) LispReader.readAllFromString("(flet ((used (x) x) (unused (x) x)) (used 2))").get(0);
+		NameCounter.Fork names = LispMacroExpander.forkNameCounters();
+		String[] forked = new String[1];
+		Thread other = new Thread(() -> forked[0] = names.run(() -> LispMacroExpander.expandFlet(form).print()));
+		other.start();
+		other.join();
 		String expanded = LispMacroExpander.expandFlet(form).print();
 		assertThat(expanded).contains("_USED").doesNotContain("_UNUSED");
+		// A compile on another thread numbers its locals as this one would from where
+		// its count stood, and leaves this one's alone: neither depends on how the two
+		// interleave.
+		assertThat(forked[0]).isEqualTo(expanded);
 	}
 
 	@Test

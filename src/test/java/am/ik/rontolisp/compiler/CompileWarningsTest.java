@@ -100,7 +100,7 @@ class CompileWarningsTest {
 	}
 
 	@Test
-	void aDiscardedAttemptsWarningsAreNeitherPrintedNorCounted() {
+	void aDiscardedAttemptsWarningsAreNeitherPrintedNorCounted() throws InterruptedException {
 		LispVal call = programForm("(f 1)", "prog.lisp");
 		CompileWarnings.startAttempt();
 		CompileWarnings.warn(call, "the function F is undefined");
@@ -119,19 +119,29 @@ class CompileWarningsTest {
 		assertThat(printed().lines().toList()).containsExactly("prog.lisp:1:1: warning: the function F is undefined");
 
 		// Of two whole compiles of which one ships, each flushed attempt is held: only
-		// the one released prints and counts.
+		// the one released prints and counts -- the one shipped compiled on another
+		// thread, placed and judged there as here.
 		CompileWarnings.Held thrownAway = CompileWarnings.hold();
 		try (thrownAway) {
 			CompileWarnings.startAttempt();
 			CompileWarnings.warn(call, "the function G is undefined");
 			CompileWarnings.flushAttempt();
 		}
-		CompileWarnings.Held shipped = CompileWarnings.hold();
-		try (shipped) {
-			CompileWarnings.startAttempt();
-			CompileWarnings.warn(call, "the function H is undefined");
-			CompileWarnings.flushAttempt();
-		}
+		SourceProvenance.Fork positions = SourceProvenance.fork();
+		CompileWarnings.Fork counting = CompileWarnings.fork();
+		CompileWarnings.Held[] held = new CompileWarnings.Held[1];
+		Thread other = new Thread(() -> held[0] = positions.run(() -> counting.run(() -> {
+			CompileWarnings.Held lines = CompileWarnings.hold();
+			try (lines) {
+				CompileWarnings.startAttempt();
+				CompileWarnings.warn(call, "the function H is undefined");
+				CompileWarnings.flushAttempt();
+			}
+			return lines;
+		})));
+		other.start();
+		other.join();
+		CompileWarnings.Held shipped = held[0];
 		assertThat(CompileWarnings.counted()).as("nothing counts while held").isEqualTo(1);
 		shipped.release();
 		assertThat(CompileWarnings.counted()).isEqualTo(2);

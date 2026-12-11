@@ -465,7 +465,7 @@ public final class WitExportDirective {
 	}
 
 	// Every scope is made here, once: a world read for one program's export forms is
-	// read by every compilation of that text (lastRead), on whatever thread.
+	// read by every compilation of that text on the thread (LAST_READ).
 	private static Implemented implemented(Directive directive, WitSource source) {
 		WitParseResult parsed = source.parse();
 		WitItem.World world = selectWorld(parsed.document(), directive.world(), source);
@@ -822,13 +822,14 @@ public final class WitExportDirective {
 	public record Signature(WitResolver resolver, WitItem.InterfaceDef scope, boolean ofWorld, WitFunc func) {
 	}
 
-	// The world the last signature was read from: every canonical export of a program
-	// carries one document, and reading it once keeps one resolver -- one identity of
-	// each scope -- behind all of them.
+	// The world the last signature was read from on this thread: every canonical export
+	// of a program carries one document, and reading it once keeps one resolver -- one
+	// identity of each scope -- behind all of them, whatever a compile on another thread
+	// reads meanwhile.
 	private record ReadWorld(String text, String world, Implemented implemented) {
 	}
 
-	private static volatile @Nullable ReadWorld lastRead;
+	private static final ThreadLocal<@Nullable ReadWorld> LAST_READ = new ThreadLocal<>();
 
 	/**
 	 * Finds the function behind a canonical export ({@code rontolisp:wasm-export ... :wit
@@ -993,11 +994,11 @@ public final class WitExportDirective {
 	}
 
 	private static Implemented read(String witText, String world) {
-		ReadWorld read = lastRead;
+		ReadWorld read = LAST_READ.get();
 		if (read == null || !read.text().equals(witText) || !read.world().equals(world)) {
 			read = new ReadWorld(witText, world,
 					implemented(new Directive("the world", world), WitSource.file("the world", witText)));
-			lastRead = read;
+			LAST_READ.set(read);
 		}
 		return read.implemented();
 	}

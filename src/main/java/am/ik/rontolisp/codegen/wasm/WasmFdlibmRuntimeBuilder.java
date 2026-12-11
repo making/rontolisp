@@ -59,6 +59,9 @@ final class WasmFdlibmRuntimeBuilder {
 
 	}
 
+	/** The order a function's declared locals are grouped in, a group a type. */
+	private static final List<Ty> LOCAL_GROUPS = List.of(Ty.I, Ty.L, Ty.D);
+
 	/**
 	 * The runtime functions, in index order. {@code cname} is the identifier the sources
 	 * call them by.
@@ -664,6 +667,17 @@ final class WasmFdlibmRuntimeBuilder {
 			if (this.tok.kind() != Tk.EOF) {
 				throw error("trailing text");
 			}
+			// Locals: the params keep their indices; declared locals are grouped by type
+			// (i32, i64, f64) in declaration order within each group. Numbered once here,
+			// so a function parsed once per JVM is emitted by any thread without a write.
+			int next = this.params.size();
+			for (Ty ty : LOCAL_GROUPS) {
+				for (Var v : this.locals) {
+					if (v.ty == ty) {
+						v.index = next++;
+					}
+				}
+			}
 			return new Function(this.fn, this.params, this.locals, body);
 		}
 
@@ -1210,24 +1224,17 @@ final class WasmFdlibmRuntimeBuilder {
 		}
 
 		void emit() {
-			// Locals: the params keep their indices; declared locals are grouped by type
-			// (i32, i64, f64) in declaration order within each group.
-			int next = this.fn.params().size();
+			// The locals as the parser numbered them, one group a type.
 			int[] counts = new int[Ty.values().length];
-			for (Ty ty : new Ty[] { Ty.I, Ty.L, Ty.D }) {
-				for (Var v : this.fn.locals()) {
-					if (v.ty == ty) {
-						v.index = next++;
-						counts[ty.ordinal()]++;
-					}
-				}
+			for (Var v : this.fn.locals()) {
+				counts[v.ty.ordinal()]++;
 			}
 			int groups = 0;
 			for (int c : counts) {
 				groups += c > 0 ? 1 : 0;
 			}
 			this.w.writeUnsignedLeb128(groups);
-			for (Ty ty : new Ty[] { Ty.I, Ty.L, Ty.D }) {
+			for (Ty ty : LOCAL_GROUPS) {
 				if (counts[ty.ordinal()] > 0) {
 					this.w.writeUnsignedLeb128(counts[ty.ordinal()]);
 					this.w.write(ty.wasm);

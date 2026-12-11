@@ -61,7 +61,7 @@ class SourceProvenanceTest {
 	}
 
 	@Test
-	void theInnermostFrameToNoteALocationWins() {
+	void theInnermostFrameToNoteALocationWins() throws InterruptedException {
 		SourceProvenance.startRecording();
 		List<LispVal> forms = read("(defun f (x)\n  (+ x 1))");
 		LispVal inner = ((LispCons) ((LispCons) ((LispCons) ((LispCons) forms.get(0)).cdr()).cdr()).cdr()).car();
@@ -70,6 +70,18 @@ class SourceProvenanceTest {
 		SourceProvenance.noteFailure(inner, failure);
 		SourceProvenance.noteFailure(forms.get(0), failure);
 		assertThat(SourceProvenance.failureLocation(failure)).isEqualTo(new SourceLocation("prog.lisp", 2, 3));
+		// So on a compile run on another thread from this one's positions, where a
+		// rewrite's position is its own: the failure is placed here once adopted.
+		SourceProvenance.Fork fork = SourceProvenance.fork();
+		LispCons rewritten = new LispCons(new LispSymbol("+"), LispNil.INSTANCE);
+		RuntimeException elsewhere = new IllegalStateException("boom there");
+		Thread other = new Thread(() -> fork
+			.run(() -> SourceProvenance.noteFailure(SourceProvenance.inherit((LispCons) inner, rewritten), elsewhere)));
+		other.start();
+		other.join();
+		assertThat(SourceProvenance.locate(rewritten)).isNull();
+		fork.adoptFailure(elsewhere);
+		assertThat(SourceProvenance.failureLocation(elsewhere)).isEqualTo(new SourceLocation("prog.lisp", 2, 3));
 	}
 
 	@Test

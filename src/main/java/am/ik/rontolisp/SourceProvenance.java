@@ -73,7 +73,7 @@ public final class SourceProvenance {
 	/** The per-thread recording; {@code null} when this thread is not recording. */
 	private static final class State {
 
-		final Map<LispCons, Position> positions = new IdentityHashMap<>();
+		final Map<LispCons, Position> positions;
 
 		/**
 		 * Each unit's line-start offsets, built on the first {@link #locate} into it. A
@@ -83,7 +83,7 @@ public final class SourceProvenance {
 		 * {@link Unit} is a record, and comparing two whole source texts per lookup is
 		 * what this index exists to avoid.
 		 */
-		final Map<Unit, int[]> lineStarts = new IdentityHashMap<>();
+		final Map<Unit, int[]> lineStarts;
 
 		/** The exception {@link #failureLocation} currently describes, by identity. */
 		@Nullable RuntimeException failing;
@@ -109,6 +109,28 @@ public final class SourceProvenance {
 		 * position a warning about a macro-built form falls back to.
 		 */
 		@Nullable LispCons enclosing;
+
+		State() {
+			this.positions = new IdentityHashMap<>();
+			this.lineStarts = new IdentityHashMap<>();
+		}
+
+		/**
+		 * What {@code from} has recorded so far, in tables of its own ({@link #fork}).
+		 */
+		State(State from) {
+			this.positions = new IdentityHashMap<>(from.positions);
+			this.lineStarts = new IdentityHashMap<>(from.lineStarts);
+			this.programUnits.addAll(from.programUnits);
+			this.topLevelForm = from.topLevelForm;
+			this.enclosing = from.enclosing;
+		}
+
+		/** The location of a form this recording placed, or {@code null}. */
+		@Nullable SourceLocation locate(@Nullable LispVal form) {
+			Position position = form instanceof LispCons cons ? this.positions.get(cons) : null;
+			return position == null ? null : location(position);
+		}
 
 		/**
 		 * The location of a recorded position: what {@link SourceLocation#at} computes by
@@ -164,6 +186,68 @@ public final class SourceProvenance {
 	/** Stops recording on the current thread and drops the recorded table. */
 	public static void stopRecording() {
 		STATE.remove();
+	}
+
+	/**
+	 * This thread's recording for a compile another thread runs beside this one's: what
+	 * is recorded so far, copied, so that each thread places its warnings and adds the
+	 * positions its rewrites inherit in tables of its own ({@link Fork#run}).
+	 * @return the fork; one of nothing when this thread is not recording
+	 */
+	public static Fork fork() {
+		State state = STATE.get();
+		return new Fork(state, (state == null) ? null : new State(state));
+	}
+
+	/**
+	 * A thread's recording forked for a compile on another thread ({@link #fork}).
+	 */
+	public static final class Fork {
+
+		private final @Nullable State from;
+
+		private final @Nullable State state;
+
+		private Fork(@Nullable State from, @Nullable State state) {
+			this.from = from;
+			this.state = state;
+		}
+
+		/**
+		 * Runs work on the current thread recording into the fork.
+		 * @param <T> what the work produces
+		 * @param work the work
+		 * @return what it produced
+		 */
+		public <T extends @Nullable Object> T run(Supplier<T> work) {
+			if (this.state == null) {
+				return work.get();
+			}
+			STATE.set(this.state);
+			try {
+				return work.get();
+			}
+			finally {
+				STATE.remove();
+			}
+		}
+
+		/**
+		 * Places a failure the forked work threw for the thread it was forked from, as
+		 * {@link #failureLocation} places it on the fork: the compile boundary on that
+		 * thread reports it where it was raised.
+		 * @param failure what the work threw
+		 */
+		public void adoptFailure(RuntimeException failure) {
+			if (this.from == null || this.state == null) {
+				return;
+			}
+			SourceLocation noted = (this.state.failing == failure) ? this.state.failureLocation : null;
+			this.from.failing = failure;
+			this.from.failureLocation = (noted != null) ? noted : this.state.locate(this.state.topLevelForm);
+			this.from.topLevelForm = this.state.topLevelForm;
+		}
+
 	}
 
 	/**
@@ -393,11 +477,7 @@ public final class SourceProvenance {
 	 */
 	public static @Nullable SourceLocation locate(@Nullable LispVal form) {
 		State state = STATE.get();
-		if (state == null || !(form instanceof LispCons cons)) {
-			return null;
-		}
-		Position position = state.positions.get(cons);
-		return position == null ? null : state.location(position);
+		return (state == null) ? null : state.locate(form);
 	}
 
 	/**

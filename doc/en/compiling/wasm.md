@@ -466,8 +466,9 @@ function of an imported WIT interface. So is one that has not ended within a min
 one that leaves an object a module cannot begin with (an open stream).
 
 The objects a start-up left are bytes of the module too, so the compiler compiles such a
-program both ways and keeps the smaller module: a start-up that leaves many objects and
-decides little of the code after it is left to its module. The measure is the module as
+program both ways, at once on two threads -- the time of one compile, the memory of two --,
+and keeps the smaller module: a start-up that leaves many objects and decides little of
+the code after it is left to its module. The measure is the module as
 it is stored. Compressed, the objects take more than the code they stand for, and the
 module kept can be the larger one there:
 [`rest-controller`](../java/spring-mvc.md)'s Worker is 4,222,989 B (gzip -9 1,387,351)
