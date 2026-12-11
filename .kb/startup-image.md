@@ -216,6 +216,22 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     **The Java front end is seven lowerings of the whole program** on `@EnableWebMvc` (2-9 s
     each on a JVM, 40 s): a lowering runs again while one declares a class or finds one made
     (1,191, 1,843, 2,715, 306, 131, 15 and 0 such changes); the last three find 146 in 15 s.
+    Measured 2026-12-11, five at once, before -> after the classes under each class as one
+    table per table version (an interface's test read the whole table), a method's signature
+    and the lowering's `cl` and run-time names made once, the multiple-value spill's printer
+    variables read off one walk (each was a walk of the program), the `--no-wasi` load-path
+    scan's scopes read over the globals (each copied them) and one resolution for the uiop and
+    prelude splices: `@EnableWebMvc` 141 -> 149 s and 154 -> 139 s on a JVM (load 13 and 15-19;
+    two at once 148 -> 140 and 146 -> 139), by the binary 166 -> 151-153 s and 182 -> 158-167 s
+    (user time 195 -> 177 s); `rest-controller` 131 -> 121 s, by the binary 136 -> 115-127 s
+    (load 16-18); a JVM's RSS 5.3 -> 4.9-5.1 GB, the binary's 2.0-2.9 GB either side. A JVM's
+    main thread then (JFR, `@EnableWebMvc`, 146 s): the front end 32 s (the class objects'
+    tables, made again at every round of every lowering, 11 of it), expansion and the pruner
+    14, the start-up run and fold 38 (`StartupFold.widened` past its first test 7.5), the
+    backend 43, the other thread's the same; of the 43 GB the main thread allocates,
+    `WasmInliner.merge` decodes the caller again for each callee moved into it (2 GB). Not
+    taken: the expander's whole-program gates answered from one census of every name the
+    program spells: the census took 0.9 s a thread, the walks it replaced 0.7.
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
     placed for the compile boundary by `adoptFailure`), the test of which warnings count
