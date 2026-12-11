@@ -189,6 +189,56 @@ public final class NoWasiLoadPathRefusals {
 	}
 
 	/**
+	 * The shapes of a scope's names over the ones around it: what a copy of the names
+	 * around with the scope's put over them holds, read by name without the copy: every
+	 * region and scope copied the program's globals (2026-12-11, Spring's
+	 * {@code @EnableWebMvc}: 44 of the walk's 103 samples the region's copy alone). No
+	 * shape is null, so a name is found by its shape.
+	 */
+	private static final class Over extends java.util.AbstractMap<String, Shape> {
+
+		private final Map<String, Shape> outer;
+
+		private final Map<String, Shape> inner;
+
+		private @Nullable Map<String, Shape> copy;
+
+		Over(Map<String, Shape> outer, Map<String, Shape> inner) {
+			this.outer = outer;
+			this.inner = inner;
+		}
+
+		@Override
+		public @Nullable Shape get(Object key) {
+			Shape shape = this.inner.get(key);
+			return shape != null ? shape : this.outer.get(key);
+		}
+
+		@Override
+		public Shape getOrDefault(Object key, Shape otherwise) {
+			Shape shape = this.inner.get(key);
+			return shape != null ? shape : this.outer.getOrDefault(key, otherwise);
+		}
+
+		@Override
+		public boolean containsKey(Object key) {
+			return this.inner.containsKey(key) || this.outer.containsKey(key);
+		}
+
+		@Override
+		public Set<Map.Entry<String, Shape>> entrySet() {
+			Map<String, Shape> made = this.copy;
+			if (made == null) {
+				made = new HashMap<>(this.outer);
+				made.putAll(this.inner);
+				this.copy = made;
+			}
+			return java.util.Collections.unmodifiableMap(made).entrySet();
+		}
+
+	}
+
+	/**
 	 * The definition heads whose body only runs when something CALLS them. This pass runs
 	 * BEFORE the async lowering, so {@code rontolisp:async-defun} is still spelled as
 	 * itself -- and it is a defun whose body runs at the call (eagerly, but at the call).
@@ -359,9 +409,8 @@ public final class NoWasiLoadPathRefusals {
 			Set<String> shadowed = ArgumentShapes.shadowedNames(region.body().forms());
 			Scan scan = new Scan(hostRandom, hostFetch, followValues, suspendingImports, region.origin(), found, called,
 					shadowed, returns);
-			Map<String, Shape> env = new HashMap<>(globals);
-			env.putAll(region.shapes());
-			At at = new At(region.guarded(), region.body().anchor(), scan.narrow(env), Map.of());
+			At at = new At(region.guarded(), region.body().anchor(), scan.narrowOver(globals, region.shapes()),
+					Map.of());
 			region.body().forms().forEach(form -> scan.form(form, at));
 			called.forEach((call, guarded) -> {
 				Visit visit = new Visit(call.name(), call.argShapes());
@@ -550,6 +599,23 @@ public final class NoWasiLoadPathRefusals {
 			return out;
 		}
 
+		/**
+		 * {@link #narrow} of the names bound over the ones around them, as an
+		 * {@link Over}: the names around are the program's globals, each region's.
+		 */
+		private Map<String, Shape> narrowOver(Map<String, Shape> outer, Map<String, Shape> bound) {
+			if (bound.isEmpty() && this.shadowed.isEmpty()) {
+				return outer;
+			}
+			Map<String, Shape> layer = new HashMap<>(bound);
+			for (String name : this.shadowed) {
+				if (layer.containsKey(name) || outer.containsKey(name)) {
+					layer.put(name, Shape.UNKNOWN);
+				}
+			}
+			return new Over(outer, layer);
+		}
+
 		private void form(LispVal val, At at) {
 			if (!(val instanceof LispCons cons)) {
 				return;
@@ -731,8 +797,7 @@ public final class NoWasiLoadPathRefusals {
 
 		/** The state inside a lambda list's scope, with the argument shapes bound. */
 		private At bound(At at, LispVal lambdaList, List<Shape> argShapes) {
-			Map<String, Shape> env = new HashMap<>(at.env());
-			env.putAll(this.narrow(ArgumentShapes.bind(lambdaList, argShapes)));
+			Map<String, Shape> env = new Over(at.env(), this.narrow(ArgumentShapes.bind(lambdaList, argShapes)));
 			return new At(at.guarded(), at.located(), env, at.locals());
 		}
 
@@ -785,7 +850,7 @@ public final class NoWasiLoadPathRefusals {
 		private At bindings(String head, LispVal list, At at) {
 			boolean sequential = LispNames.LET_STAR.equals(head) || LispNames.DO_STAR.equals(head);
 			boolean stepped = LispNames.DO.equals(head) || LispNames.DO_STAR.equals(head);
-			Map<String, Shape> env = new HashMap<>(at.env());
+			Map<String, Shape> env = new HashMap<>();
 			At evalAt = at;
 			LispVal rest = list;
 			while (rest instanceof LispCons cons) {
@@ -800,12 +865,12 @@ public final class NoWasiLoadPathRefusals {
 					Shape shape = stepped || init == null ? Shape.UNKNOWN : this.shapeOf(init, evalAt.env());
 					env.put(sym.name(), this.shadowed.contains(sym.name()) ? Shape.UNKNOWN : shape);
 					if (sequential) {
-						evalAt = new At(at.guarded(), at.located(), Map.copyOf(env), at.locals());
+						evalAt = new At(at.guarded(), at.located(), new Over(at.env(), Map.copyOf(env)), at.locals());
 					}
 				}
 				rest = cons.cdr();
 			}
-			return new At(at.guarded(), at.located(), env, at.locals());
+			return new At(at.guarded(), at.located(), new Over(at.env(), env), at.locals());
 		}
 
 		/**
@@ -861,8 +926,8 @@ public final class NoWasiLoadPathRefusals {
 			if (!this.walkedLocals.add(key)) {
 				return;
 			}
-			Map<String, Shape> env = new HashMap<>(local.env());
-			env.putAll(this.narrow(ArgumentShapes.bind(local.lambdaList(), argShapes)));
+			Map<String, Shape> env = new Over(local.env(),
+					this.narrow(ArgumentShapes.bind(local.lambdaList(), argShapes)));
 			this.args(local.bodyTail(), new At(at.guarded(), at.located(), env, local.scope()));
 		}
 
