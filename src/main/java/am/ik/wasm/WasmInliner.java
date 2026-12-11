@@ -234,6 +234,11 @@ public final class WasmInliner {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
 			byte[] calleeEntry = entries.get(callee - numImports);
+			if (calleeEntry.length > MAX_MOVED_BODY) {
+				// never moved, whatever the move would save: no merge, which decodes both
+				// bodies, is made for it
+				continue;
+			}
 			byte @Nullable [] merged;
 			try {
 				merged = merge(callerEntry, calleeEntry, defTypeIdx[caller - numImports],
@@ -250,7 +255,7 @@ public final class WasmInliner {
 			int was = lebLen(callerEntry.length) + callerEntry.length + lebLen(calleeEntry.length) + calleeEntry.length
 					+ lebLen(defTypeIdx[callee - numImports]);
 			int now = lebLen(merged.length) + merged.length;
-			if (now >= was || calleeEntry.length > MAX_MOVED_BODY) {
+			if (now >= was) {
 				continue;
 			}
 			entries.set(caller - numImports, merged);
