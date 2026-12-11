@@ -653,7 +653,7 @@ jobs:
     - uses: actions/checkout@v7
     - name: Import Secrets
       id: secrets
-      uses: hashicorp/vault-action@v4.0.0
+      uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
       with:
         exportToken: true
         method: jwt
@@ -662,6 +662,8 @@ jobs:
         secrets: |
           kv/data/cicd/maven_central username | MAVEN_CENTRAL_USERNAME ;
           kv/data/cicd/maven_central password | MAVEN_CENTRAL_PASSWORD ;
+          kv/data/cicd/kagami url | KAGAMI_PUBLISH_URL ;
+          kv/data/cicd/kagami token | KAGAMI_PUBLISH_TOKEN ;
           kv/data/cicd/gpg secring | GPG_SECRING ;
           kv/data/cicd/gpg passphrase | GPG_PASSPHRASE ;
     - name: Set up JDK 25
@@ -679,18 +681,30 @@ jobs:
     # `publishingServerId` in pom.xml and rontolisp-maven-plugin/pom.xml, as the side
     # modules' workflows match theirs (.kb/session-workflow.md, "The deploy job").
     - name: Generates Maven Settings
-      uses: s4u/maven-settings-action@v4.0.0
+      uses: s4u/maven-settings-action@894661b3ddae382f1ae8edbeab60987e08cf0788 # v4.0.0
       with:
         servers: |
           [{
               "id": "sonatype-central",
               "username": "${{ steps.secrets.outputs.MAVEN_CENTRAL_USERNAME }}",
               "password": "${{ steps.secrets.outputs.MAVEN_CENTRAL_PASSWORD }}"
+          }, {
+              "id": "kagami",
+              "username": "ci",
+              "password": "${{ steps.secrets.outputs.KAGAMI_PUBLISH_TOKEN }}"
           }]
     # On the wrapper's Maven like every other job, not the runner's /usr/bin/mvn: a
     # runner image update must not change the Maven that publishes.
-    - name: Deploy to Maven Central
+    - name: Deploy
+      env:
+        # An empty value means publish directly to Maven Central instead of Kagami.
+        KAGAMI_PUBLISH_URL: ${{ steps.secrets.outputs.KAGAMI_PUBLISH_URL }}
       run: |
+        # An empty variable would activate the publish-via-kagami profile with an empty
+        # base URL, so remove it instead.
+        if [ -z "${KAGAMI_PUBLISH_URL:-}" ]; then
+          unset KAGAMI_PUBLISH_URL
+        fi
         set -e
         ./mvnw -V \
             generate-sources \
@@ -704,8 +718,16 @@ jobs:
             -DskipTests=true
     # The Maven plugin is its own reactor and depends on the core by coordinates, so it
     # goes after -- the step above ran the full lifecycle, which installed what it needs.
-    - name: Deploy rontolisp-maven-plugin to Maven Central
+    - name: Deploy rontolisp-maven-plugin
+      env:
+        # An empty value means publish directly to Maven Central instead of Kagami.
+        KAGAMI_PUBLISH_URL: ${{ steps.secrets.outputs.KAGAMI_PUBLISH_URL }}
       run: |
+        # An empty variable would activate the publish-via-kagami profile with an empty
+        # base URL, so remove it instead.
+        if [ -z "${KAGAMI_PUBLISH_URL:-}" ]; then
+          unset KAGAMI_PUBLISH_URL
+        fi
         set -e
         ./mvnw -V -f rontolisp-maven-plugin/pom.xml \
             javadoc:jar \
