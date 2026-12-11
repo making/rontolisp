@@ -343,7 +343,18 @@ a value became anything).
   only once a walk obtains an instance of it (15,839); a heap object, or a new instance, never
   reading what is written by its class -- unsound, an upper bound: the same functions reached;
   each instance handed out where a value holds more than 24 of a class, in place of the class
-  (the fold past its budget); `array-element-type` a reader (again).
+  (the fold past its budget); `array-element-type` a reader (again); the limits again under
+  this model (96 instances of a class in a value: 15,508; 1,024 elements: 15,535, the fold
+  16 -> 23 s).
+- **What is handed out** (2026-12-11, counted where an instance is first marked): 8,813
+  instances of 1,126 classes; with the 31 functions below held unreached 2,624, of them 492
+  `java.lang.Class`, 65 `Method`, 46 `Constructor`. By cause 2,097 of the 2,624 are a known
+  value joined into a place already handed out, 331 a value past what it keeps, 194 an
+  operand of `array-element-type`; by the function walked `%java-record-array` 373 (enum
+  constants, as elements of the arrays recorded), `%java-monitor` 228 (64 each of
+  `ConcurrentReferenceHashMap.Segment`, `AtomicInteger`, `ReferenceQueue`),
+  `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
+  objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
 - **The bound, and why the reach stays** (2026-12-11): 31 functions a run of the served requests
   never enters, held unreached by hand, leave 7,003 reached; with the 767 functions between
   them and the rest trapped too the module is 2,241,856 / 800,361 (-32%), and the functions ten
@@ -361,6 +372,25 @@ a value became anything).
   `Method` values kept apart past 24 of a class, and the body of an unreached function kept
   code still names a trap (97 functions, 16 KB today; with the 31 held it is 4,629 functions
   dropped against 10,984).
+- **With the constructor table alone opened** (the other 30 held, 2026-12-11): 14,214
+  reached. `%class-constructor` is walked for 30 class objects: 27 the heap's, each with its
+  `kind`, and three that walk every arm of `%class-constructor%placed%make` -- `any
+  java.lang.Class` and two made after the start-up, whose `kind` is no number the walk holds.
+  `Class.made` answers `handed out`, and it writes `%class-objects` at a place it computes
+  (a supertype's), so `%class-object` answers `handed out` for a literal place too. A static
+  function is walked once for each element of its first parameter, a number included
+  (`%class-object` 833 times); a text is no element, so
+  `Class.forName(String,boolean,ClassLoader)` is walked for `handed out`.
+- **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
+  3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
+  Whatever is reached, the texts of the tables over the class objects stay whole
+  (`%declared-methods%placed` 242,868 B, `%class-members%placed` 157,251, `%array-of%placed`
+  38,807, `%class-object` 29,169, `%class-constructor%placed` 15,503), and so do all 2,154
+  layout records with their texts, 220,925 B (records 59,448, tags 132,917, slot names
+  28,560): a row or a record goes only where the walk says which class objects reach a table
+  and which classes are made after the start-up. Today the kept forms make 1,681 of the 2,103
+  Java structures (1,669 by a constructor call, 451 in the image), so the records of the
+  other 422 are some 37 KB.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
@@ -399,7 +429,13 @@ With a value handed out an instance handed out (2026-12-11, "The fold"): `hello-
 328,751 / 132,240 (1,080 -> 991 of 1,608 functions reached), `rest-controller` 3,583,360 /
 1,306,101 -> 3,563,902 / 1,299,411 (239-271 -> 227-238 ms), under `@EnableWebMvc` the same
 bytes, left (asked for 4,367,223 -> 4,345,298). The walks 345 -> 331, 421 -> 423 and 762 -> 576
-thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once).
+thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once). The other
+Java Workers: `hello-servlet-one-source` 274,895 / 113,069 -> 267,714 / 110,100,
+`hello-session-one-source` 316,720 / 129,508 -> 306,469 / 125,625, `uploads-one-source`
+399,860 / 163,234 -> 388,129 / 158,611, `hello-blobstore` 232,058 / 95,825 -> 227,749 /
+94,482; `hello-config`, `hello-java` and `hello-jdbc` the same bytes. Deployed
+(`wrangler deploy` 3,196.95 KiB / gzip 1,175.86 KiB, `rest-controller` 3,486.12 / 1,287.40):
+the served corpus's answers, one and fifteen, from the public addresses.
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,

@@ -144,7 +144,7 @@ Spring Framework の上の WebMvc.fn の hello world は 3.3 MB、gzip で 1.2 M
 （`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーを `@EnableWebMvc` の
 下で動かします。その Worker は約 4.3 MB、gzip で 1.5 MB です。この Worker の起動処理（Spring MVC 自身の
 設定が作る Bean）は、モジュールに残されます。コンパイル時に実行しても、モジュールが小さく
-ならないためです。1 つ目の Worker は、起動処理をコンパイル時に実行するとモジュールが 0.06 MB
+ならないためです。1 つ目の Worker は、起動処理をコンパイル時に実行するとモジュールが 0.08 MB
 小さくなり（圧縮後は小さくなりません）、インスタンスの最初のリクエストも短くなります。その `build.sh` は
 `-Drontolisp.startup-image=true` でこれを明示的に指定しており、コンパイルは 1 回で済みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。

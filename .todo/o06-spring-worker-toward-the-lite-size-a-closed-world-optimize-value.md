@@ -69,8 +69,27 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `%jdk-methods`). First: text constants in the walk (a literal, a heap string no code
      writes), so `loadClass("com.ibm.ws.webcontainer.WebContainer")` -- a name no class of the
      program has -- throws and `%class-named`, `%class-members%placed` and the constructor
-     tables are walked for the classes named. Then `Class`, `Method` and `Constructor` values
-     kept apart past 24 of a class (a set of the heap's own objects, never the class).
+     tables are walked for the classes named. Read off the kept forms (2026-12-11):
+     `%class-named` has 16 arms in the hello world, each `equal` of the name and a literal,
+     and a caller's literal reaches it through `ClassLoader.loadClass(String)` and
+     `Class.forName(String,boolean,ClassLoader)`, where the walk joins every caller's name --
+     such callees are to be walked apart for a constant text. A class object the start-up
+     did not make is made by one site for every place (`%class-object`: `Class.made` of the
+     place's line), its `kind` a number the walk does not hold, so each table is walked for
+     any place; 460 places of the 2,817 are literals in the kept forms. With the
+     constructor table alone opened it is walked for 30 class objects, 27 the heap's with
+     their `kind`; the three others -- any `Class`, two made after the start-up -- walk
+     every constructor (`.kb/startup-image.md`, "The fold"). So, to measure first: every
+     class object made where the start-up ends (the heap holds all 2,817, `Class.made` is
+     unreached; its cost is the image's bytes), and a value of class objects never widened
+     to the class. Then `Method` and `Constructor` values kept apart past 24 of a class (a
+     set of the heap's own objects, never the class). With the 31 held 2,624 instances are
+     still handed out, 492 of them `Class` objects (`.kb/startup-image.md`, "What is handed
+     out"): 2,097 as a known value joined into a place already handed out -- a parameter, a
+     cell --, which a value that is "handed out, or one of these" would keep the walk's (the
+     walk tests a top value some 80 times). `BeanUtils.instantiateClass(Class)` is walked
+     for a class handed out: without that value the class objects handed out are every
+     constructor again.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
      request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
@@ -104,9 +123,19 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      reads `symbol-name` of a tag).
    - The literals (`WasmLiteralTable`): 10,869 `(mut eqref)` globals, 7,450 read once; those as
      elements of one `$buckets` array, some -22 KB.
-   - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is):
-     `%declared-methods%placed` 246 KB, `%class-members%placed` 153 KB, `%array-of%placed`
-     40 KB; the zones (~127 KB), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
+   - **The data does not follow the reach** (2026-12-11, `.kb/startup-image.md`, "The fold"):
+     1,545,762 B of the hello world's 3,267,789 today, 1,339,480 of the bound's 2,241,856
+     (60%), 1,120,564 of the 1,563,134 ten requests enter (72%). What stays whatever is
+     reached: the texts of the tables over the class objects (`%declared-methods%placed`
+     242,868 B, zlib 58,928; `%class-members%placed` 157,251, zlib 44,318; `%array-of%placed`
+     38,807; `%class-object` 29,169; `%class-constructor%placed` 15,503) and all 2,154 layout
+     records with their texts, 220,925 B (records 59,448, tags 132,917, slot names 28,560).
+     A row or a record goes only where the walk says which class objects reach a table and
+     which classes are made after the start-up: with 1, not after it (today the kept forms
+     make 1,681 of the 2,103 Java structures; the other 422 records are some 37 KB). A
+     shorter spelling was rejected for its gzip (`.kb/java-frontend.md`). The zones
+     (`ZoneNames`, `ZoneChanges`: 127 KB), `%unorm-mappings` (21 KB) and the MIME types
+     follow 1 too: a zone or a form asked by a constant name.
    - The class objects' tables, reported by the `rest-controller` size work (2026-12-10, not
      measured here): `%class-members%placed%rest` 42 KB, `%jdk-methods` 65 KB, `%equals` and
      `%hash` 21 KB each; the data is 36% of the Worker.
