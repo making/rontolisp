@@ -104,7 +104,10 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      reads `symbol-name` of a tag).
    - The literals (`WasmLiteralTable`): 10,869 `(mut eqref)` globals, 7,450 read once; those as
      elements of one `$buckets` array, some -22 KB.
-   - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is):
+   - The reflection tables' texts (~600 KB, reached as `getDeclaredMethods` is; 2026-12-11:
+     the data is 1,545,762 B of the hello world's 3,267,789, and 652,302 of it are 15 such
+     texts -- fewer rows is the lever, a shorter spelling was rejected for its gzip,
+     `.kb/java-frontend.md`):
      `%declared-methods%placed` 246 KB, `%class-members%placed` 153 KB, `%array-of%placed`
      40 KB; the zones (~127 KB), MIME types (27 KB) and Unicode tables (~50 KB) follow 1.
    - The class objects' tables, reported by the `rest-controller` size work (2026-12-10, not

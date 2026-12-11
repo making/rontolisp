@@ -40,13 +40,13 @@ and the JDK proxies of the annotations Spring synthesizes and of a generic type 
 
 ## Size and start-up
 
-The module is some 3.6 MB, 1.3 MB with `gzip -9` (`wrangler deploy`: 1,294 KiB gzip),
+The module is some 3.6 MB, 1.3 MB with `gzip -9` (`wrangler deploy`: 1,287 KiB gzip),
 compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.3 MB, 1.2 MB): the controller's
 part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
-annotations' synthesis) is some 0.29 MB of it, 0.11 MB with gzip -- more than it adds where
+annotations' synthesis) is some 0.30 MB of it, 0.11 MB with gzip -- more than it adds where
 the start-up runs in the module (0.11 MB), since less of it is decided by what the start-up
-left. For the same reason the module is only 0.06 MB smaller than the one its start-up is
-left to (3.6 MB), and 7 KB larger compressed; `build.sh` starts the compiler with
+left. For the same reason the module is only 0.08 MB smaller than the one its start-up is
+left to (3.6 MB), and no smaller compressed; `build.sh` starts the compiler with
 `-Drontolisp.startup-image=true`, which keeps the start-up run where the program is
 compiled whatever the two sizes come to, and compiles once
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
