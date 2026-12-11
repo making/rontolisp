@@ -40,7 +40,7 @@ The first deploy creates the KV namespace itself: `wrangler.jsonc` names the bin
 
 ```console
 $ npx wrangler deploy
-Total Upload: 965.29 KiB / gzip: 240.27 KiB
+Total Upload: 338.33 KiB / gzip: 138.36 KiB
 The following bindings need to be provisioned:
 Binding              Resource
 env.KEYVALUE         KV Namespace

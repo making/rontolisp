@@ -285,6 +285,14 @@ made smaller (measured again 2026-12-10; left to the module -> run where compile
 4,317,655 / 1,381,352 -> 4,222,989 / 1,387,351 (kept since 2026-12-11, "The image": the size
 rule), and under `@EnableWebMvc` left to the module, 5,092,001 / 1,610,035 where asked for it
 is 5,111,010 / 1,677,952 (larger raw too; first request 297-331 ms for 584-653).
+Behind the size level's repeated runs (2026-12-11;
+[optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A run of instructions,
+once": the image's functions keep their bodies there): `hello-mvcfn-spring` 3,536,316 /
+1,264,368 -> 3,293,933 / 1,195,452 (237-278 -> 174-210 ms), `mvcfn` 3,571,152 / 1,274,561 ->
+3,339,484 / 1,214,141, `hello-mvcfn-one-source` 358,934 / 143,990 -> 336,138 / 135,248,
+`uploads-one-source` 438,134 -> 399,862 / 163,232; `rest-controller` 3,643,183 / 1,299,279 ->
+3,583,359 / 1,306,099 (318-386 -> 241-287 ms), under `@EnableWebMvc` 4,313,863 / 1,512,288
+left, 4,367,222 / 1,586,325 where asked for (605-681 -> 298-336 ms).
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,

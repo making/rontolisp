@@ -162,7 +162,7 @@ With `--no-gc` the same class compiles to a plain module, which any WebAssembly 
 wasm-GC or not, when every value it holds is a primitive, a `String` or a `double[]`
 ([The `--no-gc` backend](../guides/wasm-nogc.md)). The `Worker` of
 [`examples/cloudflare-workers/hello-java/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-java)
-is 1,103 bytes there and 3,956 with `--no-wasi`.
+is 1,103 bytes there and 2,849 with `--no-wasi`.
 
 ```console
 $ rontolisp Calc.java -o calc.wasm --no-gc

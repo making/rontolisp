@@ -1315,6 +1315,41 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel() throws Exception {
+		// One import, then the compiler's functions 0 to 5 at the indices 1 to 6 of the
+		// emitted module, and at 7 a function a pass appended in front of the shake. The
+		// compiler's 0 and 1 are the runtime's own and 3 is a start-up image's; the shake
+		// dropped 2 and gave 4 the body of 0.
+		int[] remap = { 0, 1, 2, -1, 3, 1, 5, 4 };
+		java.util.function.IntPredicate runtime = f -> f < 2 || f == 3;
+		java.util.function.IntPredicate whole = WasmLispCompiler.keptWhole(remap, 1, 7, runtime);
+		// Whole: the import, the runtime's two (the first although a user function
+		// shares its body), the image's, the pass's, and one a later pass appends. Not
+		// whole: the user function left.
+		assertThat(java.util.stream.IntStream.range(0, 7).filter(whole::test).boxed()).containsExactly(0, 1, 2, 3, 4,
+				6);
+		// Where the shake renumbered nothing the indices are the emitted module's.
+		java.util.function.IntPredicate unmoved = WasmLispCompiler.keptWhole(null, 1, 7, runtime);
+		assertThat(java.util.stream.IntStream.range(0, 9).filter(unmoved::test).boxed()).containsExactly(0, 1, 2, 4, 7,
+				8);
+		// The image's functions are known by their names: every function the decoder
+		// defines carries the prefix.
+		String decoder;
+		try (java.io.InputStream in = WasmLispCompilerTest.class
+			.getResourceAsStream("/am/ik/rontolisp/eval/startup-image.lisp")) {
+			decoder = new String(java.util.Objects.requireNonNull(in).readAllBytes(),
+					java.nio.charset.StandardCharsets.UTF_8);
+		}
+		List<String> defined = java.util.regex.Pattern.compile("^\\(defun\\s+(\\S+)", java.util.regex.Pattern.MULTILINE)
+			.matcher(decoder)
+			.results()
+			.map(m -> m.group(1).toUpperCase(java.util.Locale.ROOT))
+			.toList();
+		assertThat(defined).isNotEmpty()
+			.allMatch(name -> name.startsWith(am.ik.rontolisp.LispNames.STARTUP_IMAGE_PREFIX));
+	}
+
+	@Test
 	void aConsAccessSiteIsOneCallAtTheSizeLevelAndReadsAPlainLocalInPlaceOtherwise() {
 		// The three spellings of a (car x) site (.kb/cons-access-runtime.md), pinned as
 		// byte budgets on one site in statement position (its value dropped): under

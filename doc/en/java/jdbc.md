@@ -120,7 +120,7 @@ program:
   variable.
 
 [`examples/cloudflare-workers/hello-jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
-is such a Worker, a visit counter of about 1.0 MB (270 KB gzipped). Under `wrangler dev`
+is such a Worker, a visit counter of about 0.4 MB (180 KB gzipped). Under `wrangler dev`
 with PostgreSQL on the loopback, a request that connects, runs two statements and closes
 takes about 20 ms with a `trust` login and about 210 ms with SCRAM-SHA-256, whose key
 derivation every connection pays. A deployed Worker was not measured. The compiled driver

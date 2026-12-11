@@ -58,7 +58,7 @@ rontolisp Visits.java \
 
 `--host-sockets` makes the module import its host's socket functions, which the
 generated `src/worker.js` answers over `connect()`; `--host-random` gives a
-SCRAM-SHA-256 login its nonce. The module is about 0.5 MB (200 KB gzipped).
+SCRAM-SHA-256 login its nonce. The module is about 0.4 MB (180 KB gzipped).
 
 Measured under `wrangler dev` 4.168.0 against PostgreSQL 17 on the loopback: a request
 that connects, logs in, runs two statements and closes takes about 20 ms with `trust`

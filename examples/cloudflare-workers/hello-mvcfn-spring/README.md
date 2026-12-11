@@ -46,18 +46,18 @@ as `native-image` would.
 
 ## Size and start-up
 
-The module is some 3.9 MB, 1.3 MB with `gzip -9` (`wrangler deploy`: 1,255 KiB gzip); the
-lite Worker's module is 0.4 MB.
+The module is some 3.3 MB, 1.2 MB with `gzip -9` (`wrangler deploy`: 1,184 KiB gzip); the
+lite Worker's module is 0.3 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 9.7 MB, 2.4 MB with
-`gzip -9`, nearly half of its code that second form, which Spring's synchronized regions
+time to be suspended and resumed. At `--optimize=size` the module is 7.6 MB, 2.2 MB with
+`gzip -9`, most of the difference that second form, which Spring's synchronized regions
 make of most of what the program reaches.
 
 At `closed` the compiler also runs `main` and the servlet's initialization itself, and the
 module begins from the objects they left
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
-what only they ran, and what they decided for good, is not in it (0.3 MB), and the time in
+what only they ran, and what they decided for good, is not in it (0.2 MB), and the time in
 the two log lines of the start-up is the compilation's. The instance is made on a request:
 the first request of an isolate makes those objects again and answers, 0.10-0.25 s of CPU
 time as the platform reports it (`wrangler tail`: 96-245 ms, half of them 96-122), every

@@ -138,13 +138,13 @@ context.register(WebConfig.class, HelloController.class);
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 4.2 MB、gzip で 1.4 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 3.6 MB、gzip で 1.3 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 3.9 MB、gzip で 1.3 MB です。`webmvc` プロファイル
+Spring Framework の上の WebMvc.fn の hello world は 3.3 MB、gzip で 1.2 MB です。`webmvc` プロファイル
 （`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーを `@EnableWebMvc` の
-下で動かします。その Worker は約 5.1 MB、gzip で 1.6 MB です。この Worker の起動処理（Spring MVC 自身の
+下で動かします。その Worker は約 4.3 MB、gzip で 1.5 MB です。この Worker の起動処理（Spring MVC 自身の
 設定が作る Bean）は、モジュールに残されます。コンパイル時に実行しても、モジュールが小さく
-ならないためです。1 つ目の Worker は、起動処理をコンパイル時に実行するとモジュールが 0.1 MB
+ならないためです。1 つ目の Worker は、起動処理をコンパイル時に実行するとモジュールが 0.06 MB
 小さくなり（圧縮後は小さくなりません）、インスタンスの最初のリクエストも短くなります。その `build.sh` は
 `-Drontolisp.startup-image=true` でこれを明示的に指定しており、コンパイルは 1 回で済みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。

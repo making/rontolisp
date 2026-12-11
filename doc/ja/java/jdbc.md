@@ -118,7 +118,7 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
   プロセスとして動かすときは、同じ設定が環境変数になります。
 
 [`examples/cloudflare-workers/hello-jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-jdbc)
-は、この形の Worker（訪問カウンター）で、大きさは約 1.0 MB（gzip で 270 KB）です。
+は、この形の Worker（訪問カウンター）で、大きさは約 0.4 MB（gzip で 180 KB）です。
 `wrangler dev` の下でループバックの PostgreSQL に対して測ると、接続してステートメントを
 2 つ実行して閉じるリクエストは、`trust` のログインで約 20 ms、SCRAM-SHA-256 で約 210 ms
 かかりました。差は SCRAM の鍵導出で、接続のたびにかかります。デプロイした Worker では

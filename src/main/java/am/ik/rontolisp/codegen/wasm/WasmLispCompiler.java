@@ -10851,7 +10851,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1));
+						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+						runtimeFunctions(functions));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -10941,7 +10942,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1));
+					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+					runtimeFunctions(functions));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11300,7 +11302,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			int mvSpillGlobal) {
+			int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+		// The functions the module has as the passes below receive it: one past them is a
+		// function a pass made.
+		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
 		// The type-test fold first, then the call redirection through the forwarders it
 		// leaves, then the adjacent-instruction peepholes: all three rewrite bodies in
 		// place and renumber nothing, so the segment and range claims above still speak
@@ -11447,11 +11452,70 @@ public final class WasmLispCompiler implements LispCompiler {
 		// use"). A permutation, over the finished module.
 		am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
 		shaken = ordered.module();
+		int @Nullable [] finalRemap = composed(remap, ordered.funcRemap());
+		if (prefersSize) {
+			// At the size level, over the ordered module, the runs of instructions the
+			// module repeats, each a function its places call
+			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
+			// frame more wherever one stood, so not at the speed level, and not in the
+			// runtime's functions nor in the ones the passes above made, which every
+			// path of a program runs through.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(shaken,
+					keptWhole(finalRemap, importShift, emitted, runtime));
+			shaken = outlined.module();
+			finalRemap = composed(finalRemap, outlined.funcRemap());
+		}
 		if (funcNames != null) {
-			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(),
-					composed(remap, ordered.funcRemap()));
+			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
 		return shaken;
+	}
+
+	/**
+	 * The runtime's functions, by the index the compiler gives them: its own, in front of
+	 * the first user function, and the ones a start-up image is made again with, which
+	 * the front end splices into the program ({@link LispNames#STARTUP_IMAGE_PREFIX}).
+	 */
+	private java.util.function.IntPredicate runtimeFunctions(Map<String, WasmFunctionInfo> functions) {
+		int userBase = userFuncBase();
+		java.util.BitSet spliced = new java.util.BitSet();
+		for (WasmFunctionInfo fi : functions.values()) {
+			if (fi.name().startsWith(LispNames.STARTUP_IMAGE_PREFIX)) {
+				spliced.set(fi.funcIndex());
+				if (fi.entryIndex() >= 0) {
+					spliced.set(fi.entryIndex());
+				}
+			}
+		}
+		return f -> f < userBase || spliced.get(f);
+	}
+
+	/**
+	 * The functions whose bodies stay as they are, by the index the finished module gives
+	 * them: the runtime's, and the ones a pass made, which no index of the emitted module
+	 * maps to. A function whose body a user function and a runtime one share stays whole.
+	 * @param remap the emitted module's function indices to the finished one's, or null
+	 * where they are the same
+	 * @param importShift the imports in front of the compiler's own indices
+	 * @param emitted the functions of the emitted module, imports included
+	 * @param runtime whether a function, by the compiler's index, is the runtime's
+	 */
+	static java.util.function.IntPredicate keptWhole(int @Nullable [] remap, int importShift, int emitted,
+			java.util.function.IntPredicate runtime) {
+		java.util.BitSet user = new java.util.BitSet();
+		for (int pre = importShift; pre < emitted; pre++) {
+			int now = remap == null ? pre : pre < remap.length ? remap[pre] : -1;
+			if (now >= 0 && !runtime.test(pre - importShift)) {
+				user.set(now);
+			}
+		}
+		for (int pre = 0; pre < emitted; pre++) {
+			int now = remap == null ? pre : pre < remap.length ? remap[pre] : -1;
+			if (now >= 0 && (pre < importShift || runtime.test(pre - importShift))) {
+				user.clear(now);
+			}
+		}
+		return f -> !user.get(f);
 	}
 
 	// The shake's renumbering followed by the index order's; a function the shake did

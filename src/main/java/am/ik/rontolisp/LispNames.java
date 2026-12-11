@@ -3407,6 +3407,14 @@ public final class LispNames {
 	public static final String GRAY_HELPER_PREFIX = "%GRAY-";
 
 	/**
+	 * The qualified name prefix of the functions a start-up image is made again with
+	 * where its module starts: the decoder of {@code startup-image.lisp} and the makers
+	 * {@code StartupImage} writes beside it. Runtime the front end splices into the
+	 * program, run by every instance before its first request.
+	 */
+	public static final String STARTUP_IMAGE_PREFIX = "RONTOLISP::%STARTUP-";
+
+	/**
 	 * Internal two-argument primitive {@code (%error-cond condition message)} that
 	 * signals a fatal error carrying a condition object (a CLOS-subset tagged-list
 	 * instance) alongside the pre-built message string. Produced by the {@code error}
