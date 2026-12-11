@@ -40,3 +40,10 @@ rontolisp --help=frontend:java,backend:wasm   # 共通オプション、Java、W
 (`-o` なし)。`jvm` は `-o OUT.class`、`OUT.jar`、`OUT.war` に、`wasm` は `-o OUT.wasm` に、
 `component` は `-o OUT.wasm --component` に、`native` は `--native -o OUT` で実行ファイルに
 コンパイルします。
+
+ネイティブバイナリは Linux でのコンパイル (`-o`) を 1 GiB 以上のヒープで行います (ヒープが
+伸びうる上限の 4 分の 1 がそれより小さければ、その大きさ)。それより小さいと、大きなプログラムの
+コンパイルでコレクタが数秒ごとにヒープ全体を回収します。ヒープの大きさを指定するコマンドライン
+(`-Xms`、`-Xmx`、`-Xmn`、`-XX:MinHeapSize=`、`-XX:MaxHeapSize=`、`-XX:MaxNewSize=`) は
+その指定のまま、`RONTOLISP_COMPILE_HEAP` に何らかの値を設定すると下限は設けません。
+プログラムの実行は、バイナリの既定のヒープのままです。

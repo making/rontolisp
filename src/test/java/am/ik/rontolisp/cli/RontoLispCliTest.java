@@ -2241,6 +2241,18 @@ class RontoLispCliTest {
 		stack = RontoLispCli.LaunchStack.of(new String[] { "prog.lisp", "--", "--stack", "9" });
 		assertThat(stack.bytes()).isEqualTo(16L << 20);
 		assertThat(stack.args()).containsExactly("prog.lisp", "--", "--stack", "9");
+		// The raw arguments also say whether the native binary runs again with a floor
+		// under its heap (CompileHeap): a compile, an output named before the program's
+		// own arguments, whose command line does not size the heap itself. A JVM sizes
+		// its own and returns.
+		assertThat(CompileHeap.compiles(new String[] { "App.java", "-o", "app.wasm" })).isTrue();
+		assertThat(CompileHeap.compiles(new String[] { "-o=app.wasm", "App.java" })).isTrue();
+		assertThat(CompileHeap.compiles(new String[] { "prog.lisp", "--", "-o", "x" })).isFalse();
+		assertThat(CompileHeap.compiles(new String[] { "prog.lisp" })).isFalse();
+		assertThat(CompileHeap.sizesHeap(List.of("rontolisp", "-Xmx2g", "App.java"))).isTrue();
+		assertThat(CompileHeap.sizesHeap(List.of("rontolisp", "-XX:MinHeapSize=512m", "App.java"))).isTrue();
+		assertThat(CompileHeap.sizesHeap(List.of("rontolisp", "-XX:+PrintGC", "App.java"))).isFalse();
+		CompileHeap.floor(new String[] { "App.java", "-o", "app.wasm" });
 	}
 
 	@Test

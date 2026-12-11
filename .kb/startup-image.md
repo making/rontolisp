@@ -183,6 +183,39 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     at 5.7 GB; `-Xmn1g` leaves `rest-controller`'s at 599 and 32, 38 s. Its fold, 56 s there
     against 36 on a JVM, passes the 60 s budget at load 18-20 (259 s: the program as it
     came, compiled once after a minute of fold thrown away).
+    **So a compile's heap has a floor in the binary** (`cli/CompileHeap`): a compile (`-o`
+    before any `--`) on Linux runs the binary again with `-XX:MinHeapSize=` 1 GiB (a quarter
+    of the most its heap may grow to where that is less), the process image replaced
+    (`ProcessProperties.exec`: the same pid; its array is the whole vector, the name first --
+    without the name the first option is taken for it; probe 2026-12-11), the vector read off
+    `/proc/self/cmdline`, which keeps the `-D` and `-XX:` options main never sees. Not where
+    the command line sizes the heap (`-Xms`, `-Xmx`, `-Xmn`, `-XX:MinHeapSize=`,
+    `-XX:MaxHeapSize=`, `-XX:MaxNewSize=`) nor under `RONTOLISP_COMPILE_HEAP` (the second
+    run's marker; any value turns the floor off). A floor is a start-up option:
+    `RuntimeOptions.set` refuses `MinHeapSize`, `MaxHeapSize` and `MaxNewSize` once started,
+    and the three it takes (`MaxHeapFree`, `CollectYoungGenerationSeparately`,
+    `MaximumYoungGenerationSizePercent`) left a probe's collections as they were. A floor for
+    every run is not one: an interpreted loop's RSS 94 -> 438 MB at 1 GiB (242 at 512 MiB).
+    Measured 2026-12-11, five compiles at once, load 9-14, before -> after the floor and the
+    speed-ups of `WasmInliner`, `DeadTypeBranchPruner`, `JavaClasses.reachedMember`, the
+    prelude's walks and `StartupFold.widened` (the binary without the floor in brackets):
+    `@EnableWebMvc` 161 -> 145 s on a JVM (5.2 GB), by the binary 215 -> 170 s (1.6 -> 2.3
+    GB; 217 s at 1.6 GB), the fold 34 -> 28 s and 51 -> 38 s (49); `rest-controller` 126 ->
+    119 s (4.5 GB), by the binary 149 -> 122 s (1.2 -> 2.2 GB; 144 s), the fold 18 -> 17 and
+    29 -> 24 (27). The binary's other runs: hello 45 MB and an allocating interpreted loop
+    11.5 s at 94 MB both, an interpreted server 104 -> 105 MB after 3,000 requests, a compile
+    of hello to wasm 0.33 s at 129 MB -> 0.30 s at 206, a Java hello closed 0.76 s at 175 MB
+    -> 0.63 s at 307. Not taken: G1 (`--gc=G1`, Oracle GraalVM on Linux only;
+    `@EnableWebMvc` 146 s at 9.6 GB, the binary 245 MB against 194, every other run's RSS
+    up: hello 45 -> 61 MB, the loop 94 -> 350, the server 104 -> 191); `-O3` (277 MB, 177 s
+    against 174 at the floor); `--pgo-instrument` does not build (GraalVM 25.0.5.1:
+    `GraalError: mismatched definition`).
+    **`@EnableWebMvc` keeps the program as it came** (4,313,863 B against 4,367,223 with the
+    start-up run here): its start-up run, fold and second backend are spent for nothing, and
+    a fold past its budget leaves its bytes as they are.
+    **The Java front end is seven lowerings of the whole program** on `@EnableWebMvc` (2-9 s
+    each on a JVM, 40 s): a lowering runs again while one declares a class or finds one made
+    (1,191, 1,843, 2,715, 306, 131, 15 and 0 such changes); the last three find 146 in 15 s.
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
     placed for the compile boundary by `adoptFailure`), the test of which warnings count
