@@ -1722,6 +1722,8 @@ public final class RontoLispCli {
 	 * @param args the command-line arguments
 	 */
 	public static void main(String[] args) {
+		// a compile by the native binary runs it again with a floor under its heap
+		CompileHeap.floor(args);
 		// The CLI ALWAYS runs on a thread of its own, never on the one the launcher
 		// happened to call main on: the interpreter's recursion depth is the PROGRAM's,
 		// and thread 0 carries whatever stack the platform gives it -- about 8 MiB on

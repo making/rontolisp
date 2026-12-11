@@ -38,3 +38,10 @@ their own (`rontolisp test --help`).
 The back ends: `interpreter` runs the program in the `rontolisp` process (no `-o`); `jvm`
 compiles to `-o OUT.class`, `OUT.jar` or `OUT.war`; `wasm` to `-o OUT.wasm`; `component` to
 `-o OUT.wasm --component`; `native` to an executable with `--native -o OUT`.
+
+The native binary compiles (`-o`) on Linux with a heap of at least 1 GiB, or a quarter of the
+most it may grow to where that is less: below that its collector collects the whole heap of a
+large compile every few seconds. A command line that sizes the heap itself (`-Xms`, `-Xmx`,
+`-Xmn`, `-XX:MinHeapSize=`, `-XX:MaxHeapSize=`, `-XX:MaxNewSize=`) keeps its own, and
+`RONTOLISP_COMPILE_HEAP` set to any value turns the floor off. A run of a program keeps the
+binary's default heap.

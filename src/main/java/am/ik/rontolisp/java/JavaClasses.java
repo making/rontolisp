@@ -304,6 +304,35 @@ final class JavaClasses {
 	final Set<JavaClass.Method> reached = new java.util.LinkedHashSet<>();
 
 	/**
+	 * Each method of {@link #reached} as {@code owner.name}, for {@link #reachedMember},
+	 * which is asked of each field of the JDK's a class object answers.
+	 */
+	private final Set<String> reachedNames = new HashSet<>();
+
+	/**
+	 * Adds a method to {@link #reached}.
+	 * @param method the method a pass called
+	 * @return whether it was not there
+	 */
+	boolean reach(JavaClass.Method method) {
+		if (!this.reached.add(method)) {
+			return false;
+		}
+		this.reachedNames.add(method.owner.name + "." + method.name);
+		return true;
+	}
+
+	/**
+	 * Whether a method of a name of a class is among {@link #reached}.
+	 * @param owner the class's name
+	 * @param name the method's
+	 * @return whether one is
+	 */
+	boolean reachedMember(String owner, String name) {
+		return this.reachedNames.contains(owner + "." + name);
+	}
+
+	/**
 	 * The method whose body first called each method reached from the Java source of a
 	 * library: the way a refusal inside one is told to come from the program.
 	 */
@@ -5120,6 +5149,8 @@ final class JavaClasses {
 		// what an earlier pass found of them: their code runs no more, no value is of
 		// them
 		this.reached.removeIf(method -> method.owner.absent != null);
+		this.reachedNames.clear();
+		this.reached.forEach(method -> this.reachedNames.add(method.owner.name + "." + method.name));
 		this.reachedFrom.keySet().removeIf(method -> method.owner.absent != null);
 		this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
 		this.heldValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);

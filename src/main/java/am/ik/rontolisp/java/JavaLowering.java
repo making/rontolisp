@@ -1683,7 +1683,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private void reach(Method method) {
 		if (method.emitter == null && isPartial(method.owner)) {
-			if (this.classes.reached.add(method) && this.reaching != null) {
+			if (this.classes.reach(method) && this.reaching != null) {
 				this.classes.reachedFrom.put(method, this.reaching);
 			}
 			use(method.owner);
@@ -15880,12 +15880,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Whether the program reaches a member of a class of the library by its name. */
 	private boolean reachedMember(String owner, String name) {
-		for (Method method : this.classes.reached) {
-			if (method.name.equals(name) && method.owner.name.equals(owner)) {
-				return true;
-			}
-		}
-		return false;
+		return this.classes.reachedMember(owner, name);
 	}
 
 	/**
