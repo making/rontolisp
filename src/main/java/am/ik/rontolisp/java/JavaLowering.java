@@ -1455,11 +1455,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> out = new ArrayList<>(forms.size());
 		for (LispVal form : forms) {
 			List<LispVal> defun = form instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
-			if (defun.size() != 4 || !defun.get(0).equals(cl("defun")) || !(defun.get(1) instanceof LispSymbol name)
+			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !(defun.get(1) instanceof LispSymbol name)
 					|| !(defun.get(2) instanceof LispCons parameters) || !parameters.isProperList()
-					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList()
-					|| !body.car().equals(cl("cond")) || body.toList().size() - 1 <= TABLE_SEGMENT
-					|| !plain(parameters.toList())) {
+					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList() || !body.car().equals(COND_OP)
+					|| body.toList().size() - 1 <= TABLE_SEGMENT || !plain(parameters.toList())) {
 				out.add(form);
 				continue;
 			}
@@ -1502,7 +1501,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		int at = -1;
 		for (int i = 0; i < forms.size(); i++) {
 			if (forms.get(i) instanceof LispCons defun && defun.toList().size() == 4
-					&& defun.toList().get(0).equals(cl("defun")) && defun.toList().get(1).equals(methods)) {
+					&& defun.toList().get(0).equals(DEFUN_OP) && defun.toList().get(1).equals(methods)) {
 				at = i;
 			}
 		}
@@ -1615,6 +1614,59 @@ final class JavaLowering implements JavaEmitter.Context {
 		Deque<JavaClass> pending = new ArrayDeque<>();
 		for (JavaClass candidate : this.classes.all()) {
 			if (!isMade(candidate)) {
+				continue;
+			}
+			above.clear();
+			pending.push(candidate);
+			while (!pending.isEmpty()) {
+				JavaClass type = pending.pop();
+				if (!above.add(type)) {
+					continue;
+				}
+				if (type.absent != null) {
+					return null;
+				}
+				if (type.superclass != null) {
+					pending.push(type.superclass);
+				}
+				if (type.intrinsicSuperclass != null) {
+					pending.push(type.intrinsicSuperclass);
+				}
+				pending.addAll(type.interfaces);
+			}
+			for (JavaClass type : above) {
+				under.computeIfAbsent(type, key -> new ArrayList<>()).add(candidate);
+			}
+		}
+		return under;
+	}
+
+	/**
+	 * The classes of the table, interfaces left out, by each class above one, itself
+	 * included, in the table's order, while the table stays at
+	 * {@link #classesUnderVersion}; {@code null} where a class nobody has is above one,
+	 * where {@link JavaClass#isSubclassOf} throws: {@link #interfaceTest} asks the table
+	 * class by class then. A walk of the whole table for each test was most of a test's
+	 * making, the tests made again at every round of a lowering.
+	 */
+	private @Nullable Map<JavaClass, List<JavaClass>> classesUnder;
+
+	private int classesUnderVersion = -1;
+
+	private @Nullable Map<JavaClass, List<JavaClass>> classesUnder() {
+		if (this.classesUnderVersion != this.classes.version()) {
+			this.classesUnderVersion = this.classes.version();
+			this.classesUnder = classesUnderFound();
+		}
+		return this.classesUnder;
+	}
+
+	private @Nullable Map<JavaClass, List<JavaClass>> classesUnderFound() {
+		Map<JavaClass, List<JavaClass>> under = new HashMap<>();
+		Set<JavaClass> above = new LinkedHashSet<>();
+		Deque<JavaClass> pending = new ArrayDeque<>();
+		for (JavaClass candidate : this.classes.all()) {
+			if (candidate.isInterface) {
 				continue;
 			}
 			above.clear();
@@ -3272,8 +3324,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				for (LispVal rest = lambdaList.cdr(); rest instanceof LispCons form; rest = form.cdr()) {
 					// a declaration of its type is no read
-					boolean declaration = form.car() instanceof LispCons declared
-							&& declared.car().equals(cl("declare"));
+					boolean declaration = form.car() instanceof LispCons declared && declared.car().equals(DECLARE_OP);
 					if (!declaration && LispTrees.anyDatumNode(form.car(), array::equals)) {
 						return true;
 					}
@@ -3919,13 +3970,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		tests.add(cl("or"));
 		List<JavaClass> plain = new ArrayList<>();
 		boolean others = false;
+		// each class's answer once: the program's classes share their supertypes
+		Map<JavaClass, Boolean> targets = new HashMap<>();
 		for (JavaClass target : this.classes.lambdaTargets) {
 			if (this.classes.taggedLambdas.contains(target)) {
-				if (target.isSubclassOf(declaration)) {
+				if (target.isSubclassOf(declaration, targets)) {
 					tests.add(list(lambdaTest(target), RECEIVER));
 				}
 			}
-			else if (target.isSubclassOf(declaration)) {
+			else if (target.isSubclassOf(declaration, targets)) {
 				plain.add(target);
 			}
 			else {
@@ -3944,8 +3997,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Integer> classTests = new ArrayList<>();
 		List<JavaClass> tested = new ArrayList<>();
-		for (JavaClass candidate : this.classes.all()) {
-			if (candidate.isInterface || !candidate.isSubclassOf(declaration)) {
+		Map<JavaClass, Boolean> under = new HashMap<>();
+		Map<JavaClass, List<JavaClass>> table = classesUnder();
+		Collection<JavaClass> candidates = table == null ? this.classes.all()
+				: table.getOrDefault(declaration, List.of());
+		for (JavaClass candidate : candidates) {
+			if (candidate.isInterface || (table == null && !candidate.isSubclassOf(declaration, under))) {
 				continue;
 			}
 			if (candidate.intrinsic) {
@@ -3958,7 +4015,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			else if (isLive(candidate)
-					&& (candidate.superclass == null || !candidate.superclass.isSubclassOf(declaration))) {
+					&& (candidate.superclass == null || !candidate.superclass.isSubclassOf(declaration, under))) {
 				classTests.add(tests.size());
 				tests.add(list(JavaNames.predicate(candidate), RECEIVER));
 				tested.addAll(structureSubtree(candidate));
@@ -3996,9 +4053,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				return false;
 			}
 		}
-		for (JavaClass candidate : this.classes.all()) {
-			if (!candidate.isInterface && candidate.intrinsic && candidate.held
-					&& JavaIntrinsics.predicate(candidate) != null && candidate.isSubclassOf(declaration)) {
+		for (JavaClass candidate : heldIntrinsics()) {
+			if (JavaIntrinsics.predicate(candidate) != null && candidate.isSubclassOf(declaration)) {
 				return false;
 			}
 		}
@@ -5191,9 +5247,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private static LispVal branch(LispVal test, LispVal then, @Nullable LispVal otherwise) {
 		List<LispVal> parts = elements(test);
-		boolean and = parts.size() > 2 && cl("and").equals(parts.get(0));
+		boolean and = parts.size() > 2 && AND_OP.equals(parts.get(0));
 		List<LispVal> stored = elements(and ? parts.get(parts.size() - 1) : test);
-		if (stored.size() < 3 || !cl("progn").equals(stored.get(0)) || !T.equals(stored.get(stored.size() - 1))) {
+		if (stored.size() < 3 || !PROGN_OP.equals(stored.get(0)) || !T.equals(stored.get(stored.size() - 1))) {
 			return otherwise == null ? call("if", test, then) : call("if", test, then, otherwise);
 		}
 		List<LispVal> tests = and ? parts.subList(1, parts.size() - 1) : List.of();
@@ -11845,7 +11901,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> kept = new ArrayList<>();
 		for (LispVal init : inits) {
 			List<LispVal> setq = init instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
-			if (setq.size() == 3 && setq.get(0).equals(cl("setq")) && setq.get(1) instanceof LispSymbol variable) {
+			if (setq.size() == 3 && setq.get(0).equals(SETQ_OP) && setq.get(1) instanceof LispSymbol variable) {
 				if (places.containsKey(variable.name())) {
 					continue;
 				}
@@ -11858,7 +11914,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		boolean jdkTypes = named != null;
 		forms.removeIf(form -> form instanceof LispCons cons && cons.isProperList() && cons.toList().size() == 3
-				&& cons.car().equals(cl("defvar")) && cons.toList().get(1) instanceof LispSymbol variable
+				&& cons.car().equals(DEFVAR_OP) && cons.toList().get(1) instanceof LispSymbol variable
 				&& (places.containsKey(variable.name()) || jdkTypes && variable.equals(JDK_TYPES)));
 		List<LispVal> made = new ArrayList<>();
 		made.add(call("setq", CLASS_OBJECTS,
@@ -11947,6 +12003,41 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean jdkTypesAsked;
 
+	// The operators the rewrites of the lowered forms test a form's head against: only
+	// compared, never written into a form (cl makes a symbol a call, and the rewrites
+	// walking every cons of the tables made one for each test).
+	private static final LispSymbol QUOTE_OP = cl("quote");
+
+	private static final LispSymbol COND_OP = cl("cond");
+
+	private static final LispSymbol DEFUN_OP = cl("defun");
+
+	private static final LispSymbol DEFVAR_OP = cl("defvar");
+
+	private static final LispSymbol SETQ_OP = cl("setq");
+
+	private static final LispSymbol PROGN_OP = cl("progn");
+
+	private static final LispSymbol OR_OP = cl("or");
+
+	private static final LispSymbol AND_OP = cl("and");
+
+	private static final LispSymbol EQ_OP = cl("eq");
+
+	private static final LispSymbol EQL_OP = cl("eql");
+
+	private static final LispSymbol FUNCTION_OP = cl("function");
+
+	private static final LispSymbol LAMBDA_OP = cl("lambda");
+
+	private static final LispSymbol DECLARE_OP = cl("declare");
+
+	private static final LispSymbol WRITE_LINE_OP = cl("write-line");
+
+	private static final LispSymbol WRITE_STRING_OP = cl("write-string");
+
+	private static final LispSymbol CLASS_OF_TAG_OP = runtime("class-of-tag");
+
 	/**
 	 * A form with each read of a class object's variable a read of its place, where the
 	 * objects are made where each is first asked for ({@link #lazyObjects}): the
@@ -11959,13 +12050,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			return place != null ? list(CLASS_OBJECT, integer(place))
 					: jdkTypes && symbol.equals(JDK_TYPES) ? list(JDK_TYPES) : form;
 		}
-		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))
-				|| cons.car().equals(cl("defvar")) || cons.car().equals(cl("function"))
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(QUOTE_OP)
+				|| cons.car().equals(DEFVAR_OP) || cons.car().equals(FUNCTION_OP)
 						&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol) {
 			return form;
 		}
 		List<LispVal> elements = cons.toList();
-		if (elements.size() == 3 && cons.car().equals(cl("eq"))) {
+		if (elements.size() == 3 && cons.car().equals(EQ_OP)) {
 			// a comparison with an object makes none (CLASS_IS)
 			for (int side = 1; side <= 2; side++) {
 				Long place = elements.get(side) instanceof LispSymbol object ? places.get(object.name()) : null;
@@ -11975,7 +12066,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		// a function's name and parameters are no reads
-		int named = cons.car().equals(cl("defun")) ? 3 : 0;
+		int named = cons.car().equals(DEFUN_OP) ? 3 : 0;
 		List<LispVal> made = new ArrayList<>(elements.size());
 		boolean changed = false;
 		for (int index = 0; index < elements.size(); index++) {
@@ -11985,7 +12076,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			made.add(each);
 		}
 		LispVal asked = changed ? list(made) : form;
-		return cons.car().equals(runtime("class-of-tag")) ? list(CLASS_OBJECT_OF, asked) : asked;
+		return cons.car().equals(CLASS_OF_TAG_OP) ? list(CLASS_OBJECT_OF, asked) : asked;
 	}
 
 	/** The class objects' names by their places, slices of {@link #OBJECTS_SLICE}. */
@@ -12058,7 +12149,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * not of that form or of few arms.
 	 */
 	private @Nullable LispVal arrayOfText(LispVal body, Texts texts) {
-		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(COND_OP)) {
 			return null;
 		}
 		List<LispVal> clauses = cond.toList().subList(1, cond.toList().size());
@@ -12071,7 +12162,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
 					? testedObject(test, texts.places.keySet()) : null;
 			LispVal listed = clause.size() == 2 && clause.get(1) instanceof LispCons quoted
-					&& quoted.car().equals(cl("quote")) && quoted.cdr() instanceof LispCons datum ? datum.car() : null;
+					&& quoted.car().equals(QUOTE_OP) && quoted.cdr() instanceof LispCons datum ? datum.car() : null;
 			if (!(object instanceof LispSymbol variable) || !(listed instanceof LispCons names)
 					|| !names.isProperList()) {
 				return null;
@@ -12117,7 +12208,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private @Nullable List<LispVal> jdkMembersText(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
 			List<LispVal> parameters) {
-		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(COND_OP)) {
 			return null;
 		}
 		Map<Long, String> lines = new HashMap<>();
@@ -12219,7 +12310,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private @Nullable List<LispVal> constructorLines(LispVal body, Texts texts, Map<String, Long> kinds,
 			LispSymbol inner, List<LispVal> parameters) {
-		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(cl("cond"))) {
+		if (!(body instanceof LispCons cond) || !cond.isProperList() || !cond.car().equals(COND_OP)) {
 			return null;
 		}
 		LispVal found = NIL;
@@ -12241,7 +12332,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> creation = variable != null ? texts.creations.get(variable) : null;
 			List<LispVal> maker = made.size() == 9 && made.get(8) instanceof LispCons lambda && lambda.isProperList()
 					? lambda.toList() : List.of();
-			boolean making = maker.size() == 3 && maker.get(0).equals(cl("lambda")) && maker.get(1) == NIL;
+			boolean making = maker.size() == 3 && maker.get(0).equals(LAMBDA_OP) && maker.get(1) == NIL;
 			if (variable == null || creation == null || !(creation.get(1) instanceof LispString name)
 					|| made.size() != 9 || !made.get(1).equals(RECEIVER) || !(made.get(2) instanceof LispInteger index)
 					|| made.get(3) != NIL || made.get(4) != NIL || !(made.get(5) instanceof LispInteger flags)
@@ -12350,11 +12441,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * The arms after them stay as they were.
 	 */
 	private LispVal textual(LispVal form, Texts texts) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(QUOTE_OP)) {
 			return form;
 		}
 		List<LispVal> elements = cons.toList();
-		if (cons.car().equals(cl("cond"))) {
+		if (cons.car().equals(COND_OP)) {
 			LispVal text = kindText(elements.subList(1, elements.size()), texts);
 			if (text != null) {
 				return text;
@@ -12449,11 +12540,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			return List.of();
 		}
 		List<LispVal> parts = cons.toList();
-		if (parts.size() == 3 && parts.get(0).equals(cl("eql")) && parts.get(1).equals(KIND)
+		if (parts.size() == 3 && parts.get(0).equals(EQL_OP) && parts.get(1).equals(KIND)
 				&& parts.get(2) instanceof LispInteger kind && kind.value() >> 8 > 0) {
 			return List.of(kind.value() >> 8);
 		}
-		if (parts.size() < 2 || !parts.get(0).equals(cl("or"))) {
+		if (parts.size() < 2 || !parts.get(0).equals(OR_OP)) {
 			return List.of();
 		}
 		List<Long> places = new ArrayList<>();
@@ -12571,7 +12662,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return false;
 		}
 		List<LispVal> defun = cons.toList();
-		return defun.size() == 4 && defun.get(0).equals(cl("defun")) && defun.get(1) instanceof LispSymbol
+		return defun.size() == 4 && defun.get(0).equals(DEFUN_OP) && defun.get(1) instanceof LispSymbol
 				&& defun.get(2) instanceof LispCons parameters && parameters.isProperList()
 				&& plain(parameters.toList()) && parameters.toList().contains(RECEIVER);
 	}
@@ -12593,7 +12684,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The class object of a test {@code (eq %o X%class)}, or {@code null}. */
 	private static @Nullable LispVal testedObject(LispCons cons, Set<String> objects) {
-		if (cons.car().equals(cl("eq")) && cons.cdr() instanceof LispCons second && second.car().equals(RECEIVER)
+		if (cons.car().equals(EQ_OP) && cons.cdr() instanceof LispCons second && second.car().equals(RECEIVER)
 				&& second.cdr() instanceof LispCons third && third.cdr().equals(NIL)
 				&& third.car() instanceof LispSymbol object && objects.contains(object.name())) {
 			return object;
@@ -12611,7 +12702,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * no more than the test an arm adds to the {@code or}.
 	 */
 	private static LispVal merged(LispVal form) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList() || !cons.car().equals(cl("cond"))
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || !cons.car().equals(COND_OP)
 				|| cons.toList().size() - 1 < TEXT_TABLE) {
 			return form;
 		}
@@ -12714,12 +12805,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param places the count of the places
 	 */
 	private static LispVal dispatched(LispVal form, int places) {
-		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(cl("quote"))) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(QUOTE_OP)) {
 			return form;
 		}
 		List<LispVal> elements = cons.toList();
-		LispVal made = cons.car().equals(cl("cond")) ? armText(elements.subList(1, elements.size()), places)
-				: cons.car().equals(cl("or")) ? memberText(elements.subList(1, elements.size()), places) : null;
+		LispVal made = cons.car().equals(COND_OP) ? armText(elements.subList(1, elements.size()), places)
+				: cons.car().equals(OR_OP) ? memberText(elements.subList(1, elements.size()), places) : null;
 		if (made != null) {
 			return made;
 		}
@@ -20655,7 +20746,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!this.classes.monitors) {
 			// no thread is started and nothing waits or asks: what is left of a monitor
 			// is the exception a null has
-			boolean ofClass = lock instanceof LispCons quoted && quoted.car().equals(cl("quote"));
+			boolean ofClass = lock instanceof LispCons quoted && quoted.car().equals(QUOTE_OP);
 			LispVal tested = ofClass ? lock : dereferenced(lock);
 			return tested == lock && (ofClass || isSimple(lock)) ? progn(body) : progn(prepend(tested, body));
 		}
@@ -21738,17 +21829,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (LispVal rest = cons.cdr(); rest instanceof LispCons more; rest = more.cdr()) {
 			operands.add(more.car());
 		}
-		if (cons.car().equals(cl("quote"))) {
+		if (cons.car().equals(QUOTE_OP)) {
 			return true;
 		}
-		if (cons.car().equals(cl("progn"))) {
+		if (cons.car().equals(PROGN_OP)) {
 			return operands.stream().allMatch(JavaLowering::endsNormally);
 		}
-		if (cons.car().equals(cl("setq"))) {
-			return operands.size() == 2 && operands.get(1) instanceof LispCons value ? value.car().equals(cl("quote"))
+		if (cons.car().equals(SETQ_OP)) {
+			return operands.size() == 2 && operands.get(1) instanceof LispCons value ? value.car().equals(QUOTE_OP)
 					: operands.size() == 2;
 		}
-		return (cons.car().equals(cl("write-line")) || cons.car().equals(cl("write-string"))) && operands.size() == 1
+		return (cons.car().equals(WRITE_LINE_OP) || cons.car().equals(WRITE_STRING_OP)) && operands.size() == 1
 				&& operands.get(0) instanceof LispString;
 	}
 

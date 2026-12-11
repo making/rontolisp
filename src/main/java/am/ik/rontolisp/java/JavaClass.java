@@ -358,13 +358,42 @@ final class JavaClass {
 					|| signature.equals("hashCode()");
 		}
 
+		/**
+		 * {@link #signature()} once made, where no parameter's erasure can change: one of
+		 * a type variable reads the variable's bounds, which are set after the method is.
+		 */
+		private @Nullable String signature;
+
 		/** The name and the erased parameter types: what an override shares. */
 		String signature() {
-			StringBuilder signature = new StringBuilder(this.name).append('(');
-			for (int i = 0; i < this.parameters.size(); i++) {
-				signature.append(i > 0 ? "," : "").append(this.parameters.get(i).erasure());
+			String known = this.signature;
+			if (known != null) {
+				return known;
 			}
-			return signature.append(')').toString();
+			StringBuilder signature = new StringBuilder(this.name).append('(');
+			boolean fixed = true;
+			for (int i = 0; i < this.parameters.size(); i++) {
+				JavaType parameter = this.parameters.get(i);
+				signature.append(i > 0 ? "," : "").append(parameter.erasure());
+				fixed &= fixedErasure(parameter);
+			}
+			String made = signature.append(')').toString();
+			if (fixed) {
+				this.signature = made;
+			}
+			return made;
+		}
+
+		/**
+		 * Whether a type's erasure is its class's name, a primitive's or an array of one.
+		 */
+		private static boolean fixedErasure(JavaType type) {
+			return switch (type) {
+				case JavaType.ClassType named -> true;
+				case JavaType.Primitive primitive -> true;
+				case JavaType.ArrayType array -> fixedErasure(array.element());
+				default -> false;
+			};
 		}
 
 		/** The parameter list alone, for the names of a constructor's two functions. */
@@ -560,6 +589,46 @@ final class JavaClass {
 		}
 		for (JavaClass implemented : this.interfaces) {
 			if (implemented.isSubclassOf(other)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * {@link #isSubclassOf} of one class asked of many: a class's answer is its
+	 * supertypes' answers asked in the same order, so the one kept for a class is the one
+	 * the walk would find again, and a class nobody has throws where the walk meets it
+	 * before an answer.
+	 * @param other the class asked of, the same for every class of {@code known}
+	 * @param known the answers found so far, while no class is declared
+	 * @return whether this class is {@code other} or under it
+	 */
+	boolean isSubclassOf(JavaClass other, Map<JavaClass, Boolean> known) {
+		Boolean kept = known.get(this);
+		if (kept != null) {
+			return kept;
+		}
+		boolean answer = isSubclassAbove(other, known);
+		known.put(this, answer);
+		return answer;
+	}
+
+	private boolean isSubclassAbove(JavaClass other, Map<JavaClass, Boolean> known) {
+		if (this == other) {
+			return true;
+		}
+		if (this.absent != null && !other.name.equals("java.lang.Object")) {
+			throw new Absent(this);
+		}
+		if (this.superclass != null && this.superclass.isSubclassOf(other, known)) {
+			return true;
+		}
+		if (this.intrinsicSuperclass != null && this.intrinsicSuperclass.isSubclassOf(other, known)) {
+			return true;
+		}
+		for (JavaClass implemented : this.interfaces) {
+			if (implemented.isSubclassOf(other, known)) {
 				return true;
 			}
 		}
