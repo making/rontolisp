@@ -327,7 +327,18 @@ a value became anything).
   only once a walk obtains an instance of it (15,839); a heap object, or a new instance, never
   reading what is written by its class -- unsound, an upper bound: the same functions reached;
   each instance handed out where a value holds more than 24 of a class, in place of the class
-  (the fold past its budget); `array-element-type` a reader (again).
+  (the fold past its budget); `array-element-type` a reader (again); the limits again under
+  this model (96 instances of a class in a value: 15,508; 1,024 elements: 15,535, the fold
+  16 -> 23 s).
+- **What is handed out** (2026-12-11, counted where an instance is first marked): 8,813
+  instances of 1,126 classes; with the 31 functions below held unreached 2,624, of them 492
+  `java.lang.Class`, 65 `Method`, 46 `Constructor`. By cause 2,097 of the 2,624 are a known
+  value joined into a place already handed out, 331 a value past what it keeps, 194 an
+  operand of `array-element-type`; by the function walked `%java-record-array` 373 (enum
+  constants, as elements of the arrays recorded), `%java-monitor` 228 (64 each of
+  `ConcurrentReferenceHashMap.Segment`, `AtomicInteger`, `ReferenceQueue`),
+  `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
+  objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
 - **The bound, and why the reach stays** (2026-12-11): 31 functions a run of the served requests
   never enters, held unreached by hand, leave 7,003 reached; with the 767 functions between
   them and the rest trapped too the module is 2,241,856 / 800,361 (-32%), and the functions ten

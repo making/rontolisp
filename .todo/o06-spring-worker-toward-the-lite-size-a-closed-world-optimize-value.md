@@ -70,7 +70,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      writes), so `loadClass("com.ibm.ws.webcontainer.WebContainer")` -- a name no class of the
      program has -- throws and `%class-named`, `%class-members%placed` and the constructor
      tables are walked for the classes named. Then `Class`, `Method` and `Constructor` values
-     kept apart past 24 of a class (a set of the heap's own objects, never the class).
+     kept apart past 24 of a class (a set of the heap's own objects, never the class). With
+     the 31 held 2,624 instances are still handed out, 492 of them `Class` objects
+     (`.kb/startup-image.md`, "What is handed out"): 2,097 as a known value joined into a
+     place already handed out -- a parameter, a cell --, which a value that is "handed out,
+     or one of these" would keep the walk's (the walk tests a top value some 80 times).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
      request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
