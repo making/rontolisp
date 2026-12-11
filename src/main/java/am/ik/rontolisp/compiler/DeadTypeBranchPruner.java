@@ -1,5 +1,6 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -258,13 +259,55 @@ public final class DeadTypeBranchPruner {
 
 	}
 
+	/**
+	 * The shapes of the variables at one point: the bound ones over the globals, which a
+	 * binding does not copy -- a program of thousands of globals had them copied at every
+	 * {@code let}.
+	 */
+	private static final class Vars extends AbstractMap<String, Shape> {
+
+		private final Map<String, Shape> globals;
+
+		private final Map<String, Shape> bound;
+
+		private Vars(Map<String, Shape> globals, Map<String, Shape> bound) {
+			this.globals = globals;
+			this.bound = bound;
+		}
+
+		@Override
+		public @Nullable Shape get(Object name) {
+			Shape bound = this.bound.get(name);
+			return bound != null ? bound : this.globals.get(name);
+		}
+
+		@Override
+		public Shape getOrDefault(Object name, Shape otherwise) {
+			Shape bound = this.bound.get(name);
+			return bound != null ? bound : this.globals.getOrDefault(name, otherwise);
+		}
+
+		@Override
+		public boolean containsKey(Object name) {
+			return this.bound.containsKey(name) || this.globals.containsKey(name);
+		}
+
+		@Override
+		public Set<Entry<String, Shape>> entrySet() {
+			Map<String, Shape> all = new HashMap<>(this.globals);
+			all.putAll(this.bound);
+			return all.entrySet();
+		}
+
+	}
+
 	/** The lexical state of the rewrite at one point. */
-	private record Env(Map<String, Shape> vars, Set<String> shadowed, List<LocalScope> locals) {
+	private record Env(Vars vars, Set<String> shadowed, List<LocalScope> locals) {
 
 		private Env withVars(Map<String, Shape> extra) {
-			Map<String, Shape> merged = new HashMap<>(this.vars);
+			Map<String, Shape> merged = new HashMap<>(this.vars.bound);
 			extra.forEach((name, shape) -> merged.put(name, this.shadowed.contains(name) ? Shape.UNKNOWN : shape));
-			return new Env(merged, this.shadowed, this.locals);
+			return new Env(new Vars(this.vars.globals, merged), this.shadowed, this.locals);
 		}
 
 		private Env withLocal(LocalScope scope) {
@@ -321,7 +364,7 @@ public final class DeadTypeBranchPruner {
 		}
 
 		private Env rootEnv() {
-			return new Env(this.globals, Set.of(), List.of());
+			return new Env(new Vars(this.globals, Map.of()), Set.of(), List.of());
 		}
 
 		/**
