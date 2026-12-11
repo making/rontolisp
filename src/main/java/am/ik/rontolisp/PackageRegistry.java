@@ -2456,13 +2456,14 @@ public final class PackageRegistry {
 	 * @return the split parts, or {@code null} if the name is not package-qualified
 	 */
 	public static @Nullable QualifiedName splitQualified(String name) {
-		if (name.startsWith("#:")) {
-			// A gensym-style "uninterned" symbol (#:g1): not package-qualified.
-			return null;
-		}
 		int idx = name.indexOf(':');
 		if (idx <= 0) {
-			// No colon, or a leading colon (keyword): not package-qualified.
+			// No colon, or a leading colon (keyword): not package-qualified. Asked
+			// first: nearly every name a whole-program walk asks has no colon.
+			return null;
+		}
+		if (idx == 1 && name.charAt(0) == '#') {
+			// A gensym-style "uninterned" symbol (#:g1): not package-qualified.
 			return null;
 		}
 		QualifiedName known = SPLITS.get(name);

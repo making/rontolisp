@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispCons;
@@ -54,12 +55,35 @@ final class JavaForms {
 
 	/** A Common Lisp operator or one of the pipeline's internal ones. */
 	static LispSymbol cl(String name) {
-		return new LispSymbol(name.toUpperCase(Locale.ROOT));
+		return new LispSymbol(spelled(CL_NAMES, name, ""));
 	}
 
 	/** A function of the run-time library, {@code eval/java.lisp}. */
 	static LispSymbol runtime(String name) {
-		return new LispSymbol("RONTOLISP::%JAVA-" + name.toUpperCase(Locale.ROOT));
+		return new LispSymbol(spelled(RUNTIME_NAMES, name, "RONTOLISP::%JAVA-"));
+	}
+
+	/**
+	 * The names {@link #cl} and {@link #runtime} spell, each spelled once: the lowering
+	 * asks for a few hundred names some millions of times. A symbol is still made at
+	 * every call, its name shared. Bounded, should a caller ever spell names it computes.
+	 */
+	private static final ConcurrentHashMap<String, String> CL_NAMES = new ConcurrentHashMap<>();
+
+	private static final ConcurrentHashMap<String, String> RUNTIME_NAMES = new ConcurrentHashMap<>();
+
+	private static final int SPELLED = 4096;
+
+	private static String spelled(ConcurrentHashMap<String, String> spelled, String name, String prefix) {
+		String known = spelled.get(name);
+		if (known != null) {
+			return known;
+		}
+		String made = prefix + name.toUpperCase(Locale.ROOT);
+		if (spelled.size() < SPELLED) {
+			spelled.putIfAbsent(name, made);
+		}
+		return made;
 	}
 
 	static LispVal list(LispVal... elements) {
