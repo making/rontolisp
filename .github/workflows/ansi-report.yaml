@@ -79,6 +79,7 @@ jobs:
           </mirrors>
         </settings>
         EOF
+        echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
     - name: Build the test classes
       run: ./mvnw -V --no-transfer-progress -DskipTests test-compile
     # A non-terminating form is detected by SILENCE, and a hosted runner is slower
@@ -172,6 +173,7 @@ jobs:
           </mirrors>
         </settings>
         EOF
+        echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
     - name: Build the test classes
       run: ./mvnw -V --no-transfer-progress -DskipTests test-compile
     - name: Measure

@@ -85,6 +85,7 @@ jobs:
           </mirrors>
         </settings>
         EOF
+        echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
     - name: Build the compiler
       run: ./mvnw -V --no-transfer-progress -DskipTests clean package
     - name: Measure
