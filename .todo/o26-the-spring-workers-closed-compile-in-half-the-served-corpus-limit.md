@@ -8,8 +8,8 @@ compile to spare for a loaded host, on a JVM and by the native binary. The modul
 bytes.
 
 Left: `@EnableWebMvc` by the binary. Measured 2026-12-11 (`.kb/startup-image.md`, "The image",
-Cost; 64 cores, five compiles at once): `@EnableWebMvc` 139-149 s on a JVM, by the binary
-151-153 s at load 13 and 158-167 s at load 15-19; `rest-controller` 121 s and 115-127 s. The
+Cost; 64 cores, five compiles at once): `@EnableWebMvc` 138-149 s on a JVM, by the binary
+151-153 s at load 13 and 153-167 s at load 15-22; `rest-controller` 121 s and 115-127 s. The
 binary's compile has a 1 GiB heap floor (`cli/CompileHeap`); a larger floor or another
 collector gains nothing worth its RSS.
 
