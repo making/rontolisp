@@ -634,6 +634,17 @@ final class StartupFold {
 		/** Whether a walk of it decides nothing: every arm is taken. */
 		boolean opaque;
 
+		/**
+		 * The call of {@link StartupFold#widened} that last counted its closures in a
+		 * value, and how many it counted.
+		 */
+		int countedIn;
+
+		int closures;
+
+		/** The call of {@link StartupFold#widened} in which its closures stand as one. */
+		int oneIn;
+
 		Code(Params params, LispVal body) {
 			this.params = params;
 			this.body = body;
@@ -1977,15 +1988,30 @@ final class StartupFold {
 			return new Value(els, false);
 		}
 		List<El> kept = new ArrayList<>(Arrays.asList(els));
+		// a code's count and mark hold the number of the call that set them, which a
+		// call made inside this one (a closure made below can widen a value) moves on
+		int call = ++this.widenings;
 		if (lams > PER_SITE) {
-			HashMap<Code, Integer> counts = new HashMap<>();
 			for (El el : kept) {
 				if (el instanceof Lam lam) {
-					counts.merge(lam.closure.code, 1, Integer::sum);
+					Code code = lam.closure.code;
+					if (code.countedIn != call) {
+						code.countedIn = call;
+						code.closures = 0;
+					}
+					code.closures++;
 				}
 			}
-			kept.replaceAll(el -> el instanceof Lam lam && lam.closure.key != null
-					&& counts.getOrDefault(lam.closure.code, 0) > 1 ? lam(wild(lam.closure.code)) : el);
+			// all decided before the first is made: making a closure can widen a value
+			boolean[] shared = new boolean[kept.size()];
+			for (int k = 0; k < shared.length; k++) {
+				shared[k] = kept.get(k) instanceof Lam lam && lam.closure.key != null && lam.closure.code.closures > 1;
+			}
+			for (int k = 0; k < shared.length; k++) {
+				if (shared[k]) {
+					kept.set(k, lam(wild(((Lam) kept.get(k)).closure.code)));
+				}
+			}
 		}
 		if (mades > PER_SITE) {
 			IdentityHashMap<LispCons, Integer> counts = new IdentityHashMap<>();
@@ -2028,16 +2054,17 @@ final class StartupFold {
 		Set<Struct> whole = new HashSet<>();
 		// the closures of a form and the containers of a place known as one stand for
 		// each
-		IdentityHashMap<Object, Boolean> asOne = new IdentityHashMap<>();
+		IdentityHashMap<LispCons, Boolean> placesAsOne = new IdentityHashMap<>();
+		call = ++this.widenings;
 		for (El el : kept) {
 			if (el instanceof AnyOf any) {
 				whole.add(any.struct);
 			}
 			else if (el instanceof Made made && made.ctx == Ctx.EMPTY) {
-				asOne.put(made.site, Boolean.TRUE);
+				placesAsOne.put(made.site, Boolean.TRUE);
 			}
 			else if (el instanceof Lam lam && lam.closure.key == null) {
-				asOne.put(lam.closure.code, Boolean.TRUE);
+				lam.closure.code.oneIn = call;
 			}
 		}
 		boolean number = other || integers > INTEGERS;
@@ -2046,8 +2073,8 @@ final class StartupFold {
 			if (!(el instanceof AnyOf) && whole.contains(classOf(el))) {
 				continue;
 			}
-			if (el instanceof Made made && made.ctx != Ctx.EMPTY && asOne.containsKey(made.site)
-					|| el instanceof Lam lam && lam.closure.key != null && asOne.containsKey(lam.closure.code)) {
+			if (el instanceof Made made && made.ctx != Ctx.EMPTY && placesAsOne.containsKey(made.site)
+					|| el instanceof Lam lam && lam.closure.key != null && lam.closure.code.oneIn == call) {
 				continue;
 			}
 			if (number && el instanceof Imm imm && imm.isData()) {
@@ -2095,6 +2122,9 @@ final class StartupFold {
 			default -> null;
 		};
 	}
+
+	/** The calls of {@link #widened} past its first test, which the codes' marks name. */
+	private int widenings;
 
 	private void note(String what) {
 		if (STATS) {
