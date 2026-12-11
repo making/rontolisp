@@ -413,7 +413,11 @@ With a value handed out an instance handed out (2026-12-11, "The fold"): `hello-
 328,751 / 132,240 (1,080 -> 991 of 1,608 functions reached), `rest-controller` 3,583,360 /
 1,306,101 -> 3,563,902 / 1,299,411 (239-271 -> 227-238 ms), under `@EnableWebMvc` the same
 bytes, left (asked for 4,367,223 -> 4,345,298). The walks 345 -> 331, 421 -> 423 and 762 -> 576
-thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once). Deployed
+thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once). The other
+Java Workers: `hello-servlet-one-source` 274,895 / 113,069 -> 267,714 / 110,100,
+`hello-session-one-source` 316,720 / 129,508 -> 306,469 / 125,625, `uploads-one-source`
+399,860 / 163,234 -> 388,129 / 158,611, `hello-blobstore` 232,058 / 95,825 -> 227,749 /
+94,482; `hello-config`, `hello-java` and `hello-jdbc` the same bytes. Deployed
 (`wrangler deploy` 3,196.95 KiB / gzip 1,175.86 KiB, `rest-controller` 3,486.12 / 1,287.40):
 the served corpus's answers, one and fifteen, from the public addresses.
 
