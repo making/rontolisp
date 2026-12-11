@@ -202,6 +202,10 @@ implementor reads it, `URI.toASCIIString`.
   wall, process CPU 450-478 -> 415-461 ms (nine each, in turn). Deployed (`wrangler deploy` 3,788.99 KiB / gzip
   1,255.21 KiB): the corpus's answer; `wrangler tail`, 64 requests: a request that makes the
   instance 96-245 ms CPU (twelve; six of them 96-122), a later one 1-8 ms.
+- **The fold more exact** ([startup-image.md](startup-image.md), "The fold" and "Measured"): the
+  Worker module 3,255,196 / 1,180,645 (2026-12-12), 10.3x the lite hello world's 314,614 /
+  126,970; the first request of a fresh node process 171-200 ms wall, process CPU 364-395 ms
+  (five).
 - **The log is a JDK's** (2026-12-08): two INFO records (`Failed to introspect annotations
   on class rontolisp.internal.Environment`) were Spring's scan of the `systemEnvironment` bean,
   `System.getenv()`'s map, of a class of the library's own; it is of `java.util` now

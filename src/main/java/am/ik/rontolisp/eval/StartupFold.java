@@ -38,27 +38,28 @@ import org.jspecify.annotations.Nullable;
  * the module's exports, every function a call, a funcall or an escape reaches, over
  * values that are the heap's own objects, the instances and containers made after the
  * start-up by where they are made and by what made them, the functions and closures by
- * their code, immediates -- a field, an element, a global holding what the start-up left
- * there joined with what reached code writes. An {@code if} whose test so decides has an
- * arm no run takes.
+ * their code, immediates, and the literal strings by their characters, as no code writes
+ * one -- a field, an element, a global holding what the start-up left there joined with
+ * what reached code writes. An {@code if} whose test so decides has an arm no run takes.
  *
  * <p>
  * A function is walked once for each value its first argument may be -- a method for each
- * receiver, so a field read is that object's and a dispatch one class's -- and a
- * constructor once for each place that calls it; an instance made after the start-up is
- * named by the place that makes it and the receivers behind it, to a bounded depth. A
- * variable is every value assigned to it before the walk reads it, a loop walked until
- * nothing it assigns changes. A test of a variable gives each arm what passes it or what
- * does not; anything, where a test or a method's receiver says its class, is the
- * instances of the classes the heap holds or reached code makes. A Java exception is a
- * value of the walk that throws it, of every walk that calls that one, until a
- * {@code handler-case} clause its class passes takes it. A value of more objects than it
- * keeps is widened to their classes, then handed out. What the walk does not model -- a
- * built-in it does not know -- is handed its arguments: a function among them is walked
- * as called with what was handed out, a container holds it, and its answer is that too,
- * data of any kind or something handed out before. Anything, apart from it, is what no
- * rule of the walk says: a function called on it is every function. It runs on a resolved
- * copy of the program, each {@code if} found again in the program by the copy's shape.
+ * receiver, so a field read is that object's and a dispatch one class's --, for each
+ * literal string too where it compares a parameter with one, and a constructor once for
+ * each place that calls it; an instance made after the start-up is named by the place
+ * that makes it and the receivers behind it, to a bounded depth. A variable is every
+ * value assigned to it before the walk reads it, a loop walked until nothing it assigns
+ * changes. A test of a variable gives each arm what passes it or what does not; anything,
+ * where a test or a method's receiver says its class, is the instances of the classes the
+ * heap holds or reached code makes. A Java exception is a value of the walk that throws
+ * it, of every walk that calls that one, until a {@code handler-case} clause its class
+ * passes takes it. A value of more objects than it keeps is widened to their classes,
+ * then handed out. What the walk does not model -- a built-in it does not know -- is
+ * handed its arguments: a function among them is walked as called with what was handed
+ * out, a container holds it, and its answer is that too, data of any kind or something
+ * handed out before. Anything, apart from it, is what no rule of the walk says: a
+ * function called on it is every function. It runs on a resolved copy of the program,
+ * each {@code if} found again in the program by the copy's shape.
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
@@ -83,6 +84,9 @@ final class StartupFold {
 	/** The closures of one form, or the containers of one place, a value keeps apart. */
 	private static final int PER_SITE = 8;
 
+	/** How many texts a value keeps apart before they are any string. */
+	private static final int TEXTS = 8;
+
 	/**
 	 * How many of the receivers behind the place that makes an instance name the
 	 * instance.
@@ -97,6 +101,29 @@ final class StartupFold {
 
 	/** Prints what the analysis found hard, on standard error. */
 	private static final boolean STATS = Boolean.getBoolean("rontolisp.startup-image.fold.stats");
+
+	/**
+	 * The functions held unreached by hand, a name a line of the file
+	 * {@code -Drontolisp.startup-image.fold.held} names: a measurement of what the others
+	 * reach, never a build -- a run that enters one traps.
+	 */
+	private static final Set<String> HELD = held();
+
+	private static Set<String> held() {
+		String file = System.getProperty("rontolisp.startup-image.fold.held");
+		if (file == null) {
+			return Set.of();
+		}
+		try {
+			return new HashSet<>(java.nio.file.Files.readAllLines(java.nio.file.Path.of(file)));
+		}
+		catch (java.io.IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
+	}
+
+	/** The file the calls the walk found are written to, a caller and a callee a line. */
+	private static final @Nullable String EDGES = System.getProperty("rontolisp.startup-image.fold.edges");
 
 	// --- values
 	// ----------------------------------------------------------------------------
@@ -121,8 +148,9 @@ final class StartupFold {
 	}
 
 	/**
-	 * An immediate: nil, t, an integer, a character, a symbol -- by {@code eql} -- or the
-	 * name of a symbol, a string that is no other.
+	 * An immediate: nil, t, an integer, a character, a symbol -- by {@code eql} -- or a
+	 * text: a string no code writes, a literal of the program or a symbol's name, known
+	 * by its characters and not by which object it is.
 	 */
 	private static final class Imm extends El {
 
@@ -143,6 +171,10 @@ final class StartupFold {
 		boolean isData() {
 			return this.value instanceof LispInteger || this.value instanceof LispChar
 					|| this.value instanceof LispString;
+		}
+
+		boolean isText() {
+			return this.value instanceof LispString;
 		}
 
 	}
@@ -727,6 +759,15 @@ final class StartupFold {
 		/** The structure it makes one instance of and answers: a constructor's. */
 		@Nullable Struct allocates;
 
+		/**
+		 * The required parameters whose text tells its walks apart: one its body compares
+		 * with a literal string, or hands as it is to such a parameter of another.
+		 */
+		boolean @Nullable [] texts;
+
+		/** The walks of it for the texts it is called with. */
+		@Nullable HashMap<TextKey, Item> textItems;
+
 		@Nullable LispCons allocation;
 
 		boolean async;
@@ -1010,6 +1051,9 @@ final class StartupFold {
 
 	private final HashMap<String, Imm> imms = new HashMap<>();
 
+	/** The text each literal string of the program is. */
+	private final IdentityHashMap<LispString, Imm> texts = new IdentityHashMap<>();
+
 	private final IdentityHashMap<LispVal, Ref> refs = new IdentityHashMap<>();
 
 	private final IdentityHashMap<LispCons, HashMap<NewKey, New>> news = new IdentityHashMap<>();
@@ -1221,6 +1265,130 @@ final class StartupFold {
 				this.globals.put(name.name(), cell);
 			}
 		}
+		indexTexts();
+	}
+
+	/** A parameter one function hands as it is to a parameter of another. */
+	private record Handed(Defun from, int param, Defun to, int at) {
+	}
+
+	/**
+	 * Marks the parameters whose text tells a function's walks apart. Which are marked
+	 * decides how the calls are shared among the walks, never what a walk finds.
+	 */
+	private void indexTexts() {
+		HashMap<Defun, List<Handed>> into = new HashMap<>();
+		ArrayDeque<Defun> changed = new ArrayDeque<>();
+		ArrayDeque<LispVal> work = new ArrayDeque<>();
+		for (Defun defun : this.defuns.values()) {
+			if (defun.typeTest || defun.params.required.isEmpty()) {
+				continue;
+			}
+			work.push(defun.body);
+			while (!work.isEmpty()) {
+				if (!(work.pop() instanceof LispCons form)) {
+					continue;
+				}
+				work.push(form.cdr());
+				work.push(form.car());
+				if (!(form.car() instanceof LispSymbol head)) {
+					continue;
+				}
+				if ("EQUAL".equals(head.name())) {
+					if (form.cdr() instanceof LispCons a && a.cdr() instanceof LispCons b
+							&& b.cdr() instanceof LispNil) {
+						int param = isText(a.car()) ? paramOf(defun, b.car())
+								: isText(b.car()) ? paramOf(defun, a.car()) : -1;
+						if (param >= 0) {
+							markText(defun, param, changed);
+						}
+					}
+					continue;
+				}
+				Defun callee = this.defuns.get(head.name());
+				if (callee == null || callee.typeTest) {
+					continue;
+				}
+				int at = 0;
+				int count = callee.params.required.size();
+				for (LispVal arg = form.cdr(); arg instanceof LispCons each && at < count; arg = each.cdr(), at++) {
+					int param = paramOf(defun, each.car());
+					if (param >= 0) {
+						into.computeIfAbsent(callee, key -> new ArrayList<>())
+							.add(new Handed(defun, param, callee, at));
+					}
+				}
+			}
+		}
+		while (!changed.isEmpty()) {
+			Defun to = changed.pop();
+			boolean[] texts = Objects.requireNonNull(to.texts);
+			for (Handed handed : into.getOrDefault(to, List.of())) {
+				if (texts[handed.at]) {
+					markText(handed.from, handed.param, changed);
+				}
+			}
+		}
+	}
+
+	private static void markText(Defun defun, int param, ArrayDeque<Defun> changed) {
+		boolean[] texts = defun.texts;
+		if (texts == null) {
+			texts = new boolean[defun.params.required.size()];
+			defun.texts = texts;
+		}
+		if (!texts[param]) {
+			texts[param] = true;
+			changed.add(defun);
+		}
+	}
+
+	/** Whether a form is a text: a literal string, a global the start-up left one in. */
+	private boolean isText(LispVal form) {
+		if (form instanceof LispString) {
+			return true;
+		}
+		Cell cell = form instanceof LispSymbol global ? this.globals.get(global.name()) : null;
+		return cell != null && cell.value.only() instanceof Imm imm && imm.isText();
+	}
+
+	/** The text a form is where a walk is: a literal string, a global holding one. */
+	private @Nullable Imm textOf(LispVal form, @Nullable Scope scope) {
+		if (form instanceof LispString literal) {
+			return text(literal);
+		}
+		if (!(form instanceof LispSymbol global) || Scope.var(scope, global.name()) != null) {
+			return null;
+		}
+		Cell cell = this.globals.get(global.name());
+		return cell != null && read(cell).only() instanceof Imm imm && imm.isText() ? imm : null;
+	}
+
+	/**
+	 * The required parameter a form is: its name, bare or as what an {@code or} begins
+	 * with (the test that it is not null); -1 for none.
+	 */
+	private static int paramOf(Defun defun, LispVal form) {
+		LispVal at = subjectOf(form);
+		return at instanceof LispSymbol name ? defun.params.required.indexOf(name.name()) : -1;
+	}
+
+	/** The form whose value a form answers where that is not nil. */
+	private static LispVal subjectOf(LispVal form) {
+		LispVal at = form;
+		for (int depth = 0; depth < 4 && at instanceof LispCons cons; depth++) {
+			String op = head(cons);
+			if ("THE".equals(op) && cons.cdr() instanceof LispCons type && type.cdr() instanceof LispCons value) {
+				at = value.car();
+			}
+			else if ("OR".equals(op) && cons.cdr() instanceof LispCons first) {
+				at = first.car();
+			}
+			else {
+				break;
+			}
+		}
+		return at;
 	}
 
 	private void correspond(LispVal source, LispVal resolved) {
@@ -1441,8 +1609,25 @@ final class StartupFold {
 	}
 
 	private Value immediate(LispVal form) {
+		if (form instanceof LispString literal) {
+			return Value.of(text(literal));
+		}
 		Imm imm = imm(form);
 		return imm != null ? Value.of(imm) : OTHER;
+	}
+
+	/**
+	 * A literal string of the program as its text. No code writes one: a write through a
+	 * place holding it puts a string made there in the place, on every backend
+	 * ({@code .kb/string-write-runtime.md}).
+	 */
+	private Imm text(LispString literal) {
+		Imm known = this.texts.get(literal);
+		if (known == null) {
+			known = imm("n" + literal.value(), literal);
+			this.texts.put(literal, known);
+		}
+		return known;
 	}
 
 	private @Nullable Imm imm(LispVal value) {
@@ -1780,7 +1965,8 @@ final class StartupFold {
 				return defun != null ? Value.of(fn(defun)) : Value.of(BUILTIN_EL);
 			}
 			case LispString string -> {
-				return OTHER;
+				// a string the start-up made may be written; a literal it kept is not
+				return string.sourceLiteral() ? Value.of(text(string)) : OTHER;
 			}
 			case am.ik.rontolisp.LispBigInteger number -> {
 				return OTHER;
@@ -1989,6 +2175,7 @@ final class StartupFold {
 		int lams = 0;
 		int mades = 0;
 		int rest = 0;
+		int texts = 0;
 		boolean classes = false;
 		boolean other = false;
 		boolean data = false;
@@ -2023,6 +2210,9 @@ final class StartupFold {
 					}
 					else if (imm.isData()) {
 						data = true;
+						if (imm.isText()) {
+							texts++;
+						}
 					}
 					else {
 						rest++;
@@ -2050,8 +2240,8 @@ final class StartupFold {
 			}
 		}
 		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
-				&& integers <= INTEGERS && lams <= PER_SITE && mades <= PER_SITE && functions <= FUNCTIONS
-				&& rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))) {
+				&& integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE && mades <= PER_SITE
+				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))) {
 			return new Value(els, false);
 		}
 		List<El> kept = new ArrayList<>(Arrays.asList(els));
@@ -2134,7 +2324,7 @@ final class StartupFold {
 				lam.closure.code.oneIn = call;
 			}
 		}
-		boolean number = other || integers > INTEGERS;
+		boolean number = other || integers > INTEGERS || texts > TEXTS;
 		List<El> out = new ArrayList<>(kept.size());
 		for (El el : kept) {
 			if (!(el instanceof AnyOf any && !any.handed) && whole.contains(classOf(el))) {
@@ -2610,7 +2800,9 @@ final class StartupFold {
 			walk(item);
 		}
 		if (!this.abandoned) {
-			// a closure of the heap no walk called: its body is none a run reaches
+			// a closure of the heap no walk called: its body is none a run reaches --
+			// whatever the last walk was of
+			this.opaque = 0;
 			for (LispLambda closure : this.heapClosures) {
 				LispCons form = this.heapLambdas.get(closure);
 				if (form != null && form.cdr() instanceof LispCons list) {
@@ -2634,17 +2826,20 @@ final class StartupFold {
 	 */
 	private static final String STREAM_TARGET = "%STREAM-TARGET";
 
-	private Value streamTarget() {
+	private Value streamTarget(Value designator) {
+		// the designator itself, or what a synonym's closure answers: handed out, each,
+		// so the stream is none of what the walk keeps to itself
+		handOut(designator);
 		for (LispInstance synonym : this.heapSynonyms) {
 			if (synonym.cellCount() > 1) {
-				funcall(valueOf(synonym.slot(1)), List.of(), false, null);
+				handOut(funcall(valueOf(synonym.slot(1)), List.of(), false, null));
 			}
 		}
 		Value readers = read(this.synonymReaders);
 		if (!readers.isBottom()) {
-			funcall(readers, List.of(), false, null);
+			handOut(funcall(readers, List.of(), false, null));
 		}
-		return Value.TOP;
+		return Value.ESCAPED;
 	}
 
 	private final List<Item> allItems = new ArrayList<>();
@@ -2733,6 +2928,9 @@ final class StartupFold {
 		}
 	}
 
+	/** The calls the walk found, under {@code -Drontolisp.startup-image.fold.edges}. */
+	private final LinkedHashSet<String> edges = new LinkedHashSet<>();
+
 	/** For the statistics: the function a {@code lambda} form is written in. */
 	private @Nullable IdentityHashMap<LispVal, String> lambdaHomes;
 
@@ -2764,6 +2962,9 @@ final class StartupFold {
 	}
 
 	private void reach(Defun defun) {
+		if (EDGES != null) {
+			this.edges.add(nameOf(this.current.code) + "\t" + defun.name);
+		}
 		if (!defun.reached) {
 			defun.reached = true;
 			this.reached.put(defun.name, defun);
@@ -2808,7 +3009,8 @@ final class StartupFold {
 		if (code.blockName != null) {
 			scope = new Scope(scope, Scope.BLOCK, code.blockName, block);
 		}
-		Value result = code instanceof Defun defun && STREAM_TARGET.equals(defun.name) ? streamTarget()
+		Value result = code instanceof Defun defun && STREAM_TARGET.equals(defun.name)
+				? streamTarget(item.params.length == 0 ? Value.BOTTOM : item.params[0].value)
 				: join(body(code.body, scope), block.value);
 		Value thrown = thrownKept(join(item.thrown, this.raised));
 		Value joined = join(item.result, result);
@@ -4482,7 +4684,7 @@ final class StartupFold {
 				return Value.BOTTOM;
 			}
 			if (BOOLEAN_RESULTS.contains(op)) {
-				return BOOL;
+				return "EQUAL".equals(op) && args.size() == 2 ? equal(args.get(0), args.get(1)) : BOOL;
 			}
 			if (DATA_OR_NIL.contains(op)) {
 				called(args);
@@ -4504,6 +4706,14 @@ final class StartupFold {
 			case "CAR", "CDR", "FIRST", "REST" -> {
 				Value object = rest instanceof LispCons o ? eval(o.car(), scope) : Value.TOP;
 				return consPart(object, "CAR".equals(op) || "FIRST".equals(op));
+			}
+			case "%SCHAR-SET" -> {
+				List<Value> args = values(rest, scope);
+				if (blocked(args)) {
+					return Value.BOTTOM;
+				}
+				rebound(rest, arg(args, 0), scope);
+				return builtin(cons, op, args);
 			}
 			default -> {
 			}
@@ -4597,6 +4807,10 @@ final class StartupFold {
 				return join(items(arg(args, 1)), NIL);
 			}
 			case "CADR", "SECOND", "THIRD", "FOURTH", "FIFTH", "SIXTH", "CADDR", "CAAR", "CDAR", "CADAR" -> {
+				if (!args.isEmpty() && args.get(0) == Value.ESCAPED) {
+					// a part of what was handed out is handed out
+					return Value.ESCAPED;
+				}
 				return args.isEmpty() || args.get(0).top || hasRef(args.get(0)) ? Value.TOP
 						: join(items(args.get(0)), join(tails(args.get(0)), NIL));
 			}
@@ -4646,13 +4860,13 @@ final class StartupFold {
 				if (args.size() >= 2) {
 					writeElement(args.get(0), null, args.get(1));
 				}
-				return arg(args, 0);
+				return writtenWhole(arg(args, 0));
 			}
 			case "REPLACE" -> {
 				if (args.size() >= 2) {
 					writeElement(args.get(0), null, items(args.get(1)));
 				}
-				return arg(args, 0);
+				return writtenWhole(arg(args, 0));
 			}
 			case "ADJUST-ARRAY" -> {
 				Value held = Value.BOTTOM;
@@ -4662,7 +4876,7 @@ final class StartupFold {
 				if (!args.isEmpty()) {
 					writeElement(args.get(0), null, held);
 				}
-				return arg(args, 0);
+				return writtenWhole(arg(args, 0));
 			}
 			case "CONS" -> {
 				return madeWith(site, KIND_CONS, arg(args, 0), arg(args, 1));
@@ -4854,8 +5068,7 @@ final class StartupFold {
 				fn = arg;
 				continue;
 			}
-			if (i == 0 && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op)) && !arg.top
-					&& arg.els.length == 1 && arg.els[0] == OTHER_EL) {
+			if (i == 0 && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op)) && onlyData(arg)) {
 				return OTHER;
 			}
 			Value inside = items(arg);
@@ -4907,6 +5120,51 @@ final class StartupFold {
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * A write of a character through a place: a variable holding a literal string is left
+	 * holding a string made there, the literal as it was
+	 * ({@code .kb/string-write-runtime.md}).
+	 */
+	private void rebound(LispVal place, Value string, @Nullable Scope scope) {
+		if (!(place instanceof LispCons target) || !(target.car() instanceof LispSymbol variable) || string.top) {
+			return;
+		}
+		for (El el : string.els) {
+			if (el instanceof Imm imm && imm.isText()) {
+				assign(variable.name(), OTHER, scope);
+				return;
+			}
+		}
+	}
+
+	/**
+	 * What a built-in that writes a sequence whole answers: the sequence, and for a
+	 * literal string the copy the write landed on ({@code .kb/string-write-runtime.md}).
+	 */
+	private Value writtenWhole(Value sequence) {
+		if (sequence.top) {
+			return sequence;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : sequence.els) {
+			result = join(result, el instanceof Imm imm && imm.isText() ? OTHER : Value.of(el));
+		}
+		return result;
+	}
+
+	/** Whether a value is a string, a number or a character and nothing else. */
+	private static boolean onlyData(Value value) {
+		if (value.top || value.els.length == 0) {
+			return false;
+		}
+		for (El el : value.els) {
+			if (el != OTHER_EL && !(el instanceof Imm imm && imm.isText())) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private boolean hasFunction(Value value) {
@@ -5083,6 +5341,49 @@ final class StartupFold {
 		}
 		return !(a instanceof Ref && b instanceof Ref || a instanceof Ref && b instanceof Made
 				|| a instanceof Made && b instanceof Ref);
+	}
+
+	/**
+	 * {@code (equal x y)}: decided where every pair of what the two may be is: a text and
+	 * a text by their characters, an immediate and anything by what it is.
+	 */
+	private Value equal(Value x, Value y) {
+		if (x.top || y.top) {
+			return BOOL;
+		}
+		boolean same = false;
+		boolean other = false;
+		for (El a : x.els) {
+			for (El b : y.els) {
+				Boolean equal = equal(a, b);
+				if (equal == null) {
+					return BOOL;
+				}
+				same |= equal;
+				other |= !equal;
+			}
+		}
+		return same && other ? BOOL : same ? T : NIL;
+	}
+
+	/** Whether two elements are {@code equal}: true, false, or null for either. */
+	private static @Nullable Boolean equal(El a, El b) {
+		if (a instanceof Imm && b instanceof Imm) {
+			return a == b;
+		}
+		if (!(a instanceof Imm) && !(b instanceof Imm)) {
+			return null;
+		}
+		Imm imm = (Imm) (a instanceof Imm ? a : b);
+		El other = a instanceof Imm ? b : a;
+		return switch (other) {
+			// a string, a number or a character of the run's
+			case Sort sort -> sort == OTHER_EL && imm.isData() ? null : Boolean.FALSE;
+			// a sequence a built-in made may be a string
+			case Made made -> imm.isText() && made.kind != KIND_CONS && made.kind != KIND_TABLE ? null : Boolean.FALSE;
+			case Caught caught -> null;
+			default -> Boolean.FALSE;
+		};
 	}
 
 	private Value compare(LispVal rest, @Nullable Scope scope) {
@@ -5520,6 +5821,9 @@ final class StartupFold {
 		if (STATS && item.code instanceof Closure entered && entered.enteredFrom == null) {
 			entered.enteredFrom = nameOf(this.current.code);
 		}
+		if (EDGES != null && item.code instanceof Closure) {
+			this.edges.add(nameOf(this.current.code) + "\t" + nameOf(item.code));
+		}
 		Params params = item.code.params;
 		boolean changed = false;
 		int positional = params.required.size() + params.optional.size();
@@ -5677,13 +5981,16 @@ final class StartupFold {
 	 * A function of the program called: once for each thing its first argument may be.
 	 */
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site) {
+		if (HELD.contains(defun.name)) {
+			return Value.BOTTOM;
+		}
 		reach(defun);
 		if (defun.typeTest) {
 			return args.isEmpty() ? Value.TOP : testValue(args.get(0), el -> passesDefun(defun, el),
 					() -> passingTop(defun, args.get(0) == Value.ESCAPED));
 		}
 		if (STREAM_TARGET.equals(defun.name)) {
-			return streamTarget();
+			return streamTarget(arg(args, 0));
 		}
 		if (INTRINSICS.contains(defun.name)) {
 			touch(defun);
@@ -5707,17 +6014,90 @@ final class StartupFold {
 		if (defun.owner != null) {
 			first = owned(defun.owner, first);
 		}
+		boolean[] texts = defun.texts;
 		if (first.top) {
-			return enter(wild(defun), args);
+			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, null);
+			return enter(key == null ? wild(defun) : textItem(defun, null, key), args);
 		}
 		Value result = Value.BOTTOM;
 		List<Value> own = new ArrayList<>(args);
 		for (El el : first.els) {
-			Item item = itemFor(defun, el);
+			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, el);
+			Item item = key == null ? itemFor(defun, el) : textItem(defun, el, key);
 			own.set(0, Value.of(item.key instanceof AnyOf known ? known : el));
 			result = join(result, enter(item, own));
 		}
 		return result;
+	}
+
+	/** What tells apart the walks of a function for the texts it is called with. */
+	private static final class TextKey {
+
+		final @Nullable Object first;
+
+		/** The text handed to each parameter marked for it, or null. */
+		final @Nullable Imm[] texts;
+
+		TextKey(@Nullable Object first, @Nullable Imm[] texts) {
+			this.first = first;
+			this.texts = texts;
+		}
+
+		@Override
+		public boolean equals(@Nullable Object other) {
+			return other instanceof TextKey key && key.first == this.first && Arrays.equals(key.texts, this.texts);
+		}
+
+		@Override
+		public int hashCode() {
+			return 31 * System.identityHashCode(this.first) + Arrays.hashCode(this.texts);
+		}
+
+	}
+
+	/**
+	 * The texts a call hands the parameters marked for it, each at its parameter's place;
+	 * null where it hands none.
+	 */
+	private static @Nullable Imm @Nullable [] textsOf(boolean[] texts, List<Value> args, @Nullable El first) {
+		@Nullable Imm[] key = null;
+		for (int i = 0; i < texts.length && i < args.size(); i++) {
+			if (!texts[i]) {
+				continue;
+			}
+			El only = i == 0 ? first : args.get(i).only();
+			if (only instanceof Imm imm && imm.isText()) {
+				if (key == null) {
+					key = new Imm[texts.length];
+				}
+				key[i] = imm;
+			}
+		}
+		return key;
+	}
+
+	/**
+	 * The walk of a function for one thing its first argument may be and the texts it is
+	 * called with; past what is kept apart, the walk for every text.
+	 */
+	private Item textItem(Defun defun, @Nullable El el, @Nullable Imm[] texts) {
+		Object first = el != null && keyable(el) ? el : null;
+		TextKey key = new TextKey(first, texts);
+		HashMap<TextKey, Item> items = defun.textItems;
+		if (items == null) {
+			items = new HashMap<>();
+			defun.textItems = items;
+		}
+		Item item = items.get(key);
+		if (item == null) {
+			if (this.itemCount >= ALL_CONTEXTS || items.size() >= cap(defun)) {
+				note("walks of one function for its texts past what is kept apart");
+				return el == null ? wild(defun) : itemFor(defun, el);
+			}
+			item = newItem(defun, first, first == null ? Ctx.EMPTY : ctxOf((El) first));
+			items.put(key, item);
+		}
+		return item;
 	}
 
 	/** How many instances of one class made after the start-up are kept apart. */
@@ -5880,6 +6260,9 @@ final class StartupFold {
 	}
 
 	private Item escapeDefun(Defun defun) {
+		if (HELD.contains(defun.name)) {
+			return wild(defun);
+		}
 		reach(defun);
 		Item item = wild(defun);
 		escapeItem(item);
@@ -5891,6 +6274,9 @@ final class StartupFold {
 			return;
 		}
 		item.escaped = true;
+		if (EDGES != null && item.code instanceof Closure) {
+			this.edges.add(nameOf(this.current.code) + "\t" + nameOf(item.code));
+		}
 		for (Binding param : item.params) {
 			param.value = join(param.value, Value.ESCAPED);
 			param.missing = true;
@@ -6480,6 +6866,10 @@ final class StartupFold {
 				case Ref ref when ref.object instanceof LispHashTable ->
 					result = join(result, join(frozen(ref), read(written(ref))));
 				case Imm imm -> {
+					if (imm.isText()) {
+						// a character of the string
+						result = join(result, OTHER);
+					}
 				}
 				case Sort sort -> {
 					if (sort == OTHER_EL) {
@@ -6558,8 +6948,9 @@ final class StartupFold {
 				case Sort sort -> {
 				}
 				default -> {
+					// no container: writing an element of it signals, as reading one
+					// answers nothing
 					note("an element written of what is no container");
-					write(this.writtenSomewhere, value);
 				}
 			}
 		}
@@ -6643,9 +7034,7 @@ final class StartupFold {
 			else if (el instanceof Ref ref && ref.object instanceof LispCons) {
 				write(this.consWritten, value);
 			}
-			else if (!(el instanceof Imm) && !(el instanceof Sort)) {
-				write(this.writtenSomewhere, value);
-			}
+			// no cons: writing a part of it signals, as reading one answers nothing
 		}
 	}
 
@@ -6706,9 +7095,11 @@ final class StartupFold {
 					result = join(result, join(frozen(ref), written));
 				}
 			}
-			else if (el != NIL_EL) {
-				return Value.TOP;
+			else if (el == OTHER_EL) {
+				// a table that holds no object of the program
+				result = join(result, OTHER);
 			}
+			// anything else is no table: GETHASH signals, nothing is answered
 		}
 		return result;
 	}
@@ -6837,6 +7228,7 @@ final class StartupFold {
 			}
 			case "AREF", "SVREF", "ROW-MAJOR-AREF", "ELT" -> {
 				if (!args.isEmpty()) {
+					rebound(accessor.cdr(), args.get(0), scope);
 					writeElement(args.get(0), args.size() == 2 ? args.get(1) : null, value);
 				}
 			}
@@ -6860,7 +7252,12 @@ final class StartupFold {
 					writeCons("CDDR".equals(op) ? tails(args.get(0)) : args.get(0), false, value);
 				}
 			}
-			case "CHAR", "SCHAR", "FILL-POINTER", "SBIT", "BIT" -> {
+			case "CHAR", "SCHAR" -> {
+				if (!args.isEmpty()) {
+					rebound(accessor.cdr(), args.get(0), scope);
+				}
+			}
+			case "FILL-POINTER", "SBIT", "BIT" -> {
 			}
 			case "GETF" -> {
 				if (accessor.cdr() instanceof LispCons list) {
@@ -6885,7 +7282,9 @@ final class StartupFold {
 							}
 						}
 					}
-					else {
+					else if (arg == Value.TOP) {
+						// of what was handed out, the place is read where the value
+						// handed out above is known as such
 						write(this.writtenSomewhere, value);
 					}
 				}
@@ -7245,7 +7644,7 @@ final class StartupFold {
 			case "LISTP" -> value instanceof LispCons || value instanceof LispNil;
 			case "ATOM" -> !(value instanceof LispCons);
 			case "STRINGP" -> value instanceof LispString;
-			case "SIMPLE-STRING-P" -> value instanceof LispString ? null : Boolean.FALSE;
+			case "SIMPLE-STRING-P" -> value instanceof LispString;
 			case "HASH-TABLE-P" -> value instanceof LispHashTable;
 			case "VECTORP", "ARRAYP" -> value instanceof LispString || value instanceof LispArray;
 			case "SIMPLE-VECTOR-P" -> value instanceof LispArray ? null : Boolean.FALSE;
@@ -7378,6 +7777,10 @@ final class StartupFold {
 
 	private static final int NOT_SAME = 5;
 
+	private static final int EQUAL = 6;
+
+	private static final int EQUAL_OR_NIL = 7;
+
 	/**
 	 * The scope of an arm: each variable a test tells of holds what passes it, or what
 	 * does not.
@@ -7422,6 +7825,21 @@ final class StartupFold {
 				El left = constantOf(a.car());
 				if (b.car() instanceof LispSymbol var && left != null && constantOf(var) == null) {
 					return refineVar(scope, var.name(), passing ? SAME : NOT_SAME, null, left);
+				}
+				return scope;
+			}
+			case "EQUAL" -> {
+				if (!(rest instanceof LispCons a) || !(a.cdr() instanceof LispCons b)
+						|| !(b.cdr() instanceof LispNil)) {
+					return scope;
+				}
+				Imm text = textOf(b.car(), scope);
+				LispVal subject = text != null ? a.car() : b.car();
+				text = text != null ? text : textOf(a.car(), scope);
+				// under an or, the variable may be nil where what follows it is the text
+				boolean orNil = subject != subjectOf(subject);
+				if (text != null && subjectOf(subject) instanceof LispSymbol var && constantOf(var) == null) {
+					return refineVar(scope, var.name(), !passing ? NOT_SAME : orNil ? EQUAL_OR_NIL : EQUAL, null, text);
 				}
 				return scope;
 			}
@@ -7503,6 +7921,21 @@ final class StartupFold {
 				El same = Objects.requireNonNull(constant);
 				refined = value.top || value.has(same) || same instanceof Imm imm && imm.isData() && value.has(OTHER_EL)
 						? Value.of(same) : Value.BOTTOM;
+			}
+			case EQUAL, EQUAL_OR_NIL -> {
+				// what may be equal to the text; a string of the run's that is stays one
+				// the run may write
+				El text = Objects.requireNonNull(constant);
+				if (!value.top) {
+					List<El> kept = new ArrayList<>(value.els.length);
+					for (El el : value.els) {
+						if (!Boolean.FALSE.equals(equal(text, el)) || how == EQUAL_OR_NIL && el == NIL_EL) {
+							kept.add(el);
+						}
+					}
+					refined = kept.size() == value.els.length ? value
+							: kept.isEmpty() ? Value.BOTTOM : new Value(kept.toArray(El[]::new), false);
+				}
 			}
 			default -> {
 				if (!value.top && constant != null && value.has(constant)) {
@@ -7700,9 +8133,15 @@ final class StartupFold {
 				if (defun.wild != null) {
 					items.add(0, defun.wild);
 				}
+				HashMap<Item, TextKey> texts = new HashMap<>();
+				if (defun.textItems != null) {
+					defun.textItems.forEach((key, item) -> texts.put(item, key));
+					items.addAll(defun.textItems.values());
+				}
 				for (Item item : items) {
 					out.append("\n    ")
-						.append(item.key == null ? "wild" : describe(item.key))
+						.append(item.key == null ? texts.containsKey(item) ? "any" : "wild" : describe(item.key))
+						.append(texts.containsKey(item) ? " of a text" : "")
 						.append(": walks ")
 						.append(item.walks)
 						.append(item.entered ? "" : ", not entered")
@@ -7719,6 +8158,14 @@ final class StartupFold {
 				}
 			}
 		}
+		if (EDGES != null) {
+			try {
+				java.nio.file.Files.write(java.nio.file.Path.of(EDGES), this.edges);
+			}
+			catch (java.io.IOException ex) {
+				out.append("\n  ").append(ex);
+			}
+		}
 		String dump = System.getProperty("rontolisp.startup-image.fold.reached");
 		if (dump != null) {
 			try {
@@ -7727,6 +8174,11 @@ final class StartupFold {
 					long walked = defun.wild == null ? 0 : defun.wild.walks;
 					for (Item item : defun.items.values()) {
 						walked += item.walks;
+					}
+					if (defun.textItems != null) {
+						for (Item item : defun.textItems.values()) {
+							walked += item.walks;
+						}
 					}
 					lines.add((defun.reached ? "R " : "- ") + defun.items.size() + " " + walked + " " + defun.name
 							+ (defun.reachedFrom == null ? "" : "\t<- " + defun.reachedFrom));
@@ -7764,7 +8216,7 @@ final class StartupFold {
 
 	private String describe(Object element) {
 		return switch (element) {
-			case Imm imm -> imm.key;
+			case Imm imm -> imm.key.length() > 80 ? imm.key.substring(0, 80) + ".." : imm.key;
 			case Ref ref -> ref.struct != null ? "heap " + ref.struct.name + "#" + ref.id
 					: ref.object.getClass().getSimpleName() + "#" + ref.id;
 			case New made -> "new " + made.struct.name + "#" + made.id;

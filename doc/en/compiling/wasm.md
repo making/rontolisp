@@ -431,8 +431,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,267,789 B (1,185,459), **-56.9%** |
-| `mvcfn` | 7,665,017 B (2,169,783) | 3,313,693 B (1,200,773), **-56.8%** |
+| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,255,196 B (1,180,645), **-57.1%** |
+| `mvcfn` | 7,665,017 B (2,169,783) | 3,302,421 B (1,199,245), **-56.9%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -453,7 +453,7 @@ those objects decide for every run is compiled so: a branch no run takes and a m
 run calls are not in the module. With the start-up left to the module, the two modules of
 the table are 3,536,316 B (gzip -9 1,264,368) and 3,571,152 B (1,274,561); `hello-mvcfn`'s
 Worker answers its first request under node 24 in 174-210 ms where that one takes 237-278,
-and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 328,751 B (132,240)
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 314,614 B (126,970)
 against 358,934 B (143,990).
 
 The program sees one thing of it: **the clock its start-up reads is the compiling
@@ -473,20 +473,20 @@ The objects a start-up left are bytes of the module too, so the compiler compile
 program both ways, at once on two threads -- less time than one after the other, the memory
 of two --, and keeps the smaller module: a start-up that leaves many objects and decides
 little of the code after it is left to its module. The measure is the module as
-it is stored. Compressed, the objects take more than the code they stand for, and the
-module kept can be the larger one there:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,563,902 B (gzip -9 1,299,411)
+it is stored. Compressed, the objects take more than the code they stand for, so the two
+modules are nearer there, and the module kept can be the larger one:
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,553,890 B (gzip -9 1,293,930)
 with its start-up run where it is compiled, and answers its first request under node 24 in
-241-287 ms, against 3,643,183 B (1,299,279) and 318-386 ms with it left to the module.
+227-259 ms, against 3,643,183 B (1,299,279) and 318-386 ms with it left to the module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
 start-up and the two modules' sizes, stored and deflated;
 `-Drontolisp.startup-image=false` leaves every start-up to its module.
 
 `-Drontolisp.startup-image=true` keeps the module of the start-up run here whatever its
 size, compiled once, for the time of an instance's first request: `rest-controller`'s
-Worker under `@EnableWebMvc` is then 4,367,222 B (gzip -9 1,586,325) against 4,313,863 B
-(1,512,288), and answers its first request under node 24 in 298-336 ms where it takes
-605-681.
+Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175) against 4,313,863 B
+(1,512,288), and answers its first request under node 24 in 279-345 ms where it takes
+602-668.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

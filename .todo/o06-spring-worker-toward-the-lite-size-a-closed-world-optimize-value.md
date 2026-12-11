@@ -45,66 +45,83 @@ compiler compiles such a program both ways and keeps the smaller module as it is
 with its start-up; `-Drontolisp.startup-image=true` takes the other. A program of more beans is
 this one, not the hello world: 1 and 2 below are what the goal needs.
 
-**Measured again 2026-12-11** (raw / gzip -9): `hello-mvcfn-spring` 3,267,789 / 1,185,459, 9.9x
-the lite one's (328,751 / 132,240); `rest-controller` 3,563,902 / 1,299,411, under
-`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,313,693 /
-1,200,773; `spring-di` at `size` 1,921,658 / 956,231. The last lever: a value handed out is one
-of the instances handed out (`.kb/startup-image.md`, "The fold": -26 KB, -19 KB, -7 KB).
+**Measured again 2026-12-12** (raw / gzip -9): `hello-mvcfn-spring` 3,255,196 / 1,180,645,
+10.3x the lite one's (314,614 / 126,970); `rest-controller` 3,553,890 / 1,293,930, under
+`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,302,421 /
+1,199,245; `spring-di` at `size` 1,921,658 / 956,231. The last lever: a text is an element, a
+function is walked for each text it compares, an element read is its container's
+(`.kb/startup-image.md`, "The fold": -13 KB, -10 KB, and -14 KB of the lite one's).
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
-1. **The fold's reach**: 15,535 of 19,694 functions (hello), 18,317 of 20,683
-   (`rest-controller`), 22,496 of 25,248 (`@EnableWebMvc`). **The bound is known** (2026-12-11,
-   `.kb/startup-image.md`, "The fold"): 31 functions no run of the served requests enters, held
-   unreached by hand, leave 7,003 reached and a module of 2,241,856 / 800,361 (-32%) once the
-   767 functions between are traps; what ten requests enter is 1,563,134 / 553,512. It is all
-   or nothing: six of the 31 reach 13,400-13,600 functions each alone. Not a matter of the
-   limits (2026-12-10), of instances obtained, of per-object slots, of `array-element-type`
-   (2026-12-11, each measured: no gain). What is left is of three kinds, to take together and
-   measure with the 31 held but one:
-   - **Reflection on a class the walk cannot name.** Behind `AttributeMethods.canLoad`,
-     `MergedAnnotationFinder.process` and `initLookupPath` is `getDeclaredMethods()` or
-     `getMethod(..)` of any class, then `Method.invoke` of any method -- `main`'s among them --
-     and behind `Constructor.newInstance` the two tables (`%class-constructor%placed%make`,
-     `%jdk-methods`). First: text constants in the walk (a literal, a heap string no code
-     writes), so `loadClass("com.ibm.ws.webcontainer.WebContainer")` -- a name no class of the
-     program has -- throws and `%class-named`, `%class-members%placed` and the constructor
-     tables are walked for the classes named. Read off the kept forms (2026-12-11):
-     `%class-named` has 16 arms in the hello world, each `equal` of the name and a literal,
-     and a caller's literal reaches it through `ClassLoader.loadClass(String)` and
-     `Class.forName(String,boolean,ClassLoader)`, where the walk joins every caller's name --
-     such callees are to be walked apart for a constant text. A class object the start-up
-     did not make is made by one site for every place (`%class-object`: `Class.made` of the
-     place's line), its `kind` a number the walk does not hold, so each table is walked for
-     any place; 460 places of the 2,817 are literals in the kept forms. With the
-     constructor table alone opened it is walked for 30 class objects, 27 the heap's with
-     their `kind`; the three others -- any `Class`, two made after the start-up -- walk
-     every constructor (`.kb/startup-image.md`, "The fold"). So, to measure first: every
-     class object made where the start-up ends (the heap holds all 2,817, `Class.made` is
-     unreached; its cost is the image's bytes), and a value of class objects never widened
-     to the class. Then `Method` and `Constructor` values kept apart past 24 of a class (a
-     set of the heap's own objects, never the class). With the 31 held 2,624 instances are
-     still handed out, 492 of them `Class` objects (`.kb/startup-image.md`, "What is handed
-     out"): 2,097 as a known value joined into a place already handed out -- a parameter, a
-     cell --, which a value that is "handed out, or one of these" would keep the walk's (the
-     walk tests a top value some 80 times). `BeanUtils.instantiateClass(Class)` is walked
-     for a class handed out: without that value the class objects handed out are every
-     constructor again.
+1. **The fold's reach**: 15,477 of 19,694 functions (hello), 18,236 of 20,683
+   (`rest-controller`), 22,422 of 25,248 (`@EnableWebMvc`). The bound (`.kb/startup-image.md`,
+   "The fold", the table per entry): 31 functions no run of the served requests enters, held
+   unreached by hand, leave 6,747 reached -- a module of some 2.2 MB / 0.8 MB once the
+   functions between are traps too; what ten requests enter is 1.6 MB / 0.55 MB. **Decided
+   2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
+   asked, and no contract changes** (that would break a program reflecting on a new class in
+   a request, which Spring does: `@ExceptionHandler` and `@ResponseStatus` lookups, a handler
+   method's parameter annotations on its first call). It is all or nothing: each entry left
+   reaches `main` or `createBean`, so the module moves only when the last is stopped; until
+   then an entry stopped shows in the table, not in the bytes.
+   - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
+     `-Drontolisp.startup-image.fold.held=FILE` (the names, a line each), `.fold.reached=FILE`
+     and `.fold.edges=FILE`. An entry is stopped when its count is the one with all held;
+     what reaches the rest is a shortest path among the calls the open fold found and the
+     held one did not. A lever is kept when no module grows (the three Spring Workers,
+     `mvcfn` -- the canary of a fold past its budget --, the eight Java Workers,
+     `spring-di`), the served corpus's closed leg answers as before
+     (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first
+     request is no slower.
+   - **Stopped (2026-12-12)**: `initLookupPath` (6,821; `loadClass` of WebSphere's class, a
+     name no class has, throws) and `supportsEvent` (6,747; an element read is its
+     container's).
+   - **Left, in the order to take them** (reached with the entry opened alone):
+     1. `%class-constructor%placed%make` (14,117) and `%jdk-methods` (8,653): the class
+        objects made after the start-up. `%class-object` makes each by one site for every
+        place, so a literal place answers the heap's object and that one (495 places) or
+        any `Class` (321), and each table walks every arm for those two. Plan: in
+        `StartupImage.Image.fold`, before the heap is listed, make every class object the
+        start-up did not (`(%class-object place)` in the interpreter for each nil entry of
+        `%class-objects`), run the fold, and put nil back in those entries once the fold's
+        answers are taken -- kept, they are +48,193 / +26,470 B of image. In the fold, by
+        the Java lowering's names: a read of `%class-objects` at a constant place answers
+        that object (and nil where nil is put back), at any place all of them; a write
+        into it is dropped (`Class.made` alone writes it, the place's own object);
+        `Class.made` is walked for what it reaches and answers the vector's object, so no
+        instance of its site flows out. Every field of `java.lang.Class` is final.
+     2. A name the walk does not hold: `%class-named` is walked for "handed out" too and
+        answers every class's object. Trace who asks first
+        (`.fold.why=Class.forName(String,boolean,ClassLoader)`; its callers are
+        `ClassUtils.forName`, `LogFactory.createFactory` and `getFactory`, cglib's
+        `ReflectUtils`, asm's `ClassWriter.getCommonSuperClass`). Then the members' tables
+        for each class (`%class-members%placed`, `%declared-methods%placed`: a line of a
+        constant text), which need the class objects exact.
+     3. `AttributeMethods.canLoad` (13,371): `AnnotationUtils.invokeAnnotationMethod` ->
+        `Method.invoked` calls a closure of `%class-members%placed%rest`, any member of any
+        class, `main` among them; the `Method` asked is an attribute method of an
+        annotation type. `Method` and `Constructor` values kept apart past 24 of a class
+        (a set of the heap's own objects, never the class), and the member's closure read
+        off the `Method`.
+     4. `MergedAnnotationFinder.process` (13,477): `AnnotationTypeMappings.getCache` ->
+        `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function
+        handed out: a method walked for a receiver known by its class joins every
+        caller's function. To measure: `computeIfAbsent` walked for its function too.
+   - With the 31 held 2,624 instances were handed out (2026-12-11), 492 of them `Class`
+     objects (`.kb/startup-image.md`, "What is handed out"): 2,097 as a known value joined
+     into a place already handed out -- a parameter, a cell --, which a value that is
+     "handed out, or one of these" would keep the walk's. `BeanUtils.instantiateClass(Class)`
+     is walked for a class handed out: without that value the class objects handed out are
+     every constructor again.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the same
-     request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`),
-     `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`. These stay reached; what
-     is behind them must be bounded by the first kind (`usesPathPatterns()` decided from the
-     mappings' `patternParser`, the attribute methods of the annotation types the heap holds).
+     request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These stay
+     reached; what is behind them is bounded by the steps above.
    - **The body of an unreached function kept code still names** is kept whole with all it
      names (`StartupImage.Image.fold`): 97 functions, 16 KB today, but with the 31 held 4,629
      functions dropped against 10,984. A trap for the body where the program builds no symbol
      from a text; measure where it does (the Spring Workers call `intern`).
-   - The alternative, a decision for the user and not a measurement: reflection after the
-     start-up closed over what the start-up asked (a member no start-up looked up fails by
-     name, as a native image's unregistered one). It breaks a program that reflects on a new
-     class in a request; Spring does (`@ExceptionHandler` and `@ResponseStatus` lookups, a
-     handler method's parameter annotations on its first call).
    - Reported by the `rest-controller` size work (2026-12-10, not measured here): Spring's asm
      140 KB, expression 122 KB and cglib 49 KB are still reached.
 2. **The image's bytes** (164,487 for 17,341 objects on hello, 199,486 on `rest-controller`,

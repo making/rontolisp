@@ -49,10 +49,11 @@ class StartupImageTest {
 	// main's locals and a static field's, arrays of each element type (the lowest long
 	// among them), a builder, an enum, a record, one string twice, the text of an object
 	// of a class with no toString -- which its handler reads, and a flag the handler
-	// tests; it writes on both streams. Of two gates the start-up left the handler passes
-	// the
-	// open one, and what it calls throws no exception of the class it catches. It holds
-	// an instance of each of more classes than one function making instances tells apart.
+	// tests; it writes on both streams. Of two gates the start-up left the handler
+	// passes the open one, and what it calls throws no exception of the class it
+	// catches; it asks one function of two names, each a literal, and compares no entry
+	// of a map. It holds an instance of each of more classes than one function making
+	// instances tells apart.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -184,6 +185,14 @@ class StartupImageTest {
 			        return "held";
 			    }
 
+			    static boolean named(String name) {
+			        return name.equals("open");
+			    }
+
+			    static String unnamed() {
+			        return "unnamed";
+			    }
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -215,6 +224,7 @@ class StartupImageTest {
 			                risk = rare();
 			            }
 			            out.append(OPEN.pass()).append(risk);
+			            out.append(named("open") ? "named" : unnamed()).append(named("shut") ? unnamed() : "");
 			            Object[] copy = LENT.clone();
 			            out.append(((Mark) copy[0]).name());
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
@@ -255,17 +265,26 @@ class StartupImageTest {
 		assertThat(outcome.declined()).isNull();
 		List<String> forms = outcome.program().stream().map(LispVal::print).toList();
 		assertThat(forms).contains(HOST_STORE.print());
-		// the flag the start-up set decides the handler's test: its other arm is a trap
-		assertThat(forms).anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"));
+		// the flag the start-up set decides the handler's test: its other arm is a trap,
+		// and so is the body of a closure the start-up left that no run calls -- the
+		// server's turn, which a module the host calls for each request never takes
+		assertThat(forms).anyMatch(form -> form.contains("(IF (NOT |Heap.started|) (RONTOLISP::%STARTUP-UNREACHED))"))
+			.anyMatch(form -> form.contains("(LAMBDA (SOONEST) (RONTOLISP::%STARTUP-UNREACHED))"));
 		// a method is walked for the object it is called on, an exception thrown is one
 		// of its class, an object read back from a copy of an array is one the array was
 		// handed out with: what the shut gate, the clause no exception passes and the
-		// mark the program kept to itself call is dropped
+		// mark the program kept to itself call is dropped; a function is walked for the
+		// literal it is called with too, where it compares it with one, so what neither
+		// name's answer leads to is dropped as well; and an element read is what its
+		// container holds, not what was handed out elsewhere, so no entry is compared
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
-			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"));
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it
 		assertThat(forms).filteredOn(form -> form.startsWith("(RONTOLISP::%STARTUP-IMAGE "))

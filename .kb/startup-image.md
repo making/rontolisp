@@ -265,8 +265,11 @@ unbound.** `-Drontolisp.startup-image.fold=false` turns it off, `.fold.trace=tru
 trap an error naming the test it decided. Diagnostics: `.fold.stats=true` (what the walk did not
 model, the contexts), `.fold.reached=FILE` (each function, reached or not, and its first
 reacher; a closure and who entered it), `.fold.why=NAME;NAME` (a function's walks, their
-arguments and answers; names hold commas, so `;` parts them), `.fold.tops=N` (the first N places
-a value became anything).
+arguments and answers; names hold commas, so `;` parts them, and are the program's:
+`Class.forName(String)`, no `java.lang.`), `.fold.tops=N` (the first N places a value became
+anything), `.fold.edges=FILE` (each call found, a caller and a callee a line), `.fold.held=FILE`
+(the functions named, one a line, held unreached by hand: a measurement of what the others
+reach, never a build -- a run entering one traps).
 
 - **The model** (the class's own documentation has the rules): the heap's objects by identity,
   instances and containers made after the start-up by the place that makes them and the
@@ -292,6 +295,49 @@ a value became anything).
     who asked keeps the receiver it asked of.
   - A class of exceptions is handed out whole when it comes to exist: a caught exception is any
     instance of its class.
+- **A text is an element** (2026-12-12): a string no code writes -- a literal of the program, a
+  heap string that was a literal of its source (`sourceLiteral()`), a symbol's name -- is known
+  by its characters, not by which object it is. `equal` of two values of texts is decided pair
+  by pair, an `equal` test refines a variable to the text in one arm and away from it in the
+  other, and an `equal` table of the heap is read exactly by a text key. A value keeps 8 apart
+  (`TEXTS`), then they are any string. Rules it rests on, each a trap:
+  - No backend writes a literal: a write through a variable holding one puts a string made
+    there in the variable ([string-write-runtime.md](string-write-runtime.md)). So a write
+    through a symbol that may hold a text makes the variable any string (`rebound`), and a
+    built-in writing a sequence whole answers a fresh string for a text (`writtenWhole`:
+    `fill`, `replace`, `adjust-array`), as `coerce`, `subseq` and `copy-seq` do.
+  - Any string holds the texts beside it in a value, and refining it never answers one.
+  - The walk reads the program before its macros are expanded: a Java null check is
+    `(or x (rontolisp::%java-npe))`, so what an `or` begins with, and a `the`'s value, is
+    still the parameter.
+- **A function comparing a parameter with a literal is walked for each text** (2026-12-12): a
+  pass over the forms (`indexTexts`) marks the required parameters a body compares by `equal`
+  with a text, or hands as they are to a marked parameter of another, to a fixpoint; a call is
+  then walked for its first argument's element and the marked arguments' texts (`TextKey`).
+  Which are marked decides how calls share walks, never what a walk finds. `%class-named`, a
+  chain of `equal`s, answers nil for a name no class has, so `loadClass` of one throws and
+  what follows is not walked (the hello world asks 14 names, 10 of no class:
+  `com.ibm.ws.webcontainer.WebContainer`, `org.crac.Core`, `org.jboss.vfs.VFS`, ...).
+- **An element read is what its container holds** (2026-12-12). The cell of a container the
+  walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
+  out", so every read did. A write to what is no container (an element of what is no array, a
+  part of what is no cons) writes nothing now, and a `setf` of a place the walk does not model
+  writes the cell for an argument that is anything alone. `%stream-target` hands out its
+  designator and what the synonym streams' closures answer, and answers "handed out".
+  - **Trap: a model's fallback answering anything for arguments it knows fills that cell.**
+    Anything reaches a container variable, the write through it lands in the cell, and every
+    read is anything: `mvcfn` on Spring had 12,526 places "anything" for 16, a call of
+    anything, 492 thousand walks for 313 thousand, and its fold past its budget (declined: the
+    module 3,571,152 B for 3,313,693). The roots were `gethash` of what is no table
+    (`%unorm-pair` reads its table out of a vector made after the start-up, which holds all
+    its elements in one cell, the string beside the table too) and `cadr` ... `sixth` of
+    "handed out". `gethash` answers any data for any data and nil for what is no table; a
+    part of what was handed out is handed out. The canary is `mvcfn`'s fold under
+    `.fold.stats=true` (10 places "anything", 419 thousand walks, 15 s); no unit program
+    shows it (one calling `Normalizer.normalize` keeps its 338 functions either way).
+- **What the end of the run cuts does not depend on the last walk**: the bodies of the heap's
+  closures no walk called were cut under the last walk's `opaque`, so not at all after a walk
+  of opaque code (`hello-blobstore`: the server's turn kept its body, 458 B).
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
@@ -339,32 +385,38 @@ a value became anything).
   `ConcurrentReferenceHashMap.Segment`, `AtomicInteger`, `ReferenceQueue`),
   `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
   objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
-- **The bound, and why the reach stays** (2026-12-11): 31 functions a run of the served requests
-  never enters, held unreached by hand, leave 7,003 reached; with the 767 functions between
-  them and the rest trapped too the module is 2,241,856 / 800,361 (-32%), and the functions ten
-  requests enter are 1,563,134 / 553,512. Six of the 31 reach 13,400-13,600 each alone:
-  `AttributeMethods.canLoad` (a miss of `AnnotationsScanner`'s cache),
-  `AbstractHandlerMapping.initLookupPath` (the test before it reads a request attribute set
-  earlier in the same request), `MergedAnnotationFinder.process`,
-  `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`, and the two tables behind
-  `Constructor.newInstance` (`%class-constructor%placed%make`, `%jdk-methods`). No fact about
-  the heap decides them -- a run skips each for a reason the walk does not hold (a cache hit, a
-  value set before) -- and behind each is reflection on a class the walk cannot name:
-  `getDeclaredMethods()` of any annotation type, `loadClass` of WebSphere's class then
-  `getMethod(..).invoke`; `Method.invoke` of any method is `main`'s. What would hold them:
-  a class name that is a constant (a `loadClass` of a name no class has throws), `Class` and
-  `Method` values kept apart past 24 of a class, and the body of an unreached function kept
-  code still names a trap (97 functions, 16 KB today; with the 31 held it is 4,629 functions
-  dropped against 10,984).
-- **With the constructor table alone opened** (the other 30 held, 2026-12-11): 14,214
-  reached. `%class-constructor` is walked for 30 class objects: 27 the heap's, each with its
-  `kind`, and three that walk every arm of `%class-constructor%placed%make` -- `any
-  java.lang.Class` and two made after the start-up, whose `kind` is no number the walk holds.
-  `Class.made` answers `handed out`, and it writes `%class-objects` at a place it computes
-  (a supertype's), so `%class-object` answers `handed out` for a literal place too. A static
-  function is walked once for each element of its first parameter, a number included
-  (`%class-object` 833 times); a text is no element, so
-  `Class.forName(String,boolean,ClassLoader)` is walked for `handed out`.
+- **The bound, and what holds the reach** (2026-12-12): 31 functions a run of the served
+  requests never enters, held unreached by hand (`.fold.held`), leave 6,747 reached (7,003 on
+  2026-12-11: with the 767 functions between them and the rest trapped too the module was
+  2,241,856 / 800,361, -32%, and the functions ten requests enter 1,563,134 / 553,512). Each
+  opened alone, the other 30 held (the hello world, of 19,694):
+
+  | opened | reached | 2026-12-11 | what reaches the rest (`.fold.edges`) |
+  | --- | --- | --- | --- |
+  | none | 6,747 | 7,003 | |
+  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 6,747 | 13,439 | stopped: an element read is its container's |
+  | `AbstractHandlerMapping.initLookupPath` | 6,821 | 13,480 | stopped: `loadClass` of WebSphere's class, a name no class has, throws |
+  | `%jdk-methods` | 8,653 | 8,842 | its arms (`%jdk-methods%2` ... `%8`): the class and the name asked are not known |
+  | `AttributeMethods.canLoad` | 13,371 | 13,456 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
+  | `MergedAnnotationFinder.process` | 13,477 | 13,600 | `AnnotationTypeMappings.forAnnotationType` -> `getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
+  | `%class-constructor%placed%make` | 14,117 | 14,214 | every arm: walked for `any java.lang.Class` and the object `%class-object` makes after the start-up |
+  | all | 15,477 | 15,535 | |
+
+  No fact about the heap decides the four left -- a run skips each for a reason the walk does
+  not hold (a cache hit, a value set before). What would hold them: the class objects made
+  after the start-up known by their place (below), `Class`, `Method` and `Constructor` values
+  kept apart past 24 of a class, and the body of an unreached function kept code still names
+  a trap (97 functions, 16 KB; with the 31 held 4,629 functions dropped against 10,984).
+- **The class objects** (2026-12-12, nothing held): `%class-constructor` is walked for 15 class
+  objects of the heap, each with its `kind`, and for two that walk every arm of
+  `%class-constructor%placed%make`: `any java.lang.Class`, and the object `%class-object`
+  makes after the start-up -- one site for every place (`Class.made` of the place's line), its
+  `kind` no number the walk holds. `Class.made` writes `%class-objects` at a place it computes
+  (a supertype's), so of the 833 literal places `%class-object` is walked for, 495 answer the
+  heap's object and that one, 321 any `Class`; `%class-named` answers the same two for a
+  class's name. Every class object made where the start-up ends and kept in the image costs
+  the hello world +48,193 / +26,470 B: made for the fold alone, they must leave the heap
+  again.
 - **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
   3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
   Whatever is reached, the texts of the tables over the class objects stay whole
@@ -421,6 +473,22 @@ Java Workers: `hello-servlet-one-source` 274,895 / 113,069 -> 267,714 / 110,100,
 (`wrangler deploy` 3,196.95 KiB / gzip 1,175.86 KiB, `rest-controller` 3,486.12 / 1,287.40):
 the served corpus's answers, one and fifteen, from the public addresses.
 
+With texts, the walks for each and an element read its container's (2026-12-12, "The fold"):
+`hello-mvcfn-spring` 3,267,789 / 1,185,459 -> 3,255,196 / 1,180,645 (first request 173-197 ->
+171-200 ms, process CPU 353-395 -> 364-395; five fresh node processes each), `mvcfn`
+3,313,693 / 1,200,773 -> 3,302,421 / 1,199,245, `hello-mvcfn-one-source` 328,751 / 132,240 ->
+314,614 / 126,970 (991 -> 937 of 1,608 functions reached; 64-73 -> 63-71 ms), `rest-controller`
+3,563,902 / 1,299,411 -> 3,553,890 / 1,293,930 (231-269 -> 227-259 ms), under `@EnableWebMvc`
+the same bytes, left (asked for 4,345,298 -> 4,332,958 / 1,575,175: 279-345 ms for 602-668).
+The walks 331 -> 434, 423 -> 514 and 576 -> 587 thousand, the folds 16.1 -> 18.1, 22.8 -> 18.6
+and 28.8 -> 20.8 s (under one load), the compiles 108 -> 114, 128 -> 120 and 165 -> 143 s
+(three at once; `@EnableWebMvc`'s alone 136 -> 142 s, its fold 24.4 -> 19.7). The other Java
+Workers: `hello-servlet-one-source` 267,714 / 110,100 -> 259,104 / 106,573,
+`hello-session-one-source` 306,469 / 125,625 -> 306,017 / 125,425, `uploads-one-source`
+388,129 / 158,611 -> 381,259 / 156,164, `hello-blobstore` 227,749 / 94,482 -> 227,396 /
+94,363; `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` at `size` the same bytes,
+as the size report's 39 outputs without the level.
+
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
   the first request of a fresh node process is 319-350 ms wall / 0.8-0.9 s process CPU against
@@ -455,9 +523,11 @@ the served corpus's answers, one and fifteen, from the public addresses.
 global by global with one object for each (closures' code but the fold's traps), the writes in
 order, the globals no handler code reads left out, a text the start-up made held once, the
 decoder holding the kinds of this heap only; the flag the start-up set deciding the handler's
-test into a trap; what a method called on an object read back from an array's copy calls kept,
-what the same method of an instance the program kept to itself calls dropped; the lowest long and the text of an object of a class with no `toString`
-among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
+test into a trap, the body of a heap closure no run calls a trap; what a method called on an
+object read back from an array's copy calls kept, what the same method of an instance the
+program kept to itself calls dropped, what a function asked two literal names answers for
+neither dropped, no entry of a map compared; the lowest long and the text of an object of a
+class with no `toString` among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first
 program's smaller than that, and the smaller stored kept whatever it deflates to.
