@@ -47243,6 +47243,83 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Every keyword some {@code write-to-string} call of the forms passes: the keywords
+	 * {@link #callsWriteToStringWithKeyword} finds, in one walk.
+	 */
+	private static java.util.Set<String> writeToStringKeywords(List<LispVal> program) {
+		java.util.Set<String> keywords = new java.util.HashSet<>();
+		for (LispVal form : program) {
+			collectWriteToStringKeywords(form, keywords);
+		}
+		return keywords;
+	}
+
+	private static void collectWriteToStringKeywords(LispVal form, java.util.Set<String> into) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		if (cons.car() instanceof LispSymbol op && LispNames.WRITE_TO_STRING.equals(op.name()) && cons.isProperList()) {
+			List<LispVal> parts = cons.toList();
+			for (int i = 2; i < parts.size(); i += 2) {
+				if (parts.get(i) instanceof LispSymbol key) {
+					into.add(key.name());
+				}
+			}
+		}
+		for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
+			collectWriteToStringKeywords(cell.car(), into);
+		}
+	}
+
+	/**
+	 * Whether a keyword among those the program's {@code write-to-string} calls pass
+	 * mentions the printer variable, as {@link #mentionsPrinterVariable} reads one.
+	 */
+	private static boolean keywordMentions(java.util.Set<String> keywords, String name) {
+		if (LispNames.PRINT_ESCAPE_VAR.equals(name) || LispNames.PRINT_READABLY_VAR.equals(name)) {
+			return keywords.contains(":ESCAPE") || keywords.contains(":READABLY");
+		}
+		for (java.util.Map.Entry<String, String> entry : WRITE_KEYWORD_VARS.entrySet()) {
+			if (entry.getValue().equals(name) && keywords.contains(entry.getKey())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The names {@code injectMvSpillGlobal} asks {@link #clQualified} of. */
+	private static final java.util.Set<String> CL_SPELLED_PRINTER_NAMES;
+
+	static {
+		java.util.Set<String> names = new java.util.HashSet<>(PRINTER_MODE_VARS.keySet());
+		names.add(LispNames.PRINT_UNREADABLE_OBJECT);
+		names.add(LispNames.PRINT_OBJECT);
+		CL_SPELLED_PRINTER_NAMES = java.util.Set.copyOf(names);
+	}
+
+	/**
+	 * Which of the names some spelling writes {@code cl:}-qualified:
+	 * {@link #spellsClName} but for the bare spelling, over a program's spellings at
+	 * once. A name holds no colon, so it is what follows a qualified spelling's last one.
+	 * @param spellings the symbol names as a program spells them
+	 * @param names the bare names asked of, none holding a colon
+	 * @return the names some spelling qualifies
+	 */
+	private static java.util.Set<String> clQualified(java.util.Set<String> spellings, java.util.Set<String> names) {
+		java.util.Set<String> found = new java.util.HashSet<>();
+		for (String spelling : spellings) {
+			int colon = spelling.lastIndexOf(':');
+			if (colon > 0) {
+				String member = spelling.substring(colon + 1);
+				if (names.contains(member) && member.equals(clOperatorSpelling(spelling))) {
+					found.add(member);
+				}
+			}
+		}
+		return found;
+	}
+
+	/**
 	 * Lowers a {@code write-to-string} call carrying keywords onto the one-argument
 	 * primitive every backend has: {@code (write-to-string x :length 2 :case :downcase)}
 	 * becomes {@code (let ((#:x x)) (let ((*print-length* 2) (*print-case* :downcase))
@@ -58731,6 +58808,8 @@ public final class LispMacroExpander {
 		// a ci-spec corpus compile -- almost all of it walks for names that are absent.
 		java.util.Set<String> mentioned = symbolNames(program);
 		boolean writeDirective = FormatRenderer.spellsWriteDirective(program);
+		java.util.Set<String> clSpelled = null;
+		java.util.Set<String> keywords = null;
 		for (String name : PRINTER_MODE_VARS.keySet()) {
 			// print-unreadable-object READS *print-escape* to decide how it spells the
 			// :type designator, and its expansion happens in Pass 2 -- long after this
@@ -58753,17 +58832,21 @@ public final class LispMacroExpander {
 				printerVars.add(name);
 				continue;
 			}
-			// Short of the name itself, only a write-to-string keyword mentions it.
+			// Short of the name itself, only a write-to-string keyword mentions it, or a
+			// cl:-qualified spelling (mentionsPrinterVariable's usesSymbol): both read
+			// off the names above and one walk for the keywords, where each variable
+			// was a walk of the program of its own.
 			if (!mentioned.contains(LispNames.WRITE_TO_STRING)) {
 				continue;
 			}
-			for (LispVal form : program) {
-				if (mentionsPrinterVariable(form, name)
-						|| (escapeReader && (usesSymbol(form, LispNames.PRINT_UNREADABLE_OBJECT)
-								|| usesSymbol(form, LispNames.PRINT_OBJECT)))) {
-					printerVars.add(name);
-					break;
-				}
+			if (clSpelled == null || keywords == null) {
+				clSpelled = clQualified(mentioned, CL_SPELLED_PRINTER_NAMES);
+				keywords = writeToStringKeywords(program);
+			}
+			if (clSpelled.contains(name) || keywordMentions(keywords, name)
+					|| (escapeReader && (clSpelled.contains(LispNames.PRINT_UNREADABLE_OBJECT)
+							|| clSpelled.contains(LispNames.PRINT_OBJECT)))) {
+				printerVars.add(name);
 			}
 		}
 		for (String name : List.of(LispNames.LOAD_PATHNAME_VAR, LispNames.LOAD_TRUENAME_VAR,
