@@ -413,7 +413,9 @@ With a value handed out an instance handed out (2026-12-11, "The fold"): `hello-
 328,751 / 132,240 (1,080 -> 991 of 1,608 functions reached), `rest-controller` 3,583,360 /
 1,306,101 -> 3,563,902 / 1,299,411 (239-271 -> 227-238 ms), under `@EnableWebMvc` the same
 bytes, left (asked for 4,367,223 -> 4,345,298). The walks 345 -> 331, 421 -> 423 and 762 -> 576
-thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once).
+thousand, the compiles 112 -> 108, 128 -> 128 and 174 -> 165 s (three at once). Deployed
+(`wrangler deploy` 3,196.95 KiB / gzip 1,175.86 KiB, `rest-controller` 3,486.12 / 1,287.40):
+the served corpus's answers, one and fifteen, from the public addresses.
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
