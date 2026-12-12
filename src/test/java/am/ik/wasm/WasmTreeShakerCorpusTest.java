@@ -149,12 +149,19 @@ class WasmTreeShakerCorpusTest {
 			byte[] outlined = WasmOutliner.outline(indexed, f -> false).module();
 			assertThat(outlined.length).as("the runs made functions must shrink the module (noWasi=%s)", noWasi)
 				.isLessThan(indexed.length);
+			// Every level's last step: the code behind a transfer and the blocks no
+			// branch names gone. It may only shrink the module, and every body it
+			// rewrites goes through the validator and the round-trip oracle.
+			byte[] unwrapped = WasmUntargetedBlocks.unwrap(outlined);
+			assertThat(unwrapped.length).as("the blocks no branch names must shrink the module (noWasi=%s)", noWasi)
+				.isLessThan(outlined.length);
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withoutMove, "peepholed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withMove, "inlined-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(ordered, "ordered-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(indexed, "indexed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(outlined, "outlined-" + mode))));
+				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(unwrapped, "unwrapped-" + mode))));
 			}
 
 			byte[] optimized = await(optimizedCompile);

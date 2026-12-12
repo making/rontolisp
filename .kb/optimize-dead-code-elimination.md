@@ -775,6 +775,32 @@ No module is larger raw; gzip is larger for most (the two bytes deflate had fold
 new bytes): the Java examples +1 to +246 B, `size-report`'s rows +1 to +184 B.
 Pins: `WasmI31ArgumentsTest`, `WasmTreeShakerCorpusTest`.
 
+### Code no path reaches, and blocks no branch names (every level)
+`am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at
+every optimizing level: the instructions behind an unconditional transfer (`unreachable`,
+`br`, `br_table`, `return`, `throw`, `throw_ref`, `return_call`) up to the frame's `else` or
+`end`, and a `block` or `loop` no live branch or catch names, its instructions kept and each
+label across it one less. Again, at most four rounds, while a body changes: a block whose
+only branch was behind a transfer, a transfer that ended a block now gone. A label costs
+nothing at run time and the code behind a transfer never runs, so it is a pure size win at
+the speed levels too.
+
+- A `try_table`'s catch labels resolve against the frames around it, not its own.
+- A body the code model does not decode stays as it is.
+
+Measured 2026-12-12 (raw / gzip -9) on the boxed arguments: rest-controller `Application`
+with its image 3,492,248 / 1,289,824 -> 3,487,416 / 1,288,278 (the module had 1,441 such
+blocks and 157 runs behind a transfer), `WebMvcApplication` 4,235,698 / 1,508,517 ->
+4,229,485 / 1,506,560, hello-mvcfn-spring 3,201,665 / 1,177,342 -> 3,197,515 / 1,176,478,
+the lite Worker 311,114 / 126,726 -> 310,707 / 126,577, spring-di 3,761,864 / 1,340,849 ->
+3,738,410 / 1,339,788 and at size 1,885,728 / 953,960 -> 1,881,889 / 952,864; the ci-spec
+corpus 13,308,624 / 3,282,728 -> 13,225,961 / 3,276,299 at the default level and 5,884,311 /
+2,132,365 -> 5,871,154 / 2,128,370 at size, its output the same; the Java examples -109,353
+B at the default level, -14,363 at size; `size-report`'s rows -25,497 (one row +1 B gzip).
+113 ms on `Application`'s module, 520 ms on the corpus's at the default level; the first
+request the same (233.5 -> 237 ms, the process's CPU 656.5 -> 651 ms, medians of 20 at load
+19-34). Pin: `WasmTreeShakerCorpusTest` (every body validated and round-tripped).
+
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*
 rather than declared (`WasmComponentBuilder.fixedSurface`, base variant only): the core's surviving

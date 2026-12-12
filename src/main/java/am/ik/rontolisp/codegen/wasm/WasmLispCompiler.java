@@ -11496,10 +11496,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
 			// boxing it (.kb/optimize-dead-code-elimination.md, "A boxed last argument,
-			// boxed by the callee"), behind the runs, which take such calls as they are.
-			// A
-			// stub, a call more, only in front of the program's own functions, as a run;
-			// what the pass appends takes the indices its calls earn.
+			// boxed by the callee"), behind the runs, which take such calls as they
+			// are. A stub, a call more, stands only in front of the program's own
+			// functions, as a run; what the pass appends takes the indices its calls
+			// earn.
 			java.util.function.IntPredicate whole = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
 			byte[] unboxed = am.ik.wasm.WasmI31Arguments.unbox(shaken, f -> !whole.test(f));
 			if (unboxed != shaken) {
@@ -11508,6 +11508,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				finalRemap = composed(finalRemap, again.funcRemap());
 			}
 		}
+		// Every level's last step: the code behind a transfer and the blocks no branch
+		// names, which the folds above leave (.kb/optimize-dead-code-elimination.md,
+		// "Code no path reaches, and blocks no branch names"). Nothing a run executes,
+		// so not only at the size level; in place, renumbering nothing.
+		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}

@@ -139,7 +139,9 @@ overflow and the answer must not wrap.
 The dead functions take their baggage with them: the WASI imports only they used,
 the type definitions nothing left names, and the static string data no surviving
 code still addresses — a printed literal's module is a few hundred bytes rather
-than the whole runtime's string table.
+than the whole runtime's string table. Inside the functions that stay, the code no
+path reaches (what follows a branch, a `return` or a trap in the same block) goes
+too, as does a block no branch jumps to; its instructions stay.
 
 What static data survives is stored compressed where that saves 16 KiB or more:
 the module's start function writes it back into linear memory before anything
