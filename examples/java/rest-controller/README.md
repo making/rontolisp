@@ -55,11 +55,17 @@ Hello, Spring!
 ```
 
 [`WebMvcApplication`](src/main/java/com/example/WebMvcApplication.java) serves the same
-controller under `@EnableWebMvc`: an `AnnotationConfigWebApplicationContext` given
+controller under `@EnableWebMvc`, as an application without Spring Boot is written: it is the
+configuration, whose `@ComponentScan` finds the controller and
 [`WebConfig`](src/main/java/com/example/WebConfig.java), whose `WebMvcConfigurer` adds the
-converter, and the controller. `mvn -Pwebmvc package` and `mvn -Pwebmvc exec:exec` take it as
-the main class; the metadata's entries conditioned on `AnnotationConfigWebApplicationContext`
-are what it needs beside.
+converter. `mvn -Pwebmvc package` takes it as the main class and runs Spring's AOT engine on
+it before the `wasm` goal (the plugin's `process-aot`): the component starts from the
+initializer and the bean definitions it generated in `target/spring-aot/main`, as a native
+image does. On a JDK, `mvn -Pwebmvc exec:exec` scans the classes, and
+`mvn -Pwebmvc prepare-package exec:exec -Dspring.aot.enabled=true` starts from the generated
+ones. The metadata's entries conditioned on `WebMvcConfigurationSupport` are what it needs
+beside the engine's ([Component scanning through Spring's AOT
+engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
 [`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) compiles it
 as a Cloudflare Worker.

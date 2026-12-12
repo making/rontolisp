@@ -54,8 +54,9 @@ ServletHttpServer.builder()
     .start();
 ```
 
-Each bean is registered by the program: there is no component scanning, which reads the
-class files of a package, and a compiled program has none.
+Each bean is registered by the program. A component scan, which reads the class files of a
+package that a compiled program has none of, goes through Spring's AOT engine
+([below](#component-scanning-through-springs-aot-engine)).
 
 ## What to declare
 
@@ -94,12 +95,12 @@ A body is read and written by the converters the adapter is given. The example's
 an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). It claims no other class, so no class
 of the program is bound by reflection.
 
-## Under `@EnableWebMvc`
+## Component scanning through Spring's AOT engine
 
-The configuration most Spring MVC applications without Spring Boot write serves too: an
-annotation-config context given an `@EnableWebMvc` configuration and the controller by their
-classes. Spring MVC's own configuration makes the handler mapping, the adapter and the other
-strategies, and a `WebMvcConfigurer` customizes them.
+The configuration most Spring MVC applications without Spring Boot write serves too: the
+main class is the configuration, whose `@ComponentScan` finds the controller and an
+`@EnableWebMvc` configuration. Spring MVC's own configuration makes the handler mapping, the
+adapter and the other strategies, and a `WebMvcConfigurer` customizes them.
 
 ```console
 @Configuration(proxyBeanMethods = false)
@@ -114,27 +115,46 @@ public class WebConfig implements WebMvcConfigurer {
 ```
 
 ```console
-AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
-context.register(WebConfig.class, HelloController.class);
-// the DispatcherServlet and the server as above
+@Configuration(proxyBeanMethods = false)
+@ComponentScan
+public class WebMvcApplication {
+
+    public static void main(String[] args) throws Exception {
+        GenericWebApplicationContext context = new GenericWebApplicationContext();
+        if (AotDetector.useGeneratedArtifacts()) {
+            AotApplicationContextInitializer
+                .forInitializerClasses(WebMvcApplication.class.getName() + "__ApplicationContextInitializer")
+                .initialize(context);
+        }
+        else {
+            new AnnotatedBeanDefinitionReader(context).register(WebMvcApplication.class);
+        }
+        // the DispatcherServlet and the server as above
+    }
+}
 ```
 
-Not covered:
+A component scan reads the class files of a package, and a compiled program has none.
+Spring's answer for a native image is the answer here: its AOT engine refreshes the context
+where the program is built, on a JDK, and writes what the scan, the conditions and the bean
+definitions decided as Java source -- an `ApplicationContextInitializer` and the bean
+definitions, made with no reflection -- beside the runtime hints as reachability metadata.
+The [Maven plugin](../compiling/maven-plugin.md#process-aot)'s `process-aot` goal runs it, as
+Spring Boot's does, and its `wasm` goal compiles what it generated with the program. The
+program takes the way it takes in a native image, where `AotDetector.useGeneratedArtifacts()`
+is true ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imagecode`); on a
+JDK the same jar scans its classes, and starts from the generated ones under
+`-Dspring.aot.enabled=true`.
 
-- **Component scanning** (`@ComponentScan`, `scan(..)`): it reads the class files of a
-  package, and a compiled program has none. Register each class.
-- **A proxied `@Configuration`**: Spring makes a subclass of a configuration with `@Bean`
-  methods by CGLIB, which defines a class where the program runs; it fails with Spring's own
-  message (`Could not enhance configuration class`). Write `proxyBeanMethods = false`, and
-  pass a bean another `@Bean` method needs as its parameter.
+Reachability metadata declares, beside the engine's and the above, the classes of the beans
+of Spring MVC's configuration: for each `@Bean` method Spring looks for a `close` or
+`shutdown` method of the bean's class by name. The example's entries name them, conditioned
+on `WebMvcConfigurationSupport`.
 
-Reachability metadata declares, beside the above, what Spring's configuration creates by
-reflection: the processors the context registers by name (`ConfigurationClassPostProcessor`,
-`AutowiredAnnotationBeanPostProcessor`, `EventListenerMethodProcessor`,
-`DefaultEventListenerFactory`), the constructor of `DelegatingWebMvcConfiguration` and its
-`setConfigurers`, the `@Bean` methods of `WebMvcConfigurationSupport`, and the classes of
-what those answer. The example's entries name them, conditioned on
-`AnnotationConfigWebApplicationContext`.
+Not covered: **a proxied `@Configuration`**. Spring makes a subclass of a configuration with
+`@Bean` methods by CGLIB, which defines a class where the program runs; it fails with
+Spring's own message (`Could not enhance configuration class`). Write
+`proxyBeanMethods = false`, and pass a bean another `@Bean` method needs as its parameter.
 
 ## The example
 
@@ -146,10 +166,9 @@ it answers as a JDK does. The Worker's module is some 3.5 MB, 1.3 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
 WebMvc.fn's hello world on Spring Framework is 3.2 MB, 1.2 MB with gzip. Its `webmvc`
 profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
-controller under `@EnableWebMvc`: a Worker of some 4.2 MB, 1.5 MB with gzip, whose start-up
--- the beans of Spring MVC's own configuration -- is left to the module, which would be no
-smaller for it. The first Worker's module is 0.09 MB smaller for its start-up run where the
-program is compiled, though hardly smaller compressed, and an instance's first request
-shorter; its `build.sh` asks for that outright (`-Drontolisp.startup-image=true`), which
-compiles the program once
+controller through the component scan and Spring's AOT engine: a Worker of some 4.3 MB,
+1.6 MB with gzip, whose first request under node takes 0.3 s. Each module is smaller for its
+start-up run where the program is compiled, and an instance's first request shorter;
+`build.sh` asks for that outright (`-Drontolisp.startup-image=true`), which compiles the
+program once
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).

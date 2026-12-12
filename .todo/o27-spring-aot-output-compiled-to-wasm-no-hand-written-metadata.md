@@ -4,45 +4,47 @@ Difficulty: High
 
 Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
 
-Filed 2026-12-12. Building a Spring application for wasm today asks the user for what a
-JDK never asks:
+Filed 2026-12-12; rewritten 2026-12-12 after the first half landed.
 
-- **Hand-written reachability metadata**: `examples/java/rest-controller` keeps 167 lines
-  (`Application` 20 entries, `WebMvcApplication` 21 more, five JDK proxies), found by leaving
-  each entry out or by `native-image`'s tracing agent (`.kb/webmvc-fn-lite.md`,
-  `doc/en/java/spring-mvc.md` "What to declare").
-- **No component scanning**: each bean is registered by hand; `@ComponentScan` reads class
-  files (Spring's `MetadataReader`), which a compiled program has none of.
+Done (2026-12-12, `.kb/webmvc-fn-lite.md` "Component scanning through Spring's AOT
+engine", `.kb/java-frontend.md` "The native image's property"):
 
-Spring Framework has its own build-time answer to both, the one GraalVM native images of
-Spring use: the AOT engine (`org.springframework.context.aot.ApplicationContextAotGenerator`,
-spring-context) refreshes the context on a JDK at build time, resolves scanning, conditions
-and bean definitions into generated Java sources (an `ApplicationContextInitializer`, bean
-definitions without reflection) and writes the runtime hints -- the jars' own
-`META-INF/spring/aot.factories` registrars included -- as reachability metadata. The program
-then runs with `-Dspring.aot.enabled=true` (`AotDetector`), on a JDK as well.
+- A program answers `org.graalvm.nativeimage.imagecode` named by a constant as `runtime`, so
+  Spring takes its native-image way (`AotDetector`, no type-wrapper proxy).
+- The plugin's `process-aot` goal runs Spring's AOT engine at `prepare-package`; `wasm`
+  compiles the generated sources and metadata with the program. `WebMvcApplication` is
+  `@ComponentScan` with an `AotDetector` bootstrap; `mvn -Pwebmvc package` alone builds it.
+- Pinned by `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`aotMains`: the
+  `jdk-aot` leg beside the others) and `MavenBuildE2eTest#aSpringProgramBuildsFromWhatTheAotEngineGenerated`.
+- Closed Worker 4,345,510 / 1,581,752 (raw / gzip -9) against the register route's
+  4,226,512 / 1,504,738; first request under node 303 ms against 536.
 
-Goal:
+Left: the example still declares 37 reflection entries and 2 resources of its own (104
+lines). Each goes by a compiler rule that answers as native-image answers, measured first,
+in this order:
 
-- `examples/java/rest-controller`'s `WebMvcApplication` written as a JDK user writes it --
-  `@ComponentScan` instead of `register` of each class -- builds for wasm with no
-  `META-INF/native-image` of its own, from the AOT engine's output; the Maven plugin runs the
-  AOT step (on the JDK running Maven, as `spring-boot:process-aot` does) and compiles the
-  generated sources and metadata with the program, so `mvn package` alone does it.
-- The same source answers the same on a JDK (with and without AOT mode), the interpreter, the
-  JVM output, a component and a Worker (`FetchSpecE2eTest#javaHttpServer`,
-  `-Drontolisp.fetch-spec.profiles=spring`).
-- Sizes (raw / gzip -9), compile time and an instance's first request against today's
-  hand-registered build; a module larger for AOT is measured and the trade-off recorded in
-  `.kb/webmvc-fn-lite.md`, not assumed.
+1. **Destroy-method inference** (18 entries conditioned on `WebMvcConfigurationSupport`, and
+   the 7 bean classes among the shared ones): the AOT output keeps `(inferred)`, so Spring
+   calls `getMethod("close")` / `getMethod("shutdown")` on each `@Bean`'s runtime class, which
+   is refused where its members are not kept. native-image answers `NoSuchMethodException`
+   for an unregistered type. A JDK-exact answer: a census of the names the program asks by
+   constant (`close`, `shutdown`) over the classes it keeps, as the JDK classes' name-only
+   lines of `Method.jdkNamed` do; refused only where the class declares the name.
+2. **Annotation proxies** (4 entries, both mains): native-image makes the proxy of an
+   annotation a kept element carries with no entry (probe niprobe3). Rule: a proxy list of one
+   annotation interface the program's kept elements carry is prepared as a literal list is.
+3. **`ClassUtils.getMethod(EmptyHandler.class, "handle")`** and the two handlers of
+   `RequestMappingInfoHandlerMapping` (3 entries): a constant class and name through a
+   forwarding helper, which native-image folds.
+4. **Commons Logging's `Jdk14Logger`** (1 entry): the shared repository's commons-logging
+   entry, without its `latest` answer for an untested Spring version (+349 KB raw).
+5. The 2 resources (`DispatcherServlet.properties`, `META-INF/spring.factories`): whether a
+   resource a library names by a constant can be kept by that name.
 
-First measure: what the generated sources need that the Java front end lacks; whether the
-generated metadata is the `reachability-metadata.json` format the compiler reads; whether AOT
-mode leaves any class-file read (`MetadataReader`) or CGLIB class at run time (a proxied
-`@Configuration` is o28's). If the AOT route measures worse than the compiler deriving the
-hints itself (running the `RuntimeHintsRegistrar`s of `aot.factories` where the program is
-compiled, synthesizing a proxy of any annotation interface), record the numbers and rewrite
-this plan around the better route.
+Size, measured against before each change: the `else` branch of the bootstrap (+198 KB raw,
+a `static final` answer folds nothing) and Spring's binding hints (+111 KB raw: `HttpHeaders`'
+91 methods and the like) are the AOT route's cost; whether the start-up image's fold drops
+the branch is measured before anything is changed for it.
 
 Provenance: Spring Framework is Apache-2.0 and used as a library at build time; no GraalVM
 or JDK internals are read (`.kb` provenance rules).

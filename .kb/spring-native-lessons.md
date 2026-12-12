@@ -10,13 +10,13 @@ Spring sources (Apache-2.0). No GraalVM or JDK source is read
 
 | Spring's answer for a native image | Where it applies here |
 |---|---|
-| AOT processing refreshes the context at build time on a JDK; scanning, conditions and profiles are decided then and generated `__BeanDefinitions` / an `ApplicationContextInitializer` replace them (`spring.aot.enabled`) | component scanning without class files; no reflective bean creation to reach; less start-up work |
+| AOT processing refreshes the context at build time on a JDK; scanning, conditions and profiles are decided then and generated `__BeanDefinitions` / an `ApplicationContextInitializer` replace them (`spring.aot.enabled`) | the plugin's `process-aot`, compiled with the program by `wasm` (2026-12-12, [webmvc-fn-lite.md](webmvc-fn-lite.md), "Component scanning through Spring's AOT engine"): component scanning without class files, no reflective bean creation, a shorter first request |
 | `RuntimeHints` (`RuntimeHintsRegistrar`, `aot.factories`, `@ImportRuntimeHints`, `@Reflective`, `@RegisterReflectionForBinding`) written as reachability metadata; the shared `graalvm-reachability-metadata` repository for third-party libraries | no hand-written metadata; and the closed world's reach: what no hint names is not reflectively reachable, so the size passes may drop it |
 | CGLIB proxies (a proxied `@Configuration`, `@Lazy`) generated at build time | a proxied configuration (deferred) |
 | build-time initialization: work done once where the image is built, its heap in the image | the start-up run where the program is compiled ([startup-image.md](startup-image.md)) |
 | the documented limits: class path fixed at build time, beans and their conditions fixed, no class defined at run time | the restrictions to inherit and document, not to work around |
 | the application and its tests run in AOT mode on the JVM before the slow native compile | the fast check before a wasm compile: AOT mode on a JDK and the interpreter |
-| the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | the Maven plugin's build of a Spring module or Worker, one command |
+| the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | `mvn package`: `process-aot` at `prepare-package`, then `wasm` (a Worker's glue and entry from the pom alone: not yet) |
 | `NativeDetector` (`org.graalvm.nativeimage.imagecode`): in an image AOT is on, no type proxy, no class generated where it runs | answered `runtime` by a constant key (2026-12-12, [java-frontend.md](java-frontend.md), "The native image's property") |
 
 Where wasm differs from a native image -- no thread unless asked, a Worker serving one

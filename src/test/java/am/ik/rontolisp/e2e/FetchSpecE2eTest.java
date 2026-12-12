@@ -146,6 +146,13 @@ class FetchSpecE2eTest {
 	private static final String JDK = "jdk";
 
 	/**
+	 * The key of the JDK leg of a served program that starts from what Spring's AOT
+	 * engine generated ({@link Served#aot}): its classes and the generated ones, under
+	 * {@code -Dspring.aot.enabled=true}.
+	 */
+	private static final String JDK_AOT = "jdk-aot";
+
+	/**
 	 * The key of the leg a served Java program runs on as a {@code --no-wasi} reactor: a
 	 * host calls its {@code handle-request} export for each request, as a Cloudflare
 	 * Worker does.
@@ -471,7 +478,13 @@ class FetchSpecE2eTest {
 	 * the pom's with the profile on, compiled apart from the test's JVM; {@code profile}
 	 * is the one such a program is under, or one a program of the corpus is served under
 	 * alone. {@code mains} are the other main classes of an example's source tree served
-	 * with the same requests, by the suffix of each one's program ({@link #main}).
+	 * with the same requests, by the suffix of each one's program ({@link #main}), and
+	 * {@code aotMains} the suffixes of those that start from what Spring's AOT engine
+	 * generates where they are built, which {@code aot} marks: the engine runs on the
+	 * example's classes as the plugin's {@code process-aot} goal runs it ({@link Aot}),
+	 * the JDK leg runs the program as written and the {@code jdk-aot} leg from the
+	 * generated classes, and every other leg compiles the generated sources and metadata
+	 * with it.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -479,14 +492,15 @@ class FetchSpecE2eTest {
 			@Nullable List<String> sourceDep, @Nullable Boolean compiled, @Nullable Map<String, String> skip,
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
 			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
-			@Nullable Map<String, String> mains, List<Asked> requests) {
+			@Nullable Map<String, String> mains, @Nullable List<String> aotMains, @Nullable Boolean aot,
+			List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
 			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
-					this.fetches, null, profile, null, this.requests);
+					this.fetches, null, profile, null, null, this.aot, this.requests);
 		}
 
 		/**
@@ -499,7 +513,8 @@ class FetchSpecE2eTest {
 					example.substring(0, example.length() - this.file.length()) + main, this.log, this.logDeviates,
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
-					this.profiles, this.profile, null, this.requests);
+					this.profiles, this.profile, null, null, this.aotMains != null && this.aotMains.contains(suffix),
+					this.requests);
 		}
 
 		String text() throws IOException {
@@ -625,6 +640,83 @@ class FetchSpecE2eTest {
 				}
 			}
 			return entries.isEmpty() ? null : String.join(java.io.File.pathSeparator, entries);
+		}
+
+	}
+
+	/**
+	 * What Spring's AOT engine generated for a served program, as the plugin's
+	 * {@code process-aot} goal generates it: the plugin's driver run on the example's
+	 * classes as javac compiles them, against its libraries. The generated sources and
+	 * resources go on a rontolisp leg's source path; the classes javac makes of the
+	 * sources, and those the engine made, ahead of the {@code jdk-aot} leg's class path.
+	 */
+	record Aot(Path sources, Path resources, Path classes, Path generatedClasses) {
+
+		/** The program of the plugin's {@code process-aot} goal, in this checkout. */
+		static final Path DRIVER = Path.of("rontolisp-maven-plugin", "src", "main", "resources", "am", "ik",
+				"rontolisp", "maven", "SpringAot.java");
+
+		static Aot generate(Served program, Libraries libraries) throws Exception {
+			String name = Path.of(program.file()).getFileName().toString();
+			Path dir = Files.createDirectories(workDir.resolve(name.substring(0, name.lastIndexOf('.')) + "-aot"));
+			String libraryPath = libraries.classPath(dir);
+			String javac = Path.of(System.getProperty("java.home"), "bin", "javac").toString();
+			Path programClasses = Files.createDirectories(dir.resolve("program-classes"));
+			List<String> compile = new ArrayList<>(List.of(javac, "-d", programClasses.toString()));
+			if (libraryPath != null) {
+				compile.addAll(List.of("-cp", libraryPath));
+			}
+			if (libraries.parameters()) {
+				compile.add("-parameters");
+			}
+			Path example = Path.of("examples", Objects.requireNonNull(program.example()));
+			try (Stream<Path> files = Files.list(Objects.requireNonNull(example.getParent()))) {
+				files.filter(file -> file.toString().endsWith(".java"))
+					.sorted()
+					.forEach(file -> compile.add(file.toAbsolutePath().toString()));
+			}
+			exec(dir, compile);
+			String classPath = programClasses + ((libraryPath != null) ? java.io.File.pathSeparator + libraryPath : "");
+			Aot aot = new Aot(dir.resolve("sources"), dir.resolve("resources"),
+					Files.createDirectories(dir.resolve("classes")), dir.resolve("generated-classes"));
+			exec(dir,
+					List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", classPath,
+							DRIVER.toAbsolutePath().toString(),
+							program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.'),
+							aot.sources().toString(), aot.resources().toString(), aot.generatedClasses().toString(),
+							"served", program.name()));
+			List<String> generated = new ArrayList<>(
+					List.of(javac, "-d", aot.classes().toString(), "-cp", classPath, "-proc:none"));
+			try (Stream<Path> files = Files.walk(aot.sources())) {
+				files.filter(file -> file.toString().endsWith(".java"))
+					.sorted()
+					.forEach(file -> generated.add(file.toString()));
+			}
+			exec(dir, generated);
+			return aot;
+		}
+
+		/**
+		 * A rontolisp leg's options: the generated sources and metadata on its source
+		 * path.
+		 */
+		List<String> options(List<String> options) {
+			String roots = this.sources + java.io.File.pathSeparator + this.resources;
+			List<String> with = new ArrayList<>(options);
+			int at = with.indexOf("--java-source-path");
+			if (at < 0) {
+				with.addAll(List.of("--java-source-path", roots));
+			}
+			else {
+				with.set(at + 1, with.get(at + 1) + java.io.File.pathSeparator + roots);
+			}
+			return with;
+		}
+
+		/** The {@code jdk-aot} leg's class path ahead of the program's classes. */
+		String classPath() {
+			return this.classes + java.io.File.pathSeparator + this.generatedClasses;
 		}
 
 	}
@@ -1221,8 +1313,24 @@ class FetchSpecE2eTest {
 						() -> abort(program.name() + "'s libraries cannot be had: " + ex.getMessage())))));
 				continue;
 			}
+			Aot aot = null;
+			if (Boolean.TRUE.equals(program.aot())) {
+				try {
+					aot = Aot.generate(program, libraries);
+				}
+				catch (Exception ex) {
+					programs.add(dynamicContainer(program.name(), Stream.of(dynamicTest("(Spring's AOT engine)",
+							() -> fail(program.name() + ": Spring's AOT engine: " + ex, ex)))));
+					continue;
+				}
+			}
+			Aot generated = aot;
+			List<String> programLegs = new ArrayList<>(legs);
+			if (generated != null) {
+				programLegs.add(programLegs.indexOf(JDK) + 1, JDK_AOT);
+			}
 			Map<String, Callable<Answers>> runs = new java.util.LinkedHashMap<>();
-			for (String leg : legs) {
+			for (String leg : programLegs) {
 				String skipped = onLeg(program.skip(), leg);
 				if (skipped == null && leg.equals(CLOSED)
 						&& (Boolean.TRUE.equals(program.hostTimer()) || Boolean.TRUE.equals(program.tcp()))) {
@@ -1231,7 +1339,8 @@ class FetchSpecE2eTest {
 				String skip = skipped;
 				runs.put(leg, (skip != null) ? () -> {
 					throw new Skipped(skip);
-				} : started(program.name() + "-served-" + leg, () -> serve(leg, program, libraries, originUrl)));
+				} : started(program.name() + "-served-" + leg,
+						() -> serve(leg, program, libraries, generated, originUrl)));
 			}
 			List<DynamicNode> ran = new ArrayList<>();
 			runs.forEach((leg, run) -> ran.add(servedLeg(leg, program, run)));
@@ -1330,7 +1439,8 @@ class FetchSpecE2eTest {
 	// Starts a program as a server on one leg, asks it the requests in turn and ends
 	// it: the last request stops a program that can stop; the host's is destroyed. A
 	// file in a package is under its directories.
-	private static Answers serve(String leg, Served program, Libraries libraries, String originUrl) throws Exception {
+	private static Answers serve(String leg, Served program, Libraries libraries, @Nullable Aot aot, String originUrl)
+			throws Exception {
 		String name = Path.of(program.file()).getFileName().toString();
 		String stem = name.substring(0, name.lastIndexOf('.'));
 		Path dir = Files.createDirectories(workDir.resolve(stem + "-served-" + leg));
@@ -1364,12 +1474,16 @@ class FetchSpecE2eTest {
 		}
 		String launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString();
 		List<String> command = new ArrayList<>();
-		List<String> options = libraries.options();
-		if (leg.equals(JDK)) {
+		List<String> options = (aot != null) ? aot.options(libraries.options()) : libraries.options();
+		if (leg.equals(JDK) || leg.equals(JDK_AOT)) {
 			command.add(launcher);
+			if (leg.equals(JDK_AOT)) {
+				command.add("-Dspring.aot.enabled=true");
+			}
 			String classPath = libraries.classPath(dir);
-			// the source launcher compiles with no -parameters
-			if (Boolean.TRUE.equals(program.compiled()) || libraries.parameters()) {
+			// the source launcher compiles with no -parameters, and its classes are no
+			// files Spring's AOT engine reads
+			if (Boolean.TRUE.equals(program.compiled()) || libraries.parameters() || aot != null) {
 				Path classes = Files.createDirectories(dir.resolve("classes"));
 				List<String> javac = new ArrayList<>(List
 					.of(Path.of(System.getProperty("java.home"), "bin", "javac").toString(), "-d", classes.toString()));
@@ -1386,9 +1500,10 @@ class FetchSpecE2eTest {
 						.forEach(file -> javac.add(file.toString()));
 				}
 				exec(dir, javac);
-				command.addAll(
-						List.of("-cp", classes + ((classPath != null) ? java.io.File.pathSeparator + classPath : ""),
-								program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.')));
+				command.addAll(List.of("-cp",
+						((aot != null && leg.equals(JDK_AOT)) ? aot.classPath() + java.io.File.pathSeparator : "")
+								+ classes + ((classPath != null) ? java.io.File.pathSeparator + classPath : ""),
+						program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.')));
 			}
 			else {
 				if (classPath != null) {

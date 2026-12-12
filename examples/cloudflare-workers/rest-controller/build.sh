@@ -16,13 +16,15 @@
 # thread (--optimize=closed), the log the Worker's (--host-output), the glue and the entry
 # written beside the module (--emit-worker-entry).
 # -Drontolisp.startup-image=true: the start-up runs where the program is compiled whatever
-#   the module it leaves (0.1 MB smaller, some 6 KB larger compressed: the one the compiler
-#   keeps of the two it compiles without the flag), for an instance's first request, the
-#   shorter; and the program is compiled once.
+#   the module it leaves (the one the compiler keeps of the two it compiles without the
+#   flag), for an instance's first request, the shorter; and the program is compiled once.
 #
 # ./build.sh WebMvcApplication compiles the same controller under @EnableWebMvc's
-# configuration instead (the project's `webmvc` profile), its start-up where the compiler
-# decides: run where the program is compiled it leaves no smaller a module.
+# configuration instead, found by WebMvcApplication's component scan (the project's
+# `webmvc` profile): the project's `mvn -Pwebmvc prepare-package` runs Spring's AOT engine
+# on it first (the plugin's process-aot goal), and the sources and the metadata it
+# generated under target/spring-aot/main are compiled with the program, which starts
+# from them as a native image does.
 set -euo pipefail
 
 main="${1:-Application}"
@@ -38,15 +40,17 @@ if [[ ! -f "$jar" ]]; then
   exit 1
 fi
 
-compiler=()
-if [[ "$main" == Application ]]; then
-  compiler=(-Drontolisp.startup-image=true)
+source_path="$project/src/main/resources"
+if [[ "$main" == WebMvcApplication ]]; then
+  echo "running Spring's AOT engine on com.example.WebMvcApplication -> ../../java/rest-controller/target/spring-aot/main"
+  "$repo_root/mvnw" -q -f "$project/pom.xml" -Pwebmvc prepare-package
+  source_path="$source_path:$project/target/spring-aot/main/sources:$project/target/spring-aot/main/resources"
 fi
 
 echo "compiling ../../java/rest-controller's $main on spring-webmvc 7.1.0 -> src/worker.wasm + src/worker.js + src/index.js"
 mkdir -p "$here/src"
-java ${compiler[@]+"${compiler[@]}"} -jar "$jar" "$project/src/main/java/com/example/$main.java" \
-  --java-source-path "$project/src/main/resources:$repo_root/servlet-httpserver/src/main/java" \
+java -Drontolisp.startup-image=true -jar "$jar" "$project/src/main/java/com/example/$main.java" \
+  --java-source-path "$source_path:$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   --java-source-dep org.springframework:spring-webmvc:7.1.0 \
   --java-source-dep am.ik.json:tiny-json:0.4.1 \

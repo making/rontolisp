@@ -13,7 +13,10 @@ npx wrangler dev    # http://localhost:8787
 ```
 
 `./build.sh WebMvcApplication` compiles the same controller under `@EnableWebMvc`'s
-configuration instead, which answers the same.
+configuration instead, found by a component scan, which answers the same: the project's
+`mvn -Pwebmvc prepare-package` runs Spring's AOT engine on it first, and the program starts
+from what the engine generated, as a native image does
+([Component scanning through Spring's AOT engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
 ```console
 $ curl -i http://localhost:8787/hello/Spring
@@ -56,11 +59,9 @@ a few milliseconds. Deployed, its first request took 0.14-0.26 s of CPU time as 
 platform reports it (`wrangler tail`), where `hello-mvcfn-spring`'s, deployed the same way,
 took 0.10-0.25 s.
 
-Under `@EnableWebMvc` (`./build.sh WebMvcApplication`) the module is some 4.2 MB, 1.5 MB with
-`gzip -9`, and its start-up runs in the module, 0.64 s for the first request under node: run
-where the program is compiled it would leave a module no smaller. A compiler started with
-`-Drontolisp.startup-image=true` runs it there all the same (4.4 MB, 1.6 MB with `gzip -9`;
-a first request of 0.32 s).
+Under `@EnableWebMvc` (`./build.sh WebMvcApplication`) the module is some 4.3 MB, 1.6 MB with
+`gzip -9`, and the first request under node takes 0.30 s: what the AOT engine generated
+registers the beans with no reflection, and the start-up runs where the program is compiled.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
 `build.sh`, the generated glue, and

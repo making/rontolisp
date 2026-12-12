@@ -23,6 +23,8 @@
 		<!-- javac's -parameters, and the plugin's java-parameters: Spring reads the name of a parameter -->
 		<maven.compiler.parameters>true</maven.compiler.parameters>
 		<spring-framework.version>7.1.0</spring-framework.version>
+		<!-- `mvn -Pwebmvc prepare-package exec:exec -Dspring.aot.enabled=true`: from the AOT output -->
+		<spring.aot.enabled>false</spring.aot.enabled>
 		<tiny-json.version>0.4.1</tiny-json.version>
 	</properties>
 
@@ -123,6 +125,7 @@
 					<executable>${java.home}/bin/java</executable>
 					<classpathScope>compile</classpathScope>
 					<arguments>
+						<argument>-Dspring.aot.enabled=${spring.aot.enabled}</argument>
 						<argument>-classpath</argument>
 						<classpath/>
 						<argument>${rontolisp.mainClass}</argument>
@@ -135,9 +138,10 @@
 	<profiles>
 		<!--
 			`mvn -Pwebmvc package` (or `-Dwebmvc`), `mvn -Pwebmvc exec:exec`: the same
-			controller under @EnableWebMvc's configuration, WebMvcApplication; the entries of the
-			reachability metadata it needs count where AnnotationConfigWebApplicationContext
-			is reached.
+			controller under @EnableWebMvc's configuration, found by the component scan of
+			WebMvcApplication. process-aot runs Spring's AOT engine on it before the wasm goal,
+			which compiles what it generated with the program; the entries of the reachability
+			metadata it needs beside count where WebMvcConfigurationSupport is reached.
 		-->
 		<profile>
 			<id>webmvc</id>
@@ -149,6 +153,23 @@
 			<properties>
 				<rontolisp.mainClass>com.example.WebMvcApplication</rontolisp.mainClass>
 			</properties>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>am.ik.rontolisp</groupId>
+						<artifactId>rontolisp-maven-plugin</artifactId>
+						<version>${rontolisp.version}</version>
+						<executions>
+							<execution>
+								<id>aot</id>
+								<goals>
+									<goal>process-aot</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
 		</profile>
 	</profiles>
 </project>

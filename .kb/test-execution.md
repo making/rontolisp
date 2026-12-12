@@ -472,6 +472,12 @@ itself, compiled"), so a full local run is where it runs: pass
 `-Drontolisp.fetch-spec.profiles=spring` to the periodic one, and after a change to what
 the Java front end makes of a library.
 
+**A main in `aotMains` gets Spring's AOT engine first** (2026-12-12): the test javacs the
+program, runs the plugin's `SpringAot.java` driver on it, adds the generated sources and
+resources to every compiled leg's source path, and serves a `jdk-aot` leg beside the JDK's
+(`-Dspring.aot.enabled=true`, the generated classes first on the class path). An engine
+failure is one failing test of its own.
+
 A request that got no response says why in its failure: the client's exception
 (`ConnectException`, which a JDK's client gives no message: nothing took the connection where
 it was asked) and the last ten lines of the server's standard error.

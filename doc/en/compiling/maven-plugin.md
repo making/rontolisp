@@ -13,6 +13,7 @@ project without its source tree.
 | `compile` | `process-sources` | Compiles `src/main/lisp` into `target/classes`: each file that declares a `rontolisp:jvm-export` becomes a class |
 | `testCompile` | `process-test-sources` | The same for `src/test/lisp` into `target/test-classes` |
 | `test` | `test` | Runs the rove suite of `src/test/lisp` with `rontolisp test`, or with no such tree the JUnit Jupiter tests of `src/test/java` |
+| `process-aot` | `prepare-package` | Runs Spring Framework's AOT engine on the main class, whose output `wasm` compiles with the program |
 | `wasm` | `package` | Compiles the program in `src/main/java` to a `.wasm` module, a WASI 0.3 component or a native executable |
 
 Every goal stops at `-Drontolisp.skip=true`. The goal prefix is `rontolisp`
@@ -490,4 +491,30 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): the shared repository of GraalVM reachability metadata, read for the dependencies -- a version of `org.graalvm.buildtools:graalvm-reachability-metadata`, resolved from the project's repositories, or a directory or zip of it |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
+| `skip` | `rontolisp.skip` | `false` | Skips the goal |
+
+### `process-aot`
+
+A Spring application's main class, a configuration (`@Configuration`, `@ComponentScan`), is
+registered on a `GenericApplicationContext` that Spring Framework's AOT engine refreshes on the
+JDK running Maven, in a JVM of its own on the project's class path, as Spring Boot's
+`process-aot` does for a native image. What the scan, the conditions and the bean definitions
+decided is written as Java source under `target/spring-aot/main/sources` -- an
+`ApplicationContextInitializer` named after the class with `__ApplicationContextInitializer`
+and bean definitions made with no reflection -- and the runtime hints as reachability
+metadata under `target/spring-aot/main/resources`. The `wasm` goal of the same build reads
+both, after `classesDirectory`, and the program starts from them as it would in a native
+image ([Component scanning through Spring's AOT
+engine](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)). The sources are
+compiled into `target/classes` too, where a JDK runs them under `-Dspring.aot.enabled=true`.
+A file the engine writes as it was keeps its time, so a build that changes nothing compiles
+nothing again.
+
+| Parameter | User property | Default | |
+| --- | --- | --- | --- |
+| `mainClass` | `rontolisp.mainClass` | | The binary name of the main class, the context's configuration: the `wasm` goal's |
+| `generatedSources` | | `${project.build.directory}/spring-aot/main/sources` | The generated Java sources |
+| `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | The generated reachability metadata |
+| `generatedClasses` | | `${project.build.directory}/spring-aot/main/classes` | The generated class files, copied into `classesDirectory` |
+| `classesDirectory` | | `${project.build.outputDirectory}` | Where the generated sources are compiled to |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |

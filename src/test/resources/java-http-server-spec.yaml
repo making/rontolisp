@@ -2190,13 +2190,16 @@ programs:
           Hello World!
   # Spring MVC's annotated controllers on Spring Framework alone (its pom has no lite
   # profile): served only under `spring`, its pom's parameters kept (-parameters); and the
-  # same controller under @EnableWebMvc's configuration (rest-controller-webmvc).
+  # same controller under @EnableWebMvc's configuration, found by a component scan
+  # (rest-controller-webmvc): it starts from what Spring's AOT engine generates, on a JDK
+  # too under spring.aot.enabled (jdk-aot).
   - name: rest-controller
     file: com/example/Application.java
     example: java/rest-controller/src/main/java/com/example/Application.java
     profile: spring
     mains:
       webmvc: com/example/WebMvcApplication.java
+    aotMains: [webmvc]
     endless: true
     listening: "^Listening on http://localhost:(\\d+)/$"
     requests:

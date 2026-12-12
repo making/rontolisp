@@ -50,7 +50,9 @@ import org.jspecify.annotations.Nullable;
  * ({@code Main.class.getResourceAsStream("app.properties")}) are those of
  * {@link #classesDirectory}, where the resources plugin has copied (and filtered) the
  * project's resource directories, searched ahead of everything else on the source path --
- * javac's class path order. Every parameter is a CLI flag under its camel-cased name.
+ * javac's class path order. Where the build's {@code process-aot} goal ran Spring's AOT
+ * engine, the sources and the reachability metadata it generated come next, so the
+ * program starts from them. Every parameter is a CLI flag under its camel-cased name.
  */
 @Mojo(name = "wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.COMPILE)
@@ -283,19 +285,25 @@ public class WasmMojo extends AbstractMojo {
 
 	/**
 	 * The program's source path, in the class path's order: {@link #classesDirectory}
-	 * (the project's resources), {@link #javaSourcePath}, then the sources jar of each
-	 * dependency javac compiles against. Not a dependency's test or optional ones, which
-	 * Maven leaves out of that class path.
+	 * (the project's resources), what {@code process-aot} generated,
+	 * {@link #javaSourcePath}, then the sources jar of each dependency javac compiles
+	 * against. Not a dependency's test or optional ones, which Maven leaves out of that
+	 * class path.
 	 */
 	private List<Path> sourcePath() {
 		List<Path> roots = new ArrayList<>();
 		if (this.classesDirectory != null && this.classesDirectory.isDirectory()) {
 			roots.add(this.classesDirectory.toPath());
 		}
+		MavenProject project = required(this.project, "project");
+		for (Path generated : ProcessAotMojo.generated(project)) {
+			if (java.nio.file.Files.isDirectory(generated)) {
+				roots.add(generated);
+			}
+		}
 		for (File entry : this.javaSourcePath) {
 			roots.add(entry.toPath());
 		}
-		MavenProject project = required(this.project, "project");
 		for (Artifact artifact : project.getArtifacts()) {
 			if (!SOURCE_SCOPES.contains(artifact.getScope()) || !artifact.getArtifactHandler().isAddedToClasspath()) {
 				continue;

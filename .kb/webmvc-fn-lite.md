@@ -338,8 +338,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     constructor and `setConfigurers`, the 24 `@Bean` methods of `WebMvcConfigurationSupport`,
     and 15 classes Spring asks for by name alone. `Application`'s Worker is byte-identical
     with them (the source path aside).
-  - **What stays outside**: component scanning (class files); a proxied `@Configuration` with
-    a `@Bean` method -- CGLIB, `Class.getProtectionDomain()` refused, Spring's `Could not
+  - **What stays outside**: component scanning (class files; through the AOT engine since
+    2026-12-12, below); a proxied `@Configuration` with a `@Bean` method -- CGLIB, `Class.getProtectionDomain()` refused, Spring's `Could not
     enhance configuration class` where a JDK answers `WebConfig$$SpringCGLIB$$0` (a full
     configuration without `@Bean` methods is not enhanced, on both). Differs from the JDK
     without effect: a package-level `@NullMarked` of a library root's `package-info` is not
@@ -360,6 +360,50 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     13,042,065 / 3,079,936. Compile: the Worker 116 s / 3.7 GB RSS, the component 154 s /
     4.3 GB (four at once on a loaded host). First request of an instance under node 24, six
     runs: 628-798 ms against `Application`'s 322-372 ms; later requests 2-19 ms.
+- **Component scanning through Spring's AOT engine** (2026-12-12): `WebMvcApplication` is
+  `@Configuration(proxyBeanMethods = false) @ComponentScan`, its `main` an
+  `AotDetector.useGeneratedArtifacts()` if/else over a `GenericWebApplicationContext`
+  (`AotApplicationContextInitializer.forInitializerClasses(..)`, else
+  `AnnotatedBeanDefinitionReader.register`). The plugin's `process-aot` (`ProcessAotMojo`) runs
+  `SpringAot.java` (a `ContextAotProcessor` over a `GenericApplicationContext`) by the JDK's
+  source launcher on the project's class path: 1.0-1.6 s; a `GenericWebApplicationContext`
+  gives the same output. Out: 10 sources (5 of `com.example`, 5 of Spring's configuration),
+  metadata of 96 reflection and 13 resource entries, no proxy. A program here takes the
+  native-image branch (java-frontend.md, "The native image's property").
+  - **Still declared by hand, by leaving each out**: the 19 entries shared with `Application`
+    and 18 classes conditioned on `WebMvcConfigurationSupport` (bare types; 21 with methods
+    before): the AOT output keeps `setDestroyMethodNames("(inferred)")`, so each `@Bean`'s
+    runtime class gets `getMethod("close")` / `getMethod("shutdown")`, refused where its
+    members are not kept (native-image answers `NoSuchMethodException` for an unregistered
+    type: probe niprobe3). The 4 annotation proxies, `EmptyHandler` (via `ClassUtils.getMethod`)
+    and `Jdk14Logger` stay; native-image needs no entry for the annotation proxies of an
+    annotation a kept element carries (niprobe3). Metadata file 158 -> 104 lines.
+  - **Sizes** (closed Worker, raw / gzip -9): 4,345,510 / 1,581,752 against the register
+    route's 4,226,512 / 1,504,738 (+118,998 / +77,014); the start-up image is the smaller (kept
+    asked or not). First request (node 24): 303 ms against 536. Compile 124-130 s / 3.4-4.7 GB
+    against 138-139 s / 5.1 GB; `mvn -Pwebmvc package` (component, default) 2 min 24 s, the
+    next build 4.7 s, nothing compiled. Where the bytes are (probes on the tree before the
+    property, raw): the `else` branch, compiled and never run, +198 KB (a `static final`
+    answer folds no branch); Spring's binding hints of the controller's types (`HttpHeaders`'
+    91 methods, `ProblemDetail`, `MediaType`, all their fields and constructors) +111 KB; the
+    shared repository's metadata for Spring 7.1.0, an untested version answered by `latest`,
+    +349 KB (not used).
+  - **The alternative, not taken**: the compiler running `aot.factories` registrars and
+    proxying annotations itself still leaves the scan to read class files where the program
+    runs; Spring's engine is the route native-image takes.
+  - **JDK**: the same jar answers the 15 requests with and without `-Dspring.aot.enabled=true`.
+  - **The JVM output**: the `%class-objects` vector (3,685 class objects) is one top-level
+    form of 50.5 KB; appended to a chunk of 20.7 KB it took `_top$14` to 71,236 B. It starts a
+    chunk of its own since (jvm-method-size-limits.md), the largest 51,474 B.
+  - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`aotMains:
+    [webmvc]`): 106 tests (15 requests x seven legs, `jdk-aot` among them; native skipped
+    without a binary) in 212 s; the plugin's goal by
+    `MavenBuildE2eTest#aSpringProgramBuildsFromWhatTheAotEngineGenerated` (71 s).
+  - **Redeployed** (2026-12-12, the property's tree): `Application`'s module 3,482,902 /
+    1,287,377, `wrangler deploy` 3,407.02 KiB / gzip 1,274.00 KiB, the 15 requests as the spec
+    writes them; hello-mvcfn-spring 3,197,334 / 1,176,463, 3,128.14 / 1,164.73 KiB. The
+    public URL refuses Python's default client (`error code: 1010`); a request naming
+    another client is answered.
 - **Sizes** (raw / gzip -9, 2026-12-10): the Worker module 5,431,923 / 1,588,799 against
   hello-mvcfn-spring's 5,237,054 / 1,543,463 (+194,869 / +45,336; within the Free plan's 3 MiB
   gzip), with the agent's file 5,419,297 / 1,587,927; the component 13,077,652 / 3,087,810;

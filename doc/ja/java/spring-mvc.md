@@ -54,7 +54,8 @@ ServletHttpServer.builder()
 ```
 
 bean はすべてプログラムが登録します。コンポーネントスキャンはパッケージのクラスファイルを読みますが、
-コンパイルしたプログラムにはクラスファイルがないため使えません。
+コンパイルしたプログラムにはクラスファイルがないため、Spring の AOT エンジンを通します
+（[後述](#component-scanning-through-springs-aot-engine)）。
 
 ## 宣言するもの
 
@@ -91,10 +92,10 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 （`Integer`、`Long`、`BigInteger`、`Double`）になります。ほかのクラスは引き受けないので、
 プログラムのクラスがリフレクションで束縛されることはありません。
 
-## `@EnableWebMvc` の下で
+## Spring の AOT エンジンによるコンポーネントスキャン
 
-Spring Boot を使わない Spring MVC のアプリケーションの多くが書く構成でも動きます。アノテーションで
-構成するコンテキストに、`@EnableWebMvc` の構成クラスとコントローラーをクラスで渡します。ハンドラーマッピング、
+Spring Boot を使わない Spring MVC のアプリケーションの多くが書く構成でも動きます。メインクラスが構成クラスで、
+その `@ComponentScan` がコントローラーと `@EnableWebMvc` の構成クラスを見つけます。ハンドラーマッピング、
 アダプターなどの戦略は Spring MVC 自身の構成が作り、`WebMvcConfigurer` がそれをカスタマイズします。
 
 ```console
@@ -110,26 +111,43 @@ public class WebConfig implements WebMvcConfigurer {
 ```
 
 ```console
-AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
-context.register(WebConfig.class, HelloController.class);
-// the DispatcherServlet and the server as above
+@Configuration(proxyBeanMethods = false)
+@ComponentScan
+public class WebMvcApplication {
+
+    public static void main(String[] args) throws Exception {
+        GenericWebApplicationContext context = new GenericWebApplicationContext();
+        if (AotDetector.useGeneratedArtifacts()) {
+            AotApplicationContextInitializer
+                .forInitializerClasses(WebMvcApplication.class.getName() + "__ApplicationContextInitializer")
+                .initialize(context);
+        }
+        else {
+            new AnnotatedBeanDefinitionReader(context).register(WebMvcApplication.class);
+        }
+        // the DispatcherServlet and the server as above
+    }
+}
 ```
 
-次のものは扱いません。
+コンポーネントスキャンはパッケージのクラスファイルを読みますが、コンパイルしたプログラムにはクラスファイルが
+ありません。ネイティブイメージに対する Spring の解決策が、ここでの解決策です。Spring の AOT エンジンは、
+プログラムをビルドする場所の JDK でコンテキストをリフレッシュし、スキャン、条件、bean 定義で決まったことを
+Java のソース（`ApplicationContextInitializer` と、リフレクションを使わない bean 定義）として書き出し、
+実行時ヒントを到達可能性メタデータとして書き出します。[Maven プラグイン](../compiling/maven-plugin.md#process-aot)の
+`process-aot` ゴールが Spring Boot と同じようにこれを実行し、`wasm` ゴールが生成物をプログラムと一緒に
+コンパイルします。プログラムはネイティブイメージの中と同じ道をたどり、`AotDetector.useGeneratedArtifacts()`
+は true です（[言語との差異](deviations.md#what-differs)の `org.graalvm.nativeimage.imagecode`）。JDK では
+同じ jar がクラスをスキャンし、`-Dspring.aot.enabled=true` のときは生成されたクラスから起動します。
 
-- **コンポーネントスキャン**（`@ComponentScan`、`scan(..)`）。パッケージのクラスファイルを読みますが、
-  コンパイルしたプログラムにはクラスファイルがありません。クラスをひとつずつ登録してください。
-- **プロキシされる `@Configuration`**。Spring は `@Bean` メソッドを持つ構成クラスのサブクラスを CGLIB で
-  作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ
-  （`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書き、
-  別の `@Bean` メソッドが必要とする bean はパラメーターで受け取ってください。
+到達可能性メタデータには、エンジンのものと上で挙げたものに加えて、Spring MVC の構成が作る bean のクラスを
+宣言します。Spring は `@Bean` メソッドごとに、bean のクラスの `close` メソッドか `shutdown` メソッドを
+名前で探します。例の項目はこれらを、`WebMvcConfigurationSupport` を条件にして挙げています。
 
-到達可能性メタデータには、上で挙げたものに加えて、Spring の構成がリフレクションで作るものを宣言します。
-コンテキストが名前で登録するプロセッサー（`ConfigurationClassPostProcessor`、
-`AutowiredAnnotationBeanPostProcessor`、`EventListenerMethodProcessor`、`DefaultEventListenerFactory`）、
-`DelegatingWebMvcConfiguration` のコンストラクタと `setConfigurers`、`WebMvcConfigurationSupport` の
-`@Bean` メソッド、それらが返すもののクラスです。例の項目はこれらを、`AnnotationConfigWebApplicationContext`
-を条件にして挙げています。
+次のものは扱いません。**プロキシされる `@Configuration`** です。Spring は `@Bean` メソッドを持つ構成クラスの
+サブクラスを CGLIB で作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ
+（`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書き、
+別の `@Bean` メソッドが必要とする bean はパラメーターで受け取ってください。
 
 ## 例
 
@@ -140,10 +158,9 @@ context.register(WebConfig.class, HelloController.class);
 のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 3.5 MB、gzip で 1.3 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
 Spring Framework の上の WebMvc.fn の hello world は 3.2 MB、gzip で 1.2 MB です。`webmvc` プロファイル
-（`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーを `@EnableWebMvc` の
-下で動かします。その Worker は約 4.2 MB、gzip で 1.5 MB です。この Worker の起動処理（Spring MVC 自身の
-設定が作る Bean）は、モジュールに残されます。コンパイル時に実行しても、モジュールが小さく
-ならないためです。1 つ目の Worker は、起動処理をコンパイル時に実行するとモジュールが 0.09 MB
-小さくなり（圧縮後はほとんど変わりません）、インスタンスの最初のリクエストも短くなります。その `build.sh` は
-`-Drontolisp.startup-image=true` でこれを明示的に指定しており、コンパイルは 1 回で済みます
+（`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーをコンポーネントスキャンと
+Spring の AOT エンジンで動かします。その Worker は約 4.3 MB、gzip で 1.6 MB で、node での最初のリクエストは
+0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に実行すると小さくなり、インスタンスの最初の
+リクエストも短くなります。`build.sh` は `-Drontolisp.startup-image=true` でこれを明示的に指定しており、
+コンパイルは 1 回で済みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。

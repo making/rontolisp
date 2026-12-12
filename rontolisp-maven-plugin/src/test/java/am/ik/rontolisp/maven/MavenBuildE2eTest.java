@@ -399,6 +399,174 @@ class MavenBuildE2eTest {
 	}
 
 	/**
+	 * The {@code process-aot} goal: a Spring application whose main class is the
+	 * configuration, its {@code @ComponentScan} finding a component, gets Spring
+	 * Framework's AOT engine at {@code prepare-package}, and the {@code wasm} goal
+	 * compiles what the engine generated with the program, which starts from it as a
+	 * native image does: the module prints what the jar prints under
+	 * {@code -Dspring.aot.enabled=true}, and the jar without the flag scans its classes.
+	 * A second build compiles nothing.
+	 */
+	@Test
+	void aSpringProgramBuildsFromWhatTheAotEngineGenerated() throws Exception {
+		Ready ready = assumeReady();
+		assumeTrue(runAllowingFailure(this.project, List.of("wasmtime", "--version")).status() == 0,
+				"wasmtime is not on PATH");
+		writeSpringProject(ready.version(), ready.lifecyclePlugins());
+		run(this.project, ready.maven("-q", "-nsu", "package"));
+
+		assertThat(this.project.resolve("target/spring-aot/main/sources/app/App__ApplicationContextInitializer.java"))
+			.exists();
+		assertThat(entries(this.project.resolve("target/springapp-1.0.0.jar")))
+			.contains("app/App__ApplicationContextInitializer.class", "app/Greeter__BeanDefinitions.class");
+		String classPath = this.project.resolve("target/classes") + File.pathSeparator
+				+ this.project.resolve("target/dependency") + File.separator + "*";
+		assertThat(run(this.project, List.of(javaExecutable().toString(), "-cp", classPath, "app.App")))
+			.isEqualTo("Hello, Spring! (generated: false)\n");
+		String generated = run(this.project,
+				List.of(javaExecutable().toString(), "-Dspring.aot.enabled=true", "-cp", classPath, "app.App"));
+		assertThat(generated).isEqualTo("Hello, Spring! (generated: true)\n");
+		assertThat(run(this.project, List.of("wasmtime", "run", "target/springapp-1.0.0.wasm"))).isEqualTo(generated);
+		assertThat(run(this.project, ready.maven("-o", "package")))
+			.contains("target/springapp-1.0.0.wasm is up to date");
+	}
+
+	private void writeSpringProject(String version, Map<String, String> plugins) throws Exception {
+		Path app = this.project.resolve("src/main/java/app/App.java");
+		Files.createDirectories(app.getParent());
+		Files.writeString(app, """
+				package app;
+
+				import org.springframework.aot.AotDetector;
+				import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
+				import org.springframework.context.annotation.ComponentScan;
+				import org.springframework.context.annotation.Configuration;
+				import org.springframework.context.aot.AotApplicationContextInitializer;
+				import org.springframework.context.support.GenericApplicationContext;
+
+				@Configuration(proxyBeanMethods = false)
+				@ComponentScan
+				public class App {
+				    public static void main(String[] args) {
+				        GenericApplicationContext context = new GenericApplicationContext();
+				        if (AotDetector.useGeneratedArtifacts()) {
+				            AotApplicationContextInitializer
+				                .forInitializerClasses(App.class.getName() + "__ApplicationContextInitializer")
+				                .initialize(context);
+				        }
+				        else {
+				            new AnnotatedBeanDefinitionReader(context).register(App.class);
+				        }
+				        context.refresh();
+				        System.out.println(context.getBean(Greeter.class).greet("Spring") + " (generated: "
+				                + AotDetector.useGeneratedArtifacts() + ")");
+				        context.close();
+				    }
+				}
+				""");
+		Files.writeString(app.resolveSibling("Greeter.java"), """
+				package app;
+
+				import org.springframework.stereotype.Component;
+
+				@Component
+				public class Greeter {
+				    public String greet(String name) {
+				        return "Hello, " + name + "!";
+				    }
+				}
+				""");
+		// Commons Logging's logger, which it finds by a name it computes
+		Path metadata = this.project
+			.resolve("src/main/resources/META-INF/native-image/app/springapp/reachability-metadata.json");
+		Files.createDirectories(metadata.getParent());
+		Files.writeString(metadata, """
+				{
+				  "reflection": [
+				    {
+				      "type": "org.apache.commons.logging.impl.Jdk14Logger",
+				      "methods": [ { "name": "<init>", "parameterTypes": [ "java.lang.String" ] } ]
+				    }
+				  ]
+				}
+				""");
+		// Spring Framework's version is the checkout's examples'
+		Files.writeString(this.project.resolve("pom.xml"),
+				"""
+						<project xmlns="http://maven.apache.org/POM/4.0.0">
+						  <modelVersion>4.0.0</modelVersion>
+						  <groupId>app</groupId>
+						  <artifactId>springapp</artifactId>
+						  <version>1.0.0</version>
+						  <properties>
+						    <maven.compiler.release>%d</maven.compiler.release>
+						    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+						  </properties>
+						  <dependencies>
+						    <dependency>
+						      <groupId>org.springframework</groupId>
+						      <artifactId>spring-context</artifactId>
+						      <version>7.1.0</version>
+						    </dependency>
+						  </dependencies>
+						  <build>
+						    <plugins>
+						      <plugin>
+						        <groupId>org.apache.maven.plugins</groupId>
+						        <artifactId>maven-resources-plugin</artifactId>
+						        <version>%s</version>
+						      </plugin>
+						      <plugin>
+						        <groupId>org.apache.maven.plugins</groupId>
+						        <artifactId>maven-jar-plugin</artifactId>
+						        <version>%s</version>
+						      </plugin>
+						      <plugin>
+						        <groupId>org.apache.maven.plugins</groupId>
+						        <artifactId>maven-surefire-plugin</artifactId>
+						        <version>%s</version>
+						      </plugin>
+						      <plugin>
+						        <groupId>org.apache.maven.plugins</groupId>
+						        <artifactId>maven-compiler-plugin</artifactId>
+						        <version>%s</version>
+						      </plugin>
+						      <plugin>
+						        <groupId>org.apache.maven.plugins</groupId>
+						        <artifactId>maven-dependency-plugin</artifactId>
+						        <version>3.7.0</version>
+						        <executions>
+						          <execution>
+						            <phase>package</phase>
+						            <goals><goal>copy-dependencies</goal></goals>
+						          </execution>
+						        </executions>
+						      </plugin>
+						      <plugin>
+						        <groupId>am.ik.rontolisp</groupId>
+						        <artifactId>rontolisp-maven-plugin</artifactId>
+						        <version>%s</version>
+						        <configuration>
+						          <mainClass>app.App</mainClass>
+						        </configuration>
+						        <executions>
+						          <execution>
+						            <goals>
+						              <goal>process-aot</goal>
+						              <goal>wasm</goal>
+						            </goals>
+						          </execution>
+						        </executions>
+						      </plugin>
+						    </plugins>
+						  </build>
+						</project>
+						""".formatted(Runtime.version().feature(), plugins.get("maven-resources-plugin"),
+						plugins.get("maven-jar-plugin"), plugins.get("maven-surefire-plugin"),
+						plugins.get("maven-compiler-plugin"), version));
+	}
+
+	/**
 	 * An example of the checkout, {@code examples/java/guestbook} -- a war on a module of
 	 * this repository and a library -- builds with {@code mvn package} as its README
 	 * says: a war a servlet container serves and a component {@code wasmtime serve}

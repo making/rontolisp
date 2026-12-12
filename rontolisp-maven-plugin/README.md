@@ -20,6 +20,7 @@ source is [`doc/en/compiling/maven-plugin.md`](../doc/en/compiling/maven-plugin.
 | `compile` | `process-sources` | `src/main/lisp` into `target/classes`; each file that declares a `rontolisp:jvm-export` becomes a class named by its path |
 | `testCompile` | `process-test-sources` | `src/test/lisp` into `target/test-classes` |
 | `test` | `test` | The rove suite of `src/test/lisp`, or with no such tree the JUnit Jupiter tests of `src/test/java`, on each backend `backends` names |
+| `process-aot` | `prepare-package` | Spring Framework's AOT engine on the main class, into `target/spring-aot/main`, which `wasm` compiles with the program |
 | `wasm` | `package` | The program in `src/main/java` to `target/<finalName>.wasm` (or a native executable) |
 
 `compile` and `testCompile` run before javac because the Java sources compile against the

@@ -13,6 +13,7 @@
 | `compile` | `process-sources` | `src/main/lisp` を `target/classes` にコンパイルします。`rontolisp:jvm-export` を宣言するファイルがそれぞれクラスになります |
 | `testCompile` | `process-test-sources` | 同じことを `src/test/lisp` から `target/test-classes` へ行います |
 | `test` | `test` | `src/test/lisp` の rove スイートを `rontolisp test` で実行します。そのツリーがなければ `src/test/java` の JUnit Jupiter のテストを実行します |
+| `process-aot` | `prepare-package` | メインクラスに Spring Framework の AOT エンジンを実行します。その出力を `wasm` がプログラムと一緒にコンパイルします |
 | `wasm` | `package` | `src/main/java` のプログラムを `.wasm` モジュール、WASI 0.3 コンポーネント、ネイティブ実行ファイルのいずれかにコンパイルします |
 
 どのゴールも `-Drontolisp.skip=true` で止まります。ゴールのプレフィックスは `rontolisp` です
@@ -498,4 +499,27 @@ $ mvn test
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
+| `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
+
+### `process-aot`
+
+Spring のアプリケーションのメインクラス（`@Configuration`、`@ComponentScan` の構成クラス）を
+`GenericApplicationContext` に登録し、Spring Framework の AOT エンジンが Maven を動かす JDK でそれを
+リフレッシュします。Spring Boot がネイティブイメージのために行う `process-aot` と同じく、プロジェクトの
+クラスパスの上の別の JVM で実行します。スキャン、条件、bean 定義で決まったことは、Java のソース
+（クラス名に `__ApplicationContextInitializer` を付けた名前の `ApplicationContextInitializer` と、
+リフレクションを使わない bean 定義）として `target/spring-aot/main/sources` に、実行時ヒントは
+到達可能性メタデータとして `target/spring-aot/main/resources` に書き出されます。同じビルドの `wasm`
+ゴールは `classesDirectory` の次にこの 2 つを読み、プログラムはネイティブイメージの中と同じくそこから
+起動します（[Spring の AOT エンジンによるコンポーネントスキャン](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)）。
+ソースは `target/classes` にもコンパイルされ、JDK は `-Dspring.aot.enabled=true` のときにそれを使います。
+エンジンが前と同じ内容で書いたファイルは時刻が変わらないため、何も変えないビルドは何も再コンパイルしません。
+
+| パラメータ | ユーザープロパティ | 既定値 | |
+| --- | --- | --- | --- |
+| `mainClass` | `rontolisp.mainClass` | | メインクラスのバイナリ名。コンテキストの構成クラスで、`wasm` ゴールのもの |
+| `generatedSources` | | `${project.build.directory}/spring-aot/main/sources` | 生成した Java のソース |
+| `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | 生成した到達可能性メタデータ |
+| `generatedClasses` | | `${project.build.directory}/spring-aot/main/classes` | 生成したクラスファイル。`classesDirectory` にコピーする |
+| `classesDirectory` | | `${project.build.outputDirectory}` | 生成したソースのコンパイル先 |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
