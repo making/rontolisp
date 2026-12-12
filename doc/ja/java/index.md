@@ -462,10 +462,15 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   使った箇所で実行時に拒否されます（`UnsupportedOperationException`、リフレクションからしか使われない
   メンバーとして）。`native-image` も拒否するメンバーです。引数のないコンストラクタは、宣言の有無に
   かかわらず実行します。定数でメンバーを名指す検索（`Plugin.class.getMethod("greet")`）は、その
-  メンバーを宣言します。`native-image` がこうした検索を畳み込むのと同じです。どの項目も宣言しない
+  メンバーを宣言します。`native-image` がこうした検索を畳み込むのと同じです。パラメーターで受け取った
+  クラスと名前でメンバーを検索する static または private のメソッドに、クラスリテラルと定数の名前を
+  渡す呼び出し（`ClassUtils.getMethod(Plugin.class, "greet")`）も同じです。どの項目も宣言しない
   ライブラリのクラスは、これまでどおりメンバーを返しません（[相違点](deviations.md#what-differs)）。
   ただし、宣言されたクラスの上にあるクラスのメンバーは、宣言されたクラスを通して（`getMethods()`）
-  JDK と同じように一覧にし、検索できます。実行は宣言されていないメンバーと同じ扱いです。
+  JDK と同じように一覧にし、検索できます。実行は宣言されていないメンバーと同じ扱いです。プログラムが
+  計算したクラスで、引数のないメソッドを定数の名前で検索すると（`type.getMethod("close")`）、
+  そうしたクラスがその名前のメソッドを宣言していなければ JDK と同じく `NoSuchMethodException` になり、
+  宣言していれば拒否されます。
   プログラムのクラスには項目が要りません。すべてのメンバーを返し、すべてを実行します。プログラムが
   保持するライブラリのアノテーションインタフェースにも項目は要りません。その要素、要素の既定値
   （`getDefaultValue`）を返し、要素の呼び出しを実行します。`native-image` も、どの項目も名前を

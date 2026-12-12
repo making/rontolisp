@@ -6,99 +6,63 @@
         { "name": "<init>", "parameterTypes": [ "java.lang.String" ] }
       ]
     },
-    { "type": "org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver" },
-    { "type": "org.springframework.web.servlet.mvc.HttpRequestHandlerAdapter" },
-    { "type": "org.springframework.web.servlet.mvc.SimpleControllerHandlerAdapter" },
-    { "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter" },
-    { "type": "org.springframework.web.servlet.function.support.HandlerFunctionAdapter" },
-    { "type": "org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver" },
-    { "type": "org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver" },
-    { "type": "org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver" },
-    { "type": "org.springframework.web.servlet.view.DefaultRequestToViewNameTranslator" },
-    { "type": "org.springframework.web.servlet.view.InternalResourceViewResolver" },
-    { "type": "org.springframework.web.servlet.support.SessionFlashMapManager" },
-    { "type": "org.springframework.web.servlet.handler.AbstractHandlerMethodMapping$EmptyHandler" },
-    { "type": "org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping$HttpOptionsHandler" },
-    { "type": "org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping$HttpHeadQueryHandler" },
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.RequestMapping" ] } },
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.PathVariable" ] } },
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.RequestParam" ] } },
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.ExceptionHandler" ] } },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.beans.factory.support.NullBean"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.context.event.DefaultEventListenerFactory"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.HttpRequestHandlerAdapter"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.context.event.EventListenerMethodProcessor"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.SimpleControllerHandlerAdapter"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.format.support.DefaultFormattingConversionService"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.util.AntPathMatcher"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.function.support.HandlerFunctionAdapter"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.accept.ContentNegotiationManager"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.method.support.CompositeUriComponentsContributor"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport$NoOpValidator"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.view.DefaultRequestToViewNameTranslator"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.function.support.RouterFunctionMapping"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.view.InternalResourceViewResolver"
     },
     {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.handler.BeanNameUrlHandlerMapping"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.handler.DefaultPreFlightRequestHandler"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.handler.HandlerExceptionResolverComposite"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.resource.ResourceUrlProvider"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.servlet.view.ViewResolverComposite"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.util.UrlPathHelper"
-    },
-    {
-      "condition": { "typeReached": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport" },
-      "type": "org.springframework.web.util.pattern.PathPatternParser"
+      "condition": { "typeReached": "com.example.Application" },
+      "type": "org.springframework.web.servlet.support.SessionFlashMapManager"
     }
   ],
   "resources": [
-    { "glob": "org/springframework/web/servlet/DispatcherServlet.properties" },
-    { "glob": "META-INF/spring.factories" }
+    {
+      "condition": { "typeReached": "com.example.Application" },
+      "glob": "org/springframework/web/servlet/DispatcherServlet.properties"
+    },
+    {
+      "condition": { "typeReached": "com.example.Application" },
+      "glob": "META-INF/spring.factories"
+    }
   ]
 }

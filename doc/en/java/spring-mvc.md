@@ -65,22 +65,29 @@ package that a compiled program has none of, goes through Spring's AOT engine
   compile with [`--java-parameters`](index.md#parameter-names---java-parameters). Or name it
   in the annotation (`@PathVariable("name")`).
 - **Reachability metadata** ([Reflection from reachability
-  metadata](index.md#reflection-from-reachability-metadata)), beside what
-  [WebMvc.fn on Spring Framework](webmvc-fn.md#on-spring-framework-itself) declares:
-  - three classes whose `handle` method Spring's handler mapping finds by name:
-    `org.springframework.web.servlet.handler.AbstractHandlerMethodMapping$EmptyHandler`,
-    `org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping$HttpOptionsHandler`
-    and `$HttpHeadQueryHandler`;
-  - a `proxy` of each annotation with `@AliasFor` attributes the controller uses, which
-    Spring synthesizes as a JDK proxy: `RequestMapping` (behind `@GetMapping` and the
-    like), `PathVariable`, `RequestParam`, `ExceptionHandler`.
+  metadata](index.md#reflection-from-reachability-metadata)), what `native-image` needs too:
+  - Commons Logging's `java.util.logging` logger and a `proxy` of each annotation with
+    `@AliasFor` attributes the controller uses, which Spring synthesizes as a JDK proxy:
+    `RequestMapping` (behind `@GetMapping` and the like), `PathVariable`, `RequestParam`,
+    `ExceptionHandler`;
+  - with this bootstrap, which leaves `DispatcherServlet` its default strategies, the classes
+    `DispatcherServlet.properties` lists and the two resources Spring reads by computed
+    names, as [WebMvc.fn on Spring Framework](webmvc-fn.md#on-spring-framework-itself)
+    declares them. A [component scan](#component-scanning-through-springs-aot-engine) needs
+    none of them.
+
+  Spring's lookups by constants need no entry, as on a JDK: a class literal and a constant
+  name, also through a helper (`ClassUtils.getMethod(EmptyHandler.class, "handle")`), and a
+  constant name looked up in a class Spring computes (`getMethod("close")` of a bean's class,
+  `NoSuchMethodException` where the class has no such method).
 
   Spring wraps no generic type in a proxy, as in a native image
   ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imagecode`).
 
   `native-image`'s tracing agent lists the proxies of a run on a JDK.
   [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
-  keeps the metadata in its `src/main/resources`.
+  keeps the metadata in its `src/main/resources`, what only `Application` needs under the
+  condition `"typeReached": "com.example.Application"`.
 
 A parameter of a simple type (`@RequestParam int a`) is converted by Spring's default
 property editors, `java.beans` ([The JDK classes](classes.md)). A value that is no `int`
@@ -146,10 +153,10 @@ is true ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imag
 JDK the same jar scans its classes, and starts from the generated ones under
 `-Dspring.aot.enabled=true`.
 
-Reachability metadata declares, beside the engine's and the above, the classes of the beans
-of Spring MVC's configuration: for each `@Bean` method Spring looks for a `close` or
-`shutdown` method of the bean's class by name. The example's entries name them, conditioned
-on `WebMvcConfigurationSupport`.
+Reachability metadata declares, beside the engine's, the logger and the proxies of [What to
+declare](#what-to-declare): Spring MVC's configuration makes the strategies, and the destroy
+method Spring infers of each `@Bean` (a `close` or `shutdown` method it looks up by name)
+needs no entry.
 
 Not covered: **a proxied `@Configuration`**. Spring makes a subclass of a configuration with
 `@Bean` methods by CGLIB, which defines a class where the program runs; it fails with

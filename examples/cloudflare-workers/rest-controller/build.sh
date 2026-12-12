@@ -5,11 +5,10 @@
 # Maven repository or Maven Central -- what that project's `mvn package` compiles.
 #
 # ../../java/rest-controller/src/main/resources: the reachability metadata naming what
-#   Spring finds by a name it computes where the program runs -- the classes
-#   DispatcherServlet.properties lists, three handlers Spring's handler mapping finds a
-#   method of by name, Commons Logging's java.util.logging logger, the JDK proxies of the
-#   annotations Spring synthesizes, and the two resources Spring reads --, read where the
-#   program is compiled, as native-image reads it.
+#   Spring finds by a name it computes where the program runs -- Commons Logging's
+#   java.util.logging logger, the JDK proxies of the annotations Spring synthesizes, and
+#   Application's alone: the classes DispatcherServlet.properties lists and the two
+#   resources Spring reads --, read where the program is compiled, as native-image reads it.
 # --java-parameters: javac's -parameters, the pom's maven.compiler.parameters: Spring reads
 #   the name of a parameter (`@PathVariable String name`) where the annotation names none.
 # The other flags are ../hello-mvcfn-spring's (its build.sh says what each does): one

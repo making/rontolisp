@@ -129,6 +129,27 @@ public final class Method extends Executable {
         return null;
     }
 
+    // jdkNamed, where the program looks a name up by a constant in classes it computes (the
+    // asked names, ';' between two): of a class whose members are not kept and that has no
+    // line (text null where none has), null for an asked name (it declares none of it, so
+    // getMethod walks on, as a JDK's does), refused for any other name
+    static Method asked(Class<?> declaring, String name, String text, Object[] types, String asked) {
+        if (text != null && described(text, types, declaring) != null) {
+            return jdkNamed(declaring, name, text, types);
+        }
+        return listed(asked, name) ? null : unknown(declaring, name);
+    }
+
+    // asked, of a class that declares some of the asked names: refused for those, as for a
+    // name not asked
+    static Method declares(Class<?> declaring, String name, String declared, String asked) {
+        return listed(declared, name) || !listed(asked, name) ? unknown(declaring, name) : null;
+    }
+
+    private static boolean listed(String names, String name) {
+        return (";" + names + ";").contains(";" + name + ";");
+    }
+
     // a class whose members are not kept: one of a library the program uses, the
     // library's own that is no public class of the JDK, or one of the JDK the program holds
     // only as the type of a member reflection found

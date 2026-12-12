@@ -458,11 +458,15 @@ the metadata says).
   method of the name. Any other member is refused where the program uses it
   (`UnsupportedOperationException`: it runs only by reflection), as `native-image` refuses
   it; its constructor of no parameter runs declared or not. A lookup naming a member by
-  constants (`Plugin.class.getMethod("greet")`) declares it, as `native-image` folds one. A
+  constants (`Plugin.class.getMethod("greet")`) declares it, as `native-image` folds one; so
+  does a call passing a class literal and a constant name to a static or private method that
+  looks the member up by its parameters (`ClassUtils.getMethod(Plugin.class, "greet")`). A
   library's class no entry declares answers no members, as before
   ([Deviations](deviations.md#what-differs)), but one above a declared class: its members
   are listed and looked up through the declared class (`getMethods()`), as on a JDK, and run
-  as an undeclared member does. A class of the program needs no entry: it
+  as an undeclared member does. A method of no parameter the program looks up by a constant
+  name in a class it computes (`type.getMethod("close")`) is `NoSuchMethodException` of such
+  a class that declares none of the name, as on a JDK, and refused of one that does. A class of the program needs no entry: it
   answers and runs all of its members. Nor does a library's annotation interface the program
   holds: it answers its elements, their defaults (`getDefaultValue`) and a call of one, as
   `native-image` answers one no entry names. Every class answers its modifiers, and its own

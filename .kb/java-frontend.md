@@ -1599,6 +1599,34 @@ Nobody read GraalVM's or OpenJDK's sources
   1,544,260 -> 5,320,800 / 1,561,461 (the members of `UrlBasedViewResolver`,
   `WebContentGenerator` .. above `DispatcherServlet`'s default strategies, most of it the
   classes of their JSpecify `@Nullable`s); rest-controller's alike.
+- **Lookups through a helper** (2026-12-12, `forwardsLookup`, `passesLookup`,
+  `JavaClasses.forwardedLookups`): a static or private method whose member lookup takes the
+  class, the name and the types from its parameters, none assigned
+  (`ClassUtils.getMethod(clazz, methodName, paramTypes)`), declares what a call giving a class
+  literal and a constant name names, as `libraryLookup` declares the lookup written with them;
+  a helper passing its own parameters on (the types by variable arity or an array) is one in
+  turn. `native-image` 25.0.5.1 (probe of 2026-12-12, not kept): a helper of
+  `ClassUtils.getMethod`'s shape (the lookup in its first statement) folded; one that walks
+  `getMethods()` before its lookup not (`NoSuchMethodException`). Here both: the JDK's answer.
+- **A constant name looked up in a class the program computes** (2026-12-12, `askedArms`,
+  `Method.asked`, `Method.declares`): the names `getMethod`/`getDeclaredMethod` give as a
+  constant on no class literal (`JavaClasses.askedNames`) answer, of a class whose members are
+  not kept, `null` from `%class-method` where it declares no method of no parameter of the
+  name (`getMethod` walks on, to `NoSuchMethodException`), as a JDK answers; refused where it
+  declares one, and for any other name. A class's declarations: the JDK's table of a class of
+  the JDK's (public and protected, as `jdkNamed`), the source of any other, the library's own
+  classes that are no public class of the JDK's among them; a class of the JDK's the library
+  does not have (57 in `Application`) is refused, an arm each. `native-image` answers
+  `NoSuchMethodException` of an unregistered type even where it declares the method. Spring's
+  destroy-method inference (`getMethod("close")`, `"shutdown"` of each `@Bean`'s class) needs
+  no entry. Cost: webmvc-fn-lite.md, "Component scanning through Spring's AOT engine".
+  Rejected: a `!` line per class in the JDK's text, each class a `%jdk-types` place (+41-48 KB
+  raw: 32 KB of text, 8.9 KB of image, the places forcing the class objects into it).
+  Not here: a name looked up in a local holding `loadClass` of a constant (`VfsUtils`' nine)
+  counts as computed.
+- **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
+  (`reflection()`: `geo.Rect`'s `close`/`shutdown`, `geo.Formats.method` through
+  `found`), four backends and the JDK.
 - **Not here**: `Class.forName` of an array type (`[Ljava.lang.String;`); a library's class
   above a class of the program is not declared by it (`getMethods()` of `WebMvcConfigurer` an
   `@EnableWebMvc` configuration implements needs its entry, which the agent writes); record

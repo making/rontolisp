@@ -4174,6 +4174,35 @@ final class JavaClasses {
 	final Map<String, JavaReachabilityMetadata.Declared> folded = new LinkedHashMap<>();
 
 	/**
+	 * The names a lookup of a method of no parameter gives as a constant where the class
+	 * is computed ({@code type.getMethod("close")}): of a class whose members are not
+	 * kept, one it does not declare is answered as a JDK answers, not refused.
+	 */
+	final Set<String> askedNames = new java.util.LinkedHashSet<>();
+
+	/**
+	 * A lookup of a member a method makes of what its parameters give
+	 * ({@code clazz.getMethod(methodName, paramTypes)}), by the method: a call of it
+	 * giving a class literal and a constant name looks the member up as the lookup
+	 * written with them does ({@code ClassUtils.getMethod(Handler.class, "handle")}).
+	 *
+	 * @param lookup the lookup's name ({@code getMethod}, {@code getDeclaredConstructor},
+	 * ..)
+	 * @param type the parameter giving the class
+	 * @param name the parameter giving the name, or -1 where it is {@code named}
+	 * @param named the name where the lookup writes a constant, {@code <init>} of a
+	 * constructor's
+	 * @param types the parameter of variable arity giving the types, or -1 where the
+	 * lookup gives none
+	 * @param keys what declares each parameter it reads, which an assignment to one makes
+	 * it no longer what a call passes ({@link #assignedParameters})
+	 */
+	record Forwarded(String lookup, int type, int name, @Nullable String named, int types, List<Object> keys) {
+	}
+
+	final Map<JavaClass.Method, Set<Forwarded>> forwardedLookups = new IdentityHashMap<>();
+
+	/**
 	 * The class of a binary name an entry of the metadata or a constant name names: one
 	 * of the program's source tree, of a library on its source path or of the JDK the
 	 * library has, declared where it was not; {@code null} for a name of none of them.

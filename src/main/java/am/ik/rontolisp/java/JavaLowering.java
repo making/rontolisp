@@ -11178,6 +11178,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void literalLookup(JavaSyntax.ClassLiteral literal, Call call) {
 		String lookup = call.name();
 		boolean constructor = lookup.equals("getConstructor") || lookup.equals("getDeclaredConstructor");
+		List<Expression> arguments = call.arguments();
+		String name = constructor ? "<init>"
+				: !arguments.isEmpty() && arguments.get(0) instanceof JavaSyntax.StringLiteral given ? given.value()
+						: null;
+		literalLookup(literal, lookup, name,
+				name == null ? List.of() : arguments.subList(constructor ? 0 : 1, arguments.size()));
+	}
+
+	/**
+	 * {@link #literalLookup} of its parts: what the lookup is, the name it gives
+	 * ({@code null} where it is computed) and the types, each a class literal or the
+	 * lookup names none.
+	 */
+	private void literalLookup(JavaSyntax.ClassLiteral literal, String lookup, @Nullable String name,
+			List<Expression> typeArguments) {
+		boolean constructor = lookup.equals("getConstructor") || lookup.equals("getDeclaredConstructor");
 		boolean field = lookup.equals("getField") || lookup.equals("getDeclaredField");
 		if (!constructor && !field && !lookup.equals("getMethod") && !lookup.equals("getDeclaredMethod")) {
 			return;
@@ -11186,17 +11202,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		JavaJdkMembers.Type row = jdkRow(named.declaration());
-		List<Expression> arguments = call.arguments();
-		if (!constructor && (arguments.isEmpty() || !(arguments.get(0) instanceof JavaSyntax.StringLiteral))) {
+		if (name == null) {
 			return;
 		}
 		if (row == null) {
-			libraryLookup(named.declaration(), call, constructor, field);
+			libraryLookup(named.declaration(), name, typeArguments, field);
 			return;
 		}
-		String name = constructor ? "<init>" : ((JavaSyntax.StringLiteral) arguments.get(0)).value();
 		List<String> types = new ArrayList<>();
-		for (Expression argument : arguments.subList(constructor ? 0 : 1, arguments.size())) {
+		for (Expression argument : typeArguments) {
 			if (!(argument instanceof JavaSyntax.ClassLiteral type)) {
 				types = null;
 				break;
@@ -11269,27 +11283,150 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * GraalVM's native image keeps what such a lookup names. A computed name or type
 	 * declares nothing.
 	 */
-	private void libraryLookup(JavaClass declaration, Call call, boolean constructor, boolean field) {
+	private void libraryLookup(JavaClass declaration, String name, List<Expression> typeArguments, boolean field) {
 		if (declaration.intrinsic || declaration.declaration == null || declaration.source == null
 				|| !declaration.source.dependency()) {
 			return;
 		}
-		List<Expression> arguments = call.arguments();
 		List<String> types = new ArrayList<>();
-		for (Expression argument : arguments.subList(constructor ? 0 : 1, arguments.size())) {
+		for (Expression argument : typeArguments) {
 			if (!(argument instanceof JavaSyntax.ClassLiteral type)) {
 				return;
 			}
 			types.add(metadataName(this.types.erased(literalType(type))));
 		}
 		JavaReachabilityMetadata.Declared declared = this.classes.folded.computeIfAbsent(declaration.binaryName,
-				name -> new JavaReachabilityMetadata.Declared());
-		boolean added = field ? declared.fields.add(((JavaSyntax.StringLiteral) arguments.get(0)).value())
-				: declared.methods.add(JavaReachabilityMetadata
-					.member(constructor ? "<init>" : ((JavaSyntax.StringLiteral) arguments.get(0)).value(), types));
+				binary -> new JavaReachabilityMetadata.Declared());
+		boolean added = field ? declared.fields.add(name)
+				: declared.methods.add(JavaReachabilityMetadata.member(name, types));
 		if (added) {
 			this.classes.changed();
 		}
+	}
+
+	/** The lookups of a member by a name a class object answers. */
+	private static final Set<String> MEMBER_LOOKUPS = Set.of("getMethod", "getDeclaredMethod", "getConstructor",
+			"getDeclaredConstructor", "getField", "getDeclaredField");
+
+	/**
+	 * Notes a lookup of a member whose class and name are what the parameters of the
+	 * method around it give, neither assigned ({@code clazz.getMethod(methodName,
+	 * paramTypes)} in Spring's {@code ClassUtils.getMethod}): a call of that method
+	 * giving a class literal and a constant name looks up what the lookup written with
+	 * them does ({@link #passesLookup}), as a JDK answers; GraalVM's native image answers
+	 * so of a helper of {@code ClassUtils.getMethod}'s shape
+	 * ({@code .kb/java-frontend.md}, "Reflection from reachability metadata"). The method
+	 * is static or private: what a call passes is what its body sees.
+	 * @param given the call's arguments, one at each parameter
+	 */
+	private void forwardsLookup(Call call, List<Typed> given) {
+		boolean constructor = call.name().endsWith("Constructor");
+		List<Expression> arguments = call.arguments();
+		Local type = unassignedParameter(call.target());
+		if (type == null || (!constructor && arguments.isEmpty())) {
+			return;
+		}
+		Method in = Objects.requireNonNull(type.parameterOf);
+		Local name = constructor ? null : unassignedParameter(arguments.get(0));
+		String named = constructor ? "<init>" : given.get(0).constant() instanceof String constant ? constant : null;
+		if (!(in.isStatic || in.isPrivate) || in.isConstructor() || this.unit.source().library()
+				|| (name == null && named == null) || (name != null && name.parameterOf != in)) {
+			return;
+		}
+		List<Expression> rest = arguments.subList(constructor ? 0 : 1, arguments.size());
+		Local types = rest.size() == 1 ? unassignedParameter(rest.get(0)) : null;
+		if (!rest.isEmpty() && (types == null || types.parameterOf != in || !(types.type instanceof ArrayType))) {
+			return;
+		}
+		List<Object> keys = new ArrayList<>(List.of(type.key));
+		if (name != null) {
+			keys.add(name.key);
+		}
+		if (types != null) {
+			keys.add(types.key);
+		}
+		JavaClasses.Forwarded lookup = new JavaClasses.Forwarded(call.name(), type.parameterIndex,
+				name == null ? -1 : name.parameterIndex, named, types == null ? -1 : types.parameterIndex,
+				List.copyOf(keys));
+		if (this.classes.forwardedLookups.computeIfAbsent(in, key -> new LinkedHashSet<>()).add(lookup)) {
+			// the calls lowered so far looked nothing up through it
+			this.classes.changed();
+		}
+	}
+
+	/**
+	 * A call of a method that looks a member up by what its parameters give
+	 * ({@link #forwardsLookup}): a class literal and a constant name look it up as the
+	 * lookup written with them; what the caller's own parameters give is the caller's
+	 * lookup in turn.
+	 * @param arguments the call's arguments, one at each parameter
+	 */
+	private void passesLookup(Method method, JavaClasses.Forwarded lookup, Call call, List<Typed> arguments) {
+		if (lookup.keys().stream().anyMatch(this.classes.assignedParameters::contains)
+				|| arguments.size() != method.parameters.size()) {
+			return;
+		}
+		List<Expression> written = call.arguments();
+		Expression type = written.get(lookup.type());
+		String named = lookup.name() < 0 ? lookup.named()
+				: arguments.get(lookup.name()).constant() instanceof String constant ? constant : null;
+		Local name = lookup.name() < 0 || named != null ? null : unassignedParameter(written.get(lookup.name()));
+		// the types: none, those a call of variable arity writes, or the caller's own
+		List<Expression> types = List.of();
+		Local passed = null;
+		if (lookup.types() >= 0 && written.size() != lookup.types()) {
+			List<Expression> given = written.subList(lookup.types(), written.size());
+			if (method.varargs && given.stream().allMatch(each -> each instanceof JavaSyntax.ClassLiteral)) {
+				types = given;
+			}
+			else if (given.size() == 1 && unassignedParameter(given.get(0)) instanceof Local own
+					&& own.type instanceof ArrayType) {
+				passed = own;
+			}
+			else {
+				return;
+			}
+		}
+		if (type instanceof JavaSyntax.ClassLiteral literal) {
+			if (named != null && passed == null) {
+				literalLookup(literal, lookup.lookup(), named, types);
+			}
+			return;
+		}
+		Local own = unassignedParameter(type);
+		if (own == null || (named == null && name == null) || (name != null && name.parameterOf != own.parameterOf)
+				|| !types.isEmpty() || (passed != null && passed.parameterOf != own.parameterOf)) {
+			return;
+		}
+		Method in = Objects.requireNonNull(own.parameterOf);
+		if (!(in.isStatic || in.isPrivate) || in.isConstructor() || this.unit.source().library()) {
+			return;
+		}
+		List<Object> keys = new ArrayList<>(List.of(own.key));
+		if (name != null) {
+			keys.add(name.key);
+		}
+		if (passed != null) {
+			keys.add(passed.key);
+		}
+		JavaClasses.Forwarded outer = new JavaClasses.Forwarded(lookup.lookup(), own.parameterIndex,
+				name == null ? -1 : name.parameterIndex, named, passed == null ? -1 : passed.parameterIndex,
+				List.copyOf(keys));
+		if (this.classes.forwardedLookups.computeIfAbsent(in, key -> new LinkedHashSet<>()).add(outer)) {
+			this.classes.changed();
+		}
+	}
+
+	/**
+	 * The parameter of the method being lowered an expression names alone, where no
+	 * assignment to it was lowered; {@code null} for any other expression.
+	 */
+	private @Nullable Local unassignedParameter(@Nullable Expression expression) {
+		if (expression instanceof Name held && variable(held.identifier(), held.pos(), true) instanceof LocalRef ref
+				&& ref.local().parameterOf != null && !this.classes.assignedParameters.contains(ref.local().key)) {
+			return ref.local();
+		}
+		return null;
 	}
 
 	/**
@@ -16099,13 +16236,17 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		jdkNameLines(answering, methods, fields, reached, made, inits, forms);
+		String names = methods ? askedArms(methodArms, name, made) : null;
 		// a class of the JDK by its line of the text, or one whose members are not kept;
 		// Class asks of no array type and no primitive type
 		boolean described = !this.jdkNamedLines.isEmpty();
 		if (methods) {
-			LispVal last = described
-					? library(METHOD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_METHODS, JDK_TYPES))
-					: library(METHOD, "unknown", List.of(RECEIVER, name));
+			LispVal last = names != null
+					? library(METHOD, "asked",
+							List.of(RECEIVER, name, described ? JDK_NAMED_METHODS : NIL, described ? JDK_TYPES : NIL,
+									string(names)))
+					: described ? library(METHOD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_METHODS, JDK_TYPES))
+							: library(METHOD, "unknown", List.of(RECEIVER, name));
 			forms.add(list(cl("defun"), CLASS_METHOD, list(RECEIVER, name), lastArm(methodArms, last)));
 		}
 		if (fields) {
@@ -16113,6 +16254,105 @@ final class JavaLowering implements JavaEmitter.Context {
 					: library(FIELD, "unknown", List.of(RECEIVER, name));
 			forms.add(list(cl("defun"), CLASS_FIELD, list(RECEIVER, name), lastArm(fieldArms, last)));
 		}
+	}
+
+	/**
+	 * The arms answering the names a lookup of a method of no parameter gives as
+	 * constants in a class it computes ({@link JavaClasses#askedNames}) of the classes
+	 * whose members are not kept and that have no line of the JDK's: of one declaring
+	 * some of them, {@code Method.declares} with those it declares; of one whose
+	 * declarations are not known ({@link #declaredAmong}), refused as before. The last
+	 * arm ({@code Method.asked}) answers an asked name of any other such class as a JDK
+	 * does: {@code null}, it declares none of the name, so {@code getMethod} walks on, to
+	 * {@code NoSuchMethodException} where no class above declares it. So
+	 * {@code getMethod("close")} of a bean's class that has no {@code close()}, which
+	 * Spring asks of every bean whose destroy method it infers, needs no entry of
+	 * reachability metadata, as it needs none on a JDK. The arms are the tables' others:
+	 * a text by place, which makes no class object ({@link #dispatched}).
+	 * @return the names, {@code ;} between two, or {@code null} where the program asks
+	 * none
+	 */
+	private @Nullable String askedArms(List<LispVal> methodArms, LispSymbol name, Map<JavaType, LispVal> made) {
+		if (this.classes.askedNames.isEmpty() || this.session != null) {
+			return null;
+		}
+		String asked = String.join(";", this.classes.askedNames);
+		for (Map.Entry<JavaType, LispVal> object : List.copyOf(made.entrySet())) {
+			if (!(object.getKey() instanceof ClassType named) || reflected(named.declaration())) {
+				continue;
+			}
+			Integer place = this.jdkTypePlaces.get(this.types.erased(named));
+			if (place != null && this.jdkNamedLines.containsKey(place)) {
+				continue;
+			}
+			List<String> declared = declaredAmong(named.declaration(), this.classes.askedNames);
+			LispVal test = call("eq", RECEIVER, object.getValue());
+			if (declared == null) {
+				methodArms.add(list(test, library(METHOD, "unknown", List.of(RECEIVER, name))));
+			}
+			else if (!declared.isEmpty()) {
+				methodArms.add(list(test, library(METHOD, "declares",
+						List.of(RECEIVER, name, string(String.join(";", declared)), string(asked)))));
+			}
+		}
+		return asked;
+	}
+
+	/** Whether a name is one a method can have: no other is asked. */
+	private static boolean javaIdentifier(String name) {
+		if (name.isEmpty() || !Character.isJavaIdentifierStart(name.codePointAt(0))) {
+			return false;
+		}
+		return name.codePoints().allMatch(Character::isJavaIdentifierPart);
+	}
+
+	/**
+	 * The names among some that a class declares a method of no parameter of, whatever
+	 * its access: as the JDK's table lists them of a class of the JDK's, as its source
+	 * writes them of any other (the implicit ones of an enum and a record with them), the
+	 * library's own classes that are no public class of the JDK's among them;
+	 * {@code null} where neither is known (a class of the JDK's the library does not
+	 * have).
+	 */
+	private @Nullable List<String> declaredAmong(JavaClass declaration, Set<String> names) {
+		Set<String> declared = new HashSet<>();
+		JavaJdkMembers.Type row = programClass(declaration)
+				|| (declaration.source != null && declaration.source.dependency()) ? null
+						: JavaJdkMembers.shipped().of(declaration.binaryName);
+		JavaSyntax.ClassDeclaration source = declaration.declaration;
+		if (row != null && row.listed) {
+			for (JavaJdkMembers.Member member : row.methods) {
+				if (member.parameters().isEmpty()) {
+					declared.add(member.name());
+				}
+			}
+		}
+		else if (!declaration.intrinsic && declaration.absent == null && source != null && declaration.source != null) {
+			for (JavaSyntax.Method method : source.methods()) {
+				if (method.parameters().isEmpty()) {
+					declared.add(method.name());
+				}
+			}
+			if (declaration.isRecord) {
+				for (JavaSyntax.Parameter component : source.components()) {
+					declared.add(component.name());
+				}
+				declared.addAll(List.of("toString", "hashCode"));
+			}
+			if (declaration.isEnum) {
+				declared.add("values");
+			}
+		}
+		else {
+			return null;
+		}
+		List<String> among = new ArrayList<>();
+		for (String name : names) {
+			if (declared.contains(name)) {
+				among.add(name);
+			}
+		}
+		return among;
 	}
 
 	/** A {@code cond} of arms and a last one, or the last alone where there are none. */
@@ -18827,6 +19067,24 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (method.isStatic && method.name.equals("forName") && method.owner.name.equals(CLASS)
 				&& resolved.arguments().get(0).constant() instanceof String named) {
 			literalForName(named);
+		}
+		if (!method.isStatic && method.owner.name.equals(CLASS) && MEMBER_LOOKUPS.contains(method.name)) {
+			forwardsLookup(call, resolved.arguments());
+		}
+		Set<JavaClasses.Forwarded> forwarded = this.classes.forwardedLookups.get(method);
+		if (forwarded != null) {
+			for (JavaClasses.Forwarded lookup : List.copyOf(forwarded)) {
+				passesLookup(method, lookup, call, resolved.arguments());
+			}
+		}
+		if (!method.isStatic && method.owner.name.equals(CLASS)
+				&& (method.name.equals("getMethod") || method.name.equals("getDeclaredMethod"))
+				&& call.arguments().size() == 1 && !(call.target() instanceof JavaSyntax.ClassLiteral)
+				&& resolved.arguments().get(0).constant() instanceof String named && javaIdentifier(named)
+				&& this.classes.askedNames.add(named) && this.generationOver) {
+			// a constant name looked up in a computed class, which the functions over the
+			// class objects answer ({@link #classMemberFunctions})
+			this.classes.changed();
 		}
 		if (method.isStatic && method.name.equals("newProxyInstance") && method.owner.name.equals(PROXY)) {
 			literalProxy(call.arguments().get(1));

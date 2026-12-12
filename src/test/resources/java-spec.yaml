@@ -27770,6 +27770,8 @@ standalone:
 
           static final String DATA = "data.txt";
 
+          static final String CLOSE = "close";
+
           static class Inner {
           }
 
@@ -28224,6 +28226,16 @@ standalone:
                       + Arrays.toString(geo.Sized.class.getTypeParameters()[0].getBounds()) + " "
                       + Arrays.toString(geo.Sized.class.getGenericInterfaces()) + " " + geo.Sized.class.getGenericSuperclass()
                       + " " + geo.Sized.SIZES.type());
+              // a method of no parameter a constant names in a class the program computes,
+              // of a library's class no entry names that no class above it declares: none,
+              // as a JDK answers
+              Object shape = new Rect(1, 2);
+              System.out.println(tried(() -> shape.getClass().getMethod(CLOSE)) + " "
+                      + tried(() -> shape.getClass().getDeclaredMethod("shutdown")));
+              // a lookup a library's method makes of what its parameters give, called with a
+              // class literal and a constant name: the lookup written with them
+              System.out.println(geo.Formats.method(Rect.class, "corners").invoke(shape) + " "
+                      + geo.Formats.method(Rect.class, "area").getName());
           }
 
           interface Counter {
@@ -29257,6 +29269,19 @@ standalone:
 
             private Formats() {
             }
+
+            public static java.lang.reflect.Method method(Class<?> type, String name, Class<?>... types) {
+                return found(type, name, types);
+            }
+
+            private static java.lang.reflect.Method found(Class<?> type, String name, Class<?>[] types) {
+                try {
+                    return type.getMethod(name, types);
+                }
+                catch (NoSuchMethodException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
         }
 
         // a class in the file of another, which the program never names: the library
@@ -29375,6 +29400,8 @@ standalone:
       legacy hello gated run Folded folded run 5
       [] true
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
+      NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
+      4 area
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
       6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]
       java.lang.IllegalStateException true | IllegalStateException | java.io.FileNotFoundException true | UndeclaredThrowableException | java.lang.reflect.UndeclaredThrowableException false true true null | UndeclaredThrowableException | java.lang.Error true | Error | 

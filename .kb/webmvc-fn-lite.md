@@ -370,14 +370,28 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   gives the same output. Out: 10 sources (5 of `com.example`, 5 of Spring's configuration),
   metadata of 96 reflection and 13 resource entries, no proxy. A program here takes the
   native-image branch (java-frontend.md, "The native image's property").
-  - **Still declared by hand, by leaving each out**: the 19 entries shared with `Application`
-    and 18 classes conditioned on `WebMvcConfigurationSupport` (bare types; 21 with methods
-    before): the AOT output keeps `setDestroyMethodNames("(inferred)")`, so each `@Bean`'s
-    runtime class gets `getMethod("close")` / `getMethod("shutdown")`, refused where its
-    members are not kept (native-image answers `NoSuchMethodException` for an unregistered
-    type: probe niprobe3). The 4 annotation proxies, `EmptyHandler` (via `ClassUtils.getMethod`)
-    and `Jdk14Logger` stay; native-image needs no entry for the annotation proxies of an
-    annotation a kept element carries (niprobe3). Metadata file 158 -> 104 lines.
+  - **Still declared by hand** (2026-12-12, after the lookups through a helper and of a
+    constant name in a computed class, java-frontend.md, "Reflection from reachability
+    metadata"): `Jdk14Logger`
+    and the 4 annotation proxies (both mains; native-image needs no entry for the proxy of an
+    annotation a kept element carries, probe niprobe3), and `Application`'s own: the 11
+    classes of `DispatcherServlet.properties` and the 2 resources, under `typeReached`
+    `com.example.Application` (Spring MVC's configuration makes the strategies as beans).
+    Gone: the 18 classes conditioned on `WebMvcConfigurationSupport` and the 7 bean classes
+    among the shared ones (the AOT output keeps `setDestroyMethodNames("(inferred)")`: each
+    `@Bean`'s class gets `getMethod("close")`, `"shutdown"`), the 3 handlers
+    (`ClassUtils.getMethod(EmptyHandler.class, "handle")`). Metadata file 158 -> 104 -> 68
+    lines; what `WebMvcApplication` reads, 5 entries.
+  - **The lookups' cost** (closed Worker, raw / gzip -9, before -> after, 2026-12-12):
+    `WebMvcApplication` 4,345,409 / 1,581,758 -> 4,309,856 / 1,572,815; `Application`
+    3,482,902 / 1,287,377 -> 3,485,504 / 1,288,024 (+2,602 / +647); hello-mvcfn-spring
+    3,197,334 / 1,176,465 -> 3,200,019 / 1,176,473 (+2,685 / +8). The growth is the census's
+    arms in `%class-method%placed` (the classes declaring an asked name, most of them for
+    `VfsUtils`' nine, and the 57 classes of the JDK's the library does not have); the Java
+    examples and Workers of no such lookup byte-identical (12 modules). First request (node
+    24, ms, before -> after): `WebMvcApplication` 270-311 -> 260-280, `Application` 199-213
+    -> 187-240, hello-mvcfn-spring 137-167 -> 137-163; the compile 104 -> 104 s and 138 ->
+    126 s: within the spread.
   - **Sizes** (closed Worker, raw / gzip -9): 4,345,510 / 1,581,752 against the register
     route's 4,226,512 / 1,504,738 (+118,998 / +77,014); the start-up image is the smaller (kept
     asked or not). First request (node 24): 303 ms against 536. Compile 124-130 s / 3.4-4.7 GB
