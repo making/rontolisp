@@ -656,7 +656,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	/**
 	 * A top-level chunk measured past the per-method cap because one form in it is too
 	 * large to share a method. The chunker only splits BETWEEN forms, so the form itself
-	 * is cut into its own methods next time and the chunk fits. Never escapes
+	 * is cut into its own methods next time and the chunk fits -- or, when nothing in it
+	 * can be cut but it fits a method alone, it starts a chunk of its own. Never escapes
 	 * {@link #compile(List)}.
 	 */
 	private static final class TopLevelTooLarge extends RuntimeException {
@@ -664,9 +665,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		/** The top-level form indexes to cut next time, by emission order. */
 		private final Map<Integer, AstOutliner.Budget> budgets;
 
-		private TopLevelTooLarge(Map<Integer, AstOutliner.Budget> budgets) {
+		/** The top-level form indexes that start a chunk next time. */
+		private final Set<Integer> breaks;
+
+		private TopLevelTooLarge(Map<Integer, AstOutliner.Budget> budgets, Set<Integer> breaks) {
 			super(null, null, false, false);
 			this.budgets = budgets;
+			this.breaks = breaks;
 		}
 
 	}
@@ -1264,9 +1269,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		// because the attempt that just ran MEASURED their chunk over the 64 KB
 		// per-method cap. Grows the same way, toward its own floor.
 		Map<Integer, AstOutliner.Budget> topOutline = new LinkedHashMap<>();
+		// And the top-level forms no cut reaches that fit a method alone: each starts a
+		// chunk. Grows the same way: a form is added once.
+		Set<Integer> topBreaks = new HashSet<>();
 		this.readsUndefined = false;
 		try {
-			return compileAttempts(program, forced, outline, topOutline);
+			return compileAttempts(program, forced, outline, topOutline, topBreaks);
 		}
 		finally {
 			JvmClassFileLookup classes = this.javaClasses;
@@ -1278,7 +1286,7 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compileAttempts(List<LispVal> program, Set<String> forced, Map<String, AstOutliner.Budget> outline,
-			Map<Integer, AstOutliner.Budget> topOutline) {
+			Map<Integer, AstOutliner.Budget> topOutline, Set<Integer> topBreaks) {
 		while (true) {
 			// A retried attempt's bytecode is thrown away, and so are its warnings: a
 			// warning printed as it was emitted said the same thing twice for one compile
@@ -1286,7 +1294,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			// only the attempt that SHIPS gets to print.
 			CompileWarnings.startAttempt();
 			try {
-				byte[] bytes = compile(program, forced, outline, topOutline);
+				byte[] bytes = compile(program, forced, outline, topOutline, topBreaks);
 				CompileWarnings.flushAttempt();
 				return bytes;
 			}
@@ -1300,9 +1308,10 @@ public final class JvmLispCompiler implements LispCompiler {
 			catch (TopLevelTooLarge signal) {
 				CompileWarnings.discardAttempt();
 				if (System.getProperty("rontolisp.debug.outline") != null) {
-					System.err.println("[outline-top] retry " + signal.budgets);
+					System.err.println("[outline-top] retry " + signal.budgets + " breaks " + signal.breaks);
 				}
 				topOutline.putAll(signal.budgets);
+				topBreaks.addAll(signal.breaks);
 			}
 			catch (GateUnderpredicted signal) {
 				CompileWarnings.discardAttempt();
@@ -1328,7 +1337,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compile(List<LispVal> program, Set<String> forcedGroups,
-			Map<String, AstOutliner.Budget> outlineBudgets, Map<Integer, AstOutliner.Budget> topOutlineBudgets) {
+			Map<String, AstOutliner.Budget> outlineBudgets, Map<Integer, AstOutliner.Budget> topOutlineBudgets,
+			Set<Integer> topChunkBreaks) {
 		// The load-context brackets LoadInliner put around each spliced file become
 		// assignments of *load-pathname* / *load-truename* -- when the program reads
 		// either; otherwise they are dropped here and nothing downstream sees them.
@@ -3655,7 +3665,8 @@ public final class JvmLispCompiler implements LispCompiler {
 				topFormSizes.add(0);
 				continue;
 			}
-			if (chunkCtx == null || chunkCtx.body.size() >= chunkCodeBudget) {
+			if (chunkCtx == null || chunkCtx.body.size() >= chunkCodeBudget
+					|| (topChunkBreaks.contains(formIndex) && chunkCtx.body.size() > 0)) {
 				if (chunkCtx != null) {
 					chunkCtx.body.return_();
 					topChunkRanges.add(new int[] { chunkStart, formIndex });
@@ -4039,9 +4050,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The top-level chunks are measured against the HARD cap, not the cliff: they
 		// run once, so only the 64 KB Code limit matters. The chunker splits BETWEEN
 		// forms, so an over-limit chunk's largest form is cut into its own methods
-		// next time (AstOutliner.outlineTopLevel, above); a chunk no target can cut is
-		// left for the writer's loud report, as today.
+		// next time (AstOutliner.outlineTopLevel, above). One no target can cut -- a
+		// call of thousands of variable reads, each argument its push -- that fits a
+		// method alone starts a chunk next time: appended to a chunk below the budget
+		// it had taken the chunk past the cap. A form past the cap alone is left for the
+		// writer's loud report.
 		Map<Integer, AstOutliner.Budget> tooLargeTop = new LinkedHashMap<>();
+		Set<Integer> topBreaksNext = new HashSet<>();
 		for (int c = 0; c < topChunks.size(); c++) {
 			if (topChunks.get(c).emittedSize() <= TOP_CHUNK_LIMIT_BYTES) {
 				continue;
@@ -4063,9 +4078,12 @@ public final class JvmLispCompiler implements LispCompiler {
 			if (next != null) {
 				tooLargeTop.put(largest, next);
 			}
+			else if (largest > range[0] && largestSize < TOP_CHUNK_LIMIT_BYTES && !topChunkBreaks.contains(largest)) {
+				topBreaksNext.add(largest);
+			}
 		}
-		if (!tooLargeTop.isEmpty()) {
-			throw new TopLevelTooLarge(tooLargeTop);
+		if (!tooLargeTop.isEmpty() || !topBreaksNext.isEmpty()) {
+			throw new TopLevelTooLarge(tooLargeTop, topBreaksNext);
 		}
 		// Debug hook (-Drontolisp.jvm.debug-method-sizes=true): rank the emitted
 		// method bodies by code size. The JVM caps a method at 65535 code bytes and

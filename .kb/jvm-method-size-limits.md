@@ -373,6 +373,14 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   the bytes. A quoted list of 3,000 elements compiles (the literal builders below); a `vector`
   call fits some 8,000 elements of a 3 B push ([array-literals.md](array-literals.md), "A
   `vector` call").
+  **Such a form that fits a method alone starts a chunk of its own** on the retry
+  (`TopLevelTooLarge`'s breaks, 2026-12-12): appended to a chunk under the budget it took the
+  chunk past the cap. rest-controller's `WebMvcApplication` through Spring's AOT engine: the
+  `%class-objects` vector, 3,685 class objects at 14 B a read (a special read in a program
+  with threads, `_dget`), 50.5 KB after 20.7 KB of forms, `_top$14` 71,236 B. A program with
+  no over-limit chunk is compiled as before. Pinned by
+  `JvmLispCompilerTest#aTopLevelFormOrAnInitializerPastTheMethodSizeLimitIsCut` (vectors of
+  3,500, 2,500 and 6,000 reads).
   Nor was a Java program's initialization: `(%reporting-uncaught .. init.. (main))` is one
   form with an exit, so the `java-spec.yaml` corpus stopped at `method _top$0: method code
   exceeds the JVM's 65535-byte limit: 65740` (2026-11-20, k55), and one class whose static

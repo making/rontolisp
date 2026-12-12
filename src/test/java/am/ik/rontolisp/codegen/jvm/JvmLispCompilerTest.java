@@ -4240,6 +4240,14 @@ class JvmLispCompilerTest {
 			sb.append(" (list (setf (slot-value o 'a) ").append(i).append(") (slot-value o 'a) (slot-value o 'a))");
 		}
 		sb.append(")))\n(print (nth-value 9 (funcall *cs* (make-instance 'cs1 :a 1))))\n");
+		// A call of thousands of variable reads has nothing to cut (each argument is
+		// its push), yet fits a method alone. The first closes a chunk; the second opens
+		// the next one, which the third, appended, took past the cap: the third has a
+		// chunk of its own instead.
+		for (int count : new int[] { 3500, 2500, 6000 }) {
+			sb.append("(defvar *k").append(count).append("* (vector").append(" k".repeat(count)).append("))\n");
+		}
+		sb.append("(print (list (length *k3500*) (length *k2500*) (svref *k6000* 5999)))\n");
 		List<LispVal> forms = am.ik.rontolisp.eval.LispPreludeLibrary
 			.process(LispReader.readAllFromString(sb.toString()));
 		byte[] classBytes = new JvmLispCompiler("Test").compile(forms);
@@ -4254,7 +4262,7 @@ class JvmLispCompilerTest {
 		// one the outlining introduced for a branch.
 		assertThat(sizes.keySet()).as("a branch became a method of its own").anyMatch(n -> n.startsWith("_lambda_"));
 		assertThat(sizes.keySet()).as("the globals' settings were cut").contains("_clinit$unbound$5");
-		assertThat(compileAndRun(forms)).isEqualTo("(BRANCH-3 2239603)\n17997\n(NIL 7)\n(9 9 9)");
+		assertThat(compileAndRun(forms)).isEqualTo("(BRANCH-3 2239603)\n17997\n(NIL 7)\n(9 9 9)\n(3500 2500 2239603)");
 	}
 
 	@Test
