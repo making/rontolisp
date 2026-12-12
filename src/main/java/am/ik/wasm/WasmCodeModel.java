@@ -343,6 +343,26 @@ final class WasmCodeModel {
 	}
 
 	/**
+	 * Encodes a function type as a type section entry, the only type of its rec group:
+	 * {@code 0x60}, the parameters, the results.
+	 * @param type the type
+	 * @return the entry
+	 */
+	static byte[] encodeFuncType(FuncType type) {
+		java.io.ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		out.write(0x60);
+		WasmSections.writeU(out, type.params().size());
+		for (ValType t : type.params()) {
+			writeValType(out, t);
+		}
+		WasmSections.writeU(out, type.results().size());
+		for (ValType t : type.results()) {
+			writeValType(out, t);
+		}
+		return out.toByteArray();
+	}
+
+	/**
 	 * Decodes one code entry.
 	 * @param entry the code entry (locals + instruction stream)
 	 * @param types the type section, for the {@code typeidx} block-type form

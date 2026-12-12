@@ -206,7 +206,7 @@ public final class WasmDataPack {
 				countWritten = true;
 			}
 			switch (id) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, appendTypes(s.payload(), addedTypes)));
+				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), addedTypes)));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
 				case SEC_START, SEC_DATA_COUNT -> {
 					// Rewritten in their place above.
@@ -310,21 +310,6 @@ public final class WasmDataPack {
 		WasmSections.writeU(out, 1);
 		WasmSections.writeU(out, bytes.length);
 		WasmSections.writeRaw(out, bytes);
-		return out.toByteArray();
-	}
-
-	private static byte[] appendTypes(byte[] payload, List<byte[]> added) {
-		if (added.isEmpty()) {
-			return payload;
-		}
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, count + added.size());
-		out.write(payload, p[0], payload.length - p[0]);
-		for (byte[] t : added) {
-			WasmSections.writeRaw(out, t);
-		}
 		return out.toByteArray();
 	}
 

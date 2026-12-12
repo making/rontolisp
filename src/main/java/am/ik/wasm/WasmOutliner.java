@@ -952,7 +952,7 @@ public final class WasmOutliner {
 			if (known == null) {
 				known = types.count() + appendedTypes.size();
 				typeIndex.put(wanted, known);
-				appendedTypes.add(encode(wanted));
+				appendedTypes.add(WasmCodeModel.encodeFuncType(wanted));
 			}
 			madeType[m] = known;
 		}
@@ -1015,7 +1015,8 @@ public final class WasmOutliner {
 		List<Section> rebuilt = new ArrayList<>(sections.size());
 		for (Section s : sections) {
 			switch (s.id()) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, appendTypes(s.payload(), appendedTypes)));
+				case SEC_TYPE ->
+					rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), appendedTypes)));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, codes.toByteArray()));
 				default -> rebuilt.add(s);
@@ -1270,7 +1271,7 @@ public final class WasmOutliner {
 			Integer known = this.typeIndex.get(shape.type());
 			if (known == null) {
 				// The function section's entry names a type past the ones there are.
-				cost += this.added.contains(shape.type()) ? 2 : 2 + encode(shape.type()).length;
+				cost += this.added.contains(shape.type()) ? 2 : 2 + WasmCodeModel.encodeFuncType(shape.type()).length;
 			}
 			else {
 				cost += sizeU(known);
@@ -1445,35 +1446,6 @@ public final class WasmOutliner {
 	}
 
 	// --- Encoding ---
-
-	private static byte[] encode(FuncType type) {
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		out.write(0x60);
-		WasmSections.writeU(out, type.params().size());
-		for (ValType t : type.params()) {
-			WasmCodeModel.writeValType(out, t);
-		}
-		WasmSections.writeU(out, type.results().size());
-		for (ValType t : type.results()) {
-			WasmCodeModel.writeValType(out, t);
-		}
-		return out.toByteArray();
-	}
-
-	private static byte[] appendTypes(byte[] payload, List<byte[]> added) {
-		if (added.isEmpty()) {
-			return payload;
-		}
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, count + added.size());
-		out.write(payload, p[0], payload.length - p[0]);
-		for (byte[] t : added) {
-			WasmSections.writeRaw(out, t);
-		}
-		return out.toByteArray();
-	}
 
 	private static int sizeU(int value) {
 		int size = 1;

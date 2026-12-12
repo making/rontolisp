@@ -409,6 +409,52 @@ public final class WasmSections {
 		p[0]++; // end
 	}
 
+	/**
+	 * A type section's payload with entries appended behind the ones it holds.
+	 * @param payload the type section's payload
+	 * @param added the entries, each whole
+	 * @return the payload, the one received when nothing is added
+	 */
+	static byte[] appendTypes(byte[] payload, List<byte[]> added) {
+		if (added.isEmpty()) {
+			return payload;
+		}
+		int[] p = { 0 };
+		int count = readU(payload, p);
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		writeU(out, count + added.size());
+		out.write(payload, p[0], payload.length - p[0]);
+		for (byte[] t : added) {
+			writeRaw(out, t);
+		}
+		return out.toByteArray();
+	}
+
+	/**
+	 * The functions an export section names.
+	 * @param exportSec the export section, or null
+	 * @return their indices, in the section's order
+	 */
+	static int[] exportedFunctions(@Nullable Section exportSec) {
+		if (exportSec == null) {
+			return new int[0];
+		}
+		byte[] payload = exportSec.payload();
+		int[] p = { 0 };
+		int count = readU(payload, p);
+		int[] functions = new int[count];
+		int n = 0;
+		for (int i = 0; i < count; i++) {
+			skipName(payload, p);
+			int kind = payload[p[0]++] & 0xff;
+			int index = readU(payload, p);
+			if (kind == KIND_FUNC) {
+				functions[n++] = index;
+			}
+		}
+		return java.util.Arrays.copyOf(functions, n);
+	}
+
 	static List<byte[]> parseCodeEntries(byte[] payload) {
 		List<byte[]> entries = new ArrayList<>();
 		int[] p = { 0 };

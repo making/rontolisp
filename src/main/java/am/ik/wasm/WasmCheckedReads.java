@@ -138,13 +138,13 @@ public final class WasmCheckedReads {
 				}
 			}
 			for (int a = 0; a < appended.size() && found < 0; a++) {
-				if (Arrays.equals(appended.get(a), encode(wanted))) {
+				if (Arrays.equals(appended.get(a), WasmCodeModel.encodeFuncType(wanted))) {
 					found = types.count() + a;
 				}
 			}
 			if (found < 0) {
 				found = types.count() + appended.size();
-				appended.add(encode(wanted));
+				appended.add(WasmCodeModel.encodeFuncType(wanted));
 			}
 			typeOf[m] = found;
 		}
@@ -196,7 +196,7 @@ public final class WasmCheckedReads {
 		List<Section> rebuilt = new ArrayList<>(sections.size());
 		for (Section s : sections) {
 			switch (s.id()) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, appendTypes(s.payload(), appended)));
+				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), appended)));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, codes.toByteArray()));
 				default -> rebuilt.add(s);
@@ -257,35 +257,6 @@ public final class WasmCheckedReads {
 		out.write(0x40);
 		out.write(Instruction.UNREACHABLE);
 		out.write(Instruction.END);
-	}
-
-	private static byte[] encode(FuncType type) {
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		out.write(0x60);
-		WasmSections.writeU(out, type.params().size());
-		for (ValType t : type.params()) {
-			WasmCodeModel.writeValType(out, t);
-		}
-		WasmSections.writeU(out, type.results().size());
-		for (ValType t : type.results()) {
-			WasmCodeModel.writeValType(out, t);
-		}
-		return out.toByteArray();
-	}
-
-	private static byte[] appendTypes(byte[] payload, List<byte[]> added) {
-		if (added.isEmpty()) {
-			return payload;
-		}
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, count + added.size());
-		out.write(payload, p[0], payload.length - p[0]);
-		for (byte[] t : added) {
-			WasmSections.writeRaw(out, t);
-		}
-		return out.toByteArray();
 	}
 
 	private static List<Integer> importedFunctionTypes(List<Section> sections) {

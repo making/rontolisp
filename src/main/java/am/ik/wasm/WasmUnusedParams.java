@@ -104,7 +104,7 @@ public final class WasmUnusedParams {
 			funcType[imported + d] = defTypeIdx[d];
 		}
 		boolean[] pinned = new boolean[total];
-		for (int f : exportedFunctions(exportSec)) {
+		for (int f : WasmSections.exportedFunctions(exportSec)) {
 			if (f >= 0 && f < total) {
 				pinned[f] = true;
 			}
@@ -232,7 +232,8 @@ public final class WasmUnusedParams {
 		List<Section> rebuilt = new ArrayList<>(sections.size());
 		for (Section s : sections) {
 			rebuilt.add(switch (s.id()) {
-				case SEC_TYPE -> added.isEmpty() ? s : new Section(SEC_TYPE, appendTypes(s.payload(), added));
+				case SEC_TYPE -> added.isEmpty() ? s : new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(),
+						added.stream().map(WasmCodeModel::encodeFuncType).toList()));
 				case SEC_FUNCTION -> new Section(SEC_FUNCTION, functions.toByteArray());
 				case SEC_CODE -> new Section(SEC_CODE, code.toByteArray());
 				default -> s;
@@ -273,26 +274,6 @@ public final class WasmUnusedParams {
 		}
 	}
 
-	private static byte[] appendTypes(byte[] payload, List<FuncType> added) {
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, count + added.size());
-		out.write(payload, p[0], payload.length - p[0]);
-		for (FuncType f : added) {
-			out.write(0x60);
-			WasmSections.writeU(out, f.params().size());
-			for (ValType t : f.params()) {
-				WasmCodeModel.writeValType(out, t);
-			}
-			WasmSections.writeU(out, f.results().size());
-			for (ValType t : f.results()) {
-				WasmCodeModel.writeValType(out, t);
-			}
-		}
-		return out.toByteArray();
-	}
-
 	private static List<Integer> importedFunctionTypes(List<Section> sections) {
 		@Nullable Section imports = WasmSections.find(sections, 2);
 		List<Integer> out = new ArrayList<>();
@@ -305,26 +286,6 @@ public final class WasmUnusedParams {
 			}
 		}
 		return out;
-	}
-
-	private static int[] exportedFunctions(@Nullable Section exportSec) {
-		if (exportSec == null) {
-			return new int[0];
-		}
-		byte[] payload = exportSec.payload();
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		int[] roots = new int[count];
-		int n = 0;
-		for (int i = 0; i < count; i++) {
-			WasmSections.skipName(payload, p);
-			int kind = payload[p[0]++] & 0xff;
-			int index = WasmSections.readU(payload, p);
-			if (kind == 0) {
-				roots[n++] = index;
-			}
-		}
-		return Arrays.copyOf(roots, n);
 	}
 
 	/** Receives, per call of a function with unread parameters, each one's argument. */
