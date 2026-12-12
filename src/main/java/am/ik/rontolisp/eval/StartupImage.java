@@ -12,6 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -730,6 +731,27 @@ public final class StartupImage {
 			return text.toString();
 		}
 
+		/**
+		 * Evaluates a form after the start-up, for what the image asks of the program.
+		 * @return whether it ended: not where it signalled, or called what ends a
+		 * start-up
+		 */
+		boolean asks(LispVal form) {
+			String stopped = this.barrier;
+			try {
+				this.evaluator.eval(form);
+			}
+			catch (Barrier | RuntimeException | StackOverflowError ex) {
+				this.barrier = stopped;
+				return false;
+			}
+			if (!Objects.equals(this.barrier, stopped)) {
+				this.barrier = stopped;
+				return false;
+			}
+			return true;
+		}
+
 		/** The value a global has, by its symbol as the program spells it, or null. */
 		@Nullable LispVal valueOf(LispSymbol symbol) {
 			LispVal value = this.global.lookupOrNull(symbol.name());
@@ -1099,22 +1121,7 @@ public final class StartupImage {
 		 */
 		private void fold() {
 			long started = System.nanoTime();
-			List<LispVal> heap = new ArrayList<>();
-			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
-			for (LispSymbol global : this.globals.values()) {
-				LispVal value = this.run.valueOf(global);
-				if (value != null) {
-					heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
-				}
-			}
-			StartupFold analysis = new StartupFold(this.program, definition -> {
-				if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-					LispVal value = this.run.valueOf(name);
-					return value == null || value == Environment.SPECIAL ? null : value;
-				}
-				return null;
-			}, heap, closure -> this.lambdaForms.get(closure.body()));
-			analysis.run();
+			StartupFold analysis = walked(classObjects());
 			if (analysis.abandoned()) {
 				// what the image adds is paid by what the fold drops: without it the
 				// module is the larger one
@@ -1183,6 +1190,106 @@ public final class StartupImage {
 			this.foldSummary = analysis.summary() + ", " + this.deadDefuns.size() + " functions dropped, "
 					+ (this.keptGlobals == null ? "every global" : this.keptGlobals.size() + " globals") + " kept, "
 					+ (System.nanoTime() - started) / 1_000_000 + " ms";
+		}
+
+		/**
+		 * The fold, run over the heap: with the class objects a run makes later in their
+		 * places while it runs, where there are any, and out of them again once it has.
+		 */
+		private StartupFold walked(@Nullable Asked asked) {
+			try {
+				List<LispVal> heap = new ArrayList<>();
+				IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
+				for (LispSymbol global : this.globals.values()) {
+					LispVal value = this.run.valueOf(global);
+					if (value != null) {
+						heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
+					}
+				}
+				StartupFold analysis = new StartupFold(this.program, definition -> {
+					if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
+						LispVal value = this.run.valueOf(name);
+						return value == null || value == Environment.SPECIAL ? null : value;
+					}
+					return null;
+				}, heap, closure -> this.lambdaForms.get(closure.body()));
+				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
+					asked.forgotten();
+					return walked(null);
+				}
+				analysis.run();
+				return analysis;
+			}
+			finally {
+				if (asked != null) {
+					asked.forgotten();
+				}
+			}
+		}
+
+		/**
+		 * The global holding the class objects of a Java program that makes each where it
+		 * first asks for it, by their places from 1, and the function of a place
+		 * answering its object ({@code JavaLowering.lazyObjects}): it calls, where the
+		 * place is empty, the one function that writes the vector -- the place's object,
+		 * made of the place's record, its name, its test and the objects of other places,
+		 * none of which a run changes.
+		 */
+		private static final String CLASS_OBJECTS = "%class-objects";
+
+		private static final String CLASS_OBJECT = "%class-object";
+
+		/**
+		 * The class objects the start-up did not ask for, each made here as a run makes
+		 * it where it first asks -- the same object whenever that is -- and put in its
+		 * place for the fold alone, which then knows the object of a place: the image
+		 * holds what the start-up left.
+		 * @return the vector with what the start-up left in it and the places filled, or
+		 * null where the program makes no object so or making one did not end
+		 */
+		private @Nullable Asked classObjects() {
+			if (!this.functionNames.contains(CLASS_OBJECT)
+					|| !(this.run.valueOf(new LispSymbol(CLASS_OBJECTS)) instanceof LispArray vector)) {
+				return null;
+			}
+			@Nullable LispVal[] data = vector.data();
+			Asked asked = new Asked(vector, data.clone(), new BitSet());
+			LispSymbol asking = this.functionSymbols.getOrDefault(CLASS_OBJECT, new LispSymbol(CLASS_OBJECT));
+			for (int place = 1; place < data.length; place++) {
+				if (!empty(data[place])) {
+					continue;
+				}
+				if (!this.run.asks(list(asking, new LispInteger(place))) || empty(data[place])) {
+					asked.forgotten();
+					if (DEBUG) {
+						System.err.println("startup-image: the class object at " + place + " is not made for the fold");
+					}
+					return null;
+				}
+			}
+			for (int place = 1; place < data.length; place++) {
+				if (empty(asked.left()[place])) {
+					asked.places().set(place);
+				}
+			}
+			return asked.places().isEmpty() ? null : asked;
+		}
+
+		private static boolean empty(@Nullable LispVal held) {
+			return held == null || held instanceof LispNil;
+		}
+
+		/**
+		 * A vector filled for the fold alone: what the start-up left in it, and the
+		 * places that were empty.
+		 */
+		private record Asked(LispArray vector, @Nullable LispVal[] left, BitSet places) {
+
+			/** Leaves in the vector what the start-up left there. */
+			void forgotten() {
+				System.arraycopy(this.left, 0, this.vector.data(), 0, this.left.length);
+			}
+
 		}
 
 		/**

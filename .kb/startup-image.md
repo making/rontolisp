@@ -402,37 +402,73 @@ reach, never a build -- a run entering one traps).
   `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
   objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
 - **The bound, and what holds the reach** (2026-12-12): 31 functions a run of the served
-  requests never enters, held unreached by hand (`.fold.held`), leave 6,747 reached (7,003 on
+  requests never enters, held unreached by hand (`.fold.held`), leave 6,583 reached (7,003 on
   2026-12-11: with the 767 functions between them and the rest trapped too the module was
   2,241,856 / 800,361, -32%, and the functions ten requests enter 1,563,134 / 553,512). Each
-  opened alone, the other 30 held (the hello world, of 19,694):
+  opened alone, the other 30 held (the hello world, of 19,694; the third column before the
+  class objects a run makes later were known):
 
-  | opened | reached | 2026-12-11 | what reaches the rest (`.fold.edges`) |
+  | opened | reached | before | what reaches the rest (`.fold.edges`) |
   | --- | --- | --- | --- |
-  | none | 6,747 | 7,003 | |
-  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 6,747 | 13,439 | stopped: an element read is its container's |
-  | `AbstractHandlerMapping.initLookupPath` | 6,821 | 13,480 | stopped: `loadClass` of WebSphere's class, a name no class has, throws |
-  | `%jdk-methods` | 8,653 | 8,842 | its arms (`%jdk-methods%2` ... `%8`): the class and the name asked are not known |
-  | `AttributeMethods.canLoad` | 13,371 | 13,456 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
-  | `MergedAnnotationFinder.process` | 13,477 | 13,600 | `AnnotationTypeMappings.forAnnotationType` -> `getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
-  | `%class-constructor%placed%make` | 14,117 | 14,214 | every arm: walked for `any java.lang.Class` and the object `%class-object` makes after the start-up |
-  | all | 15,477 | 15,535 | |
+  | none | 6,583 | 6,747 | |
+  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 6,583 | 6,747 | stopped: an element read is its container's |
+  | `AbstractHandlerMapping.initLookupPath` | 6,653 | 6,821 | stopped: `loadClass` of WebSphere's class, a name no class has, throws |
+  | `%jdk-methods` | 8,645 | 8,653 | its arms (`%jdk-methods%2` ... `%8`): the class and the name asked are not known |
+  | `AttributeMethods.canLoad` | 13,375 | 13,371 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
+  | `MergedAnnotationFinder.process` | 13,526 | 13,477 | `AnnotationTypeMappings.forAnnotationType` -> `getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
+  | `%class-constructor%placed%make` | 14,101 | 14,117 | every arm: walked for `any java.lang.Class` (below: who asks) |
+  | all | 15,476 | 15,477 | |
 
   No fact about the heap decides the four left -- a run skips each for a reason the walk does
-  not hold (a cache hit, a value set before). What would hold them: the class objects made
-  after the start-up known by their place (below), `Class`, `Method` and `Constructor` values
-  kept apart past 24 of a class, and the body of an unreached function kept code still names
-  a trap (97 functions, 16 KB; with the 31 held 4,629 functions dropped against 10,984).
-- **The class objects** (2026-12-12, nothing held): `%class-constructor` is walked for 15 class
-  objects of the heap, each with its `kind`, and for two that walk every arm of
-  `%class-constructor%placed%make`: `any java.lang.Class`, and the object `%class-object`
-  makes after the start-up -- one site for every place (`Class.made` of the place's line), its
-  `kind` no number the walk holds. `Class.made` writes `%class-objects` at a place it computes
-  (a supertype's), so of the 833 literal places `%class-object` is walked for, 495 answer the
-  heap's object and that one, 321 any `Class`; `%class-named` answers the same two for a
-  class's name. Every class object made where the start-up ends and kept in the image costs
-  the hello world +48,193 / +26,470 B: made for the fold alone, they must leave the heap
-  again.
+  not hold (a cache hit, a value set before). What would hold them: a name the walk holds
+  where a class is asked by name, `Class`, `Method` and `Constructor` values kept apart past
+  24 of a class, and the body of an unreached function kept code still names a trap (97
+  functions, 16 KB; with the 31 held 4,629 functions dropped against 10,984). An entry opened
+  reaches `main` or `createBean`, so its count moves by tens with which values pass a limit
+  (`process` +49 above): only the count with none opened, and an entry's equal to it, say
+  anything.
+- **A class object a run makes later is known before** (2026-12-12). A Java program of 64
+  class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
+  `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
+  after the start-up as any class and walked every arm of the tables over them.
+  `StartupImage.Image.classObjects` has the interpreter make each object the start-up did not
+  (`(%class-object place)` for every empty place from 1), tells the fold the vector and those
+  places (`StartupFold.filledAsAsked`), and puts back what the start-up left once the walk
+  has run -- before the kept globals are scanned and the image written: kept, the objects
+  are +48,193 / +26,470 B of the hello world's image. In the walk a read of the vector at a
+  place answers its object, and nil too where a run finds it empty; the function that fills
+  it (the one function `%class-object` names) is walked for what it reaches and answers the
+  vector's object at its place, at a place the walk does not hold any `Class`, and its write
+  is dropped. The hello world knows 1,699 objects so (`rest-controller` 1,727, `mvcfn` 1,834,
+  `@EnableWebMvc` 2,115, the lite one 166): `%class-object` answers the heap's object alone
+  at each of its 879 literal places, `%class-constructor` is walked for 15 class objects and
+  `any java.lang.Class`.
+  - **Invariants, said at `Class.made` too**: it writes `%class-objects` alone, each call at
+    its place; reads nothing else a run changes (`%class-names`, `%class-tests`,
+    `%class-constants` are written where the program starts); hands the object to nothing but
+    its caller; every field of `java.lang.Class` is final. A making that does not end, or a
+    program without the two functions, leaves the walk as it was.
+  - **Trap**: the maker's own instance for some calls and the heap's object for others is
+    unsound -- an object of the heap and one made after it are never the same to the walk.
+  - Not taken: `(%class-is x place)` of the place's own object answers `{nil, t}` (the read
+    may be nil); the object in hand says the place is filled, so it is `t`. Unmeasured.
+- **Keeping more objects apart moves which values pass a limit** (2026-12-12): with the class
+  objects known `mvcfn` reaches 16,309 functions for 16,277 (the hello world 15,476 for
+  15,477, `rest-controller` 18,236 both), its module still smaller. The 32: `clear()` of 27
+  collection views and three `putAll`/`addAll`, called by consumers walked with anything.
+  `AnnotationTypeMappings.<init>` is walked for each class object now and makes a consumer
+  in each walk; 25 of that one place pass `OBJECTS` in a parameter of `List.forEach` already
+  handed out, are widened to `Consumer%lambda`, and the class is handed out whole
+  (`handOutClass`). On `mvcfn` 678 classes are widened so somewhere and 828 handed out whole
+  (873 before). What would keep it: the instances of one place as one before their class,
+  as the containers of one place are (`PER_SITE`).
+- **Rejected: the vectors a slot of many instances holds as one container** (2026-12-12).
+  `Class.interfaces` read of any `Class` joins 2,818 arrays of the heap, past what a value
+  keeps, and hands each out with its class objects (so does
+  `ConcurrentReferenceHashMap$Segment.references`, 352). One made container standing for
+  them: 6,583 -> 6,560 with the 31 held, the hello world -1 function, `mvcfn` -10, the walks
+  up to +3%. Not worth it: every rule for a made container rests on its never being the
+  heap's.
 - **Who asks the constructor table of any class with the 31 held** (2026-12-12):
   `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `Class.forName(name)` ->
   `getConstructor()` -> `newInstance`, the name any string: the entry of
@@ -516,6 +552,22 @@ as the size report's 39 outputs without the level. Deployed (`wrangler deploy` 3
 gzip 1,168.50 KiB, `rest-controller` 3,476.34 / 1,279.84): the served corpus's answers, one
 and fifteen, from the public addresses.
 
+With the class objects known before a run makes them (2026-12-12, "The fold"):
+`hello-mvcfn-spring` 3,255,196 / 1,180,645 -> 3,253,519 / 1,179,887 (first request 193-209 ->
+186-210 ms, process CPU 384-416 -> 355-415; five fresh node processes each, in turn under one
+load), `mvcfn` 3,302,421 / 1,199,245 -> 3,301,632 / 1,198,712, `hello-mvcfn-one-source`
+314,614 / 126,970 -> 314,600 / 126,982 (the one output larger compressed, +12: three functions
+lose the arm of a class with no name; 69-80 -> 70-74 ms), `rest-controller` 3,553,890 /
+1,293,930 -> 3,552,623 / 1,293,376 (240-276 -> 241-277 ms), under `@EnableWebMvc` the same
+bytes, left (asked for 4,332,953 -> 4,331,696). Of the hello world, `mvcfn`, `rest-controller`
+and `@EnableWebMvc`'s: the tests decided 1,255 -> 1,267, 1,162 -> 1,174, 1,364 -> 1,373 and
+1,458 -> 1,466, the walks 434 -> 427, 419 -> 486, 514 -> 490 and 587 -> 568 thousand; the
+last one's fold 20.9 -> 18.0 s and its compile 133 s either way on a JVM, by the binary 28.0
+-> 25.3 s and 144 -> 141 s (each pair side by side under one load). The other seven Java
+Workers, `spring-di` at `size` and the size report's 39 outputs the same bytes. **Trap**: a Spring module's bytes
+move by one to four with the build's time of day -- the start-up's log lines hold it
+(`12:46:29 AM`, `1:33:23 AM`) --, so two builds of one tree differ.
+
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
   the first request of a fresh node process is 319-350 ms wall / 0.8-0.9 s process CPU against
@@ -553,7 +605,8 @@ decoder holding the kinds of this heap only; the flag the start-up set deciding 
 test into a trap, the body of a heap closure no run calls a trap; what a method called on an
 object read back from an array's copy calls kept, what the same method of an instance the
 program kept to itself calls dropped, what a function asked two literal names answers for
-neither dropped, no entry of a map compared; the lowest long and the text of an object of a
+neither dropped, no entry of a map compared, the constructor asked of a class object the
+handler alone asks for that class's alone; the lowest long and the text of an object of a
 class with no `toString` among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first

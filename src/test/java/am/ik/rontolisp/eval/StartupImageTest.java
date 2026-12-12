@@ -52,8 +52,9 @@ class StartupImageTest {
 	// tests; it writes on both streams. Of two gates the start-up left the handler
 	// passes the open one, and what it calls throws no exception of the class it
 	// catches; it asks one function of two names, each a literal, and compares no entry
-	// of a map. It holds an instance of each of more classes than one function making
-	// instances tells apart.
+	// of a map; it makes another of the class of an object it reads, a class object no
+	// start-up asked for. It holds an instance of each of more classes than one function
+	// making instances tells apart.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -227,6 +228,12 @@ class StartupImageTest {
 			            out.append(named("open") ? "named" : unnamed()).append(named("shut") ? unnamed() : "");
 			            Object[] copy = LENT.clone();
 			            out.append(((Mark) copy[0]).name());
+			            try {
+			                out.append(((Mark) copy[0].getClass().getDeclaredConstructor().newInstance()).name());
+			            }
+			            catch (ReflectiveOperationException e) {
+			                out.append(e);
+			            }
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
@@ -275,8 +282,11 @@ class StartupImageTest {
 		// handed out with: what the shut gate, the clause no exception passes and the
 		// mark the program kept to itself call is dropped; a function is walked for the
 		// literal it is called with too, where it compares it with one, so what neither
-		// name's answer leads to is dropped as well; and an element read is what its
-		// container holds, not what was handed out elsewhere, so no entry is compared
+		// name's answer leads to is dropped as well; an element read is what its
+		// container holds, not what was handed out elsewhere, so no entry is compared;
+		// and a class object a run makes where the handler first asks for it is known
+		// before, so the constructor asked of it is that class's and the kept mark's is
+		// not called
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))

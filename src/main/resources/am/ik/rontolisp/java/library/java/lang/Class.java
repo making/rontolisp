@@ -88,7 +88,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // digit) and their places, an array's component's place, the digit, the index of the
     // constants, and what is written of the names: the simple name, a space, the canonical
     // name. An object's kind is the head's with its place above the eight bits, which the
-    // lowering's tables over the objects compare.
+    // lowering's tables over the objects compare. The start-up image of a closed module
+    // makes each object before its walk of the program (StartupImage's classObjects) and
+    // takes it for the one a run makes: so this writes MADE alone, each call at its PLACE,
+    // reads nothing else a run changes and hands the object to nothing but its caller.
     static Class<?> made(int place, Class<?>[] made, String records, String[] names, Object[][] tests,
             Object[] constants) {
         Class<?> known = made[place];
