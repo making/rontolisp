@@ -2,6 +2,8 @@
 
 Difficulty: Medium
 
+Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
+
 Filed 2026-12-12. The Spring Workers (`examples/cloudflare-workers/{hello-mvcfn-spring,rest-controller}`)
 are built by a `build.sh` that calls the executable jar with flags restating the Maven
 project: each `--java-source-dep` by hand, the source path, `--java-parameters`,

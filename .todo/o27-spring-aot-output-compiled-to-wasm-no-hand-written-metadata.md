@@ -2,6 +2,8 @@
 
 Difficulty: High
 
+Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
+
 Filed 2026-12-12. Building a Spring application for wasm today asks the user for what a
 JDK never asks:
 

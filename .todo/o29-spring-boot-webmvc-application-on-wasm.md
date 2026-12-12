@@ -2,6 +2,8 @@
 
 Difficulty: High
 
+Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
+
 Model: Fable (user's grant for this item only, 2026-12-12).
 
 Filed 2026-12-12. Most Spring applications are Spring Boot applications:
