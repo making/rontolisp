@@ -390,7 +390,10 @@ reach, never a build -- a run entering one traps).
   instance already known" below) --, so a fix can also decide more.
   `uploads-one-source` 381,258 / 156,160 -> 381,339 / 156,192 (a null check and a
   dispatcher's last arm of `MessageFormat.format` kept); the other Java Workers and the
-  size report's 39 outputs the same bytes.
+  size report's 39 outputs the same bytes. `@EnableWebMvc`'s compile on the JVM the same
+  (the fold 19.1 -> 19.2 s); by the binary 123-135 -> 128-146 s over five pairs run side by
+  side, four slower and one faster, the fold's own 20.5-23.3 -> 21.7-23.4 s: the spread of
+  one binary is as wide as the difference.
 - **What bounds the reach is the model, not its limits (measured 2026-12-10, Spring's hello
   world: 15,764 of 19,510 functions reached)**. Unchanged (15,762-15,764) with every limit
   raised -- instances a value keeps 24 -> 96, elements 128 -> 100,000, contexts 64 -> 512 a
