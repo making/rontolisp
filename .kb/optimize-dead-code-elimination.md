@@ -42,7 +42,8 @@ both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller in
 copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
 operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
-a fifth makes functions the same but for their constants one (below).
+a fifth makes functions the same but for their constants one, and a sixth lets the calls that box
+a last argument pass the `i32` (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical
@@ -745,6 +746,34 @@ carry their constants: `size-report`'s Lisp Workers -5 to -9 KB raw, +16 to +344
 `shop` (+65 B), `casing` (+38), `PageHits` (+24), `Counters` (+6). `Application`'s first
 request under node 24 is the same (254 -> 252 ms, medians of 25; a warm one 1.45 -> 1.43 ms).
 Pins: `WasmConstantParamsTest`, `WasmTreeShakerCorpusTest`.
+
+### A boxed last argument, boxed by the callee (`--optimize=size`)
+`am.ik.wasm.WasmI31Arguments.unbox`, behind the runs (`WasmLispCompiler.shakeCore`), then the
+index order again: a call whose last argument is a `ref.i31` (the instruction before it) drops
+the box, two bytes, and the callee boxes the `i32` where it reads it. 6,905 such calls on
+rest-controller, 4,073 of them `%class-object`'s with a class id.
+
+- **Which callee changes**: one every call of which boxes and nothing else names takes the `i32`
+  itself; any other gets an appended copy that does; where a copy does not pay, a stub (the
+  parameters passed on, the last boxed, a `return_call`) -- only in front of the program's own
+  functions (`keptWhole`'s complement), as a run. A parameter the body writes stays as it is.
+- **A stub in front of the runtime is a hop on every path**: stubs for every callee put 1.75 M
+  calls more in `Application`'s first request (16.1 M) and took it 225 -> 231 ms; the copies
+  leave 34.
+- **In front of the runs it is half the bytes**: the runs had taken the boxed calls as they
+  were (`i32.const K; ref.i31; call`), and unboxed first they found less: -4.3 KB against -10.9 KB.
+- A `ref.i31` has no identity (`ref.eq` compares the value), so where the box is made changes
+  nothing a program sees; a read in a loop boxes each time, a shift.
+
+Measured 2026-12-12 (raw / gzip -9) on the constants merge: rest-controller `Application` with
+its image 3,503,086 / 1,289,800 -> 3,492,248 / 1,289,824, `WebMvcApplication` 4,255,589 /
+1,508,140 -> 4,235,698 / 1,508,517, hello-mvcfn-spring 3,211,019 / 1,177,989 -> 3,201,665 /
+1,177,342, the lite Worker 311,409 / 126,659 -> 311,114 / 126,726, spring-di at size 1,890,532
+/ 953,753 -> 1,885,728 / 953,960; the ci-spec corpus at size 5,887,756 / 2,132,149 -> 5,884,311 /
+2,132,365, its output the same; the first request the same (240 -> 239 ms, medians of 30).
+No module is larger raw; gzip is larger for most (the two bytes deflate had folded, the copies
+new bytes): the Java examples +1 to +246 B, `size-report`'s rows +1 to +184 B.
+Pins: `WasmI31ArgumentsTest`, `WasmTreeShakerCorpusTest`.
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*

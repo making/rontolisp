@@ -38,8 +38,7 @@ class WasmConstantParamsTest {
 	void functionsTheSameButForAConstantShareOneBody() throws Exception {
 		// 0, 1, 2, 6: (n * K)^2 + 7 through a local of their own, K 3, 5, 300 and 9. 0 is
 		// exported, 6 kept. 3, 4: ((f(n) + 11) * n) xor 13 with f 1 and 2, the same once
-		// the
-		// calls of 1 and 2 push their K. 5: the export calling 0, 3, 4 and 6.
+		// the calls of 1 and 2 push their K. 5: the export calling 0, 3, 4 and 6.
 		byte[] g = body(0, w -> {
 			constant(w, 2);
 			op(w, Instruction.CALL, 0);

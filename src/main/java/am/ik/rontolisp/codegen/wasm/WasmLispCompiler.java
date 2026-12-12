@@ -11494,6 +11494,19 @@ public final class WasmLispCompiler implements LispCompiler {
 					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
+			// Then the calls that box a function's last argument pass the i32, the callee
+			// boxing it (.kb/optimize-dead-code-elimination.md, "A boxed last argument,
+			// boxed by the callee"), behind the runs, which take such calls as they are.
+			// A
+			// stub, a call more, only in front of the program's own functions, as a run;
+			// what the pass appends takes the indices its calls earn.
+			java.util.function.IntPredicate whole = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			byte[] unboxed = am.ik.wasm.WasmI31Arguments.unbox(shaken, f -> !whole.test(f));
+			if (unboxed != shaken) {
+				am.ik.wasm.WasmIndexOrder.Reordered again = am.ik.wasm.WasmIndexOrder.reorder(unboxed);
+				shaken = again.module();
+				finalRemap = composed(finalRemap, again.funcRemap());
+			}
 		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
