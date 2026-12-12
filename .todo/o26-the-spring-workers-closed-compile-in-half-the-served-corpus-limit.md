@@ -2,6 +2,8 @@
 
 Difficulty: High
 
+Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
+
 Goal: `examples/cloudflare-workers/rest-controller`'s `Application` and `WebMvcApplication`
 (`@EnableWebMvc`) compile at `--optimize=closed` with half of the served corpus's 300 s a
 compile to spare for a loaded host, on a JVM and by the native binary. The modules the same

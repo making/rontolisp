@@ -2,6 +2,8 @@
 
 Difficulty: High
 
+Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
+
 Goal: `examples/cloudflare-workers/hello-mvcfn-spring` (Spring Framework's own spring-webmvc
 7.1.0) close to the lite hello world's Worker module (`hello-mvcfn-one-source`, 461,400 B).
 The answers stay those of a JDK (the served corpus's requests); a program an assumption does
