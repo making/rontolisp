@@ -41,7 +41,8 @@ both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller in
 (vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, host string
 copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
-operator register's, a null test's, a trusted read's and, last, any run of instructions (below).
+operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
+a fifth makes functions the same but for their constants one (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical
@@ -700,6 +701,50 @@ modules of 14 KB and 3 KB), each byte for byte the same at the default level; si
 11,407,080 -> 5,968,786 (2,822,546 -> 2,140,277), its output the same. Pins:
 `WasmOutlinerTest`, `WasmTreeShakerCorpusTest` (smaller, validates, round-trips),
 `WasmLispCompilerTest.theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel`.
+
+### Functions the same but for constants, one body (`--optimize=size`)
+`am.ik.wasm.WasmConstantParams.merge`, at the size level, in front of the shake
+(`WasmLispCompiler.shakeCore`): two or more defined functions of one type whose code entries
+differ only in `i32.const`/`i64.const` immediates are one appended function taking the
+constants that differ as parameters behind their own. Each member is then a stub
+(`local.get`s, its constants, `return_call`) or gone, every call of it pushing its constants
+-- the fewer bytes; gone only where nothing but a call names it. Rounds repeat (4 at most):
+the pushed calls can leave two callers the same but for constants.
+
+- **Identical members are one**: the duplicate-body fold behind the pass leaves one of them,
+  so each set is costed, stubbed or dropped as one. Costed member by member, the 3,184 slot
+  readers of 64 slot indices on rest-controller paid for their 5,577 calls pushing the index
+  -- code -24 KB raw but +2.3 KB gzip, the module +1.4 KB gzip (+4.3 KB under
+  `@EnableWebMvc`); costed by set they are 64 stubs and the module shrinks either way.
+- **A forwarder is never a member** (a body that passes its parameters and constants on to
+  one call, `return` allowed): rounds 2-4 merged round 1's stubs into chains of hops, paid
+  only by the call index estimate (`CALLEE_BYTES`). Such a function's calls are the
+  callee's with the constants pushed: an inliner's.
+- **Not members**: what the data claims name (`pinnedSet`, the reason `WasmInliner` is pinned:
+  a reader merged away leaves its claim naming a dead function), the literal builders
+  (`FUNC_STR_BUILD`, `FUNC_STR_LIT`) and the start function, which `WasmLiteralTable` reads by
+  index. A float constant stays part of what must be the same.
+- A constant moves into the stubs and calls of a function only reachable bodies call, so the
+  constants the shake observes in what it keeps are the same (string ranges, host cell
+  hooks). A made function is the runtime's for `keptWhole` where one it holds is.
+- **The limits are measured**: at most 1,000 parameters (`MAX_PARAMS`: node 24 and wasmtime
+  refuse a function type of 1,001; a cap of 8 left 3 KB on rest-controller); a group saves 8
+  counted bytes or is left (`MIN_SAVING`: 1, 8, 32, 64, 128 gave 3,503,155, 3,503,086,
+  3,503,320, 3,504,022, 3,506,319 B). Rounds after the first: 15 groups, -1 KB raw, +0.8 KB
+  gzip, 0.7 s of the compile.
+
+Measured 2026-12-12 (raw / gzip -9), behind the type fold's trap elision: rest-controller
+`Application` with its image 3,542,378 / 1,291,816 -> 3,503,086 / 1,289,800 (114 groups in
+the first round: the 3,184 slot readers, 929 class tests, 248 range tests, 333 constructors),
+`WebMvcApplication` 4,300,349 / 1,511,361 -> 4,255,589 / 1,508,140, hello-mvcfn-spring
+3,244,326 / 1,178,319 -> 3,211,019 / 1,177,989, the lite Worker 314,057 / 126,859 -> 311,409
+/ 126,659, spring-di at size 1,915,263 / 954,548 -> 1,890,532 / 953,753; the ci-spec corpus
+at size 5,963,396 / 2,139,811 -> 5,887,756 / 2,132,149, its output the same. No module is
+larger raw; gzip is where deflate had folded the members' copies already and the calls now
+carry their constants: `size-report`'s Lisp Workers -5 to -9 KB raw, +16 to +344 B gzip, and
+`shop` (+65 B), `casing` (+38), `PageHits` (+24), `Counters` (+6). `Application`'s first
+request under node 24 is the same (254 -> 252 ms, medians of 25; a warm one 1.45 -> 1.43 ms).
+Pins: `WasmConstantParamsTest`, `WasmTreeShakerCorpusTest`.
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*

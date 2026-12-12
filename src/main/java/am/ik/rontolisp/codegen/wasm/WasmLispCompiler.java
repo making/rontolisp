@@ -11418,6 +11418,38 @@ public final class WasmLispCompiler implements LispCompiler {
 		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
 		// of a predicate or a reader is the primitive").
 		coreModule = am.ik.wasm.WasmCastMisses.rewrite(coreModule);
+		// At the size level, the functions the same but for their integer constants are
+		// one body taking those constants (.kb/optimize-dead-code-elimination.md,
+		// "Functions the same but for constants, one body"), in front of the shake, which
+		// drops the ones no call names any more. The ones the claims above and the
+		// literal table below name by index stay as they are; a function made here is
+		// the runtime's where one it holds the body of is.
+		int build = FUNC_STR_BUILD + importShift;
+		int counted = FUNC_STR_LIT + importShift;
+		java.util.function.IntPredicate runtimeOrHeld = runtime;
+		int emittedOrHeld = emitted;
+		if (prefersSize) {
+			am.ik.wasm.WasmConstantParams.Merged merged = am.ik.wasm.WasmConstantParams.merge(coreModule,
+					f -> f == build || f == counted || pinnedSet.contains(f));
+			coreModule = merged.module();
+			int[][] members = merged.members();
+			java.util.BitSet runtimeHeld = new java.util.BitSet();
+			for (int i = 0; i < members.length; i++) {
+				for (int m : members[i]) {
+					if (m >= emitted ? runtimeHeld.get(m - emitted) : runtime.test(m - importShift)) {
+						runtimeHeld.set(i);
+					}
+				}
+				if (funcNames != null) {
+					int first = members[i][0] - importShift;
+					funcNames.put(emitted + i - importShift,
+							funcNames.getOrDefault(first, "_func_" + first) + "%constants");
+				}
+			}
+			runtimeOrHeld = f -> f + importShift >= emitted ? runtimeHeld.get(f + importShift - emitted)
+					: runtime.test(f);
+			emittedOrHeld = emitted + members.length;
+		}
 		// Last, over the shaken bodies, the local renumbering: a function with more than
 		// 128 locals (Ctx.allocTemp never recycles one) gets its one-byte indices for
 		// the locals it uses most. A permutation inside each function, so it can follow
@@ -11436,8 +11468,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
 		int @Nullable [] remap = res.funcRemap();
-		int build = FUNC_STR_BUILD + importShift;
-		int counted = FUNC_STR_LIT + importShift;
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
@@ -11461,7 +11491,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// runtime's functions nor in the ones the passes above made, which every
 			// path of a program runs through.
 			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(shaken,
-					keptWhole(finalRemap, importShift, emitted, runtime));
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 		}

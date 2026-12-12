@@ -374,7 +374,9 @@ is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into
 the generic helpers otherwise. It also compiles a run of instructions that
 several functions repeat once, as a function each of its places calls: some 15
-to 30% of a large module. Nothing the program computes changes, nor
+to 30% of a large module; and functions that differ only in integer constants
+once, as a function taking those constants as arguments. Nothing the program
+computes changes, nor
 the order its output and errors happen in — the fast paths only ever existed as
 alternatives to what stays, and a shared run does what it did in its place — but the
 arithmetic now runs through the generic helpers, and every `car`/`cdr` and
