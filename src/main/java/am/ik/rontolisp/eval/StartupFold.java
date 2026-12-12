@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,19 +48,21 @@ import org.jspecify.annotations.Nullable;
  * receiver, so a field read is that object's and a dispatch one class's --, for each
  * literal string too where it compares a parameter with one, and a constructor once for
  * each place that calls it; an instance made after the start-up is named by the place
- * that makes it and the receivers behind it, to a bounded depth. A variable is every
- * value assigned to it before the walk reads it, a loop walked until nothing it assigns
- * changes. A test of a variable gives each arm what passes it or what does not; anything,
- * where a test or a method's receiver says its class, is the instances of the classes the
- * heap holds or reached code makes. A Java exception is a value of the walk that throws
- * it, of every walk that calls that one, until a {@code handler-case} clause its class
- * passes takes it. A value of more objects than it keeps is widened to their classes,
- * then handed out. What the walk does not model -- a built-in it does not know -- is
- * handed its arguments: a function among them is walked as called with what was handed
- * out, a container holds it, and its answer is that too, data of any kind or something
- * handed out before. Anything, apart from it, is what no rule of the walk says: a
- * function called on it is every function. It runs on a resolved copy of the program,
- * each {@code if} found again in the program by the copy's shape.
+ * that makes it and the receivers behind it, to a bounded depth -- but an object a run
+ * makes where it first asks for one, made for the walk before a run does
+ * ({@link #filledAsAsked}), is the heap's own. A variable is every value assigned to it
+ * before the walk reads it, a loop walked until nothing it assigns changes. A test of a
+ * variable gives each arm what passes it or what does not; anything, where a test or a
+ * method's receiver says its class, is the instances of the classes the heap holds or
+ * reached code makes. A Java exception is a value of the walk that throws it, of every
+ * walk that calls that one, until a {@code handler-case} clause its class passes takes
+ * it. A value of more objects than it keeps is widened to their classes, then handed out.
+ * What the walk does not model -- a built-in it does not know -- is handed its arguments:
+ * a function among them is walked as called with what was handed out, a container holds
+ * it, and its answer is that too, data of any kind or something handed out before.
+ * Anything, apart from it, is what no rule of the walk says: a function called on it is
+ * every function. It runs on a resolved copy of the program, each {@code if} found again
+ * in the program by the copy's shape.
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
@@ -1054,6 +1057,21 @@ final class StartupFold {
 	/** The text each literal string of the program is. */
 	private final IdentityHashMap<LispString, Imm> texts = new IdentityHashMap<>();
 
+	/**
+	 * A vector of the heap a run fills as it asks, holding here at each place what a run
+	 * puts there ({@link #filledAsAsked}): null where the program has none.
+	 */
+	private @Nullable LispArray filled;
+
+	/** The places of it a run finds empty until it asks. */
+	private BitSet filledLate = new BitSet();
+
+	/** The function that fills a place of it, the place its first argument. */
+	private @Nullable Defun filler;
+
+	/** Everything it holds, joined. */
+	private @Nullable Value filledAll;
+
 	private final IdentityHashMap<LispVal, Ref> refs = new IdentityHashMap<>();
 
 	private final IdentityHashMap<LispCons, HashMap<NewKey, New>> news = new IdentityHashMap<>();
@@ -1270,6 +1288,90 @@ final class StartupFold {
 
 	/** A parameter one function hands as it is to a parameter of another. */
 	private record Handed(Defun from, int param, Defun to, int at) {
+	}
+
+	/**
+	 * Says that a vector of the heap is filled as a run asks: each of the places given is
+	 * empty where a run starts, and holds here what a run puts there the first time it
+	 * calls, with the place, the one function of the program the function given names --
+	 * which writes the vector there and nowhere else, is called with the place of nothing
+	 * else, and makes what it puts of nothing a run changes. The walk then knows what a
+	 * place holds before a run has filled it: a read of the place answers that or nil,
+	 * the function filling it answers that and no instance of the place in its code that
+	 * makes every one, and its write is of what is there.
+	 * @param vector the vector, holding at each of the places what a run puts there
+	 * @param places the places a run finds empty until it asks
+	 * @param asking the function of a place answering what the vector holds there, which
+	 * calls the one that fills it where it is empty
+	 * @return whether the program has the two functions: nothing is said where it has not
+	 */
+	boolean filledAsAsked(LispArray vector, BitSet places, String asking) {
+		Defun asks = this.defuns.get(asking);
+		Defun fills = null;
+		ArrayDeque<LispVal> work = new ArrayDeque<>();
+		if (asks != null) {
+			work.push(asks.body);
+		}
+		while (!work.isEmpty()) {
+			if (!(work.pop() instanceof LispCons cons)) {
+				continue;
+			}
+			Defun named = cons.car() instanceof LispSymbol name ? this.defuns.get(name.name()) : null;
+			if (named != null && named != asks && named != fills) {
+				if (fills != null) {
+					return false;
+				}
+				fills = named;
+			}
+			work.push(cons.cdr());
+			work.push(cons.car());
+		}
+		if (fills == null || fills.params.required.isEmpty()) {
+			return false;
+		}
+		this.filled = vector;
+		this.filledLate = places;
+		this.filler = fills;
+		return true;
+	}
+
+	/**
+	 * What the function filling the vector answers where it is called with a place: what
+	 * the vector holds at each place that may be, of any place everything it holds; what
+	 * its walk answered where the vector holds nothing at one.
+	 */
+	private Value filledAt(Value place, Value walked) {
+		LispArray vector = this.filled;
+		if (vector == null || walked.isBottom()) {
+			return walked;
+		}
+		@Nullable LispVal[] data = vector.data();
+		if (!place.top) {
+			Value result = Value.BOTTOM;
+			boolean known = true;
+			for (El el : place.els) {
+				if (!(el instanceof Imm imm) || !(imm.value instanceof LispInteger i)) {
+					known = false;
+					break;
+				}
+				LispVal held = i.value() >= 0 && i.value() < data.length ? data[(int) i.value()] : null;
+				result = join(result, held == null || held instanceof LispNil ? walked : valueOf(held));
+			}
+			if (known) {
+				return result;
+			}
+		}
+		Value all = this.filledAll;
+		if (all == null) {
+			all = Value.BOTTOM;
+			for (LispVal held : data) {
+				if (held != null && !(held instanceof LispNil)) {
+					all = join(all, valueOf(held));
+				}
+			}
+			this.filledAll = all;
+		}
+		return all;
 	}
 
 	/**
@@ -3012,6 +3114,9 @@ final class StartupFold {
 		Value result = code instanceof Defun defun && STREAM_TARGET.equals(defun.name)
 				? streamTarget(item.params.length == 0 ? Value.BOTTOM : item.params[0].value)
 				: join(body(code.body, scope), block.value);
+		if (code == this.filler) {
+			result = filledAt(item.params[0].value, result);
+		}
 		Value thrown = thrownKept(join(item.thrown, this.raised));
 		Value joined = join(item.result, result);
 		item.walking = false;
@@ -5981,6 +6086,12 @@ final class StartupFold {
 	 * A function of the program called: once for each thing its first argument may be.
 	 */
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site) {
+		Value answer = called(defun, args, site);
+		// what the vector holds at the place of this call, whichever walk is of it
+		return defun == this.filler && !args.isEmpty() ? filledAt(args.get(0), answer) : answer;
+	}
+
+	private Value called(Defun defun, List<Value> args, @Nullable LispCons site) {
 		if (HELD.contains(defun.name)) {
 			return Value.BOTTOM;
 		}
@@ -6850,11 +6961,18 @@ final class StartupFold {
 					if (at instanceof LispInteger i && i.value() >= 0 && i.value() < array.data().length) {
 						LispVal held = array.data()[(int) i.value()];
 						result = join(result, valueOf(held == null ? LispNil.INSTANCE : held));
+						if (array == this.filled && this.filledLate.get((int) i.value())) {
+							// empty until a run asks for it
+							result = join(result, NIL);
+						}
 						result = join(result, read(writtenAt(ref, i.value())));
 						result = join(result, read(writtenAnywhere(ref)));
 					}
 					else {
 						result = join(result, join(frozen(ref), read(written(ref))));
+						if (array == this.filled) {
+							result = join(result, NIL);
+						}
 					}
 				}
 				case Ref ref when ref.object instanceof LispCons -> {
@@ -6932,6 +7050,9 @@ final class StartupFold {
 		for (El el : container.els) {
 			switch (el) {
 				case Made made -> hold(made, value);
+				case Ref ref when ref.object == this.filled && this.current.code == this.filler -> {
+					// the write of the function filling it: of what the place holds here
+				}
 				case Ref ref when ref.object instanceof LispArray -> {
 					if (at instanceof LispInteger i) {
 						write(writtenAt(ref, i.value()), value);
@@ -8065,7 +8186,10 @@ final class StartupFold {
 		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks of " + this.itemCount
 				+ " contexts, " + this.reached.size() + " of " + this.defuns.size() + " functions reached, " + folded
 				+ " of " + this.arms.size() + " tests decided, " + tails + " tails cut, " + made
-				+ " structures made after the start-up" + (this.anythingCalled ? ", a call of anything" : "")
+				+ " structures made after the start-up"
+				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
+						: "")
+				+ (this.anythingCalled ? ", a call of anything" : "")
 				+ (this.globalsUnknown ? ", globals written by computed names" : "")
 				+ (this.readsUnknown ? ", globals read by computed names" : "")
 				+ (this.slotsUnknown ? ", slots written by computed places" : "");

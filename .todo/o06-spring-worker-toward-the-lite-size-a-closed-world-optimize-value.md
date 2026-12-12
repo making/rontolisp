@@ -45,19 +45,21 @@ compiler compiles such a program both ways and keeps the smaller module as it is
 with its start-up; `-Drontolisp.startup-image=true` takes the other. A program of more beans is
 this one, not the hello world: 1 and 2 below are what the goal needs.
 
-**Measured again 2026-12-12** (raw / gzip -9): `hello-mvcfn-spring` 3,255,196 / 1,180,645,
-10.3x the lite one's (314,614 / 126,970); `rest-controller` 3,553,890 / 1,293,930, under
-`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,302,421 /
-1,199,245; `spring-di` at `size` 1,921,658 / 956,231. The last lever: a text is an element, a
-function is walked for each text it compares, an element read is its container's
-(`.kb/startup-image.md`, "The fold": -13 KB, -10 KB, and -14 KB of the lite one's).
+**Measured again 2026-12-12** (raw / gzip -9): `hello-mvcfn-spring` 3,253,519 / 1,179,887,
+10.3x the lite one's (314,600 / 126,982); `rest-controller` 3,552,623 / 1,293,376, under
+`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,301,632 /
+1,198,712; `spring-di` at `size` 1,921,658 / 956,231. The last levers
+(`.kb/startup-image.md`, "The fold"): a text is an element, a function is walked for each
+text it compares, an element read is its container's (-13 KB, -10 KB, and -14 KB of the lite
+one's); the class objects a run makes later are known before (-1.7 KB, -1.3 KB; the bound
+6,747 -> 6,583 functions).
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
-1. **The fold's reach**: 15,477 of 19,694 functions (hello), 18,236 of 20,683
+1. **The fold's reach**: 15,476 of 19,694 functions (hello), 18,236 of 20,683
    (`rest-controller`), 22,422 of 25,248 (`@EnableWebMvc`). The bound (`.kb/startup-image.md`,
    "The fold", the table per entry): 31 functions no run of the served requests enters, held
-   unreached by hand, leave 6,747 reached -- a module of some 2.2 MB / 0.8 MB once the
+   unreached by hand, leave 6,583 reached -- a module of some 2.2 MB / 0.8 MB once the
    functions between are traps too; what ten requests enter is 1.6 MB / 0.55 MB. **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (that would break a program reflecting on a new class in
@@ -73,35 +75,22 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `mvcfn` -- the canary of a fold past its budget --, the eight Java Workers,
      `spring-di`), the served corpus's closed leg answers as before
      (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first
-     request is no slower.
-   - **Stopped (2026-12-12)**: `initLookupPath` (6,821; `loadClass` of WebSphere's class, a
-     name no class has, throws) and `supportsEvent` (6,747; an element read is its
+     request is no slower. An entry opened floods, so its count moves by tens with which
+     values pass a limit: compare the count with none opened.
+   - **Stopped (2026-12-12)**: `initLookupPath` (6,653; `loadClass` of WebSphere's class, a
+     name no class has, throws) and `supportsEvent` (6,583; an element read is its
      container's).
+   - **Done (2026-12-12): the class objects a run makes later are known before**
+     (`StartupImage.Image.classObjects`, `StartupFold.filledAsAsked`): `%class-object`
+     answers the heap's object alone at each literal place, `%class-constructor` is walked
+     for 15 class objects and any `Class`. It stops no entry alone (the constructor table
+     opened 14,117 -> 14,101, `%jdk-methods` 8,653 -> 8,645); the steps below build on it.
    - **Left, in the order to take them** (reached with the entry opened alone):
-     1. `%class-constructor%placed%make` (14,117) and `%jdk-methods` (8,653): the class
-        objects made after the start-up. `%class-object` makes each by one site for every
-        place, so a literal place answers the heap's object and that one (495 places) or
-        any `Class` (321), and each table walks every arm for those two. Plan: in
-        `StartupImage.Image.fold`, before the heap is listed, make every class object the
-        start-up did not (`(%class-object place)` in the interpreter for each nil entry of
-        `%class-objects`), run the fold, and put nil back in those entries once the fold's
-        answers are taken -- kept, they are +48,193 / +26,470 B of image. In the fold, by
-        the Java lowering's names: a read of `%class-objects` at a constant place answers
-        that object (and nil where nil is put back), at any place all of them; a write
-        into it is dropped (`Class.made` alone writes it, the place's own object);
-        `Class.made` is walked for what it reaches and answers the vector's object, so no
-        instance of its site flows out. Every field of `java.lang.Class` is final.
-        Measured with that plan as a patch (2026-12-12; not in the tree, no test pins it
-        yet): `%class-object` answers the place's object alone for its 882 literal places
-        and `%class-constructor` is walked for 15 class objects of the heap and `any
-        java.lang.Class`; with all 31 held 6,583 reached (6,747), the constructor table
-        opened 14,101, `%jdk-methods` 8,645; the lite module 314,600 / 126,982 (-14 /
-        +12), its image the same objects. Its test needs a program of 64 class objects
-        or more that its handler alone asks for (`JavaLowering.OBJECTS_LAZY`).
-     2. What still asks the constructor table of any class, all 31 held:
-        `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `createFactory` ->
-        `Class.forName(name)` -> `getConstructor()` -> `newInstance`, the name any string.
-        It is `props.getProperty("org.apache.commons.logging.LogFactory")` of
+     1. `%class-constructor%placed%make` (14,101): what still asks the constructor table
+        of any class, all 31 held, is `LogFactory.getFactory()` -> `newFactory(name, ..)`
+        -> `createFactory` -> `Class.forName(name)` -> `getConstructor()` -> `newInstance`,
+        the name any string. It is
+        `props.getProperty("org.apache.commons.logging.LogFactory")` of
         `commons-logging.properties`, a resource no place holds (the system property of
         that name is decided: `Support.property` is a chain of `equals`).
         `getConfigurationFile` answers a `Properties` because
@@ -113,23 +102,34 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         written --, and `ResourceTable`'s search split so that the part answering where a
         name is writes no array. The same decides `key.isEmpty()` of a text (the walk
         has `Support.property` throw today).
-     3. A name the walk does not hold elsewhere: `%class-named` is walked for "handed
+     2. A name the walk does not hold elsewhere: `%class-named` is walked for "handed
         out" too and answers every class's object. Trace who asks
         (`.fold.why=Class.forName(String,boolean,ClassLoader)`; its callers are
         `ClassUtils.forName`, `LogFactory.createFactory` and `getFactory`, cglib's
         `ReflectUtils`, asm's `ClassWriter.getCommonSuperClass`). Then the members' tables
-        for each class (`%class-members%placed`, `%declared-methods%placed`: a line of a
-        constant text), which need the class objects exact.
-     4. `AttributeMethods.canLoad` (13,371): `AnnotationUtils.invokeAnnotationMethod` ->
+        for each class (`%jdk-methods`, 8,645; `%class-members%placed`,
+        `%declared-methods%placed`: a line of a constant text), which need the class
+        objects exact.
+     3. `AttributeMethods.canLoad` (13,375): `AnnotationUtils.invokeAnnotationMethod` ->
         `Method.invoked` calls a closure of `%class-members%placed%rest`, any member of any
         class, `main` among them; the `Method` asked is an attribute method of an
         annotation type. `Method` and `Constructor` values kept apart past 24 of a class
         (a set of the heap's own objects, never the class), and the member's closure read
         off the `Method`.
-     5. `MergedAnnotationFinder.process` (13,477): `AnnotationTypeMappings.getCache` ->
+     4. `MergedAnnotationFinder.process` (13,526): `AnnotationTypeMappings.getCache` ->
         `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function
         handed out: a method walked for a receiver known by its class joins every
         caller's function. To measure: `computeIfAbsent` walked for its function too.
+   - **Measured beside them (2026-12-12, `.kb/startup-image.md`, "The fold")**, to take
+     where a step above needs it:
+     - More than 24 instances of ONE place in a value are widened to their class, and
+       joined into a place handed out the class is handed out whole (`mvcfn`: 25 consumers
+       of `AnnotationTypeMappings.<init>`, so 32 functions more reached; 678 classes
+       widened somewhere, 828 handed out whole). The instances of one place as one, before
+       their class, as the containers of one place are.
+     - `(%class-is x place)` of the place's own object answers `{nil, t}`: `t` is sound.
+     - Rejected: the vectors a slot of many instances holds as one container (6,583 ->
+       6,560).
    - With the 31 held 2,624 instances were handed out (2026-12-11), 492 of them `Class`
      objects (`.kb/startup-image.md`, "What is handed out"): 2,097 as a known value joined
      into a place already handed out -- a parameter, a cell --, which a value that is

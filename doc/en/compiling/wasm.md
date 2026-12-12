@@ -431,8 +431,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,255,196 B (1,180,645), **-57.1%** |
-| `mvcfn` | 7,665,017 B (2,169,783) | 3,302,421 B (1,199,245), **-56.9%** |
+| `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,253,519 B (1,179,887), **-57.1%** |
+| `mvcfn` | 7,665,017 B (2,169,783) | 3,301,632 B (1,198,712), **-56.9%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
@@ -453,7 +453,7 @@ those objects decide for every run is compiled so: a branch no run takes and a m
 run calls are not in the module. With the start-up left to the module, the two modules of
 the table are 3,536,316 B (gzip -9 1,264,368) and 3,571,152 B (1,274,561); `hello-mvcfn`'s
 Worker answers its first request under node 24 in 174-210 ms where that one takes 237-278,
-and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 314,614 B (126,970)
+and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 314,600 B (126,982)
 against 358,934 B (143,990).
 
 The program sees one thing of it: **the clock its start-up reads is the compiling
@@ -475,7 +475,7 @@ of two --, and keeps the smaller module: a start-up that leaves many objects and
 little of the code after it is left to its module. The measure is the module as
 it is stored. Compressed, the objects take more than the code they stand for, so the two
 modules are nearer there, and the module kept can be the larger one:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,553,890 B (gzip -9 1,293,930)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 3,552,623 B (gzip -9 1,293,376)
 with its start-up run where it is compiled, and answers its first request under node 24 in
 227-259 ms, against 3,643,183 B (1,299,279) and 318-386 ms with it left to the module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
