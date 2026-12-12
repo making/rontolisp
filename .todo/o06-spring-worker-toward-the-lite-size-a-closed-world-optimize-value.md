@@ -91,20 +91,42 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         into it is dropped (`Class.made` alone writes it, the place's own object);
         `Class.made` is walked for what it reaches and answers the vector's object, so no
         instance of its site flows out. Every field of `java.lang.Class` is final.
-     2. A name the walk does not hold: `%class-named` is walked for "handed out" too and
-        answers every class's object. Trace who asks first
+        Measured with that plan as a patch (2026-12-12; not in the tree, no test pins it
+        yet): `%class-object` answers the place's object alone for its 882 literal places
+        and `%class-constructor` is walked for 15 class objects of the heap and `any
+        java.lang.Class`; with all 31 held 6,583 reached (6,747), the constructor table
+        opened 14,101, `%jdk-methods` 8,645; the lite module 314,600 / 126,982 (-14 /
+        +12), its image the same objects. Its test needs a program of 64 class objects
+        or more that its handler alone asks for (`JavaLowering.OBJECTS_LAZY`).
+     2. What still asks the constructor table of any class, all 31 held:
+        `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `createFactory` ->
+        `Class.forName(name)` -> `getConstructor()` -> `newInstance`, the name any string.
+        It is `props.getProperty("org.apache.commons.logging.LogFactory")` of
+        `commons-logging.properties`, a resource no place holds (the system property of
+        that name is decided: `Support.property` is a chain of `equals`).
+        `getConfigurationFile` answers a `Properties` because
+        `ResourceTable.findAll(reach, name)` walks one text for the name, and `search`
+        answers a number the walk does not hold. To decide it: a function that writes
+        nothing but its own variables, called with constants, run where the program is
+        compiled (the interpreter is at hand) -- its answer an immediate, its walk kept
+        for what it reaches, the fold redone without it where a global it reads is
+        written --, and `ResourceTable`'s search split so that the part answering where a
+        name is writes no array. The same decides `key.isEmpty()` of a text (the walk
+        has `Support.property` throw today).
+     3. A name the walk does not hold elsewhere: `%class-named` is walked for "handed
+        out" too and answers every class's object. Trace who asks
         (`.fold.why=Class.forName(String,boolean,ClassLoader)`; its callers are
         `ClassUtils.forName`, `LogFactory.createFactory` and `getFactory`, cglib's
         `ReflectUtils`, asm's `ClassWriter.getCommonSuperClass`). Then the members' tables
         for each class (`%class-members%placed`, `%declared-methods%placed`: a line of a
         constant text), which need the class objects exact.
-     3. `AttributeMethods.canLoad` (13,371): `AnnotationUtils.invokeAnnotationMethod` ->
+     4. `AttributeMethods.canLoad` (13,371): `AnnotationUtils.invokeAnnotationMethod` ->
         `Method.invoked` calls a closure of `%class-members%placed%rest`, any member of any
         class, `main` among them; the `Method` asked is an attribute method of an
         annotation type. `Method` and `Constructor` values kept apart past 24 of a class
         (a set of the heap's own objects, never the class), and the member's closure read
         off the `Method`.
-     4. `MergedAnnotationFinder.process` (13,477): `AnnotationTypeMappings.getCache` ->
+     5. `MergedAnnotationFinder.process` (13,477): `AnnotationTypeMappings.getCache` ->
         `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function
         handed out: a method walked for a receiver known by its class joins every
         caller's function. To measure: `computeIfAbsent` walked for its function too.

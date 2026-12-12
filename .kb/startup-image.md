@@ -433,6 +433,13 @@ reach, never a build -- a run entering one traps).
   class's name. Every class object made where the start-up ends and kept in the image costs
   the hello world +48,193 / +26,470 B: made for the fold alone, they must leave the heap
   again.
+- **Who asks the constructor table of any class with the 31 held** (2026-12-12):
+  `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `Class.forName(name)` ->
+  `getConstructor()` -> `newInstance`, the name any string: the entry of
+  `commons-logging.properties`, a resource no place holds. The walk cannot tell that:
+  `ResourceTable` walks one text for a name, and `search` answers a number the walk does not
+  hold. The system property of the same name is decided (`Support.property` is a chain of
+  `equals`, walked for each text).
 - **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
   3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
   Whatever is reached, the texts of the tables over the class objects stay whole
@@ -498,8 +505,10 @@ With texts, the walks for each and an element read its container's (2026-12-12, 
 the same bytes, left (asked for 4,345,298 -> 4,332,958 / 1,575,175: 279-345 ms for 602-668).
 The walks 331 -> 434, 423 -> 514 and 576 -> 587 thousand, the folds 16.1 -> 18.1, 22.8 -> 18.6
 and 28.8 -> 20.8 s (under one load), the compiles 108 -> 114, 128 -> 120 and 165 -> 143 s
-(three at once; `@EnableWebMvc`'s alone 136 -> 142 s, its fold 24.4 -> 19.7). The other Java
-Workers: `hello-servlet-one-source` 267,714 / 110,100 -> 259,104 / 106,573,
+(three at once; `@EnableWebMvc`'s alone 136 -> 142 s, its fold 24.4 -> 19.7); with the front
+end's speed-ups of the same day 101 and 112 s, `@EnableWebMvc`'s alone 127 s on a JVM (its
+fold 19.3 s) and 141 s by the binary (its fold 26.5 s, user time 173 s, RSS 2.1 GB). The
+other Java Workers: `hello-servlet-one-source` 267,714 / 110,100 -> 259,104 / 106,573,
 `hello-session-one-source` 306,469 / 125,625 -> 306,017 / 125,425, `uploads-one-source`
 388,129 / 158,611 -> 381,259 / 156,164, `hello-blobstore` 227,749 / 94,482 -> 227,396 /
 94,363; `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` at `size` the same bytes,
