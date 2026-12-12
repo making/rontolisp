@@ -43,12 +43,22 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   unassigned reference local reads as null), and dead-code skipping by jumping to the
   frame's `else`/`end` after a terminator. Liveness is part of it: a callee becomes live
   when a live `call` is walked, and the loop repeats until no set grew and nothing new
-  became live. **A body is decoded when it first becomes live** (`Model.materialize`), with its
+  became live. **A body is decoded when it is first walked** (`Model.materialize`), with its
   per-body tables: the backends hand the pass their whole runtime, and decoding every body up
   front was half the pass's time (9% of `WasmLispCompilerIntegrationTest`'s compile CPU, JFR
   2026-09-24) for bodies no walk reached. A dead body is copied as it is, so the output is
   unchanged; the one difference is that an undecodable DEAD body no longer throws here (the
   shake's `scanInstr` still refuses an unknown opcode in any body).
+- **A callee's sets come off its type and local declarations** (`Model.sets`): a live call joins
+  its arguments into a callee no walk has reached yet without decoding it; the body and its tables
+  wait for the callee's first walk. **A call site's edge is recorded once** (`callRecorded`, per
+  instruction), into an int list per callee: a `BitSet` per callee grew its words to the highest
+  caller's index, 0.2 GB a fold of the `@EnableWebMvc` Worker. The positions the rewrite reads
+  (`emitPos`) are made by the emitting walk alone. Measured 2026-12-12 on that Worker's two modules
+  (as `shakeCore` hands them over): 4.64 -> 3.75 s and 2.50 -> 1.93 s (the fastest of seven), 6.33
+  -> 5.82 GB and 3.72 -> 3.30 GB allocated, the output byte-identical. Not taken: a worklist ordered otherwise than the
+  rounds' (FIFO 3% fewer walked bytes; lowest index, call-graph RPO or postorder first 1.3-6x
+  more): the cost is the big bodies' walks, 10-25 each.
 - **A worklist, not full rounds.** A walk reads its own local/parameter/loop sets, its callees'
   return sets and the field/element/global/tag sets of the instructions it walks, so a function
   is walked again only when one of those grew since its last walk: `joinOwn` marks the function

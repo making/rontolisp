@@ -232,6 +232,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     main thread allocates, `WasmInliner.merge` decodes the caller again for each callee moved
     into it (2 GB). Not taken: the expander's whole-program gates answered from one census of
     every name the program spells: the census took 0.9 s a thread, the walks it replaced 0.7.
+    Measured 2026-12-12, before -> after `WasmInliner` reading a caller a move rewrote off its
+    instruction boundaries and `WasmRefTypeFolder` making a callee's sets without decoding it
+    and its call edges once a site (the modules the same bytes): `@EnableWebMvc` by the binary
+    157 -> 156 s, 176 -> 165 s and 170-177 -> 168-170 s (five, five and six at once, load
+    10-15, 7-17 and 21-35), its collector 25 -> 21 s, its allocation 60.9 -> 56.6 GB; on a JVM
+    136-157 s either side; `rest-controller` 101-133 s either side. The front end counted (JFR
+    method timing, a JVM): 7 lowerings, 4.8 s each; the class objects made 24 times, 0.5 s
+    each, one of them kept; `lowerReached` 48 times, 17 s. Not taken: a floor of 2 GiB (three
+    pairs at once, load 11-12): `@EnableWebMvc` 146 against 148 s, RSS 2.4 against 1.9 GB;
+    `rest-controller` 103 against 101 s, 1.8 against 1.3 GB; hello to wasm 0.33 s at 206 MB
+    and a Java hello closed 0.8 s at 367 MB at either floor or none.
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
     placed for the compile boundary by `adoptFailure`), the test of which warnings count
