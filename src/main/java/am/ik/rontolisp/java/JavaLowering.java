@@ -5981,9 +5981,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * leaves it to a second that is decided; {@code null} for any other condition. What
 	 * the answer does not take is not lowered. A library the program uses asks three
 	 * questions so: whether a system property no target has ({@code java.class.path}) is
-	 * {@code null}, whether a class object carries an annotation that no class of the
-	 * program carries, and whether a class loader finds a resource of a name no place of
-	 * the program holds.
+	 * {@code null} (the native image's key is not), whether a class object carries an
+	 * annotation that no class of the program carries, and whether a class loader finds a
+	 * resource of a name no place of the program holds.
 	 */
 	private @Nullable Boolean answered(Expression condition) {
 		if (condition instanceof Unary not && not.operator().equals("!")) {
@@ -5999,7 +5999,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (condition instanceof Binary compared && this.unit.source().partial()
 				&& (compared.operator().equals("==") || compared.operator().equals("!="))) {
 			// whether there is a system property no target has: what a library asks to
-			// tell where it runs, and what it does where there is one is not lowered
+			// tell where it runs, and what it does where there is one is not lowered; the
+			// native image's key, which every target has, the other way
 			Expression asked = compared.left() instanceof JavaSyntax.NullLiteral ? compared.right()
 					: compared.right() instanceof JavaSyntax.NullLiteral ? compared.left() : null;
 			if (asked instanceof Call property && property.name().equals("getProperty")
@@ -6008,7 +6009,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& !key.value().equals(JavaIntrinsics.WORKING_DIRECTORY) && property.target() != null
 					&& classNamed(property.target()) instanceof JavaClass system
 					&& system.name.equals("java.lang.System")) {
-				return compared.operator().equals("==");
+				return compared.operator().equals("==") != key.value().equals(JavaIntrinsics.IMAGE_CODE);
 			}
 			// whether a class loader finds a resource of a constant name that no place of
 			// the program holds: none does, whatever the loader, so what a library does

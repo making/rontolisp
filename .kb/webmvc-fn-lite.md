@@ -289,7 +289,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      attributes (`@RequestMapping` behind `@GetMapping`, `@PathVariable`, `@RequestParam`,
      `@ExceptionHandler`) as a JDK proxy, and wraps a generic parameter or return type
      (`Map<String, Object>`, `ResponseEntity<String>`) in a proxy of `ParameterizedType`,
-     `SerializableTypeProxy` and `Serializable` unless `NativeDetector.inNativeImage()`.
+     `SerializableTypeProxy` and `Serializable` unless `NativeDetector.inNativeImage()` (answered
+     since 2026-12-12: no such proxy, no entry).
      `native-image-agent` on the JDK run lists exactly those five proxies, in the form read.
      Cost on the closed Worker (raw / gzip -9): no proxy entry 5,398,627 / 1,580,973 (it fails
      where it starts); `RequestMapping`'s +20,842 / +7,223; the other three annotations'

@@ -8,8 +8,8 @@
 #   Spring finds by a name it computes where the program runs -- the classes
 #   DispatcherServlet.properties lists, three handlers Spring's handler mapping finds a
 #   method of by name, Commons Logging's java.util.logging logger, the JDK proxies of the
-#   annotations Spring synthesizes and of a generic type it wraps, and the two resources
-#   Spring reads --, read where the program is compiled, as native-image reads it.
+#   annotations Spring synthesizes, and the two resources Spring reads --, read where the
+#   program is compiled, as native-image reads it.
 # --java-parameters: javac's -parameters, the pom's maven.compiler.parameters: Spring reads
 #   the name of a parameter (`@PathVariable String name`) where the annotation names none.
 # The other flags are ../hello-mvcfn-spring's (its build.sh says what each does): one

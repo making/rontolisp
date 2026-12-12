@@ -31,7 +31,7 @@ with javac's `-parameters` (`maven.compiler.parameters`), and the plugin with
 declared by the reachability metadata in
 [`src/main/resources`](src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json):
 `hello-mvcfn`'s classes and resources, three handlers of Spring's handler mapping, and the JDK
-proxies of the annotations Spring synthesizes and of a generic type it wraps
+proxies of the annotations Spring synthesizes
 ([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)).
 
 It is a Maven project ([`examples/java/`](../README.md)) and listens on the port of the `PORT`

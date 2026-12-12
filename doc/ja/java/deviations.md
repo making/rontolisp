@@ -753,7 +753,12 @@ JDK のクラスは、JDK 自身のものも含めてリソースを見つけま
 `System.getProperty` は `line.separator`、`file.separator`、`path.separator` と、エンコーディング
 （`file.encoding`、`native.encoding`、`stdin.encoding`、`stdout.encoding`、`stderr.encoding`。
 どれも `UTF-8`）に答えます。定数で指定した `user.dir` は作業ディレクトリです（[ファイル](#files)）。
-それ以外のキーは、`java.io.tmpdir` も含めて `null` です。`System.gc()` は何もしません。
+定数で指定した `org.graalvm.nativeimage.imagecode` は `runtime` です。GraalVM の `native-image`
+が作ったイメージと同じ値で、JDK にはこのプロパティがありません。プログラムはそのイメージと同じく
+事前にコンパイルされ、クラスファイルを読まないため、このプロパティを見るライブラリはイメージの中と
+同じ道をたどります（Spring は AOT エンジンの出力から起動し、総称型をプロキシで包まず、実行時に
+クラスを生成しません）。それ以外のキーは、`java.io.tmpdir` も含めて `null` です。
+`System.gc()` は何もしません。
 `System.getenv(name)` はホストの環境変数を返します。`.wasm` が読めるのは、ホストが渡した
 変数です（`wasmtime run --env NAME=value`）。`getenv()` はすべての変数で、一度だけ読みます。
 変更できない 1 つのマップで、JDK と同じく null とほかの型の名前を拒否します。クラスは

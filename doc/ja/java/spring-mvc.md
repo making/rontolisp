@@ -71,10 +71,9 @@ bean はすべてプログラムが登録します。コンポーネントスキ
   - コントローラーが使う、`@AliasFor` の属性を持つアノテーションそれぞれの `proxy`。
     Spring はこれを JDK のプロキシとして合成します。`RequestMapping`（`@GetMapping` などの裏にあるもの）、
     `PathVariable`、`RequestParam`、`ExceptionHandler` です。
-  - `java.lang.reflect.ParameterizedType`、
-    `org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy`、
-    `java.io.Serializable` の `proxy`。Spring はジェネリックなパラメーターや戻り値の型
-    （`Map<String, Object>`、`ResponseEntity<String>`）をこれで包みます。
+
+  Spring はネイティブイメージの中と同じく、総称型をプロキシで包みません
+  （[言語との差異](deviations.md#what-differs)の `org.graalvm.nativeimage.imagecode`）。
 
   JDK での実行を `native-image` のトレースエージェントにかけると、プロキシが列挙されます。
   [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)

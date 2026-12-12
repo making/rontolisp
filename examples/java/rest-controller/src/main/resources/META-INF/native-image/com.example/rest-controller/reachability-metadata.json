@@ -25,15 +25,6 @@
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.RequestParam" ] } },
     { "type": { "proxy": [ "org.springframework.web.bind.annotation.ExceptionHandler" ] } },
     {
-      "type": {
-        "proxy": [
-          "java.lang.reflect.ParameterizedType",
-          "org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy",
-          "java.io.Serializable"
-        ]
-      }
-    },
-    {
       "condition": { "typeReached": "org.springframework.web.context.support.AnnotationConfigWebApplicationContext" },
       "type": "org.springframework.beans.factory.annotation.AutowiredAnnotationBeanPostProcessor",
       "methods": [

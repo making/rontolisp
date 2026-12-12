@@ -56,6 +56,20 @@ final class JavaIntrinsics {
 	 */
 	static final String WORKING_DIRECTORY = "user.dir";
 
+	/**
+	 * The key GraalVM's native image answers {@code runtime} to in the image it built
+	 * ({@code org.graalvm.nativeimage.ImageInfo}'s documented property): a program here
+	 * is compiled ahead of time and reads no class file, as such an image, and a library
+	 * asking it takes the way it takes in one (Spring's {@code NativeDetector}: its AOT
+	 * artifacts, no type proxies, no class generated where it runs). Answered where a
+	 * call names it by a constant, as the working directory is, so a program asking
+	 * another key is compiled as before.
+	 */
+	static final String IMAGE_CODE = "org.graalvm.nativeimage.imagecode";
+
+	/** What {@link #IMAGE_CODE} is: the code runs in the image, not in its build. */
+	static final String IMAGE_CODE_RUNTIME = "runtime";
+
 	private static final String OBJECT = "java.lang.Object";
 
 	private static final String STRING = "java.lang.String";
@@ -1564,7 +1578,9 @@ final class JavaIntrinsics {
 					.statik("getProperty", classes.libraryType(STRING),
 							(lowering, call) -> WORKING_DIRECTORY.equals(call.arguments().get(0).constant())
 									? JavaForms.form(JavaForms.runtime("file-working-directory"), List.of())
-									: lowering.library(SUPPORT, "property", operands(call)),
+									: IMAGE_CODE.equals(call.arguments().get(0).constant())
+											? JavaForms.string(IMAGE_CODE_RUNTIME)
+											: lowering.library(SUPPORT, "property", operands(call)),
 							classes.libraryType(STRING))
 					.nullable()
 					// the host's variable, null where it has none: the function every
@@ -1579,7 +1595,9 @@ final class JavaIntrinsics {
 					.statik("getProperty", classes.libraryType(STRING),
 							(lowering, call) -> WORKING_DIRECTORY.equals(call.arguments().get(0).constant())
 									? lowering.library(DISK, "workingDirectoryOr", List.of(call.argument(1)))
-									: lowering.library(SUPPORT, "propertyOr", operands(call)),
+									: IMAGE_CODE.equals(call.arguments().get(0).constant())
+											? call("progn", call.argument(1), JavaForms.string(IMAGE_CODE_RUNTIME))
+											: lowering.library(SUPPORT, "propertyOr", operands(call)),
 							classes.libraryType(STRING), classes.libraryType(STRING))
 					.nullable()
 					// no target installs a security manager, as a JDK since 24 installs

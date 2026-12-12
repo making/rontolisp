@@ -763,7 +763,12 @@ own, not `s`.
 1. `System.getProperty` answers `line.separator`, `file.separator`, `path.separator` and
 the encodings (`file.encoding`, `native.encoding`, `stdin.encoding`, `stdout.encoding`,
 `stderr.encoding`, each `UTF-8`); `user.dir` named by a constant is the working directory
-([Files](#files)); any other key is `null`, `java.io.tmpdir` too. `System.gc()` does nothing.
+([Files](#files)); `org.graalvm.nativeimage.imagecode` named by a constant is `runtime`, as in
+an image GraalVM's `native-image` built, where a JDK has none: a program is compiled ahead of
+time and reads no class file, as such an image, and a library asking it takes the way it takes
+in one (Spring runs from its AOT engine's output, wraps no generic type in a proxy and
+generates no class where it runs); any other key is `null`, `java.io.tmpdir` too.
+`System.gc()` does nothing.
 `System.getenv(name)` answers the host's variable -- a `.wasm` has those its host hands it
 (`wasmtime run --env NAME=value`). `getenv()` is every variable, read once: one map,
 unmodifiable, refusing a null and a name of another type as a JDK does. Its class is the one

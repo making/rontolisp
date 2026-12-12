@@ -872,6 +872,28 @@ from its sources jars, prints JDK 25's `Hello, Spring!` on the interpreter, the 
 1, the component and `--native`.** Commons Logging's `Jdk14Logger` is declared by the
 project's metadata ("The host's log, and SLF4J and Commons Logging through it").
 
+- **The native image's property** (2026-12-12): `System.getProperty` of the constant
+  `org.graalvm.nativeimage.imagecode` is `runtime` (`JavaIntrinsics.IMAGE_CODE`; `!= null`
+  folds true), what Oracle GraalVM `native-image` 25.0.5.1 answers (probe
+  `ImageCode`: `getProperty`, `getProperties()` and a computed key all `runtime`; JDK 25 `null`).
+  A program here is an image compiled ahead of time with no class file, so a library asking
+  takes the image's way: Spring's `NativeDetector` (no `SerializableTypeWrapper` proxy, no
+  module-path scan), `AotDetector.useGeneratedArtifacts()` true (Spring "AOT is automatically
+  enabled when running within a native image": no `spring.aot.enabled`). A proxied
+  `@Configuration` fails as before, in CGLIB's `ReflectUtils` initializer
+  (`Class.getProtectionDomain()`) ahead of CGLIB's own native-image refusal: `Could not enhance
+  configuration class` either way. A computed key and `getProperties()` stay
+  `null` (as `user.dir`): a program not naming the key is byte-identical (hello-java, shop,
+  reflection, logging, guestbook and httpbin components, mustache). Raw / gzip -9 against the
+  tree before: rest-controller's Worker 3,487,416 / 1,288,278 -> 3,482,867 / 1,287,401 with
+  the type wrapper's entry dropped, WebMvcApplication's 4,229,485 / 1,506,560 -> 4,226,512 /
+  1,504,738, hello-mvcfn-spring 3,197,515 / 1,176,478 -> 3,197,334 / 1,176,464, spring-di
+  (size) 1,881,889 / 952,876 -> 1,881,446 / 952,660. Not folded where the answer is kept in a
+  `static final` field (`NativeDetector.inNativeImage`, CGLIB's `inNativeImage`): no
+  constant reaches the branches, so CGLIB's generator and an `AotDetector` bootstrap's other
+  branch stay compiled (measured with `line.separator`: a `static final` boolean of it kept
+  both branches). Pinned by java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
+  (`image`: every leg but the JDK's).
 - **What the JDK runs, measured**: `-Xlog:class+load` (636 Spring classes loaded) and JFR's
   `jdk.MethodTiming` over the 547 loaded classes of the libraries (`jfr configure
   method-timing=<class>;..`): 1,433 methods invoked. The census's refusals and `NAMED`
@@ -1666,9 +1688,9 @@ is compiled".
   "Annotated controllers"): the first +20,842 / +7,223, three more annotation interfaces
   +9,200 / +62 together.
 - **Spring's type wrapper** (`ParameterizedType`, `SerializableTypeWrapper$SerializableTypeProxy`,
-  `Serializable`) works by its entry: +31,454 / +10,934 on spring-di, a second list
-  (`TypeVariable`, ..) +9,000 / +2,691. `NativeDetector`'s property is not answered and the
-  type objects are not `Serializable`.
+  `Serializable`) made no proxy since 2026-12-12: `NativeDetector`'s property is answered
+  (Spring "The native image's property", above). Before, it worked by its entry: +31,454 /
+  +10,934 on spring-di, a second list (`TypeVariable`, ..) +9,000 / +2,691.
 - **What the classes cost a program that declares no list** (wasm, raw / gzip -9, 2026-12-10,
   against the tree before): spring-di 4,175,422 / 1,472,687 -> 4,185,413 / 1,476,029
   (+9,991 / +3,342: Spring's cglib `UndeclaredThrowableStrategy` and what it reaches compile now

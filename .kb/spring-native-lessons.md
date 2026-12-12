@@ -17,6 +17,7 @@ Spring sources (Apache-2.0). No GraalVM or JDK source is read
 | the documented limits: class path fixed at build time, beans and their conditions fixed, no class defined at run time | the restrictions to inherit and document, not to work around |
 | the application and its tests run in AOT mode on the JVM before the slow native compile | the fast check before a wasm compile: AOT mode on a JDK and the interpreter |
 | the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | the Maven plugin's build of a Spring module or Worker, one command |
+| `NativeDetector` (`org.graalvm.nativeimage.imagecode`): in an image AOT is on, no type proxy, no class generated where it runs | answered `runtime` by a constant key (2026-12-12, [java-frontend.md](java-frontend.md), "The native image's property") |
 
 Where wasm differs from a native image -- no thread unless asked, a Worker serving one
 request at a time, no file system on a Worker, the module's size and its gzip limit, the

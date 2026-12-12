@@ -27734,7 +27734,8 @@ standalone:
   # may not call it, of an abstract class, throwing, and none; and the two questions of a
   # library the lowering answers, what the other answer would run being left out. A
   # library's class no metadata names answers its own generic signature, as native-image
-  # does with none: a type token's superclass.
+  # does with none: a type token's superclass. A library asking whether it runs in a
+  # native image is told it does, on every leg but the JDK's (image).
   - name: a-program-uses-a-library-read-as-source-from-its-source-path
     file: tables/Main.java
     source: |
@@ -28162,6 +28163,7 @@ standalone:
               System.out.println(Class.forName("tables.Main$Below", true, loader) == Below.class);
               System.out.println(String.class.getAnnotation(Mark.class) + " " + Below.class.asSubclass(Tagged.class).getName()
                       + " " + geo.Marked.asked(Below.class));
+              System.out.println(geo.Marked.image());
               // a method of a parameter no call of the program gives an argument: its object
               // is tested before the count
               java.lang.reflect.Method twice = Below.class.getDeclaredMethods()[0];
@@ -28817,6 +28819,18 @@ standalone:
                 return path + " " + type.isAnnotationPresent(Mark.class);
             }
 
+            // whether it runs in a native image, asked as Spring's NativeDetector and
+            // AotDetector ask: the subset is compiled ahead of time with no class file to
+            // read, as such an image is, and answers as one; what a JVM would run is left out
+            public static String image() {
+                String code = System.getProperty("org.graalvm.nativeimage.imagecode");
+                if (System.getProperty("org.graalvm.nativeimage.imagecode") == null) {
+                    return "image code: " + code + " " + System.getProperty("org.graalvm.nativeimage.imagecode", "none");
+                }
+                return "image code: " + code + " " + System.getProperty("org.graalvm.nativeimage.imagecode", "none")
+                        + " in an image";
+            }
+
             public static String maybe(java.lang.reflect.AnnotatedType type) {
                 if (type.isAnnotationPresent(Maybe.class)) {
                     return "maybe";
@@ -29352,6 +29366,7 @@ standalone:
       java.lang.NoSuchMethodException: tables.Main$Face.<init>()
       true
       null tables.Main$Below no path true
+      image code: null none
       made Tagged
       wrong number of arguments: 0 expected: 1
       object of type java.lang.String is not an instance of tables.Main$Below
@@ -29378,6 +29393,8 @@ standalone:
       java.util.PropertyResourceBundle [en_GB] member file en_GB member x
       tables.Main$Words_en [en] member en member x
       tables.Main$Words [] member root member x
+    image:
+      image code: runtime runtime in an image
     error: "java.lang.IllegalArgumentException: no value for name | corners | area"
     at: "library-sources.jar!/geo/Table.java:52 in geo.Table.row(Object)"
   # A library's code naming what the subset lacks is no error until it runs, as a JVM

@@ -72,11 +72,10 @@ class files of a package, and a compiled program has none.
     and `$HttpHeadQueryHandler`;
   - a `proxy` of each annotation with `@AliasFor` attributes the controller uses, which
     Spring synthesizes as a JDK proxy: `RequestMapping` (behind `@GetMapping` and the
-    like), `PathVariable`, `RequestParam`, `ExceptionHandler`;
-  - the `proxy` of `java.lang.reflect.ParameterizedType`,
-    `org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy` and
-    `java.io.Serializable`, of which Spring wraps a generic parameter or return type
-    (`Map<String, Object>`, `ResponseEntity<String>`).
+    like), `PathVariable`, `RequestParam`, `ExceptionHandler`.
+
+  Spring wraps no generic type in a proxy, as in a native image
+  ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imagecode`).
 
   `native-image`'s tracing agent lists the proxies of a run on a JDK.
   [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)

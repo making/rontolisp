@@ -152,6 +152,9 @@ class JavaSpecE2eTest {
 	 * @param parameters whether it and its library are compiled keeping their parameters'
 	 * names, by {@code javac -parameters} on the JDK leg and under
 	 * {@code --java-parameters} on the others, or {@code null} for neither
+	 * @param image what the lines of {@code stdout} that begin with each label and a
+	 * colon print after it on every leg but the JDK's, where the subset answers as
+	 * GraalVM's native image does ({@code doc/en/java/deviations.md}), or {@code null}
 	 */
 	record Standalone(String name, String file, String source, String stdout, @Nullable String error,
 			@Nullable String stderr, @Nullable String at, @Nullable Map<String, String> files, @Nullable String stdin,
@@ -159,29 +162,36 @@ class JavaSpecE2eTest {
 			@Nullable Boolean directory, @Nullable Map<String, String> modes, @Nullable Map<String, String> links,
 			@Nullable List<String> tests, @Nullable Integer status, @Nullable List<String> arguments,
 			@Nullable List<String> dependencies, @Nullable String hostLog, @Nullable Map<String, Boolean> exists,
-			@Nullable Map<String, String> wasi, @Nullable Boolean closed, @Nullable Boolean parameters) {
+			@Nullable Map<String, String> wasi, @Nullable Boolean closed, @Nullable Boolean parameters,
+			@Nullable Map<String, String> image) {
 
 		/**
-		 * What the case prints on a leg: {@code stdout}, each line {@code wasi} labels
-		 * given its text on a WASI leg. A label no line has fails the case.
+		 * What the case prints on a leg: {@code stdout}, each line {@code image} labels
+		 * given its text on a leg other than the JDK's, and each line {@code wasi} labels
+		 * on a WASI leg. A label no line has fails the case.
 		 */
 		String stdout(String leg) {
-			if (this.wasi == null || !leg.startsWith("WASM")) {
-				return this.stdout;
+			String printed = leg.equals("JDK") ? this.stdout : relabeled(this.stdout, this.image, "image");
+			return leg.startsWith("WASM") ? relabeled(printed, this.wasi, "wasi") : printed;
+		}
+
+		private String relabeled(String printed, @Nullable Map<String, String> labels, String field) {
+			if (labels == null) {
+				return printed;
 			}
 			List<String> lines = new ArrayList<>();
 			java.util.Set<String> given = new java.util.HashSet<>();
-			for (String line : this.stdout.split("\n", -1)) {
+			for (String line : printed.split("\n", -1)) {
 				int colon = line.indexOf(": ");
 				String label = colon < 0 ? "" : line.substring(0, colon);
-				String text = this.wasi.get(label);
+				String text = labels.get(label);
 				if (text != null) {
 					given.add(label);
 					line = label + ": " + text;
 				}
 				lines.add(line);
 			}
-			assertThat(given).as("the labels of %s's wasi", this.name).isEqualTo(this.wasi.keySet());
+			assertThat(given).as("the labels of %s's %s", this.name, field).isEqualTo(labels.keySet());
 			return String.join("\n", lines);
 		}
 
