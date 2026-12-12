@@ -365,16 +365,8 @@ final class WasmCodeModel {
 	}
 
 	private static Body decodeEntry(byte[] entry, @Nullable TypeSection types) {
-		int[] p = { 0 };
-		int groups = WasmSections.readU(entry, p);
 		List<ValType> locals = new ArrayList<>();
-		for (int i = 0; i < groups; i++) {
-			int run = WasmSections.readU(entry, p);
-			ValType t = readValType(entry, p);
-			for (int k = 0; k < run; k++) {
-				locals.add(t);
-			}
-		}
+		int[] p = { readLocals(entry, locals) };
 		// Sized for the common instruction length (an opcode and a one-byte immediate),
 		// so a body rarely regrows its list.
 		List<Instr> code = new ArrayList<>(Math.max(8, (entry.length - p[0]) / 2));
@@ -383,6 +375,25 @@ final class WasmCodeModel {
 		}
 		matchBlocks(code);
 		return new Body(locals, code);
+	}
+
+	/**
+	 * Reads a code entry's local declarations.
+	 * @param entry the code entry (locals + instruction stream)
+	 * @param into the list each declared local's type is added to, one per local
+	 * @return the offset of the entry's first instruction
+	 */
+	static int readLocals(byte[] entry, List<ValType> into) {
+		int[] p = { 0 };
+		int groups = WasmSections.readU(entry, p);
+		for (int i = 0; i < groups; i++) {
+			int run = WasmSections.readU(entry, p);
+			ValType t = readValType(entry, p);
+			for (int k = 0; k < run; k++) {
+				into.add(t);
+			}
+		}
+		return p[0];
 	}
 
 	// Decodes a constant expression (a global initializer): the instructions up to and

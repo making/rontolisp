@@ -468,7 +468,16 @@ public final class WasmRefTypeFolder {
 		// re-walks them all (globalInitEpoch).
 		final boolean[] dirty;
 
-		final @Nullable BitSet[] callers;
+		// Per function, the functions whose walks read its return sets, as many times as
+		// they have call sites of it (callerCounts of each list used): a set of function
+		// indices per callee grew its words to the highest caller's.
+		final int[][] callers;
+
+		final int[] callerCounts;
+
+		// Per defined function, per instruction: whether a walk recorded that call site's
+		// edge (callers) -- once is for good.
+		final boolean[][] callRecorded;
 
 		final @Nullable BitSet[] fieldReaders;
 
@@ -586,7 +595,8 @@ public final class WasmRefTypeFolder {
 
 			this.live = new boolean[this.numFuncs];
 			this.dirty = new boolean[this.numFuncs];
-			this.callers = new BitSet[this.numFuncs];
+			this.callers = new int[this.numFuncs][];
+			this.callerCounts = new int[this.numFuncs];
 			this.fieldReaders = new BitSet[this.numTypes];
 			this.globalReaders = new BitSet[this.globalTypes.length];
 			this.tagReaders = new BitSet[this.tagTypes.size()];
@@ -596,6 +606,7 @@ public final class WasmRefTypeFolder {
 			this.loopOpeners = new int[this.codeEntries.length][];
 			this.impurePrefix = new int[this.codeEntries.length][];
 			this.targeted = new boolean[this.codeEntries.length][];
+			this.callRecorded = new boolean[this.codeEntries.length][];
 			this.returnSets = new @Nullable BitSet[this.numFuncs][];
 			for (int f = 0; f < this.numFuncs; f++) {
 				this.returnSets[f] = setsFor(this.funcTypes[f].results());
@@ -696,16 +707,13 @@ public final class WasmRefTypeFolder {
 			if (this.targeted[d] != null) {
 				return body;
 			}
+			sets(d);
 			FuncType f = this.funcTypes[this.numImports + d];
 			int n = f.params().size() + body.locals().size();
-			@Nullable BitSet[] sets = new BitSet[n];
 			List<List<Integer>> assigns = new ArrayList<>();
 			for (int l = 0; l < n; l++) {
-				ValType t = l < f.params().size() ? f.params().get(l) : body.locals().get(l - f.params().size());
-				sets[l] = t.isRef() ? new BitSet() : null;
 				assigns.add(new ArrayList<>());
 			}
-			this.localSets[d] = sets;
 			int[] prefix = new int[body.code().size() + 1];
 			List<Integer> loops = new ArrayList<>();
 			for (int i = 0; i < body.code().size(); i++) {
@@ -726,18 +734,33 @@ public final class WasmRefTypeFolder {
 			this.assignPositions[d] = positions;
 			this.impurePrefix[d] = prefix;
 			this.targeted[d] = new boolean[body.code().size()];
+			this.callRecorded[d] = new boolean[body.code().size()];
 			return body;
 		}
 
 		/**
-		 * Builds a function's per-body tables if nothing has yet; a caller that reads
-		 * only the tables pays no decode.
+		 * A function's parameter and local sets, made the first time anything reads them:
+		 * off the function's type and its local declarations, so a caller joining its
+		 * arguments into a callee no walk has reached yet decodes nothing.
 		 * @param d the defined-function ordinal
+		 * @return the sets, per local (params first); null for a non-reference one
 		 */
-		void prepare(int d) {
-			if (this.targeted[d] == null) {
-				materialize(d);
+		@Nullable BitSet[] sets(int d) {
+			@Nullable BitSet[] sets = this.localSets[d];
+			if (sets != null) {
+				return sets;
 			}
+			FuncType f = this.funcTypes[this.numImports + d];
+			List<ValType> locals = new ArrayList<>();
+			WasmCodeModel.readLocals(this.codeEntries[d], locals);
+			int n = f.params().size() + locals.size();
+			sets = new BitSet[n];
+			for (int l = 0; l < n; l++) {
+				ValType t = l < f.params().size() ? f.params().get(l) : locals.get(l - f.params().size());
+				sets[l] = t.isRef() ? new BitSet() : null;
+			}
+			this.localSets[d] = sets;
+			return sets;
 		}
 
 		static @Nullable Model parse(byte[] module) {
@@ -968,26 +991,31 @@ public final class WasmRefTypeFolder {
 		// Function f's return set grew: walk every function that called it again.
 		void joinReturn(int f, @Nullable BitSet target, @Nullable BitSet src) {
 			if (join(target, src)) {
-				@Nullable BitSet fs = this.callers[f];
-				if (fs != null) {
-					for (int g = fs.nextSetBit(0); g >= 0; g = fs.nextSetBit(g + 1)) {
-						this.dirty[g] = true;
-					}
+				int[] fs = this.callers[f];
+				for (int k = 0; k < this.callerCounts[f]; k++) {
+					this.dirty[fs[k]] = true;
 				}
 			}
 		}
 
-		// A walk of `caller` read callee's return sets.
+		// A walk of `caller` read callee's return sets, at a call site no walk recorded
+		// before.
 		void calls(int caller, int callee) {
 			if (caller < 0) {
 				return;
 			}
-			@Nullable BitSet fs = this.callers[callee];
+			int[] fs = this.callers[callee];
+			int count = this.callerCounts[callee];
 			if (fs == null) {
-				fs = new BitSet();
+				fs = new int[2];
 				this.callers[callee] = fs;
 			}
-			fs.set(caller);
+			else if (count == fs.length) {
+				fs = Arrays.copyOf(fs, count * 2);
+				this.callers[callee] = fs;
+			}
+			fs[count] = caller;
+			this.callerCounts[callee] = count + 1;
 		}
 
 		boolean join(@Nullable BitSet target, @Nullable BitSet src) {
@@ -1135,6 +1163,8 @@ public final class WasmRefTypeFolder {
 	/** One structured walk over a function body (or a global initializer). */
 	private static final class Walk {
 
+		private static final int[] NO_POSITIONS = new int[0];
+
 		final Model m;
 
 		final int f; // function index, or -1 for a global initializer
@@ -1159,8 +1189,11 @@ public final class WasmRefTypeFolder {
 
 		final boolean[] targeted;
 
+		final boolean[] callRecorded;
+
 		final @Nullable Out out;
 
+		// Where each instruction's output starts: read by the emitting walk alone.
 		final int[] emitPos;
 
 		final List<Val> stack = new ArrayList<>();
@@ -1193,6 +1226,7 @@ public final class WasmRefTypeFolder {
 				this.loopOpeners = m.loopOpeners[this.def];
 				this.impurePrefix = m.impurePrefix[this.def];
 				this.targeted = m.targeted[this.def];
+				this.callRecorded = m.callRecorded[this.def];
 			}
 			else {
 				this.def = -1;
@@ -1204,9 +1238,10 @@ public final class WasmRefTypeFolder {
 				this.loopOpeners = new int[0];
 				this.impurePrefix = new int[this.code.size() + 1];
 				this.targeted = new boolean[this.code.size()];
+				this.callRecorded = new boolean[this.code.size()];
 			}
 			this.out = emitting ? new Out() : null;
-			this.emitPos = new int[this.code.size() + 1];
+			this.emitPos = emitting ? new int[this.code.size() + 1] : NO_POSITIONS;
 			// The root frame: the function's results, joined into its return sets -- or
 			// a global's one value, joined into the global's set.
 			List<ValType> results;
@@ -1638,14 +1673,16 @@ public final class WasmRefTypeFolder {
 							this.m.dirty[callee] = true;
 							this.m.changed = true;
 						}
-						this.m.prepare(callee - this.m.numImports);
-						@Nullable BitSet[] paramSets = this.m.localSets[callee - this.m.numImports];
+						@Nullable BitSet[] paramSets = this.m.sets(callee - this.m.numImports);
 						for (int k = 0; k < args.size(); k++) {
 							if (args.get(k).ref()) {
 								this.m.joinOwn(callee, paramSets[k], args.get(k).refSet());
 							}
 						}
-						this.m.calls(this.f, callee);
+						if (!this.callRecorded[i]) {
+							this.callRecorded[i] = true;
+							this.m.calls(this.f, callee);
+						}
 					}
 					int spanStart = args.isEmpty() ? i : args.get(0).spanStart();
 					pushAll(valuesOf(ft.results(), this.m.returnSets[callee], spanStart));
@@ -1662,14 +1699,16 @@ public final class WasmRefTypeFolder {
 							this.m.dirty[callee] = true;
 							this.m.changed = true;
 						}
-						this.m.prepare(callee - this.m.numImports);
-						@Nullable BitSet[] paramSets = this.m.localSets[callee - this.m.numImports];
+						@Nullable BitSet[] paramSets = this.m.sets(callee - this.m.numImports);
 						for (int k = 0; k < args.size(); k++) {
 							if (args.get(k).ref()) {
 								this.m.joinOwn(callee, paramSets[k], args.get(k).refSet());
 							}
 						}
-						this.m.calls(this.f, callee);
+						if (!this.callRecorded[i]) {
+							this.callRecorded[i] = true;
+							this.m.calls(this.f, callee);
+						}
 					}
 					// What the callee answers is what this function returns: deliver the
 					// callee's return sets to the function frame as a `return` would,

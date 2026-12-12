@@ -543,6 +543,28 @@ public final class WasmSections {
 	}
 
 	/**
+	 * Where each instruction of one code entry starts, read without decoding one: the
+	 * boundaries {@link WasmCodeModel#decode} gives the entry.
+	 * @param entry a code section entry (locals + body)
+	 * @param from the offset of its first instruction, past the local declarations
+	 * @return the offset of every instruction, then the entry's length
+	 */
+	static int[] instructionStarts(byte[] entry, int from) {
+		int[] starts = new int[Math.max(8, (entry.length - from) / 2 + 2)];
+		int count = 0;
+		int[] p = { from };
+		while (p[0] < entry.length) {
+			if (count + 1 >= starts.length) {
+				starts = java.util.Arrays.copyOf(starts, starts.length * 2);
+			}
+			starts[count++] = p[0];
+			scanInstr(entry, p, null, null, false);
+		}
+		starts[count++] = entry.length;
+		return java.util.Arrays.copyOf(starts, count);
+	}
+
+	/**
 	 * Every {@code call}/{@code ref.func} site in one code entry. Kept for
 	 * {@link WasmImportInjector}, which renumbers functions only.
 	 * @param entry a code section entry (locals + body)
@@ -559,7 +581,8 @@ public final class WasmSections {
 	}
 
 	// Advances p past one instruction, recording every function and type immediate.
-	private static void scanInstr(byte[] buf, int[] p, List<Ref> refs, @Nullable IntList i32Constants,
+	// refs: where the references go; null for a scan that only advances p
+	private static void scanInstr(byte[] buf, int[] p, @Nullable List<Ref> refs, @Nullable IntList i32Constants,
 			boolean dataIndices) {
 		int op = buf[p[0]++] & 0xff;
 		if (op >= 0x45 && op <= 0xC4) {
@@ -664,38 +687,44 @@ public final class WasmSections {
 		}
 	}
 
-	private static void recordFuncRef(byte[] buf, int[] p, List<Ref> refs) {
+	private static void recordFuncRef(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int start = p[0];
 		int target = readU(buf, p);
-		refs.add(new Ref(start, p[0], target, RefKind.FUNC));
+		if (refs != null) {
+			refs.add(new Ref(start, p[0], target, RefKind.FUNC));
+		}
 	}
 
 	// An unsigned-LEB globalidx immediate.
-	private static void recordGlobalRef(byte[] buf, int[] p, List<Ref> refs) {
+	private static void recordGlobalRef(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int start = p[0];
 		int index = readU(buf, p);
-		refs.add(new Ref(start, p[0], index, RefKind.GLOBAL));
+		if (refs != null) {
+			refs.add(new Ref(start, p[0], index, RefKind.GLOBAL));
+		}
 	}
 
 	// An unsigned-LEB typeidx immediate.
-	private static void recordTypeIdx(byte[] buf, int[] p, List<Ref> refs) {
+	private static void recordTypeIdx(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int start = p[0];
 		int index = readU(buf, p);
-		refs.add(new Ref(start, p[0], index, RefKind.TYPE_U));
+		if (refs != null) {
+			refs.add(new Ref(start, p[0], index, RefKind.TYPE_U));
+		}
 	}
 
 	// A heaptype (s33): negative values are the abstract shorthands (eq, i31, ...), which
 	// name no type definition; a non-negative one is a concrete type index.
-	private static void recordHeapType(byte[] buf, int[] p, List<Ref> refs) {
+	private static void recordHeapType(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int start = p[0];
 		int index = readS(buf, p);
-		if (index >= 0) {
+		if (index >= 0 && refs != null) {
 			refs.add(new Ref(start, p[0], index, RefKind.TYPE_S));
 		}
 	}
 
 	// Scans a wasm-GC instruction (after the 0xFB prefix) by its sub-opcode.
-	private static void scanGc(byte[] buf, int[] p, List<Ref> refs, boolean dataIndices) {
+	private static void scanGc(byte[] buf, int[] p, @Nullable List<Ref> refs, boolean dataIndices) {
 		int sub = readU(buf, p);
 		if (dataIndices && (sub == 0x09 || sub == 0x12)) {
 			// array.new_data / array.init_data: typeidx + dataidx, the data index kept.
@@ -772,7 +801,7 @@ public final class WasmSections {
 	}
 
 	// blocktype := 0x40 | valtype | s33 typeindex
-	private static void scanBlockType(byte[] buf, int[] p, List<Ref> refs) {
+	private static void scanBlockType(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int b = buf[p[0]] & 0xff;
 		if (b == 0x40) {
 			p[0]++;
@@ -783,12 +812,14 @@ public final class WasmSections {
 		else {
 			int start = p[0];
 			int index = readS(buf, p); // s33 type index (never negative in this form)
-			refs.add(new Ref(start, p[0], index, RefKind.TYPE_S));
+			if (refs != null) {
+				refs.add(new Ref(start, p[0], index, RefKind.TYPE_S));
+			}
 		}
 	}
 
 	// valtype := numeric | vector | (0x63|0x64) heaptype | abstract-ref shorthand
-	private static void scanValType(byte[] buf, int[] p, List<Ref> refs) {
+	private static void scanValType(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int b = buf[p[0]++] & 0xff;
 		if (b == 0x63 || b == 0x64) {
 			recordHeapType(buf, p, refs);

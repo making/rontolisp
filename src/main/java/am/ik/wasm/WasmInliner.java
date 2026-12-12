@@ -230,6 +230,9 @@ public final class WasmInliner {
 		List<Integer> order = bottomUp(candidates, callerOf, total);
 
 		boolean changed = false;
+		// The callers a move has rewritten: such a body is read off its instruction
+		// boundaries alone (Caller.scanned), not decoded again for each callee it takes.
+		boolean[] rewritten = new boolean[total];
 		for (int callee : order) {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
@@ -241,7 +244,7 @@ public final class WasmInliner {
 			}
 			byte @Nullable [] merged;
 			try {
-				merged = merge(callerEntry, calleeEntry, defTypeIdx[caller - numImports],
+				merged = merge(callerEntry, rewritten[caller], calleeEntry, defTypeIdx[caller - numImports],
 						defTypeIdx[callee - numImports], types, callee);
 			}
 			catch (RuntimeException ex) {
@@ -259,6 +262,7 @@ public final class WasmInliner {
 				continue;
 			}
 			entries.set(caller - numImports, merged);
+			rewritten[caller] = true;
 			changed = true;
 		}
 		if (!changed) {
@@ -340,15 +344,16 @@ public final class WasmInliner {
 	// --- The move itself ---
 
 	// The caller's code entry with the callee's body moved to its one call site, or null
-	// when the shape is one this pass declines.
-	private static byte @Nullable [] merge(byte[] callerEntry, byte[] calleeEntry, int callerTypeIdx, int calleeTypeIdx,
-			TypeSection types, int callee) {
-		Body callerBody = WasmCodeModel.decode(callerEntry, types);
-		List<Instr> callerCode = callerBody.code();
+	// when the shape is one this pass declines. A caller a move has already rewritten is
+	// read off its instruction boundaries (Caller.scanned): its body is the decoded
+	// original's instructions with decoded callees' in place of their calls.
+	private static byte @Nullable [] merge(byte[] callerEntry, boolean rewritten, byte[] calleeEntry, int callerTypeIdx,
+			int calleeTypeIdx, TypeSection types, int callee) {
+		Caller callerCode = rewritten ? Caller.scanned(callerEntry, types) : Caller.decoded(callerEntry, types);
 		int at = -1;
 		for (int i = 0; i < callerCode.size(); i++) {
-			Instr in = callerCode.get(i);
-			if ((in.op == OP_CALL || in.op == OP_RETURN_CALL) && in.a == callee) {
+			int op = callerCode.op(i);
+			if ((op == OP_CALL || op == OP_RETURN_CALL) && callerCode.immediate(i) == callee) {
 				if (at >= 0) {
 					return null; // not the single call site this pass was promised
 				}
@@ -370,7 +375,7 @@ public final class WasmInliner {
 		// would leave a caller frame under X per link of a chain (a dispatcher arm
 		// calling
 		// back through the dispatcher).
-		boolean tailSite = callerCode.get(at).op == OP_RETURN_CALL;
+		boolean tailSite = callerCode.op(at) == OP_RETURN_CALL;
 		Body calleeBody = WasmCodeModel.decode(calleeEntry, types);
 		List<Instr> moved = calleeBody.code();
 		FuncType calleeType = types.func(calleeTypeIdx);
@@ -381,14 +386,14 @@ public final class WasmInliner {
 		}
 
 		int callerParams = types.func(callerTypeIdx).params().size();
-		int base = callerParams + callerBody.locals().size();
+		int base = callerParams + callerCode.locals.size();
 		// A parameter the callee never writes may take its argument's instruction back at
 		// every read instead of a local -- when that instruction is one this pass can
 		// re-materialize, and when doing so is not more bytes than the local would be.
 		byte[][] substitute = new byte[params][];
 		boolean argsArePushers = at >= params;
 		for (int i = 0; argsArePushers && i < params; i++) {
-			argsArePushers = isPusher(callerCode.get(at - params + i));
+			argsArePushers = isPusher(callerCode.op(at - params + i));
 		}
 		// The stack hand-over: the arguments are already in order under the call, so the
 		// leading reads are simply dropped and no parameter needs anything at all.
@@ -399,12 +404,12 @@ public final class WasmInliner {
 				if (shape.writes()[i] > 0) {
 					continue;
 				}
-				Instr arg = callerCode.get(at - params + i);
-				int argLen = arg.end - arg.start;
+				int arg = at - params + i;
+				int argLen = callerCode.end(arg) - callerCode.start(arg);
 				int asSubstitute = shape.reads()[i] * argLen;
 				int asLocal = argLen + (1 + width) + shape.reads()[i] * (1 + width);
 				if (asSubstitute <= asLocal) {
-					substitute[i] = WasmSections.slice(callerEntry, arg.start, arg.end);
+					substitute[i] = WasmSections.slice(callerEntry, callerCode.start(arg), callerCode.end(arg));
 				}
 			}
 		}
@@ -422,19 +427,20 @@ public final class WasmInliner {
 		int localBase = base + added.size();
 		added.addAll(calleeBody.locals());
 
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		writeLocals(out, callerBody.locals(), added);
-		int instrStart = callerCode.get(0).start;
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(
+				callerEntry.length + 2 * calleeEntry.length + 16);
+		writeLocals(out, callerCode.locals, added);
+		int instrStart = callerCode.start(0);
 		boolean rewritesArgs = !shape.stackHandOver() && argsArePushers && params > 0;
-		int cut = rewritesArgs ? callerCode.get(at - params).start : callerCode.get(at).start;
-		WasmSections.writeRaw(out, WasmSections.slice(callerEntry, instrStart, cut));
+		int cut = rewritesArgs ? callerCode.start(at - params) : callerCode.start(at);
+		out.write(callerEntry, instrStart, cut - instrStart);
 		if (rewritesArgs) {
 			// The pushes whose parameter kept a local stay, in their original order; the
 			// substituted ones go.
 			for (int i = 0; i < params; i++) {
 				if (substitute[i] == null) {
-					Instr arg = callerCode.get(at - params + i);
-					WasmSections.writeRaw(out, WasmSections.slice(callerEntry, arg.start, arg.end));
+					int arg = at - params + i;
+					out.write(callerEntry, callerCode.start(arg), callerCode.end(arg) - callerCode.start(arg));
 				}
 			}
 		}
@@ -474,8 +480,82 @@ public final class WasmInliner {
 		if (tailSite && !(moved.size() >= 2 && moved.get(moved.size() - 2).op == OP_RETURN_CALL)) {
 			out.write(OP_RETURN);
 		}
-		WasmSections.writeRaw(out, WasmSections.slice(callerEntry, callerCode.get(at).end, callerEntry.length));
+		out.write(callerEntry, callerCode.end(at), callerEntry.length - callerCode.end(at));
 		return out.toByteArray();
+	}
+
+	/**
+	 * What a move reads of its caller: the locals it declares and, per instruction, the
+	 * opcode, the call's callee and the bytes it spans. A body many single-call-site
+	 * callees go into (a dispatcher) is not decoded again for each: decoding it was most
+	 * of what this pass allocated.
+	 */
+	private static final class Caller {
+
+		final byte[] entry;
+
+		final List<ValType> locals;
+
+		// where each instruction starts, then the entry's end
+		final int[] starts;
+
+		private Caller(byte[] entry, List<ValType> locals, int[] starts) {
+			this.entry = entry;
+			this.locals = locals;
+			this.starts = starts;
+		}
+
+		// The caller as the decoder reads it: a body it refuses is a pair this pass
+		// leaves alone (inline).
+		static Caller decoded(byte[] entry, TypeSection types) {
+			Body body = WasmCodeModel.decode(entry, types);
+			List<Instr> code = body.code();
+			int[] starts = new int[code.size() + 1];
+			for (int k = 0; k < code.size(); k++) {
+				starts[k] = code.get(k).start;
+			}
+			starts[code.size()] = code.isEmpty() ? entry.length : code.get(code.size() - 1).end;
+			return new Caller(entry, body.locals(), starts);
+		}
+
+		// A caller a move has rewritten, whose instructions the decoder has read once
+		// each (its own, or a moved callee's): their boundaries are all a move needs; the
+		// decode stays the answer for a body the scan does not take.
+		static Caller scanned(byte[] entry, TypeSection types) {
+			List<ValType> locals = new ArrayList<>();
+			int from = WasmCodeModel.readLocals(entry, locals);
+			int[] starts;
+			try {
+				starts = WasmSections.instructionStarts(entry, from);
+			}
+			catch (RuntimeException ex) {
+				return decoded(entry, types);
+			}
+			return new Caller(entry, locals, starts);
+		}
+
+		int size() {
+			return this.starts.length - 1;
+		}
+
+		int op(int k) {
+			return this.entry[this.starts[k]] & 0xff;
+		}
+
+		// the unsigned immediate after a one-byte opcode: a call's callee
+		long immediate(int k) {
+			int[] p = { this.starts[k] + 1 };
+			return WasmSections.readU(this.entry, p);
+		}
+
+		int start(int k) {
+			return this.starts[k];
+		}
+
+		int end(int k) {
+			return this.starts[k + 1];
+		}
+
 	}
 
 	// What the callee's body does with its parameters and how it leaves: the two facts
@@ -630,10 +710,10 @@ public final class WasmInliner {
 
 	// --- Encoding helpers ---
 
-	private static boolean isPusher(Instr in) {
+	private static boolean isPusher(int op) {
 		// Pushes exactly one value, pops none, and can be written again anywhere: the
 		// only two shapes whose argument this pass may delete or repeat.
-		return in.op == OP_LOCAL_GET || in.op == 0x41 || in.op == 0x42 || in.op == 0x43 || in.op == 0x44;
+		return op == OP_LOCAL_GET || op == 0x41 || op == 0x42 || op == 0x43 || op == 0x44;
 	}
 
 	private static void writeLocals(ByteArrayOutputStream out, List<ValType> existing, List<ValType> added) {

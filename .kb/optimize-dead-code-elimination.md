@@ -496,6 +496,14 @@ smaller than caller plus callee, so the pass cannot grow the code or function se
    (`size-report/notes/cloudflare-workers.md`). 64 is the smallest budget at which the host-facing
    `--no-gc` modules reach their FULL win.
 
+**A caller a move rewrote is read off its instruction boundaries**
+(`WasmInliner.Caller.scanned`, `WasmSections.instructionStarts`), not decoded again for each callee
+it takes: its instructions are the decoded original's and the decoded callees'. A caller no move has
+rewritten is still decoded, so a body the decoder refuses keeps its pairs out as before. Measured
+2026-12-12 on the `@EnableWebMvc` Worker's module as this pass receives it: 9,201 moves into 5,102
+callers, and of the 60 MB of callers decoded 58 MB were callers already rewritten (dispatchers);
+2.67 -> 0.68 GB allocated, 0.85 -> 0.35 s (the fastest of seven), the output byte-identical.
+
 **The prize is the small host-facing module, not the library** (on the GC backend's library
 programs the win is a rounding error by design; binaryen recovers more on `zlib` only by
 re-encoding locals across the whole function afterwards).
