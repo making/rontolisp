@@ -19,7 +19,7 @@ Steps, each measured before the next:
 2. The web server: Spring Boot's `ServletWebServerFactory` over `servlet-httpserver`'s
    `ServletHttpServer` instead of Tomcat, so the starter minus Tomcat serves on a component and
    a Worker.
-3. An example (`examples/java/spring-boot-webmvc`, its Worker under
+3. An example (examples/java/spring-boot-webmvc, its Worker under
    `examples/cloudflare-workers/`) built by `mvn package`, the same source on a JDK, answering
    the same; sizes, compile time and first request recorded.
 
