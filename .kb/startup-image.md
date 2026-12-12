@@ -237,7 +237,8 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     and its call edges once a site (the modules the same bytes): `@EnableWebMvc` by the binary
     157 -> 156 s, 176 -> 165 s and 170-177 -> 168-170 s (five, five and six at once, load
     10-15, 7-17 and 21-35), its collector 25 -> 21 s, its allocation 60.9 -> 56.6 GB; on a JVM
-    136-157 s either side; `rest-controller` 101-133 s either side. The front end counted (JFR
+    136-157 s either side; `rest-controller` 101-133 s either side; RSS either side 1.8-2.4 GB by
+    the binary, 4.1-4.7 GB on a JVM. The front end counted (JFR
     method timing, a JVM): 7 lowerings, 4.8 s each; the class objects made 24 times, 0.5 s
     each, one of them kept; `lowerReached` 48 times, 17 s. Not taken: a floor of 2 GiB (three
     pairs at once, load 11-12): `@EnableWebMvc` 146 against 148 s, RSS 2.4 against 1.9 GB;
