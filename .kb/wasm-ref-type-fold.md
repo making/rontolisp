@@ -142,11 +142,22 @@ fails is the `ref.cast` its fall-through is, one every value fails a `br` when t
 non-null (a nullable cast types the label's value non-null, which a `br` does not say, so it
 stays and an `unreachable` follows); a `br_on_cast` that never branches goes when its cast is
 non-null. **A block whose end is
-unreachable gets an explicit `unreachable` after it**: a block's END is not
-stack-polymorphic for the validator (`expected i64 but nothing on stack` was the symptom).
-It is written unconditionally, because at that point the pass cannot see whether what
-follows is the enclosing `end` or code that would stop validating without it; the peephole
-below deletes it again wherever the answer is the first one.
+unreachable gets an explicit `unreachable` after it** unless the frame around takes what
+the block leaves as it is: a block's END is not stack-polymorphic for the validator
+(`expected i64 but nothing on stack` was the symptom). The code behind such an end is dead
+and skipped up to that frame's `else`/`end`, so the trap stays only where that frame is
+spliced in (its end is no instruction), holds values of its own below the block's, or wants
+other types (`Walk.takenAsItIs`; `anIfNoArmLeavesNeedsNoTrapWhereTheEndAroundTakesWhatItLeaves`,
+and for a trap that stays `aCastBranchNoValueFailsBecomesTheCastItFallsThroughTo`). Written
+for every such block, rest-controller `Application`'s module held 10,355 `end; unreachable`
+pairs, 151 after.
+Measured 2026-12-12 (raw / gzip -9): `Application` with its image 3,552,627 / 1,293,385 ->
+3,542,378 / 1,291,816, `WebMvcApplication` 4,313,863 / 1,512,288 -> 4,300,349 / 1,511,361,
+hello-mvcfn-spring 3,253,518 / 1,180,027 -> 3,244,326 / 1,178,319, the lite Worker 314,600 /
+126,982 -> 314,057 / 126,859, spring-di at size 1,921,658 / 956,231 -> 1,915,263 / 954,548;
+the 31 Java examples at default, size and closed, size-report's 39 rows and the ci-spec
+corpus's four legs none larger (-38.5, -20.0, -20.0, -10.8 and -5.3 to -23.9 KB), the
+corpus's output the same.
 Catch labels are relative to the try_table's ENCLOSING context, not its own label
 (`wasm-tools print` shows `(catch 0 0 (;@2;))` for the enclosing block).
 

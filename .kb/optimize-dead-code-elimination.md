@@ -320,11 +320,10 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   a plain `block` the same `br 0` LEAVES the block and lands on the trap). And the loop must be the
   whole of an enclosing block that takes and leaves nothing -- otherwise the trap is what makes the
   module validate. That narrow form covers 185 of 185 sites on `zlib` and 1,481 of 1,488 on the
-  Worker. **Every such site is the type-test fold's own**: `WasmRefTypeFolder`'s `stepEnd` writes the
-  trap whenever a block's end is never reached, since it cannot look ahead; the two disagree by
-  design -- a second `fold` writes the trap back
-  (`WasmRefTypeFolderTest.theIntegerOnlyReactorLosesTheFloatAndRationalTiers` states the fixpoint
-  on the fold's own output for this reason).
+  Worker. **Every such site is the type-test fold's own**; the fold writes none where the frame
+  around takes what the loop leaves (`.kb/wasm-ref-type-fold.md`), so the rule's sites are the
+  loops whose frame around was an arm the fold spliced in. A second `fold` writes no trap back
+  (`WasmRefTypeFolderTest.theIntegerOnlyReactorLosesTheFloatAndRationalTiers`).
 
 Pins: `WasmPeepholeTest` (one hand-assembled body per shape, including the two the loop-tail rule
 must refuse and the box the pass must keep when nobody vouches for the call), and

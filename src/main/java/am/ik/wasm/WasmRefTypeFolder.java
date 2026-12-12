@@ -2074,7 +2074,7 @@ public final class WasmRefTypeFolder {
 			}
 			if (!fr.elided) {
 				emit(in);
-				if (!after && this.out != null) {
+				if (!after && this.out != null && !takenAsItIs(fr, outer)) {
 					// The block's end is never reached, but a block's END is not itself
 					// stack-polymorphic for the validator: say so explicitly. (A
 					// spliced-in
@@ -2086,6 +2086,18 @@ public final class WasmRefTypeFolder {
 				return unreachable(outer);
 			}
 			return i + 1;
+		}
+
+		/**
+		 * Whether a block whose end is never reached needs no trap behind it: what the
+		 * walk emits next is the {@code else} or {@code end} of the frame around it --
+		 * the code between is dead and skipped ({@link #unreachable(Frame)}) --, and
+		 * there the validator finds exactly that frame's results, which are the block's
+		 * own. Not where the frame around is spliced in, whose end is no instruction.
+		 */
+		private boolean takenAsItIs(Frame block, Frame around) {
+			return !around.elided && this.stack.size() == around.stackBase + around.results.size()
+					&& block.results.equals(around.results);
 		}
 
 		// A label depth as emitted: the frames a branch crosses minus the ones spliced in

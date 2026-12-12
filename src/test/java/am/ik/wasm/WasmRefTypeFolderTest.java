@@ -566,6 +566,41 @@ class WasmRefTypeFolderTest {
 		assertThat(process.waitFor()).as("the folded module must still trap:%n%s", output).isNotZero();
 	}
 
+	@Test
+	void anIfNoArmLeavesNeedsNoTrapWhereTheEndAroundTakesWhatItLeaves() throws Exception {
+		// Both arms of f's if return, so its end is never reached and what follows it is
+		// dead. The function's end takes the i32 the if leaves as it is: no trap goes
+		// between the two ends (a trap is written where the frame around takes something
+		// else: aCastBranchNoValueFailsBecomesTheCastItFallsThroughTo).
+		byte[] f = body(w -> {
+			local(w, 0);
+			refTest(w, 0);
+			w.write(Instruction.IF, Type.I32.code());
+			local(w, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			w.writeHeapType(0);
+			readFieldAndReturn(w);
+			w.write(Instruction.ELSE);
+			i32(w, -1);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			w.write(Instruction.DROP);
+			i32(w, 0);
+		});
+		byte[] g = body(w -> {
+			i31(w, 5);
+			call(w, 0);
+			struct(w, 7);
+			call(w, 0);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 1, 2 }, List.of(f, g), Map.of("g", 1)));
+
+		assertThat(mnemonics(code(folded, 0))).containsExactly("local.get 0", "ref.test 0", "if", "local.get 0",
+				"ref.cast 0", "struct.get 0.0", "0x0F", "else", "i32.const -1", "0x0F", "end", "end");
+		assertThat(validateAndInvoke(folded, "g")).isEqualTo("6");
+	}
+
 	// br_on_cast_fail DEPTH eqref (ref TYPE): leaves for the label with the operand when
 	// it is not a (ref TYPE), falls through with it cast otherwise.
 	private static void brOnCastFail(WasmWriter w, int depth, int heapType) {
@@ -731,15 +766,8 @@ class WasmRefTypeFolderTest {
 		// so the probe is the TESTS: no surviving body asks "is it a float" any more.
 		assertThat(floatTests(shakenOnly)).isPositive();
 		assertThat(floatTests(folded)).isZero();
-		// The compiler's output is already folded: a second pass prunes nothing. It is
-		// not BYTE-identical any more, and that is not a fold that missed something: the
-		// peepholes that run behind the fold delete the explicit `unreachable` it writes
-		// after a loop that cannot terminate, and a second fold writes it back
-		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
-		// What the second pass produces is where the fold itself stops.
-		byte[] refolded = WasmRefTypeFolder.fold(folded);
-		assertThat(floatTests(refolded)).isZero();
-		assertThat(WasmRefTypeFolder.fold(refolded)).isSameAs(refolded);
+		// The compiler's output is already folded: a second pass changes nothing.
+		assertThat(WasmRefTypeFolder.fold(folded)).isSameAs(folded);
 	}
 
 	@Test
