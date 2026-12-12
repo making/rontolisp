@@ -566,7 +566,9 @@ last one's fold 20.9 -> 18.0 s and its compile 133 s either way on a JVM, by the
 -> 25.3 s and 144 -> 141 s (each pair side by side under one load). The other seven Java
 Workers, `spring-di` at `size` and the size report's 39 outputs the same bytes. **Trap**: a Spring module's bytes
 move by one to four with the build's time of day -- the start-up's log lines hold it
-(`12:46:29 AM`, `1:33:23 AM`) --, so two builds of one tree differ.
+(`12:46:29 AM`, `1:33:23 AM`) --, so two builds of one tree differ. Deployed (`wrangler
+deploy` 3,183.01 KiB / gzip 1,167.87 KiB, `rest-controller` 3,475.11 / 1,279.43): the served
+corpus's answers, one and fifteen, from the public addresses.
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
