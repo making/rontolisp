@@ -512,7 +512,9 @@ other Java Workers: `hello-servlet-one-source` 267,714 / 110,100 -> 259,104 / 10
 `hello-session-one-source` 306,469 / 125,625 -> 306,017 / 125,425, `uploads-one-source`
 388,129 / 158,611 -> 381,259 / 156,164, `hello-blobstore` 227,749 / 94,482 -> 227,396 /
 94,363; `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` at `size` the same bytes,
-as the size report's 39 outputs without the level.
+as the size report's 39 outputs without the level. Deployed (`wrangler deploy` 3,184.65 KiB /
+gzip 1,168.50 KiB, `rest-controller` 3,476.34 / 1,279.84): the served corpus's answers, one
+and fifteen, from the public addresses.
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
