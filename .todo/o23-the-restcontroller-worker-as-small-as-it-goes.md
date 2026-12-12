@@ -8,22 +8,29 @@ Goal: `examples/cloudflare-workers/rest-controller` (`--no-wasi --host-output
 15 answers stay the JDK's (`FetchSpecE2eTest#javaHttpServer`, `-Drontolisp.fetch-spec.profiles=spring`).
 
 Measured (raw / gzip -9, B): the tree of 2026-12-10 before the first five levers, with
-them, and 2026-12-11 with the size level's repeated runs:
+them, 2026-12-11 with the size level's repeated runs, and 2026-12-12 with the type fold's
+trap, the constants merge, the boxed arguments and the code no path reaches:
 
-| module | before | five levers | repeated runs |
-|---|---|---|---|
-| rest-controller `Application`, its start-up run where it is compiled (kept by the size rule, asked for by `build.sh`) | | 4,222,989 / 1,387,351 | 3,583,359 / 1,306,100 |
-| the same, its start-up left to the module | 5,119,628 / 1,562,926 | 4,317,655 / 1,381,352 | 3,643,183 / 1,299,279 |
-| rest-controller `WebMvcApplication` (left to the module) | 6,349,086 / 1,829,046 | 5,092,001 / 1,610,035 | 4,313,863 / 1,512,288 |
-| hello-mvcfn-spring | 4,646,666 / 1,416,391 | 3,874,039 / 1,272,330 | 3,293,933 / 1,195,452 |
-| hello-mvcfn-one-source (lite) | 461,400 / 155,353 | 419,178 / 145,911 | 336,138 / 135,248 |
-| spring-di (Preview 1, default level) | 4,123,154 / 1,444,858 | 3,772,307 / 1,342,163 | 3,772,305 / 1,342,157 (no size level: unchanged) |
+| module | before | five levers | repeated runs | 2026-12-12 |
+|---|---|---|---|---|
+| rest-controller `Application`, its start-up run where it is compiled (kept by the size rule, asked for by `build.sh`) | | 4,222,989 / 1,387,351 | 3,583,359 / 1,306,100 | 3,487,416 / 1,288,278 |
+| the same, its start-up left to the module | 5,119,628 / 1,562,926 | 4,317,655 / 1,381,352 | 3,643,183 / 1,299,279 | 3,578,789 / 1,290,352 |
+| rest-controller `WebMvcApplication` (left to the module) | 6,349,086 / 1,829,046 | 5,092,001 / 1,610,035 | 4,313,863 / 1,512,288 | 4,229,485 / 1,506,560 |
+| hello-mvcfn-spring | 4,646,666 / 1,416,391 | 3,874,039 / 1,272,330 | 3,293,933 / 1,195,452 | 3,197,515 / 1,176,478 |
+| hello-mvcfn-one-source (lite) | 461,400 / 155,353 | 419,178 / 145,911 | 336,138 / 135,248 | 310,707 / 126,577 |
+| spring-di (Preview 1, default level) | 4,123,154 / 1,444,858 | 3,772,307 / 1,342,163 | 3,772,305 / 1,342,157 | 3,738,410 / 1,339,788 |
 
-`Application` on 2026-12-11: code 1,899,964 B in 17,239 functions (1,940 of them runs), data
-1,623,701 B, globals 40,699 B: the data is 45% of the module now. Deployed 2026-12-11
-(`wrangler deploy` 3,505.12 KiB / gzip 1,293.68 KiB, the day before 4,129.76 / 1,373.36): the
-15 answers the JDK's; hello-mvcfn-spring's Worker the same day, 3,222.48 KiB / gzip
-1,184.26 KiB (3,788.99 / 1,255.21).
+`Application` on 2026-12-12: code 1,810,895 B in 15,690 functions, data 1,618,462 B, globals
+39,974 B: the data is 46% of the module. On the module before the last pass, 1,168,944 B of
+the bodies (11,165 functions) are called by none of the first request and the 213 after it,
+646,781 B (4,525) are, 502,240 B (3,200) of them by the first request (a counter per
+function, node 24). The first request under node 24: 237 ms, the process's CPU 651 ms
+(medians of 20). `@EnableWebMvc`'s compile on a JVM, alone: 115 s, 4.9 GB (the served
+corpus's limit 300 s). Deployed 2026-12-12 (`wrangler deploy` 3,411.43 KiB / gzip 1,275.67
+KiB, from 3,475.11 / 1,279.43): 14 requests (a path variable, parameters given, defaulted and
+failing, JSON bodies, 404, 405, 415) answer as the local module, which `FetchSpecE2eTest`
+holds to the JDK's; hello-mvcfn-spring's Worker 3,128.32 / 1,164.96 KiB (from 3,183.01 /
+1,167.87).
 
 Done, each with its numbers in `.kb`: a Java structure's accessors name nothing where they
 fail, an instance's slots made in the fewer bytes, a place's store and a constant's read one
@@ -36,54 +43,52 @@ once", with what was tried and left out). That one has a price outside the first
 call wherever a run stood, a warm request 1.23 -> 1.44 ms under node 24 and wasmtime's
 compute loops 5 to 23% slower at size. The first request is the baseline's (252 -> 257.5 ms,
 medians of 60; the process's CPU 696 -> 681 ms) with the start-up image's own functions kept
-whole.
+whole. On 2026-12-12: the type fold's trap behind a dead block end only where the frame
+around needs it (`.kb/wasm-ref-type-fold.md`); at the size levels functions the same but for
+their integer constants one body and a boxed last argument boxed by the callee; at every
+optimizing level the code no path reaches and the blocks no branch names
+(`.kb/optimize-dead-code-elimination.md`).
 
 Plan, in order; each lever measured (rest-controller both mains, hello-mvcfn-spring, the lite
 Worker, spring-di, the other Java examples, `size-report`'s rows, the ci-spec corpus: none
 larger, the answers the same on the four backends), pushed when it is tested, its bytes
 recorded in `.kb`:
 
-1. The code behind the repeated runs, counted 2026-12-11 on `Application` with its image
-   (`-Drontolisp.wasm.debug-func-sizes`; 1,879,809 B of bodies): Spring 739,275 B in 8,231
-   functions (`asm` 93,487, `expression.spel` 77,223, `web.servlet` 75,943, `beans.factory`
-   64,144, `util` 61,956, `beans` 33,963, `core.annotation` 32,254, `cglib.core` 24,444),
-   `java.*` 363,744 (`java.util` 123,385, `java.time.format` 34,605, `java.text` 29,142), the
-   tables over the class objects 269,634, the functions the passes made 97,087 (2,070, the
-   runs among them), the Lisp runtime 88,920, the dispatchers 54,003, the kernel 50,820. The
-   numbers of items 3 and 5 are 2026-12-10's, before the runs: count each again first.
+1. What the requests never call (2026-12-12, the module before the boxed arguments; body
+   bytes by package): Spring `asm` 91,493 B (394 functions), `java.util` 82,361 (913),
+   `expression.spel` 72,882 (491), `beans.factory` 58,838 (526), `web.servlet` 48,799 (598),
+   the Lisp runtime 45,603 (308), `util` 29,778, `java.time.*` 55,977 (of 66,517), `beans`
+   28,301, `java.text` 28,283 (of 28,779), `am.ik.servlet.httpserver` 25,570, `cglib` 34,267.
+   A function stays while a call reaches it; the lever is the call that brings a package
+   in (`asm`, `spel`, `cglib` and `beans.factory`, reached through the start-up, are
+   `.todo/o06`'s).
 2. What a run cannot be yet, each by its bytes against the calls a request makes (2.9 M in
    the first request, 47 K in a warm one):
-   - two functions the same but for a constant, the constant a parameter: 264 groups of
-     3,143 functions, 72,032 B, some 34 KB less with each member left a call of the one
-     body and more where the call sites take the constant (estimated 2026-12-11 over the
-     module's text; 42 KB counting a global's read as a constant). The largest: the tests
-     for one class (936 functions of 25 B, `an instance whose class id is K`) and for a
-     range of classes (240 of 43 B). A callee cannot be a parameter (no `call_ref`): with
-     callees the groups are 632, 194,717 B. An annotation's `equals` / `hashCode` /
-     `toString` once for every annotation class would be this, if they differ so
-     (`Annotation.annotationType()%v` alone is 8,926 B). Runs inside functions the same but
-     for a constant add little to that: over the module's text (windows of 16 instructions
-     at most, stack validity not checked) the constants as parameters are 26 KB over exact
-     runs on the module of 2026-12-10 and 42 KB on today's, the functions above among them.
-     Some 1% of the module either way: after items 4 and 6;
+   - functions the same but for their callees (2026-12-12): 100 groups of 321 functions,
+     24,622 B, some 9.5 KB less as one body taking the callees as `funcref` parameters (10.2
+     KB letting constants differ too). It needs `call_ref` over `ref.func` and a declarative
+     element segment: the module has no table, element segment or `ref.func`, and
+     `WasmConstantParams` and the inliner take a function no call names as gone;
    - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
      1.0 M calls more in the first request).
-3. A cast the type fold decided keeps its blocks and its miss (2,736 sites of some 9 B).
-4. The annotated controller's own: the proxies and what of
+3. The annotated controller's own: the proxies and what of
    `RequestMappingHandlerAdapter`'s resolvers and handlers no request can reach (`java.beans`
-   is 3,547 B now). With both start-ups in the module `Application` is 106,867 / 34,911 over
-   hello-mvcfn-spring, with both images 289,426 / 110,648.
-5. Instruction patterns counted on `Application`'s module of 2026-12-10: a fixnum constant
-   boxed for a call (`local.get; i32.const; ref.i31; call`, 12,984 sites) or for `ref.eq`
-   (7,347: a chain of them over one value is a `br_table`), `local.get A` behind the value a
-   `local.set B` takes (some 27 KB), an `unreachable` behind a tail call's `end` (5,937).
-6. The largest of what the function sizes name outside Spring, and whether a request of
-   this program reaches it (2026-12-11): `java.time` 69,165 B in 640 functions
-   (`java.time.format` 34,605), `java.text.DecimalFormat` 19,748, the regex engine 39,682,
+   is 3,547 B now). `Application` over hello-mvcfn-spring (2026-12-12): 103,319 / 33,210 with
+   both start-ups in the module, 289,901 / 111,800 with both images.
+4. Instruction patterns (2026-12-12): a fixnum constant boxed for `ref.eq` (4,353 sites in 328
+   functions, 3,557 of them in `.todo/o06`'s tables; a chain of them over one value is a
+   `br_table`), a `local.get A; local.set B` copy a forward propagation takes (714 of 8,164,
+   2.9 KB), the 912 `ref.i31; call` sites left where neither the callee's own change, a copy
+   nor a stub pays (a stub in front of the runtime's functions costs the first request).
+5. The largest of what the function sizes name outside Spring, and why a request of this
+   program reaches it: `java.time` 69,165 B in 640 functions (2026-12-11; 2026-12-12 84% of
+   it never called), `java.text.DecimalFormat` 19,748, the regex engine 39,682,
    `Annotation.annotationType()%v` 8,926.
-7. Measure again and go on with what is largest.
+6. Measure again and go on with what is largest.
 
-`.todo/o06`'s, reported and not made here (2026-12-11): Spring's `asm` 100,834 B (508
+`.todo/o06`'s, reported and not made here (2026-12-12): a `%class-object` call with a
+constant class id, a global's read instead (some 14 KB); the dispatchers' `br_table` arms
+that repeat (262 arms, 4.8 KB). 2026-12-11: Spring's `asm` 100,834 B (508
 functions), `expression` 81,880 (647) and `cglib` 38,561 (444) still reached; the tables over
 the class objects (`%class-members%placed%rest` 34,196 B, `%jdk-methods` 53,258 in nine
 functions, `%string` 23,388, `%equals` 18,418, `%hash` 17,997); the global stores of a
