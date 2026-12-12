@@ -358,6 +358,27 @@ reach, never a build -- a run entering one traps).
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
   nil; a `return-from` in a lambda exits the block of the code that made it.
+- **A write through the container standing for a place is a write into each** (2026-12-12).
+  The container of a place with no receivers behind it stands for every container of the
+  place: a value of more than eight of one place holds it, and a walk for a class makes it.
+  A write through it reached that one alone, so a read through a container the walk kept
+  apart missed it and its test became a trap: nine holders' arrays in one array, one
+  written through that, read back from the first -- 500 for a JDK's answer. `stored` writes
+  each container of the place, and one the walk comes to later starts with what was
+  written so (`madeAt`); handing the one out hands out what each holds. `hold`, `key` and
+  `tail` stay what a container is MADE with: a fresh one is no other. A structure's
+  instances had this already (`writeHanded` writes each instance handed out,
+  `handedWrites` seeds a later one), and the closures of one form (`capture` ties the walk
+  for any of them to each scope that makes one). The Spring Workers keep their reach and
+  their sizes: four null checks of `BigDecimal` on what `divideAndRemainder` answers throw
+  again where they trapped (an array of that place is handed out, so each may hold
+  anything). `mvcfn` 3,301,632 / 1,198,712 -> 3,301,629 / 1,198,707: those four, and three
+  checks of a constructor list decided -- the walk of `Class.getConstructors()` for any
+  class is not made a second time, after `ArrayList` passed its limit ("Not taken: an
+  instance already known" below) --, so a fix can also decide more.
+  `uploads-one-source` 381,258 / 156,160 -> 381,339 / 156,192 (a null check and a
+  dispatcher's last arm of `MessageFormat.format` kept); the other Java Workers and the
+  size report's 39 outputs the same bytes.
 - **What bounds the reach is the model, not its limits (measured 2026-12-10, Spring's hello
   world: 15,764 of 19,510 functions reached)**. Unchanged (15,762-15,764) with every limit
   raised -- instances a value keeps 24 -> 96, elements 128 -> 100,000, contexts 64 -> 512 a
@@ -469,6 +490,12 @@ reach, never a build -- a run entering one traps).
   them: 6,583 -> 6,560 with the 31 held, the hello world -1 function, `mvcfn` -10, the walks
   up to +3%. Not worth it: every rule for a made container rests on its never being the
   heap's.
+- **Not taken: an instance already known kept where its class passed its limit**
+  (2026-12-12). A walk made again after its class has 512 instances (`NEWS`) makes the class
+  where it made an instance before, so what it answers is handed out: `Class.getConstructors()`
+  for any class fills an `ArrayList` instance at 264 made and the class at 512. Asking for the
+  known instance first: the reach the same, the hello world -9 B (gzip +9), `rest-controller`
+  -12 (+88), `mvcfn` -21 (+15), the lite one the same bytes.
 - **Who asks the constructor table of any class with the 31 held** (2026-12-12):
   `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `Class.forName(name)` ->
   `getConstructor()` -> `newInstance`, the name any string: the entry of
@@ -608,7 +635,8 @@ test into a trap, the body of a heap closure no run calls a trap; what a method 
 object read back from an array's copy calls kept, what the same method of an instance the
 program kept to itself calls dropped, what a function asked two literal names answers for
 neither dropped, no entry of a map compared, the constructor asked of a class object the
-handler alone asks for that class's alone; the lowest long and the text of an object of a
+handler alone asks for that class's alone, what reading back a write through one of nine
+arrays of one place leads to kept; the lowest long and the text of an object of a
 class with no `toString` among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first

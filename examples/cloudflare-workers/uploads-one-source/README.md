@@ -34,7 +34,7 @@ from the bucket equal to what was sent. A file past the configuration's `maxFile
 
 | | Size | gzip |
 | --- | --- | --- |
-| `src/worker.wasm` (`--optimize=closed`) | 381,259 B | 156,164 B |
+| `src/worker.wasm` (`--optimize=closed`) | 381,339 B | 156,192 B |
 | `src/worker.js` | 49,353 B | |
 
 ## Deploying to Cloudflare

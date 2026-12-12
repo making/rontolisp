@@ -326,6 +326,13 @@ final class StartupFold {
 		/** What follows a cons made here: another, the end of the list. */
 		final Cell tails = new Cell();
 
+		/**
+		 * Of the one standing for every container of its place, what was written through
+		 * it -- held, keys, tails --, which each of them may then hold; null until
+		 * something is.
+		 */
+		Value @Nullable [] through;
+
 		Made(int id, LispCons site, Ctx ctx, int kind) {
 			super(id);
 			this.site = site;
@@ -2181,6 +2188,12 @@ final class StartupFold {
 		Made known = at.get(ctx);
 		if (known == null) {
 			known = new Made(this.nextId++, site, ctx, kind);
+			Made wide = ctx == Ctx.EMPTY ? null : at.get(Ctx.EMPTY);
+			if (wide != null && wide.through != null) {
+				known.held.value = wide.through[0];
+				known.keys.value = wide.through[1];
+				known.tails.value = wide.through[2];
+			}
 			at.put(ctx, known);
 		}
 		return known;
@@ -6332,9 +6345,9 @@ final class StartupFold {
 			case Made made -> {
 				if (!made.escaped) {
 					made.escaped = true;
-					hold(made, Value.ESCAPED);
-					tail(made, Value.ESCAPED);
-					key(made, Value.ESCAPED);
+					stored(made, 0, Value.ESCAPED);
+					stored(made, 2, Value.ESCAPED);
+					stored(made, 1, Value.ESCAPED);
 				}
 			}
 			case Ref ref when ref.object instanceof LispCons cons -> {
@@ -6854,6 +6867,36 @@ final class StartupFold {
 		}
 	}
 
+	/**
+	 * A write into a container that exists, where {@link #hold}, {@link #key} and
+	 * {@link #tail} say what one is made with: the one standing for every container of
+	 * its place may be any of them, so each then holds what is written through it, and so
+	 * does one of the place the walk comes to later ({@link #madeAt}).
+	 * @param part 0 what it holds, 1 a key, 2 what follows a cons
+	 */
+	private void stored(Made made, int part, Value value) {
+		switch (part) {
+			case 0 -> hold(made, value);
+			case 1 -> key(made, value);
+			default -> tail(made, value);
+		}
+		HashMap<Ctx, Made> at = made.ctx == Ctx.EMPTY ? this.mades.get(made.site) : null;
+		if (at == null || at.get(Ctx.EMPTY) != made) {
+			return;
+		}
+		Value[] through = made.through;
+		if (through == null) {
+			through = new Value[] { Value.BOTTOM, Value.BOTTOM, Value.BOTTOM };
+			made.through = through;
+		}
+		through[part] = join(through[part], value);
+		for (Made each : List.copyOf(at.values())) {
+			if (each != made) {
+				write(part == 0 ? each.held : part == 1 ? each.keys : each.tails, value);
+			}
+		}
+	}
+
 	/** A container made where the walk is, holding what it is made with. */
 	private Value madeWith(LispCons site, int kind, Value held, Value tails) {
 		Made made = madeAt(site, this.current.ctx, kind);
@@ -7049,7 +7092,7 @@ final class StartupFold {
 		LispVal at = index == null ? null : constant(index);
 		for (El el : container.els) {
 			switch (el) {
-				case Made made -> hold(made, value);
+				case Made made -> stored(made, 0, value);
 				case Ref ref when ref.object == this.filled && this.current.code == this.filler -> {
 					// the write of the function filling it: of what the place holds here
 				}
@@ -7145,12 +7188,7 @@ final class StartupFold {
 		}
 		for (El el : container.els) {
 			if (el instanceof Made made) {
-				if (car) {
-					hold(made, value);
-				}
-				else {
-					tail(made, value);
-				}
+				stored(made, car ? 0 : 2, value);
 			}
 			else if (el instanceof Ref ref && ref.object instanceof LispCons) {
 				write(this.consWritten, value);
@@ -7238,8 +7276,8 @@ final class StartupFold {
 		}
 		for (El el : table.els) {
 			if (el instanceof Made made) {
-				hold(made, value);
-				key(made, key);
+				stored(made, 0, value);
+				stored(made, 1, key);
 			}
 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
 				write(written(ref), value);

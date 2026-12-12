@@ -47,8 +47,8 @@ this one, not the hello world: 1 and 2 below are what the goal needs.
 
 **Measured again 2026-12-12** (raw / gzip -9): `hello-mvcfn-spring` 3,253,519 / 1,179,887,
 10.3x the lite one's (314,600 / 126,982); `rest-controller` 3,552,623 / 1,293,376, under
-`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,301,632 /
-1,198,712; `spring-di` at `size` 1,921,658 / 956,231. The last levers
+`@EnableWebMvc` 4,313,863 / 1,512,288 (its start-up left to the module); `mvcfn` 3,301,629 /
+1,198,707; `spring-di` at `size` 1,921,658 / 956,231. The last levers
 (`.kb/startup-image.md`, "The fold"): a text is an element, a function is walked for each
 text it compares, an element read is its container's (-13 KB, -10 KB, and -14 KB of the lite
 one's); the class objects a run makes later are known before (-1.7 KB, -1.3 KB; the bound
@@ -130,6 +130,12 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      - `(%class-is x place)` of the place's own object answers `{nil, t}`: `t` is sound.
      - Rejected: the vectors a slot of many instances holds as one container (6,583 ->
        6,560).
+     - Fixed beside it (2026-12-12): a write through the container standing for a whole
+       place reached that one alone (a wrong trap; `StartupFold.stored`). Read and found
+       covered: a structure's instances, the closures of one form. Not probed: `NCONC`,
+       `NREVERSE` and `DELETE` called for their effect alone leave the tails of the list
+       given as the walk had them (the Java Workers' programs call no `NCONC`, and take
+       what `NREVERSE` answers).
    - With the 31 held 2,624 instances were handed out (2026-12-11), 492 of them `Class`
      objects (`.kb/startup-image.md`, "What is handed out"): 2,097 as a known value joined
      into a place already handed out -- a parameter, a cell --, which a value that is

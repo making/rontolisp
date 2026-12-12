@@ -432,7 +432,7 @@ that handed it over does next.
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
 | `hello-mvcfn` | 7,587,379 B (gzip -9 2,150,688) | 3,253,519 B (1,179,887), **-57.1%** |
-| `mvcfn` | 7,665,017 B (2,169,783) | 3,301,632 B (1,198,712), **-56.9%** |
+| `mvcfn` | 7,665,017 B (2,169,783) | 3,301,629 B (1,198,707), **-56.9%** |
 
 Where the host has events of its own to hand among the threads -- `--component`,
 `--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and

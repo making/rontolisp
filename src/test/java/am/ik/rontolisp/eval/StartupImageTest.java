@@ -53,8 +53,9 @@ class StartupImageTest {
 	// passes the open one, and what it calls throws no exception of the class it
 	// catches; it asks one function of two names, each a literal, and compares no entry
 	// of a map; it makes another of the class of an object it reads, a class object no
-	// start-up asked for. It holds an instance of each of more classes than one function
-	// making instances tells apart.
+	// start-up asked for; it writes through one of more arrays of one place than a value
+	// keeps apart, and reads the first. It holds an instance of each of more classes than
+	// one function making instances tells apart.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -133,6 +134,12 @@ class StartupImageTest {
 
 			    static final Object[] LENT = { new Lent() };
 
+			    static final class Box {
+
+			        final Object[] kept = new Object[1];
+
+			    }
+
 			    static final Mark HELD = new Held();
 
 			    static final Map<String, Integer> COUNTS = new HashMap<>();
@@ -194,6 +201,10 @@ class StartupImageTest {
 			        return "unnamed";
 			    }
 
+			    static String through() {
+			        return "through";
+			    }
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -234,6 +245,19 @@ class StartupImageTest {
 			            catch (ReflectiveOperationException e) {
 			                out.append(e);
 			            }
+			            Box b1 = new Box();
+			            Box b2 = new Box();
+			            Box b3 = new Box();
+			            Box b4 = new Box();
+			            Box b5 = new Box();
+			            Box b6 = new Box();
+			            Box b7 = new Box();
+			            Box b8 = new Box();
+			            Box b9 = new Box();
+			            Object[][] boxes = { b1.kept, b2.kept, b3.kept, b4.kept, b5.kept, b6.kept, b7.kept, b8.kept,
+			                    b9.kept };
+			            boxes[exchange.getRequestURI().getPath().length() - 1][0] = "put";
+			            out.append(b1.kept[0] != null ? through() : "");
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
@@ -286,10 +310,12 @@ class StartupImageTest {
 		// container holds, not what was handed out elsewhere, so no entry is compared;
 		// and a class object a run makes where the handler first asks for it is known
 		// before, so the constructor asked of it is that class's and the kept mark's is
-		// not called
+		// not called. A write through the one container that stands for all of a place
+		// may be into each: what reading it back from the first leads to is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.through()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
