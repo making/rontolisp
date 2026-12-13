@@ -494,7 +494,7 @@ reach, never a build -- a run entering one traps).
   collection views and three `putAll`/`addAll`, called by consumers walked with anything.
   `AnnotationTypeMappings.<init>` is walked for each class object now and makes a consumer
   in each walk; 25 of that one place pass `OBJECTS` in a parameter of `List.forEach` already
-  handed out, are widened to `Consumer%lambda`, and the class is handed out whole
+  handed out, are widened to `Consumer$$Lambda`, and the class is handed out whole
   (`handOutClass`). On `mvcfn` 678 classes are widened so somewhere and 828 handed out whole
   (873 before). What would keep it: the instances of one place as one before their class,
   as the containers of one place are (`PER_SITE`).

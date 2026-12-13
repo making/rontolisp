@@ -590,7 +590,7 @@ class JavaLoweringTest {
 						""",
 						"L3.java"))
 			.contains(
-					"(DEFSTRUCT (|Named%lambda| (:CONSTRUCTOR |%make-Named%lambda| (|%f|)) (:PREDICATE |Named%lambda?|) "
+					"(DEFSTRUCT (|Named$$Lambda| (:CONSTRUCTOR |%make-Named$$Lambda| (|%f|)) (:PREDICATE |Named$$Lambda?|) "
 							+ "(:COPIER NIL) (:%UNNAMED-MISS)) |%f|)",
 					"(DEFUN |Box.above(Comparable)| (|this| |other|) (> (THE (SIGNED-BYTE 32) "
 							+ "(|Comparable.compareTo(Object)%v| (|Box.held| |this|) |other|)) 0))",
@@ -602,7 +602,7 @@ class JavaLoweringTest {
 							+ "(RONTOLISP::%JAVA-NULL-UNBOX))))))",
 					"(DEFUN |L3.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
 							+ "(LET ((|v| (|Box.new(Comparable)| (|Version.new(int)| "
-							+ "2)))) (LET ((|s| (|Box.new(Comparable)| \"b\"))) (LET ((|named| (|%make-Named%lambda| "
+							+ "2)))) (LET ((|s| (|Box.new(Comparable)| \"b\"))) (LET ((|named| (|%make-Named$$Lambda| "
 							+ "(LAMBDA NIL \"n\")))) (LET ((|task| (LAMBDA NIL NIL))) (LET ((|o| |named|)) (LET ((|big| "
 							+ "(CONS 5 :LONG))) (LET ((|len| (OR (|Box.with(java.util.function.Function)| (OR |s| "
 							+ "(RONTOLISP::%JAVA-NPE)) (LAMBDA (|%t0|) (LENGTH (OR |%t0| (RONTOLISP::%JAVA-NPE))))) "
@@ -614,7 +614,7 @@ class JavaLoweringTest {
 							+ "|n| |o|) (|Named.greet()%v| |n|)) \"\") \"null\")) (%DECIMAL-PIECE (|L3.sum(Long,Integer)| "
 							+ "|big| |len|))) (RONTOLISP::%JAVA-TO-STRING (|L3.pick(Object,Object)| 1 2))))) (FUNCALL (OR "
 							+ "|task| (RONTOLISP::%JAVA-NPE)))))))))))",
-					"(DEFUN |Named.name()%v| (|%o|) (COND ((|Named%lambda?| |%o|) (FUNCALL (|Named%lambda-%f| "
+					"(DEFUN |Named.name()%v| (|%o|) (COND ((|Named$$Lambda?| |%o|) (FUNCALL (|Named$$Lambda-%f| "
 							+ "|%o|))) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"name()\"))))",
 					"(DEFUN |Comparable.compareTo(Object)%v| (|%o| |%a0|) (COND ((|Version?| |%o|) (IF (OR (NULL |%a0|) "
 							+ "(|Version?| |%a0|)) (|Version.compareTo(Version)| |%o| |%a0|) (|%cast-refused| |%a0| \"Version\"))) "
@@ -625,9 +625,9 @@ class JavaLoweringTest {
 							+ "(RONTOLISP::%JAVA-COMPARE |%o| |%a0|) (|%cast-refused| |%a0| \"java.lang.Integer\"))) (T "
 							+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"compareTo(Object)\"))))",
 					"(DEFUN |%cast-refused| (|%v| |%t|) (RONTOLISP::%JAVA-THROW (|ClassCastException.new(String)| (IF (OR "
-							+ "(FUNCTIONP |%v|) (|Named%lambda?| |%v|)) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| "
+							+ "(FUNCTIONP |%v|) (|Named$$Lambda?| |%v|)) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| "
 							+ "|%v|)) (%STRING-CONCAT \" cannot be cast to class \" |%t|)))) #'|Throwable.toString()|))",
-					"(DEFUN |Named%is| (|%o|) (OR (|Named%lambda?| |%o|)))");
+					"(DEFUN |Named%is| (|%o|) (OR (|Named$$Lambda?| |%o|)))");
 	}
 
 	@Test
@@ -2452,7 +2452,12 @@ class JavaLoweringTest {
 						+ "AtomicIntegerFieldUpdater.newUpdater(A.class, n); }",
 						"1:123: newUpdater of a field named by no constant" },
 				{ "class String { } class Refused { static void main() { } }",
-						"1:7: a class named as java.lang.String, which the program also uses," } };
+						"1:7: a class named as java.lang.String, which the program also uses," },
+				// the structure of a lambda the program can tell the interface of is
+				// named as its class is, the interface's name and $$Lambda
+				{ "interface I { String name(); class $Lambda { } } void main() { I i = () -> \"x\"; "
+						+ "Runnable r = () -> { }; Object o = i; IO.println((o instanceof I) + \" \" + new I.$Lambda()); }",
+						"1:36: a class named as the class of the lambdas of Refused.I," } };
 		for (String[] refusal : refusals) {
 			assertThatThrownBy(() -> lower(refusal[0], "Refused.java")).as("%s", refusal[0])
 				.isInstanceOf(LispReadException.class)

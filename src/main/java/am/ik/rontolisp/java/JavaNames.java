@@ -49,6 +49,22 @@ final class JavaNames {
 		return symbol(declaration.binaryName);
 	}
 
+	/**
+	 * What the name of the class of an interface's lambdas ends with, after the
+	 * interface's binary name: a framework tells a lambda's class by it, as it does a
+	 * JDK's ({@code Main$$Lambda/0x..}).
+	 */
+	static final String LAMBDAS = "$$Lambda";
+
+	/**
+	 * The structure a lambda made for an interface is where the program can tell its
+	 * interface, named as its class is: what {@code Object.toString()} reads of a lambda,
+	 * and what finds its class by the structure's tag.
+	 */
+	static LispSymbol lambdas(JavaClass target) {
+		return symbol(target.binaryName + LAMBDAS);
+	}
+
 	/** The structure's predicate: {@code instanceof} of a class. */
 	static LispSymbol predicate(JavaClass declaration) {
 		return symbol(declaration.lispName() + "?");

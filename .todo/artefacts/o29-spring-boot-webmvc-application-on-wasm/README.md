@@ -22,6 +22,7 @@ but what the probe's directory holds.
 | `Asks` (with `META-INF`) | lookups by name on `Class` and `Method` where reachability metadata names the types | a registered type answers; a name nobody declares is `NoSuchMethodException` |
 | `Groups` | `Thread.getThreadGroup()`, a group's name, parent, maximum priority and text, a thread made in a group, the uncaught exception of a thread | not made yet: Spring Boot's failure path asks `getThreadGroup()` |
 | `ReadConfig` | `LogManager.readConfiguration(InputStream)`: levels, the root's handlers, a handler's level, formatter, filter and encoding, a bad level, a handler class that is missing, a second read, `reset` | not made yet: Spring Boot's `JavaLoggingSystem` calls it |
+| `LamMembers` | of a lambda's class: its names read under the interface and as an `Object`, the lambda's text, the members the class lists, its package, loader, `isSynthetic()` and array type | one class for the lambdas of an interface, named `<interface>$$Lambda`, of the program's loader, its array type what an array of the interface is; its members refused where a JDK lists the lambda's method, a constructor and `Object`'s public methods (`deviations.md`) |
 
 ## `native-image` (probes under `probes/native-image`)
 
@@ -43,12 +44,25 @@ but what the probe's directory holds.
   method, field or constructor with no metadata (a JDK lists one method and one
   constructor), and `getMethods()` answers `Object`'s nine. A type argument is found through
   the interface above (`Aot<C> extends Initializer<C>`), not through the lambda's class.
+- `Domain`: `Class.getProtectionDomain()` of a class of the program, a nested one, `String`,
+  an array type, `int` and a lambda's class is never null and the same object each time;
+  on a JDK the program's classes share a domain whose code source is their directory, and a
+  class of the JDK has a domain of no code source; in an image every class's code source
+  is the executable. Not made yet (the item's file, stop 19).
+- `LambdaClass2` (`lam/`): the same of a lambda in a package, a method reference, a capturing
+  lambda and casts to an intersection, on both. The name holds `$$Lambda` and a `/`, the
+  simple name is the name after the package, there is no canonical name, the modifiers are
+  4112 and `isSynthetic()` holds; no member class, no component, no enum constant, no proxy
+  class; the lambda's text is the class's name, `@` and its hash in hexadecimal. Two lambdas
+  of one expression have one class, two expressions two; the class is not found by its name.
+  A JDK's class carries no annotation and declares the lambda's method, a constructor and a
+  field for what it captures; the image's carries one annotation of its own (its name left
+  out of the kept output) and declares nothing. The subset's class: one for the lambdas of
+  an interface, with what both agree on and no annotation.
 
-## Where the Spring Boot probe stops (interpreter, AOT mode, 2026-12-13)
+## The Spring Boot probe
 
-The probe: `spring-boot-starter-webmvc` 4.2.0 without Tomcat and without logback, a
-`@SpringBootApplication` class with one `@RestController`, its `process-aot` output on the
-source path, `SpringApplication.run`. It prints the banner and stops in
-`SpringApplication.applyInitializers`: `getClass()` of a lambda
-(`AotApplicationContextInitializer`'s), which the subset refuses. What stopped it before, in
-order, is in the item's file.
+`spring-boot-starter-webmvc` 4.2.0 without Tomcat, logback, Jackson and SnakeYAML, a
+`@SpringBootApplication` class with one `@RestController`, a `ServletWebServerFactory` over
+`servlet-httpserver`, its `process-aot` output on the source path, `SpringApplication.run`.
+Where it stops and what stopped it before, in order, are in the item's file.

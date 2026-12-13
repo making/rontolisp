@@ -4706,7 +4706,11 @@ cases:
   # A lambda is a function. Where instanceof, a cast or a default method tells which
   # interface a lambda was made for, the lambdas of that interface are structures
   # holding the function, each tested by its own predicate. One cast to an intersection
-  # is made for an interface extending each.
+  # is made for an interface extending each. The lambdas of an interface have one class,
+  # which getClass() answers of a value read under the interface or one above it, and of
+  # one read as an Object where the program can tell the lambda's interface and holds its
+  # class object: what a JDK answers of a lambda's class, but for the end of its name,
+  # its being one class an expression and the methods it declares.
   - name: a-lambda-is-a-function-until-the-program-can-tell-its-interface
     main: LambdaKinds
     source: |
@@ -4755,6 +4759,57 @@ cases:
               }
           }
 
+          interface Initializer<C extends CharSequence> {
+              void initialize(C context);
+          }
+
+          interface Starting<C extends CharSequence> extends Initializer<C> {
+              static <C extends CharSequence> Starting<C> of(List<String> seen) {
+                  return context -> seen.add("started " + context);
+              }
+          }
+
+          // what a framework asks of a class to tell a lambda's (Spring's ClassUtils.isLambdaClass,
+          // which reads the synthetic modifier off isSynthetic())
+          static boolean lambdaClass(Class<?> type) {
+              return (type.getModifiers() & 0x1000) != 0 && type.getSuperclass() == Object.class
+                      && type.getInterfaces().length > 0 && type.getName().contains("$$Lambda");
+          }
+
+          // the type an initializer takes, as a framework resolves a type argument: through the
+          // interface above the lambda's, to its type variable's bound
+          static String taken(Class<?> type) {
+              for (Class<?> implemented : type.getInterfaces()) {
+                  for (java.lang.reflect.Type above : implemented.getGenericInterfaces()) {
+                      if (above instanceof java.lang.reflect.ParameterizedType parameterized && parameterized.getRawType() == Initializer.class
+                              && parameterized.getActualTypeArguments()[0] instanceof java.lang.reflect.TypeVariable<?> variable) {
+                          return ((Class<?>) variable.getBounds()[0]).getName();
+                      }
+                  }
+              }
+              return "none";
+          }
+
+          static String classOf(Object value) {
+              Class<?> type = value.getClass();
+              List<String> implemented = new ArrayList<>();
+              for (Class<?> each : type.getInterfaces()) {
+                  implemented.add(each.getSimpleName());
+              }
+              return lambdaClass(type) + " " + type.getSimpleName().contains("$$Lambda") + " " + type.getCanonicalName() + " "
+                      + type.getTypeName().equals(type.getName()) + type.toString().equals("class " + type.getName()) + " "
+                      + type.getModifiers() + " " + java.lang.reflect.Modifier.toString(type.getModifiers()) + " " + implemented + " "
+                      + Arrays.equals(type.getInterfaces(), type.getGenericInterfaces()) + " " + type.getGenericSuperclass()
+                      + " " + type.getTypeParameters().length + type.getDeclaredClasses().length
+                      + type.getAnnotations().length + type.getDeclaredAnnotations().length + " " + type.isInterface()
+                      + type.isArray() + type.isEnum() + type.isRecord() + type.isPrimitive() + type.isAnnotation()
+                      + type.isAnonymousClass() + type.isMemberClass() + type.isAnnotationPresent(FunctionalInterface.class)
+                      + " " + type.getEnclosingClass() + type.getDeclaringClass() + type.getComponentType()
+                      + type.getEnumConstants() + " " + type.isInstance(value) + type.isInstance("text")
+                      + (type == value.getClass()) + type.equals(value.getClass())
+                      + (type.hashCode() == value.getClass().hashCode());
+          }
+
           static String describe(Object o) {
               if (o instanceof Loud l) {
                   return "loud:" + l.greet();
@@ -4798,6 +4853,34 @@ cases:
               Object reference = (Named & Marked) new Person("ed")::name;
               marked.run();
               System.out.println((marked instanceof Marked) + " " + (task instanceof Marked) + " " + describe(marked) + " " + ((Shouting) shouting).shout() + ((Job) shouting).run(4) + " " + describe(shouting) + " " + (reference instanceof Marked m ? describe(m) : "-") + " " + (shouting instanceof Marked));
+              // a lambda's class, of a value read under its interface or one above it: final and
+              // synthetic, under Object, implementing the interface -- each of an intersection --,
+              // with no annotation, no type parameter and no class around it; read as an Object
+              // too, where the program can tell the lambda's interface and holds its class object
+              List<String> seen = new ArrayList<>();
+              Starting<String> starting = Starting.of(seen);
+              Initializer<String> initializer = starting;
+              Class<?> startingClass = starting.getClass();
+              System.out.println(classOf(starting));
+              System.out.println(classOf(marked));
+              System.out.println((initializer.getClass() == startingClass) + " " + taken(startingClass) + " "
+                      + Initializer.class.isAssignableFrom(startingClass) + Starting.class.isAssignableFrom(startingClass)
+                      + Named.class.isAssignableFrom(startingClass) + Object.class.isAssignableFrom(startingClass)
+                      + startingClass.isAssignableFrom(Starting.class) + startingClass.isAssignableFrom(startingClass) + " "
+                      + startingClass.isInstance(plain) + Marked.class.isAssignableFrom(marked.getClass())
+                      + Task.class.isInstance(marked) + (marked.getClass() == startingClass)
+                      + (marked.getClass() == marked.getClass()));
+              Class<?> named = Named.class;
+              Object[] asked = { starting, marked, plain, new Person("fay"), "str" };
+              for (Object each : asked) {
+                  Class<?> type = each.getClass();
+                  System.out.println(lambdaClass(type) + " " + (type == startingClass) + (type == marked.getClass())
+                          + named.isAssignableFrom(type) + named.isInstance(each) + type.isInstance(each)
+                          + type.isInstance(starting) + (type.cast(each) == each));
+              }
+              starting.initialize("context");
+              initializer.initialize("again");
+              System.out.println(seen);
           }
       }
     expected: |
@@ -4814,6 +4897,15 @@ cases:
       7 20 10 HELLO bob false true false
       marked ran
       true false task SHOUT40 job:10 named:hello ed false
+      true true null truetrue 4112 final [Starting] true class java.lang.Object 0000 falsefalsefalsefalsefalsefalsefalsefalsefalse nullnullnullnull truefalsetruetruetrue
+      true true null truetrue 4112 final [Task, Marked] true class java.lang.Object 0000 falsefalsefalsefalsefalsefalsefalsefalsefalse nullnullnullnull truefalsetruetruetrue
+      true java.lang.CharSequence truetruefalsetruefalsetrue falsetruetruefalsetrue
+      true truefalsefalsefalsetruetruetrue
+      true falsetruefalsefalsetruefalsetrue
+      true falsefalsetruetruetruefalsetrue
+      false falsefalsetruetruetruefalsetrue
+      false falsefalsefalsefalsetruefalsetrue
+      [started context, started again]
   # Type::name is a static method of the parameters or a method of the first on the rest;
   # expression::name evaluates its expression once, where it stands, and takes what its
   # method takes, by which an overload is chosen; Type::new makes an instance or an array,

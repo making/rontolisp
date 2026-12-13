@@ -1,0 +1,32 @@
+task: name=lam.LambdaClass2$$Lambda.. simple=LambdaClass2$$Lambda.. canonical=null typeName=lam.LambdaClass2$$Lambda.. text=class lam.LambdaClass2$$Lambda.. package=lam modifiers=4112 synthetic=true slash=true
+task: interfaces=[interface lam.LambdaClass2$Task] generic=[interface lam.LambdaClass2$Task] declaredClasses=0 component=null annotation=false constants=null proxy=false equal=true same=true hash=true
+task: annotations=[] declared=0
+task: methods=[LambdaClass2L.run, Object.equals, Object.getClass, Object.hashCode, Object.notify, Object.notifyAll, Object.toString, Object.wait]
+task: declared=1 0 1
+task: toString=lam.LambdaClass2$$Lambda.. at=true hashText=true identity=true equals=true
+reference: name=lam.LambdaClass2$$Lambda.. simple=LambdaClass2$$Lambda.. canonical=null typeName=lam.LambdaClass2$$Lambda.. text=class lam.LambdaClass2$$Lambda.. package=lam modifiers=4112 synthetic=true slash=true
+reference: interfaces=[interface java.util.function.Function] generic=[interface java.util.function.Function] declaredClasses=0 component=null annotation=false constants=null proxy=false equal=true same=true hash=true
+reference: annotations=[] declared=0
+reference: methods=[Function.andThen, Function.compose, LambdaClass2L.apply, Object.equals, Object.getClass, Object.hashCode, Object.notify, Object.notifyAll, Object.toString, Object.wait]
+reference: declared=1 0 1
+reference: toString=lam.LambdaClass2$$Lambda.. at=true hashText=true identity=true equals=true
+marked: name=lam.LambdaClass2$$Lambda.. simple=LambdaClass2$$Lambda.. canonical=null typeName=lam.LambdaClass2$$Lambda.. text=class lam.LambdaClass2$$Lambda.. package=lam modifiers=4112 synthetic=true slash=true
+marked: interfaces=[interface lam.LambdaClass2$Task, interface lam.LambdaClass2$Marker] generic=[interface lam.LambdaClass2$Task, interface lam.LambdaClass2$Marker] declaredClasses=0 component=null annotation=false constants=null proxy=false equal=true same=true hash=true
+marked: annotations=[] declared=0
+marked: methods=[LambdaClass2L.run, Object.equals, Object.getClass, Object.hashCode, Object.notify, Object.notifyAll, Object.toString, Object.wait]
+marked: declared=1 0 1
+marked: toString=lam.LambdaClass2$$Lambda.. at=true hashText=true identity=true equals=true
+serializable: name=lam.LambdaClass2$$Lambda.. simple=LambdaClass2$$Lambda.. canonical=null typeName=lam.LambdaClass2$$Lambda.. text=class lam.LambdaClass2$$Lambda.. package=lam modifiers=4112 synthetic=true slash=true
+serializable: interfaces=[interface lam.LambdaClass2$Task, interface java.io.Serializable] generic=[interface lam.LambdaClass2$Task, interface java.io.Serializable] declaredClasses=0 component=null annotation=false constants=null proxy=false equal=true same=true hash=true
+serializable: annotations=[] declared=0
+serializable: methods=[LambdaClass2L.run, Object.equals, Object.getClass, Object.hashCode, Object.notify, Object.notifyAll, Object.toString, Object.wait]
+serializable: declared=2 0 1
+serializable: toString=lam.LambdaClass2$$Lambda.. at=true hashText=true identity=true equals=true
+capturing: name=lam.LambdaClass2$$Lambda.. simple=LambdaClass2$$Lambda.. canonical=null typeName=lam.LambdaClass2$$Lambda.. text=class lam.LambdaClass2$$Lambda.. package=lam modifiers=4112 synthetic=true slash=true
+capturing: interfaces=[interface java.util.function.Supplier] generic=[interface java.util.function.Supplier] declaredClasses=0 component=null annotation=false constants=null proxy=false equal=true same=true hash=true
+capturing: annotations=[] declared=0
+capturing: methods=[LambdaClass2L.get, Object.equals, Object.getClass, Object.hashCode, Object.notify, Object.notifyAll, Object.toString, Object.wait]
+capturing: declared=1 1 1
+capturing: toString=lam.LambdaClass2$$Lambda.. at=true hashText=true identity=true equals=true
+classes: true false false true true false true false true false
+not found by its name

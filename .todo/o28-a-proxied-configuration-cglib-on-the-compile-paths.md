@@ -22,3 +22,9 @@ end for what CGLIB generates, which is a narrow shape), or have the compiler gen
 equivalent subclass from the configuration's source (`ConfigurationClassEnhancer`'s contract:
 a `@Bean` method call answers the container's singleton). Pick by blast radius and module
 size.
+
+`Class.isSynthetic()` waits for this item (measured 2026-12-13): with it Spring's
+`DefaultAopProxyFactory.createAopProxy` goes past `ClassUtils.isLambdaClass` to
+`ObjenesisCglibAopProxy`, which no compiled program can run, and the webmvc controller
+Worker grows 19,861 B raw. A lambda's class has the synthetic modifier already
+(`getModifiers() & 0x1000`).

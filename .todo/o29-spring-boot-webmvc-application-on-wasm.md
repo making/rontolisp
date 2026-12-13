@@ -56,3 +56,26 @@ difference in `.kb` and the docs.
 
 Same-source rule: the application's source runs unchanged on a JDK (`mvn spring-boot:run`) and
 on wasm.
+
+## State (2026-12-13)
+
+Step 1 is under way; steps 2 and 3 are not started. The probe (the artefacts' `README.md`,
+"The Spring Boot probe") run on the interpreter in AOT mode stops, in the order met:
+
+| # | What stopped it | State |
+|---|---|---|
+| 1, 2 | a private overload taken as a candidate; an inaccessible member type inherited | fixed (JLS 15.12.2.1, 8.5) |
+| 3 | logback's `RollingCalendar`: `GregorianCalendar(TimeZone, Locale)` | open; the probe excludes logback (`spring-boot-starter-logging`) |
+| 4, 9, 10, 14 | a class nested in one a JVM refuses to link: its code, its names, its annotations | fixed |
+| 5 | a method reference through an expression, by the count of parameters | fixed (JLS 15.13.1) |
+| 6 | Commons Logging's `Jdk14Logger` by its name | needs the entry (o27's item 2); the probe writes it |
+| 7, 8, 15 | `StackWalker`, `System.setProperty` / `clearProperty`, `System.console()` | made |
+| 11 | `Class.forName("java.util.logging.LogManager")` | needs an entry, as on a native image (probe `ForNameProbe`): the Boot module is to ship it; the probe writes it |
+| 12 | the interfaces a class's initialization initializes | fixed (JLS 12.4.1) |
+| 13 | `Thread.getThreadGroup()` | open; on Boot's failure path alone (probe `Groups`) |
+| 16 | `LogManager.readConfiguration(InputStream)` | open (probe `ReadConfig`); the probe shadows `JavaLoggingSystem` |
+| 17 | a class of `java.lang.reflect` metadata names | fixed |
+| 18, 20 | `getClass()` of a lambda (`SpringApplication.applyInitializers`; a lambda bean read as an `Object`) | fixed: `.kb/java-frontend.md`, "A class as a value" |
+| 19 | `Class.getProtectionDomain()` (`ApplicationHome.findSource`, which catches `Exception`, not the refusal's `NoSuchMethodError`) | open. Design: a `ProtectionDomain(CodeSource, PermissionCollection)` with `getCodeSource()`, a `CodeSource` with `getLocation()`, one domain of no code source for every class (a JDK's answer for a class of its own; a native image names its executable: probe `Domain`). Measure the Spring modules first: CGLIB's class definition asks the domain too. The probe shadows `ApplicationHome` |
+| 21 | the proxy of an annotation interface (`ConfigurationProperties`, then `RequestMapping`, `PathVariable`, `RequestParam`) | open, o27's item 1; the probe writes the four entries |
+| 22 | `getMethods()` of an interface above `Class` (`LambdaSafe`'s static initializer, through Spring's `ReflectionUtils.findMethod`) | open: next |

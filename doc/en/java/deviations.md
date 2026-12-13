@@ -661,7 +661,17 @@ a JDK class answers those of the subset's class that the program has. The classe
 are the subset's: `StringBuilder.class.getSuperclass()` is `Object`, where a JDK has a class of its
 own between the two, and `isAssignableFrom` knows the interfaces the subset's classes declare (a
 `String` is a `Comparable` and a `CharSequence`). `o.getClass().isArray()` answers whether `o` is
-an array, for a lambda too; `getClass()` of a lambda read otherwise is a run-time error.
+an array, for a lambda too. The lambdas of an interface have one class, where a JDK makes a class
+for each lambda expression: named `Name$$Lambda` after the interface's binary name (an
+intersection's after its first interface), final and synthetic, under `Object`, implementing the
+interface (each of an intersection), of the program's class loader, with no canonical name,
+annotation, type parameter or member class. `getClass()` read as a value answers it of a lambda
+typed by its interface or one above it, and of one typed `Object` where the program can tell the
+lambda's interface (an `instanceof`, a cast or a default method of it) and has the interface's
+class object (`Name.class`, or reflection reaching it); a name read off it
+(`o.getClass().getName()`) answers of those lambdas. Of any other lambda `getClass()` is a
+run-time error. The members of a lambda's class are refused as those of a class the program does
+not keep, where a JDK lists the lambda's method and a constructor.
 `synchronized (Name.class)` holds the monitor the `static synchronized` methods of the class hold,
 which is not the monitor of the class object held in a variable.
 

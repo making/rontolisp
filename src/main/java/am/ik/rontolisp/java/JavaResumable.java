@@ -1366,9 +1366,6 @@ final class JavaResumable {
 					}
 				}
 			}
-			if (name.endsWith("%lambda")) {
-				this.lambdaStructures.add(name);
-			}
 			prefixes.put(name, prefix);
 			List<String> declared = new ArrayList<>();
 			for (LispVal slot : parts.subList(2, parts.size())) {
@@ -1382,6 +1379,12 @@ final class JavaResumable {
 				}
 			}
 			own.put(name, declared);
+			// a lambda's structure holds its function in a slot no field can be named as:
+			// a
+			// class of the program may end as the structure's name does
+			if (name.endsWith(JavaNames.LAMBDAS) && declared.equals(List.of("%f"))) {
+				this.lambdaStructures.add(name);
+			}
 		}
 		for (Map.Entry<String, String> structure : prefixes.entrySet()) {
 			// every accessor of a slot, the structure's own and the ones it includes, to
@@ -1962,7 +1965,7 @@ final class JavaResumable {
 	 */
 	private static LispVal function(LispVal operand) {
 		String accessor = head(operand);
-		if (accessor != null && accessor.endsWith("%lambda-%f")) {
+		if (accessor != null && accessor.endsWith(JavaNames.LAMBDAS + "-%f")) {
 			List<LispVal> parts = elements(operand);
 			if (parts.size() == 2) {
 				return parts.get(1);

@@ -1,0 +1,7 @@
+main: domain=true source=true location=file <the executable> loader=false principals=0 permissions=true same=true
+nested: domain=true source=true location=file <the executable> loader=false principals=0 permissions=true same=true
+string: domain=true source=true location=file <the executable> loader=true principals=0 permissions=true same=true
+array: domain=true source=true location=file <the executable> loader=false principals=0 permissions=true same=true
+int: domain=true source=true location=file <the executable> loader=true principals=0 permissions=true same=true
+lambda: domain=true source=true location=file <the executable> loader=false principals=0 permissions=true same=true
+shared: true true

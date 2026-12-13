@@ -3943,7 +3943,7 @@ upper, else OPEN.
 - **Measured: `functionp` first is kept** (2026-11-17; 20,000,000 calls through one
   interface, the lambda a function / a structure holding it): JVM 0.76 / 1.57 s, wasm
   1.35 / 1.41 s. **A structure only where the program can tell**: an interface's lambdas
-  become `Iface%lambda` structures (`taggedLambdas`), the program lowered again, when an
+  become `Iface$$Lambda` structures (`taggedLambdas`), the program lowered again, when an
   `instanceof` or a cast asks for an interface some lambdas are and others are not, or when
   they would not run the same body for a method (a default overridden below, one's own
   method another's default), where a bare function would run the wrong default silently.
@@ -7836,7 +7836,7 @@ object.**
   each structure's tag -- `%struct-` and the binary name, the tag written out where
   `JavaNames.mangle` prefixes a name of no lower-case letter -- to the class object, made
   after the objects; it was an arm a class, each a test of the tags of the structures below
-  it. Exact by construction: a structure is named by its class, a lambda's (`%lambda`) and
+  it. Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
   hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. **The function of
@@ -7865,6 +7865,49 @@ object.**
   1,500,949); the other Java examples and Workers byte-identical. Pinned by
   `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` and java-spec
   `a-class-is-a-value`, which takes this path on the four backends.
+- **A lambda's class** (2026-12-13; `classedLambdas`, `lambdaClasses`; `%lambda-class-of`,
+  `%lambdas-of`): one class object for the lambdas of an interface (a JDK: one a lambda
+  expression), made where first asked, named as the lambdas' structure is, the binary name
+  and `$$Lambda` (`JavaNames.lambdas`; an intersection's structure is `A&B$$Lambda`, its
+  class named after the first interface), so `Object.toString()` reads the class's name;
+  final and synthetic (4112), under `Object`, of the program's loader, its array type an
+  array of the interface. A program class of that name is refused. Its kind is one constant
+  (`LAMBDAS_KIND`, a bit above every place), so each table over the class objects answers
+  it in its fallback by one `eql`. **Classed**: the lambdas under an interface a `getClass()`
+  read as a value is typed by (tagged for it, the program lowered again), and, where
+  `Object.getClass()` is read as a value, the tagged lambdas whose interfaces' class objects
+  the program has. Any other lambda keeps the run-time error: a lambda of an interface left
+  a plain function has nothing to tell it by. `isInstance` and `cast` (`structureClass0`),
+  the name functions, the class loader (`byClass`) and `%array-of`'s last arm answer for
+  the classed. An arm an interface below 8 of them (`LAMBDAS_TAGGED`), from 8 an `equal`
+  table from the structure's tag made at the first read (`%java-places-by-tag`).
+  **Left out, measured**: `Class.isSynthetic()` -- with it Spring's
+  `DefaultAopProxyFactory.createAopProxy` goes past `ClassUtils.isLambdaClass` to the CGLIB
+  proxy, the webmvc controller Worker +22,318 B instead of +2,457; the member lists
+  (refused: a JDK lists 1 method, 10 public ones, 1 constructor, a native image none).
+  Measured against the commit before (Preview 1 or the Worker module, raw / gzip -9, B; 17
+  of the 28 programs of the corpus byte-identical): logging +15 / -12, mvcfn +288 / +106,
+  hello-mvcfn +454 / +146, its Worker +253 / +169 (closed +43 / +17), the shiori +792 /
+  +652, spring-di +1,479 / +542 (`--closed` size build +758 / +610), the MVC.fn Spring Worker
+  +1,025 / +516, the rest-controller Worker +3,515 / +1,336, the webmvc one +2,457 / +1,528.
+  In spring-di `%lambda-class-of` is 401 B and `%lambdas-of` 199, a table's fallback 18-22.
+  **Rejected, measured** (spring-di / hello-mvcfn unless said): every lambda tagged where
+  `Object.getClass()` is read +3,764 (the webmvc Worker +5,514); a closure testing each
+  class +2,501 / +1,624 (some 500 B a class); the table for any count +1,021 / +863 (one
+  classed interface pays the table); arms for any count +2,248 / +454; the class objects
+  written at compile time some 190 B a class; the lambdas' tags in `CLASSES_BY_TAG` by a
+  call at start-up (the startup image declines it: the closed Workers +38..278 KB); a
+  lambda classed by a name read alone (`o.getClass().getName()`): the webmvc Worker
+  +22,215, spring-di +2,750. Cost model: a helper some 1 B of wasm a character of its IR,
+  an arm 58-60 B, `(eql kind K)` 16-20 B and `(>= kind K)` 30 more, a test of the kind
+  written into `isInstance` or `cast` 126-164 B each.
+  **Trap: a big module's total moves 1.2-1.6 KB with the count of its functions alone**:
+  a function added shifts every lambda's id, and where ids cross a page of 256 each
+  `_dispatch_N` ladder (`WasmRuntimeBuilder.pagedSelector`) grows or shrinks 115-180 B a
+  page. Compare two builds by `-Drontolisp.wasm.debug-func-sizes=true` (a size a function
+  on stderr), the `_dispatch_*` left out; `--dump-ir` writes no module and no sizes.
+  Pinned by java-spec `a-lambda-is-a-function-until-the-program-can-tell-its-interface`
+  (the five legs) and `JavaLoweringTest#aConstructTheSubsetDoesNotHaveIsRefusedByNameAtItsPosition`.
 - **The methods a class declares, by name** (`HttpServlet.doOptions` asks every servlet's:
   `.kb/servlet-httpserver.md`): the source's in its order, then the implicit ones of
   JLS 8.9.3 and 8.10.3; `""` for an array or a primitive type (a JDK's answer); refused for an
@@ -9259,7 +9302,7 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
 | `new Inner()`, a local class | `(Outer.Inner.new outer args.. captured..)` |
 | `new int[n][m]` | `(let ((a n) (b m)) (let ((n' (%java-array-length a)) ..) (declare (type (integer 0 2147483647) n' ..)) rows))`, each level but the last a `while` filling a vector of `nil` |
 | `f(1, 2)` to `f(int...)` | `(f (make-array 2 .. :initial-contents '(1 2)))`; `(list a b)` where an element is no constant |
-| `x -> e` | `(lambda (x) e)`; `(%make-Iface%lambda (lambda (x) e))` where the program can tell the interface |
+| `x -> e` | `(lambda (x) e)`; `(%make-Iface$$Lambda (lambda (x) e))` where the program can tell the interface |
 | `String::length`, `obj::m` | `(lambda (%t0) (length %t0))`; `(let ((%t1 obj)) (lambda (%t0) (m %t1 %t0)))` |
 | `Long b = 5L`, `long n = b`, `int i = boxed` | `(cons 5 :long)`; `(car (or b (%java-null-unbox)))`; `(or boxed (%java-null-unbox))` |
 | `above(T o)` with `T extends Comparable<T>` | `(defun Box.above(Comparable) (this o) ..)`; `held.compareTo(o)` is `(Comparable.compareTo(Object)%v held o)` |

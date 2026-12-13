@@ -1,0 +1,7 @@
+main: domain=true source=true location=file directory loader=true principals=0 permissions=true same=true
+nested: domain=true source=true location=file directory loader=true principals=0 permissions=true same=true
+string: domain=true source=false location=null loader=true principals=0 permissions=true same=true
+array: domain=true source=false location=null loader=false principals=0 permissions=true same=true
+int: domain=true source=false location=null loader=true principals=0 permissions=true same=true
+lambda: domain=true source=true location=file directory loader=true principals=0 permissions=true same=true
+shared: true false

@@ -1397,7 +1397,18 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			forms.addAll(tests);
 		}
+		Map<String, JavaClass> structures = new HashMap<>();
+		for (JavaClass declaration : defined) {
+			structures.put(JavaNames.structure(declaration).name(), declaration);
+		}
 		for (JavaClass target : this.classes.taggedLambdas) {
+			JavaClass namesake = structures.get(lambdaStructure(target).name());
+			if (namesake != null) {
+				// the structure of the one would be the other's
+				throw JavaClasses.unsupported(namesake.source,
+						namesake.declaration == null ? 0 : namesake.declaration.pos(),
+						"a class named as the class of the lambdas of " + target.name + ",");
+			}
 			forms.add(list(cl("defstruct"),
 					list(lambdaStructure(target),
 							list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
@@ -2106,15 +2117,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * interface a lambda was made for: it holds the function.
 	 */
 	private static LispSymbol lambdaStructure(JavaClass target) {
-		return JavaNames.symbol(target.lispName() + "%lambda");
+		return JavaNames.lambdas(target);
 	}
 
 	private static LispSymbol lambdaMaker(JavaClass target) {
-		return JavaNames.symbol("%make-" + target.lispName() + "%lambda");
+		return JavaNames.symbol("%make-" + lambdaStructure(target).name());
 	}
 
 	private static LispSymbol lambdaTest(JavaClass target) {
-		return JavaNames.symbol(target.lispName() + "%lambda?");
+		return JavaNames.symbol(lambdaStructure(target).name() + "?");
 	}
 
 	/** The function a lambda that is a structure holds. */
@@ -3796,15 +3807,20 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal otherwise = this.namesOfAny.contains(name)
 					? runtimeCall("class-name", RECEIVER, name == CLASS_NAME ? T : NIL)
 					: runtimeCall("no-receiver", RECEIVER, string("getClass()"));
+			LispSymbol held = new LispSymbol("%c");
+			LispVal named = list(slotAccessor(this.classes.library(CLASS), name == CLASS_NAME ? "name" : "simpleName"),
+					held);
 			if (classesHeld) {
 				// the names of the class object of the object's class, where the program
 				// has the class objects of every class an object can be of
-				LispSymbol held = new LispSymbol("%c");
-				LispVal named = list(
-						slotAccessor(this.classes.library(CLASS), name == CLASS_NAME ? "name" : "simpleName"), held);
 				forms.add(list(cl("defun"), name, list(RECEIVER), JavaForms.let(held, list(INSTANCE_CLASS, RECEIVER),
 						List.of(call("if", held, named, otherwise)))));
 				continue;
+			}
+			if (!this.classes.classedLambdas.isEmpty()) {
+				// a lambda's are its class's
+				otherwise = JavaForms.let(held, list(LAMBDA_CLASS_OF, RECEIVER),
+						List.of(call("if", held, named, otherwise)));
 			}
 			List<LispVal> arms = new ArrayList<>();
 			arms.add(cl("cond"));
@@ -11277,9 +11293,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param byReach the form answering of the class object alone where the answer is
 	 * told by how far its class's loader reaches and the package it is in
 	 * ({@link #reachKept}), or {@code null}
+	 * @param ofLambdas what the class of an interface's lambdas answers
+	 * ({@link #classedLambdas}), or {@code null} for nothing
 	 */
 	private LispVal byClass(Typed receiver, Function<@Nullable JavaClass, @Nullable Answer> answer,
-			List<LispSymbol> arguments, @Nullable Function<LispVal, LispVal> byReach) {
+			List<LispSymbol> arguments, @Nullable Function<LispVal, LispVal> byReach, @Nullable Answer ofLambdas) {
 		JavaType argument = receiver.type() instanceof ClassType type && type.arguments().size() == 1
 				? type.arguments().get(0) : null;
 		if (argument != null && !(argument instanceof Wildcard) && !(argument instanceof Variable)) {
@@ -11301,6 +11319,17 @@ final class JavaLowering implements JavaEmitter.Context {
 						.add(string(candidate.binaryName));
 					table.append(found.key()).append('\0').append(candidate.binaryName).append('\0');
 					answered++;
+				}
+			}
+		}
+		if (ofLambdas != null) {
+			for (JavaClass target : this.classes.classedLambdas) {
+				if (bound == null || target.isSubclassOf(bound)) {
+					// named after its first interface (lambdaClasses)
+					String name = implemented(target).get(0).binaryName + JavaNames.LAMBDAS;
+					answers.putIfAbsent(ofLambdas.key(), ofLambdas);
+					classesByAnswer.computeIfAbsent(ofLambdas.key(), known -> new ArrayList<>()).add(string(name));
+					table.append(ofLambdas.key()).append('\0').append(name).append('\0');
 				}
 			}
 		}
@@ -11358,7 +11387,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Typed receiver = Objects.requireNonNull(call.receiver());
 		Typed argument = call.arguments().get(0);
 		if (argument.constant() instanceof String name) {
-			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), List.of(), null);
+			return byClass(receiver, declaration -> resourceBeside(declaration, name, url), List.of(), null, null);
 		}
 		// the class object, then the name, each read once
 		LispSymbol held = temporary();
@@ -11366,14 +11395,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.nonNull.add(held);
 		LispVal chosen = byClass(new Typed(held, receiver.type()),
 				declaration -> computedBeside(declaration, name, affixes(argument), url, call.pos()), List.of(name),
-				object -> library(CLASS, url ? "besideUrl" : "beside", List.of(object, name)));
+				object -> library(CLASS, url ? "besideUrl" : "beside", List.of(object, name)), null);
 		return list(cl("let*"), list(list(held, receiver.form()), list(name, dereferenced(argument.form()))), chosen);
 	}
 
 	@Override
 	public LispVal classLoader(Invocation call) {
+		// a lambdas' class is the program's, whose loader its kind tells where the class
+		// objects keep theirs (LAMBDAS_KIND)
 		return byClass(Objects.requireNonNull(call.receiver()), this::loaderOf, List.of(),
-				object -> library(CLASS, "loaderOf", List.of(object)));
+				object -> library(CLASS, "loaderOf", List.of(object)),
+				new Answer("true", library(CLASS_LOADER, "program", List.of())));
 	}
 
 	/**
@@ -11951,6 +11983,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			.count();
 		this.classesTagged = this.classes.classOfs.contains(this.objectType.declaration())
 				&& instantiable >= TEXT_TABLE;
+		List<JavaClass> classed = classedLambdas();
+		if (!classed.equals(this.classes.classedLambdas)) {
+			// what asks a class object of them is lowered again
+			this.classes.classedLambdas = classed;
+			this.classes.changed();
+		}
+		// the table is then of places (placed): the class objects of the classes it
+		// holds, TEXT_TABLE or more, are made where first asked for
+		this.lambdasByTag = this.suspended && this.session == null && this.classesTagged
+				&& classed.stream().filter(target -> !this.classes.isIntersection(target)).count() >= LAMBDAS_TAGGED;
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
 			forms.addAll(classOfFunction(of, deepestFirst));
 		}
@@ -12143,6 +12185,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							function(slotAccessor(this.classes.library(CLASS), "name")),
 							renamed.size() > 1 ? list(renamed) : NIL)));
 		}
+		lambdaClasses(forms, inits);
 		this.effects = saved;
 		this.classInits = inits;
 	}
@@ -12246,7 +12289,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
 			rewritten.add(list(cl("defun"), inner, list(innerParameters), text != null ? text
-					: dispatched(textual(merged(byKind(defun.get(3), kinds)), texts), places.size())));
+					: dispatched(textual(merged(byKind(kindTold(defun.get(3), kind), kinds)), texts), places.size())));
 		}
 		forms.clear();
 		forms.addAll(rewritten);
@@ -12492,7 +12535,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			made.add(each);
 		}
 		LispVal asked = changed ? list(made) : form;
-		return cons.car().equals(CLASS_OF_TAG_OP) ? list(CLASS_OBJECT_OF, asked) : asked;
+		return cons.car().equals(CLASS_OF_TAG_OP) && elements.get(2).equals(CLASSES_BY_TAG)
+				? list(CLASS_OBJECT_OF, asked) : asked;
 	}
 
 	/** The class objects' names by their places, slices of {@link #OBJECTS_SLICE}. */
@@ -13551,8 +13595,17 @@ final class JavaLowering implements JavaEmitter.Context {
 						quote(arrayRecord(new ArrayType(object.getKey())))));
 			}
 		}
-		LispVal component = list(slotAccessor(this.classes.library(CLASS), "component"), RECEIVER);
-		arms.add(list(T, runtimeCall("array-nest", list(ARRAY_OF, component))));
+		JavaClass type = this.classes.library(CLASS);
+		LispVal component = list(slotAccessor(type, "component"), RECEIVER);
+		// an array of an interface's lambdas, whose class is made where the program runs,
+		// is named after it and is what an array of its first interface is
+		LispVal lambdas = call("cons",
+				call("%string-concat", list(slotAccessor(type, "simpleName"), RECEIVER), string("[]")),
+				call("cons", call("%string-concat",
+						call("%string-concat", string("[L"), list(slotAccessor(type, "name"), RECEIVER)), string(";")),
+						call("cdr", list(ARRAY_OF,
+								call("svref", list(slotAccessor(type, "interfaces"), RECEIVER), integer(0))))));
+		arms.add(list(T, ofLambdas(lambdas, runtimeCall("array-nest", list(ARRAY_OF, component)))));
 		return list(cl("defun"), ARRAY_OF, list(RECEIVER), list(arms));
 	}
 
@@ -13632,7 +13685,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms.add(list(component,
 					call("logior", integer(1040), call("logand", integer(7), list(CLASS_MODIFIERS, component)))));
 		}
-		arms.add(list(T, library(CLASS, "unknownModifiers", List.of(RECEIVER))));
+		// a lambdas' class is final and synthetic, as a JDK's and native-image's
+		arms.add(list(T, ofLambdas(integer(0x1010), library(CLASS, "unknownModifiers", List.of(RECEIVER)))));
 		return list(cl("defun"), CLASS_MODIFIERS, list(RECEIVER), list(arms));
 	}
 
@@ -13905,16 +13959,25 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 51: {
 				// a class object's test of an instance: its function, else (testsByClass)
 				// the classes above the class of the value's structure
-				if (!this.classes.testsByClass) {
+				if (!this.classes.testsByClass && this.classes.classedLambdas.isEmpty()) {
 					return call("if", madeCall(call("funcall", call.argument(0), call.argument(1))), T, NIL);
 				}
+				// a lambdas' class has no function: a lambda of the class is its
+				// instance,
+				// which the class of the value's structure tells too (case 52)
 				LispSymbol test = temporary();
 				return JavaForms.let(test, call.argument(0),
 						List.of(call("if", test, call("if", madeCall(call("funcall", test, call.argument(1))), T, NIL),
-								library(CLASS, "structureUnder", List.of(call.argument(2), call.argument(1))))));
+								this.classes.testsByClass
+										? library(CLASS, "structureUnder", List.of(call.argument(2), call.argument(1)))
+										: call("eq", list(LAMBDA_CLASS_OF, call.argument(1)), call.argument(2)))));
 			}
-			case 52:
-				return runtimeCall("class-of-tag", list(cl("%obj-tag"), call.argument(0)), CLASSES_BY_TAG);
+			case 52: {
+				LispVal found = runtimeCall("class-of-tag", list(cl("%obj-tag"), call.argument(0)), CLASSES_BY_TAG);
+				// a lambda's structure is of its class
+				return this.classes.classedLambdas.isEmpty() ? found
+						: call("or", found, list(LAMBDA_CLASS_OF, call.argument(0)));
+			}
 			case 53:
 				// no list has a class in a program that writes none and declares none
 				if (this.classes.proxies.literal.isEmpty() && this.classes.metadataProxies().isEmpty()) {
@@ -14270,8 +14333,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		groupedArms(arms, none, NIL);
-		arms.add(list(T, this.jdkGenericLines.isEmpty() ? library(TYPES, "unknown", List.of(RECEIVER, what))
-				: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES))));
+		// a lambdas' class names no generic type: its interfaces as they are
+		arms.add(list(T,
+				ofLambdas(NIL, this.jdkGenericLines.isEmpty() ? library(TYPES, "unknown", List.of(RECEIVER, what))
+						: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES)))));
 		return list(cl("defun"), CLASS_GENERIC, list(RECEIVER, member, what, asking), list(arms));
 	}
 
@@ -14828,7 +14893,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		groupedArms(arms, none, NIL);
-		arms.add(list(T, library(TYPES, "unknownAnnotations", List.of(RECEIVER))));
+		// a lambdas' class carries none
+		arms.add(list(T, ofLambdas(NIL, library(TYPES, "unknownAnnotations", List.of(RECEIVER)))));
 		List<LispVal> functions = new ArrayList<>();
 		functions.add(list(cl("defun"), CLASS_ANNOTATIONS, list(RECEIVER, member, what), list(arms)));
 		if (!numbers.isEmpty()) {
@@ -15100,7 +15166,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		groupedArms(arms, none, NIL);
-		arms.add(list(T, library(TYPES, "unknownAnnotations", List.of(RECEIVER))));
+		// a lambdas' class carries none
+		arms.add(list(T, ofLambdas(NIL, library(TYPES, "unknownAnnotations", List.of(RECEIVER)))));
 		return list(cl("defun"), CLASS_ANNOTATED, list(RECEIVER, member, what),
 				list(cl("cond"), list(call("eql", what, integer(7)), list(owners)),
 						list(call("eql", what, integer(8)), list(inners)), list(T, list(arms))));
@@ -15431,7 +15498,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				arms.add(list(call("eq", RECEIVER, object.getValue()), list(made)));
 			}
 		}
-		arms.add(list(T, library(TYPES, "unknownDeclaredClasses", List.of(RECEIVER))));
+		// a lambdas' class declares none
+		arms.add(list(T, ofLambdas(list(cl("vector")), library(TYPES, "unknownDeclaredClasses", List.of(RECEIVER)))));
 		return list(cl("defun"), CLASS_DECLARED_CLASSES, list(RECEIVER), list(arms));
 	}
 
@@ -19038,7 +19106,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The function answering {@code getClass()} read as a value under a class: the object
 	 * of the class the value is an instance of, among the classes under that one the
-	 * program can hold an instance of. A lambda's class has no object.
+	 * program can hold an instance of. A lambda has the class of its interface's lambdas
+	 * where they have one ({@link #classedLambdas}), else none.
 	 */
 	private List<LispVal> classOfFunction(JavaClass of, List<JavaClass> deepestFirst) {
 		List<LispVal> arms = new ArrayList<>();
@@ -19068,9 +19137,19 @@ final class JavaLowering implements JavaEmitter.Context {
 			instances = runtimeCall("class-of-tag", list(cl("%obj-tag"), RECEIVER), CLASSES_BY_TAG);
 			arms = new ArrayList<>(List.of(cl("cond"), list(instances)));
 		}
+		boolean lambdas = false;
+		for (JavaClass target : this.classes.classedLambdas) {
+			lambdas |= any || target.isSubclassOf(of);
+		}
 		if (any && (this.generated.contains(CLASS_NAME) || this.generated.contains(SIMPLE_NAME))) {
 			// the class of an object of the program's classes, which getClass().getName()
 			// and getSimpleName() read the names of: one function the three share
+			if (lambdas) {
+				// a lambda's class with them
+				arms.add(list(list(LAMBDA_CLASS_OF, RECEIVER)));
+				instances = list(arms);
+				lambdas = false;
+			}
 			functions.add(list(cl("defun"), INSTANCE_CLASS, list(RECEIVER), instances));
 			arms = new ArrayList<>(List.of(cl("cond"), list(list(INSTANCE_CLASS, RECEIVER))));
 		}
@@ -19092,7 +19171,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					any ? call("if", call("array-has-fill-pointer-p", RECEIVER), classValue(this.objectType), array)
 							: array));
 		}
-		arms.add(list(T, runtimeCall("no-class", RECEIVER)));
+		// a lambda's class past every other
+		arms.add(list(T, lambdas ? list(LAMBDA_CLASS, RECEIVER) : runtimeCall("no-class", RECEIVER)));
 		functions.add(list(cl("defun"), classOfName(of), list(RECEIVER), list(arms)));
 		return functions;
 	}
@@ -19102,6 +19182,245 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code nil} for any other value ({@link #classOfFunction}).
 	 */
 	private static final LispSymbol INSTANCE_CLASS = new LispSymbol("Object%class-of%instance");
+
+	/**
+	 * The function answering the class of a lambda that has one, as the last arm of a
+	 * function answering an object's class: any other value has none
+	 * ({@code %java-no-class}).
+	 */
+	private static final LispSymbol LAMBDA_CLASS = new LispSymbol("%lambda-class");
+
+	/** That class, or {@code nil} for any other value ({@link #lambdaClasses}). */
+	private static final LispSymbol LAMBDA_CLASS_OF = new LispSymbol("%lambda-class-of");
+
+	/** The function making the class of the lambdas of some interfaces. */
+	private static final LispSymbol LAMBDAS_OF = new LispSymbol("%lambdas-of");
+
+	/**
+	 * The interfaces' places by the tags of their lambdas' structures, and a class made
+	 * in its interface's place, where {@link #lambdasByTag}.
+	 */
+	private static final LispSymbol LAMBDAS_BY_TAG = new LispSymbol("%lambdas-by-tag");
+
+	/**
+	 * The kind of a lambdas' class ({@code Class}'s {@code kind}): a bit above every
+	 * place, which a table over the class objects tells one by past its arms, and the
+	 * program's loader (read where the class objects keep theirs). One number, as a
+	 * comparison with it is half the bytes of a test of the bit.
+	 */
+	private static final int LAMBDAS_KIND = 1 << 29 | CLASS_PROGRAM;
+
+	/**
+	 * From how many interfaces the classes of their lambdas are found by the structure's
+	 * tag ({@link #lambdasByTag}): an arm is some 60 B of wasm, an interface in the table
+	 * two, and the table some 400 B -- 750 where a start-up image would have dropped what
+	 * makes it (measured 2026-12-13).
+	 */
+	private static final int LAMBDAS_TAGGED = 8;
+
+	/**
+	 * Whether the class of a lambda made for one interface is found by its structure's
+	 * tag, as a class's object is ({@link #CLASSES_BY_TAG}): where the program makes that
+	 * table of the places of class objects made where first asked for
+	 * ({@link #lazyObjects}), which name each place.
+	 */
+	private boolean lambdasByTag;
+
+	/**
+	 * The interfaces whose lambdas have a class: one class for the lambdas of an
+	 * interface, made where the program first asks for it of the interface's class object
+	 * -- of each interface of an intersection. A lambda tells its interface where it is a
+	 * structure, so they are the interfaces under one the program asks a value's class
+	 * under ({@code getClass()} of a value typed by an interface, read as a value: their
+	 * lambdas are made structures, and the program is lowered again where one was a
+	 * function), and, where it asks the class of a value read as an {@code Object}, those
+	 * whose lambdas are structures and whose class object the program has: making every
+	 * lambda a structure, or the class object of every lambda's interface, for a question
+	 * every program asks costs each of them, as does making the lambdas under an
+	 * interface structures where a name of a value's class is read
+	 * ({@code x.getClass().getName()}), which answers of the lambdas that have a class
+	 * ({@code .kb/java-frontend.md}, "A class as a value"). The class objects of their
+	 * interfaces, and {@code Object}'s, are made.
+	 */
+	private List<JavaClass> classedLambdas() {
+		boolean any = this.classes.classOfs.contains(this.objectType.declaration());
+		List<JavaClass> asked = new ArrayList<>();
+		for (JavaClass of : this.classes.classOfs) {
+			if (of.isInterface) {
+				asked.add(of);
+			}
+		}
+		if (this.classes.lambdaTargets.isEmpty() || (!any && asked.isEmpty())) {
+			return List.of();
+		}
+		List<JavaClass> classed = new ArrayList<>();
+		List<JavaClass> plain = new ArrayList<>();
+		for (JavaClass target : this.classes.lambdaTargets) {
+			boolean tagged = this.classes.taggedLambdas.contains(target);
+			if (asked.stream().anyMatch(target::isSubclassOf)) {
+				classed.add(target);
+				if (!tagged) {
+					plain.add(target);
+				}
+			}
+			else if (any && tagged
+					&& implemented(target).stream().allMatch(each -> this.classes.classValues.contains(raw(each)))) {
+				classed.add(target);
+			}
+		}
+		if (!plain.isEmpty()) {
+			tag(plain);
+		}
+		for (JavaClass target : classed) {
+			// as getInterfaces() reaches them: no value the program holds, which would
+			// answer its members
+			for (JavaClass each : implemented(target)) {
+				classValue(raw(each), false);
+			}
+		}
+		if (!classed.isEmpty()) {
+			classValue(this.objectType, false);
+		}
+		return classed;
+	}
+
+	/**
+	 * The interfaces a lambda made for an interface implements: an intersection's each.
+	 */
+	private List<JavaClass> implemented(JavaClass target) {
+		return this.classes.isIntersection(target) ? target.interfaces : List.of(target);
+	}
+
+	/**
+	 * The functions answering the classes of the lambdas ({@link #classedLambdas}), after
+	 * the class objects are placed. {@link #LAMBDAS_OF} makes a class of its interfaces:
+	 * final and synthetic, under {@code Object}, named after its first interface
+	 * ({@code Name$$Lambda}, as the lambdas' structure is; its simple name the name after
+	 * the package, as a JDK's and native-image's), with no canonical name, implementing
+	 * the interfaces, of the program's loader, with no test of an instance of its own (a
+	 * function closing over the class is some 500 B of wasm): {@code Class}'s test asks
+	 * whether the value is a lambda of the class, as it asks the class of a structure
+	 * ({@code Class.test0}, {@code structureClass0}). {@link #LAMBDA_CLASS_OF} has an arm
+	 * for an interface -- the test of its lambdas' structure and a variable holding the
+	 * class once it is made (some 50 B of wasm an arm) -- but where the program finds a
+	 * structure's class by its tag ({@link #lambdasByTag}): the tag of the lambdas of one
+	 * interface then finds the interface's place in a table of its own
+	 * ({@code %java-places-by-tag} of the classes' names with {@code $$Lambda}; a
+	 * character or two of a text an interface), which holds the class in the place's
+	 * stead once it is made, and the arms are the intersections'. The table is made where
+	 * a value is first asked: a start-up asking none leaves nothing in its image. On a
+	 * target of threads the classes are made before the program runs: two threads asking
+	 * at once would make two.
+	 */
+	private void lambdaClasses(List<LispVal> forms, List<LispVal> inits) {
+		if (this.classes.classedLambdas.isEmpty()) {
+			return;
+		}
+		// the class objects' places, where a lambda's class is found by its tag
+		Map<String, Long> byTag = this.lambdasByTag ? this.lazyObjects : null;
+		if (this.lambdasByTag && byTag == null) {
+			throw new IllegalStateException("a lambda's class is found by a table the pass does not make");
+		}
+		JavaClass type = this.classes.library(CLASS);
+		Method constructor = constructors(type).get(0);
+		reach(constructor);
+		makes(constructor.owner);
+		LispSymbol first = new LispSymbol("%f");
+		LispSymbol all = new LispSymbol("%a");
+		LispSymbol name = new LispSymbol("%n");
+		LispVal simple = runtimeCall("substring", name,
+				call("+", runtimeCall("last-index-of-char", name, integer('.')), integer(1)), NIL);
+		forms.add(list(cl("defun"), LAMBDAS_OF, list(first, all), JavaForms.let(name,
+				list(cl("%string-concat"), list(slotAccessor(type, "name"), first), string(JavaNames.LAMBDAS)),
+				List.of(form(JavaNames.creator(constructor), List.of(name, simple, string(""), integer(LAMBDAS_KIND),
+						classValue(this.objectType, false), call("or", all, call("vector", first)), NIL, NIL, NIL))))));
+		List<Integer> places = new ArrayList<>();
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass target : this.classes.classedLambdas) {
+			List<JavaClass> implemented = implemented(target);
+			LispSymbol held = classValue(raw(implemented.get(0)), false);
+			if (byTag != null && implemented.size() == 1) {
+				places.add(Objects.requireNonNull(byTag.get(held.name())).intValue());
+				continue;
+			}
+			LispVal interfaces = NIL;
+			if (implemented.size() > 1) {
+				List<LispVal> each = new ArrayList<>(List.of(cl("vector")));
+				for (JavaClass one : implemented) {
+					each.add(classValue(raw(one), false));
+				}
+				interfaces = list(each);
+			}
+			// an earlier buffer's class is the lambdas'
+			LispSymbol variable = classVariable(lambdaStructure(target).name());
+			LispVal made = call("setq", variable, list(LAMBDAS_OF, held, interfaces));
+			forms.add(list(cl("defvar"), variable, NIL));
+			arms.add(list(list(lambdaTest(target), RECEIVER), call("or", variable, made)));
+			if (!this.suspended) {
+				inits.add(this.session != null ? call("if", variable, NIL, made) : made);
+			}
+		}
+		LispVal armed = arms.size() > 1 ? list(arms) : NIL;
+		if (byTag != null) {
+			// a structure's tag is "%struct-" and its name: the class's
+			LispVal named = list(cl("lambda"), list(PLACE),
+					list(cl("%string-concat"), list(CLASS_OBJECT_NAME, PLACE), string(JavaNames.LAMBDAS)));
+			LispSymbol tag = new LispSymbol("%g");
+			forms.add(list(cl("defvar"), LAMBDAS_BY_TAG, NIL));
+			armed = JavaForms
+				.let(tag, list(cl("%obj-tag"), RECEIVER),
+						List.of(JavaForms.let(PLACE, runtimeCall("class-of-tag", tag, call("or", LAMBDAS_BY_TAG,
+								call("setq", LAMBDAS_BY_TAG,
+										runtimeCall("places-by-tag", string(numbersText(places)), named, NIL)))),
+								List.of(call("if", call("integerp", PLACE),
+										call("setf", call("gethash", call("symbol-name", tag), LAMBDAS_BY_TAG),
+												list(LAMBDAS_OF, list(CLASS_OBJECT, PLACE), NIL)),
+										call("or", PLACE, armed))))));
+		}
+		forms.add(list(cl("defun"), LAMBDA_CLASS_OF, list(RECEIVER), armed));
+		forms.add(list(cl("defun"), LAMBDA_CLASS, list(RECEIVER),
+				call("or", list(LAMBDA_CLASS_OF, RECEIVER), runtimeCall("no-class", RECEIVER))));
+	}
+
+	/** Whether a kind ({@code Class}'s) is a lambdas' class's. */
+	private static LispVal ofLambdas(LispVal kind) {
+		return call("eql", kind, integer(LAMBDAS_KIND));
+	}
+
+	/**
+	 * What a function over the class objects answers of a class it has no arm for: of a
+	 * lambdas' class, made where the program runs, {@code answer}; of any other,
+	 * {@code otherwise}.
+	 */
+	private LispVal ofLambdas(LispVal answer, LispVal otherwise) {
+		if (this.classes.classedLambdas.isEmpty()) {
+			return otherwise;
+		}
+		return call("if", ofLambdas(list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER)), answer,
+				otherwise);
+	}
+
+	/**
+	 * A form with each read of the kind of the class object asked a read of the kind a
+	 * table is told ({@link #placed}).
+	 */
+	private static LispVal kindTold(LispVal form, LispVal read) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(QUOTE_OP)) {
+			return form;
+		}
+		if (cons.car().equals(((LispCons) read).car()) && cons.print().equals(read.print())) {
+			return KIND;
+		}
+		List<LispVal> elements = cons.toList();
+		List<LispVal> each = new ArrayList<>(elements.size());
+		boolean changed = false;
+		for (LispVal element : elements) {
+			LispVal one = kindTold(element, read);
+			changed |= one != element;
+			each.add(one);
+		}
+		return changed ? list(each) : form;
+	}
 
 	/**
 	 * The class objects of the classes an object can be of, by the tags of their

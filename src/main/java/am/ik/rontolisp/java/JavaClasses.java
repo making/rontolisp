@@ -298,6 +298,23 @@ final class JavaClasses {
 	}
 
 	/**
+	 * Whether an interface is the one a lambda cast to an intersection is made for
+	 * ({@link #intersection}): its lambdas implement the interfaces it extends.
+	 */
+	boolean isIntersection(JavaClass target) {
+		return this.intersections.containsValue(target);
+	}
+
+	/**
+	 * The interfaces whose lambdas have a class, as the last pass told them
+	 * ({@code JavaLowering}'s {@code classedLambdas}): such a class object has no test of
+	 * an instance of its own, so {@code Class.isInstance} and {@code cast} ask whether
+	 * the value is a lambda of that class, and a class object answering by its class's
+	 * name answers for it; where they change, the program is lowered again.
+	 */
+	List<JavaClass> classedLambdas = List.of();
+
+	/**
 	 * The methods of the library's Java source a pass called: only these are lowered.
 	 * Kept over the passes, as the two sets after it.
 	 */

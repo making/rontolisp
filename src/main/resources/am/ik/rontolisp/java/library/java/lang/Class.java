@@ -41,7 +41,9 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // 1 an interface, 2 an array type, 4 a primitive type, 8 an enum, 16 a record, 32 an
     // annotation interface where the program asks isAnnotation(); above the eight bits the
     // place among the class objects the lowering's tables over them test (0: none), which
-    // they compare instead of the object
+    // they compare instead of the object. The class of an interface's lambdas, which the
+    // lowering makes where the program first asks for it (JavaLowering.lambdaClasses),
+    // has a bit above every place instead
     private final int kind;
 
     private final Class<?> superclass;
