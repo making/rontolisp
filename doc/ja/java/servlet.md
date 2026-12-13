@@ -56,7 +56,14 @@ rontolisp Hello.java $LIBS -o worker.wasm --no-wasi --emit-worker-entry   # a re
 `address(InetSocketAddress)`）を受け取ります。残りはどれも省略でき、順序も自由です。`start()` は
 アドレスに bind し、ビルダーに渡されたものを渡された順に登録し、アプリケーションを初期化して
 リクエストを受け付けます。`build()` は代わりに定義を返します。定義は以後変わらず、`start()` を
-呼ぶたびに新しいサーバーを起動します。
+呼ぶたびに新しいサーバーを起動します。定義の `prepare()` は起動を 2 段階に分けます。コンテキストが
+できてからサーブレットの使うものを作り、Web サーバーを最後に起動するフレームワークのように、2 つの
+段階のあいだにプログラム自身の処理を挟むためのものです。`prepare()` はアプリケーションを登録し、
+コンテキストのリスナーとフィルターを初期化します。この時点ではサーブレットをロードせず、アドレスにも
+bind しません。その戻り値の `start()` がサーブレットをロードし、アドレスに bind してリクエストを
+受け付けます（`close()` は初期化したアプリケーションを破棄します）。その `start()` の前に
+`loadEveryServlet()` を呼ぶと、`loadOnStartup` を指定していないサーブレットも `start()` でロード
+します。呼ばなければ、そのサーブレットは最初のリクエストでロードされます。
 
 ```console
 ServletHttpServer server = ServletHttpServer.builder()

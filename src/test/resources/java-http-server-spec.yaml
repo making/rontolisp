@@ -2526,10 +2526,13 @@ programs:
           }
 
           public static void main(String[] args) throws Exception {
-              ServletHttpServer server = ServletHttpServer.builder()
+              // the start in two steps: the context initialized, then every servlet loaded, the address bound and served
+              ServletHttpServer.Prepared prepared = ServletHttpServer.builder()
                   .address(new InetSocketAddress("127.0.0.1", @PORT@))
                   .servlet("session", new Session(), servlet -> servlet.urlPatterns("/session/*").asyncSupported())
-                  .start();
+                  .build()
+                  .prepare();
+              ServletHttpServer server = prepared.loadEveryServlet().start();
               System.out.println("listening " + server.port());
           }
 

@@ -295,6 +295,21 @@ five fresh node processes each, instantiation and `GET /`, wall / process CPU:
 `rest-controller` 262-282 / 607-649 against 346-389 / 904-1,006; the lite hello world 73-92 /
 101-123 against 83-100 / 138-157.
 
+**What a first fetch is made of** (2026-12-13, node 24, a Spring Boot hello world's Worker of
+6.0 MB with its image, load 4): 379-395 ms -- the instance 20, `_initialize` 152-168 (some
+66,000 objects), the request some 210, of which the engine's compilation of functions at their first
+call is the largest part: 3,761 functions, 1.05 MB of bodies into 9.0 MB of machine code
+(`--trace-wasm-compilation-times`), 93 ms of it the two functions of `%class-members` a first
+`Class.getDeclaredMethods()` reaches (o33) -- a sampling profile shows that time as the
+caller's own. Compiled ahead (`--no-wasm-lazy-compilation`, 0.17 s on the engine's threads)
+the same fetch is 282 ms. **Traps of the measure**: node loads its fetch classes at the first
+`Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
+`Request` made before the timing, 221-241 without); and what a servlet's initialization
+costs moves to the first request that shares its functions once the image holds it (the
+`DispatcherServlet`: 40 ms of run and as much of compilation; the first request with a
+`@PathVariable` then 80 ms for 20). The scripts:
+`.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/boot-probe/`.
+
 ## The fold (`eval/StartupFold`)
 
 **Invariant: what the module runs after its start-up is analyzed over the frozen heap, and its

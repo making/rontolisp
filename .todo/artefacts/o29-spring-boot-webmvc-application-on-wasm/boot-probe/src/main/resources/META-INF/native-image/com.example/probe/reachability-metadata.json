@@ -1,20 +1,6 @@
 {
   "reflection": [
     {
-      "type": "org.apache.commons.logging.impl.Jdk14Logger",
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": [
-            "java.lang.String"
-          ]
-        }
-      ]
-    },
-    {
-      "type": "java.util.logging.LogManager"
-    },
-    {
       "type": {
         "proxy": [
           "org.springframework.boot.context.properties.ConfigurationProperties"

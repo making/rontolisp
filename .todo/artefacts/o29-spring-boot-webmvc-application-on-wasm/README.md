@@ -94,15 +94,17 @@ but what the probe's directory holds.
 ## The Spring Boot probe
 
 `boot-probe/`: `spring-boot-starter-webmvc` 4.2.0 without Tomcat, logback, Jackson and
-SnakeYAML, a `@SpringBootApplication` class with one `@RestController`, and a
-`ServletWebServerFactory` over `servlet-httpserver` with its auto-configuration (a sketch
-of step 2: no error page, no shutdown, the server started where it is made). Its metadata
-holds the entries the item's file lists as written by hand.
+SnakeYAML, the repository's `servlet-httpserver-spring-boot` for the web server, and a
+`@SpringBootApplication` class with one `@RestController`. Its metadata holds the entries
+the item's file lists as written by hand. Until the module was made the probe carried a
+factory of its own, which only started the server where it was made: the numbers below
+that say so were measured with it.
 
 How it was run (2026-12-13; nothing is installed into the shared local repository:
 `-Dmaven.repo.local=<scratch>` with `-Dmaven.repo.local.tail=$HOME/.m2/repository`):
 
-1. `mvn compile` and `dependency:build-classpath` twice, the second with
+1. `servlet-httpserver` and `servlet-httpserver-spring-boot` installed into the scratch
+   repository; `mvn compile` and `dependency:build-classpath` twice, the second with
    `-Dclassifier=sources`: the class path of the JDK's run and the sources jars.
 2. Spring Boot's AOT processor on the JDK:
    `java -cp target/classes:<class path> org.springframework.boot.SpringApplicationAotProcessor
@@ -111,16 +113,19 @@ How it was run (2026-12-13; nothing is installed into the shared local repositor
    reflection entries, 28 resource entries), then `javac` of `<out>/sources` for the JDK's
    run in AOT mode (`-Dspring.aot.enabled=true`).
 3. The interpreter: `HelloApplication.java` with `--java-parameters` and a source path of
-   the probe's resources, `<out>/sources`, `<out>/resources`, `servlet-httpserver`'s tree and
-   the sources jars; ahead of them a directory shadowing two of Spring Boot's classes by one
-   line each: `JavaLoggingSystem.loadConfiguration` sets the root logger's level instead of
+   the probe's resources, `<out>/sources`, `<out>/resources`, the trees of `servlet-httpserver`
+   and of the module (its sources and its resources, for the metadata) and the sources jars;
+   ahead of them a directory shadowing two of Spring Boot's classes by one line each:
+   `JavaLoggingSystem.loadConfiguration` sets the root logger's level instead of
    `LogManager.readConfiguration(..)`, and `ApplicationHome.findSource` returns `null` first.
 4. `SERVER_PORT` a free port; ready at the log's `Started `; then `GET /`,
    `/hello/Spring`, `/hello/Spring?greeting=Hi`, `/nope`.
 
-The interpreter's four answers are the JDK's in AOT mode: status, headers but `Date`, body
-(the 404 is `servlet-httpserver`'s page on both, the factory registering no error page).
-Where it stopped before, in order, is in the item's file.
+The interpreter's four answers are the JDK's in AOT mode: status, headers but `Date`, body.
+The 404 is Spring Boot's own on both, through the error page the factory registers: an
+empty body, since without Jackson nothing writes the error controller's map (with the
+factory the probe had before, `servlet-httpserver`'s page). Where it stopped before, in
+order, is in the item's file.
 
 The compile paths (2026-12-13), with the source path of step 3 and `--java-parameters`,
 each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
@@ -137,16 +142,29 @@ each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
   (21 ms) and its `_initialize` (150-172 ms) by wrapping `WebAssembly.Instance`; with
   `spring.mvc.servlet.load-on-startup=1` added to the probe's `application.properties`,
   454-490 ms and the first `/hello/Spring` 81-98 ms against 22;
-- the component: `--component -o boot.component.wasm`, also with `--optimize=closed`;
-  served with `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
-  gc=y,exceptions=y,function-references=y`, and its stop's frames named from a compile with
-  `-Drontolisp.wasm.debug-func-sizes=true` (the same bytes: the flag prints each function's
-  final index and name). With `boot-probe/two-phase-start.patch` (the context initialized
-  in `getWebServer`, the server begun in `WebServer.start()`, as Spring Boot's contract
-  has it: `-p1` from the repository's root for `servlet-httpserver`, from this directory
-  for the probe) the component answers the five requests as the JDK does: 19,194,463 B,
-  229 s, 4.2 GB; `GET /` in 6.6 s (the start-up: `Started HelloApplication in 6.459
-  seconds`), then 44, 8, 4 and 3 ms from the same instance. Without the patch a bean made
-  by a reflective call of its factory method takes a turn once the server's thread can go
-  on, and is refused (`a thread waiting inside a method the run time calls`);
+- the same Worker with the module (and `-Drontolisp.startup-image=true`): 6,020,206 B,
+  2,170,523 with `gzip -9`, every servlet loaded in the image. Beside the module built
+  when the factory left the `DispatcherServlet` to the first request (6,019,139 B), at
+  load 5: `GET /` first in 430-442 ms against 507-526, `/hello/Spring` after it in 80-82
+  ms against 19-21, `/hello/Spring` first in 497-507 ms against 531-541; with
+  `node --no-wasm-lazy-compilation`, `GET /` first in 282 ms against 321. `/nope` takes
+  26-31 ms (the error page's dispatch) against 7. Those times hold the 35-45 ms node takes
+  to load its fetch classes at the first `Request`: `first-request.mjs` now makes one
+  before it times anything (`GET /` first in 379-395 ms; `rest-controller`'s Worker 184-192).
+  What the first fetch is made of: `node --trace-wasm-compilation-times` prints each
+  function the engine compiles at its first call (3,761 of them, 141 ms and more, the two
+  functions of `%class-members` 93 ms), and `profile.mjs DIR OUT [PATH...]` writes V8's
+  sampling profile of the fetches, which `profile-report.py OUT LISTING` sums by function,
+  apart for `_initialize`, naming each wasm function by the listing a compile with
+  `-Drontolisp.wasm.debug-func-sizes=true` prints;
+- the component: `--component -o boot.component.wasm`; served with
+  `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
+  gc=y,exceptions=y,function-references=y`. With the module, 19,231,998 B (239 s, 4.1 GB),
+  it answers the five requests as the JDK does: `GET /` in 5.1 s (the start-up), then 27,
+  4, 28 (`/nope`) and 3 ms from the same instance. With the factory the probe had before,
+  every request was a 500: a bean made by a reflective call of its factory method took a
+  turn once the server's thread could go on, and was refused (`a thread waiting inside a
+  method the run time calls`; the frames named from a compile with
+  `-Drontolisp.wasm.debug-func-sizes=true`, which prints each function's final index and
+  name and changes no byte). The module's server starts once the context is refreshed;
 - the JVM: `-o boot.jar`.

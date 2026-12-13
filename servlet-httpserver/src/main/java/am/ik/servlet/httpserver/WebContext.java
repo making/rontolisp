@@ -221,6 +221,59 @@ final class WebContext implements ServletContext {
 		}
 	}
 
+	/**
+	 * The first step of a start in two, of what {@link #start()} does in one: the
+	 * listeners in their order and the filters in theirs, no servlet loaded.
+	 */
+	void initialize() throws ServletException {
+		ServletContextEvent event = new ServletContextEvent(this);
+		while (this.notified < this.contextListeners.size()) {
+			this.contextListeners.get(this.notified++).contextInitialized(event);
+		}
+		Servlet served = this.documentRoot != null ? this.documentRoot.servlet(this)
+				: this.classPath != null ? this.classPath.servlet(this) : null;
+		if (served != null) {
+			ServletRegistration.Dynamic registered = addServlet(DefaultServlet.NAME, served);
+			if (registered != null) {
+				registered.addMapping("/");
+			}
+		}
+		this.initialized = true;
+		for (FilterEntry filter : this.filters.values()) {
+			filter.filter.init(filter);
+			this.initializedFilters.add(filter);
+		}
+	}
+
+	/**
+	 * The second step: loads the servlets loaded on startup by their numbers and then,
+	 * where every servlet is to be loaded, the others as they were registered. A servlet
+	 * loaded already is left as it is.
+	 * @param every whether a servlet with no number to be loaded by is loaded too
+	 */
+	void load(boolean every) throws ServletException {
+		List<ServletEntry> loaded = new ArrayList<>();
+		for (ServletEntry servlet : this.servlets.values()) {
+			if (servlet.loadOnStartup() >= 0) {
+				int at = loaded.size();
+				while (at > 0 && loaded.get(at - 1).loadOnStartup() > servlet.loadOnStartup()) {
+					at--;
+				}
+				loaded.add(at, servlet);
+			}
+		}
+		if (every) {
+			for (ServletEntry servlet : this.servlets.values()) {
+				if (servlet.loadOnStartup() < 0) {
+					loaded.add(servlet);
+				}
+			}
+		}
+		for (ServletEntry servlet : loaded) {
+			servlet.servlet();
+		}
+	}
+
 	void executor(Executor executor) {
 		this.executor = executor;
 	}

@@ -59,7 +59,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * An instance of this class is a server that was started: {@link #stop()} ends it. A
- * {@link Definition} starts a new one each time.
+ * {@link Definition} starts a new one each time, in one step or, with work of the
+ * program's own between the context's initialization and the loading of the servlets, in
+ * two ({@link Definition#prepare()}).
  */
 public final class ServletHttpServer implements AutoCloseable {
 
@@ -652,6 +654,9 @@ public final class ServletHttpServer implements AutoCloseable {
 		 * registered, or a filter or a servlet refuses to initialize
 		 */
 		public ServletHttpServer start() throws IOException, ServletException {
+			// The steps of prepare() and of Prepared.start(), the address bound ahead of
+			// them, written out: a program compiled ahead of time that starts in one
+			// step holds one function of them.
 			// The application's classes are the ones the thread starting the server
 			// finds.
 			ClassLoader loader = Thread.currentThread().getContextClassLoader();
@@ -683,6 +688,11 @@ public final class ServletHttpServer implements AutoCloseable {
 				context.start();
 			}
 			catch (ServletException | RuntimeException ex) {
+				if (System.getProperty("java.class.path") != null) {
+					// A JDK's server that was never started keeps its address through
+					// its stop: one that was started releases it.
+					bound.start();
+				}
 				bound.stop(0);
 				context.stop();
 				throw ex;
@@ -701,6 +711,136 @@ public final class ServletHttpServer implements AutoCloseable {
 			context.executor(runs);
 			bound.start();
 			return new ServletHttpServer(bound, context, own);
+		}
+
+		/**
+		 * The start in two steps, for a program with work of its own between them, as a
+		 * framework that makes what its servlets ask for once the context is there and
+		 * starts its web server last: registers what the server was given and what the
+		 * application declares, then initializes the context's listeners and the filters,
+		 * as {@link #start()} does. No servlet is loaded and no address bound. What fails
+		 * is thrown after what was initialized is destroyed.
+		 * @return the server prepared, whose {@link Prepared#start()} loads the servlets,
+		 * binds the address and begins to serve
+		 * @throws ServletException if what the application is given or declares cannot be
+		 * registered, or a filter refuses to initialize
+		 */
+		public Prepared prepare() throws ServletException {
+			ClassLoader loader = Thread.currentThread().getContextClassLoader();
+			WebContext context = new WebContext(this.contextPath,
+					loader != null ? loader : ServletHttpServer.class.getClassLoader());
+			context.secure(this.secure != null);
+			try {
+				for (Registration registration : this.registrations) {
+					registration.register(context);
+				}
+				Registration discovery = this.discovery;
+				if (discovery != null) {
+					discovery.register(context);
+				}
+				context.initialize();
+			}
+			catch (ServletException | RuntimeException ex) {
+				context.stop();
+				throw ex;
+			}
+			return new Prepared(this, context);
+		}
+
+		/** The second step: the address bound, the application served. */
+		private ServletHttpServer serve(WebContext context) throws IOException {
+			if (System.getProperty("java.class.path") != null) {
+				// TCP_NODELAY, as start() sets it.
+				if (System.getProperty(NODELAY) == null) {
+					System.setProperty(NODELAY, "true");
+				}
+			}
+			Binding secure = this.secure;
+			HttpServer bound = secure != null ? secure.bind(this.address) : HttpServer.create(this.address, BACKLOG);
+			String path = context.getContextPath();
+			bound.createContext(path.isEmpty() ? "/" : path, context::handle);
+			ExecutorService own = null;
+			Executor runs = this.executor;
+			if (runs == null) {
+				own = Executors.newVirtualThreadPerTaskExecutor();
+				runs = own;
+			}
+			bound.setExecutor(runs);
+			context.executor(runs);
+			bound.start();
+			return new ServletHttpServer(bound, context, own);
+		}
+
+	}
+
+	/**
+	 * A server whose context and filters are initialized, with no servlet loaded and no
+	 * address bound yet: what {@link Definition#prepare()} answers. {@link #start()}
+	 * loads the servlets, binds the address and begins to serve; {@link #close()} gives
+	 * the application up.
+	 */
+	public static final class Prepared implements AutoCloseable {
+
+		private final Definition definition;
+
+		private final WebContext context;
+
+		private boolean every;
+
+		private boolean done;
+
+		private Prepared(Definition definition, WebContext context) {
+			this.definition = definition;
+			this.context = context;
+		}
+
+		/**
+		 * Has {@link #start()} load every servlet: after those with a number to be loaded
+		 * by, the others as they were registered. Otherwise a servlet with no number is
+		 * loaded by its first request, a time the specification leaves to the container.
+		 * @return this server
+		 */
+		public synchronized Prepared loadEveryServlet() {
+			this.every = true;
+			return this;
+		}
+
+		/**
+		 * Loads the servlets loaded on startup, binds the address and begins to serve.
+		 * @return the started server
+		 * @throws ServletException if a servlet refuses to initialize: what was
+		 * initialized is destroyed
+		 * @throws IOException if the address cannot be bound: the application stays
+		 * initialized, and the start may be tried again
+		 * @throws IllegalStateException if the server was started or closed
+		 */
+		public synchronized ServletHttpServer start() throws IOException, ServletException {
+			if (this.done) {
+				throw new IllegalStateException("the server was started or closed");
+			}
+			try {
+				this.context.load(this.every);
+			}
+			catch (ServletException | RuntimeException ex) {
+				this.done = true;
+				this.context.stop();
+				throw ex;
+			}
+			ServletHttpServer server = this.definition.serve(this.context);
+			this.done = true;
+			return server;
+		}
+
+		/**
+		 * Destroys the application's servlets, filters and context, unless the server was
+		 * started: {@link ServletHttpServer#stop()} ends that one.
+		 */
+		@Override
+		public synchronized void close() {
+			if (!this.done) {
+				this.done = true;
+				this.context.stop();
+			}
 		}
 
 	}

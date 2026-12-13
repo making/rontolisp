@@ -42,7 +42,14 @@ which nothing needs where the classes run.
   events as lambdas), `discover`, `documentRoot`, `sessions`, `errorPage`, `maxFormSize`,
   `log`, `https`, `executor`. `start()` starts
   the server; `build()` returns the definition, which nothing changes and which starts a
-  new server at each `start()`.
+  new server at each `start()`. `prepare()` of the definition is the start in two steps,
+  for a program with work of its own between them
+  ([`../servlet-httpserver-spring-boot/`](../servlet-httpserver-spring-boot): Spring Boot
+  makes its beans once the context is there and starts its web server last): the
+  application registered, the context's listeners and the filters initialized, no servlet
+  loaded and no address bound; then `start()` of what it returned loads the servlets,
+  binds the address and serves -- after `loadEveryServlet()`, those with no
+  `loadOnStartup` too --, or `close()` gives the application up.
 - A servlet is an instance, a class (made by its `public` constructor of no parameter) or
   a lambda of the request and the response; its options are `urlPatterns`,
   `loadOnStartup`, `asyncSupported`, `initParameter`, `multipartConfig`. A filter is an

@@ -37,6 +37,8 @@ import jakarta.servlet.AsyncListener;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.FilterConfig;
+import jakarta.servlet.GenericServlet;
+import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextEvent;
@@ -495,9 +497,17 @@ class ServletHttpServerTest {
 	}
 
 	@Test
-	void aStartThatFailsDestroysWhatItInitialized() {
+	void aStartInOneStepOrInTwoDestroysWhatItInitializedWhereItFails() throws Exception {
 		List<String> events = new ArrayList<>();
-		ServletHttpServer.Definition definition = loopback().listener(listener(events))
+		// A port that was free a moment ago: the one of a server started and stopped.
+		int port;
+		try (ServletHttpServer free = loopback().start()) {
+			port = free.port();
+		}
+		InetSocketAddress address = new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
+		ServletHttpServer.Definition definition = ServletHttpServer.builder()
+			.address(address)
+			.listener(listener(events))
 			.filter("fine", filter(events, "fine", false), filter -> filter.urlPatterns("/*"))
 			.filter("refusing", filter(events, "refusing", true), filter -> filter.urlPatterns("/*"))
 			.build();
@@ -505,9 +515,86 @@ class ServletHttpServerTest {
 				"context destroyed");
 		assertThatThrownBy(definition::start).isInstanceOf(ServletException.class).hasMessage("refusing");
 		assertThat(events).isEqualTo(once);
-		// Each start is a server of its own: the definition fails the same way again.
+		// Each start is a server of its own: the definition fails the same way again,
+		// on the address the start that failed released.
 		assertThatThrownBy(definition::start).isInstanceOf(ServletException.class).hasMessage("refusing");
 		assertThat(events.subList(once.size(), events.size())).isEqualTo(once);
+		// The start in two steps fails in its first, which binds no address.
+		assertThatThrownBy(definition::prepare).isInstanceOf(ServletException.class).hasMessage("refusing");
+		assertThat(events.subList(2 * once.size(), events.size())).isEqualTo(once);
+		events.clear();
+		// Its first step loads no servlet: one that refuses fails the second, and what
+		// was initialized is destroyed.
+		ServletHttpServer.Prepared refused = ServletHttpServer.builder()
+			.address(address)
+			.listener(listener(events))
+			.servlet("refusing", servlet(events, "refusing", true),
+					servlet -> servlet.urlPatterns("/refusing").loadOnStartup(1))
+			.build()
+			.prepare();
+		assertThat(events).containsExactly("context initialized");
+		assertThatThrownBy(refused::start).isInstanceOf(ServletException.class).hasMessage("refusing");
+		assertThat(events).containsExactly("context initialized", "init refusing", "context destroyed");
+		assertThatThrownBy(refused::start).isInstanceOf(IllegalStateException.class)
+			.hasMessage("the server was started or closed");
+		events.clear();
+		ServletHttpServer.Definition fine = ServletHttpServer.builder()
+			.address(address)
+			.listener(listener(events))
+			.servlet("hello", servlet(events, "hello", false), servlet -> servlet.urlPatterns("/hello"))
+			.servlet("second", servlet(events, "second", false),
+					servlet -> servlet.urlPatterns("/second").loadOnStartup(2))
+			.servlet("first", servlet(events, "first", false),
+					servlet -> servlet.urlPatterns("/first").loadOnStartup(1))
+			.build();
+		// An application prepared and given up is destroyed, once.
+		ServletHttpServer.Prepared givenUp = fine.prepare();
+		givenUp.close();
+		givenUp.close();
+		assertThat(events).containsExactly("context initialized", "context destroyed");
+		assertThatThrownBy(givenUp::start).isInstanceOf(IllegalStateException.class)
+			.hasMessage("the server was started or closed");
+		events.clear();
+		ServletHttpServer.Prepared prepared = fine.prepare();
+		assertThat(events).containsExactly("context initialized");
+		// The address is another server's until that one stops: the application stays
+		// initialized, its servlets loaded on startup loaded, and the start is tried
+		// again.
+		try (ServletHttpServer other = ServletHttpServer.builder().address(address).start()) {
+			assertThat(other.port()).isEqualTo(port);
+			assertThatThrownBy(prepared::start).isInstanceOf(BindException.class);
+		}
+		assertThat(events).containsExactly("context initialized", "init first", "init second");
+		// Told so, the start loads the servlets with no number too, which a first
+		// request loads otherwise.
+		try (ServletHttpServer server = prepared.loadEveryServlet().start()) {
+			assertThat(events).containsExactly("context initialized", "init first", "init second", "init hello");
+			assertThat(server.port()).isEqualTo(port);
+			assertThat(Http.get(port, "/hello").text()).isEqualTo("hello");
+			assertThatThrownBy(prepared::start).isInstanceOf(IllegalStateException.class);
+			// A server that was started is ended by its own stop alone.
+			prepared.close();
+			assertThat(Http.get(port, "/hello").text()).isEqualTo("hello");
+			assertThat(events).hasSize(4);
+		}
+		assertThat(events).hasSize(5).last().isEqualTo("context destroyed");
+	}
+
+	private static Servlet servlet(List<String> events, String name, boolean refuses) {
+		return new GenericServlet() {
+			@Override
+			public void init() throws ServletException {
+				events.add("init " + name);
+				if (refuses) {
+					throw new ServletException(name);
+				}
+			}
+
+			@Override
+			public void service(ServletRequest request, ServletResponse response) throws IOException {
+				response.getWriter().print(name);
+			}
+		};
 	}
 
 	private static ServletContextListener listener(List<String> events) {

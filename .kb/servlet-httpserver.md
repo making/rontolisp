@@ -29,7 +29,11 @@ push, deploys it to Maven Central (`.kb/session-workflow.md`, "The deploy job");
   `discover()` finds, then context listeners, filters, servlets with `loadOnStartup >= 0`.
   What a filter or a servlet throws there is thrown by `start()` after what was initialized
   is destroyed and the port released (an embedded server that starts half an application was
-  rejected). A servlet that refused its lazy `init` (a `ServletException` that is no
+  rejected). **Trap: a JDK's `HttpServer` that was never started keeps its address through
+  `stop`** (JDK 21.0.13 and 25.0.5, measured 2026-12-13: the port stays bound and a later
+  `start()` is `IllegalStateException`; rontolisp's servers release it), so the start that
+  fails starts the bound server before it stops it, inside the `java.class.path` test.
+  A servlet that refused its lazy `init` (a `ServletException` that is no
   `UnavailableException`) is asked again by the next request.
 - **Registration** is `ServletContext.addServlet` / `addFilter` / `addListener`, closed once
   the context is initialized (`IllegalStateException`). Instances by reflection are made in
@@ -70,6 +74,24 @@ NullAway; no deprecated layer for the old constructors.)
   once it returns (a later call is `IllegalStateException`). Each part calls the Servlet API's
   registration, so the rules are the container's (a duplicate name or pattern is `start()`'s
   `ServletException`). Builder filters are mapped "not after": ahead of declared ones.
+- **The start in two steps**: `Definition.prepare()` registers the application and
+  initializes the context's listeners and the filters (`WebContext.initialize`): NO servlet
+  loaded, NO address bound. `start()` of the `Prepared` it returns loads the servlets
+  (`WebContext.load`), then binds and serves; a servlet that refuses fails it for good, the
+  application destroyed; a `BindException` leaves the application as it is, the start tried
+  again. `close()` destroys the application. For a program with work of its own between the
+  two: Spring Boot makes its web server in the middle of the context's refresh, then its
+  beans, and starts the server at the end ("As Spring Boot's web server"); it has Tomcat
+  and Jetty bind and load their servlets there too. `Prepared.loadEveryServlet()` has the
+  start load the servlets with no number as well, after the others, in the order of their
+  registration -- the only way to it for a servlet a framework registers; started in one
+  step such a servlet is loaded by its first request, as before. **`start()` and
+  `WebContext.start()` keep their steps written out and share none with the two-step
+  path**: shared through private methods, the 12 servlet programs of the corpus changed by
+  -846 to +1,376 B raw, five of them larger (2026-12-13: a function that waits is cut where
+  it calls); written out, every program that starts in one step keeps its bytes. Pinned by
+  `ServletHttpServerTest#aStartInOneStepOrInTwoDestroysWhatItInitializedWhereItFails` and,
+  on every leg, by the start of `FetchSpecE2eTest#javaHttpServer`'s `keyvalue-sessions`.
 - **`Handler`** (a servlet as a lambda, since `Servlet` has five abstract methods) is a
   `GenericServlet.service` (`HandlerServlet`): it answers every method, nothing of
   `HttpServlet`'s dispatch. **`FilterHandler extends Filter`**: an unrelated functional
@@ -890,6 +912,73 @@ takes none), an asynchronous request another request completes and a listener's 
 (waits no call can end), and a session id, which needs `--host-random`. A memory session lasts
 as long as the instance, which the glue replaces after a trap. The example:
 `examples/cloudflare-workers/hello-servlet-one-source/`.
+
+## As Spring Boot's web server (`servlet-httpserver-spring-boot/`)
+
+**Invariant: a Spring Boot application that leaves Tomcat out and has the module on its class
+path is served by `ServletHttpServer` with no code of its own, and answers as it does on
+Tomcat.** `am.ik.servlet:servlet-httpserver-spring-boot`, package
+`am.ik.servlet.httpserver.springboot`, against Spring Boot 4.2.0; a Maven project of its own
+with the workflow and the deploy job of the other side modules (its first deploy not yet
+observed).
+
+- **The shape is Spring Boot's Jetty module's**: `ServletHttpServerAutoConfiguration` defines
+  the factory where no `ServletWebServerFactory` is (`SearchStrategy.CURRENT`) and imports
+  `ServletWebServerConfiguration` (the customizer of `server.*`, the error page registrars).
+  With Tomcat on the class path too this one is sorted first, by its name, and wins.
+- **`getWebServer` is `Definition.prepare()`, `WebServer.start()` is `Prepared.start()`**:
+  the `ServletContextInitializer`s run in the builder's `onStartup`, a `BindException` is
+  `PortInUseException`, a negative port binds nothing, `stop()` stops the server or closes
+  what was prepared. Not there: a start after a stop (`WebServerException`) and a graceful
+  shutdown (an immediate one) -- both want the server's stop in two steps, as its start is.
+- **No servlet is loaded where the server is made**, the context half refreshed: Spring
+  Boot's Tomcat and Jetty defer `loadOnStartup` to `WebServer.start()`, and loaded in
+  `getWebServer` a `DispatcherServlet` with `spring.mvc.servlet.load-on-startup` made its
+  handler mappings ahead of every other singleton (the test's `/life`: "the servlet
+  initialized, the singletons made" before, the reverse on Tomcat and now).
+- **Every servlet is loaded at the start** (`loadEveryServlet`), whatever its number: the
+  specification leaves the time to the container, Tomcat takes the first request. So a
+  first request waits for no `DispatcherServlet.init`, and a module with a start-up image
+  holds the initialized servlet with no property of the user's. A servlet that refuses
+  fails the start, as it does a start in one step (Spring Boot's Tomcat logs it and goes
+  on unless the context's `failCtxIfServletStartFails` is set).
+- **Taken**: address, port, context path, the error pages (`builder.errorPage`), the session's
+  timeout by `ServletContext.setSessionTimeout` in whole minutes, as Tomcat's factory
+  (`builder.sessions` would hold the session options in every compiled program), the session
+  cookie's `SameSite`; Spring Boot's own initializer does the context parameters, the
+  tracking modes and the rest of the cookie. The container's log goes to the Commons Logging
+  logger of `ServletHttpServerWebServer` (`builder.log`). **Refused where set**
+  (`refuseWhatIsNotThere`, a `WebServerException`): TLS, HTTP/2, compression,
+  `server.server-header`, persistent sessions, a `CookieSameSiteSupplier`, a document root,
+  `register-default-servlet`, the listeners of `@ServletComponentScan`
+  (`addListener(String)` reaches `Instances`), `server.servlet.encoding.mapping`. MIME
+  mappings stay the container's.
+- **Its reachability metadata** names `Jdk14Logger`'s constructor and
+  `java.util.logging.LogManager`: what Commons Logging and Spring Boot's
+  `JavaLoggingSystem.Factory` look up by a computed name, entries a native image needs too
+  (`.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/README.md`, `ForNameProbe`).
+- **Pinned by** `ServletHttpServerWebServerFactoryTest`:
+  `anApplicationAnswersAsItDoesOnTomcat` (one application on this server and on Tomcat in
+  one JVM, Tomcat by `spring.autoconfigure.exclude`: status, type and body of a
+  controller's answers, a path nothing maps as JSON and as HTML through `/error`, a handler
+  that throws, a method not allowed, a session, what a servlet loaded on startup saw of
+  the start) and `theServerTakesItsPropertiesAndRefusesWhatItCannotServe` (the
+  `DispatcherServlet` initialized before a request among them).
+- **Compiled by rontolisp** (2026-12-13, the probe of the same artefacts: a hello
+  `@RestController` application in AOT mode, no Jackson, no logback): the interpreter, a
+  Worker and a component answer the JDK's four answers, the 404 an empty body Spring Boot's
+  error controller writes through the error page. The Worker with its start-up image is
+  6,020,206 B (2,170,523 with `gzip -9`), 14.6 KB more than with a factory that only starts
+  the server: the factory and the web server 1.5 KB of code, `ErrorPages` 0.9 KB,
+  `PortInUseException` 0.3 KB, dispatch and the tables over the classes' members 4 KB, the
+  rest data, 1.1 KB of it the initialized `DispatcherServlet`. Loading every servlet at the
+  start takes 30-80 ms off the instance's first request (node 24: `GET /` 430-442 ms
+  against 507-526; 282 against 321 with the module compiled ahead): the initialization is
+  40 ms, the rest the engine's compilation of what it calls, which a later request pays
+  where it shares it. The component, 19,231,998 B, answers under `wasmtime serve` because
+  the server starts last: started where it is made, a bean made by a reflective call took a
+  turn once the server's thread could go on, and was refused (`.kb/java-frontend.md`,
+  "Threads").
 
 ## Tests
 

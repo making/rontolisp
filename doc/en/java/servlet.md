@@ -56,7 +56,13 @@ and binds no port either: [A Cloudflare Worker](index.md#a-cloudflare-worker).
 `address(InetSocketAddress)`); the rest is optional and in any order. `start()` binds the
 address, registers what the builder was given in its order, initializes the application and
 serves. `build()` returns the definition instead: nothing changes it, and each `start()` of
-it starts a new server.
+it starts a new server. `prepare()` of a definition is the start in two steps, for a program
+with work of its own between them, as a framework that makes what its servlets ask for once
+the context is there and starts its web server last. It registers the application and
+initializes the context's listeners and the filters, with no servlet loaded and no address
+bound; `start()` of what it returns loads the servlets, binds the address and serves
+(`close()` gives the application up). `loadEveryServlet()` before that `start()` has it load
+the servlets with no `loadOnStartup` too, which a first request loads otherwise.
 
 ```console
 ServletHttpServer server = ServletHttpServer.builder()

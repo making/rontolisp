@@ -2,6 +2,8 @@
 // process: the module compiled, then each path fetched once and "/" again, with the time
 // each took. The first fetch makes the instance, as the first request of an isolate does:
 // the time of the instance's creation and of its _initialize are told apart from it.
+// A Request and a Response are made before anything is timed: node loads its fetch classes
+// at their first use, 35-45 ms no Worker's host spends there.
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -25,6 +27,8 @@ WebAssembly.Instance = function (module, imports) {
     },
   };
 };
+new Request('http://localhost/warm');
+await new Response('warm').text();
 const { worker } = await import(pathToFileURL(path.join(dir, 'worker.js')).href);
 const bytes = await readFile(path.join(dir, 'worker.wasm'));
 const c0 = performance.now();
