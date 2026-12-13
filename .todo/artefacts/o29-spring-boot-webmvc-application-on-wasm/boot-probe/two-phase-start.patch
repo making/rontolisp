@@ -1,0 +1,50 @@
+--- a/boot-probe/src/main/java/am/ik/servlet/httpserver/boot/ServletHttpServerWebServerFactory.java
++++ b/boot-probe/src/main/java/am/ik/servlet/httpserver/boot/ServletHttpServerWebServerFactory.java
+@@ -46,10 +46,11 @@
+                 }
+             });
+         try {
+-            ServletHttpServer server = builder.start();
++            ServletHttpServer server = builder.build().prepare();
+             return new WebServer() {
+                 @Override
+                 public void start() {
++                    server.serve();
+                 }
+ 
+                 @Override
+--- a/servlet-httpserver/src/main/java/am/ik/servlet/httpserver/ServletHttpServer.java
++++ b/servlet-httpserver/src/main/java/am/ik/servlet/httpserver/ServletHttpServer.java
+@@ -95,6 +95,11 @@
+ 		};
+ 	}
+ 
++	/** Begins to serve: a server prepared answers no request before. */
++	public void serve() {
++		this.server.start();
++	}
++
+ 	/**
+ 	 * The port the server listens on.
+ 	 * @return the bound port
+@@ -652,6 +657,12 @@
+ 		 * registered, or a filter or a servlet refuses to initialize
+ 		 */
+ 		public ServletHttpServer start() throws IOException, ServletException {
++			ServletHttpServer prepared = prepare();
++			prepared.serve();
++			return prepared;
++		}
++
++		public ServletHttpServer prepare() throws IOException, ServletException {
+ 			// The application's classes are the ones the thread starting the server
+ 			// finds.
+ 			ClassLoader loader = Thread.currentThread().getContextClassLoader();
+@@ -699,7 +710,6 @@
+ 			}
+ 			bound.setExecutor(runs);
+ 			context.executor(runs);
+-			bound.start();
+ 			return new ServletHttpServer(bound, context, own);
+ 		}
+ 

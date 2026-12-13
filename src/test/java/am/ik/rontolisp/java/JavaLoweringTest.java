@@ -196,6 +196,23 @@ class JavaLoweringTest {
 					|| form.contains("(LAMBDA (|%o|) (|Main.I%is| |%o|))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Class.isInstance(Object)| (|this| |value|) ")
 					&& form.contains("(|Class.structureUnder(Class,Object)| |this| |value|)"));
+		// a form whose read of a class object became a read of its place is a form made
+		// anew, and what the lowering told of the one it wrote is told of it: a lambda
+		// naming a class is one of its interface still, awaited where a thread can wait
+		// in
+		// it -- not one the run time calls, which refuses that wait
+		String waiting = source.toString()
+			.replace("void main() throws Exception {",
+					"String waited(Class<?> named) throws InterruptedException {"
+							+ " synchronized (this) { wait(1); } return named.getName(); }\n"
+							+ "void main() throws Exception { Thread turn = new Thread(() -> { }); turn.start();"
+							+ " java.util.concurrent.Callable<String> named = () -> waited(Integer.class);"
+							+ " IO.println(named.call()); turn.join();");
+		assertThat(Java.read(waiting, "Main.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN |Main.main()| (|this|) ") && form
+				.contains("(LET ((|named| (LAMBDA NIL (|Main.waited(Class)| |this| (|%class-object| 1))))) "
+						+ "(LET* ((|%w0| (OR (RONTOLISP:AWAIT (FUNCALL (OR |named| (RONTOLISP::%JAVA-NPE)))) \"null\"))) "
+						+ "(WRITE-LINE |%w0|))"));
 	}
 
 	@Test

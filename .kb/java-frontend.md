@@ -8539,6 +8539,16 @@ all wait is refused by name with the status 1, never gone on from.**
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns` (the two wasm
   legs), `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the host's forms,
   then the resumable ones) and `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
+- **Trap: what the lowering tells the analysis of a form is keyed by the form's identity**
+  (`JavaResumable.Facts`: a lambda's interface, the interface a `funcall` goes through, a
+  lock), so a rewrite of the lowered forms that runs before `JavaResumable.rewrite` tells the
+  forms it made anew (`Facts.rewritten`). `objectsAsked` (the class objects made where first
+  asked, a program making 64 or more) did not until 2026-12-13: a lambda naming a class was
+  then one no interface was known of, which no call reaches and the run time calls
+  (`%java-now`), and a thread really waiting in it was refused (`a thread waiting inside a
+  method the run time calls`) -- Spring Boot's component, once its server's thread took
+  turns, in a bean's instance supplier. Pinned by
+  `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
 
 ### In the browser (2026-11-19, k10)
 

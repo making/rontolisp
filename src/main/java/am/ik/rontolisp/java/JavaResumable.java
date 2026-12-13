@@ -149,6 +149,46 @@ final class JavaResumable {
 		 */
 		final Set<String> library = new HashSet<>();
 
+		/**
+		 * Tells that a rewrite of the lowered forms made forms anew: what is known of a
+		 * form is known of the one made of it. A fact is a form's by its identity, so one
+		 * rewritten untold is a form the lowering said nothing of -- its lambda one the
+		 * run time calls, where a thread that waits is refused.
+		 * @param rewritten each form rewritten, to the form made of it
+		 */
+		void rewritten(Map<LispVal, LispVal> rewritten) {
+			if (rewritten.isEmpty()) {
+				return;
+			}
+			rekeyed(this.lambdas, rewritten);
+			rekeyed(this.calls, rewritten);
+			rekeyed(this.locks, rewritten);
+			rekeyed(this.acquired, rewritten);
+			rekeyed(this.lockRegions, rewritten);
+			this.lockRegions.replaceAll((lock, region) -> rewritten.getOrDefault(region, region));
+			rekeyed(this.asks, rewritten);
+			rekeyed(this.takes, rewritten);
+			for (LispVal call : List.copyOf(this.made)) {
+				LispVal anew = rewritten.get(call);
+				if (anew != null) {
+					this.made.remove(call);
+					this.made.add(anew);
+				}
+			}
+		}
+
+		private static <V> void rekeyed(Map<LispVal, V> facts, Map<LispVal, LispVal> rewritten) {
+			Map<LispVal, V> moved = new IdentityHashMap<>();
+			facts.entrySet().removeIf(fact -> {
+				LispVal anew = rewritten.get(fact.getKey());
+				if (anew != null) {
+					moved.put(anew, fact.getValue());
+				}
+				return anew != null;
+			});
+			facts.putAll(moved);
+		}
+
 	}
 
 	/**

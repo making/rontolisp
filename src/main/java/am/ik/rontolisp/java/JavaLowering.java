@@ -1350,7 +1350,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<String, Long> lazy = this.lazyObjects;
 		if (lazy != null) {
 			boolean jdkTypes = this.jdkTypesAsked;
-			made.replaceAll(form -> objectsAsked(form, lazy, jdkTypes));
+			Map<LispVal, LispVal> rewritten = new IdentityHashMap<>();
+			made.replaceAll(form -> objectsAsked(form, lazy, jdkTypes, rewritten));
+			this.resumable.rewritten(rewritten);
 		}
 		Set<String> named = new HashSet<>();
 		for (LispVal form : made) {
@@ -12501,9 +12503,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * A form with each read of a class object's variable a read of its place, where the
 	 * objects are made where each is first asked for ({@link #lazyObjects}): the
 	 * variables are gone. A read of {@link #JDK_TYPES} is a call making them, and a class
-	 * object found by a tag is found by its place.
+	 * object found by a tag is found by its place. A form made anew around a read is told
+	 * ({@code rewritten}), each once however many forms share it: what the lowering knows
+	 * of a form by its identity ({@link JavaResumable.Facts}) it knows of the one made of
+	 * it.
 	 */
-	private static LispVal objectsAsked(LispVal form, Map<String, Long> places, boolean jdkTypes) {
+	private static LispVal objectsAsked(LispVal form, Map<String, Long> places, boolean jdkTypes,
+			Map<LispVal, LispVal> rewritten) {
 		if (form instanceof LispSymbol symbol) {
 			Long place = places.get(symbol.name());
 			return place != null ? list(CLASS_OBJECT, integer(place))
@@ -12514,28 +12520,43 @@ final class JavaLowering implements JavaEmitter.Context {
 						&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol) {
 			return form;
 		}
-		List<LispVal> elements = cons.toList();
-		if (elements.size() == 3 && cons.car().equals(EQ_OP)) {
+		LispVal known = rewritten.get(form);
+		if (known != null) {
+			return known;
+		}
+		LispVal asked = objectsAskedIn(cons, places, jdkTypes, rewritten);
+		if (asked != form) {
+			rewritten.put(form, asked);
+		}
+		return asked;
+	}
+
+	/** {@link #objectsAsked} of a form that is a call or a special form. */
+	private static LispVal objectsAskedIn(LispCons form, Map<String, Long> places, boolean jdkTypes,
+			Map<LispVal, LispVal> rewritten) {
+		List<LispVal> elements = form.toList();
+		if (elements.size() == 3 && form.car().equals(EQ_OP)) {
 			// a comparison with an object makes none (CLASS_IS)
 			for (int side = 1; side <= 2; side++) {
 				Long place = elements.get(side) instanceof LispSymbol object ? places.get(object.name()) : null;
 				if (place != null) {
-					return list(CLASS_IS, objectsAsked(elements.get(3 - side), places, jdkTypes), integer(place));
+					return list(CLASS_IS, objectsAsked(elements.get(3 - side), places, jdkTypes, rewritten),
+							integer(place));
 				}
 			}
 		}
 		// a function's name and parameters are no reads
-		int named = cons.car().equals(DEFUN_OP) ? 3 : 0;
+		int named = form.car().equals(DEFUN_OP) ? 3 : 0;
 		List<LispVal> made = new ArrayList<>(elements.size());
 		boolean changed = false;
 		for (int index = 0; index < elements.size(); index++) {
 			LispVal element = elements.get(index);
-			LispVal each = index < named ? element : objectsAsked(element, places, jdkTypes);
+			LispVal each = index < named ? element : objectsAsked(element, places, jdkTypes, rewritten);
 			changed |= each != element;
 			made.add(each);
 		}
 		LispVal asked = changed ? list(made) : form;
-		return cons.car().equals(CLASS_OF_TAG_OP) && elements.get(2).equals(CLASSES_BY_TAG)
+		return form.car().equals(CLASS_OF_TAG_OP) && elements.get(2).equals(CLASSES_BY_TAG)
 				? list(CLASS_OBJECT_OF, asked) : asked;
 	}
 

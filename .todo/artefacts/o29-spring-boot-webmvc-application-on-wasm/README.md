@@ -141,5 +141,12 @@ each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
   served with `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
   gc=y,exceptions=y,function-references=y`, and its stop's frames named from a compile with
   `-Drontolisp.wasm.debug-func-sizes=true` (the same bytes: the flag prints each function's
-  final index and name);
+  final index and name). With `boot-probe/two-phase-start.patch` (the context initialized
+  in `getWebServer`, the server begun in `WebServer.start()`, as Spring Boot's contract
+  has it: `-p1` from the repository's root for `servlet-httpserver`, from this directory
+  for the probe) the component answers the five requests as the JDK does: 19,194,463 B,
+  229 s, 4.2 GB; `GET /` in 6.6 s (the start-up: `Started HelloApplication in 6.459
+  seconds`), then 44, 8, 4 and 3 ms from the same instance. Without the patch a bean made
+  by a reflective call of its factory method takes a turn once the server's thread can go
+  on, and is refused (`a thread waiting inside a method the run time calls`);
 - the JVM: `-o boot.jar`.
