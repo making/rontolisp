@@ -74,6 +74,29 @@ HTTP/2, compression and the rest its `README.md` lists), a starter that leaves T
 by itself. The module's SNAPSHOT is deployed by its workflow once the branch reaches
 `develop`: until then nothing resolves it but a local repository.
 
+Step 3 is done for a component and a Worker (2026-12-13): `examples/java/spring-boot-webmvc`
+and `examples/cloudflare-workers/spring-boot-webmvc` (a `wrangler.jsonc` and a README: no
+Java, no `build.sh`, no `src/`). One `mvn package` runs Spring Boot's own `process-aot`,
+whose sources the plugin's `wasm` goal reads, and two `wasm` executions; then
+`npx wrangler dev`. The JDK (`java -jar`, `spring-boot:run`, AOT mode), the interpreter,
+the component under `wasmtime serve` and the Worker under node 24 and `wrangler dev` give
+the same statuses and bodies to nine requests. Pinned by the plugin's `MavenBuildE2eTest`
+(`aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`, 534 s,
+run by CI's plugin job). Not there: the JVM (27), the Preview 1 module's run, the example
+as an entry of `java-http-server-spec.yaml`, the Worker's deploy (the user's decision).
+
+What the application's author writes, beside Spring Initializr's project (against
+`examples/java/rest-controller`, the same kind of controller with no Spring Boot: a
+bootstrap of 48 lines or `WebMvcApplication` and `WebConfig` of 62, 64 lines of
+reachability metadata, a `build.sh` of 60 lines restating the pom for the Worker):
+
+- nothing in `src/`: `Application` is the 15 lines of `@SpringBootApplication`;
+- in the pom: four exclusions under `spring-boot-starter-webmvc` and the dependency
+  `servlet-httpserver-spring-boot`; the `process-aot` execution of
+  `spring-boot-maven-plugin`; `rontolisp-maven-plugin` with a `wasm` execution an output
+  (the Worker's: six parameters); Central's snapshot repository until a release;
+- a `wrangler.jsonc` whose `main` is `target/worker/index.js`.
+
 The probe writes no metadata and shadows no class (2026-12-13: the proxies of 21, the
 configuration read of 16 and the protection domain of 19; the module's metadata holds the
 three entries of 6, 11 and Spring Boot's log formatter). What it still stands on is the
@@ -102,6 +125,10 @@ server (the Worker with its image 13,524 B smaller with it):
 | `--component`, the module | 19,231,998 B / 4,228,787 | 239 s, 4.1 GB (beside the corpus and another compile) | under `wasmtime serve` the five answers are the JDK's (the transport's headers apart): `GET /` in 5.1 s, the start-up, then 27, 4, 28 (`/nope`) and 3 ms from the same instance |
 | `--component`, the factory before, which started the server where it was made | 19,194,510 B / 4,220,266 | 222 s, 4.1 GB | the context is initialized (4.6 s), then every request is a 500 (stop 25) |
 | `--component --optimize=closed` (what `size` emits there) | 12,578,428 B / 3,349,361 | 211 s, 4.9 GB | not run again since stop 25's first cause was fixed |
+| the example's `mvn package`: the component | 19,725,878 B / 4,280,116 | 7:02 min, 6.0 GB for the whole build (the component by 3:36, load 4-6) | under `wasmtime serve` the nine answers are the JDK's (the transport's headers apart); the first in 3.3-3.8 s, the later ones 2-40 ms |
+| the example's component at `optimize` `size` | 12,971,956 B / 3,403,470 | 3:58 min for the execution | the same answers; the first in 8.5-9.4 s, the later ones about twice as long: the example keeps the default |
+| the example's Worker (`startupImage` `true`) | 6,128,790 B / 2,208,099 | 3:26 min of the 7:02 | the nine answers are the JDK's; `GET /` first 418-479 ms (`_initialize` 162-185 ms) at load 5, 0.42 s under `wrangler dev` 4.173; `/hello/Spring` after it 74-82 ms |
+| the example's Worker under the size rule (no `startupImage`) | 5,869,710 B / 2,012,158, the one kept of the two (the other 6,128,802 B) | 3:46 min for the execution, 6.1 GB | the same answers; `GET /` first 1,692-1,774 ms (`_initialize` 1,636-1,710 ms) |
 | a Preview 1 module | 17,786,158 B / 4,293,217 | 192 s, 4.0 GB | not run |
 | the JVM | none | 249 s, 6.9 GB | the compile stops (27) |
 
@@ -135,32 +162,44 @@ Where the interpreter stopped, in the order met:
 
 Next, in this order (each measured first):
 
-1. The Worker's first fetch: 379-395 ms against the 184-192 ms of a Spring Worker with no
-   Spring Boot (2026-12-13, node 24, load 4, a `Request` made before the timing: node's
-   own loading of its fetch classes was 35-45 ms of every earlier number here). Its parts:
-   the instance 20 ms; `_initialize` 152-168 ms, the image's own work (65,840 objects, 667
-   KB, counted before the servlets were loaded in it); the request some 210 ms, of which 141 ms and more is the engine compiling 3,761
-   functions at their first call -- 93 ms of it the two functions of `%class-members`,
-   which o33 takes. With the module compiled ahead (`node --no-wasm-lazy-compilation`,
-   0.17 s on the engine's threads) the first fetch is 282 ms. The `DispatcherServlet`'s
-   initialization, now in the image, was 0.04 s of the request and as much again of
-   compilation, not the 0.1 s an earlier row took it for: the functions it shares with a
-   first handler with a `@PathVariable` are compiled by that request instead (80 ms
-   against 20). After o33: `_initialize` by function (`profile.mjs` of the artefacts shows
-   `%startup-next`, `%startup-make-all`, `FUNC_IDX_REF` and the rational arithmetic of
-   the image's numbers first), the garbage collector's 50 ms, then the JVM's form (27).
-2. The annotation proxies with no entry (21; o27's item 1 has the rule and the probe): the
-   five entries go, and the four of `examples/java/rest-controller`.
-3. What is left of step 2 (above): the server's stop in two steps -- stop accepting and
+1. The four backends. The JVM's form (27): one call of thousands of small arguments, which
+   `.kb/jvm-method-size-limits.md` records as what no cut reaches -- the lowering's vectors
+   in slices, or the backend's `vector` call filled slice by slice. The Preview 1 module
+   (17,786,158 B, 2026-12-13) has not been run. Then the example as an entry of
+   `java-http-server-spec.yaml` (`FetchSpecE2eTest#javaHttpServer`, the four at once):
+   `ExampleProject` reads a pom with no parent, and the example's is
+   `spring-boot-starter-parent`, whose dependency management gives the versions; the
+   harness's AOT step is the plugin's goal, and this application needs Spring Boot's
+   (`SpringApplicationAotProcessor`, the artefacts' "How it was run", step 2).
+2. The Worker's first fetch: 418-479 ms (2026-12-13, node 24, load 5, a `Request` made
+   before the timing) against the 184-192 ms of a Spring Worker with no Spring Boot. Its
+   parts: the instance 18-23 ms; `_initialize` 162-185 ms, the image's own work (65,840
+   objects, 667 KB, counted before the servlets were loaded in it); the request 230-270
+   ms, of which 141 ms and more is the engine compiling 3,761 functions at their first
+   call -- 93 ms of it the two functions of `%class-members`, which o33 takes. With the
+   module compiled ahead (`node --no-wasm-lazy-compilation`, 0.17 s on the engine's
+   threads) the first fetch was 282 ms. After o33: `_initialize` by function
+   (`profile.mjs` of the artefacts shows `%startup-next`, `%startup-make-all`,
+   `FUNC_IDX_REF` and the rational arithmetic of the image's numbers first), the garbage
+   collector's 50 ms. The component's start under `wasmtime serve` is 3.2 s, and 8.3 s at
+   `optimize` `size`: which of that level's trades costs it has not been measured.
+3. The build. `mvn package` takes 7:02 min for the two modules, each `wasm` execution
+   lowering the whole program again (3:32 and 3:26); an application's edit costs both.
+   Each execution prints 100 of the 549 statements of Spring's that throw where they run,
+   745 lines, which the author can act on none of: a native image says nothing of them
+   where it is built. `Thread.getThreadGroup()` (13): Spring Boot's handling of a failed
+   start stops there, so the last line of a start that failed names it and not the cause
+   logged above.
+4. What is left of step 2 (above): the server's stop in two steps -- stop accepting and
    wait, then destroy -- for Spring Boot's graceful shutdown and for a start after a stop;
    the module's size (the tables over the members of `Ssl`, `Http2` and `Compression` the
-   refusals reach: measure each refusal's cost before keeping it).
-4. `LogManager.readConfiguration(InputStream)` (16) and `Class.getProtectionDomain()` (19),
-   so that no class is shadowed; then logback (3) or the decision to leave
-   `java.util.logging` as the documented logging system.
-5. Step 3: the example and its Worker from `mvn package` (o30 is the same for the Spring
-   examples; Spring Boot's own `process-aot` writes the layout the plugin's `wasm` goal
-   reads), with the sizes, the time of `mvn package` and the first request under node 24.
+   refusals reach: measure each refusal's cost before keeping it; the Worker's 92 KB of
+   ASM and 37 KB of CGLIB code no Worker runs to its end, with o27 and o28).
+5. The exclusions: Jackson and a starter that carries them are items of their own (below);
+   until then no handler answers an object as JSON and the error page's body is empty.
+6. The Worker's deploy, which waits for the user, and a row of the size report
+   (`size-report/measure.sh` compiles a Worker from its sources and flags; this one needs
+   the AOT processing first).
 
 Filed beside this item: o31, a report of what reflection answered of a class nothing
 registers (the refusal naming the class is gone with 22-24). o32, a method

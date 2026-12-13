@@ -51,8 +51,9 @@ import org.jspecify.annotations.Nullable;
  * {@link #classesDirectory}, where the resources plugin has copied (and filtered) the
  * project's resource directories, searched ahead of everything else on the source path --
  * javac's class path order. Where the build's {@code process-aot} goal ran Spring's AOT
- * engine, the sources and the reachability metadata it generated come next, so the
- * program starts from them. Every parameter is a CLI flag under its camel-cased name.
+ * engine -- this plugin's, or Spring Boot's own for a Spring Boot application --, the
+ * sources and the reachability metadata it generated come next, so the program starts
+ * from them. Every parameter is a CLI flag under its camel-cased name.
  */
 @Mojo(name = "wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.COMPILE)
@@ -174,6 +175,17 @@ public class WasmMojo extends AbstractMojo {
 	 */
 	@Parameter(property = "rontolisp.emitWorkerEntry", defaultValue = "false")
 	private boolean emitWorkerEntry;
+
+	/**
+	 * Whether a Java program's start-up runs where the program is compiled
+	 * ({@code -Drontolisp.startup-image}), which a {@link #noWasi} module at
+	 * {@code closed} can have: {@code true} keeps the module of the start-up run there
+	 * whatever its size and compiles the program once, {@code false} leaves every
+	 * start-up to its module. Unset, the compiler's rule: it compiles both and keeps the
+	 * smaller module.
+	 */
+	@Parameter(property = "rontolisp.startupImage")
+	private @Nullable Boolean startupImage;
 
 	/**
 	 * {@code --native}: a native executable, the module precompiled into a runner.
@@ -387,6 +399,7 @@ public class WasmMojo extends AbstractMojo {
 			.emitWit(this.emitWit)
 			.emitJsGlue(this.emitJsGlue)
 			.emitWorkerEntry(this.emitWorkerEntry)
+			.startupImage(this.startupImage)
 			.notices(getLog()::info)
 			.dynamic(this.dynamic)
 			.noPrune(this.noPrune)
@@ -415,8 +428,9 @@ public class WasmMojo extends AbstractMojo {
 				"hostTimer=" + this.hostTimer, "wasiLogging=" + this.wasiLogging, "reentrant=" + this.reentrant,
 				"hostBoundary=" + this.hostBoundary, "reportLocations=" + this.reportLocations,
 				"emitWit=" + this.emitWit, "emitJsGlue=" + this.emitJsGlue, "emitWorkerEntry=" + this.emitWorkerEntry,
-				"native=" + this.nativeExecutable, "nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu,
-				"dynamic=" + this.dynamic, "noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
+				"startupImage=" + this.startupImage, "native=" + this.nativeExecutable,
+				"nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu, "dynamic=" + this.dynamic,
+				"noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
 				"metadataRepository=" + this.metadataRepository, "javaParameters=" + javaParameters()));
 	}
 

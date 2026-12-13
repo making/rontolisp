@@ -335,10 +335,12 @@ One execution per output; two build a Preview 1 module and a component:
   [Reachability metadata](../java/index.md#reflection-from-reachability-metadata) is read
   from there (`src/main/resources/META-INF/native-image/`) and from the dependencies'
   jars, as GraalVM's `native-image` reads it from the class path.
-- When no file of the tree or of the source path, no resource and no jar is newer than the
-  last build, none was added or removed, the parameters and the source path are the same
-  and the output exists, nothing is compiled. Otherwise, or when the plugin's rontolisp
-  changed, the whole program is.
+- When every file of the tree and of the source path's directories, the resources among
+  them, has the content the last build read, no jar is newer than that build, none was
+  added or removed, the parameters and the source path are the same and the output exists,
+  nothing is compiled. Otherwise, or when the plugin's rontolisp changed, the whole program
+  is. A file written again as it was compiles nothing: a generator that runs on every
+  build, as Spring Boot's `process-aot` does, costs no second compilation.
 - An [HTTP](../java/index.md#http) server built with `component` runs from `target/` under
   `wasmtime serve`.
 
@@ -480,6 +482,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: the host glue beside the output |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): the Cloudflare Worker's `index.js` beside the glue, written only where none is there; implies `emitJsGlue` |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`, `size`, `closed` or `off` |
+| `startupImage` | `rontolisp.startupImage` | the smaller module of the two | [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed) for this execution, a `noWasi` module at `closed`: `true` keeps the start-up run where the program is compiled whatever the module's size and compiles once, `false` leaves it to the module |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 kernels |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): a native executable |
@@ -509,6 +512,13 @@ engine](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)). T
 compiled into `target/classes` too, where a JDK runs them under `-Dspring.aot.enabled=true`.
 A file the engine writes as it was keeps its time, so a build that changes nothing compiles
 nothing again.
+
+A Spring Boot application runs Spring Boot's own goal instead, `process-aot` of
+`spring-boot-maven-plugin`, which starts the engine through `SpringApplication` and so
+evaluates the auto-configuration: where the project's `spring-boot-maven-plugin` has an
+execution of it, the `wasm` goal reads the sources it generated (its `generatedSources`,
+`target/spring-aot/main/sources`), and the metadata from `classesDirectory`, where that goal
+copies it ([A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)).
 
 | Parameter | User property | Default | |
 | --- | --- | --- | --- |

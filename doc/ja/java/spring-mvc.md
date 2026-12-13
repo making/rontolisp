@@ -5,7 +5,8 @@ Spring MVC のアノテーション（`@RestController`、`@GetMapping`、`@Path
 Spring Framework 自身の `spring-webmvc` 7.1.0 の上で、[サブセット](index.md)のどのターゲットでも動きます。
 `spring-webmvc` は、ソース jar からプログラムと一緒に、プログラムが到達する範囲でコンパイルされます
 （[Spring Framework 自身の上で](webmvc-fn.md#on-spring-framework-itself)）。ソースは JDK で動かすものと同じで、
-変更は要りません。レスポンスも JDK と同じです。
+変更は要りません。レスポンスも JDK と同じです。[Spring Boot のアプリケーション](#a-spring-boot-application)には、
+起動のコードも宣言も要りません。その節より前の節は、Spring Boot を使わないアプリケーションのためのものです。
 
 ```console
 @RestController
@@ -155,6 +156,152 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 サブクラスを CGLIB で作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ
 （`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書き、
 別の `@Bean` メソッドが必要とする bean はパラメーターで受け取ってください。
+
+## Spring Boot のアプリケーション
+
+Spring Boot 4.2.0 のアプリケーションは、Spring Initializr が書く形のままコンパイルできます。
+`@SpringBootApplication` と `SpringApplication.run`、スターターの自動構成、コンポーネントスキャン、
+`application.properties`、`@Value` が使えます。起動のコードも、構成クラスも、アプリケーション自身の
+到達可能性メタデータも要りません。レスポンスは JDK と同じです。
+
+```console
+@SpringBootApplication
+public class Application {
+
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+
+}
+```
+
+ビルドは、Spring Boot が GraalVM のネイティブイメージのために行うビルドと同じで、`native-image` の位置に
+`wasm` ゴールが入ります。Spring Boot 自身の `process-aot` が、アプリケーションをビルドする場所の JDK で
+自動構成とその条件を評価します。[Maven プラグイン](../compiling/maven-plugin.md#process-aot)の `wasm`
+ゴールは、その生成物をプログラムと一緒にコンパイルし、Spring Boot と Spring Framework は、そこから到達する
+範囲をソース jar からコンパイルします。`mvn package` の 1 回で、jar とモジュールができます。
+
+```xml
+<plugin>
+	<groupId>org.springframework.boot</groupId>
+	<artifactId>spring-boot-maven-plugin</artifactId>
+	<executions>
+		<execution>
+			<id>process-aot</id>
+			<goals>
+				<goal>process-aot</goal>
+			</goals>
+		</execution>
+	</executions>
+</plugin>
+<plugin>
+	<groupId>am.ik.rontolisp</groupId>
+	<artifactId>rontolisp-maven-plugin</artifactId>
+	<version>${rontolisp.version}</version>
+	<executions>
+		<execution>
+			<goals>
+				<goal>wasm</goal>
+			</goals>
+			<configuration>
+				<component>true</component>
+			</configuration>
+		</execution>
+	</executions>
+</plugin>
+```
+
+もう 1 つ実行を足すと、Cloudflare Worker ができます。モジュール、グルー、エントリーが 1 つのディレクトリに
+書き出され、`wrangler.jsonc` はそのエントリーを Worker の `main` として指します。
+
+```xml
+<execution>
+	<id>worker</id>
+	<goals>
+		<goal>wasm</goal>
+	</goals>
+	<configuration>
+		<outputFile>${project.build.directory}/worker/worker.wasm</outputFile>
+		<noWasi>true</noWasi>
+		<hostOutput>true</hostOutput>
+		<optimize>closed</optimize>
+		<emitWorkerEntry>true</emitWorkerEntry>
+		<startupImage>true</startupImage>
+	</configuration>
+</execution>
+```
+
+依存は Spring Initializr のものと 2 点で違います。Web サーバーを置き換え、3 つのライブラリを外します。
+
+```xml
+<dependency>
+	<groupId>org.springframework.boot</groupId>
+	<artifactId>spring-boot-starter-webmvc</artifactId>
+	<exclusions>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-tomcat</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-logging</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-jackson</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.yaml</groupId>
+			<artifactId>snakeyaml</artifactId>
+		</exclusion>
+	</exclusions>
+</dependency>
+<dependency>
+	<groupId>am.ik.servlet</groupId>
+	<artifactId>servlet-httpserver-spring-boot</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+</dependency>
+```
+
+| 外すもの | 理由 | 代わりにアプリケーションが使うもの |
+| --- | --- | --- |
+| `spring-boot-starter-tomcat` | Tomcat はコンパイルできない | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)。その自動構成が `servlet-httpserver` を Web サーバーにする。JDK でも同じ |
+| `spring-boot-starter-logging` | logback はコンパイルできない | `java.util.logging` の上の Spring Boot のロギング。書式は Spring Boot のもの |
+| `spring-boot-starter-jackson` | Jackson はコンパイルできない | アプリケーションが用意するコンバーター（[JSON](#json)）。なければコントローラーはテキストを返す |
+| `org.yaml:snakeyaml` | Worker のモジュールが 0.15 MB 大きくなる | `application.properties`。`application.yaml` は読めない |
+
+このロギングが名前で探すものは `servlet-httpserver-spring-boot` の到達可能性メタデータが宣言し、bean の項目は
+`process-aot` が書き出します。アプリケーションが書くメタデータはありません。
+
+JDK との違いはログにあり、レスポンスにはありません。Spring Boot は、`Starting` と `Started` の行から、
+プログラムに値がないもの（プロセス ID、Java のバージョン、ユーザー、プロセスの稼働時間）を省きます。
+プロセス ID はどの行でも `???` になります。最初の行は、ネイティブイメージと同じく
+`Starting AOT-processed Application` です。JDK の側では、再パッケージした jar を `java -jar` で動かすと、
+ログは `java.util.logging` 自身の 2 行の書式になります。`java.util.logging` はシステムクラスパスにある
+フォーマッターしか見つけられず、Spring Boot のフォーマッターを使えないからです。`mvn spring-boot:run` の
+ログは Spring Boot の書式です。
+
+Jackson、logback、YAML のほかに扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
+**プロキシされる `@Configuration`** です。`process-aot` はその CGLIB のサブクラスをクラスファイルとして
+書き出しますが、クラスファイルはコンパイルの対象ではないため、起動は Spring 自身のメッセージ
+（`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書いてください。
+
+[`examples/java/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-webmvc)
+がこの形のアプリケーションで、
+[`examples/cloudflare-workers/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/spring-boot-webmvc)
+にその Worker の `wrangler.jsonc` があります。`mvn package` のあと `npx wrangler dev` で動きます。
+この例で測った値は次のとおりです。
+
+| | サイズ | gzip -9 | 起動 |
+| --- | --- | --- | --- |
+| コンポーネント（`wasmtime serve`） | 19,725,878 B | 4,280,116 | 最初のリクエストは 3.3〜3.8 秒。このときインスタンスが起動する |
+| 同じものを `<optimize>size</optimize>` で | 12,971,956 B | 3,403,470 | 8.5〜9.4 秒 |
+| Worker（`startupImage`） | 6,128,790 B | 2,208,099 | node 24 での最初のリクエストは 418〜479 ms |
+| 起動処理をモジュールに残した Worker | 5,869,710 B | 2,012,158 | 1,692〜1,774 ms |
+
+`mvn package` は、2 つのモジュールに約 7 分かかり、メモリを約 6 GB 使います。何も変えないビルドは何も
+再コンパイルしません。起動のコードを手で書いた同じ種類のコントローラーの Worker（下の[例](#the-example)）は
+3.2 MB です。
 
 ## 例
 

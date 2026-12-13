@@ -340,10 +340,12 @@ Hello World!
   [到達可能性メタデータ](../java/index.md#reflection-from-reachability-metadata)は、
   ここ（`src/main/resources/META-INF/native-image/`）と依存の jar から読みます。GraalVM の
   `native-image` がクラスパスから読むのと同じです。
-- 前回のビルドより新しいファイル（ツリーとソースパスのファイル、リソース、jar）がなく、
-  追加も削除もなく、パラメータとソースパスが同じで出力が存在するときは、何もコンパイル
-  しません。そうでないとき、またはプラグインの rontolisp が変わったときは、プログラム全体を
-  コンパイルします。
+- ツリーとソースパスのディレクトリのファイル（リソースを含む）の内容がどれも前回のビルドで読んだ
+  ものと同じで、前回のビルドより新しい jar がなく、追加も削除もなく、パラメータとソースパスが同じで
+  出力が存在するときは、何もコンパイルしません。そうでないとき、またはプラグインの rontolisp が
+  変わったときは、プログラム全体をコンパイルします。同じ内容で書き直されたファイルは再コンパイルを
+  起こしません。Spring Boot の `process-aot` のようにビルドのたびに動く生成処理があっても、
+  2 回目のコンパイルは発生しません。
 - `component` でビルドした [HTTP](../java/index.md#http) サーバーは、`target/` から
   `wasmtime serve` で動きます。
 
@@ -488,6 +490,7 @@ $ mvn test
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: ホストのグルーを出力の隣に書く |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): Cloudflare Worker の `index.js` をグルーの隣に書く。すでにあれば書かない。`emitJsGlue` を含意する |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`、`size`、`closed`、`off` |
+| `startupImage` | `rontolisp.startupImage` | 2 つのうち小さいモジュール | この実行だけの [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)。`closed` の `noWasi` モジュールが対象。`true` はモジュールのサイズにかかわらず起動処理をコンパイル時に実行し、コンパイルは 1 回。`false` は起動処理をモジュールに残す |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 のカーネル |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): ネイティブ実行ファイル |
@@ -514,6 +517,13 @@ Spring のアプリケーションのメインクラス（`@Configuration`、`@C
 起動します（[Spring の AOT エンジンによるコンポーネントスキャン](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)）。
 ソースは `target/classes` にもコンパイルされ、JDK は `-Dspring.aot.enabled=true` のときにそれを使います。
 エンジンが前と同じ内容で書いたファイルは時刻が変わらないため、何も変えないビルドは何も再コンパイルしません。
+
+Spring Boot のアプリケーションでは、代わりに Spring Boot 自身のゴール（`spring-boot-maven-plugin` の
+`process-aot`）を実行します。このゴールは `SpringApplication` を通してエンジンを起動するので、
+自動構成も評価されます。プロジェクトの `spring-boot-maven-plugin` にこのゴールの実行があれば、`wasm`
+ゴールはそれが生成したソース（そのゴールの `generatedSources`、`target/spring-aot/main/sources`）を読みます。
+メタデータは、そのゴールがコピーする先の `classesDirectory` から読みます
+（[Spring Boot のアプリケーション](../java/spring-mvc.md#a-spring-boot-application)）。
 
 | パラメータ | ユーザープロパティ | 既定値 | |
 | --- | --- | --- | --- |

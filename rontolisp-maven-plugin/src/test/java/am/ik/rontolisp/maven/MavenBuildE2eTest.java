@@ -610,25 +610,46 @@ class MavenBuildE2eTest {
 			tomcat.destroy();
 		}
 		assertThat(onTomcat).contains("Hello from the guestbook!");
+		assertThat(answered(guestbook, wasmtimeServe("target/guestbook.wasm"), path)).isEqualTo(onTomcat);
+	}
 
-		Process served = new ProcessBuilder("wasmtime", "serve", "--addr", "127.0.0.1:0", "target/guestbook.wasm")
-			.directory(guestbook.toFile())
-			.redirectErrorStream(true)
-			.start();
-		try {
-			BufferedReader output = served.inputReader(StandardCharsets.UTF_8);
-			Integer port = null;
-			for (String line; port == null && (line = output.readLine()) != null;) {
-				Matcher serving = Pattern.compile("Serving HTTP on http://127\\.0\\.0\\.1:(\\d+)/").matcher(line);
-				port = serving.find() ? Integer.valueOf(serving.group(1)) : null;
-			}
-			assertThat(port).as("the port wasmtime serve says").isNotNull();
-			assertThat(get(Objects.requireNonNull(port), path)).isEqualTo(onTomcat);
+	/**
+	 * A Spring Boot application of the checkout,
+	 * {@code examples/java/spring-boot-webmvc}, builds with one {@code mvn package}, as
+	 * its README says: Spring Boot's own {@code process-aot} evaluates the
+	 * auto-configuration, and the {@code wasm} goal compiles what it generated with the
+	 * program -- to a component, which {@code wasmtime serve} serves answering as the jar
+	 * does on a JDK, and to a Cloudflare Worker's module with its glue and its entry. The
+	 * two modules of this repository it depends on are installed from the checkout first.
+	 * A second build compiles nothing: {@code process-aot} writes every file again, each
+	 * as it was.
+	 */
+	@Test
+	void aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage() throws Exception {
+		Ready ready = assumeReady();
+		assumeTrue(runAllowingFailure(this.project, List.of("wasmtime", "--version")).status() == 0,
+				"wasmtime is not on PATH");
+		String checkout = System.getProperty("rontolisp.plugin.e2e.checkout");
+		assumeTrue(checkout != null, "rontolisp.plugin.e2e.checkout is unset");
+		for (String module : List.of("servlet-httpserver", "servlet-httpserver-spring-boot")) {
+			run(copyTree(Path.of(checkout, module), this.project.resolve(module)),
+					ready.maven("-q", "install", "-DskipTests", "-Dmaven.javadoc.skip=true"));
 		}
-		finally {
-			served.destroy();
-			served.waitFor();
+		Path application = copyTree(Path.of(checkout, "examples", "java", "spring-boot-webmvc"),
+				this.project.resolve("spring-boot-webmvc"));
+		List<String> build = ready.maven("-nsu", "-Drontolisp.version=" + ready.version(), "package");
+		run(application, build);
+
+		for (String file : List.of("worker.wasm", "worker.js", "index.js")) {
+			assertThat(application.resolve("target/worker").resolve(file)).isNotEmptyFile();
 		}
+		String path = "/hello/Spring?greeting=Hi";
+		String onJdk = answered(application,
+				List.of(javaExecutable().toString(), "-jar", "target/spring-boot-webmvc.jar", "--server.port=0"), path);
+		assertThat(onJdk).isEqualTo("Hi, Spring!");
+		assertThat(answered(application, wasmtimeServe("target/spring-boot-webmvc.wasm"), path)).isEqualTo(onJdk);
+		assertThat(run(application, build)).contains("target/spring-boot-webmvc.wasm is up to date")
+			.contains("target/worker/worker.wasm is up to date");
 	}
 
 	/**
@@ -694,6 +715,38 @@ class MavenBuildE2eTest {
 					"rontolisp test on the WASI 0.3 component: failed: com.example.other.OtherTest.countsTwice");
 		assertThat(run(example, ready.maven("-o", "-Drontolisp.version=" + ready.version(), "-DskipTests", "test")))
 			.contains("Tests are skipped (rontolisp test)");
+	}
+
+	/** {@code wasmtime serve} of a component on a free port. */
+	private static List<String> wasmtimeServe(String component) {
+		return List.of("wasmtime", "serve", "--addr", "127.0.0.1:0", component);
+	}
+
+	/**
+	 * What a server answers a GET: the command started in a directory, the port read from
+	 * the line of its output that says it -- wasmtime's {@code Serving HTTP on}, a Spring
+	 * Boot application's {@code started on port} --, and the server stopped once it has
+	 * answered.
+	 */
+	private static String answered(Path directory, List<String> command, String path) throws Exception {
+		Process served = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+		try {
+			BufferedReader output = served.inputReader(StandardCharsets.UTF_8);
+			Pattern listening = Pattern
+				.compile("Serving HTTP on http://127\\.0\\.0\\.1:(\\d+)/|started on port (\\d+) ");
+			Integer port = null;
+			for (String line; port == null && (line = output.readLine()) != null;) {
+				Matcher serving = listening.matcher(line);
+				port = !serving.find() ? null
+						: Integer.valueOf((serving.group(1) != null) ? serving.group(1) : serving.group(2));
+			}
+			assertThat(port).as("the port " + command + " says").isNotNull();
+			return get(Objects.requireNonNull(port), path);
+		}
+		finally {
+			served.destroy();
+			served.waitFor();
+		}
 	}
 
 	private static String get(int port, String path) throws Exception {

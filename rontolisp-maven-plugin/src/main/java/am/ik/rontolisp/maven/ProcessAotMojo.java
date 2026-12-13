@@ -19,6 +19,8 @@ import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -27,6 +29,7 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,6 +61,12 @@ public class ProcessAotMojo extends AbstractMojo {
 	 * path.
 	 */
 	static final String GENERATED = ProcessAotMojo.class.getName() + ".generated";
+
+	/**
+	 * Spring Boot's Maven plugin, whose {@code process-aot} goal a Spring Boot build
+	 * runs.
+	 */
+	private static final String SPRING_BOOT_PLUGIN = "org.springframework.boot:spring-boot-maven-plugin";
 
 	/** The program the JDK's source launcher runs, a resource beside this class. */
 	private static final String DRIVER = "SpringAot.java";
@@ -125,13 +134,48 @@ public class ProcessAotMojo extends AbstractMojo {
 	}
 
 	/**
-	 * The generated sources and resources a {@code process-aot} of the build wrote, or
-	 * none.
+	 * The generated sources and resources a {@code process-aot} of the build wrote: this
+	 * goal's, or, where the project's {@code spring-boot-maven-plugin} has an execution
+	 * of its own {@code process-aot}, the sources that one generates (its
+	 * {@code generatedSources}) -- the resources Spring Boot's goal copies into the
+	 * classes directory itself, the source path's first entry. None where the build has
+	 * neither.
 	 */
 	@SuppressWarnings("unchecked")
 	static List<Path> generated(MavenProject project) {
 		Object generated = project.getContextValue(GENERATED);
-		return (generated instanceof List<?> directories) ? (List<Path>) directories : List.of();
+		if (generated instanceof List<?> directories) {
+			return (List<Path>) directories;
+		}
+		Plugin springBoot = project.getPlugin(SPRING_BOOT_PLUGIN);
+		if (springBoot == null) {
+			return List.of();
+		}
+		for (PluginExecution execution : springBoot.getExecutions()) {
+			if (execution.getGoals().contains("process-aot")) {
+				String sources = configured(execution.getConfiguration());
+				if (sources == null) {
+					sources = configured(springBoot.getConfiguration());
+				}
+				Path directory = (sources != null) ? Path.of(sources)
+						: Path.of(project.getBuild().getDirectory(), "spring-aot", "main", "sources");
+				return List.of(project.getBasedir().toPath().resolve(directory));
+			}
+		}
+		return List.of();
+	}
+
+	/**
+	 * The {@code generatedSources} a configuration of Spring Boot's goal names, if any.
+	 */
+	private static @Nullable String configured(@Nullable Object configuration) {
+		if (configuration instanceof Xpp3Dom dom) {
+			Xpp3Dom sources = dom.getChild("generatedSources");
+			if (sources != null && sources.getValue() != null && !sources.getValue().isBlank()) {
+				return sources.getValue().strip();
+			}
+		}
+		return null;
 	}
 
 	/** The project's compile and runtime class path, javac's and the JVM's. */

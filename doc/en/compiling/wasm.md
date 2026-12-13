@@ -491,7 +491,10 @@ start-up and the two modules' sizes, stored and deflated;
 size, compiled once, for the time of an instance's first request: `rest-controller`'s
 Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175) against 4,313,863 B
 (1,512,288), and answers its first request under node 24 in 279-345 ms where it takes
-602-668.
+602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
+Worker is 6,128,790 B (2,208,099) against 5,869,710 B (2,012,158), and its first request
+takes 418-479 ms against 1,692-1,774. The Maven plugin's `wasm` goal takes either setting
+for one execution, as its [`startupImage`](maven-plugin.md#wasm) parameter.
 
 ### Uncaught Condition Locations (`--report-locations`)
 

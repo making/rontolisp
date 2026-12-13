@@ -14,6 +14,11 @@ ran is kept only where its module is the smaller one ("The image": the size rule
 `-Drontolisp.startup-image=false`, or `CompileFrontend.Options.startupImage(false)` (the tests'
 `CompileFrontendAccess.closedReactorFile`, which reads the forms the image is given), leaves
 every start-up to its module; `=true` keeps the one run there whatever its module's size.
+The option is three-valued (2026-12-13): `null` is the rule and the system properties, `true`
+and `false` are one compile's whatever the properties say (`WasmSourceCompiler.startupImage`,
+the Maven plugin's `startupImage`, an execution's: a pom has no system property per
+execution, and both are read once per JVM). Pinned in `StartupImageTest`: the size rule's
+program, asked for its image, keeps the larger module.
 User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is Compiled".
 
 ## The run

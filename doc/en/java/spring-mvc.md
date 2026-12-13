@@ -5,7 +5,9 @@ A controller of Spring MVC's annotations -- `@RestController`, `@GetMapping`,
 target of the [subset](index.md) over Spring Framework's own `spring-webmvc` 7.1.0, compiled
 with the program from its sources jars as far as the program reaches them
 ([On Spring Framework itself](webmvc-fn.md#on-spring-framework-itself)). The source is the
-one a JDK runs, unchanged, and it answers as a JDK does.
+one a JDK runs, unchanged, and it answers as a JDK does. [A Spring Boot
+application](#a-spring-boot-application) needs no bootstrap and declares nothing: the
+sections before it are for an application without Spring Boot.
 
 ```console
 @RestController
@@ -162,6 +164,152 @@ Not covered: **a proxied `@Configuration`**. Spring makes a subclass of a config
 `@Bean` methods by CGLIB, which defines a class where the program runs; it fails with
 Spring's own message (`Could not enhance configuration class`). Write
 `proxyBeanMethods = false`, and pass a bean another `@Bean` method needs as its parameter.
+
+## A Spring Boot application
+
+A Spring Boot 4.2.0 application is compiled as Spring Initializr writes it:
+`@SpringBootApplication` and `SpringApplication.run`, the starter's auto-configuration, the
+component scan, `application.properties` and `@Value`. It has no bootstrap, no configuration
+class and no reachability metadata of its own, and answers as on a JDK.
+
+```console
+@SpringBootApplication
+public class Application {
+
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+
+}
+```
+
+The build is Spring Boot's for a GraalVM native image with the `wasm` goal in the place of
+`native-image`. Spring Boot's own `process-aot` evaluates the auto-configuration and its
+conditions where the application is built, on the JDK; the
+[Maven plugin](../compiling/maven-plugin.md#process-aot)'s `wasm` goal compiles what it
+generated with the program and, from their sources jars, what they reach of Spring Boot and
+Spring Framework. One `mvn package` writes the jar and the module:
+
+```xml
+<plugin>
+	<groupId>org.springframework.boot</groupId>
+	<artifactId>spring-boot-maven-plugin</artifactId>
+	<executions>
+		<execution>
+			<id>process-aot</id>
+			<goals>
+				<goal>process-aot</goal>
+			</goals>
+		</execution>
+	</executions>
+</plugin>
+<plugin>
+	<groupId>am.ik.rontolisp</groupId>
+	<artifactId>rontolisp-maven-plugin</artifactId>
+	<version>${rontolisp.version}</version>
+	<executions>
+		<execution>
+			<goals>
+				<goal>wasm</goal>
+			</goals>
+			<configuration>
+				<component>true</component>
+			</configuration>
+		</execution>
+	</executions>
+</plugin>
+```
+
+A second execution writes a Cloudflare Worker -- the module, its glue and its entry in one
+directory, which `wrangler.jsonc` names as the Worker's `main`:
+
+```xml
+<execution>
+	<id>worker</id>
+	<goals>
+		<goal>wasm</goal>
+	</goals>
+	<configuration>
+		<outputFile>${project.build.directory}/worker/worker.wasm</outputFile>
+		<noWasi>true</noWasi>
+		<hostOutput>true</hostOutput>
+		<optimize>closed</optimize>
+		<emitWorkerEntry>true</emitWorkerEntry>
+		<startupImage>true</startupImage>
+	</configuration>
+</execution>
+```
+
+The dependencies are Spring Initializr's with the web server replaced and three libraries
+left out:
+
+```xml
+<dependency>
+	<groupId>org.springframework.boot</groupId>
+	<artifactId>spring-boot-starter-webmvc</artifactId>
+	<exclusions>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-tomcat</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-logging</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-jackson</artifactId>
+		</exclusion>
+		<exclusion>
+			<groupId>org.yaml</groupId>
+			<artifactId>snakeyaml</artifactId>
+		</exclusion>
+	</exclusions>
+</dependency>
+<dependency>
+	<groupId>am.ik.servlet</groupId>
+	<artifactId>servlet-httpserver-spring-boot</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+</dependency>
+```
+
+| Left out | Why | What the application has instead |
+| --- | --- | --- |
+| `spring-boot-starter-tomcat` | Tomcat is not compiled | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot): its auto-configuration makes `servlet-httpserver` the web server, on a JDK too |
+| `spring-boot-starter-logging` | logback is not compiled | Spring Boot's logging over `java.util.logging`, in Spring Boot's format |
+| `spring-boot-starter-jackson` | Jackson is not compiled | a converter of the application's ([JSON](#json)); with none a controller answers text |
+| `org.yaml:snakeyaml` | 0.15 MB of the Worker's module | `application.properties`; an `application.yaml` is not read |
+
+`servlet-httpserver-spring-boot`'s reachability metadata declares what that logging finds by
+a name, and `process-aot` writes the entries of the beans: the application writes none.
+
+What differs from a JDK is in the log, not in an answer. Spring Boot leaves out of its
+`Starting` and `Started` lines what the program has no value for -- no process id (`???` in
+every line), no Java version, no user, no uptime of the process -- and says `Starting
+AOT-processed Application`, as in a native image. On a JDK, the repackaged jar under
+`java -jar` logs in `java.util.logging`'s own two-line format, since that finds Spring
+Boot's formatter only on the system class path; `mvn spring-boot:run` logs in Spring Boot's.
+
+Not covered, beside Jackson, logback and YAML: **a proxied `@Configuration`**, as
+[above](#component-scanning-through-springs-aot-engine). `process-aot` writes its CGLIB
+subclass as a class file, which is not compiled, and the start fails with Spring's own
+message (`Could not enhance configuration class`): write `proxyBeanMethods = false`.
+
+[`examples/java/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-webmvc)
+is such an application, and
+[`examples/cloudflare-workers/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/spring-boot-webmvc)
+its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured on it:
+
+| | Size | gzip -9 | Start |
+| --- | --- | --- | --- |
+| the component, under `wasmtime serve` | 19,725,878 B | 4,280,116 | its first request in 3.3-3.8 s, as the instance starts |
+| the same at `<optimize>size</optimize>` | 12,971,956 B | 3,403,470 | 8.5-9.4 s |
+| the Worker, `startupImage` | 6,128,790 B | 2,208,099 | its first request under node 24 in 418-479 ms |
+| the Worker with its start-up left to the module | 5,869,710 B | 2,012,158 | 1,692-1,774 ms |
+
+`mvn package` takes some 7 minutes for the two modules and 6 GB of memory; a build that
+changes nothing compiles nothing again. The Worker of the controller with a bootstrap written
+by hand, [the example](#the-example) below, is 3.2 MB.
 
 ## The example
 

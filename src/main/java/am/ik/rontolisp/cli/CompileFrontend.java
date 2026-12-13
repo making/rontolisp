@@ -296,16 +296,19 @@ final class CompileFrontend {
 	 * @param pageHosted whether the module is run by the browser page that compiled it
 	 * (the playground's {@code BrowserModule}), which answers two kinds of the runner's
 	 * imports, a fetch's and the local time zone's, and no other
-	 * @param startupImage whether a Java program's start-up may run where the program is
-	 * compiled ({@link StartupImage}); a caller that wants the program as its start-up
-	 * finds it says no
+	 * @param startupImage whether a Java program's start-up runs where the program is
+	 * compiled ({@link StartupImage}): {@code null} for the compile's rule (it runs, and
+	 * its module is kept where it is the smaller one, unless
+	 * {@code -Drontolisp.startup-image} says otherwise), {@code true} for one run there
+	 * and kept whatever its module's size, {@code false} for none, which a caller that
+	 * wants the program as its start-up finds it says
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, boolean startupImage,
+			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, @Nullable Boolean startupImage,
 			SourceLoader loader) {
 
 		/**
@@ -378,7 +381,7 @@ final class CompileFrontend {
 
 			private boolean oneThread;
 
-			private boolean startupImage = true;
+			private @Nullable Boolean startupImage;
 
 			private @Nullable SourceLoader loader;
 
@@ -490,13 +493,15 @@ final class CompileFrontend {
 			}
 
 			/**
-			 * Sets whether a Java program's start-up may run where the program is
-			 * compiled ({@link StartupImage}: a {@code --no-wasi} module at
+			 * Sets whether a Java program's start-up runs where the program is compiled
+			 * ({@link StartupImage}: a {@code --no-wasi} module at
 			 * {@code --optimize=closed}).
-			 * @param startupImage whether it may; it may when never set
+			 * @param startupImage {@code true} for one run there and kept whatever its
+			 * module's size, {@code false} for none; {@code null}, as when never set, for
+			 * the compile's rule
 			 * @return this builder
 			 */
-			Builder startupImage(boolean startupImage) {
+			Builder startupImage(@Nullable Boolean startupImage) {
 				this.startupImage = startupImage;
 				return this;
 			}
@@ -1146,12 +1151,14 @@ final class CompileFrontend {
 		// -Drontolisp.startup-image=false leaves it to the module (.kb/startup-image.md).
 		// The heap is bytes of the module too, so the program as it came goes on beside
 		// the one its start-up ran for: the backend keeps the smaller module of the two
-		// (WasmSourceCompiler.compileProgram).
+		// (WasmSourceCompiler.compileProgram). A compile told which it wants
+		// (Options.startupImage) has that one alone.
 		List<LispVal> startupLeft = null;
-		if (StartupImage.REQUESTED && options.startupImage() && noWasi && !component
+		@Nullable Boolean startupAsked = options.startupImage();
+		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && noWasi && !component
 				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
 			StartupImage.Outcome outcome = StartupImage.apply(program, features);
-			if (outcome.declined() == null && StartupImage.SIZED) {
+			if (outcome.declined() == null && startupAsked == null && StartupImage.SIZED) {
 				startupLeft = program;
 			}
 			program = outcome.program();

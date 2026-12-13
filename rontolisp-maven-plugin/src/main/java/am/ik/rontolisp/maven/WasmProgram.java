@@ -7,8 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -30,8 +33,11 @@ import org.jspecify.annotations.Nullable;
  * as {@code rontolisp app/Counter.java -o out.wasm --component} does. Which files that
  * is, only the compile knows, so staleness is all-or-nothing over every file of the tree
  * and of a directory on the source path, and every jar on it: the output is rebuilt when
- * any of them is newer than the last build, when one is added or removed, when the
- * configuration changed, or when the output is gone.
+ * a file's content is not the last build's, when a jar is newer than the last build, when
+ * one is added or removed, when the configuration changed, or when the output is gone. A
+ * file is compared by a digest of its content and not by its time: a generator that runs
+ * on every build writes the same files again (Spring Boot's {@code process-aot}, the
+ * sources it generates and the classes it compiles them to), and they rebuild nothing.
  */
 public final class WasmProgram {
 
@@ -85,35 +91,35 @@ public final class WasmProgram {
 	 * entry of the source path is no directory or file
 	 */
 	public boolean compile() throws IOException {
-		// Stamped BEFORE the work: a source edited while the compile runs is newer than
-		// the stamp, and the next build compiles again.
+		// Stamped, and the files digested, BEFORE the work: a jar replaced while the
+		// compile runs is newer than the stamp, a file edited meanwhile is not what the
+		// status says, and the next build compiles again.
 		long started = System.currentTimeMillis();
 		Path entry = entry();
-		List<Path> sources = new ArrayList<>(sources(this.sourceDirectory));
 		List<String> status = new ArrayList<>();
 		status.add(this.configuration);
-		for (Path source : sources) {
-			status.add(relative(this.sourceDirectory, source));
+		for (Path source : sources(this.sourceDirectory)) {
+			status.add(relative(this.sourceDirectory, source) + " " + digest(source));
 		}
 		List<String> roots = new ArrayList<>();
+		List<Path> jars = new ArrayList<>();
 		for (Path root : this.sourcePath) {
 			String absolute = root.toAbsolutePath().normalize().toString();
 			roots.add(absolute);
 			status.add("sourcePath " + absolute);
 			if (Files.isDirectory(root)) {
 				for (Path source : sources(root)) {
-					sources.add(source);
-					status.add("  " + relative(root, source));
+					status.add("  " + relative(root, source) + " " + digest(source));
 				}
 			}
 			else if (Files.isRegularFile(root)) {
-				sources.add(root);
+				jars.add(root);
 			}
 			else {
 				throw new IllegalArgumentException("javaSourcePath: no such directory or jar: " + root);
 			}
 		}
-		if (upToDate(sources, status)) {
+		if (upToDate(jars, status)) {
 			return false;
 		}
 		WasmSourceCompiler compiler = new WasmSourceCompiler();
@@ -169,18 +175,33 @@ public final class WasmProgram {
 		}
 	}
 
-	private boolean upToDate(List<Path> sources, List<String> status) throws IOException {
+	/**
+	 * Whether the last build compiled this: the same configuration and the same files
+	 * with the same contents, which the status says line by line, and no jar newer than
+	 * it.
+	 */
+	private boolean upToDate(List<Path> jars, List<String> status) throws IOException {
 		if (!Files.isRegularFile(this.statusFile) || !Files.isRegularFile(this.output)
 				|| !Files.readAllLines(this.statusFile, StandardCharsets.UTF_8).equals(status)) {
 			return false;
 		}
 		long stamp = Files.getLastModifiedTime(this.statusFile).toMillis();
-		for (Path source : sources) {
-			if (Files.getLastModifiedTime(source).toMillis() > stamp) {
+		for (Path jar : jars) {
+			if (Files.getLastModifiedTime(jar).toMillis() > stamp) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/** A file's content as the status says it: its SHA-256, in hexadecimal. */
+	private static String digest(Path file) throws IOException {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IllegalStateException(ex);
+		}
 	}
 
 	private static String relative(Path directory, Path source) {

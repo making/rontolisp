@@ -214,3 +214,23 @@ with one exclusion taken out of the pom at a time, the tree's compiler):
 | Jackson (`spring-boot-starter-jackson`: `jackson-databind` 3.1.8) | no start: `tools/jackson/databind/ext/CoreXMLDeserializers.java:29:32: cannot find symbol: variable DatatypeFactory` (`javax.xml.datatype`) |
 | logback (`spring-boot-starter-logging`: `logback-classic` 1.6.6) | no start: `ch/qos/logback/core/rolling/helper/RollingCalendar.java:61:32: cannot reference this before supertype constructor has been called` -- the line after `super(tz, locale)`, a constructor `GregorianCalendar` does not have here |
 | Tomcat (`spring-boot-starter-tomcat`) | the AOT processing keeps the module's factory (its auto-configuration is sorted first) and Tomcat's customizers beside it; the start fails making `tomcatServletWebServerFactoryCustomizer`: `TomcatServletWebServerFactory cannot be read: org/apache/catalina/JmxEnabled.java:27:37: the class javax.management.MBeanRegistration is not supported` |
+
+## The example's build (2026-12-13)
+
+`examples/java/spring-boot-webmvc` copied out of the checkout, with rontolisp, the plugin,
+`servlet-httpserver` and `servlet-httpserver-spring-boot` installed into a local repository
+of the scratch directory (`-Dmaven.repo.local=<scratch>` with the shared one as its tail),
+and `/usr/bin/time -v mvn package`. Load 4-6; sizes raw / `gzip -9`.
+
+| Measured | What came |
+|---|---|
+| `mvn package`, both executions | 7:02 min, max RSS 6.0 GB: `process-aot` and the jar in 4 s, the component by 3:36, the Worker by 7:02 (the outputs' times) |
+| the component, `wasmtime serve` (51.0.0) | 19,725,878 B / 4,280,116; nine requests answered with the JDK's statuses and bodies (the transport's headers apart: `transfer-encoding: chunked` for `Content-length`); the first in 3.33, 3.76 and 3.37 s over three runs (`Started Application in 3.184 seconds`), the later ones 2-40 ms |
+| the component at `-Drontolisp.optimize=size` | 12,971,956 B / 3,403,470 (3:58 min for the execution alone); the first request in 9.36 and 8.51 s, the later ones 5-70 ms |
+| the Worker (`startupImage` `true`) | 6,128,790 B / 2,208,099; under node 24.22.3 the nine answers are the JDK's; `GET /` first in 418-479 ms over five runs (the instance 18-23 ms, `_initialize` 162-185 ms), `/hello/Spring` after it 74-82 ms, `/nope` 29-33 ms, `/` again 2 ms |
+| the Worker with no `startupImage` (`-Drontolisp.startup-image.debug=true`) | `the module is 6128802 B (2201377 deflated) with the start-up run here, 5869710 (2011888) with it left to the module: left to the module`; 3:46 min for the execution, max RSS 6.1 GB; 5,869,710 B / 2,012,158; `GET /` first in 1,692-1,774 ms (`_initialize` 1,636-1,710 ms), then 8, 4, 16 and 1 ms |
+| `npx wrangler dev` (4.173.1, local, nothing deployed) on `examples/cloudflare-workers/spring-boot-webmvc` | `GET /` 200 in 0.42 s, then 8-59 ms; the banner and the log in the terminal, the log's lines under wrangler's mark for `console.error` |
+| the JDK: `java -jar`, `mvn spring-boot:run`, the classes with `-Dspring.aot.enabled=true` | the same nine answers; `java -jar` logs in `java.util.logging`'s own two-line format, the other two in Spring Boot's |
+| a second `mvn package`, nothing changed | by file times (before the change of `WasmProgram`): `process-aot` wrote its 50 sources and 69 of the 72 files of `target/classes` again, each as it was (`diff -r` against a copy of the first build), and the component was compiled again. By content: `is up to date` for both outputs |
+| a `@Configuration` with a `@Bean` method and no `proxyBeanMethods = false` added (the interpreter) | `process-aot` writes `GreetingConfig$$SpringCGLIB$$0.class` and two fast classes as class files; the start fails: `Could not enhance configuration class [com.example.GreetingConfig]. Consider declaring @Configuration(proxyBeanMethods=false) ...`, caused by `CGLIB runtime enhancement not supported on native image. Make sure to enable Spring AOT processing to pre-generate 'com.example.GreetingConfig$$SpringCGLIB$$0' at build time.`; then `Exception in thread "main" java.lang.NoSuchMethodError: Thread.getThreadGroup() is not supported` (Spring Boot's `handleRunFailure`) |
+| the warnings of one `wasm` execution | 100 statements of the libraries that throw where they run, each with the methods it is reached through, and `449 more statements of the libraries the program uses throw where they run`: 745 lines |

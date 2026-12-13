@@ -107,7 +107,7 @@ public final class WasmSourceCompiler {
 
 	private boolean warningsAsErrors;
 
-	private boolean startupImage = true;
+	private @Nullable Boolean startupImage;
 
 	private long stackBytes = SizedThread.WORKER_STACK_BYTES;
 
@@ -383,11 +383,13 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
-	 * @param startupImage whether a Java program's start-up may run where the program is
-	 * compiled ({@code CompileFrontend.Options#startupImage}): the tests' way to the
-	 * module of a start-up left to it, which is what a module is measured against
+	 * @param startupImage whether a Java program's start-up runs where the program is
+	 * compiled ({@code CompileFrontend.Options#startupImage}): {@code true} for one run
+	 * there and kept whatever its module's size (the program is compiled once),
+	 * {@code false} for one left to its module, which is what a module is measured
+	 * against, {@code null} for the compile's rule, the smaller module of the two
 	 */
-	WasmSourceCompiler startupImage(boolean startupImage) {
+	public WasmSourceCompiler startupImage(@Nullable Boolean startupImage) {
 		this.startupImage = startupImage;
 		return this;
 	}

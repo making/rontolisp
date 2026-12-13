@@ -437,8 +437,15 @@ class StartupImageTest {
 		assertThat(StartupImage.apply(table.forms(), table.features()).declined()).isNull();
 		WasmSourceCompiler closed = new WasmSourceCompiler().noWasi(true).optimize(OptimizeLevel.CLOSED);
 		String tableFile = dir.resolve("Table.java").toString();
-		assertThat(closed.compile(filled, tableFile).module())
-			.isEqualTo(CompileFrontendAccess.closedModuleWithItsStartUp(filled, tableFile));
+		byte[] left = CompileFrontendAccess.closedModuleWithItsStartUp(filled, tableFile);
+		assertThat(closed.compile(filled, tableFile).module()).isEqualTo(left);
+		// asked to run the start-up here whatever its module's size (the build's
+		// startupImage), the compiler keeps that module, the larger of this program's two
+		assertThat(new WasmSourceCompiler().noWasi(true)
+			.optimize(OptimizeLevel.CLOSED)
+			.startupImage(true)
+			.compile(filled, tableFile)
+			.module().length).isGreaterThan(left.length);
 		String clockFile = dir.resolve("Clock.java").toString();
 		String clockSource = Files.readString(Path.of(clockFile));
 		assertThat(closed.compile(clockSource, clockFile).module().length)

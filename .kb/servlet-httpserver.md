@@ -997,6 +997,38 @@ observed).
   cannot be read (`javax.management.MBeanRegistration`). A pom of a starter's own can carry
   the exclusions, the application naming it in the place of `spring-boot-starter-webmvc`
   (not made).
+- **From one `mvn package`** (2026-12-13, `examples/java/spring-boot-webmvc`; pinned by the
+  plugin's `MavenBuildE2eTest`, `aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`,
+  534 s): Spring Boot's own `process-aot`, whose `generatedSources` the `wasm` goal reads
+  (`ProcessAotMojo.generated`; the metadata and the classes that goal copies into
+  `target/classes` itself), then two `wasm` executions. 7:02 min, 6.0 GB (the component
+  3:32, the Worker 3:26; load 4-6).
+  - **Trap: `process-aot` writes every file again on every build, each byte for byte as it
+    was** (69 of the 72 files of `target/classes`, the 50 sources). By their times a build
+    that changed nothing compiled both modules again; `WasmProgram` compares a digest of
+    each file of the tree and of the source path's directories, and a time for a jar only.
+  - The component: 19,725,878 B (gzip -9 4,280,116); under `wasmtime serve` its first
+    request takes 3.3-3.8 s, the start, then 2-35 ms on the same instance. At
+    `optimize=size`: 12,971,956 B (3,403,470), 8.5-9.4 s, later requests about twice as
+    long -- the example keeps the default.
+  - The Worker with `startupImage`: 6,128,790 B (2,208,099), the first request under node 24
+    in 418-479 ms (`_initialize` 162-185 ms), 0.42 s under `wrangler dev` 4.173. Under the
+    size rule the compiler keeps the other, 5,869,710 B (2,012,158), whose first request
+    takes 1,692-1,774 ms, and compiles both in 3:46. The example asks for the image, as the
+    two Spring Workers' `build.sh` do: 259 KB for 1.3 s of every instance's first request.
+  - What differs from a JDK is the log: `???` for the process id, `Starting AOT-processed
+    Application` with no Java version, process id, path or user, `Started` with no uptime
+    of the process (Spring Boot leaves out what has no value). On the JDK itself the
+    repackaged jar under `java -jar` logs in `java.util.logging`'s own two lines -- the log
+    manager finds a formatter on the system class path only, a limitation Spring Boot's
+    reference names -- and `spring-boot:run` in Spring Boot's format.
+  - Each `wasm` execution prints 100 of the 549 statements of Spring's that throw where they
+    run, each with the methods it is reached through (some 750 lines), and the count of
+    the rest.
+  - A proxied `@Configuration` fails the start with Spring's `Could not enhance
+    configuration class`: `process-aot` writes its CGLIB subclass as a class file alone.
+    Spring Boot's handling of the failure then stops at `Thread.getThreadGroup()`, so the
+    last line names that and not the cause, which is logged above it.
 
 ## Tests
 

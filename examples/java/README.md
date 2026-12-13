@@ -16,6 +16,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`uploads/`](uploads/README.md): uploads through a form, kept with `Part.write`: a file on Tomcat, `wasi:blobstore` on servlet-httpserver
 - [`mvcfn/`](mvcfn/README.md): routes in the style of Spring MVC's WebMvc.fn
 - [`rest-controller/`](rest-controller/README.md): a controller of Spring MVC's annotations on Spring Framework itself
+- [`spring-boot-webmvc/`](spring-boot-webmvc/README.md): a Spring Boot application as Spring Initializr writes one, and its Cloudflare Worker from the same `mvn package`
 - [`jdbc/`](jdbc/README.md): JDBC on PostgreSQL
 - [`yavi/`](yavi/README.md): validation with YAVI
 - [`mustache/`](mustache/README.md): templates with jmustache
@@ -46,6 +47,11 @@ The four `hello-*` projects, `uploads/`, `rest-controller/`, `spin-postgres/`, `
 profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` has no
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
+
+`spring-boot-webmvc/` is a Maven project too, with the parent Spring Initializr gives it,
+`spring-boot-starter-parent`: `mvn spring-boot:run` runs it on the JDK, and `mvn package`
+builds a component and a Cloudflare Worker. It is checked by the Maven plugin's build test
+(`MavenBuildE2eTest`), not by `examples.yaml`.
 
 A server is a component for
 `wasmtime serve` (`spin-postgres`'s is for Spin alone, and its `exec:exec` runs over a socket; `hello-session`'s for a host with

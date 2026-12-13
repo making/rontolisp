@@ -1,0 +1,74 @@
+# A Spring Boot application: `spring-boot-webmvc/`
+
+A Spring Boot 4.2.0 application as Spring Initializr writes one:
+[`Application`](src/main/java/com/example/Application.java) is `@SpringBootApplication` and
+`SpringApplication.run`, [`HelloController`](src/main/java/com/example/HelloController.java) a
+controller of Spring MVC's annotations that the component scan finds, its greeting a property
+of [`application.properties`](src/main/resources/application.properties). Nothing in
+`src/` is written for WebAssembly -- no bootstrap, no configuration class, no reachability
+metadata. `mvn package` compiles it, with Spring Boot and Spring Framework from their sources
+jars, to a component for `wasmtime serve` and to a Cloudflare Worker, which answer as the jar
+does on a JDK.
+
+| Request | Answer |
+| --- | --- |
+| `GET /` | `Hello World!` |
+| `GET /hello/Spring` | `Hello, Spring!`; `?greeting=Hi` for `Hi, Spring!` |
+| `GET /add?a=2&b=3` | `5`; `b` is 1 when absent, no `a` is a 400, `a=x` the exception handler's 400 |
+| `GET /fail` | the exception handler's 400 |
+
+```bash
+cd examples/java/spring-boot-webmvc
+mvn package               # target/spring-boot-webmvc.jar, target/spring-boot-webmvc.wasm, target/worker/
+mvn spring-boot:run       # JDK; or java -jar target/spring-boot-webmvc.jar
+wasmtime serve --addr 127.0.0.1:8080 target/spring-boot-webmvc.wasm
+```
+
+```bash
+curl http://localhost:8080/hello/Spring
+```
+
+```
+Hello, Spring!
+```
+
+[`cloudflare-workers/spring-boot-webmvc/`](../../cloudflare-workers/spring-boot-webmvc) runs
+`target/worker/` as a Cloudflare Worker.
+
+## What the pom adds to Spring Initializr's
+
+- **The web server.** `spring-boot-starter-tomcat` is excluded, and
+  [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)
+  is a dependency: its auto-configuration makes `servlet-httpserver` the application's
+  `ServletWebServerFactory`, on a JDK too.
+- **Three more exclusions**: `spring-boot-starter-logging` (logback is not compiled; Spring
+  Boot then logs through `java.util.logging`, in its own format),
+  `spring-boot-starter-jackson` (Jackson is not compiled: a controller answers text, or JSON
+  through a converter of the application's, as
+  [`rest-controller/`](../rest-controller/README.md)'s) and `org.yaml:snakeyaml` (for the
+  module's size: the configuration is `application.properties`).
+- **`process-aot` of `spring-boot-maven-plugin`**, the goal that prepares a GraalVM native
+  image: the auto-configuration and its conditions are evaluated where the application is
+  built, on the JDK, and written as Java source under `target/spring-aot/main`.
+- **`rontolisp-maven-plugin`'s `wasm` goal**, twice: the component, and the Worker's module
+  with its glue and its entry in `target/worker/`. It compiles the application's sources,
+  what `process-aot` generated and, from their sources jars, what they reach of Spring.
+
+The plugin's repository and the two `-SNAPSHOT` versions are the other examples'
+([`examples/java/`](../README.md)).
+
+## What differs from the JDK
+
+The answers are the same. The log's first and last lines say less: Spring Boot leaves out what
+the program has no value for -- no process id (`???` in every line), no Java version, no
+user -- and says `Starting AOT-processed Application`, as in a native image.
+
+```
+[2026-12-13 18:33:48.736] - ??? INFO [main] --- com.example.Application: Starting AOT-processed Application
+[2026-12-13 18:33:51.577] - ??? INFO [main] --- am.ik.servlet.httpserver.springboot.ServletHttpServerWebServer: servlet-httpserver started on port 8080 (http) with context path '/'
+[2026-12-13 18:33:51.608] - ??? INFO [main] --- com.example.Application: Started Application in 3.184 seconds
+```
+
+The Worker's start-up runs where the module is compiled
+([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
+the times of those lines are the build's.

@@ -90,8 +90,9 @@ import org.jspecify.annotations.Nullable;
 public final class StartupImage {
 
 	/**
-	 * Whether a compile runs the start-up where it compiles at all: it does, unless
-	 * {@code -Drontolisp.startup-image=false} ({@code .kb/startup-image.md}, "Measured").
+	 * Whether a compile told nothing of its own runs the start-up where it compiles at
+	 * all: it does, unless {@code -Drontolisp.startup-image=false}
+	 * ({@code .kb/startup-image.md}, "Measured").
 	 */
 	public static final boolean REQUESTED = !"false".equals(System.getProperty("rontolisp.startup-image"));
 
@@ -103,10 +104,10 @@ public final class StartupImage {
 	private static final boolean FOLD = !"false".equals(System.getProperty("rontolisp.startup-image.fold"));
 
 	/**
-	 * Whether a start-up run here is kept only where its module is the smaller one: it
-	 * is, unless the start-up was asked to run here whatever its module's size
-	 * ({@code -Drontolisp.startup-image=true}: for the time of an instance's first
-	 * request) or the image was asked for as it is, without its fold.
+	 * Whether a start-up run here by a compile told nothing of its own is kept only where
+	 * its module is the smaller one: it is, unless the start-up was asked to run here
+	 * whatever its module's size ({@code -Drontolisp.startup-image=true}: for the time of
+	 * an instance's first request) or the image was asked for as it is, without its fold.
 	 */
 	public static final boolean SIZED = FOLD && !"true".equals(System.getProperty("rontolisp.startup-image"));
 
