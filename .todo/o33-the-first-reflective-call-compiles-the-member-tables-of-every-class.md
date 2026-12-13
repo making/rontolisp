@@ -30,7 +30,10 @@ request some 210); the two member tables are 93 ms of it, which the sampling pro
 shows as 95 ms of self time in `Class.getDeclaredMethods()` (`profile.mjs`,
 `profile-report.py`). With the module compiled ahead (`node --no-wasm-lazy-compilation`)
 that time is gone. A member arm is some 340 B of wasm and 4 KB of machine code; the
-annotation tables compile ten times faster a byte.
+annotation tables compile ten times faster a byte. `wrangler dev` 4.173 shows the same
+shape as node (first request 326-330 ms, the next with a `@PathVariable` 62-74, then 9;
+`rest-controller` 211-217, 19, 8); what Cloudflare's own hosts do with a module compiled
+when it is deployed was not measured.
 
 ## Candidates (measure each: bytes of every program of the corpus, the first request)
 

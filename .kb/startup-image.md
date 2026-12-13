@@ -307,7 +307,9 @@ the same fetch is 282 ms. **Traps of the measure**: node loads its fetch classes
 `Request` made before the timing, 221-241 without); and what a servlet's initialization
 costs moves to the first request that shares its functions once the image holds it (the
 `DispatcherServlet`: 40 ms of run and as much of compilation; the first request with a
-`@PathVariable` then 80 ms for 20). The scripts:
+`@PathVariable` then 80 ms for 20). `wrangler dev` 4.173 shows the same shape (load 3): the
+same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, then 9;
+`rest-controller` 211-217, 19, 8. The scripts:
 `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/boot-probe/`.
 
 ## The fold (`eval/StartupFold`)
@@ -640,7 +642,10 @@ Workers, `spring-di` at `size` and the size report's 39 outputs the same bytes. 
 move by one to four with the build's time of day -- the start-up's log lines hold it
 (`12:46:29 AM`, `1:33:23 AM`) --, so two builds of one tree differ. Deployed (`wrangler
 deploy` 3,183.01 KiB / gzip 1,167.87 KiB, `rest-controller` 3,475.11 / 1,279.43): the served
-corpus's answers, one and fifteen, from the public addresses.
+corpus's answers, one and fifteen, from the public addresses. Deployed again 2026-12-13,
+once the table of the names each class declares had left them (`.kb/java-frontend.md`,
+`%declared-methods`): 2,892.73 KiB / gzip 1,107.05 KiB, `rest-controller` 3,165.60 /
+1,216.65, the same answers under `wrangler dev` and from the public addresses.
 
 - `@EnableWebMvc`'s image is 345,280 bytes for 34,534 objects (the run 6.6 s, the fold 33 s:
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,

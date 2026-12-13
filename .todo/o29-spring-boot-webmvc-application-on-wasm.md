@@ -102,7 +102,7 @@ server (the Worker with its image 13,524 B smaller with it):
 For the measure of the Worker: `examples/java/rest-controller`'s, with no Spring Boot, is
 3,235,690 B / 1,227,657 and answers its first request in 0.25 s (0.35 s with its start-up
 left to the module); 184-192 ms with a `Request` made before the timing, against this
-Worker's 379-395.
+Worker's 379-395. Under `wrangler dev` 4.173 (local, load 3): 211-217 ms against 326-330.
 
 Where the interpreter stopped, in the order met:
 
