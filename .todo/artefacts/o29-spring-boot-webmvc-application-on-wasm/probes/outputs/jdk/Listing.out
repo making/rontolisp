@@ -1,0 +1,13 @@
+java.lang.Class: declaredMethods=167 methods=91 declaredFields=21 fields=0 declaredConstructors=1 constructors=0
+java.lang.reflect.GenericDeclaration: declaredMethods=1 methods=8 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.reflect.Type: declaredMethods=1 methods=1 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.reflect.AnnotatedElement: declaredMethods=8 methods=7 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.io.Serializable: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.Object: declaredMethods=12 methods=9 declaredFields=0 fields=0 declaredConstructors=1 constructors=1
+java.lang.String: declaredMethods=151 methods=93 declaredFields=11 fields=1 declaredConstructors=19 constructors=15
+java.lang.Runnable: declaredMethods=1 methods=1 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.Comparable: declaredMethods=1 methods=1 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+Listing$Square: declaredMethods=2 methods=11 declaredFields=0 fields=0 declaredConstructors=1 constructors=0
+Listing$Shape: declaredMethods=2 methods=2 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+getModule: found in java.lang.Class, isRecord: found in java.lang.Class, nothing: not found, length: found in java.lang.String, area: found in Listing$Square, describe: found in Listing$Shape
+GenericDeclaration: [getAnnotation, getAnnotations, getAnnotationsByType, getDeclaredAnnotation, getDeclaredAnnotations, getDeclaredAnnotationsByType, getTypeParameters, isAnnotationPresent]

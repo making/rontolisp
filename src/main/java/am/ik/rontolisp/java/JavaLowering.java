@@ -12124,7 +12124,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				forms.add(types);
 			}
 		}
-		if (reached.contains("getDeclaredMethods")) {
+		if (reached.contains("getDeclaredMethods") && (tables & 1) == 0) {
 			forms.add(declaredMethodsFunction(made));
 		}
 		this.programMembers = Map.of();
@@ -13884,6 +13884,10 @@ final class JavaLowering implements JavaEmitter.Context {
 						List.of(call.self(), call.argument(0), callerPackage(), callerTopLevel(), caller(), under()));
 			case 9:
 				return this.classes.memberKinds != 0 ? list(CLASS_MEMBERS, call.argument(0), call.argument(1)) : NIL;
+			case 57:
+				// where the methods are answered in full, a class whose members are not
+				// kept lists none: the names are of a program asking no more of them
+				return (this.classes.memberKinds & 1) != 0 ? NIL : list(DECLARED_METHODS, call.argument(0));
 			case 11:
 				written();
 				return library(FIELD, "written", List.of(call.self(), call.argument(0), call.argument(1),
@@ -14264,8 +14268,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * reachability metadata names answers its own type parameters, superclass and
 	 * interfaces alone, as {@code native-image} does with no metadata. A class of the JDK
 	 * answers from its line of a text read where the program runs
-	 * ({@link #jdkGenericLine}), the last arm's. Any other class is refused where the
-	 * program runs. Only what the program can ask ({@link #generics}).
+	 * ({@link #jdkGenericLine}), the last arm's. Any other class -- the library's own
+	 * that is no public class of the JDK's, the class of a lambda -- names no generic
+	 * type of its own, its superclass and its interfaces as they are, and a member of it
+	 * is refused where the program runs; so is one of reflection's own classes that a JDK
+	 * declares with type parameters ({@code Class}) where no metadata names it, whose
+	 * signature the program does not read. Only what the program can ask
+	 * ({@link #generics}).
 	 */
 	private LispVal classGenericFunction(Making making) {
 		Generics generics = generics(making.reached());
@@ -14274,6 +14283,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol asking = new LispSymbol("%d");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
+		List<LispVal> unread = new ArrayList<>(List.of(cl("or")));
+		// whether the program asks a class its own signature at all
+		boolean ofClasses = generics.ofClass().test(0) || generics.ofClass().test(1) || generics.ofClass().test(2);
 		this.jdkGenericLines.clear();
 		List<GenericArm> answers = new ArrayList<>();
 		Set<JavaType> answered = new HashSet<>();
@@ -14297,6 +14309,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				boolean members = reflected(declaration);
 				if (!members && !Boolean.FALSE.equals(loader(declaration))) {
+					// one a JDK declares with type parameters, where the program asks a
+					// class
+					// its own: the last arm would answer that it names none; a member of
+					// it
+					// is the last arm's to refuse
+					JavaJdkMembers.Type own = ofClasses && isReflection(declaration)
+							? JavaJdkMembers.shipped().of(declaration.binaryName) : null;
+					if (own != null && own.signature != null) {
+						unread.add(call("eq", RECEIVER, object.getValue()));
+					}
 					// any other class is the last arm's
 					continue;
 				}
@@ -14333,10 +14355,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		groupedArms(arms, none, NIL);
-		// a lambdas' class names no generic type: its interfaces as they are
+		groupedArms(arms, unread, library(TYPES, "unknown", List.of(RECEIVER, what)));
+		// a class nothing describes, a lambdas' class among them, names no generic type
+		// of its own: its superclass and its interfaces as they are
 		arms.add(list(T,
-				ofLambdas(NIL, this.jdkGenericLines.isEmpty() ? library(TYPES, "unknown", List.of(RECEIVER, what))
-						: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES)))));
+				this.jdkGenericLines.isEmpty()
+						? call("if", member, library(TYPES, "unknown", List.of(RECEIVER, what)), NIL)
+						: library(TYPES, "jdk", List.of(RECEIVER, member, what, asking, JDK_GENERICS, JDK_TYPES))));
 		return list(cl("defun"), CLASS_GENERIC, list(RECEIVER, member, what, asking), list(arms));
 	}
 
@@ -15469,7 +15494,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * class objects of the member classes it declares -- not its local or anonymous ones
 	 * --, the last declared first, as JDK 25 answers them of a class whose code names
 	 * none of them (javac's order otherwise); those made are answered in turn. Any other
-	 * class's is refused.
+	 * class lists none.
 	 */
 	private LispVal classDeclaredClassesFunction(Making making) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
@@ -15498,8 +15523,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				arms.add(list(call("eq", RECEIVER, object.getValue()), list(made)));
 			}
 		}
-		// a lambdas' class declares none
-		arms.add(list(T, ofLambdas(list(cl("vector")), library(TYPES, "unknownDeclaredClasses", List.of(RECEIVER)))));
+		// a class whose members are not kept lists none; a lambdas' class declares none
+		arms.add(list(T, list(cl("vector"))));
 		return list(cl("defun"), CLASS_DECLARED_CLASSES, list(RECEIVER), list(arms));
 	}
 
@@ -16522,11 +16547,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link #reflected}) or of a class of the JDK whose members it answers
 	 * ({@link #held}), by name, a new {@code Method} of each method of no parameter its
 	 * class declares and a new {@code Field} of each field; {@code NIL} for a name it
-	 * declares none of. Any other class is refused where the program runs. A name is
-	 * computed where the program runs, so every such member of a class whose object the
-	 * program has is kept. The types a member answers are values too, so making their
-	 * objects can make another whose members are answered, until none is left: of a class
-	 * of the program, not of the JDK's.
+	 * declares none of. Any other class has none, as a native image finds none in a type
+	 * no reachability metadata registers, but a name the lowering can tell it declares
+	 * ({@link #askedArms}, a line of the JDK's names), refused where the program runs. A
+	 * name is computed where the program runs, so every such member of a class whose
+	 * object the program has is kept. The types a member answers are values too, so
+	 * making their objects can make another whose members are answered, until none is
+	 * left: of a class of the program, not of the JDK's.
 	 */
 	private void classMemberFunctions(boolean methods, boolean fields, Asked asked, Set<String> reached,
 			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
@@ -16585,47 +16612,41 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		jdkNameLines(answering, methods, fields, reached, made, inits, forms);
-		String names = methods ? askedArms(methodArms, name, made) : null;
-		// a class of the JDK by its line of the text, or one whose members are not kept;
-		// Class asks of no array type and no primitive type
+		if (methods) {
+			askedArms(methodArms, name, made);
+		}
+		// a class of the JDK by its line of the text; one whose members are not kept has
+		// none. Class asks of no array type and no primitive type
 		boolean described = !this.jdkNamedLines.isEmpty();
 		if (methods) {
-			LispVal last = names != null
-					? library(METHOD, "asked",
-							List.of(RECEIVER, name, described ? JDK_NAMED_METHODS : NIL, described ? JDK_TYPES : NIL,
-									string(names)))
-					: described ? library(METHOD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_METHODS, JDK_TYPES))
-							: library(METHOD, "unknown", List.of(RECEIVER, name));
+			LispVal last = described
+					? library(METHOD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_METHODS, JDK_TYPES)) : NIL;
 			forms.add(list(cl("defun"), CLASS_METHOD, list(RECEIVER, name), lastArm(methodArms, last)));
 		}
 		if (fields) {
 			LispVal last = described ? library(FIELD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_FIELDS, JDK_TYPES))
-					: library(FIELD, "unknown", List.of(RECEIVER, name));
+					: NIL;
 			forms.add(list(cl("defun"), CLASS_FIELD, list(RECEIVER, name), lastArm(fieldArms, last)));
 		}
 	}
 
 	/**
-	 * The arms answering the names a lookup of a method of no parameter gives as
-	 * constants in a class it computes ({@link JavaClasses#askedNames}) of the classes
-	 * whose members are not kept and that have no line of the JDK's: of one declaring
-	 * some of them, {@code Method.declares} with those it declares; of one whose
-	 * declarations are not known ({@link #declaredAmong}), refused as before. The last
-	 * arm ({@code Method.asked}) answers an asked name of any other such class as a JDK
-	 * does: {@code null}, it declares none of the name, so {@code getMethod} walks on, to
-	 * {@code NoSuchMethodException} where no class above declares it. So
+	 * The arms refusing the names a lookup of a method of no parameter gives as constants
+	 * in a class it computes ({@link JavaClasses#askedNames}), of the classes whose
+	 * members are not kept, that have no line of the JDK's and that declare some of them
+	 * ({@code Method.declares}): a JDK finds such a method, so not finding it would be a
+	 * wrong answer the lowering can tell. Any other name of such a class, and any name of
+	 * one declaring none of them, is the last arm's: none, so {@code getMethod} walks on,
+	 * to {@code NoSuchMethodException} where no class above declares it. So
 	 * {@code getMethod("close")} of a bean's class that has no {@code close()}, which
 	 * Spring asks of every bean whose destroy method it infers, needs no entry of
 	 * reachability metadata, as it needs none on a JDK. The arms are the tables' others:
 	 * a text by place, which makes no class object ({@link #dispatched}).
-	 * @return the names, {@code ;} between two, or {@code null} where the program asks
-	 * none
 	 */
-	private @Nullable String askedArms(List<LispVal> methodArms, LispSymbol name, Map<JavaType, LispVal> made) {
+	private void askedArms(List<LispVal> methodArms, LispSymbol name, Map<JavaType, LispVal> made) {
 		if (this.classes.askedNames.isEmpty() || this.session != null) {
-			return null;
+			return;
 		}
-		String asked = String.join(";", this.classes.askedNames);
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(made.entrySet())) {
 			if (!(object.getKey() instanceof ClassType named) || reflected(named.declaration())) {
 				continue;
@@ -16636,15 +16657,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			List<String> declared = declaredAmong(named.declaration(), this.classes.askedNames);
 			LispVal test = call("eq", RECEIVER, object.getValue());
-			if (declared == null) {
-				methodArms.add(list(test, library(METHOD, "unknown", List.of(RECEIVER, name))));
-			}
-			else if (!declared.isEmpty()) {
-				methodArms.add(list(test, library(METHOD, "declares",
-						List.of(RECEIVER, name, string(String.join(";", declared)), string(asked)))));
+			if (declared != null && !declared.isEmpty()) {
+				methodArms.add(list(test,
+						library(METHOD, "declares", List.of(RECEIVER, name, string(String.join(";", declared))))));
 			}
 		}
-		return asked;
 	}
 
 	/** Whether a name is one a method can have: no other is asked. */
@@ -18876,7 +18893,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * The function {@code Class.getDeclaredMethods()} asks: for each class object made,
 	 * the names of the methods its class declares, a space between two -- of a class of
 	 * the JDK whose members it answers, the table's --; {@code NIL} for a class whose
-	 * methods are not known.
+	 * methods are not known. Only of a program asking no more of a method than its name
+	 * and its class: where the methods are answered in full
+	 * ({@link JavaClasses#memberKinds}), a class whose members are not kept lists none.
 	 * @param made the variables holding the objects, by type
 	 */
 	private LispVal declaredMethodsFunction(Map<JavaType, LispVal> made) {

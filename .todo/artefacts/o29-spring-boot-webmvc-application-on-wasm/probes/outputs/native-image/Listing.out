@@ -1,0 +1,13 @@
+java.lang.Class: declaredMethods=144 methods=88 declaredFields=3 fields=0 declaredConstructors=0 constructors=0
+java.lang.reflect.GenericDeclaration: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.reflect.Type: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.reflect.AnnotatedElement: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.io.Serializable: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.Object: declaredMethods=11 methods=9 declaredFields=0 fields=0 declaredConstructors=1 constructors=1
+java.lang.String: declaredMethods=0 methods=6 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.Runnable: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+java.lang.Comparable: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+Listing$Square: declaredMethods=0 methods=9 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+Listing$Shape: declaredMethods=0 methods=0 declaredFields=0 fields=0 declaredConstructors=0 constructors=0
+getModule: found in java.lang.Class, isRecord: found in java.lang.Class, nothing: not found, length: not found, area: not found, describe: not found
+GenericDeclaration: []

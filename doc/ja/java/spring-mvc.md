@@ -161,11 +161,11 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 3.5 MB、gzip で 1.3 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 3.2 MB、gzip で 1.2 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 3.2 MB、gzip で 1.2 MB です。`webmvc` プロファイル
+Spring Framework の上の WebMvc.fn の hello world は 3.0 MB、gzip で 1.1 MB です。`webmvc` プロファイル
 （`mvn -Pwebmvc`、Worker は `./build.sh WebMvcApplication`）は、同じコントローラーをコンポーネントスキャンと
-Spring の AOT エンジンで動かします。その Worker は約 4.3 MB、gzip で 1.6 MB で、node での最初のリクエストは
+Spring の AOT エンジンで動かします。その Worker は約 4.0 MB、gzip で 1.5 MB で、node での最初のリクエストは
 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に実行すると小さくなり、インスタンスの最初の
 リクエストも短くなります。`build.sh` は `-Drontolisp.startup-image=true` でこれを明示的に指定しており、
 コンパイルは 1 回で済みます

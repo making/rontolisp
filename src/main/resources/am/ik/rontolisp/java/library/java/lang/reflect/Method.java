@@ -113,7 +113,7 @@ public final class Method extends Executable {
     static Method jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
-            return unknown(declaring, name);
+            return null;
         }
         for (String entry : entries(line)) {
             String[] words = entry.split(" ");
@@ -129,30 +129,19 @@ public final class Method extends Executable {
         return null;
     }
 
-    // jdkNamed, where the program looks a name up by a constant in classes it computes (the
-    // asked names, ';' between two): of a class whose members are not kept and that has no
-    // line (text null where none has), null for an asked name (it declares none of it, so
-    // getMethod walks on, as a JDK's does), refused for any other name
-    static Method asked(Class<?> declaring, String name, String text, Object[] types, String asked) {
-        if (text != null && described(text, types, declaring) != null) {
-            return jdkNamed(declaring, name, text, types);
-        }
-        return listed(asked, name) ? null : unknown(declaring, name);
-    }
-
-    // asked, of a class that declares some of the asked names: refused for those, as for a
-    // name not asked
-    static Method declares(Class<?> declaring, String name, String declared, String asked) {
-        return listed(declared, name) || !listed(asked, name) ? unknown(declaring, name) : null;
+    // of a class whose members are not kept that declares some of the names the program
+    // looks up by a constant in classes it computes (';' between two): refused for those,
+    // which a JDK finds; none of any other name
+    static Method declares(Class<?> declaring, String name, String declared) {
+        return listed(declared, name) ? unknown(declaring, name) : null;
     }
 
     private static boolean listed(String names, String name) {
         return (";" + names + ";").contains(";" + name + ";");
     }
 
-    // a class whose members are not kept: one of a library the program uses, the
-    // library's own that is no public class of the JDK, or one of the JDK the program holds
-    // only as the type of a member reflection found
+    // a method the lowering can tell a class declares, of a class whose members are not
+    // kept: a JDK finds it, so the lookup is refused where any other name finds none
     static Method unknown(Class<?> declaring, String name) {
         throw new UnsupportedOperationException("getDeclaredMethod(\"" + name + "\") of " + declaring.getName()
                 + ", whose members the program does not keep, is not supported by the experimental Java subset yet");

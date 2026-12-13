@@ -195,7 +195,8 @@ final class Types {
         int start = place > 0 && place < types.length ? ended(text, place - 1, width) : 0;
         int end = place < types.length ? ended(text, place, width) : 0;
         if (start == end) {
-            return unknown(holder, what);
+            // a class the text does not describe names no generic type of its own
+            return member == null ? null : unknown(holder, what);
         }
         String line = text.substring(lines + start, lines + end);
         Signature read = new Signature(line, types, holder, member, declaration);
@@ -377,8 +378,10 @@ final class Types {
         }
     }
 
-    // a class whose generic signatures the program does not keep: the library's own that
-    // is no public class of the JDK, or one of the JDK no table of the program's describes
+    // a member of a class whose generic signatures the program does not keep: the
+    // library's own that is no public class of the JDK, or one of the JDK no table of the
+    // program's describes. The class itself names no generic type, but one of reflection's
+    // own that a JDK declares with type parameters, which is refused as its members are
     static Object unknown(Class<?> holder, int what) {
         throw new UnsupportedOperationException("the generic signatures of " + holder.getName()
                 + ", whose members the program does not keep, are not supported by the experimental Java subset yet");
@@ -389,11 +392,6 @@ final class Types {
     static Object unknownAnnotations(Class<?> holder) {
         throw new UnsupportedOperationException("the annotations of " + holder.getName()
                 + ", whose members the program does not keep, are not supported by the experimental Java subset yet");
-    }
-
-    static Object unknownDeclaredClasses(Class<?> holder) {
-        throw new UnsupportedOperationException("getDeclaredClasses() of " + holder.getName()
-                + ", whose members the program does not keep, is not supported by the experimental Java subset yet");
     }
 
     static Object unknownComponents(Class<?> holder) {

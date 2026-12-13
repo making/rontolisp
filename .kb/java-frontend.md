@@ -1367,9 +1367,9 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   module: spring-di +22 B, the Spring Workers +47..52 B raw (the only growth of the corpus,
   2026-12-13). Pinned: java-spec
   `a-program-uses-a-library-read-as-source-from-its-source-path` (`isRecord`,
-  `isRecorded`). Refused: the library's own classes
-  under a JDK's package that no JDK has public (`ImmutableCollections.ListN`); a library's class:
-  m03 (below).
+  `isRecorded`). Not kept: the library's own classes
+  under a JDK's package that no JDK has public (`ImmutableCollections.ListN`) and a library's
+  class no metadata names; both answer as a type no metadata registers (m03, below).
 - **What runs (measured, decided): a member runs where the compiled program holds what it runs**
   (`inProgram`; an instance method where every body a call of it can run is lowered), and
   `Object`'s `equals`, `hashCode`, `toString` and `Enum`'s `name`, `ordinal`, `compareTo` wherever
@@ -1537,8 +1537,8 @@ Nobody read GraalVM's or OpenJDK's sources
   unregistered member run is `MissingReflectionRegistrationError: Cannot reflectively invoke
   method '<its text>'` (here the constructor of no parameter runs); an older `reflect-config.json`
   entry answers only the members it registers (here its class lists all); a type no entry names
-  answers `[]` to `getDeclaredMethods` (here names, l37) and `NoSuchMethodException` to a computed
-  `getMethod`, while a constant `getMethod("run")` or `getDeclaredConstructor()` on its class
+  answers `[]` to `getDeclaredMethods` (here too; names where a program asks no more of a method
+  than its name, l37) and `NoSuchMethodException` to a computed `getMethod`, while a constant `getMethod("run")` or `getDeclaredConstructor()` on its class
   literal is folded and runs. `Class.forName` of a name no entry registers is
   `ClassNotFoundException` (`--exact-reachability-metadata`: `MissingReflectionRegistrationError:
   Cannot reflectively access the class 'X'`), of a constant folded, registering nothing for a
@@ -1565,8 +1565,8 @@ Nobody read GraalVM's or OpenJDK's sources
   words. Rejected: GraalVM's `MissingReflectionRegistrationError`, an `Error` of GraalVM's own
   package a program cannot name under a JDK, whose new words would change every program reaching
   the refusal (mustache's `%class-method` arm). A lookup naming a library's member by constants
-  declares it (`libraryLookup`). A library's class no entry names is refused (`.. whose members
-  the program does not keep ..`).
+  declares it (`libraryLookup`). A library's class no entry names answers as a type no
+  metadata registers ("A class whose members the program does not keep", below).
 - **An entry naming a JDK class** makes it findable and held (l64 describes it) and puts in the
   members it declares as a constant lookup does (`jdkMetadataMembers`).
 - **A library's annotation interface whose class object the program holds is declared whole**
@@ -1638,14 +1638,15 @@ Nobody read GraalVM's or OpenJDK's sources
   `ClassUtils.getMethod`'s shape (the lookup in its first statement) folded; one that walks
   `getMethods()` before its lookup not (`NoSuchMethodException`). Here both: the JDK's answer.
 - **A constant name looked up in a class the program computes** (2026-12-12, `askedArms`,
-  `Method.asked`, `Method.declares`): the names `getMethod`/`getDeclaredMethod` give as a
+  `Method.declares`): the names `getMethod`/`getDeclaredMethod` give as a
   constant on no class literal (`JavaClasses.askedNames`) answer, of a class whose members are
   not kept, `null` from `%class-method` where it declares no method of no parameter of the
   name (`getMethod` walks on, to `NoSuchMethodException`), as a JDK answers; refused where it
-  declares one, and for any other name. A class's declarations: the JDK's table of a class of
+  declares one; any other name finds none (2026-12-13, below). A class's declarations: the JDK's table of a class of
   the JDK's (public and protected, as `jdkNamed`), the source of any other, the library's own
   classes that are no public class of the JDK's among them; a class of the JDK's the library
-  does not have (57 in `Application`) is refused, an arm each. `native-image` answers
+  does not have finds none (before 2026-12-13 refused, an arm each, 57 in `Application`).
+  `native-image` answers
   `NoSuchMethodException` of an unregistered type even where it declares the method. Spring's
   destroy-method inference (`getMethod("close")`, `"shutdown"` of each `@Bean`'s class) needs
   no entry. Cost: webmvc-fn-lite.md, "Component scanning through Spring's AOT engine".
@@ -1653,6 +1654,51 @@ Nobody read GraalVM's or OpenJDK's sources
   raw: 32 KB of text, 8.9 KB of image, the places forcing the class objects into it).
   Not here: a name looked up in a local holding `loadClass` of a constant (`VfsUtils`' nine)
   counts as computed.
+- **A class whose members the program does not keep answers as a type no metadata registers
+  in an image** (2026-12-13; before, every question of it was refused where the program ran):
+  a library's class no entry names, the library's own under a JDK's package that is no public
+  class of the JDK's, a lambdas' class, a class object only a member's type gives, `Class`
+  and `java.lang.reflect`'s with no entry. It declares none -- the four `getDeclared*` lists
+  and `getDeclaredClasses` empty, a lookup by a computed name or by types
+  `NoSuchMethodException` / `NoSuchFieldException` --; its public methods are those of the
+  classes above that answer theirs (`Class.publicListed`, the class chain read off the
+  object), its public fields those of the classes and interfaces above. One whose signature
+  nothing reads (the library's own under a JDK's package, a lambdas' class) names no generic
+  type: the last arm of `%class-generic`, where `Types.jdk` with no line answers `null` for
+  the class and refuses a member; a library's class and a public class of the JDK's answer
+  their own signature as before. Spring Boot's start asks all three of classes nothing registers
+  (`ReflectionUtils.findMethod` over `Class`'s interfaces, the signature of a
+  `LinkedHashMap.values()`'s class, `NullBean` by a computed name).
+  `native-image` 25.0.5.1: probes `Listing`, `Unkept`, `Inherited` of
+  `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/README.md`.
+  **Still refused, each a question a JDK answers from the class itself and the lowering can
+  tell**: a constant name of no parameter the class declares (`Method.declares`), a name of a
+  JDK class's names-only line, `getRecordComponents`, the modifiers and the annotations of the
+  library's own classes under a JDK's package, the generic questions of `Class`,
+  `Constructor` and `TypeVariable` with no entry (`unread`, an arm only where the program asks
+  a class its own signature: a JDK declares the three with type parameters).
+  **Differs from the image, measured**: a method the class overrides is the class above's
+  (the image: none of the name; its call runs the override); `getMethods` and a typed
+  `getMethod` leave out a registered interface's default method. The walk that does both as
+  the image does cost `publicListed` 3,195 B of wasm on arrays and 1,334 B on an `ArrayList`,
+  against 165 B: logging +2,895 / +1,040 / -60 B raw.
+  **Sizes** (Preview 1 or the Worker module, raw / gzip -9, against the commit before; 18 of
+  the 28 programs byte-identical, none grows): mustache -12 / -8, reflection -240 / -97,
+  logging -60 / -18, the guestbook -1,145 / -98, the shiori -4 / +1, spring-di 3,741,314 ->
+  3,687,113 / 1,341,003 -> 1,295,284 (`--closed` size build -53,343 / -46,099), the MVC.fn
+  Spring Worker 3,201,093 -> 2,956,273 / 1,176,996 -> 1,118,119, the rest-controller Worker
+  3,489,062 -> 3,235,690 / 1,289,408 -> 1,227,657, the webmvc one 4,312,349 -> 4,001,924 /
+  1,574,340 -> 1,499,112. The bytes were data, the table of the names each class declares
+  (`%declared-methods`), which a program answering its methods in full made beside them: the
+  MVC.fn Worker's data section -243,227 B (at `--optimize=size`, with no start-up image,
+  7,447,363 -> 7,202,323 the same way), spring-di's -51,765 B.
+  **Trap: `%declared-methods` is made only where the methods are answered by name**
+  (`memberKinds & 1 == 0` and `getDeclaredMethods` reached); in full `methods0` is `NIL`
+  (`JavaLoweringTest`, `L16`). **Lost**: the refusal naming the class -- a serializer walking
+  the fields of a library's class no entry names writes nothing, as in an image.
+  Pinned by java-spec `a-class-is-a-value` (`unkept()`),
+  `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs` and
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (`geo.Extended`).
 - **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`reflection()`: `geo.Rect`'s `close`/`shutdown`, `geo.Formats.method` through
   `found`), four backends and the JDK.
@@ -7884,7 +7930,8 @@ object.**
   **Left out, measured**: `Class.isSynthetic()` -- with it Spring's
   `DefaultAopProxyFactory.createAopProxy` goes past `ClassUtils.isLambdaClass` to the CGLIB
   proxy, the webmvc controller Worker +22,318 B instead of +2,457; the member lists
-  (refused: a JDK lists 1 method, 10 public ones, 1 constructor, a native image none).
+  (none declared and `Object`'s public methods, as of any class not kept: a JDK lists 1
+  method, 10 public ones, 1 constructor, a native image none and `Object`'s nine).
   Measured against the commit before (Preview 1 or the Worker module, raw / gzip -9, B; 17
   of the 28 programs of the corpus byte-identical): logging +15 / -12, mvcfn +288 / +106,
   hello-mvcfn +454 / +146, its Worker +253 / +169 (closed +43 / +17), the shiori +792 /

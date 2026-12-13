@@ -1,0 +1,17 @@
+values: genericSuperclass=java.util.AbstractCollection<V> superclass=class java.util.AbstractCollection genericInterfaces=[java.util.SequencedCollection<V>] interfaces=[interface java.util.SequencedCollection] typeParameters=[]
+values: annotations=0 declaredAnnotations=0 marked=false declaredClasses=0 classes=0 record=false components=null enclosed=true declared=true
+keys: genericSuperclass=java.util.AbstractSet<E> superclass=class java.util.AbstractSet genericInterfaces=[java.util.NavigableSet<E>] interfaces=[interface java.util.NavigableSet] typeParameters=[E]
+keys: annotations=0 declaredAnnotations=0 marked=false declaredClasses=0 classes=0 record=false components=null enclosed=true declared=true
+of: genericSuperclass=java.util.<nested><E> superclass=class java.util.<nested> genericInterfaces=[interface java.io.Serializable] interfaces=[interface java.io.Serializable] typeParameters=[E]
+of: annotations=1 declaredAnnotations=1 marked=false declaredClasses=0 classes=0 record=false components=null enclosed=true declared=true
+unmodifiable: genericSuperclass=java.util.<nested><E> superclass=class java.util.<nested> genericInterfaces=[interface java.util.RandomAccess] interfaces=[interface java.util.RandomAccess] typeParameters=[E]
+unmodifiable: annotations=0 declaredAnnotations=0 marked=false declaredClasses=0 classes=0 record=false components=null enclosed=true declared=true
+ArrayList: genericSuperclass=java.util.AbstractList<E> superclass=class java.util.AbstractList genericInterfaces=[java.util.List<E>, interface java.util.RandomAccess, interface java.lang.Cloneable, interface java.io.Serializable] interfaces=[interface java.util.List, interface java.util.RandomAccess, interface java.lang.Cloneable, interface java.io.Serializable] typeParameters=[E]
+ArrayList: annotations=0 declaredAnnotations=0 marked=false declaredClasses=4 classes=0 record=false components=null enclosed=false declared=false
+Box: genericSuperclass=java.util.ArrayList<T> superclass=class java.util.ArrayList genericInterfaces=[java.util.function.Supplier<T>] interfaces=[interface java.util.function.Supplier] typeParameters=[T]
+Box: annotations=1 declaredAnnotations=1 marked=true declaredClasses=1 classes=0 record=false components=null enclosed=true declared=true
+Point: genericSuperclass=class java.lang.Record superclass=class java.lang.Record genericInterfaces=[] interfaces=[] typeParameters=[]
+Point: annotations=0 declaredAnnotations=0 marked=false declaredClasses=0 classes=0 record=true components=2 enclosed=true declared=true
+Supplier: genericSuperclass=null superclass=null genericInterfaces=[] interfaces=[] typeParameters=[T]
+Supplier: annotations=1 declaredAnnotations=1 marked=false declaredClasses=0 classes=0 record=false components=null enclosed=false declared=false
+element: E E T E

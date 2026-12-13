@@ -21247,7 +21247,10 @@ standalone:
   # read as a primitive type, a class's modifiers. A class of the JDK answers its public
   # and protected members as a JDK lists them, called where the compiled program holds
   # what the call runs; a protected member of another package is a class's under the
-  # member's class, on an object under it. A file of its own: the corpus program
+  # member's class, on an object under it. A class whose members the program does not
+  # keep (Class, a List.of(..)'s, a lambda's) lists none, has none by a name and names no
+  # generic type, as a native image answers a type no metadata registers: asked for a
+  # name no class declares, as a JDK answers. A file of its own: the corpus program
   # compares classes and asks their names, and holds no class object.
   - name: a-class-is-a-value
     file: Classes.java
@@ -22636,6 +22639,89 @@ standalone:
               failing("find(null)", () -> ModuleFinder.ofSystem().find(null));
           }
 
+          // what a framework looks for by a name: the methods a class and the classes above it
+          // declare, and the ones of the interfaces of each
+          static String sought(Class<?> type, String name) {
+              for (Class<?> each = type; each != null; each = each.getSuperclass()) {
+                  for (Method method : each.getDeclaredMethods()) {
+                      if (method.getName().equals(name)) {
+                          return "declared";
+                      }
+                  }
+                  for (Class<?> above : each.getInterfaces()) {
+                      for (Method method : above.getMethods()) {
+                          if (method.getName().equals(name)) {
+                              return "inherited";
+                          }
+                      }
+                  }
+              }
+              return "none";
+          }
+
+          // the type argument the declarations of a class and of the types above it give an
+          // interface, where they name a class
+          static String argument(Type type, Class<?> target) {
+              Class<?> raw = type instanceof ParameterizedType parameterized ? (Class<?>) parameterized.getRawType()
+                      : type instanceof Class<?> named ? named : null;
+              if (raw == null) {
+                  return null;
+              }
+              if (raw == target) {
+                  return type instanceof ParameterizedType parameterized
+                          && parameterized.getActualTypeArguments()[0] instanceof Class<?> settled ? settled.getSimpleName()
+                                  : "unsettled";
+              }
+              List<Type> above = new ArrayList<>(Arrays.asList(raw.getGenericInterfaces()));
+              above.add(raw.getGenericSuperclass());
+              for (Type each : above) {
+                  String found = argument(each, target);
+                  if (found != null) {
+                      return found;
+                  }
+              }
+              return null;
+          }
+
+          static String absent(Reflected body) {
+              try {
+                  return String.valueOf(body.run());
+              }
+              catch (Exception e) {
+                  return e.getClass().getSimpleName();
+              }
+          }
+
+          // a class whose members the program does not keep -- Class itself, the class of a
+          // List.of(..), of a map's values() and of a lambda -- lists no member and has none by
+          // a name, where a JDK lists and finds those of its own class: a name no class declares
+          // is found in neither, by a walk over the lists or by a lookup, whose name is computed
+          // here; and such a class names no generic type, so the type argument a walk over the
+          // declarations resolves is settled by neither
+          static void unkept() {
+              Runnable lambda = () -> { };
+              Map<String, Integer> counts = new LinkedHashMap<>(Map.of("one", 1));
+              String computed = "to" + counts.keySet().iterator().next();
+              Map<String, Class<?>> types = new LinkedHashMap<>();
+              types.put("Class", Class.class);
+              types.put("a list", List.of(1, 2).getClass());
+              types.put("a map's values", counts.values().getClass());
+              types.put("a lambda", lambda.getClass());
+              types.put("a class of the program", Numbered.class);
+              for (Map.Entry<String, Class<?>> each : types.entrySet()) {
+                  Class<?> type = each.getValue();
+                  // Class's own signature is a JDK's, which the program does not read
+                  String settled = type == Class.class ? ""
+                          : " " + argument(type, java.util.Collection.class) + " " + argument(type, Comparable.class);
+                  System.out.println(each.getKey() + ": " + sought(type, "nothing") + " " + sought(type, computed) + " "
+                          + absent(() -> type.getDeclaredMethod(computed)) + " " + absent(() -> type.getMethod(computed)) + " "
+                          + absent(() -> type.getDeclaredMethod("nothing", String.class)) + " "
+                          + absent(() -> type.getMethod("nothing", String.class)) + " "
+                          + absent(() -> type.getDeclaredField(computed)) + " " + absent(() -> type.getField(computed))
+                          + settled);
+              }
+          }
+
           public static void main(String[] args) {
               Class<String> text = String.class;
               Class<?> any = text;
@@ -22740,6 +22826,7 @@ standalone:
                   annotated();
                   typed();
                   structure();
+                  unkept();
               }
               catch (Exception e) {
                   throw new IllegalStateException(e);
@@ -22816,7 +22903,7 @@ standalone:
       Loud true 3 text null java.lang.StringBuilder true java.util.Map.Entry null Classes.Point[] truefalsefalse true false [I void
       the enum is initialized
       TWO
-      Classes$Shape[] Classes$Ring[compareTo] Classes$Level[valueOf, values] Classes$Level$1[toString] Classes$Point[equals, hashCode, toString, x, y] Classes[above, annotated, arrays, declared, failing, first, flags, general, generics, handled, handles, jdk, kind, listed, main, many, members, reflect, show, structure, sum, typeKind, typeKinds, typed, uses] [I[] int[] 1 toString true true true true
+      Classes$Shape[] Classes$Ring[compareTo] Classes$Level[valueOf, values] Classes$Level$1[toString] Classes$Point[equals, hashCode, toString, x, y] Classes[above, absent, annotated, argument, arrays, declared, failing, first, flags, general, generics, handled, handles, jdk, kind, listed, main, many, members, reflect, show, sought, structure, sum, typeKind, typeKinds, typed, unkept, uses] [I[] int[] 1 toString true true true true
       null: java.lang.NullPointerException
       a null class: java.lang.NullPointerException
       Base.name: name class java.lang.String 1 -> derived (String) (String)
@@ -23122,6 +23209,11 @@ standalone:
       getInvocationHandler: java.lang.IllegalArgumentException: not a proxy instance
       true true true true false
       find(null): java.lang.NullPointerException
+      Class: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException
+      a list: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null
+      a map's values: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null
+      a lambda: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null null
+      a class of the program: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null Numbered
   # A method of a class of the JDK the program calls, invoked by reflection where no
   # call of the program gives a method arguments: the object is tested, then the
   # arguments counted, as a JDK does. A file of its own: a call giving arguments
@@ -28640,6 +28732,25 @@ standalone:
               // method of an interface above, which no entry names
               System.out.println(geo.Marked.maybe(plugin.getMethod(named("greet"), String.class).getParameters()[0]
                       .getAnnotatedType()) + " " + plugin.getMethod(named("labelled")));
+              // a library's class no entry names, under one an entry names: its public
+              // members are those of the classes above it, listed and found by a name
+              // the program computes; it declares none of them
+              Object extended = new geo.Extended();
+              Class<?> under = extended.getClass();
+              java.util.TreeSet<String> inherited = new java.util.TreeSet<>();
+              for (java.lang.reflect.Method method : under.getMethods()) {
+                  if (method.getDeclaringClass() == plugin) {
+                      inherited.add(method.getName() + method.getParameterCount());
+                  }
+              }
+              for (java.lang.reflect.Field field : under.getFields()) {
+                  if (field.getDeclaringClass() == plugin) {
+                      inherited.add(field.getName());
+                  }
+              }
+              System.out.println(inherited + " " + under.getMethod(named("greet"), String.class).invoke(extended, "you")
+                      + " " + under.getField(named("label")).get(extended) + " "
+                      + tried(() -> under.getDeclaredMethod(named("greet"), String.class)));
               geo.Gate.open();
               System.out.println(Class.forName(named("geo.Legacy")).getMethod(named("hello")).invoke(null) + " "
                       + Class.forName(named("geo.Gated"), true, Main.class.getClassLoader()).getMethod(named("run"))
@@ -29576,6 +29687,22 @@ standalone:
                 return new String(new int[] { 0x2713, 0x21 }, 0, 2);
             }
         }
+      geo/Extended.java: |
+        package geo;
+
+        // no metadata names it: a class under one an entry names
+        public class Extended extends Plugin {
+
+            public String extra = "extra";
+
+            public Extended() {
+                super("extended");
+            }
+
+            public String own() {
+                return "own";
+            }
+        }
       geo/Plugin.java: |
         package geo;
 
@@ -29839,6 +29966,7 @@ standalone:
       object of type java.lang.String is not an instance of tables.Main$Below
       geo.Plugin mine greets you mine Plugin plugin [count, greet1, label, secret0, toString0] public 2
       maybe public default java.lang.String geo.Labelled.labelled()
+      [count, greet1, label, toString0] extended greets you extended NoSuchMethodException: geo.Extended.greet(java.lang.String)
       legacy hello gated run Folded folded run 5
       [] true
       public boolean java.lang.Class.isRecord() NoSuchMethodException: java.lang.Class.isRecorded()
@@ -30057,6 +30185,36 @@ standalone:
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " outside");
               }
+              // a library's class no metadata declares lists no member and has none by a
+              // name, as a native image's: a name computed where the program runs, which
+              // the class declares none of, is found in neither
+              String computed = "to" + args.length;
+              StringBuilder absent = new StringBuilder();
+              for (java.lang.reflect.Method method : Kinds.class.getDeclaredMethods()) {
+                  absent.append(method.getName().equals(computed) ? "listed " : "");
+              }
+              for (java.lang.reflect.Field field : Kinds.class.getDeclaredFields()) {
+                  absent.append(field.getName().equals(computed) ? "listed " : "");
+              }
+              try {
+                  absent.append(Kinds.class.getDeclaredMethod(computed));
+              }
+              catch (NoSuchMethodException none) {
+                  absent.append("no method, ");
+              }
+              try {
+                  absent.append(Kinds.class.getMethod(computed, String.class));
+              }
+              catch (NoSuchMethodException none) {
+                  absent.append("none of a type, ");
+              }
+              try {
+                  absent.append(Kinds.class.getDeclaredField(computed));
+              }
+              catch (NoSuchFieldException none) {
+                  absent.append("no field");
+              }
+              System.out.println(absent);
           }
       }
     library:
@@ -30344,6 +30502,7 @@ standalone:
       entities
       made by holder [6] geo.Guard$Made made Made java.lang.Object
       java.lang.NoClassDefFoundError outside
+      no method, none of a type, no field
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

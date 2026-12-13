@@ -2772,8 +2772,7 @@ final class JavaIntrinsics {
 		natives.put("java.lang.Class.structureClass0(Object)", (lowering, call) -> lowering.classReflection(call, 52));
 		natives.put("java.lang.Class.constants0(Object)",
 				(lowering, call) -> lowering.madeCall(call("funcall", call.argument(0))));
-		natives.put("java.lang.Class.methods0(Class)",
-				(lowering, call) -> list(new LispSymbol("%declared-methods"), call.argument(0)));
+		natives.put("java.lang.Class.methods0(Class)", (lowering, call) -> lowering.classReflection(call, 57));
 		natives.put("java.lang.Class.method0(Class,String,int)",
 				(lowering, call) -> lowering.library("java.lang.reflect.Method", "declared",
 						List.of(call.argument(0), call.argument(1), call.argument(2))));

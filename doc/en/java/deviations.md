@@ -542,7 +542,13 @@ object's and `toString` is refused where the program runs. An annotation where i
 metadata declares and of a class of the JDK (as a JDK 25's: its own, and its members' where
 it answers its members), the types the declaration names; of any other class of a library,
 its own type parameters, superclass and interfaces, as `native-image` answers them with no
-metadata. The types are a `ParameterizedType`, a `TypeVariable`, a `WildcardType` or a
+metadata. A class of the subset's own under a JDK's package that is no public class of the
+JDK's (a `List.of(..)`'s, the `values()` of a map) and the class of an interface's lambdas name
+no generic type: `getGenericSuperclass` and `getGenericInterfaces` answer the classes
+`getSuperclass` and `getInterfaces` do, and `getTypeParameters` none, where a JDK answers what
+its own class there declares. `Class`, `Constructor` and `TypeVariable`, which a JDK declares
+with a type parameter, answer theirs where reachability metadata names them, and are refused
+where the program runs otherwise (`UnsupportedOperationException`). The types are a `ParameterizedType`, a `TypeVariable`, a `WildcardType` or a
 `GenericArrayType`, written, equal and hashed as a JDK's, else the class object. A
 constructor of an inner class or of an enum whose generic signature javac keeps leaves out
 the parameters the compiler adds, as a JDK's does. The types are objects of the subset's own
@@ -626,15 +632,29 @@ members are listed in the order of their names. An interface the program reaches
 `UnsupportedOperationException`), as the program holds no class object of it itself: a template
 engine's walk over the interfaces of a value's class finds no default method there (jmustache's
 `{{stream}}` of a list). A name it declares no method or field of is `NoSuchMethodException` or
-`NoSuchFieldException`, so `getMethod(name)` and `getField(name)` walk past it (`Serializable`). A class object the program holds only as the type
-of a member reflection found answers no members, nor do `Class` and the classes of
-`java.lang.reflect` that no reachability metadata names (an entry of the type alone has one
-answer its members by a name, as `native-image` answers a type it registers), nor a class of a
-library on the source path that no reachability metadata
-declares, nor a class of the subset's own under a JDK's package (a `List.of(..)`'s): asking is
-refused where the program runs (`UnsupportedOperationException`); `getDeclaredMethods` of a
-library's class answers its methods by name, and `getDeclaredConstructor()` its constructor of no
-parameter. A library's class the metadata declares answers its members as a class of the program
+`NoSuchFieldException`, so `getMethod(name)` and `getField(name)` walk past it (`Serializable`). The program keeps the members of no
+other class: not of a class object it holds only as the type of a member reflection found, nor
+of `Class` and the classes of `java.lang.reflect` that no reachability metadata names (an entry
+of the type alone has one answer its members, as `native-image` answers a type it registers),
+nor of a class of a library on the source path that no reachability metadata declares, nor of a
+class of the subset's own under a JDK's package (a `List.of(..)`'s). Such a class answers as
+`native-image` answers a type no metadata registers, where a JDK lists and finds its members. It
+declares none: `getDeclaredMethods`, `getDeclaredFields`, `getDeclaredConstructors` and
+`getDeclaredClasses` are empty, and a lookup by a name and types is `NoSuchMethodException` or
+`NoSuchFieldException`. Its public methods (`getMethods`, `getMethod`) are those of the classes
+above it that answer theirs, `Object`'s among them, and its public fields (`getFields`,
+`getField`) those of the classes and interfaces above it. A method it overrides is so the one of
+the class above, whose call runs the override, where `native-image` answers none of that name.
+`getMethods` and a lookup of a method that takes parameters leave out the methods of the
+interfaces it declares, where `native-image` answers a default method of an interface it
+registers; a lookup of a method of no parameter finds one. A lookup
+the compiler can tell a JDK answers from the class itself is refused where the program runs
+(`UnsupportedOperationException`) rather than answered wrongly: a method of no parameter by a
+constant name the class declares, and a member of a class of the JDK by a name it declares. So is
+asking a class of the subset's own under a JDK's package its modifiers or its annotations. In a
+program asking no more of a method than its name and its class, `getDeclaredMethods` of a
+library's class answers its methods by name; `getDeclaredConstructor()` answers a library's
+class's constructor of no parameter. A library's class the metadata declares answers its members as a class of the program
 does, and runs those the metadata declares; using any other is refused where the program runs
 (`UnsupportedOperationException`: it runs only by reflection), as `native-image` refuses it. An
 entry's `typeReached` condition counts where the program reaches its class anywhere, where
@@ -670,8 +690,8 @@ typed by its interface or one above it, and of one typed `Object` where the prog
 lambda's interface (an `instanceof`, a cast or a default method of it) and has the interface's
 class object (`Name.class`, or reflection reaching it); a name read off it
 (`o.getClass().getName()`) answers of those lambdas. Of any other lambda `getClass()` is a
-run-time error. The members of a lambda's class are refused as those of a class the program does
-not keep, where a JDK lists the lambda's method and a constructor.
+run-time error. A lambda's class declares no member, as any class whose members the program
+does not keep, where a JDK lists the lambda's method and a constructor.
 `synchronized (Name.class)` holds the monitor the `static synchronized` methods of the class hold,
 which is not the monitor of the class object held in a variable.
 

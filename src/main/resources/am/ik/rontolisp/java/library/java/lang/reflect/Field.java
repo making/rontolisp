@@ -68,7 +68,7 @@ public final class Field extends AccessibleObject implements Member {
     static Field jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
-            return unknown(declaring, name);
+            return null;
         }
         for (String entry : entries(line)) {
             String[] words = entry.split(" ");
@@ -88,9 +88,8 @@ public final class Field extends AccessibleObject implements Member {
                 reads0(test, use(words[1])));
     }
 
-    // a class whose members are not kept: one of a library the program uses, the
-    // library's own that is no public class of the JDK, or one of the JDK the program holds
-    // only as the type of a member reflection found
+    // a field the lowering can tell a class declares, of a class whose members are not
+    // kept: a JDK finds it, so the lookup is refused where any other name finds none
     static Field unknown(Class<?> declaring, String name) {
         throw new UnsupportedOperationException("getDeclaredField(\"" + name + "\") of " + declaring.getName()
                 + ", whose members the program does not keep, is not supported by the experimental Java subset yet");

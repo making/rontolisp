@@ -296,7 +296,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // (an enum's values and valueOf, a record's accessors and Object's three) after
     // them; of a class of the JDK, its public and protected ones; none of an array or a
     // primitive type. Each in full where the program asks more of a method than its name
-    // and its class, else by name
+    // and its class, else by name. A class whose members the program does not keep lists
+    // none of its own, here and in every list below, as a native image lists none of a
+    // type no reachability metadata registers: its public methods are those of the
+    // classes above it, its public fields those of the classes and the interfaces above
     public Method[] getDeclaredMethods() {
         Object[] full = (kind & 6) != 0 ? null : members0(this, 0);
         if (full != null) {
@@ -304,7 +307,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         String names = methods0(this);
         if (names == null) {
-            throw new UnsupportedOperationException(unknown("getDeclaredMethods()"));
+            return new Method[0];
         }
         int count = names.isEmpty() ? 0 : 1;
         for (int at = 0; at < names.length(); at++) {
@@ -334,9 +337,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the method the class declares by that name and those types, whatever its access (of
-    // a class of the JDK, a public or a protected one); one of a class whose members the
-    // program does not keep is refused where the program runs. A call naming no type
-    // finds a method of no parameter by its name alone
+    // a class of the JDK, a public or a protected one); a class whose members the program
+    // does not keep has none, but one the lowering can tell it declares, which is refused
+    // where the program runs. A call naming no type finds a method of no parameter by its
+    // name alone
     public Method getDeclaredMethod(String name, Class<?>... parameterTypes) throws NoSuchMethodException {
         if (name == null) {
             throw new NullPointerException();
@@ -353,11 +357,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     private Method declaredTyped(String name, Class<?>[] parameterTypes) throws NoSuchMethodException {
-        Object[] declared = (kind & 6) != 0 ? new Object[0] : members0(this, 0);
-        if (declared == null) {
-            throw new UnsupportedOperationException(unknown("getDeclaredMethod(\"" + name + "\")"));
-        }
-        for (Object each : declared) {
+        Object[] declared = (kind & 6) != 0 ? null : members0(this, 0);
+        for (Object each : declared == null ? new Object[0] : declared) {
             Method method = (Method) each;
             if (method.getName().equals(name) && takes(method.getParameterTypes(), parameterTypes)) {
                 return method;
@@ -386,10 +387,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     private Method publicTyped(String name, Class<?>[] parameterTypes) throws NoSuchMethodException {
-        Object[] listed = (kind & 4) != 0 ? new Object[] { null } : members0(this, 3);
-        if (listed == null) {
-            throw new UnsupportedOperationException(unknown("getMethod(\"" + name + "\")"));
-        }
+        Object[] listed = publicListed();
         for (int index = 0; index < listed.length - 1; index++) {
             Method method = (Method) listed[index];
             if (method.getName().equals(name) && takes(method.getParameterTypes(), parameterTypes)) {
@@ -410,10 +408,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // (a class of the JDK above, which only the JDK's classes reach) is refused where the
     // program runs
     public Method[] getMethods() {
-        Object[] listed = members0(this, 3);
-        if (listed == null) {
-            throw new UnsupportedOperationException(unknown("getMethods()"));
-        }
+        Object[] listed = publicListed();
         if (listed[listed.length - 1] != null) {
             throw new UnsupportedOperationException("getMethods() of " + name + ", under " + listed[listed.length - 1]
                     + ", is not supported by the experimental Java subset yet");
@@ -421,12 +416,17 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return methods(listed, listed.length - 1);
     }
 
-    // the words refusing a member of a class whose members are not kept: one of a library
-    // the program uses, the library's own that is no public class of the JDK, or one of the
-    // JDK the program holds only as the type of a member reflection found
-    private String unknown(String member) {
-        return member + " of " + name
-                + ", whose members the program does not keep, is not supported by the experimental Java subset yet";
+    // the public methods and, last, the name of a class above that the library does not
+    // have, else null. A class whose members the program does not keep adds none of its
+    // own, as a native image lists a type no reachability metadata registers: it has those
+    // of the class above it, read off the object -- the walk is the library's, no question
+    // of the program's that has the classes above answer their members
+    private Object[] publicListed() {
+        Object[] listed = members0(this, 3);
+        if (listed == null) {
+            listed = superclass == null ? new Object[1] : superclass.publicListed();
+        }
+        return listed;
     }
 
     // whether a member takes the types looked for
@@ -498,8 +498,9 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the field the class declares by that name, whatever its access (of a class of the
-    // JDK, a public or a protected one); one of a class whose members the program does not
-    // keep is refused where the program runs
+    // JDK, a public or a protected one); a class whose members the program does not keep
+    // has none, but one of a class of the JDK it declares, which is refused where the
+    // program runs
     public Field getDeclaredField(String name) throws NoSuchFieldException {
         if (name == null) {
             throw new NullPointerException();
@@ -540,14 +541,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the fields the class declares, whatever their access (of a class of the JDK, the
-    // public and protected ones); none of an array or a primitive type; one of a class
-    // whose members the program does not keep is refused where the program runs
+    // public and protected ones); none of an array or a primitive type
     public Field[] getDeclaredFields() {
-        Object[] declared = (kind & 6) != 0 ? new Object[0] : members0(this, 1);
-        if (declared == null) {
-            throw new UnsupportedOperationException(unknown("getDeclaredFields()"));
-        }
-        Field[] taken = new Field[declared.length];
+        Object[] declared = (kind & 6) != 0 ? null : members0(this, 1);
+        Field[] taken = new Field[declared == null ? 0 : declared.length];
         for (int index = 0; index < taken.length; index++) {
             taken[index] = (Field) declared[index];
         }
@@ -557,19 +554,14 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the public fields of the class, of the interfaces above it and of the classes above
     // it
     public Field[] getFields() {
-        return publicFields(new Field[0], true);
+        return publicFields(new Field[0]);
     }
 
-    private Field[] publicFields(Field[] found, boolean own) {
-        Object[] declared = (kind & 6) != 0 ? new Object[0] : members0(this, 1);
-        if (declared == null) {
-            if (own) {
-                throw new UnsupportedOperationException(unknown("getFields()"));
-            }
-            return found;
-        }
+    private Field[] publicFields(Field[] found) {
+        // a class whose members the program does not keep adds none of its own
+        Object[] declared = (kind & 6) != 0 ? null : members0(this, 1);
         Field[] more = found;
-        for (Object each : declared) {
+        for (Object each : declared == null ? new Object[0] : declared) {
             Field field = (Field) each;
             boolean listed = false;
             for (Field taken : more) {
@@ -585,10 +577,10 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
             }
         }
         for (Class<?> implemented : getInterfaces()) {
-            more = implemented.publicFields(more, false);
+            more = implemented.publicFields(more);
         }
         Class<?> above = getSuperclass();
-        return above == null ? more : above.publicFields(more, false);
+        return above == null ? more : above.publicFields(more);
     }
 
     // the class of a binary name: one the lowering listed in an index of annotated
@@ -837,11 +829,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     private Object constructorTyped(Class<?>[] parameterTypes, boolean publicOnly) throws NoSuchMethodException {
-        Object[] declared = (kind & 7) != 0 ? new Object[0] : members0(this, 2);
-        if (declared == null) {
-            throw new UnsupportedOperationException(unknown("getDeclaredConstructor(..)"));
-        }
-        for (Object each : declared) {
+        Object[] declared = (kind & 7) != 0 ? null : members0(this, 2);
+        for (Object each : declared == null ? new Object[0] : declared) {
             Constructor<?> constructor = (Constructor<?>) each;
             if (takes(constructor.getParameterTypes(), parameterTypes)
                     && (!publicOnly || (constructor.getModifiers() & 1) != 0)) {
@@ -854,11 +843,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the constructors the class declares: of a class of the program's; none of an
     // interface, an array or a primitive type
     public Constructor<?>[] getDeclaredConstructors() {
-        Object[] declared = (kind & 7) != 0 ? new Object[0] : members0(this, 2);
-        if (declared == null) {
-            throw new UnsupportedOperationException(unknown("getDeclaredConstructors()"));
-        }
-        Constructor<?>[] taken = new Constructor<?>[declared.length];
+        Object[] declared = (kind & 7) != 0 ? null : members0(this, 2);
+        Constructor<?>[] taken = new Constructor<?>[declared == null ? 0 : declared.length];
         for (int index = 0; index < taken.length; index++) {
             taken[index] = (Constructor<?>) declared[index];
         }

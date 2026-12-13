@@ -59,8 +59,33 @@ on wasm.
 
 ## State (2026-12-13)
 
-Step 1 is under way; steps 2 and 3 are not started. The probe (the artefacts' `README.md`,
-"The Spring Boot probe") run on the interpreter in AOT mode stops, in the order met:
+Step 1 is done on the interpreter: the probe (the artefacts' `boot-probe/`, its `README.md`
+"The Spring Boot probe") starts in AOT mode and answers its four requests as the JDK in AOT
+mode answers them. It stands on what the next steps remove:
+
+- the probe's own `ServletWebServerFactory` and auto-configuration (step 2);
+- seven entries written by hand: `Jdk14Logger` (stop 6), `java.util.logging.LogManager` (11),
+  the proxies of five annotation interfaces (21);
+- two classes of Spring Boot shadowed by one line each: `JavaLoggingSystem` (16),
+  `ApplicationHome` (19);
+- logback, Jackson and SnakeYAML excluded in the pom (3).
+
+On the compile paths (measured 2026-12-13 on the same probe, load 5-13; raw / gzip -9; the
+commands in the artefacts' `README.md`):
+
+| Compiled as | Module | Compile (wall, max RSS) | What it does |
+|---|---|---|---|
+| a Worker: `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 5,772,396 B / 1,984,281 | 159 s, 3.4 GB | under node 24 the four answers are the JDK's; the instance's first request takes 1,758 ms (the whole start-up runs in the module: stop 26), the next ones 2-15 ms |
+| `--component` | 19,199,285 B / 4,224,604 | 232 s, 4.1 GB | under `wasmtime serve` the context is initialized (6.0 s), then every request is a 500 (stop 25) |
+| `--component --optimize=closed` (what `size` emits there) | 12,578,428 B / 3,349,361 | 211 s, 4.9 GB | the same stop |
+| a Preview 1 module | 17,786,158 B / 4,293,217 | 192 s, 4.0 GB | not run |
+| the JVM | none | 249 s, 6.9 GB | the compile stops (27) |
+
+For the measure of the Worker: `examples/java/rest-controller`'s, with no Spring Boot, is
+3,235,690 B / 1,227,657 and answers its first request in 0.25 s (0.35 s with its start-up
+left to the module).
+
+Where the interpreter stopped, in the order met:
 
 | # | What stopped it | State |
 |---|---|---|
@@ -77,5 +102,33 @@ Step 1 is under way; steps 2 and 3 are not started. The probe (the artefacts' `R
 | 17 | a class of `java.lang.reflect` metadata names | fixed |
 | 18, 20 | `getClass()` of a lambda (`SpringApplication.applyInitializers`; a lambda bean read as an `Object`) | fixed: `.kb/java-frontend.md`, "A class as a value" |
 | 19 | `Class.getProtectionDomain()` (`ApplicationHome.findSource`, which catches `Exception`, not the refusal's `NoSuchMethodError`) | open. Design: a `ProtectionDomain(CodeSource, PermissionCollection)` with `getCodeSource()`, a `CodeSource` with `getLocation()`, one domain of no code source for every class (a JDK's answer for a class of its own; a native image names its executable: probe `Domain`). Measure the Spring modules first: CGLIB's class definition asks the domain too. The probe shadows `ApplicationHome` |
-| 21 | the proxy of an annotation interface (`ConfigurationProperties`, then `RequestMapping`, `PathVariable`, `RequestParam`) | open, o27's item 1; the probe writes the four entries |
-| 22 | `getMethods()` of an interface above `Class` (`LambdaSafe`'s static initializer, through Spring's `ReflectionUtils.findMethod`) | open: next |
+| 21 | the proxy of an annotation interface (`ConfigurationProperties`, `RequestMapping`, `PathVariable`, `RequestParam`, `ExceptionHandler`) | open, o27's item 1; the probe writes the five entries |
+| 22, 23, 24 | the members and the generic types of a class the program does not keep: `getMethods()` of an interface above `Class` (`ReflectionUtils.findMethod`), the generic interfaces of a `LinkedHashMap.values()`'s class, a computed name looked up in `NullBean` | fixed: such a class answers as a type no metadata registers does in an image (`.kb/java-frontend.md`, "Reflection from reachability metadata") |
+| 25 | a component (threads taking turns): `a thread waiting inside a method the run time calls` once the context is initialized, under `DefaultSingletonBeanRegistry.getSingleton` -> `createBean` -> `obtainFromSupplier` -> `BeanInstanceSupplier.get` -> `ThrowingBiFunction.apply` (the frames named with `-Drontolisp.wasm.debug-func-sizes=true`) | open: which bean and which wait is not found yet |
+| 26 | the Worker's start-up is not run where it is compiled: Spring Boot registers a shutdown hook, so the entry form is `%java-thread-ending`, which `StartupImage.isJavaEntry` does not take (`declined: no Java entry form`). Measured with a scratch overlay of `StartupImage` that takes the ending entry and lets the host answer: the program names `*default-pathname-defaults*`, and the start-up calls two built-ins not on the list, `%file-stat` 74 times (`application.yaml`, `.yml`, `.xml`, `.properties` under each configuration location) and `%host-getcwd` 17 times; nothing else, and the image is made (18 s of start-up on the interpreter, 2,511 functions dropped, 667,833 B of image) | open: the two built-ins answered as a `--no-wasi` module answers them (`.kb/wasm-export-no-wasi.md`: `path_open` is `ENOENT`) |
+| 27 | the JVM: `method _top$21: method code exceeds the JVM's 65535-byte limit: 78214`, which form is not looked up yet (`.kb/jvm-method-size-limits.md`: one call of thousands of small arguments is what no cut reaches, and the class objects' vector was 50.5 KB in `rest-controller`'s `WebMvcApplication`) | open |
+
+Next, in this order (each measured first):
+
+1. The Worker's start-up run where it is compiled (26): the first request is where a user
+   of the Worker waits, 1.8 s against the 0.25 s of a Spring Worker with no Spring Boot.
+   The ending entry first (`.kb/startup-image.md`), then each thing the start-up asks its
+   host, in the order `-Drontolisp.startup-image.debug=true` names them. Then the
+   component's wait (25) and the JVM's form (27).
+2. The annotation proxies with no entry (21; o27's item 1 has the rule and the probe): the
+   five entries go, and the four of `examples/java/rest-controller`.
+3. Step 2: the factory and its auto-configuration as a module beside `servlet-httpserver`
+   (`.kb/servlet-httpserver.md` for the placement), shipping the two entries of 6 and 11 in
+   its own `META-INF/native-image`, with the error page (`ErrorPageRegistry`: a JDK with
+   Tomcat answers `/nope` through `/error`, the probe with `servlet-httpserver`'s own page)
+   and a graceful stop. A starter that excludes Tomcat itself would leave the user's pom
+   one dependency.
+4. `LogManager.readConfiguration(InputStream)` (16) and `Class.getProtectionDomain()` (19),
+   so that no class is shadowed; then logback (3) or the decision to leave
+   `java.util.logging` as the documented logging system.
+5. Step 3: the example and its Worker from `mvn package` (o30 is the same for the Spring
+   examples; Spring Boot's own `process-aot` writes the layout the plugin's `wasm` goal
+   reads), with the sizes, the time of `mvn package` and the first request under node 24.
+
+Filed beside this item: o31, a report of what reflection answered of a class nothing
+registers (the refusal naming the class is gone with 22-24).

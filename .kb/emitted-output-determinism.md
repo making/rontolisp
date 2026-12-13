@@ -96,6 +96,11 @@ the other's before comparing. Done that way on 2026-09-24 for the WASM compile-C
 and WASI mode, plus the ~3,000 programs `WasmLispCompilerIntegrationTest` compiles, byte-identical
 at every commit.
 
+**A module holding a start-up image holds the time of its compile**
+([startup-image.md](startup-image.md), "The run"): two compiles of one closed Spring Worker
+by one compiler differ in 11-12 bytes of one size, an `i64` and the time in the log's text
+twice (measured 2026-12-13, hello-mvcfn-spring's Worker). Compare such modules by size.
+
 **Through the e2e suites** (a `-Drontolisp.binary` driver keeping each build's outputs):
 `FetchSpecE2eTest` writes each program into a temp dir with its origin's and its peers' ports,
 picked per run, so both builds compile in one run from that one source (the second beside the

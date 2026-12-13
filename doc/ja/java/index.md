@@ -465,7 +465,8 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   メンバーを宣言します。`native-image` がこうした検索を畳み込むのと同じです。パラメーターで受け取った
   クラスと名前でメンバーを検索する static または private のメソッドに、クラスリテラルと定数の名前を
   渡す呼び出し（`ClassUtils.getMethod(Plugin.class, "greet")`）も同じです。どの項目も宣言しない
-  ライブラリのクラスは、これまでどおりメンバーを返しません（[相違点](deviations.md#what-differs)）。
+  ライブラリのクラスは、`native-image` が登録されていない型に答えるのと同じく、自身のメンバーを
+  返しません（[相違点](deviations.md#what-differs)）。
   ただし、宣言されたクラスの上にあるクラスのメンバーは、宣言されたクラスを通して（`getMethods()`）
   JDK と同じように一覧にし、検索できます。実行は宣言されていないメンバーと同じ扱いです。プログラムが
   計算したクラスで、引数のないメソッドを定数の名前で検索すると（`type.getMethod("close")`）、

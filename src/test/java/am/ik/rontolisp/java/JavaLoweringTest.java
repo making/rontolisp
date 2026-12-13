@@ -1455,15 +1455,20 @@ class JavaLoweringTest {
 					+ "|%jdk-generics| |%jdk-types|))))");
 		// The public methods a class has (getMethods()) are picked from the lists its
 		// declaring classes answer by one text, runs of "list first last": no form a
-		// method
+		// method. Where the methods are answered in full, a class whose members are not
+		// kept (a List.of(..)'s) lists none: no table of the names each class declares
 		List<String> listed = lower("""
+				import java.util.List;
+
 				class L16 {
 				    record Kept(String name) { }
 				    public static void main(String[] args) {
-				        System.out.println(Kept.class.getMethods().length);
+				        System.out.println(Kept.class.getMethods().length + " "
+				                + List.of(1).getClass().getDeclaredMethods().length);
 				    }
 				}
 				""", "L16.java");
+		assertThat(listed).noneMatch(form -> form.startsWith("(DEFUN |%declared-methods"));
 		assertThat(listed.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("(3 (RONTOLISP::%JAVA-GATHERED (VECTOR "
 					+ "(|%class-members| |L16.Kept%class| 0) (|%class-members| |Object%class| 0)) \"0 0 3 1 3 3 1 5 6 1 8 10\" "

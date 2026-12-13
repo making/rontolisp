@@ -150,10 +150,10 @@ is used. `mvn -Pspring package` compiles either on `spring-webmvc`. Both answer 
 does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
-The price is size: the hello world's Worker module is some 3.2 MB, 1.2 MB with gzip, where
+The price is size: the hello world's Worker module is some 3.0 MB, 1.1 MB with gzip, where
 `webmvc-fn-lite`'s is 0.3 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
-`--optimize=size` it is 7.6 MB, 2.2 MB with gzip, most of the difference the second form
+`--optimize=size` it is 7.2 MB, 2.1 MB with gzip, most of the difference the second form
 of each function a thread can be suspended in, which Spring's synchronized regions make of
 most of what the program reaches; where no thread leaves a function in its middle, no
 function has one.

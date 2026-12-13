@@ -23,6 +23,9 @@ but what the probe's directory holds.
 | `Groups` | `Thread.getThreadGroup()`, a group's name, parent, maximum priority and text, a thread made in a group, the uncaught exception of a thread | not made yet: Spring Boot's failure path asks `getThreadGroup()` |
 | `ReadConfig` | `LogManager.readConfiguration(InputStream)`: levels, the root's handlers, a handler's level, formatter, filter and encoding, a bad level, a handler class that is missing, a second read, `reset` | not made yet: Spring Boot's `JavaLoggingSystem` calls it |
 | `LamMembers` | of a lambda's class: its names read under the interface and as an `Object`, the lambda's text, the members the class lists, its package, loader, `isSynthetic()` and array type | one class for the lambdas of an interface, named `<interface>$$Lambda`, of the program's loader, its array type what an array of the interface is; its members refused where a JDK lists the lambda's method, a constructor and `Object`'s public methods (`deviations.md`) |
+| `Listing` (`native-image/listing`) | the six member lists of `Class`, the interfaces above it, `Object`, `String` and a class and an interface of the program; a method searched as a framework searches one, through the declared methods and the interfaces' public ones | a class whose members the program does not keep declares none, as an image lists none of a type no metadata registers |
+| `Unkept` (`native-image/unkept`) | of the class of a map's `values()` and `keySet()`, of `List.of(..)`, of an unmodifiable list, of `ArrayList`, of a generic class and a record of the program: generic superclass, interfaces and type parameters, annotations, member classes, record components | member classes: none of an unregistered type; record components stay refused; generic types: see below |
+| `Inherited` (`native-image/inherited`, a library `held/`) | the public members of a class no metadata names under a class or an interface that is named: the lists, and lookups by a computed name | the public methods of the classes above that answer theirs, the public fields of the classes and interfaces above (`deviations.md`) |
 
 ## `native-image` (probes under `probes/native-image`)
 
@@ -60,9 +63,78 @@ but what the probe's directory holds.
   out of the kept output) and declares nothing. The subset's class: one for the lambdas of
   an interface, with what both agree on and no annotation.
 
+- `Listing`: with no metadata `getDeclaredMethods`, `getDeclaredFields`,
+  `getDeclaredConstructors`, `getFields` and `getConstructors` of every type asked are
+  empty (`outputs/native-image/Listing.none.out`; `Object` alone answers, registered by the
+  image itself), `getMethods` of a class is `Object`'s public methods but those it overrides,
+  of an interface empty; nothing throws. An entry of the type alone
+  (`{"type": "java.lang.Class"}`, `Listing.out`) makes that type's lists answer. So a
+  framework's search by a computed name ends in "not found", not in an error.
+- `Unkept`: the generic superclass, the generic interfaces, the type parameters and the
+  annotations are answered for every type with no metadata, a JDK's own nested classes among
+  them (their names left out of the kept outputs); `getDeclaredClasses` is empty of an
+  unregistered type (`ArrayList`: 4 on a JDK, 0 in the image; 4 once registered) and
+  `getRecordComponents` of an unregistered record fails with an error of the image's own.
+  The subset: a class of its own under a JDK's package that is no public class of the JDK's
+  has no signature to read, so it answers the classes `getSuperclass` and `getInterfaces`
+  do and no type parameter; `getDeclaredClasses` is empty; `getRecordComponents` stays
+  refused.
+- `Inherited`: of `Under extends Kept implements Face` and `Alone implements Face` with
+  `held.Kept` registered (`Inherited.out`) and with `held.Face` too
+  (`Inherited.interface.out`). An unregistered class declares none and has the public
+  methods of the registered classes above it and `Object`'s, without those it overrides
+  (`Under.toString`, `Alone.hashCode`: not listed, `NoSuchMethodException` by name), the
+  default method of a registered interface (`Face.face`; of an unregistered interface
+  not), and the public fields of the registered classes above. The subset answers the same
+  but two things, both measured against a walk that does as the image (`java-frontend.md`
+  has the sizes): a method the class overrides is the class above's (its call runs the
+  override), and `getMethods` and a lookup of a method with parameters leave out the
+  interfaces' methods.
+
 ## The Spring Boot probe
 
-`spring-boot-starter-webmvc` 4.2.0 without Tomcat, logback, Jackson and SnakeYAML, a
-`@SpringBootApplication` class with one `@RestController`, a `ServletWebServerFactory` over
-`servlet-httpserver`, its `process-aot` output on the source path, `SpringApplication.run`.
-Where it stops and what stopped it before, in order, are in the item's file.
+`boot-probe/`: `spring-boot-starter-webmvc` 4.2.0 without Tomcat, logback, Jackson and
+SnakeYAML, a `@SpringBootApplication` class with one `@RestController`, and a
+`ServletWebServerFactory` over `servlet-httpserver` with its auto-configuration (a sketch
+of step 2: no error page, no shutdown, the server started where it is made). Its metadata
+holds the entries the item's file lists as written by hand.
+
+How it was run (2026-12-13; nothing is installed into the shared local repository:
+`-Dmaven.repo.local=<scratch>` with `-Dmaven.repo.local.tail=$HOME/.m2/repository`):
+
+1. `mvn compile` and `dependency:build-classpath` twice, the second with
+   `-Dclassifier=sources`: the class path of the JDK's run and the sources jars.
+2. Spring Boot's AOT processor on the JDK:
+   `java -cp target/classes:<class path> org.springframework.boot.SpringApplicationAotProcessor
+   com.example.HelloApplication <out>/sources <out>/resources <out>/classes com.example hello-boot`
+   (1.9 s, 505 MB; what `spring-boot-maven-plugin`'s `process-aot` runs: 50 sources, 373
+   reflection entries, 28 resource entries), then `javac` of `<out>/sources` for the JDK's
+   run in AOT mode (`-Dspring.aot.enabled=true`).
+3. The interpreter: `HelloApplication.java` with `--java-parameters` and a source path of
+   the probe's resources, `<out>/sources`, `<out>/resources`, `servlet-httpserver`'s tree and
+   the sources jars; ahead of them a directory shadowing two of Spring Boot's classes by one
+   line each: `JavaLoggingSystem.loadConfiguration` sets the root logger's level instead of
+   `LogManager.readConfiguration(..)`, and `ApplicationHome.findSource` returns `null` first.
+4. `SERVER_PORT` a free port; ready at the log's `Started `; then `GET /`,
+   `/hello/Spring`, `/hello/Spring?greeting=Hi`, `/nope`.
+
+The interpreter's four answers are the JDK's in AOT mode: status, headers but `Date`, body
+(the 404 is `servlet-httpserver`'s page on both, the factory registering no error page).
+Where it stopped before, in order, is in the item's file.
+
+The compile paths (2026-12-13), with the source path of step 3 and `--java-parameters`,
+each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
+
+- the Worker: `--no-wasi --host-output --optimize=closed --emit-worker-entry -o worker.wasm`,
+  with `-Drontolisp.startup-image.debug=true` for what came of the start-up. Asked under
+  node 24 by `boot-probe/first-request.mjs`, which compiles `worker.wasm`, hands the module
+  to the `worker` function the generated `worker.js` exports and calls its `fetch` with one
+  `Request` a path, timing each: `GET /` 200 `Hello World!` in 1,758 ms, `/hello/Spring`
+  15 ms, `/hello/Spring?greeting=Hi` 3 ms, `/nope` 404 7 ms, `/` again 2 ms. Status and
+  body are the JDK's;
+- the component: `--component -o boot.component.wasm`, also with `--optimize=closed`;
+  served with `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
+  gc=y,exceptions=y,function-references=y`, and its stop's frames named from a compile with
+  `-Drontolisp.wasm.debug-func-sizes=true` (the same bytes: the flag prints each function's
+  final index and name);
+- the JVM: `-o boot.jar`.
