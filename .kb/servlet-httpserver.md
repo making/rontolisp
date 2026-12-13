@@ -952,7 +952,8 @@ observed).
   `server.server-header`, persistent sessions, a `CookieSameSiteSupplier`, a document root,
   `register-default-servlet`, the listeners of `@ServletComponentScan`
   (`addListener(String)` reaches `Instances`), `server.servlet.encoding.mapping`. MIME
-  mappings stay the container's.
+  mappings stay the container's. The ten together are 1,092 B of the probe's Worker
+  (6,040,193 -> 6,039,101 B with none, gzip -9 291 B; 2026-12-13): kept.
 - **Its reachability metadata** names `Jdk14Logger`'s constructor,
   `java.util.logging.LogManager` and the constructor of Spring Boot's
   `org.springframework.boot.logging.java.SimpleFormatter`: what Commons Logging, Spring

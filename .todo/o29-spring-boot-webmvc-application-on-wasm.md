@@ -152,7 +152,7 @@ Where the interpreter stopped, in the order met:
 | 7, 8, 15 | `StackWalker`, `System.setProperty` / `clearProperty`, `System.console()` | made |
 | 11 | `Class.forName("java.util.logging.LogManager")` | needs an entry, as on a native image (probe `ForNameProbe`); the module's metadata holds it |
 | 12 | the interfaces a class's initialization initializes | fixed (JLS 12.4.1) |
-| 13 | `Thread.getThreadGroup()` | open; on Boot's failure path alone (probe `Groups`) |
+| 13 | `Thread.getThreadGroup()` | open (o36); on Boot's failure path alone (probe `Groups`) |
 | 16 | `LogManager.readConfiguration(InputStream)` | made (`.kb/java-frontend.md`, "A configuration read"; probes `ReadConfig` to `ReadConfig7`, `ReadConfigNi`): Spring Boot's `logging.properties` is read, its formatter by the module's metadata entry |
 | 17 | a class of `java.lang.reflect` metadata names | fixed |
 | 18, 20 | `getClass()` of a lambda (`SpringApplication.applyInitializers`; a lambda bean read as an `Object`) | fixed: `.kb/java-frontend.md`, "A class as a value" |
@@ -192,10 +192,9 @@ Next, in this order (each measured first):
    fails (o36).
 4. What is left of step 2 (above): the server's stop in two steps -- stop accepting and
    wait, then destroy -- for Spring Boot's graceful shutdown and for a start after a stop;
-   the module's size (the tables over the members of `Ssl`, `Http2` and `Compression` the
-   refusals reach: measure each refusal's cost before keeping it; the Worker's 100 KB of
-   ASM and 37 KB of CGLIB function bodies, which generate no class in it: o28 has the
-   numbers).
+   the module's size (the Worker's 100 KB of ASM and 37 KB of CGLIB function bodies, which
+   generate no class in it: o28 has the numbers; the factory's refusals are 1,092 B
+   together, measured 2026-12-13, and stay).
 5. The exclusions: Jackson (o34) and a starter that carries them (o35, with the decisions
    that are the user's); until then no handler answers an object as JSON and the error
    page's body is empty.
