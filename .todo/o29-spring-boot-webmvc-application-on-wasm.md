@@ -188,17 +188,17 @@ Next, in this order (each measured first):
 3. The build. `mvn package` takes 7:02 min for the two modules, each `wasm` execution
    lowering the whole program again (3:32 and 3:26); an application's edit costs both.
    Each execution prints 100 of the 549 statements of Spring's that throw where they run,
-   745 lines, which the author can act on none of: a native image says nothing of them
-   where it is built. `Thread.getThreadGroup()` (13): Spring Boot's handling of a failed
-   start stops there, so the last line of a start that failed names it and not the cause
-   logged above.
+   745 lines (o37). `Thread.getThreadGroup()` (13) is the last line of every start that
+   fails (o36).
 4. What is left of step 2 (above): the server's stop in two steps -- stop accepting and
    wait, then destroy -- for Spring Boot's graceful shutdown and for a start after a stop;
    the module's size (the tables over the members of `Ssl`, `Http2` and `Compression` the
-   refusals reach: measure each refusal's cost before keeping it; the Worker's 92 KB of
-   ASM and 37 KB of CGLIB code no Worker runs to its end, with o27 and o28).
-5. The exclusions: Jackson and a starter that carries them are items of their own (below);
-   until then no handler answers an object as JSON and the error page's body is empty.
+   refusals reach: measure each refusal's cost before keeping it; the Worker's 100 KB of
+   ASM and 37 KB of CGLIB function bodies, which generate no class in it: o28 has the
+   numbers).
+5. The exclusions: Jackson (o34) and a starter that carries them (o35, with the decisions
+   that are the user's); until then no handler answers an object as JSON and the error
+   page's body is empty.
 6. The Worker's deploy, which waits for the user, and a row of the size report
    (`size-report/measure.sh` compiles a Worker from its sources and flags; this one needs
    the AOT processing first).
@@ -208,4 +208,7 @@ registers (the refusal naming the class is gone with 22-24). o32, a method
 invoked reflectively that waits where threads take turns (25's second cause, which every
 handler method of a Spring MVC server on a Preview 1 module or a component can meet).
 o33, the member tables of every class compiled by the first reflective call of a request
-(93 ms of this Worker's first fetch).
+(93 ms of this Worker's first fetch). o34, Jackson on the compile paths. o35, a starter that
+carries the pom's exclusions, and the logging decision. o36, thread groups, for Spring
+Boot's report of a start that fails. o37, the hundreds of lines a Spring build prints of
+library statements that throw where they run.

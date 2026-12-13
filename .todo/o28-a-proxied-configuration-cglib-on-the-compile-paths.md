@@ -31,3 +31,12 @@ size.
 `ObjenesisCglibAopProxy`, which no compiled program can run, and the webmvc controller
 Worker grows 19,861 B raw. A lambda's class has the synthetic modifier already
 (`getModifiers() & 0x1000`).
+
+Size, to weigh with whatever this item decides (measured 2026-12-13, the function bodies by
+name in a `-Drontolisp.wasm.debug-func-sizes` dump): a Worker that generates no class still
+holds the code of the generators. The Spring Boot Worker (o29's example, 3,242,680 B of
+bodies): `org.springframework.asm` 99,653 B in 485 functions, `org.springframework.cglib`
+37,500 B in 391. rest-controller's `WebMvcApplication` Worker: 99,413 B and 36,908 B. What
+reaches them from a program whose configuration classes are not proxied has not been
+traced; a native image drops what its closed world does not reach, and here the reach is
+the lowering's.
