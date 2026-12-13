@@ -158,12 +158,27 @@ class AstOutlinerTest {
 		List<LispVal> program = topProgram("(print (opaque " + statement(0) + " " + statement(1) + "))");
 		AstOutliner.Result cut = AstOutliner.outlineTopLevel(program, Map.of(0, new AstOutliner.Budget(70000, 24000)));
 		assertThat(cut.outlinedTop()).isEmpty();
-		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000)).isNull();
+		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000, 0)).isNull();
 		AstOutliner.Result run = AstOutliner.outlineTopLevel(
 				topProgram("(let ((acc 0)) " + statement(0) + " " + statement(1) + " (print acc))"),
 				Map.of(0, new AstOutliner.Budget(70000, 24000)));
 		assertThat(run.outlinedTop()).containsExactly(0);
 		assertThat(run.program().get(0).print()).startsWith("(LET ((|__outlined_0| (LAMBDA NIL (LET ((ACC 0))");
+		// A vector of elements each its push is such a call, whole while it fits a
+		// method alone. One that fits no method is its elements' stores, a run of
+		// statements as well: the call's 1,002 nodes of the form's 1,005 are estimated
+		// at 69,791 of the 70,000 bytes measured.
+		List<LispVal> table = topProgram("(setq v (vector" + " k".repeat(1000) + "))");
+		AstOutliner.Result whole = AstOutliner.outlineTopLevel(table, Map.of(0, new AstOutliner.Budget(70000, 24000)));
+		assertThat(whole.outlinedTop()).isEmpty();
+		assertThat(whole.nextTopBudget(0, 70000, null, 24000, 8000, 0)).isNull();
+		assertThat(whole.nextTopBudget(0, 70000, null, 24000, 8000, 69792)).isNull();
+		AstOutliner.Budget stores = whole.nextTopBudget(0, 70000, null, 24000, 8000, 69791);
+		assertThat(stores).isEqualTo(new AstOutliner.Budget(70000, 24000, 69791));
+		assertThat(AstOutliner.outlineTopLevel(table, Map.of(0, stores)).program().get(0).print())
+			.startsWith("(SETQ V (LET ((|__outlined_0| (LAMBDA NIL (LET ((|__vector_v| (MAKE-ARRAY 1000)))"
+					+ " (%ASET |__vector_v| 0 K) (%ASET |__vector_v| 1 K)")
+			.endsWith("(%ASET |__vector_v| 999 K) |__vector_v|)))) (FUNCALL |__outlined_0|)))");
 	}
 
 	@Test
@@ -179,7 +194,7 @@ class AstOutlinerTest {
 		List<LispVal> program = topProgram(sb.toString());
 		AstOutliner.Result cut = AstOutliner.outlineTopLevel(program, Map.of(0, new AstOutliner.Budget(70000, 24000)));
 		assertThat(cut.outlinedTop()).isEmpty();
-		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000)).isNull();
+		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000, 0)).isNull();
 	}
 
 	@Test
@@ -194,7 +209,7 @@ class AstOutlinerTest {
 		List<LispVal> program = topProgram(sb.toString());
 		AstOutliner.Result cut = AstOutliner.outlineTopLevel(program, Map.of(0, new AstOutliner.Budget(70000, 24000)));
 		assertThat(cut.outlinedTop()).isEmpty();
-		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000)).isNull();
+		assertThat(cut.nextTopBudget(0, 70000, null, 24000, 8000, 0)).isNull();
 	}
 
 	@Test

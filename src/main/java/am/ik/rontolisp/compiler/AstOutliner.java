@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -73,6 +75,12 @@ import org.jspecify.annotations.Nullable;
  * the exit lowering.
  *
  * <p>
+ * <b>A {@code vector} call no method can hold is its elements' stores</b>
+ * ({@link Budget#storesBytes}): thousands of elements each too small to move are one call
+ * no cut above shortens, so it is written as a fresh array and a store an element, a run
+ * of statements in a piece of its own.
+ *
+ * <p>
  * <b>The budget is measured, not guessed.</b> Bytecodes per AST node ranges from 3.4 to
  * 39 across one program's methods (surface macros expand during the backend's own pass,
  * so the node count at this point does not predict the emitted size), which makes an
@@ -95,8 +103,23 @@ public final class AstOutliner {
 	 * asked for the outlining
 	 * @param targetBytes the bytecode size the residual method and each outlined piece
 	 * should come in under
+	 * @param storesBytes the size from which a {@code vector} call of elements each too
+	 * small to move is cut too, into its elements' stores, or 0 for never. The call's
+	 * size is estimated: its nodes at the method's own bytes a node. A store is more code
+	 * than the push it stands for, so a compile asks it only for a method the format
+	 * cannot hold, of a call that would fill a method of its own
 	 */
-	public record Budget(int measuredBytes, int targetBytes) {
+	public record Budget(int measuredBytes, int targetBytes, int storesBytes) {
+
+		/**
+		 * A budget under which no call becomes its elements' stores.
+		 * @param measuredBytes the emitted method's bytecode length
+		 * @param targetBytes the size the residual method and each piece should fit
+		 */
+		public Budget(int measuredBytes, int targetBytes) {
+			this(measuredBytes, targetBytes, 0);
+		}
+
 	}
 
 	/**
@@ -174,8 +197,26 @@ public final class AstOutliner {
 		 */
 		public @Nullable Budget nextBudget(String name, int measuredBytes, @Nullable Budget current,
 				int firstTargetBytes, int floorTargetBytes) {
+			return nextBudget(name, measuredBytes, current, firstTargetBytes, floorTargetBytes, 0);
+		}
+
+		/**
+		 * {@link #nextBudget(String, int, Budget, int, int)} for a compile whose format
+		 * holds a method up to a size.
+		 * @param name a function this compile measured over the limit
+		 * @param measuredBytes the size it came out at
+		 * @param current the budget this compile cut it under, or null when none was
+		 * asked for
+		 * @param firstTargetBytes the target a first cut aims at
+		 * @param floorTargetBytes the target past which no further tightening is tried
+		 * @param storesBytes the first cut's {@link Budget#storesBytes}: not 0 where the
+		 * method came out past what the format holds
+		 * @return the next budget, or null when asking again cannot change the outcome
+		 */
+		public @Nullable Budget nextBudget(String name, int measuredBytes, @Nullable Budget current,
+				int firstTargetBytes, int floorTargetBytes, int storesBytes) {
 			if (current == null) {
-				Budget first = new Budget(measuredBytes, firstTargetBytes);
+				Budget first = new Budget(measuredBytes, firstTargetBytes, storesBytes);
 				return changesCut(name, null, first) ? first : null;
 			}
 			if (!this.outlined.contains(name)) {
@@ -184,7 +225,7 @@ public final class AstOutliner {
 			}
 			Budget next = current;
 			while (next.targetBytes() > floorTargetBytes) {
-				next = new Budget(next.measuredBytes(), next.targetBytes() * 2 / 3);
+				next = new Budget(next.measuredBytes(), next.targetBytes() * 2 / 3, next.storesBytes());
 				if (changesCut(name, current, next)) {
 					return next;
 				}
@@ -203,12 +244,14 @@ public final class AstOutliner {
 		 * asked for
 		 * @param firstTargetBytes the target a first cut aims at
 		 * @param floorTargetBytes the target past which no further tightening is tried
+		 * @param storesBytes the first cut's {@link Budget#storesBytes}: not 0 where the
+		 * form alone came out past what a method holds
 		 * @return the next budget, or null when asking again cannot change the outcome
 		 */
 		public @Nullable Budget nextTopBudget(int index, int measuredBytes, @Nullable Budget current,
-				int firstTargetBytes, int floorTargetBytes) {
+				int firstTargetBytes, int floorTargetBytes, int storesBytes) {
 			if (current == null) {
-				Budget first = new Budget(measuredBytes, firstTargetBytes);
+				Budget first = new Budget(measuredBytes, firstTargetBytes, storesBytes);
 				return changesTopCut(index, null, first) ? first : null;
 			}
 			if (!this.outlinedTop.contains(index)) {
@@ -217,7 +260,7 @@ public final class AstOutliner {
 			}
 			Budget next = current;
 			while (next.targetBytes() > floorTargetBytes) {
-				next = new Budget(next.measuredBytes(), next.targetBytes() * 2 / 3);
+				next = new Budget(next.measuredBytes(), next.targetBytes() * 2 / 3, next.storesBytes());
 				if (changesTopCut(index, current, next)) {
 					return next;
 				}
@@ -357,7 +400,8 @@ public final class AstOutliner {
 	 * {@return whether two cuts of one function are the same forms} The uncut parts of
 	 * both are the input's own conses, so identity settles most of the walk; what a cut
 	 * built is fresh on each side and compared by shape, a symbol by its name (the
-	 * {@code __outlined_N} a fresh cutter numbers identically for the same cut).
+	 * {@code __outlined_N} a fresh cutter numbers identically for the same cut) and a
+	 * store's subscript by its value.
 	 */
 	private static boolean sameForm(LispVal a, LispVal b) {
 		while (a != b) {
@@ -367,6 +411,9 @@ public final class AstOutliner {
 				}
 				a = ca.cdr();
 				b = cb.cdr();
+			}
+			else if (a instanceof LispInteger) {
+				return a.equals(b);
 			}
 			else {
 				return a instanceof LispSymbol sa && b instanceof LispSymbol sb && sa.name().equals(sb.name());
@@ -396,6 +443,11 @@ public final class AstOutliner {
 		/** Whether each cut is reported ({@code -Drontolisp.debug.outline}). */
 		private final boolean report;
 
+		/** The budget of the function or the form being cut, and its nodes. */
+		private @Nullable Budget measured;
+
+		private int measuredNodes;
+
 		private Cutter(boolean report) {
 			this.report = report;
 		}
@@ -423,6 +475,8 @@ public final class AstOutliner {
 			}
 			int nodeBudget = Math.max(MIN_BUDGET_NODES,
 					(int) ((long) nodes * budget.targetBytes() / budget.measuredBytes()));
+			this.measured = budget;
+			this.measuredNodes = nodes;
 			LispVal cut = cut(body, nodeBudget);
 			if (this.report) {
 				System.err.println("[outline] " + ((LispCons) defun.cdr()).car().print() + " nodes=" + nodes
@@ -461,6 +515,8 @@ public final class AstOutliner {
 			}
 			int nodeBudget = Math.max(MIN_BUDGET_NODES,
 					(int) ((long) nodes * budget.targetBytes() / budget.measuredBytes()));
+			this.measured = budget;
+			this.measuredNodes = nodes;
 			LispVal cut = cut(form, nodeBudget);
 			if (cut == form && isStatementRun(form)) {
 				// No branch and no argument list to cut, but a long run of small
@@ -595,7 +651,34 @@ public final class AstOutliner {
 			if (listCall && nodes(rebuilt) > budget) {
 				return splitArguments(((LispCons) rebuilt).toList(), budget, rebuilt);
 			}
+			if (LispNames.VECTOR.equals(head.name()) && nodes(rebuilt) > budget && fillsAMethod(nodes(rebuilt))) {
+				return stored((LispCons) rebuilt);
+			}
 			return rebuilt;
+		}
+
+		/**
+		 * {@return whether a call of {@code nodes} is {@link Budget#storesBytes} or more,
+		 * at the bytes a node the method it is in was measured at}
+		 */
+		private boolean fillsAMethod(int nodes) {
+			Budget budget = this.measured;
+			return budget != null && budget.storesBytes() > 0
+					&& (long) nodes * budget.measuredBytes() >= (long) budget.storesBytes() * this.measuredNodes;
+		}
+
+		/**
+		 * {@return a {@code vector} call still over the budget once its big elements
+		 * moved, as a piece that stores them} Thousands of elements each too small to
+		 * move -- the table of a program's class objects, an element a variable's read --
+		 * are a call no argument cut shortens, and a vector is not a prefix and a rest as
+		 * a list is. So the call is written as the interpreter evaluates it
+		 * ({@code LispMacroExpander.expandVector}): a fresh array and a store an element,
+		 * left to right, which leave the array the call makes. That run of statements is
+		 * a piece of its own, which the tail-spine splitter cuts between any two stores.
+		 */
+		private LispVal stored(LispCons call) {
+			return wrap(LispMacroExpander.expandVector(call));
 		}
 
 		/**

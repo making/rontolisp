@@ -372,7 +372,7 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   smaller than a method of its own would be, so outlining them saves nothing: the pushes are
   the bytes. A quoted list of 3,000 elements compiles (the literal builders below); a `vector`
   call fits some 8,000 elements of a 3 B push ([array-literals.md](array-literals.md), "A
-  `vector` call").
+  `vector` call") and past that is its elements' stores (below).
   **Such a form that fits a method alone starts a chunk of its own** on the retry
   (`TopLevelTooLarge`'s breaks, 2026-12-12): appended to a chunk under the budget it took the
   chunk past the cap. rest-controller's `WebMvcApplication` through Spring's AOT engine: the
@@ -381,6 +381,21 @@ byte writer and the pool's own storage. Per-slice history lives in git history.
   no over-limit chunk is compiled as before. Pinned by
   `JvmLispCompilerTest#aTopLevelFormOrAnInitializerPastTheMethodSizeLimitIsCut` (vectors of
   3,500, 2,500 and 6,000 reads).
+  **A `vector` call that fits no method is its elements' stores** (2026-12-13): in a form or
+  a defun measured at `TOP_CHUNK_LIMIT_BYTES` or more, a call estimated at half of that
+  (`STORES_BYTES`; its nodes at the method's own bytes a node, `AstOutliner.Budget`'s
+  `storesBytes`) becomes `LispMacroExpander.expandVector`'s `make-array` and a `%aset` an
+  element in a piece of its own, a run the tail-spine splitter cuts. Spring Boot's
+  `%class-objects`: 5,686 class objects, 79,487 B. A store is 31 B against the
+  push's 7 (12,000 defvar reads: 62 methods of 6 KB, 372 KB of code), so a call that fits
+  stays a call. The margin is the estimate's: without it (every call past the node budget)
+  rest-controller's `%class-members%placed%rest`, 128,546 B and cut by its branches, had its
+  tables of some 1,500 nodes stored too (+4,538 B of classes); with it the JVM output of 21
+  Java programs is byte-identical. Not reached: a call the estimate takes for less than half
+  a method (its elements costlier than the method's average), which keeps the loud report,
+  and a call of thousands of arguments to a function. Pinned by the same test (12,000 reads
+  at the top level and in a defun) and
+  `AstOutlinerTest#aTopLevelFormOfSmallPartsIsLeftWholeUnlessItIsARunOfStatements`.
   Nor was a Java program's initialization: `(%reporting-uncaught .. init.. (main))` is one
   form with an exit, so the `java-spec.yaml` corpus stopped at `method _top$0: method code
   exceeds the JVM's 65535-byte limit: 65740` (2026-11-20, k55), and one class whose static

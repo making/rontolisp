@@ -82,8 +82,11 @@ whose sources the plugin's `wasm` goal reads, and two `wasm` executions; then
 the component under `wasmtime serve` and the Worker under node 24 and `wrangler dev` give
 the same statuses and bodies to nine requests. Pinned by the plugin's `MavenBuildE2eTest`
 (`aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`, 534 s,
-run by CI's plugin job). Not there: the JVM (27), the Preview 1 module's run, the example
-as an entry of `java-http-server-spec.yaml`, the Worker's deploy (the user's decision).
+run by CI's plugin job). The JVM backend's output answers them too (27 fixed; by hand, no
+test runs it). A plain Preview 1 module initializes the context and ends where the server
+starts, as every served program does there (`a Preview 1 .wasm cannot listen`). Not there:
+the example as an entry of `java-http-server-spec.yaml`, the Worker's deploy (the user's
+decision).
 
 What the application's author writes, beside Spring Initializr's project (against
 `examples/java/rest-controller`, the same kind of controller with no Spring Boot: a
@@ -129,8 +132,8 @@ server (the Worker with its image 13,524 B smaller with it):
 | the example's component at `optimize` `size` | 12,971,956 B / 3,403,470 | 3:58 min for the execution | the same answers; the first in 8.5-9.4 s, the later ones about twice as long: the example keeps the default |
 | the example's Worker (`startupImage` `true`) | 6,128,790 B / 2,208,099 | 3:26 min of the 7:02 | the nine answers are the JDK's; `GET /` first 418-479 ms (`_initialize` 162-185 ms) at load 5, 0.42 s under `wrangler dev` 4.173; `/hello/Spring` after it 74-82 ms |
 | the example's Worker under the size rule (no `startupImage`) | 5,869,710 B / 2,012,158, the one kept of the two (the other 6,128,802 B) | 3:46 min for the execution, 6.1 GB | the same answers; `GET /` first 1,692-1,774 ms (`_initialize` 1,636-1,710 ms) |
-| a Preview 1 module | 17,786,158 B / 4,293,217 | 192 s, 4.0 GB | not run |
-| the JVM | none | 249 s, 6.9 GB | the compile stops (27) |
+| a Preview 1 module | 17,786,158 B / 4,293,217; the example's 18,301,599 B / 4,354,660 | 192 s, 4.0 GB; 3:35 min, 4.1 GB | the example's under `wasmtime run`: the context is initialized (247 ms), the `DispatcherServlet` too, then the server's start fails with `an HttpServer needs a transport: compile with --component, for wasmtime serve, or with --native; a Preview 1 .wasm cannot listen` under Spring Boot's `Failed to start bean 'webServerStartStop'`; the last line is 13's `Thread.getThreadGroup() is not supported`, status 1 |
+| the JVM, the example (27 fixed) | 42,156,170 B of classes in 38 files | 6:02-6:06 min, 7.1-9.0 GB | ready in 4.1-4.3 s; the nine answers are the JDK's (`java -jar`), `Date` apart |
 
 For the measure of the Worker: `examples/java/rest-controller`'s, with no Spring Boot, is
 3,235,690 B / 1,227,657 and answers its first request in 0.25 s (0.35 s with its start-up
@@ -158,19 +161,18 @@ Where the interpreter stopped, in the order met:
 | 22, 23, 24 | the members and the generic types of a class the program does not keep: `getMethods()` of an interface above `Class` (`ReflectionUtils.findMethod`), the generic interfaces of a `LinkedHashMap.values()`'s class, a computed name looked up in `NullBean` | fixed: such a class answers as a type no metadata registers does in an image (`.kb/java-frontend.md`, "Reflection from reachability metadata") |
 | 25 | a component (threads taking turns): `a thread waiting inside a method the run time calls` once the context is initialized | two causes. Fixed: a lambda naming a class had lost what the lowering knew of it, so the generator of a bean's instance supplier was a lambda the run time calls (`.kb/java-frontend.md`, "Threads", the trap). Avoided: the next refusal was under `BeanInstanceSupplier.instantiate` -> `Method.invoke` of a `@Bean` method, which takes a turn once the server's thread can go on -- a reflective call awaits nothing (o32); the module's server starts last, after the beans are made, and the component answers |
 | 26 | the Worker's start-up was not run where it is compiled: Spring Boot registers a shutdown hook (the entry form is `%java-thread-ending`), asks 74 times whether a file is there (`application.yaml`, `.yml`, `.xml`, `.properties` under each configuration location) and 17 times for the working directory, and resolving a `java.net.URI` kept `*default-pathname-defaults*` through a variable of `uri.lisp` named as a prelude function | fixed: `.kb/startup-image.md`, "The run" (the ending entry, the two answers of a `--no-wasi` module, the trap of the name) |
-| 27 | the JVM: `method _top$21: method code exceeds the JVM's 65535-byte limit: 78214` | open. The form is `(SETQ %class-objects (VECTOR ..))` of the program's 5,596 class objects (some 14 B an element; found with `-Drontolisp.jvm.debug-method-sizes=true` and the forms of `--dump-ir`), and the vector of `%classes-by-tag`, 4,088 elements and 57,064 B, is near the limit. A target of one stack makes these objects where first asked and writes no such vector; a JVM's are the forms'. To cut: the two vectors written in slices where the lowering writes them (`JavaLowering.placed`), or the JVM backend filling a `vector` call of thousands of arguments slice by slice (`.kb/jvm-method-size-limits.md`: one call of thousands of small arguments is what no cut reaches) |
+| 27 | the JVM: `method _top$21: method code exceeds the JVM's 65535-byte limit: 78214`, the form `(SETQ %class-objects (VECTOR ..))` of the program's class objects (5,596 of the probe, 5,686 of the example; some 14 B an element) | fixed: a `vector` call that fits no method is its elements' stores (`.kb/jvm-method-size-limits.md`). The probe's vector of `%classes-by-tag`, 4,088 elements and 57,064 B, fits a method alone and has a chunk of its own (the example's largest chunk is 58,352 B); past the limit it is stored the same way |
 
 Next, in this order (each measured first):
 
-1. The four backends. The JVM's form (27): one call of thousands of small arguments, which
-   `.kb/jvm-method-size-limits.md` records as what no cut reaches -- the lowering's vectors
-   in slices, or the backend's `vector` call filled slice by slice. The Preview 1 module
-   (17,786,158 B, 2026-12-13) has not been run. Then the example as an entry of
-   `java-http-server-spec.yaml` (`FetchSpecE2eTest#javaHttpServer`, the four at once):
-   `ExampleProject` reads a pom with no parent, and the example's is
-   `spring-boot-starter-parent`, whose dependency management gives the versions; the
-   harness's AOT step is the plugin's goal, and this application needs Spring Boot's
-   (`SpringApplicationAotProcessor`, the artefacts' "How it was run", step 2).
+1. The four backends in a test. The interpreter, the JVM, the component and the Worker
+   answer alike by hand (2026-12-13); the plugin's test runs the JDK, the component and
+   the Worker's build. The example as an entry of `java-http-server-spec.yaml`
+   (`FetchSpecE2eTest#javaHttpServer`, the four at once): `ExampleProject` reads a pom with
+   no parent, and the example's is `spring-boot-starter-parent`, whose dependency
+   management gives the versions; the harness's AOT step is the plugin's goal, and this
+   application needs Spring Boot's (`SpringApplicationAotProcessor`, the artefacts' "How it
+   was run", step 2). The JVM's compile is 6 min and 7-9 GB, its classes 42 MB.
 2. The Worker's first fetch: 418-479 ms (2026-12-13, node 24, load 5, a `Request` made
    before the timing) against the 184-192 ms of a Spring Worker with no Spring Boot. Its
    parts: the instance 18-23 ms; `_initialize` 162-185 ms, the image's own work (65,840

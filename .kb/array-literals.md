@@ -324,10 +324,10 @@ so a packed array's list holds the elements boxed where threads can run or an el
 `Long.MIN_VALUE` ([adjustable-arrays.md](adjustable-arrays.md)). An element holding a loop spills
 the array under it through the usual loop scope ([jvm-osr-backedges.md](jvm-osr-backedges.md)).
 Measured 2026-11-26 (a defvar element, `getstatic` 3 B): an element 30 -> 7 B; a call of 3,000
-was a method of 103,854 B, past the limit, and is 23,876. **Not cut**: a call past some 8,000
-such elements still outgrows its method (10,000: 79,876 B), the case
-[jvm-method-size-limits.md](jvm-method-size-limits.md) records for a call of thousands of small
-arguments. Java examples, `.class` total: the shiori 6,424,436 -> 6,373,476, mustache 882,934 ->
+was a method of 103,854 B, past the limit, and is 23,876. A call past some 8,000 such elements
+outgrows its method (10,000: 79,876 B) and is then the interpreter's expansion, cut into methods
+([jvm-method-size-limits.md](jvm-method-size-limits.md), "A `vector` call that fits no
+method"). Java examples, `.class` total: the shiori 6,424,436 -> 6,373,476, mustache 882,934 ->
 875,978. The ci-spec corpus (189 sites): code -8,795 B, yet the classes +49,955 B (24,280,657 ->
 24,330,612): the smaller forms pack the top level into 126 chunks instead of 127, and a chunk's
 frames list its live locals (+65,000 frame items); the defuns' frames are unchanged. A program

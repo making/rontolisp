@@ -717,6 +717,16 @@ public final class JvmLispCompiler implements LispCompiler {
 	private static final int TOP_OUTLINE_FLOOR_BYTES = 8000;
 
 	/**
+	 * In a function or a top-level form measured past {@link #TOP_CHUNK_LIMIT_BYTES}, a
+	 * {@code vector} call estimated at this size or more is written as its elements'
+	 * stores ({@code AstOutliner.Budget}): half of what a method holds. The estimate is
+	 * the method's own bytes a node, so the margin is what tells a call of elements
+	 * costlier than the method's average, which fits no method, from the tables of a few
+	 * hundred elements a large function holds, which fit and stay calls.
+	 */
+	private static final int STORES_BYTES = TOP_CHUNK_LIMIT_BYTES / 2;
+
+	/**
 	 * Create a new JVM compiler targeting the given class name, every option at its
 	 * default; {@link #builder()} sets the others.
 	 * @param className the fully qualified class name for the generated class
@@ -4039,7 +4049,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			// or cannot cut any differently, is left over the limit rather than costing
 			// a compile per attempt to learn that again.
 			AstOutliner.Budget next = astOutlined.nextBudget(name, size, outlineBudgets.get(name), OUTLINE_TARGET_BYTES,
-					OUTLINE_TARGET_FLOOR_BYTES);
+					OUTLINE_TARGET_FLOOR_BYTES, (size >= TOP_CHUNK_LIMIT_BYTES) ? STORES_BYTES : 0);
 			if (next != null) {
 				tooLarge.put(name, next);
 			}
@@ -4074,7 +4084,8 @@ public final class JvmLispCompiler implements LispCompiler {
 				continue;
 			}
 			AstOutliner.Budget next = topOutlined.nextTopBudget(largest, largestSize, topOutlineBudgets.get(largest),
-					TOP_OUTLINE_TARGET_BYTES, TOP_OUTLINE_FLOOR_BYTES);
+					TOP_OUTLINE_TARGET_BYTES, TOP_OUTLINE_FLOOR_BYTES,
+					(largestSize >= TOP_CHUNK_LIMIT_BYTES) ? STORES_BYTES : 0);
 			if (next != null) {
 				tooLargeTop.put(largest, next);
 			}
